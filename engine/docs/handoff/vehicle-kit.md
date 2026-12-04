@@ -3579,3 +3579,15 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   or skin of its own), so the twin's chords are its steel on the reference's nodes; and a note for
   the reduction's rulebook that a chord's share should not hang on a node's place within its
   noise (a change to every reference car, so the owner's).
+- `FE_DECLARED_ONLY=1` (new, off by default, with FE_DECLARED_FIRST; a measurement): the body's
+  count is exactly its declared reference nodes' units and it takes no skin of its own
+  (`seed_takes::declared_only`, `Budget::only`). With every reference node declared: 140
+  structure nodes, none of its own, 103 of 132 within 2 cm of the reference's (the rest snapped
+  onto the twin's own sheets); C1 fails (skin p99 0.19 m, band 0.127), so the skin stage loops 18
+  times (5 minutes). The tower-top diagonal is still 0.21 of the reference's: on the reference's
+  own nodes the twin's rail chords remain. Two reasons, both the twin's steel: its front rail
+  runs about 4 cm from the reference's at its front, so the declared rail nodes snap 22 and 47 mm
+  off; and `connect` joins two nodes where steel lies within 3.5 to 8 cm of the line between
+  them, and the twin's fitted rail and apron put steel along two lines to the rail's root the
+  reference has none along (one from a node 5 mm from the reference's, which the reference does
+  not join there). Those chords take half the rail's cells.

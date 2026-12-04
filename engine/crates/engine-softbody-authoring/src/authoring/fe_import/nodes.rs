@@ -450,7 +450,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let mut n = budget.count(g).unwrap_or(0);
+                let mut n = seed_takes::declared_only(s, cls, g, &c, &seeds[g], sym, budget).unwrap_or(budget.count(g).unwrap_or(0));
                 let mut sd = seeds[g].clone();
                 if super::bumper::is_cover(gr.kind, &gr.name) {
                     if let Some((on, _)) = faces.get(g).and_then(|f| panel_masks(&c, f)) {

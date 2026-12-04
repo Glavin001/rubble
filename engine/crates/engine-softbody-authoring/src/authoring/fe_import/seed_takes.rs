@@ -95,6 +95,23 @@ pub fn declared_short(s: &Summary, cls: &Classification, g: usize, c: &Cands, se
     (want > got).then(|| want - got)
 }
 
+/// With `FE_DECLARED_FIRST=1` and `FE_DECLARED_ONLY=1` (off by default; a measurement): the
+/// body's count is exactly the units its declared reference nodes take, so a twin's body stands
+/// on its reference's nodes and no others (no sites, members or skin of its own past them) and its
+/// chords are its own steel on the reference's layout. With every reference node declared
+/// (`fit_points.py --skin-nodes`) the twin's layout is its reference's; the rail's chords on two
+/// nodes 2 to 5 cm from the reference's took 130 kN from the strut tower's diagonal.
+pub fn declared_only(s: &Summary, cls: &Classification, g: usize, c: &Cands, seeds: &[DVec3], mirror: bool, budget: &mut super::budget::Budget) -> Option<usize> {
+    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    if !on("FE_DECLARED_FIRST") || !on("FE_DECLARED_ONLY") || cls.groups[g].kind != Kind::Body {
+        return None;
+    }
+    let nd = s.model.hard_points.iter().filter(|h| h.name.starts_with("declared_") && matches!(s.part_index.get(&h.part).map(|&i| cls.host[i]), Some(classify::Host::Group(q)) if q == g)).count();
+    let want: usize = seed_takes(c, &seeds[..nd.min(seeds.len())], usize::MAX / 2, mirror).iter().sum();
+    budget.only(g, want, format!("{want} nodes: the declared reference nodes alone, no skin of its own (FE_DECLARED_ONLY)"));
+    Some(want)
+}
+
 /// With `FE_DECLARED_FIRST=1` (off by default) the declared hard points alone (`declared_*`, a
 /// twin's reference node sites), seeded before every hardware site, which then share them: the
 /// sites first left 24 of the mid-size twin's 63 declared nodes to a hinge or mount at the
