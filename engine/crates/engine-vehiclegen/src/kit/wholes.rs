@@ -59,7 +59,20 @@ pub static WHOLES: &[Whole] = &[
     Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart },
     // any measured object from its fit file (local data; `{"fit": PATH}`)
     Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit },
+    // the mid-size sedan: its fit, lumps and parameters committed in one file, built from source
+    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize },
 ];
+
+/// The committed mid-size sedan (`data/kit_midsize.json`: parameters with the fit and lumps
+/// inline); `params` may override any of its parameters.
+fn midsize(params: &str) -> Result<Assembly, String> {
+    let mut p: serde_json::Value = serde_json::from_str(include_str!("../../data/kit_midsize.json")).map_err(|e| format!("kit_midsize.json: {e}"))?;
+    let over: serde_json::Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
+    for (k, v) in over.as_object().into_iter().flatten() {
+        p[k] = v.clone();
+    }
+    super::fitted::from_fit(&p.to_string())
+}
 
 pub fn whole(name: &str) -> Option<&'static Whole> {
     WHOLES.iter().find(|w| w.name == name)

@@ -388,10 +388,19 @@ pub fn member_joints(a: &mut Assembly, members: &[String], ends: bool) {
     }
 }
 
+/// A parameter that is a file's path (read as JSON) or the value itself (a committed design
+/// carries its fit and lumps inline, so it builds from source alone).
+fn inline_or_file(v: &Value) -> Result<Option<Value>, String> {
+    match v {
+        Value::String(path) => serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?).map(Some).map_err(|e| format!("{path}: {e}")),
+        Value::Object(_) => Ok(Some(v.clone())),
+        _ => Ok(None),
+    }
+}
+
 pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let p: Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
-    let path = p["fit"].as_str().ok_or("give the fit file: {\"fit\": \"PATH\"} (tools/vehicle-kit/fit.py writes it)")?;
-    let fit: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))?;
+    let fit = inline_or_file(&p["fit"])?.ok_or("give the fit file: {\"fit\": \"PATH\"} (tools/vehicle-kit/fit.py writes it), or the fit itself")?;
     let mut a = Assembly::new("kit_fit");
     let mut skipped = Vec::new();
     let mut open = Vec::new();
@@ -482,10 +491,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     p["member_joints"].as_bool().unwrap_or(true).then(|| member_joints(&mut a, &members, p["joint_ends"].as_bool().unwrap_or(false)));
     let sc = if p["sill_corners"].as_bool().unwrap_or(false) { super::sill_corners::add(&mut a) } else { 0 }; a.notes.extend((sc > 0).then(|| format!("{sc} sill corners at member joints")));
     n += if first { 0 } else { super::stations::add(&mut a, parts, p["across_stations"].as_bool().unwrap_or(false), &listed) }; a.notes.extend((n > 0).then(|| format!("stations along members: {n} hard points")));
-    let lumps: Option<Value> = match p["lumps"].as_str() {
-        Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),
-        None => None,
-    };
+    let lumps = inline_or_file(&p["lumps"])?;
     // (`closure_places`: closures hang at the lumps file's measured `closures`; a list names which)
     let cp = &p["closure_places"];
     let mut places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
