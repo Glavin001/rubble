@@ -4778,11 +4778,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   the 80 km/h offset's pitch inside, the 64's 2.0 against at least 2.5 (1.9); the struck
   wheel's suspension closes to 0.148 m (0.163), no energy created in any crash, parked 4.5 mm
   (2.0, bar 5). With the subframe fitted like the rails as well (`rptsf`): 53. The first twin
-  (`vdrlXts`, its summary unchanged, eight meshes): 57 of 67 (58), rows at the range's ends
-  trade (the 80 offset's crush 245 against at least 246, the 64 wall's deceleration 12.2 at the
-  least), the 80 pole's pitch 6.9 to 8.5 against at most 6.8 and the 32 pole's door 69 to 76 mm.
+  (`vdrlXts`, its summary unchanged, the same eight meshes): 57 of 67 (58), rows at the range's
+  ends trade (the 56 wall's crush 244 against at least 246, its deceleration 12.2 g at the
+  least), the 80 pole's pitch unchanged (6.9) and the 32 pole's door 69 to 76 mm. (A first run on
+  other meshes read the 80 pole's pitch 8.5: that row spreads 6.4-9.4 degrees between meshes of
+  one car, more than the stops move it.)
   Pictures of the second twin beside the reference (all six crashes): the struck corner crumples
   at the block at the same moments; the hood folds up at the corner where the reference's
-  buckles across its middle, as before the stops. Kept off: a physical rule (a tyre is met)
-  that helps one twin and costs the other its pole rows; the pole's wheels are next (what the
-  stops do when the side, not the front, reaches a tyre).
+  buckles across its middle, as before the stops. Adopted for both twins' builds (a tyre is a
+  solid the crushed structure meets; the first twin's losses are rows at the ends of the range);
+  the switch stays off for every other car.
