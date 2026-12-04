@@ -3771,3 +3771,9 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       0.5 m behind), the twin's runs nearly level (0.37-0.43 m). Next: why the twin's nose
       folds down, from the crush zone's node lines and diagonals side by side with the
       reference's (which way each bay's diagonal runs sets which way it folds).
+    - The nose bay's diagonals, side by side in the rail's plane: the twin has strong
+      diagonals (36.7 kN) from the low nose (0.35 m) rising back to the strut tower and
+      upper rail (0.70-0.79 m); the reference's nose-bay diagonals are 5-13 kN and run both
+      ways. Those 56 rising diagonals at 0.37 and 0.15 of their yield (same nodes): the lift
+      falls (wall 80 -3.0 -> -2.7 / -2.3, offset 64 -1.7 -> -1.3 / -0.9, wall 56 -3.4 ->
+      -2.9 / -2.2) but the twin still does not dive. A contributor, not the whole cause.
