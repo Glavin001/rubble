@@ -61,6 +61,36 @@ def skin_class(p, L):
     return None
 
 
+MIRROR_M = 0.02  # how far a sheet's box may lie from its mirror's, each face
+MIRROR_MASS = 0.25  # and how far apart their masses (share of the larger)
+
+
+def mirror_classes(got):
+    """FIT_MIRROR=1 (off by default): a side sheet and its mirror sheet take one catalog part.
+
+    A pair classed apart by their names (one side's sheet named for the rail it hangs under, the
+    other's for the rail it belongs to) put the same pressed sheet in different parts on the two
+    sides, and the fitted member that took it swept a wrong outline. Both take the part whose other
+    sheets lie nearest them (centroids, each side its own); `got` is [part, catalog, side] lists."""
+    sheets = [g for g in got if g[1] in GROUP_OF and g[2] in ("l", "r") and g[0].get("box_lo_m")]
+    near = lambda g, cat: min((math.dist(g[0]["centroid_m"], h[0]["centroid_m"]) for h in sheets
+                               if h is not g and h[1] == cat and h[2] == g[2]), default=math.inf)
+    for a in [g for g in sheets if g[2] == "l"]:
+        lo, hi = a[0]["box_lo_m"], a[0]["box_hi_m"]
+        for b in [g for g in sheets if g[2] == "r" and g[1] != a[1]]:
+            blo, bhi = b[0]["box_lo_m"], b[0]["box_hi_m"]
+            if abs(lo[0] + bhi[0]) > MIRROR_M or abs(hi[0] + blo[0]) > MIRROR_M:
+                continue
+            if any(abs(lo[k] - blo[k]) > MIRROR_M or abs(hi[k] - bhi[k]) > MIRROR_M for k in (1, 2)):
+                continue
+            if abs(a[0]["mass_kg"] - b[0]["mass_kg"]) > MIRROR_MASS * max(a[0]["mass_kg"], b[0]["mass_kg"]):
+                continue
+            cat = min((a[1], b[1]), key=lambda c: near(a, c) + near(b, c))
+            print(f"mirror: {a[0]['name']} ({a[1]}) and {b[0]['name']} ({b[1]}) -> {cat}", file=sys.stderr)
+            a[1] = b[1] = cat
+            break
+
+
 class Mesh:
     """nodes (stride 4) and triangles; `wires`: polylines to draw instead of the boundary (a fitted form's)"""
     def __init__(s, n, t, wires=None):
@@ -80,7 +110,9 @@ class Car:
         # a summary whose sheets are named by their catalog part (`drawn_summary.py`) says so
         ours = ours or bool(m.get("source", {}).get("named_by_catalog"))
         s.groups, s.other, s.cat_of = {}, [], {}
+        got = []
         for p in m["parts"]:
+            side = None
             if C.steel(p):
                 f = C.Feat(p, s.L)
                 cat, side = C.classify(f, ours), f.side.lower()
@@ -91,6 +123,10 @@ class Car:
                     lo, hi, c = p["box_lo_m"], p["box_hi_m"], p["centroid_m"]
                     hw = s.L["hw"]
                     side = "c" if (lo[0] < -0.12 * hw and hi[0] > 0.12 * hw) or abs(c[0]) < 0.08 * hw else "l" if c[0] > 0 else "r"
+            got.append([p, cat, side])
+        if os.environ.get("FIT_MIRROR") == "1" and not ours:
+            mirror_classes(got)
+        for p, cat, side in got:
             if cat in GROUP_OF and p["tri_count"]:
                 s.groups.setdefault(f"{cat}_{side}", []).append(p)
                 s.cat_of[f"{cat}_{side}"] = (cat, side)

@@ -2405,3 +2405,22 @@ part, `roofcmp.py` the roof's beams):
       the pole where the reference's side stays nearly flat: the next finding.
     - Every fitted panel's gauge by mass over area is worth the same check (a part drawn
       smaller than the references' carries their mass as thick steel).
+- The mid-size twin's thick and thin rear door beams (5.3 mm on one side, 0.8 mm on the
+  other, same mass) were the fitter's: `FORM` pins the part to one swept member, and its
+  seven sheets (an upper and a lower stamped bar, four end brackets, an upright window bar)
+  swept as one tube missed them by 108-147 mm p95, one side's outline 6 cm round, the other's
+  56 cm. `FIT_APART=door_rear_beam` fits each bar at its own gauge (14 pieces, all within
+  the bars, the two sides alike). The front rail of one side had the same cause: a sheet named
+  for the rail it hangs under, whose mirror on the other side is named for the upper rail it
+  belongs to, swept into the rail's tube (103 mm p95 against 17.5 on the other side).
+  `kit_geom.py FIT_MIRROR=1` (off by default) gives a side sheet and its mirror (boxes within
+  20 mm, masses within 25 %) one catalog part, the one whose other sheets lie nearest.
+  - Not adopted: with both corrected the twin scores 51-52 of 67 against 57-58. In the
+    walls the side crush comes inside (62 mm, it was 11), but the door openings double
+    (208-220 mm at 56 km/h, the references' most 143), peak deceleration falls 42 -> 36 g,
+    and the side view at 90 ms shows why: the front doors fold into a wedge, the A-pillar
+    and the door's upper frame going back, where the reference's and the current build's
+    stay square while the front crushes. The current build's door ring held on two wrong
+    fits (a 5.3 mm closed tube between the pillars, a heavier sprawling rail); the measured
+    parts show a cabin weaker than the reference's at the A-pillar and door frame. Next:
+    the A-pillar's and hinge pillar's load path in the frontal with the corrected fit.
