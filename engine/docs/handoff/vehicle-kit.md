@@ -4967,3 +4967,21 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   twin's seams sit further outside. Not adopted: the switch stays, a measurement. The doors'
   sensitivity to a node's place is real (the twin tracks its reference better without it), but
   the rule as a whole moves the references too.
+- The first twin's last fastening: a front cover bolt on the headlamp (2026-12-04). The fit's
+  seven measured cover places reached the summary as eight joins and the reduction's bumper
+  sites as six: the place beside the headlamp (its top edge) fell onto the cover 15 cm off,
+  within the reduction's 0.2 m bumper cluster of the fender's, and the two became one bolt
+  (its mirror landed 7 cm off and stayed apart). In the measured car the lamp rides in the
+  cover's group and that bolt is the lamp's. `cover_lamp_places` (fit parameter, off by
+  default; the summary byte for byte without it) lets a cover's measured place land on a
+  fitted lamp bonded to that cover. Adopted for the first twin (`vdrlXsl`, the steering on its
+  measured places as before): 69 of 73 rows inside the references' range (64 before),
+  fastenings 75, both offsets' seam openings, the 64 offset's and 80 wall's rebound and the 80
+  wall's side crush come inside, none leaves; distance to the references 0.089 (0.153; 0.173
+  and 0.199 without the noise allowance), every crash passing the twin bar. The recipe's skin
+  fit now takes 8 body skin nodes, not 4, so its layouts are x8 and x10: the adopted car on the
+  same layouts (`vdrlXst8`) scores 65 and 0.156, so the gain is the bolt's. Outline sheets of
+  the two twins (offsets 64 and 80, local) match by eye except the cover held at the struck
+  corner. Still out: the 64 offset's crush (205 mm against at least 246), the 32 km/h pole's
+  crush (1.3 against 1.7) and door (61 against 56; the declared-first layouts 75-83), and the
+  80 km/h pole's peak deceleration (24.6 g against 25.2).

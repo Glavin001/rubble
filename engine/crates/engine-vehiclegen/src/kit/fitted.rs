@@ -492,7 +492,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     if p["side_hinges"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_side"] = true.into(); } // (`side_hinges`, off: a hood or lid hinges at its sides)
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
     if let Some(lumps) = &lumps {
-        super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)))?;
+        super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)), p["cover_lamp_places"].as_bool().unwrap_or(false))?;
     }
     super::cover_lip::add_if(&mut a, &p, &cats); // (`cover_lip`, off: the covers' lower lips in the skin)
     Ok(a)

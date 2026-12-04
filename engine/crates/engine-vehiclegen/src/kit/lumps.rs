@@ -24,10 +24,10 @@ const MOUNT_GAUGE: f64 = 3.0e-3;
 /// `covers` (fit parameter `cover_places`, off; `cover_reach`, 0.2 m: the reduction's bumper
 /// cluster radius, spanning the lamps the measured car holds there), each bumper cover is
 /// also bolted where the measured car's is ([`bolt_covers`]).
-pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64>) -> Result<(), String> {
+pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64>, cover_lamps: bool) -> Result<(), String> {
     cover_parts(a, lumps)?;
     if let Some(r) = covers {
-        bolt_covers(a, lumps, r)?;
+        bolt_covers(a, lumps, r, cover_lamps)?;
     }
     // (a lump is mounted on metal: the body or a bolted frame, at the mounts nearest them.
     // Not on another block: the reduction makes blocks fastened together one rigid group)
@@ -179,11 +179,16 @@ fn bracket(a: &mut Assembly, block: &str, k: usize, m: DVec3, via: &Value, neare
 /// `covers`: per cover piece, its group's join points to the body clustered as the reduction
 /// clusters a bumper's): at each, the cover's point nearest it, to the nearest body piece (an
 /// error when none is within `reach`, a bracket's length). The covers' own touching bolts stay.
-pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64) -> Result<(), String> {
+pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64, lamps: bool) -> Result<(), String> {
     let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
     for (name, places) in lumps["covers"].as_object().into_iter().flatten() {
-        // the cover and the parts it holds ([`cover_parts`]: a lamp is bolted where it is)
-        let mine: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].name == *name || a.pieces[*i].name.starts_with(&format!("{name}_part_"))).collect();
+        // the cover and the parts it holds ([`cover_parts`]: a lamp is bolted where it is);
+        // with `lamps` (fit parameter `cover_lamp_places`, off) also a fitted lamp bonded to the
+        // cover, which the measured car's cover group holds: a place on the lamp is taken there,
+        // not on the cover 15 cm off (the mid-size twin's headlamp bolt fell onto the cover beside
+        // the fender's and the reduction counted the two as one)
+        let bonded = |n: &str| lamps && n.contains("lamp") && a.fastens.iter().any(|f| (f.a == n && f.b == *name) || (f.b == n && f.a == *name));
+        let mine: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].name == *name || a.pieces[*i].name.starts_with(&format!("{name}_part_")) || bonded(&a.pieces[*i].name)).collect();
         if mine.is_empty() {
             return Err(format!("cover places for {name}: no such piece"));
         }
