@@ -4331,3 +4331,25 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       offset's roof (120 against at most 79) move out. Both twins lose a row each way: not
       adopted; the switch stays off. What it showed stands: the second twin's pole door is its
       seals' direction, not its floor.
+
+### The second twin beside its node-beam reference, by eye (2026-12-04)
+
+Collision surfaces at each crash's moments, twin (`rppm`) beside the reference, from
+`crash_outlines` (local runs `out/kit/diag/outl6`, tiled by the local `outl_sheets.sh`; pictures
+stay local). What differs, before any number:
+
+- The twin's front collision surface has no fenders: the reference's front wheel arches and
+  fenders (its own part group) are a closed surface from bumper to A-pillar, the twin's front
+  is hood, bumper and an open frame. In the 56 km/h wall the reference's fender crumples
+  visibly; the twin's front shortens with nothing between hood and sill to fold.
+- The twin's cabin skin is open (door openings show through; only part of each door is
+  surface), the reference's is closed. Seams and doors read against different surfaces.
+- The 64 km/h offset: the twin's bumper hangs off below the struck corner by the peak, and
+  the car rebounds out of the camera's frame by rest; the reference's bumper stays with its
+  front and its car stays in frame.
+- The 32 km/h pole: both are struck at the same station (from above); the scenario's
+  three-quarter camera frames the two cars differently (their positions differ), so that
+  view compares shapes, not positions.
+
+Next, from these: the twin's front surface (fender and wheel arch) and closed cabin skin
+belong in the kit's parts, judged against these sheets again.
