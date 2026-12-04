@@ -42,6 +42,11 @@ ROWS = [("decel g", "car.decel_peak_g", 1, 2.0), ("crush mm", "car.crush_peak", 
         ("door R mm", "car.gauge.door_right.change_peak", 1000, 10.0), ("roof mm", "car.gauge.roof_height.change_peak", 1000, 10.0),
         ("cabin width mm", "car.gauge.cabin_width.change_peak", 1000, 10.0), ("side crush mm", "car.side_crush_left_peak", 1000, 10.0),
         ("fastenings opened", "car.fastenings_opened", 1, 1.0), ("seam open p90 mm", "car.seam.open_p90", 1000, 10.0)]
+# TWIN_SCORE_SKIP=label,label (off): rows left out of every verdict, said in the output. For a
+# row that does not measure the reference's place on this twin (twin_gauges.py printed an end
+# far from the reference's point): comparing it there compares two different places.
+SKIP = [x for x in os.environ.get("TWIN_SCORE_SKIP", "").split(",") if x]
+ROWS = [r for r in ROWS if r[0] not in SKIP]
 ENERGY = ("all.energy_gain_frac", 0.001)
 
 
@@ -57,6 +62,8 @@ def median(v):
 
 
 def main():
+    if SKIP:
+        print(f"rows left out (TWIN_SCORE_SKIP): {', '.join(SKIP)}")
     if len(sys.argv) < 4:
         sys.exit(__doc__)
     twins, ref, others = sys.argv[1].split(","), sys.argv[2], sys.argv[3:]

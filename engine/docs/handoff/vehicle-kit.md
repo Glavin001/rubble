@@ -2893,3 +2893,30 @@ part, `roofcmp.py` the roof's beams):
     0.26 m apart at z -1.31 and -1.57, mostly not along the car), where the reference's has a
     node on the rail at -1.49 between them. Both pole failures (the door's belt and this roof
     band) are the reduction's beams from matching steel, rung 2's finding.
+  - Lamps as fitted parts (`LAMPS=1` in `kit_geom.py`, off): the head and tail lamps fitted like
+    any skin part (head p95 8 mm, tail 21 mm); a cover's carried box that holds a fitted lamp is
+    left out and the lamp takes its bond to the cover (the measured car joins its lamps to the
+    cover). Bolted only where it touched the body, a lamp rode on body nodes far from it and the
+    collision skin had a gap up to 1 m round it (outer surface to skin p99 0.97 m -> 0.26 m with
+    the bond). On `vdr` (`vdrl2`): distance 0.196 against 0.177 without the roof row, and it fails
+    the bar on the 80 offset (0.366 against the nearest other car's 0.306): the crash rows move
+    by the nodes the lamps reshuffle, not by the lamps' 4 kg. Not adopted; the drawn front and
+    the skin are better with it.
+  - The roof row is not comparable on a build that loses the floor node under the reference's
+    roof gauge: with `TWIN_GAUGE_FIT` its end became a centroid of nodes 0.2-0.45 m apart (one
+    under the floor) and read 45-235 mm of roof drop where the cabin held. `TWIN_GAUGE_REACH`
+    (off) bounds the centroid; a row whose end is still far is left out by `TWIN_SCORE_SKIP`
+    (off), said in the output. `FE_DECLARED_FIRST=1` in the scored route keeps that node but
+    worsens the crashes (`vdr` 0.166 -> 0.230, the 32 pole's door 81 -> 127 mm).
+  - The reference's door nodes declared on the twin's doors (`fit_points.py --closures`, on the
+    lamp build): 0.272, 47 of 60, the 32 pole's door 82 mm, the 80 pole's pitch 10.7. Third try,
+    rejected again.
+  - The collision skin against the reference's at rest (the viewer's panels; its sheets are
+    within a few mm, `shape.py`): by region median 5-25 mm, 95th percentile 43-139 mm (rear low
+    worst). The twin's closures get fewer skin triangles (front bumper 15 against 25, doors 12-13
+    against 18-20): a door has 12 skin nodes (the flat, beltless door layout again) and its window
+    frame's top has none; three upper bumper nodes are left out of the skin because a body
+    surface lies 7 mm nearer than their own (`FE_SKIN_DEBUG`: `not skin`, `lost`).
+  - What blocks the next step is the reduction's sensitivity: a 4 kg lamp or a declared node
+    moves crash rows by more than the changes being judged. The plan's step 3 (hard points as
+    seeds, the 1 % gauge test) comes before more part changes.
