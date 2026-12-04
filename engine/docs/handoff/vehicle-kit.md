@@ -1911,3 +1911,22 @@ part, `roofcmp.py` the roof's beams):
   while the twin's hub is held to the body by stiff links and the raycast wheel owns all the
   travel, so a gauge from hub to body reads the reference's travel and nothing in the twin.
   Next: each raycast wheel's compression over time beside the reference's arm travel.
+- The missing dive was the fit, not the suspension (2026-12-03). `CRASH_WHEEL_TRACE=1` showed
+  both cars on raycast springs of the same rate. The reference's front springs compress 13 cm
+  as it dives; the twin's first extend 3.5 cm (nose up). At the wall the reference meets the
+  barrier with 19-25 nodes from 0.21 to 0.70 m up, the twin with 10-17 from 0.35 m. The
+  twin's bumper beam was 0.14 m along the car and 0.045 m tall where the references' stand
+  0.12-0.16 m tall. The sections table cuts a cross member across x, so its w is the vertical
+  size, and its description said w ran along the car. `frame_fit.py` followed the description
+  and turned every member across the car a quarter: both bumper beams, the radiator support,
+  the headers, the cowl and the floor and rear cross members. Fixed in the tool and the table's
+  text. Mass is unchanged.
+  - With the sections right and every part's gauge at the middle of the references' range (no
+    part chosen by hand), the twin dives in every frontal crash inside the references' range:
+    4.2 degrees at the 56 wall (its reference 5.6), 4.4 in the 64 offset, 7.0 at the 80 wall,
+    5.9 in the 80 offset (before: -0.8, 2.4, -1.1, 1.7). The wall crush is 0.75 m (was 0.64).
+  - It scores 47-49 of 67 against the old build's 58: the roof hardly moves (2-5 mm against
+    the references' 9-200), the pole's doors open 159 and 91 mm (21-55, 14-69), and the cabin
+    widens 167 mm at the 80 wall (to 111).
+  - The old build's gauges were found by a search on the turned sections, and on the corrected
+    ones they score 43-47. A grid over the roof carriers and the side ring follows.
