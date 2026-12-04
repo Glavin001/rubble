@@ -3721,3 +3721,29 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   the axial force weakens the cabin elsewhere. Not adopted; both switches removed (an off
   switch that cannot become the default is not kept). Fable's four rules are now tried or set
   aside; the pole's door opening stays the second twin's open finding.
+- The second twin pitches the wrong way in its frontal crashes (2026-12-04). Pitch peak is the
+  signed sample of largest size (+ nose down), so the trace was read instead
+  (`CRASH_PITCH_TRACE=1`): in the 80 km/h wall and the 64 offset the compact reference dives
+  4-6 degrees during the hit (front suspension compresses 0.23 -> 0.12 m, the rear lifts off);
+  the twin lifts its nose 1.7-3 degrees and its rear corners sink 13-15 cm into the tyres (hub
+  and body together), in every build tried. The first twin dives inside the range in every
+  frontal, so the kit's back end is not wrong in general.
+  - Same in both cars: centre of mass height (0.433 / 0.445 m frame), axle split (rear share
+    0.527 / 0.522), suspension rates and lengths, nose height profile at rest (0.20-0.65 m).
+  - Static crush line (each cut's axial yield sum, weighted by height): the converted cars
+    and the compact reference run 40-200 mm below the centre of mass at every cut behind the
+    bumper; the twin -57 to +34 mm. Its upper rails are outside the part table (16.2 kg a pair
+    at 2.35 mm against 3.3-6.0 kg at 1.14-1.50).
+  - Ruled out, each a measurement on the same reduced car (nodes unchanged): the front's
+    beams above 0.6 m at 0.37 and 0.6 of their yield (lift -2.5 to -2.7, from -3.0); the
+    powertrain block's links to body nodes above 0.6 m at 0.2 and 0.02 (lift -3.9); ground
+    contact (four 0.3 kg bumper-beam nodes only). The plastic work does not reach behind the
+    cabin (1.5 kJ of 230 behind the rear seat).
+  - Capping the upper rails to the part table's most moves 16 body nodes over 3 cm (42 with
+    the radiator support as well): the pitch then reads -0.6 to -6.6 across two near-identical
+    builds, the placement noise, so a part change cannot be judged by pitch until the node
+    placement is local.
+  - The reference's engine differs in how it is held: two-way links only at its mounts (0.47 m,
+    90 kN) and the transmission; its firewall and frame are reached through compression-only
+    support beams that engage on contact. The twin's rigid block has stiff two-way links to
+    body nodes from the cowl top (0.86 m) to the floor 1.2 m behind it.
