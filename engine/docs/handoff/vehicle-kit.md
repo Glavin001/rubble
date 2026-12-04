@@ -5030,3 +5030,37 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     mid-wheelbase (1.55 against 0.44). The rig pushes the body nodes ahead of the axle, a
     different set in each car, so this names where the stacks differ, not yet what to change; the
     next is the same rig with the plate on the nodes the crash's wall touches at the stop.
+- The second twin's front stack at a fixed depth, and the nodes' budget (2026-12-04).
+  `kit_stiffness` now pushes the body nodes within `KIT_AXIAL_DEPTH=M` of the nose (the same
+  depth on every car, what a wall reaches at that crush), and prints the plate nodes' mass,
+  their Σk/m (median, largest) and the springs' ω·h. The reference's front is about twice as
+  stiff at every depth from 0.15 to 0.8 m (0.8 m: 23.6 kN/mm against 12.4), with the same mass
+  ahead of that depth (94 against 101 kg): its front nodes run at a median Σk/m of 1.25e7 s⁻²
+  (largest 1.63e7), the twin's at 6.3e6 under the fit's budget of 8.5e6. Over its whole body
+  the reference's median is 8.8e6, the twin's 5.5e6 (beams share a node's budget, so most
+  nodes stay under it). The reference's springs run at ω·h 1.80, inside the step's bound.
+  - Two switches, off: `FE_NODE_BUDGET=B` (every node's budget) and `FE_NODE_BUDGET_FRONT=B`
+    (the body nodes ahead of the front axle only; `Car::node_budget_at`, empty by default,
+    so every other car fits as before). Measured on the twin's summary with today's layouts
+    (x8, x10) against the same with the default budget (the earlier x0/x2 layouts are not
+    comparable: the default on x8/x10 is already 58 strict, 64 with noise):
+
+    | budget | distance | strict / with noise | torsion | bending | racking | lint ω·h |
+    |---|---|---|---|---|---|---|
+    | default 8.5e6 | 0.547 | 58 / 64 | +5 % | -10 % | +75 % | 1.54 |
+    | 1.1e7 everywhere | 0.457 | 63 / 66 | | | | 1.75 |
+    | 1.25e7 everywhere | 0.413 | 62 / 64 | +51 % | +32 % | +157 % | 1.86 |
+    | 1.25e7 ahead of the axle | 0.533 | 64 / 65 | +6 % | -9 % | | 1.54 |
+
+    (static rows against the reference.) Everywhere at 1.25e7 the twin is nearer its reference
+    than the nearest other car overall (0.413 against 0.436), closer in five crashes of six,
+    with no new fold or tear in the outline sheets; but its static torsion, bending and racking,
+    which matched at the default, overshoot by a third to two and a half times, and its
+    rebound at the 56 wall moves 31.4 to 29.8 % only. The crash rows came nearer because a
+    stiffer body covers a difference that lies elsewhere, not because the fit is truer: not
+    adopted. The front alone (faithful to the statics) moves the stack 10.1 to 9.9 kN/mm: a
+    beam takes the lesser of its two ends' shares, and the stack's beams reach behind the axle.
+  - So the twin's front is soft because its front nodes sit at half the reference's Σk/m with
+    the same mass, and a budget cannot fix it without stiffening the rest. Open: whether the
+    reference's front frame nodes carry fewer beams each (less sharing) or heavier nodes on
+    the rails (the same mass on fewer load-path nodes), measured per node along the rails.

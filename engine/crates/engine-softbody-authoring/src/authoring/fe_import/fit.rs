@@ -226,6 +226,7 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
     r.car.stops_in_bound = false;
     r.car.row_cap_contact_only = false;
     r.car.node_budget = node_budget();
+    r.car.node_budget_at = front_budget(cc);
     r.car.omega_limit = Some(build::OMEGA_H);
     (r, hub_extra)
 }
@@ -235,6 +236,26 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
 /// bound (ω·h ≤ `build::OMEGA_H`) still softens whatever the budget lets past it.
 pub fn node_budget() -> f32 {
     build::env_f("FE_NODE_BUDGET", build::NODE_BUDGET).max(1.0)
+}
+
+/// `FE_NODE_BUDGET_FRONT=B` (off by default): the body's nodes ahead of the front axle take the
+/// budget B (s⁻²), the rest `node_budget()`. A twin's reference can run its front frame at a
+/// higher Σk/m than the rest of its body (`kit_stiffness` prints a plate's median); this fits
+/// the twin's front to it without stiffening its cabin. The step's bound still applies.
+fn front_budget(cc: &CoarseCar) -> Vec<f32> {
+    let Some(b) = std::env::var("FE_NODE_BUDGET_FRONT").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0) else {
+        return Vec::new();
+    };
+    let Some(axle) = cc.wheels.iter().map(|w| w.center[2]).reduce(f64::max) else {
+        return Vec::new();
+    };
+    let mut out = vec![0.0; cc.nodes.len()];
+    for (i, n) in cc.nodes.iter().enumerate() {
+        if n.pos[2] > axle && n.part == "body" {
+            out[i] = b;
+        }
+    }
+    out
 }
 
 /// Fit a (validated) coarse car: see the module docs.

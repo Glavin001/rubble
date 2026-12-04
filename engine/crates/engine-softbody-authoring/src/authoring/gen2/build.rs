@@ -540,6 +540,8 @@ pub struct Car {
     /// Per node stiffness budget Σk/m (s⁻²) for the defined beams whose
     /// spring is left to it (0: [`NODE_BUDGET`]).
     pub node_budget: f32,
+    /// Each node's own budget (s⁻²) where given, else `node_budget` (empty: none).
+    pub node_budget_at: Vec<f32>,
     /// The crash character's yield-strain multiples for the panels and the
     /// bumper covers (`engine_vehiclegen::physics::CrashFeel`; None: 1).
     pub panel_yield: Option<(f32, f32)>,
@@ -1120,12 +1122,9 @@ impl Car {
         }
         // A defined beam with no spring of its own takes its nodes' budget:
         // Σk/m shared by the bilateral beams at its lighter-loaded end.
-        let budget = if self.node_budget > 0.0 {
-            self.node_budget
-        } else {
-            NODE_BUDGET
-        };
-        let fixed = &self.fixed;
+        let budget = if self.node_budget > 0.0 { self.node_budget } else { NODE_BUDGET };
+        let (fixed, at) = (&self.fixed, &self.node_budget_at);
+        let bud = |i: usize| at.get(i).copied().filter(|v| *v > 0.0).unwrap_or(budget);
         let ends = |i: usize| {
             adj[i]
                 .iter()
@@ -1146,7 +1145,7 @@ impl Car {
                 if let Some(f) = fixed.get(&j) {
                     return f
                         .k
-                        .unwrap_or_else(|| budget * (m[b.a] / ends(b.a)).min(m[b.b] / ends(b.b)));
+                        .unwrap_or_else(|| (bud(b.a) * (m[b.a] / ends(b.a))).min(bud(b.b) * (m[b.b] / ends(b.b))));
                 }
                 let sp = b.role.spec(b.part);
                 let k = mult
@@ -1161,7 +1160,7 @@ impl Car {
                 // stripped those ties until the node rang at 6-20 Hz and
                 // never settled.
                 if self.node_budget > 0.0 && matches!(b.role, Role::EdgeTie) {
-                    k.min(budget * (m[b.a] / ends(b.a)).min(m[b.b] / ends(b.b)))
+                    k.min((bud(b.a) * (m[b.a] / ends(b.a))).min(bud(b.b) * (m[b.b] / ends(b.b))))
                 } else {
                     k
                 }
