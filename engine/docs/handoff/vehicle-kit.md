@@ -2666,3 +2666,30 @@ part, `roofcmp.py` the roof's beams):
     panel; `strength::member_between`) printed for both cars (no tool prints it yet), to name the
     chords that read a closed cell in the twin. A closed Abramowicz-Jones tube and an open strip
     of Winter's width differ by up to 3x for the same steel.
+- **The twin is judged at rest first (2026-12-04).** One change at a time scored by six crashes
+  traded rows against each other for weeks: the twin was not its reference's node-beam car at
+  rest (nodes a median 109 mm apart, 71 of 132 reference body nodes with no twin node within
+  10 cm), so each chord crossed different steel and every crash row was an accident of
+  placement. The ladder now, cheapest first, each rung in seconds on the two `coarse.json`:
+  1. nodes (`tools/vehicle-kit/twin_nodes.py`): every reference node has a twin node near it;
+  2. beams (`twin_graph.py`): the reference's beams between matched nodes, yield per beam;
+  3. strength by plane (`twin_graph.py`): yield x |cos| summed across planes along and across;
+  then mass, body stiffness, and only then the crashes as a confirmation. One picture of
+  rungs 1-3: `twin_overlay.py` (reference grey, twin coloured by yield ratio; local SVG).
+  - The twin's layout is its reference's: `fit_points.py` declares every reference body node
+    on the fitted part nearest it (measured data in the local fit), and the reduction seeds
+    them before its hardware sites with `FE_DECLARED_FIRST=1` (off by default; sites first,
+    24 of 63 declared points lost their node to a hinge or mount at the kit's own place).
+    Nodes a median 8 mm apart, 113 of 132 within 5 cm; 93 % of the reference's beams present
+    (yield median x1.03, 175 of 528 within 20 %); 11 of 30 strength planes outside 0.8-1.25
+    (19 before). Crashes on it, as a direction only: distance 0.276 (doors open too far);
+    rung 3 has not passed, so no crash row is chased.
+  - Rung 3's worst planes, named: behind the rear axle (z -2.6 to -3.4, 1.3-2.4x) the twin's
+    rear rail piece is an open channel read as strips (205 kN at z -2.92) where the reference's
+    piece there is a closed cell (46 kN): the twin's rail sits about 7 cm higher and does not
+    meet the floor that closes it. Ahead of the front axle (z +0.2, 1.9x) the same: the rail
+    open, strips. Both are fit-shape findings for the part fitter, not strength rules.
+  - Not the cause there: a member's wall averaged over at most three runs (`wall_runs_most`,
+    a fit parameter, default 3; past three an exact split) moved no plane at the rear.
+  - The reference's front-upper nodes (fender apron, upper rail) have no kit steel within
+    10 cm: missing parts, also for the fitter.
