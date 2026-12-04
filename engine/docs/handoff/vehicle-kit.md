@@ -2920,3 +2920,12 @@ part, `roofcmp.py` the roof's beams):
   - What blocks the next step is the reduction's sensitivity: a 4 kg lamp or a declared node
     moves crash rows by more than the changes being judged. The plan's step 3 (hard points as
     seeds, the 1 % gauge test) comes before more part changes.
+  - Two node layouts in the noise floor (`floors.sh` `FLOOR_LAYOUTS=1`, off: each mesh also with
+    the declared nodes placed first, `x<N>d`). On the same steel the two layouts differ by 30 body
+    nodes and the 32 pole's door reads 80-98 mm on one and 142-150 on the other; the skin counts
+    alone (x0-x6) spread it 10 mm. Judged on both layouts (eight meshes, the roof row left out):
+    `vdr` 0.141 (0.219 without the allowance), the lamp build `vdrl2` 0.121 (0.217), its 32 pole
+    crash 0.062 against 0.265. The lamps are adopted for the twin (`vdrl2` the best build); the
+    single-layout scores above (0.166, 0.196) were one layout's luck. Still out on every mesh: the
+    32 pole's door (80-150 mm; range 21-56) and the fastening count (71; 75-110); the 80 pole's
+    pitch spreads 7.7-10.0 on `vdrl2` (range to 6.8).
