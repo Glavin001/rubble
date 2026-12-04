@@ -4925,3 +4925,17 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     places moved and the plain layouts' pole door doubled while the other layouts' stayed at
     78-85: that door depends on the node layout under the lumps, a finding to measure before
     another lump change.
+  - Measured (the node-use table of `reduce_report.json`, body group): the first twin's body
+    has 132 structure nodes, spent in order on hinges, latches, bumper bolts, lump mounts, then
+    the declared reference nodes. The subframe's eight places take 28 mount units against the
+    steering-only car's 24, so the last declared node to fit, `declared_sill_l_1` (the sill at
+    the pole's station, where the rear seat cross member meets it), falls past the count on
+    the plain layouts; the struck floor then takes 9.4 kJ instead of 14.8 and the door 11.5
+    instead of 6.7. The declared-first layouts seed the declared nodes before the mounts, keep
+    it, and their pole door does not move (83 / 78 mm in both). A hard point for that joint
+    (the seat cross members' joints with the sill, six points, as a fit parameter) changed
+    nothing: kit hard points are seeded after the declared nodes and fell past the count too,
+    the car byte for byte the same. Removed. So the plain layouts' pole door is how many
+    declared nodes the mounts leave, not the steel: a lump change is judged on the
+    declared-first layouts, and the plain ones' spread is the layouts' noise until the count
+    holds every declared node (`FE_DECLARED_HOLD` grows it, which adds nodes: not taken).
