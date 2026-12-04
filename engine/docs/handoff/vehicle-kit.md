@@ -2131,3 +2131,16 @@ part, `roofcmp.py` the roof's beams):
     against 21.4, the 56 wall's side crush 15.8 against 19.6). Adopted: the floor's steel now
     has its nodes where the measured car's does. Pictures: alike to the eye at this scale; the
     front cover's two flaps remain the plainest difference in every crash.
+- The front cover's "two flaps" are there at rest, before any crash: both cars' covers have
+  20 nodes, but the measured car's include its lower front edge (0.27 m up, 0.51 m either side)
+  and the twin's do not; it has a node at each lower side instead, far back (0.20 m up, 0.57
+  m ahead of the axle), and the triangles between make a notch across the cover's front. So it
+  is where the reduction puts the cover's nodes on the twin's fitted cover, not how the cover
+  is fastened or crushes. Next: the fitted cover's lower edge against the measured cover's,
+  station by station, then its skin nodes.
+- Fastenings, 70 (75-110), counted by kind against the measured car: engine mounts 7 (5),
+  front cover places 5 (7), front subframe mounts 4 (5), steering 2 (4), battery none (2).
+  The steering is the reduction's own asymmetry: a rack with no join to the body gets the four
+  corners of its box as mounts unclustered, while the twin's rack, bolted at the same four
+  corners, has its joins clustered within 0.15 m, and the corners 0.13 m apart along the car
+  become two. The kit holds every block, so it is not matched by leaving the rack loose.
