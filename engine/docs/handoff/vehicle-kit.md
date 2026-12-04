@@ -5001,3 +5001,11 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     bolt just adopted) peaks at 104 J and holds, every other cover bolt within a factor of two of
     the reference's. The twin's lamp moves with the body where the reference's is pulled off it:
     the next measurement is the lamp's own travel against the radiator support in both cars.
+  - Why it tears (`crash_outlines --positions`, each bolt beam's length against rest): the
+    reference's lamp group ties the cover's top front (z 0.66) to a body node 36 cm behind it
+    (z 0.30), across the crush zone; the block drives the front back along that tie, 91 mm by 20
+    ms and 324 mm by 40 ms, and the group breaks. The twin's group ties only outboard cover nodes
+    to the body nodes beside them (no beam of it changes by more than 50 mm). Which nodes a bolt
+    site's beams join is the reduction's choice near the site, and a tie spanning the crush zone
+    is the reference's own; the row is left there (the struck structure shortens as the
+    reference's). Closed as a finding, not a change.
