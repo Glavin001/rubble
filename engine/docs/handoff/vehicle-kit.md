@@ -1791,3 +1791,8 @@ part, `roofcmp.py` the roof's beams):
   18 outer skin parts pass the shape check (the front bumper cover, which wraps the corners,
   is left at 37 mm). A reference summary must carry its real tyre: one with the rim's radius
   stood 0.1 m low on the ground and failed every part.
+- The skin's grid resolution moves the physics: the whole skin refitted on 12.5 mm cells changed
+  the reduction's nodes, and the twin lost five rows and gained two. The look at rest is therefore
+  judged on the drawn grid (`FIT_DRAW_CELL`, which the kit draws from and the physics never reads):
+  `shape.py --fit FIT --drawn` scores each panel's drawn grid. Drawn grids at 12.5 mm grafted onto
+  an unchanged fit: 13 of 18 outer skin parts pass, the physics unchanged.

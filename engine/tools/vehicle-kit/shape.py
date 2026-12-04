@@ -2,7 +2,7 @@
 """The shape check: a car's parts against the reference car's, by distance between their surfaces.
 
     python3 -I tools/vehicle-kit/shape.py SUBJECT_SUMMARY_DIR REFERENCE_SUMMARY_DIR [--out DIR] [--group NAME]
-    python3 -I tools/vehicle-kit/shape.py --fit FIT.json REFERENCE_SUMMARY_DIR [--out DIR] [--group NAME]
+    python3 -I tools/vehicle-kit/shape.py --fit FIT.json [--drawn] REFERENCE_SUMMARY_DIR [--out DIR] [--group NAME]
 
 Both cars' sheets are classified to catalog parts (`part_classify.py`, plus bumper covers and
 glass, `kit_geom.skin_class`) and the subject is put on the reference's ground and front axle
@@ -17,6 +17,9 @@ A part passes when both directions are inside the bars (`kit_geom.BAR_P95_MM`,
 the part is compared with all its sides together. A part only one car has fails. Rows are
 sorted worst first; the last lines count the parts passing and the sheets without a
 counterpart. Distances beyond a metre read as a metre.
+
+--drawn (with --fit): each panel's drawn grid (`draw_grid`, `fit.py` FIT_DRAW_CELL) where it has one, the
+surface the kit draws, in place of the physics grid.
 
 --fit: the subject is a fit file's forms (`fit.py`), triangulated the obvious way
 (`kit_geom.form_mesh`), so the fitter is scored against its own reference.
@@ -56,15 +59,27 @@ class Body:
         return b
 
     @staticmethod
-    def of_fit(path):
+    def of_fit(path, drawn=False):
         b = Body()
         for f in json.load(open(path))["parts"].values():
             k = f"{f['catalog']}_{f['side']}"
-            m = G.form_mesh(f)
+            m = G.form_mesh(drawn_form(f) if drawn else f)
             b.parts.setdefault(k, []).append((m, [(0, len(m.t) // 3)]))
             b.cat_of[k] = (f["catalog"], f["side"])
             b.sheets[k] = b.sheets.get(k, 0) + 1
         return b
+
+
+def drawn_form(f):
+    """a fit form with each panel's drawn grid (`draw_grid`, `fit.py` FIT_DRAW_CELL) in place of its physics grid"""
+    def one(pn):
+        g = pn.get("draw_grid")
+        return dict(pn, grid=g, nu=len(g), nv=len(g[0])) if g else pn
+    if f["form"] == "panel":
+        return dict(f, panel=one(f["panel"]))
+    if f["form"] == "panels":
+        return dict(f, panels=dict(f["panels"], panels=[one(p) for p in f["panels"]["panels"]]))
+    return f
 
 
 class Side:
@@ -263,6 +278,8 @@ def main():
     t0 = time.time()
     a = sys.argv[1:]
     opt = {}
+    drawn = "--drawn" in a
+    a = [x for x in a if x != "--drawn"]
     for flag in ("--out", "--group", "--fit"):
         if flag in a:
             i = a.index(flag)
@@ -272,7 +289,7 @@ def main():
         sys.exit(__doc__)
     ref_car = G.Car(a[-1])
     if "--fit" in opt:
-        subject, title = Body.of_fit(opt["--fit"]), f"fit {opt['--fit']} against its reference"
+        subject, title = Body.of_fit(opt["--fit"], drawn), f"fit {opt['--fit']}{' (drawn grids)' if drawn else ''} against its reference"
     else:
         car = G.Car(a[0], ours=not any(p.get("file") for p in json.load(open(os.path.join(a[0], "model.json")))["parts"][:5]))
         dy, dz = G.align(car, ref_car)
