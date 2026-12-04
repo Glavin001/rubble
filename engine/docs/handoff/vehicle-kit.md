@@ -4435,3 +4435,10 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     that holds the opening in the frontals.
   - Measured next: the door inner at the middle of its range with the intrusion beam at the
     most (the pole's load is the beam's, across the car) or at the middle.
+  - Measured (`rpdA`: door inner at 0.5, 13.0 kg a side against 23.7, intrusion beam at the
+    most, 4.1 kg; `rpdB`: both at 0.5): 50 of 67 each, as `rppm`. The frontal door rows rise
+    4-9 mm (80 wall 34-43 against at least 65), the pole door 107-110 (103). Halving the inner
+    sheet does not free the opening, so the door's gauge is not what holds it: what is left is
+    how the door bears on the pillars (its seals are push-only stops of unlimited strength, the
+    reference's door-to-body beams yield) and the floor members under the seats that buckle in
+    the reference. Not adopted.
