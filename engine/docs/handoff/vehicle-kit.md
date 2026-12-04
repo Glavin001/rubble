@@ -3678,3 +3678,9 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   twin's 375-446). Next: the door's bending resistance in plan, twin against reference (the
   beams crossing a cut through the door at the pole, their yield and lever arm about the door's
   middle plane), before any change.
+- Confirmed on today's working build (`CRASH_BEAM_WORK`, 32 pole): equal plastic work in total
+  (29.2 kJ against 27.2), but the twin's struck door band does 8.5 kJ of it against 2.5, and the
+  twin puts 13 kJ into the 0.25 m stations at the pole (low and mid height) where the reference
+  spreads its low side's work from 1.0 to 2.5 m behind the front and does more across the car's
+  middle (6.5 kJ against 4.5). The door that bends into a V is the same local collapse the sill
+  measurements found.
