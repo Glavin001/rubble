@@ -1876,3 +1876,18 @@ part, `roofcmp.py` the roof's beams):
   that carry load from the front structure and the door ring into the A-pillar and roof rail
   (where the upper rail, cowl and hinge pillar meet the A-pillar, and the door's ties above the
   belt), twin against a converted car.
+- Through a cut across the car at the A-pillar's foot, the twin's structure below 0.6 m can carry
+  two to four times the converted cars' force along the car (814-1582 kN against 265-748); the
+  band from 0.6 to 0.9 m and the A-pillar above it carry about the same in all. The front rail
+  makes most of it, and the earlier one-part sweep holds it there (a mid-range rail loses twelve
+  rows). The twin's A-pillar foot is 1.41 m behind its front, the converted cars' 0.96-1.08 m:
+  the twin keeps its reference's long front, so its crush stays ahead of the cabin.
+- Twin against its own reference (the compact car) row by row: the decelerations match (peak
+  49 g against 49 at 56 km/h, 70 against 65 at 80; mean and pulse length alike), and the mass,
+  the centre of mass (0.48 against 0.50 m up, 0.10 m further back) and the pitch inertia match.
+  The bumper beam sits below the centre of mass in both. Still the twin pitches 4-7 degrees less
+  in every frontal crash (-0.8 against 5.6 at 56 km/h), crushes 30-40 % more, and its far door in
+  the offset and its door in the pole move 4-5 times as far or as little as the reference's. The
+  pitch is not the force or the mass; next is a trace of pitch over time beside the front
+  wheels' path (whether the wheel is driven back into the sill and hinge pillar, the reference's
+  "wheel at sill" moment).
