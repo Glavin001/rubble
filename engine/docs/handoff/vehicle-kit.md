@@ -4061,3 +4061,15 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       Next: why the true sections tip the offset crashes nose up (the ring's steel moved
       inboard changes the front's and cabin's load paths: pitch by cut strength along the
       car, against the centred build).
+    - Why the true sections' offset pitch is out (64 km/h offset, pitch traced each 4 ms):
+      the sign did not flip. Both builds dive nose down first and pitch back nose up on the
+      rebound; the card takes the larger of the two. With the true sections the dive is
+      smaller (2.1 degrees against 3.4) and the pitch back larger (2.5), so the pitch back
+      is reported. The dive is smaller because the front's upper load path now works: the
+      share of the front's crush work done above the rails goes from 5 % to 20 %, and the
+      references do 15 % to 32 % (the centred build was below all of them). That part of the
+      change is right. What is wrong in both builds is the rebound: the cabin comes back at
+      21-24 % of its impact speed against the references' 6-16 %, and both twins end the
+      crash nose up where the government cars end nose down. The true sections only made
+      the excess visible in pitch. Next: where the twin stores the energy it gives back
+      (elastic energy by zone at peak crush, against the reference), before any pitch work.
