@@ -4117,3 +4117,14 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       MN/m, the converter's), and the twin's hub links hold 7 kJ at peak against 0-2 kJ. Next:
       the twin's pitch support (the hub links' and the wheel springs' share of the dive's
       moment) against the converted cars', which dive with the same links.
+    - The dive, measured further (56 km/h wall). Not the masses: the twin's mass, centre of
+      mass (height and place between the axles) and pitch inertia match the node-beam
+      reference's within 7 % (1,749 against 1,721 kg m2). Not the springs: the harness puts the
+      same raycast suspension on every car (37 kN/m, 3.3 kN s/m, the same travel). What
+      differs is the front wheel's travel after the dive: the reference's stays compressed
+      (to 0.10 m) and comes back slowly; the twin's compresses less (0.13 m) and then extends
+      past its rest to full droop between 170 and 280 ms, which is the nose rising. A bound
+      (the twin's hub links yielding at 40 kN instead of 155) gives the same swing (peak -4.0
+      degrees against -5.1), so the hub links are not what throws it. Open: what holds the
+      reference's front down after the dive (its front structure set lower, or its wheels
+      held back by the crushed front) and lets the twin's spring back.
