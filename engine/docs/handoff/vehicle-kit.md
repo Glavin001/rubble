@@ -4501,3 +4501,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   - Ahead of the frame (0.6-0.7 m before the axle) the node-beam reference carries 190-450 kN in
     hood and bumper-cover beams against the twin's 30-70; below 0.5 m all three carry 0.9-1.5
     MN, so the front's nominal strength is not short.
+  - Two tries at a stronger toe pan within the references' gauge range, both 50 of 67 with the
+    frontal door rows unchanged (56 wall 22-24 / 26-27 mm): the firewall at the thickest
+    (`rpfw`) adds 2-10 kN along the car (it is a sheet across it), and the hinge pillar at the
+    thickest too (`rpfh`) adds 0.35-0.43 MN only 0.6-0.8 m behind the axle, behind the toe pan
+    (0.15-0.45 m), whose strength stays 1.8-2.1 MN. The gauges the fit exposes do not reach the
+    toe pan's along-car strength. What carries it in the references is the front rail's
+    kick-down under the toe pan: in the mid-size car chords of 52-78 kN from the rail's root
+    back to the floor, in the twin 28-43 kN (its front rail is already at the thickest gauge).
+    Next, measured before any change: the twin's rail kick-down section and its node stations
+    against the references' (the section, not the gauge, is what is short).
