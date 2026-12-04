@@ -4593,3 +4593,17 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     strength across the car. Next, measured before a change: what holds the reference's
     B-pillar from turning in plan (its roof rail and sill behind the pole, the B-pillar's foot)
     against the twin's.
+  - Correction and what the row is (node positions through the crash, `crash_outlines
+    --positions`; the gauge's rear end is b2l, the B-pillar's outer face at latch height, tied to
+    the door's latch and the seat lump): the pole strikes both cars at the B-pillar, not
+    mid-door (the B-pillar's nodes stop against it, the hinge pillar's travel on). Along the car
+    the twin's B-pillar keeps moving forward after contact (b2l and b3l 76-110 mm), while its
+    hinge pillar stops; in the reference both ends stop (the rear end 23 mm). The car travels
+    at 75 degrees to its axis, so the twin's struck point slides forward along the pole and the
+    reference's does not. Not friction (the twin's nodes 0.7, the reference's mostly 0.5), and not
+    the struck side's strength: four tries leave the 32 km/h door at 115-121 mm (intrusion beam
+    and floor cross member at the thickest, seals inward, the sill at the thickest: `rpsl` 56,
+    `rpsq` 52). At the pole station the struck side carries along the car: the reference 313 kN
+    in its sill, 179 at the belt, 15 at the roof; `rpt0` 264, 85 (its door), 208. Next, measured
+    before a change: what holds the reference's struck point on the pole (which of its surfaces
+    meet the pole's edges, and how deep the pole sits in its side) against the twin's.
