@@ -2831,3 +2831,14 @@ part, `roofcmp.py` the roof's beams):
     105), the 32 pole's pitch 1.1-1.2 deg (2.1-2.4; reference 1.5), the 80 pole's 10.5-11.1
     (11-14; 6.1) and its door 293-301 mm (216-256; 317-333). The layout alone does not hold the
     hinge pillar; `vdh` stays the working build.
+  - The battery tray as a kit part (`BATTERY_TRAY=1`, part_classify, off; fitted as one member,
+    median 1.6 mm, local build `vtr`): the reference's node there is now 3 mm from the twin's,
+    but the reduction joins the rail root to it (a beam the reference's reduction does not
+    make; the rails have the same height and section at every station within 2-4 cm, so this is
+    the beam rule's 3.5-8 cm surface tolerance on fitted steel), and that beam takes half the
+    rail's cell: the tower diagonal 60 kN (166). Six crashes: distance 0.183 (0.172), 50 of 60
+    rows in range, ISO 0.76, energy created none; the 80 offset door 228-240 mm (261-290), the
+    64 offset door 178-192 (146-156; reference 54-69), the poles unchanged. Not adopted. Two
+    tries on the diagonal (the layout, the tray): the remaining difference is which beams the
+    reduction makes from the same steel round the rail root, a rung-2 finding (the twin has 34
+    beams between matched nodes the reference lacks), not a part's shape.
