@@ -1891,3 +1891,23 @@ part, `roofcmp.py` the roof's beams):
   pitch is not the force or the mass; next is a trace of pitch over time beside the front
   wheels' path (whether the wheel is driven back into the sill and hinge pillar, the reference's
   "wheel at sill" moment).
+- The pitch traced (`CRASH_PITCH_TRACE=1`: pitch and the centre of mass's height at every
+  sample, to stderr; the compact reference on its real tyres). At 56 km/h into the wall both
+  start with the centre of mass 0.507 m up. The reference dives to 5.6 degrees by 55 ms after
+  contact, its rear lifting 47 mm on its suspension, and its centre of mass then rises 2 cm
+  above where it started. The twin first pitches nose up (-0.8 degrees, 20 ms after contact),
+  stays under 0.6 degrees, and its centre of mass sinks 6 cm and stays there. Two causes
+  ruled out:
+  - The height of the yield. Plastic work in the front 1.2 m, weighted by height, sits at
+    0.511 m in the twin and 0.509 m in the reference. The twin's is bunched at the bumper
+    beam's height (41 % between 0.3 and 0.4 m) and the reference's spread from 0.2 to 0.7 m,
+    but the mean is the same.
+  - The hubs. With contact on for the twin's front hub nodes, the crush, pitch and centre of
+    mass were identical to three decimals: the crush does not reach them.
+  The reference's crush stops at 0.47 m, about where its tyre begins; the twin's runs on to
+  0.64 m. The tyre is not the difference here, though: both cars run raycast wheels in this
+  harness.
+  What differs is the suspension. The reference's hub rides on node-beam arms with travel,
+  while the twin's hub is held to the body by stiff links and the raycast wheel owns all the
+  travel, so a gauge from hub to body reads the reference's travel and nothing in the twin.
+  Next: each raycast wheel's compression over time beside the reference's arm travel.

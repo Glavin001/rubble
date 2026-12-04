@@ -484,10 +484,9 @@ impl BodyRec {
         if self.yaw.abs() > self.yaw_abs_peak {
             (self.yaw_peak, self.yaw_abs_peak) = (self.yaw, self.yaw.abs());
         }
-        if pitch.abs() > self.pitch_peak.abs() {
-            self.pitch_peak = pitch;
-        }
-        self.pitch_end = pitch;
+        if pitch.abs() > self.pitch_peak.abs() { self.pitch_peak = pitch; }
+        self.pitch_end = pitch; // CRASH_PITCH_TRACE=1 (off): pitch and the COM's height at every sample, to stderr
+        if std::env::var_os("CRASH_PITCH_TRACE").is_some() { eprintln!("pitch t {:.1} ms {:.2} deg com_y {:.3} m", t * 1e3, pitch.to_degrees(), self.com_now.y); }
         self.roll_peak = self.roll_peak.max(roll.abs());
         let v = com(vel, &self.mass);
         self.track.push(pos, vel, self.com_now, v);
