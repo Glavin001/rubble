@@ -3449,3 +3449,14 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   hood's rear stops against, the reference to its A-pillar base. Next: the bound vertices'
   weights by node at that corner (`bind_report.json`, `fe_import/bind.rs`) beside the
   reference's, and a still of the windshield alone at 60 ms.
+- The windshield's corner is physics, not drawing: the still at the end (`film_2_front_right`)
+  shows the glass tented up from below at the struck A-pillar's base, and the dash top's node it
+  is bound to there (twin b34l, reference b54l, 10 mm apart at rest) rises 256 mm by 60 ms
+  against the reference's 166. It is the same mechanism as the offset's wheel: the strut tower's
+  top runs back (197 mm at 50 ms against 51) and drives the cowl and the A-pillar's base back and
+  up. The door's frame seams, the hood's peak and the windshield all sit on that one place.
+  Four changes this session moved parts of it (the diagonal's rivals, the tower's gauges, the
+  front's gauges, the hood's ribs) and none moved the tower top's travel as a whole. Next: the
+  tower top's travel itself as the measure (`group_travel.py`, `crash_trace.py node=` on the
+  twin's and the reference's tower top every 5 ms), with each candidate judged by it in the 80
+  offset first, before the six crashes.
