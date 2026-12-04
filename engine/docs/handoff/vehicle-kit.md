@@ -1850,3 +1850,17 @@ part, `roofcmp.py` the roof's beams):
   and loses about five rows elsewhere: in the frontal and offset crashes the far door's
   opening, the pitch and the seams then change less than the references'. The finer sill is
   not adopted; the pole needs a cause that does not stiffen the cabin in a frontal crash.
+- Energy created, best build, six crashes on four meshes (24 runs): at most 2.8 J, 0.001 % of the
+  crash's plastic work; the references' own runs reach 0.26 %. The row passes everywhere.
+- Two more pole measurements (beam work from `CRASH_BEAM_WORK`). Beams running across the car do
+  little work in any car (at most about 1 kJ a 0.25 m station, twin and converted cars alike),
+  so the difference is not the cross-car structure giving way: in the references the side
+  itself yields along about 1.5 m and up to the roof rail, in the twin the side holds and the
+  floor yields at one node. The door's ties differ: the converted cars' front doors reach within
+  11-15 cm of the roof, with the upper hinge at about 1.1 m and the window frame held to the roof
+  rail; the twin's door (fitted to the compact reference's, whose door is also low: 12 of 13
+  nodes at 0.30-0.74 m) is a lower inner panel to the belt and a 0.9 mm outer skin above it, and
+  the catalog has no door window frame. A window frame part (a closed section round the glass,
+  joined to the door inner and resting on the roof rail and both pillars) is the next catalog
+  part the mid-size twin needs; it is not a fix to try on the compact twin, whose reference has
+  none.
