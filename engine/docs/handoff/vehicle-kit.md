@@ -2990,3 +2990,41 @@ part, `roofcmp.py` the roof's beams):
     stays measured: on the second node layout the door reads 142-148 mm in every build,
     so a fix has to move both layouts, and the twin's gauge end at the latch is 66 mm from the
     reference's.
+- Fastenings, 71 against the range's floor of 75 (the reference itself). Against its own
+  reference the twin has one front cover bolt fewer (6 of 7), two steering mounts fewer (the
+  reduction's four-corner fallback for a loose rack, above) and one front subframe mount fewer
+  (a third rear cluster 7 cm from another, above). The cover's: `fit_lumps.py` writes each
+  cover's places clustered at 0.2 m and the reduction clusters a bumper's join points at
+  0.2 m again. One try, data only: every raw join point written (11 front, 15 rear), so only
+  the reduction clusters. Still 6 on every mesh (its greedy clusters take the group's other
+  joins too), distance 0.138 (0.121). Not adopted; the row stays out by 4, 3 of them the
+  reduction's own artifacts on the reference.
+- Collision skin against the paint (the drawn panels of the measured car; the cars' fitted
+  panels are within a few mm of each other), not against the reference's skin: the
+  reference's skin is no better a yardstick (its front cover's skin nodes sit on the foam
+  behind the cover, 14 cm behind the paint). Paint to nearest skin, median / p95 mm, twin
+  against reference: hood 9 / 28 against 15 / 22, trunk 18 / 92 against 10 / 59, doors 21-27 /
+  123-132 against 23-30 / 123-138, rear cover 28 / 252 against 32 / 153, side panel 47 / 154
+  against 46 / 136, roof 9 / 27 against 12 / 30, front cover 64 / 247 against 44 / 288,
+  front fender 103 / 254 against 62 / 130. Both cars spend the same body skin budget (165
+  nodes, 33 added); over the whole body the twin's skin is as close (FE to skin 22 / 108
+  against 22 / 118). The fender was the twin's own gap.
+  - Cause: a part hinted body (`kit_hints.py`: the fenders) is classed body but hosted by no
+    group: the welded components take only unclassed parts. Its steel, its 3.2 kg, its outer
+    surface and its declared nodes were in no group (the reduction seeds a hard point only on
+    a grouped part). Fixed with the hints' `body_host` (`fe_import::classify`, off by default:
+    a hinted body part joins the heaviest welded component), which `kit_hints.py` now writes;
+    a reduction without it is byte for byte as before (checked on the lamp build), and the
+    measured cars' own hints do not set it.
+  - Hosted (`vdrlO`, both node layouts): front fender 28 / 58, side panel 42 / 130 (both closer
+    than the reference's), body 689.5 kg (683.0). Crashes: distance 0.142 (0.121), 0.224
+    without the noise allowance (0.217), 54 of 60 rows in range (51). In now: both front
+    crush peaks and the side crush; out now: the offset crashes' seam opening p90 (64: 100-174
+    mm against up to 113; 80: 204-238 against up to 161; on the second layout 75 and 83
+    before), the seams between hood, door and a fender that is now there to crumple. Pictures
+    (80 offset at the peak, struck corner, before / hosted / reference): before, a hole
+    between the front door and the block where the hood and cover float; hosted, a fender
+    crumpled under the hood as the reference's is. Adopted.
+  - Also tried: the reference's skin nodes declared as well (`fit_points.py`, its `bs` nodes,
+    fenders included): with the fender unhosted they were dropped (distance 0.067, 49 of 60);
+    with it hosted, 0.126, 51 of 60 and no closer skin than hosting alone. Not kept.

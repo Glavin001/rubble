@@ -21,12 +21,21 @@ RULES = (("fender", "body"),)
 # a kit car's riding mass is its own pieces, not part of its welded body: a closure (with its
 # trim, glass and mirror) may weigh up to this share of the body's welded steel
 CLOSURE_SHARE = 0.2
+# the parts hinted body join the body group (the hints' `body_host`). Without it a hinted
+# fender is classed body and hosted by no group: its steel, mass (6.5 kg the pair), outer
+# surface and declared nodes are in no group, so the fender took no skin node (paint to skin
+# over the front fender 103 mm median, p95 254; hosted 28, p95 58; the reference 62, p95 130)
+# and the struck corner of the 80 offset had a hole where the reference's fender crumples
+BODY_HOST = os.environ.get("KIT_BODY_HOST", "1") == "1"
 
 
 def main():
     m = json.load(open(os.path.join(sys.argv[1], "model.json")))
     cls = {str(p["id"]): c for p in m["parts"] for pre, c in RULES if p["name"].startswith(pre)}
-    json.dump({"class": cls, "closure_share": CLOSURE_SHARE}, sys.stdout, indent=1)
+    out = {"class": cls, "closure_share": CLOSURE_SHARE}
+    if BODY_HOST:
+        out["body_host"] = True
+    json.dump(out, sys.stdout, indent=1)
 
 
 if __name__ == "__main__":

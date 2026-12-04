@@ -216,6 +216,13 @@ pub struct Hints {
     /// 0.12 of the steel it hangs on.
     #[serde(default)]
     pub closure_share: Option<f64>,
+    /// Parts hinted `body` join the body group (off by default): they go into the heaviest
+    /// welded component before the groups are made. Without it a part hinted body is classed
+    /// body and hosted by no group, so its steel, mass, outer surface and hard points are in no
+    /// group (a kit car's fenders: their surface had no skin node and their declared nodes were
+    /// dropped).
+    #[serde(default)]
+    pub body_host: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -299,6 +306,13 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     comps.sort_by(|a, b| kg(b).total_cmp(&kg(a)).then(a[0].cmp(&b[0])));
     if comps.is_empty() {
         return Err("no welded metal sheet in the model: no body".into());
+    }
+    if hints.body_host {
+        let hinted: Vec<usize> = (0..n).filter(|&p| class[p] == Some(Class::Body) && reason[p].starts_with("hint:")).collect();
+        for pi in hinted {
+            class[pi] = None;
+            comps[0].push(pi);
+        }
     }
     super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
