@@ -3786,3 +3786,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       car's mass is unchanged. The static crush line falls 15-35 mm at the cuts behind the
       axle; the crashes do not change their sign (walls -3.2 / -6.5, offsets -2.2 / -3.1) and
       the rows fall to 46-48 of 67 (47-51). Not adopted; the switch removed.
+    - The rail along the reference's line (climbing going back ahead of the firewall instead of
+      level, same members, gauges and sections): the crashes lift more (pitch -6.1 / -4.3 /
+      +1.0 / -9.5 / -4.0 / -5.0 deg) and the rows fall to 43-46 of 67. Not adopted.
+    - Every one of these tries moves 16-42 body nodes away from the changed part (the
+      reduction's placement is global), and pitch swings by up to 7 deg across builds that
+      differ by little. No part change can be judged on this twin until placement is local:
+      the next step is the plan's step 3 (a node away from a changed part stays where it was).
