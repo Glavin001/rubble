@@ -377,6 +377,37 @@ def main():
                     parts[key].setdefault("points", []).append([round(v, 4) for v in P[ix[e]]])
                     parts[key]["points_reach"] = 0.2
                     warn.append(f"gauge end {e} -> {key}")
+    # FRAME_SECTION_POINTS=catalog,... (unset by default): those members keep nodes on their
+    # section's outline at stations at most 0.5 m apart (rulebook N9's bay). A node-beam member
+    # bends in a plane only through two node lines apart in that plane; reduced to one line, a
+    # 95 mm closed sill carries no bending across the car and folds into a V at a pole between
+    # its pillars. FRAME_SECTION_CORNERS=1 keeps all four corners (bending both ways), else the
+    # two walls across the car (u's extremes at mid-height).
+    for cat in filter(None, os.environ.get("FRAME_SECTION_POINTS", "").split(",")):
+        for key, q in parts.items():
+            mb = q.get("member")
+            if q.get("catalog") != cat or not mb or len(mb.get("path", [])) < 2:
+                continue
+            path, us, vs, secs = mb["path"], mb["u"], mb["v"], mb["sections"]
+            cum = [0.0]
+            for a, b in zip(path, path[1:]):
+                cum.append(cum[-1] + math.dist(a, b))
+            n = max(1, math.ceil(cum[-1] / 0.5))
+            pts = []
+            for k in range(n + 1):
+                s = cum[-1] * k / n
+                i = min(max(1, next((j for j, c in enumerate(cum) if c >= s), len(cum) - 1)), len(path) - 1)
+                f = (s - cum[i - 1]) / max(cum[i] - cum[i - 1], 1e-12)
+                lerp = lambda A: [A[i - 1][d] + f * (A[i][d] - A[i - 1][d]) for d in range(3)]
+                c, u, v = lerp(path), lerp(us), lerp(vs)
+                sec = secs[min(i, len(secs) - 1)]
+                hu, hv = max(abs(p[0]) for p in sec), max(abs(p[1]) for p in sec)
+                offs = [(a * hu, b * hv) for a in (-1, 1) for b in (-1, 1)] if os.environ.get("FRAME_SECTION_CORNERS") == "1" else [(-hu, 0.0), (hu, 0.0)]
+                for a, b in offs:
+                    pts.append([round(c[d] + a * u[d] + b * v[d], 4) for d in range(3)])
+            q.setdefault("points", []).extend(pts)
+            q["points_reach"] = max(q.get("points_reach", 0.05), 0.05)
+            warn.append(f"section points {key}: {len(pts)}")
     fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))
     total = sum(M[i] for i in rest_ids)
     scale = max(0.0, (total - fitted) / total)

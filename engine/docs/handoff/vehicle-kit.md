@@ -1796,3 +1796,13 @@ part, `roofcmp.py` the roof's beams):
   judged on the drawn grid (`FIT_DRAW_CELL`, which the kit draws from and the physics never reads):
   `shape.py --fit FIT --drawn` scores each panel's drawn grid. Drawn grids at 12.5 mm grafted onto
   an unchanged fit: 13 of 18 outer skin parts pass, the physics unchanged.
+- The build's folder hash now covers the drawn mesh (`car.sh`): two fits with the same physics
+  and different drawn grids shared one folder, and the drawn renders showed the first one's mesh.
+- The sill's section held by declared nodes (`FRAME_SECTION_POINTS=sill`, off by default: nodes
+  on the section's outline every 0.5 m; `FRAME_SECTION_CORNERS=1` all four corners) is the
+  second try at the sill's bending in plan. Its two walls across the car cut the pole's door
+  row by about a quarter and the side then goes in as a whole near the hinge pillar, as the
+  references' do; but the frontal and offset crashes stiffen (less crush, pitch and door
+  change) and twelve rows leave the references' range. Four corners change neither. Not
+  adopted. Two tries, so the next step is the measurement named above: which beams yield, and
+  where, in the pole crash, twin against a converted car.
