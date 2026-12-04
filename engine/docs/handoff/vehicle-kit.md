@@ -3333,3 +3333,42 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   change: the front's crush force by station in both cars over the first 40 ms of the 80
   offset (`crash_trace.py z=` at -0.24, 0.05, 0.3, 0.5 on the struck side), naming the members
   that hold in the twin and fold in the reference.
+
+### The front's upper path reads two to three times the reference's (2026-12-04)
+
+- Measured (80 offset, struck side, `crash_trace.py z=` at 0.5, 0.3, 0.05, -0.24 on the adopted
+  build's x4 layout and the reference): the lower bands match within a fifth; the body's band at
+  0.6-0.9 m above the ground (the upper rail and the apron above the strut tower) is 114 kN
+  against 67 at z 0.3 and 139 against 86 at 0.05, and it holds (shortens 39 mm by 40 ms, the
+  reference's folds 79-97). Beam by beam, between nodes that match within 6 cm: the apron's
+  chords from the upper rail to the tower's rear top read 23.4 kN against 9.7, 21.9 against 7.7
+  and 12.8 against 3.6, and the reference's fold by up to 284 mm where the twin's shorten 9-21.
+  (The engine's beams across those cuts also read 87 kN against 22-27.)
+- What feeds them (`FE_SHARE_DEBUG`): one strip of the strut tower's wall (98 kN at z -0.01;
+  the reference's tower top 43). The twin's tower is the reference's seven sheets fitted as one
+  piece at 1.54 mm (1.93 as built: the part's mass over its fitted area), where the reference's
+  housing is 1.08 mm with a 2.88 mm cap and small plates; a strip's strength goes about as its
+  gauge squared. The same over-read was measured before at -0.24 (193 kN against 56; apart 51),
+  but only tried in a batch of eight parts apart.
+- Change: the strut tower alone fitted apart (`FIT_APART=strut_tower fit.py --part
+  strut_tower`, local `parts/st_apart.json`: ten panels, each at its own sheets' gauge, the
+  housing 1.11 mm, all inside the shape bars) on the adopted build, local `vdrlA`.
+- Measured (`vdrlA`, eight layouts, six crashes): the tower's cut steel now matches the
+  reference's within 4-10 % (z -0.01: 1,395 mm² against 1,345; the adopted build 1,055), but the
+  apron's chords did not weaken (24.6 → 29.2 kN, 24.4 → 20.4, 17.8 → 17.4) and the crash barely
+  moved: 80 offset crush 281-341 mm (reference 447), struck door 254-277 (105). Distance 0.125
+  against 0.127 (inside the noise), without the allowance 0.236 against 0.220; 52 of 60 rows
+  inside the range (two LEFT: the 64 offset's roof, the 80 wall's side crush). Not adopted.
+- Why the chords did not weaken (`FE_SHARE_DEBUG` re-reduction of x4, byte for byte the build's
+  car): the tower's pieces at z -0.01 read 259 kN in the twin against 169 in the reference from
+  the same area, the fitted cap (one smooth panel, 3.28 mm as built for the reference's 2.88)
+  now feeding them (161 kN to one chord where the reference's cap gives 43). The reference's cap
+  has the strut's hole and its bends: as strips it reads less than a smooth sheet of its area.
+  And the shares go to two chords (101 and 84 kN) where the reference's spread over four.
+- Two tries on the front's upper strength (the diagonal's rivals did not count: they were the
+  diagonal), with the steel now matching cut by cut: what differs is how the reduction reads
+  and shares it, which follows the fitted shape (a smooth panel where the sheet has holes and
+  bends) and the beam graph between the layouts' nodes. Next, before another change: rung 2 of
+  the ladder on the front (`twin_graph.py`: the reference's beams between matched nodes, yield
+  per beam) to list every front chord the twin has that the reference lacks and the reverse,
+  and whether the kit's panel fit keeps a sheet's holes (`shape.py` on the tower cap).
