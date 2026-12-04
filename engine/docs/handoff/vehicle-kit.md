@@ -3837,3 +3837,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       3110 kN. The twin carries that subframe as a rigid lump on mounts, so its low front node
       has no path back: the wall's force goes up the rails at the centre of mass's height.
       This is the nose-down lever the twin lacks.
+    - The front subframe as a kit member on the reference's nodes (the member low front node
+      -> two cradle nodes -> rail root, its nodes pinned at the reference's cradle nodes too, the
+      part table's middle gauge 2.21 mm): rows 54-58 of 67 (median 56; 47-51 before), the pole
+      rows in range; pitch -5.4 / +0.1 / +2.5 / -4.6 / -3.6 / +1.5 (wall 56, offset 64, pole 32,
+      wall 80, offset 80, pole 80): the offsets still do not dive. Its low band carries 144 kN
+      across the crush zone where the reference's arms carry 927. At the table's widest gauge
+      (4.51 mm) the nose lifts more (walls -7.1 / -8.0, offsets -2.0 / -4.4) and the rows are
+      52-56: a stronger low path alone does not make it dive. Two tries on the cradle's
+      strength; stepping back. Outlines side by side (offset 64, wall 80): both hoods buckle
+      up; the reference's front sinks toward the barrier's foot and its body stays flat; the
+      twin's hood tents higher, its front crushes less and its rear tips down. Next: where the
+      wall's contact force acts on each car over the first 40 ms (height of the contact
+      nodes' summed force), since the moment is the contacts', not the paths'.
