@@ -4182,3 +4182,16 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       subframe 11) where the reference's is half at mid height (upper frame, aprons, and its
       engine mounts, 8 kJ against the twin's 3). Next: the front's upper load path and engine
       mounts against the reference's, then the cabin's door ring.
+    - Static stiffness (`kit_stiffness`, the twin's own reference): with the rear rail across
+      the axle the twin's torsion is 6.16 kN m/deg against 5.48 (it was 2.62) and its bending
+      841 N/mm against 912, both inside rung 5's 15 %. Its body's lowest modes rise from
+      2.5 Hz to 9.6 (reference 5.6): no soft mode is left. Against its own reference
+      in the crashes, the twin's roof drops 3-6 mm in the walls and offsets where the
+      reference's drops 40-64, yet the reference's upper cabin yields almost nothing
+      (0.2 kJ above 0.9 m): its roof drop is elastic bending, so the difference is in how
+      the cabin is loaded, not its strength. The twin is 131 kg heavier (1,539 against 1,408;
+      rung 4's bar is 3 %); its centre of mass is 15 mm higher in the shared frame (the
+      rig's "above the lowest node" differs because the reference's lowest node is a tyre's).
+      Its hubs carry 49 and 69 kg a corner (every suspension node of the reference within
+      the hub radius) where the reference's hub groups weigh 22. Next: the mass table part by
+      part against the reference, then the front's upper load path.
