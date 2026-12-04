@@ -79,7 +79,8 @@ def table():
         try:
             if in_sec:
                 (w, wm), (h, hm) = mid(c[2]), mid(c[4])
-                sec.setdefault(c[1].split(" ")[0], (w, h, wm, hm))
+                ax = re.findall(r"across ([xyz])", c[1])
+                sec.setdefault((c[1].split(" ")[0], ax[0] if ax else None), (w, h, wm, hm))
             elif " of " in c[2] and c[1] not in gy:
                 lo, hi = (float(x) for x in c[9].split(" to ")) if " to " in c[9] else (0.0, 0.0)
                 q = GAUGE_Q.get(c[1], GAUGE_AT)
@@ -113,9 +114,23 @@ def box16(w, h):
     return out
 
 
+def uv(sec, cat, path):
+    """the sections table's (w, h, w most, h most) for a member along `path`, as the size along the
+    box's u and v (`member`'s frame). The table cuts a member across the axis it runs along; a cut
+    across x reads w up and h along the car, while a member across the car has u along the car and
+    v up, so its w and h swap (they had not: every member across the car stood turned a quarter)."""
+    span = [abs(path[-1][i] - path[0][i]) for i in range(3)]
+    ax = "xyz"[span.index(max(span))]
+    row = sec.get((cat, ax)) or sec.get((cat, None)) or next((v for k, v in sec.items() if k[0] == cat), None)
+    if row is None:
+        return None
+    w, h, wm, hm = row
+    return (h, w, hm, wm) if ax == "x" else row
+
+
 def member(cat, rungs, P, sec, gy, warn):
     cs = [[sum(P[n][i] for n in r) / len(r) for i in range(3)] for r in rungs]
-    w, h, wm, hm = sec.get(cat, (0.08, 0.12, 0.12, 0.18))
+    w, h, wm, hm = uv(sec, cat, cs) or (0.08, 0.12, 0.12, 0.18)
     g, y = gy.get(cat, (1.4, 340))
     path, us, vs = [], [], []
     for i, c in enumerate(cs):
@@ -231,8 +246,8 @@ def mass_fit(parts, made, sec, warn):
                 n = len(q["member"]["path"])
                 q["member"]["wall_m"] = [g * 1e-3] * n
                 q["member"]["layers_m"] = [[g * 1e-3, 0.0, 0.0]] * n
-                if abs(rest - 1) > 0.02 and cat in sec:
-                    w, h, wm, hm = sec[cat]
+                if abs(rest - 1) > 0.02 and uv(sec, cat, q["member"]["path"]):
+                    w, h, wm, hm = uv(sec, cat, q["member"]["path"])
                     # the box's size inside the table's range: from half the middle to its most
                     s = min(max(rest, 0.5), min(wm / w, hm / h))
                     q["member"]["sections"] = [box16(w * s, h * s)] * n

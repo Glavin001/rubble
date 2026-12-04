@@ -173,7 +173,7 @@ reference car's steel-sheet mass (59.6 to 65.3 % to catalog parts alone). Our se
 
 One side's sheets of the member, cut at its middle across its long axis (a member across the car: a
 quarter of its span off the centre). w and h are the cut's outer size: across z, w is lateral and h
-vertical; across x, w is along the car; across y (pillars, a level cut, so a leaning pillar reads
+vertical; across x (a member across the car), w is vertical and h along the car; across y (pillars, a level cut, so a leaning pillar reads
 larger than its true section), w is lateral and h along the car. "With body side" adds the one-piece
 body side's sheet inside the section's box (the references' sills, pillars and roof rails are closed by it).
 

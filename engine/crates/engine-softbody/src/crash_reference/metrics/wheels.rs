@@ -74,6 +74,24 @@ pub fn suspension_energy(s: &ExplicitBeams, pos: &[Vec3]) -> f64 {
         }
         len.push(l);
     }
+    // CRASH_WHEEL_TRACE=1 (off, a measurement): each wheel's suspension length, its free and
+    // bump-stop lengths, spring, damper and bump-stop rates at every sample, to stderr (none: off the ground)
+    if std::env::var_os("CRASH_WHEEL_TRACE").is_some() {
+        let row: Vec<String> = c.wheels.iter().zip(&len).enumerate().map(|(i, (w, l))| format!("{i} {:.4} {:.3} {:.3} {:.0} {:.0} {:.0}", l.unwrap_or(-1.0), w.susp_max, w.susp_min, w.k, w.c, w.bump_k)).collect();
+        eprintln!("wheels {}", row.join(" | "));
+        // and the nodes touching (within 2 cm of) the ground and each static box: count, then
+        // their mean, least and greatest height above the ground
+        let near = |f: &dyn Fn(Vec3) -> bool| {
+            let ys: Vec<f32> = pos.iter().filter(|q| f(**q)).map(|q| q.y - s.ground).collect();
+            let n = ys.len().max(1) as f32;
+            format!("{} {:.3} {:.3} {:.3}", ys.len(), ys.iter().sum::<f32>() / n, ys.iter().copied().fold(f32::MAX, f32::min), ys.iter().copied().fold(f32::MIN, f32::max))
+        };
+        let mut row = vec![format!("ground {}", near(&|q: Vec3| q.y < s.ground + 0.02))];
+        for b in &s.boxes {
+            row.push(format!("box {}", near(&|q: Vec3| (q - q.clamp(b.lo, b.hi)).length() < 0.02)));
+        }
+        eprintln!("touch {}", row.join(" | "));
+    }
     for &(a, b, k) in &c.anti_roll {
         let (Some(&la), Some(&lb)) = (len.get(a as usize), len.get(b as usize)) else { continue };
         if s.series_bar {
