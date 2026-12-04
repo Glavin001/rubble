@@ -3883,3 +3883,28 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       paper is not what the wall meets. Next: which beams carry the wall's force at the peak
       (axial force per beam across a plane behind the bumper, both cars, at 20-40 ms), and
       whether the twin's long chords exist because its rail lost stations to the seed cut.
+    - Why the cradle did nothing: the kit joins its front subframe to the body by a rigid join,
+      so the classifier files it as a component joined on to the body (`Group::joined`), and a
+      joined part gives its group geometry and mass but no section steel (rulebook §12 Y1, "a
+      bolted part passes along the car at most what its joins hold", applied as nothing). Its
+      front arm's chord took 0.3 kN; its gauge could not matter. Measured first: the reference's
+      strength across 0.45 m ahead of the axle is 1,511 kN of beam deform, 930 of it eight
+      subframe arms to the rail tips; its body there about 55. The twin's own steel across the
+      cut 0.49 m ahead of the axle was 242 kN (`reduce_report.json`, strength stations), its
+      coarse car's 156; the front rail's one 68.5 kN cell is shared six ways at 12.2 kN.
+      `CRASH_AFTER_S` (new, a measurement: ends a run that long after impact) with
+      `CRASH_BEAM_WORK`: by 20 ms the reference's beams took 23.0 kJ, the twin's 11.4.
+    - `FE_JOINED_CELLS=1` (new, `fe_import/joined_cells.rs`, off by default; with it off the
+      reduction is byte for byte): a joined part's closed cells count as its group's steel (a
+      bolted member in compression bears on its mounts and the members either side); its strips
+      and panels still do not. The subframe's cell now gives 103 kN a side; the cut 0.49 m
+      ahead takes 448 kN of real steel (coarse 317). Second twin with it (rpinc's recipe):
+      57-60 of 67 (54-58 without). The nose dives in every frontal crash now, as its
+      reference's does (twin / without / reference, deg): wall 56 +2.9 / -5.5 / +5.6, offset 64
+      +3.7 / +2.4 / +4.2, wall 80 +4.7 / -4.3 / +5.8, offset 80 +4.1 / -3.4 / +5.4. Wall 56:
+      crush 0.545 m (0.636 without, reference 0.439), peak 36.7 g (30.5, 49.5), mean 25.7 g
+      (20.3, 32.7). Still softer than the reference; out of range: pole door (152 mm at 32,
+      358 at 80), seam opening at offset and pole 80, peak decel at wall 80 (43 g against at
+      least 50), offset 80's pitch in the range table (0.2 deg on its run). Next: the subframe
+      still rides as a 32 kg lump on 12 kN mounts beside the member, and the rail's one cell is
+      shared over six chords; then the pole door.

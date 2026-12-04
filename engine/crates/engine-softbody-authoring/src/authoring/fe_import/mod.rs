@@ -28,6 +28,7 @@ pub mod fit;
 pub mod gate;
 pub mod glass;
 pub mod hardware;
+pub mod joined_cells;
 pub mod local_points;
 pub mod lump_sag;
 pub mod mass;

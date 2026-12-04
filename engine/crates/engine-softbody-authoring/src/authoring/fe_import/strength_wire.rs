@@ -195,9 +195,9 @@ pub fn part_shapes_with(index: &CutIndex, elongation: f64) -> Vec<PartShape> {
 fn measured(index: &CutIndex, pl: &Plane, copt: &CutOptions, sec: &super::cut::Section, m: Measure) -> Vec<Piece> {
     if m == Measure::Collapse {
         let all = index.cut(pl, &CutOptions { half: copt.half, tol: copt.tol, connected: copt.connected, parts: None });
-        pieces_at(index, sec, m, Some((&all, copt.half)))
+        super::joined_cells::keep(pieces_at(index, sec, m, Some((&all, copt.half))))
     } else {
-        pieces_at(index, sec, m, None)
+        super::joined_cells::keep(pieces_at(index, sec, m, None))
     }
 }
 
@@ -274,6 +274,7 @@ pub const BRACE_CAP: f64 = 0.5;
 pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &StrengthOptions) -> StrengthReport {
     let mut rep = StrengthReport { enabled: o.enabled, braces: o.braces, crash_rate: o.crash_rate, ..Default::default() };
     let np = index.mesh.part_steel.len();
+    super::joined_cells::reset();
     let masks: Vec<Vec<bool>> = cls
         .groups
         .iter()
@@ -282,9 +283,7 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
             for &p in &g.parts {
                 m[p] = true;
             }
-            for &p in &g.joined {
-                m[p] = false;
-            }
+            super::joined_cells::clear(&mut m, &g.joined);
             m
         })
         .collect();
@@ -882,6 +881,7 @@ pub const MEMBER_CHORD_REACH: [f64; 2] = [0.10, 0.70];
 /// placement fault, reported. Returns (chords added, cells with no node pair).
 pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cands: &[Option<super::nodes::Cands>]) -> (usize, usize) {
     let np = index.mesh.part_steel.len();
+    super::joined_cells::reset();
     let masks: Vec<Vec<bool>> = cls
         .groups
         .iter()
@@ -890,9 +890,7 @@ pub fn chord_members(d: &mut Draft, cls: &Classification, index: &CutIndex, cand
             for &p in &g.parts {
                 m[p] = true;
             }
-            for &p in &g.joined {
-                m[p] = false;
-            }
+            super::joined_cells::clear(&mut m, &g.joined);
             m
         })
         .collect();
