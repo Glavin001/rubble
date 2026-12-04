@@ -2686,9 +2686,32 @@ part, `roofcmp.py` the roof's beams):
     rung 3 has not passed, so no crash row is chased.
   - Rung 3's worst planes, named: behind the rear axle (z -2.6 to -3.4, 1.3-2.4x) the twin's
     rear rail piece is an open channel read as strips (205 kN at z -2.92) where the reference's
-    piece there is a closed cell (46 kN): the twin's rail sits about 7 cm higher and does not
-    meet the floor that closes it. Ahead of the front axle (z +0.2, 1.9x) the same: the rail
-    open, strips. Both are fit-shape findings for the part fitter, not strength rules.
+    piece there is a closed cell (46 kN): the kit summary had no spot welds, and the floor
+    stops about 1 cm short of the rail's outer lip, so no weld joins them (an earlier note here
+    said the rail sat 7 cm higher: a wrong measurement). With the welds written
+    (`KIT_WELD_FILES=1`) and the gap padded 5 mm (`KIT_WELD_PAD`, measuring only) the rail
+    closes (108 kN), yet the plane at z -2.8 stays 2.0x: matched beam by beam, the excess is in
+    which nodes are joined (rung 2), not the steel. Ahead of the front axle (z +0.2, 1.9x) the
+    rail is open, strips. The floor's overlap with the rail flange is a fit-shape finding.
+  - Declared nodes that were not the reference's: `fit_points.py` put a reference node on the
+    nearest body sheet up to 10 cm away, so a node on what the kit carries as a lump (a rear
+    subframe mount) or the rear strut top (no kit part) became a twin node 5-9 cm off with beams
+    the reference lacks. Reach now 5 cm (the matching distance); those are listed as missing
+    steel: the rear strut top, the cowl centre (rung 5 loads them 22-27 cm away), the front
+    fender apron and upper rail. Leaving out every node nearest a door, fender or bumper as well
+    lost 12 matched nodes (`--lumps-claim`, off).
+  - Rungs 4 and 5 (`kit_stiffness`, one command, a second a car; the same points on every car,
+    picked on the reference): mass, centre of mass and inertia; torsion and bending stiffness
+    with the springs as the solver builds them; the body's lowest modes free-free. The twin:
+    mass, centre of mass (along) and inertia within 1 %, the centre of mass 21 mm low; torsion
+    within 1 %, bending 8 % stiffer; the second to sixth modes 10-20 % lower (modes listed in
+    order, not yet paired by shape). Three other reduced real cars span 5.1-8.0 kN·m/deg and
+    970-1667 N/mm, so the twin is far nearer its reference than another car is.
+  - Crash pulses are rated by ISO/TS 18571 (`iso18571.py`, printed by `twin_score.py`): the
+    standard's corridor, phase, magnitude and slope scores of the cabin pulse, 0 to 1, the
+    way crash models are validated against tests, beside the best other real car's rating as
+    the bar. On the last crash run (declared nodes): mean 0.73 ("fair"), above the best other
+    car on 3 of 6 crashes; the slope score is the weakest part (0.25-0.56).
   - Not the cause there: a member's wall averaged over at most three runs (`wall_runs_most`,
     a fit parameter, default 3; past three an exact split) moved no plane at the rear.
   - The reference's front-upper nodes (fender apron, upper rail) have no kit steel within

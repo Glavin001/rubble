@@ -1,0 +1,268 @@
+//! A car's static stiffness and its body's lowest modes, by one rule for every car (the vehicle
+//! kit's rung 5: a twin is compared with its reference before any crash). CPU, linear, seconds.
+//!
+//! The car's springs at rest, as the solver builds them (plain, bounded, anisotropic beams and
+//! couplers; support beams, ropes, shocks and torsion bars left out), on every node but the
+//! tyres'. Points are picked by the same rule on every car, from its frame (axles, skin box):
+//! a "tower" each side over each axle (30 % of the width out, 55 % of the height up, on the
+//! axle) and a "sill" each side mid-wheelbase (40 % out, 15 % up), each the body node nearest
+//! it, the right side's the left's mirror. The first car named picks them (the reference); every
+//! later car takes its body node nearest the same places, measured from its own axles' middle
+//! and skin box, so a twin with no node where its reference has one is judged on the node it
+//! has (which nodes, and how far from the place, on stderr).
+//!
+//! - Torsion: the rear towers held (x, y, z), the front centre held vertically; 1 kN up at the
+//!   front left tower and down at the right. kN·m per degree of the front patches' roll.
+//! - Bending: the rear towers held (x, y, z), the front towers held vertically; 1 kN down at
+//!   each sill. N/mm of the sills' mean deflection.
+//! - Mass: the total, the centre of mass (ahead of the axles' middle; above the lowest node,
+//!   a tyre's bottom) and the inertia about it (the vehicle kit's rung 4).
+//! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
+//!   the lowest six frequencies of 1 Hz or more, and how many fall under 1 Hz (rigid motions
+//!   are six; more is a mechanism).
+//!
+//! ```bash
+//! RUBBLE_COMPARE_MODS=DIR cargo run --release -p engine-softbody-lab --example kit_stiffness -- label=vehicle,config.pc ...
+//! ```
+//! `DIR/label/` holds the vehicle (a `fe_convert` output's car folder). Prints one line a car.
+use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitKind, NODE_TYRE};
+use engine_softbody_authoring::vehicle_compare::{Car, CarSpec};
+use glam::{DVec3, Vec3};
+
+struct Spring {
+    a: usize,
+    b: usize,
+    d: DVec3,
+    k: f64,
+    iso: bool,
+}
+
+fn springs(s: &ExplicitBeams) -> Vec<Spring> {
+    let mut out = Vec::new();
+    for b in s.beams.iter().filter(|b| !b.broken) {
+        let iso = match b.kind {
+            ExplicitKind::Plain
+            | ExplicitKind::LimitedSpring
+            | ExplicitKind::JbeamPlain
+            | ExplicitKind::JbeamBounded
+            | ExplicitKind::JbeamAniso => false,
+            ExplicitKind::JbeamCoupler => true,
+            _ => continue,
+        };
+        let k = b.k as f64;
+        if !(k > 0.0 && k.is_finite()) {
+            continue;
+        }
+        let (a, c) = (b.a as usize, b.b as usize);
+        let d = (s.nodes[c].pos - s.nodes[a].pos).as_dvec3();
+        let d = if d.length() > 1e-6 { d.normalize() } else { DVec3::X };
+        out.push(Spring { a, b: c, d, k, iso });
+    }
+    out
+}
+
+/// Dense stiffness on the nodes `free` (springs with an end outside dropped).
+fn assemble(sp: &[Spring], free: &[usize], nn: usize) -> (Vec<f64>, usize) {
+    let mut at = vec![usize::MAX; nn];
+    for (k, &i) in free.iter().enumerate() {
+        at[i] = k;
+    }
+    let n = 3 * free.len();
+    let mut km = vec![0.0f64; n * n];
+    for s in sp {
+        let (ia, ib) = (at[s.a], at[s.b]);
+        if ia == usize::MAX || ib == usize::MAX {
+            continue;
+        }
+        let dd = s.d.to_array();
+        for p in 0..3 {
+            for q in 0..3 {
+                let v = if s.iso { if p == q { s.k } else { 0.0 } } else { s.k * dd[p] * dd[q] };
+                km[(3 * ia + p) * n + 3 * ia + q] += v;
+                km[(3 * ib + p) * n + 3 * ib + q] += v;
+                km[(3 * ia + p) * n + 3 * ib + q] -= v;
+                km[(3 * ib + p) * n + 3 * ia + q] -= v;
+            }
+        }
+    }
+    (km, n)
+}
+
+/// Cholesky in place (lower); a pivot under `tiny` counts as a mechanism and is clamped.
+fn cholesky(l: &mut [f64], n: usize, tiny: f64) -> usize {
+    let mut weak = 0;
+    for j in 0..n {
+        let mut d = l[j * n + j];
+        for k in 0..j {
+            d -= l[j * n + k] * l[j * n + k];
+        }
+        if d < tiny {
+            weak += 1;
+            d = tiny;
+        }
+        let d = d.sqrt();
+        l[j * n + j] = d;
+        for i in j + 1..n {
+            let mut v = l[i * n + j];
+            for k in 0..j {
+                v -= l[i * n + k] * l[j * n + k];
+            }
+            l[i * n + j] = v / d;
+        }
+    }
+    weak
+}
+
+fn solve(l: &[f64], n: usize, b: &mut [f64]) {
+    for i in 0..n {
+        let mut v = b[i];
+        for k in 0..i {
+            v -= l[i * n + k] * b[k];
+        }
+        b[i] = v / l[i * n + i];
+    }
+    for i in (0..n).rev() {
+        let mut v = b[i];
+        for k in i + 1..n {
+            v -= l[k * n + i] * b[k];
+        }
+        b[i] = v / l[i * n + i];
+    }
+}
+
+/// Static solve with the listed (node index into `free`, axis) held: displacement, mechanisms.
+fn statics(km: &[f64], n: usize, held: &[(usize, usize)], load: &[(usize, usize, f64)]) -> (Vec<f64>, usize) {
+    let mut l = km.to_vec();
+    let big = 1e6 * (0..n).map(|i| km[i * n + i]).fold(0.0, f64::max);
+    for &(i, ax) in held {
+        l[(3 * i + ax) * n + 3 * i + ax] += big;
+    }
+    let mean = (0..n).map(|i| km[i * n + i]).sum::<f64>() / n as f64;
+    let weak = cholesky(&mut l, n, 1e-9 * mean);
+    let mut b = vec![0.0; n];
+    for &(i, ax, f) in load {
+        b[3 * i + ax] += f;
+    }
+    solve(&l, n, &mut b);
+    (b, weak)
+}
+
+/// Lowest generalized eigenvalues of K x = w^2 M x (shift-invert subspace iteration).
+fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<f64> {
+    let ms: Vec<f64> = (0..n).map(|r| mass[r / 3].max(1e-3).sqrt()).collect();
+    let sigma = (std::f64::consts::TAU * 0.3).powi(2);
+    let mut l = vec![0.0; n * n];
+    for r in 0..n {
+        for c in 0..n {
+            l[r * n + c] = km[r * n + c] / (ms[r] * ms[c]);
+        }
+        l[r * n + r] += sigma;
+    }
+    let a = l.clone();
+    cholesky(&mut l, n, 1e-12);
+    let p = (count + 8).min(n);
+    let mut x: Vec<Vec<f64>> = (0..p).map(|j| (0..n).map(|i| (((i * 7919 + j * 104729) % 1000) as f64 / 1000.0) - 0.5).collect()).collect();
+    let mut lam = vec![0.0; p];
+    for _ in 0..60 {
+        for v in x.iter_mut() {
+            solve(&l, n, v);
+        }
+        for j in 0..p {
+            for k in 0..j {
+                let d: f64 = (0..n).map(|i| x[j][i] * x[k][i]).sum();
+                for i in 0..n {
+                    x[j][i] -= d * x[k][i];
+                }
+            }
+            let nr = x[j].iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300);
+            x[j].iter_mut().for_each(|v| *v /= nr);
+        }
+        for j in 0..p {
+            let ax: Vec<f64> = (0..n).map(|r| (0..n).map(|c| a[r * n + c] * x[j][c]).sum()).collect();
+            lam[j] = (0..n).map(|i| ax[i] * x[j][i]).sum::<f64>() - sigma;
+        }
+    }
+    let mut hz: Vec<f64> = lam.iter().map(|&v| v.max(0.0).sqrt() / std::f64::consts::TAU).collect();
+    hz.sort_by(|a, b| a.total_cmp(b));
+    hz
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    println!("| car | kg | COM ahead of mid-wheelbase, up mm | pitch, yaw, roll kg·m² | torsion kN·m/deg | bending N/mm | weak pivots (t, b) | body nodes | body modes < 1 Hz | lowest six ≥ 1 Hz |");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let mut places: Option<Vec<Vec3>> = None;
+    for a in args {
+        let (label, rest) = a.split_once('=').unwrap_or((&a, &a));
+        let (vehicle, pc) = rest.split_once(',').unwrap_or((rest, ""));
+        let spec: CarSpec = serde_json::from_value(serde_json::json!({"name": label, "mod": label, "vehicle": vehicle, "pc": pc})).unwrap();
+        let car = match Car::load(&spec) {
+            Ok(c) => c,
+            Err(e) => {
+                println!("| {label} | load failed: {e} |");
+                continue;
+            }
+        };
+        let s = &car.template;
+        let nn = s.nodes.len();
+        let f = car.frame;
+        let free: Vec<usize> = (0..nn).filter(|&i| s.nodes[i].flags & NODE_TYRE == 0).collect();
+        let body: Vec<usize> = car.parts.iter().filter(|(p, _)| p.to_lowercase().ends_with("body")).flat_map(|(_, v)| v.iter().map(|&i| i as usize)).collect();
+        let pick_from = if body.is_empty() { &free } else { &body };
+        let (w, h) = (f.hi.x - f.lo.x, f.hi.y - f.lo.y);
+        // the body node nearest a place given from the axles' middle (x from the centre, y from
+        // the skin box's bottom); `free`'s index
+        let (cx, mid) = (f.lo.x + 0.5 * w, 0.5 * (f.front_axle + f.rear_axle));
+        let at = |q: Vec3| -> usize {
+            let t = Vec3::new(cx + q.x, f.lo.y + q.y, mid + q.z);
+            let i = *pick_from.iter().min_by(|&&a, &&b| (s.nodes[a].pos - t).length().total_cmp(&(s.nodes[b].pos - t).length())).unwrap();
+            free.iter().position(|&j| j == i).unwrap()
+        };
+        let rel = |i: usize| -> Vec3 {
+            let p = s.nodes[free[i]].pos;
+            Vec3::new(p.x - cx, p.y - f.lo.y, p.z - mid)
+        };
+        let places = places.get_or_insert_with(|| {
+            // the first car's own: by the rule, the right side the left's mirror
+            let half = 0.5 * (f.front_axle - f.rear_axle);
+            let l = [rel(at(Vec3::new(0.30 * w, 0.55 * h, half))), rel(at(Vec3::new(0.30 * w, 0.55 * h, -half))), rel(at(Vec3::new(0.40 * w, 0.15 * h, 0.0)))];
+            let m = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+            vec![l[0], m(l[0]), l[1], m(l[1]), rel(at(Vec3::new(0.0, 0.55 * h, half))), l[2], m(l[2])]
+        });
+        let [fl, fr, rl, rr, fc, sl, sr] = std::array::from_fn(|k| at(places[k]));
+        for (nm, i, q) in [("front L", fl, places[0]), ("front R", fr, places[1]), ("rear L", rl, places[2]), ("rear R", rr, places[3]), ("front centre", fc, places[4]), ("sill L", sl, places[5]), ("sill R", sr, places[6])] {
+            eprintln!("{label}: {nm}: {} ({:.0} mm from the place)", car.node_name(free[i]), 1e3 * (rel(i) - q).length());
+        }
+        let sp = springs(s);
+        let (km, n) = assemble(&sp, &free, nn);
+        let rear: Vec<(usize, usize)> = [rl, rr].iter().flat_map(|&i| (0..3).map(move |ax| (i, ax))).collect();
+        let (ut, wt) = statics(&km, n, &[rear.clone(), vec![(fc, 1)]].concat(), &[(fl, 1, 1e3), (fr, 1, -1e3)]);
+        let px = |i: usize| s.nodes[free[i]].pos.x as f64;
+        let arm = (px(fl) - px(fr)).abs();
+        let roll = ((ut[3 * fl + 1] - ut[3 * fr + 1]) / arm).atan().to_degrees();
+        let torsion = 1e3 * arm / roll / 1e3;
+        let (ub, wb) = statics(&km, n, &[rear, vec![(fl, 1), (fr, 1)]].concat(), &[(sl, 1, -1e3), (sr, 1, -1e3)]);
+        let defl = -0.5 * (ub[3 * sl + 1] + ub[3 * sr + 1]);
+        let bending = 2e3 / (defl * 1e3);
+        let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
+        let (kb, nb) = assemble(&sp, &body, nn);
+        let hz = modes(&kb, nb, &mass, 12);
+        let under = hz.iter().filter(|&&v| v < 1.0).count();
+        let six: Vec<String> = hz.iter().filter(|&&v| v >= 1.0).take(6).map(|v| format!("{v:.1}")).collect();
+        // rung 4: every node's mass (tyres too), the centre of mass from the axles' middle and the
+        // ground, the inertia about it (pitch about x, yaw about y, roll about z)
+        let kg: f64 = s.nodes.iter().map(|q| q.mass as f64).sum();
+        let com = s.nodes.iter().map(|q| q.pos.as_dvec3() * q.mass as f64).sum::<DVec3>() / kg;
+        let (mut ip, mut iy, mut ir) = (0.0, 0.0, 0.0);
+        for q in &s.nodes {
+            let d = q.pos.as_dvec3() - com;
+            let m = q.mass as f64;
+            ip += m * (d.y * d.y + d.z * d.z);
+            iy += m * (d.x * d.x + d.z * d.z);
+            ir += m * (d.x * d.x + d.y * d.y);
+        }
+        let ground = s.nodes.iter().map(|q| q.pos.y).fold(f32::MAX, f32::min) as f64;
+        print!("| {label} | {kg:.0} | {:.0}, {:.0} | {ip:.0}, {iy:.0}, {ir:.0} ", 1e3 * (com.z - mid as f64), 1e3 * (com.y - ground));
+        println!("| {torsion:.2} | {bending:.0} | {wt}, {wb} | {} | {under} | {} |", body.len(), six.join(", "));
+    }
+}
