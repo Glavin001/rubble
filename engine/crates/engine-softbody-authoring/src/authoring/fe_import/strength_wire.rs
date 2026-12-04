@@ -402,11 +402,39 @@ fn partition(pieces: &[Piece], chords: &[(usize, [f64; 2], f64)], braces: &[(usi
         let at: Vec<[f64; 2]> = share.iter().map(|c| c.1).collect();
         let f = p.force_for(&at) * (1.0 - b.min(BRACE_CAP));
         super::strength_plan::couple(p, &share, chords, &mut got); // `FE_PLAN_COUPLE=1`: bending about the chords' line
+        if let Some(sigma) = smooth_sigma().filter(|_| p.cell) {
+            smooth_share(p, chords, f, sigma, &mut got);
+            continue;
+        }
         for c in share {
             *got.entry(c.0).or_insert(0.0) += f / sc;
         }
     }
     (got, lost)
+}
+
+/// `FE_SHARE_SMOOTH=SIGMA` (m; unset by default, a measurement): a closed cell's force shared
+/// among the chords near its walls' box by weight exp(-(d / SIGMA)^2), d their crossing's
+/// distance from the box (0 inside), so Σ y·|cos| is still the cell's force but a node
+/// centimetres off no longer moves the whole cell from one chord to another. Chords past
+/// 3 SIGMA beyond [`RUN_NEAR`] take nothing.
+fn smooth_sigma() -> Option<f64> {
+    std::env::var("FE_SHARE_SMOOTH").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0)
+}
+
+fn smooth_share(p: &Piece, chords: &[(usize, [f64; 2], f64)], f: f64, sigma: f64, got: &mut BTreeMap<usize, f64>) {
+    let w: Vec<(usize, f64, f64)> = chords
+        .iter()
+        .map(|c| (c.0, (-(box_dist(c.1, p.lo, p.hi) / sigma).powi(2)).exp(), c.2))
+        .filter(|x| x.1 > (-(RUN_NEAR / sigma + 3.0).powi(2)).exp())
+        .collect();
+    let den: f64 = w.iter().map(|x| x.1 * x.2).sum();
+    if den <= 0.0 {
+        return;
+    }
+    for (k, wk, _) in w {
+        *got.entry(k).or_insert(0.0) += f * wk / den;
+    }
 }
 
 /// Each chord running along the car (|cos| to it at least [`SHARE_ALONG`], spanning a cut):
