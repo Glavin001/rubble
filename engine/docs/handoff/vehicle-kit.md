@@ -3979,8 +3979,12 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       sprung back to 164. The reference's is a flat plateau, 202-274 mm over 0.6 m of the door,
       and it stays (244 at 160 ms). The reference's side moves in as a block and keeps its
       bend; the twin's wraps elastically round the pole and pulls the pillars toward it, which
-      is what the door gauge (hinge-pillar to lock-pillar diagonal) reads. The difference is
-      in the side's bending, not in what holds the door: the twin's door, sill and belt bend
-      round 0.25 m of pole and come back, the reference's bend over the door's length and
-      yield. Next: the twin's door's own bending strength and stiffness against the reference's
-      (a three-point bend of the door alone, both cars, slow), before any further change.
+      is what the door gauge (hinge-pillar to lock-pillar diagonal) reads.
+    - The door's own bending is not it: cut across the door at eight stations (the door's
+      beams' yields along the car times their lever across the door's depth), the twin's door
+      is the stronger, a plastic moment of 34-48 kNm over its middle against the reference's
+      16-17, and its stiffness alike or higher (EI 160-237 kNm² against 111-139). The
+      reference's door is weak and held: struts to the tunnel and 30 kN beams to the floor at
+      both ends. The twin's V spans 1.6 m, past the door's ends (the lock pillar goes in with
+      it), so what is missing is what holds the side's middle across the car, at and around
+      the lock pillar, not the door.
