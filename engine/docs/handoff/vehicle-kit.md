@@ -3850,3 +3850,18 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       twin's hood tents higher, its front crushes less and its rear tips down. Next: where the
       wall's contact force acts on each car over the first 40 ms (height of the contact
       nodes' summed force), since the moment is the contacts', not the paths'.
+    - The pitch row reads the rebound, not the dive (`CRASH_PITCH_TRACE`, best build, wall 56
+      and offset 64, 20 ms samples): both cars dive first, the twin to +2.0 / +2.2 deg, the
+      reference to +5.6 / +4.2. The reference then eases back (+2.4 / +1.2 at 260 ms); the
+      twin rocks through to nose up (-2.5 in the wall at 260 ms), and `pitch_peak_deg` (the
+      signed sample of largest magnitude) takes that. Its centre of mass falls 10 cm and stays
+      down (0.510 -> 0.406 m) where the reference's falls 5 cm and comes back. The suspension
+      (`CRASH_WHEEL_TRACE`) shows it: the reference's fronts compress to 0.104 m while its
+      rears extend, then both recover slowly; the twin's fronts compress to 0.14-0.15 with its
+      rears extended to 0.28, then its rears slam to 0.098-0.103 while its fronts extend to
+      0.28: a fast pitch rebound the reference does not make. Same springs and dampers on both
+      (37.8 / 36.3 kN/m, 3.4 / 3.3 kN s/m). Where the cars meet the wall is the same height
+      (0.44-0.51 m above ground both), so the wall's lever is not the difference: the twin's
+      dive is half as deep and it springs back. Next: the crush pulse and the front's elastic
+      return (how much of the front's crush the twin gives back after the peak against the
+      reference), the rear's mass and its suspension's travel at the slam.
