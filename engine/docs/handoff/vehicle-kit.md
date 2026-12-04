@@ -2509,3 +2509,19 @@ part, `roofcmp.py` the roof's beams):
     skin nodes as the reference's): 55-56 of 67, the pole's roof worse (378 mm at 32 km/h,
     503 at 80). Next: the cabin section's own bending at the pole, the B-pillar's and roof
     rail's joint (the tent's corner), before another change.
+- The B-pillar/roof-rail corner: the reference's corner node is on the main roof bow and ties
+  across (54 kN to its mirror, 34 into the roof's centre); the twin's is on the rail 8 cm
+  below the bow, its ties into the roof 0-3 kN. Declared `points` on the bow's ends (fit file
+  `out/kit/fit/jbp`) put the node on the bow (ties 48 and 27 kN), and the pole is worse:
+  roof 377 mm at 32 km/h, 666 at 80; 53-55 of 67. Not adopted. Third change that makes the
+  roof stronger across and the pole's roof worse: the row does not reward what the
+  reference's structure has.
+- Is the score a fair target? Each reference scored against the other four with
+  `ref_range.py`: 50, 44, 41, 54 and 31 of 67. No real car is inside every range. The twin
+  against the same four (its own reference left out, as for the others): 49-52 of 67. And
+  "inside the range" is not "like its reference": in the 56 km/h wall the twin decelerates
+  at 34 g where its reference does at 53, its doors open 88-93 mm against 38-43. The row
+  count is a loose sanity check, not an acceptance measure; the gauges are not at the same
+  stations on two cars (`roof_height`, above). The plan's twin table (each row against its
+  own reference, bars from measured noise floors, the reference's gauges on the twin via
+  `floors.sh TWIN_GAUGES`) is the measure to adopt.
