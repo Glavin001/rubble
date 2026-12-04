@@ -4138,3 +4138,15 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       (no holes, no winding faults). 32 pole from above: both swing round the pole alike, the
       twin a little further. Next: where the struck side's skin leaves a node-free gap a pole
       or block can reach through, against the reference's side.
+    - The dive, narrowed (56 km/h wall, `CRASH_WHEEL_TRACE`, `CRASH_PITCH_TRACE`, the side
+      frame of `crash_outlines`). Both cars end the same: about 3 degrees nose up at 500 ms
+      (twin -3.4, reference -2.8) with the same wheel states (front extended, rear
+      compressed); the rows differ only because the twin's dive (2.4 degrees) is smaller than
+      that, where the reference's (5.6) is larger. The twin's front wheel is pushed back 19 cm
+      by the crush (the reference's 10 cm). The nodes on the wall sit at the same mean height
+      (0.45-0.50 m) in both, but from 136 ms, as the dive should grow, the twin's reach 0.84 m
+      up the wall and the reference's 0.70: the twin's front rises as it crushes. At rest the
+      front's high nodes are where the reference's are (within 1-4 cm). So the twin's front
+      structure deforms upward (its hood peaks, as found before) and pushes on the wall high,
+      against the dive. Next: which of the twin's upper front members rise and which beams
+      give way to let them, against the reference's at the same moment.
