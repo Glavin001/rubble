@@ -1823,3 +1823,14 @@ part, `roofcmp.py` the roof's beams):
 - The crash metrics' zones of the twin follow the compact reference's (none: front 30 % and rear
   25 % of the length by position), so the twin's door and other zones are always empty; compare
   the twin with a converted car by zone only after giving both the same zones.
+- The sill on two lines, judged with the rest of the car's nodes held (`FRAME_PIN_NODES=COARSE_JSON`,
+  off by default, a measurement: an earlier build's body nodes declared on the fitted parts nearest
+  them; the two builds then differ only at the sill and two floor nodes): three to four more rows
+  inside the references' range, the pole's door row down by about a third, the far door's by a
+  quarter. Unpinned, the same sill points moved roof, B-pillar and front-structure nodes by 5-22 cm
+  and the twin lost twelve rows. The node placement is global: the same physics with nodes placed
+  differently scores anywhere in a band of about twelve rows (of 67), so the best build's count is
+  partly a lucky placement, and a single switch judged by rows is judged inside that noise. The
+  placement has to be made local (the plan's step 3: a change at one place leaves the nodes
+  elsewhere where they were) before rows are compared again. Pinning is not that: snapped onto the
+  fitted sheets, about a third of the earlier build's body nodes are not kept.

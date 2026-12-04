@@ -408,6 +408,24 @@ def main():
             q.setdefault("points", []).extend(pts)
             q["points_reach"] = max(q.get("points_reach", 0.05), 0.05)
             warn.append(f"section points {key}: {len(pts)}")
+    # FRAME_PIN_NODES=COARSE_JSON (unset by default, a measurement): every body node of an earlier
+    # build is declared on the fitted part nearest it (by box), so the reduction places the same
+    # nodes and a change at one place is judged without the rest of the car's nodes moving
+    if os.environ.get("FRAME_PIN_NODES"):
+        def box_d(p, bb):
+            return math.sqrt(sum(max(bb[0][k] - p[k], 0.0, p[k] - bb[1][k]) ** 2 for k in range(3)))
+        body_parts = [k for k, q in parts.items() if q.get("bbox") and k not in cmap["closures"] and q.get("form") in ("member", "panel", "panels")]
+        pinned = 0
+        for nd in json.load(open(os.environ["FRAME_PIN_NODES"]))["nodes"]:
+            if nd["part"] != "body":
+                continue
+            key = min(body_parts, key=lambda k: box_d(nd["pos"], parts[k]["bbox"]))
+            if box_d(nd["pos"], parts[key]["bbox"]) > 0.08:
+                continue
+            parts[key].setdefault("points", []).append([round(v, 4) for v in nd["pos"]])
+            parts[key]["points_reach"] = max(parts[key].get("points_reach", 0.05), 0.08)
+            pinned += 1
+        warn.append(f"pinned {pinned} body nodes")
     fitted = sum(p["mass_kg"] for k, p in parts.items() if not any(k == c for c in cmap["closures"]))
     total = sum(M[i] for i in rest_ids)
     scale = max(0.0, (total - fitted) / total)
