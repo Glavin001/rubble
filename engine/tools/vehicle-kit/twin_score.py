@@ -27,7 +27,8 @@ many rows, so "every row inside" is not a fair demand.
 Energy created is a hard rule (at most 0.1 % of the initial energy on every crash, every mesh)
 and is not averaged. The fastening count is not a row: cars' sources count break groups
 differently. Gauges must sit at the same places on both cars for the gauge rows to compare one
-thing (`twin_gauges.py`; say which was used). Standard library only; prints only differences
+thing (`twin_gauges.py`; say which was used). The cabin pulse is rated last by ISO/TS 18571
+(`iso18571.py`, the same directories). Standard library only; prints only differences
 and ratios for committed reports, the cars' own numbers stay local.
 """
 import json
@@ -122,6 +123,12 @@ def main():
     bad = [(c, e) for c, e in energy if e > ENERGY[1]]
     print(f"\nenergy created: {'PASS' if not bad else 'FAIL'} (at most {100 * ENERGY[1]:.1f} % on every crash and mesh)"
           + ("" if not bad else "; " + ", ".join(f"{c} {100 * e:.2f} %" for c, e in bad)))
+
+    print()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import iso18571
+    sys.argv = sys.argv[:1] + [",".join(twins), ref] + others
+    iso18571.main()
 
 
 if __name__ == "__main__":
