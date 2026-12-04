@@ -3615,3 +3615,23 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   artefact (a rail's strength on a diagonal because no rail chord crosses that cell); the twin
   matches it only where its chords happen to cross where the reference's do. Left open, as the
   80 offset's one crash past its bar; the work moves to the second twin.
+
+### The seam rows follow the same tower top (2026-12-04)
+
+- The adopted twin's worst rows are now the seam opening's 90th percentile (offsets at 64 and 80
+  and the 80 wall, the twin above). That row has 35 pairs on the twin and 42 on the reference,
+  so about four pairs set it. `tools/vehicle-kit/seam_motion.py names` (new; the crash's
+  `CRASH_SEAM_TRACE` pairs named by the nearest node) lists them: in all three crashes the same
+  three pairs along the front door's upper frame against the roof rail lead (offset 80: 216-247
+  mm, the reference's same edge 74-167; offset 64: 103-130 against 85; wall 80: 104-132 on both
+  doors against 28-95), then the hood's rear corner and the bumper's struck end.
+- `seam_motion.py motion` splits each opening into the door's and the body's travel
+  (`crash_outlines --positions`; the outlines' car frame is x across, y up, z along). The door
+  ends 120-270 mm further back along the roof rail than at rest, against 35-110 in the
+  reference: the hinge pillar and the cowl push it back. Beside it the struck A-pillar's middle
+  rises 310 mm in the offset against 141.
+- The same tower top drives it in the wall too, measured with the 80 offset's tower-travel
+  places: in the 80 wall the twin's tower top goes back 177 mm against the cabin at 60 ms (the
+  reference 40), the cowl behind it 185 (41); in the 80 offset 247 (83). So the seam rows and the
+  door rows are the tower-top cause above, not the doors' or the roof's own steel; no change was
+  made for them.
