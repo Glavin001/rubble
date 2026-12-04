@@ -2349,3 +2349,10 @@ part, `roofcmp.py` the roof's beams):
     front above the bumper beam (the cover's upper half and what stands behind it: the
     reference's frame nodes at the beam's top and the cover's upper row), placed where the
     reference's are.
+    At rest the two noses stand alike (frontmost nodes 0.23, 0.42, 0.50 m up in the twin,
+    0.22, 0.39, 0.51 in the reference), so the lower contact is dynamic: the reference's upper
+    front stays on the wall, carried by its heavy frame nodes at the beam's top and the upper
+    bar (tied to the upper rails and the fenders' frame), where the twin's cover and beam top
+    give. Heights compare only at the nose: the reference's nodes are its structure, not its
+    paint (its roof nodes stand 0.1 m under the twin's fitted skin). Next: the force each
+    car's upper front (0.4-0.7 m) carries into the upper rails through the first 40 ms.
