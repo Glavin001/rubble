@@ -2929,3 +2929,15 @@ part, `roofcmp.py` the roof's beams):
     single-layout scores above (0.166, 0.196) were one layout's luck. Still out on every mesh: the
     32 pole's door (80-150 mm; range 21-56) and the fastening count (71; 75-110); the 80 pole's
     pitch spreads 7.7-10.0 on `vdrl2` (range to 6.8).
+  - Correction to "the 32 pole's door gauge" above: the twin's front door is not beltless. Both
+    doors have 19 nodes in the same rows (the bar's height, the belt at 0.8-1.1 m, the frame);
+    the twin's belt beam crosses the pole's station at 0.896 m, just under the 0.9 m band edge
+    the "1-2 kN against 14-22" was read in. Along the car at z -1.2 the door carries 315 kN on
+    the twin against 304 (belt and the band below together 71 against 82), and the steel the
+    reduction shares onto the door's beams there is comparable (`FE_SHARE_DEBUG`). The side's
+    members at the pole's stations match too: sill 342-476 kN against 318-377 with the same
+    spread across its section (88-139 mm against 96-130), roof rail 121-139 against 125-165.
+    So the door gauge closing 80-150 mm (range 21-56) is not the door, the sill or the roof
+    rail being weaker at the pole: what holds the gauge's ends (the A-pillar's hinge node and
+    the B-pillar's latch node, and their joints to the sill and rail) is the next place to
+    measure, at the same cuts, before any change.
