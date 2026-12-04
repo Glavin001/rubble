@@ -2333,3 +2333,10 @@ part, `roofcmp.py` the roof's beams):
     mid-size twin showed when its subframe's front met the wall. Next: the radiator support as
     the references build it (upper and lower tie bars and side posts, not one box at the upper
     bar's height carrying the whole part's cut), then the front's load path above the beam.
+  - The radiator support with its side posts (a local frame map entry: a member through the
+    reference's upper bar end, mid and lower front frame nodes, beside the bar across the
+    car): 42-46 of 67; the 56 wall's pitch -1.4 degrees (from -3.5), the other frontals still
+    nose up (-2.8 to -3.5 in the offsets). Not adopted. Next, measured before another change:
+    the front's force by height band through the crash, twin against its reference (beam
+    work and forces as for the mid-size twin), to find what carries the reference's load above
+    the beam.
