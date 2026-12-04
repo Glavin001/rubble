@@ -4131,8 +4131,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
     - Seen (`crash_outlines`, the best true-section build beside the node-beam reference,
       before / peak / rest; local stills). 64 offset: both struck corners crumple to a similar
       depth, both hoods fold up and both bumpers wrap round the block. The twin's collision
-      skin is open where the reference's is closed: no door or fender panels on the struck
-      side, so its side shows as a frame of members. 32 pole from above: both swing round the
-      pole alike, the twin a little further. The open side skin may also be the pole door's
-      cause (nothing between the pillars to spread the pole's load): next, the collision
-      skin's open edges on the side (`collision_skin_open_edges`) against the reference's.
+      surface is sparse where the reference's is closed: each door carries 12 triangles (19-20
+      with the centred sections; all facing out), the front fender's place shows open from
+      outside, and gaps stand between the doors' triangles and the pillars. (First read as
+      "no door panels"; the triangles are there, few.) The converter's own skin checks pass
+      (no holes, no winding faults). 32 pole from above: both swing round the pole alike, the
+      twin a little further. Next: where the struck side's skin leaves a node-free gap a pole
+      or block can reach through, against the reference's side.
