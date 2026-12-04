@@ -4305,3 +4305,29 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       existed, so a name reused for a new build scored the old car (the first `vdrlX` card was
       a build from the morning). It now records the summary each folder was made from and starts
       the folder afresh when it changes.
+- The second twin in the 32 km/h pole: its front door's lower rear corner goes 527 mm in, half
+  a metre behind the pole and 330-430 mm further in than the body nodes beside it. The door's
+  seals (push-only beams, which resist only along their own line) were picked nearest first,
+  and at that corner none points inward: the best runs 0.51 inward (mostly up), the others
+  along or across the opening, so once the corner has moved 10 cm in every seal stretches
+  and goes slack. The door's whole lower edge has none better than 0.04. `FE_SEAL_INWARD=1`
+  (hardware.rs, off by default) makes a closure's seals only along its inward direction (a
+  door toward the centre line, a lid down), within 60 degrees: the closure bearing on its
+  opening's flange. Before that, two tries on the floor did nothing for the door: the floor
+  cross members' gauge, and running the floor's long member forward through the pole
+  station (`frame_map11`, door 102.7 against 103.2 mm). Strength along the car at the pole
+  station is not short either: 398 kN and a 26.9 kN m plan couple across the half floor,
+  against the first twin's 379 and 21.8 (a cut that left out x < 0.35 had read 58 kN; withdrawn).
+    - The rule moves the converted references too (the mid-size car's pole door 55.8 -> 68.1 mm,
+      side crush 477 -> 447, its frontal doors up 10-25 %, the 80 km/h pole's door 323 -> 250),
+      so it is judged with all four converted references reconverted under it
+      (`out/kit/ref_si`, `ref_sisb`; the node-beam reference is not converted and is unchanged).
+      The second twin with it (`rpsi`): pole door 78 mm against 25-68 (was 103 against 21-55),
+      pole crush inside, frontal doors 27-53 mm (were 22-33; still short); 49 of 67 against the
+      reconverted references, 50 before.
+    - The first twin under it (`vdrlXS`) against the reconverted references: 54 of 67 (58 for
+      `vdrlX` against the references as converted before); its pole door 72.9 mm against
+      24.9-68.1, but seam openings (the 56 km/h wall 123 against at most 67) and the 80 km/h
+      offset's roof (120 against at most 79) move out. Both twins lose a row each way: not
+      adopted; the switch stays off. What it showed stands: the second twin's pole door is its
+      seals' direction, not its floor.

@@ -534,6 +534,42 @@ fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f6
     pairs
 }
 
+/// `FE_SEAL_INWARD=1` (off by default): a closure's seals stand for the closure bearing on its
+/// opening's flange, so each is made only along the closure's inward direction (a door: toward
+/// the car's centre line; a hood or lid: down), within [`SEAL_INWARD_COS`] of it. Nearest
+/// first, a seal often ran up or along the opening (a front door's lower rear corner had three
+/// seals at most 0.51 inward, the rest across or outward): a compression-only beam resists only
+/// along its line, so once the corner had moved 10 cm in, each seal stretched and went slack,
+/// and in a 32 km/h pole that corner went 43 cm further in than the body beside it.
+pub fn seal_inward() -> bool {
+    std::env::var("FE_SEAL_INWARD").is_ok_and(|v| v == "1")
+}
+/// Least cosine between a seal and its closure's inward direction under `FE_SEAL_INWARD`.
+pub const SEAL_INWARD_COS: f64 = 0.5;
+
+/// A closure's seal candidates: [`stop_pairs`], kept to the inward ones under `FE_SEAL_INWARD`.
+fn seal_pairs(d: &Draft, g: usize, own: &[usize], targets: &[usize], per: usize) -> Vec<(f64, usize, usize)> {
+    if !seal_inward() {
+        return stop_pairs(d, own, targets, per, SEAL_REACH, false);
+    }
+    let door = d.groups[g].kind == Kind::Door;
+    let inward = |f: usize, t: usize| {
+        let (p, q) = (d.p(f), d.p(t));
+        let n = if door { DVec3::new(-p.x.signum(), 0.0, 0.0) } else { DVec3::new(0.0, -1.0, 0.0) };
+        (q - p).normalize_or_zero().dot(n) >= SEAL_INWARD_COS
+    };
+    let wide = stop_pairs(d, own, targets, targets.len(), SEAL_REACH, false);
+    let mut took: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    wide.into_iter()
+        .filter(|&(_, f, t)| inward(f, t))
+        .filter(|&(_, f, _)| {
+            let c = took.entry(f).or_insert(0);
+            *c += 1;
+            *c <= per
+        })
+        .collect()
+}
+
 fn support(d: &mut Draft, g: usize, f: usize, t: usize, k: Option<f64>) -> bool {
     d.beam(DBeam { a: f, b: t, group: g, kind: BeamKind::Support, role: BeamRole::Stop, yield_n: None, break_n: None, k, break_group: None })
 }
@@ -568,7 +604,8 @@ fn stops(d: &mut Draft, sites: &[Site]) {
         };
         let mut n = 0;
         let grow = d.groups[site.g].name == "engine";
-        for (_, f, t) in stop_pairs(d, &own, &targets, per, reach, grow) {
+        let pairs = if matches!(k, Kind::Door | Kind::Hood | Kind::Trunk) { seal_pairs(d, site.g, &own, &targets, per) } else { stop_pairs(d, &own, &targets, per, reach, grow) };
+        for (_, f, t) in pairs {
             if n >= cap {
                 break;
             }
@@ -595,7 +632,8 @@ pub fn support_share(d: &mut Draft, sites: &[Site], topup: bool) -> f64 {
             let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let targets: Vec<usize> = d.of(to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
-            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have, SEALS_MAX, None)
+            let pairs = if matches!(d.groups[g].kind, Kind::Door | Kind::Hood | Kind::Trunk) { seal_pairs(d, g, &own, &targets, 2) } else { stop_pairs(d, &own, &targets, 2, SEAL_REACH, false) };
+            (g, pairs, have, SEALS_MAX, None)
         })
         .collect();
     // then the engine's stops, up to P8's most (50 for the block's 8 nodes): what the block meets
