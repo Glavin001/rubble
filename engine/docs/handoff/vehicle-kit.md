@@ -4211,3 +4211,18 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       dive is set by how the front deforms on the wall in its first 15 ms: the reference's
       bumper and hood edge ride up it. Next: the bumper's mount (crash boxes, rail tips)
       in both, and which way each rotates as the push builds.
+    - The rebound (outline sheets, 56 km/h wall: at rest the twin stands half a metre off the
+      wall, the reference against it). The twin's rebound ratio is 0.37 at the 56 km/h wall
+      against the references' 0.15-0.26, and 0.24 in the 64 km/h offset against 0.06-0.16.
+      At peak crush its links hold 51 kJ against the reference's 43, and the difference is in
+      the mechanical parts: 21.5 kJ in the engine's, subframe's, seats' and hubs' links
+      against 0.4. The engine's mounts alone hold 7.8 kJ: the converter gives each beam of a
+      mount the whole mount's rating (0.5 MN/m, 30 kN yield), so a six-beam mount is six
+      bushings, six times as strong and storing six times the energy. `FE_MOUNT_SHARED=1`
+      (off by default; `fe_import/mount_share.rs`) shares a lump's or subframe's mount rating
+      among its beams by direction, as the bumper beam's bolts already share theirs. The
+      rebound comes inside the range (0.26 at 56 km/h, 0.17 at 80, 0.16 and 0.13 in the
+      offsets) and nothing is created, but the card falls to 45 of 67: the 80 km/h wall's
+      deceleration drops to 44.5 g again and seven fastenings open there (the engine's mounts
+      tear). The converted references were made with the old mounts, so the rule changes them
+      too: before it is adopted they are converted again with it and the range re-measured.

@@ -461,7 +461,7 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
 /// one holds nothing up).
 #[allow(clippy::too_many_arguments)]
 fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64, kind: BeamKind, role: BeamRole) {
-    let g = site.g;
+    let (g, first) = (site.g, d.beams.len());
     let k = (d.groups[g].name == "engine").then_some(5e5);
     let from = nearest_nodes(d, g, DVec3::from_array(site.at), nf);
     let near_to = DVec3::from_array(site.to_at);
@@ -473,7 +473,18 @@ fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64,
             d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
         }
     }
-    let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) else { return };
+    if let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) {
+        centre_beam(d, site, centre, &ts, (y, br, k), kind, role);
+    }
+    if super::mount_share::on() {
+        super::mount_share::share(d, first);
+    }
+}
+
+/// [`lump_mount`]'s beam from the lump's centre node to the carrier node near the mount that
+/// lies most above or below it.
+fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole) {
+    let (g, near_to) = (site.g, DVec3::from_array(site.to_at));
     let pc = d.p(centre);
     let vert = |c: usize| (pc - d.p(c)).normalize_or_zero().y.abs();
     let best = ts

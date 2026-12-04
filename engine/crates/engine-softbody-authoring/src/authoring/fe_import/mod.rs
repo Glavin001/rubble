@@ -34,6 +34,7 @@ pub mod lump_sag;
 pub mod mass;
 pub mod members;
 pub mod mount_check;
+pub mod mount_share;
 pub mod nodes;
 pub mod place_dump;
 pub mod reduce;
