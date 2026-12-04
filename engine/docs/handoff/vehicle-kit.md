@@ -5174,3 +5174,16 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   builds): the drawn skin's affine weights extrapolate under a metre of crush (bind.rs: no bound is
   proved for affine weights; `FE_BIND_CONVEX=1` proves one and was measured worse). A drawing
   finding, not steel.
+- The first twin's drawn structure in the 80 km/h crashes (2026-12-04; `fe_bind_check --crash` with
+  `FE_FILM_SCENARIO`, the same reduced car, 419 nodes and 3,019 beams, rebound four ways). With
+  `GEN_VISUAL_BIW=1` (the sheets') the kit's steel pieces bend with their part's nodes: drawn
+  stretch at the end, worst triangle 5.8 (a roof bow) in the 80 pole and 6.8 (the radiator
+  support) in the 80 offset, 376 and 538 triangles past 3, while the collision skin stretches at
+  most 1.44: the spikes are the bows' volume fit extrapolating, not steel. Without it the pieces
+  ride one frame each and swing out of the wreck whole (rendered: bows through the roof, the floor
+  pan 105 mm into the pole), clearly worse. `FE_BIND_CONVEX=1`: worst 87 and 34. Fitting each
+  piece over its part's nodes within 0.3 or 0.5 m of its box (a local switch, removed): 5.4-5.9
+  worst, 172-341 past 3 in the pole, the same elsewhere. With 0.2-0.5 m node spacing no binding
+  tried draws the bows without spikes under a metre of crush; `GEN_VISUAL_BIW=1` stays the
+  sheets' setting. The windscreen that stands up in the 80 offset does so in every binding (its
+  ring-node glass fit): a separate finding.
