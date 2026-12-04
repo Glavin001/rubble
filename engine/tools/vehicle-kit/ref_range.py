@@ -8,7 +8,8 @@ CAR_DIR is a `car.sh` result (out/kit/NAME/HASH), or several meshes of one car j
 (out/kit/ref/REF), all with `<scenario>-<speed>.json` from `crash_ref`. Run car.sh once per
 reference with the same CRASHES (e.g. "S11:56 S01:64 S13:32 S11:80 S01:80 S13:80"). Prints,
 per crash, the car's peak deceleration, crush, pitch, door openings, roof, cabin width, side
-crush, fastenings opened, seam opening (90th percentile) and energy created beside the references' least and most, and how many are inside.
+crush, fastenings opened, seam opening (90th percentile), rebound (leaving speed over arriving speed
+along the travel: the share of the crash the structure gives back) and energy created beside the references' least and most, and how many are inside.
 Energy created passes at 0.1 % or less; the fastening count (the car's break groups) is one
 row before the crashes. Standard library only; the output is local.
 """
@@ -19,7 +20,12 @@ M=[('peak decel g','car.decel_peak_g',1),('crush peak mm','car.crush_peak',1000)
    ('door L peak mm','car.gauge.door_left.change_peak',1000),('door R peak mm','car.gauge.door_right.change_peak',1000),
    ('roof peak mm','car.gauge.roof_height.change_peak',1000),('cabin width peak mm','car.gauge.cabin_width.change_peak',1000),
    ('side crush L mm','car.side_crush_left_peak',1000),('fastenings opened','car.fastenings_opened',1),('seam open p90 mm','car.seam.open_p90',1000),
-   ('energy created %','all.energy_gain_frac',100)]
+   ('rebound %','x.rebound',100),('energy created %','all.energy_gain_frac',100)]
+def load(path):
+    """A crash's metrics, with the rebound: the speed it leaves at as a share of the speed it arrived at, along its travel."""
+    m=json.load(open(path))['metrics']; a0,a1=m.get('all.momentum_along_start'),m.get('all.momentum_along_end')
+    if a0 and a1 is not None: m['x.rebound']=-a1/a0
+    return m
 inside=total=0
 F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings') for d in tws[:1]+refs if os.path.exists(os.path.join(d,'S11-56.json'))]
 if F and None not in F:
@@ -28,8 +34,8 @@ if F and None not in F:
 for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
     f=os.path.join(tw,c+'.json')
     if not os.path.exists(f): continue
-    Ts=[json.load(open(os.path.join(d,c+'.json')))['metrics'] for d in tws if os.path.exists(os.path.join(d,c+'.json'))]
-    T={k:(max if k=='all.energy_gain_frac' else med)([t[k] for t in Ts]) for k in Ts[0] if all(k in t for t in Ts)}; R=[json.load(open(os.path.join(r,c+'.json')))['metrics'] for r in refs if os.path.exists(os.path.join(r,c+'.json'))]
+    Ts=[load(os.path.join(d,c+'.json')) for d in tws if os.path.exists(os.path.join(d,c+'.json'))]
+    T={k:(max if k=='all.energy_gain_frac' else med)([t[k] for t in Ts]) for k in Ts[0] if all(k in t for t in Ts)}; R=[load(os.path.join(r,c+'.json')) for r in refs if os.path.exists(os.path.join(r,c+'.json'))]
     print(f'## {c} (references: {len(R)})')
     for lab,k,s in M:
         if k not in T or any(k not in r for r in R): continue

@@ -19,6 +19,11 @@
 //!   forward at each of two roof points (25 % of the width out each side, 98 % of the height up,
 //!   mid-wheelbase), the load a frontal crash's deceleration puts on the greenhouse. N/mm of the
 //!   roof points' mean travel along the car.
+//! - Axial: every body node behind mid-wheelbase held (x, y, z); every body node ahead of the
+//!   front axle moved 1 mm rearward together (a rigid plate, as a wall pushes the crushed front;
+//!   free across and up). N/mm: the plate's force over its travel, the front stack's stiffness,
+//!   whose give a frontal crash hands back as rebound. `KIT_AXIAL_ENERGY=DIR` writes each spring's energy in that case with its ends'
+//!   names and places to `DIR/label_axial.txt`: where the stack's give is.
 //! - Mass: the total, the centre of mass (ahead of the axles' middle; above the lowest node,
 //!   a tyre's bottom) and the inertia about it (the vehicle kit's rung 4).
 //! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
@@ -239,8 +244,8 @@ fn modes(km: &[f64], n: usize, mass: &[f64], count: usize) -> Vec<(f64, Vec<f64>
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    println!("| car | kg | COM ahead of mid-wheelbase, up mm | pitch, yaw, roll kg·m² | torsion kN·m/deg | bending N/mm | racking N/mm | weak pivots (t, b) | body nodes | body modes < 1 Hz | lowest six ≥ 1 Hz |");
-    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("| car | kg | COM ahead of mid-wheelbase, up mm | pitch, yaw, roll kg·m² | torsion kN·m/deg | bending N/mm | racking N/mm | axial N/mm | weak pivots (t, b) | body nodes | body modes < 1 Hz | lowest six ≥ 1 Hz |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
     let mut places: Option<Vec<Vec3>> = None;
     for a in args {
         let (label, rest) = a.split_once('=').unwrap_or((&a, &a));
@@ -298,6 +303,29 @@ fn main() {
         let floor: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).y < 0.35 * h && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
         let (ur, _) = statics(&km, n, &floor, &[(ol, 2, 1e3), (or, 2, 1e3)]);
         let racking = 1e3 / (0.5 * (ur[3 * ol + 2] + ur[3 * or + 2]) * 1e3);
+        let back: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).z < 0.0 && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
+        let fore: Vec<usize> = (0..free.len()).filter(|&i| s.nodes[free[i]].pos.z > f.front_axle && pick_from.contains(&free[i])).collect();
+        // the plate: each front node's travel along the car held at -1 mm by the same penalty
+        // `statics` holds with; the plate's force is those penalty springs' pull
+        let big = 1e6 * (0..n).map(|i| km[i * n + i]).fold(0.0, f64::max);
+        let plate: Vec<(usize, usize)> = fore.iter().map(|&i| (i, 2)).collect();
+        let (ua, _) = statics(&km, n, &[back, plate].concat(), &fore.iter().map(|&i| (i, 2, -big * 1e-3)).collect::<Vec<_>>());
+        let force: f64 = fore.iter().map(|&i| big * (-1e-3 - ua[3 * i + 2])).sum();
+        let axial = -force; // N per mm (the plate moved 1 mm)
+        if let Ok(dir) = std::env::var("KIT_AXIAL_ENERGY") {
+            let mut at = vec![usize::MAX; nn];
+            for (k, &i) in free.iter().enumerate() {
+                at[i] = k;
+            }
+            let mut out = String::from("energy_j a b ax ay az bx by bz\n");
+            for q in sp.iter().filter(|q| at[q.a] != usize::MAX && at[q.b] != usize::MAX) {
+                let du = DVec3::from_slice(&ua[3 * at[q.b]..3 * at[q.b] + 3]) - DVec3::from_slice(&ua[3 * at[q.a]..3 * at[q.a] + 3]);
+                let e = 0.5 * q.k * if q.iso { du.length_squared() } else { du.dot(q.d).powi(2) };
+                let (pa, pb) = (rel(at[q.a]), rel(at[q.b]));
+                out += &format!("{e:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3}\n", car.node_name(q.a), car.node_name(q.b), pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
+            }
+            std::fs::write(format!("{dir}/{label}_axial.txt"), out).expect("KIT_AXIAL_ENERGY: write");
+        }
         let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
         let (kb, nb) = assemble(&sp, &body, nn);
         let md = modes(&kb, nb, &mass, 12);
@@ -328,6 +356,6 @@ fn main() {
         }
         let ground = s.nodes.iter().map(|q| q.pos.y).fold(f32::MAX, f32::min) as f64;
         print!("| {label} | {kg:.0} | {:.0}, {:.0} | {ip:.0}, {iy:.0}, {ir:.0} ", 1e3 * (com.z - mid as f64), 1e3 * (com.y - ground));
-        println!("| {torsion:.2} | {bending:.0} | {racking:.0} | {wt}, {wb} | {} | {under} | {} |", body.len(), six.join(", "));
+        println!("| {torsion:.2} | {bending:.0} | {racking:.0} | {axial:.0} | {wt}, {wb} | {} | {under} | {} |", body.len(), six.join(", "));
     }
 }

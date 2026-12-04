@@ -4852,3 +4852,39 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     to turn that push into its travel up, where the reference's knuckle swings up on its arms
     (128-168 kN) and its nose comes down onto the wheel. Two tries; what remains is the wheel
     model's (the raycast suspension's travel driven only by the ground), for every car.
+- Rebound, a new card row (2026-12-04). The second twin's offset sheets, with the rest frames
+  left uncropped, show it ending metres back from the block where its reference ends against
+  it. `ref_range.py` now scores rebound: the speed a car leaves at over the speed it arrived
+  at, along its travel (its momentum along the travel, end over start), in every crash. The
+  references' range: 15.6-26.0 % in the 56 km/h wall, 7.3-15.7 at the 64 offset, 6.9-16.4 at
+  the 80 wall, 4.8-11.1 at the 80 offset. The first twin is inside in all six crashes (62 of
+  73 with the new rows). The second twin (`rpts`) is out in five: 37.9 % at the 56 km/h wall,
+  21.8 at the 64 offset, 27.6 at the 80 wall (60 of 73).
+  - Energy at the 56 km/h wall: the second twin does as much plastic work as the references
+    (100 kJ; its reference 87, the mid-size 103) but loses only 51 kJ any other way (the
+    reference 80, the mid-size 62, the first twin 69) and keeps 25 kJ as rebound (the
+    reference 6). The wall's impulse is 31.0 kN s against the reference's 26.6 for the same
+    22.5 kN s arriving. It stores more at peak crush (54 kJ against 42), the excess in the
+    cabin floor carrying the deceleration (17 against 11 kJ over about 1,260 beams) and the
+    upper load path from the tower to the A-pillar base (6 against 1 kJ).
+  - What decides it is the force still on the wall when the car stops: the second twin 538 kN,
+    its reference 340, the first twin 298, the mid-size 168. Its front keeps its crush force to
+    the stop, where every reference's falls away after its peak, and it springs back 166 mm
+    (the reference 63) as that force unloads. The springback energy, roughly F^2/2k with the
+    stack's stiffness, ranks the four cars as their rebound does.
+  - The stack's stiffness is not the difference. `kit_stiffness` has a new case: every body
+    node behind mid-wheelbase held, every body node ahead of the front axle moved 1 mm
+    rearward together (a rigid plate, as a wall pushes the crushed front). The second twin
+    10.0 kN/mm, the mid-size 9.7, the first twin 8.5, the second reference 18.0. (A version
+    loading the nodes with equal forces read the travel of whatever nodes stand ahead of the
+    axle, a different set in every car: withdrawn. `KIT_AXIAL_ENERGY=DIR` writes each
+    spring's energy in the case.)
+  - Not the cause, measured: the tyre stops (without them, `rpt0`, 37.1 %); the front rail's
+    gauge and the rail-root torque box (variants with the earlier 1.79 mm rail rebound at
+    36-39 % too); beam damping (the reference's median pair ratio 0.045, the kit's rule 0.04).
+    Earlier builds rebounded at 19-30 % (`rpms` 26 %, `rpmns` 19 %); they broke 0.45 % of
+    their beams and opened two fastenings at the 56 km/h wall, against `rpts`'s none. The
+    reference breaks 0.7 %, opens four and sheds 3.4 kg, and the elastic energy held in what
+    breaks is not handed back. The next measurement is which fastenings and beams break in
+    the reference and in `rpms` at that wall, and whether `rpts` holds the same joints
+    unbroken.
