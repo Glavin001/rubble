@@ -2761,6 +2761,17 @@ part, `roofcmp.py` the roof's beams):
     4.7). The split without the hinge fix raised the 32 pole's pitch to 4.4-5.0 deg (the
     reference 1.5); with it 2.1-2.4. Open: the rear door inner split leaves one 0.67 kg piece
     20 mm from the rest of its door (not split yet); the 80 pole's pitch 11-14 deg (6.1).
+  - Still open on the struck door (80 offset, 261-290 mm against 105): `crash_trace.py` shows
+    the twin's door has no node along its belt line behind the hinge end (the reference's
+    door has a chain at 1.0-1.1 m, and 62 kN along it at the door's rear; the twin 2 kN), so
+    the band 0.6-1.2 m folds from the first 15 ms. Tried, rejected (two tries): the
+    reference's door nodes declared on the twin's door (`fit_points.py --closures`, off):
+    with both doors' nodes, the door's opening 194-213 mm but distance 0.190, 44 of 60 rows
+    in range, ISO 0.73; with the front door's alone, distance 0.204, the 80 pole's pitch 13-16
+    deg. The pole's late pitch (after 240 ms, the car folded round the pole and its front
+    half drooping) is the row the door nodes worsen; vdh stays the working build. The rear
+    door inner split: its 2 mm latch reinforcement fits 10 mm off its sheet (median), more
+    than the 20 mm a closure's pieces must touch within; a fitting fault, left unsplit.
   - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
     0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
     member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel

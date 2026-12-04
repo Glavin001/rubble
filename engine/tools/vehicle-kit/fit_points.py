@@ -13,6 +13,11 @@ reference keeps a node, a shape fault to fix in the part). Closures, bumper, gla
 are not body parts and take no point. A reference node nearer to a lump (`lump_*`, `rides_*`)
 than to any body sheet is on what the kit carries as a lump (a subframe mount) and is listed and
 left out too: declared on the nearest body sheet it became a node 5 cm from the reference's.
+With --closures[=GROUP,...] (off by default; all doors, or the reference groups listed) the reference's closure nodes (its doors', hood's and trunk
+lid's) are declared too, each on the nearest sheet of the twin's same closure (a front door's
+nodes on the front door's parts, its side): the reduction otherwise lays a door's nodes by the
+door's own steel, and a door fitted as its sheets lost the belt line's node chain the
+reference's door carries its load along (80 offset: 2 kN where the reference holds 60).
 (Leaving out the nodes nearest a door, fender or bumper as well lost 12 matched nodes.) The node sites are measured data in the local fit (no
 number is tuned); the reduction places hard points before its members' own seeds.
 
@@ -26,6 +31,11 @@ import sys
 from array import array
 
 LUMPS_CLAIM = "--lumps-claim" in sys.argv
+CLOSURES = next((x.split("=", 1)[1].split(",") if "=" in x else ["door_FL", "door_RL"] for x in sys.argv if x.startswith("--closures")), None)
+# a reference closure group -> the twin's catalog prefix and side suffix its nodes go on
+CLOSURE_OF = {"door_FL": ("door_front", "_l"), "door_RL": ("door_rear", "_l")}
+if CLOSURES:
+    CLOSURE_OF = {k: v for k, v in CLOSURE_OF.items() if k in CLOSURES}
 MOUNTED = ("lump", "rides")
 NOT_BODY = ("door", "hood", "trunk", "fender", "bumper", "cover", "glass", "lamp", "lump", "seat", "mirror", "grille", "wheel", "tyre", "tire")
 
@@ -40,7 +50,7 @@ def load(d):
 
 
 def main():
-    a = [x for x in sys.argv[1:] if x != "--lumps-claim"]
+    a = [x for x in sys.argv[1:] if x != "--lumps-claim" and not x.startswith("--closures")]
     reach = 0.05
     if "--reach" in a:
         i = a.index("--reach")
@@ -62,6 +72,8 @@ def main():
             continue
         if LUMPS_CLAIM and name.startswith(MOUNTED):
             own = "!" + name  # a lump: it claims the reference nodes nearest to it
+        elif CLOSURES and own in parts and any(own.startswith(c) and (not sd or re.search(sd + r"(_\d+)?$", own)) for c, sd in CLOSURE_OF.values()):
+            own = "#" + own  # a closure's sheet: only its own closure's reference nodes
         elif own not in parts or any(own.startswith(x) for x in NOT_BODY) or p.get("kind", "shell") != "shell":
             continue
         s, c = int(p["node_start"]), int(p["node_count"])
@@ -69,7 +81,7 @@ def main():
             q = (n[4 * k], n[4 * k + 1], n[4 * k + 2])
             grid.setdefault(tuple(int(math.floor(v / cell)) for v in q), []).append((q, own))
 
-    def nearest(x):
+    def nearest(x, want=None):
         best = (math.inf, None)
         r = int(math.ceil(reach / cell))
         b = [int(math.floor(v / cell)) for v in x]
@@ -77,6 +89,8 @@ def main():
             for j in range(-r, r + 1):
                 for k in range(-r, r + 1):
                     for q, own in grid.get((b[0] + i, b[1] + j, b[2] + k), ()):
+                        if (want is None) == own.startswith("#") or want is not None and not own[1:].startswith(want[0]) or want is not None and want[1] and not re.search(want[1] + r"(_\d+)?$", own):
+                            continue
                         d = math.dist(q, x)
                         if d < best[0]:
                             best = (d, own)
@@ -84,9 +98,11 @@ def main():
 
     got, far, other = {}, [], []
     for nd in ref["nodes"]:
-        if not (nd["name"][:1] == "b" and nd["name"][1:2].isdigit()) or nd["pos"][0] < -0.02:
+        want = CLOSURE_OF.get(nd.get("part")) if CLOSURES else None
+        if not (want or nd["name"][:1] == "b" and nd["name"][1:2].isdigit()) or nd["pos"][0] < -0.02:
             continue
-        d, own = nearest(nd["pos"])
+        d, own = nearest(nd["pos"], want)
+        own = own and own.lstrip("#")
         if own is None or d > reach:
             far.append((nd["name"], d))
             continue
