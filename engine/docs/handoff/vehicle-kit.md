@@ -3101,3 +3101,21 @@ median 1.6 mm), local `vdrlK`: the diagonal 58 kN, the 80 offset door 262-282 mm
 distance 0.147 (0.142), 54 of 60. Not adopted, switch removed. Four tries on the diagonal
 now; it is the reduction's sharing of the rail root's steel between beams (the rung-2
 finding above), not a missing part.
+
+Why the twin's reduction halves the diagonal (both node layouts; `FE_SHARE_DEBUG=-0.25,0`):
+the rail's closed cell behind the tower is the same box in both cars (x 0.43-0.51, y
+0.42-0.58 at z -0.13; 149 kN in the twin, 117 in the reference). In the reference only the
+tower diagonal crosses it; in the twin a second chord, rail root up the rail to a node at
+its top (0.47, 0.54, 0.38), crosses it too, and the two tie for it (`partition`). The
+reference has a node there (on its battery tray's brackets) and no beam from the rail root to
+it. Not the beam rule's steel test: both segments pass it (samples 7-44 mm from steel against
+an 80 mm tolerance). It is the sheet pass's nearest twelve: declared, the reference's node
+snaps 4.6 cm onto the twin's rail (no tray steel there), and from it the rail root ranks 12th
+in the twin and 14th in the reference. A rank at the edge of the twelve decides which of two
+equally valid beams is made, and with it whether one chord or two share the cell. Both cars
+have about 55 beams passing within 3 cm of another node, so no rule against beams through
+nodes would tell the two apart. Options left, none tried: the tray's brackets as steel the
+fitter keeps (they are under its least mass; the battery tray part brought the node within
+3 mm and the beam still came, from a node nearby), or a reduction rule that does not depend
+on a twelve-neighbour rank (it would change every converted car, the references included,
+and their measured range with them).
