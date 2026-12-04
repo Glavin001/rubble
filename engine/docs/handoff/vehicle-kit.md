@@ -2321,3 +2321,15 @@ part, `roofcmp.py` the roof's beams):
     hangs at its sides (4 % and 96 % of its width), as the measured hoods do, instead of at a
     quarter and three quarters. On the compact twin's rebuilt baseline: 43 of 67 (44-46); the
     nose-up pitch stays. Not adopted.
+  - Which turned sections carried the dive (`FRAME_UV_OLD` by group, pitch in the six
+    crashes): the bumper beams and radiator support together restore it (47-51 of 67; 56 wall
+    1.5 degrees, 64 offset 2.8, against -3.5 and -3.3 with all sections right); the bumper
+    beams alone (-3.7, -4.1), the cowl and radiator support (-1.5, -3.0), the headers and the
+    floor members do not. Right way up the bumper beam stands 0.14 m tall and 0.045 m deep and
+    the radiator support's member 0.20 tall and 0.075 deep, as the sections table reads them;
+    turned, both were deep along the car, so stiff in the bending a wall puts across their
+    span. So the compact twin dived on a front wrongly stiff across; with a real beam the
+    front gives and the load goes in low, under the centre of mass, the same lift the
+    mid-size twin showed when its subframe's front met the wall. Next: the radiator support as
+    the references build it (upper and lower tie bars and side posts, not one box at the upper
+    bar's height carrying the whole part's cut), then the front's load path above the beam.
