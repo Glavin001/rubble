@@ -2486,3 +2486,14 @@ part, `roofcmp.py` the roof's beams):
     centre drops at the pole. Left to check: the roof gauge itself, whose floor end is the
     body node nearest the cabin's centre (in the twin at the pole's station, in the
     reference 0.36 m ahead of it), measured on both cars at the same station.
+- The pole's roof row is not the gauge (2026-12-04). The two cars' `roof_height` gauges are
+  not at one station (the reference's floor end 1.11 m behind the axle, roof end 1.53; the
+  twin's 1.55 and 1.34), so both were measured alike from `crash_outlines --positions`
+  (local `out/kit/diag/roof_stations.py`: the centre floor node and the centre roof node at
+  each station, largest change of their distance, 32 km/h pole). The reference's moves
+  25-89 mm, the twin's 126-285, most at 2.5-2.6 m behind the front, at the pole. The distance
+  grows: the roof's centre lifts and the floor's centre drops while the struck side goes in,
+  a tent fold of the section, as the roof rails closing 131 mm across (reference 26) said.
+  A roof stronger across did not stop it (`stations_first`, above). Next: the roof panel's
+  and the bows' bending (up, about an axis along the car) at the pole's station, the
+  roof's nodes against the reference's.
