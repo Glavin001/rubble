@@ -3650,12 +3650,17 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   0.84-0.94 m (310 mm) are its side mirror (the outermost point, 0.91 m out), not its body; its
   door nodes go in 190-217 mm at 0.37-0.81 m and its sill 180-208. So at the same heights the
   twin's door goes in about twice as far as the reference's (375-446 mm). On the struck side
-  (probes on the hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m, relative to the far side) the
-  door ring shortens alike at 60 ms (twin 94, 104, 50 mm; reference 122, 85, -24), so the ring's
-  length is not the difference. What differs: the twin's B-pillar goes in 59-152 mm by 60 ms
-  (176 at 0.7 m by 80) where the reference's moves out 28-42 mm, and the twin's hinge pillar
-  stays put where the reference's lower half goes in 83-124 mm. (An earlier version of this note
-  read the far side.)
+  (probes on the hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m, relative to the far side, the
+  two cars' frames aligned at their fronts: they differ by 1.17 m along the car) both pillars go
+  in alike (B-pillar 59-152 mm at 60 ms in the twin, 71-118 in the reference; hinge pillar
+  about 0 and -11 to -35). What differs is along the car: both hinge pillars go back 85-130 mm,
+  the reference's B-pillar goes back with it (84-93) and the twin's barely (-11 to 35), so the
+  twin's door opening shortens 94-104 mm against 25-28. The reference's door ring moves back as
+  a piece; the twin's hinge pillar closes on a B-pillar that stays. The twin's door has
+  compression-only stops to the B-pillar at 0.31, 0.53 and 0.72 m and carries 170-377 kN along
+  the car, so the path exists on paper; the reference's opening is also spanned by long body
+  beams (above: "long hinge and floor beams spanning the door opening"), which no sheet makes.
+  (Earlier versions of this note read the far side and an unaligned reference.)
 - The second twin's struck door against the converted mid-size car's (beams crossing the door's
   middle, yield x |cos| along the car, by height; joins to the body): the twin's door carries
   170 kN at 0.4 m and 377 at 0.6 m, 35 at 0.8 and none above; the converted car's 128, 36, 64,
