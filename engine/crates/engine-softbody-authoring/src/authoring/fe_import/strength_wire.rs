@@ -441,6 +441,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
             // that chords and braces together carry the cut's steel (rulebook Y3)
             let bs = crossings(&pl, w.half[0].max(w.half[1]), d, braces, 0.0);
             let (got, _) = partition(&mine, &cs, &[]);
+            share_debug(d, &pl, z, &mine, &cs);
             let t: f64 = mine.iter().map(|p| p.force_n).sum();
             let b: f64 = bs.iter().map(|c| brace_y.get(&c.0).copied().unwrap_or(0.0) * c.2).sum();
             let keep = if t > 0.0 { 1.0 - (b / t).min(BRACE_CAP) } else { 1.0 };
@@ -469,6 +470,22 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
         out.insert(i, (med, weak, rf, raw));
     }
     (out, zs.into_iter().zip(rz).collect())
+}
+
+/// `FE_SHARE_DEBUG=Z0,Z1` (measuring only): at each cut between summary z Z0 and Z1, every piece
+/// of steel and the chords it goes to (each piece partitioned alone, so a strip's run is the
+/// piece itself), as `share z part cell kN lo hi -> chord a b kN`.
+fn share_debug(d: &Draft, pl: &Plane, z: f64, pieces: &[Piece], cs: &[(usize, [f64; 2], f64)]) {
+    let Ok(v) = std::env::var("FE_SHARE_DEBUG") else { return };
+    let r: Vec<f64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+    if r.len() != 2 || z < r[0] || z > r[1] {
+        return;
+    }
+    for p in pieces {
+        let (got, _) = partition(std::slice::from_ref(p), cs, &[]);
+        let to: Vec<String> = got.iter().map(|(&i, f)| { let b = &d.beams[i]; format!("{}-{} {:.1}", d.nodes[b.a].name, d.nodes[b.b].name, f * 1e-3) }).collect();
+        eprintln!("share z {z:.3} part {} {} {:.1} kN {:.3?} {:.3?} -> {}", p.part, if p.cell { "cell" } else { "strip" }, p.force_n * 1e-3, pl.at(p.lo), pl.at(p.hi), to.join("; "));
+    }
 }
 
 /// The weakest whole cut over the stations of a beam's span against their median (1 when the
