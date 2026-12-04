@@ -2608,3 +2608,31 @@ part, `roofcmp.py` the roof's beams):
   folds low and flat. The wall force also differs: the twin's is 230 kN at 8 ms where the
   reference's is 124, and the twin has no 770 kN peak at 32 ms; the crush is the same
   (0.50 m) at the same mean deceleration.
+- The pole's tent fold is the kit's joint nodes (2026-12-04). At the B-pillar station the
+  twin's floor between the tunnel and the struck sill falls 225-272 mm while its roof's
+  centre rises 187 (the reference's both rise together, 54 and 106: it rolls without
+  folding). The floor folds at nodes 0.13-0.14 m from the centre line that the reference has
+  none of: the kit's member-joint hard points (a floor cross member meeting the tunnel). The
+  reference's reduction places no joint nodes at all. Scored with `twin_score`, matched gauges
+  (`TWIN_GAUGE_FIT=4`):
+  - `member_joints: false`: 0.216 (working build 0.276), 5 of 6 crashes; the 32 pole 0.160
+    (0.456). Only the 64 offset fails (0.338/0.264): its front crushes 199 mm against 281,
+    seams open 8 mm against 51. No energy created.
+  - `joint_skip` + tunnel only: 0.320, 3 of 6. Skipping the cabin and rear members' joints
+    while keeping the front's: 0.352, 2 of 6. Subsets are worse than either whole build.
+  - Painted-body stills (`fe_bind_check --film`, `blender_fe_bind_stills.py`, the reference's
+    surface from `fe_visual.py`; local `out/kit/diag/paint.sh`, `paint_sheet.sh`): in the
+    32 pole the no-joint build's struck door and roof stay whole as the reference's do, where
+    the working build's door crumples and tears. In the 56 wall and the 64 offset its front
+    is stiffer than both (the hood flatter, the fender folding less), where the reference's
+    hood tents up across its middle and its fender folds back to the wheel.
+  - Adopted as the mid-size working build: the score and the pole, and the reference's own
+    reduction rule. Open finding: the front in the frontals, too stiff.
+- The twin at rest, measured against the reference in one frame (local `out/kit/diag/skin_dist.py`):
+  collision skins are a median 14-15 mm apart. The hood is 6 mm apart (p90 13), the doors
+  10-13 (p90 26-37), and the roof and upper body p90 8-24. The front bumper cover is
+  60 mm apart. The body around the wheels is p90 140-475 mm apart: the reference's skin has
+  wheel-house surfaces where the twin has no triangle near. Body nodes number 238 against
+  220, but lie a median 94 mm from the reference's (p90 208): one steel, reduced to a
+  different layout. The drawn (painted) mesh is the kit's own drawing, not fitted to the
+  reference's surface: blocks at the nose, ragged panel edges.
