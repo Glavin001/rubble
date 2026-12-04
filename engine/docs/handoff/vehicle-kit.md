@@ -1983,3 +1983,17 @@ part, `roofcmp.py` the roof's beams):
     against 21-55 and 14-69), crush (76 mm, to 48) and seams (102, to 55); the cabin widens 146
     mm at the 80 wall (to 111); the 64 offset's pitch 1.8 (from 2.5); at 80 km/h the side's
     door opening 511 (to 338) and seams 184 (to 151).
+- The pole's door opening (structure-only gauge ends). Along the car the baseline narrows at
+  most 381 mm at sill height and 306 at the belt; the converted cars 125-450 and 297-563. The
+  side is not too soft as a whole, yet its door opening changes 168 mm against 21-55: the sill
+  and belt fold into a V between the pillars and pull them together.
+  - Nodes on the sill's two walls as well (`FRAME_SECTION_POINTS=front_rail,sill`, local):
+    52-56 of 67. In the pole the door opening falls to 74 mm (from 168), crush to 58 (from 76),
+    seams to 80 (from 102), all still out; the 80 km/h side and the cabin width at 80 stay out.
+    With the B-pillar's walls too: 49-52, the doors then open less than the references' in
+    other crashes. With the sill's four corners: 49-54, and a 17 degree pitch in one crash.
+  - Outlines behind the pole (baseline and sill points beside the compact reference) show no
+    difference between the two twins that the eye can name; both tear the side's panels out
+    where the reference's side stays whole. Not adopted: the score is inside the placement
+    noise and the pictures do not decide it. Next: where the twin's side panels separate
+    (seams and fastening at the door ring), against the reference's.
