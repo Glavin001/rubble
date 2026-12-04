@@ -2735,6 +2735,11 @@ part, `roofcmp.py` the roof's beams):
     spread along the member. Members built as nested layers (`layers`) do not change it; the
     fitter's area walls (`fit.py --wall area`) bring the A-pillar to 290 kN (319) and the hinge
     pillar to 280 (382). A refit of the front rail does not reproduce the working fit's rail.
+    Six crashes with the two pillars refitted so (the working build now, local): distance
+    0.245 (0.250), ISO 18571 mean 0.72, energy created none; the struck door's opening closes
+    231-427 mm as before (244-423). The pillars' section is not what closes it: two tries on the
+    door (pillar walls by layers, by area); next, the beams that yield round the A-pillar's base
+    in the 80 offset, twin against reference, by millisecond.
   - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
     0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
     member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel
