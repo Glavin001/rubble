@@ -24,12 +24,18 @@ pub fn across(part: &Value) -> bool {
     part["form"] == "member" && bb(0) > 2.0 * bb(1).max(bb(2))
 }
 
-/// Hard points at the stations of every body member of `parts` that runs across the car;
-/// returns how many.
-pub fn add(a: &mut Assembly, parts: &serde_json::Map<String, Value>) -> usize {
+/// Hard points at the stations of every body member of `parts` that runs across the car (with
+/// `across_on`) and of every member whose catalog part `listed` names (`member_stations`, off
+/// by default); returns how many.
+///
+/// The second is for members along or up the car: the mid-size twin's reduction spent the
+/// body's nodes elsewhere and left its A-pillar one beam from the cowl to the roof, where the
+/// measured car's keeps two nodes along it, and its door frame folded back in the frontal walls.
+pub fn add(a: &mut Assembly, parts: &serde_json::Map<String, Value>, across_on: bool, listed: &[&str]) -> usize {
     let mut pts = Vec::new();
     for (name, part) in parts {
-        if !across(part) {
+        let named = part["form"] == "member" && part["catalog"].as_str().is_some_and(|c| listed.contains(&c));
+        if !(across_on && across(part) || named) {
             continue;
         }
         // A member split into wall runs is `name`, `name_s2`, ...: a station goes on the

@@ -2424,3 +2424,30 @@ part, `roofcmp.py` the roof's beams):
     fits (a 5.3 mm closed tube between the pillars, a heavier sprawling rail); the measured
     parts show a cabin weaker than the reference's at the A-pillar and door frame. Next:
     the A-pillar's and hinge pillar's load path in the frontal with the corrected fit.
+- Why the measured fit folds the mid-size twin's front doors: `tools/vehicle-kit/cut_strength.py`
+  (new) sums the yield force of the body beams that cross cuts across a reduced car, by
+  height, so a twin's load paths can be set beside its reference's. Every cabin part carries
+  the reference's steel to the gram, but along the A-pillar and roof rail (cuts 0.7-1.3 m
+  behind the front axle, above 1.0 m) the twin's beams carried 55-115 kN a side where the
+  reference's carry 190-260: the reduction spent the body's nodes elsewhere (132 against 133,
+  the same count) and left the A-pillar one beam from the cowl to the roof, where the
+  reference keeps two nodes along it. (A cut at an axle reads the wheel mounts: the tool
+  counts body beams only, unless `--all`.)
+  - Two tries on the rails first, neither adopted: fitting the front rails' sheets apart
+    (`FIT_APART=front_rail`) brings the rail root to the reference's strength but leaves
+    the rails' and scores 53-54; with the rail roots apart too, 47-49.
+  - `member_stations` (a fit parameter, off by default) gives the members it lists by catalog
+    part the stations `across_stations` gives the cross members: both ends and every 0.5 m
+    between, as hard points. With `["a_pillar", "roof_rail"]` on the measured fit
+    (`FIT_MIRROR=1 FIT_APART=door_rear_beam,front_rail`) the A-pillar's upper path carries
+    119 kN (reference 217, was 67), every frontal door opening is inside the references'
+    range (the 80 km/h offset's 611 mm, past them for weeks, now inside), the 80 km/h
+    pole's roof drop is 405 mm (was 492). 53-55 of 67: what is out is seams opening too
+    little in the frontals, the pole (roof 327 mm at 32 km/h, small door openings),
+    fastenings 72. Adding the hinge and B-pillars scores 54 with worse pitch and
+    deceleration.
+  - Pictures (56 km/h wall and 80 km/h offset at 90 ms, current against this against the
+    reference): the front doors stay square as the reference's do, where the previous
+    build's offset door folded to a diamond. Adopted as the mid-size working build. A new
+    finding to follow: at 56 km/h the roof's rear corner over the C-pillar notches down,
+    which the reference's does not.

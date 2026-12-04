@@ -478,10 +478,8 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let members: Vec<String> = a.pieces.iter().filter(|q| parts.get(super::wall_runs::member_of(&q.name)).is_some_and(|v| v["form"] == "member")).filter(|q| !p["joint_skip"].as_array().is_some_and(|s| s.iter().filter_map(Value::as_str).any(|x| cats.get(&q.name).is_some_and(|c| c.starts_with(x))))).map(|q| q.name.clone()).collect(); // (`joint_skip`: catalog prefixes whose joints get no hard point)
     p["member_joints"].as_bool().unwrap_or(true).then(|| member_joints(&mut a, &members, p["joint_ends"].as_bool().unwrap_or(false)));
     let sc = if p["sill_corners"].as_bool().unwrap_or(false) { super::sill_corners::add(&mut a) } else { 0 }; a.notes.extend((sc > 0).then(|| format!("{sc} sill corners at member joints")));
-    if p["across_stations"].as_bool().unwrap_or(false) {
-        let n = super::stations::add(&mut a, parts);
-        a.notes.push(format!("stations along the members across the car: {n} hard points"));
-    }
+    let listed: Vec<&str> = p["member_stations"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(Value::as_str).collect()); // (`member_stations`, off: the members listed by catalog part get stations too)
+    let n = super::stations::add(&mut a, parts, p["across_stations"].as_bool().unwrap_or(false), &listed); a.notes.extend((n > 0).then(|| format!("stations along members: {n} hard points")));
     let lumps: Option<Value> = match p["lumps"].as_str() {
         Some(lp) => Some(serde_json::from_str(&std::fs::read_to_string(lp).map_err(|e| format!("{lp}: {e}"))?).map_err(|e| format!("{lp}: {e}"))?),
         None => None,
