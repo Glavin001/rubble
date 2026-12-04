@@ -26,11 +26,17 @@ puts nearest; the printed distance is the centroid's.
 TWIN_GAUGE_FIT=K (off): each body end becomes the subset of at most K of the twin's 8 nodes
 nearest the reference's point whose centroid lies nearest that point, so both cars measure the
 same place where the twin has no node on it.
+
+TWIN_GAUGE_FRAME=1 (off): ends only on structure nodes, never on the collision skin's own nodes
+(a group's prefix then `s` and a number, `skin_nodes.rs`). A skin node flaps: a cabin-width gauge
+on one swung 50 mm from one sample to the next in a frontal crash, where the reference's ends are
+frame nodes.
 """
 import itertools
 import json
 import math
 import os
+import re
 import sys
 
 
@@ -60,6 +66,9 @@ def main():
                 ends.append((r["name"], 0.0))
                 continue
             cand = [n for n in tw["nodes"] if n["part"] == r["part"] or r["part"] == "hub" and n["part"].startswith("hub")] or tw["nodes"]
+            if os.environ.get("TWIN_GAUGE_FRAME") == "1":  # structure nodes only (see the module's docs)
+                pre = min((re.sub(r"\d.*", "", n["name"]) for n in cand), key=len, default="")
+                cand = [n for n in cand if not re.match(re.escape(pre) + r"s\d", n["name"])] or cand
             near = sorted(cand, key=lambda n: (math.dist(n["pos"], r["pos"]), n["name"]))[:1 if r["part"].startswith("hub") else max(1, int(os.environ.get("TWIN_GAUGE_SET", "1")))]
             fit = int(os.environ.get("TWIN_GAUGE_FIT", "0"))
             if fit and not r["part"].startswith("hub"):  # the subset of the 8 nearest whose centroid lies nearest the point
