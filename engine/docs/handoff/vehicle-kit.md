@@ -3591,3 +3591,20 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   them, and the twin's fitted rail and apron put steel along two lines to the rail's root the
   reference has none along (one from a node 5 mm from the reference's, which the reference does
   not join there). Those chords take half the rail's cells.
+- Crashed on the declared-only layout (one mesh, six crashes): distance 0.311, three crashes
+  past their bars (S01-64, S11-80, S01-80), 54 of 67 rows in range; the tower top runs back
+  284 mm at 60 ms. The reference's node set alone does not make the twin crash like it.
+- Steel along the lines in question (summary sheets within `connect`'s tolerance of seven points
+  on each line): both cars have steel along all three (the tower-top diagonal, and the two lines
+  to the rail's root the twin joins and the reference does not), the rail's own sheets in both.
+  So which chords exist, and how much of the rail each gets, is decided by the neighbour choice
+  (12 nearest) and by which chord boxes hold each cell, both of which move with centimetres of
+  node place and of sheet place.
+- Where this leaves the 80 offset: the reference's tower top is held by a 166 kN diagonal that
+  its reduction made from its rail's rear cells; the twin's steel there is the same within 10 %,
+  but none of the layouts or node sets tried gives that diagonal more than 35 kN. Matching it
+  through the twin's layout is closed (seven builds this session). What would close the gap is a
+  partition that gives a cell to chords by how well each runs along the steel (its direction and
+  distance to the sheet), not by bounding boxes, applied to the references and the twin alike;
+  that changes every reference car's crashes, so it is the owner's decision, to be measured
+  behind a switch with every reference re-scored against its crash data first.
