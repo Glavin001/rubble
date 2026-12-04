@@ -3168,3 +3168,9 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   than any change tried moves it. Next is not another change to the door's load path: it is
   the twin's dash and cabin front (the 43 % at z -0.52), measured part by part against the
   reference, and the noise of both layouts as a bar on that row.
+- Measured first (z -0.52, left, body steel only): 3555 kN in the twin against 3621 in the
+  reference, so the dash's raw steel is equal; the reference's includes its steering column,
+  instrument-panel beam and parking brake (about 1100 kN, classed body by its reduction), the
+  twin's a heavier rail root (1919 mm² against about 1550) and its hinge pillar in five runs.
+  The 43 % is in what each reduction makes chords of, not in the steel: the next measurement
+  is the station's chords by part (`FE_SHARE_DEBUG` at z -0.52) in both cars.
