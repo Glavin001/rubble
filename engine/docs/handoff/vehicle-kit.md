@@ -2772,6 +2772,16 @@ part, `roofcmp.py` the roof's beams):
     half drooping) is the row the door nodes worsen; vdh stays the working build. The rear
     door inner split: its 2 mm latch reinforcement fits 10 mm off its sheet (median), more
     than the 20 mm a closure's pieces must touch within; a fitting fault, left unsplit.
+  - The struck door stepped back on (`steel_cut.py`, the steel crossing planes by height):
+    the twin's door steel matches the reference's (at z -1.3, 0.9-1.2 m: 98 kN of yield
+    against 106; at -0.7: 91 against 89); only at -1.0 the 0.6-0.9 m band is short (272
+    against 434, the interior bracket). From the same steel the reference's reduction keeps
+    62 kN of beams across the belt at -1.3, the twin's 2: neither door has a member seed
+    (`FE_MEMBERS_DEBUG`: the body's 50 only), so a door's nodes are its hinge and latch sites
+    and the farthest-point sample of its steel, and the reference's sample lands a node chain
+    on the belt that the twin's does not. Not a fit fault: the next step is the reduction's
+    door layout (a door's long sheets as member seeds, a measured change for every car), not
+    the twin.
   - Rejected at rest: measured gauges (`measured_gauge`): beam yield median 0.85, the cabin
     0.6-0.8 across, 13 planes out. The rear plane's excess (z -2.8, 2.1x) is the rear rail's
     member holding 7 sheets as one 2.6 mm wall (the reference's rail 1.55 mm) and the parcel
