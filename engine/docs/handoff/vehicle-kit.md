@@ -4577,3 +4577,19 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     in frame. Next, measured before a change: what the reference's door bears on across the car
     in the pole (its intrusion beam's ends and the pillars' and sill's flanges) against the
     twin's, by the same force-across-plane measure (`plane_force.py`, planes along the car).
+- The second twin's pole door, measured (2026-12-04, `rpt0`, 32 km/h): load across the car
+  between the axles (`CRASH_ELASTIC_DUMP` 15-55 ms after impact, local `plane_force_x.py`, depths
+  in from the struck side): the node-beam reference about 600 kN at 0.35-0.5 m in, 400 of it in
+  its floor members and floor-to-sill beams; the twin 450-500, 240 in its body and 130 through
+  the seats (lumps). Nominal strength across the car is alike (`plane_strength.py --across`:
+  the twin 1.7-2.4 MN from 0.2 to 0.6 m in, the reference 0.8-3.6). The floor cross member at
+  the middle or the thickest of its gauge range (`rpfx5` 55, `rpfx1` 56) leaves the door at
+  118-121 mm.
+  - What the door row is (`CRASH_GAUGE_TRACE=door_left`): in the twin the gauge's front end
+    (hinge pillar at the belt) holds and its rear end (the B-pillar at the belt) moves 76 mm
+    forward as the side wraps round the pole, and stays (53 mm at rest); in the reference both
+    ends hold, the change swinging within +-27 mm and returning to 5 mm. So the twin's B-pillar
+    is pulled forward round the pole: a plan bend of the side at the pole, not a lack of
+    strength across the car. Next, measured before a change: what holds the reference's
+    B-pillar from turning in plan (its roof rail and sill behind the pole, the B-pillar's foot)
+    against the twin's.
