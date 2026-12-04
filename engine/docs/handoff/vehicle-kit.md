@@ -3291,3 +3291,45 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   runs to -0.26/-0.28 and the steel at -0.2 is 816 mm² against 1,008. Fit the rail's rear to its
   measured extent (`steel_cut.py front_rail L`, `shape.py` on the rail parts), then the tower's
   diagonal (`crash_trace.py node=` on the tower top) before any crash.
+
+### The diagonal's rivals: a node the reference stands on its exhaust (2026-12-04)
+
+- The rail's rear is not short of steel where the diagonal reads it. `FE_SHARE_DEBUG` from z
+  -0.07 to -0.17: both cars' rail rear is one closed cell of the same force (reference 117-121 kN,
+  twin 140-149). In the reference one chord crosses that cell, the tower's diagonal, and takes
+  all of it; in the twin two more chords to the rail's rear node cross it (to the battery's
+  mount, and to a node on the upper rail 10 mm from the reference's own), and the cell is
+  shared three ways (two after LUMP_VIA moved the battery's node). The shortfall at z -0.2
+  (816 mm² against 1,008) is ahead of the diagonal's governing cuts.
+- Why the extra chord: `connect.rs` joins each node to its 12 nearest where steel runs between
+  them. The line between the two nodes stays within 44 mm of steel in both cars (`linesteel`,
+  BVH distance from seven samples to each summary's sheets), but in the reference the rail's
+  rear is that node's 15th nearest and in the twin its 13th. The node the twin lacks is a body
+  node on the reference's front exhaust pipe under the engine (497 mm from any twin node): the
+  reference's reduction files its exhaust pipes as body (`--groups`: front, middle and end in
+  the body group), the twin carried its exhaust as riding mass.
+- Change: `part_classify.py` EXHAUST_BODY=1 (off by default): the exhaust's pipes (not the
+  manifold) are a catalog body part, `exhaust_pipe`; `fit.py --part exhaust_pipe` fits them (two
+  members: the front pipe inside the bars, the middle pipe and muffler 34.5 mm at the 95th
+  percentile), and `fit_lumps.py` leaves them out of the riding mass (18 kg; its control
+  reproduces the adopted lumps byte for byte). The rear subframe's fourth mount then bolts to
+  the pipe where the reference's join is, not snapped.
+- Measured (`vdrlX`: the adopted build with the exhaust as body; eight layouts, six crashes):
+  the exhaust's node is there (37 mm from the reference's, was 171), the chord to the upper
+  rail is gone, and the tower's diagonal reads 55 kN on the layouts without declared nodes
+  first and 133 with them (adopted: 37 and 56; reference 166). The 80 offset's struck door
+  closes less, 204 mm against 261 (reference 105); its crush is unchanged (293 against 307,
+  reference 447). But the front now crushes less in the 64 offset (237 mm, below the
+  references' least, 246: it LEFT the range) and the front's seams open more: the wall's p90
+  75 mm against 50 in every layout (the fenders' top front corners 334 mm against 221, the
+  front doors' upper seams 85 against 42), the 80 offset's 261 against 212. Distance 0.135
+  against 0.127, without the noise allowance 0.260 against 0.220; 53 of 60 rows inside the
+  range against 54. Not adopted: it helps the door and hurts the front's crush and seams.
+- Two tries on the diagonal (the battery's bracket, the exhaust's nodes), each moved the
+  diagonal and neither moved the offset as a whole toward the reference: with the diagonal
+  stronger the twin's front crushes less where the reference's, holding its tower at 166 kN,
+  crushes more (447 mm in the 80 offset against the twin's 293-307). So the twin's front is
+  stronger than the reference's somewhere else along the crush path. Next, before a third
+  change: the front's crush force by station in both cars over the first 40 ms of the 80
+  offset (`crash_trace.py z=` at -0.24, 0.05, 0.3, 0.5 on the struck side), naming the members
+  that hold in the twin and fold in the reference.

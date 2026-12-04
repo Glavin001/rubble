@@ -26,6 +26,9 @@ if STRUT_TOP:
 BATTERY_TRAY = os.environ.get("BATTERY_TRAY") == "1"
 if BATTERY_TRAY:
     CATALOG[0][1].append("battery_tray")
+EXHAUST_BODY = os.environ.get("EXHAUST_BODY") == "1"
+if EXHAUST_BODY:
+    CATALOG.append(("Exhaust", ["exhaust_pipe"]))
 PARTS = [p for _, ps in CATALOG for p in ps]
 # sums that compare where models (and our car) draw a boundary differently
 SUMS = {
@@ -219,6 +222,13 @@ def classify(f, ours=False):
         if not biw:
             return "other_seats"
         return "parcel_shelf" if f.h > 0.55 else "rear_bulkhead"
+    # EXHAUST_BODY=1 (off by default): the exhaust's pipes (not the manifold, which is the
+    # engine's) as a body part. The measured car's reduction files its pipes as body and stands
+    # nodes on them (one under the engine); riding as mass, the twin had none there, and the
+    # nodes nearby took that node's place among their nearest: a beam the measured car does not
+    # have then shared the rail's cell with the strut tower's diagonal.
+    if EXHAUST_BODY and W("exh", "mufler", "muffler", "catal") and not W("manifold"):
+        return "exhaust_pipe"
     if W("exh", "mufler", "muffler", "catal"):
         return "other_exhaust"
     if W("gastank", "fueltank", "fuel"):
