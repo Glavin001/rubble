@@ -2578,3 +2578,18 @@ part, `roofcmp.py` the roof's beams):
   S01-80, S13-80 pass); range 49 of 60 against the best reference's own 48 (PASS); energy
   PASS. Worst rows: the 32 km/h pole's pitch, roof and struck door. This, not "N of 67",
   is the target; gauges are still at each car's own stations (`twin_gauges.py` not used).
+
+- **The reference's gauges on the twin, and the bar checked against the reference itself**
+  (2026-12-04). `twin_gauges.py` (summary form: twin coarse, reference coarse, crash.json)
+  moved the twin's gauges onto the reference's own gauge points: the mid-size twin's distance
+  dropped from 0.340 to 0.294 (bar 0.427). The 32 km/h pole's roof row went from 1.67 to 0.98
+  of its scale. The range count went from 49 to 52 of 60. Per crash it still passes 2 of 6:
+  S11-56 0.310/0.291, S01-64 0.276/0.264 and S11-80 0.309/0.294 are each about 5 % over;
+  S13-32 0.430/0.378 is 14 % over. Gauges now sit at the reference's points for every twin
+  score.
+  The bar's fairness check: the reference re-meshed three times (x2, x4, x6 against x0)
+  scores 0.000-0.020 on every crash against bars of 0.26-0.38 (0.026 before the noise
+  allowance), so a car that is the reference passes with a wide margin. The bar is reachable
+  and unambiguous. One rule fails that check: a re-meshed reference creates 0.25 % energy
+  in the 32 km/h pole, past the 0.1 % hard rule. That rule is the solver's, not the twin's,
+  and it stays a hard rule. Report it beside the reference's own figure.
