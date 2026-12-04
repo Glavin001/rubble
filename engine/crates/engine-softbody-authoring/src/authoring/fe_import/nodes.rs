@@ -504,9 +504,9 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                     r
                 };
                 let (mut pts, mut st, mut sk) = settle_c(&sd, n);
-                if let Some(k) = seed_takes::frame_short(gr.kind, &c, &sd, st, sym) {
+                if let Some((k, why)) = seed_takes::count_short(s, cls, g, &c, &sd, st, sym) {
                     n += k;
-                    budget.grow(g, n, format!("Y1: {k} nodes added to the frame's count so every seed stands (its members' stations after its mounts, rulebook 12.ao)"));
+                    budget.grow(g, n, why);
                     (pts, st, sk) = settle_c(&sd, n);
                 }
                 // rulebook B3 by construction (panels with depth): a node with no node of its

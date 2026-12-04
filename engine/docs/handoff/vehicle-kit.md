@@ -3540,3 +3540,26 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   this reason; the pictures judge the roof. Next: why the declared roof skin nodes tear the
   twin's roof (which beams break, and the roof's chords' strength against the reference's on
   the same nodes), then the skin nodes declared everywhere but the roof panel.
+- Why the declared roof skin nodes tore the roof: they did not stand. A body's declared points
+  are seeds in the order of their parts' names, and those past the body's node count are dropped
+  (`FE_NODE_USE=1` lists the ones that took a node). The adopted twin keeps 39 of its 62 declared
+  reference nodes on the layouts without FE_DECLARED_FIRST (front rails, strut tower, sill, roof
+  are late in the alphabet); with the skin nodes declared too, the 13 extra (mostly on the body
+  side) pushed the roof's past the count, the roof rails' three nodes were lost (the nearest twin
+  node 98 to 124 mm away) and the roof kept 14 nodes of its own skin with chords of median 3.9 kN
+  against the reference's 10 nodes at 17.9 kN. Declared first, all 62 stand; with the skin nodes,
+  70 of 75.
+- `FE_DECLARED_HOLD=1` (new, off by default, with FE_DECLARED_FIRST): the body's count grows so
+  every declared node stands, as a frame's does for its seeds (rulebook 12.ao;
+  `seed_takes::count_short`). With the skin nodes declared: 74 of 75 stand (one within the
+  minimum spacing of another), the roof rails, tower top and cowl within 1 to 7 mm of the
+  reference's, 177 body nodes (census band 130-166). Measured on the declared-first layouts,
+  not adopted: distance 0.236 against 0.197 without it, the 80 offset's struck door further off
+  (440 mm against 375; reference 105), the tower top unchanged (251 mm).
+- So vdrlSk's good layout (x4: the dash back with the cowl) is one that lost its roof rails'
+  nodes, and the layout that keeps every reference node is worse. The reference's node places
+  alone do not make the twin crash like the reference; the chords' strengths on them differ
+  (yield twin/reference on matched beams: median 1.06, but only 158 of 529 within 20 %). Next on
+  this finding: the matched beams' strength by place (which of the twin's chords on the
+  reference's own nodes are far from the reference's, and which parts feed them), with every
+  declared node standing, so the layout is no longer a variable.

@@ -67,6 +67,34 @@ pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec
     }
 }
 
+/// The nodes group `g`'s count lacks for its seeds to stand, and why: a frame's every seed
+/// ([`frame_short`]), else a body's declared reference nodes ([`declared_short`]).
+pub fn count_short(s: &Summary, cls: &Classification, g: usize, c: &Cands, seeds: &[DVec3], st: usize, mirror: bool) -> Option<(usize, String)> {
+    let kind = cls.groups[g].kind;
+    if let Some(k) = frame_short(kind, c, seeds, st, mirror) {
+        return Some((k, format!("Y1: {k} nodes added to the frame's count so every seed stands (its members' stations after its mounts, rulebook 12.ao)")));
+    }
+    declared_short(s, cls, g, c, seeds, st, mirror).map(|k| (k, format!("{k} nodes added to the count so every declared reference node stands (FE_DECLARED_HOLD)")))
+}
+
+/// With `FE_DECLARED_FIRST=1` and `FE_DECLARED_HOLD=1` (off by default): the count of group `g`
+/// holds every declared hard point it hosts (they lead its seeds), as a frame's holds every seed
+/// (rulebook 12.ao). The units the declared points lack at `st`, or None. A twin's declared
+/// reference nodes past the count were dropped in the order of their parts' names: with its
+/// reference's skin nodes declared too, the mid-size twin's roof rails, strut tower top and
+/// tunnel had no node.
+pub fn declared_short(s: &Summary, cls: &Classification, g: usize, c: &Cands, seeds: &[DVec3], st: usize, mirror: bool) -> Option<usize> {
+    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    if !on("FE_DECLARED_FIRST") || !on("FE_DECLARED_HOLD") {
+        return None;
+    }
+    let nd = s.model.hard_points.iter().filter(|h| h.name.starts_with("declared_") && matches!(s.part_index.get(&h.part).map(|&i| cls.host[i]), Some(classify::Host::Group(q)) if q == g)).count();
+    let head = &seeds[..nd.min(seeds.len())];
+    let want: usize = seed_takes(c, head, usize::MAX / 2, mirror).iter().sum();
+    let got: usize = seed_takes(c, head, st, mirror).iter().sum();
+    (want > got).then(|| want - got)
+}
+
 /// With `FE_DECLARED_FIRST=1` (off by default) the declared hard points alone (`declared_*`, a
 /// twin's reference node sites), seeded before every hardware site, which then share them: the
 /// sites first left 24 of the mid-size twin's 63 declared nodes to a hinge or mount at the
