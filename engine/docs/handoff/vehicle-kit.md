@@ -1783,3 +1783,11 @@ part, `roofcmp.py` the roof's beams):
   bends between held ends. The reduction's plan couple (`FE_PLAN_COUPLE`, off) gives that bending
   back but also moves the converted cars' offset rows, so it is to be judged against real crash-test
   data on the converted cars before it is used for anything.
+- At rest, the skin's coverage was lost at the panels' edges, not their shape. The fitter's panel
+  grid has 5 cm cells capped at 40 points a side, so a 4 m body side got 10 cm cells, and the
+  reference's surface within about a cell of each outline was not covered: medians 0-6 mm but
+  95th percentiles of 32-82 mm on the body sides, rear panel, doors and door glass. `FIT_CELL=M`
+  (off by default) sets the cell and raises the cap to keep it over 4 m: at 12.5 mm, 17 of the
+  18 outer skin parts pass the shape check (the front bumper cover, which wraps the corners,
+  is left at 37 mm). A reference summary must carry its real tyre: one with the rim's radius
+  stood 0.1 m low on the ground and failed every part.

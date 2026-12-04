@@ -101,6 +101,12 @@ WALL = "rays"
 # the most sheets a member's wall is recorded as (`layers_m`, each station's nested sheets)
 LAYERS = 3
 CELL_M, GRID_MAX = 0.05, 40
+# FIT_CELL=M (off by default): the panels' grid cell, and the grid's most points a side raised
+# to keep that cell over 4 m (`GRID_MAX` caps a 4 m body side at 10 cm cells, and a panel's
+# edge loses up to a cell of the reference's surface)
+if os.environ.get("FIT_CELL"):
+    CELL_M = float(os.environ["FIT_CELL"])
+    GRID_MAX = max(GRID_MAX, int(4.0 / CELL_M) + 1)
 # FIT_DRAW_CELL=M (off by default): an outer panel also records its drawn surface on a grid of
 # this cell (`draw_grid`); the kit draws from it and keeps the physics on the CELL_M grid, whose
 # edges are a 5 cm staircase where the panel's outline is not square to its grid
