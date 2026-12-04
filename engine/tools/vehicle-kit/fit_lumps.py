@@ -103,7 +103,9 @@ LUMP_VIA = os.environ.get("LUMP_VIA") == "1"
 # a side 0.13 m apart along the car, which the reduction bolts as one place each side (two
 # fastenings where the measured car's reduction has four), on the sills 18-31 cm away.
 # LUMP_GROUP_JOINS=steering,... does so for the named blocks only (the fuel tank by its straps'
-# places doubled the first twin's 32 km/h pole door on two layouts of four: not adopted)
+# places doubled the first twin's 32 km/h pole door on two layouts of four: not adopted). A
+# named block is fastened so even when its lump meets some body steel (the front subframe: its
+# lump meets the body through four trim brackets, its group the body at eight bolt places)
 _GJ = os.environ.get("LUMP_GROUP_JOINS", "")
 LUMP_GROUP_JOINS = _GJ == "1" or bool(_GJ and _GJ != "0")
 GROUP_JOINS_ONLY = set() if _GJ in ("", "0", "1") else set(_GJ.split(","))
@@ -209,10 +211,11 @@ def on_lumps(m, res, cores):
             b["on"] = on
 
 
-def group_mounts(m, res, g, name, ps, gid, body_ids, shape):
+def group_mounts(m, res, g, name, ps, gid, body_ids, shape, carried=True):
     """LUMP_GROUP_JOINS: a block fastened where its whole group meets the body (`mounts`, bolt
     places; on steel the twin does not build, `snap`) and the other rigid groups (`on`, by the
-    block each group is written as): whether it found any"""
+    block each group is written as; only when `carried`: a block its own lump fastens to the
+    body is not carried by the blocks it holds): whether it found any"""
     mine = {p["id"] for p in ps}
     body, on = [], {}
     built = {}
@@ -226,7 +229,7 @@ def group_mounts(m, res, g, name, ps, gid, body_ids, shape):
             body.extend(xs)
             for x in xs:
                 built[tuple(x)] = True
-        elif gid.get(other) in RIGID and gid.get(other) != g:
+        elif carried and gid.get(other) in RIGID and gid.get(other) != g:
             on.setdefault(gid[other][len("other_"):], []).extend(xs)
     if not body and not on:
         return False
@@ -457,6 +460,9 @@ def main():
                     built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
                     held.setdefault(tuple(pts[-1]), set()).add(other)
         lumped = [p for p in ps if p["name"] in in_lump]
+        if pts and name in GROUP_JOINS_ONLY and group_mounts(m, res, g, name, ps, gid, body_ids, shape, carried=False):
+            cores.append((name, core))
+            continue
         if not pts and lumped and LUMP_GROUP_JOINS and (not GROUP_JOINS_ONLY or name in GROUP_JOINS_ONLY) and group_mounts(m, res, g, name, ps, gid, body_ids, shape):
             continue
         if not pts and lumped:

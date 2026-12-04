@@ -4915,3 +4915,13 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     places instead of its box corners): 65, but the 32 km/h pole door 176 mm on the two plain
     layouts. Adopted for the first twin: the steering alone. The tank's door is a finding to
     measure (its corners had been fastened at x = +/-0.5, near the sills behind the pole).
+  - The front subframe at its measured places (`LUMP_GROUP_JOINS=steering,subframe_front`; a
+    named block now takes its group's places even when its lump meets some body steel, and
+    is then not carried by the blocks it holds): the measured subframe meets the body at
+    eight bolt places, the fitted block had four (where its lump meets its trim brackets).
+    `vdrlXsf`: fastenings inside (the row passes), but 63 of 73 against the steering alone's
+    64: the 64 offset's deceleration 65.6 g (at most 62.3) and the 80 offset's 81.2 (78.8)
+    rise, the 32 km/h pole door 200 mm on the plain layouts. Not adopted. Twice now a lump's
+    places moved and the plain layouts' pole door doubled while the other layouts' stayed at
+    78-85: that door depends on the node layout under the lumps, a finding to measure before
+    another lump change.
