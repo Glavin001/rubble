@@ -2958,3 +2958,19 @@ part, `roofcmp.py` the roof's beams):
     against 8.3, mid 0.5 against 0.5. Left to measure: the A-pillar's joint to the cowl and front
     structure, the far side, and the front's yaw inertia about the pole (what lets the front turn
     as a piece).
+  - Where the 32 pole's door gauge closes (`vdrl2` x0 against the reference, rearward move at
+    100 ms on the struck side): the A-pillar at belt height (z -0.5) 82 mm against 34, the cowl
+    side ahead of it (z -0.25 to 0) 61 against 12, while the sill and the roof rail at the same
+    stations move alike: the A-pillar leans back about its foot. Ruled out besides the side's
+    members: the front's yaw inertia about the pole (2321 kg m2 against 2315), the door's hinges
+    and latch (the same yields, counts and breaks), the hinge pillar (vertical yield across
+    belt height 144-177 kN against 78-116), breaks (none on either), plastic work (31.3 kJ
+    against 28.9). What differs is one chord: the reference's strongest body beam the twin
+    lacks in strength (`twin_graph.py --worst`) runs from the strut tower's top at the cowl
+    side (0.53, 0.79, 0.04) to the dash's lower corner at the rail root (0.41, 0.35, -0.26),
+    166 kN, and its twin 37 kN. The reduction puts the reference's front rail rear steel there
+    (`FE_SHARE_DEBUG` at z -0.1: 442 kN of share from the rail's rear sheet onto that chord),
+    a diagonal that braces the cowl against moving back; the twin's rail (fitted, p95 17.5 mm)
+    spreads onto shorter beams along the rail. Matching steel, different chords: rung 2 again,
+    now at one named place. (Seen in passing: the reference's own 32 pole run creates 0.3 % of
+    its energy, 142 J, over the 0.1 % rule; the twin creates none.)
