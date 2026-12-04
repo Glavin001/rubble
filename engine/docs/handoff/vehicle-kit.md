@@ -3646,9 +3646,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   behind the twin's front and 2.06 m behind its reference's (the scenario aims from each car's own
   front axle and side plane; the pole box in `crash_outlines` output). Placement is not the
   difference. Where each side goes in furthest (relative to the far side): the twin at sill and
-  low-door height (0.37-0.58 m, 446 mm at 60 ms), the reference at belt height (0.84-0.94 m, 310
-  mm). That is the finding above (the reference's door takes the pole and its sill holds; the
-  twin's sill caves in), now seen from the deepest point rather than from gauges. The door ring's
+  low-door height (0.37-0.58 m, 446 mm at 60 ms). Correction: the reference's deepest nodes at
+  0.84-0.94 m (310 mm) are its side mirror (the outermost point, 0.91 m out), not its body; its
+  door nodes go in 190-217 mm at 0.37-0.81 m and its sill 180-208. So at the same heights the
+  twin's door goes in about twice as far as the reference's (375-446 mm). The door ring's
   length between hinge pillar and B-pillar at 0.35, 0.7 and 1.1 m changes by under 40 mm in the
   twin and up to 99 in the reference at 60 ms, and both come back within 15 mm: the pole row is
   the side's shape across the car, not the ring's length.
@@ -3658,5 +3659,4 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   43, 40 from 0.4 to 1.2 m. Hinges and latch carry the same hardware strengths in both (144,
   144, 120 kN), the twin's at 0.47-0.76 m against 0.49-1.11. The twin follows its node-beam
   reference here (that car's door nodes stand at 0.30-0.74 m), so the door's height is not a
-  fitting error; the reference's side goes in deepest at 0.84-0.94 m, above its door, on body
-  nodes. Not changed.
+  fitting error. Not changed.
