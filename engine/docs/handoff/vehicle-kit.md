@@ -4338,12 +4338,13 @@ Collision surfaces at each crash's moments, twin (`rppm`) beside the reference, 
 `crash_outlines` (local runs `out/kit/diag/outl6`, tiled by the local `outl_sheets.sh`; pictures
 stay local). What differs, before any number:
 
-- The twin's front collision surface has no fenders: the reference's front wheel arches and
-  fenders (its own part group) are a closed surface from bumper to A-pillar, the twin's front
-  is hood, bumper and an open frame. In the 56 km/h wall the reference's fender crumples
-  visibly; the twin's front shortens with nothing between hood and sill to fold.
-- The twin's cabin skin is open (door openings show through; only part of each door is
-  surface), the reference's is closed. Seams and doors read against different surfaces.
+- The twin's fenders are drawn grey with its body: the kit's hints host them in the body's
+  group (`kit_hints.py`, `body_host`), where the reference's fenders are a group of their own
+  (coloured). An earlier reading of these sheets as "no fenders" is withdrawn: the reduction's
+  skin checks pass (the outer surface within 74 mm of the skin at p99, 138 mm at most; no holes
+  under 2.5 m), and what shows through the side is the window openings (glass is drawn, not
+  collision) and the front wheel arch. Its lower front fender is shorter around the arch than
+  the reference's.
 - The 64 km/h offset: the twin's bumper hangs off below the struck corner by the peak, and
   the car rebounds out of the camera's frame by rest; the reference's bumper stays with its
   front and its car stays in frame.
@@ -4351,5 +4352,5 @@ stay local). What differs, before any number:
   three-quarter camera frames the two cars differently (their positions differ), so that
   view compares shapes, not positions.
 
-Next, from these: the twin's front surface (fender and wheel arch) and closed cabin skin
-belong in the kit's parts, judged against these sheets again.
+What these leave to fix is in the crashes, not the skin: the bumper's fastening in the offset
+and the cabin's response (frontal doors and roof too small, pole door too large; the card).
