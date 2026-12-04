@@ -2593,3 +2593,18 @@ part, `roofcmp.py` the roof's beams):
   and unambiguous. One rule fails that check: a re-meshed reference creates 0.25 % energy
   in the 32 km/h pole, past the 0.1 % hard rule. That rule is the solver's, not the twin's,
   and it stays a hard rule. Report it beside the reference's own figure.
+- Matched gauges need `TWIN_GAUGE_FIT=4`: with single nearest nodes the same build reads 0.376
+  (roof rows 1.7-2.1) where the fitted centroids read 0.276, because a single node sits off the
+  reference's point. Use the three-argument (summary) form for a converted reference. The
+  four-argument (JBeam) form moves the frame, so it is for JBeam references only.
+- The battery as its own lump (`fit_lumps.py` LUMP_SPLIT, the reference's own layout: a block
+  on its tray's welds ahead of the engine), scored with `twin_score` and matched gauges:
+  distance 0.294 to 0.276. Per crash: 4 of 6 pass, up from 2 (64 offset 0.221/0.264,
+  80 wall 0.276/0.294 now pass). 56 wall 0.304/0.291 is 4 % over and 32 pole 0.456/0.378 is
+  21 % over (0.430 before). The range score had turned it down (48-49 of 67); that score is no
+  longer the target. Pictures (56 wall, 30/60/90 ms side, against the working build and the
+  reference): no visible change from the working build. Adopted as the mid-size working build.
+  Finding in both twins: the hood buckles up into a peak by 60 ms, where the reference's
+  folds low and flat. The wall force also differs: the twin's is 230 kN at 8 ms where the
+  reference's is 124, and the twin has no 770 kN peak at 32 ms; the crush is the same
+  (0.50 m) at the same mean deceleration.
