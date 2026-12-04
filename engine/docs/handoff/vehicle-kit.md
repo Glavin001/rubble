@@ -2880,3 +2880,16 @@ part, `roofcmp.py` the roof's beams):
   - `tools/vehicle-kit/crash_viewer/` (committed; runs and data local): two reduced cars crashed
     side by side in 3D on one camera with a time slider; `crash_outlines --positions` now
     writes the static boxes and each body's collision triangles by group for it.
+  - The 80 pole's pitch on `vdr` (positions to 450 ms, `crash_viewer/run.sh` with MOMENTS): it
+    is the tail lifting as the body bends upward behind the pole, the cabin dropping. Tail
+    +509 mm at 200 ms (reference +337), nose -112 (-96); the cabin-to-tail angle -19.6 deg
+    (-11.5), the nose-to-cabin -2.4 (-1.0); both settle by 440 ms. Not the mass: mass 1406 kg
+    (1404), centre of mass within 2 cm, pitch inertia 2581 kg m2 (2495), mass by zone within
+    20 kg. On the struck side behind the pole (z -1.5) the roof band (above 1.2 m) is where the
+    two differ: the twin's beams 107 kN along the car against 164, shortening 10 mm (1); at
+    -2.0, 54 against 75. The steel there matches (`steel_cut.py`: roof rail 173 kN against
+    181, side outer 38 against 47). In the reduction (`FE_SHARE_DEBUG=-1.55,-1.45`) the twin's
+    roof steel goes to a cluster of chords at the B-pillar's top (110-138 kN each, between nodes
+    0.26 m apart at z -1.31 and -1.57, mostly not along the car), where the reference's has a
+    node on the rail at -1.49 between them. Both pole failures (the door's belt and this roof
+    band) are the reduction's beams from matching steel, rung 2's finding.

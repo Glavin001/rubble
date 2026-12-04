@@ -9,14 +9,14 @@
 # -10 to 150 ms after impact, the static boxes and the collision triangles by group), then
 # pack.py writes OUT/data.js and the page is copied beside it. Serve OUT over http (never
 # file://) and open index.html: the left car and the right car in two views on one camera,
-# a time slider, play speed, views, panels and beams on and off. Needs crash_outlines built
+# a time slider (MOMENTS=ms,ms,... sets the moments recorded), play speed, views, panels and beams on and off. Needs crash_outlines built
 # (CARGO_TARGET_DIR's release examples) and three.js from web/node_modules.
 set -e
 cd "$(dirname "$0")/../../.."
 out=$1; left=$2; right=$3; shift 3
 crashes=${*:-"S11:56 S01:64 S13:32 S11:80 S01:80 S13:80"}
 B=${CARGO_TARGET_DIR:-target}/release/examples
-M=$(python3 -c "print(','.join(str(t) for t in range(-10,152,3)))")
+M=${MOMENTS:-$(python3 -c "print(','.join(str(t) for t in range(-10,152,3)))")}
 mkdir -p "$out/runs" "$out/lib"
 for side in "$left" "$right"; do
   n=${side%%=*}; x=${side#*=}; pc=$(ls $x/car/*/*.pc | head -1 | sed "s|^$x/||")
