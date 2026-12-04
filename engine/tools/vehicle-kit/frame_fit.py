@@ -121,6 +121,7 @@ def box16(w, h):
 # share of the pillar's axis that is vertical. A C-pillar's 0.49 m level cut stood up out of the
 # roof as a slab, half of it above the roof rail its rungs follow.
 SECTION_TRUE = os.environ.get("FRAME_SECTION_TRUE") == "1"
+PIN_MEMBER_FIRST = os.environ.get("FRAME_PIN_MEMBER_FIRST") == "1"
 RING = {"sill", "hinge_pillar", "a_pillar", "b_pillar", "c_pillar", "roof_rail"}
 
 
@@ -484,6 +485,14 @@ def main():
             if nd["part"] != "body":
                 continue
             key = min(body_parts, key=lambda k: box_d(nd["pos"], parts[k]["bbox"]))
+            if PIN_MEMBER_FIRST and box_d(nd["pos"], parts[key]["bbox"]) == 0.0:
+                # FRAME_PIN_MEMBER_FIRST=1 (off by default): where several boxes hold the point, a
+                # member's holds it before a panel's (the body side's box spans half the car, so a
+                # rear rail's own points went to the side sheet half a metre away and were dropped,
+                # leaving the rail no node across the rear wheel's span)
+                held = [k for k in body_parts if parts[k].get("form") == "member" and box_d(nd["pos"], parts[k]["bbox"]) == 0.0]
+                if held:
+                    key = min(held, key=lambda k: math.prod(parts[k]["bbox"][1][i] - parts[k]["bbox"][0][i] for i in range(3)))
             if box_d(nd["pos"], parts[key]["bbox"]) > 0.08:
                 continue
             parts[key].setdefault("points", []).append([round(v, 4) for v in nd["pos"]])

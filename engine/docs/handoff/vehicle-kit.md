@@ -4165,3 +4165,20 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       part table's 14.6-24.0. Tried next: the rear subframe as members along the reference's
       own subframe nodes, as the front one is (`frame_map11`; the table has its gauge but no
       section, so the 80 x 120 mm default box, lighter than the reference's 0.21-0.23 m spread).
+    - The rear subframe as members (`frame_map11`): 56 of 67. The dive grows but the tail still
+      folds and the rear-axle cut is unchanged: not the cause, not kept.
+    - The cause, at the source: the rear rail's own hard points (two a side across the rear
+      wheel's span) were given to the body side's panel, whose box spans half the car and is
+      listed first, so ties at distance 0 went to it, and the kit dropped them as too far from
+      its sheet. The rail had no node across the axle. `FRAME_PIN_MEMBER_FIRST=1` (off by
+      default) gives a point held by several boxes to the smallest member's box. In the 56 km/h
+      wall the plastic work at the rear axle falls from 8.6 to 2.4 kJ (the reference 0.9), and
+      the rows that came from the fold move: both walls' pitch and the 80 km/h deceleration
+      come inside the range (54.9 g). 50 of 67: the door openings and roof drops fall below the
+      range in the walls and offsets (22 against 35 at 56 km/h), so their earlier values were
+      the fold's, not the cabin's. Node heights along the car still differ: the twin's front
+      rises 5 cm and its tail falls 7 where the reference dives (front -14, tail +15). The
+      front's plastic work differs in height: the twin's goes low (lower rails 45 kJ,
+      subframe 11) where the reference's is half at mid height (upper frame, aprons, and its
+      engine mounts, 8 kJ against the twin's 3). Next: the front's upper load path and engine
+      mounts against the reference's, then the cabin's door ring.
