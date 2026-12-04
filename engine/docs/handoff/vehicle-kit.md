@@ -3908,3 +3908,20 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       least 50), offset 80's pitch in the range table (0.2 deg on its run). Next: the subframe
       still rides as a 32 kg lump on 12 kN mounts beside the member, and the rail's one cell is
       shared over six chords; then the pole door.
+    - The pole door (second twin with `FE_JOINED_CELLS`, 32 km/h; `CRASH_GAUGE_TRACE=door_left`):
+      the struck door opening (A-pillar top to B-pillar foot) shortens 149 mm at 160 ms and
+      recovers to about 40; the reference's peaks at 27. The B-pillar foot is what moves: 156 mm
+      toward the A-pillar against the top's 39, as the sill and floor bow round the pole 0.42 m
+      ahead of the B-pillar (the pole is placed from the front axle, the same on both). Not a
+      weak side along the car: across planes through the door the twin's left side carries
+      929-1,100 kN of yield x |cos|, the reference's 613-787. It is elastic: the twin crushes
+      0.416 m at the pole and keeps 0.167, the reference 0.345 and keeps 0.246; the twin pushes
+      the pole with 248 kN at its peak, the reference 429. Plastic work is alike (30.3 against
+      27.2 kJ; the twin's in the floor beside the sill at the pole, the reference's at the
+      B-pillar foot and rear cross member). Springs: the per-node budget is used alike (Σk/m
+      median 7.2e6 against 8.8e6 s⁻²; body mass 570 against 515 kg), but the twin spreads it
+      over more, lighter nodes and more beams (171 body nodes at a median 2.0 kg with 19 beams
+      each, against 124 at 4.0 kg with 14), so its median beam spring is 661 kN/m against
+      1,601 (body) and 1,001 (door). Next: the side's lateral stiffness itself (a static push at
+      the pole's point, both cars), and whether the twin's floor-to-sill beams at the pole are
+      long chords that bend the sill elastically.
