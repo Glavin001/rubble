@@ -4015,3 +4015,10 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       averages of four nodes 25-34 mm off, against 0-8 mm), so the card falls to 52 and 49 of
       67. Neither is kept. The pin option needs its gauge points kept as nodes before it can be
       judged.
+      Re-measured with each gauge end on the twin's one node nearest the reference's point
+      (and with averages only within 5 cm): the same 49 of 67, the frontal door openings 19-32
+      mm. The stiff cabin is the car's, not the gauges'. The best build on one mesh, re-crashed
+      the same way, is 61 of 67; out: the pole door (150 mm at 32 km/h, 360 at 80), the wall
+      80's peak deceleration (43 g, refs from 50) and its struck side's crush (40 mm, refs from
+      48), the offset 80's seam opening (220 mm, refs to 159), and the offset 64's far door
+      (25 mm, refs from 30).
