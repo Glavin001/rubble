@@ -2272,3 +2272,14 @@ part, `roofcmp.py` the roof's beams):
   (0.15 m, greedy) fed with different join points: the measured reduction's are its own
   classes' joins, the twin's the summary's join list through `fit_lumps.py`. No physical
   fastener is missing; the row stays out by 3 and is not mimicked.
+- `cover_lip` (fit parameter, off) tried on the adopted twin: each cover gets a hard point at
+  its lower lip in line with the crash boxes. 56-58 of 67 (57-59 at the reference's gauge
+  points), against 57-59. In: the 64 km/h offset's seams (p90 49 mm). Closer: the 56 wall's
+  pitch 7.8 to 6.7 degrees (up to 6.5), the walls' left side crush 13 to 17 mm (56 km/h) and
+  26 to 36 (80). Out: the 64 offset's crush gauge 153 mm (246-496; the centre of mass's
+  crush unchanged, so the crush moved behind the gauge), the 80 offset's struck door 583
+  (497 before). The pictures decide against it: in the 64 offset from 100 ms the lip node
+  hangs below the crushed cover as a spike, where the measured car's cover lies flat on the
+  barrier. Not adopted; the parameter stays off. The pitch's cause is the subframe's front
+  reaching the wall (above), not yet a fix: a node on the lip alone moves load into the
+  cabin.
