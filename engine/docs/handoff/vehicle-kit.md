@@ -5083,3 +5083,29 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   - So rebound is not to be closed through the stack's stiffness. The lever left is the force
     still on the wall at the stop (538 kN against 340, and the mid-size car's 168 with the same
     stiffness as the twin): why the twin's front keeps its crush force to the stop.
+- The second twin's seats hold its cabin up (2026-12-04). The twin's unloading after the 56 km/h
+  wall's stop is slow and long (cabin pulse: about 40 ms and 190 mm of springback, against the
+  node-beam reference's 20 ms and 100 mm and the mid-size car's 15 ms and 76 mm, at the same
+  deceleration at the stop), a quarter of its own static stack's stiffness: stored energy on
+  soft paths, not a stiff front. The kit makes each seat a block (`lumps.json` `blocks`): a
+  12 kg box 0.48 by 0.72 by 0.74 m bonded to the floor at eight corners, 0.74 m apart along the
+  car; the reference carries its seats' mass on its body nodes. Built with the two seats as
+  riding mass instead (`rides`, the same mass at the same place; local `rpns`), with the
+  control's skin counts given by hand (body +8, doors 6, hood 4: the fit keeps no count when
+  no count passes C1 and both C9 rows, and without them C1 failed), and the control rebuilt
+  from the same parameters with today's code (`rpcc`: the same summary hash as `rpts`, the
+  same card): rebound falls into or below the range (56 wall 31 -> 10 %, 80 wall 17 -> 2 %),
+  and the cabin folds: roof 320-380 mm at every frontal (references 1-203), doors 200-730 mm,
+  pitch negative, 47 of 73. The outline at the 56 wall's stop shows the body jack-knifing at
+  mid-floor, the floor folding down under the front seats and the rear half rising; the
+  control shows the start of the same fold (a peaked roof at the B-pillar).
+  - So the seat blocks have been the twin's floor braces: stiff boxes bonded at both ends
+    across the floor, storing the floor's load (3.1 kJ at the stop, measured earlier) and
+    handing it back as rebound, and holding the floor from folding. A seat on its rails is not
+    in that load path, and the reference's floor carries the load without one. The twin's
+    floor and sills under the front seats buckle under the frontal load its reference's carry;
+    that, not the front stack, is what the rebound, roof and door rows point at.
+  - Next, measured before any change: the floor and sill section and strength between the
+    hinge pillar and the B-pillar, twin against reference (cuts at each 0.1 m, axial strength
+    and bending about the car's width), and the seats' mounting as the seat rails' own
+    stiffness (a block bonded through a rail's spring, not a rigid box at its corners).
