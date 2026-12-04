@@ -4251,3 +4251,18 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
   crash (local sheets, `out/kit/diag/fable/sheets/drawn6_*`): the shapes match at rest, the
   fronts crumple alike, and in the 32 km/h pole the twin's roof creases twice across and its
   hood tears where the reference's stay smooth.
+    - What holds the struck side up against the pole (beams crossing a plane parallel to the
+      car's side, at x = 0.3, 0.45 and 0.6 m, between 1.6 and 2.6 m behind the front: yield x
+      |cos across|, by height; `out/kit/diag/across_pair.py`, local). The node-beam reference
+      resists 331-371 kN across the car in its floor band (0-0.25 m), 40-71 above it to 0.5 m
+      and 234 at the roof; the second twin 108-173, none, and 78-93. The first twin against its
+      converted reference: 11 kN against 121 at x = 0.3, 179 against 244 at 0.45, 243 against
+      340 at 0.6. The sill and floor's strength along the car in plan at the pole's station is
+      not short (105-120 kN m against 67-74), nor the node layout (the same nodes within
+      millimetres): what is missing is strength across the car between the sill and the tunnel.
+      In the first twin the reference's two strongest crossings (40 and 16 kN) run from the side
+      to a node on each side of the tunnel 0.19 m behind the twin's last tunnel node; the point
+      is declared on the twin's tunnel but the reduction drops it.
+    - Tried: the second twin's floor cross members at the middle and the top of the references'
+      gauge range (the recipe has them at the bottom, 0.89 mm): the pole's door 101 and 115 mm
+      (was 101), side crush 476-478 (484), 49 and 50 of 67. Not the cross members' gauge.
