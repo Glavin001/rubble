@@ -4421,3 +4421,17 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     gauges swept, the seals' direction, the subframe's mounts); by the two-tries rule the next
     step is a measurement of the door ring itself in the reference (which of its beams yield in
     the 56 wall, by `CRASH_BEAM_WORK` with rest positions), not another change.
+- The door ring in the 56 km/h wall, measured (`CRASH_BEAM_WORK`, both cars; plastic work by
+  station from the front axle at rest positions and by height, local `work_station.py`):
+  - 0.9-1.3 m behind the axle the reference's low structure takes 2.8 kJ, the twin's 0.2. The
+    reference's are its floor's long members 0.27 m either side of the centre (0.9 kJ each,
+    32 kN beams) and the diagonals from the hinge pillar down to them (0.2-0.35 kJ each): its
+    floor buckles under the front seats and the door ring shortens with it.
+  - Along the car through the door's station (1.1 m behind the axle, one side): the twin's door
+    carries 343 kN of beam yield x cos (238 at 0.3-0.5 m up, 105 above), its reference's door
+    about 170 (door beams) and 200 more door-to-body. The twin's door inner is at its
+    references' thickest gauge (set so for the pole); its sheets' strength already takes
+    Winter's effective width, so this is gauge, not an unbuckled panel. The door is the strut
+    that holds the opening in the frontals.
+  - Measured next: the door inner at the middle of its range with the intrusion beam at the
+    most (the pole's load is the beam's, across the car) or at the middle.
