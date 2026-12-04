@@ -4534,3 +4534,24 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     fold. Two tries on the toe pan (gauges; the split rail) leave the door rows where they
     were; the next thing to measure is the force through the hinge pillar and floor at the
     door's front end over time in both cars, not another change.
+- Load through the cabin, measured (2026-12-04): `CRASH_ELASTIC_DUMP` at 10, 30 and 50 ms after
+  impact in the 56 km/h wall (the dump's clock includes the run-up: impact is at about 104-112
+  ms), each beam's force from its stored energy, |F| = sqrt(2 k e), summed times the cosine
+  across planes behind the axle (local `plane_force.py`; unsigned, so where load runs, not the
+  net force). At 1.0 m behind the axle, 30 ms in: the node-beam reference 459 kN low (floor),
+  140 mid, 19 high; the mid-size reference 230 / 48 / 149; the second twin 164 / 168 / 53, and
+  121 through lumps (transmission, seats, engine). The twin's body floor carries least and its
+  doors most (138 against 77 kN).
+  - The engine's ties to the floor are the reference's own: its engine pushes on the floor
+    members 0.84 and 1.3 m behind the axle (f2, f3, f8) through compression-only supports, and
+    the twin's lumps reach the same nodes. What differs is the member they push on: the
+    reference's floor member from 0.84 to 1.3 m yields at 32 kN a chord (24 on its diagonals),
+    the twin's chord there at 172 kN, the tail of its rail carried at full section to 1.3 m.
+    The references' rail root ends 0.37-0.46 of the wheelbase behind the axle (0.9-1.1 m), so
+    their mid-floor is pan, tunnel and sill, and folds. Built as `rprt`: the rail split at
+    0.50 m and the rail root ending at the rung 0.84 m back (0.35 of the wheelbase).
+  - Result (`rprt`): 51 of 67, no energy created, and every frontal door row moves as the cause
+    predicts: the 56 wall 22 / 27 -> 34 / 35 mm (right inside; left 34 against 35), the 64 offset's
+    left 30 -> 41 (right inside), the 80 wall 29 / 34 -> 36 / 46, the 80 offset's left 33 -> 42.
+    The 80 wall's roof goes just out (2.4 against 3.2 mm). First change in this series that
+    moves the door rows; still short in the offsets (references from 53, 65 and 126 mm).
