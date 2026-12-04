@@ -4274,11 +4274,12 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
     - Measured instead in the 32 km/h pole, both cars in one frame (`pole_grid.py`,
       `pole_width.py`, `floor_fold.py`, beam work by side and level; local): the struck sides go
       in alike (deepest 529 mm against 515), by part and height alike except the roof rail,
-      but the sills close 386 mm on each other against 270, and the pole's plastic work stays
-      on the struck side. The reference puts 7.2 kJ in the centre floor and tunnel and 8.6 kJ
-      on the far side; the twin 1.1 and 3.5, and 12.3 kJ in the struck side's floor band
-      (against 3.1), most of it in a few long floor diagonals near the front seat cross
-      member, each 0.9-1.5 kJ (the reference's largest is 0.44).
+      but the sills close 386 mm on each other against 270. By rest position (an earlier split
+      by the beam-work file's own positions, which are where the nodes end up, is withdrawn):
+      both cars put most of the pole's plastic work in the struck side's floor and door (the
+      twin 15.0 and 8.4 kJ, the reference 11.6 and 8.8); the twin's floor work is in a few long
+      floor diagonals near the front seat cross member, each 0.9-1.5 kJ (the reference's
+      largest floor beam 0.8). `out/kit/diag/work_regions.py` (local) splits it by rest position.
     - The cause: with the same nodes, the beams from the front seat cross member to the sill's
       inner wall read 1.2 kN against 26.8 (and their neighbours 1-3 against 11-22). The
       reference's cross member reaches the sill through a 1.5 mm rocker bracket; the fitter
