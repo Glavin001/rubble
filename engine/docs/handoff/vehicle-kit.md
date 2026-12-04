@@ -3865,3 +3865,21 @@ Re-reduced at 12 both cars come out byte for byte as stored; at 14:
       dive is half as deep and it springs back. Next: the crush pulse and the front's elastic
       return (how much of the front's crush the twin gives back after the peak against the
       reference), the rear's mass and its suspension's travel at the slam.
+    - The twin's front is too soft, not too springy (best build, `crash_ref` JSON): in the
+      56 km/h wall it crushes 0.785 m against its reference's 0.468 at a peak of 29 g against
+      49 (mean 14 against 26); in the 64 km/h offset 0.412 against 0.246 at 35 g against 39.
+      Same overhang (0.769 m). A longer crush at lower force: the dive is shallow because the
+      front gives way, and the rebound follows the deeper stroke. Where the energy goes
+      (`CRASH_BEAM_WORK`, wall 56): the twin's beams take 108.5 kJ and none breaks; the
+      reference's 87.1 kJ and 21 break. The reference's largest takers are short members at
+      the strut tower and rail (tower to rail, rail to the cradle's upper node, 1.5-2.1 kJ
+      each); the twin's are long diagonals of its own layout: a 1.2 m chord from the tower's
+      front down behind the axle (20.6 kN yield, 6.2 kJ each side), the cradle's nodes to
+      the rail ahead of the axle (12 kN, 3.6 kJ), the engine's mounts to the apron (30 kN,
+      3.3 kJ). So the twin's front path runs through weak long chords where its reference's
+      runs through short strong members, which yield sooner and further. Doubling the
+      cradle's gauge raised the low band's nominal plane strength 144 -> 534 kN (all beams
+      across the crush zone 1,582 -> 2,290 kN) and left the peak at 27.4 g: the strength on
+      paper is not what the wall meets. Next: which beams carry the wall's force at the peak
+      (axial force per beam across a plane behind the bumper, both cars, at 20-40 ms), and
+      whether the twin's long chords exist because its rail lost stations to the seed cut.
