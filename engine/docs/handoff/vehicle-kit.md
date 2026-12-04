@@ -4939,3 +4939,16 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     declared nodes the mounts leave, not the steel: a lump change is judged on the
     declared-first layouts, and the plain ones' spread is the layouts' noise until the count
     holds every declared node (`FE_DECLARED_HOLD` grows it, which adds nodes: not taken).
+- The second twin's first 15 ms (56 km/h wall; `CRASH_AFTER_S=0.014` with `CRASH_BEAM_WORK`,
+  and `CRASH_ELASTIC_DUMP`, whose clock starts 100 ms before contact). Its reference does 15.8 kJ
+  of plastic work in the first 14 ms (the twin 5.5) and takes about 15 g from 4 ms (the twin
+  6-10), so it reaches its stop 30 mm shorter at 31 g against the twin's 41. The early work is
+  the reference's bumper part: its cover nodes stand 200 mm ahead of the bumper bar at the rail
+  tips (the twin's cover 160 mm ahead of its beam, the same place) and are tied to the bar by
+  about thirty beams of 1 MN/m that yield at 4 kN each, so the cover pushes on the frame from
+  first touch (6 kJ in those ties alone). The frame map files that part as the twin's cover,
+  and the kit makes it a cover. Not a lead: the four converted cars, whose covers are plastic,
+  start as softly as the twin (0-9 g to 12 ms) and stop at 20-45 g. The reference's stiff cover
+  is its own way of building a bumper; copying its ties would make the twin's cover carry
+  crash load a real cover does not. The rebound stays open on the force the twin holds at its
+  stop, not on its first 15 ms.
