@@ -4618,3 +4618,25 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
     reference's in its sill and less at its belt (the door), so the next thing to measure is the
     side's plan bending at the pole (sill, belt, roof rail as a beam across the door opening)
     in both cars, and whether the door's lower rear corner is held on the B-pillar.
+  - The side's plan strength and the door (static: each normal beam crossing a plane across the
+    car, its yield force along the car, and the moment of those forces about their centroid in
+    plan; local `sill_plan.py`). The sill and floor edge are alike in both cars (200-375 kN,
+    5-18 kN·m at every station round the pole), so the sill is not the difference. The door
+    is: at and behind the pole the twin's side at door height carries 76-92 kN and 2-5 kN·m
+    against the reference's 119-199 kN and 6-13 kN·m. In the crash the reference's sill moves
+    in 150-190 mm evenly over 1.75 m (it translates, the floor behind it takes the work), the
+    twin's folds at one station (533 mm at the door's lower rear corner, 42 mm a quarter metre
+    aft), and the twin's floor cross beam and seat mounts there take 8 kJ. Along its own
+    length the converted mid-size reference's front door carries 280-390 kN and 20-33 kN·m in
+    its rear half; the twin's 84-144 kN and 3-13 kN·m, 3 kN·m near its rear edge. At 70 % of
+    the door the reference has its intrusion beam (128 kN) and 10-22 kN members at the belt
+    and window frame; the twin its beam (58 kN) and about 1 kN everywhere else.
+  - The cause: `rpt0`'s door inner is 0.51 mm and 2.2 kg, below every reference's door inner
+    (1.04-1.54 mm by area, 23-35 kg). A gauge quantile maps onto the references' thinnest to
+    thickest single sheet (0.51-5.50 mm), so q 0 is the thinnest sheet of any reference door
+    and q 0.5 (the earlier tries) about 3 mm; the by-area range is q 0.106-0.206. The frontal
+    door rows that `rpt0` improved were won with a door outside the references' range. Its
+    inner also stops at 59 % of the door's height (the references' at 92-95 %), so the belt
+    and window frame carry no steel. (Correction: the outlines' positions follow their own
+    `node_names`, not the car's node order; a listing that assumed the car's order named hood
+    and trunk nodes. The door-corner finding above was made with the names and stands.)
