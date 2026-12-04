@@ -17,7 +17,9 @@ CRASHES=${CRASHES:-S11:56 S01:64 S13:32}
 t0=$(date +%s)
 tmp=out/kit/$name/.new.$$; rm -rf "$tmp"; mkdir -p "$tmp"
 "$B/gen_summary" "$name" ${PARAMS:+--params "$PARAMS"} --out "$PWD/$tmp/summary" > "$tmp/gen.log" 2>&1 || { cat "$tmp/gen.log"; exit 1; }
-hash=$(cat "$tmp/summary/model.json" "$tmp/summary/nodes.f32" "$tmp/summary/tris.u32" | shasum | cut -c1-12)
+# the drawn mesh is part of the build: two fits with the same physics and different drawn grids
+# (FIT_DRAW_CELL) would otherwise share a folder, and sheets.sh would draw the first one's mesh
+hash=$(cat "$tmp/summary/model.json" "$tmp/summary/nodes.f32" "$tmp/summary/tris.u32" "$tmp"/summary/visual/* 2>/dev/null | shasum | cut -c1-12)
 d=out/kit/$name/$hash
 if [ -d "$d" ]; then rm -rf "$tmp"; else mv "$tmp" "$d"; fi
 ln -sfn "$hash" "out/kit/$name/latest"
