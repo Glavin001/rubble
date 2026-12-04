@@ -86,6 +86,14 @@ CARRIED_PARTS = os.environ.get("CARRIED") == "parts"
 # in the wall, the front dived and the roof sagged, where the measured car's subframe and the
 # engine's rear rise and lift the floor's front
 LUMP_ON_LUMP = os.environ.get("LUMP_ON_LUMP") == "1"
+# LUMP_VIA=1 (off by default): a mount on a bracket the twin does not build (`snap`) also says
+# where that bracket is fastened to built body steel (`via`, by mount index), and the kit builds
+# the bracket from the mount to there. Snapped to the nearest body point instead, the battery's
+# top mount (on a bracket hung from the upper tie bar) moved 18 cm onto the upper rail: a node
+# the measured car does not have, whose chord to the rail's rear took a share of the rail steel
+# the measured car gives the strut tower's diagonal (37-56 kN against 166), and in the offset
+# the tower, and the wheel hung on it, went back four times as far
+LUMP_VIA = os.environ.get("LUMP_VIA") == "1"
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -138,6 +146,36 @@ def bolts(points, n, r=BOLT_R):
             cl.append([[p], list(p)])
     cl.sort(key=lambda c: -len(c[0]))
     return [c[0] for c in cl[:n]]
+
+
+VIA_REACH = 0.5  # m: a bracket's reach; a "bracket" fastened further away is a frame, not a bracket
+
+
+def via(m, cl, snap, held, body_ids):
+    """LUMP_VIA: for each snapped mount (its cluster of join points in `cl`), where the brackets
+    holding it are fastened to the car's structure (`body_ids`: steel in no lump, the upper tie
+    bar's too): their join points there, clustered as bolts, the largest cluster's centre `at`,
+    with the brackets' own steel (`gauge_m`, `area_m2`: area-weighted gauge, summed area). A
+    bracket with none, or reaching past VIA_REACH, is left out: the mount snaps"""
+    out = {}
+    byid = {p["id"]: p for p in m["parts"]}
+    for i in snap:
+        parts = set().union(*(held.get(tuple(q), set()) for q in cl[i]))
+        pts = []
+        for j in m.get("joins", []):
+            a, b = j.get("a"), j.get("b")
+            if (a in parts and b in body_ids - parts) or (b in parts and a in body_ids - parts):
+                pts += [list(map(float, x)) for x in j.get("points_m") or []]
+        if not pts:
+            continue
+        c = bolts(pts, 1)[0]
+        at = [sum(q[k] for q in c) / len(c) for k in range(3)]
+        mount = [sum(q[k] for q in cl[i]) / len(cl[i]) for k in range(3)]
+        area = sum(byid[p].get("area_m2") or 0.0 for p in parts)
+        if math.dist(at, mount) <= VIA_REACH and area > 0:
+            gauge = sum((byid[p].get("area_m2") or 0.0) * byid[p]["thickness_m"] for p in parts) / area
+            out[str(i)] = dict(at=[round(v, 4) for v in at], gauge_m=round(gauge, 6), area_m2=round(area, 5))
+    return out
 
 
 def on_lumps(m, res, cores):
@@ -365,6 +403,7 @@ def main():
             core = {p["id"] for p in ps if lump_of.get(p["name"]) == own} or mine
             outside = outside | {p["id"] for p in m["parts"] if lump_of.get(p["name"]) not in (None, own)}
         built = {}  # a join point: whether the body steel there is steel the twin builds
+        held = {}  # a join point: the parts it joins the lump to
         for j in m.get("joins", []):
             a, b = j.get("a"), j.get("b")
             other = b if a in core else a if b in core else None
@@ -372,6 +411,7 @@ def main():
                 for x in j.get("points_m") or []:
                     pts.append(list(map(float, x)))
                     built[tuple(pts[-1])] = built.get(tuple(pts[-1]), False) or other in body_ids
+                    held.setdefault(tuple(pts[-1]), set()).add(other)
         lumped = [p for p in ps if p["name"] in in_lump]
         if not pts and lumped:
             # a lump the reduction finds no body join for (a steering rack on its cradle, a
@@ -394,7 +434,9 @@ def main():
         cl = bolts(pts, MOUNTS)
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
         snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
-        res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **shape))
+        free = {p["id"] for p in m["parts"] if not lump_of.get(p["name"]) and p.get("node_count") and p["id"] not in core}
+        extra = {"via": via(m, cl, snap, held, free)} if LUMP_VIA else {}
+        res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **extra, **shape))
         cores.append((name, core))
     if LUMP_ON_LUMP:
         on_lumps(m, res, cores)

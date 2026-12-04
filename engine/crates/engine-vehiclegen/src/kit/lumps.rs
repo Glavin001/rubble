@@ -51,6 +51,13 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64
         // body's point nearest it, as the reduction joins a mount, and noted with its distance)
         let snap: Vec<usize> = b["snap"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect());
         for (k, m) in pts(&b["mounts"]).into_iter().enumerate() {
+            // (`via`, `fit_lumps.py` LUMP_VIA: the measured bracket holding a snapped mount, where
+            // it is fastened to the structure and its own steel: built as that bracket, the mount's
+            // node stays where the measured car's is)
+            if let (true, Some(v)) = (snap.contains(&k), b["via"].get(k.to_string())) {
+                bracket(a, &name, k, m, v, &nearest)?;
+                continue;
+            }
             if let (true, Some((d, i))) = (snap.contains(&k), nearest(a, m)) {
                 if d > reach {
                     a.notes.push(format!("{name}: mount {k} on steel this body does not build, joined {:.0} mm away on {}", d * 1e3, a.pieces[i].name));
@@ -142,6 +149,29 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64
         ax.hub_kg = l["hub_kg"].as_f64().filter(|m| *m > 0.0).unwrap_or(ax.hub_kg);
     }
     a.axles = axles;
+    Ok(())
+}
+
+/// A block's bracket from its mount `m` to where the measured bracket is fastened (`via["at"]`):
+/// a strap of the bracket's own gauge whose area is the bracket's (its width the area over its
+/// length), body steel welded to the structure piece nearest that place, the block bolted to it
+/// at the mount; its steel's mass comes off the block's, so the car's mass is unchanged.
+fn bracket(a: &mut Assembly, block: &str, k: usize, m: DVec3, via: &Value, nearest: &dyn Fn(&Assembly, DVec3) -> Option<(f64, usize)>) -> Result<(), String> {
+    let at = v3(&via["at"]).ok_or(format!("{block}: mount {k}'s bracket has no place"))?;
+    let (gauge, area) = (via["gauge_m"].as_f64().unwrap_or(MOUNT_GAUGE), via["area_m2"].as_f64().unwrap_or(0.0));
+    let d = at - m;
+    let len = d.length().max(0.02);
+    let side = d.cross(DVec3::Y).try_normalize().unwrap_or(DVec3::X) * (0.5 * (area / len).max(0.01));
+    let mesh = prim::grid(&[vec![Some(m - side), Some(m + side)], vec![Some(at - side), Some(at + side)]])?;
+    let mut piece = Piece::sheet(format!("{block}_bracket{k}"), Role::Body, Material::Steel(crate::structure::Grade::Mild), gauge, mesh);
+    piece.outer = false;
+    let (_, i) = nearest(a, at).ok_or(format!("{block}: no structure for mount {k}'s bracket"))?;
+    let bi = a.pieces.iter().position(|p| p.name == block).ok_or(format!("{block}: not built"))?;
+    a.pieces[bi].mass = (a.pieces[bi].mass - piece.own_mass()).max(0.0);
+    let on = prim::nearest(at, &a.pieces[i].mesh).1;
+    a.fastens.push(Fasten { a: piece.name.clone(), b: a.pieces[i].name.clone(), kind: JoinKind::Weld, place: Place::Points(vec![0.5 * (at + on)]) });
+    a.fastens.push(Fasten { a: block.to_string(), b: piece.name.clone(), kind: JoinKind::Bolt, place: Place::Points(vec![m]) });
+    a.add(piece);
     Ok(())
 }
 
