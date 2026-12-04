@@ -251,7 +251,11 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
             Kind::Lump | Kind::Subframe | Kind::Body | Kind::Frame => {
                 // (a cab or a bed on its frame: its body mounts, rulebook §12.t)
                 let sheet = matches!(gr.kind, Kind::Body | Kind::Frame);
-                let r = if sheet { 0.2 } else { 0.15 };
+                // `FE_MOUNT_CLUSTER_M=R` (unset by default: 0.15): a lump's join points within R
+                // are one mount. An FE bolt is a few join points within a few centimetres, so
+                // 0.15 m can merge two bolts (a rack's pair 13 cm apart) into one mount
+                let lump_r = std::env::var("FE_MOUNT_CLUSTER_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.15);
+                let r = if sheet { 0.2 } else { lump_r };
                 let cl = cluster(&pts, r);
                 if cl.is_empty() {
                     for (k, (sx, sz)) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().enumerate() {
