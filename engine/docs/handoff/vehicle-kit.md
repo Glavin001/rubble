@@ -2383,3 +2383,10 @@ part, `roofcmp.py` the roof's beams):
       part brought inside the part table's range).
     - Front rails, upper rails and front wheel houses: 44-45, the dive back in five of six
       frontal measures (56 wall -1.1). Not adopted.
+    - Front rails with the upper rails (16.2 to 6.0 kg): 47-50 of 67; the 80 wall and both
+      offsets now dive (1.2-1.5 degrees; the offsets' range starts at 2.3-2.5), the 56 wall
+      -1.9; the frontals' seams close up and the 32 pole's door opens 116 mm (57 capped rails
+      only, range to 55). With the front wheel houses instead: 44-48, pitch as the rails alone.
+      Not adopted. Both builds miss the same way as the mid-size twin: in the frontals the
+      cabin hardly moves (doors, roofs and seams under the references'), in the pole the
+      struck door opens too far.
