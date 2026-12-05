@@ -5599,3 +5599,16 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   (front rails, upper rails: `weld_touching` bolts what touches, at most 4 a pair); the
   reference's at 27 points to 14 body parts. Next: the module's bolts by the reference's own
   fastening (which body parts, how many places), not by what happens to touch.
+- Tried: the module's pieces bolted to the body pieces within a bracket's length
+  (`assembly_brackets`): 29 bolt points (reference 27), still on the same 4 pieces. The front
+  tip's strength did not move (472 and 863 kN at 0.6 and 0.45 m) nor the early pulse: the
+  reduction clusters a group's bolts into at most 8 sites whatever their count. Distance 0.266
+  -> 0.252, mixed per crash (wall 56 worse, offsets better): noise-sized. Removed.
+- What sets the ties: the body nodes near the module. The reference ties its rail-tip node to 12
+  body nodes, the twin to 7; ahead of that station the reference has 16 body nodes, the twin 10.
+  Seven of the 8 reference body nodes `fit_points.py` could not declare on the twin (no twin steel
+  within 50 mm) are in the front bay, on parts the reference's reduction makes body and the twin
+  builds otherwise: the battery tray and its brackets (welded in: body; the twin's are part of its
+  14 kg battery block, mounted at points snapped up to 208 mm, which carries 354 kN across the bay
+  against the reference battery's 114), a hood bracket and a fender bracket. Next: the battery
+  tray built as body steel where the reference's is.
