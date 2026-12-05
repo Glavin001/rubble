@@ -239,6 +239,25 @@ pub fn reach_rules(s: &Summary, cls: &Classification, d: &Draft) -> Vec<super::r
     out
 }
 
+/// `FE_HUB_TIE=f`: the node, not already picked or beamed, whose first-pick score (the
+/// spread pick's: along `first` per unit length) is within `f` of the first pick's, if any.
+fn tie_partner(d: &Draft, h: usize, pool: &[usize], picks: &[usize], reach: f64, first: DVec3) -> Option<usize> {
+    let f: f64 = std::env::var("FE_HUB_TIE").ok()?.parse().ok()?;
+    let ph = d.p(h);
+    let score = |t: usize| {
+        let l = d.p(t).distance(ph);
+        ((d.p(t) - ph).normalize().dot(first).max(0.0) / (0.2 + l), l)
+    };
+    let best = score(*picks.first()?).0;
+    pool.iter()
+        .copied()
+        .filter(|&t| !picks.contains(&t) && !d.has(h, t))
+        .map(|t| (score(t), t))
+        .filter(|&((sc, l), _)| l >= 0.15 && l <= reach && sc > 0.0 && sc >= best * (1.0 - f))
+        .max_by(|a, b| a.0 .0.total_cmp(&b.0 .0).then(b.1.cmp(&a.1)))
+        .map(|x| x.1)
+}
+
 /// The hubs' own beams, their links to the carriers, and the raycast wheels.
 pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64]) -> String {
     let cs = centres(cls);
@@ -305,18 +324,27 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             // (the first link the steepest upward, a strut, for all but the knuckle's bottom,
             // whose first goes inboard: an arm; the wheel's load is vertical)
             let first = if tag == "lo" { DVec3::new(-s, 0.0, 0.0) } else { DVec3::Y };
-            for t in spread_pick_from(d, h, &inboard, LINKS, reach, 0.15, Some(first)) {
-                d.beam(DBeam {
-                    a: h,
-                    b: t,
-                    group: g,
-                    kind: super::coarse::BeamKind::Normal,
-                    role: BeamRole::Mount,
-                    yield_n: Some(155e3),
-                    break_n: Some(300e3),
-                    k: None,
-                    break_group: Some(format!("{}_{tag}", gr.name)),
-                });
+            let picks = spread_pick_from(d, h, &inboard, LINKS, reach, 0.15, Some(first));
+            // FE_HUB_TIE=f (off by default): a strut's top is bolted over a patch of its tower,
+            // not one node; when another node scores within f of the first pick's score, the
+            // link is shared between the two at half strength each (the same total), so a few
+            // centimetres of node placement do not move the whole strut load to another node
+            let tie = tie_partner(d, h, &inboard, &picks, reach, first);
+            let link = |e: usize, share: f64| DBeam {
+                a: h,
+                b: e,
+                group: g,
+                kind: super::coarse::BeamKind::Normal,
+                role: BeamRole::Mount,
+                yield_n: Some(155e3 * share),
+                break_n: Some(300e3 * share),
+                k: None,
+                break_group: Some(format!("{}_{tag}", gr.name)),
+            };
+            // (the first pick is halved only when its partner's beam was made)
+            let shared = tie.is_some_and(|e| d.beam(link(e, 0.5)));
+            for (k, &t) in picks.iter().enumerate() {
+                d.beam(link(t, if k == 0 && shared { 0.5 } else { 1.0 }));
             }
         }
         let wd = &cls.wheels[w];
