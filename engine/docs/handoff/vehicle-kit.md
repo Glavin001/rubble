@@ -5269,3 +5269,47 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   them 9 cm off (0.63, 0.24) in every layout, with `FE_DECLARED_FIRST`, `FE_DECLARED_HOLD` and
   `FE_JOINED_CELLS` alike: the seed lands on the member's candidate site, not where it was
   declared. Next: which candidate sites the closed sill member offers there (`seed_takes`).
+
+### The kit car's paint on the page; declared nodes held; seat bases as body (2026-12-04)
+
+- Drawing: every painted panel of a kit car was wound inward (the roof's 1,670 triangles, all),
+  and a page draws one side of a sheet, so the paint was culled and the cars showed their bare
+  inner sheets, dark grey, with colour only on the few pieces wound out (lamps, edges). Blender
+  draws both sides, so the stills never showed it. `fe_summary_asm::write_visual` now winds each
+  painted panel away from the car's middle (`KIT_PAINT_OUTWARD=0` draws them as wound): roof,
+  hood and doors 100 % out, body sides 96 % (the rest flanges into openings). Drawing only: the
+  summary's physics files and every JBeam of the shipped twin byte for byte the same.
+- The crossover's broken drawing at rest was the 5 cm physics grid (the recipes did not ask for
+  the 8 mm drawn grid) and the steering block's mass box (rack to wheel, 7 cm through the hood).
+  `twin_recipe.py` `fit_env` gives drawing-only switches to the fits (`FIT_DRAW_CELL=0.008` on the
+  crossover and subcompact recipes; fit, lumps and design otherwise identical); `KIT_HIDE_BLOCKS=1`
+  (off) draws no block. At rest the hood, fenders and sides are now whole with thin shut lines;
+  the lower front cover is still ragged at the grille and fog-lamp openings.
+- The subcompact's sill-top nodes: placement put them 7 mm from their declared places; the snap
+  onto the twin's own paint (`skin_snap`, up to 10 cm) then moved them 9 cm down onto its rocker.
+  `FE_DECLARED_STAY=1` (off) holds a declared node as a mount's node is held: distance 0.600 ->
+  0.505, 40 -> 44 rows in range, the 80 km/h wall passes. With the declared nodes also first
+  (`FE_DECLARED_FIRST`) it is worse (0.592). On the crossover it changes nothing (0.281 -> 0.288).
+- Seats: a cut along the crossover's cabin floor (plane 0.3 m from centre, 0.8-2.2 m behind the
+  axle) carried 576 kN in the reference at 0.3-0.6 m height and nothing in the twin. The
+  reference's reduction makes its seat bases body (rails, rods, feet, lower frames: 100 parts
+  on the crossover, 75 on the subcompact; nodes on the inner rails at x 0.17), the kit made them
+  riding mass. `part_classify` `SEAT_BODY_GROUPS=PATH` (the reference's reduction groups; a
+  recipe writes `{groups}`) makes a seat part in the reference's body, under 0.8 m, the twin's
+  `seat_frame` body part; a piece of it that touches nothing is welded within a bracket's length;
+  `fit_points` declares reference nodes on it. Crossover (adopted in its recipe): distance 0.281
+  -> 0.214, the bar on 5 of 6 crashes (only the 32 km/h pole fails: 0.232 against the nearest
+  other car's 0.131), 47 of 60 rows in range, ISO mean 0.75 (twin above the best other car on 4
+  of 6), no energy created. Subcompact (with `FE_DECLARED_STAY`): 0.505 -> 0.492, 44 of 60.
+- What is left on the crossover's 32 km/h pole: the struck door's opening change (48 against
+  21 mm) and the cabin's narrowing (161 against 79 mm). Its roof and pillar steel matches part by
+  part, but along the car its roof rails carry less at the front and rear (cut 1.0 m behind the
+  axle 533 against 769 kN, 1.8 m 140 against 258): the reference's rail nodes are skin nodes
+  (`bs`), which the twin does not declare (declaring them tore the first twin's roof).
+- What is left on the subcompact: its right door opens 2.2-2.5 widths more in the frontal
+  crashes. In front of the cabin its nodes now stand within 1 cm of the reference's, and its
+  beams join the same pairs, but each is weaker (floor rail chord 32 against 63 kN, floor to
+  sill top 0 against 22, and the reference's two 72 kN diagonals across the tunnel are missing).
+  A chord's strength is the cut's steel (`strength.rs`: a closed cell by Abramowicz-Jones, an
+  open channel or panel by Winter): next, whether the twin's fitted sheets close into the
+  reference's cells there (`steel_cut.py`, `crash_trace.py`).
