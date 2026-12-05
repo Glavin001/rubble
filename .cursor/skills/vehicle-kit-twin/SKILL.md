@@ -12,8 +12,10 @@ reference takes (`fe_import`) and crashed beside it. Read first: `engine/docs/ha
 the `deciding-tradeoffs` and `physics-evidence-first` skills.
 
 Rules that are easy to break here:
-- Reference data and per-car numbers stay local (`engine/out/`, gitignored). Committed code,
-  docs and commit messages name no maker or car. Before every commit,
+- Reference data and per-car numbers stay local (`engine/out/`, gitignored): the reference's
+  model, its crash numbers, its pictures. A finished twin's own design (its fit, lumps and
+  parameters: our part definitions) is committed and shipped (owner, 2026-12-04; "Shipping a
+  twin" below). Committed code, docs, designs and commit messages name no maker or car. Before every commit,
   `git diff --cached | grep "^+" | grep -icE "<the reference makers and models>"` must print 0.
 - Every change is behind a default-off switch (env or hint) or is data; the shipped sedan does
   not change until the owner confirms from pictures.
@@ -98,6 +100,29 @@ above), columns twin and reference at 60 ms and at the end, plus a rest sheet. T
 tinted (`--paint` in `blender_fe_bind_stills.py`) so it stands out from the grey ground and the
 reference. Collision panels: `crash_outlines` stills, cropped per view. Look at every sheet
 before reading the score; write what folds, tears or holds differently from the reference.
+
+## Shipping a twin as a design
+
+The deliverable is not the twin's score but a vehicle in our code: built in CI from committed
+source alone and listed on the pages beside the generated designs (owner, 2026-12-04). The
+reference is only the yardstick it was fitted and judged against.
+
+1. Freeze the adopted build's inputs into one file: its parameters with the fit and lumps
+   inline, `engine/crates/engine-vehiclegen/data/kit_<name>.json` (compact JSON; no absolute
+   paths: `fitted::from_fit` takes `"fit"` and `"lumps"` as a path or the value itself).
+2. Register it in `kit/wholes.rs` (a `Whole` that `include_str!`s the file, as `midsize`) and
+   add its name to `SHIPPED`.
+3. Prove the frozen design is the adopted car: `gen_summary kit_<name> --out S` against the
+   adopted summary (`nodes.f32`, `tris.u32`, the drawing's `.glb` byte for byte; `model.json`
+   equal apart from the design's name), then `vehicle_gen_rig kit_<name> --out DIR` against
+   the adopted reduction's `.jbeam` files (equal apart from the name, the drawing's
+   `flexbodies` and the panes' `deformGroup`s).
+4. Anything the build read from the environment (`FE_*`, `KIT_*` switches in the local
+   scripts) becomes a hint or a typed option in `fe_import::kit_car` (as `tyre_stops`), never
+   an environment variable of the shipped build.
+5. `cargo test --release -p engine-softbody-authoring --test kit_designs` (builds each shipped
+   design and parks it) and `tools/build-time/check.py`. The web build then makes
+   `__mods/kit_<name>_new` and lists it (`vehicle_gen_rig --list-json`).
 
 ## Recording a result
 
