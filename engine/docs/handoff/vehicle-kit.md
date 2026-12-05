@@ -6116,3 +6116,19 @@ not measured. Tables are local (`out/kit/tables/`).
     twin's crush strength by station there (`reduce_report.json`, `strength.stations`)
     against the forces the reference's rail beams carry at the same stations (its JBeam
     beams' yields across planes at 0 and 0.2 m ahead of the axle, `plane_strength.py`).
+  - The rail line's nominal strength by station (`plane_strength.py`, the control build
+    against the reference's loaded JBeam dump; kN, + ahead of the axle):
+
+    | station (m)   | 0.45  | 0.30  | 0.15  | 0     | -0.15 | -0.30 | -0.45 | -0.60 |
+    |---------------|-------|-------|-------|-------|-------|-------|-------|-------|
+    | twin (kN)     | 1,317 | 1,463 | 2,216 | 2,230 | 2,843 | 2,701 | 2,867 | 2,764 |
+    | reference (kN)| 1,511 | 1,355 | 1,516 | 5,395 | 8,021 | 8,015 | 8,158 | 3,272 |
+
+    Ahead of the axle the two are alike, which is where both fronts crush to about 30 ms. From
+    the axle to 0.45 m behind it the reference is 2.4-3.0 times the twin. Those are the
+    stations its wheel and rail stop at, and the twin's go on through. The reference's extra
+    there is its authored cradle and frame beams (its subframe arms at 465 kN each, measured
+    above as past what that steel's section can hold). The kit builds the twin from real
+    sections and may not copy those beams. So the 80 km/h offset's header rise, hinge pillar
+    and wheel travel on the second twin sit with the authored strength the outside review
+    named, not with a fastening or reduction rule. Closed for the second twin.
