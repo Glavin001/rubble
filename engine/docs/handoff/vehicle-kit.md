@@ -6188,3 +6188,15 @@ not measured. Tables are local (`out/kit/tables/`).
   Next, if taken up: engine mounts as rubber, with a stiffness and loss from a published
   mount's data (a physical rule, not the reference's numbers). Judge it on both twins and every
   converted reference reduced the same way; the rebound rows are the measure.
+  - Measured (`FE_RUBBER_MOUNTS=K,ZETA`, new in `fe_import/fit.rs`, off; the car byte for byte
+    the same without it). The second twin's first mesh, the control and two rubber settings,
+    against the five cars, rebound % at the 56 wall / 64 offset / 80 wall / 80 offset
+    (range 15.6-26 / 7.3-15.7 / 6.9-16.4 / 4.8-11.1):
+    - control: 39.0 / 16.7 / 26.8 / 16.0
+    - 16 kN/m a beam at ζ 0.1: 36.2 / 18.7 / 22.7 / 14.4
+    - 50 kN/m at ζ 0.15: 41.0 / 19.6 / 18.9 / 18.1, with one more fastening opened at 64
+    Energy created none in all. No setting brings any rebound row inside. The 16 kN/m one
+    helps three rows by 2-4 points and worsens the 64 offset by 2, and the 50 kN/m one helps
+    the 80 wall only. Not adopted. The engine's mounts are part of the springback, not its
+    cause. With the earlier tries (tyre stops, rail gauge, torque box, damping, seats as riding
+    mass) the rebound rows stay open on the force the front holds at the stop.
