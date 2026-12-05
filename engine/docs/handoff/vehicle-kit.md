@@ -5761,3 +5761,27 @@ not measured. Tables are local (`out/kit/tables/`).
   for the reference but applied to neither, `crash_rate` off.) Next: which fitted parts make the
   rail tip's and the cabin floor's crush strength (the reference has a tunnel reinforcement in
   the cabin floor at 1.2 m that the twin's list lacks), through the fit tools, not by hand.
+- The rail tip again, and the recovered recipe (2026-12-05). `FE_STATION_PIECES=1` (`fe_convert`,
+  a measurement, off: `fe_import/strength_wire/station_pieces.rs`) prints each strength station's
+  real cut by part, cells and strips apart, and the steel the window's part mask leaves out. On
+  the mid-size twin the tip (0.61 m ahead) left out 551 kN of radiator support: its side pieces
+  were fitted as one "panels" piece round three faces (the reference's cross-member support,
+  a plate facing across the car, with its diagonal corner support), and the reduction judges a
+  part's load path by its whole shape (`PartShape::through`), so the diagonal whole was dropped
+  where the reference's plate counts. The same finding as `panel_pieces` above; the recovered
+  `recipes/midsize.json` does not carry it, and `panel_pieces: true` no longer builds (the small
+  `radiator_support_c_3` splits into faces welded to nothing). `panel_pieces` now also takes a
+  list of fit keys or catalog parts. With `["radiator_support_l", "radiator_support_r"]` on the
+  recipe (`mid_pp` against its control `mid_ctl`, same binary, eight meshes): tip 413 kN against
+  225 (reference 403), every other station unchanged; the front's share of the work up 1-2
+  points (the gap is 10), the 80 wall's residual crush 577 mm against 670 (476), the rest within
+  noise; distance 0.095 against 0.086, 2 of 15 rows each. Not adopted (no pictures looked at);
+  the tip was a small part of the front's missing work.
+- The cabin floor is not short of steel: its stations' real cut is the reference's (2,284 against
+  2,275 kN at 1.08 m behind the axle, 2,093 against 2,088 at 1.36). The 81-90 % above is what the
+  twin's chords were given of it (`real_n`): its layout shares the same steel among fewer or
+  worse-placed chords. The dash (0.52 m behind) is 3,145 against 1,781 kN real, the rail-root
+  torque boxes 615 and 591 kN as strips of one thick fitted sheet where the reference's nested
+  members read 140-185 each; fitting them apart was tried before and scored worse (47-49 against
+  53-54). Open: the cabin floor's chord share, and a rail root read as nested sheets without
+  the tip and toe board reading stronger.

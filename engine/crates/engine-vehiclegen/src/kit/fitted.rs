@@ -481,7 +481,8 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
             // (with `panel_pieces`, each face its own piece, welded at the bends: a reduction
             // judges a part's load path by its whole shape, and one piece round several faces
             // reads as the face with the most steel)
-            Some("panels") if split && p["panel_pieces"].as_bool().unwrap_or(false) => panel_faces(&part["panels"]),
+            // (`panel_pieces` true: every such part; a list: the fit keys or catalog parts named)
+            Some("panels") if split && (p["panel_pieces"].as_bool().unwrap_or(false) || p["panel_pieces"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(name.as_str()) || x.as_str() == Some(catalog)))) => panel_faces(&part["panels"]),
             Some("panels") => panels(&part["panels"]).map(|m| vec![(m, 1.0)]),
             f => Err(format!("form {f:?}")),
         };

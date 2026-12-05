@@ -30,6 +30,8 @@ use glam::DVec3;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod station_pieces;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BraceMode {
@@ -801,6 +803,7 @@ fn stations(d: &Draft, el: &[usize], index: &CutIndex, w: &Window, n: usize, alo
             let whole: f64 = ps.iter().map(|p| p.force_n).sum();
             let cs = crossings(&pl, w.half[0].max(w.half[1]), d, &chords, SHARE_ALONG);
             let (got, unchorded) = partition(&ps, &cs, &[]);
+            station_pieces::print(index, &pl, w, &ps, z, cab.measure(z));
             if std::env::var("FE_CHORD_DEBUG").is_ok() && unchorded > 0.15 * whole {
                 // the pieces no chord stands for, by part
                 let mut by: BTreeMap<usize, (f64, DVec3, bool)> = BTreeMap::new();

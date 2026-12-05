@@ -16,7 +16,8 @@ A-pillars bend). The floor fit's median residual says how rigid the floor stayed
 Why: the reduction's `roof_height` gauge is two nodes nearest two points, and a twin with no
 node near the reference's floor point measured a floor node 200 mm away: 42 mm of "roof" in a
 crash where, measured this way, both cars' roofs move alike (within 5 mm at rest). Across one
-reference's meshes this measure agrees within 4 mm at rest. Standard library only.
+reference's meshes this measure agrees within 4 mm at rest. `roofdrop.py` is the cabin
+middle's roof against its floor's mean, without the fitted frame. Standard library only.
 """
 import json
 import math
