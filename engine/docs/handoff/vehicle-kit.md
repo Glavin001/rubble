@@ -5400,3 +5400,17 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   bends round the pole (front 278 mm across against 183) and it twists more (front up 93 mm
   against 16 or less). The reference's ends are its covers' centres. The cause to trace next is
   the bend and twist, not the covers.
+- Why the crossover twin twists in the 32 km/h pole (2026-12-04). In the rear cabin's frame at
+  160 ms its whole front half is rolled: the far side up 55-105 mm from the front to 2.4 m behind
+  it, back to near 0 by 2.7 m, just behind the pole; the reference's far side stays within 28 mm.
+  The front's mass is not the cause (ahead of the pole 858 kg against 874, the engine 458 against
+  457). Static torsion between the axles (`kit_stiffness`) is: 5.28 kN m/deg against 7.45, 29 %
+  soft, past rung 5's 15 % (bending 1396 against 1561, racking 1810 against 1948, inside).
+  `KIT_TORSION_ENERGY=DIR` (new, beside `KIT_AXIAL_ENERGY`) writes each spring's energy in the
+  torsion case. The twin's 0.48 J extra under the same couple sits at mid-height over the front
+  axle (243 mJ against 128), in the upper cabin at mid-wheelbase (167 against 68), mid-height at
+  the rear (177 against 110) and ahead of mid-wheelbase (68 against 14). In the upper cabin it is
+  the roof's in-plane shear: the twin's roof diagonals from its centre run to nodes 0.23 m out
+  (23 and 21 mJ), the reference's to nodes 0.5 m out (7 and 6); the twin's roof has no node
+  between 0.23 m and its rails at 0.6 m. Next: why the reduction places the twin's roof nodes
+  there (the fitted roof panel's own seams or bows), then the front towers at mid-height.

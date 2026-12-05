@@ -24,6 +24,7 @@
 //!   free across and up). N/mm: the plate's force over its travel, the front stack's stiffness,
 //!   whose give a frontal crash hands back as rebound. `KIT_AXIAL_ENERGY=DIR` writes each spring's energy in that case with its ends'
 //!   names and places to `DIR/label_axial.txt`: where the stack's give is.
+//!   `KIT_TORSION_ENERGY=DIR` does the same for the torsion case (`DIR/label_torsion.txt`).
 //! - Mass: the total, the centre of mass (ahead of the axles' middle; above the lowest node,
 //!   a tyre's bottom) and the inertia about it (the vehicle kit's rung 4).
 //! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
@@ -375,19 +376,22 @@ fn main() {
         let (ua, _) = statics(&km, n, &[back, plate].concat(), &fore.iter().map(|&i| (i, 2, -big * 1e-3)).collect::<Vec<_>>());
         let force: f64 = fore.iter().map(|&i| big * (-1e-3 - ua[3 * i + 2])).sum();
         let axial = -force; // N per mm (the plate moved 1 mm)
-        if let Ok(dir) = std::env::var("KIT_AXIAL_ENERGY") {
+        // `KIT_AXIAL_ENERGY=DIR` / `KIT_TORSION_ENERGY=DIR`: each spring's energy in that case
+        // with its ends' names and places, to `DIR/label_axial.txt` / `DIR/label_torsion.txt`
+        for (var, case, u) in [("KIT_AXIAL_ENERGY", "axial", &ua), ("KIT_TORSION_ENERGY", "torsion", &ut)] {
+            let Ok(dir) = std::env::var(var) else { continue };
             let mut at = vec![usize::MAX; nn];
             for (k, &i) in free.iter().enumerate() {
                 at[i] = k;
             }
             let mut out = String::from("energy_j a b ax ay az bx by bz\n");
             for q in sp.iter().filter(|q| at[q.a] != usize::MAX && at[q.b] != usize::MAX) {
-                let du = DVec3::from_slice(&ua[3 * at[q.b]..3 * at[q.b] + 3]) - DVec3::from_slice(&ua[3 * at[q.a]..3 * at[q.a] + 3]);
+                let du = DVec3::from_slice(&u[3 * at[q.b]..3 * at[q.b] + 3]) - DVec3::from_slice(&u[3 * at[q.a]..3 * at[q.a] + 3]);
                 let e = 0.5 * q.k * if q.iso { du.length_squared() } else { du.dot(q.d).powi(2) };
                 let (pa, pb) = (rel(at[q.a]), rel(at[q.b]));
                 out += &format!("{e:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3}\n", car.node_name(q.a), car.node_name(q.b), pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
             }
-            std::fs::write(format!("{dir}/{label}_axial.txt"), out).expect("KIT_AXIAL_ENERGY: write");
+            std::fs::write(format!("{dir}/{label}_{case}.txt"), out).unwrap_or_else(|e| panic!("{var}: write: {e}"));
         }
         let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
         let (kb, nb) = assemble(&sp, &body, nn);
