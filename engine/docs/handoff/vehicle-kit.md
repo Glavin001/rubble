@@ -5955,3 +5955,14 @@ not measured. Tables are local (`out/kit/tables/`).
     before a change: why the reduction's stop and corner rules pick the inboard rail-rear node
     in the measured car and the foot in the twin (the nodes within 0.4 m of the rack's end in
     both, and which already carry beams to the rack).
+  - Where the rack is tied, measured (left side, every body node the rack has a beam to): the
+    measured car's rack is mounted to the body too (28 mounts of 12 kN, one on the hinge foot)
+    and stops on four inboard nodes (70-166 kN), none on the foot. The twin's builds differ in
+    which nodes take its stops, but the foot's travel does not follow them: `mid_lr` x8d has only
+    a 51 kN stop on the foot and moves it most (313 mm). Across the ten twin runs it follows the
+    wheel's travel instead: hub 592-599 mm, foot 87-104 (plain layouts); 702-707, 191-200
+    (declared first); 475, 111 (`mid_lr` x8); 694, 313 (`mid_lr` x8d). The measured car's
+    wheel goes back 538 mm and its foot 15. So the open question is what the struck wheel bears
+    on at the foot (the wheel's stops and the hub's mounts against the foot's nodes, by layout),
+    and the foot's travel is a layout-sensitive row: a change aimed at it is judged on all eight
+    layouts, never one. Three tries on this finding; it is left measured, not changed.
