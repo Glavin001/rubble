@@ -36,7 +36,7 @@ import part_classify as C  # noqa: E402
 import kit_geom as G  # noqa: E402
 
 RIGID = {"other_powertrain", "other_fuel", "other_subframe_front", "other_subframe_rear", "other_steering"}
-AS_BLOCK = {"subframe_front"}  # catalog body parts fitted as blocks (bolted on, not welded in; fit.py leaves them out)
+AS_BLOCK = set() if os.environ.get("SUBFRAME_PART") == "1" else {"subframe_front"}  # (SUBFRAME_PART: fit.py's) catalog body parts fitted as blocks (bolted on, not welded in; fit.py leaves them out)
 # the exhaust rides: a pipe on rubber hangers, not rigid (as one block it was a rigid strut 3.5 m
 # long under the floor, sized by its mass spread, and its mounts took the front's work)
 RIDES = {"other_seats", "other_interior", "other_trim", "other_unnamed", "other_brackets", "other_exhaust"}

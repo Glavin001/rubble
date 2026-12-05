@@ -105,7 +105,12 @@ BEST_FORM, BEST_FORM_MM = os.environ.get("FIT_BEST_FORM") == "1", 5.0
 FLOW = os.environ.get("FIT_FLOW") == "1"
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
-AS_BLOCK = {"subframe_front"}
+# SUBFRAME_PART=1 (off by default): the front subframe is fitted as its own steel, a bolted part
+# (`fitted::role`: its own nodes, bolted where it meets the body), as the reference's reduction
+# makes it (a part of its own, not body and not a lump). As a rigid block the small car's
+# subframe carried 26 kN into the floor ahead of the door where its reference's carries 200 kN
+# through a 138 kN support at the sill, and the floor there folded down 220 mm in the full wall
+AS_BLOCK = set() if os.environ.get("SUBFRAME_PART") == "1" else {"subframe_front"}
 # FIT_CROSS_BRACKETS=1 (off by default): a bracket sheet named for the sill (a rocker bracket) that
 # touches a floor cross member is the cross member's, and joins its piece whatever its own long
 # axis. In the sill's sweep only steel along the car is kept, so the bracket that ties the seat

@@ -4,7 +4,8 @@
   "FRAME_SPELLINGS": "1",
   "COVER_SPELLINGS": "1",
   "MECH_PREFIX": "1",
-  "SEAT_BODY_GROUPS": "{groups}"
+  "SEAT_BODY_GROUPS": "{groups}",
+  "SUBFRAME_PART": "1"
  },
  "fit_env": {
   "FIT_DRAW_CELL": "0.008",

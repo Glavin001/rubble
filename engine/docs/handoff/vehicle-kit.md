@@ -5367,3 +5367,17 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   created. Pictures: the A-pillar no longer flicks a strip above the roofline in the full wall,
   the roof tears less at the pole; still unlike the reference, its front doors stay shut where the
   reference's swing ajar, and the roof creases across in the full wall.
+- The subcompact's right front door, named: the door gauge's ends (the upper hinge on the A-pillar
+  at the cowl, the latch on the B-pillar) closed 300 mm and kept closing to 100 ms, where the
+  reference's closed 137 and sprang back. In the rear cabin's frame the door ring itself held on
+  both cars (no cut between hinge and latch shortened more than 20 mm); the twin's floor and sill
+  ahead of the door's middle (0.33 m high, 0.8-0.95 m behind the cowl) sank 140-220 mm and went
+  back 160-240, the reference's 30-80 and came back. There the reference's floor node carries a
+  138 kN support from its front subframe, a deformable part of its own bolted to the body (its
+  reduction's `subframe_F`, 200 kN across the cut ahead of the hinge); the kit's subframe was a
+  rigid block on mounts (26 kN). `SUBFRAME_PART=1` (off; `fit.py`, `fit_lumps.py`) fits it as its
+  own steel, a bolted part (`fitted::role`). Subcompact (adopted in its recipe): distance 0.407 ->
+  0.393, the full walls 0.425 -> 0.268 (56) and 0.339 -> 0.208 (80), the right door off the 56
+  wall's worst rows; the 80 km/h offset worse (0.479 -> 0.655), 42 of 60 rows in range (44). In
+  the pictures its right front door now stays shut in the full wall, as the reference's does,
+  and the roof creases less there; the offset and the pole look as before.
