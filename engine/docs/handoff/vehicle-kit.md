@@ -5785,18 +5785,28 @@ not measured. Tables are local (`out/kit/tables/`).
   members read 140-185 each; fitting them apart was tried before and scored worse (47-49 against
   53-54). Open: the cabin floor's chord share, and a rail root read as nested sheets without
   the tip and toe board reading stronger.
-- Where the cabin's chords fall short, by band (2026-12-05). The reduced cars' beams that cross
-  a cabin station, each beam's yield times its cosine to the car's axis, summed by height and
-  side (floor below 0.3 m, sill to 0.55, belt to 1.0, roof above; inboard or outboard of 0.6 m):
-  at 1.08 m behind the axle the twin has 1,836 kN against 2,051, at 1.36 m 1,661 against 1,950.
-  The floor's longitudinals match beam for beam (the left floor's 37 beams yield 575 kN against
-  38 and 562). The sill and the outboard floor together match (898 against 941 at 1.08 m), but
-  the twin puts it into the sill (770 against 477). What is missing is above the sill: the
-  front door's belt band carries 51 kN a side along the car against 117 (the reference's door
-  top, from the belt reinforcement to the frame, 25 kN on its main chord against 9), and the roof
-  rail 181 against 223 kN. The door's steel is there by mass (inner pieces, intrusion beam), so
-  this is how the fitted door's belt pieces are chorded, the same kind of finding as the rail
-  tip. It ties the cabin's strength row to the door-opening row: in a frontal crash the reference
-  carries part of the load through the closed door, the twin through the sill alone. Next: the
-  door's belt pieces through `FE_STATION_PIECES` at a door station, and whether the belt
-  reinforcement is fitted as its own member.
+- Where the cabin's chords fall short (2026-12-05). The reduced cars' beams that cross a cabin
+  station, each beam's yield times its cosine to the car's axis, with the doors' beams (named
+  by their nodes) apart from the body's: 1.36 m behind the axle the twin's doors carry 482 kN
+  against 664, its floor 683 against 875, its sill 256 against 135 (1.08 m: 502/623, 604/828,
+  432/305). (An earlier reading of this, by height bands alone, put the door's intrusion beam
+  in the sill and was wrong.) The steel is there: a plane cut of each car's own sheets across the
+  left front door gives 652 against 666 kN, and the floor's real cut is equal (above). So the
+  shortfall is in what the reduction gives the beams of the same steel.
+  - What the reduction reads of each door piece (`FE_SHARE_DEBUG=-1.38,-1.34`, the crush force
+    of its steel at the cut before it is shared to beams): the twin's belt reinforcement 40 kN
+    where the reference's pressed bracket reads 126, its window frame 42 against 57, its
+    intrusion beam 400 against 289; 598 kN in all against 652. The twin's bracket was fitted as
+    one flat panel 3.7 mm off its sheets at the median, so it is read as wide flat strips.
+  - Fitting the front door's inner pieces as `panels` (`--form door_front_inner=panels`, `mid_dp`
+    against `mid_ctl`, same binary, four meshes): every piece nearer its sheets (median 0.7-1.6 mm
+    against 3-4.4), the belt reinforcement read 111 kN and the window frame 61, the door 682 in
+    all; yet the door's beams carry 227 and 220 kN at the two stations (control 251 and 230,
+    reference 312 and 315). The crashes went further from the reference (distance 0.162 against
+    0.086, 38 rows nearest against 47; seam opening at 64 and 80 km/h and the 80 km/h offset doors
+    worse). Not adopted. So the loss is after the reading: the door, the floor and the dash all
+    read their steel at the cut and lose it on the way to the beams (the reference keeps 46 % of
+    its door's reading in the beams that cross, the control 38 %, the variant 32 %). Next, with
+    the fitted shape left alone: each door and floor beam's span, its share at the cut and the
+    weakest section the span crosses (`strength_wire.rs`, the `along` factor), twin against
+    reference, to name the station that caps the twin's beams.
