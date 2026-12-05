@@ -5353,3 +5353,10 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   outer, a skin at 0.79 m from the centre line, its inner at 0.71); on the other three references
   nothing changes. (A first try, giving a crossed pair the outer when it lay outboard, labelled the
   right inner as outer: the pairs were never crossed, only mispaired.)
+- Adopted in `recipes/subcompact.json` (seat bases as body, `FIT_OPEN_AT`, `MIRROR_CENTROID`; the
+  crash with `FE_DECLARED_STAY=1`): distance 0.492 -> 0.407 (0.527 at the start of the day), the
+  bar on the 56 and 80 km/h walls, 44 of 60 rows in range, no energy created; the rear doors are
+  skinned. Pictures beside the reference: the side and rear now read as the car; still unlike
+  it, the right front door ends hanging open off a buckled A-pillar in the full wall (the
+  reference's stays shut), the roof creases across its bows in every crash (the reference's stays
+  smooth), and the front crushes about half as far in the offset. Those three are next.
