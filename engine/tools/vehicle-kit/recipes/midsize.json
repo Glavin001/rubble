@@ -6,6 +6,9 @@
   },
   "args": []
  },
+ "fit_env": {
+  "FIT_DRAW_CELL": "0.008"
+ },
  "parts": [
   {
    "env": {

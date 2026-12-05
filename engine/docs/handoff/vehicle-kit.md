@@ -5285,6 +5285,9 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   crossover and subcompact recipes; fit, lumps and design otherwise identical); `KIT_HIDE_BLOCKS=1`
   (off) draws no block. At rest the hood, fenders and sides are now whole with thin shut lines;
   the lower front cover is still ragged at the grille and fog-lamp openings.
+  The mid-size recipe now asks for it too (2026-12-05): the model and the sheets' reduced car
+  byte for byte the control's; at rest the panels are smoother with thin shut lines, while the
+  crash frames look the same (hood and fender edges still flecked, the wheels drawn as discs).
 - The subcompact's sill-top nodes: placement put them 7 mm from their declared places; the snap
   onto the twin's own paint (`skin_snap`, up to 10 cm) then moved them 9 cm down onto its rocker.
   `FE_DECLARED_STAY=1` (off) holds a declared node as a mount's node is held: distance 0.600 ->
