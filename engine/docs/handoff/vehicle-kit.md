@@ -5857,3 +5857,11 @@ not measured. Tables are local (`out/kit/tables/`).
   either car (beam dumps of the 56 wall and the 64 and 80 offsets), so the roof's tears and
   slivers are the drawing's, not the structure's: a drawing fault, to be fixed in the binding
   and proven byte for byte on the physics.
+  - The cause: `drawn_sheets.sh` set `GEN_VISUAL_BIW=1` on the film step, after the drawing was
+    bound, so it did nothing there; the twin's own steel (177 meshes, the roof bows and rails
+    among them) rode one frame each and stayed straight through the bending roof. Set where
+    `gen_visual.py` writes the binding, 13 meshes stay rigid (the lumps) and the reduced car is
+    byte for byte the same. The roof stays whole in the 56 wall and both offsets; the 80 pole
+    keeps a few streaks where it crushes the roof (the bows' fit stretching, measured before).
+    What the sheets then show as real: in the 80 offset the doors' shut lines open and the
+    cabin's side buckles behind the front wheel, where the reference's holds.

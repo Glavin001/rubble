@@ -26,7 +26,10 @@ mkdir -p "$O/twin" "$O/ref" "$O/sheets"
 if [ ! -f "$O/twin/car/files.json" ]; then
   python3 -I tools/vehicle-kit/kit_hints.py "$S" > "$O/twin/hints.json"
   env FE_SKIN_FIT=1 perl -e 'alarm 400; exec @ARGV' "$B/fe_convert" "$S" --out "$O/twin/car" --coarse-only --hints "$O/twin/hints.json" > "$O/twin/vis.log" 2>&1 </dev/null
-  python3 -I tools/fe-import/gen_visual.py "$S" "$O/twin/car" > /dev/null
+  # the kit's own steel drawn bending with its nodes (gen_visual.py); set here, where the drawing
+  # is bound: on the film step alone it did nothing, and the roof bows rode one frame each,
+  # straight through a bent roof
+  env GEN_VISUAL_BIW=${GEN_VISUAL_BIW:-1} python3 -I tools/fe-import/gen_visual.py "$S" "$O/twin/car" > /dev/null
   env FE_SKIN_FIT=1 perl -e 'alarm 400; exec @ARGV' "$B/fe_convert" "$S" --out "$O/twin/car" --park 1 --hints "$O/twin/hints.json" --visual "$S/visual" >> "$O/twin/vis.log" 2>&1 </dev/null
 fi
 [ -f "$O/twin/car/files.json" ] || { echo "no twin car: see $O/twin/vis.log"; exit 1; }
