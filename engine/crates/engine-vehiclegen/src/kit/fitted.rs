@@ -149,13 +149,18 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
     // a bolted piece that touches nothing is held by brackets: bolted to the body or bolted
     // pieces (a subframe's own parts) it comes within a bracket's length of (`3 reach`), at most `bolts` a pair
     let held: std::collections::HashSet<String> = a.fastens.iter().flat_map(|f| [f.a.clone(), f.b.clone()]).collect();
-    let loose: Vec<usize> = (0..n).filter(|i| a.pieces[*i].role == Role::Bolted && !held.contains(&a.pieces[*i].name)).collect();
+    // (a seat frame's piece, `seat_frame`: part_classify SEAT_BODY_GROUPS, is body as its
+    // reference's reduction makes it, held to the floor by its rails' brackets: one that
+    // touches nothing is welded the same way, to the body within a bracket's length)
+    let seat = |i: usize| a.pieces[i].role == Role::Body && a.pieces[i].name.starts_with("seat_frame");
+    let loose: Vec<usize> = (0..n).filter(|i| (a.pieces[*i].role == Role::Bolted || seat(*i)) && !held.contains(&a.pieces[*i].name)).collect();
     let mut more = Vec::new();
     for i in loose {
         for j in (0..n).filter(|j| *j != i && matches!(a.pieces[*j].role, Role::Body | Role::Bolted)) {
             if let Some(pts) = touching(a, i, j, 3.0 * reach, pitch) {
                 let pts: Vec<DVec3> = pts.iter().step_by((pts.len() / bolts.max(1)).max(1)).take(bolts).copied().collect();
-                more.push(Fasten { a: a.pieces[i].name.clone(), b: a.pieces[j].name.clone(), kind: JoinKind::Bolt, place: Place::Points(pts) });
+                let kind = if seat(i) && a.pieces[j].role == Role::Body { JoinKind::Weld } else { JoinKind::Bolt };
+                more.push(Fasten { a: a.pieces[i].name.clone(), b: a.pieces[j].name.clone(), kind, place: Place::Points(pts) });
             }
         }
     }

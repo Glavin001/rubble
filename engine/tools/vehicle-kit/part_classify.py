@@ -42,6 +42,7 @@ if _SG:
     _g = _json.load(open(_SG)).get("body", [])
     SEAT_BODY = {str(x).lower().strip() for x in (_g if isinstance(_g, list) else _g.get("parts", []))}
     CATALOG[1][1].append("seat_frame")
+SEAT_BASE_TOP = 0.8  # m above the ground
 PARTS = [p for _, ps in CATALOG for p in ps]
 # sums that compare where models (and our car) draw a boundary differently
 SUMS = {
@@ -235,7 +236,9 @@ def classify(f, ours=False):
     if re.search(r"(strut|ock)hous|struttower|housingsupport", n) and not W("susp"):
         return "strut_tower" if front else "rear_wheel_house"
     if W("seat", "headrest", "armrest") and not W("xmember", "crossmember"):
-        if raw in SEAT_BODY:
+        # (its base only, under SEAT_BASE_TOP above the ground: rails, rods, feet, lower frames;
+        # a seat back's upper frame reaches the floor only through what the reduction makes lumps)
+        if raw in SEAT_BODY and f.p["centroid_m"][1] - f.L["y0"] < SEAT_BASE_TOP:
             return "seat_frame"
         if not biw:
             return "other_seats"
