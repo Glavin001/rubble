@@ -6049,3 +6049,15 @@ not measured. Tables are local (`out/kit/tables/`).
   measured. The gauge's 6 mm hides that; it does not hide a roof that moves as the
   reference's. Next, if taken up: the same frame on the other crashes, then where the twin's
   A-pillar and header beams yield (`CRASH_BEAM_WORK`) against the reference's.
+- Where the second twin's header rise comes from (80 km/h offset, `CRASH_BEAM_WORK`, the cover
+  build's first mesh against its JBeam reference; the reference's beams placed by the rest file
+  above). Plastic work 200 kJ against 166. Above 0.75 m from the cowl back through the cabin,
+  the two cars do the same work (4.3 against 5.3 kJ), so the twin's A-pillars and header are not
+  yielding more. The difference is below the belt, 0.4-2.2 m behind the axle: 37.5 against
+  20.9 kJ. Most of it is on the struck side: the sill and floor 1.2 m behind the axle (4.7
+  against 2.2 kJ), and the hinge pillar 0.6 m behind the axle at 0.5 and 0.75 m up (3.9 and 3.1
+  against 1.2 and under 0.8). So the twin's hinge pillar and sill give way below the A-pillar,
+  and the stiff pillar above swings up on them. The header's 82 mm rise against 16 is that
+  rotation. It is the mid-size twin's hinge-foot finding again, on the second twin. Next, if
+  taken up: what drives the hinge pillar back there (the struck wheel's travel and the hub's
+  links, as on the mid-size twin) before any change.
