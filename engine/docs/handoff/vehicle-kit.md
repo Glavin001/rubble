@@ -6028,3 +6028,11 @@ not measured. Tables are local (`out/kit/tables/`).
   Next: score the roof row in every car from this frame. The JBeam reference has no
   `coarse.json`, so its rest places would be taken from the run's first moment. Then rescore all
   six cars under it before reading the second twin's range count.
+  - Tried and withdrawn (not committed): the same frame for any car without a reduced car file.
+    It placed nodes by height and station from the run's first moment, took the floor as the
+    lowest 0.3 m between stations 0.3 and 0.6 with no part names, and found the front from the
+    first moment's travel. Its floor fits left 34-87 mm residuals (skin and door nodes moving in
+    the "floor"). It read the mid-size reference's 80 km/h offset as a 122 mm drop where
+    `cabin_frame.py` reads a 101 mm rise at the header. A side pole gives no front from the
+    travel. A roof row from this frame needs the JBeam reference's body frame nodes named,
+    as the reduced cars' are, not guessed from positions.
