@@ -5642,3 +5642,34 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   the barrier against the control's 45 and the reference's 90, and tears its struck fender into
   a flap (pitch 5.5 deg against 7.3; reference 11.5). Adopted in the subcompact recipe (the
   reference's construction; the frontal pulse found). Next: the 80 km/h offset's turn.
+
+### The subcompact's side poles: the seat blocks' mounts (2026-12-05)
+
+- Both poles were stiffer than the reference's (80 km/h: 61 g against 35, side crush 722 mm
+  against 974; 32 km/h: 25 g against 21). Across the cabin (`cut_strength.py --across 0.4,2.2`;
+  the span is jbeam y, positive behind the front axle) the body's own beams match (628 against
+  632 kN at 0.55 m off centre); the extra is in the seat blocks' links: body to the foam-bottom
+  block 17 beams, 363 kN, where the reference has one (12 kN); body to the floor brackets 938
+  against 422 kN.
+- Cause: the reduction's groups list the seat cover's massless null shell in both front seats'
+  lumps. `fit_lumps.py` counted it as each seat's own, so both seats were mounted through its
+  joins (tied to the rear seat's bars and foam and to both headrests): the same eight mounts on
+  both, snapped up to 495 mm onto the B-pillars, and the right seat's block took the shell's box,
+  the cabin's whole width.
+- `SEAT_OWN=1` (fit_lumps, off unless set): a part the groups list in more than one lump is
+  neither's: it rides, and no block is mounted through it. Local build `t2010so` against
+  `t2010cb` on one pinned build: both seat blocks now mirror each other (45.3 kg, the seat's own
+  side). Distance 0.276 -> 0.168; five of six crashes under their bars (S01-80 0.480 -> 0.177,
+  S13-80 0.191 -> 0.135; S13-32 0.229 -> 0.173 still over 0.131); ISO R mean 0.53 -> 0.59, above
+  the best other car on three crashes; the 80 km/h pole 61 -> 48 g (35); range 44 -> 41 of 60;
+  energy created none. The 32 km/h pole's roof gauge 10 -> 43 mm (9). Pictures: the 80 km/h pole
+  wraps the car round the pole in the reference's V; the 32 km/h pole as before (more crease lines
+  on the roof at 60 ms; the struck fender still creases where the reference's stays clean); the
+  80 km/h offset still turns less than the reference and tears its fender. Adopted in the
+  subcompact recipe.
+- Tried and removed on the way: leaving out a seat's mounts on its seat back's frame (the
+  mount clusters held the shared shell's joins, so it removed the wrong ones) and on parts
+  fastened only to the seat (the seat rails are welded to the seat alone and are real floor
+  mounts). The seat back's upper frame and headrest tube are body in the reference, spot-welded
+  to the seat's back frame; the twin builds seat steel only below 0.8 m, so those two mounts
+  still snap 0.2-0.5 m onto the B-pillar. Next: the 32 km/h pole (crush 3 mm against 34, roof).

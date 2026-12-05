@@ -78,6 +78,14 @@ SPLIT_ALONE = os.environ.get("LUMP_SPLIT") == "alone"
 # against 31). (A seat written as one tall rigid block with 29 mounts up to the pillar turned and
 # pushed the tunnel down, lessons 30.10: these keep the measured lump's own box and joins.)
 SEAT_LUMPS = os.environ.get("SEAT_LUMPS") == "1"
+# SEAT_OWN=1 (off by default; with SEAT_LUMPS): a part the reduction's groups list in more than
+# one lump (the seat cover's massless null shell, listed in both front seats' lumps and tied to
+# the rear seat and both headrests) is neither seat's: it rides, and neither block is mounted
+# through its joins. Counted as each seat's own, it gave both front seats the same 8 mounts, at
+# the headrests and the rear seat, snapped up to 495 mm onto the B-pillars, and one seat block a
+# box the cabin's width: 17 beams across the cabin 0.55 m off centre (363 kN) where the
+# reference has one (12 kN), and both side poles were stiffer (80 km/h: 61 g against 35).
+SEAT_OWN = os.environ.get("SEAT_OWN") == "1"
 # CARRIED=1 (off by default; needs GROUPS.json): the riding parts the reduction holds in a
 # plastic skin part's group (a front cover's foam absorber, headlights, brackets: 8.9 kg on
 # a 5.2 kg cover) are written as that part's `carried` mass, not as rides on the nearest
@@ -417,10 +425,11 @@ def main():
     # the parts the reduction holds in a lump meet anything outside it. The brackets welded to
     # the body that a subframe is bolted to are body there; counted as the subframe's, their
     # welds to the body (radiator corners, firewall supports) were three more mount pairs
-    in_lump, in_body, lump_of = set(), set(), {}
+    in_lump, in_body, lump_of, shared = set(), set(), {}, set()
     if len(sys.argv) > 3:
         for name, ps in json.load(open(sys.argv[3])).items():
             if name == "engine" or name.startswith("lump_") or name.startswith("subframe"):
+                shared |= in_lump & set(ps)
                 in_lump |= set(ps)
                 lump_of.update((q, name) for q in ps)
             elif name == "body":
@@ -429,7 +438,7 @@ def main():
     if SEAT_LUMPS:
         for p in list(by.get("other_seats", [])):
             lp = lump_of.get(p["name"])
-            if lp:
+            if lp and not (SEAT_OWN and p["name"] in shared):
                 g = "other_seat_" + lp.removeprefix("lump_")
                 by.setdefault(g, []).append(p)
                 by["other_seats"].remove(p)
@@ -467,7 +476,7 @@ def main():
         name = own.removeprefix("lump_") if own and ps is not split_head.get(g) else g[len("other_"):]
         pts = []
         mine = {p["id"] for p in ps}
-        core = {p["id"] for p in ps if p["name"] in in_lump} or mine
+        core = {p["id"] for p in ps if p["name"] in in_lump and not (SEAT_OWN and p["name"] in shared)} or mine
         outside = body_ids | {p["id"] for p in m["parts"] if p["name"] in in_body}
         if LUMP_SPLIT and own and not (SPLIT_ALONE and ps is split_head.get(g)):
             # its own measured lump's parts are what is mounted; a join of them to another
