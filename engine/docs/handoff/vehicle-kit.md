@@ -5344,10 +5344,12 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   apron and fender skin chords (15-28 kN each), where the reference's runs low and inboard
   through its rails (20-36 kN); the twin's engine-mount bracket boxes are 720 mm² against the
   reference's 213. Five tries; stepped back, recorded as the front's finding.
-- Drawing: the reference names its right rear door's sheets crossed (its right "inner" is the
-  left outer's mirror), and `FIT_MIRROR` classed both crossed pairs by nearness as the inner:
-  every subcompact twin so far had no rear door outer (no skin drawn, no `door_rear_outer` for
-  the door lines). `MIRROR_OUTBOARD=1` (off; `kit_geom.py`) gives a crossed outer/inner pair the
-  outer when its sheet lies farther outboard than its side's other sheets of the two. On the
-  midsize and crossover references nothing changes; on the 2001 car a door handle sheet moves
-  to the front door outer.
+- Drawing: every subcompact twin so far had no rear door outer (no skin drawn, no
+  `door_rear_outer` for the door lines). `FIT_MIRROR` pairs a left sheet with its right mirror by
+  boxes and mass, and a door's outer and inner sheets share one box to a few millimetres: the
+  left outer paired with the right inner, the left inner with the right outer, and both pairs were
+  classed the inner. `MIRROR_CENTROID=1` (off; `kit_geom.py`) also asks the centroids to mirror
+  (3 cm each axis): on the subcompact only the two false door pairs go (each side keeps its named
+  outer, a skin at 0.79 m from the centre line, its inner at 0.71); on the other three references
+  nothing changes. (A first try, giving a crossed pair the outer when it lay outboard, labelled the
+  right inner as outer: the pairs were never crossed, only mispaired.)
