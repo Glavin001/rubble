@@ -6149,3 +6149,32 @@ not measured. Tables are local (`out/kit/tables/`).
   the same kind. So the pole door row on the second twin sits with authored strength too, as
   the 80 km/h offset's does (above). Closed for the second twin; it goes on the review's
   exemption list if the owner takes that bar.
+- The second twin's rows outside the five cars' range, each with its measured cause (the cover
+  build, two meshes; 55 of 73 inside, 57 counting the noise). The review's proposed bar needs
+  this list; it is written here for the owner's decision.
+
+  | crash | row | twin / range | cause, as measured |
+  |---|---|---|---|
+  | 56 wall | rebound % | 39.0 / 15.6-26.0 | open: force held at the stop, softer stack (10 against 18 kN/mm) |
+  | 64 offset | crush mm | 194 / 246-496 | the cover corner sets the row (as on the first twin) |
+  | 64 offset | pitch deg | 2.0 / 2.8-10.4 | the low path: the reference's cradle arms (465 kN each), authored |
+  | 64 offset | roof mm | 6.2 / 14.1-176 | the two-node gauge (cabin frame above) |
+  | 64 offset | fastenings | 3.5 / 0-3 | noise |
+  | 64 offset | rebound % | 16.8 / 7.3-15.7 | open, as at the 56 wall |
+  | 32 pole | door L mm | 116 / 21-56 | authored door-to-floor-centre beams and unyielding seat frames |
+  | 32 pole | roof mm | 5.2 / 8.9-188 | the two-node gauge |
+  | 32 pole | seam p90 mm | 9.9 / 10.0-53 | noise |
+  | 80 wall | rebound % | 26.8 / 6.9-16.4 | open, as at the 56 wall |
+  | 80 offset | crush mm | 260 / 280-701 | the cover corner, as at 64 |
+  | 80 offset | pitch deg | 1.9 / 2.2-20.7 | the low path, authored |
+  | 80 offset | door R mm | 28 / 32.6-60.5 | not measured |
+  | 80 offset | roof mm | 6.0 / 50.8-203 | the gauge hides a header rise of 82 mm (reference 16): authored cradle strength |
+  | 80 offset | rebound % | 16.2 / 4.8-11.1 | open, as at the 56 wall |
+  | 80 pole | door L mm | 431 / 42-339 | authored door beams, as at the 32 pole |
+  | 80 pole | roof mm | 8.9 / 60.6-341 | the two-node gauge |
+  | 80 pole | rebound % | 11.6 / -8.7-8.9 | open, as at the 56 wall |
+
+  The rebound rows (five) are the one class that is not the reference's authored beams, a
+  gauge or noise: the twin returns more than every converted car does, not only more than its
+  reference. They are the second twin's real remaining fault. Energy created passes on every
+  crash and mesh. The fastening count is inside the range except the 64 offset's noise row.
