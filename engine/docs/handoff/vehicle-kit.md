@@ -5438,3 +5438,15 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
     have about half the character lines and flanges, so fewer nodes land on the sections'
     corners. Next: the crease lines per part, twin against reference, and whether the fit's
     panel grid drops them.
+  - The crease lead is not one: `crease_m` counts the outer skin's character lines to size the
+    skin's node count, it does not place structure nodes. Bounds by doubling one region's body
+    springs on each car (kN m/deg; twin from 5.28, reference from 7.45): floor 5.46 / 8.01, sides
+    5.35 / 7.47, roof 5.71 / 7.88, belt to roof 5.37 / 7.71, front 5.63 / 8.16, rear 5.81 / 8.15;
+    the beams crossing between height bands 7.12 / 9.44 (floor to belt 5.95 / 8.36, belt to upper
+    5.77 / 7.84, upper to roof 5.63 / 7.86, two bands or more 5.45 / 7.71); every body spring
+    8.86 / 12.02. Each region gains the two cars about alike; the twin's floor gains less (3 %
+    against 8 %) and its belt-line links more (9 % against 5 %). No region, joint or band holds
+    the deficit: it is spread over the whole body's node layout (the reduction's placement on
+    the fitted panels). Stepped back here: the next measure is the reduced body's cross-section
+    rings station by station (the closed loops of beams around the cabin and their depth), and
+    whether the 32 km/h pole's failing row follows the torsion at all, before any change.
