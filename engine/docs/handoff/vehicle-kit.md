@@ -6132,3 +6132,20 @@ not measured. Tables are local (`out/kit/tables/`).
     sections and may not copy those beams. So the 80 km/h offset's header rise, hinge pillar
     and wheel travel on the second twin sit with the authored strength the outside review
     named, not with a fastening or reduction rule. Closed for the second twin.
+- The second twin's 32 km/h pole door (116 mm against 21-56): the side strength across the cabin
+  (`plane_strength.py --across`, kN at depths in from the struck side, beams between the
+  axles). The twin (control build) has 287 / 1,198 / 1,668 / 1,756 / 2,375 / 2,303 at 0.05 /
+  0.15 / 0.3 / 0.4 / 0.5 / 0.6 m in. Its reference has 18 / 391 / 1,768 / 2,354 / 2,607 / 3,609.
+  The measured mid-size car has 716 / 1,739 / 2,348 / 2,268 / 1,982 / 934. So the twin is
+  stronger than its reference in the door and sill, and inside the measured car's range
+  deeper in. The reference is stronger only from 0.4 m in. Its beams crossing 0.6 m in
+  (read from its loaded dump):
+  - 5.5 MN in beams that yield: 1.3 MN in the engine's mount beams to the frame, 0.64 MN in
+    beams from its door straight to the floor's centre nodes, then floor members.
+  - 28 more that never yield (deform past 1e9): door-to-floor-centre (4), the exhaust to the
+    floor (12), the seats' frames across the car (9) and one more.
+  The door-to-floor-centre beams are the "door-to-tunnel struts" the outside review listed:
+  authored, with no counterpart in a real car's door. The seat frames that never yield are
+  the same kind. So the pole door row on the second twin sits with authored strength too, as
+  the 80 km/h offset's does (above). Closed for the second twin; it goes on the review's
+  exemption list if the owner takes that bar.
