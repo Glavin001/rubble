@@ -5977,3 +5977,11 @@ not measured. Tables are local (`out/kit/tables/`).
     layout-sensitive part of the foot's travel is which node the hub's upward link lands on. A
     change there moves the references too (they are reduced by the same rule): judged with every
     reference re-reduced under it, on all eight layouts. Not tried here.
+  - `FE_HUB_JOINS=1` is no lever on it: reduced under it, the measured car and the twin's x8
+    and x8d layouts land the struck hub's links on the same nodes as without it (the measured
+    car's wheel joins do not stand 0.3 m both ahead of and behind the wheel's centre, so the rule
+    keeps its fixed pick). The declared-first layout does have a node 5.8 cm from the tower's
+    rear-top place (b8l), inboard of the outer hub node, and the spread pick takes the strut top
+    over the axle instead. Next, if taken up: the spread pick's choice between those two from the
+    outer hub node (`spread_pick_from`, its reach and first direction), measured on all eight
+    layouts and every reference.
