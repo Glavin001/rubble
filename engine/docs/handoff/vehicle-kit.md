@@ -6098,3 +6098,21 @@ not measured. Tables are local (`out/kit/tables/`).
     17 kJ at its strut top comes with its own layout of strut beams. What the twin's wheel
     pushes on after 30 ms (its tyre stops onto the hinge pillar and sill, or the lower links)
     is the next thing to measure.
+  - What the twin's wheel goes back with (the same control build and run; each beam on the
+    struck hub's length against rest, then the travel of the nodes it hangs from, relative to
+    the rear floor):
+    - The hub's twelve links change length by at most 24 mm, so the wheel goes back with the
+      body nodes it hangs from. Its push-only stops close 20-150 mm on some nodes and open on
+      others.
+    - Those nodes, the rail and cradle at the axle's station, travel much further in the twin.
+      At 0 and 0.13 m behind the axle, low on the rail: 288 and 333 mm at 80 ms, against the
+      reference's 140 and 132 (`fx1l`, `fx4l`) at the same places.
+    - 0.13-0.38 m ahead of the axle: 450-610 mm against 160-390.
+    - At the hinge pillar foot, 0.56 m behind: 180 against 72-99.
+    So the twin's front rail line keeps crushing back through the axle's station after 30 ms,
+    and the wheel and hinge pillar ride on it. The reference's rail line stops at about 130 mm
+    at the axle and then springs back about 50 mm. Neither the hub's links nor the stops set it:
+    the rail line's strength at and just ahead of the axle does. Next, if taken up: the
+    twin's crush strength by station there (`reduce_report.json`, `strength.stations`)
+    against the forces the reference's rail beams carry at the same stations (its JBeam
+    beams' yields across planes at 0 and 0.2 m ahead of the axle, `plane_strength.py`).
