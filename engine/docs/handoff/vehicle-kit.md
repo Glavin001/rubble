@@ -5730,3 +5730,17 @@ not measured. Tables are local (`out/kit/tables/`).
   reference's: the A-pillar and cowl load path noted above, now measured. Next: which A-pillar
   and header beams yield in the twin and not in the reference (`CRASH_BEAM_WORK`), then the
   row 10 roof measure in `twin_table.py` from this tool.
+- Where the mid-size twin's front header bend comes from (`CRASH_BEAM_WORK`, one mesh each, the
+  56 wall, 64 offset and 80 wall). By part and by coarse body station (fine grids by beam
+  midpoint misled twice: two cars' layouts put the same tie in different cells): total plastic
+  work equal (101 against 103 kJ at 56), but the body's beams ahead of the front axle take
+  27 / 21 / 37 kJ against 39 / 34 / 64, and the cabin's body beams 11 / 18 / 35 against
+  10 / 10 / 18. The subframe's ties to the body carry about the same (14-27 against 10-35), and
+  the bumper beam's ties more (13 against 7 at 80; none break in either car). The twin's nominal
+  strength ahead of the axle is not lower (`plane_strength.py`: 1,092 and 1,425 kN at 0.45 and
+  0.3 m against 896 and 1,167; behind the axle 1.3-1.6 times the reference's). So the twin's
+  front crushes as far at a lower force than its nominal strength says, and the cabin takes
+  what the front does not: the same gap an earlier build showed ("the strength on paper is not
+  what the wall meets"). Next, still: each beam's axial force across a plane behind the bumper
+  at 20-40 ms in both cars, to name which members carry the wall's load in the reference and
+  buckle or swing in the twin.
