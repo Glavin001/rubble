@@ -5998,3 +5998,22 @@ not measured. Tables are local (`out/kit/tables/`).
     A fix belongs in the reduction rule (a first pick that does not flip on a few centimetres,
     for example the hub's links from the summary's own suspension pickups) and is judged with
     every reference re-reduced, on all eight layouts.
+  - `FE_HUB_TIE=f` (new, `fe_import/wheels.rs`, off; without it the beams are made in the same
+    calls and order): when another node scores within `f` of the first (strut) pick, the hub
+    node's first link is shared between the two at half strength each. The idea: a strut top
+    is bolted over a patch of its tower, so node placement should not decide where the whole
+    strut load goes. Measured at 0.05, with the four converted references reduced under it and
+    the twin built from the control's design (local `out/kit/diag/tie/run.sh`). The struck
+    hub's outer node then holds both the tower's rear top and the strut top in the reference.
+    The symmetry pass averages a mirrored pair's yields. Where one side's partner is trimmed,
+    that side's first link is left at three quarters strength (seen on the inner hub node).
+    Results:
+    - Distance 0.084 (control 0.086). Every crash still passes its bar; the 80 km/h offset
+      scores 0.121 (control 0.129).
+    - Range check 62 of 73 (control 69). The 80 km/h offset's roof drops 127 mm against the
+      references' 20-65; under the switch the references' own roof drop narrows. The 64 km/h
+      offset's roof and seams, the 32 km/h pole's crush and the 80 km/h wall's rebound also
+      go out.
+    - Not adopted; the switch stays off. This is the fourth try on the hinge-foot finding, and
+      it is closed here. What remains in the 80 km/h offset is the reduction's pick, not the
+      twin's steel.
