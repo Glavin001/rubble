@@ -5479,3 +5479,23 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   the adopted build): the same in every view, the grey cover pieces still drawn at the front.
   Not adopted: no visible gain and the numbers worse. Third try on
   the pole's crush row: the row is not set by the front corners either. Stopped on this row.
+
+### The subcompact's 64 km/h offset: the front bumper beam's fastening (2026-12-05)
+
+- The twin's front crushes as far as its reference's by its centre of mass (852 mm against 870)
+  with the same plastic work (110.4 kJ against 111.0). The failing rows are the length crush
+  (196 mm against 410), the struck-side crush (334 against 117), the far door (86 against 30),
+  the seams (166 against 75) and the fastenings opened (0 against 3). The reference breaks 11 % of
+  its front-lower-left beams; the twin none. The length gauge counts only nodes still in the
+  heaviest unbroken part, so the reference's front that tears off stops counting.
+- Elastically the twin's front is softer, not stronger (`kit_stiffness` axial 7068 N/mm against
+  10897): the difference is what breaks. Body beams are unbreakable on both cars; what breaks
+  is the fastening. The reference's front bumper beam is held by 8 bolt groups (four a side,
+  24-33 kN), which open one by one; the twin's by 2 (one a side, 42 kN).
+- In the twin's summary the beam is joined on the right to three crash-box pieces and on the
+  left to one: the fitter split the right crash box into five pieces and the left into two
+  (from the reference's own parts: a cap and a cap bracket on one side, one cap on the other),
+  and a join is made per part pair. The reference joins its beam to a bracket and a frame cap
+  on each side. Next: how the reduction turns joins into bolt groups (why six joins give two
+  groups), and the joins' count against the reference's per side (rule: the connection
+  census), before any change.
