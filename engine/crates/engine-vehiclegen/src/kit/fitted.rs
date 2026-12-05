@@ -85,7 +85,10 @@ fn member(m: &Value, split: usize, layers: bool) -> Result<(Vec<(super::shape::T
         let shares = if layers && lay.len() == st.len() { super::wall_runs::nested(&lay[a..=b]) } else { vec![1.0] };
         for (j, share) in shares.into_iter().enumerate() {
             let ring = |s: &prim::Station| super::wall_runs::inset(&s.ring, j as f64 * super::wall_runs::LAYER_GAP);
-            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: gap.map_or_else(|| ring(s), |g| super::wall_runs::open_ring(&ring(s), g)), ..s.clone() }).collect();
+            // (a gap round all but one point of an outline leaves nothing to sweep: that station
+            // keeps its whole outline, swept open as the run is)
+            let opened = |s: &prim::Station, g: [usize; 2]| Some(super::wall_runs::open_ring(&ring(s), g)).filter(|r| r.len() >= 2).unwrap_or_else(|| ring(s));
+            let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: gap.map_or_else(|| ring(s), |g| opened(s, g)), ..s.clone() }).collect();
             out.push((prim::sweep(&inset, closed && gap.is_none())?, w * share));
         }
     }
