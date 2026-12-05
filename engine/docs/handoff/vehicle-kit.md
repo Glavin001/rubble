@@ -5785,3 +5785,18 @@ not measured. Tables are local (`out/kit/tables/`).
   members read 140-185 each; fitting them apart was tried before and scored worse (47-49 against
   53-54). Open: the cabin floor's chord share, and a rail root read as nested sheets without
   the tip and toe board reading stronger.
+- Where the cabin's chords fall short, by band (2026-12-05). The reduced cars' beams that cross
+  a cabin station, each beam's yield times its cosine to the car's axis, summed by height and
+  side (floor below 0.3 m, sill to 0.55, belt to 1.0, roof above; inboard or outboard of 0.6 m):
+  at 1.08 m behind the axle the twin has 1,836 kN against 2,051, at 1.36 m 1,661 against 1,950.
+  The floor's longitudinals match beam for beam (the left floor's 37 beams yield 575 kN against
+  38 and 562). The sill and the outboard floor together match (898 against 941 at 1.08 m), but
+  the twin puts it into the sill (770 against 477). What is missing is above the sill: the
+  front door's belt band carries 51 kN a side along the car against 117 (the reference's door
+  top, from the belt reinforcement to the frame, 25 kN on its main chord against 9), and the roof
+  rail 181 against 223 kN. The door's steel is there by mass (inner pieces, intrusion beam), so
+  this is how the fitted door's belt pieces are chorded, the same kind of finding as the rail
+  tip. It ties the cabin's strength row to the door-opening row: in a frontal crash the reference
+  carries part of the load through the closed door, the twin through the sill alone. Next: the
+  door's belt pieces through `FE_STATION_PIECES` at a door station, and whether the belt
+  reinforcement is fitted as its own member.
