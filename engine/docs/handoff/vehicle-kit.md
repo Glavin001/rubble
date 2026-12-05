@@ -5926,3 +5926,32 @@ not measured. Tables are local (`out/kit/tables/`).
     twin's foot also has two subframe stops (233 kN each, x8) to the reference's one (116).
     Next, measured before a change: each layout's foot travel against which stops land on the
     foot (all eight layouts), and the column and wheel as their own block at the dash.
+  - Measured on all eight layouts (80 offset, 100 ms, struck side): the four declared-first
+    layouts, where a steering stop lands on the hinge foot, move it 191-200 mm and the hub
+    702-707; the four plain ones, without, 87-104 and 592-599 (reference 15 and 538). The cause
+    of the stop: the twin's steering block is the rack and the column together (17.8 kg), its
+    nodes only the rack's, so the column's three dash mounts (`LUMP_GROUP_JOINS=steering`) are
+    joined to the rack's outer end nodes: six 12 kN mounts tie each rack end to the dash and the
+    hinge pillar, and they take the rail-rear node the measured rack bears on (a stop is not
+    made where a beam already is), so the stop falls to the foot. The measured car's reduction
+    lumps the rack alone (9.6 kg, no body mount, on the subframe) and carries the column and
+    wheel bracket (8.7 kg) as mass at the dash.
+  - `LUMP_LOOSE_RIDES=steering` (new, `fit_lumps.py`, off by default; the lumps file byte for byte
+    the same without it): in the named rigid groups the parts the measured car's reduction
+    leaves out of its lumps ride as mass at their places; the block is the lumped parts alone.
+    The twin's steering block becomes the rack, 10.2 kg, no body mounts, on the subframe at its
+    two bolt places (`mid_lr`).
+  - Measured (`mid_lr`, six crashes, eight layouts): worse. Distance 0.117 against 0.086, 62 of
+    73 rows inside the range against 69 (fastenings 74, one under; the 80 offset's door R and
+    the 80 wall's deceleration out), the 80 offset 0.254 against 0.129. The hinge foot goes back
+    111 mm (x8) and 313 (x8d), against 87 and 200. The rack is still tied to the foot: with no
+    body mount of its own the reduction fastens a lump at its box's lower corners (its fallback),
+    and the rack's corners at x = 0.76 m land on the hinge pillar's foot (12 kN mounts and a
+    51-102 kN stop); the node layout around it changed as well. Not adopted; the switch stays off.
+  - Two tries on the hinge foot (the apron beam, the steering block). What is known: the foot's
+    travel follows what the rack and subframe are tied to at the foot, and the rack's width
+    (0.71 m half, the tie-rod arms) puts its end nodes at the wheel. The measured car's
+    reduction makes the same 13 rack nodes and ties them only by stops inboard. Next, measured
+    before a change: why the reduction's stop and corner rules pick the inboard rail-rear node
+    in the measured car and the foot in the twin (the nodes within 0.4 m of the rack's end in
+    both, and which already carry beams to the rack).

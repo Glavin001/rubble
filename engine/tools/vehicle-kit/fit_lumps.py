@@ -132,6 +132,15 @@ SNAP_MIXED = os.environ.get("LUMP_SNAP_MIXED") == "1"
 _GJ = os.environ.get("LUMP_GROUP_JOINS", "")
 LUMP_GROUP_JOINS = _GJ == "1" or bool(_GJ and _GJ != "0")
 GROUP_JOINS_ONLY = set() if _GJ in ("", "0", "1") else set(_GJ.split(","))
+# LUMP_LOOSE_RIDES=steering,... (off by default): in the named rigid groups, the parts the measured
+# car's own reduction leaves out of its lumps ride as mass at their places, and the block is
+# the lumped parts alone. The steering group is the rack (lumped, on the subframe) and the
+# column and wheel (not lumped: the measured car's reduction carries them as mass at the dash).
+# As one block the column's dash mounts were joined to the rack's only nodes, its outer ends
+# beside the front wheels: six 12 kN mounts tied each rack end to the dash and the hinge
+# pillar, took the node the measured rack bears on, and moved its push-only stop onto the
+# hinge pillar's foot (202 kN), which the rack, driven back, pushed 190-200 mm in the 80 offset.
+LOOSE_RIDES = set(filter(None, os.environ.get("LUMP_LOOSE_RIDES", "").split(",")))
 EXTENT_Q = (0.02, 0.98)  # the reduction's (`fe_import::mass::EXTENT_Q`)
 LUMP_HALF = 0.07  # m: the reduction's least lump half size (`fe_import::nodes::LUMP_HALF`)
 
@@ -456,6 +465,15 @@ def main():
         alone = {lp for lp in set(lump_of.values()) if len({rigid_of[q] for q, x in lump_of.items() if x == lp and q in rigid_of}) == 1}
         units = [(g, lp, ps) for g, _, gp in units for lp, ps in split_lumps(gp, lump_of, alone)]
     units += seat_rows  # (SEAT_LUMPS: each its own group, mounted by its own measured lump's joins)
+    loose = []  # LUMP_LOOSE_RIDES: the named groups' parts outside the measured lumps
+    if LOOSE_RIDES:
+        kept = []
+        for g, own, ps in units:
+            if g[len("other_"):] in LOOSE_RIDES and any(lump_of.get(p["name"]) for p in ps):
+                loose += [p for p in ps if not lump_of.get(p["name"])]
+                ps = [p for p in ps if lump_of.get(p["name"])]
+            kept.append((g, own, ps))
+        units = kept
     split_head = {}  # each group's heaviest unit, which keeps the group's name
     for g, _, ps in units:
         split_head.setdefault(g, ps)
@@ -558,7 +576,7 @@ def main():
                 if p["name"] in carried_by:
                     k = carried_by[p["name"]]
                     res["carried"][k] = round(res["carried"].get(k, 0.0) + whole(p), 4)
-    res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g] if p["name"] not in carried_by])
+    res["rides"] = rides(ref, [p for g in sorted((RIDES & set(by)) | set(rides_too)) for p in by[g] if p["name"] not in carried_by] + loose)
     # wheels: each axle's corners, tyre and rim against the rest of the corner
     gear = [p for g in GEAR & set(by) for p in by[g]]
     for ax in sorted(m["axles"], key=lambda a: -a["z_m"]):
