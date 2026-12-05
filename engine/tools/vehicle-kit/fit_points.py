@@ -80,7 +80,8 @@ def main():
             own = "!" + name  # a lump: it claims the reference nodes nearest to it
         elif CLOSURES and own in parts and any(own.startswith(c) and (not sd or re.search(sd + r"(_\d+)?$", own)) for c, sd in CLOSURE_OF.values()):
             own = "#" + own  # a closure's sheet: only its own closure's reference nodes
-        elif own not in parts or any(own.startswith(x) for x in NOT_BODY) or p.get("kind", "shell") != "shell":
+        # (a seat's base made body, `seat_frame`: part_classify SEAT_BODY_GROUPS, takes its reference nodes)
+        elif own not in parts or (any(own.startswith(x) for x in NOT_BODY) and not own.startswith("seat_frame")) or p.get("kind", "shell") != "shell":
             continue
         s, c = int(p["node_start"]), int(p["node_count"])
         for k in range(s, s + c, 4):
