@@ -137,6 +137,27 @@ fn touching(a: &Assembly, i: usize, j: usize, reach: f64, pitch: f64) -> Option<
     probe.resolve().ok().and_then(|r| r.joins.into_iter().next()).map(|j| j.points)
 }
 
+/// Each seat-frame piece's group: the seat pieces joined to it by a chain of joins between seat
+/// pieces (name -> the group's least piece index).
+fn seat_groups(a: &Assembly) -> std::collections::HashMap<&str, usize> {
+    let idx: std::collections::HashMap<&str, usize> = a.pieces.iter().enumerate().filter(|(_, p)| p.name.starts_with("seat_frame")).map(|(i, p)| (p.name.as_str(), i)).collect();
+    let mut up: Vec<usize> = (0..a.pieces.len()).collect();
+    fn root(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    for f in &a.fastens {
+        if let (Some(&i), Some(&j)) = (idx.get(f.a.as_str()), idx.get(f.b.as_str())) {
+            let (ri, rj) = (root(&mut up, i), root(&mut up, j));
+            up[ri.max(rj)] = ri.min(rj);
+        }
+    }
+    idx.iter().map(|(&nm, &i)| (nm, root(&mut up, i))).collect()
+}
+
 /// Weld every two body pieces that touch; hold every other piece to the body pieces it
 /// touches (a closure and a bolted piece by bolts, at most `bolts` a pair; a pane bonded).
 pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
@@ -168,7 +189,11 @@ pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
     // reference's reduction makes it, held to the floor by its rails' brackets: one that
     // touches nothing is welded the same way, to the body within a bracket's length)
     let seat = |i: usize| a.pieces[i].role == Role::Body && a.pieces[i].name.starts_with("seat_frame");
-    let loose: Vec<usize> = (0..n).filter(|i| (a.pieces[*i].role == Role::Bolted || seat(*i)) && !held.contains(&a.pieces[*i].name)).collect();
+    // (seat pieces welded only to each other, the runs of one seat member, are loose together:
+    // a group is held when any of its pieces is joined to something that is not seat frame)
+    let seat_group = seat_groups(a);
+    let off_seat: std::collections::HashSet<usize> = a.fastens.iter().filter(|f| !(f.a.starts_with("seat_frame") && f.b.starts_with("seat_frame"))).flat_map(|f| [&f.a, &f.b]).filter_map(|nm| seat_group.get(nm.as_str()).copied()).collect();
+    let loose: Vec<usize> = (0..n).filter(|i| if seat(*i) { seat_group.get(a.pieces[*i].name.as_str()).is_some_and(|g| !off_seat.contains(g)) } else { a.pieces[*i].role == Role::Bolted && !held.contains(&a.pieces[*i].name) }).collect();
     let mut more = Vec::new();
     for i in loose {
         for j in (0..n).filter(|j| *j != i && matches!(a.pieces[*j].role, Role::Body | Role::Bolted)) {
