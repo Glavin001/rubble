@@ -5710,3 +5710,23 @@ not measured. Tables are local (`out/kit/tables/`).
   than these rows: the mid-size twin met it, and fails six of the nine rows measured here.
   The rows the plan set are the bar; the work moves to the roof and door rows, failing on all
   three twins.
+
+### The roof row measured in the cabin's frame (2026-12-05)
+
+- The bars are above the noise: the mid-size reference's other meshes against its first pass the
+  door and roof rows in 17 of 18 crashes (seam p90 is noisy: 4 of 6 on one mesh).
+- The roof row is not: the mid-size twin's `roof_height` floor end (moved to the reference's
+  place by `twin_gauges.py`) still lies 200 mm from it, on the floor pan, where the twin has no
+  node near the reference's tunnel point. Roof to sill on nodes within 12 mm of each other
+  reverses the verdict (the reference's changes more). Neither single pair measures the roof.
+- `tools/vehicle-kit/cabin_frame.py`: the roof nodes' vertical movement in a frame fitted to the
+  rear cabin floor, by station (front header, middle, rear), from `crash_outlines --positions`.
+  Three reference meshes agree within 4 mm at rest, within 10 mm at the peak.
+- Mid-size twin (`vdrlXst`, one mesh) against its reference, front header at rest (a rise):
+  56 wall 38 against 33-36 mm (the same: the table's 42 against 1 mm was the gauge);
+  64 offset 106 against 22; 80 wall 156 against 59-63. The middle and rear of the roof agree
+  within about 20 mm, the twin's rear ending a little low where the reference's ends high.
+  So the twin's A-pillars and header bend for good at 64 and 80 km/h, two to five times the
+  reference's: the A-pillar and cowl load path noted above, now measured. Next: which A-pillar
+  and header beams yield in the twin and not in the reference (`CRASH_BEAM_WORK`), then the
+  row 10 roof measure in `twin_table.py` from this tool.
