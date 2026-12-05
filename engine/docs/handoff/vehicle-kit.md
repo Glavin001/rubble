@@ -5450,3 +5450,17 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
     the fitted panels). Stepped back here: the next measure is the reduced body's cross-section
     rings station by station (the closed loops of beams around the cabin and their depth), and
     whether the 32 km/h pole's failing row follows the torsion at all, before any change.
+- The 32 km/h pole's failing row does not follow the torsion: crashed with every body spring
+  doubled (torsion 8.86, past the reference's 7.45; a bound, past the 2 kHz budget) the length
+  crush is 1.5 mm (1.9 as built; the reference's 48). It is the ends: the robust length is end to
+  end over the heaviest part, covers included, and the twin's ends are its covers' corners. Its
+  front corner node (`bpfs1l`, 0.40 m out at the bumper's height) stands 30 mm ahead of its
+  drawn cover there. Cutting the followed slabs into 40 mm rows up the car as well (each row
+  stopped at the cover in it; tried, removed): the node did not move (still 9 mm short of the
+  end), distance 0.137 -> 0.170, 46 of 60 rows in range (fails), the crush row unchanged. So the
+  slabs do not place that node. Two tries on this row (the slabs across, then up): stepped
+  back. Measured on the way: the reference's body alone lengthens in this crash (4257 -> 4279
+  mm at 60 ms) and its 48 mm is its covers' centres trailing as the ends turn; the twin's body
+  shortens 34 mm and its covers' corners lead. Next: which of the reduction's rules places the
+  cover's skin nodes (`bpfs*`: skin samples of the group's union, the bumper bolts' hard
+  points), measured on this node, before any change.
