@@ -6200,3 +6200,17 @@ not measured. Tables are local (`out/kit/tables/`).
     the 80 wall only. Not adopted. The engine's mounts are part of the springback, not its
     cause. With the earlier tries (tyre stops, rail gauge, torque box, damping, seats as riding
     mass) the rebound rows stay open on the force the front holds at the stop.
+- The mid-size twin's drawn sheets re-read (2026-12-05, `out/kit/sheets/mid_ctl`, local). Two
+  findings the card does not show:
+  - At rest the twin's drawn front has cracks around the hood, headlamps and front fender.
+    The reference's has none.
+  - At the end of the 80 km/h offset the twin's doors and rear quarter are wrinkled and the
+    roof has a spike; the reference's cabin side is smooth.
+  The film log of that run (`fe_bind_check --film`) lists the drawn triangles stretched past
+  1.6 at the end: floor cross members, radiator support, tunnel and front cover, no door,
+  quarter or roof piece. The collision skin stretches at most 1.90. So the side's wrinkles are
+  not the drawing extrapolating: they follow the nodes, and the cabin side does fold where
+  the reference's holds, while its door, roof and seam rows stay inside the range. A finding
+  for the 80 km/h offset's cabin (the hinge-foot chain above), and a sign those rows miss a
+  fold the eye sees. Next, if taken up: a row for the cabin side's shape in the rear floor's
+  frame (door ring and quarter nodes, as `cabin_frame.py` does for the roof).
