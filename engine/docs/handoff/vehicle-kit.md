@@ -6071,3 +6071,19 @@ not measured. Tables are local (`out/kit/tables/`).
     thirds of it. As on the mid-size twin, the pillar's travel follows the struck wheel's.
     Next, if taken up: what stops the reference's wheel after 30 ms (its suspension's and
     wheel's beams to the body: which take load then) against the twin's hub links.
+  - What holds the reference's wheel (the same runs' `CRASH_BEAM_WORK`, every beam on the
+    struck front wheel and its suspension nodes). The reference's 71 beams there do 27.4 kJ of
+    plastic work and none breaks. Most of it is in two groups:
+    - Its strut top's beams to the body (`fs1l` to the rail top 0.46 m ahead, the frame node
+      below and the tower) do 17 kJ.
+    - Two authored ties from its nose's frame nodes 0.61 m ahead (`fb1ll`, `fb2ll`) straight to
+      the wheel node do 8.6 kJ.
+    The twin's 28 hub beams do none: its links (155 kN to yield) stay elastic, and the load
+    goes on into the body behind them. So the reference's wheel is stopped by its mounts
+    yielding and by ties that carry the crushed nose's push onto the wheel. The second is
+    the kind of authored beam the outside review listed, which the kit may not copy; a real
+    car has no beam from its bumper to its wheel. The first, a strut mount that yields, is
+    real: a measured car's strut top tears or crushes its tower at these speeds. Next, if
+    taken up: the hub's upward links at a yield measured from a strut mount's tower (a
+    fastening rule from data, judged on both twins with the references reduced the same
+    way), not copied from the reference's 17 kJ.
