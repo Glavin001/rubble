@@ -5251,3 +5251,21 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   filed as support and came out loose (`MECH_PREFIX`: they are the radiator's). With them gone
   the hood's latch has no steel within 150 mm (358 mm): the kit needs a non-steel structural
   part (a moulded carrier with its own material) before this car can be built faithfully.
+- The crossover twin's sheets (drawn, all six crashes; local `out/kit/sheets/t2020`), by eye:
+  the front crushes and the hood folds as the reference's in the walls and the offset, and the
+  pole strikes the same station. Not like it: at rest its drawing is broken (the front cover's
+  grille area torn, hood seams cracked, a grey slab drawn over the cowl, no red tail lamps),
+  where the first twin's drawing was clean: the drawing is this car's first finding, before
+  any crash change. In the 56 km/h wall the reference's front doors swing ajar and the twin's
+  stay shut, its roof creases across where the reference's does not.
+- The subcompact twin (`recipes/subcompact.json`, eight meshes): distance 0.527 to a fresh run
+  of its reference (the stored runs reproduce: 0.100 between them), the bar failed on every
+  crash, 41 of 60 rows inside; doors and roof deform 2-3 widths more. Its steel matches its
+  reference part by part (cabin 142.4 against 140.6 kg; every cabin part's mass, extent and
+  section force inside the bars), yet across the cabin's front its reduced car carries less
+  (cut 0.6 m behind the axle 854 against 1215 kN, 0.8 m 1135 against 1574): at the sill's mid
+  height (0.3 m) half the reference's. The reference's sill-top nodes are declared at their
+  places (0 mm on the twin's sheets, held in the summary at 0.32 m), and the reduction lays
+  them 9 cm off (0.63, 0.24) in every layout, with `FE_DECLARED_FIRST`, `FE_DECLARED_HOLD` and
+  `FE_JOINED_CELLS` alike: the seed lands on the member's candidate site, not where it was
+  declared. Next: which candidate sites the closed sill member offers there (`seed_takes`).
