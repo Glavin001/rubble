@@ -5574,6 +5574,11 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   eight places, as the reference's reduction groups them, one rigid seat bridge across the
   cabin. Adopted in the subcompact's recipe (the reference's own construction; distance 0.392
   -> 0.266); the frontal pulse is the next finding.
+- On the crossover (its control rebuilt on the same pinned build: 0.137) `SEAT_LUMPS` is worse:
+  0.203; pole 32 0.158 -> 0.268 (roof 85 -> 48 mm, reference 15; cabin width 136 -> 74, 79; but
+  the driver's door 40 -> 67, 21), offset 80 0.150 -> 0.304, range 50 -> 45 of 60. Its seats'
+  rails are body in its reference and its twin (`SEAT_BODY_GROUPS`) already; the lumps add three
+  blocks of 19-86 kg on them. Not adopted there: the switch is the subcompact's.
 
 ### The subcompact's frontal pulse: the front module's ties to the body (2026-12-05)
 
