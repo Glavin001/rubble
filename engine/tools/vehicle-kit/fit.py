@@ -97,6 +97,12 @@ SKIN_SHEETS = os.environ.get("FIT_SKIN_SHEETS") == "1"
 # nearest its sheets (a 2 mm latch bracket bent round three faces, one 4 x 4 grid, sat 10 mm off
 # its sheet at the median and so out of touch with the rest of its door; as patches, 0.0 mm)
 BEST_FORM, BEST_FORM_MM = os.environ.get("FIT_BEST_FORM") == "1", 5.0
+# FIT_FLOW=1 (off by default): a part records its sheets' own flow stress (`flow_pa`, mass-weighted;
+# each sheet's mean over plastic strain 0-0.2 as the reader gives it), and the kit builds it with
+# that, not with the nearest named grade's (the mean of its yield and ultimate). A small car's
+# floor rail of 350-380 MPa yield flows at 510-523 MPa; as the grade by its yield, 395: its closed
+# cell crushed at 0.77 of the measured force before any difference of shape
+FLOW = os.environ.get("FIT_FLOW") == "1"
 # parts bolted on below the body that carry the running gear: fitted as blocks by `fit_lumps.py`
 # (a subframe welded in as body steel takes the body's nodes and its strength joins the floor's)
 AS_BLOCK = {"subframe_front"}
@@ -649,6 +655,7 @@ def fit_piece(job):
     out = dict(catalog=cat, side=side, form=None,
                gauge_m=round(sum(a * t for a, t in area) / sum(a for a, _ in area), 6),
                yield_pa=round(sum(m * y for m, y in ym) / sum(m for m, _ in ym)) if ym else 0.0,
+               **({"flow_pa": round(sum(m * f for m, f in fm) / sum(m for m, _ in fm))} if (fm := [(p["mass_kg"], p["material"]["flow_pa"]) for p in sheets if p["material"].get("flow_pa")]) and FLOW else {}),
                # the material's own density and modulus (mass-weighted): aluminium and plastic are
                # not steel, and a cover drawn at a generic plastic's density loses half its mass
                density_kg_m3=round(sum(p["mass_kg"] * p["material"]["density"] for p in sheets) / max(1e-9, sum(p["mass_kg"] for p in sheets)), 1),
@@ -686,7 +693,7 @@ def fit_piece(job):
             break
     if best is None:
         return key, None
-    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
              "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
     return key, {k: best[k] for k in order if k in best}
 

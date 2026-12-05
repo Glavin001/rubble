@@ -26,6 +26,18 @@ pub fn material(yield_pa: f64) -> Material {
         .map_or(Material::Metal { density: crate::structure::RHO_STEEL, e_pa: 2.1e11, yield_pa, flow_pa: 1.25 * yield_pa }, Material::Steel)
 }
 
+/// A material from its yield and, when the fit measured it (`fit.py` `FIT_FLOW=1`), its own flow
+/// stress: a named grade only when both lie within 5 % of the grade's, else a metal by its own
+/// numbers (a grade's flow is the mean of its yield and ultimate; a measured sheet hardens as its
+/// own curve does, 510-523 MPa for a 350-380 MPa floor rail against the grade's 395).
+pub fn material_flow(yield_pa: f64, flow_pa: Option<f64>) -> Material {
+    let Some(flow_pa) = flow_pa.filter(|f| *f > 0.0) else { return material(yield_pa) };
+    match material(yield_pa) {
+        Material::Steel(g) if (g.flow_pa() - flow_pa).abs() <= 0.05 * g.flow_pa() => Material::Steel(g),
+        _ => Material::Metal { density: crate::structure::RHO_STEEL, e_pa: 2.1e11, yield_pa, flow_pa },
+    }
+}
+
 /// Which closure a catalog part belongs to (a door's outer, inner, beam and window are the door).
 fn closure_of(catalog: &str) -> String {
     catalog.trim_start_matches("glass_").trim_end_matches("_outer").trim_end_matches("_inner").trim_end_matches("_beam").to_string()
@@ -418,7 +430,8 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
         // a fit that carries the material's own density (`fit.py` `density_kg_m3`): a light
         // metal (aluminium) is a metal by its own numbers, not steel of the nearest grade
         let light = part["density_kg_m3"].as_f64().filter(|d| *d < 5000.0 && !catalog.contains("glass") && !catalog.contains("cover") && !catalog.contains("lamp"));
-        let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { light.map_or_else(|| material(yield_pa), |density| Material::Metal { density, e_pa: part["e_pa"].as_f64().unwrap_or(7.0e10), yield_pa, flow_pa: 1.25 * yield_pa }) };
+        let flow_pa = part["flow_pa"].as_f64();
+        let mat = if catalog.contains("glass") { Material::Glass } else if catalog.contains("cover") || catalog.contains("lamp") { Material::Plastic } else { light.map_or_else(|| material_flow(yield_pa, flow_pa), |density| Material::Metal { density, e_pa: part["e_pa"].as_f64().unwrap_or(7.0e10), yield_pa, flow_pa: flow_pa.unwrap_or(1.25 * yield_pa) }) };
         let steel = matches!(mat, Material::Steel(_) | Material::Metal { .. });
         // `whole_across`: a member running across the car stays one sheet, so the reduction's
         // cuts across the car (which take parts whose steel runs across) see its closed cell; `whole`: the catalog parts listed, too

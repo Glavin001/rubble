@@ -85,7 +85,7 @@ def main():
                 area += tri(a, b, c) + tri(b, e, c)
     g, rho = din["gauge_m"], din.get("density_kg_m3", 7850.0)
     kg = area * g * rho
-    inner = {k: din[k] for k in ("catalog", "side", "form", "gauge_m", "yield_pa", "density_kg_m3", "e_pa") if k in din}
+    inner = {k: din[k] for k in ("catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa") if k in din}
     inner.update({"mass_kg": round(kg, 4), "added_kg": 0.0, "sheets": 1, "dropped_sheets": 0, "dropped_kg": 0,
                   "panel": dict(tp, grid=grid, surface="inner"),
                   "carried_from": "donor inner panel, by place across the closure and depth below its outer"})
