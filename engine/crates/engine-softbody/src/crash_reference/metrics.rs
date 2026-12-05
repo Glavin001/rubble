@@ -25,6 +25,8 @@
 //! | `speed_peak` | largest COM speed in any sample (m/s) |
 //! | `length0`, `crush_peak`, `crush_residual` | `gauge.length`'s rest; the most it shortened (rest − length, 0 if it never did); rest − its last value (m) |
 //! | `bent_frac`, `broken_frac` | share of its length beams (not torsion, LBEAM, coupler, pressure, aero or trigger records) bent for good (> 0.1 % set, alive) and broken, at the end |
+//! | `fastenings`, `fastenings_opened` | its break groups (hinges, latches, bolts, mounts) and how many have a broken beam at the end |
+//! | `seam.pairs`, `.open_median`, `.open_p90`, `.open_max` | its fastened parts' seams with the body ([`seams`]): pairs, and how far they opened at the end (m) |
 //! | `plastic_work_j` | plastic work of its beams' yield, with the thresholds hardening as the solver hardens them ([`beams::Plastic`]; the crush law's ∫C ds), of its LBEAMs' ([`beams::LbeamPlastic`]) and its crush cells' ([`beams::CellPlastic`]) |
 //! | `zone.<s>_<side>.work_j`, `.bent_frac`, `.broken_frac` | the same per zone: s in front_lower, front_upper, cabin, door, rear, wheel, other; side left, right (a centre-line beam is half on each) |
 //! | `zone.front.work_j`, `zone.front_left.work_j`, `zone.front_right.work_j`, `zone.front_upper.work_j`, `zone.front_lower.work_j` | front = front_lower + front_upper |
@@ -76,6 +78,7 @@
 pub mod beams;
 mod fit;
 mod graph;
+mod seams;
 pub mod series;
 pub mod signal;
 mod wheels;
@@ -139,6 +142,8 @@ struct BodyRec {
     /// The vehicle as spawned (its beams' rates, its raycast wheels).
     fleet: ExplicitBeams,
     zones: Vec<Zone>,
+    /// The desc's node names (for `CRASH_BEAM_WORK`; a node past the desc's has none).
+    names: Vec<String>,
     plastic: Vec<Option<beams::Plastic>>,
     /// LBEAMs' yield ([`beams::LbeamPlastic`]).
     lplastic: Vec<Option<beams::LbeamPlastic>>,
@@ -149,9 +154,11 @@ struct BodyRec {
     side: Vec<i8>,
     /// The nodes of its collision triangles (not anti-clip only).
     skin: Vec<bool>,
+    /// Its parts' seams with the body ([`seams`]).
+    seams: seams::Seams,
     /// Its raycast wheels' spin inertia (kg m², `drive.config.wheels` order).
     inertia: Vec<f64>,
-    gauges: Vec<(String, usize, usize, Track)>,
+    gauges: Vec<(String, Vec<usize>, Vec<usize>, Track)>,
     /// Robust extents ([`robust_extent`]): whole length, each side's, height.
     glength: ExtentTrack,
     gleft: ExtentTrack,
@@ -383,7 +390,7 @@ impl BodyRec {
                 }
             }
         }
-        let index = |name: &str| d.nodes.iter().position(|n| n.name == name);
+        let index = |name: &str| name.split('+').map(|s| d.nodes.iter().position(|n| n.name == s)).collect::<Option<Vec<usize>>>();
         let gauges = t.zones.gauges.iter().filter_map(|g| Some((g.name.clone(), index(&g.a)?, index(&g.b)?, Track::default()))).collect();
         let heading = b.heading();
         let ref_nodes: Vec<usize> = series::reference_nodes(t).into_iter().filter(|&i| i < pos.len()).collect();
@@ -403,8 +410,10 @@ impl BodyRec {
             lplastic: s.beams.iter().map(beams::LbeamPlastic::new).collect(),
             fleet: s.clone(),
             zones,
+            names: d.nodes.iter().map(|n| n.name.clone()).collect(),
             wheel_node,
             side,
+            seams: seams::Seams::of(s, &pos, &skin),
             skin,
             inertia,
             gauges,
@@ -475,10 +484,9 @@ impl BodyRec {
         if self.yaw.abs() > self.yaw_abs_peak {
             (self.yaw_peak, self.yaw_abs_peak) = (self.yaw, self.yaw.abs());
         }
-        if pitch.abs() > self.pitch_peak.abs() {
-            self.pitch_peak = pitch;
-        }
-        self.pitch_end = pitch;
+        if pitch.abs() > self.pitch_peak.abs() { self.pitch_peak = pitch; }
+        self.pitch_end = pitch; // CRASH_PITCH_TRACE=1 (off): pitch and the COM's height at every sample, to stderr
+        if std::env::var_os("CRASH_PITCH_TRACE").is_some() { eprintln!("pitch t {:.1} ms {:.2} deg com_y {:.3} m", t * 1e3, pitch.to_degrees(), self.com_now.y); }
         self.roll_peak = self.roll_peak.max(roll.abs());
         let v = com(vel, &self.mass);
         self.track.push(pos, vel, self.com_now, v);
@@ -506,9 +514,14 @@ impl BodyRec {
                 }
             }
         }
-        for (_, a, b, tr) in &mut self.gauges {
-            if let (Some(pa), Some(pb)) = (pos.get(*a), pos.get(*b)) {
-                tr.push(f64::from(pa.distance(*pb)));
+        let trace = std::env::var("CRASH_GAUGE_TRACE").ok(); // NAME: that gauge's change and both ends (world) at every sample, to stderr
+        let at = |s: &[usize]| s.iter().map(|&i| pos.get(i).copied()).sum::<Option<Vec3>>().map(|p| p / s.len() as f32); // an end: its nodes' centroid
+        for (n, a, b, tr) in &mut self.gauges {
+            if let (Some(pa), Some(pb)) = (at(a), at(b)) {
+                tr.push(f64::from(pa.distance(pb)));
+                if trace.as_deref() == Some(n.as_str()) {
+                    eprintln!("gauge {n} t {:.1} ms change {:.1} mm a {:.3} {:.3} {:.3} b {:.3} {:.3} {:.3}", t * 1e3, (tr.last - tr.rest) * 1e3, pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
+                }
             }
         }
         // Extents in the body's fitted frame, over its attached nodes.
@@ -520,7 +533,34 @@ impl BodyRec {
         self.gleft.push(pos, |i| att[i] && side[i] >= 0, h);
         self.gright.push(pos, |i| att[i] && side[i] <= 0, h);
         self.gheight.push(pos, |i| att[i] && !wheel[i], up);
-        let beams: f64 = (0..self.fleet.beams.len().min(st.len())).map(|j| beams::elastic(&self.fleet.beams, Some(&self.fleet), j, st[j].rest, st[j].broken, pos)).sum();
+        let each: Vec<f64> = (0..self.fleet.beams.len().min(st.len())).map(|j| beams::elastic(&self.fleet.beams, Some(&self.fleet), j, st[j].rest, st[j].broken, pos)).collect();
+        let beams: f64 = each.iter().sum();
+        // CRASH_ELASTIC_TRACE=1 (off by default, a measurement): the elastic energy its beams
+        // store by zone section at every sample, to stderr (where a body keeps what it gives back)
+        if std::env::var_os("CRASH_ELASTIC_TRACE").is_some() {
+            let mut by = [0.0f64; 7];
+            for (j, e) in each.iter().enumerate() {
+                if let Some(z) = self.zones.get(j) {
+                    by[zones::section_index(z.section)] += e;
+                }
+            }
+            let cols: Vec<String> = SECTIONS.iter().zip(by).map(|((_, n), e)| format!("{n} {e:.0}")).collect();
+            eprintln!("elastic t {:.1} ms {} susp {:.0}", t * 1e3, cols.join(" "), wheels::suspension_energy(&self.fleet, pos));
+        }
+        // CRASH_ELASTIC_DUMP=MS:FILE (unset by default, a measurement): every beam's elastic
+        // energy, kind, section and end names at the first sample at or after MS
+        if let Some((ms, path)) = std::env::var("CRASH_ELASTIC_DUMP").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.parse::<f64>().ok(), b.to_string()))) {
+            if ms.is_some_and(|ms| t * 1e3 >= ms) && !std::path::Path::new(&path).exists() {
+                let nm = |i: u32| self.names.get(i as usize).map_or("-", String::as_str);
+                let mut s = String::from("elastic_j kind section name_a name_b\n");
+                for (j, e) in each.iter().enumerate() {
+                    let b = &self.fleet.beams[j];
+                    let sec = self.zones.get(j).map_or("-", |z| SECTIONS[zones::section_index(z.section)].1);
+                    s += &format!("{e:.2} {:?} {sec} {} {}\n", b.kind, nm(b.a), nm(b.b));
+                }
+                let _ = std::fs::write(&path, s);
+            }
+        }
         let spin: f64 = self.inertia.iter().zip(spin).map(|(i, w)| 0.5 * i * f64::from(*w).powi(2)).sum();
         beams + wheels::suspension_energy(&self.fleet, pos) + spin
     }
@@ -580,18 +620,23 @@ impl Recorder {
             let st = x.beams.get(k).map_or(&[][..], |v| &v[..]);
             let spin = x.wheel_spin.get(k).map_or(&[][..], |v| &v[..]);
             energy += b.push(t, pos, vel, st, spin);
-            for ((p, v), m) in pos.iter().zip(vel).zip(&b.mass) {
+            for (i, ((p, v), m)) in pos.iter().zip(vel).zip(&b.mass).enumerate() {
                 let m = f64::from(*m);
                 energy += 0.5 * m * f64::from(v.length_squared()) + m * G * f64::from(p.y);
                 for &(c, h) in &self.boxes {
-                    let d = h - (*p - c).abs();
-                    self.box_depth = self.box_depth.max(f64::from(d.min_element()));
+                    let d = f64::from((h - (*p - c).abs()).min_element());
+                    // (CRASH_BOX_WHO=1, off by default: name the node each time the deepest grows past 1 cm)
+                    if d > self.box_depth && d > 0.01 && std::env::var_os("CRASH_BOX_WHO").is_some() {
+                        eprintln!("box depth {d:.3} m at {t:.4} s: body {k} node {i} at {p:?} (box centre {c:?}, half {h:?})");
+                    }
+                    self.box_depth = self.box_depth.max(d);
                 }
             }
         }
         if energy.is_finite() {
-            self.e_gain = self.e_gain.max(energy - self.e_min);
-            self.e_min = self.e_min.min(energy);
+            // CRASH_ENERGY_TRACE=1 (off, a measurement): each new largest rise above the running minimum, when, and the total
+            if std::env::var_os("CRASH_ENERGY_TRACE").is_some() && energy - self.e_min > self.e_gain.max(1.0) { eprintln!("energy gain {:.1} J at {:.4} s (total {energy:.1} J, least before {:.1} J)", energy - self.e_min, t, self.e_min); }
+            (self.e_gain, self.e_min) = (self.e_gain.max(energy - self.e_min), self.e_min.min(energy));
         }
         for (&(a, b), pr) in &mut self.pairs {
             let (Some(pa), Some(pb)) = (x.pos.get(a), x.pos.get(b)) else { continue };
@@ -796,6 +841,18 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
             c[3] += f * w;
         }
     }
+    // CRASH_BEAM_WORK=FILE (unset by default, a measurement): every beam's ends (node indices and
+    // places at the end) and its plastic work, one line a beam, for a map of where a body yields
+    if let Ok(path) = std::env::var("CRASH_BEAM_WORK") {
+        let mut s = String::from("a b work_j ax ay az bx by bz broken name_a name_b\n");
+        let nm = |i: u32| b.names.get(i as usize).map_or("-", String::as_str);
+        for (j, (beam, st)) in b.fleet.beams.iter().zip(st).enumerate() {
+            let w = b.plastic[j].map_or(0.0, |p| p.work) + b.lplastic[j].map_or(0.0, |p| p.work) + b.cplastic.iter().filter(|(m, _)| *m == j).map(|(_, c)| c.work).sum::<f64>();
+            let (pa, pb) = (pos.get(beam.a as usize).copied().unwrap_or_default(), pos.get(beam.b as usize).copied().unwrap_or_default());
+            s += &format!("{} {} {:.3} {:.4} {:.4} {:.4} {:.4} {:.4} {:.4} {} {} {}\n", beam.a, beam.b, w, pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, u8::from(st.broken), nm(beam.a), nm(beam.b));
+        }
+        let _ = std::fs::write(&path, s);
+    }
     let sum = |secs: &[usize], sides: &[usize], q: usize| -> f64 { secs.iter().flat_map(|&s| sides.iter().map(move |&d| (s, d))).map(|(s, d)| z[s][d][q]).sum() };
     let frac = |secs: &[usize], q: usize| -> f64 {
         let n = sum(secs, &[0, 1], 0);
@@ -809,6 +866,28 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     let total = sum(&all, &[0, 1], 3);
     put("bent_frac", frac(&all, 1));
     put("broken_frac", frac(&all, 2));
+    // Fastenings: the break groups (hinges, latches, bolts, mounts), and those with a broken beam.
+    let mut groups = std::collections::BTreeMap::<i32, bool>::new();
+    for (beam, s) in b.fleet.beams.iter().zip(st) {
+        if beam.group != 0 {
+            *groups.entry(beam.group.abs()).or_default() |= s.broken;
+        }
+    }
+    // CRASH_BROKEN_LIST=FILE (unset by default, a measurement): every beam broken at the end,
+    // its kind, break group, zone section and end names (what a crash sheds, and where)
+    if let Ok(path) = std::env::var("CRASH_BROKEN_LIST") {
+        let nm = |i: u32| b.names.get(i as usize).map_or("-", String::as_str);
+        let mut out = String::from("kind group section name_a name_b\n");
+        for (j, (beam, s)) in b.fleet.beams.iter().zip(st).enumerate().filter(|(_, (_, s))| s.broken) {
+            let sec = SECTIONS[zones::section_index(b.zones[j].section)].1;
+            out += &format!("{:?} {} {sec} {} {}\n", beam.kind, beam.group, nm(beam.a), nm(beam.b));
+            let _ = s;
+        }
+        let _ = std::fs::write(&path, out);
+    }
+    put("fastenings", groups.len() as f64);
+    put("fastenings_opened", groups.values().filter(|&&o| o).count() as f64);
+    b.seams.put(&mut put, pos);
     put("plastic_work_j", total);
     for (i, (_, sn)) in SECTIONS.iter().enumerate() {
         for (d, dn) in [(0, "left"), (1, "right")] {

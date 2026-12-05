@@ -77,6 +77,7 @@ pub enum Section {
 }
 
 /// A tape measure between two named nodes (door opening, wheelbase, roof height...).
+/// An end may name several nodes joined by `+` (`n1+n2+n3`): it is then their centroid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Gauge {
     pub name: String,
@@ -413,8 +414,11 @@ impl CrashScenario {
     }
 
     /// Frames of [`SAMPLE_STEPS`] steps in a whole run.
+    /// `CRASH_AFTER_S=SECS` (unset by default, a measurement) ends every run that long after
+    /// impact, for the state part way in (`CRASH_BEAM_WORK` at 30 ms: what has yielded by the peak).
     pub fn samples(&self, layout: &Layout) -> usize {
-        ((layout.impact_s + self.secs_after_impact) / (DT * SAMPLE_STEPS as f32)).ceil() as usize
+        let after = std::env::var("CRASH_AFTER_S").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(self.secs_after_impact);
+        ((layout.impact_s + after) / (DT * SAMPLE_STEPS as f32)).ceil() as usize
     }
 }
 

@@ -1,0 +1,39 @@
+//! A fitted panel's drawn surface, apart from its physics.
+//!
+//! A panel's physics is a grid of 5 cm cells (its steel, its nodes' share, the collision
+//! skin), and where its outline runs across the grid the grid's edge is a 5 cm staircase: drawn
+//! from it, a grille, a lamp's opening and a door frame's top are jagged before any crash. A
+//! fit made with `FIT_DRAW_CELL` (`tools/vehicle-kit/fit.py`) records each outer panel's
+//! surface on a finer grid too (`draw_grid`); the drawing is that, bound to the same nodes. The
+//! physics does not change: a fit without `draw_grid` draws its pieces' own meshes.
+
+use serde_json::Value;
+
+use super::shape::Tri;
+
+/// The drawn surface of piece `k` of a fitted part: every panel's `draw_grid` in one mesh for
+/// the part's first piece, nothing for its others (the first draws them all); `None` when the
+/// fit has no drawn grids (the piece is drawn as its mesh).
+pub fn of(part: &Value, k: usize) -> Option<Tri> {
+    let panels: Vec<&Value> = match part["form"].as_str() {
+        Some("panel") => vec![&part["panel"]],
+        Some("panels") => part["panels"]["panels"].as_array()?.iter().collect(),
+        _ => return None,
+    };
+    let grids: Vec<&Value> = panels.iter().filter_map(|p| p.get("draw_grid")).collect();
+    if grids.is_empty() {
+        return None;
+    }
+    let mut out: Tri = (Vec::new(), Vec::new());
+    if k > 0 {
+        return Some(out);
+    }
+    for g in grids {
+        let rows: Vec<Vec<Option<glam::DVec3>>> = g.as_array()?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(|q| Some(glam::DVec3::new(q.get(0)?.as_f64()?, q.get(1)?.as_f64()?, q.get(2)?.as_f64()?))).collect())).collect();
+        let Ok((v, t)) = super::prim::grid_trimmed(&rows) else { continue };
+        let base = out.0.len() as u32;
+        out.0.extend(v);
+        out.1.extend(t.into_iter().map(|t| t.map(|i| i + base)));
+    }
+    Some(out)
+}

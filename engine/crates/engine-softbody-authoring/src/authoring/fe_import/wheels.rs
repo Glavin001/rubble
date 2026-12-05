@@ -239,6 +239,25 @@ pub fn reach_rules(s: &Summary, cls: &Classification, d: &Draft) -> Vec<super::r
     out
 }
 
+/// `FE_HUB_TIE=f`: the node, not already picked or beamed, whose first-pick score (the
+/// spread pick's: along `first` per unit length) is within `f` of the first pick's, if any.
+fn tie_partner(d: &Draft, h: usize, pool: &[usize], picks: &[usize], reach: f64, first: DVec3) -> Option<usize> {
+    let f: f64 = std::env::var("FE_HUB_TIE").ok()?.parse().ok()?;
+    let ph = d.p(h);
+    let score = |t: usize| {
+        let l = d.p(t).distance(ph);
+        ((d.p(t) - ph).normalize().dot(first).max(0.0) / (0.2 + l), l)
+    };
+    let best = score(*picks.first()?).0;
+    pool.iter()
+        .copied()
+        .filter(|&t| !picks.contains(&t) && !d.has(h, t))
+        .map(|t| (score(t), t))
+        .filter(|&((sc, l), _)| l >= 0.15 && l <= reach && sc > 0.0 && sc >= best * (1.0 - f))
+        .max_by(|a, b| a.0 .0.total_cmp(&b.0 .0).then(b.1.cmp(&a.1)))
+        .map(|x| x.1)
+}
+
 /// The hubs' own beams, their links to the carriers, and the raycast wheels.
 pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64]) -> String {
     let cs = centres(cls);
@@ -250,7 +269,21 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
     // the hubs' links land where the FE model joins the hub's parts to a carrier: on that
     // carrier's nodes nearest each join; a hub with no such join takes the carriers' nodes
     // inboard of it, as before
-    let joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { fe_mounts(s, cls) };
+    let mut joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { fe_mounts(s, cls) };
+    // FE_HUB_SEED_LINKS=1 (off by default): a hub with no FE joins lands its links on the
+    // carrier's nodes at its own fixed pickups (`seeds`, where the reduction seeded nodes for
+    // them), not on whichever carrier nodes are nearest the hub: a node 8 cm behind the axle
+    // took the links meant for the lower arm's rear pickup 26 cm behind, and the wheel driven
+    // back in a crash pushed on nothing
+    if std::env::var("FE_HUB_SEED_LINKS").is_ok_and(|v| v == "1") {
+        let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
+        let fixed = seeds(cls);
+        for (w, js) in joins.iter_mut().enumerate() {
+            if js.is_empty() {
+                js.extend(fixed[3 * w..3 * w + 3].iter().map(|&p| (carrier, p)));
+            }
+        }
+    }
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
         super::connect::complete(d, g);
@@ -291,18 +324,31 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             // (the first link the steepest upward, a strut, for all but the knuckle's bottom,
             // whose first goes inboard: an arm; the wheel's load is vertical)
             let first = if tag == "lo" { DVec3::new(-s, 0.0, 0.0) } else { DVec3::Y };
-            for t in spread_pick_from(d, h, &inboard, LINKS, reach, 0.15, Some(first)) {
-                d.beam(DBeam {
-                    a: h,
-                    b: t,
-                    group: g,
-                    kind: super::coarse::BeamKind::Normal,
-                    role: BeamRole::Mount,
-                    yield_n: Some(155e3),
-                    break_n: Some(300e3),
-                    k: None,
-                    break_group: Some(format!("{}_{tag}", gr.name)),
-                });
+            let picks = spread_pick_from(d, h, &inboard, LINKS, reach, 0.15, Some(first));
+            // FE_HUB_TIE=f (off by default): a strut's top is bolted over a patch of its tower,
+            // not one node; when another node scores within f of the first pick's score, the
+            // link is shared between the two at half strength each (the same total), so a few
+            // centimetres of node placement do not move the whole strut load to another node
+            let tie = tie_partner(d, h, &inboard, &picks, reach, first);
+            // FE_HUB_UP_YIELD=N (off; a measurement, a bound): the strut's links (the first link
+            // of every hub node but the knuckle's bottom) yield at N newtons, not 155 kN, so a
+            // strut top that crushes its tower can be measured against one that holds
+            let up_yield = if tag == "lo" { None } else { std::env::var("FE_HUB_UP_YIELD").ok().and_then(|v| v.parse::<f64>().ok()) };
+            let link = |e: usize, share: f64, up: bool| DBeam {
+                a: h,
+                b: e,
+                group: g,
+                kind: super::coarse::BeamKind::Normal,
+                role: BeamRole::Mount,
+                yield_n: Some(up_yield.filter(|_| up).unwrap_or(155e3) * share),
+                break_n: Some(300e3 * share),
+                k: None,
+                break_group: Some(format!("{}_{tag}", gr.name)),
+            };
+            // (the first pick is halved only when its partner's beam was made)
+            let shared = tie.is_some_and(|e| d.beam(link(e, 0.5, true)));
+            for (k, &t) in picks.iter().enumerate() {
+                d.beam(link(t, if k == 0 && shared { 0.5 } else { 1.0 }, k == 0));
             }
         }
         let wd = &cls.wheels[w];
@@ -318,5 +364,54 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             steered: wd.front,
         });
     }
+    if cls.tyre_stops || std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
+        tyre_stops(cls, d);
+    }
     why
+}
+
+/// How far (m) beyond the tyre's tread a carrier node may stand and take a tyre stop.
+pub const TYRE_STOP_REACH: f64 = 0.12;
+/// Least gap (m) a tyre stop keeps before it pushes.
+pub const TYRE_STOP_GAP_MIN: f64 = 0.005;
+
+/// FE_TYRE_STOPS=1 (off by default): the tyre as the solid it is. A raycast tyre has no
+/// surface, so a crushed front, a wheel house or a sill reaches the hub's line without
+/// meeting it, where a real tyre is met and driven back and up (the reference's crushed
+/// bumper bears on its struck wheel and its nose sinks onto it). Each carrier node (body,
+/// frame, subframe, bumper) within the tyre's width and within [`TYRE_STOP_REACH`] of its
+/// tread at rest gets one push-only stop to the hub node nearest it, gapped (its rest
+/// length shortened, precompression `1 - gap / L`) by its clearance to the tread, so it
+/// pushes only once that clearance has closed: the tyre's own surface, nothing held apart
+/// beyond it. Elastic, unbroken (a tyre on its rim), on the hub's group.
+/// `FE_TYRE_STOP_REACH=M` (unset: [`TYRE_STOP_REACH`]): how far beyond the tread a node may stand
+/// and take a stop. A crushed front reaches the tyre from well ahead of it: a node 0.5 m ahead,
+/// on the tyre's line, is met by the tread once it has travelled its own gap, which its stop's
+/// precompression is.
+fn tyre_stops(cls: &Classification, d: &mut Draft) {
+    let reach = std::env::var("FE_TYRE_STOP_REACH").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(TYRE_STOP_REACH);
+    let cs = centres(cls);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let Kind::Hub(w) = gr.kind else { continue };
+        let (c, wd) = (cs[w], &cls.wheels[w]);
+        let hub = d.of(g);
+        let near: Vec<(usize, f64)> = (0..d.nodes.len())
+            .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper) && !d.rigid.contains(&i))
+            .filter_map(|i| {
+                let p = d.p(i);
+                let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
+                let gap = radial - wd.radius;
+                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < reach && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
+            })
+            .collect();
+        for (t, gap) in near {
+            let Some(&h) = hub.iter().min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b))) else { continue };
+            let l = d.len(h, t);
+            let role = BeamRole::Stop;
+            if d.beam(DBeam { a: h, b: t, group: g, kind: super::coarse::BeamKind::Support, role, yield_n: None, break_n: None, k: None, break_group: None }) {
+                let j = d.beams.len() - 1;
+                d.precomp.insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
+            }
+        }
+    }
 }
