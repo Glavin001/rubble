@@ -5827,3 +5827,18 @@ not measured. Tables are local (`out/kit/tables/`).
     door-opening row is not set by the door's own beams; as on the subcompact, what closes the
     opening is the body round it (hinge pillar, A-pillar, sill and floor, whose beams also keep
     less of their steel: the floor 683 kN against 875 at 1.36 m with equal steel).
+- The floor's beams against the reference's (`FE_CHORD_DEBUG=3`): the floor chords crossing
+  1.08 and 1.36 m behind the axle take shares of 802 and 943 kN (reference 983 and 1,112), and
+  the weakest-cut cap leaves 588 and 685 (797 and 860). The twin's caps are stricter (0.69-0.82
+  against 0.85-0.97) because two of its stations read far more than the reference's and raise
+  the medians: the dash (3,145 kN against 1,781) and the B-pillar's station at 1.65 m (2,840
+  against 1,780), there its sill 524-530 kN a side against the rocker's 281-315 and its B-pillar
+  271-330 against 80-85 (a cell on the right side only: a fitting asymmetry, open).
+  - The sill is one fitted member whose wall at the B-pillar is the nested sheets' summed gauge
+    (2.57 mm): a plane cut of its own sheet there 532 kN against the reference's three rocker
+    sheets' 390. Fitted apart (`FIT_APART=sill` on the sill's fit, seven pieces a side, two
+    loose: 95th percentile 33 and 58 mm; `mid_sa` against `mid_ctl`): the frontals within noise
+    (56 wall 0.021 against 0.020, 64 offset 0.126 against 0.143, 80 wall 0.083 against 0.088),
+    the 32 pole much worse (its distance 0.317 against 0.056, the struck door row +2.04 of its
+    scale); distance 0.122 against 0.086, 46 rows nearest against 47. Not adopted: the sill's
+    strength at the B-pillar holds the pole, and the frontals' door rows do not answer to it.
