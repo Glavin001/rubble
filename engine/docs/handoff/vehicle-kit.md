@@ -5612,3 +5612,33 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   14 kg battery block, mounted at points snapped up to 208 mm, which carries 354 kN across the bay
   against the reference battery's 114), a hood bracket and a fender bracket. Next: the battery
   tray built as body steel where the reference's is.
+- Tried: the battery tray and its brackets as body (`BATTERY_TRAY=1` and `--part battery_tray`,
+  median fit 3.6 mm): four of the eight unreachable reference nodes land on it (4 out of reach,
+  was 8). The tip's ties did not change (the rail-tip node still ties to 6 body nodes) and the tip
+  got weaker (454 and 746 kN at 0.6 and 0.45 m, from 504 and 884). Distance 0.266 -> 0.267, the
+  80 km/h offset passes (0.372 -> 0.239), both walls worse (56: 0.195 -> 0.265; 80: 0.225 ->
+  0.301), ISO R 0.46 -> 0.50. Pictures: at the 56 km/h wall its front tears into more loose
+  shards than without the tray (the reference's panels stay whole). Not adopted (second try on
+  this finding).
+- Measured instead (the two-tries rule). The steel crossing the plane 0.6 m ahead of the axle
+  is the same on both summaries (1659 kN of section against 1746, the same parts: radiator frame
+  bottom, beam, rail tips, hood); the reduced cars carry 602 against 844 kN there, most of the
+  gap at the rails' height (0.5 m: 270 against 651 kN). The cause is where the module ends.
+  The reference's own reduction groups the beam, its brackets and the radiator frame as the
+  bolted module, and its rail tips (the lower outer rails, the frame front pieces, their
+  connectors and plates) as body: the module is welded to them (spot welds 15 and 13 points on the
+  lower rail connectors, seam welds on the radiator brackets and inner rails; 102 points on 23
+  parts). The twin's `crash_box` pieces are fitted on those rail tips (0.44-0.48 m off centre at
+  that plane, where the reference's are), and the recipe put them in the bolted module.
+- The module without the crash boxes (`bolted_assembly`: the beam and the radiator support;
+  the crash boxes welded body, as the reference's reduction makes its rail tips), local build
+  `t2010cb` against `t2010sl` on one pinned build: the front tip 873 and 1107 kN at 0.6 and 0.45
+  m (reference 753 and 1236; was 504 and 884). The 56 km/h wall's peak 37.6 g (34.8; was 46.6),
+  its pulse in phase (ISO shift 1 ms, was 18; R 0.50 -> 0.65), the right door 151 mm (117; was
+  186), fastenings opened 4 (4). ISO R mean 0.46 -> 0.53; S11-56 0.195 -> 0.146, S01-64 0.379 ->
+  0.334, S11-80 0.225 -> 0.276, S01-80 0.372 -> 0.480; distance 0.266 -> 0.276; range 43 -> 44 of
+  60; energy created none. Pictures: the 56 km/h wall's front folds back as one piece with fewer
+  loose shards; the 64 offset the same; at the 80 km/h offset the twin turns about 25 degrees off
+  the barrier against the control's 45 and the reference's 90, and tears its struck fender into
+  a flap (pitch 5.5 deg against 7.3; reference 11.5). Adopted in the subcompact recipe (the
+  reference's construction; the frontal pulse found). Next: the 80 km/h offset's turn.

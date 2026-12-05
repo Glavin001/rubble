@@ -146,7 +146,6 @@
   "cover_lamp_places": true,
   "bolted_assembly": [
    "bumper_beam_front",
-   "crash_box",
    "radiator_support"
   ]
  }
