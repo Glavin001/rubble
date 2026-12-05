@@ -6214,3 +6214,13 @@ not measured. Tables are local (`out/kit/tables/`).
   for the 80 km/h offset's cabin (the hinge-foot chain above), and a sign those rows miss a
   fold the eye sees. Next, if taken up: a row for the cabin side's shape in the rear floor's
   frame (door ring and quarter nodes, as `cabin_frame.py` does for the roof).
+  - Measured (scratch script, the roof's frame applied to the cabin sides: body nodes beyond
+    0.6 m from the centre, 0.4-1.1 m up, 0.9-2.6 m behind the axle, five a side in both cars).
+    Each node's movement in the rear floor's frame at the 80 km/h offset, twin (`mid_ctl` x10)
+    against reference (x0), median / p90 mm:
+    - The struck left side is alike: 64-67 / 66-75 against 55-67 / 68-84 from 60 ms.
+    - The right side, the side the sheet shows wrinkled, moves twice the reference's at
+      80 ms: 93 / 96 against 41 / 70. By the end it is 81 against 64.
+    With five nodes a side, this says the twin's far side racks more at the peak. It cannot
+    resolve the wrinkles between nodes. A cabin-side row would need the side's racking (the
+    door ring's diagonals) rather than node movement.
