@@ -24,7 +24,8 @@
 //!   free across and up). N/mm: the plate's force over its travel, the front stack's stiffness,
 //!   whose give a frontal crash hands back as rebound. `KIT_AXIAL_ENERGY=DIR` writes each spring's energy in that case with its ends'
 //!   names and places to `DIR/label_axial.txt`: where the stack's give is.
-//!   `KIT_TORSION_ENERGY=DIR` does the same for the torsion case (`DIR/label_torsion.txt`).
+//!   `KIT_TORSION_ENERGY=DIR` does the same for the torsion case (`DIR/label_torsion.txt`). Each
+//!   case also writes every node's displacement (`DIR/label_CASE_nodes.txt`): where it twists or gives.
 //! - Mass: the total, the centre of mass (ahead of the axles' middle; above the lowest node,
 //!   a tyre's bottom) and the inertia about it (the vehicle kit's rung 4).
 //! - Modes: the body's nodes (parts named `…body`) free-free, springs to other parts dropped:
@@ -392,6 +393,13 @@ fn main() {
                 out += &format!("{e:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3}\n", car.node_name(q.a), car.node_name(q.b), pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
             }
             std::fs::write(format!("{dir}/{label}_{case}.txt"), out).unwrap_or_else(|e| panic!("{var}: write: {e}"));
+            // and each node's displacement in that case (where along the car it twists or gives)
+            let mut nodes = String::from("name x y z ux uy uz\n");
+            for (k, &g) in free.iter().enumerate() {
+                let p = rel(k);
+                nodes += &format!("{} {:.3} {:.3} {:.3} {:.4e} {:.4e} {:.4e}\n", car.node_name(g), p.x, p.y, p.z, u[3 * k], u[3 * k + 1], u[3 * k + 2]);
+            }
+            std::fs::write(format!("{dir}/{label}_{case}_nodes.txt"), nodes).unwrap_or_else(|e| panic!("{var}: write: {e}"));
         }
         let mass: Vec<f64> = body.iter().map(|&i| s.nodes[i].mass as f64).collect();
         let (kb, nb) = assemble(&sp, &body, nn);

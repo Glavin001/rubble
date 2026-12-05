@@ -5414,3 +5414,15 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   (23 and 21 mJ), the reference's to nodes 0.5 m out (7 and 6); the twin's roof has no node
   between 0.23 m and its rails at 0.6 m. Next: why the reduction places the twin's roof nodes
   there (the fitted roof panel's own seams or bows), then the front towers at mid-height.
+  - Measured further (same day). The roof's steel matches its reference part for part (panel,
+    rails, headers, bows, C-pillar in `twin_parts.py`), and the twin's roof has more nodes than
+    the reference's (24 against 19), so the roof's node count is not the cause. The crossover
+    twin has been 4.5-5.5 kN m/deg in every build since its first (`t2020` 4.82): no recipe
+    change lost it. The other twins are close to their references: mid-size 6.61 against 6.91
+    (-4 %), subcompact 4.09 against 4.52 (-10 %). Roll per station under the torsion couple
+    (each case's `_nodes.txt`, new) shows the crossover twin's extra twist spread along the
+    whole cabin, 20-35 % more in every 0.3 m from the rear axle to the front towers, not at one
+    joint. So it is the cabin's shear panels as reduced, not one part: next, the reduced
+    diagonals' stiffness per panel (floor, roof, sides) against the reference's, panel by panel.
+    The rig's front-centre hold falls 375 mm off the centre line on this twin (no body node
+    there); a hold off the centre can only make it read stiffer, so the 29 % stands.
