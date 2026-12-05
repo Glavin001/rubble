@@ -5475,6 +5475,7 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   flipped and trimmed the back face. `cover_parts_follow_side` (lumps key, off) decides the side
   once for the whole part. With it the corner nodes sit 75 mm behind the nose at 0.4-0.5 m out
   (reference 30 and 112; before, 9). Crossover: distance 0.191 (0.137 without it), 50 of 60 rows
-  in range, the 32 pole 0.157, its crush row 2.2 mm: not adopted on these numbers; it waits on
-  pictures beside the previous build (it puts the collision skin on the paint). Third try on
+  in range, the 32 pole 0.157, its crush row 2.2 mm. Pictures (56 wall, 64 offset, 32 pole beside
+  the adopted build): the same in every view, the grey cover pieces still drawn at the front.
+  Not adopted: no visible gain and the numbers worse. Third try on
   the pole's crush row: the row is not set by the front corners either. Stopped on this row.
