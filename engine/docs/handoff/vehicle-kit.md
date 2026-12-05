@@ -5381,3 +5381,8 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   wall's worst rows; the 80 km/h offset worse (0.479 -> 0.655), 42 of 60 rows in range (44). In
   the pictures its right front door now stays shut in the full wall, as the reference's does,
   and the roof creases less there; the offset and the pole look as before.
+- `SUBFRAME_PART` on the crossover: 0.167 -> 0.166, the 32 km/h pole worse (0.150 -> 0.287), 46 of
+  60 rows in range (49), ISO mean 0.70 (0.74). Not adopted: the crossover's reference reduces its
+  front subframe to a rigid lump (its support frame, 13 nodes), the subcompact's to a part of its
+  own (`subframe_F`, 13 nodes, 120 beams). A twin follows its reference's reduction: a block where
+  the reference's is a lump, a bolted part where it is a part.
