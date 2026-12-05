@@ -5966,3 +5966,14 @@ not measured. Tables are local (`out/kit/tables/`).
     on at the foot (the wheel's stops and the hub's mounts against the foot's nodes, by layout),
     and the foot's travel is a layout-sensitive row: a change aimed at it is judged on all eight
     layouts, never one. Three tries on this finding; it is left measured, not changed.
+  - What the wheel bears on, measured (each layout's struck hub, its 155 kN links to body nodes
+    behind z -0.2): the measured car and the four plain layouts five (775 kN), one of them the
+    upward link to the tower's rear top (0.76, 0.98, -0.3); the four declared-first layouts and
+    `mid_lr` x8d four (620 kN), the upward link on the strut top over the axle instead (their
+    nearest node to the rear-top place is 5.8 cm off, against 2.3). Their foot goes back 191-313
+    mm against 87-111. The hub's links are picked by spread from every carrier node within
+    0.9 m, the first the steepest upward (`wheels.rs`); the FE model's own join places
+    (`FE_HUB_JOINS=1`) and fixed pickups (`FE_HUB_SEED_LINKS=1`) are off for every car. So the
+    layout-sensitive part of the foot's travel is which node the hub's upward link lands on. A
+    change there moves the references too (they are reduced by the same rule): judged with every
+    reference re-reduced under it, on all eight layouts. Not tried here.
