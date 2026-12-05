@@ -5985,3 +5985,16 @@ not measured. Tables are local (`out/kit/tables/`).
     over the axle instead. Next, if taken up: the spread pick's choice between those two from the
     outer hub node (`spread_pick_from`, its reach and first direction), measured on all eight
     layouts and every reference.
+  - Why the spread pick skips that node: it is a near tie. The outer hub node's first link takes
+    the node most upward per unit length, `uy / (0.2 + l)`. The reference scores the tower's rear
+    top 0.941 against the strut top over the axle 0.923 (2 % apart). The plain layout scores them
+    0.950 against 0.927. The declared-first layout's rear-top node (b8l) sits 4 cm lower and 7 cm
+    further back than the reference's, so it scores 0.904 and the strut top (0.927) wins. The
+    other links from the struck hub match the reference node for node in both layouts. So the
+    80 km/h offset's layout-sensitive hinge-foot travel comes from where one body node lands,
+    tipping a 2 % tie in a reduction rule shared with the references. It is not missing or
+    misplaced steel in the twin. Three tries on this finding have failed (upper rail apart, the
+    steering rack alone, `FE_HUB_JOINS`), so per the two-tries rule nothing more is tried here.
+    A fix belongs in the reduction rule (a first pick that does not flip on a few centimetres,
+    for example the hub's links from the summary's own suspension pickups) and is judged with
+    every reference re-reduced, on all eight layouts.
