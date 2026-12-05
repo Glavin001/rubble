@@ -5426,3 +5426,15 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
     diagonals' stiffness per panel (floor, roof, sides) against the reference's, panel by panel.
     The rig's front-centre hold falls 375 mm off the centre line on this twin (no body node
     there); a hold off the centre can only make it read stiffer, so the 29 % stands.
+  - Under the 2 kHz budget a body beam's spring is set by its nodes' mass, not its steel (body
+    beams 0.8-1.2 MN/m on both cars), so static torsion is the node layout's. The crossover twin
+    carries more spring in its body than its reference (1651 MN/m against 1234; 192 nodes
+    against 161, 769 kg against 622 with the seat bases as body) and is still softer. Its extra
+    nodes are the skin fit's (`FE_SKIN_FIT`: 28 surface nodes past the count, the reference 4).
+    Bound by reducing it with the reference's share (`FE_BODY_SKIN_EXTRA=4`, 169 body nodes):
+    torsion 5.46 (12: 5.66), against 5.28 as built and 7.45. The node count is a small part.
+    Left: where the nodes sit. The reduction finds its body's creases on 8.7 m of the twin's
+    panels against 15.9 m on the reference's (`budget.parts[].crease_m`): the fitted panels
+    have about half the character lines and flanges, so fewer nodes land on the sections'
+    corners. Next: the crease lines per part, twin against reference, and whether the fit's
+    panel grid drops them.
