@@ -266,13 +266,25 @@ pub fn fit(cc: &CoarseCar) -> Fitted {
         .map(|i| r.car.nodes[i].mass + hub_extra.get(&i).copied().unwrap_or(0.0))
         .collect();
     let mut requested = 0;
+    // FE_RUBBER_MOUNTS=K,ZETA (off; a measurement): the beams that ask their own spring (the
+    // engine's rubber mounts, `hardware`) take K N/m each and dampers at ZETA of their pair
+    // instead of the 5e5 N/m and the generator's 0.04: a rubber mount's stiffness and its loss
+    // (ζ about half the rubber's loss factor, 0.1-0.3), so it gives up part of what it takes
+    let rubber: Option<(f32, f32)> = std::env::var("FE_RUBBER_MOUNTS").ok().and_then(|v| {
+        let (k, z) = v.split_once(',')?;
+        Some((k.parse().ok()?, z.parse().ok()?))
+    });
     for (j, b) in cc.beams.iter().enumerate() {
         let bm = &mut r.car.beams[j];
         let normal = matches!(b.kind, BeamKind::Normal);
-        if let Some(k) = b.k.map(|k| k as f32).filter(|&k| k < bm.k) {
+        let asked = b.k.map(|k| rubber.map_or(k as f32, |r| r.0));
+        if let Some(k) = asked.filter(|&k| k < bm.k) {
             requested += 1;
             bm.k = k;
-            bm.c = build::defined_damping(0.0, normal, k, mu(&m, bm));
+            bm.c = match rubber {
+                Some((_, z)) if normal => 2.0 * z * (k * mu(&m, bm)).sqrt(),
+                _ => build::defined_damping(0.0, normal, k, mu(&m, bm)),
+            };
         }
         if !normal {
             // (the generator's ratio on the push-only and bounded beams too)
