@@ -5464,3 +5464,17 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   shortens 34 mm and its covers' corners lead. Next: which of the reduction's rules places the
   cover's skin nodes (`bpfs*`: skin samples of the group's union, the bumper bolts' hard
   points), measured on this node, before any change.
+- What left the crossover's front corner node ahead of the paint (2026-12-05). Reading the
+  neutral summary (four floats a node: x, y, z and one more; an earlier reading at three was
+  wrong, and the "drawn cover at 0.927" above came from it): the twin's drawn front cover
+  matches its reference's within a few mm at 0.4 and 0.5 m out (33-55 mm behind the nose
+  against 33-53; 72-84 against 73-79). What stood ahead was cover part 9 (the foam absorber's
+  box, x +-0.47 m): its outer slabs kept the box's full depth (0.957) where the cover is at
+  0.928-0.892, because each slab chose which face meets the cover by the cover's mean depth
+  against the box's middle, and where the cover curves back through the box at its end the test
+  flipped and trimmed the back face. `cover_parts_follow_side` (lumps key, off) decides the side
+  once for the whole part. With it the corner nodes sit 75 mm behind the nose at 0.4-0.5 m out
+  (reference 30 and 112; before, 9). Crossover: distance 0.191 (0.137 without it), 50 of 60 rows
+  in range, the 32 pole 0.157, its crush row 2.2 mm: not adopted on these numbers; it waits on
+  pictures beside the previous build (it puts the collision skin on the paint). Third try on
+  the pole's crush row: the row is not set by the front corners either. Stopped on this row.
