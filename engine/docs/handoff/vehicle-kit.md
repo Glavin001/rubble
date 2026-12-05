@@ -6036,3 +6036,16 @@ not measured. Tables are local (`out/kit/tables/`).
     `cabin_frame.py` reads a 101 mm rise at the header. A side pole gives no front from the
     travel. A roof row from this frame needs the JBeam reference's body frame nodes named,
     as the reduced cars' are, not guessed from positions.
+- Correction to "the second twin's roof rows are the gauge" (the same day). There the twin's
+  roof was set beside the mid-size reference's, not its own. Its own reference, the JBeam car,
+  measured the same way: `cabin_frame.py` read a rest file made from the run's first moment.
+  Car-frame places came from its front wheel nodes (the `fw1` pair, z = 0); the body was its
+  frame map's floor and roof nodes (names `f<n>…` and `rf<n>…`); `CABIN_ROOF_Y=1.0`. Only the
+  front header station has such roof nodes, and the floor fit takes the floor's front half (to
+  2.0 m behind the axle). At the 80 km/h offset its header rises 16 mm at most (30 ms), then
+  5-10. At the 32 km/h pole it moves 6 mm at most. The twin's header rises 82 mm at the
+  offset (its roof's middle 98), five times its reference's. So the twin's A-pillars and header
+  bend where its reference's hold, as the mid-size twin's did before its front's load path was
+  measured. The gauge's 6 mm hides that; it does not hide a roof that moves as the
+  reference's. Next, if taken up: the same frame on the other crashes, then where the twin's
+  A-pillar and header beams yield (`CRASH_BEAM_WORK`) against the reference's.
