@@ -160,18 +160,20 @@ fn seat_groups(a: &Assembly) -> std::collections::HashMap<&str, usize> {
 
 /// Weld every two body pieces that touch; hold every other piece to the body pieces it
 /// touches (a closure and a bolted piece by bolts, at most `bolts` a pair; a pane bonded).
-pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize) {
+/// Pieces named in `module` are one bolted assembly: welded to each other where they touch.
+pub fn weld_touching(a: &mut Assembly, reach: f64, pitch: f64, bolts: usize, module: &std::collections::HashSet<String>) {
     let n = a.pieces.len();
     let mut add = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
             let (ri, rj) = (a.pieces[i].role, a.pieces[j].role);
-            if ri == Role::Block || rj == Role::Block || (ri != Role::Body && rj != Role::Body) || ri == Role::Closure || rj == Role::Closure {
+            let together = module.contains(&a.pieces[i].name) && module.contains(&a.pieces[j].name);
+            if ri == Role::Block || rj == Role::Block || (ri != Role::Body && rj != Role::Body && !together) || ri == Role::Closure || rj == Role::Closure {
                 continue;
             }
             let Some(pts) = touching(a, i, j, reach, pitch) else { continue };
             let pane = a.pieces[i].material == Material::Glass || a.pieces[j].material == Material::Glass;
-            let (kind, pts) = if ri == Role::Body && rj == Role::Body {
+            let (kind, pts) = if (ri == Role::Body && rj == Role::Body) || together {
                 (JoinKind::Weld, pts)
             } else if pane {
                 (JoinKind::Bond, pts)
@@ -266,8 +268,9 @@ fn on(piece: &Piece, p: DVec3) -> DVec3 {
 /// body piece nearest it (`catalog` names each piece's catalog part). A hinge and a latch are
 /// brackets, so `reach` is a bracket's length (0.15 m by default), not a weld's. A closure that does
 /// not say how it opens is an error, as is one with no body piece within `reach`.
-pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64, places: &Value) -> Result<(), String> {
-    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body).collect();
+pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: f64, places: &Value, module: &std::collections::HashSet<String>) -> Result<(), String> {
+    // (a bolted module's pieces hold closures as body does: a hood's latch on a bolted radiator support)
+    let body: Vec<usize> = (0..a.pieces.len()).filter(|i| a.pieces[*i].role == Role::Body || module.contains(&a.pieces[*i].name)).collect();
     // a closure is its pieces together (a door's outer, inner and beam): keyed by what it is
     // and its side, hung once from its inner panel (its outer when it has none), the rest
     // welded to it where they touch
@@ -451,6 +454,8 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let mut open = Vec::new();
     let parts = fit["parts"].as_object().ok_or("fit: no parts")?;
     let bolted: Vec<&str> = p["bolted"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(Value::as_str).collect());
+    let module_parts: Vec<&str> = p["bolted_assembly"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(Value::as_str).collect());
+    let mut module = std::collections::HashSet::new();
     for (name, part) in parts {
         let catalog = part["catalog"].as_str().unwrap_or(name);
         let gauge = part["gauge_m"].as_f64().unwrap_or(1.0e-3).clamp(0.4e-3, 6.0e-3);
@@ -501,6 +506,12 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     if bolted.contains(&catalog) && piece.role == Role::Body {
                         piece.role = Role::Bolted;
                     }
+                    // (`bolted_assembly`, off: catalog parts the measured car welds into one module
+                    // bolted to the body: a bumper beam with its crash boxes and radiator support)
+                    if module_parts.contains(&catalog) {
+                        piece.role = Role::Bolted;
+                        module.insert(piece.name.clone());
+                    }
                     // (what rides on the part in the measured object: sealer, trim, wiring)
                     piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64 + short;
                     piece.drawn = super::drawn::of(part, k);
@@ -526,7 +537,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     apart_from_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), 0.03, p["closure_whole"].as_bool().unwrap_or(false), p["closure_main"].as_bool().unwrap_or(false));
     let lips = close_open_members(&mut a, &open, p["lip_reach"].as_f64().unwrap_or(0.03));
     a.notes.push(format!("open members: {} lip points laid on the sheet beside them", lips));
-    weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4);
+    weld_touching(&mut a, p["reach"].as_f64().unwrap_or(0.015), 0.045, 4, &module);
     let dropped = super::partners::keep_measured(&mut a, parts, &cats);
     let declared = super::stations::declared(&mut a, parts); // (the parts' own `points`)
     a.notes.extend((dropped > 0).then(|| format!("skin held only where the measured object holds it: {dropped} fastenings dropped")).into_iter().chain((declared > 0).then(|| format!("{declared} hard points the parts declare"))));
@@ -542,7 +553,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let cp = &p["closure_places"];
     let mut places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
     if p["side_hinges"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_side"] = true.into(); } // (`side_hinges`, off: a hood or lid hinges at its sides)
-    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places)?;
+    hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places, &module)?;
     if let Some(lumps) = &lumps {
         super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)), p["cover_lamp_places"].as_bool().unwrap_or(false))?;
     }

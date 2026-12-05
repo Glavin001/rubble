@@ -5499,3 +5499,31 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   on each side. Next: how the reduction turns joins into bolt groups (why six joins give two
   groups), and the joins' count against the reference's per side (rule: the connection
   census), before any change.
+- What the bolt groups hold differs, not only how many. The reference's front bumper beam group
+  is 17 parts and 21 kg: the beam, the radiator support's frame (its uprights, tie bar and lower
+  member), the plastic brackets and what rides on them (the radiator, the lamps). They are welded
+  to each other and bolted to the body, so the reduction makes them one bolted group, and its
+  eight bolt sites are what opens in the offset. The twin's group is the beam alone (5 kg): its
+  radiator support is welded to the crash boxes and the rails (`weld_touching` welds every two
+  body pieces that touch), so the classifier files it, the crash boxes and the beam's end
+  brackets as body ("a welded group joined to the body: part of it").
+- `bolted_assembly` (a fit parameter, off; a list of catalog parts) makes the listed parts one
+  module: their pieces are bolted pieces, welded to each other where they touch and bolted to
+  the body, and they hold closures as body does (the hood's latch is on the radiator support).
+  Tried on the subcompact with the beam, the crash boxes and the radiator support.
+- Measured on the subcompact (both cars built and scored on one pinned build): the control
+  (today's build of last night's design) 0.514, with the module 0.392. The 64 km/h offset passes
+  (0.749 -> 0.401 against the nearest other car's 0.448): length crush 195 -> 402 mm (reference
+  410), fastenings opened 0 -> 2 (3), struck-side crush 319 -> 198 mm (117), seams p90 178 -> 49
+  mm (75). The 80 km/h offset 0.812 -> 0.446 (bar 0.347), the 80 km/h wall 0.252 -> 0.153, the
+  56 km/h wall 0.345 -> 0.438 (still passing), the poles unchanged (0.463 -> 0.473, 0.461 ->
+  0.444). The module's beam group weighs 24.6 kg (the reference's 21). The skin fit chose 12
+  body skin nodes for it against 4 for the control. Not adopted until the pictures are seen.
+- Last night's score of the same design (0.393, poles 0.257 and 0.286) does not reproduce:
+  the summary is the same (same hash, same counts), but today's reduction of it places the
+  body's nodes otherwise (CG error 28 mm against 19, 227 skin triangles against 198), and
+  repeats exactly. The kit's default path has not changed since; the reduction ran then from
+  a target directory another worktree's session also builds into, so that run's binary is not
+  known. Scores are now run from binaries copied right after their build
+  (`out/kit/bin_pinned`, `CARGO_TARGET_DIR` pointed there for the run), and an A/B is judged
+  only against a control rebuilt on the same binary.
