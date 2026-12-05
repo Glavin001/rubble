@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Make a kit design from a reference car by a recipe: every step that fits a twin, in one run.
+
+    python3 -I tools/vehicle-kit/twin_recipe.py RECIPE.json REF_SUMMARY OUT_DIR \
+        [--ref-coarse COARSE.json] [--groups GROUPS.json] [--freeze DESIGN.json] [--check DIR]
+
+A twin's design (`engine-vehiclegen/data/kit_<name>.json`: its parameters with its fit and lumps
+inline) is made from its reference by tools alone; the recipe records which tools ran with which
+switches, so a design can be made again, and the next reference fitted the same way:
+
+1. the reference reduced once (`fe_convert --coarse-only --groups`): its node layout
+   (`coarse.json`) and its reduction groups (skipped when --ref-coarse and --groups are given);
+2. the base fit (`fit.py`, all parts) and each part fit (`fit.py --part ...`), in parallel, each
+   with its own switches (`env`) and arguments (`args`);
+3. the part fits merged into the base in order: a part fit replaces every base part of the
+   catalog parts it holds (`fit0.json`);
+4. the lumps (`fit_lumps.py REF OUT GROUPS`, with the recipe's `lumps.env`);
+5. the reference's body nodes declared on the fitted parts (`gen_summary kit_fit` of the fit so
+   far, then `fit_points.py` against the reference's coarse car): `fit.json`;
+6. the design: the recipe's `params` with the fit and lumps inline (`design.json`, compact).
+   `--freeze PATH` writes it there too (the committed design file).
+
+RECIPE.json:
+
+    {"base": {"env": {"FIT_MIRROR": "1"}, "args": []},
+     "parts": [{"env": {"STRUT_TOP": "1"}, "args": ["--part", "rear_wheel_house"]}, ...],
+     "lumps": {"env": {"LUMP_SPLIT": "alone"}},
+     "points": {"env": {"KIT_BODY_HOST": "1"}, "args": []},
+     "params": {"cover_places": true, ...}}
+
+The recipe holds switches and part names only (no reference data), so it can be committed
+(`tools/vehicle-kit/recipes/`); the reference, its reduction and every output stay local.
+`--check DIR` compares `fit0.json`, `fit.json` and the lumps with those of an earlier build in
+DIR (named the same) and prints SAME or DIFF for each. Each step's output is kept in OUT_DIR
+and reused when its inputs (command, switches, input files) have not changed. Needs `fe_convert`
+and `gen_summary` built (`CARGO_TARGET_DIR`, as `car.sh`). Standard library only.
+"""
+import concurrent.futures as cf
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ENGINE = os.path.dirname(os.path.dirname(HERE))
+EXAMPLES = os.path.join(os.environ.get("CARGO_TARGET_DIR") or os.path.join(ENGINE, "target"), "release", "examples")
+LIMIT_S = 600  # each step's time limit
+
+
+def run(name, cmd, env, out, inputs, log_dir):
+    """Run one step unless its output exists for the same command, switches and inputs."""
+    key = hashlib.sha256(json.dumps([cmd, sorted(env.items())]).encode())
+    for p in inputs:
+        key.update(open(p, "rb").read())
+    stamp = os.path.join(log_dir, name + ".key")
+    if os.path.exists(out) and os.path.exists(stamp) and open(stamp).read() == key.hexdigest():
+        return f"{name}: kept"
+    log = os.path.join(log_dir, name + ".log")
+    with open(log, "w") as f:
+        r = subprocess.run(cmd, env={**os.environ, **env}, stdout=f, stderr=subprocess.STDOUT,
+                           stdin=subprocess.DEVNULL, cwd=ENGINE, timeout=LIMIT_S)
+    if r.returncode != 0 or not os.path.exists(out):
+        sys.exit(f"{name} failed (exit {r.returncode}): see {log}")
+    open(stamp, "w").write(key.hexdigest())
+    return f"{name}: made"
+
+
+def reference(ref, out, a):
+    """The reference's coarse car and reduction groups, given or made once."""
+    if a.get("--ref-coarse") and a.get("--groups"):
+        return a["--ref-coarse"], a["--groups"]
+    car, groups = os.path.join(out, "ref_car"), os.path.join(out, "ref_groups.json")
+    env = {"FE_SKIN_FIT": "1", "FE_BODY_SKIN_EXTRA": "0"}
+    cmd = [os.path.join(EXAMPLES, "fe_convert"), ref, "--out", car, "--coarse-only", "--groups", groups]
+    print(run("ref", cmd, env, groups, [os.path.join(ref, "model.json")], out))
+    return os.path.join(car, "coarse.json"), groups
+
+
+def fits(recipe, ref, out):
+    """The base fit and the part fits, in parallel."""
+    fit = os.path.join(HERE, "fit.py")
+    steps = [("base", recipe.get("base", {}))] + [(f"part{i}", s) for i, s in enumerate(recipe.get("parts", []))]
+    jobs = {}
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        for name, s in steps:
+            dst = os.path.join(out, name + ".json")
+            cmd = [sys.executable, "-I", fit, ref, dst] + list(s.get("args", []))
+            jobs[name] = pool.submit(run, name, cmd, dict(s.get("env", {})), dst, [os.path.join(ref, "model.json"), fit], out)
+        for name, _ in steps:
+            print(jobs[name].result())
+    return [os.path.join(out, n + ".json") for n, _ in steps]
+
+
+def merge(paths, dst):
+    """Each part fit replaces every base part of the catalog parts it holds, in order."""
+    f = json.load(open(paths[0]))
+    for p in paths[1:]:
+        q = json.load(open(p))["parts"]
+        cats = {v["catalog"] for v in q.values()}
+        f["parts"] = {k: v for k, v in f["parts"].items() if v.get("catalog") not in cats}
+        f["parts"].update(q)
+    json.dump(f, open(dst, "w"))
+
+
+def lumps(recipe, ref, groups, out):
+    dst = os.path.join(out, "lumps.json")
+    tool = os.path.join(HERE, "fit_lumps.py")
+    cmd = [sys.executable, "-I", tool, ref, dst, groups]
+    print(run("lumps", cmd, dict(recipe.get("lumps", {}).get("env", {})), dst, [os.path.join(ref, "model.json"), groups, tool], out))
+    return dst
+
+
+def points(recipe, fit0, lumps_path, coarse, out):
+    """The reference's body nodes declared on the fitted parts, through a kit build of the fit."""
+    params = dict(recipe.get("params", {}), fit=os.path.abspath(fit0), lumps=os.path.abspath(lumps_path))
+    p0 = os.path.join(out, "points_params.json")
+    json.dump(params, open(p0, "w"))
+    s = recipe.get("points", {})
+    summary = os.path.join(out, "points_summary")
+    cmd = [os.path.join(EXAMPLES, "gen_summary"), "kit_fit", "--params", os.path.abspath(p0), "--out", os.path.abspath(summary)]
+    print(run("points_summary", cmd, dict(s.get("env", {})), os.path.join(summary, "model.json"), [p0, fit0, lumps_path], out))
+    dst = os.path.join(out, "fit.json")
+    tool = os.path.join(HERE, "fit_points.py")
+    cmd = [sys.executable, "-I", tool, summary, fit0, coarse, dst] + list(s.get("args", []))
+    print(run("points", cmd, {}, dst, [os.path.join(summary, "model.json"), fit0, coarse, tool], out))
+    return dst
+
+
+def check(out, other):
+    for n in ("fit0.json", "fit.json", "lumps.json"):
+        a, b = os.path.join(out, n), os.path.join(other, n)
+        same = os.path.exists(b) and json.load(open(a)) == json.load(open(b))
+        print(f"  {n:10} {'SAME' if same else 'DIFF'} against {b}")
+
+
+def main():
+    a = sys.argv[1:]
+    opts = {}
+    for k in ("--ref-coarse", "--groups", "--freeze", "--check"):
+        if k in a:
+            i = a.index(k)
+            opts[k] = a[i + 1]
+            del a[i:i + 2]
+    if len(a) != 3:
+        sys.exit(__doc__)
+    recipe, ref, out = json.load(open(a[0])), os.path.abspath(a[1]), os.path.abspath(a[2])
+    os.makedirs(out, exist_ok=True)
+    coarse, groups = reference(ref, out, opts)
+    fit0 = os.path.join(out, "fit0.json")
+    merge(fits(recipe, ref, out), fit0)
+    lp = lumps(recipe, ref, groups, out)
+    fit = points(recipe, fit0, lp, coarse, out)
+    design = dict(fit=json.load(open(fit)), lumps=json.load(open(lp)), **recipe.get("params", {}))
+    text = json.dumps(design, separators=(",", ":"))
+    open(os.path.join(out, "design.json"), "w").write(text)
+    if opts.get("--freeze"):
+        open(opts["--freeze"], "w").write(text)
+    print(f"design: {len(design['fit']['parts'])} fitted parts, {len(text) / 1e6:.1f} MB -> {out}/design.json"
+          + (f" and {opts['--freeze']}" if opts.get("--freeze") else ""))
+    if opts.get("--check"):
+        check(out, opts["--check"])
+
+
+if __name__ == "__main__":
+    main()

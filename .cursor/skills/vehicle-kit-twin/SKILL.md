@@ -110,6 +110,13 @@ reference is only the yardstick it was fitted and judged against.
 1. Freeze the adopted build's inputs into one file: its parameters with the fit and lumps
    inline, `engine/crates/engine-vehiclegen/data/kit_<name>.json` (compact JSON; no absolute
    paths: `fitted::from_fit` takes `"fit"` and `"lumps"` as a path or the value itself).
+   Make it with a recipe, never by hand: `tools/vehicle-kit/twin_recipe.py RECIPE REF OUT
+   --freeze data/kit_<name>.json` runs every fitting step (the reference's reduction and groups,
+   the base fit, each part fit with its switches, the merge, the lumps, the declared nodes) and
+   writes the design. The recipe (`tools/vehicle-kit/recipes/<name>.json`: switches and part
+   names, no reference data) is committed beside the design. `recipes/midsize.json` rebuilds
+   `kit_midsize.json` byte for byte from its reference in 31 s. Fit files do not record their
+   switches, so a step tried in a local script goes into the recipe the moment it is adopted.
 2. Register it in `kit/wholes.rs` (a `Whole` that `include_str!`s the file, as `midsize`) and
    add its name to `SHIPPED`.
 3. Prove the frozen design is the adopted car: `gen_summary kit_<name> --out S` against the

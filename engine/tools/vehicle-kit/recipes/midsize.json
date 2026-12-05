@@ -1,0 +1,123 @@
+{
+ "base": {
+  "env": {
+   "FIT_MIRROR": "1",
+   "FIT_APART": "door_rear_beam,front_rail,roof_rail"
+  },
+  "args": []
+ },
+ "parts": [
+  {
+   "env": {
+    "STRUT_TOP": "1"
+   },
+   "args": [
+    "--part",
+    "rear_wheel_house",
+    "--part",
+    "rear_strut"
+   ]
+  },
+  {
+   "env": {
+    "UPPER_SPELLINGS": "1"
+   },
+   "args": [
+    "--part",
+    "upper_rail",
+    "--part",
+    "radiator_support"
+   ]
+  },
+  {
+   "env": {
+    "STRUT_TOP": "1",
+    "UPPER_SPELLINGS": "1"
+   },
+   "args": [
+    "--part",
+    "hinge_pillar",
+    "--part",
+    "a_pillar",
+    "--part",
+    "front_rail",
+    "--wall",
+    "area"
+   ]
+  },
+  {
+   "env": {
+    "FIT_APART": "door_front_inner"
+   },
+   "args": [
+    "--part",
+    "door_front_inner"
+   ]
+  },
+  {
+   "env": {
+    "FIT_CELL": "0.025",
+    "FIT_BEST_FORM": "1",
+    "FIT_APART": "door_rear_inner"
+   },
+   "args": [
+    "--part",
+    "door_rear_inner"
+   ]
+  },
+  {
+   "env": {
+    "LAMPS": "1"
+   },
+   "args": [
+    "--part",
+    "headlamp",
+    "--part",
+    "tail_lamp"
+   ]
+  },
+  {
+   "env": {
+    "FIT_CROSS_BRACKETS": "1"
+   },
+   "args": [
+    "--part",
+    "floor_cross_member",
+    "--part",
+    "sill"
+   ]
+  }
+ ],
+ "lumps": {
+  "env": {
+   "LUMP_SPLIT": "alone",
+   "LUMP_ON_LUMP": "1",
+   "LUMP_FRAME": "1",
+   "CARRIED": "parts",
+   "LUMP_GROUP_JOINS": "steering"
+  }
+ },
+ "points": {
+  "env": {
+   "KIT_BODY_HOST": "1",
+   "KIT_WELD_FILES": "1",
+   "KIT_WELD_PAD": "0.005"
+  },
+  "args": []
+ },
+ "params": {
+  "cover_places": true,
+  "sill_corners": true,
+  "joint_skip": [
+   "radiator_support"
+  ],
+  "closure_places": [
+   "hood_c"
+  ],
+  "member_joints": false,
+  "wall_runs_most": 6,
+  "closure_whole": true,
+  "closure_main": true,
+  "cover_lamp_places": true
+ }
+}
