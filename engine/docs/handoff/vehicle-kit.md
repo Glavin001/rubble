@@ -5868,3 +5868,45 @@ not measured. Tables are local (`out/kit/tables/`).
     keeps a few streaks where it crushes the roof (the bows' fit stretching, measured before).
     What the sheets then show as real: in the 80 offset the doors' shut lines open and the
     cabin's side buckles behind the front wheel, where the reference's holds.
+- The 80 offset's cabin side, traced (`crash_outlines S01 --speed 80 --positions`, the control's
+  x8 and x12d layouts and the reference; `group_travel.py`, `crash_trace.py`): the struck hub
+  goes back faster than the reference's (306 mm at 45 ms against 184), and the hinge pillar's
+  foot goes 87-195 mm back where the reference's moves 15. Across the A-pillar plane (0.6 m
+  behind the axle) the twin's upper body band (0.9-1.5 m) shortens 36-48 mm (reference 3-7), on
+  weaker beams (92 against 142 kN), while its rail tip crushes less (826-1003 mm against 1067).
+  Ahead of the axle (0.3 m) the twin's apron and upper rail at 0.6-0.9 m carry twice the
+  reference's (131 against 67 kN) and crush 25-58 mm against 85-97. One beam stands out: from
+  the apron's outer edge (0.35 m ahead of the axle) to the hinge pillar at 0.85 m, 20.1 kN; the
+  reference's like beam lands on the cowl side at 0.98 m with 8.6.
+  - Its share is close to the reference's (`FE_CHORD_DEBUG=3`: 25.6 against 21.6 kN); the cap
+    by the weakest cut over its span is looser (0.66 against 0.50) and so is the braces' (0.96
+    against 0.85). The steel crossing the weakest cuts is near equal by area (971-999 mm2
+    against 838-985); the twin's upper rail is one 1.2 mm piece over its whole length, where
+    the reference's is a chain: 0.85-1.02 mm at the front, 1.45 mm behind the tower and 1.75 mm
+    where it meets the A-pillar. A uniform gauge is too strong in the crush zone and too weak
+    at the joint that holds the cabin: what the crash shows.
+  - Not a missing part: the reference's front strut tube and spring plates (counted by a plane
+    cut of every sheet) have no reduced node within 12 cm, so its reduction makes them no body.
+  - Pitfall: a recipe's part step takes the recipe's `env` and its own, not `base.env`, so
+    `FIT_APART` on `base` does not reach a part fitted in its own step. Put it on that step.
+  - The same pitfall hides in the mid-size recipe itself: `front_rail` is fitted again in its own
+    step, so the base's `FIT_APART=front_rail` never reached it and the control's front rail is
+    one piece (the roof rails and rear door beams, fitted in the base step, are apart). Put on
+    that step it gives seven pieces a side, and six fail the shape bar as members (an open
+    channel swept as a closed cell, 25-65 mm at the 95th percentile): a rail's gauge changing
+    along it wants one member with a gauge by station, not its sheets apart. Not scored.
+  - Fitted apart (`FIT_APART=upper_rail` on its own step, seven pieces a side, every one inside
+    the shape bar; `mid_ur`): worse, distance 0.107 against 0.086, the offsets 0.207 and 0.202
+    against 0.143 and 0.129, 45 rows nearest against 47. The hinge foot goes further back (143
+    mm at 100 ms against 87), the upper band at the A-pillar shortens as before (52 mm). Not
+    adopted: the upper rail's gauge is not what moves the cabin.
+  - Shares at the axle plane (`FE_SHARE_DEBUG=-0.05,0.05`): the apron chord takes about the
+    same from both cars (the twin's from its upper rail's strips, about 2 kN each; the
+    reference's from one closed cell of 17 kN). What differs is where the chord ends: on the
+    twin the apron's edge node is joined to the hinge pillar's node at 0.85 m, 0.5 m behind the
+    axle (the reference has a node within 1 cm of it and joins nothing from the apron to it);
+    on the reference the apron goes to the cowl side's top at 0.98 m, 0.31 m behind the axle.
+    So the twin's front pushes the hinge pillar at mid height, where the wheel's push bends it.
+    Two tries on this finding; next is the reduction's choice of that chord's rear node (why
+    the twin's upper rail end lands on the pillar and the reference's on the cowl side, from
+    the two cars' sheets where the rail meets the pillar), not another fit switch.
