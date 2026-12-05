@@ -5744,3 +5744,20 @@ not measured. Tables are local (`out/kit/tables/`).
   what the wall meets"). Next, still: each beam's axial force across a plane behind the bumper
   at 20-40 ms in both cars, to name which members carry the wall's load in the reference and
   buckle or swing in the twin.
+- The mid-size twin's frontal load path, named (80 km/h wall, one mesh, `CRASH_AFTER_S` with
+  `CRASH_BEAM_WORK`). By 30 ms its front's body beams took 29 kJ against 48; from 30 to 60 ms
+  its front adds 5 kJ (reference 13) while its cabin floor takes 18 (reference 6), in beams
+  along the car at |x| 0.4-0.5 m from 0.8 to 2.3 m behind the axle. The front rail's chords on
+  the same lines in both cars (0.54 m, 0.76 -> 0.22 m ahead of the axle) yield at 3.6 kN against
+  11.3 (5.2 against 11.2; the tower diagonal 4.0 against 10.6). The reduction's own strength
+  stations (`reduce_report.json` `strength.stations`, the real steel's crush strength, which the
+  beams reproduce in both cars) give the profile, twin against reference: rail tip 0.61 m ahead
+  111 against 189 kN (59 %); 0.33 m ahead to 0.24 m behind 112-125 %; the dash 0.52 m behind
+  2,067 against 1,477 (140 %); the cabin floor 1.07-1.36 m behind 81-90 %. So the rail tip
+  crushes early at low force, the stronger middle and dash pass the load on, and the weaker
+  cabin floor yields: the header rise, the doors and the front's low share of the work follow.
+  The cause is the fitted steel, not the reduction. (Ruled out on the way: the toe pan, the
+  bumper beam's ties, which work more in the twin, and the strain-rate factor, reported 1.4
+  for the reference but applied to neither, `crash_rate` off.) Next: which fitted parts make the
+  rail tip's and the cabin floor's crush strength (the reference has a tunnel reinforcement in
+  the cabin floor at 1.2 m that the twin's list lacks), through the fit tools, not by hand.
