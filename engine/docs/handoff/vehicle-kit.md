@@ -5842,3 +5842,18 @@ not measured. Tables are local (`out/kit/tables/`).
     the 32 pole much worse (its distance 0.317 against 0.056, the struck door row +2.04 of its
     scale); distance 0.122 against 0.086, 46 rows nearest against 47. Not adopted: the sill's
     strength at the B-pillar holds the pole, and the frontals' door rows do not answer to it.
+- Wall runs judged by their whole member (`KIT_RUN_SHAPE=1`, measured again on the current
+  control, `mid_rs`): the stations' real cut comes toward the reference's (dash 2,626 kN against
+  3,145, reference 1,781; 1.65 m 2,100 against 2,840, reference 1,780) but the cabin floor's
+  falls below it (1.36 m 1,820 against 2,093, reference 2,088), and the beams' strength there
+  hardly moves (`real_n` 1,507 against 1,545; reference 1,985). Distance 0.104 against 0.086, 44
+  rows nearest against 47. Not adopted.
+- The twin beside its reference in pictures (`drawn_sheets.sh`, control build, six crashes):
+  the 56 wall's front crush and hood fold and the 80 pole's wrap match; in every crash the
+  twin's drawn roof tears across in several cuts with slivers standing 10-30 cm above it, which
+  the reference's never does; in the offsets and the 80 wall the header rises into a peak and
+  the doors' shut lines open at both pillars; at rest the drawn body is ragged (bumper cover
+  and lamp edges torn, wide shut lines, wheels drawn as plain discs). No roof beam breaks in
+  either car (beam dumps of the 56 wall and the 64 and 80 offsets), so the roof's tears and
+  slivers are the drawing's, not the structure's: a drawing fault, to be fixed in the binding
+  and proven byte for byte on the physics.
