@@ -808,7 +808,7 @@ impl<'a> Sorter<'a> {
                 Decision { id: fp.id, name: fp.name.clone(), class: self.class[p].unwrap_or(Class::Trim), host, kg: kg_of(fp), reason: self.reason[p].clone() }
             })
             .collect();
-        Classification { lump_bolts: self.lump_bolts, riding: self.riding, groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
+        Classification { lump_bolts: self.lump_bolts, riding: self.riding, tyre_stops: false, groups: self.groups, wheels, host: self.host, decisions, zf: self.zf, zr: self.zr, width: self.w, height: self.h, body_on_frame, deck_notes }
     }
 
     /// A body on a ladder frame (rulebook §12.t), from the data: a frame group, the cab bolted

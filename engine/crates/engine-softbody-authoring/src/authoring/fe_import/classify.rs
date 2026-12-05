@@ -169,6 +169,8 @@ pub struct Classification {
     pub lump_bolts: bool,
     /// Light lumps riding as mass on their carrier (rulebook P17, `classify_parts::LIGHT_LUMP_KG`).
     pub riding: Vec<Riding>,
+    /// The hints' `tyre_stops`.
+    pub tyre_stops: bool,
 }
 
 /// A light lump that rides as mass (rulebook P17): its FE parts (now its carrier's trim), the
@@ -230,6 +232,10 @@ pub struct Hints {
     /// the upper rail's chords ahead of the axle (about 100 kN that the reference's never gets).
     #[serde(default)]
     pub body_joined: bool,
+    /// The tyre as a solid (`wheels::tyre_stops`; off by default, as `FE_TYRE_STOPS=1`): a car
+    /// built with it carries it here, so its conversion does not depend on the environment.
+    #[serde(default)]
+    pub tyre_stops: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -332,6 +338,7 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     if let Some(g) = out.groups.iter_mut().find(|g| g.kind == Kind::Body).filter(|_| hints.body_joined) {
         g.joined.extend(hinted);
     }
+    out.tyre_stops = hints.tyre_stops;
     Ok(out)
 }
 

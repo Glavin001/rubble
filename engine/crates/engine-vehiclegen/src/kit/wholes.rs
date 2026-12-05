@@ -74,6 +74,10 @@ fn midsize(params: &str) -> Result<Assembly, String> {
     super::fitted::from_fit(&p.to_string())
 }
 
+/// The kit designs shipped as vehicles (built by the rigger and listed on the pages beside the
+/// generated designs), in the order they are listed.
+pub const SHIPPED: &[&str] = &["kit_midsize"];
+
 pub fn whole(name: &str) -> Option<&'static Whole> {
     WHOLES.iter().find(|w| w.name == name)
 }

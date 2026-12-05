@@ -332,7 +332,7 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             steered: wd.front,
         });
     }
-    if std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
+    if cls.tyre_stops || std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
         tyre_stops(cls, d);
     }
     why
