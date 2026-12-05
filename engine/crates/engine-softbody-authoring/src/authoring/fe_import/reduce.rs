@@ -430,7 +430,6 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]); // each group's seeds, and what each stands for (the node-use table, [`node_use`])
     super::seed_takes::declared_seeds(s, &cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
-    super::skin_snap::set_held(s); // (`FE_DECLARED_STAY=1` only)
     for st in &sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));

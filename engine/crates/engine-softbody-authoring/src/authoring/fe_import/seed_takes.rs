@@ -117,6 +117,8 @@ pub fn declared_only(s: &Summary, cls: &Classification, g: usize, c: &Cands, see
 /// sites first left 24 of the mid-size twin's 63 declared nodes to a hinge or mount at the
 /// kit's own place (reference nodes a median 13 mm from the twin's; first, 8 mm).
 pub fn declared_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) {
+    // (and the snap's held places, `FE_DECLARED_STAY=1`)
+    super::skin_snap::set_held(s);
     if !std::env::var("FE_DECLARED_FIRST").is_ok_and(|v| v == "1") {
         return;
     }
