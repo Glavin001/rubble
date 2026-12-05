@@ -6087,3 +6087,14 @@ not measured. Tables are local (`out/kit/tables/`).
     taken up: the hub's upward links at a yield measured from a strut mount's tower (a
     fastening rule from data, judged on both twins with the references reduced the same
     way), not copied from the reference's 17 kJ.
+  - The bound, measured: `FE_HUB_UP_YIELD=N` (new, `fe_import/wheels.rs`, off; without it every
+    link keeps 155 kN) sets the strut links' yield. The second twin's first mesh was reduced
+    three ways with the build's flags (`FE_SKIN_FIT=1 FE_TYRE_STOPS=1 FE_JOINED_CELLS=1
+    FE_DECLARED_FIRST=1 FE_DECLARED_HOLD=1`, its kit hints): the control, 60 kN and 30 kN.
+    The control reproduces the stored mesh byte for byte. At the 80 km/h offset the struck
+    wheel's and hinge pillar's travel are the same to the millimetre in all three (256 / 167 mm
+    at 80 ms). So the strut links are not what lets the twin's wheel go on back: they carry
+    too little of that push to yield even at 30 kN. Their yield is no lever, and the reference's
+    17 kJ at its strut top comes with its own layout of strut beams. What the twin's wheel
+    pushes on after 30 ms (its tyre stops onto the hinge pillar and sill, or the lower links)
+    is the next thing to measure.

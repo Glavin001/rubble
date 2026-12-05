@@ -330,21 +330,25 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             // link is shared between the two at half strength each (the same total), so a few
             // centimetres of node placement do not move the whole strut load to another node
             let tie = tie_partner(d, h, &inboard, &picks, reach, first);
-            let link = |e: usize, share: f64| DBeam {
+            // FE_HUB_UP_YIELD=N (off; a measurement, a bound): the strut's links (the first link
+            // of every hub node but the knuckle's bottom) yield at N newtons, not 155 kN, so a
+            // strut top that crushes its tower can be measured against one that holds
+            let up_yield = if tag == "lo" { None } else { std::env::var("FE_HUB_UP_YIELD").ok().and_then(|v| v.parse::<f64>().ok()) };
+            let link = |e: usize, share: f64, up: bool| DBeam {
                 a: h,
                 b: e,
                 group: g,
                 kind: super::coarse::BeamKind::Normal,
                 role: BeamRole::Mount,
-                yield_n: Some(155e3 * share),
+                yield_n: Some(up_yield.filter(|_| up).unwrap_or(155e3) * share),
                 break_n: Some(300e3 * share),
                 k: None,
                 break_group: Some(format!("{}_{tag}", gr.name)),
             };
             // (the first pick is halved only when its partner's beam was made)
-            let shared = tie.is_some_and(|e| d.beam(link(e, 0.5)));
+            let shared = tie.is_some_and(|e| d.beam(link(e, 0.5, true)));
             for (k, &t) in picks.iter().enumerate() {
-                d.beam(link(t, if k == 0 && shared { 0.5 } else { 1.0 }));
+                d.beam(link(t, if k == 0 && shared { 0.5 } else { 1.0 }, k == 0));
             }
         }
         let wd = &cls.wheels[w];
