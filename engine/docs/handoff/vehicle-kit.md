@@ -5810,3 +5810,20 @@ not measured. Tables are local (`out/kit/tables/`).
     the fitted shape left alone: each door and floor beam's span, its share at the cut and the
     weakest section the span crosses (`strength_wire.rs`, the `along` factor), twin against
     reference, to name the station that caps the twin's beams.
+  - Where a door's reading is lost on the way to its beams (`FE_CHORD_DEBUG=3`, off, measuring
+    only: each chord along the car with its median share over its span, the weakest cut over
+    the span and the braces' keep). Left front door at 1.36 m: the shares of the door chords
+    crossing the cut add up to 289 kN of the 598 read (the reference 348 of 652), and after the
+    weakest-cut cap and the cosine 192 (248). The median over a span loses most where several
+    short chords overlap one member: the twin's intrusion beam has six nodes along it and each
+    chord takes the bar's steel at some cuts only; the reference has one chord over its bar.
+  - The reference's door nodes declared on the twin's doors (`fit_points.py --closures`, 30
+    more nodes; `mid_cn` against `mid_ctl`): the door's beams carry 267 and 294 kN at the two
+    stations (control 251 and 230, reference 312 and 315), and the crashes go further from the
+    reference: distance 0.150 against 0.086, 41 rows nearest against 47, the door-opening rows
+    the worst (80 offset +0.86, 80 wall +0.58-0.68, 64 offset +0.49 of their scale). Second try
+    on this finding, both rejected, as `--closures` was three times on the subcompact. Stepping
+    back: a door nearer its reference's strength opens more, not less, in the frontals, so the
+    door-opening row is not set by the door's own beams; as on the subcompact, what closes the
+    opening is the body round it (hinge pillar, A-pillar, sill and floor, whose beams also keep
+    less of their steel: the floor 683 kN against 875 at 1.36 m with equal steel).
