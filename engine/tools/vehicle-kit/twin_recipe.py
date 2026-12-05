@@ -30,7 +30,10 @@ RECIPE.json:
      "params": {"cover_places": true, ...}}
 
 `env` (optional) is given to every step (the classifier's switches, `part_classify.py`, are
-read by the fit, the lumps and the points alike); a step's own `env` adds to it. The recipe holds switches and part names only (no reference data), so it can be committed
+read by the fit, the lumps and the points alike); a step's own `env` adds to it. `fit_env`
+(optional) is given to the base and every part fit only: switches that change the fit's
+drawing and not its physics (`FIT_DRAW_CELL=0.008`, each outer panel's 8 mm drawn grid), so
+the reference's step is not made again. The recipe holds switches and part names only (no reference data), so it can be committed
 (`tools/vehicle-kit/recipes/`); the reference, its reduction and every output stay local.
 `--check DIR` compares `fit0.json`, `fit.json` and the lumps with those of an earlier build in
 DIR (named the same) and prints SAME or DIFF for each. Each step's output is kept in OUT_DIR
@@ -99,7 +102,8 @@ def fits(recipe, ref, out):
         for name, s in steps:
             dst = os.path.join(out, name + ".json")
             cmd = [sys.executable, "-I", fit, ref, dst] + list(s.get("args", []))
-            jobs[name] = pool.submit(run, name, cmd, env_of(recipe, s), dst, [os.path.join(ref, "model.json"), fit], out)
+            env = {**env_of(recipe, s), **recipe.get("fit_env", {})}
+            jobs[name] = pool.submit(run, name, cmd, env, dst, [os.path.join(ref, "model.json"), fit], out)
         for name, _ in steps:
             print(jobs[name].result())
     return [os.path.join(out, n + ".json") for n, _ in steps]

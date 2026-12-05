@@ -3,6 +3,9 @@
   "HOOD_STOPS": "1",
   "FRAME_SPELLINGS": "1"
  },
+ "fit_env": {
+  "FIT_DRAW_CELL": "0.008"
+ },
  "base": {
   "env": {
    "FIT_MIRROR": "1",

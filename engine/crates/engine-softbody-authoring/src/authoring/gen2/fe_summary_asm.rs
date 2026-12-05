@@ -62,6 +62,26 @@ pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Ve
     Ok(notes)
 }
 
+/// The middle of the assembly's box: a painted panel's outside faces away from it.
+fn middle(a: &engine_vehiclegen::kit::asm::Assembly) -> glam::DVec3 {
+    let (mut lo, mut hi) = (glam::DVec3::splat(f64::MAX), glam::DVec3::splat(f64::MIN));
+    for v in a.pieces.iter().flat_map(|p| p.mesh.0.iter()) {
+        lo = lo.min(*v);
+        hi = hi.max(*v);
+    }
+    0.5 * (lo + hi)
+}
+
+/// A panel's triangles wound to face away from `mid`, the whole panel at once (its grid is
+/// wound one way): flipped when its area-weighted normals point in more than out.
+fn facing_out(m: &(Vec<glam::DVec3>, Vec<[u32; 3]>), mid: glam::DVec3) -> Vec<[u32; 3]> {
+    let out: f64 = m.1.iter().map(|t| {
+        let (a, b, c) = (m.0[t[0] as usize], m.0[t[1] as usize], m.0[t[2] as usize]);
+        (b - a).cross(c - a).dot((a + b + c) / 3.0 - mid)
+    }).sum();
+    if out < 0.0 { m.1.iter().map(|t| [t[0], t[2], t[1]]).collect() } else { m.1.clone() }
+}
+
 /// The assembly's own drawing (every piece, the running gear's too) as `visual/<name>.glb`,
 /// and `visual/looks.json`: how each is drawn (outer surface painted, panes glass, the
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
@@ -73,8 +93,17 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     // trim and is not drawn; drawn, it showed as grey cubes in the windows and the grille. A
     // cover's carried part, `kit::lumps` `{cover}_part_{k}`, is the same: a box over a foam
     // absorber's or a bracket's extent, behind the cover; drawn, it stood out of the bumpers as
-    // white blocks)
-    for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_")) {
+    // white blocks. KIT_HIDE_BLOCKS=1, off by default: a lump's block is the same, a uniform box
+    // with its group's mass spread, not its shape; a steering group's, rack to wheel, stood
+    // through the hood as a grey slab. Its mount brackets are steel and stay drawn)
+    let hide_blocks = std::env::var("KIT_HIDE_BLOCKS").as_deref() == Ok("1");
+    let block = |n: &str| hide_blocks && n.starts_with("lump_") && !n.contains("_mount");
+    // (a painted panel faces out of the car: a fitted grid's triangles may be wound either way,
+    // and a page draws one side of a sheet; wound in, the paint was culled and the bare sheets
+    // behind it showed dark. KIT_PAINT_OUTWARD=0 draws them as wound)
+    let outward = std::env::var("KIT_PAINT_OUTWARD").as_deref() != Ok("0");
+    let mid = middle(a);
+    for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_") && !block(&p.name)) {
         // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
         let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
         if drawn.1.is_empty() {
@@ -91,7 +120,11 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         } else {
             (Mat::MetalBare, "trim")
         };
-        m.push_tris(&drawn.1, mat);
+        if look == "paint" && outward {
+            m.push_tris(&facing_out(drawn, mid), mat);
+        } else {
+            m.push_tris(&drawn.1, mat);
+        }
         looks.insert(p.name.clone(), json!(look));
         parts.push((p.name.clone(), m));
     }

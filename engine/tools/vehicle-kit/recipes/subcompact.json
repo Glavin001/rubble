@@ -5,6 +5,9 @@
   "COVER_SPELLINGS": "1",
   "MECH_PREFIX": "1"
  },
+ "fit_env": {
+  "FIT_DRAW_CELL": "0.008"
+ },
  "base": {
   "env": {
    "FIT_MIRROR": "1",
