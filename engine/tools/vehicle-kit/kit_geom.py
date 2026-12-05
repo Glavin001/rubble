@@ -81,6 +81,27 @@ MIRROR_M = 0.02  # how far a sheet's box may lie from its mirror's, each face
 MIRROR_MASS = 0.25  # and how far apart their masses (share of the larger)
 
 
+# MIRROR_OUTBOARD=1 (off by default): a mirror pair classed one panel's outer on one side and its
+# inner on the other (a reference that names one side's two door sheets crossed) takes the outer
+# when its sheet lies farther outboard than its side's other sheet of the two, else the inner.
+# By nearness alone both crossed pairs took the inner, and the twin had no rear door skin.
+MIRROR_OUTBOARD = os.environ.get("MIRROR_OUTBOARD") == "1"
+
+
+def outer_inner(c1, c2):
+    """(outer, inner) when the two catalog parts are one panel's outer and inner sheets"""
+    for o, i in ((c1, c2), (c2, c1)):
+        if o.endswith("_outer") and i == o[: -len("_outer")] + "_inner":
+            return o, i
+    return None
+
+
+def outboard(g, sheets, pair):
+    """does g lie farther from the centre line than every other sheet of its side in the pair's parts"""
+    rivals = [abs(h[0]["centroid_m"][0]) for h in sheets if h is not g and h[2] == g[2] and h[1] in pair]
+    return not rivals or abs(g[0]["centroid_m"][0]) > max(rivals)
+
+
 def mirror_classes(got):
     """FIT_MIRROR=1 (off by default): a side sheet and its mirror sheet take one catalog part.
 
@@ -102,6 +123,8 @@ def mirror_classes(got):
             if abs(a[0]["mass_kg"] - b[0]["mass_kg"]) > MIRROR_MASS * max(a[0]["mass_kg"], b[0]["mass_kg"]):
                 continue
             cat = min((a[1], b[1]), key=lambda c: near(a, c) + near(b, c))
+            if MIRROR_OUTBOARD and (pair := outer_inner(a[1], b[1])):
+                cat = pair[0] if outboard(a, sheets, pair) else pair[1]
             print(f"mirror: {a[0]['name']} ({a[1]}) and {b[0]['name']} ({b[1]}) -> {cat}", file=sys.stderr)
             a[1] = b[1] = cat
             break

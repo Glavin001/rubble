@@ -5313,3 +5313,41 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   A chord's strength is the cut's steel (`strength.rs`: a closed cell by Abramowicz-Jones, an
   open channel or panel by Winter): next, whether the twin's fitted sheets close into the
   reference's cells there (`steel_cut.py`, `crash_trace.py`).
+
+### The subcompact's right door: flow stress, the exhaust, the A-pillar cell, the front (2026-12-04)
+
+- Floor rail behind the toe pan: the reference's rail box reads 260-292 kN at the cut, the
+  twin's 107. The reference's rail is two stacked sheets (2.0 and 2.3 mm) whose own curves flow
+  at 510-523 MPa; the twin spread the part's mass over its fitted outline (1.38 mm behind 0.73 m)
+  and took the nearest named grade by yield (flow 395 MPa). `FIT_FLOW=1` (off; `fit.py`,
+  `fitted::material_flow`) records each part's mass-weighted flow stress and builds it with
+  that when no named grade is within 5 %: distance 0.492 -> 0.524, the door unchanged; on the
+  crossover 0.214 -> 0.225 (its 32 km/h pole better, 0.232 -> 0.188, the 80 km/h pole now
+  failing). Not adopted on either.
+- Left against right: the twin is lopsided in the full wall (right door 335 mm against the
+  reference's 117, left 210 where the reference's are near equal), yet its steel matches the
+  reference part by part on each side, but for the exhaust (10.6 kg the reference's reduction
+  makes body). `EXHAUST_BODY=1` with the exhaust fitted: 0.509, the door unchanged. Not adopted.
+- The named cause: 0.35 m behind the axle the twin's right A-pillar reinforcement reads as one
+  closed cell of 480 kN, shared 77 kN each into six chords from the hinge pillar into the apron;
+  the reference's pillar reads as strips (about 300 kN). That side totals 649 kN at the cut
+  against 254. The pillar's sheets are open in the reference; the kit swept them closed.
+  `FIT_OPEN_AT=1` (the fits open a member's run at its gaps) failed the build twice, fixed in
+  the kit: a run opened round all but one point keeps its outline swept open (`member`), and
+  seat-frame pieces welded only to each other get their bracket welds as one group
+  (`seat_groups`). Subcompact: distance 0.492 -> 0.431, 44 -> 46 of 60 rows in range, the 32 km/h
+  pole 0.467 -> 0.215, the full wall's door gap 2.35 -> 1.83; the 64 km/h offset worse (0.600 ->
+  0.685, side crush 388 against 117 mm). Still failing every crash but the 80 km/h wall.
+- Ahead of the axle (the offset crashes crush about half the reference's: 176-207 against 410
+  mm at 64 km/h): in the rail band (0.45-0.8 m high) the twin carries 1.6-2.4 times the
+  reference's (556 against 318 kN 0.1 m ahead), high and outboard through the strut tower,
+  apron and fender skin chords (15-28 kN each), where the reference's runs low and inboard
+  through its rails (20-36 kN); the twin's engine-mount bracket boxes are 720 mm² against the
+  reference's 213. Five tries; stepped back, recorded as the front's finding.
+- Drawing: the reference names its right rear door's sheets crossed (its right "inner" is the
+  left outer's mirror), and `FIT_MIRROR` classed both crossed pairs by nearness as the inner:
+  every subcompact twin so far had no rear door outer (no skin drawn, no `door_rear_outer` for
+  the door lines). `MIRROR_OUTBOARD=1` (off; `kit_geom.py`) gives a crossed outer/inner pair the
+  outer when its sheet lies farther outboard than its side's other sheets of the two. On the
+  midsize and crossover references nothing changes; on the 2001 car a door handle sheet moves
+  to the front door outer.
