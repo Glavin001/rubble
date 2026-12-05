@@ -5386,3 +5386,17 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   front subframe to a rigid lump (its support frame, 13 nodes), the subcompact's to a part of its
   own (`subframe_F`, 13 nodes, 120 beams). A twin follows its reference's reduction: a block where
   the reference's is a lump, a bolted part where it is a part.
+- Bumper-cover parts follow the cover (`cover_parts_follow`, a lumps setting; adopted in the
+  crossover's recipe). A cover piece split into parts got a box over its bounds; on a curved
+  cover the box's front corners stand up to 85 mm ahead of the cover, so the collision skin sat
+  ahead of the paint and in the side pole the corner swung forward as the car bent round the pole
+  (it set the car's length, which grew 44 mm). Each part is now a row of 40 mm slabs, each trimmed
+  to the cover's own depth there. Crossover: distance 0.167 -> 0.137, 50 of 60 rows in range (49),
+  ISO mean 0.76 (0.74), no energy created; the pictures match the previous build in every view,
+  one roof-rail trim strip no longer flicks in the full wall.
+- The 32 km/h pole still fails (0.158 against 0.131) on one row: length crush 2 mm against 48.
+  The twin's foremost and rearmost points are bumper-cover corners whose distance grows while the
+  body between them shortens 34 mm (4356 -> 4322 mm): the covers' corners swing out as the car
+  bends round the pole (front 278 mm across against 183) and it twists more (front up 93 mm
+  against 16 or less). The reference's ends are its covers' centres. The cause to trace next is
+  the bend and twist, not the covers.

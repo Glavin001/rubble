@@ -220,6 +220,38 @@ pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64, lamps: bool) -> 
     Ok(())
 }
 
+/// Slab width across the car (m) of a cover part that follows its cover.
+const FOLLOW_SLAB: f64 = 0.04;
+
+/// A cover part's box as slabs across the car (x), each slab's face toward the cover stopped
+/// at the cover's outermost point over the slab (lumps key `cover_parts_follow`, off). A box
+/// is the bounds of a curved part (a foam absorber along a front cover's curve), and its
+/// corners stood up to 85 mm ahead of the cover's surface: the reduction put the cover's
+/// nodes and skin there, ahead of the paint, and the squared corner swung forward when the car
+/// bent round a side pole (the car's length grew where its reference's shrank).
+fn follow_cover(lo: DVec3, hi: DVec3, cover: &super::shape::Tri) -> super::shape::Tri {
+    let n = ((hi.x - lo.x) / FOLLOW_SLAB).ceil().max(1.0) as usize;
+    let (mut v, mut t): super::shape::Tri = (Vec::new(), Vec::new());
+    for s in 0..n {
+        let (x0, x1) = (lo.x + (hi.x - lo.x) * s as f64 / n as f64, lo.x + (hi.x - lo.x) * (s + 1) as f64 / n as f64);
+        let zs: Vec<f64> = cover.0.iter().filter(|p| p.x >= x0 - 0.01 && p.x <= x1 + 0.01 && p.y >= lo.y && p.y <= hi.y).map(|p| p.z).collect();
+        let (mut zlo, mut zhi) = (lo.z, hi.z);
+        if !zs.is_empty() {
+            let mean = zs.iter().sum::<f64>() / zs.len() as f64;
+            if mean > 0.5 * (lo.z + hi.z) {
+                zhi = zhi.min(zs.iter().cloned().fold(f64::MIN, f64::max)).max(zlo + 0.01);
+            } else {
+                zlo = zlo.max(zs.iter().cloned().fold(f64::MAX, f64::min)).min(zhi - 0.01);
+            }
+        }
+        let (bv, bt) = prim::cuboid(DVec3::new(x0, lo.y, zlo), DVec3::new(x1, hi.y, zhi));
+        let o = v.len() as u32;
+        v.extend(bv);
+        t.extend(bt.iter().map(|f| [f[0] + o, f[1] + o, f[2] + o]));
+    }
+    (v, t)
+}
+
 /// What a plastic skin part holds in the measured object (the lumps file's `cover_parts`,
 /// `fit_lumps.py` CARRIED=parts: a front cover's foam absorber, lamps and corner brackets),
 /// each a light plastic box over its measured extent with its mass, bonded to the cover at
@@ -251,7 +283,8 @@ fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
                 a.fastens.push(Fasten { a: lamp, b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
                 continue;
             }
-            let mut piece = Piece::sheet(format!("{name}_part_{k}"), Role::Bolted, Material::Plastic, 0.5e-3, prim::cuboid(mid - half, mid + half));
+            let solid = if lumps["cover_parts_follow"] == true { follow_cover(mid - half, mid + half, &a.pieces[c].mesh) } else { prim::cuboid(mid - half, mid + half) };
+            let mut piece = Piece::sheet(format!("{name}_part_{k}"), Role::Bolted, Material::Plastic, 0.5e-3, solid);
             piece.mass = (p["mass_kg"].as_f64().unwrap_or(0.0) - piece.own_mass()).max(0.0);
             a.fastens.push(Fasten { a: piece.name.clone(), b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
             a.add(piece);
