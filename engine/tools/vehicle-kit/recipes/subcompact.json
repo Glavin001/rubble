@@ -115,7 +115,8 @@
    "LUMP_FRAME": "1",
    "CARRIED": "parts",
    "LUMP_GROUP_JOINS": "steering",
-   "LUMP_SNAP_MIXED": "1"
+   "LUMP_SNAP_MIXED": "1",
+   "SEAT_LUMPS": "1"
   },
   "set": {
    "covers_skip_far": true

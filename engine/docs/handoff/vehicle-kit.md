@@ -5536,3 +5536,41 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   control's (the reference's roof stays clean): the wall row's 0.345 -> 0.438 is seen. Adopted in
   the subcompact's recipe (the reference's own construction; both offsets better in numbers and
   pictures); the wall's shredding is the next finding.
+
+### The subcompact's pole: the front seats carry the cabin across (2026-12-05)
+
+- In the 32 km/h pole the twin's roof gauge grew 289 mm (reference 9): over the cabin's middle
+  its roof rose 189 mm above its floor (15), because its floor's centre fell 224 mm (31) while
+  the struck door was driven in about 390 mm (110). The belt line closed about as much in both.
+- The roof is not the cause: across the roof, rails, headers and bows match their reference's
+  part by part, and the beams crossing the roof carry as much. The tunnel is not either (the
+  beams across the car's centre line low in the cabin: 417 kN against 427).
+- `crash_trace.py` gained `x=` cuts (a plane along the car, crossings between `--span` along
+  it): what carries a side impact across the cabin. At x = 0.5 m the reference carries a third
+  of its 537 kN through its front seats (`lump_seat…`: the base and floor brackets, welded into
+  one compact heavy group, a lump, and the cushion on them), from the floor to 1.2 m up; the
+  twin's seats only ride as mass on the floor, so nothing stands between its door and its
+  tunnel above the floor.
+- `fit_lumps.py` `SEAT_LUMPS=1` (off unless set; needs the reference's groups): the seat parts
+  the reference's own reduction holds in a lump become a block of the twin's, one per measured
+  lump, its mounts on the twin's body points nearest the lump's own joins (snapped: the seat's
+  brackets the reduction counts as body are too small for the twin's fit to build). The rest of
+  the seat still rides. Not the rigid seat of lessons 30.10 (one tall block on 29 mounts up to
+  the pillar): each keeps the measured lump's own box and joins.
+- Measured (pinned build, with the bolted front module): distance 0.392 -> 0.266, under the
+  bar (0.387) for the first time on this twin; per crash S11-56 0.438 -> 0.195, S01-64 0.401
+  -> 0.379, S13-32 0.473 -> 0.245 (bar 0.131), S11-80 0.153 -> 0.225, S01-80 0.446 -> 0.372
+  (0.347), S13-80 0.444 -> 0.179 (0.160). Pole 32: roof 289 -> 14 mm (9), cabin width 214 ->
+  26 (62), side crush 456 -> 292 (337). No energy created. The cabin pulse's ISO rating fell
+  (mean R 0.53 -> 0.46): a finding of its own.
+- Pictures (pole 32, wall 56, offset 64, beside the module-only car): the pole's roof is clean
+  (no shards standing up, no dome); the struck fender and hood front still crease where the
+  reference's stay clean. Wall and offset look as before; the driver's door stands open in the
+  front-low views in both cars (its door rows improved: wall 56 251 -> 152 mm, reference 140).
+- The cost: the frontal pulse. Peak deceleration rose (wall 56 35 -> 47 g, reference 35; wall
+  80 60 -> 76, 50; offset 64 39 -> 49, 32) and the length crush shortened (wall 56 736 -> 645
+  mm, 680). The seat blocks are mounted where their measured lumps are joined (snapped up to
+  200 mm to the twin's body) and on each other: the two cushion lumps are bolted together at
+  eight places, as the reference's reduction groups them, one rigid seat bridge across the
+  cabin. Adopted in the subcompact's recipe (the reference's own construction; distance 0.392
+  -> 0.266); the frontal pulse is the next finding.

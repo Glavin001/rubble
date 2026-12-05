@@ -69,6 +69,15 @@ LUMP_SPLIT = os.environ.get("LUMP_SPLIT") in ("1", "alone")
 # two mounts to the body apart from that, where the powertrain carried it and was bolted to the
 # body at the battery tray's welds
 SPLIT_ALONE = os.environ.get("LUMP_SPLIT") == "alone"
+# SEAT_LUMPS=1 (off by default; needs GROUPS.json): a seat's parts that the reference's own
+# reduction holds in a lump (a front seat's base and floor brackets, welded into one compact heavy
+# group; its cushion on them) are a block of the twin's, one per measured lump, mounted where that
+# lump's parts are joined; the rest of the seat rides. Riding, the subcompact twin had nothing
+# between its door and its tunnel above the floor, where its reference's front seats carry about
+# 240 kN across the cabin in a side pole, and its floor folded down under the pole (224 mm
+# against 31). (A seat written as one tall rigid block with 29 mounts up to the pillar turned and
+# pushed the tunnel down, lessons 30.10: these keep the measured lump's own box and joins.)
+SEAT_LUMPS = os.environ.get("SEAT_LUMPS") == "1"
 # CARRIED=1 (off by default; needs GROUPS.json): the riding parts the reduction holds in a
 # plastic skin part's group (a front cover's foam absorber, headlights, brackets: 8.9 kg on
 # a 5.2 kg cover) are written as that part's `carried` mass, not as rides on the nearest
@@ -416,6 +425,15 @@ def main():
                 lump_of.update((q, name) for q in ps)
             elif name == "body":
                 in_body |= set(ps)
+    seat_units = set()
+    if SEAT_LUMPS:
+        for p in list(by.get("other_seats", [])):
+            lp = lump_of.get(p["name"])
+            if lp:
+                g = "other_seat_" + lp.removeprefix("lump_")
+                by.setdefault(g, []).append(p)
+                by["other_seats"].remove(p)
+                seat_units.add(g)
     res = dict(format=1, blocks=[], rides=[], axles=[])
     if len(sys.argv) > 3:
         res["closures"] = closures(m, json.load(open(sys.argv[3])))
@@ -423,10 +441,12 @@ def main():
     rides_too = []
     cores = []  # (block, its parts' ids the measured lump holds), for LUMP_ON_LUMP
     units = [(g, None, by[g]) for g in sorted(RIGID & set(by))]
+    seat_rows = [(g, None, by[g]) for g in sorted(seat_units)]
     if LUMP_SPLIT:
         rigid_of = {p["name"]: g for g in RIGID & set(by) for p in by[g]}
         alone = {lp for lp in set(lump_of.values()) if len({rigid_of[q] for q, x in lump_of.items() if x == lp and q in rigid_of}) == 1}
         units = [(g, lp, ps) for g, _, gp in units for lp, ps in split_lumps(gp, lump_of, alone)]
+    units += seat_rows  # (SEAT_LUMPS: each its own group, mounted by its own measured lump's joins)
     split_head = {}  # each group's heaviest unit, which keeps the group's name
     for g, _, ps in units:
         split_head.setdefault(g, ps)
@@ -492,6 +512,8 @@ def main():
         cl = bolts(pts, MOUNTS)
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
         snap = [i for i, c in enumerate(cl) if not (all if SNAP_MIXED else any)(built[tuple(q)] for q in c)]
+        if g in seat_units:  # (SEAT_LUMPS: a seat's brackets the reduction hosts in the body are too small for the twin's fit to build: each mount on the nearest body point)
+            snap = list(range(len(cl)))
         free = {p["id"] for p in m["parts"] if not lump_of.get(p["name"]) and p.get("node_count") and p["id"] not in core}
         extra = {"via": via(m, cl, snap, held, free)} if LUMP_VIA else {}
         res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **extra, **shape))
@@ -541,7 +563,7 @@ def main():
     counted = {g: sum(whole(p) for p in ps) for g, ps in by.items()}
     print(f"{len(m['parts'])} parts, {total:.1f} kg with a place")
     for g, kg in sorted(counted.items(), key=lambda kv: -kv[1]):
-        how = "rides" if g in RIDES or g in rides_too else "block" if g in RIGID else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass", "skin") else "not written"
+        how = "rides" if g in RIDES or g in rides_too else "block" if g in RIGID or g in seat_units else "wheels" if g in GEAR else "fit.py" if g in ("body", "glass", "skin") else "not written"
         print(f"  {g:28s} {kg:8.1f} kg  {how}")
     print(f"left out (no place, no mass, test equipment, null): {total - sum(counted.values()):.1f} kg")
     for b in res["blocks"]:
