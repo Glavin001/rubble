@@ -6017,3 +6017,14 @@ not measured. Tables are local (`out/kit/tables/`).
     - Not adopted; the switch stays off. This is the fourth try on the hinge-foot finding, and
       it is closed here. What remains in the 80 km/h offset is the reduction's pick, not the
       twin's steel.
+- The second twin's roof rows are the gauge, not the roof (2026-12-05). Its roof rows read 5-9 mm
+  in four crashes against the five cars' least of 9-61. `cabin_frame.py` now takes
+  `CABIN_ROOF_Y` (default 1.25 m, unchanged), because the coupe's roof stands at 1.16-1.20 m and
+  the default found no roof nodes. Measured at 1.0 m on the cover build's first mesh: at the
+  80 km/h offset the front header and the roof's middle rise 82 and 98 mm at 80 ms in the rear
+  floor's frame. The mid-size reference's header rises 101 mm at the same moment. At the
+  32 km/h pole the roof moves 15-29 mm. Its `roof_height` gauge (two nodes, 29 and 41 mm from
+  the reference's points) reads 6 mm at that offset. So the roof row cannot judge this twin.
+  Next: score the roof row in every car from this frame. The JBeam reference has no
+  `coarse.json`, so its rest places would be taken from the run's first moment. Then rescore all
+  six cars under it before reading the second twin's range count.

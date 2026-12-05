@@ -21,6 +21,7 @@ middle's roof against its floor's mean, without the fitted frame. Standard libra
 """
 import json
 import math
+import os
 import re
 import sys
 
@@ -50,7 +51,8 @@ d=json.load(open(run+"/outlines.json")); names=d['node_names'][0]
 skin=re.compile(r'^[a-z]+s\d')
 idx=lambda f:[i for i,nm in enumerate(names) if nm in C and C[nm]['part']=='body' and f(C[nm]['pos'],nm)]
 floor=idx(lambda p,nm: p[1]<0.45 and -2.5<p[2]<-1.4 and not skin.match(nm))
-roof=idx(lambda p,nm: p[1]>1.25 and -2.4<p[2]<-0.9)
+ROOF_Y=float(os.environ.get('CABIN_ROOF_Y','1.25'))  # a lower car's roof (a coupe's stands near 1.15 m)
+roof=idx(lambda p,nm: p[1]>ROOF_Y and -2.4<p[2]<-0.9)
 rest=d['moments'][0]['positions'][0]
 out=[]
 for m in d['moments'][1:]:
