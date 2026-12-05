@@ -5574,3 +5574,23 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   eight places, as the reference's reduction groups them, one rigid seat bridge across the
   cabin. Adopted in the subcompact's recipe (the reference's own construction; distance 0.392
   -> 0.266); the frontal pulse is the next finding.
+
+### The subcompact's frontal pulse: the front module's ties to the body (2026-12-05)
+
+- The cabin pulse at the 56 km/h wall, every 5 ms: the reference peaks early (31-41 g at 15-25
+  ms, its front module and rails taking the wall) and then holds 20-24 g to 80 ms. The twin,
+  with or without the seat lumps, carries 9-19 g for its first 30 ms and then too much late
+  (33 g at 55-75 ms; 40-43 g at 45-65 ms with the seats) and stops sooner.
+- Along the car (`plane_strength.py`) the twin is weak at its front tip and strong behind it:
+  0.6 and 0.45 m ahead of the front axle 478 and 858 kN (reference 753 and 1236); 0.3 to 0 m
+  2259 to 3430 (1487 to 2208), there its engine block (1104 kN against 762), battery block (354
+  against 114) and hub links (646 a side against 137).
+- At the tip nearly all of it is the bolted front module (`bumper_beam_F`), 393 kN against 639.
+  Its steel matches part by part (beam, crash boxes, rails, radiator support: mass, yield and
+  section force within 10 %), and both reduce it alike (13 nodes against 14, 52 beams against
+  51, the strongest beams alike). The difference is the ties from the module's front corner
+  nodes back to the body: 14 beams, 257 kN, against 24 beams, 453 kN.
+- Those ties follow the fastening: the twin's module is bolted at 17 points to 4 body pieces
+  (front rails, upper rails: `weld_touching` bolts what touches, at most 4 a pair); the
+  reference's at 27 points to 14 body parts. Next: the module's bolts by the reference's own
+  fastening (which body parts, how many places), not by what happens to touch.
