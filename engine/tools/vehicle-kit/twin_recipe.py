@@ -121,6 +121,14 @@ def lumps(recipe, ref, groups, out):
     tool = os.path.join(HERE, "fit_lumps.py")
     cmd = [sys.executable, "-I", tool, ref, dst, groups]
     print(run("lumps", cmd, env_of(recipe, recipe.get("lumps", {})), dst, [os.path.join(ref, "model.json"), groups, tool], out))
+    # `lumps.set`: keys set in the lumps file (`covers_skip_far`: a cover place the body does
+    # not reach is left out and reported, not refused)
+    extra = recipe.get("lumps", {}).get("set")
+    if extra:
+        doc = json.load(open(dst))
+        if any(doc.get(k) != v for k, v in extra.items()):
+            doc.update(extra)
+            json.dump(doc, open(dst, "w"))
     return dst
 
 

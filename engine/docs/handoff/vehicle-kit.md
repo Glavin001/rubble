@@ -5229,3 +5229,25 @@ checks, each a classifier or catalog gap of the kind the first twin needed:
 - the smallest reference, like the first, has no cover fitted (spelling).
 Next: a recipe per reference (`recipes/<class>.json`), each gap fixed in the classifier or the
 catalog behind a switch, the midsize recipe rerun after each to prove it unchanged.
+
+### The other references by recipe: what each needed (2026-12-04, later)
+
+- The newer crossover reference builds with the first twin's recipe and three classifier
+  switches (`recipes/crossover.json`): `HOOD_STOPS`, `FRAME_SPELLINGS` (its front side members
+  are named "engine frame", filed as powertrain they left the rails welded to nothing; its
+  subframe's lower rail named "subframe rail under" was a loose rail piece) and nothing else.
+  Crashed on eight meshes (`twin_car.sh`): distance 0.281 against the nearest other car's 0.387,
+  the per-crash bar met in all four frontal crashes and failed in both poles (32 km/h 0.612 /
+  0.131: the struck door opens 2.8 widths more than the reference's; the pulse 15-25 ms late),
+  43 of 60 rows inside the range, no energy created. The poles are its next finding.
+- The smallest reference (`recipes/subcompact.json`): `COVER_SPELLINGS` (its covers are named
+  "bumper plastic"), `MECH_PREFIX`, `LUMP_SNAP_MIXED`, and `covers_skip_far` (one cover place
+  203 mm from the body, the reach 200, left out and reported). Its powertrain stands on two
+  blocks (subframe and battery): the kit named both blocks' brackets `mount0..` and refused the
+  duplicate; brackets are now numbered across all the blocks a block stands on (a block on one
+  block, as every block of the first design, keeps its names).
+- The 2001 reference stops at its radiator support: a plastic module (density 2.4 t/m3, E 1
+  GPa), not steel, so the kit builds none; its radiator's own brackets (prefixed "MC") were
+  filed as support and came out loose (`MECH_PREFIX`: they are the radiator's). With them gone
+  the hood's latch has no steel within 150 mm (358 mm): the kit needs a non-steel structural
+  part (a moulded carrier with its own material) before this car can be built faithfully.

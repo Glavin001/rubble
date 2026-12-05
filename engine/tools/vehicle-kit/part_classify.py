@@ -157,6 +157,7 @@ def _rail(f):
 UPPER_SPELLINGS = os.environ.get("UPPER_SPELLINGS") == "1"
 HOOD_STOPS = os.environ.get("HOOD_STOPS") == "1"
 FRAME_SPELLINGS = os.environ.get("FRAME_SPELLINGS") == "1"
+MECH_PREFIX = os.environ.get("MECH_PREFIX") == "1"
 RAIL = re.compile(r"r(e?a|ae?)r?il")  # rail, reail, raril
 PILLAR = re.compile(r"[abcd]pil+[ae]r")
 MEMBER = ("xmember", "cross", "support", "suprt", "supprt", "brace", "reinf", "rail", "long", "transver", "extension",
@@ -296,6 +297,12 @@ def classify(f, ours=False):
         return "bumper_beam_front" if front else "bumper_beam_rear"
     if W("crashbox", "crushcan", "crushbox"):
         return "crash_box" if front else "rear_rail"
+    # MECH_PREFIX=1 (off by default): in a naming scheme that marks mechanical parts by a
+    # prefix ("MC - ", "f-mc", "f-mech"), a radiator's mount brackets are the radiator's, not
+    # the body's radiator support. One reference's support is a plastic module (not steel):
+    # filed as support, its radiator's brackets became loose steel pieces welded to nothing.
+    if MECH_PREFIX and W("radiator") and re.match(r"(mc|f-?mc|f-?mech)\b", raw):
+        return "other_powertrain"
     if W("radiator", "radsupport"):
         return "radiator_support"
     # --- body

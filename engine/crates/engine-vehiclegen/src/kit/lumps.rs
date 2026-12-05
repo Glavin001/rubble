@@ -82,12 +82,17 @@ pub fn add_lumps(a: &mut Assembly, lumps: &Value, reach: f64, covers: Option<f64
     // welded to the subframe, and the reduction joins the two by mount beams there)
     for b in lumps["blocks"].as_array().map_or(&[][..], Vec::as_slice) {
         let name = format!("lump_{}", b["name"].as_str().unwrap_or("block"));
+        // brackets are numbered across all the blocks it stands on (a powertrain on its
+        // subframe and its battery: numbered per block, the two sets shared their names)
+        let mut n = 0usize;
         for on in b["on"].as_array().map_or(&[][..], Vec::as_slice) {
             let base = format!("lump_{}", on["block"].as_str().unwrap_or(""));
             let (Some(ci), Some(bi)) = (a.pieces.iter().position(|p| p.name == name), a.pieces.iter().position(|p| p.name == base)) else {
                 return Err(format!("{name}: mounted on {base}, which is not built"));
             };
-            for (k, m) in on["points"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3).enumerate() {
+            for m in on["points"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3) {
+                let k = n;
+                n += 1;
                 let piece = Piece::sheet(format!("{name}_mount{k}"), Role::Bolted, Material::Steel(crate::structure::Grade::Hsla), MOUNT_GAUGE, prim::cuboid(m - DVec3::splat(MOUNT_HALF), m + DVec3::splat(MOUNT_HALF)));
                 a.pieces[ci].mass = (a.pieces[ci].mass - piece.own_mass()).max(0.0);
                 let (on_base, on_carried) = (prim::nearest(m, &a.pieces[bi].mesh).1, prim::nearest(m, &a.pieces[ci].mesh).1);
