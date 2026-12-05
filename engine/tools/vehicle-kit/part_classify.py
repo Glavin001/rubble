@@ -155,6 +155,7 @@ def _rail(f):
 
 
 UPPER_SPELLINGS = os.environ.get("UPPER_SPELLINGS") == "1"
+HOOD_STOPS = os.environ.get("HOOD_STOPS") == "1"
 RAIL = re.compile(r"r(e?a|ae?)r?il")  # rail, reail, raril
 PILLAR = re.compile(r"[abcd]pil+[ae]r")
 MEMBER = ("xmember", "cross", "support", "suprt", "supprt", "brace", "reinf", "rail", "long", "transver", "extension",
@@ -258,6 +259,12 @@ def classify(f, ours=False):
     # --- closures and bolt-on
     if PILLAR.search(n):
         return _pillar(f)
+    # HOOD_STOPS=1 (off by default): a hood stop (the rubber bumper the closed hood rests on, and
+    # its bracket) is screwed to the body under the hood's edge, not part of the hood: it rides
+    # as a bracket. Filed under the hood by its name, a 59 g stop 17 cm below the hood's edge
+    # became a hood piece the kit could not reach from the body (the next reference's build).
+    if HOOD_STOPS and W("hoodstop", "hoodbump"):
+        return "other_brackets"
     if W("hood"):
         return "hood_inner" if f.inner else "hood_outer"
     if W("hatch") and not raw.startswith("ob") and not re.match(r"\d+_ob", raw):  # the opening's ring

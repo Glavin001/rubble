@@ -5204,3 +5204,28 @@ and the cabin's response (frontal doors and roof too small, pole door too large;
   is the "stands up" in the films: a greenhouse that racks and lifts where the reference's
   crushes along the car. A finding about the twin's A-pillar and cowl load path, for the
   structure, not the drawing; nothing changed.
+
+## Designs by recipe; the first twin's recipe on the other references (2026-12-04)
+
+`tools/vehicle-kit/twin_recipe.py` makes a kit design from a reference in one run: the
+reference reduced once (its node layout and groups), the base fit and each part fit with its
+own switches in parallel, the merge, the lumps, the declared nodes, and the design frozen.
+`recipes/midsize.json` holds the first twin's steps, recovered from the session's commands:
+every intermediate file (seven part fits, the merge, the lumps, the declared nodes, the
+reference's coarse car and groups) and the committed `kit_midsize.json` come out byte for byte,
+31 s from nothing. A change to any fitting tool reruns every step. The recipe gives each step its
+own switches and `env` to all of them (the classifier's switches are read by every step).
+
+The same recipe, unchanged, on the three other sedan-size references stops in the kit's own
+checks, each a classifier or catalog gap of the kind the first twin needed:
+- one reference names its bumper covers by a spelling the classifier does not know (no front or
+  rear cover fitted; `cover_places` then names a piece that does not exist); the 2001 model's
+  part names follow another scheme throughout;
+- a newer reference's hood stop (a 59 g rubber bumper on the body) was filed under the hood
+  by its name and could not be reached from the body. `HOOD_STOPS=1` (part_classify, off) files
+  stops as riding brackets. Past it, its front rails and radiator support are not welded by any
+  chain to the cabin: the welds between the fitted front structure and the hinge pillar are
+  missing on that car (next: which joins the reference has there, `twin_parts.py`);
+- the smallest reference, like the first, has no cover fitted (spelling).
+Next: a recipe per reference (`recipes/<class>.json`), each gap fixed in the classifier or the
+catalog behind a switch, the midsize recipe rerun after each to prove it unchanged.

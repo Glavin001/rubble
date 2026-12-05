@@ -22,13 +22,15 @@ switches, so a design can be made again, and the next reference fitted the same 
 
 RECIPE.json:
 
-    {"base": {"env": {"FIT_MIRROR": "1"}, "args": []},
+    {"env": {"HOOD_STOPS": "1"},
+     "base": {"env": {"FIT_MIRROR": "1"}, "args": []},
      "parts": [{"env": {"STRUT_TOP": "1"}, "args": ["--part", "rear_wheel_house"]}, ...],
      "lumps": {"env": {"LUMP_SPLIT": "alone"}},
      "points": {"env": {"KIT_BODY_HOST": "1"}, "args": []},
      "params": {"cover_places": true, ...}}
 
-The recipe holds switches and part names only (no reference data), so it can be committed
+`env` (optional) is given to every step (the classifier's switches, `part_classify.py`, are
+read by the fit, the lumps and the points alike); a step's own `env` adds to it. The recipe holds switches and part names only (no reference data), so it can be committed
 (`tools/vehicle-kit/recipes/`); the reference, its reduction and every output stay local.
 `--check DIR` compares `fit0.json`, `fit.json` and the lumps with those of an earlier build in
 DIR (named the same) and prints SAME or DIFF for each. Each step's output is kept in OUT_DIR
@@ -46,12 +48,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(os.path.dirname(HERE))
 EXAMPLES = os.path.join(os.environ.get("CARGO_TARGET_DIR") or os.path.join(ENGINE, "target"), "release", "examples")
 LIMIT_S = 600  # each step's time limit
+# the fitting tools' own modules: a change to any of them makes every fitting step run again
+TOOLS = [os.path.join(HERE, n) for n in ("fit.py", "fit_lumps.py", "fit_points.py", "fit_layout.py", "part_classify.py", "kit_geom.py")]
 
 
-def run(name, cmd, env, out, inputs, log_dir):
-    """Run one step unless its output exists for the same command, switches and inputs."""
+def run(name, cmd, env, out, inputs, log_dir, gate_ok=False):
+    """Run one step unless its output exists for the same command, switches and inputs.
+
+    gate_ok: a failed exit with the output written is accepted (the reference's reduction fails
+    the rulebook gate on the reference's own faults after writing its node layout and groups)."""
     key = hashlib.sha256(json.dumps([cmd, sorted(env.items())]).encode())
-    for p in inputs:
+    for p in list(inputs) + [t for t in TOOLS if os.path.exists(t)]:
         key.update(open(p, "rb").read())
     stamp = os.path.join(log_dir, name + ".key")
     if os.path.exists(out) and os.path.exists(stamp) and open(stamp).read() == key.hexdigest():
@@ -60,8 +67,10 @@ def run(name, cmd, env, out, inputs, log_dir):
     with open(log, "w") as f:
         r = subprocess.run(cmd, env={**os.environ, **env}, stdout=f, stderr=subprocess.STDOUT,
                            stdin=subprocess.DEVNULL, cwd=ENGINE, timeout=LIMIT_S)
-    if r.returncode != 0 or not os.path.exists(out):
+    if not os.path.exists(out) or (r.returncode != 0 and not gate_ok):
         sys.exit(f"{name} failed (exit {r.returncode}): see {log}")
+    if r.returncode != 0:
+        print(f"{name}: exit {r.returncode} with its output written (the reference's gate: see {log})")
     open(stamp, "w").write(key.hexdigest())
     return f"{name}: made"
 
@@ -73,8 +82,12 @@ def reference(ref, out, a):
     car, groups = os.path.join(out, "ref_car"), os.path.join(out, "ref_groups.json")
     env = {"FE_SKIN_FIT": "1", "FE_BODY_SKIN_EXTRA": "0"}
     cmd = [os.path.join(EXAMPLES, "fe_convert"), ref, "--out", car, "--coarse-only", "--groups", groups]
-    print(run("ref", cmd, env, groups, [os.path.join(ref, "model.json")], out))
+    print(run("ref", cmd, env, groups, [os.path.join(ref, "model.json")], out, gate_ok=True))
     return os.path.join(car, "coarse.json"), groups
+
+
+def env_of(recipe, step):
+    return {**recipe.get("env", {}), **step.get("env", {})}
 
 
 def fits(recipe, ref, out):
@@ -86,7 +99,7 @@ def fits(recipe, ref, out):
         for name, s in steps:
             dst = os.path.join(out, name + ".json")
             cmd = [sys.executable, "-I", fit, ref, dst] + list(s.get("args", []))
-            jobs[name] = pool.submit(run, name, cmd, dict(s.get("env", {})), dst, [os.path.join(ref, "model.json"), fit], out)
+            jobs[name] = pool.submit(run, name, cmd, env_of(recipe, s), dst, [os.path.join(ref, "model.json"), fit], out)
         for name, _ in steps:
             print(jobs[name].result())
     return [os.path.join(out, n + ".json") for n, _ in steps]
@@ -107,7 +120,7 @@ def lumps(recipe, ref, groups, out):
     dst = os.path.join(out, "lumps.json")
     tool = os.path.join(HERE, "fit_lumps.py")
     cmd = [sys.executable, "-I", tool, ref, dst, groups]
-    print(run("lumps", cmd, dict(recipe.get("lumps", {}).get("env", {})), dst, [os.path.join(ref, "model.json"), groups, tool], out))
+    print(run("lumps", cmd, env_of(recipe, recipe.get("lumps", {})), dst, [os.path.join(ref, "model.json"), groups, tool], out))
     return dst
 
 
@@ -119,11 +132,11 @@ def points(recipe, fit0, lumps_path, coarse, out):
     s = recipe.get("points", {})
     summary = os.path.join(out, "points_summary")
     cmd = [os.path.join(EXAMPLES, "gen_summary"), "kit_fit", "--params", os.path.abspath(p0), "--out", os.path.abspath(summary)]
-    print(run("points_summary", cmd, dict(s.get("env", {})), os.path.join(summary, "model.json"), [p0, fit0, lumps_path], out))
+    print(run("points_summary", cmd, env_of(recipe, s), os.path.join(summary, "model.json"), [p0, fit0, lumps_path], out))
     dst = os.path.join(out, "fit.json")
     tool = os.path.join(HERE, "fit_points.py")
     cmd = [sys.executable, "-I", tool, summary, fit0, coarse, dst] + list(s.get("args", []))
-    print(run("points", cmd, {}, dst, [os.path.join(summary, "model.json"), fit0, coarse, tool], out))
+    print(run("points", cmd, env_of(recipe, {}), dst, [os.path.join(summary, "model.json"), fit0, coarse, tool], out))
     return dst
 
 
