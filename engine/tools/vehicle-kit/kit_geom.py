@@ -27,6 +27,7 @@ SKIN_GROUP = ("Outer skin (not steel)", ["bumper_cover_front", "bumper_cover_rea
 # LAMPS=1 (off by default): the head and tail lamps' shells as skin parts of their own, fitted
 # like any other, so the drawn car has their shape where the bumper cover's carried boxes stood
 LAMPS = os.environ.get("LAMPS") == "1"
+COVER_SPELLINGS = os.environ.get("COVER_SPELLINGS") == "1"
 if LAMPS:
     SKIN_GROUP[1].extend(["headlamp", "tail_lamp"])
 GROUPS = C.CATALOG + [SKIN_GROUP]
@@ -66,6 +67,12 @@ def skin_class(p, L):
             return "glass_quarter"
         return "glass_door_front" if z > -0.56 else "glass_door_rear"
     if re.search(r"bumper|fascia", n) and central and (re.search(r"cover|fascia", n) or re.fullmatch(r"bumper(front|rear)", n)):
+        return "bumper_cover_front" if z > -0.5 else "bumper_cover_rear"
+    # COVER_SPELLINGS=1 (off by default): a bumper cover named without "cover" or "fascia"
+    # ("bumper plastic", "bumper - FT"): any shell across the car named "bumper" that is not
+    # steel (this function's first test) and not a bracket, foam, beam or frame. Two references
+    # name theirs so, and their twins had no cover (the cover places then named no piece).
+    if COVER_SPELLINGS and "bumper" in n and central and not re.search(r"br?a?c?kt|bracket|foam|beam|frame|reinf|absorb|mount|steel", n):
         return "bumper_cover_front" if z > -0.5 else "bumper_cover_rear"
     return None
 

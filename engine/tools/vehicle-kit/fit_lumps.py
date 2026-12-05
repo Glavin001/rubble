@@ -96,6 +96,12 @@ LUMP_ON_LUMP = os.environ.get("LUMP_ON_LUMP") == "1"
 # the measured car gives the strut tower's diagonal (37-56 kN against 166), and in the offset
 # the tower, and the wheel hung on it, went back four times as far
 LUMP_VIA = os.environ.get("LUMP_VIA") == "1"
+# LUMP_SNAP_MIXED=1 (off by default): a bolt place whose join points are partly on steel the
+# twin builds and partly on brackets it does not (a rear subframe on a welded suspension frame's
+# brackets and the floor) is snapped too: joined at the twin's nearest body point and noted with
+# its distance. Off, such a place keeps its measured spot, the average of both, which one
+# reference puts 98 mm off its floor, and the kit refuses it (the body is not where the mount is).
+SNAP_MIXED = os.environ.get("LUMP_SNAP_MIXED") == "1"
 # LUMP_GROUP_JOINS=1 (off by default): a block whose measured lump meets no body steel (a
 # steering rack, bolted to the front subframe, its column to the dash) is fastened where its
 # whole group meets the body (`mounts`) and the other blocks (`on`), as the measured car's is.
@@ -485,7 +491,7 @@ def main():
         # body's nearest point, as the reduction joins a mount, and says how far that was
         cl = bolts(pts, MOUNTS)
         mounts = [[round(sum(q[k] for q in c) / len(c), 4) for k in range(3)] for c in cl]
-        snap = [i for i, c in enumerate(cl) if not any(built[tuple(q)] for q in c)]
+        snap = [i for i, c in enumerate(cl) if not (all if SNAP_MIXED else any)(built[tuple(q)] for q in c)]
         free = {p["id"] for p in m["parts"] if not lump_of.get(p["name"]) and p.get("node_count") and p["id"] not in core}
         extra = {"via": via(m, cl, snap, held, free)} if LUMP_VIA else {}
         res["blocks"].append(dict(name=name, group=g, mounts=mounts, snap=snap, **extra, **shape))

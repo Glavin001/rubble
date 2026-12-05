@@ -156,6 +156,7 @@ def _rail(f):
 
 UPPER_SPELLINGS = os.environ.get("UPPER_SPELLINGS") == "1"
 HOOD_STOPS = os.environ.get("HOOD_STOPS") == "1"
+FRAME_SPELLINGS = os.environ.get("FRAME_SPELLINGS") == "1"
 RAIL = re.compile(r"r(e?a|ae?)r?il")  # rail, reail, raril
 PILLAR = re.compile(r"[abcd]pil+[ae]r")
 MEMBER = ("xmember", "cross", "support", "suprt", "supprt", "brace", "reinf", "rail", "long", "transver", "extension",
@@ -249,6 +250,16 @@ def classify(f, ours=False):
         if re.search(r"bar|beam|impact|rod", n):
             return pre + "_beam"
         return pre + ("_outer" if f.outer or not f.inner and f.t < 1.2 and not W("main", "large", "window") else "_inner")
+    # FRAME_SPELLINGS=1 (off by default): the front rails' sheets under the name "engine frame"
+    # ("engineframe", "enginesectionframe", their supports, not an engine mount). Filed as
+    # powertrain by "engine", one reference's rail plates rode with the engine and its front
+    # rails and radiator support were welded to nothing behind them. Also a sheet whose name
+    # starts with the subframe ("subframe rail under") is the subframe's, not a rail: filed as
+    # front rail by "rail", the subframe's lower rail became a loose rail piece 10 cm below the rail.
+    if FRAME_SPELLINGS and W("engineframe", "enginesectionframe") and not W("mount"):
+        return _rail(f)
+    if FRAME_SPELLINGS and re.match(r"(\d+_)?subfr", raw):
+        return "subframe_front" if front else "other_subframe_rear"
     if W("engine", "transmission", "transaxle", "oilpan", "fluidpan", "beltdisk", "beltwheel", "alternator", "manifold",
          "intake", "driveshaft", "driverod", "coolant", "hose", "battery", "mastercyl", "boos", "pully"):
         return "other_powertrain"
