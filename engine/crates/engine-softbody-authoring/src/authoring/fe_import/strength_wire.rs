@@ -491,6 +491,11 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
         let gov = v.iter().filter(|x| rz[x.0] > 0.0).min_by(|a, b| rz[a.0].total_cmp(&rz[b.0])).map_or(1.0, |x| x.1);
         let med = raw * gov;
         let rf = p50(v.iter().map(|x| rate[x.0]).collect());
+        if !brace_y.is_empty() && std::env::var("FE_CHORD_DEBUG").is_ok_and(|v| v == "3") {
+            // measuring only: what sets each chord along the car (its share, the weakest cut)
+            let wk = v.iter().filter(|x| rz[x.0] > 0.0).min_by(|a, b| rz[a.0].total_cmp(&rz[b.0])).map_or(0.0, |x| zs[x.0]);
+            eprintln!("chord {}-{} z {lo:.2}..{hi:.2} share {:.1} kN weak {weak:.3} at z {wk:.2} ({:.0} of {:.0} kN) gov {gov:.3}", d.nodes[d.beams[i].a].name, d.nodes[d.beams[i].b].name, raw * 1e-3, rs.iter().copied().fold(f64::INFINITY, f64::min) * 1e-3, rmed * 1e-3);
+        }
         out.insert(i, (med, weak, rf, raw));
     }
     (out, zs.into_iter().zip(rz).collect())
