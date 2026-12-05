@@ -5360,3 +5360,10 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   it, the right front door ends hanging open off a buckled A-pillar in the full wall (the
   reference's stays shut), the roof creases across its bows in every crash (the reference's stays
   smooth), and the front crushes about half as far in the offset. Those three are next.
+- The crossover with `FIT_OPEN_AT` (adopted in `recipes/crossover.json`): distance 0.214 -> 0.167,
+  the bar on 5 of 6 crashes (the 32 km/h pole 0.232 -> 0.150 against the nearest other car's
+  0.131), 49 of 60 rows in range: the range check passes for the first time (the best reference
+  against the others: 48). ISO mean 0.74, the twin above the best other car on 4 of 6; no energy
+  created. Pictures: the A-pillar no longer flicks a strip above the roofline in the full wall,
+  the roof tears less at the pole; still unlike the reference, its front doors stay shut where the
+  reference's swing ajar, and the roof creases across in the full wall.
