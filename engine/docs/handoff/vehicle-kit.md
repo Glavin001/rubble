@@ -6061,3 +6061,13 @@ not measured. Tables are local (`out/kit/tables/`).
   rotation. It is the mid-size twin's hinge-foot finding again, on the second twin. Next, if
   taken up: what drives the hinge pillar back there (the struck wheel's travel and the hub's
   links, as on the mid-size twin) before any change.
+  - What drives that hinge pillar back (the same runs; rearward travel relative to the rear
+    floor's mean, the struck hub's two inner and outer nodes against the reference's front
+    wheel pair; the hinge pillar node 0.6 m behind the axle on the struck side). The twin's
+    hub goes back 107 / 183 / 256 mm at 30 / 45 / 80 ms and its pillar 64 / 108 / 167. The
+    reference's hub goes back 118 / 116 / 111 mm with a peak of 185 at 60 ms, and its pillar
+    45 / 63 / 72. Both hubs move alike until 30 ms. After that the reference's wheel stops at
+    about 120-185 mm, and the twin's keeps going to 256 with the pillar following at two
+    thirds of it. As on the mid-size twin, the pillar's travel follows the struck wheel's.
+    Next, if taken up: what stops the reference's wheel after 30 ms (its suspension's and
+    wheel's beams to the body: which take load then) against the twin's hub links.
