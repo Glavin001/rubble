@@ -5673,3 +5673,40 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   mounts). The seat back's upper frame and headrest tube are body in the reference, spot-welded
   to the seat's back frame; the twin builds seat steel only below 0.8 m, so those two mounts
   still snap 0.2-0.5 m onto the B-pillar. Next: the 32 km/h pole (crush 3 mm against 34, roof).
+- The 32 km/h pole after `SEAT_OWN` (measured, no change made). Its failing row is the length
+  crush (7 mm against 34, `crush_peak`: the robust length along the fitted forward). Mass, centre
+  of mass and inertias match (1216 kg against 1220; yaw 1724 kg m2 against 1744; pitch 1526
+  against 1539; roll 431 against 426). Both bend alike round the pole to 40 ms (the body's sideways travel at the front,
+  middle and rear 0.31, 0.18, 0.28 m against 0.31, 0.17, 0.25); after it the twin's rear swings
+  back (-0.12 m at 100 ms against +0.25) and it turns and rolls more (yaw peak 39 deg against 29,
+  roll 13 against 6), which the fitted frame reads as less shortening. Across the cabin at floor
+  height the twin carries twice its reference's (0.55 m off centre, 0.3 m up: 1731 kN against
+  752), most of it the seat floor brackets' links to the body (938 against 422 at that plane;
+  5001 against 3400 kN over the same 104 beams), with the same fastening in the summaries (10
+  rigid and 8 spot-weld points against 20 and 8): the reduction links them to other body nodes.
+  Next: which body nodes the brackets' links reach on each car.
+
+## The fifteen-row table, first run on the three twins (2026-12-05)
+
+`tools/vehicle-kit/twin_table.py TWIN_RUN[,..] REF_RUN [--ref-car DIR] [--md OUT]` prints the
+plan's fifteen rows with their bars from the run folders `twin_car.sh` writes (a crash measure
+is the median over the twin's meshes; a row passes only if it passes in every crash). It
+measures rows 1, 2, 5, 7-11 and 14; rows 3, 4, 6, 12, 13 and 15 say which tool measures them
+and are never counted as passed. A node-beam reference (no reduction report) gets its mass as
+the crash weighs it and its fastening count; its centre of mass, inertia, counts and drift are
+not measured. Tables are local (`out/kit/tables/`).
+
+- Subcompact (`t2010so`): 3 of 15 (rows 1, 2, 5; 9 measured). Every crash fails the door
+  openings and the roof height; the frontal pulse's RMS is 8.5-14 % of the impact speed, the
+  poles' 30-35 %; parked drift 12.4 mm at a steering node.
+- Mid-size (`vdrlXst`): 3 of 15 (rows 1, 5, 14; 9 measured). The pulse's RMS passes in all six
+  crashes. Centre of mass 26 mm off (bar 20); residual crush, roof and seam p90 fail in five of
+  six crashes, the front's share of the work in four.
+- Second twin (`rpt0`, node-beam reference): 2 of 15 (rows 1, 9; 7 measured). Fastenings 87
+  against 110, the fastenings-opened and parts-detached rows fail in nearly every crash (the
+  reference's fastenings are not the kit's: what counts as one differs between the two kinds
+  of car), residual crush and roof in five of six.
+- The per-crash "nearer than the nearest other car" bar the twins were judged by is far looser
+  than these rows: the mid-size twin met it, and fails six of the nine rows measured here.
+  The rows the plan set are the bar; the work moves to the roof and door rows, failing on all
+  three twins.
