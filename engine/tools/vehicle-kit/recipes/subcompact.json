@@ -142,6 +142,11 @@
   "wall_runs_most": 6,
   "closure_whole": true,
   "closure_main": true,
-  "cover_lamp_places": true
+  "cover_lamp_places": true,
+  "bolted_assembly": [
+   "bumper_beam_front",
+   "crash_box",
+   "radiator_support"
+  ]
  }
 }

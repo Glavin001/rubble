@@ -5527,3 +5527,12 @@ catalog behind a switch, the midsize recipe rerun after each to prove it unchang
   known. Scores are now run from binaries copied right after their build
   (`out/kit/bin_pinned`, `CARGO_TARGET_DIR` pointed there for the run), and an A/B is judged
   only against a control rebuilt on the same binary.
+- Pictures (control, module, reference; offsets at 64 and 80, pole 32, wall 56): in the offsets
+  the control's struck corner leaves its bumper cover's end and loose pieces standing ahead of
+  the car, where the module's front folds back as one piece as the reference's does. The pole
+  looks the same on both (both crease the struck side's fender and hood front, where the
+  reference's front stays clean and its doors cave: a finding of its own). At the 56 km/h wall
+  the module's front tears into more loose shards and its roof shows more crease lines than the
+  control's (the reference's roof stays clean): the wall row's 0.345 -> 0.438 is seen. Adopted in
+  the subcompact's recipe (the reference's own construction; both offsets better in numbers and
+  pictures); the wall's shredding is the next finding.
