@@ -1,7 +1,8 @@
 {
  "env": {
   "HOOD_STOPS": "1",
-  "FRAME_SPELLINGS": "1"
+  "FRAME_SPELLINGS": "1",
+  "SEAT_BODY_GROUPS": "{groups}"
  },
  "fit_env": {
   "FIT_DRAW_CELL": "0.008"
@@ -92,6 +93,13 @@
     "floor_cross_member",
     "--part",
     "sill"
+   ]
+  },
+  {
+   "env": {},
+   "args": [
+    "--part",
+    "seat_frame"
    ]
   }
  ],
