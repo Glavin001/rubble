@@ -6178,3 +6178,13 @@ not measured. Tables are local (`out/kit/tables/`).
   gauge or noise: the twin returns more than every converted car does, not only more than its
   reference. They are the second twin's real remaining fault. Energy created passes on every
   crash and mesh. The fastening count is inside the range except the 64 offset's noise row.
+- A lead on the second twin's rebound, measured and not acted on: the engine's mounts. The
+  reference's engine hangs on 6 mount beams of 32 kN/m each, damped at 0.019 s (damp over
+  spring; its body beams' median is 0.0001 s), a soft rubber mount that does not yield. The
+  twin's engine hangs on 49 mount beams of 500 kN/m each (30 kN yield, 90 kN break; total
+  about 24 MN/m) with the kit's ordinary beam damping. At the 56 km/h wall they store 4.5 kJ at
+  the stop against the reference's 2.2 (above). A real mount is rubber: about 0.1-0.3 MN/m a
+  mount and a loss factor of 0.1-0.3, so it gives up part of the energy it takes each cycle.
+  Next, if taken up: engine mounts as rubber, with a stiffness and loss from a published
+  mount's data (a physical rule, not the reference's numbers). Judge it on both twins and every
+  converted reference reduced the same way; the rebound rows are the measure.
