@@ -29,6 +29,19 @@ if BATTERY_TRAY:
 EXHAUST_BODY = os.environ.get("EXHAUST_BODY") == "1"
 if EXHAUST_BODY:
     CATALOG.append(("Exhaust", ["exhaust_pipe"]))
+# SEAT_BODY_GROUPS=PATH (off unless set; the reference's reduction groups, `fe_convert --groups`):
+# a seat part the reference's own reduction makes body (its rails, foot plates, mounts, back
+# frame: bolted to the floor, its nodes stand on them) is a body part of the twin's own,
+# `seat_frame`. As riding mass the crossover twin had no node inboard of 0.37 m across its
+# cabin floor, and a plane along the floor 0.3 m left of centre carried nothing of the 576 kN
+# its reference's seat rails and cross members carry there in a side impact.
+_SG = os.environ.get("SEAT_BODY_GROUPS")
+SEAT_BODY = set()
+if _SG:
+    import json as _json
+    _g = _json.load(open(_SG)).get("body", [])
+    SEAT_BODY = {str(x).lower().strip() for x in (_g if isinstance(_g, list) else _g.get("parts", []))}
+    CATALOG[1][1].append("seat_frame")
 PARTS = [p for _, ps in CATALOG for p in ps]
 # sums that compare where models (and our car) draw a boundary differently
 SUMS = {
@@ -222,6 +235,8 @@ def classify(f, ours=False):
     if re.search(r"(strut|ock)hous|struttower|housingsupport", n) and not W("susp"):
         return "strut_tower" if front else "rear_wheel_house"
     if W("seat", "headrest", "armrest") and not W("xmember", "crossmember"):
+        if raw in SEAT_BODY:
+            return "seat_frame"
         if not biw:
             return "other_seats"
         return "parcel_shelf" if f.h > 0.55 else "rear_bulkhead"

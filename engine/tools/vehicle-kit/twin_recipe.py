@@ -29,7 +29,8 @@ RECIPE.json:
      "points": {"env": {"KIT_BODY_HOST": "1"}, "args": []},
      "params": {"cover_places": true, ...}}
 
-`env` (optional) is given to every step (the classifier's switches, `part_classify.py`, are
+`env` (optional) is given to every step (`{groups}` in a value is the reference's reduction
+groups' path, e.g. `"SEAT_BODY_GROUPS": "{groups}"`) (the classifier's switches, `part_classify.py`, are
 read by the fit, the lumps and the points alike); a step's own `env` adds to it. `fit_env`
 (optional) is given to the base and every part fit only: switches that change the fit's
 drawing and not its physics (`FIT_DRAW_CELL=0.008`, each outer panel's 8 mm drawn grid), so
@@ -89,8 +90,12 @@ def reference(ref, out, a):
     return os.path.join(car, "coarse.json"), groups
 
 
+GROUPS = {"path": ""}  # the reference's reduction groups, once known: `{groups}` in a switch's value
+
+
 def env_of(recipe, step):
-    return {**recipe.get("env", {}), **step.get("env", {})}
+    env = {**recipe.get("env", {}), **step.get("env", {})}
+    return {k: v.replace("{groups}", GROUPS["path"]) for k, v in env.items()}
 
 
 def fits(recipe, ref, out):
@@ -172,6 +177,7 @@ def main():
     recipe, ref, out = json.load(open(a[0])), os.path.abspath(a[1]), os.path.abspath(a[2])
     os.makedirs(out, exist_ok=True)
     coarse, groups = reference(ref, out, opts)
+    GROUPS["path"] = os.path.abspath(groups)
     fit0 = os.path.join(out, "fit0.json")
     merge(fits(recipe, ref, out), fit0)
     lp = lumps(recipe, ref, groups, out)
