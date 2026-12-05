@@ -5910,3 +5910,19 @@ not measured. Tables are local (`out/kit/tables/`).
     Two tries on this finding; next is the reduction's choice of that chord's rear node (why
     the twin's upper rail end lands on the pillar and the reference's on the cowl side, from
     the two cars' sheets where the rail meets the pillar), not another fit switch.
+  - Withdrawn as the cause: the apron-to-hinge-pillar beam is in the four plain layouts
+    (x8-x14, 20.1 kN) and in none of the four declared-first ones, yet the declared-first x12d's
+    hinge foot goes back furthest (195 mm at 100 ms against x8's 87; reference 15). It is a
+    sheet beam (`FE_BEAM_ORIGIN=A-B,...`, new in `connect.rs`, measuring only: after each step
+    of the sheet group's wiring, whether the named beams exist), made because the pillar node
+    falls among the apron node's twelve nearest at that step; the reference's like pair ranks
+    just past it.
+  - At the hinge foot itself (`crash_trace.py node=`, 80 offset): the reference's steering rack
+    (13 nodes, 9.6 kg) has push-only stops onto the rail and toe board (70-166 kN) and none onto
+    the foot. The twin's steering block has the same 13 places and its stops go to whichever body
+    nodes are nearest in that layout: in x12d one lands on the foot at 202 kN, and it shortens
+    205 mm as the rack is driven back; in x8 the foot has only 12 kN mount beams to the rack. The
+    twin's block weighs 17.8 kg: the column and the wheel ride in it at the rack's place. The
+    twin's foot also has two subframe stops (233 kN each, x8) to the reference's one (116).
+    Next, measured before a change: each layout's foot travel against which stops land on the
+    foot (all eight layouts), and the column and wheel as their own block at the dash.

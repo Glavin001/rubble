@@ -205,9 +205,13 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
             }
         }
     }
+    origin_debug(d, "sheet");
     shell_rule(d, cls, g, &mut gg, &mut t);
+    origin_debug(d, "shell rule");
     brace(d, cls, g, &mut gg, &mut t);
+    origin_debug(d, "brace");
     t.pieces_joined = pieces(d, g, &mut gg, kind, cls);
+    origin_debug(d, "pieces");
     if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
         d.mirror_beams(start);
     }
@@ -220,6 +224,20 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     t
+}
+
+/// Measuring only (`FE_BEAM_ORIGIN=A-B,...`, off): after each step of [`sheet`], whether the named
+/// beams exist yet, so the step that made one is known. Reads the draft, changes nothing.
+fn origin_debug(d: &Draft, step: &str) {
+    let Ok(v) = std::env::var("FE_BEAM_ORIGIN") else { return };
+    let id = |n: &str| d.nodes.iter().position(|x| x.name == n);
+    for pair in v.split(',') {
+        if let Some((a, b)) = pair.split_once('-') {
+            if let (Some(i), Some(j)) = (id(a), id(b)) {
+                eprintln!("beam origin {a}-{b} after {step}: {}", d.has(i, j));
+            }
+        }
+    }
 }
 
 /// The cabin's height over the study's 1.07 m (at least 1): the long-brace lengths scale with
