@@ -6382,3 +6382,16 @@ not measured. Tables are local (`out/kit/tables/`).
     target for closures), so neither is outside the reference cars' range on its own. Not a
     fault to fix by itself; the shape row (row 12) would judge it against all the references
     once it exists.
+- The open band under the doors, the shut-line rule tried (2026-12-06; code removed). The sill's
+  face under the door (0.14-0.28 m on the second twin) is in the outer surface seen from below
+  (`faces.under`), not in the side surface the placement reads, so no rule over the side set
+  can see it. A body skin node under each door foot node taken from both sets (`FE_SKIN_SHUT`,
+  off was byte for byte the control) found no free place: the strip is 8-10 cm tall and the
+  sill's own nodes sit 0.16-0.22 m, nearer than a beam's least length (`MIN_BEAM` 0.12 m) to
+  every sample of it. `FE_DECLARED_STAY=1` (the pillars' joints with the sill declared at
+  0.28-0.31 m) leaves the map unchanged. Third and fourth tries: closed.
+  - What it needs, stated for the owner: the sill's nodes moved up to the face's top edge
+    under the door (the node-beam reference's row is 4 cm under its door, its skirt row 12 cm
+    below that), a placement change of a member's nodes, not a skin node added; judged on
+    every converted car. Contact with rigid obstacles is node-only, so the walls, offsets and
+    poles do not see the band; another car's nodes at 0.2-0.3 m would.
