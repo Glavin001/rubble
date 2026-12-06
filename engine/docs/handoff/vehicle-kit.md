@@ -6350,3 +6350,23 @@ not measured. Tables are local (`out/kit/tables/`).
   - Next: the hood (the reference's hood beams against the twin's hood inner, which sets where
     it folds), the sill gap in the collision skin (`collision_skin_open_edges`), and the
     rebound, which every picture shows as the clearest difference.
+- The open band under the doors (2026-12-06), measured. `tools/vehicle-kit/side_rays.py` (new)
+  shoots rays into a reduced car's left side and maps where the collision skin stops them.
+  On the second twin a band 0.21-0.33 m up is open along the whole front door, and 16 cm
+  wide gaps stand at the door's front and rear edges: the body's nodes along the sill sit at
+  0.16-0.22 m (its lower edge), the door's foot row at 0.31-0.33 m, and no body node is on
+  the sill face's top edge. The node-beam reference has its door's foot 4 cm above its sill's
+  top row. Between the axles from 0.15 to 0.6 m the mid-size twin's skin covers 44 % of the
+  side and its converted reference's 28 %, so the band is the reduction's, shared by every
+  converted car, not the twins' steel.
+  - Tried, no change to the map, removed: the bumpers' outline gap (0.13 m) on the body's and
+    doors' outline (`FE_SKIN_STRIP_GAP`); and 8 or 16 more body skin nodes by hand
+    (`FE_BODY_SKIN_EXTRA`, 151 and 159 body nodes, N2 passes). The placement counts the sill
+    face as covered by the sill's lower nodes 8-10 cm away (`SURFACE_GAP` 0.2 m), and C1 does
+    not see the band because the door's triangles lie within 10 cm of it, so the skin fit
+    never grows the body for it. Two tries: closed here.
+  - Next, if taken up: a shut-line rule in the reduction (a body node on its outer surface
+    under each door's foot node, as the hinge and latch places are), judged on every converted
+    car and both twins with `side_rays.py` beside C1, and the side-impact rows. A pole meets the
+    skin's nodes, not its triangles (soft against rigid is node-only), so the pole rows do not
+    change; car into car at a sill's height would.
