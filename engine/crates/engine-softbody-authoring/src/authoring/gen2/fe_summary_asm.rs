@@ -5,6 +5,7 @@
 use super::kit_stage::{files, Wheels};
 use super::{refine, Part};
 use engine_vehiclegen::kit::asm::{Piece, Role};
+use engine_vehiclegen::kit::shape::Tri;
 use engine_vehiclegen::kit::wholes::Whole;
 use engine_vehiclegen::kit::{JoinKind, Material};
 use serde_json::{json, Value};
@@ -82,6 +83,46 @@ fn facing_out(m: &(Vec<glam::DVec3>, Vec<[u32; 3]>), mid: glam::DVec3) -> Vec<[u
     if out < 0.0 { m.1.iter().map(|t| [t[0], t[2], t[1]]).collect() } else { m.1.clone() }
 }
 
+/// A rim's share of its tyre's radius (a 16-17 inch wheel on a 0.32-0.34 m tyre), its hub
+/// cap's, and how far out of the tyre's face each is drawn (m).
+const RIM_SHARE: f64 = 0.62;
+const CAP_SHARE: f64 = 0.2;
+const RIM_OUT: f64 = 0.004;
+const CAP_OUT: f64 = 0.010;
+
+/// A drawn rim and hub cap for a wheel drawn as a closed cylinder about x (`prim::wheel_solid`):
+/// two discs on the face away from the car's middle, facing out, sized from the solid's own box.
+fn rim_of(w: &Tri) -> Option<Tri> {
+    let (mut lo, mut hi) = (glam::DVec3::splat(f64::MAX), glam::DVec3::splat(f64::MIN));
+    for v in &w.0 {
+        lo = lo.min(*v);
+        hi = hi.max(*v);
+    }
+    let c = 0.5 * (lo + hi);
+    let r = 0.5 * (hi.y - lo.y).min(hi.z - lo.z);
+    if !(r > 0.0) || c.x == 0.0 {
+        return None;
+    }
+    let s = c.x.signum();
+    let face = if s > 0.0 { hi.x } else { lo.x };
+    let (mut v, mut t): Tri = (Vec::new(), Vec::new());
+    for (share, out) in [(RIM_SHARE, RIM_OUT), (CAP_SHARE, CAP_OUT)] {
+        let k = 32;
+        let o = v.len() as u32;
+        v.push(glam::DVec3::new(face + s * out, c.y, c.z));
+        for i in 0..k {
+            let a = std::f64::consts::TAU * i as f64 / k as f64;
+            v.push(glam::DVec3::new(face + s * out, c.y + share * r * a.sin(), c.z + share * r * a.cos()));
+        }
+        for i in 0..k as u32 {
+            let (a, b) = (o + 1 + i, o + 1 + (i + 1) % k as u32);
+            // wound so its normal points away from the car (+x on the left)
+            t.push(if s > 0.0 { [o, b, a] } else { [o, a, b] });
+        }
+    }
+    Some((v, t))
+}
+
 /// The assembly's own drawing (every piece, the running gear's too) as `visual/<name>.glb`,
 /// and `visual/looks.json`: how each is drawn (outer surface painted, panes glass, the
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
@@ -103,6 +144,7 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     // behind it showed dark. KIT_PAINT_OUTWARD=0 draws them as wound)
     let outward = std::env::var("KIT_PAINT_OUTWARD").as_deref() != Ok("0");
     let mid = middle(a);
+    let rims = std::env::var("KIT_DRAW_RIMS").as_deref() == Ok("1");
     for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_") && !block(&p.name)) {
         // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
         let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
@@ -127,6 +169,18 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         }
         looks.insert(p.name.clone(), json!(look));
         parts.push((p.name.clone(), m));
+        // (a wheel's rim and hub cap, metal, on its tyre's outer face: KIT_DRAW_RIMS=1, off by
+        // default; `rim_<corner>` turns with its raycast wheel, `tools/fe-import/gen_visual.py`)
+        if rims && p.name.starts_with("wheel_") {
+            if let Some(r) = rim_of(drawn) {
+                let mut g = Mesh::new();
+                g.v = r.0.clone();
+                g.push_tris(&r.1, Mat::MetalBare);
+                let n = format!("rim_{}", &p.name["wheel_".len()..]);
+                looks.insert(n.clone(), json!("trim"));
+                parts.push((n, g));
+            }
+        }
         // (a cover's grille and lamp inserts, dark: `kit::drawn_insert`; drawn with the cover's
         // nodes, `<piece>_grille`, `tools/fe-import/gen_visual.py`)
         if let Some(ins) = p.insert.as_ref().filter(|i| !i.1.is_empty()) {
@@ -143,4 +197,24 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     std::fs::create_dir_all(&vis).map_err(|e| e.to_string())?;
     std::fs::write(vis.join(format!("{name}.glb")), glb).map_err(|e| e.to_string())?;
     std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rim_sits_on_the_outer_face_facing_out() {
+        for side in [1.0, -1.0] {
+            let w = engine_vehiclegen::kit::prim::wheel_solid(glam::DVec3::new(side * 0.8, 0.33, 1.4), 0.33, 0.22, 24);
+            let (v, t) = rim_of(&w).unwrap();
+            let face = side * 0.8 + side * 0.11;
+            assert!(v.iter().all(|p| (p.x - face) * side > 0.0), "outside the tyre's outer face");
+            assert!(v.iter().all(|p| ((p.y - 0.33).powi(2) + (p.z - 1.4).powi(2)).sqrt() <= RIM_SHARE * 0.33 + 1e-9));
+            for k in t {
+                let n = (v[k[1] as usize] - v[k[0] as usize]).cross(v[k[2] as usize] - v[k[0] as usize]);
+                assert!(n.x * side > 0.0, "wound to face away from the car");
+            }
+        }
+    }
 }

@@ -6419,3 +6419,10 @@ not measured. Tables are local (`out/kit/tables/`).
   hood folds to one peak where the reference's stays rounded. 80 km/h offset: a strip of the
   hood's rear stands up at the screen's base at 60 ms and at the end, and the struck side's
   doors are creased at the end where the reference's are smooth (the cabin-side finding above).
+- Wheels drawn with a rim (2026-12-06): a kit car's wheel was drawn as its closed tyre cylinder
+  alone, a black disc beside the reference's steel wheel. `KIT_DRAW_RIMS=1` (off by default;
+  `gen2::fe_summary_asm::rim_of`) draws on each tyre's outer face a metal disc of 0.62 of its
+  radius and a hub cap of 0.2, named `rim_<corner>` so `gen_visual.py` turns it with its
+  raycast wheel. Drawing only: off, the visual files byte for byte; on, physics 37c98ae75905
+  unchanged. Stills (`out/kit/sheets/mid_rims`, local): the wheels read as wheels; plainer
+  than the reference's slotted steel wheel.
