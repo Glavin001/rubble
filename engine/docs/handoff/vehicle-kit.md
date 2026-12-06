@@ -6581,3 +6581,14 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     and is withdrawn. The mid-size car carries 692 kN on the wall at 45 ms and 320 kN into its
     cabin at 1.2 m: the rest stops its front's mass, its engine (251 kg against the twin's 171)
     taking the wall's push directly through the stack.
+  - Who is still stopping at 45 ms (mass ahead of the 1.2 m cut from the reduced cars; the wall
+    force minus the cabin cut's load stops it): the twin 482 kg ahead, 657 - 518 = 139 kN, 29 g on
+    its front and about 56 g on its cabin; the mid-size car 571 kg ahead, 692 - 320 = 372 kN, 66 g
+    on its front and about 38 g on its cabin. The mid-size car's front mass (its 251 kg engine on
+    its mounts) is still arriving at the stack then (its force peak, 787 kN at 35-45 ms) and
+    spares its cabin; the twin's front mass has stopped by then (its plateau from 25 ms) and the
+    crushed front stops the cabin alone, at the force it springs back from. So the difference
+    with the real-structure car is in the timing of the front mass: how the engine and its
+    mounts deliver its momentum to the stack (the twin's engine 171 kg, fitted from its own
+    reference, on mounts storing 3.9 kJ). Next, when taken up: the engine's travel relative to
+    the body and its arrival at the stack, twin against the mid-size car, through the pulse.
