@@ -6224,3 +6224,33 @@ not measured. Tables are local (`out/kit/tables/`).
     With five nodes a side, this says the twin's far side racks more at the peak. It cannot
     resolve the wrinkles between nodes. A cabin-side row would need the side's racking (the
     door ring's diagonals) rather than node movement.
+
+- **The mid-size twin's drawing: cracks and the frame in the front (2026-12-06).** The owner saw
+  "a lot of visual artifacts" and "a cuboid or something in the front".
+  - Cracks: a bent fitted panel (front cover 8 patches, a fender 8, a body side 9, each hood
+    half 7) was drawn one fine grid per patch, and each grid stopped short of the bend: dashed
+    dark lines across the front cover, along the fender's crest and the rear cover's corners.
+    `kit::drawn_stitch` moves each grid's open edge halfway to the next patch's within 2.5
+    cells. Crack area seen from outside (`seam_gaps.py`) 9,345 -> 8,723 cm²; the dashes are
+    gone in the stills, what is left is shut lines and wheel arches. Physics byte for byte.
+  - The "cuboid" is the radiator support, drawn bare grey. At rest it stood in the cover's lower
+    grille and fog-lamp openings, empty because the reference's slats are stacked behind the
+    openings and a height-map patch keeps only the outermost. `kit::drawn_insert` closes each
+    opening of the cover's front (or rear) view with a dark insert 2 cm back. Physics byte for
+    byte. The upper grille stays open (the hood bounds it, not the cover).
+  - In the 56 km/h wall at 60 ms the frame is still drawn standing ahead of the cover: 276
+    drawn points up to 144 mm ahead of it. Cause: the reduction hosts the support on the body,
+    and the body has no node along its lower cross member (its third-nearest node 0.37-0.56 m
+    away), so the volume binding extrapolates (Σ|A| 2.8). Measured against the reference's own
+    film: both cars draw points past the wall face at 60 ms (the twin 1,472 points, up to
+    84 mm; the reference 634, up to 48 mm). Tried and dropped: the cover bolted to the fenders
+    where the measured car welds it (`cover_places_partners`, kept off: the frame and the
+    cover's loose left end look the same) and convex binding for unpainted steel (keeps the
+    177 mm rest lead; 123 mm past the face, worse). The proper fix is a node where the
+    support's lower cross member is (a declared hard point), which changes the physics and
+    goes through the card.
+    Not a node: the reference's reduced car has none on that cross member either (the twin's
+    nodes there match its reference's). The difference is the drawing's binding: the reference
+    draws its inner steel merged by class (one body-structure mesh bound whole), the twin piece
+    by piece on the body's pool. Next: bind the kit's inner steel as the reference's is, merged
+    by class, and compare the 60 ms frames.
