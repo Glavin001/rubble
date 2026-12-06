@@ -6506,3 +6506,14 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
 - No hidden non-yielding body beams: the twin's beams with no compressive yield are only its
   lumps' insides and its hubs' own frames (`lseat`, `lsubframe`, `eng`, `ltransmission`,
   `lfuel`, `hub_*`), carrying 5-69 kN across the floor's cuts.
+  - Measured (the same runs' positions, the body's mean height change in mm by band behind the
+    nose, nose 0-0.4 m / 0.6-1.2 / 1.6-2.4 / the last 0.6 m; the pitch row is the largest value
+    over the whole run, + nose down, so it may come after the pulse):
+    - node-beam reference, 60 / 80 ms: -9 / -122 / -74 / +79 and -18 / -142 / -104 / +131 (the
+      nose dives, the rear lifts);
+    - mid-size car, 72 ms: +20 / +97 / +66 / +24 (the front lifts more, the rear lifts too);
+    - twin, 60 / 80 ms: +11 / +48 / +25 / -39 and +12 / +56 / +40 / -24 (the front lifts, the
+      rear sinks onto its suspension while its rear hubs rise 23-31 mm).
+    So within the pulse the twin's rear goes down where both references' go up. Next: the rear
+    suspension's compression against the mid-size car's (which springs and stops the twin's rear
+    sinks onto) and its 79 kg rear hubs, then whether the rear lifts when those match.
