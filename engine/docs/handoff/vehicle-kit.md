@@ -6263,3 +6263,12 @@ not measured. Tables are local (`out/kit/tables/`).
     nodes, comes out through the cover's. The next step is the drawing's order in the crush
     zone (the cover drawn outside what it covers), measured against the paint guard (7 cm
     during a hit).
+    Measured (2026-12-06), points of other parts drawn more than 5 mm ahead of the cover's
+    front band at 60 ms in the 56 km/h wall: the twin 861 (worst 144 mm: radiator support's
+    lower cross member 222, the beam's ends 338, its middle 76), the reference 72 (worst 51 mm).
+    At that moment the cover's and the beam's nodes are both on the wall face, the 2 mm cover
+    crushed onto the beam, so which surface shows is a few centimetres of drawing offset: the
+    cover's drawing ends 17-27 mm short of the wall, the beam's reaches 14 mm past it. Tried, no
+    gain, removed: binding a piece on the group with the nearest nodes (one piece moved, 828).
+    The cover's own binding is the lead: 20 nodes, no fit within Σ|A| 3, the unbounded one at
+    6.4 (the reference's cover 5.7).
