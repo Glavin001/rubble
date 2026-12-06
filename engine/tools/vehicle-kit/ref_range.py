@@ -34,7 +34,8 @@ F=[json.load(open(os.path.join(d,'S11-56.json')))['metrics'].get('car.fastenings
 if F and None not in F:
     ok=min(F[1:])<=F[0]<=max(F[1:]); total+=1; inside+=ok
     print(f'  fastenings             twin {F[0]:8.0f}   refs {min(F[1:]):8.0f}..{max(F[1:]):8.0f}   {"in" if ok else "OUT"}')
-for c in ('S11-56','S01-64','S13-32','S11-80','S01-80','S13-80'):
+# RANGE_CRASHES="S11-40 S11-56 ..." (unset: the six below) chooses the crashes
+for c in (os.environ.get('RANGE_CRASHES') or 'S11-56 S01-64 S13-32 S11-80 S01-80 S13-80').split():
     f=os.path.join(tw,c+'.json')
     if not os.path.exists(f): continue
     Ts=[load(os.path.join(d,c+'.json')) for d in tws if os.path.exists(os.path.join(d,c+'.json'))]

@@ -6605,3 +6605,22 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
   - So the second twin's five rebound rows sit with the reference's authored beams like its
     other open rows: for the owner's decision on the review's exemption list, beside the door and
     pitch rows already there. Closed here under the two-tries rule; nothing in the car changed.
+
+### The mid-size twin on all ten crashes (2026-12-06)
+
+`ref_range.py` takes `RANGE_CRASHES` (unset: the six as before). The four crashes the card had
+left out (wall 40, offset 40, pole 20 and 56 km/h) were run on the adopted build's eight meshes
+(`out/kit/floors/mid_cs`) and on the five reference cars (local `out/kit/ref/*`). Over the ten
+crashes: 109 of 119 rows inside the five cars' range, 114 counting the meshes' own spread (the
+six alone: 70 of 73, 73). New rows out:
+- 20 km/h pole: struck door 39.9 mm (references 13.3-27.9), cabin width 135 mm (1.3-114),
+  energy created 0.4 % (two references create 0.3-0.7 % there too).
+- 56 km/h pole: peak deceleration 18.1 g (19.6-39.4), energy created 0.2 % (five of eight
+  meshes, 64-301 J; the converted references none, the node-beam one 83 J).
+- The energy created is the raycast wheels' suspension, not the body (`CRASH_ENERGY_TRACE`,
+  `CRASH_ELASTIC_TRACE`): on the twin's 56 km/h pole the suspension's energy jumps 2302 -> 2718 J
+  between 280 and 288 ms, every other store falling, when the 301 J gain is logged at 284 ms; on
+  the converted mid-size reference's 20 km/h pole it jumps 250 -> 333 J at 368 ms, its 90 J gain.
+  Late in the crash, as the car slides off the pole. A wheel model fault shared by every car,
+  outside the kit: a follow-up for the wheels (which wheel, and whether its ray finds a nearer
+  surface in one step: compression, so stored energy, appearing without work).
