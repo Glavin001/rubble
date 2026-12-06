@@ -6395,3 +6395,13 @@ not measured. Tables are local (`out/kit/tables/`).
     below that), a placement change of a member's nodes, not a skin node added; judged on
     every converted car. Contact with rigid obstacles is node-only, so the walls, offsets and
     poles do not see the band; another car's nodes at 0.2-0.3 m would.
+  - Fifth try, removed (2026-12-06): the sill's nodes lifted onto the face's top under each
+    door's foot (`FE_SKIN_LIFT`, placement only, the snap's checks). Not the paint snap's
+    doing (`FE_SKIN_SNAP=0` leaves them where they are). The body nodes under the second
+    twin's doors (b33l, b38l, b53l) are the seats' mount nodes, and a mount's node stays at its
+    joint (the snap's rule); the one free node (b32l) found no place a beam's least length from
+    the rest. The body does have nodes at the shut line's height, at the opening's two ends
+    (0.31-0.32 m), 1.2 m apart with none between. So the band closes only if the sill carries
+    a row of its own at the face's top, apart from the seat mounts: a member-placement change
+    (the sill's section corners as candidates under the door), with every converted car
+    re-reduced. Stopped here.
