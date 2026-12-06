@@ -6292,3 +6292,22 @@ not measured. Tables are local (`out/kit/tables/`).
     grey through the crushed lower opening; the reference's structure shows there too, drawn in
     its paint colour. Loop: `out/kit/diag/bindloop/run.sh` (local; re-bind, one film, both
     counts, a few minutes).
+- **The mid-size twin's drawing at rest: sawtooth shut lines and pinholes (2026-12-06).** Each
+  fitted panel's drawn grid (8 mm cells) was trimmed to its outline cell by cell: the hood's
+  shut line to the fender, the cover's top, the headlamps' and doors' edges were an 8 mm
+  sawtooth, dark where the steel behind shows through the notches. And 149 single points of the
+  grids were missing with all four neighbours drawn (71 and 65 along the body sides): rays of
+  the fit that missed, drawn as dark specks. `KIT_DRAW_SMOOTH=1` (off by default) fills each
+  pinhole with its neighbours' mean, then smooths each grid's open outline along itself
+  (`kit::drawn_stitch::smooth_outline`, Taubin λ 0.5 / μ -0.53, six passes, so the outline
+  neither shrinks nor moves off its line), before the patches are stitched. Summary
+  byte-identical off, physics identical on. The stills (`out/kit/sheets/mid_sp`, local): the
+  hood, cover, headlamp and door outlines are clean lines, as the reference's; nothing changed in
+  the 56 km/h wall's frames. Left at rest: the light seen through the doors' shut gap, the
+  cover's fog-lamp openings dark where the reference's have slats.
+- **The mid-size twin's crash rows, the build drawn above** (physics 4d56d461a15f, `mid_ctl`, eight
+  meshes): 69 of 73 rows inside the five reference cars' range, 72 counting three inside the
+  meshes' own spread; every 80 km/h row inside (the 80 pole's deceleration 24.6 g against
+  25.2-53.3, noise); energy created 0.0 % on every crash and mesh; nearer its reference than any
+  other car on every crash (distance 0.086 against 0.427). The one strict miss: the 64 km/h
+  offset's crush, 205 mm against 246-496 (the cover corner sets the row).

@@ -31,7 +31,17 @@ pub fn of(part: &Value, k: usize) -> Option<Tri> {
     let mut meshes = Vec::new();
     for g in grids {
         let rows: Vec<Vec<Option<glam::DVec3>>> = g.as_array()?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(|q| Some(glam::DVec3::new(q.get(0)?.as_f64()?, q.get(1)?.as_f64()?, q.get(2)?.as_f64()?))).collect())).collect();
-        let Ok(m) = super::prim::grid_trimmed(&rows) else { continue };
+        // (KIT_DRAW_SMOOTH=1, off by default: a pinhole, one missing point with all four
+        // neighbours drawn, is a ray of the fit that missed, not an opening (149 of them on the
+        // mid-size twin, most along the body sides): filled with its neighbours' mean; then the
+        // grid's trimmed outline smoothed along itself, `kit::drawn_stitch::smooth_outline`; as
+        // fitted it is an 8 mm sawtooth)
+        let smooth = std::env::var("KIT_DRAW_SMOOTH").as_deref() == Ok("1");
+        let rows = if smooth { fill_pinholes(&rows) } else { rows };
+        let Ok(mut m) = super::prim::grid_trimmed(&rows) else { continue };
+        if smooth {
+            super::drawn_stitch::smooth_outline(&mut m, 6);
+        }
         meshes.push(m);
     }
     // (the patches of a bent panel meet along its bends: `kit::drawn_stitch`; KIT_DRAW_STITCH=0
@@ -45,6 +55,22 @@ pub fn of(part: &Value, k: usize) -> Option<Tri> {
         out.1.extend(t.into_iter().map(|t| t.map(|i| i + base)));
     }
     Some(out)
+}
+
+/// Each missing point of a grid whose four neighbours are all drawn, as their mean.
+fn fill_pinholes(rows: &[Vec<Option<glam::DVec3>>]) -> Vec<Vec<Option<glam::DVec3>>> {
+    let at = |i: usize, j: usize| rows.get(i).and_then(|r| r.get(j)).copied().flatten();
+    let mut out = rows.to_vec();
+    for i in 1..rows.len().saturating_sub(1) {
+        for j in 1..rows[i].len().saturating_sub(1) {
+            if rows[i][j].is_none() {
+                if let (Some(a), Some(b), Some(c), Some(d)) = (at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)) {
+                    out[i][j] = Some(0.25 * (a + b + c + d));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The dark inserts drawn in a bumper cover's openings (`kit::drawn_insert`), found on its drawn

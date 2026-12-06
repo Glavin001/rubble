@@ -110,6 +110,39 @@ pub fn stitch(grids: &mut [Tri]) -> usize {
     moves.len()
 }
 
+/// Taubin's two steps (a pull toward the neighbours' mean, then a push back slightly larger), so
+/// a smoothed outline keeps its length and the panel does not shrink.
+const LAMBDA: f64 = 0.5;
+const MU: f64 = -0.53;
+
+/// Smooths each open outline of a trimmed grid along itself (`passes` λ/μ pairs): a grid trimmed
+/// to its panel's outline cell by cell has a staircase one cell high there (an 8 mm sawtooth
+/// along a hood's shut line, a lamp's opening, a cover's top). Each outline point moves toward
+/// the mean of its two outline neighbours, so the steps flatten into the line they stand on.
+/// A point with other than two outline neighbours (where outlines touch) stays. Drawing only.
+pub fn smooth_outline(m: &mut Tri, passes: usize) {
+    let mut near: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+    for (a, b) in open_edges(m) {
+        near.entry(a).or_default().push(b);
+        near.entry(b).or_default().push(a);
+    }
+    let line: Vec<(u32, u32, u32)> = near.iter().filter(|(_, n)| n.len() == 2).map(|(&v, n)| (v, n[0], n[1])).collect();
+    for _ in 0..passes {
+        for f in [LAMBDA, MU] {
+            let to: Vec<(u32, DVec3)> = line
+                .iter()
+                .map(|&(v, a, b)| {
+                    let p = m.0[v as usize];
+                    (v, p + f * (0.5 * (m.0[a as usize] + m.0[b as usize]) - p))
+                })
+                .collect();
+            for (v, p) in to {
+                m.0[v as usize] = p;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +166,22 @@ mod tests {
         }
         // the far outlines stay
         assert!(g[0].0.iter().any(|p| p.x == 0.0) && g[1].0.iter().any(|p| (p.x - 0.215).abs() < 1e-12));
+    }
+
+    #[test]
+    fn smooths_a_staircase_outline() {
+        // a flat grid of 1 cm cells trimmed along a 1:2 slope (i + 2j < 38): a staircase edge
+        let rows: Vec<Vec<Option<DVec3>>> = (0..40).map(|i| (0..20).map(|j| (i + 2 * j < 38).then(|| DVec3::new(i as f64 * 0.01, j as f64 * 0.01, 0.0))).collect()).collect();
+        let mut m = super::super::prim::grid_trimmed(&rows).unwrap();
+        let spread = |m: &Tri| -> f64 {
+            // the outline points' spread across the slope (x + 2y), away from the grid's sides
+            let d: Vec<f64> = open_edges(m).iter().flat_map(|&(a, b)| [a, b]).map(|v| m.0[v as usize]).filter(|p| p.x > 0.06 && p.y > 0.03 && p.x + 2.0 * p.y > 0.3).map(|p| p.x + 2.0 * p.y).collect();
+            d.iter().cloned().fold(f64::MIN, f64::max) - d.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let before = spread(&m);
+        smooth_outline(&mut m, 6);
+        assert!(before > 0.009 && spread(&m) < 0.5 * before, "staircase {before} -> {}", spread(&m));
+        assert!(m.0.iter().all(|p| p.z == 0.0), "stays in the panel's plane");
     }
 
     #[test]
