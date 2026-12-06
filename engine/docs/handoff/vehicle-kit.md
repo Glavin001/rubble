@@ -6405,3 +6405,17 @@ not measured. Tables are local (`out/kit/tables/`).
     a row of its own at the face's top, apart from the seat mounts: a member-placement change
     (the sill's section corners as candidates under the door), with every converted car
     re-reduced. Stopped here.
+- The mid-size twin's adopted build drawn whole (2026-12-06; `out/kit/sheets/mid_fine`, local):
+  the cover-follow build with the four drawing switches (`FE_BIND_SHEET_AMP=8`,
+  `FE_BIND_NEAREST=0.9`, `KIT_BEAM_BARE=1`, `KIT_DRAW_SMOOTH=1`), physics 37c98ae75905 with and
+  without them. A trap found on the way: the cover-follow design scored above (`mid_cs`) was
+  made by patching the scoring control's design, which carries the 5 cm physics grid as its
+  drawing, and its stills showed the hood cracked and the front torn at rest (the 4 MB drawing
+  against 19 MB). The committed recipe asks for the 8 mm grid (`fit_env`), so a recipe run
+  draws fine; a hand-patched design must take its `fit` from a recipe run with `fit_env`.
+  By eye, at rest: the panels and shut lines are whole and the shape is the reference's; left
+  are one hairline across the hood's front corner, the fog-lamp openings dark (no slats), the
+  wheels drawn as plain discs. 56 km/h wall: the front crushes as the reference's; the twin's
+  hood folds to one peak where the reference's stays rounded. 80 km/h offset: a strip of the
+  hood's rear stands up at the screen's base at 60 ms and at the end, and the struck side's
+  doors are creased at the end where the reference's are smooth (the cabin-side finding above).
