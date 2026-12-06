@@ -6673,3 +6673,15 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   8.7 of 68 kg as steel), so not in the crashed car. Lead left: the floor's cross-car
   stiffness near the pole in the reduced car (the twin's fewer floor members across the plane,
   12 and 18 against 17), the reduction's node placement rather than the fit's steel.
+- That lead, followed: the reference's tunnel node pair at z -1.11 (between the seat cross
+  members, its floor diagonals' hub) is declared on the twin (`declared_tunnel_c_0`), but the
+  plain layout drops 20 of its 61 declared points (no node within 2 cm), that one among them;
+  the "d" layout (`FE_DECLARED_FIRST=1`) keeps all 61 and is the layout whose pole door is the
+  softer (46-49 mm at 20 km/h). Holding them as well (`FE_DECLARED_HOLD=1`, four meshes, local
+  `out/kit/diag/hold`): the tunnel node stands, and the poles move away from the references
+  (20 km/h door 46-49 mm, width 145-158; 32 km/h width 284-300; 56 km/h peak deceleration
+  16.5-16.9 g; no energy created). Not adopted. So the tunnel node is not what softens the
+  side, and the plain layout, which drops it, is the stiffer of the two in the poles. The pole
+  rows stay open; what is left untested is why a layout on the reference's own node sites
+  ("d") is softer at the side than the reference on those sites: the twin's chords between
+  them (its own steel), part by part at the B-pillar's foot and the front door's lower edge.
