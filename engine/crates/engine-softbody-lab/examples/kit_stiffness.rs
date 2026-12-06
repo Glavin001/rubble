@@ -381,9 +381,39 @@ fn main() {
         let (ua, _) = statics(&km, n, &[back, plate].concat(), &fore.iter().map(|&i| (i, 2, -big * 1e-3)).collect::<Vec<_>>());
         let force: f64 = fore.iter().map(|&i| big * (-1e-3 - ua[3 * i + 2])).sum();
         let axial = -force; // N per mm (the plate moved 1 mm)
+        // `KIT_SIDE=DIR` (a measurement, stderr and files only): the side pole's elastic case.
+        // Every body node more than 20 % of the width right of the centre held (x, y, z); a
+        // 254 mm plate on the pole's line (1.469 m behind the front axle, S13) takes every left
+        // node (door and body) more than 30 % of the width out between 15 % and 85 % of the height and
+        // moves them 1 mm inward together. N/mm, and each node's displacement to
+        // `DIR/label_side_nodes.txt`; with `KIT_SIDE_ENERGY=DIR` each spring's energy too.
+        let mut side_u: Option<Vec<f64>> = None;
+        if let Ok(dir) = std::env::var("KIT_SIDE") {
+            let zp = f.front_axle - 1.469;
+            let held: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).x < -0.2 * w && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
+            let face: Vec<usize> = (0..free.len()).filter(|&i| {
+                let (p, r) = (s.nodes[free[i]].pos, rel(i));
+                r.x > 0.3 * w && (p.z - zp).abs() < 0.127 && r.y > 0.15 * h && r.y < 0.85 * h
+            }).collect();
+            let plate: Vec<(usize, usize)> = face.iter().map(|&i| (i, 0)).collect();
+            let (us, _) = statics(&km, n, &[held, plate].concat(), &face.iter().map(|&i| (i, 0, -big * 1e-3)).collect::<Vec<_>>());
+            let fs: f64 = face.iter().map(|&i| big * (-1e-3 - us[3 * i])).sum();
+            eprintln!("{label}: side plate: {} body nodes, {:.0} N/mm", face.len(), -fs);
+            let mut nodes = String::from("name x y z ux uy uz\n");
+            for (k, &g) in free.iter().enumerate() {
+                let p = rel(k);
+                nodes += &format!("{} {:.3} {:.3} {:.3} {:.4e} {:.4e} {:.4e}\n", car.node_name(g), p.x, p.y, p.z, us[3 * k], us[3 * k + 1], us[3 * k + 2]);
+            }
+            std::fs::write(format!("{dir}/{label}_side_nodes.txt"), nodes).expect("KIT_SIDE: write");
+            side_u = Some(us);
+        }
         // `KIT_AXIAL_ENERGY=DIR` / `KIT_TORSION_ENERGY=DIR`: each spring's energy in that case
         // with its ends' names and places, to `DIR/label_axial.txt` / `DIR/label_torsion.txt`
-        for (var, case, u) in [("KIT_AXIAL_ENERGY", "axial", &ua), ("KIT_TORSION_ENERGY", "torsion", &ut)] {
+        let side_u = side_u.unwrap_or_default();
+        for (var, case, u) in [("KIT_AXIAL_ENERGY", "axial", &ua), ("KIT_TORSION_ENERGY", "torsion", &ut), ("KIT_SIDE_ENERGY", "side", &side_u)] {
+            if u.is_empty() {
+                continue;
+            }
             let Ok(dir) = std::env::var(var) else { continue };
             let mut at = vec![usize::MAX; nn];
             for (k, &i) in free.iter().enumerate() {

@@ -6624,3 +6624,25 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   axle partner compressed (the twin's 56 pole: 2302 -> 2718 J at 280-288 ms), the bar switched
   on in one step (`explicit_bar.rs`), the mechanism the series rule removes. With the rule: 0 J
   on every mesh. Not a new wheel fault; a crash run for the card sets `RUBBLE_SERIES_BAR=1`.
+
+### The mid-size twin's side in the poles (2026-12-06)
+
+- Against its own reference the twin's pole rows are close at 32, 56 and 80 km/h (cabin width
+  259 against 262, 634 against 775, 929 against 1026 mm; pole force the same curve, peaks
+  135-156 kN against 136 at 20 km/h and 169-195 against 186 at 32). The rows out of the five
+  cars' range sit where the reference itself is at the range's top. At 20 km/h the twin's cabin
+  narrows 135 mm at its peak against the reference's 96, but its residual is the same (38
+  against 41 mm): the excess springs back. The meshes' two layouts agree (125-139 mm); the
+  "d" layout's door gauge reads 46-49 against 31-34.
+- The gauges sit on the body node nearest the same place by one rule. On the plain layout the
+  twin has no body node within 143 mm of the reference's cabin-width place (its node is inboard
+  and forward), on the "d" layout one within 45 mm, and both read the same: not a gauge artefact.
+- `kit_stiffness` gains a side case (`KIT_SIDE=DIR`, a measurement on stderr and files, the
+  table unchanged; `KIT_SIDE_ENERGY=DIR` writes each spring's energy): the far side held, a
+  254 mm plate on S13's pole line moves every left node it covers, door and body, 1 mm in. The
+  twin's side is 18-30 % softer elastically (866 and 737 N/mm against 1053). The twin stores
+  31 % of the energy in the front door's ties to the body (latch side), the reference 11 %; the
+  reference stores more in long body members from the B-pillar's foot to the floor's middle and
+  to the roof. With 3-4 nodes under the plate, this points at where to look, nothing more.
+  Next: the reference's members at the B-pillar's foot and the door's latch and hinge ties,
+  part by part, against the twin's (the part table and fastening census), before any change.
