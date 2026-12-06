@@ -6487,3 +6487,22 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
   seat tries (2026-12-04) already showed also carry the cabin in the pole and set the pitch:
   the floor path is the next to measure (the rails' rear legs under the toe pan against the
   reference's frame there, which yields and folds before its stop).
+- Against the converted mid-size car at the 56 km/h wall (reduced the same route as the twin,
+  9.7 kN/mm against the twin's 10.0; local `rebound2/mid_*`, `twin2pics/pos-mid-S11-56`). It
+  shortens its wheelbase as much (213 mm against 209) and crushes deeper (604 against 560 mm),
+  yet rebounds at 22.8 % (inside) against the twin's 39.0. At 45 ms it holds 42 kJ against 57:
+  cabin 4.3 against 12.1, front_lower 12.6 against 18.9, lumps 10.6 against 14.7. Its mean
+  deceleration is 17 g against the twin's 30, and it pitches +4.8 degrees (the node-beam
+  reference +5.6, the twin -0.9). Both cars that rebound inside the range pitch; the twin does
+  not.
+  - Not the front load's height: at 0.3 and 0.6 m behind the nose the twin's load runs 0.20-0.23
+    m above its lowest node with its centre of mass at 0.32, the mid-size car's 0.32-0.35 with
+    0.43; about 0.1 m below the centre of mass in both. The twin's mass sits lower (about 0.48 m
+    above the ground against 0.56; 827 kg in its lowest 0.3 m against 598) and each rear hub
+    carries 79 kg against 39.
+  - Next, measured before any change: why the twin's rear does not rise (its rear suspension's
+    travel and stops and its hub masses against the mid-size car's, through the pulse), since the
+    pitch is what takes the load off both references' cabins after the peak.
+- No hidden non-yielding body beams: the twin's beams with no compressive yield are only its
+  lumps' insides and its hubs' own frames (`lseat`, `lsubframe`, `eng`, `ltransmission`,
+  `lfuel`, `hub_*`), carrying 5-69 kN across the floor's cuts.
