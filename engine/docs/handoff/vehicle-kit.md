@@ -6731,3 +6731,8 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   (reference 27.9), the 32 km/h door 100.5, and the frontals' roofs fall (56 wall 191 mm, 64
   offset 257; reference 1 and 14). The twin's steel on the reference's layout alone is far from
   it: its own extra nodes carry it. Not the way to the pole rows.
+- The 56 km/h pole's roof tear and spikes in the pictures: no beam breaks in that crash, the
+  twin's or the reference's (`CRASH_BROKEN_LIST`, 0 and 0), and the two binding switches waiting
+  on the owner (`FE_BIND_SHEET_AMP=8`, `FE_BIND_NEAREST=0.9`) leave its sheet byte for byte the
+  same. So they are the roof's own skin nodes buckling as it sags (131 mm), drawn at the
+  reduction's node spacing: the drawing follows the physics there, not a binding fault.
