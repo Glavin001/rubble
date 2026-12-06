@@ -239,6 +239,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
+        let part = nearest_bumper(cc, part, mi, &rest, &vp);
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
@@ -292,6 +293,54 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
     skin.packable()?;
     rep.glass = rings;
     Ok(Bound { glb: glb.clone(), skin, flex, report: rep })
+}
+
+/// The median over a mesh's vertices of its third-nearest node among `ids` (m).
+fn near3_median(ids: &[u32], rest: &[Vec3], vp: &[Vec3]) -> f64 {
+    if ids.len() < 3 || vp.is_empty() {
+        return f64::MAX;
+    }
+    let mut m: Vec<f64> = vp
+        .iter()
+        .step_by((vp.len() / 400).max(1))
+        .map(|x| {
+            let mut d: Vec<f32> = ids.iter().map(|&i| rest[i as usize].distance(*x)).collect();
+            d.select_nth_unstable_by(2, f32::total_cmp);
+            d[2] as f64
+        })
+        .collect();
+    m.sort_by(f64::total_cmp);
+    m[m.len() / 2]
+}
+
+/// FE_BIND_NEAREST=share (off by default; measuring): a body piece drawn bending with its nodes
+/// (not paint, glass or one frame) whose nodes are far from it (a radiator support's lower cross
+/// member 0.36 to 0.52 m from the body's nearest three) is drawn on a bumper group's nodes
+/// instead when those are nearer than `share` of the body's (median third-nearest node): an
+/// affine field fitted over far nodes extrapolates a crushed front past the wall.
+fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo, rest: &[Vec3], vp: &[Vec3]) -> &'a str {
+    let Some(share) = std::env::var("FE_BIND_NEAREST").ok().and_then(|v| v.parse::<f64>().ok()) else {
+        return part;
+    };
+    let class_of = |p: &str| cc.parts.iter().find(|x| x.name == p).map(|x| x.class);
+    if mi.rigid || mi.is_glass() || mi.look == "paint" || class_of(part) != Some(PartClass::Body) {
+        return part;
+    }
+    let ids = |p: &str| (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == p).collect::<Vec<u32>>();
+    let own = near3_median(&ids(part), rest, vp);
+    let best = cc
+        .parts
+        .iter()
+        .filter(|p| p.class == PartClass::Bumper)
+        .map(|p| (near3_median(&ids(&p.name), rest, vp), p.name.as_str()))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match best {
+        Some((d, p)) if d < share * own => {
+            eprintln!("bind: {} drawn on {p} (near3 {d:.2} m against the body's {own:.2})", mi.name);
+            p
+        }
+        _ => part,
+    }
 }
 
 /// Per node: a corner of an outer (not inner) collision triangle.
@@ -506,6 +555,12 @@ fn affine_only() -> bool {
     std::env::var("FE_BIND_REACH").is_ok_and(|v| v == "0")
 }
 
+/// FE_BIND_SHEET_AMP=x: the bound a painted mesh's sheet may take when none exists within
+/// [`AMP_MAX`] (off: none, the volume fit).
+fn sheet_amp() -> Option<f64> {
+    std::env::var("FE_BIND_SHEET_AMP").ok().and_then(|v| v.parse().ok())
+}
+
 /// FE_BIND_CONVEX=1: every deforming vertex's position weights are [`lme`]'s (convex), the
 /// frame the affine fits'. Measured and not the default (see `docs/fe-import.md`, "Binding the
 /// visual mesh"): it proves the plane bound but keeps a vertex's whole rest lead where the
@@ -586,7 +641,14 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
             // give a frame of zero area (a NaN at rest, a spike in a crash). The vertex's own
             // normal is put back after ([`renormal`]).
             let nf: Vec<Vec3> = vp.iter().zip(vn).map(|(x, n)| skin_normal(skin_tris, rest, *x).unwrap_or(*n)).collect();
-            match flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, Some(AMP_MAX)) {
+            // FE_BIND_SHEET_AMP=x (off: AMP_MAX): a painted mesh with no sheet within AMP_MAX
+            // tries its skin's sheet within x before the volume fit over all its part's nodes
+            // (measuring: a crushed cover drawn on its skin, not extrapolated from its inner nodes)
+            let sheet = flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, Some(AMP_MAX)).or_else(|e| match sheet_amp() {
+                Some(x) => flexskin::bind_sheet(&sk, &at(&sk), vp, &nf, Some(x)),
+                None => Err(e),
+            });
+            match sheet {
                 Ok((mut v, s)) => {
                     if affine_only() {
                         for (x, n) in v.iter_mut().zip(vn) {
