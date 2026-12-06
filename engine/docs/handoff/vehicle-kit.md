@@ -6517,3 +6517,10 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     So within the pulse the twin's rear goes down where both references' go up. Next: the rear
     suspension's compression against the mid-size car's (which springs and stops the twin's rear
     sinks onto) and its 79 kg rear hubs, then whether the rear lifts when those match.
+  - Not the rear hubs' mass: the twin's hubs (49 kg front, 69.3 rear, each plus a 20 kg wheel)
+    are fitted from its own reference's node masses within reach of each wheel centre
+    (`tools/vehicle-kit/frame_fit.py`, `hub_kg`), and that reference lifts its rear 131 mm with
+    them. Nor the nose's direction alone: the mid-size car's front lifts as the twin's does and it
+    rebounds inside the range. What is left is the twin's rear sinking 39 mm while the mid-size
+    car's lifts 24: the rear suspension's springs, stops and travel through the pulse, measured
+    on the two cars side by side.
