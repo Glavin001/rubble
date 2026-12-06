@@ -38,7 +38,8 @@ def main():
     meshes, unknown = [], []
     for name in names:
         corner = re.search(r"_(F|R)(L|R)$", name)
-        part = host.get(name)
+        # (a kit cover's drawn inserts, `<cover>_grille`, ride their cover)
+        part = host.get(name) or host.get(re.sub(r"_grille$", "", name))
         if re.match(r"(rim|tyre|brake_disc|hub_cap)_", name) and corner:
             part = "wheel_" + corner.group(1) + corner.group(2)
         elif re.match(r"(arm|strut|toe_link|halfshaft|hub)_", name) and corner:
@@ -69,7 +70,7 @@ def main():
         # card, a wheel-arch liner, a subframe, a pipe) deforms with its group's nodes
         # a lamp and the grille are thin plastic in the crush zone: they crush with the metal
         # round them (bound rigid they ride out a wall crash whole, standing proud of the wreck)
-        spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft|headlight_|taillight_|grille)", name) is not None
+        spans = re.match(r"(headliner|structure_|door_trim_|wheel_well_|subframe_|impact_beam_|exhaust|driveshaft|headlight_|taillight_|grille)", name) is not None or name.endswith("_grille")
         if name in looks:
             glass, paint = looks[name] == "glass", looks[name] == "paint" and part in groups
             # GEN_VISUAL_BIW=1 (off by default): a kit assembly's own steel (pillars, rails,

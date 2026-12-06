@@ -50,14 +50,17 @@ pub struct Piece {
     /// what is drawn for it when that is not its mesh (a fitted panel drawn finer than its
     /// physics grid: [`super::drawn`]); empty: drawn by another piece of its part
     pub drawn: Option<Tri>,
+    /// what is drawn dark in its openings and is no part of its physics (a cover's grille and
+    /// lamp inserts: [`super::drawn_insert`])
+    pub insert: Option<Tri>,
 }
 
 impl Piece {
     pub fn sheet(name: impl Into<String>, role: Role, material: Material, gauge: f64, mesh: Tri) -> Piece {
-        Piece { name: name.into(), role, material, gauge, mesh, mass: 0.0, outer: false, drawn: None }
+        Piece { name: name.into(), role, material, gauge, mesh, mass: 0.0, outer: false, drawn: None, insert: None }
     }
     pub fn block(name: impl Into<String>, mass: f64, mesh: Tri) -> Piece {
-        Piece { name: name.into(), role: Role::Block, material: Material::Plastic, gauge: 0.0, mesh, mass, outer: false, drawn: None }
+        Piece { name: name.into(), role: Role::Block, material: Material::Plastic, gauge: 0.0, mesh, mass, outer: false, drawn: None, insert: None }
     }
     pub fn outer(mut self) -> Piece {
         self.outer = true;
@@ -178,7 +181,7 @@ impl Assembly {
         let pieces: Vec<Piece> = self
             .pieces
             .iter()
-            .filter_map(|p| Some(Piece { name: other_side(&p.name)?, mesh: (p.mesh.0.iter().map(|v| flip(*v)).collect(), p.mesh.1.iter().map(|t| [t[0], t[2], t[1]]).collect()), drawn: p.drawn.as_ref().map(|d| (d.0.iter().map(|v| flip(*v)).collect(), d.1.iter().map(|t| [t[0], t[2], t[1]]).collect())), ..p.clone() }))
+            .filter_map(|p| Some(Piece { name: other_side(&p.name)?, mesh: (p.mesh.0.iter().map(|v| flip(*v)).collect(), p.mesh.1.iter().map(|t| [t[0], t[2], t[1]]).collect()), drawn: p.drawn.as_ref().map(|d| (d.0.iter().map(|v| flip(*v)).collect(), d.1.iter().map(|t| [t[0], t[2], t[1]]).collect())), insert: p.insert.as_ref().map(|d| (d.0.iter().map(|v| flip(*v)).collect(), d.1.iter().map(|t| [t[0], t[2], t[1]]).collect())), ..p.clone() }))
             .collect();
         let fastens: Vec<Fasten> = self
             .fastens

@@ -27,6 +27,7 @@ pub mod cabin;
 pub mod cabin_floor;
 pub mod cabin_side;
 pub mod drawn;
+pub mod drawn_insert;
 pub mod drawn_stitch;
 pub mod fitted;
 pub mod lumps;

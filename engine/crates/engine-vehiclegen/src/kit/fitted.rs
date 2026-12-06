@@ -516,6 +516,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     // (what rides on the part in the measured object: sealer, trim, wiring)
                     piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64 + short;
                     piece.drawn = super::drawn::of(part, k);
+                    piece.insert = super::drawn::inserts_of(part, piece.drawn.as_ref());
                     piece.outer = catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel");
                     if let Some(o) = opened.as_ref().filter(|_| k > 0) {
                         open.push((piece.name.clone(), o.1));
@@ -555,6 +556,14 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let mut places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
     if p["side_hinges"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_side"] = true.into(); } // (`side_hinges`, off: a hood or lid hinges at its sides)
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places, &module)?;
+    // (`cover_places_partners`, off: a cover's bolt place may also go to a piece of the catalog
+    // parts the measured car fastens that cover to, its `fastened_to`; `lumps::bolt_covers`)
+    let lumps = lumps.map(|mut l| {
+        if p["cover_places_partners"] == true {
+            l["covers_partners"] = parts.iter().filter_map(|(n, q)| Some((n.clone(), q.get("fastened_to")?.clone()))).collect::<serde_json::Map<_, _>>().into();
+        }
+        l
+    });
     if let Some(lumps) = &lumps {
         super::lumps::add_lumps(&mut a, lumps, p["mount_reach"].as_f64().unwrap_or(0.08), p["cover_places"].as_bool().unwrap_or(false).then_some(p["cover_reach"].as_f64().unwrap_or(0.2)), p["cover_lamp_places"].as_bool().unwrap_or(false))?;
     }

@@ -127,6 +127,15 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         }
         looks.insert(p.name.clone(), json!(look));
         parts.push((p.name.clone(), m));
+        // (a cover's grille and lamp inserts, dark: `kit::drawn_insert`; drawn with the cover's
+        // nodes, `<piece>_grille`, `tools/fe-import/gen_visual.py`)
+        if let Some(ins) = p.insert.as_ref().filter(|i| !i.1.is_empty()) {
+            let mut g = Mesh::new();
+            g.v = ins.0.clone();
+            g.push_tris(&facing_out(ins, mid), Mat::Rubber);
+            looks.insert(format!("{}_grille", p.name), json!("trim"));
+            parts.push((format!("{}_grille", p.name), g));
+        }
     }
     let rp = engine_vehiclegen::export::render_parts(&engine_vehiclegen::uvpack::Parts(parts));
     let glb = engine_vehiclegen::export::glb(&rp, &[], [0.55, 0.57, 0.60], 0.6, 0.35);

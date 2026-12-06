@@ -197,6 +197,13 @@ pub fn bolt_covers(a: &mut Assembly, lumps: &Value, reach: f64, lamps: bool) -> 
         if mine.is_empty() {
             return Err(format!("cover places for {name}: no such piece"));
         }
+        // (the lumps file's `covers_partners`, written by the fit parameter
+        // `cover_places_partners`, off: the catalog parts the measured car fastens this cover to.
+        // A place is bolted to the nearest body piece or piece of those: the mid-size twin's
+        // front cover is welded to the fenders at its upper corners, and bolted to the body
+        // only, its corner places went to the upper rails 5-15 cm inward and its ends hung free)
+        let partners: Vec<String> = lumps["covers_partners"][name.as_str()].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(|c| c.as_str().map(|c| format!("{c}_"))).collect());
+        let body: Vec<usize> = (0..a.pieces.len()).filter(|i| body.contains(i) || partners.iter().any(|c| a.pieces[*i].name.starts_with(c.as_str()))).collect();
         for q in places.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(v3) {
             let (_, v, c) = mine.iter().map(|i| {
                 let (d, v) = prim::nearest(q, &a.pieces[*i].mesh);

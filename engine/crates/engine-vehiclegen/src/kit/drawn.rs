@@ -46,3 +46,18 @@ pub fn of(part: &Value, k: usize) -> Option<Tri> {
     }
     Some(out)
 }
+
+/// The dark inserts drawn in a bumper cover's openings (`kit::drawn_insert`), found on its drawn
+/// surface `drawn` (the stitched patches) seen from ahead for a front cover and from behind for a
+/// rear one; `None` for any other part, or with KIT_DRAW_INSERTS=0 (the openings drawn empty, the
+/// radiator support standing in them).
+pub fn inserts_of(part: &Value, drawn: Option<&Tri>) -> Option<Tri> {
+    let cat = part["catalog"].as_str()?;
+    if !cat.starts_with("bumper_cover") || std::env::var("KIT_DRAW_INSERTS").as_deref() == Ok("0") {
+        return None;
+    }
+    let n = if cat.contains("rear") { -glam::DVec3::Z } else { glam::DVec3::Z };
+    let rows = super::drawn_insert::seen(drawn.filter(|d| !d.1.is_empty())?, n);
+    let out = super::drawn_insert::inserts(&rows, n);
+    (!out.1.is_empty()).then_some(out)
+}
