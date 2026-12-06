@@ -6436,3 +6436,40 @@ unchanged (`model.json`, `nodes.f32`, `tris.u32`); the default build equals the 
 all-on build file for file; all three set to `0` equals the earlier default build file for
 file. The binding switches (`FE_BIND_SHEET_AMP`, `FE_BIND_NEAREST`) stay off: they also
 change the shipped sedan's drawing, the owner's call.
+
+### The second twin's rebound: where its front keeps its force (2026-12-06)
+
+The 56 km/h wall, the second twin's first mesh (`hubup/ctl`) against its node-beam reference,
+both run 0 on the CPU (local `out/kit/diag/rebound2`, `twin2pics/pos-*`). `CRASH_ELASTIC_DUMP`
+now writes each beam's stiffness, yield forces, spawn and current rest and length (a
+measurement, unset by default; times count from the run's start, impact at 100 ms).
+`kit_stiffness` takes `KIT_AXIAL_BACK=M` (hold only body nodes more than M behind the nose;
+with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
+
+- Same peak: mass 1453 / 1437 kg, peak deceleration 49 g both, wall force peak 706 / 698 kN.
+  What differs is after the peak: mean deceleration 30 against 26 g, wall impulse 31.3 against
+  26.5 kN s, wheelbase shortened 200-210 mm against 66-70, pitch -0.9 against +5.6 degrees.
+- Elastic energy in the beams at 45 ms: 57.1 kJ against 29.0. The front crush zone holds the
+  same (front_lower 18.9 / 19.9 kJ). The twin's extra: lump mounts 14.5 kJ (seats 5.0, front
+  subframe 4.6, engine 3.9, transmission and tank 1.0; the reference's lumps 0.4), cabin +6.6,
+  wheel links +5.2 (hub to body beams of 155 kN that never yield, stretched or squeezed by the
+  wheels driven back), doors +2.3.
+- Along the car the twin's body from 1.2 to 3.6 m behind the nose shortens evenly, about 110
+  mm at the peak, and gives back all of it; the reference's folds at 1.2-1.5 m and keeps it (91
+  of 98 mm), its cabin shortening 30-45 mm. Statically the twin's cabin is not softer
+  (`KIT_AXIAL_DEPTH=1.2 KIT_AXIAL_BACK=3.3`: 5.1 against 4.8 kN/mm; 1.5 to 2.7 m: 9.9
+  against 7.2), so its give is the load: the plain beams crossing cuts at 0.9-1.8 m carry
+  450-520 kN along the car at 45 ms, the reference's 230-260, through the same number of beams
+  (150-230 a cut); twice the force stores four times the energy (cut 1.2 m: 8.1 against 2.1
+  kJ). The twin's front still pushes on its cabin at 45 ms, where its reference's has folded
+  and pitched out of line.
+- The most loaded beams behind the front axle in the twin are the rails' rear legs under the
+  toe pan (`b40-b43-b63`, `b51-b67` each side): 40-60 kN in compression, just below yields of
+  54-115 kN whose yield strains are 4-15 %; the reference's same rails carry 15-19 kN.
+- So the springback is held in three places the reference does not load: the cabin's floor
+  path (it never folds out of line), the lumps' mounts (rigid blocks bonded across that floor)
+  and the front wheels' links (driven back 200 mm into the body without yielding). Next,
+  measured before any change: why the reference's front folds at the firewall and pitches (its
+  frame there against the twin's rail roots: section, which beams yield first), and what a
+  real lower control arm and its bushes take before they buckle or tear, against the kit's
+  155 kN wheel links.

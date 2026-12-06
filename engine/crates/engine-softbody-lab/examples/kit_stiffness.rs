@@ -335,7 +335,11 @@ fn main() {
         let floor: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).y < 0.35 * h && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
         let (ur, _) = statics(&km, n, &floor, &[(ol, 2, 1e3), (or, 2, 1e3)]);
         let racking = 1e3 / (0.5 * (ur[3 * ol + 2] + ur[3 * or + 2]) * 1e3);
-        let back: Vec<(usize, usize)> = (0..free.len()).filter(|&i| rel(i).z < 0.0 && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
+        // `KIT_AXIAL_BACK=M`: hold the body nodes more than M metres behind the nose instead of
+        // those behind mid-wheelbase (with `KIT_AXIAL_DEPTH`, the cabin between the two alone)
+        let nose0 = pick_from.iter().map(|&i| s.nodes[i].pos.z).fold(f32::MIN, f32::max);
+        let held_back = std::env::var("KIT_AXIAL_BACK").ok().and_then(|v| v.parse::<f32>().ok());
+        let back: Vec<(usize, usize)> = (0..free.len()).filter(|&i| held_back.map_or(rel(i).z < 0.0, |m| s.nodes[free[i]].pos.z < nose0 - m) && pick_from.contains(&free[i])).flat_map(|i| (0..3).map(move |ax| (i, ax))).collect();
         // `KIT_AXIAL_DEPTH=M`: the plate takes every body node within M metres of the body's
         // front instead of every one ahead of the axle (what a wall reaches at that crush), so
         // two cars are pushed on the same depth of their fronts

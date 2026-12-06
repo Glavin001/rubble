@@ -552,11 +552,12 @@ impl BodyRec {
         if let Some((ms, path)) = std::env::var("CRASH_ELASTIC_DUMP").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.parse::<f64>().ok(), b.to_string()))) {
             if ms.is_some_and(|ms| t * 1e3 >= ms) && !std::path::Path::new(&path).exists() {
                 let nm = |i: u32| self.names.get(i as usize).map_or("-", String::as_str);
-                let mut s = String::from("elastic_j kind section name_a name_b\n");
+                let mut s = String::from("elastic_j kind section name_a name_b k tc tt rest0 rest len ty\n");
                 for (j, e) in each.iter().enumerate() {
                     let b = &self.fleet.beams[j];
                     let sec = self.zones.get(j).map_or("-", |z| SECTIONS[zones::section_index(z.section)].1);
-                    s += &format!("{e:.2} {:?} {sec} {} {}\n", b.kind, nm(b.a), nm(b.b));
+                    let len = pos.get(b.a as usize).zip(pos.get(b.b as usize)).map_or(f32::NAN, |(p, q)| p.distance(*q));
+                    s += &format!("{e:.2} {:?} {sec} {} {} {:.4e} {:.4e} {:.4e} {:.4} {:.4} {len:.4} {:?}\n", b.kind, nm(b.a), nm(b.b), b.k, b.tc, b.tt, b.rest0, st[j].rest, b.ty);
                 }
                 let _ = std::fs::write(&path, s);
             }
