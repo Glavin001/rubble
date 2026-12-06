@@ -6699,3 +6699,13 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   44 against 40; 56 km/h deceleration 18.7 against 18.1 g; the 32 km/h pole's rebound goes
   out (31.8 %, range 9.4-28.5). Not adopted. Two tries on the side (the held layout, the seat
   frame), both closed: the pole rows stay open for the owner, the twin at its reference's edge.
+- Pictures of the two pole crashes the open rows come from (`drawn_sheets.sh`, the drawing
+  with today's defaults, local `out/kit/sheets/mid_rims`; the folder `mid_cs` still holds the
+  drawing cached before those defaults and shows tears at rest that the current one does not),
+  looked at: both cars wrap the pole the same way and by about as much in the top views. What
+  differs is the roof: the twin's creases across its middle at 20 km/h (60 ms and after) and at
+  56 km/h tears behind the windscreen, with spikes standing up from its skin; the reference's
+  roof stays smooth while its struck door and B-pillar fold. The 56 km/h twin's hood also opens
+  at its front edge at the end. So the twin's roof skin buckles where the reference's carries
+  the load whole (its roof rail moved 116 mm at the 20 km/h peak, the twin's 29): the next
+  look is the roof's panel and bows, steel and chords, twin against reference.
