@@ -6790,3 +6790,13 @@ so both were left out and the panels form fell short.
   km/h door 41.3 mm, width 139). Adopted in the mid-size recipe (`recipes/midsize.json`, base
   fit), which rebuilds the measured design exactly. The committed `kit_midsize.json` is not
   refrozen here.
+- The front cover's openings drawn empty: the insert rule (`kit::drawn_insert`) drew nothing on
+  a cover whose openings exceed `MOST` of its view from outside, then a quarter; the mid-size
+  twin's front cover is a third openings seen from ahead (grille, lower grille, fog lamps:
+  4479 of 13825 cells), so none got an insert and the radiator support and the beam's post
+  stood in them (the slats seen in the grille were the radiator support). `MOST` is now one
+  half, the "mostly missing" cover it is there to reject. Drawing only: the summary's
+  `model.json`, `nodes.f32` and `tris.u32` byte for byte the same; the rest sheet (local
+  `out/kit/sheets/mid_ins`) shows the grille, lower grille and fog lamps dark as the
+  reference's. Left: the fog lamps' rims are rough, the rims are plain discs, the hood's front
+  edge waves a few millimetres.

@@ -17,9 +17,11 @@ use super::shape::Tri;
 
 /// How far behind its opening's rim an insert's middle stands (m).
 pub const RECESS: f64 = 0.02;
-/// An opening larger than this share of its patch's grid is not an opening (a patch that is
-/// mostly missing is the fit's, not the cover's).
-const MOST: f64 = 0.25;
+/// Openings larger than this share of the cover seen from outside are not openings (a cover
+/// that is mostly missing is the fit's, not the cover's). It was a quarter: the mid-size twin's
+/// front cover is a third openings seen from ahead (grille, lower grille, fog lamps; a real
+/// sedan's fascia), so none of its openings got an insert and the radiator support stood in them.
+const MOST: f64 = 0.5;
 
 /// The cell of the projection the openings are found on (m).
 pub const CELL: f64 = 0.008;
