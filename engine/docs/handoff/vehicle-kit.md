@@ -6685,3 +6685,17 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   rows stay open; what is left untested is why a layout on the reference's own node sites
   ("d") is softer at the side than the reference on those sites: the twin's chords between
   them (its own steel), part by part at the B-pillar's foot and the front door's lower edge.
+- On the "d" layout the twin's nodes sit on its reference's sites, so the beams between the
+  same node pairs compare one for one (82 of the reference's 121 body beams within 0.6 m of the
+  pole matched; summed yield 1614 kN against 1508). The floor's chords are the weak ones: the
+  floor cross member to the tunnel 1 against 55 kN, the floor to the sill 1-5 against 14-22;
+  the twin is stronger on the B-pillar's own chords (153 against 3 kN). The pattern of the
+  reference's seat bases (body in its reduction, rails and feet tying floor, tunnel and sill),
+  as the crossover's entry above found. `SEAT_BODY_GROUPS` on the mid-size recipe (local
+  `out/kit/recipe_mid_sb.json`; a measurement: the fit's 0.1 kg centre seat bracket, which
+  nothing comes within a bracket's length of, left out so the build passes; `kit_fit` stops on
+  it otherwise), eight meshes, the ten crashes: 111 of 121 (117 with the meshes' spread)
+  against the adopted build's 113 (118). 20 km/h pole: cabin width 127 against 135 mm, the door
+  44 against 40; 56 km/h deceleration 18.7 against 18.1 g; the 32 km/h pole's rebound goes
+  out (31.8 %, range 9.4-28.5). Not adopted. Two tries on the side (the held layout, the seat
+  frame), both closed: the pole rows stay open for the owner, the twin at its reference's edge.
