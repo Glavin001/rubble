@@ -6370,3 +6370,15 @@ not measured. Tables are local (`out/kit/tables/`).
     car and both twins with `side_rays.py` beside C1, and the side-impact rows. A pole meets the
     skin's nodes, not its triangles (soft against rigid is node-only), so the pole rows do not
     change; car into car at a sill's height would.
+- The second twin's hood, measured (2026-12-06; node positions from `crash_outlines
+  --positions`, each hood's nodes binned by quarter of its length, highest rise in each):
+  - 56 km/h wall: the twin's hood rises 160-196 mm over its middle half from 45 ms; the
+    reference's 250 mm at one quarter and 180 at the other with 50-110 between (two folds).
+    The earlier note read from the outline frames ("the twin's hood stays flat") was wrong: the
+    rise is there and of the same size; it is one buckle where the reference has two.
+  - 80 km/h offset, struck side: the twin's peaks at mid-length (334 mm at 60 ms, 95 and 199 at
+    the quarters); the reference's is a broad lift of 190-300 mm peaking toward one end.
+  - A fold across the hood's middle is what the converted references' hoods do (the plan's
+    target for closures), so neither is outside the reference cars' range on its own. Not a
+    fault to fix by itself; the shape row (row 12) would judge it against all the references
+    once it exists.
