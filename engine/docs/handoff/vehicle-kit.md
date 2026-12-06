@@ -6473,3 +6473,17 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
   frame there against the twin's rail roots: section, which beams yield first), and what a
   real lower control arm and its bushes take before they buckle or tear, against the kit's
   155 kN wheel links.
+- The wheel links bounded (`FE_HUB_LINK_YIELD=N`, new in `fe_import/wheels.rs`, off; a
+  measurement: every hub link yields at N instead of 155 kN). The second twin reduced with its
+  build's flags three ways (the control reproduces `hubup/ctl` byte for byte; local
+  `out/kit/diag/hublink`), rebound % / wheelbase shortening mm at the 56 wall, 64 offset, 80
+  wall, 80 offset:
+  - control: 39.0 / 209, 16.7 / 224, 26.8 / 250, 16.0 / 302
+  - 40 kN: 38.9 / 210, 16.6 / 224, 26.6 / 265, 16.2 / 298
+  - 20 kN: 35.4 / 259, 16.2 / 226, 25.2 / 305, 17.2 / 309
+  Energy created none (2 J once). Even links far weaker than a real arm move the rebound a few
+  points and let the wheels go further back: the wheel links are not the lever. What is left
+  of the three stores above is the cabin's floor path and the lumps' mounts on it, which the
+  seat tries (2026-12-04) already showed also carry the cabin in the pole and set the pitch:
+  the floor path is the next to measure (the rails' rear legs under the toe pan against the
+  reference's frame there, which yields and folds before its stop).

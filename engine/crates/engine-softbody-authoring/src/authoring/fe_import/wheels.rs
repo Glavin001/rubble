@@ -334,13 +334,17 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             // of every hub node but the knuckle's bottom) yield at N newtons, not 155 kN, so a
             // strut top that crushes its tower can be measured against one that holds
             let up_yield = if tag == "lo" { None } else { std::env::var("FE_HUB_UP_YIELD").ok().and_then(|v| v.parse::<f64>().ok()) };
+            // FE_HUB_LINK_YIELD=N (off; a measurement, a bound): every link of every hub node yields
+            // at N newtons (its break stays), to measure what the wheels driven back into the body
+            // hand back as rebound
+            let all_yield = std::env::var("FE_HUB_LINK_YIELD").ok().and_then(|v| v.parse::<f64>().ok());
             let link = |e: usize, share: f64, up: bool| DBeam {
                 a: h,
                 b: e,
                 group: g,
                 kind: super::coarse::BeamKind::Normal,
                 role: BeamRole::Mount,
-                yield_n: Some(up_yield.filter(|_| up).unwrap_or(155e3) * share),
+                yield_n: Some(up_yield.filter(|_| up).or(all_yield).unwrap_or(155e3) * share),
                 break_n: Some(300e3 * share),
                 k: None,
                 break_group: Some(format!("{}_{tag}", gr.name)),
