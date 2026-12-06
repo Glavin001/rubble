@@ -6800,3 +6800,11 @@ so both were left out and the panels form fell short.
   `out/kit/sheets/mid_ins`) shows the grille, lower grille and fog lamps dark as the
   reference's. Left: the fog lamps' rims are rough, the rims are plain discs, the hood's front
   edge waves a few millimetres.
+- The wheels: a kit car's wheel was drawn as its closed cylinder with two flat discs on the
+  face, a grey drum beside the reference's open wheel. Now (`KIT_DRAW_WHEELS`, on; `=0` draws
+  the drum) each is the generated cars' own lathed tyre and five-spoke rim
+  (`engine_vehiclegen::parts::tyre`, `rim_alloy`), sized from the wheel's box (rim 0.62 of the
+  diameter, 0.85 of the width), named as before so they turn with the raycast wheels. Drawing
+  only (the summary's physics files byte for byte the same); the sheets (local
+  `out/kit/sheets/mid_wh`) show them riding with the car through the 20 km/h pole. The
+  reference's are dark steel wheels: a style, left as is.

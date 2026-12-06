@@ -123,6 +123,34 @@ fn rim_of(w: &Tri) -> Option<Tri> {
     Some((v, t))
 }
 
+/// A wheel drawn as a closed cylinder about x (`prim::wheel_solid`) drawn instead as a tyre and
+/// a five-spoke rim (`engine_vehiclegen::parts::tyre`, `rim_alloy`): the tyre's diameter and
+/// width the solid's, the rim `RIM_SHARE` of the diameter and 0.85 of the width, its face away
+/// from the car's middle. Drawing only.
+fn wheel_of(w: &Tri) -> Option<(engine_vehiclegen::mesh::Mesh, engine_vehiclegen::mesh::Mesh)> {
+    use engine_vehiclegen::parts;
+    let (mut lo, mut hi) = (glam::DVec3::splat(f64::MAX), glam::DVec3::splat(f64::MIN));
+    for v in &w.0 {
+        lo = lo.min(*v);
+        hi = hi.max(*v);
+    }
+    let c = 0.5 * (lo + hi);
+    let (d, width) = ((hi.y - lo.y).min(hi.z - lo.z), hi.x - lo.x);
+    if !(d > 0.0 && width > 0.0) || c.x == 0.0 {
+        return None;
+    }
+    let (rim_d, rim_w) = (RIM_SHARE * d, 0.85 * width);
+    let mut tyre = parts::tyre(d, width, rim_d, rim_w, 96, 3);
+    let mut rim = parts::rim_alloy(rim_d, rim_w, 72, 5);
+    for m in [&mut tyre, &mut rim] {
+        if c.x < 0.0 {
+            m.mirror_x();
+        }
+        m.transform(None, c);
+    }
+    Some((tyre, rim))
+}
+
 /// The assembly's own drawing (every piece, the running gear's too) as `visual/<name>.glb`,
 /// and `visual/looks.json`: how each is drawn (outer surface painted, panes glass, the
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
@@ -145,11 +173,25 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     let outward = std::env::var("KIT_PAINT_OUTWARD").as_deref() != Ok("0");
     let mid = middle(a);
     let rims = std::env::var("KIT_DRAW_RIMS").as_deref() != Ok("0");
+    let wheels = std::env::var("KIT_DRAW_WHEELS").as_deref() != Ok("0");
     for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_") && !block(&p.name)) {
         // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
         let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
         if drawn.1.is_empty() {
             continue;
+        }
+        // (a wheel drawn as a tyre and a spoked rim, the generated cars' own parts sized from the
+        // wheel's box: as a closed cylinder with a flat disc on its face it read as a plain grey
+        // drum beside the reference's open wheel. KIT_DRAW_WHEELS=0 draws the cylinder and disc)
+        if rims && wheels && p.name.starts_with("wheel_") {
+            if let Some((tyre, rim)) = wheel_of(drawn) {
+                looks.insert(p.name.clone(), json!("trim"));
+                parts.push((p.name.clone(), tyre));
+                let n = format!("rim_{}", &p.name["wheel_".len()..]);
+                looks.insert(n.clone(), json!("trim"));
+                parts.push((n, rim));
+                continue;
+            }
         }
         let mut m = Mesh::new();
         m.v = drawn.0.clone();
