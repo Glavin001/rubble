@@ -6709,3 +6709,11 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   at its front edge at the end. So the twin's roof skin buckles where the reference's carries
   the load whole (its roof rail moved 116 mm at the 20 km/h peak, the twin's 29): the next
   look is the roof's panel and bows, steel and chords, twin against reference.
+- The roof, followed: along the car its steel matches at the pole's stations (panel 1093-1166
+  against 1063-1142 mm2, the bow at the pole 943 against 849, the side rails 658-872 against
+  687-861); across it, the reduced cars' body beams above 1.1 m crossing planes at 0, 0.3 and
+  0.5 m from the centre are as strong or stronger on the twin (1.2-1.8 m behind the axle: 65,
+  113-123, 63-89 kN against 54, 111, 53). So the creases are the twin's roof sagging, not a
+  weak member: its roof drop in the 56 km/h pole is 131 mm against the reference's 58 (the five
+  cars 50-275, inside). Where the reference holds its roof up and lets its rail come in, the
+  twin's roof comes down: a load-path difference with no part this measures as different.
