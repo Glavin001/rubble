@@ -144,7 +144,7 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     // behind it showed dark. KIT_PAINT_OUTWARD=0 draws them as wound)
     let outward = std::env::var("KIT_PAINT_OUTWARD").as_deref() != Ok("0");
     let mid = middle(a);
-    let rims = std::env::var("KIT_DRAW_RIMS").as_deref() == Ok("1");
+    let rims = std::env::var("KIT_DRAW_RIMS").as_deref() != Ok("0");
     for p in a.pieces.iter().chain(gear).filter(|p| !p.name.starts_with("rides_") && !p.name.contains("_part_") && !block(&p.name)) {
         // (a fitted panel drawn finer than its physics grid: `kit::drawn`)
         let drawn = p.drawn.as_ref().unwrap_or(&p.mesh);
@@ -169,8 +169,8 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         }
         looks.insert(p.name.clone(), json!(look));
         parts.push((p.name.clone(), m));
-        // (a wheel's rim and hub cap, metal, on its tyre's outer face: KIT_DRAW_RIMS=1, off by
-        // default; `rim_<corner>` turns with its raycast wheel, `tools/fe-import/gen_visual.py`)
+        // (a wheel's rim and hub cap, metal, on its tyre's outer face: KIT_DRAW_RIMS=0 turns
+        // it off; `rim_<corner>` turns with its raycast wheel, `tools/fe-import/gen_visual.py`)
         if rims && p.name.starts_with("wheel_") {
             if let Some(r) = rim_of(drawn) {
                 let mut g = Mesh::new();

@@ -517,10 +517,10 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     piece.mass = part["added_kg"].as_f64().unwrap_or(0.0) / n as f64 + short;
                     piece.drawn = super::drawn::of(part, k);
                     piece.insert = super::drawn::inserts_of(part, piece.drawn.as_ref());
-                    // (KIT_BEAM_BARE=1, off by default: a bumper beam is bolted but stands behind
+                    // (on by default, KIT_BEAM_BARE=0 turns it off: a bumper beam is bolted but stands behind
                     // its cover, bare steel; drawn as paint it was bound as a skin over its
                     // group's outer nodes 0.3 m away and stood through the crushed cover)
-                    let behind = catalog.starts_with("bumper_beam") && std::env::var("KIT_BEAM_BARE").as_deref() == Ok("1");
+                    let behind = catalog.starts_with("bumper_beam") && std::env::var("KIT_BEAM_BARE").as_deref() != Ok("0");
                     piece.outer = !behind && (catalog.contains("outer") || matches!(role(catalog), Role::Closure | Role::Bolted) || catalog.starts_with("roof_panel"));
                     if let Some(o) = opened.as_ref().filter(|_| k > 0) {
                         open.push((piece.name.clone(), o.1));

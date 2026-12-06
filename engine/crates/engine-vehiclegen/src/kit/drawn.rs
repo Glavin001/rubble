@@ -31,12 +31,12 @@ pub fn of(part: &Value, k: usize) -> Option<Tri> {
     let mut meshes = Vec::new();
     for g in grids {
         let rows: Vec<Vec<Option<glam::DVec3>>> = g.as_array()?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(|q| Some(glam::DVec3::new(q.get(0)?.as_f64()?, q.get(1)?.as_f64()?, q.get(2)?.as_f64()?))).collect())).collect();
-        // (KIT_DRAW_SMOOTH=1, off by default: a pinhole, one missing point with all four
+        // (on by default, KIT_DRAW_SMOOTH=0 turns it off: a pinhole, one missing point with all four
         // neighbours drawn, is a ray of the fit that missed, not an opening (149 of them on the
         // mid-size twin, most along the body sides): filled with its neighbours' mean; then the
         // grid's trimmed outline smoothed along itself, `kit::drawn_stitch::smooth_outline`; as
         // fitted it is an 8 mm sawtooth)
-        let smooth = std::env::var("KIT_DRAW_SMOOTH").as_deref() == Ok("1");
+        let smooth = std::env::var("KIT_DRAW_SMOOTH").as_deref() != Ok("0");
         let rows = if smooth { fill_pinholes(&rows) } else { rows };
         let Ok(mut m) = super::prim::grid_trimmed(&rows) else { continue };
         if smooth {

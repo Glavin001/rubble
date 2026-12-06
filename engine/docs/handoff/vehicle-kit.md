@@ -6426,3 +6426,13 @@ not measured. Tables are local (`out/kit/tables/`).
   raycast wheel. Drawing only: off, the visual files byte for byte; on, physics 37c98ae75905
   unchanged. Stills (`out/kit/sheets/mid_rims`, local): the wheels read as wheels; plainer
   than the reference's slotted steel wheel.
+
+### The kit's drawing fixes on by default (2026-12-06)
+
+`KIT_BEAM_BARE`, `KIT_DRAW_SMOOTH` and `KIT_DRAW_RIMS` are now on by default (`=0` turns each
+off). They touch only kit cars' drawing: the shipped sedan does not go through the kit
+assembly. Proof on the mid-size twin's adopted design (fine drawing grid): physics hash
+unchanged (`model.json`, `nodes.f32`, `tris.u32`); the default build equals the earlier
+all-on build file for file; all three set to `0` equals the earlier default build file for
+file. The binding switches (`FE_BIND_SHEET_AMP`, `FE_BIND_NEAREST`) stay off: they also
+change the shipped sedan's drawing, the owner's call.
