@@ -6725,3 +6725,9 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   steel goes to), not the fit. Every lead on the pole rows now ends in the reduction's chord
   sharing or is closed (door ties, B-pillar members, masses, floor members, the tunnel node, the
   seat frame, the roof); the rows wait on the owner with the twin at its reference's edge.
+- The bound on that: the twin's body on its reference's node sites and no others
+  (`FE_DECLARED_FIRST=1 FE_DECLARED_ONLY=1`, one mesh, local `out/kit/diag/donly`; 373 nodes
+  against 429): the 20 km/h pole's cabin width comes in (113 mm) but its door goes to 60.6 mm
+  (reference 27.9), the 32 km/h door 100.5, and the frontals' roofs fall (56 wall 191 mm, 64
+  offset 257; reference 1 and 14). The twin's steel on the reference's layout alone is far from
+  it: its own extra nodes carry it. Not the way to the pole rows.
