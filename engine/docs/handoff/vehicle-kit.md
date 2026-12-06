@@ -6272,3 +6272,23 @@ not measured. Tables are local (`out/kit/tables/`).
     gain, removed: binding a piece on the group with the nearest nodes (one piece moved, 828).
     The cover's own binding is the lead: 20 nodes, no fit within Σ|A| 3, the unbounded one at
     6.4 (the reference's cover 5.7).
+    The crushed front drawn through its cover, fixed in the drawing (2026-12-06; physics files
+    identical, summaries byte-identical with the switches off). Three causes, each measured
+    in the 56 km/h wall at 60 ms by the points of other parts drawn more than 5 mm ahead of the
+    cover (the reference 72, worst 51 mm):
+    - the cover had no sheet over its 16 outer-skin nodes within Σ|A| 3 and took the unbounded
+      volume fit over all 20 (6.4); a sheet within 4.05 exists (`FE_BIND_SHEET_AMP=8`): 861 → 610;
+    - the radiator support's lower member had no body node within 0.36-0.53 m (third nearest),
+      the beam's within 0.26-0.32; an affine field over far nodes put it 69-84 mm past the wall.
+      Drawn on the nearest bumper group when its nodes are nearer than 0.9 of the body's
+      (`FE_BIND_NEAREST=0.9`): none of it past the wall;
+    - the beam's end pieces were drawn as paint (the kit marks bolted parts outer), so bound as a
+      skin over the body's outer nodes 0.3 m away; a beam behind its cover is bare steel
+      (`KIT_BEAM_BARE=1`), then on the beam's nodes by the rule above: 123, worst 86 mm.
+    Tried, worse, not kept: convex (positive) weights (`FE_BIND_CONVEX=1`): 123 mm past the wall,
+    a vertex keeps its whole rest offset. Left: the beam's middle 73 mm past the wall on its own
+    15 nodes (the reference's beam 45), the fenders' front tips 65 mm. At 60 ms the beam now
+    shows bare through the split cover where the reference's does. The radiator support shows
+    grey through the crushed lower opening; the reference's structure shows there too, drawn in
+    its paint colour. Loop: `out/kit/diag/bindloop/run.sh` (local; re-bind, one film, both
+    counts, a few minutes).
