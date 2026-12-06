@@ -2,7 +2,8 @@
  "base": {
   "env": {
    "FIT_MIRROR": "1",
-   "FIT_APART": "door_rear_beam,front_rail,roof_rail"
+   "FIT_APART": "door_rear_beam,front_rail,roof_rail",
+   "FIT_MIRROR_FORM": "1"
   },
   "args": []
  },

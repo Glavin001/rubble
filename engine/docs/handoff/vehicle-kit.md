@@ -6766,3 +6766,27 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   reference's, 9 kg, shares it). That is the node layout, which the held and declared-only
   layouts above already tried. Not adopted; `RIDE_CELL` stays 0.5. Two tries on the springs
   (the ride cell, the layouts): the pole rows stay at the reference's edge, for the owner.
+
+### A mirrored pair fitted alike: the right fender (2026-12-06)
+
+The at-rest sheet beside the reference, looked at close (local `out/kit/diag/drawn`, Blender
+renders of the drawn mesh alone; the bound drawing equals it at rest to 0.0014 mm): the hood,
+fenders and front cover are smooth with today's drawing defaults; their shut lines read 2.5-6
+mm rough at the 90th percentile (`rough.py`). One fault was the fit's: the right fender was
+fitted as one flat panel, 40 mm off its own sheets at the 95th percentile (failing the 25 mm
+bar), the left as eight panels at 8.2 mm. A pressed part's patches are grouped by the car axis
+their faces' normals are nearest; a band of faces near 45 degrees stays one patch on the left
+(568 triangles) and splits in two on the right (381 and 287), each under `PATCH_SHARE` (2 %),
+so both were left out and the panels form fell short.
+
+- `fit.py` `FIT_MIRROR_FORM=1` (off by default): a left and right piece of one catalog part
+  where one side passes the bars and the other does not: the failing side also tries the
+  passing side's fit mirrored across the car (a grid's columns reversed so its cells keep their
+  facing), kept when it lies nearer its own sheets. On the mid-size reference it changes only
+  the right fender: eight panels, 9.4 mm at the 95th percentile on its own sheets.
+- Measured (eight meshes, the ten crashes, the series rule; local `out/kit/diag/mirrorform`):
+  114 of 121 inside the five cars' range against 113 (118 both counting the meshes' spread),
+  the 80 km/h offset's seam row now inside; no energy created; the pole rows as before (20
+  km/h door 41.3 mm, width 139). Adopted in the mid-size recipe (`recipes/midsize.json`, base
+  fit), which rebuilds the measured design exactly. The committed `kit_midsize.json` is not
+  refrozen here.

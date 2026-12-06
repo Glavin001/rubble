@@ -97,6 +97,14 @@ SKIN_SHEETS = os.environ.get("FIT_SKIN_SHEETS") == "1"
 # nearest its sheets (a 2 mm latch bracket bent round three faces, one 4 x 4 grid, sat 10 mm off
 # its sheet at the median and so out of touch with the rest of its door; as patches, 0.0 mm)
 BEST_FORM, BEST_FORM_MM = os.environ.get("FIT_BEST_FORM") == "1", 5.0
+# FIT_MIRROR_FORM=1 (off by default): a left and right piece of one catalog part where one side
+# passes the bars and the other does not: the failing side also tries the passing side's fit
+# mirrored across the car, and keeps it when it lies nearer its own sheets. A pressed part's
+# patches are grouped by the axis their normals are nearest, and a band of faces near 45 degrees
+# fell on one side of that line on the left fender and split on the right: the right's patch
+# came as two pieces each under PATCH_SHARE, was left out, and the right fender was fitted as one
+# flat panel 40 mm off its sheets at the 95th percentile (the left: 8 mm), drawn with a slit
+MIRROR_FORM = os.environ.get("FIT_MIRROR_FORM") == "1"
 # FIT_FLOW=1 (off by default): a part records its sheets' own flow stress (`flow_pa`, mass-weighted;
 # each sheet's mean over plastic strain 0-0.2 as the reader gives it), and the kit builds it with
 # that, not with the nearest named grade's (the mean of its yield and ultimate). A small car's
@@ -703,6 +711,56 @@ def fit_piece(job):
     return key, {k: best[k] for k in order if k in best}
 
 
+def mirrored(f):
+    """a fit across the car's centre plane (x -> -x); a grid's columns reversed so its cells keep
+    their facing"""
+    def pt(q):
+        return None if q is None else [round(-q[0], 5), q[1], q[2]]
+
+    def panel(pn):
+        out = dict(pn)
+        for k in ("origin", "a", "b", "n"):
+            if k in pn:
+                out[k] = [-pn[k][0], pn[k][1], pn[k][2]]
+        for k in ("grid", "draw_grid"):
+            if k in pn:
+                out[k] = [[pt(q) for q in reversed(row)] for row in pn[k]]
+        if "outline" in pn:
+            out["outline"] = [pt(q) for q in pn["outline"]]
+        return out
+
+    if f["form"] == "panel":
+        return dict(f, panel=panel(f["panel"]))
+    if f["form"] == "panels":
+        return dict(f, panels=dict(f["panels"], panels=[panel(q) for q in f["panels"]["panels"]]))
+    return None
+
+
+def mirror_failing(parts, sheets_of, car):
+    """`MIRROR_FORM`: each failing side of a pair whose other side passes, against the other's fit mirrored"""
+    for key, f in list(parts.items()):
+        cat, side, g = sheets_of[key]
+        other = key[:-1] + {"l": "r", "r": "l"}.get(key[-1], "") if side in ("l", "r") and key.endswith(side) else None
+        o = parts.get(other) if other else None
+        if not o or G.passes(*f["residual_mm"]) or not G.passes(*o["residual_mm"]):
+            continue
+        m = mirrored(o)
+        if m is None:
+            continue
+        P = Piece(car.mesh, g)
+        res = residual(m, P)
+        if res is None:
+            continue
+        rm = [max(res["fit_to_ref"][0], res["ref_to_fit"][0]), max(res["fit_to_ref"][1], res["ref_to_fit"][1])]
+        print(f"  mirror form: {key} {f['form']} p95 {f['residual_mm'][1]} mm; {other}'s {o['form']} mirrored: median {rm[0]} p95 {rm[1]} mm", file=sys.stderr)
+        if rm[1] < f["residual_mm"][1]:
+            parts[key] = {k: (m[k] if k in ("form", "panel", "panels", "member") else f[k]) for k in f if k not in ("panel", "panels", "member")}
+            parts[key].update({m["form"]: m[m["form"]]}, form=m["form"], residual_mm=rm, residual_detail_mm=res)
+            order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+                     "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
+            parts[key] = {k: parts[key][k] for k in order if k in parts[key]}
+
+
 CAR = None  # what the forked workers read
 
 
@@ -746,6 +804,8 @@ def main():
     except ValueError:
         res = [fit_piece(j) for j in jobs]
     parts = {k: f for k, f in sorted(res) if f}
+    if MIRROR_FORM:
+        mirror_failing(parts, {key: (cat, side, g) for key, cat, side, g, _ in jobs}, car)
     # a skin part's measured partners: the catalog parts its sheets are joined to (the kit
     # holds it only to those; a cover bracketed to the beam behind it hung off in a crash)
     cat_of_id = {p["id"]: car.cat_of[g][0] for g, ps in car.groups.items() for p in ps}
