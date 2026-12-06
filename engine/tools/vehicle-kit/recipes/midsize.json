@@ -98,6 +98,10 @@
    "LUMP_FRAME": "1",
    "CARRIED": "parts",
    "LUMP_GROUP_JOINS": "steering"
+  },
+  "set": {
+   "cover_parts_follow": true,
+   "cover_parts_follow_side": true
   }
  },
  "points": {

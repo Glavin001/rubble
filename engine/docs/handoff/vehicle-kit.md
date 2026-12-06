@@ -6311,3 +6311,26 @@ not measured. Tables are local (`out/kit/tables/`).
   25.2-53.3, noise); energy created 0.0 % on every crash and mesh; nearer its reference than any
   other car on every crash (distance 0.086 against 0.427). The one strict miss: the 64 km/h
   offset's crush, 205 mm against 246-496 (the cover corner sets the row).
+- **The mid-size twin's 64 km/h offset crush row: the foam absorber's box (2026-12-06).** The row
+  is the car's whole length (`crush_peak`), which the unstruck corner holds in an offset. The
+  struck side matched its reference (0.68-0.72 m against 0.70); the unstruck right side shortened
+  220 mm against 274, and its foremost node was the cover's corner node `bpfs3r`, which went back
+  215 mm while the rest of that corner went further than the reference's (beam 432 against 313,
+  hood 467 against 284, medians). That node stood 113 mm ahead of the cover's surface: the cover's
+  foam absorber is carried as a box over its measured extent (`cover_parts`), its front face flat
+  at the cover's foremost depth (0.938) out to x ±0.61, where the cover has curved back to 0.817,
+  and the reduction placed the cover's skin nodes on the box's face (three at 0.938, 43-121 mm
+  ahead of the paint; the reference's matching nodes 10-12 mm from its cover). Contact standing
+  ahead of the metal, so adopted without a switch of its own: the mid-size recipe now sets
+  `cover_parts_follow` (40 mm slabs trimmed to the cover) and `cover_parts_follow_side` (which
+  face meets the cover decided once for the part; per slab, the end slabs kept the box's depth:
+  with `follow` alone a node stayed at 0.938, the row 207 mm). The corner nodes then sit on the
+  cover (0.830 against 0.817; 0.892 against 0.889).
+  Measured (`mid_cs` against `mid_ctl`, eight meshes, six crashes): range 71 of 73 strict (69),
+  72 counting noise (72); the offset crush row 252 mm, inside (205; the reference 270); the 80
+  pole's deceleration now strictly out (24.7 against 26.0; noise before); energy created none;
+  distance to the reference 0.106 (0.086), still far inside the bar (0.427) on every crash, the
+  rise from the seam opening rows (the 80 offset's p90 above its reference's, inside the range).
+  Pictures (64 and 80 offsets, control, new and reference, 60 ms and the end): alike; the
+  struck corner's cover folds forward at 60 ms in both, the 80 offset still turns more than the
+  reference and keeps the A-pillar spike.
