@@ -6334,3 +6334,19 @@ not measured. Tables are local (`out/kit/tables/`).
   Pictures (64 and 80 offsets, control, new and reference, 60 ms and the end): alike; the
   struck corner's cover folds forward at 60 ms in both, the 80 offset still turns more than the
   reference and keeps the A-pillar spike.
+- The second twin beside its reference in four crashes, by eye (2026-12-06; the cover build's
+  first mesh, `crash_outlines` frames tiled by `tools/vehicle-kit/tile_outlines.sh`, local
+  `out/kit/diag/twin2pics`). What the pictures show that the rows do not:
+  - 56 km/h wall: the reference's hood and fenders buckle upward at the stop; the twin's hood
+    stays flat while the bumper cover and the structure under it shorten. Both end off the wall;
+    the twin farther (the rebound row).
+  - 80 km/h offset: the twin's hood folds into one tall tent across its middle; the reference's
+    stays a slab that crumples at its front edge. At rest the twin lies far from the barrier,
+    the reference against it.
+  - 32 km/h pole: the twin's door is pushed into a V around the pole with the cabin side
+    following; the reference's side dents and its rear quarter folds. A dark gap shows under
+    the twin's doors along the sill (the skin does not run from the door's foot to the sill),
+    which the reference's closed side has not.
+  - Next: the hood (the reference's hood beams against the twin's hood inner, which sets where
+    it folds), the sill gap in the collision skin (`collision_skin_open_edges`), and the
+    rebound, which every picture shows as the clearest difference.
