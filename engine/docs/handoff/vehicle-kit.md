@@ -6717,3 +6717,11 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   weak member: its roof drop in the 56 km/h pole is 131 mm against the reference's 58 (the five
   cars 50-275, inside). Where the reference holds its roof up and lets its rail come in, the
   twin's roof comes down: a load-path difference with no part this measures as different.
+- One chord was far apart on the reference's own node sites: across the B-pillar at belt height
+  (0.80, 0.77, -1.57 to 0.75, 0.74, -1.68), 153 kN on the twin against 3. The steel there is
+  close (0.6-0.9 m band, left side: the twin's B-pillar 1587-1673 mm2 and side outer 307-380
+  against the reference's three B-pillar sheets 1295-1495 and side panel 269-279), so the chord
+  is how the reduction shares one section between the pillar's nodes (which of them a cell's
+  steel goes to), not the fit. Every lead on the pole rows now ends in the reduction's chord
+  sharing or is closed (door ties, B-pillar members, masses, floor members, the tunnel node, the
+  seat frame, the roof); the rows wait on the owner with the twin at its reference's edge.
