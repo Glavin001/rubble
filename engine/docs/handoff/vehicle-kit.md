@@ -6736,3 +6736,23 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   on the owner (`FE_BIND_SHEET_AMP=8`, `FE_BIND_NEAREST=0.9`) leave its sheet byte for byte the
   same. So they are the roof's own skin nodes buckling as it sags (131 mm), drawn at the
   reduction's node spacing: the drawing follows the physics there, not a binding fault.
+- An independent review of the weak floor chords (the expert model, given the code and the
+  measures): the premise was wrong. Those chords are diagonals whose yields come from the
+  along-car cuts (`strength_wire.rs` `along_car`, `partition`), so they carry tunnel and sill
+  steel credited by which chord is nearest and whether a cut reads a cell or strips; the twin's
+  same steel lands on neighbouring chords, and its truly lateral floor chords are the stronger
+  (26.5 against 7.6 kN). And yields do not set the elastic response: springs come from the
+  nodes' mass budget (`fit.rs`: Σk/m ≤ 8.5e6 s⁻², each beam at its fuller end's share).
+- So the springs, measured (local `out/kit/diag/side/budget.py`, `pernode.py`; body nodes left
+  of centre within 0.4 m of the pole line): the floor band (below 0.45 m) weighs the same, 39.6
+  and 40.5 kg against 41.2, but holds 102 and 108 MN/m of springs against 124 (k/m 2.6 against
+  3.0e6 s⁻²), sideways 28.3 and 32.8 against 38.5: 15-26 % less, the static side case's 18-30 %.
+  The cause is one node: the floor node beside the tunnel at the front seat's feet weighs
+  11.85 kg against the reference's 6.24 at the same place, and its beams are capped by their
+  lighter ends, so its mass buys nothing (2.35e6 s⁻² against the 8.5e6 cap). Of its 11.85 kg,
+  7.5 is one riding-mass box (`cellmass.py`): `fit_lumps.py` writes the riding mass (seats,
+  trim, interior) per 0.5 m cell (`RIDE_CELL`) as one 10 cm box at the cell's mass centre,
+  bonded to the nearest metal, so a whole cell's 7.8 kg sits on one node where the reference's
+  seat parts spread it over the cell's nodes (on that node 0.4-0.9 kg each from seat rails,
+  cross members and cushion). The mass is in the right cell and in the wrong node: the
+  stiffness the reduction buys with mass goes where the mass is.
