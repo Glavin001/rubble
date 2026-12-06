@@ -6592,3 +6592,16 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     mounts deliver its momentum to the stack (the twin's engine 171 kg, fitted from its own
     reference, on mounts storing 3.9 kJ). Next, when taken up: the engine's travel relative to
     the body and its arrival at the stack, twin against the mid-size car, through the pulse.
+  - The engine's place decides the comparison. The mid-size car's engine stands 0.41-0.49 m
+    behind its nose; the crushed nose reaches it by 45 ms (8 mm left) and the wall stops its
+    251 kg through the stack (its 787 kN peak). The twin's stands 0.73-0.81 m back, centre 1.07
+    m, exactly where its reference's does (0.82 m, centre 1.07: a longitudinal engine set back);
+    neither car's crush reaches its engine (closest 371 and 372 mm). So the mid-size car's way
+    of unloading before its stop comes with its layout and is not one the twin can follow, and
+    the fair comparison for the second twin's rebound is its own reference: the same curve to
+    350 mm, then the reference's force falling through its authored nose-to-wheel ties and its
+    engine-to-shifter beams. The twin's engine travels back against its rear 105 mm at 45 ms,
+    the reference's 44 (its body ahead of the engine shortens less).
+  - So the second twin's five rebound rows sit with the reference's authored beams like its
+    other open rows: for the owner's decision on the review's exemption list, beside the door and
+    pitch rows already there. Closed here under the two-tries rule; nothing in the car changed.
