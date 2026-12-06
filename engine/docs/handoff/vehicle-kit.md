@@ -6756,3 +6756,13 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   seat parts spread it over the cell's nodes (on that node 0.4-0.9 kg each from seat rails,
   cross members and cushion). The mass is in the right cell and in the wrong node: the
   stiffness the reduction buys with mass goes where the mass is.
+- Tried (local `out/kit/diag/ridecell`; the design's riding mass refitted per 0.25 and 0.15 m
+  cell, everything else the adopted design's, whose 0.5 m refit reproduces the summary byte for
+  byte; eight meshes, the ten crashes, the series rule): 111 and 107 of 121 against 113 (118,
+  118, 115 with the meshes' spread), no energy created. The 20 km/h pole: door 36.8 and 41.5 mm,
+  width 141 and 129 (adopted 39.9, 135). The floor's springs barely move (102 -> 103-104 MN/m):
+  the node beside the tunnel still carries 10.5 kg, because with finer cells the seat's mass
+  still lands on the nearest node and the twin has no tunnel node near the pole (the
+  reference's, 9 kg, shares it). That is the node layout, which the held and declared-only
+  layouts above already tried. Not adopted; `RIDE_CELL` stays 0.5. Two tries on the springs
+  (the ride cell, the layouts): the pole rows stay at the reference's edge, for the owner.
