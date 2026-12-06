@@ -6644,5 +6644,18 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   31 % of the energy in the front door's ties to the body (latch side), the reference 11 %; the
   reference stores more in long body members from the B-pillar's foot to the floor's middle and
   to the roof. With 3-4 nodes under the plate, this points at where to look, nothing more.
-  Next: the reference's members at the B-pillar's foot and the door's latch and hinge ties,
-  part by part, against the twin's (the part table and fastening census), before any change.
+- Followed up, part by part; nothing names a cause:
+  - The front door's ties to the body: the same count and strengths (hinges 40 kN, latch
+    50 kN); the twin's latch is stiffer (9.6 against 6.6 MN/m), its upper hinge softer (5.1
+    against 7.5), its contact supports 15.8 against 18.5 MN/m.
+  - The body members leaving the B-pillar's region (left of 0.55 m, 0.35 m about it), each
+    weighted by its sideways stiffness: inward to the floor and roof 34 and 27 MN/m on the two
+    layouts against 30; fore and aft alike.
+  - Masses: the doors 31.1 and 26.5 kg against 32.3 and 28.5, the left side within 0.5 m of
+    the pole 79.5-81.3 kg against 80.4, body 688 against 702.
+  So the 40 mm of extra springback at 20 km/h is in no single member or mass these measures
+  see; the rigid plate's 18-30 % is over 3-4 nodes and layout-sensitive. Closed under the
+  two-tries rule: the three pole rows stay open, recorded as the twin's at its reference's
+  edge of the range (its residuals match), not chased further without a new measure (a
+  distributed side load, or the 20 km/h pole's node displacements, twin against reference,
+  through the peak).
