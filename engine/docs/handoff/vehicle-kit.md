@@ -6549,3 +6549,17 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     (dumps at 40 and 50 ms), against the twin's rails' rear legs there (`b40-b43-b63`,
     `b51-b67`: 40-60 kN, just under yields of 54-115 kN), and whether the twin's rail roots'
     real section folds at that load (a strength from the part's section, not a tuned number).
+  - What yields between 40 and 50 ms (350-450 mm of travel; `CRASH_ELASTIC_DUMP` at 140 and
+    150 ms, each beam's rest change). The reference: a few beams by much, at the front: its four
+    authored ties from the nose's frame to the wheel nodes (`fb-fw`, 185 mm together), the
+    engine's beams to the shifter base behind it (`e-sh_b`, 93 mm), its front frame and fender
+    beams (40-90 mm a group). The twin: many beams by a little, in its bumper cover (505 mm over
+    75 beams), its front body (0.3 m, 169 mm over 26), and its rear floor and trunk lid (2.4-3.6 m,
+    600 mm over 100), the rear's own mass decelerating. So the reference's force falls in the
+    last 100 mm largely through the nose-to-wheel ties, which have no counterpart in a real car
+    and which the kit may not copy (the review's list), and through its engine pushing into the
+    tunnel's shifter base. Against its own reference the twin's remaining rebound difference is
+    in good part authored. Against the five cars' range it stays out (the mid-size car unloads
+    before its stop by another route, its front collapsing at 450-550 mm). Next, when taken up:
+    the twin against the mid-size car's front at that travel (what collapses there: engine
+    against dash, rails' roots), not against the node-beam reference's ties.
