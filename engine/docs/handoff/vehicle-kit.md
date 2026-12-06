@@ -6610,17 +6610,17 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
 
 `ref_range.py` takes `RANGE_CRASHES` (unset: the six as before). The four crashes the card had
 left out (wall 40, offset 40, pole 20 and 56 km/h) were run on the adopted build's eight meshes
-(`out/kit/floors/mid_cs`) and on the five reference cars (local `out/kit/ref/*`). Over the ten
-crashes: 109 of 119 rows inside the five cars' range, 114 counting the meshes' own spread (the
-six alone: 70 of 73, 73). New rows out:
-- 20 km/h pole: struck door 39.9 mm (references 13.3-27.9), cabin width 135 mm (1.3-114),
-  energy created 0.4 % (two references create 0.3-0.7 % there too).
-- 56 km/h pole: peak deceleration 18.1 g (19.6-39.4), energy created 0.2 % (five of eight
-  meshes, 64-301 J; the converted references none, the node-beam one 83 J).
-- The energy created is the raycast wheels' suspension, not the body (`CRASH_ENERGY_TRACE`,
-  `CRASH_ELASTIC_TRACE`): on the twin's 56 km/h pole the suspension's energy jumps 2302 -> 2718 J
-  between 280 and 288 ms, every other store falling, when the 301 J gain is logged at 284 ms; on
-  the converted mid-size reference's 20 km/h pole it jumps 250 -> 333 J at 368 ms, its 90 J gain.
-  Late in the crash, as the car slides off the pole. A wheel model fault shared by every car,
-  outside the kit: a follow-up for the wheels (which wheel, and whether its ray finds a nearer
-  surface in one step: compression, so stored energy, appearing without work).
+(`out/kit/floors/mid_cs`) and on the five reference cars (local `out/kit/ref/*`), with the
+anti-roll bar's series rule on as the card is scored (`RUBBLE_SERIES_BAR=1`). Over the ten
+crashes: 113 of 121 rows inside the five cars' range, 118 counting the meshes' own spread; no
+crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out:
+- 20 km/h pole: struck door 39.9 mm (references 13.3-27.9), cabin width 135 mm (1.3-114).
+- 56 km/h pole: peak deceleration 18.1 g (19.6-39.2).
+- Inside the meshes' spread: rebound in the 40 wall (26.4 against 28.2-36.3) and the 20 pole
+  (41.0 against 19.2-39.9), seam opening in the 80 offset, door in the 32 pole, peak
+  deceleration in the 80 pole.
+- A first scoring of these four crashes ran without the series rule and showed energy created
+  in both poles (0.2-0.4 %): the suspension's stored energy jumping as a wheel lands with its
+  axle partner compressed (the twin's 56 pole: 2302 -> 2718 J at 280-288 ms), the bar switched
+  on in one step (`explicit_bar.rs`), the mechanism the series rule removes. With the rule: 0 J
+  on every mesh. Not a new wheel fault; a crash run for the card sets `RUBBLE_SERIES_BAR=1`.
