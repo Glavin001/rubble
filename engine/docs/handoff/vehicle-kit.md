@@ -6571,3 +6571,13 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     unloads before the stop. The twin's front at that travel stays in line and carries the load
     into its cabin. Next, when taken up: the twin's front at mid height (hood, upper rails,
     fender rails) against the mid-size car's, the section and strength of what bends there.
+  - Correction for cut sums from `CRASH_ELASTIC_DUMP`: the dump has no broken flag, and a broken
+    beam's `rest - len` reads as a large force (the twin's bumper-cover fastenings `bpf-b64/b65`:
+    65-101 kN on a 6 kN yield, 0 J stored). Summed over beams that store energy (or carry under
+    1 N), the loads across cuts at 45 ms are, kN at 0.2 / 0.6 / 0.9 / 1.2 / 1.8 / 2.4 m behind
+    the nose: twin 132 / 641 / 547 / 518 / 453 / 377, mid-size car 279 / 373 / 413 / 320 / 286 /
+    239, node-beam reference 188 / 505 / 351 / 320 / 236 / 174. The cabin figures above stand; a
+    load "below the hub centre at 0.2-0.4 m" in the twin seen first was those broken fastenings
+    and is withdrawn. The mid-size car carries 692 kN on the wall at 45 ms and 320 kN into its
+    cabin at 1.2 m: the rest stops its front's mass, its engine (251 kg against the twin's 171)
+    taking the wall's push directly through the stack.
