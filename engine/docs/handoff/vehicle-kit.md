@@ -6534,3 +6534,18 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     deeper). The next measurement, when taken up: the front structure's crush force against its
     travel in both cars (force across a cut 0.3 m behind the nose, every millisecond), to find
     the travel at which the mid-size car's force falls and the twin's does not.
+- The crush force against travel (the runs' wall force series; travel of the centre of mass
+  from its impulse), the 56 km/h wall:
+  - twin / node-beam reference, kN at 250, 300, 350, 400, 450 mm: 586 / 591, 681 / 683, 700 /
+    698, 706 / 607, 657 / stopped at 441. The two curves are the same to 350 mm; then the
+    reference's force falls and the twin's holds.
+  - The twin stops 48 ms after contact with 595 kN on the wall and hands back 8.8 kN s as it
+    unloads; the reference stops at 52 ms with 340 kN (4.2 kN s), the mid-size car at 60 ms with
+    168 kN (5.1 kN s; its force collapses from 604 to 266 kN in 5 ms while it is still moving).
+  - So the rebound is set in the last 50-100 mm of travel: the reference's front gives way there
+    (its frame folds at 1.2-1.5 m behind the nose and the nose dives), the twin's goes on carrying
+    the full force into its cabin floor and lumps' mounts until the stop. Next, when taken up:
+    which of the reference's frame beams at 1.2-1.5 m yield between 350 and 450 mm of travel
+    (dumps at 40 and 50 ms), against the twin's rails' rear legs there (`b40-b43-b63`,
+    `b51-b67`: 40-60 kN, just under yields of 54-115 kN), and whether the twin's rail roots'
+    real section folds at that load (a strength from the part's section, not a tuned number).
