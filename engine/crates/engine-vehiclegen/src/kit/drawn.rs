@@ -28,9 +28,18 @@ pub fn of(part: &Value, k: usize) -> Option<Tri> {
     if k > 0 {
         return Some(out);
     }
+    let mut meshes = Vec::new();
     for g in grids {
         let rows: Vec<Vec<Option<glam::DVec3>>> = g.as_array()?.iter().map(|r| r.as_array().map_or_else(Vec::new, |r| r.iter().map(|q| Some(glam::DVec3::new(q.get(0)?.as_f64()?, q.get(1)?.as_f64()?, q.get(2)?.as_f64()?))).collect())).collect();
-        let Ok((v, t)) = super::prim::grid_trimmed(&rows) else { continue };
+        let Ok(m) = super::prim::grid_trimmed(&rows) else { continue };
+        meshes.push(m);
+    }
+    // (the patches of a bent panel meet along its bends: `kit::drawn_stitch`; KIT_DRAW_STITCH=0
+    // draws each patch's grid as fitted, with the dashed cracks along the bends)
+    if std::env::var("KIT_DRAW_STITCH").as_deref() != Ok("0") {
+        super::drawn_stitch::stitch(&mut meshes);
+    }
+    for (v, t) in meshes {
         let base = out.0.len() as u32;
         out.0.extend(v);
         out.1.extend(t.into_iter().map(|t| t.map(|i| i + base)));
