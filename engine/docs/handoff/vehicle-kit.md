@@ -6254,3 +6254,12 @@ not measured. Tables are local (`out/kit/tables/`).
     draws its inner steel merged by class (one body-structure mesh bound whole), the twin piece
     by piece on the body's pool. Next: bind the kit's inner steel as the reference's is, merged
     by class, and compare the 60 ms frames.
+    Identified by marker colours on the 60 ms film (2026-12-06): the "grey frame" is not a
+    lump. Hiding the lump boxes (`KIT_HIDE_BLOCKS=1`) and painting the inner steel changed
+    nothing in it. It is the bumper beam, the radiator support's posts and the crash boxes
+    (bare steel, dark but reflecting grey), and the grille insert stretched over the lower
+    opening, all drawn through the crushed cover: at the wall the cover's and the beam's nodes
+    are pressed into one plane, and the beam's drawing, a few centimetres ahead of its own
+    nodes, comes out through the cover's. The next step is the drawing's order in the crush
+    zone (the cover drawn outside what it covers), measured against the paint guard (7 cm
+    during a hit).
