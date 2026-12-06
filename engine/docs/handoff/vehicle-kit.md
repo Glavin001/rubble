@@ -6659,3 +6659,17 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   edge of the range (its residuals match), not chased further without a new measure (a
   distributed side load, or the 20 km/h pole's node displacements, twin against reference,
   through the peak).
+- The new measure, taken (`crash_outlines --positions`, the 20 km/h pole, the plain layout
+  against the reference; each left/right body node pair's narrowing at the gauge's peak, 65
+  and 70 ms): the two sides give in different places. The twin's lower side behind the pole,
+  sill to floor height, narrows 121-134 mm (the reference 55-94); the reference's roof rail
+  behind the pole 116 mm (the twin 29). The members crossing a plane 0.3 m left of centre
+  within 0.7 m of the pole, by their sideways stiffness: floor 16.9 and 22.0 MN/m on the two
+  layouts against 25.2, roof 22.0 and 21.3 against 18.0. Across the car (`plane_strength.py
+  --across`) the twin's strength is the reference's or more from 0.15 m in, 50-70 % of it in
+  the outer 0.05-0.10 m. In the summaries at the pole's plane the sills match (815 against
+  about 830 mm2), and so do the front door with its beam (964 against about 950); the reference
+  cuts 2,400 mm2 more of seat frame below 0.6 m, which its reduction carries as trim (above,
+  8.7 of 68 kg as steel), so not in the crashed car. Lead left: the floor's cross-car
+  stiffness near the pole in the reduced car (the twin's fewer floor members across the plane,
+  12 and 18 against 17), the reduction's node placement rather than the fit's steel.
