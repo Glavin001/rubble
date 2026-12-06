@@ -6563,3 +6563,11 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     before its stop by another route, its front collapsing at 450-550 mm). Next, when taken up:
     the twin against the mid-size car's front at that travel (what collapses there: engine
     against dash, rails' roots), not against the node-beam reference's ties.
+  - What collapses in the mid-size car at 450-550 mm (dumps at 48 and 56 ms after the run's
+    start + 100; `CRASH_BROKEN_LIST`: nothing breaks): its hood yields (196 mm over 27 beams at
+    0.6 m, mid height), its front body at 0.3-0.6 m mid height (217 mm over 29), and its front
+    body, subframe and engine stack low at 0.3-0.6 m give up their elastic energy (about 3 kJ in
+    8 ms) while the car still moves forward: the front bends out of line above the rails and
+    unloads before the stop. The twin's front at that travel stays in line and carries the load
+    into its cabin. Next, when taken up: the twin's front at mid height (hood, upper rails,
+    fender rails) against the mid-size car's, the section and strength of what bends there.
