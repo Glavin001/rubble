@@ -6524,3 +6524,13 @@ with `KIT_AXIAL_DEPTH`, the cabin between the two alone; unset, as before).
     rebounds inside the range. What is left is the twin's rear sinking 39 mm while the mid-size
     car's lifts 24: the rear suspension's springs, stops and travel through the pulse, measured
     on the two cars side by side.
+  - The rear suspension, measured (hub height against the body nodes over it): the twin's rear
+    compresses 11 mm at 45 ms and 29-30 at 60 ms, and its rear wheels' beams hold 2.0 kJ at 45
+    ms; the mid-size car's rear does not compress (-2 to -3 mm) and holds 0.18 kJ. About 2 kJ of
+    the 25 kJ springback difference: a contributor, not the cause. Closed for now under the
+    two-tries rule: the springback sits in the cabin floor (12.1 against 4.3 kJ at 45 ms), the
+    front structure (18.9 against 12.6) and the lumps' mounts (14.7 against 10.6), loaded by a
+    deceleration the twin keeps after its peak (mean 30 against 17 g, the mid-size car crushing
+    deeper). The next measurement, when taken up: the front structure's crush force against its
+    travel in both cars (force across a cut 0.3 m behind the nose, every millisecond), to find
+    the travel at which the mid-size car's force falls and the twin's does not.
