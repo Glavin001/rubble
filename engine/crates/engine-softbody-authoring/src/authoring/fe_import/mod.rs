@@ -13,6 +13,7 @@
 
 pub mod audit;
 pub mod bind;
+mod bind_draw;
 pub mod budget;
 pub mod bumper;
 pub mod classify;
