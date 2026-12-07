@@ -6993,4 +6993,13 @@ the windscreen's and the roof's faceted surfaces cross at a shallow angle (local
 Next, if it is taken up: measure the windscreen's top outline against the roof's front edge
 (gap or overlap per point), and either trim the screen to end under the roof's edge or lay its
 top edge on the roof's surface, as the insert's rim was set behind the cover.
+- Measured (the drawing's `.glb` of the frozen design; local `out/kit/diag/outline/screen_roof.py`):
+  every one of the windscreen's 82 top-edge outline points lies outside the roof's surface, 2.2
+  to 8.7 mm above it along the roof's normal (median 5.0, 95th percentile 7.9), jumping between
+  about 2.5 and 8 mm from point to point: that uneven edge standing proud of the paint is the
+  staircase seen from above. A bonded screen's top edge sits under the roof's front flange (a
+  moulding covers it). The fix this points to, drawing only: a pane's outline points lying over
+  a painted outer panel within a few millimetres are laid just under that panel's surface (and
+  the row inside them eased to meet), as the insert's rim was set behind the cover; then the
+  same measurement must read every point below the roof.
 
