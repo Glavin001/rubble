@@ -16,7 +16,7 @@
 //! as on the Metal and CUDA hosts; this file only creates the wgpu objects and
 //! replays the commands.
 
-use crate::explicit_modules::{host_wgsl, module_wgsl};
+use crate::explicit_modules::{host_wgsl, module_wgsl, FLEET_FRONT_ENTRY, FLEET_LEVELS_ENTRY, FLEET_PLAN_ENTRY, FLEET_POST_ENTRY, REST_PLAN_ENTRY};
 use crate::{
     EXPLICIT_BEAMS_AERO_WGSL, EXPLICIT_BEAMS_AERO_WIDE_WGSL, EXPLICIT_BEAMS_CONTACT_AERO_WGSL,
     EXPLICIT_BEAMS_CONTACT_AERO_WIDE_WGSL, EXPLICIT_BEAMS_CONTACT_WGSL,
@@ -632,20 +632,6 @@ struct GroupSplit {
     fleet_args: [wgpu::Buffer; 2],
 }
 
-/// Bytes of each of the fleet-wide front's indirect arguments, and their slots (the
-/// kernel's FL_ARGS_*: in the first the triangles and points, the grids, the sorted
-/// copy, one workgroup; in the second the walk and the pairs).
-/// The levels across the GPU's in the first ([`plan::PERF_FLEET_LEVELS`]; the kernel's
-/// FL_ARGS_LV): the snapshot at this byte, level l's 16 l after it (l = 1 ..=
-/// [`plan::FLEET_LEVEL_MAX`]).
-/// Byte offsets in the plan's indirect arguments of the fleet-wide front's first
-/// dispatches (the kernel's vvArgs words 32, 36): a thread a pair, one workgroup.
-/// … and every group when one is past `VV_PART` members (words 44..46).
-const FLEET_FRONT_ENTRY: &str = "explicit_beams_fleet_front";
-const FLEET_PLAN_ENTRY: &str = "explicit_beams_fleet_plan";
-const FLEET_POST_ENTRY: &str = "explicit_beams_fleet_post";
-const FLEET_LEVELS_ENTRY: &str = "explicit_beams_fleet_levels";
-const REST_PLAN_ENTRY: &str = "explicit_beams_split_rest_plan";
 /// The levels across the GPU's parameter copies' step words (the kernel's SPLIT_LV,
 /// LV_*): SPLIT_LV | phase << 8 | level.
 
