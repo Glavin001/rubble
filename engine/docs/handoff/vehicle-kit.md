@@ -6790,9 +6790,12 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   reference's cover breaks into a few. The twin's front opens no fastening, breaks no beam and
   loses no part in any frontal (the reference breaks 1.3 % of its front's beams and opens one
   fastening at the 64 km/h offset), and its front groups are the reference's (the beam its own
-  bolted group, the radiator support body), so it is not the subcompact's module boundary. It is
-  the drawing: the cover is drawn as flat patches stitched at rest (`kit::drawn_stitch`), and
-  they part as their nodes move. A drawing finding. (3) At the 80 km/h wall the twin's doors and
+  bolted group, the radiator support body), so it is not the subcompact's module boundary. So
+  it is the drawing, but not its patches binding apart: the cover's four drawn pieces are all
+  over the skin and are bound as one sheet field (`bind_pieces`, scale 1.12; 16 vertices out of
+  the skin's reach on the part's nodes). What tears is that field following the cover's
+  crushing nodes; why it shreds more than the reference's drawing is not yet measured (next:
+  the triangles' stretch per frame, `fe_bind_check`, twin against reference). (3) At the 80 km/h wall the twin's doors and
   rear quarter ripple; the reference's stay smooth.
 
 ### A mirrored pair fitted alike: the right fender (2026-12-06)
