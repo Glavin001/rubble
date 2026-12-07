@@ -7089,3 +7089,42 @@ trades paint against node count: the owner's call, not taken. The other failing 
 crush, the front's and cabin's shares of the work, door openings, roof, seams in the frontals;
 centre of mass 21.8 mm against 20) are the frontal load path the sections above trace to the
 reduction's chord share and the hub's link pick, each closed after its tries.
+
+### The right front rail rode the wheel: its fit mirrored (2026-12-07)
+
+Tracing the centre-of-mass row, the reduction's report showed one of the right front rail's
+fitted pieces (`front_rail_r_s2`, 5.61 kg) classed running gear and hosted by the front right
+wheel ("inside wheel FR's cylinder, reaching 0.67 of the tyre radius"): its steel was mass on
+the wheel, not body, in every mid-size build since the rail was fitted in its own recipe step
+(the four wheels weighed 9.79, 12.59, 9.79 and 9.79 kg in the reduction; the reference's are even).
+The cause is the step that fits hinge pillar, A-pillar and front rail: like the radiator
+support's step before it (above), it did not pair mirrored sheets, so the right rail was fitted
+as six pieces and the left as four, and the right's second piece lay inside the wheel's box.
+The recipe now gives that step `FIT_MIRROR=1` and `MIRROR_CENTROID=1`: both rails four
+pieces (8.14 and 7.99 kg), every piece body, the wheels even; the pillars unchanged.
+
+- Card (eight meshes, ten crashes, local `out/kit/diag/railmirror`): 113 of 121 inside the five
+  cars' range against 114 (119 counting the meshes' spread, against 118); out by more than the
+  spread only the 20 km/h pole's door and cabin width, as before; the 56 km/h pole's
+  deceleration now inside the spread. No energy created.
+- Fifteen-row table: 33 failing measures of 105 against 37 (rows passed 2 of 15 both). Better:
+  residual crush in four crashes (80 wall 666 -> 614 mm, reference 476; 80 pole 467 -> 431,
+  364; the 32 pole now passes), the 56 wall's time to stop (passes), the front's share of the
+  work up 1-1.5 points in every frontal, door openings in the 80 offset (left, passes) and the
+  poles (right, both pass), seams in four crashes. Worse: the 80 wall's seam p90 163 -> 182 mm,
+  the 80 offset's residual crush now under its reference's (229 against 283 mm), the centre of
+  mass 21.8 -> 24.3 mm (the rail's steel moved from the wheel to the body).
+- Pictures (local `out/kit/sheets/railmirror`, the 80 wall and offset, 64 offset, 32 pole beside
+  `out/kit/sheets/arm`): the same folds; at the 80 km/h wall the right corner's paint hangs a
+  little less at 60 ms. Nothing new by eye. Adopted (a fit fault fixed: a mirrored part fitted
+  alike); frozen, and `gen_summary kit_midsize` equals the trial's summary byte for byte.
+- The centre of mass, still open (24.3 mm against the 20 mm bar; the twin's 19 mm behind and
+  9 mm below its reference's). It is in the summary already, not the reduction. Split by kind,
+  the twin carries 386 kg of riding mass (added mass: sealer, trim, fluids) against 308 and
+  1,071 kg of its own against 1,128, and its riding mass sits further back (moment about the
+  reference's centre -145 against -39 kg m). One part is named: the rear floor is one fitted
+  part carrying the three pans' 47 kg riding mass spread over its whole shape (centroid 2.73 m
+  back), where the reference carries it on each pan (15, 16, 16 kg at 3.28, 2.47 and 2.00 m:
+  their centre 2.57 m), about 5 mm of the offset. A fitted part keeping where its sheets'
+  riding mass sits (each sheet's added mass at its own centre, as the lumps' rides are placed)
+  is the lever; not built yet.

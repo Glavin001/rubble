@@ -38,7 +38,9 @@
   {
    "env": {
     "STRUT_TOP": "1",
-    "UPPER_SPELLINGS": "1"
+    "UPPER_SPELLINGS": "1",
+    "FIT_MIRROR": "1",
+    "MIRROR_CENTROID": "1"
    },
    "args": [
     "--part",
