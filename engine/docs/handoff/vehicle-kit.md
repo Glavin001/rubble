@@ -7002,4 +7002,14 @@ top edge on the roof's surface, as the insert's rim was set behind the cover.
   a painted outer panel within a few millimetres are laid just under that panel's surface (and
   the row inside them eased to meet), as the insert's rim was set behind the cover; then the
   same measurement must read every point below the roof.
+- Tried and not kept (second try): every glass piece's outline points lying over a painted outer
+  piece within 12 mm laid 1.5 mm under its drawn surface, the ring inside them following by half
+  (a kit drawing pass). Measured, 93 of the windscreen's 107 top-edge points went under the roof
+  (14 in three clusters stayed up to 7.6 mm proud), physics byte for byte the same; but from
+  above the edge stays stepped and the glass's bend down under the roof draws dark notches
+  along it (local `out/kit/sheets/tuck`). So the staircase seen is the roof panel's own front
+  outline over the glass, which 24 smoothing passes did not move either: its points there are
+  likely not plain outline points (where patches or outlines touch, `smooth_outline` leaves a
+  point with other than two outline neighbours). By the two-tries rule this stops here; next,
+  count the roof's front-edge points by their outline neighbours before any change.
 
