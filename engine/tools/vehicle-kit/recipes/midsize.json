@@ -8,7 +8,8 @@
   "args": []
  },
  "fit_env": {
-  "FIT_DRAW_CELL": "0.008"
+  "FIT_DRAW_CELL": "0.008",
+  "FIT_ADDED_AT": "1"
  },
  "parts": [
   {

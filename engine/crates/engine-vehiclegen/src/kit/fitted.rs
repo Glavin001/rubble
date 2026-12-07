@@ -527,6 +527,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     }
                     a.add(piece);
                 }
+                if let Some(e) = super::fitted_rides::entries(part) { super::fitted_rides::place(&mut a, name, &e); }
             }
             Err(e) => skipped.push(format!("{name}: {e}")),
         }

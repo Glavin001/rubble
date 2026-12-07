@@ -7128,3 +7128,37 @@ pieces (8.14 and 7.99 kg), every piece body, the wheels even; the pillars unchan
   their centre 2.57 m), about 5 mm of the offset. A fitted part keeping where its sheets'
   riding mass sits (each sheet's added mass at its own centre, as the lumps' rides are placed)
   is the lever; not built yet.
+
+### A fitted part's riding mass where its sheets carry it (2026-12-07)
+
+The centre of mass (24.3 mm off, bar 20; the twin's 19 mm behind and 9 mm below its
+reference's in the summaries already) traced to the riding mass (sealer, trim, fluids: the
+sheets' added mass). A fitted part standing for several sheets spread their riding mass evenly
+over its fitted shape: the rear floor's three pans carry 15, 16 and 16 kg at 3.28, 2.47 and
+2.00 m behind the axle (centre 2.57 m), the fitted floor put the 47 kg at its centre, 2.73 m.
+
+- `fit.py` `FIT_ADDED_AT=1` (off by default; on in the mid-size recipe's `fit_env`): a part
+  records `added_at`, each sheet's riding mass at the sheet's centre. `kit::fitted_rides`: a
+  part whose riding-mass centre lies more than 5 cm from where its pieces would carry it evenly
+  gives each place's kg to its nearest own piece and records it (`Assembly::riding_at`); the
+  summary writer (`fe_summary_kit::files`) spreads that share over the piece's nodes by area
+  times a Gaussian of the distance to the place (σ 0.15 m). The mass stays on the part's own
+  steel. A part edited after the fit (an inner split off its outer) no longer sums to its
+  places and keeps the even spread. Without places every part is written as before: the
+  previous design builds byte for byte.
+- Tried first and withdrawn: small plastic boxes at the places, bonded to the part, as the
+  lumps' rides. The reduction puts each box's corners on one coarse node, and the reduced car's
+  centre moved 10.7 mm from its summary's (4.9 before): 23.6 mm, little gain.
+- Measured (eight meshes, ten crashes; local `out/kit/diag/addedat`): the summary's centre
+  6 mm forward; the reduced car's 19.8 mm from the reference's (row 2 passes, at the bar's
+  edge; the reduction itself still moves it 7.0 mm from the summary's). 19 parts placed (the
+  rear floor, the front rails, the pillars, the parcel shelf, the upper rails, the rear struts
+  and wheel houses). Card: 113 of 121 inside the five cars' range (118 counting the meshes'
+  spread, against 119), no energy created. Fifteen-row table: 3 of 15 rows (2 before), 34
+  failing measures against 33: the 80 km/h offset's left door (123.8 against 113.5 mm,
+  reference 105) and the 64 km/h offset's pitch (4.7 degrees, at its bar) now fail, both inside
+  the meshes' spread. The 80 km/h offset filmed beside its reference (local
+  `out/kit/sheets/addedat`) looks as before. Adopted (the riding mass where the measured car
+  carries it); frozen, `gen_summary kit_midsize` equals the trial's summary byte for byte.
+- Left on the centre of mass: 9 mm low in the summary (the twin's own steel and riding mass by
+  height against the reference's), and the reduction's own 7 mm.

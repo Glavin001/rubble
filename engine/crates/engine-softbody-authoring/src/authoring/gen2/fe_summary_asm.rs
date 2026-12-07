@@ -53,7 +53,7 @@ pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Ve
     z.sort_by(|p, q| q.total_cmp(p));
     let wheels = Wheels { axles: a.axles.iter().map(|x| (x.z, x.track, x.wheel_y, x.tyre_r)).collect(), wheelbase: z[0] - z[z.len() - 1], how: "the assembly's axles" };
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels)? {
+    for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels, &a.riding_at)? {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
     }
     write_visual(w.name, &a, &gear, dir)?;
