@@ -28,7 +28,21 @@ export function crashRefParamsUrl(qs, values, base) {
 // This server's local imported vehicles (community_cache writes __mods/index.json; absent on
 // the site: converted mods are never shipped): [{ folder, label, configs: [{ pc, nodes }] }].
 const localCars = await fetch("/__mods/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+// The project's vehicles, its one list (`engine_vehiclegen::vehicles`, written by the web build
+// as __mods/designs.json; the vehicle lab lists the same): [{ name, title, folder, pc, kit }].
+// A design parameter offers these, then the crash rigs that are not vehicles (its `rigs`).
+const vehicles = await fetch("/__mods/designs.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** A design parameter's options: every vehicle (its title shown, its name the value), then the
+ * crash rigs; the default first among them when this server lists no vehicles (a build without
+ * __mods/designs.json). */
+function designOptions(kind) {
+  const rows = vehicles.map((v) => [v.name, v.title]);
+  if (!rows.some(([n]) => n === kind.default) && !kind.rigs.includes(kind.default)) rows.unshift([kind.default, kind.default]);
+  const opt = ([n, t]) => `<option value="${esc(n)}">${esc(t === n ? n : `${t} (${n})`)}</option>`;
+  return rows.map(opt).join('') + (kind.rigs.length ? `<optgroup label="crash rigs">${kind.rigs.map((r) => opt([r, r])).join('')}</optgroup>` : '');
+}
 
 /** A parameter's default (`ParamKind`). */
 export const paramDefault = (p) => p.kind.default;
@@ -138,7 +152,10 @@ export function createParamControls({ mount, params, values, base, title, about 
     if (p.kind.kind === 'flag') return `<div class="pr" data-k="${esc(p.key)}" title="${esc(help)}"><label for="${id}">${esc(p.label)}</label><input type="checkbox" id="${id}"></div>`;
     // A design also takes this server's local imported vehicles (`local:<folder>/<pc>`).
     const more = p.kind.kind === 'design' ? localCars.map((c) => `<optgroup label="${esc(c.label)} (imported, local)">${c.configs.map((g) => `<option value="${esc(`local:${c.folder}/${g.pc}`)}">${esc(c.label)} · ${esc(g.pc.split('/').pop().replace(/\.pc$/, ''))} · ${g.nodes} nodes</option>`).join('')}</optgroup>`).join('') : '';
-    return `<div class="pr" data-k="${esc(p.key)}" title="${esc(help)}"><label for="${id}">${esc(p.label)}</label><select id="${id}">${p.kind.choices.map((c) => `<option>${esc(c)}</option>`).join('')}${more}</select></div>`;
+    const options = p.kind.kind === 'design'
+      ? designOptions(p.kind)
+      : p.kind.choices.map((c) => `<option>${esc(c)}</option>`).join('');
+    return `<div class="pr" data-k="${esc(p.key)}" title="${esc(help)}"><label for="${id}">${esc(p.label)}</label><select id="${id}">${options}${more}</select></div>`;
   };
   el.innerHTML = `<div class="ph"><div class="sub">parameters</div><span class="mod" hidden title="These values differ from the preset's">modified</span><button type="button" class="reset" title="Back to the preset's values">reset</button></div>
     <div class="fam" title="${esc(about)}">${esc(title)}</div>${params.map(row).join('')}<div class="note"></div>`;

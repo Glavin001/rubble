@@ -53,7 +53,7 @@ pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Ve
     z.sort_by(|p, q| q.total_cmp(p));
     let wheels = Wheels { axles: a.axles.iter().map(|x| (x.z, x.track, x.wheel_y, x.tyre_r)).collect(), wheelbase: z[0] - z[z.len() - 1], how: "the assembly's axles" };
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels)? {
+    for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels, &a.riding_at)? {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
     }
     write_visual(w.name, &a, &gear, dir)?;
@@ -204,6 +204,15 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
         } else {
             (Mat::MetalBare, "trim")
         };
+        // (a lamp is an outer piece but not painted: drawn in the body's paint, the headlamps and
+        // tail lamps read as holes in the car. Opaque lamp material, clear in front and red
+        // behind as the generated cars' lenses (`designs::sedan` `lens_tint`); still bound as a
+        // painted panel. KIT_DRAW_LAMPS=0 paints them)
+        let lamp = look == "paint" && p.name.contains("lamp") && std::env::var("KIT_DRAW_LAMPS").as_deref() != Ok("0");
+        let mat = if lamp { Mat::LampEmissive } else { mat };
+        if lamp {
+            m.tint(if p.name.starts_with("tail") { [0.78, 0.02, 0.02, 1.0] } else { [0.85, 0.86, 0.88, 1.0] });
+        }
         if look == "paint" && outward {
             m.push_tris(&facing_out(drawn, mid), mat);
         } else {

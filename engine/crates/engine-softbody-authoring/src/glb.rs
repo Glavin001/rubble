@@ -467,9 +467,11 @@ pub fn read(bytes: &[u8]) -> Result<Glb, String> {
 pub fn class_of(material: &str, part: &str) -> u8 {
     let p = part.to_ascii_lowercase();
     // Rear lamps: the tail lamps, a light bar on the boot lid, reflectors on
-    // the rear bumper.
-    let tail =
-        p.starts_with("taillight") || p.starts_with("trunk_lid") || p.starts_with("bumper_rear");
+    // the rear bumper; a kit car's `tail_lamp_*`.
+    let tail = p.starts_with("taillight")
+        || p.starts_with("tail_lamp")
+        || p.starts_with("trunk_lid")
+        || p.starts_with("bumper_rear");
     match material {
         "paint" => mat::PAINT,
         // On a rim, bright metal is a diamond-cut spoke face.

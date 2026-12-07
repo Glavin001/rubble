@@ -680,7 +680,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     kit.bolt(&mut joins, &parts);
     joins.extend(kit.joins(&parts)?);
     measured::keep_kerb_mass(&mut parts, rule_kg);
-    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &kit_stage::Wheels::from(&spec))?;
+    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &kit_stage::Wheels::from(&spec), &[])?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;

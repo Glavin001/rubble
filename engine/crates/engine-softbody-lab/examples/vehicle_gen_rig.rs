@@ -221,27 +221,24 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-/// `--list`: the registry's designs, one name per line. `--list-json`: the index the web
-/// pages read (`__mods/designs.json`: name, title, folder, pc path), in registry order. The
-/// vehicle kit's shipped designs (`kit::wholes::SHIPPED`) are listed after the generated ones
-/// and built by `fe_import::kit_car`. True when it listed.
+/// `--list`: every vehicle (`engine_vehiclegen::vehicles`), one name per line. `--list-json`:
+/// the index the web pages read (`__mods/designs.json`: name, title, folder, pc path, kit), in
+/// that order: the generated designs, then the vehicle kit's shipped designs (built by
+/// `fe_import::kit_car`). True when it listed.
 fn list(a: &[String]) -> bool {
-    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
+    let all = engine_vehiclegen::vehicles();
     if a.iter().any(|x| x == "--list") {
-        for n in engine_vehiclegen::design_names().into_iter().chain(kit.iter().copied()) {
-            println!("{n}");
+        for v in &all {
+            println!("{}", v.name);
         }
         return true;
     }
     if a.iter().any(|x| x == "--list-json") {
-        let kit_titles = kit.iter().filter_map(|n| engine_vehiclegen::kit::wholes::whole(n)).map(|w| (w.name, w.title));
-        let rows: Vec<String> = engine_vehiclegen::design_titles()
-            .into_iter()
-            .chain(kit_titles)
-            .map(|(n, t)| {
-                format!(
-                    "{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\"}}"
-                )
+        let rows: Vec<String> = all
+            .iter()
+            .map(|v| {
+                let (n, t, k) = (v.name, v.title, v.kit);
+                format!("{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\",\"kit\":{k}}}")
             })
             .collect();
         println!("[{}]", rows.join(","));

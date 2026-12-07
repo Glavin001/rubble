@@ -30,6 +30,7 @@ pub mod drawn;
 pub mod drawn_insert;
 pub mod drawn_stitch;
 pub mod fitted;
+pub mod fitted_rides;
 pub mod lumps;
 pub mod front;
 pub mod greenhouse;

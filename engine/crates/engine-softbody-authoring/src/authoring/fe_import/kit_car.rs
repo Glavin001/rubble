@@ -29,6 +29,9 @@ pub fn hints(s: &Summary) -> Hints {
         closure_share: Some(0.2),
         body_host: true,
         tyre_stops: true,
+        bind_nearest: Some(0.9),
+        screen_sheet: true,
+        reach_surface: true,
         ..Hints::default()
     };
     for p in &s.model.parts {
@@ -185,7 +188,7 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
         .unwrap_or(serde_json::Value::Null);
     let names: Vec<String> = glb.meshes.iter().map(|m| m.name.clone()).collect();
     let info = visual_meshes(&names, &groups, &host, &looks);
-    let c = super::convert_with(&coarse, Some((&glb, &info[..])))?;
+    let c = super::convert_drawn(&coarse, Some((&glb, &info[..])), &super::bind::DrawOpts::of(&o.hints))?;
     if c.gate.hard > 0 {
         return Err(format!("{name}: {} hard lint failures", c.gate.hard));
     }

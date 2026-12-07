@@ -397,9 +397,23 @@ fn probe(car: &Car, boxes: &[(Vec3, Vec3)], now: &[Vec3], q: &[Vec3], n: usize) 
     }
     let mut by: Vec<(usize, (f32, usize))> = deep.into_iter().collect();
     by.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+    let mut picks: Vec<(usize, f32, usize)> = by.into_iter().take(n).map(|(pc, (d, i))| (pc, d, i)).collect();
+    // FE_PROBE_AT="x,y,z;x,y,z": also the vertex nearest each rest point (a place to compare
+    // between two cars, deep in the wall or not).
+    if let Ok(at) = std::env::var("FE_PROBE_AT") {
+        for t in at.split(';') {
+            let c: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if c.len() != 3 {
+                continue;
+            }
+            let x = Vec3::new(c[0], c[1], c[2]);
+            let i = (0..q.len()).min_by(|&a, &b| Vec3::from_array(v.positions[a]).distance(x).total_cmp(&Vec3::from_array(v.positions[b]).distance(x))).unwrap_or(0);
+            picks.push((pieces[i], signed_depth(boxes, q[i]), i));
+        }
+    }
     let name = |j: u32| car.desc.nodes.get(j as usize).map_or("?".to_string(), |d| d.name.clone());
     let f = |p: Vec3| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z);
-    for (pc, (d, i)) in by.into_iter().take(n) {
+    for (pc, d, i) in picks {
         let (s, e) = (v.wt_start[i] as usize, v.wt_start[i + 1] as usize);
         let x0 = Vec3::from_array(v.positions[i]);
         println!("PROBE {} vertex {i}: {:.0} mm in the wall, rest {}, now {}", v.pieces[pc].0, d * 1e3, f(x0), f(q[i]));

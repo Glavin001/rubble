@@ -164,7 +164,28 @@ fn run_of(name: &str, parts: &[Part]) -> Option<String> {
     (on && k.parse::<u32>().is_ok() && parts.iter().any(|q| q.name == base)).then(|| base.to_string())
 }
 
-pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoint], wheels: &Wheels) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+/// Riding mass placed (`kit::Assembly::riding_at`, `kit::fitted_rides`): a share `kg` of a part's
+/// riding mass at `at` goes to its nodes by area times a Gaussian of their distance from `at`
+/// (σ [`RIDING_SIGMA_M`], taken from the nearest node so a place off the sheet still lands on it),
+/// so the part's mass centre is where its sheets carried it. The part's own mass and any riding
+/// mass not placed stay spread by area.
+pub const RIDING_SIGMA_M: f64 = 0.15;
+
+fn placed(v: &[DVec3], w: &[f64], at: &[(DVec3, f64)]) -> Vec<f64> {
+    let mut out = vec![0.0f64; v.len()];
+    for &(p, kg) in at {
+        let d2: Vec<f64> = v.iter().map(|x| x.distance_squared(p)).collect();
+        let m = d2.iter().copied().fold(f64::MAX, f64::min);
+        let k: Vec<f64> = d2.iter().zip(w).map(|(d, a)| a * (-(d - m) / (2.0 * RIDING_SIGMA_M * RIDING_SIGMA_M)).exp()).collect();
+        let s: f64 = k.iter().sum();
+        if s > 0.0 {
+            out.iter_mut().zip(&k).for_each(|(o, x)| *o += kg * x / s);
+        }
+    }
+    out
+}
+
+pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoint], wheels: &Wheels, riding: &[(String, Vec<(DVec3, f64)>)]) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
     let (mut nodes, mut tris, mut list) = (Vec::<u8>::new(), Vec::<u8>::new(), Vec::new());
     let (mut n0, mut t0) = (0usize, 0usize);
     let (mut m_all, mut first, mut pts) = (0.0f64, DVec3::ZERO, Vec::new());
@@ -179,8 +200,14 @@ pub(super) fn files(name: &str, parts: &[Part], joins: &[Value], hard: &[HardPoi
         let whole = p.mass + p.added;
         let (mut plo, mut phi, mut c) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN), DVec3::ZERO);
         let mut written = 0.0f64;
-        for (v, a) in p.v.iter().zip(&w) {
-            let m = (whole * a / total.max(1e-12)) as f32;
+        let at = riding.iter().find(|r| r.0 == p.name).map(|r| r.1.as_slice()).filter(|at| at.iter().map(|x| x.1).sum::<f64>() <= p.added + 1e-9);
+        let extra = at.map(|at| placed(&p.v, &w, at));
+        let even = whole - at.map_or(0.0, |at| at.iter().map(|x| x.1).sum::<f64>());
+        for (j, (v, a)) in p.v.iter().zip(&w).enumerate() {
+            let m = match &extra {
+                None => (whole * a / total.max(1e-12)) as f32,
+                Some(x) => (even * a / total.max(1e-12) + x[j]) as f32,
+            };
             for x in [v.x as f32, v.y as f32, v.z as f32, m] {
                 nodes.extend(x.to_le_bytes());
             }

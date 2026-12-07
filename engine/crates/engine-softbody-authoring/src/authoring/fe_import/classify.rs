@@ -236,6 +236,22 @@ pub struct Hints {
     /// built with it carries it here, so its conversion does not depend on the environment.
     #[serde(default)]
     pub tyre_stops: bool,
+    /// Draw a far body piece on a bumper group's nodes when they are nearer than this share of
+    /// the body's (`bind::nearest_bumper`; off by default, as `FE_BIND_NEAREST`, which overrides
+    /// it): drawing only, the car's physics is the same.
+    #[serde(default)]
+    pub bind_nearest: Option<f64>,
+    /// The laminated windscreen drawn as the painted body is, a sheet over its part's skin
+    /// nodes (`bind`; off by default, as `FE_SCREEN_SHEET=1`): bonded in, it follows the
+    /// pillars, header and cowl round it. Drawing only.
+    #[serde(default)]
+    pub screen_sheet: bool,
+    /// A painted vertex's reach also measured to its part's outer skin surface (`bind`, V10;
+    /// off by default, as `FE_BIND_REACH_SURFACE=1`): a panel corner far from every skin
+    /// triangle of its part is drawn on the part's nodes, not extrapolated from a far skin
+    /// triangle. Drawing only.
+    #[serde(default)]
+    pub reach_surface: bool,
 }
 
 pub(super) struct Ctx<'a> {
