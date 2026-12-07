@@ -7076,3 +7076,16 @@ two cars. The 80 km/h offset, the left fender's front corner (0.76, 0.80, 0.49):
   adopted; the fender tip stays drawn by the surface reach above. A tip node that leaves the
   hinge pillar's nodes where they are (a seed that does not reshuffle its neighbours) is what
   would be needed; the trial's films were stopped unread once the card ruled it out.
+
+### The fifteen-row table on the adopted mid-size build (2026-12-07)
+
+`twin_table.py` on the adopted card's eight meshes against the reference's first mesh: 2 of 15
+rows (rows 1 and 5; 9 measured). Row 14 had compared the card's first mesh (x16: the skin fit's
+8 body nodes plus the noise floor's 8) with the reference's x0; it now takes the twin's smallest
+mesh. Measured on the base build (`floors.sh`'s `fit/` mesh, no noise-floor extra): beams 3,087
+against 3,116 (pass), nodes 427 against 419: the body's 165 as the reference's, plus 8 skin
+nodes the skin fit adds so the collision skin reaches the paint (rulebook 12.ai). Dropping them
+trades paint against node count: the owner's call, not taken. The other failing rows (residual
+crush, the front's and cabin's shares of the work, door openings, roof, seams in the frontals;
+centre of mass 21.8 mm against 20) are the frontal load path the sections above trace to the
+reduction's chord share and the hub's link pick, each closed after its tries.
