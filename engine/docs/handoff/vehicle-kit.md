@@ -6891,3 +6891,20 @@ cover in the offsets, inserts hanging loose in crashes, the cover and fender cor
   sedan has no hints and is drawn as before (`FE_BIND_NEAREST` still overrides). Drawing only:
   the car folder differs from the one before only in which part's flexbody row names those
   nine meshes (local `out/kit/sheets/vis7`); the rest view as before.
+- The lamps drawn in the body's paint: a fitted lamp is an outer piece, so it took the paint and
+  the headlamps and tail lamps read as holes in the car. Now (`KIT_DRAW_LAMPS`, on; `=0` paints
+  them) a lamp is drawn in the opaque lamp material, light grey in front and red behind (the
+  generated cars' lens tints), and still bound as a painted panel; the page's loader reads a
+  `tail_lamp_*` mesh as a rear lamp. Drawing only: the summary's `model.json`, `nodes.f32` and
+  `tris.u32` byte for byte the same (local `out/kit/sheets/vis8`).
+- Tried and not kept: the grille insert drawn in its cover's own mesh, so one field binds both
+  (the cover and the insert are each a volume fit over the bumper's 20 nodes, with kernels grown
+  for their own vertices). No visible change: the sawtooth along the grille's top in the 64 km/h
+  offset's end is the cover's own narrow strip folding (cover and insert coloured apart, local
+  `out/kit/diag/visual_list/inscol`), the insert only follows it.
+- Looked at and left: the light-grey plate in the lower opening after the offsets is the bumper
+  beam showing through the crushed cover, as the reference's does; the hood's rear corner
+  lifting is the hood's own fold drawn by its 26 nodes, its edge 15-22 cm from the nearest
+  (`out/kit/diag/visual_list/hoodcol`); the windscreen's edge standing proud of a bent A-pillar
+  at the offset's end is the pane bound to its ring within the glass bound (V3), which keeps it
+  flat.
