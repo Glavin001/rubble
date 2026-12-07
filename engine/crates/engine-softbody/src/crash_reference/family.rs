@@ -50,8 +50,10 @@ impl From<&str> for Value {
 pub enum ParamKind {
     /// A number in `[min, max]`, moved in `step`s.
     Number { min: f64, max: f64, step: f64, default: f64 },
-    /// One of the registered designs ([`DESIGNS`]).
-    Design { default: String, choices: Vec<String> },
+    /// A vehicle (any name of the project's vehicle list, `engine_vehiclegen::vehicles`, which
+    /// the pages read from `__mods/designs.json`), one of the crash `rigs` ([`RIGS`]), or a local
+    /// imported vehicle ([`LOCAL`]).
+    Design { default: String, rigs: Vec<String> },
     Flag { default: bool },
     /// One of `choices`.
     Choice { default: String, choices: Vec<String> },
@@ -68,17 +70,17 @@ pub struct Param {
     pub kind: ParamKind,
 }
 
-/// The designs a design parameter may name: every registered generated design
-/// (`engine_vehiclegen::designs::names`), the vehicle kit's shipped designs
-/// (`engine_vehiclegen::kit::wholes::SHIPPED`) and the FMVSS 214 barrier, each with a crash template
-/// (`engine-softbody-authoring` `crash_templates`). This crate cannot see the generator's
-/// registry; `engine-softbody-authoring/tests/crash_designs.rs` holds this list to it.
-/// A design parameter also takes a local imported vehicle: `local:<folder>/<path of its .pc>`
-/// (a converted JBeam mod, e.g. `local:etkk_tex/etkk/kc6.pc`; never shipped, so never a listed
-/// choice or a preset's car: the page lists the ones its server has, the CLI reads them from
-/// `RUBBLE_LOCAL_MODS`). It has no crash zones, so zone metrics are absent for it.
+/// What a design parameter may name, besides a vehicle: the crash rigs that are not vehicles
+/// (the FMVSS 214 moving barrier), each with a crash template (`engine-softbody-authoring`
+/// `crash_templates`). The vehicles themselves are not listed here: this crate cannot see the
+/// generator's registry, and the project keeps one list of them (`engine_vehiclegen::vehicles`;
+/// the pages read it as `__mods/designs.json`). A design parameter takes any plain name (a
+/// vehicle's: an unknown one fails where its template is built) or a local imported vehicle:
+/// `local:<folder>/<path of its .pc>` (a converted JBeam mod, e.g. `local:some_mod/car/base.pc`;
+/// never shipped, so never a preset's car: the page lists the ones its server has, the CLI reads
+/// them from `RUBBLE_LOCAL_MODS`). It has no crash zones, so zone metrics are absent for it.
 pub const LOCAL: &str = "local:";
-pub const DESIGNS: [&str; 10] = ["sedan", "police_sedan", "wagon", "mach1_1969", "mach1_gasser", "suv_4x4", "truck_cab", "box_trailer", "kit_midsize", "mdb214"];
+pub const RIGS: [&str; 1] = ["mdb214"];
 
 /// A number parameter (`unit` as shown).
 pub fn num(key: &str, label: &str, unit: &str, default: f64, min: f64, max: f64, step: f64) -> Param {
@@ -92,15 +94,20 @@ pub fn kmh(key: &str, label: &str, default: f64) -> Param {
 pub fn degrees(key: &str, label: &str, default: f64, lim: f64) -> Param {
     num(key, label, "°", default, -lim, lim, 1.0)
 }
-/// A design ([`DESIGNS`]).
+/// A design: a vehicle or a crash rig ([`ParamKind::Design`]).
 pub fn design(key: &str, label: &str, default: &str) -> Param {
-    Param { key: key.into(), label: label.into(), unit: String::new(), help: String::new(), kind: ParamKind::Design { default: default.into(), choices: DESIGNS.iter().map(|s| s.to_string()).collect() } }
+    Param { key: key.into(), label: label.into(), unit: String::new(), help: String::new(), kind: ParamKind::Design { default: default.into(), rigs: RIGS.iter().map(|s| s.to_string()).collect() } }
 }
 pub fn flag(key: &str, label: &str, default: bool) -> Param {
     Param { key: key.into(), label: label.into(), unit: String::new(), help: String::new(), kind: ParamKind::Flag { default } }
 }
 pub fn choice(key: &str, label: &str, default: &str, choices: &[&str]) -> Param {
     Param { key: key.into(), label: label.into(), unit: String::new(), help: String::new(), kind: ParamKind::Choice { default: default.into(), choices: choices.iter().map(|s| s.to_string()).collect() } }
+}
+
+/// A plain design name: a vehicle's or a crash rig's (lower case letters, digits and `_`).
+pub fn is_design_name(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 impl Param {
@@ -123,9 +130,11 @@ impl Param {
             (ParamKind::Number { min, max, .. }, Value::Num(x)) if x.is_finite() && *x >= *min && *x <= *max => Ok(()),
             (ParamKind::Number { min, max, .. }, Value::Num(x)) => Err(format!("{k} = {x}: a number in [{min}, {max}]")),
             (ParamKind::Flag { .. }, Value::Flag(_)) => Ok(()),
-            (ParamKind::Design { choices, .. } | ParamKind::Choice { choices, .. }, Value::Text(s)) if choices.contains(s) => Ok(()),
+            (ParamKind::Choice { choices, .. }, Value::Text(s)) if choices.contains(s) => Ok(()),
+            (ParamKind::Design { .. }, Value::Text(s)) if is_design_name(s) => Ok(()),
             (ParamKind::Design { .. }, Value::Text(s)) if s.strip_prefix(LOCAL).is_some_and(|r| r.contains('/') && r.ends_with(".pc")) => Ok(()),
-            (ParamKind::Design { choices, .. } | ParamKind::Choice { choices, .. }, Value::Text(s)) => Err(format!("{k} = {s}: one of {}", choices.join(", "))),
+            (ParamKind::Design { .. }, Value::Text(s)) => Err(format!("{k} = {s}: a vehicle's name (lower case, digits, _), a crash rig ({}) or {LOCAL}<folder>/<pc>", RIGS.join(", "))),
+            (ParamKind::Choice { choices, .. }, Value::Text(s)) => Err(format!("{k} = {s}: one of {}", choices.join(", "))),
             (_, v) => Err(format!("{k} = {v:?}: not a value of this parameter ({:?})", self.kind)),
         }
     }
@@ -364,8 +373,11 @@ mod tests {
         assert_eq!(v.text("car"), "sedan");
         assert_eq!(v.f64("speed"), 56.3);
         assert!(f.values(&Values([("speed".to_string(), Value::Num(-1.0))].into())).is_err(), "below min");
-        assert!(f.values(&Values([("car".to_string(), Value::Text("bus".into()))].into())).is_err(), "not a design");
-        assert!(f.values(&Values([("car".to_string(), Value::Text("local:etkk_tex/etkk/kc6.pc".into()))].into())).is_ok(), "a local imported vehicle");
+        assert!(f.values(&Values([("car".to_string(), Value::Text("Bus car".into()))].into())).is_err(), "not a design name");
+        // (a plain name is taken here; an unknown vehicle fails where its template is built,
+        // `engine-softbody-authoring` `tests/crash_designs.rs`)
+        assert!(f.values(&Values([("car".to_string(), Value::Text("mdb214".into()))].into())).is_ok(), "a crash rig");
+        assert!(f.values(&Values([("car".to_string(), Value::Text("local:some_mod/car/base.pc".into()))].into())).is_ok(), "a local imported vehicle");
         assert!(f.values(&Values([("car".to_string(), Value::Text("local:etkk".into()))].into())).is_err(), "a local name without its .pc");
         assert!(f.values(&Values([("nope".to_string(), Value::Num(1.0))].into())).is_err(), "not a parameter");
         assert!(f.values(&Values([("speed".to_string(), Value::Text("fast".into()))].into())).is_err(), "not a number");

@@ -152,7 +152,7 @@ presets: Array<string>, };
 
 export type Param = { key: string, label: string, unit: string, help: string, kind: ParamKind, };
 
-export type ParamKind = { "kind": "number", min: number, max: number, step: number, default: number, } | { "kind": "design", default: string, choices: Array<string>, } | { "kind": "flag", default: boolean, } | { "kind": "choice", default: string, choices: Array<string>, };
+export type ParamKind = { "kind": "number", min: number, max: number, step: number, default: number, } | { "kind": "design", default: string, rigs: Array<string>, } | { "kind": "flag", default: boolean, } | { "kind": "choice", default: string, choices: Array<string>, };
 
 export type Value = number | boolean | string;
 
