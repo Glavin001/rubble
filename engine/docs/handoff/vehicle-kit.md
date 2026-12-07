@@ -6980,3 +6980,17 @@ this stops here: the strip's fold is drawn by the bumper's 20 nodes, so a smooth
 nodes or a binding that follows the cover's own surface between them, a design question
 rather than a switch.
 
+### The roof's front edge over the windscreen: not the outline smoothing (2026-12-07)
+
+The roof-front "dots" seen from above are a staircase along the line where the windscreen
+meets the roof (8 mm steps, at rest, the same before and after the windscreen was bound as a
+sheet). A panel's trimmed outline is smoothed with 6 λ/μ passes, and a shallow line's flat runs
+are 8-12 cells long, so the passes were the first suspect. With 24 passes (a measuring knob,
+not kept) the drawing changed elsewhere (about 920 pixels of the top view) but that edge not
+at all: the windscreen's outline is smoothed the same way, so the steps are most likely where
+the windscreen's and the roof's faceted surfaces cross at a shallow angle (local
+`out/kit/sheets/outline24`, `out/kit/diag/outline`). The physics is unchanged either way.
+Next, if it is taken up: measure the windscreen's top outline against the roof's front edge
+(gap or overlap per point), and either trim the screen to end under the roof's edge or lay its
+top edge on the roof's surface, as the insert's rim was set behind the cover.
+
