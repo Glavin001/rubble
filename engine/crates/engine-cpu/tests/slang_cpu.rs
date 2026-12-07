@@ -42,8 +42,11 @@ fn extent(d: &engine_softbody::desc::SoftVehicleDesc, k: usize) -> (f32, f32) {
 
 /// The generated sedan on the ground at `z`, moving at `v` along +z.
 fn sedan(d: &engine_softbody::desc::SoftVehicleDesc, z: f32, v: f32) -> ExplicitBeams {
-    let settings = engine_softbody_authoring::vehicle_compare::settings();
-    let (s, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::new(0.0, 0.02 - extent(d, 1).0, z), Vec3::Z * v, settings)
+    let mut settings = engine_softbody_authoring::vehicle_compare::settings();
+    if std::env::var("WALL_THROTTLE").as_deref() == Ok("0") {
+        settings.triangle_throttle = false;
+    }
+    let (s, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::new(std::env::var("WALL_DX").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), 0.02 - extent(d, 1).0, z), Vec3::Z * v, settings)
         .expect("spawn");
     s
 }
@@ -451,10 +454,26 @@ fn wall_first_steps() {
         let s = scenarios().remove(1);
         let mut plain = s.fleet[0].clone();
         let mut fixed = s.fleet[0].clone();
-        for steps in 1..=34u32 {
+        // WALL_STEPS=a..b (or n): only those step counts (the references still step).
+        let range = std::env::var("WALL_STEPS").ok().map(|v| {
+            let mut it = v.split("..").map(|x| x.parse::<u32>().unwrap());
+            let a = it.next().unwrap();
+            (a, it.next().unwrap_or(a))
+        });
+        let last = std::env::var("WALL_LAST").ok().and_then(|v| v.parse().ok()).unwrap_or(34u32);
+        for steps in 1..=last {
             plain.step();
             step_fixed_point(&mut fixed);
+            if range.is_some_and(|(a, b)| steps < a || steps > b) {
+                continue;
+            }
             let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+            if std::env::var("WALL_WIDE").as_deref() == Ok("0") {
+                cpu.set_wide(false);
+            }
+            if std::env::var("WALL_GROUP_SPLIT").as_deref() == Ok("1") {
+                cpu.set_group_split(true);
+            }
             cpu.frame(steps).unwrap();
             let got = cpu.positions().unwrap().remove(0);
             let (r, m) = rms_max(&got, &plain.positions());
@@ -467,7 +486,8 @@ fn wall_first_steps() {
                 rf * 1e3, mf * 1e3,
                 plain.candidates.len()
             );
-            if steps == 28 {
+            eprintln!("   uneven barriers {}", cpu.uneven_barriers);
+            if steps == 28 && last == 34 {
                 let want = plain.positions();
                 for (i, (g, w)) in got.iter().zip(&want).enumerate() {
                     if g.to_array().map(f32::to_bits) != w.to_array().map(f32::to_bits) {
@@ -542,6 +562,13 @@ fn wall_fields_against_webgpu() {
             for ((name, x), (_, y)) in a.iter().zip(&b) {
                 let differ: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
                 let worst = differ.iter().map(|&i| (f32::from_bits(x[i]) - f32::from_bits(y[i])).abs()).fold(0.0f32, f32::max);
+                if *name == "acc" {
+                    for i in 0..x.len().min(y.len()) {
+                        if x[i] != 0 || y[i] != 0 {
+                            eprintln!("    acc[{i}] (node {}) CPU {} lavapipe {}", i / 3, x[i] as i32, y[i] as i32);
+                        }
+                    }
+                }
                 if !differ.is_empty() || x.len() != y.len() {
                     eprintln!(
                         "  {name:<28} {} of {} words differ (lens {} {}), largest {worst:e}, first at {:?}",
@@ -577,5 +604,198 @@ fn wall_state_at_27() {
                 }
             }
         }
+    });
+}
+
+/// Diagnostic: the Rust reference's self-collision force per node at the wall's steps
+/// 26 to 28 (the step with its candidates against the step without; `--ignored`).
+#[test]
+#[ignore]
+fn wall_reference_self_forces() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let mut r = s.fleet[0].clone();
+        for step in 1..=28u32 {
+            let mut bare = r.clone();
+            bare.candidates.clear();
+            r.step();
+            bare.step();
+            if step >= 26 {
+                let (pr, pb) = (r.positions(), bare.positions());
+                for (i, (n, b)) in pr.iter().zip(&pb).enumerate() {
+                    if n != b {
+                        eprintln!("step {step} node {i}: with candidates moved {:.4} mm more (x {:.3})", (*n - *b).length() * 1e3, n.x);
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Diagnostic: the wall's anti-clip side memory (the self-collision contacts recorded
+/// for the next step), the CPU build against lavapipe after each of steps 1 to 28
+/// (`--ignored`; prints the steps where they differ).
+#[test]
+#[ignore]
+fn wall_clip_against_webgpu() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let Ok((_, device, queue)) = default_device() else { return };
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
+        gpu.set_bit_exact(true);
+        for n in 1..=28u32 {
+            cpu.frame(1).unwrap();
+            gpu.frame(1);
+            gpu.wait();
+            let (a, b) = (cpu.state_words().unwrap(), gpu.state_words());
+            let pick = |w: &[(&'static str, Vec<u32>)]| w.iter().find(|(k, _)| *k == "clip").map(|(_, v)| v.clone()).unwrap();
+            let (x, y) = (pick(&a), pick(&b));
+            let nonempty = x.iter().filter(|&&w| w != 0x7fff_ffff).count();
+            let d: Vec<String> = (0..x.len())
+                .filter(|&i| x[i] != y[i])
+                .map(|i| format!("[{i}] node {} slot {}: CPU {:#x} lavapipe {:#x}", i / 4, i % 4, x[i], y[i]))
+                .collect();
+            eprintln!("step {n}: {nonempty} CPU records; {} differ {:?}", d.len(), d);
+        }
+    });
+}
+
+/// Diagnostic: the wall's whole accumulator buffer (self-collision accumulators, the
+/// anti-clip memory and speeds, status words), the CPU build against lavapipe after
+/// steps 25 to 27 (`--ignored`; prints the words that differ).
+#[test]
+#[ignore]
+fn wall_acc_against_webgpu() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let Ok((_, device, queue)) = default_device() else { return };
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
+        gpu.set_bit_exact(true);
+        let nodes = s.fleet[0].nodes.len();
+        for n in 1..=27u32 {
+            cpu.frame(1).unwrap();
+            gpu.frame(1);
+            gpu.wait();
+            if n < 25 {
+                continue;
+            }
+            let x = cpu.buffer_words(5);
+            let bytes = gpu.snapshot_to_bytes(&gpu.snapshot());
+            let w: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+            // (planner state 5 words, count, then each copy: length, words; acc is the third)
+            let mut at = 6;
+            for _ in 0..2 {
+                at += 1 + w[at] as usize;
+            }
+            let y = &w[at + 1..at + 1 + w[at] as usize];
+            let d: Vec<String> = (0..x.len().min(y.len()))
+                .filter(|&i| x[i] != y[i] && i >= 3 * nodes)
+                .take(40)
+                .map(|i| format!("[{i}] CPU {:#x} lavapipe {:#x}", x[i], y[i]))
+                .collect();
+            eprintln!("step {n}: acc lengths {} {}; past the node accumulators {} differ: {d:?}", x.len(), y.len(), d.len());
+        }
+    });
+}
+
+/// Diagnostic: the wall's fastest node speed, the reference's against the CPU build's
+/// anti-clip speed words (`--ignored`; prints).
+#[test]
+#[ignore]
+fn wall_vmax() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let mut r = s.fleet[0].clone();
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        for n in 1..=27u32 {
+            r.step();
+            cpu.frame(1).unwrap();
+            if n >= 24 {
+                let a = cpu.buffer_words(5);
+                let (fast, at) = r.nodes.iter().enumerate().map(|(i, nd)| (nd.vel.length(), i)).fold((0.0f32, 0), |m, x| if x.0 > m.0 { x } else { m });
+                eprintln!(
+                    "step {n}: reference fastest {fast} ({:#x}, node {at}); CPU words {:#x} {:#x} ({} {})",
+                    fast.to_bits(), a[1654], a[1655], f32::from_bits(a[1654]), f32::from_bits(a[1655])
+                );
+            }
+        }
+    });
+}
+
+/// Diagnostic: the wall's triangle throttle for triangles 108 and 113, the reference's
+/// (wait, idle) against the CPU build's per-triangle record (`--ignored`; prints).
+#[test]
+#[ignore]
+fn wall_throttle() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let mut r = s.fleet[0].clone();
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        for n in 1..=28u32 {
+            r.step();
+            cpu.frame(1).unwrap();
+            if n >= 20 {
+                let m = cpu.buffer_words(7);
+                let rec = |t: usize| [m[4 * (1 + t)] as i32, m[4 * (1 + t) + 1] as i32];
+                eprintln!(
+                    "step {n}: tri 108 reference ({}, {}) CPU {:?}; tri 113 reference ({}, {}) CPU {:?}",
+                    r.triangles[108].wait, r.triangles[108].idle, rec(108),
+                    r.triangles[113].wait, r.triangles[113].idle, rec(113)
+                );
+            }
+        }
+    });
+}
+
+/// Diagnostic: the wall's step 27 on the CPU build from lavapipe's state after 26
+/// steps (its state buffers loaded into the CPU build's): does the CPU build then find
+/// node 12's anti-clip contact with triangle 113 (`--ignored`; prints)?
+#[test]
+#[ignore]
+fn wall_step_27_from_webgpu_state() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let Ok((_, device, queue)) = default_device() else { return };
+        let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
+        gpu.set_bit_exact(true);
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        let mut own = CpuExplicitBeams::new(&s.fleet).unwrap();
+        for _ in 0..26 {
+            gpu.frame(1);
+            gpu.wait();
+            cpu.frame(1).unwrap();
+            own.frame(1).unwrap();
+        }
+        let bytes = gpu.snapshot_to_bytes(&gpu.snapshot());
+        let w: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let mut at = 6;
+        for b in 3..9u32 {
+            let n = w[at] as usize;
+            let mine = cpu.buffer_words(b).len();
+            eprintln!("binding {b}: lavapipe {n} words, CPU {mine}");
+            cpu.set_buffer_words(b, &w[at + 1..at + 1 + n]);
+            at += 1 + n;
+        }
+        gpu.frame(1);
+        gpu.wait();
+        cpu.frame(1).unwrap();
+        own.frame(1).unwrap();
+        let clip50 = |a: &[u32]| a[a.len() - 0..].len(); // placeholder
+        let _ = clip50;
+        let tri = |m: &[u32]| m[4 * (1 + 113)] as i32;
+        eprintln!(
+            "after step 27: tri 113 throttle: CPU from lavapipe's state {}, CPU's own {}",
+            tri(&cpu.buffer_words(7)),
+            tri(&own.buffer_words(7))
+        );
+        let pick = |w: Vec<(&'static str, Vec<u32>)>| w.into_iter().find(|(k, _)| *k == "clip").unwrap().1[50];
+        eprintln!(
+            "clip[50] (node 12's record): CPU from lavapipe's state {:#x}, CPU's own {:#x}, lavapipe {:#x}",
+            pick(cpu.state_words().unwrap()),
+            pick(own.state_words().unwrap()),
+            pick(gpu.state_words())
+        );
     });
 }

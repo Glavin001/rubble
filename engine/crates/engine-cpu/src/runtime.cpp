@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <cstring>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -121,6 +122,10 @@ struct Lane {
     void* sp;
     LaneInput input;
     uint8_t state;
+    // Barriers passed this workgroup, and (RUBBLE_CPU_BARRIER_SITES=1) the code that called
+    // the last one's `sync()`.
+    uint64_t barriers;
+    void* site;
 };
 
 struct Group {
@@ -160,6 +165,22 @@ bool flush_subnormals() {
         return s && s[0] == '1';
     }();
     return on;
+}
+
+// RUBBLE_CPU_BARRIER_SITES=1: a round of a workgroup whose lanes wait at different
+// barriers prints each site (an offset in the binary for `addr2line -f -e`). Needs frame
+// pointers (`ENGINE_CPU_CXXFLAGS="-O0 -fno-omit-frame-pointer"`).
+bool barrier_sites() {
+    static bool on = [] {
+        const char* s = std::getenv("RUBBLE_CPU_BARRIER_SITES");
+        return s && s[0] == '1';
+    }();
+    return on;
+}
+void print_site(uint32_t lane, void* site) {
+    Dl_info info;
+    uintptr_t base = dladdr(site, &info) && info.dli_fbase ? uintptr_t(info.dli_fbase) : 0;
+    std::fprintf(stderr, "rubble_cpu: lane %u waits at a barrier called from +0x%zx\n", lane, size_t(uintptr_t(site) - base));
 }
 
 uint64_t shuffle_seed() {
@@ -278,6 +299,8 @@ uint64_t run_fibers(uint32_t n) {
     ensure_stacks(n);
     for (uint32_t i = 0; i < n; ++i) {
         g.lanes[i].state = READY;
+        g.lanes[i].barriers = 0;
+        g.lanes[i].site = nullptr;
         g.lanes[i].sp = fiber_stack_init(g.stacks[i], g.stack_bytes, &g.lanes[i]);
     }
     g.order.resize(n);
@@ -308,8 +331,30 @@ uint64_t run_fibers(uint32_t n) {
         }
         if (waiting == 0) break;
         if (done) ++uneven;
+        if (barrier_sites()) {
+            void* first = nullptr;
+            bool split = false;
+            for (uint32_t i = 0; i < n; ++i) {
+                if (g.lanes[i].state != WAITING) continue;
+                if (!first) first = g.lanes[i].site;
+                split = split || g.lanes[i].site != first;
+            }
+            if (split) {
+                for (uint32_t i = 0; i < n; ++i) {
+                    if (g.lanes[i].state == WAITING && (i < 4 || g.lanes[i].site != first)) print_site(i, g.lanes[i].site);
+                }
+            }
+        }
     }
     g.in_fiber = false;
+    // Lanes that passed different numbers of barriers (a barrier in code some lanes skip:
+    // on a GPU undefined; here the lanes fall out of step).
+    uint64_t lo = UINT64_MAX, hi = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        lo = g.lanes[i].barriers < lo ? g.lanes[i].barriers : lo;
+        hi = g.lanes[i].barriers > hi ? g.lanes[i].barriers : hi;
+    }
+    if (n && lo != hi) ++uneven;
     return uneven;
 }
 
@@ -317,6 +362,9 @@ uint64_t run_fibers(uint32_t n) {
 
 extern "C" void rubble_cpu_barrier() {
     Lane& l = g.lanes[g.current];
+    l.barriers++;
+    // (The caller of the kernel's barrier wrapper: `sync()` and the like.)
+    if (barrier_sites()) l.site = __builtin_return_address(1);
     l.state = WAITING;
     rubble_ctx_switch(&l.sp, g.main_sp);
 }

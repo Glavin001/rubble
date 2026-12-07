@@ -167,6 +167,14 @@ pub fn hoist_groupshared(text: &str) -> (String, Vec<(String, String)>) {
     (out, hoisted)
 }
 
+/// Slang's C++ prelude (2026.19) declares `asint` of a `uint` (`U32_asint`) as returning
+/// `uint32_t`, as its CUDA prelude does (`cuda_prelude.rs`): `asint(u) > 0` then holds for a
+/// negative int, so every `asint(throttle) > 0` test skipped a triangle hit the step before
+/// (its throttle -20000), and the wall crash left the reference at its 28th step. Declared
+/// in the module's namespace, the signed one hides the prelude's for every call there.
+const ASINT_SIGNED: &str = "// (cpp_layout: asint of a uint is signed, as in WGSL, MSL and SPIR-V.)\n\
+    SLANG_FORCE_INLINE int32_t U32_asint(uint32_t x) { return int32_t(x); }\n";
+
 /// The module's code in `namespace rubble_<symbol>`, its exports made internal, its
 /// groupshared variables ([`hoist_groupshared`]) ahead of the entry, and two `extern "C"`
 /// functions: `rubble_cpu_<symbol>` runs one lane, `rubble_cpu_<symbol>_reset` zeroes
@@ -191,7 +199,7 @@ fn namespaced(text: &str, entry: &str, symbol: &str, shared: &[(String, String)]
     reset.push_str("}\n");
     body.insert_str(at_entry, &format!("{decls}{reset}"));
     Ok(format!(
-        "{}\n#include <cstring>\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{body}\n}} // namespace\n\
+        "{}\n#include <cstring>\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{ASINT_SIGNED}{body}\n}} // namespace\n\
          extern \"C\" void rubble_cpu_{symbol}(ComputeThreadVaryingInput* lane, void* globals)\n\
          {{\n    rubble_{symbol}::{entry}_Thread(lane, nullptr, globals);\n}}\n\
          extern \"C\" void rubble_cpu_{symbol}_reset()\n{{\n    rubble_{symbol}::rubble_reset_shared();\n}}\n",

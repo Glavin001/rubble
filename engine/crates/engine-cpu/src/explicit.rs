@@ -410,6 +410,21 @@ impl CpuExplicitBeams {
         ))
     }
 
+    /// Diagnostics: binding `b`'s words as they are now.
+    #[doc(hidden)]
+    pub fn buffer_words(&self, b: u32) -> Vec<u32> {
+        self.download(b)
+    }
+
+    /// Diagnostics: overwrites binding `b`'s words (as many as given).
+    #[doc(hidden)]
+    pub fn set_buffer_words(&mut self, b: u32, words: &[u32]) {
+        let bytes = self.bufs[b as usize].as_bytes_mut();
+        for (i, w) in words.iter().enumerate().take(bytes.len() / 4) {
+            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+
     /// Per vehicle, node positions.
     pub fn positions(&mut self) -> Result<Vec<Vec<Vec3>>, ExecError> {
         self.wait()?;
