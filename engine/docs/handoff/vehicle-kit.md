@@ -6794,8 +6794,15 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   it is the drawing, but not its patches binding apart: the cover's four drawn pieces are all
   over the skin and are bound as one sheet field (`bind_pieces`, scale 1.12; 16 vertices out of
   the skin's reach on the part's nodes). What tears is that field following the cover's
-  crushing nodes; why it shreds more than the reference's drawing is not yet measured (next:
-  the triangles' stretch per frame, `fe_bind_check`, twin against reference). (3) At the 80 km/h wall the twin's doors and
+  crushing nodes. Measured (`fe_bind_check` film logs): not stretch (the 56 km/h wall's paint
+  p99 1.12, max 1.53 against the reference's 1.18, 1.63). It is the drawing passing into the
+  barrier while the nodes do not (deepest node 0 on both): at 60 ms the twin's drawn panels go
+  89-129 mm into it at the 80 km/h wall and every offset (fenders and the radiator support:
+  S11-80 129 fender_r, S01-40 89 radiator support, S01-64 100 and S01-80 105 fender_l; the walls
+  at 40 and 56 km/h 57 and 66, the beam), against the reference's 5-58; both 0 at the end. Past
+  the 7 cm bar during a crash. The drawn front corners reach ahead of what the collision skin's
+  nodes hold: a paint-against-skin finding, for the generator (which skin triangles are missing
+  or set back at the fender and radiator support's front corners), not yet fixed. (3) At the 80 km/h wall the twin's doors and
   rear quarter ripple; the reference's stay smooth.
 
 ### A mirrored pair fitted alike: the right fender (2026-12-06)
