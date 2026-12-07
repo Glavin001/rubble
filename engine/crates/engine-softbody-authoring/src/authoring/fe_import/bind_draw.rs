@@ -13,11 +13,17 @@ pub struct DrawOpts {
     pub bind_nearest: Option<f64>,
     /// `Hints::screen_sheet`.
     pub screen_sheet: bool,
+    /// `Hints::reach_surface` (or `FE_BIND_REACH_SURFACE=1`).
+    pub reach_surface: bool,
 }
 
 impl DrawOpts {
     pub fn of(h: &super::classify::Hints) -> DrawOpts {
-        DrawOpts { bind_nearest: h.bind_nearest, screen_sheet: h.screen_sheet }
+        DrawOpts {
+            bind_nearest: h.bind_nearest,
+            screen_sheet: h.screen_sheet,
+            reach_surface: h.reach_surface || std::env::var("FE_BIND_REACH_SURFACE").as_deref() == Ok("1"),
+        }
     }
 }
 
@@ -67,4 +73,32 @@ pub(super) fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo
         }
         _ => part,
     }
+}
+
+/// The distance (m) from `x` to the nearest of a part's outer skin triangles (`f64::MAX` with
+/// none): how far a painted vertex is from the collision surface its sheet is fitted over.
+pub(super) fn skin_distance(tris: &[[usize; 3]], rest: &[Vec3], x: Vec3) -> f64 {
+    tris.iter()
+        .map(|t| {
+            let (q, _, _) = engine_softbody::explicit_skin::closest_on_triangle(x, rest[t[0]], rest[t[1]], rest[t[2]]);
+            q.distance(x) as f64
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+/// Where the surface reach starts beyond the part's nodes and the band it blends over (m). A
+/// panel's own bulge off its skin is a few centimetres (a door's, within its skin triangles), so
+/// the start sits above it. Measured on the mid-size twin (drawing only, physics files byte for
+/// byte): the fender's front tip, 13 cm ahead of the body's last node and drawn from one skin
+/// triangle over the wheel arch, went 102 mm into the barrier at 60 ms in the 80 km/h offset with
+/// no surface reach, 94 at the sheet's own reach (10 cm, full at 25), 69 at this one; the 80 km/h
+/// wall 108, 103, 82. `FE_BIND_REACH_SURFACE_M=start,band` overrides (measuring).
+pub const SURFACE_REACH_M: f64 = 0.05;
+pub const SURFACE_REACH_BAND: f64 = 0.10;
+
+pub(super) fn surface_reach() -> (f64, f64) {
+    std::env::var("FE_BIND_REACH_SURFACE_M")
+        .ok()
+        .and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
+        .unwrap_or((SURFACE_REACH_M, SURFACE_REACH_BAND))
 }

@@ -7019,3 +7019,40 @@ top edge on the roof's surface, as the insert's rim was set behind the cover.
   flat strip at its own angle). Next, if taken up: render the roof alone with flat and smooth
   normals to tell shading from outline, before any change.
 
+
+### The fender's front tip drawn into the barrier: reach measured to the skin's surface (2026-12-07)
+
+The paint finding left open in the ten crashes (drawn front corners 89-129 mm into the barrier at
+60 ms, past the 7 cm bar, while every node stays out). `fe_bind_check` gains `FE_PROBE_AT="x,y,z;..."`
+(also probe the vertex nearest each rest point, deep or not), so one place is compared between the
+two cars. The 80 km/h offset, the left fender's front corner (0.76, 0.80, 0.49):
+- Both cars have the same nodes there (a body node 8-9 cm away, a hood node, a bumper node), and the
+  reference binds its body paint with weights as large (Σ|A| 2.5 against the twin's 2.3). What
+  differs is where the skin is: the twin's body skin has one outer triangle over the fender's wheel
+  arch (its rear corner 0.57 m back) and none at the fender's front; the reference's body skin has
+  none on the fender at all. So the twin's corner was drawn by the sheet from that triangle (its
+  node 9 cm away weighted 0.05, a node 0.57 m back −0.61): as the crush shortens the fender, the
+  extrapolation carries the tip forward, 102 mm into the barrier. The reference's corner is out of
+  its skin's reach and drawn from its own near nodes (largest negative −0.06).
+- The sheet's reach (V10) is measured against the hull of all the part's skin nodes, which for the
+  body spans the car, so the corner counted as within reach. `Hints::reach_surface` (a kit car's
+  hints set it; `FE_BIND_REACH_SURFACE=1`) also measures it to the part's skin surface (its nearest
+  outer triangle): past `SURFACE_REACH_M` (5 cm) beyond the part's nodes, blended over 10 cm, the
+  vertex takes the part's volume fit. The left fender's front: 365 vertices on the part's nodes
+  where the hull's reach put 108. Seconds of the twin's bind, no new nodes.
+- Measured (60 ms, deepest painted vertex, local `out/kit/sheets/arm`, `reach`, `reach5`): with the
+  sheet's own reach constants (10 cm, full at 25) the 80 km/h offset 102 → 94 mm, the wall 108 →
+  103; at 5 cm 69 and 82, the 64 km/h offset's fender out of the top piece (87 mm, the radiator
+  support's). The 40 and 56 km/h walls, the 40 offset and the 32 km/h pole unchanged. Paint stretch
+  p99 within 0.03 everywhere (1.22 → 1.25 at 56 km/h), the 80 km/h wall's worst triangle 1.74 → 2.35.
+  Looked at, old beside new: the flap of fender paint that crossed the left headlamp at 80 km/h is
+  gone, the hood's torn edge by the windscreen curls less, no new tear; the offset the same by eye.
+  Adopted. Drawing only: every JBeam file of the twin byte for byte the same (the page's
+  `kit_midsize` differs only in its `.rskin`), the default build equal to the measured one file for
+  file, the shipped sedan's folder byte for byte the same (it has no hints).
+- Left over the bar: the 80 km/h wall's right fender (82 mm) and the 40 km/h offset's left radiator
+  support (103 mm; structure, not paint: `bind_nearest` leaves it on the body, whose nodes are
+  nearer than the bumper's). The fender's front has no skin of its own on either car, so a skin
+  triangle there is the generator's lever if the tip is taken further; the twin's hood also has its
+  two rear corner nodes on the body's skin (its own skin 0.29 m from its panel's rear corners at p99,
+  the reference's 0.02; covered for contact by the body's).

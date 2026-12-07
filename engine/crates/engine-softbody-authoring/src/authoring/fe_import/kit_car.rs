@@ -31,6 +31,7 @@ pub fn hints(s: &Summary) -> Hints {
         tyre_stops: true,
         bind_nearest: Some(0.9),
         screen_sheet: true,
+        reach_surface: true,
         ..Hints::default()
     };
     for p in &s.model.parts {

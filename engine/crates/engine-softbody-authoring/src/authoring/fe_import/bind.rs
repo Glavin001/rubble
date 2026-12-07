@@ -31,7 +31,7 @@
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
-use super::bind_draw::nearest_bumper;
+use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
 pub use super::bind_draw::DrawOpts;
 use super::coarse::{CoarseCar, PartClass};
 use super::fit::{gen2_name, unit};
@@ -266,7 +266,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             None => {
                 let as_paint = MeshInfo { look: "paint".into(), material: String::new(), glass: None, rigid: false, ..mi.clone() };
                 let mi_b = if screen_sheet { &as_paint } else { mi };
-                let (v, me, s, n, u) = bind_pieces(m, mi_b, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+                let (v, me, s, n, u) = bind_pieces(m, mi_b, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn, draw.reach_surface).map_err(|e| format!("{}: {e}", m.name))?;
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };
@@ -567,7 +567,7 @@ type Fitted = (Vec<Vert>, Method, f64, String, usize);
 /// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
 /// a note on any fallback and the size of the pool it used.
 #[allow(clippy::too_many_arguments)]
-fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], paint: bool) -> Result<Fitted, String> {
+fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], paint: bool, reach_surface: bool) -> Result<Fitted, String> {
     let at = |ids: &[u32]| ids.iter().map(|&i| rest[i as usize]).collect::<Vec<Vec3>>();
     let few = pool.len() < flexskin::MIN_NODES;
     let lump = class == Some(PartClass::Lump);
@@ -637,7 +637,12 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
                         let mut fits = vec![(&v[k], 1.0)];
                         if let Ok((vv, _)) = &vol {
                             let (a_v, p_v) = lme(pool, &alp, x);
-                            let share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
+                            let mut share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
+                            // Hints::reach_surface: the reach to the skin's surface, not its nodes' hull
+                            if reach_surface {
+                                let (m0, band) = surface_reach();
+                                share = share.max(smooth((skin_distance(skin_tris, rest, vp[k]) - x.distance(p_v) - m0) / band));
+                            }
                             if share > 0.0 {
                                 moved += 1;
                                 // Out of the skin's reach the part's nodes carry the vertex by
@@ -765,7 +770,7 @@ fn over_skin(mem: &[usize], vp: &[Vec3], skin: &[Vec3], all: &[Vec3]) -> bool {
 /// mesh binds whole. The report's method is the most vertices', its scale the largest a set
 /// needed; the note counts the pieces.
 #[allow(clippy::too_many_arguments)]
-fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], reach_surface: bool) -> Result<Fitted, String> {
     let paint = mi.look == "paint";
     let whole = mi.rigid
         || pool.len() < flexskin::MIN_NODES
@@ -774,7 +779,7 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         || mi.is_glass()
         || std::env::var("FE_BIND_WHOLE").is_ok_and(|v| v == "1");
     if whole || !paint {
-        return bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, vp, vn, paint);
+        return bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, vp, vn, paint, reach_surface);
     }
     let comps = components(m);
     let n = comps.iter().max().map_or(0, |c| c + 1);
@@ -811,7 +816,7 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         let (mem, over) = (mem, *over);
         let pv: Vec<Vec3> = mem.iter().map(|&i| vp[i]).collect();
         let pn: Vec<Vec3> = mem.iter().map(|&i| vn[i]).collect();
-        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
+        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over, reach_surface)?;
         for (&i, x) in mem.iter().zip(v) {
             out[i] = x;
         }

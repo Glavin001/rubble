@@ -246,6 +246,12 @@ pub struct Hints {
     /// pillars, header and cowl round it. Drawing only.
     #[serde(default)]
     pub screen_sheet: bool,
+    /// A painted vertex's reach also measured to its part's outer skin surface (`bind`, V10;
+    /// off by default, as `FE_BIND_REACH_SURFACE=1`): a panel corner far from every skin
+    /// triangle of its part is drawn on the part's nodes, not extrapolated from a far skin
+    /// triangle. Drawing only.
+    #[serde(default)]
+    pub reach_surface: bool,
 }
 
 pub(super) struct Ctx<'a> {
