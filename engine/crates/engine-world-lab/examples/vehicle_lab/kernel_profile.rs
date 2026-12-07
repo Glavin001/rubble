@@ -135,5 +135,6 @@ pub(super) fn run(
     });
     std::fs::write(file, serde_json::to_vec(&doc)?)?;
     println!("kernel profile at t {t:.2}: {reps} repetitions -> {file}");
+    println!("  {}", engine_webgpu::PER_DISPATCH_NOTE);
     std::process::exit(0);
 }

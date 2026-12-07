@@ -467,6 +467,8 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
         "vvwide" => x.planner_mut().set_vv_wide(on),
         // The levels' early end in a substep whose group has no hit (on: the default).
         "levelsempty" => x.planner_mut().set_levels_empty(on),
+        // A hit's two stagings in the levels on two lanes (on: the default).
+        "levelstwolanes" => x.planner_mut().set_levels_two_lanes(on),
         // A wide frame without the fleet-wide front (on) against with it (vv_wide::front_kept).
         "vvwidefleet" => engine_exec::explicit_plan::vv_wide::set_front_kept(Some(!on)),
         // Measurement (time only: the halves differ by design): vehicle contact on
@@ -537,7 +539,7 @@ fn apply_switch(x: &mut CudaExplicitBeams, switch: &str, perf0: u32, perf2: u32,
             let mask: u32 = s["ablate=".len()..].parse()?;
             x.planner_mut().set_ablation(if on { mask } else { 0 });
         }
-        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, levelsempty, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
+        other => anyhow::bail!("switch {other} is not on this host (perf=MASK, perf2=MASK, keeppile, hoist, groupsplit, selfsplit, surffast, surffast_contact, vvwide, levelsempty, levelstwolanes, vv, widelist, widelistu, wnl, wl, fused, wide, coupledwide, worldsched, labsched, devindirect, cplrec, cplon, ablate=MASK)"),
     }
     Ok(())
 }

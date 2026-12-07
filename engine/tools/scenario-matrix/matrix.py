@@ -40,7 +40,8 @@ one state, the same build), compares every state word and times each frame apart
         PASS only if each row is bit for bit (a host change the A/B cannot see, since
         it changes both halves alike)
 Options (environment): EXTRA (more vehicle_lab options for the replays, e.g. "--wheels-bodies 1"), FRAMES (default 10) frames a half, ROUNDS (default 3) the halves in turn, PROFILE_SPLIT=1 (each row's
-`--ab-profile`: the frame by dispatch kind; slower), THRESHOLD (% slower that fails,
+`--ab-profile`: the frame by dispatch kind, isolated passes; slower), PROFILE_SPLIT=wall (`--ab-wall`:
+by dispatch class in wall time, RUBBLE_WALL_CLASSES; docs/profiling-metal.md "Wall split"), THRESHOLD (% slower that fails,
 default below), WARM_MS (default 150: the GPU warmed from the state before the timed halves), LAB_BIN,
 CAR, STATES (the states' directory), RETRIES (default 2: a row past the threshold runs again,
 the median run decides), WORST=1 (each row's worst frame of either side beside its line), BIT_EXACT (default 1: the rows run with bit-exact results, the
@@ -201,6 +202,27 @@ GOAL = (
          "the lab's 8 cars on the ledges at t 20, Chrome's late climb (surface off)"),
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
+        # The lab page's own frame-locked states (vehicle-lab-record.mjs --probe --locked --abSaveAll; the
+        # page's layout matches the native lab's with surface off), around Chrome's t 16-17 climb
+        # (docs/measurements/lab8-late.md): copy cars8_tT.00L.fx to STATES/lab8p_tT.fx.
+        ("lab8p_t14", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 14.0,
+         "the lab page's own frame-locked state at t 14 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t15", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 15.0,
+         "the lab page's own frame-locked state at t 15 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t16", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.0,
+         "the lab page's own frame-locked state at t 16 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t16_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.5,
+         "the lab page's own frame-locked state at t 16.5 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t17", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.0,
+         "the lab page's own frame-locked state at t 17 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t17_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.5,
+         "the lab page's own frame-locked state at t 17.5 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t18", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 18.0,
+         "the lab page's own frame-locked state at t 18 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t19", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 19.0,
+         "the lab page's own frame-locked state at t 19 (8 generated sedans, ledges, surface off)"),
+        ("lab8p_t20", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 20.0,
+         "the lab page's own frame-locked state at t 20 (8 generated sedans, ledges, surface off)"),
     ]
     # The brick ring's impact (docs/measurements/ring-impact-wide.md): the generated sedan
     # into the 110,440-brick ring at 100 km/h, rigid sleep on, its car frame as the World
@@ -375,6 +397,8 @@ def replay(row, switch):
                                "--ab-frames", str(FRAMES)] + os.environ.get("EXTRA", "").split()
     if os.environ.get("PROFILE_SPLIT") == "1":
         cmd.append("--ab-profile")
+    elif os.environ.get("PROFILE_SPLIT") == "wall":
+        cmd.append("--ab-wall")
     t0 = time.time()
     # (The GPU warmed for WARM_MS from the state first: a small row's first half otherwise
     # runs at the idle clock; scenario-matrix.md "Noise".)
@@ -884,9 +908,9 @@ def main():
             for l in r["out"].splitlines():
                 if "half on:" in l or "half off:" in l:
                     print("    " + l.strip())
-        if os.environ.get("PROFILE_SPLIT") == "1":
+        if os.environ.get("PROFILE_SPLIT") in ("1", "wall"):
             for l in r["out"].splitlines():
-                if re.search(r"profile at|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile", l):
+                if re.search(r"profile at|wall split|^\s{5}(class|kind)\s|^\s{5}\S.*\d+\.\d+%$|untimed frame|self split profile|isolated-pass times", l):
                     print("    " + l.rstrip())
     wall = time.time() - t_all
     if baseline:

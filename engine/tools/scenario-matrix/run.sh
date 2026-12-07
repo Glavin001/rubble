@@ -19,7 +19,8 @@
 #       COMPARE=DIR against a CUDA profile run (tools/modal/README.md "Metal profile mode";
 #       a few seconds a row)
 #   FRAMES=n (default 10) frames a half, ROUNDS=r (default 3) the halves in turn; PROFILE_SPLIT=1 each row's frame by dispatch
-#   kind (slower); PROFILE=fast|release (default fast); THRESHOLD=% and NOISE_MS=ms.
+#   kind (isolated passes), PROFILE_SPLIT=wall by dispatch class in wall time (RUBBLE_WALL_CLASSES=split groups them;
+#   docs/profiling-metal.md "Wall split"); both slower; PROFILE=fast|release (default fast); THRESHOLD=% and NOISE_MS=ms.
 #
 # Where it runs: the Mac's GPU, under the GPU lock (the default).
 #   tools/scenario-matrix/run.sh --cuda SWITCH [ROW ...]   every row in one T4 container
