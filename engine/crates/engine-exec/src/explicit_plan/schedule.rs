@@ -11,9 +11,8 @@
 //! pipeline and buffers and owns nothing of the order.
 
 use super::{
-    self_split_module_names, solo_rest_module_name, split_module_name, wide_list_module_name, Cmd, FramePlanner, Kernel, PARAM_COPIES,
-    SOLO_REST_ENTRY, SURF_FAST_PASSES,
-    PARAM_LEVEL_COPIES, PARAM_STRIDE, PERF_AHEAD_APART, PERF_FLEET_ANY, PERF_FLEET_FRONT, PERF_FLEET_FUSE,
+    self_split_module_names, solo_rest_module_name, split_module_name, wide_list_module_name, Cmd, FramePlanner, Kernel, PARAM_COPIES, SOLO_REST_ENTRY,
+    SURF_FAST_PASSES, PARAM_LEVEL_COPIES, PARAM_STRIDE, PERF_AHEAD_APART, PERF_FLEET_ANY, PERF_FLEET_FRONT, PERF_FLEET_FUSE,
     PERF_FLEET_HITLAT, PERF_FLEET_KEEP, PERF_FLEET_LEVELS, PERF_FLEET_POST, PERF_FLEET_STATE, PERF_HIT_SLOT_MAP, PERF_KEEP_TRACK_REST, PERF_MEMBER_LIST,
     PERF_WHEELS_APART, PERF_WIDE_FUSED, PERF_WIDE_LIST, PERF_DRIVE_AHEAD, PERF_SPLIT_WHEELS_AHEAD, PERF_TYRE_AHEAD,
     PERF_TYRE_EARLY, W_ABLATE, W_PERF_FLAGS, W_SLEEP, W_VV_FLEET, W_VV_FLEET_NEXT, PERF_LEVELS_ONCE,
@@ -204,6 +203,7 @@ impl GroupOp {
             GroupOp::Fleet { part: 11, .. } => "explicit levels' snapshot",
             GroupOp::Fleet { part: 12, .. } => "explicit levels' hits",
             GroupOp::Fleet { part: 13, .. } => "explicit levels' residuals",
+            GroupOp::Fleet { part: 14, .. } => "explicit self members' hits, owners' parts",
             GroupOp::Fleet { .. } => "explicit fleet throttles",
             GroupOp::Member(_) => "explicit split member",
             GroupOp::SelfMember(_) => "explicit self step",
@@ -356,6 +356,8 @@ pub struct FrameKind {
     /// The split group path with the wide frame for a plan without a group
     /// ([`super::vv_wide`]).
     pub vv_wide: bool,
+    /// Each step's members' rest with the fleet plan's first part beside it (group_copies.rs).
+    pub rest_plan: bool,
 }
 
 impl FrameKind {
@@ -464,10 +466,7 @@ pub struct SplitLaunch {
 /// What a split path [`Op`] launches (`None` for a plan command: [`Kernel::module_for`]).
 /// `aero` and `lanes`: the fleet's frame variant; `kind`: the frame's paths.
 pub fn split_launch(op: &Op, aero: bool, lanes: u32, kind: &FrameKind) -> Option<SplitLaunch> {
-    use super::{
-        split_module_name as split, SPLIT_GROUP_ENTRY, SPLIT_MEMBER_ENTRY, SPLIT_TESTS_ENTRY, SPLIT_WHEELS_ENTRY,
-        WIDE_LIST_ENTRY,
-    };
+    use super::{split_module_name as split, SPLIT_MEMBER_ENTRY, SPLIT_TESTS_ENTRY, SPLIT_WHEELS_ENTRY, WIDE_LIST_ENTRY};
     let selfs = |vv: bool, i: usize| {
         let (name, entry, _) = self_split_module_names(aero, lanes, vv).swap_remove(i);
         (name, entry)
@@ -512,12 +511,13 @@ pub fn split_launch(op: &Op, aero: bool, lanes: u32, kind: &FrameKind) -> Option
                 1 => ("fleetplan", "explicit_beams_fleet_plan"),
                 3 => ("fleetpost", "explicit_beams_fleet_post"),
                 4 => ("fleetlevels", "explicit_beams_fleet_levels"),
+                5 => ("restplan", "explicit_beams_split_rest_plan"),
                 _ => ("tests", SPLIT_TESTS_ENTRY),
             };
             // (The plan kernel writes the arguments after the ones it runs from: the
             // first buffer when run from the contact plan's, the second from the first.)
             let (b10, b11) = match (kernel, from) {
-                (1, 0) => (Some(ArgBuf::Fleet1), Some(ArgBuf::Spare1)),
+                (1 | 5, 0) => (Some(ArgBuf::Fleet1), Some(ArgBuf::Spare1)),
                 (1, _) => (Some(ArgBuf::Spare2), Some(ArgBuf::Fleet2)),
                 _ => (None, None),
             };
@@ -950,7 +950,7 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
     if wheels {
         out.push(GroupOp::Wheels { copy: steps + 1 });
     }
-    out
+    group_copies::rest_plan_ops(kind, out)
 }
 
 /// A frame of `steps` steps: the planner's parameters and commands
