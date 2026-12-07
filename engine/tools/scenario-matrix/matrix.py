@@ -146,6 +146,10 @@ def derby(n):
 GOAL = (
     [(f"apart{n}", n, apart(n), [], 1.0, f"{n} cars driving apart on flat ground (scaling, no contact)")
      for n in (1, 2, 4, 8, 16, 20, 32)]
+    # The cars' own step alone (docs/measurements/own-step-scaling.md): the apart rows with
+    # surface contact off, n identical generated sedans 8 m apart, never touching.
+    + [(f"own{n}", n, dict(apart(n), surface=False), [], 1.0, f"{n} cars driving apart, surface off (own-step scaling)")
+       for n in (1, 2, 4, 8, 16, 32)]
     + [(f"clash{n}", n, clash(n), [], 0.7, f"{n // 2} head-on pairs at 50 km/h each, all mid-crush at once (scaling, in contact)")
        for n in (2, 4, 8, 16, 20, 32)]
     + [(f"mountain20_t{t}", 20, mountain(20), [], float(t), f"20 cars down the mountain's ledges, t = {t} s")
@@ -172,6 +176,14 @@ GOAL = (
         # bit-exact as every row's): `BIT_EXACT=0 run.sh --make mountain20_late`.
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
+        # The vehicle lab's own one-car mountain (the Chrome gate's lab1-lock scene: ledges,
+        # surface off, one generated sedan), made as mountain20_late is (BIT_EXACT=0, the page's
+        # trajectory): in the air at t 2, resting on the ledges with self hits every step at t 6
+        # (docs/measurements/wide-floor.md, "Where the switches act").
+        ("lab1_t2", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 2.0,
+         "the lab's one car on the mountain's ledges, in the air (t 2, surface off)"),
+        ("lab1_t6", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 6.0,
+         "the lab's one car resting on the ledges, self hits every step (t 6, surface off)"),
         # The lab page's 8-car mountain (surface off), made as mountain20_late (BIT_EXACT=0, the
         # page's trajectory: `BIT_EXACT=0 run.sh --make lab8_t13 lab8_t18`). At t 14 car 4 tears:
         # nine collision triangles 25-35 m across, three with no kill beam (PERF2_FLEET_GIANT_LIST).
