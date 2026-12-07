@@ -7012,4 +7012,10 @@ top edge on the roof's surface, as the insert's rim was set behind the cover.
   likely not plain outline points (where patches or outlines touch, `smooth_outline` leaves a
   point with other than two outline neighbours). By the two-tries rule this stops here; next,
   count the roof's front-edge points by their outline neighbours before any change.
+- Counted (local `out/kit/diag/outline/roof_edge.py`): 744 of the roof panel's 752 front-edge
+  outline points have exactly two outline neighbours (8 have four), so `smooth_outline` does
+  reach them; the steps that 24 passes leave are then not the outline's but most likely the
+  shading of the grid rows where the roof's front flange bends down under the glass (each row a
+  flat strip at its own angle). Next, if taken up: render the roof alone with flat and smooth
+  normals to tell shading from outline, before any change.
 
