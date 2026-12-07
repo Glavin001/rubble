@@ -7056,3 +7056,12 @@ two cars. The 80 km/h offset, the left fender's front corner (0.76, 0.80, 0.49):
   triangle there is the generator's lever if the tip is taken further; the twin's hood also has its
   two rear corner nodes on the body's skin (its own skin 0.29 m from its panel's rear corners at p99,
   the reference's 0.02; covered for contact by the body's).
+- The 40 km/h offset's left radiator support (103 mm), probed at its lower corner (0.28, 0.22,
+  0.73) on both cars: neither has a body node within 0.30 m, both draw it by the volume fit with
+  Σ|A| 2.4-2.5. The reference's field leans on a centreline node low at the front (0, 0.33, 0.39),
+  which stands on its exhaust manifold's mount (the twin has no steel within 8 cm there, and the
+  kit does not copy nodes the reference puts on its exhaust, as above); the twin's leans on the
+  left rail node that swings 0.2 m outward and on the right side's 0.84 m away. So it stays a
+  drawing of a member with no node near it on either car: the lever is a node on the radiator
+  support's lower member (the generator's, a physics change for the card), not the binding;
+  convex weights were measured worse before. Not taken further here.
