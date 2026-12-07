@@ -6767,6 +6767,22 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   layouts above already tried. Not adopted; `RIDE_CELL` stays 0.5. Two tries on the springs
   (the ride cell, the layouts): the pole rows stay at the reference's edge, for the owner.
 
+- Two more tries at spreading that node's mass (2026-12-07; local `out/kit/diag/rideeven`,
+  `ridehalf`; eight meshes, the ten crashes, the series rule):
+  - `FE_RIDE_SPREAD=even` (riding lumps' weights nearest uniform instead of least moment) does
+    nothing here: the twin has no riding lumps (`reduce_report.json` `mass.riding` is empty).
+    Its seat and trim mass is plastic trim, and each of its nodes goes to the nearest coarse
+    node. Both cars' crashes are byte for byte the same with it.
+  - Each riding box up to its cell's half (0.25 m instead of 5 cm, about its mass centre;
+    a cell lighter than the larger box's plastic keeps the small one, so the mass is exact):
+    the 20 km/h pole improves (door 33.9 mm, width 116 against 41.3 and 139), but the 32 and
+    56 km/h poles open the door much further (92.7 and 317 mm against 60.6 and 187; ranges to
+    55.4 and 258), and the score falls to 109 of 121 from 114. The seat's mass held near the
+    tunnel is part of what keeps the floor from folding in the faster poles. Not adopted;
+    no switch kept.
+  - Three tries on the one node (cell size, layouts, the spread): the pole rows are the
+    owner's call, as above.
+
 ### A mirrored pair fitted alike: the right fender (2026-12-06)
 
 The at-rest sheet beside the reference, looked at close (local `out/kit/diag/drawn`, Blender
