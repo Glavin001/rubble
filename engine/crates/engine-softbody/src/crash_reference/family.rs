@@ -69,7 +69,8 @@ pub struct Param {
 }
 
 /// The designs a design parameter may name: every registered generated design
-/// (`engine_vehiclegen::designs::names`) and the FMVSS 214 barrier, each with a crash template
+/// (`engine_vehiclegen::designs::names`), the vehicle kit's shipped designs
+/// (`engine_vehiclegen::kit::wholes::SHIPPED`) and the FMVSS 214 barrier, each with a crash template
 /// (`engine-softbody-authoring` `crash_templates`). This crate cannot see the generator's
 /// registry; `engine-softbody-authoring/tests/crash_designs.rs` holds this list to it.
 /// A design parameter also takes a local imported vehicle: `local:<folder>/<path of its .pc>`
@@ -77,7 +78,7 @@ pub struct Param {
 /// choice or a preset's car: the page lists the ones its server has, the CLI reads them from
 /// `RUBBLE_LOCAL_MODS`). It has no crash zones, so zone metrics are absent for it.
 pub const LOCAL: &str = "local:";
-pub const DESIGNS: [&str; 9] = ["sedan", "police_sedan", "wagon", "mach1_1969", "mach1_gasser", "suv_4x4", "truck_cab", "box_trailer", "mdb214"];
+pub const DESIGNS: [&str; 10] = ["sedan", "police_sedan", "wagon", "mach1_1969", "mach1_gasser", "suv_4x4", "truck_cab", "box_trailer", "kit_midsize", "mdb214"];
 
 /// A number parameter (`unit` as shown).
 pub fn num(key: &str, label: &str, unit: &str, default: f64, min: f64, max: f64, step: f64) -> Param {

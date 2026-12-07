@@ -30,6 +30,15 @@ pub fn template_with(design: &str, params: Option<&str>) -> Result<Template, Str
         let desc = engine_softbody::jbeam::load_jbeam(&[("mdb214.jbeam", text.as_str())], None)?;
         return Ok(Template { desc, settings: crate::vehicle_compare::settings(), zones: ZoneMap::default() });
     }
+    // A vehicle-kit design (`kit::wholes::SHIPPED`): built from its committed source into a car,
+    // as the web build makes its `__mods/<design>_new` folder (`vehicle_gen_rig`), which the
+    // page loads instead
+    if engine_vehiclegen::kit::wholes::SHIPPED.contains(&design) {
+        let work = std::env::temp_dir().join(format!("rubble-kit-template-{design}-{}", std::process::id()));
+        let car = crate::authoring::fe_import::kit_car::build(design, params.unwrap_or("{}"), &work);
+        let _ = std::fs::remove_dir_all(&work);
+        return template_from_files(design, &car?.files);
+    }
     if let Some(local) = design.strip_prefix(engine_softbody::crash_reference::family::LOCAL) {
         return local_template(design, local);
     }
