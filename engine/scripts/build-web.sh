@@ -322,12 +322,34 @@ else
     ':(exclude,glob)crates/*/tests/**' ':(exclude,glob)crates/*/examples/**'
     printf '%s\0' crates/engine-softbody-lab/examples/vehicle_gen_rig.rs) | sort -z | xargs -0 cat
     rustc --version) | key)"
+  # Each design is one single-threaded run, so on two cores they run in two lanes: the kit's
+  # designs (a whole reduction each, a minute or more) in one, the generator's in the other.
+  # The same runs and outputs as one after another, about half the time: on Vercel the cold
+  # build that trims its cache had reached 44 of its 45 minutes before the kit's twin ran.
+  gen_lane() {
+    local design
+    for design in "$@"; do
+      gen_design() {
+        cargo run -q "${PROFILE_ARGS[@]}" -p engine-softbody-lab --example vehicle_gen_rig -- "$design" --out "$MODS_TMP/${design}_new"
+      }
+      cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
+    done
+  }
+  KIT_LANE=(); GEN_LANE=()
   for design in "${DESIGNS[@]}"; do
-    gen_design() {
-      cargo run "${PROFILE_ARGS[@]}" -p engine-softbody-lab --example vehicle_gen_rig -- "$design" --out "$MODS_TMP/${design}_new"
-    }
-    cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
+    if [[ "$design" == kit_* ]]; then KIT_LANE+=("$design"); else GEN_LANE+=("$design"); fi
   done
+  CORES="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  if (( CORES >= 2 && ${#KIT_LANE[@]} > 0 && ${#GEN_LANE[@]} > 0 )); then
+    gen_lane "${KIT_LANE[@]}" & kit_pid=$!
+    gen_lane "${GEN_LANE[@]}" & gen_pid=$!
+    lane_failed=0
+    wait "$kit_pid" || lane_failed=1
+    wait "$gen_pid" || lane_failed=1
+    if (( lane_failed )); then echo "error: a generated vehicle failed to build" >&2; exit 1; fi
+  else
+    gen_lane "${DESIGNS[@]}"
+  fi
 fi
 
 step "vibe-city scene packs (engine/scenes/vibe-city, bun)"
