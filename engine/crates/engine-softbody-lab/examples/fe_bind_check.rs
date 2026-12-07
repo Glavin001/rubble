@@ -455,9 +455,17 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let parent = abs.parent().ok_or("CAR_DIR has no parent")?;
     let folder = abs.file_name().and_then(|f| f.to_str()).ok_or("CAR_DIR name")?;
     std::env::set_var("RUBBLE_LOCAL_MODS", parent);
-    let s = cr::get("S11").ok_or("no S11")?;
-    let (f, base) = s.family().ok_or("S11 has no family")?;
-    let v = f.parse_onto(base, &[("car".into(), format!("local:{folder}/{}", car.pc_path))])?;
+    // `FE_FILM_SCENARIO=S01` (or any scenario of one car against fixed boxes): that crash in
+    // place of S11, for a film of it.
+    let id = std::env::var("FE_FILM_SCENARIO").unwrap_or_else(|_| "S11".into());
+    let s = cr::get(&id).ok_or_else(|| format!("no scenario {id}"))?;
+    let (f, base) = s.family().ok_or_else(|| format!("{id} has no family"))?;
+    // `FE_FILM_SET=speed=80,overlap=0.4`: the scenario's own parameters (crash_ref's --set).
+    let mut set = vec![("car".to_string(), format!("local:{folder}/{}", car.pc_path))];
+    if let Ok(more) = std::env::var("FE_FILM_SET") {
+        set.extend(more.split(',').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+    let v = f.parse_onto(base, &set)?;
     let s = s.with_values(&v)?;
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
     let built = s.build(&templates, Jitter::run(0), Contact::Edge)?;
@@ -494,6 +502,17 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
                     let name = |i: u32| car.desc.nodes.get(i as usize).map_or("?".to_string(), |n| n.name.clone());
                     let how = if x.beams[0][j as usize].broken { "broken".to_string() } else { format!("yielded {:.1} %", 100.0 * yielded(j)) };
                     first[k] = Some((x.t, format!("{}-{} {how}", name(bm.a), name(bm.b))));
+                }
+            }
+        }
+        // `FE_TRACE_NODES=i,j,...` (off): those nodes' positions every 4 ms from 20 ms before
+        // impact to 200 ms after it, one `TRACE` line each
+        if let Ok(ids) = std::env::var("FE_TRACE_NODES") {
+            let k = ((x.t - impact) * 1e3).round();
+            if (-20.0..=200.0).contains(&k) && k as i32 % 4 == 0 && ((x.t - impact) * 1e3 - k).abs() < 0.26 {
+                for i in ids.split(',').filter_map(|s| s.parse::<usize>().ok()) {
+                    let q = p[i];
+                    println!("TRACE {k:.0} {i} {:.4} {:.4} {:.4}", q.x, q.y, q.z);
                 }
             }
         }
@@ -538,7 +557,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let m = |k: &str| report.metrics.get(k).copied();
     let fails: Vec<String> = report.failures().iter().map(|r| r.name.clone()).collect();
     println!(
-        "S11 on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
+        "{id} on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
         m("car.crush_peak"), m("car.crush_residual"), m("car.com.restitution"), m("all.energy_gain_j")
     );
     let metrics = json!({"impact_s": impact, "failures": fails, "metrics": report.metrics});
@@ -573,7 +592,8 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
     let obstacles: Vec<serde_json::Value> = boxes
         .iter()
         .map(|(c, h)| {
-            if front {
+            // A pole hides little of the car and is the crash's whole story: drawn as it is.
+            if front && h.x.max(h.z) > 0.3 {
                 json!({"box": {"centre": [c.x, 0.01, c.z], "half": [h.x, 0.01, h.z]}})
             } else {
                 json!({"box": {"centre": c.to_array(), "half": h.to_array()}})
@@ -581,7 +601,7 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
         })
         .collect();
     let (sc, note) = if front { ("pole", "a wall crash seen from the front-left three-quarter (render_film.py's pole camera); the wall drawn as its footprint, 2 cm tall") } else { ("wall", "") };
-    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles});
+    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles, "pieces": v.pieces});
     std::fs::write(out.join("scene.json"), serde_json::to_string_pretty(&scene).unwrap()).map_err(|e| e.to_string())
 }
 

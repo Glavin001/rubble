@@ -295,6 +295,7 @@ fn site_tag(cls: &Classification, st: &Site) -> String {
 /// centre plane and its image count two): each seed the placement took ([`nodes::seed_takes`])
 /// by what it stands for, then the fill and the skin's share.
 fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], budget: &Budget, cands: &[Option<Cands>]) -> Vec<report::NodeUse> {
+    super::place_dump::flush(cls.groups.iter().map(|g| g.name.clone()).zip(tags.iter().cloned()));
     let mut out = Vec::new();
     for (g, gr) in cls.groups.iter().enumerate() {
         let (Some(c), Some(pb)) = (&cands[g], budget.parts.get(g).and_then(|p| p.as_ref())) else { continue };
@@ -332,6 +333,7 @@ fn node_use(cls: &Classification, seeds: &[Vec<DVec3>], tags: &[Vec<String>], bu
 fn structure_seeds(cls: &Classification, index: &CutIndex, outer: &[Vec<DVec3>], budget: &Budget, side_frame: bool, seeds: &mut [Vec<DVec3>], tags: &mut [Vec<String>]) -> Vec<super::members::SideFrame> {
     // members first, with depth (rulebook N8-N10): after the mounts, the real members' stations
     // (inner, then their ends), within members::MEMBER_SHARE of the group's count
+    super::seed_cut::set_member_start(seeds.iter().map(Vec::len).collect());
     let counts: Vec<Option<usize>> = (0..cls.groups.len()).map(|g| budget.count(g)).collect();
     // the side frame's members (sills, pillars, roof rails: rulebook §1 "The side frame") get
     // their two rows below; a member seed on their sections is theirs, not another member's
@@ -418,9 +420,7 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
-pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    super::skin_fit::fit(s, o)
-}
+pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -428,15 +428,15 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     for gr in &cls.groups {
         d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
     }
-    let mut seeds: Vec<Vec<DVec3>> = vec![Vec::new(); cls.groups.len()];
-    // what each seed stands for (the node-use table, [`node_use`])
-    let mut tags: Vec<Vec<String>> = vec![Vec::new(); cls.groups.len()];
+    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]); // each group's seeds, and what each stands for (the node-use table, [`node_use`])
+    super::seed_takes::declared_seeds(s, &cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
     for st in &sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));
         seeds[st.to].push(DVec3::from_array(st.to_at));
         tags[st.to].push(site_tag(&cls, st));
     }
+    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, false);
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
@@ -457,21 +457,20 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let index = CutIndex::new(s.cut_mesh());
     let surface = skin_surface::outer_samples(s, &cls);
-    // one node budget for the whole car, before any node is placed (`budget`)
+    // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
-    // the bumper beam's and cover's own counts (two parts, `bumper`), before any node is placed
     super::bumper::budget(&cls, &mut budget);
     budget.body_extra(&cls, o.body_skin_extra);
     o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
     let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
+    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, true);
     share_bolts(&cls, &mut seeds, &tags, o.bolt_share);
     budget.shell_skin = o.shell_skin;
     // with the shell skin on (§12.af), the need is judged where the snap will put the structure:
     // a body node within its reach of the surface or the bottom (not a mount's or a hub link's)
     let low: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| surface.0[g].iter().chain(&surface.2[g]).chain(&surface.3[g]).filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
     let fixed: Vec<Vec<DVec3>> = (0..cls.groups.len()).map(|g| (0..seeds[g].len()).filter(|&k| tags[g][k].starts_with("mount") || tags[g][k] == "hub links").map(|k| seeds[g][k]).collect()).collect();
-
     // a bumper beam's nodes on its outer wall after its bolt sites (`bumper::front_seeds`)
     for g in 0..cls.groups.len() {
         let sites = seeds[g].clone();
@@ -486,6 +485,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         let pts = skin_surface::surface_nodes(&surface.0[g], &at, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
+    super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(&cls, &mut d);

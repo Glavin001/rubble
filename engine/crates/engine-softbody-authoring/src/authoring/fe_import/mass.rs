@@ -590,7 +590,13 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
             continue;
         }
         let g = d.nodes[i].group;
-        let others: Vec<usize> = d.of(g).into_iter().filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        let mut others: Vec<usize> = d.of(g).into_iter().filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        if others.is_empty() {
+            // a group too light to floor its own nodes (a small bolted beam whose rigidifiers
+            // took its share) takes from the nearest node of any group that has it; this ended
+            // the conversion before, so no car that converted changes
+            others = (0..d.nodes.len()).filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        }
         if others.is_empty() {
             return Err(format!("node {}: no mass in its group to take", d.nodes[i].name));
         }
