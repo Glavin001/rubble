@@ -175,6 +175,33 @@ pub fn hoist_groupshared(text: &str) -> (String, Vec<(String, String)>) {
 const ASINT_SIGNED: &str = "// (cpp_layout: asint of a uint is signed, as in WGSL, MSL and SPIR-V.)\n\
     SLANG_FORCE_INLINE int32_t U32_asint(uint32_t x) { return int32_t(x); }\n";
 
+/// The shim's `RubbleCpuAtomic` operations (`cpp_shim.slang`): relaxed C++ atomics, so a
+/// dispatch's workgroups may run on several OS threads (engine-cpu, RUBBLE_CPU_THREADS).
+/// The GPU's own atomics are relaxed too; a dispatch's end is the only ordering the
+/// kernels rely on, and the runtime joins its threads there.
+const ATOMICS: &str = "// (cpp_layout: the shim's atomics.)\n\
+    template<class T> SLANG_FORCE_INLINE T rubble_atomic_load(T* p) { return __atomic_load_n(p, __ATOMIC_RELAXED); }\n\
+    template<class T> SLANG_FORCE_INLINE void rubble_atomic_store(T* p, T x) { __atomic_store_n(p, x, __ATOMIC_RELAXED); }\n\
+    template<class T> SLANG_FORCE_INLINE T rubble_atomic_cas(T* p, T c, T x) {\n\
+        __atomic_compare_exchange_n(p, &c, x, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED); return c; }\n\
+    template<class T> SLANG_FORCE_INLINE T rubble_atomic_rmw(T* p, T x, int op) {\n\
+        switch (op) {\n\
+        case 0: return __atomic_fetch_add(p, x, __ATOMIC_RELAXED);\n\
+        case 1: return __atomic_fetch_sub(p, x, __ATOMIC_RELAXED);\n\
+        case 4: return __atomic_fetch_or(p, x, __ATOMIC_RELAXED);\n\
+        case 5: return __atomic_fetch_and(p, x, __ATOMIC_RELAXED);\n\
+        case 6: return __atomic_fetch_xor(p, x, __ATOMIC_RELAXED);\n\
+        case 7: return __atomic_exchange_n(p, x, __ATOMIC_RELAXED);\n\
+        default: {\n\
+            T o = __atomic_load_n(p, __ATOMIC_RELAXED);\n\
+            for (;;) {\n\
+                T n = op == 2 ? (x < o ? x : o) : (x > o ? x : o);\n\
+                if (n == o || __atomic_compare_exchange_n(p, &o, n, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return o;\n\
+            }\n\
+        }\n\
+        }\n\
+    }\n";
+
 /// The module's code in `namespace rubble_<symbol>`, its exports made internal, its
 /// groupshared variables ([`hoist_groupshared`]) ahead of the entry, and two `extern "C"`
 /// functions: `rubble_cpu_<symbol>` runs one lane, `rubble_cpu_<symbol>_reset` zeroes
@@ -199,7 +226,7 @@ fn namespaced(text: &str, entry: &str, symbol: &str, shared: &[(String, String)]
     reset.push_str("}\n");
     body.insert_str(at_entry, &format!("{decls}{reset}"));
     Ok(format!(
-        "{}\n#include <cstring>\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{ASINT_SIGNED}{body}\n}} // namespace\n\
+        "{}\n#include <cstring>\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{ASINT_SIGNED}{ATOMICS}{body}\n}} // namespace\n\
          extern \"C\" void rubble_cpu_{symbol}(ComputeThreadVaryingInput* lane, void* globals)\n\
          {{\n    rubble_{symbol}::{entry}_Thread(lane, nullptr, globals);\n}}\n\
          extern \"C\" void rubble_cpu_{symbol}_reset()\n{{\n    rubble_{symbol}::rubble_reset_shared();\n}}\n",

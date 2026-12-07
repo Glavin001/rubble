@@ -2,9 +2,8 @@
 //! three ways, with each route's time per frame printed
 //! (`engine/docs/measurements/slang-on-cpu.md`):
 //!
-//! * against the Rust CPU reference, with the bars engine-cuda's `explicit_parity` holds
-//!   CUDA to (the GPU kernels are not the reference bit for bit: their self-collision
-//!   accumulators are fixed point);
+//! * against the Rust CPU reference: every state word bit for bit, every frame (at rest,
+//!   into a wall, head on), with `RUBBLE_CPU_THREADS` 1 or more;
 //! * against the same kernels on a WebGPU device (lavapipe, Mesa's CPU Vulkan, where
 //!   there is no GPU), with bit-exact results on: reported (lavapipe's arithmetic is not
 //!   strict; the CPU build is the Rust reference's bit for bit where lavapipe is not);

@@ -1,6 +1,11 @@
 // engine-cpu's runtime: runs the lanes of a workgroup of a Slang kernel compiled to C++
 // (engine-slang-build cpp_layout) on one OS thread.
 //
+// RUBBLE_CPU_THREADS=<n> (default 1) runs a dispatch's workgroups on n OS threads, the
+// caller and n-1 workers that take chunks of workgroups in turn. Workgroups of one
+// dispatch are independent on a GPU too (in any order, at once); their atomics are the
+// shim's relaxed C++ atomics and the dispatch returns once every workgroup is done.
+//
 // Lanes run on guarded fiber stacks, never the caller's (Slang puts a lane's arrays on
 // the stack). A kernel without barriers runs every lane in turn on one fiber. In a
 // kernel with barriers each lane is a fiber: the scheduler resumes every lane that is
@@ -13,7 +18,11 @@
 // barrier: a kernel whose results depend on the lanes' order between barriers (a
 // race on a GPU) gives different results run to run.
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <dlfcn.h>
@@ -213,28 +222,28 @@ void ensure_stacks(size_t n) {
 struct Direct {
     uint32_t groups[3];
     uint32_t threads[3];
+    uint32_t begin, end; // workgroups by linear index (x fastest)
 };
 thread_local Direct direct;
 thread_local Lane direct_lane;
 
 void run_direct() {
     LaneInput in;
-    for (uint32_t z = 0; z < direct.groups[2]; ++z)
-        for (uint32_t y = 0; y < direct.groups[1]; ++y)
-            for (uint32_t x = 0; x < direct.groups[0]; ++x) {
-                g.reset();
-                for (uint32_t c = 0; c < direct.threads[2]; ++c)
-                    for (uint32_t b = 0; b < direct.threads[1]; ++b)
-                        for (uint32_t a = 0; a < direct.threads[0]; ++a) {
-                            in.group[0] = x;
-                            in.group[1] = y;
-                            in.group[2] = z;
-                            in.thread[0] = a;
-                            in.thread[1] = b;
-                            in.thread[2] = c;
-                            g.fn(&in, g.globals);
-                        }
-            }
+    for (uint32_t w = direct.begin; w < direct.end; ++w) {
+        uint32_t x = w % direct.groups[0], y = (w / direct.groups[0]) % direct.groups[1], z = w / (direct.groups[0] * direct.groups[1]);
+        g.reset();
+        for (uint32_t c = 0; c < direct.threads[2]; ++c)
+            for (uint32_t b = 0; b < direct.threads[1]; ++b)
+                for (uint32_t a = 0; a < direct.threads[0]; ++a) {
+                    in.group[0] = x;
+                    in.group[1] = y;
+                    in.group[2] = z;
+                    in.thread[0] = a;
+                    in.thread[1] = b;
+                    in.thread[2] = c;
+                    g.fn(&in, g.globals);
+                }
+    }
 }
 
 extern "C" void rubble_fiber_main(void* arg) {
@@ -376,26 +385,39 @@ extern "C" void rubble_cpu_set_shuffle(uint64_t seed) {
     g.shuffle_set = true;
 }
 
-// Run groups (gx, gy, gz) of (tx, ty, tz) lanes of `fn` over `globals`, one workgroup
-// after another on this thread, each after `reset` (zeroes the module's workgroup
-// memory). `fibers`: the kernel has barriers. Returns the
-// non-uniform barriers met (0 for a well-formed kernel).
-extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, ResetFn reset, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty,
-                                        uint32_t tz, void* globals, int fibers) {
-    uint32_t n = tx * ty * tz;
-    g.fn = fn;
-    g.reset = reset;
-    g.globals = globals;
+namespace {
+
+// One dispatch, shared by the threads that run it.
+struct Job {
+    LaneFn fn;
+    ResetFn reset;
+    void* globals;
+    uint32_t groups[3], threads[3];
+    int fibers;
+    uint32_t csr[2];
+    uint64_t fpcr;
+    uint64_t rng;
+    uint32_t total, chunk;
+    std::atomic<uint32_t> next{0};
+    std::atomic<uint64_t> uneven{0};
+    std::atomic<uint32_t> active{0};
+};
+
+// Workgroups [begin, end) of `j` on this thread.
+uint64_t run_range(const Job& j, uint32_t begin, uint32_t end) {
+    uint32_t n = j.threads[0] * j.threads[1] * j.threads[2];
+    g.fn = j.fn;
+    g.reset = j.reset;
+    g.globals = j.globals;
     if (g.lanes.size() < n) g.lanes.resize(n);
-    if (!g.shuffle_set) {
-        g.rng = shuffle_seed();
-        g.shuffle_set = true;
-    }
-    capture_float_control();
-    if (!fibers) {
+    std::memcpy(g.csr, j.csr, sizeof g.csr);
+    g.fpcr = j.fpcr;
+    // (A lane shuffle follows the workgroup, not the thread that runs it.)
+    if (j.rng) g.rng = (j.rng ^ (uint64_t(begin) * 0x9E3779B97F4A7C15ull)) | 1;
+    if (!j.fibers) {
         // No barriers: one fiber runs every lane in turn.
         ensure_stacks(1);
-        direct = Direct{{gx, gy, gz}, {tx, ty, tz}};
+        direct = Direct{{j.groups[0], j.groups[1], j.groups[2]}, {j.threads[0], j.threads[1], j.threads[2]}, begin, end};
         direct_lane.state = READY;
         direct_lane.sp = fiber_stack_init(g.stacks[0], g.stack_bytes, &direct_lane);
         g.in_fiber = true;
@@ -404,23 +426,150 @@ extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, ResetFn reset, uint32_t gx, u
         return 0;
     }
     uint64_t uneven = 0;
-    for (uint32_t z = 0; z < gz; ++z)
-        for (uint32_t y = 0; y < gy; ++y)
-            for (uint32_t x = 0; x < gx; ++x) {
-                uint32_t i = 0;
-                for (uint32_t c = 0; c < tz; ++c)
-                    for (uint32_t b = 0; b < ty; ++b)
-                        for (uint32_t a = 0; a < tx; ++a, ++i) {
-                            LaneInput& in = g.lanes[i].input;
-                            in.group[0] = x;
-                            in.group[1] = y;
-                            in.group[2] = z;
-                            in.thread[0] = a;
-                            in.thread[1] = b;
-                            in.thread[2] = c;
-                        }
-                reset();
-                uneven += run_fibers(n);
-            }
+    for (uint32_t w = begin; w < end; ++w) {
+        uint32_t x = w % j.groups[0], y = (w / j.groups[0]) % j.groups[1], z = w / (j.groups[0] * j.groups[1]);
+        uint32_t i = 0;
+        for (uint32_t c = 0; c < j.threads[2]; ++c)
+            for (uint32_t b = 0; b < j.threads[1]; ++b)
+                for (uint32_t a = 0; a < j.threads[0]; ++a, ++i) {
+                    LaneInput& in = g.lanes[i].input;
+                    in.group[0] = x;
+                    in.group[1] = y;
+                    in.group[2] = z;
+                    in.thread[0] = a;
+                    in.thread[1] = b;
+                    in.thread[2] = c;
+                }
+        j.reset();
+        uneven += run_fibers(n);
+    }
     return uneven;
+}
+
+void take_chunks(Job& j) {
+    uint64_t uneven = 0;
+    for (;;) {
+        uint32_t b = j.next.fetch_add(j.chunk, std::memory_order_relaxed);
+        if (b >= j.total) break;
+        uint32_t e = b + j.chunk < j.total ? b + j.chunk : j.total;
+        uneven += run_range(j, b, e);
+    }
+    if (uneven) j.uneven.fetch_add(uneven, std::memory_order_relaxed);
+}
+
+uint32_t thread_count() {
+    static uint32_t n = [] {
+        const char* s = std::getenv("RUBBLE_CPU_THREADS");
+        long k = s ? std::strtol(s, nullptr, 10) : 1;
+        return uint32_t(k < 1 ? 1 : (k > 256 ? 256 : k));
+    }();
+    return n;
+}
+
+// The workers: they spin a while for the next dispatch (a frame is hundreds of short
+// dispatches) and then sleep.
+struct Pool {
+    std::atomic<uint64_t> generation{0};
+    std::atomic<Job*> job{nullptr};
+    std::atomic<uint32_t> sleepers{0};
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<std::thread> workers;
+
+    void start(uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) workers.emplace_back([this] { work(); });
+        for (auto& w : workers) w.detach();
+    }
+    void work() {
+        uint64_t seen = 0;
+        for (;;) {
+            uint64_t gen = generation.load(std::memory_order_acquire);
+            for (uint32_t spin = 0; gen == seen && spin < (1u << 16); ++spin) {
+#if defined(__x86_64__)
+                __builtin_ia32_pause();
+#else
+                asm volatile("yield");
+#endif
+                gen = generation.load(std::memory_order_acquire);
+            }
+            if (gen == seen) {
+                std::unique_lock<std::mutex> lock(m);
+                sleepers.fetch_add(1);
+                cv.wait(lock, [&] { return generation.load(std::memory_order_acquire) != seen; });
+                sleepers.fetch_sub(1);
+                gen = generation.load(std::memory_order_acquire);
+            }
+            seen = gen;
+            Job* j = job.load(std::memory_order_acquire);
+            take_chunks(*j);
+            j->active.fetch_sub(1, std::memory_order_release);
+        }
+    }
+    void run(Job& j) {
+        j.active.store(uint32_t(workers.size()), std::memory_order_relaxed);
+        job.store(&j, std::memory_order_release);
+        generation.fetch_add(1, std::memory_order_acq_rel);
+        if (sleepers.load()) {
+            std::lock_guard<std::mutex> lock(m);
+            cv.notify_all();
+        }
+        take_chunks(j);
+        while (j.active.load(std::memory_order_acquire) != 0) {
+#if defined(__x86_64__)
+            __builtin_ia32_pause();
+#else
+            asm volatile("yield");
+#endif
+        }
+    }
+};
+
+Pool& pool() {
+    static Pool* p = [] {
+        Pool* q = new Pool;
+        q->start(thread_count() - 1);
+        return q;
+    }();
+    return *p;
+}
+
+std::mutex dispatch_lock;
+
+} // namespace
+
+// Run groups (gx, gy, gz) of (tx, ty, tz) lanes of `fn` over `globals`, on this thread
+// and (RUBBLE_CPU_THREADS > 1) the pool's workers, each workgroup after `reset` (zeroes
+// the module's workgroup memory on the thread that runs it). `fibers`: the kernel has
+// barriers. Returns the non-uniform barriers met (0 for a well-formed kernel).
+extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, ResetFn reset, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty,
+                                        uint32_t tz, void* globals, int fibers) {
+    if (!g.shuffle_set) {
+        g.rng = shuffle_seed();
+        g.shuffle_set = true;
+    }
+    capture_float_control();
+    Job j;
+    j.fn = fn;
+    j.reset = reset;
+    j.globals = globals;
+    j.groups[0] = gx;
+    j.groups[1] = gy;
+    j.groups[2] = gz;
+    j.threads[0] = tx;
+    j.threads[1] = ty;
+    j.threads[2] = tz;
+    j.fibers = fibers;
+    std::memcpy(j.csr, g.csr, sizeof j.csr);
+    j.fpcr = g.fpcr;
+    j.rng = g.rng;
+    j.total = gx * gy * gz;
+    uint32_t threads = thread_count();
+    if (threads <= 1 || j.total <= 1) return run_range(j, 0, j.total);
+    // Four chunks a thread: the last workgroups of a dispatch are often its heavy ones.
+    j.chunk = j.total / (threads * 4);
+    j.chunk = j.chunk < 1 ? 1 : j.chunk;
+    // (One dispatch in the pool at a time: callers on other threads take turns.)
+    std::lock_guard<std::mutex> lock(dispatch_lock);
+    pool().run(j);
+    return j.uneven.load(std::memory_order_relaxed);
 }

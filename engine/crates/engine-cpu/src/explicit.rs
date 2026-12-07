@@ -4,7 +4,8 @@
 //! the same buffer contents ([`ExplicitUpload`]) and the same frame schedule
 //! (`engine_exec::explicit_plan::schedule::frame`) as the WebGPU and CUDA hosts: this
 //! file only owns memory, fills each module's globals (the CUDA layout: a pointer, or a
-//! pointer and an element count) and runs the launches in order on the calling thread.
+//! pointer and an element count) and runs the launches in order from the calling thread
+//! (each launch's workgroups on `RUBBLE_CPU_THREADS` OS threads, runtime.cpp).
 //! An indirect launch reads its workgroup counts from memory directly.
 
 use engine_exec::explicit_plan::schedule::{self, ArgBuf, Grid, Op, FLEET_ARGS_BYTES, SELF_ARGS_BYTES};

@@ -5,10 +5,9 @@
 // * Workgroup barriers (`AllMemoryBarrierWithGroupSync` and its group and device
 //   forms) become `rubbleCpuBarrier`, a call into engine-cpu's runtime, which runs the
 //   lanes of a workgroup as fibers and switches to the next lane there.
-// * `Atomic<T>` becomes `RubbleCpuAtomic<T>`: the lanes of a workgroup run on one OS
-//   thread and switch only at barriers, and the runtime runs one workgroup at a time,
-//   so a plain read-modify-write is atomic. (Workgroups run in parallel would need
-//   real atomics here for device buffers.)
+// * `Atomic<T>` becomes `RubbleCpuAtomic<T>`: each operation a relaxed C++ atomic
+//   (`rubble_atomic_*` in cpp_layout.rs), since the runtime may run a dispatch's
+//   workgroups on several OS threads at once (RUBBLE_CPU_THREADS).
 // * `groupshared` variables are left to the post-pass in cpp_layout.rs, which makes
 //   the locals Slang emits for them one copy per OS thread.
 
@@ -27,18 +26,25 @@ void rubbleCpuBarrier()
     rubbleCpuBarriers = rubbleCpuBarriers + 1u;
 }
 
+T rubbleAtomicLoad<T : __BuiltinIntegerType>(inout T v) { __intrinsic_asm "rubble_atomic_load($0)"; }
+void rubbleAtomicStore<T : __BuiltinIntegerType>(inout T v, T x) { __intrinsic_asm "rubble_atomic_store($0, $1)"; }
+T rubbleAtomicRmw<T : __BuiltinIntegerType>(inout T v, T x, int op) { __intrinsic_asm "rubble_atomic_rmw($0, $1, $2)"; }
+T rubbleAtomicCas<T : __BuiltinIntegerType>(inout T v, T c, T x) { __intrinsic_asm "rubble_atomic_cas($0, $1, $2)"; }
+
 struct RubbleCpuAtomic<T : __BuiltinIntegerType>
 {
     T v;
+    // (A load through a non-mutating method reads a copy of `this`; the copy itself is
+    // one plain read, as a relaxed load of a 32-bit word is on x86-64 and AArch64.)
     T load() { return v; }
-    [mutating] void store(T x) { v = x; }
-    [mutating] T add(T x) { T o = v; v = v + x; return o; }
-    [mutating] T sub(T x) { T o = v; v = v - x; return o; }
-    [mutating] T min(T x) { T o = v; v = (x < v) ? x : v; return o; }
-    [mutating] T max(T x) { T o = v; v = (x > v) ? x : v; return o; }
-    [mutating] T or(T x) { T o = v; v = v | x; return o; }
-    [mutating] T and(T x) { T o = v; v = v & x; return o; }
-    [mutating] T xor(T x) { T o = v; v = v ^ x; return o; }
-    [mutating] T exchange(T x) { T o = v; v = x; return o; }
-    [mutating] T compareExchange(T c, T x) { T o = v; if (v == c) v = x; return o; }
+    [mutating] void store(T x) { rubbleAtomicStore(v, x); }
+    [mutating] T add(T x) { return rubbleAtomicRmw(v, x, 0); }
+    [mutating] T sub(T x) { return rubbleAtomicRmw(v, x, 1); }
+    [mutating] T min(T x) { return rubbleAtomicRmw(v, x, 2); }
+    [mutating] T max(T x) { return rubbleAtomicRmw(v, x, 3); }
+    [mutating] T or(T x) { return rubbleAtomicRmw(v, x, 4); }
+    [mutating] T and(T x) { return rubbleAtomicRmw(v, x, 5); }
+    [mutating] T xor(T x) { return rubbleAtomicRmw(v, x, 6); }
+    [mutating] T exchange(T x) { return rubbleAtomicRmw(v, x, 7); }
+    [mutating] T compareExchange(T c, T x) { return rubbleAtomicCas(v, c, x); }
 }
