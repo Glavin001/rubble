@@ -6783,6 +6783,18 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   - Three tries on the one node (cell size, layouts, the spread): the pole rows are the
     owner's call, as above.
 
+- All ten crashes drawn, twin beside reference (2026-12-07; local `out/kit/sheets/mid_all`, the
+  drawing with inserts and wheels): the frontals crush alike and both cars wrap the pole alike.
+  Three differences by eye. (1) The poles' roof, as above (at 80 km/h spikes stand from its
+  skin). (2) The front cover in the walls and offsets breaks into many loose shards where the
+  reference's cover breaks into a few. The twin's front opens no fastening, breaks no beam and
+  loses no part in any frontal (the reference breaks 1.3 % of its front's beams and opens one
+  fastening at the 64 km/h offset), and its front groups are the reference's (the beam its own
+  bolted group, the radiator support body), so it is not the subcompact's module boundary. It is
+  the drawing: the cover is drawn as flat patches stitched at rest (`kit::drawn_stitch`), and
+  they part as their nodes move. A drawing finding. (3) At the 80 km/h wall the twin's doors and
+  rear quarter ripple; the reference's stay smooth.
+
 ### A mirrored pair fitted alike: the right fender (2026-12-06)
 
 The at-rest sheet beside the reference, looked at close (local `out/kit/diag/drawn`, Blender
