@@ -48,7 +48,7 @@ mod surface_gpu;
 mod state_diff;
 pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
-#[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
+#[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu; pub use vv_wide_gpu::VvWideStats;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
 #[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
 pub use profile::{LaunchProfile, LaunchTiming, ProfileStaged};
@@ -4177,6 +4177,7 @@ impl ExplicitBeamsGpu {
         self.wide_list_frame.set(frame.kind.wide_list);
         self.level_slots.set(frame.kind.level_slots);
         self.vv_seen.used.set(frame.kind.vv_wide);
+        self.vv_wide_note(&sw, steps, &frame.kind);
         self.queue.write_buffer(&self.params, 0, &frame.params);
         frame
     }

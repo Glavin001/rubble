@@ -176,6 +176,11 @@ impl FramePlanner {
         self.vv_seen = groups;
     }
 
+    /// [`Self::set_vv_wide_seen`]'s last value (a host's diagnostics).
+    pub fn vv_wide_seen(&self) -> Option<u32> {
+        self.vv_seen
+    }
+
     /// The gate's slots when the plan holds no group (the kernel's explicit_vv_gate):
     /// [`Self::wide_plan`]'s workgroup counts by [`WideSlot`]; [`WideSlot::Old`] 0.
     pub fn vv_wide_counts(&self) -> [u32; 10] {
