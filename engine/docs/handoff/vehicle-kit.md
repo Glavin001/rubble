@@ -7162,3 +7162,20 @@ over its fitted shape: the rear floor's three pans carry 15, 16 and 16 kg at 3.2
   carries it); frozen, `gen_summary kit_midsize` equals the trial's summary byte for byte.
 - Left on the centre of mass: 9 mm low in the summary (the twin's own steel and riding mass by
   height against the reference's), and the reduction's own 7 mm.
+
+### Running gear on the hubs ridden by the body: tried, not adopted (2026-12-07)
+
+The summary's 9 mm low centre of mass: the reference's running gear that its hubs carry (knuckles,
+brakes, half shafts) is grouped with the hubs, the twin's lumps put all of it on the hubs as
+unsprung mass. A trial (`fe_convert --groups` also listing the parts each hub hosts;
+`fit_lumps.py` putting running-gear parts that are neither tyre nor hub-hosted on the body as
+rides) brought the summary's height gap from 8.6 to 4.0 mm, the hubs 32.6 and 27.0 kg.
+- Card (eight meshes, ten crashes, local `out/kit/diag/hubhost`): 110 of 121 inside the five
+  cars' range against the adopted 113 (117 counting the meshes' spread, against 118), no energy
+  created. In: the 80 km/h offset's left door. Out, all within a few per cent of their bars: the
+  40 km/h wall's rebound (28.0 against 28.2), the 80 km/h pole's pitch (7.0 against 6.9), the
+  80 km/h offset's seam opening (160.7 against 159.0) and the 20 km/h pole's rebound (now outside
+  the meshes' spread too); the 32 km/h pole's rebound at its edge.
+- Not adopted: the reduced car's centre of mass already passes its row, and the card loses
+  three. The patch is kept locally (`out/kit/diag/hubhost/hubhost.patch`); nothing committed
+  changes.
