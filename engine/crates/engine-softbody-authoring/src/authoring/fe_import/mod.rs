@@ -85,12 +85,17 @@ pub fn convert(text: &str) -> Result<Converted, String> {
 /// [`convert`] with the visual mesh (`fe_visual.py`'s `.glb` as `glb::read` gives it, and its
 /// `visual.json` meshes) bound to the car's nodes ([`bind`]) and written into the folder.
 pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>) -> Result<Converted, String> {
+    convert_drawn(text, visual, None)
+}
+
+/// [`convert_with`] with the drawing's nearer-node share (`Hints::bind_nearest`).
+pub fn convert_drawn(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>, bind_nearest: Option<f64>) -> Result<Converted, String> {
     let mut car = CoarseCar::from_json(text)?;
     // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
     let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, g, info)).unwrap_or_default();
     let fitted = fit::fit(&car);
     let bound = match visual {
-        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings)?),
+        Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings, bind_nearest)?),
         None => None,
     };
     let files = emit::files_with(&car, &fitted, bound.as_ref());

@@ -212,7 +212,7 @@ pub fn glb_file(cc: &CoarseCar) -> String {
 ///
 /// `rings`: each pane's ring ([`super::glass::ring_panes`], already given to `cc`'s beams): a
 /// pane binds over its ring's nodes and its row names its deform group.
-pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring]) -> Result<Bound, String> {
+pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring], bind_nearest: Option<f64>) -> Result<Bound, String> {
     let mut rings = rings.to_vec();
     let names: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
     // The nodes where the JBeam puts them (the exporter writes 0.1 mm): the fit's offsets are
@@ -239,7 +239,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
-        let part = nearest_bumper(cc, part, mi, &rest, &vp);
+        let part = nearest_bumper(cc, part, mi, &rest, &vp, bind_nearest);
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
@@ -313,13 +313,13 @@ fn near3_median(ids: &[u32], rest: &[Vec3], vp: &[Vec3]) -> f64 {
     m[m.len() / 2]
 }
 
-/// FE_BIND_NEAREST=share (off by default; measuring): a body piece drawn bending with its nodes
+/// FE_BIND_NEAREST=share, or a car's `Hints::bind_nearest` (off by default; a kit car's hints set it): a body piece drawn bending with its nodes
 /// (not paint, glass or one frame) whose nodes are far from it (a radiator support's lower cross
 /// member 0.36 to 0.52 m from the body's nearest three) is drawn on a bumper group's nodes
 /// instead when those are nearer than `share` of the body's (median third-nearest node): an
 /// affine field fitted over far nodes extrapolates a crushed front past the wall.
-fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo, rest: &[Vec3], vp: &[Vec3]) -> &'a str {
-    let Some(share) = std::env::var("FE_BIND_NEAREST").ok().and_then(|v| v.parse::<f64>().ok()) else {
+fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo, rest: &[Vec3], vp: &[Vec3], hinted: Option<f64>) -> &'a str {
+    let Some(share) = std::env::var("FE_BIND_NEAREST").ok().and_then(|v| v.parse::<f64>().ok()).or(hinted) else {
         return part;
     };
     let class_of = |p: &str| cc.parts.iter().find(|x| x.name == p).map(|x| x.class);

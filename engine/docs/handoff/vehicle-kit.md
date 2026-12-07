@@ -6882,3 +6882,12 @@ cover in the offsets, inserts hanging loose in crashes, the cover and fender cor
   mm, hood to cover 7.4 (median), fender to door 6.8; the rest view's lines thin and continuous,
   no frills or spikes (local `out/kit/sheets/vis6`). Drawing only: the summary's `model.json`,
   `nodes.f32` and `tris.u32` byte for byte the same.
+- The grey bar through the cover in the offsets: nine pieces of the radiator support and the
+  bumper beam's ends had no body node within 0.27-0.53 m (third nearest); bound to the body's
+  far nodes, their drawing was extrapolated 0.23-0.29 m past the crushed cover at 60 ms in the
+  64 km/h offset (`poke.py`, local `out/kit/diag/visual_list`). A kit car's hints now carry
+  `bind_nearest: 0.9` (`Hints::bind_nearest`, `kit_hints.py`, `kit_car::hints`): such a piece is
+  drawn on the bumper group's nodes when they are nearer than 0.9 of the body's. The shipped
+  sedan has no hints and is drawn as before (`FE_BIND_NEAREST` still overrides). Drawing only:
+  the car folder differs from the one before only in which part's flexbody row names those
+  nine meshes (local `out/kit/sheets/vis7`); the rest view as before.
