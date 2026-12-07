@@ -6846,3 +6846,24 @@ so both were left out and the panels form fell short.
   only (the summary's physics files byte for byte the same); the sheets (local
   `out/kit/sheets/mid_wh`) show them riding with the car through the 20 km/h pole. The
   reference's are dark steel wheels: a style, left as is.
+
+### Drawing clean-up: the openings' comb (2026-12-07)
+
+The owner, looking at the crash sheets: the twin's drawing has jagged edges that make a
+realistic crash look wrong; list and fix the obvious ones. First, a caution: the ten-crash
+sheets first sent today reused a reduced car cached at 2026-12-06 05:59, before the drawing
+fixes (`out/kit/sheets/mid_all`); re-rendered with today's drawing (`mid_now`) the sides,
+doors and shut lines are clean. What remains, easiest first: the openings' comb edges at
+rest, dark wavy shut lines, the headlamp drawn as paint, a member's drawing poking through the
+cover in the offsets, inserts hanging loose in crashes, the cover and fender corners' slivers
+(their drawing 9-13 cm into the barrier, above), and the hood's rear corner lifting.
+
+- The comb along every grille and fog-lamp opening: the dark insert (`kit::drawn_insert`) is
+  built on its own 8 mm projection grid, so its outline was a hard staircase, and its rim lay
+  on the cover's surface where the cover curls in at the opening's lip; the two drew
+  interleaved. Setting the rim back 4 mm alone did not change the picture. Now the insert's
+  outline is smoothed along itself as the cover's is (`smooth_outline`, six passes) and its rim
+  stands `RIM_BACK` (1 cm) behind the cover. The rest view's comb is gone (local
+  `out/kit/sheets/vis2`, `out/kit/diag/visual_list`); a faint ripple stays on the cover's own
+  top edge. Drawing only: the summary's `model.json`, `nodes.f32` and `tris.u32` byte for byte
+  the same.

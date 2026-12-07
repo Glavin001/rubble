@@ -84,6 +84,8 @@ pub fn inserts_of(part: &Value, drawn: Option<&Tri>) -> Option<Tri> {
     }
     let n = if cat.contains("rear") { -glam::DVec3::Z } else { glam::DVec3::Z };
     let rows = super::drawn_insert::seen(drawn.filter(|d| !d.1.is_empty())?, n);
-    let out = super::drawn_insert::inserts(&rows, n);
+    let mut out = super::drawn_insert::inserts(&rows, n);
+    // (its outline, a staircase on the projection grid, smoothed along itself as the cover's is)
+    super::drawn_stitch::smooth_outline(&mut out, 6);
     (!out.1.is_empty()).then_some(out)
 }
