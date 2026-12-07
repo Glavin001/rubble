@@ -6935,3 +6935,17 @@ cover in the offsets, inserts hanging loose in crashes, the cover and fender cor
   cm below the right and misses the fender by 36 mm, so the left fender has no top-front hold at
   all (the right has one at the reference's place); a fit matter (local `out/kit/diag/boltf`,
   `boltl`).
+
+### The page's mid-size twin refrozen from its recipe (2026-12-07)
+
+The committed `data/kit_midsize.json` (2026-12-04) predated two recipe changes adopted since:
+the 8 mm drawn grid (`fit_env` `FIT_DRAW_CELL`) and the right fender fitted as its mirror's
+form. The page's twin (`vehicle_gen_rig kit_midsize`) was built from it, so it showed the
+coarser drawing (cracks along panels at rest) and the older fit, not the car measured at 114 of
+121. Refrozen with `twin_recipe.py recipes/midsize.json REF OUT --ref-coarse ... --groups ...
+--freeze`: `fit0.json`, `fit.json` and the lumps SAME as the measured run's, the design byte
+for byte. `gen_summary kit_midsize` against the measured summary: `nodes.f32`, `tris.u32`, the
+drawing's `.glb` and `looks.json` byte for byte, `model.json` equal apart from the name. The
+file is 11.5 MB (2.7 MB compressed; the drawn grid is most of it); the wasm crates do not reach
+the kit, so the page's download does not grow. `bind.rs` passed the 1000-line limit with the
+drawing hints, so `DrawOpts` and the bumper rebinding moved to `bind_draw.rs`.
