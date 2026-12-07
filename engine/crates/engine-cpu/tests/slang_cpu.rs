@@ -467,6 +467,14 @@ fn wall_first_steps() {
                 rf * 1e3, mf * 1e3,
                 plain.candidates.len()
             );
+            if steps == 28 {
+                let want = plain.positions();
+                for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                    if g.to_array().map(f32::to_bits) != w.to_array().map(f32::to_bits) {
+                        eprintln!("  node {i:4} at {w:?}: {:.4} mm", (*g - *w).length() * 1e3);
+                    }
+                }
+            }
         }
     });
 }
@@ -539,6 +547,33 @@ fn wall_fields_against_webgpu() {
                         "  {name:<28} {} of {} words differ (lens {} {}), largest {worst:e}, first at {:?}",
                         differ.len(), x.len(), x.len(), y.len(), &differ[..differ.len().min(8)]
                     );
+                }
+            }
+        }
+    });
+}
+
+/// Diagnostic: the wall after 27 steps, the CPU build's state words against the
+/// reference's state after 27 steps uploaded fresh (`--ignored`; prints).
+#[test]
+#[ignore]
+fn wall_state_at_27() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let mut r = s.fleet[0].clone();
+        for _ in 0..27 {
+            r.step();
+        }
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        cpu.frame(27).unwrap();
+        let mut up = CpuExplicitBeams::new(std::slice::from_ref(&r)).unwrap();
+        let (a, b) = (cpu.state_words().unwrap(), up.state_words().unwrap());
+        for ((name, x), (_, y)) in a.iter().zip(&b) {
+            let differ: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
+            if !differ.is_empty() || x.len() != y.len() {
+                eprintln!("  {name:<20} {} of {} words differ, first {:?}", differ.len(), x.len(), &differ[..differ.len().min(24)]);
+                for &i in differ.iter().take(6) {
+                    eprintln!("      [{i}] stepped {:#010x} ({:e}) uploaded {:#010x} ({:e})", x[i], f32::from_bits(x[i]), y[i], f32::from_bits(y[i]));
                 }
             }
         }
