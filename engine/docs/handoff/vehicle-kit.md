@@ -6969,3 +6969,14 @@ spread), the same rows in and out, rows moved by under 2 %; no energy created; t
 same by eye (local `out/kit/diag/armmirror`, `out/kit/sheets/arm`). Frozen again; `gen_summary
 kit_midsize` equals the trial's summary byte for byte (`model.json` apart from the name).
 
+### The front cover's sawtooth in the offsets: bound as a sheet, not kept (2026-12-07)
+
+Second try on the sawtooth along the cover's grille strip (the first, the insert drawn in the
+cover's own mesh, changed nothing). `FE_BIND_SHEET_AMP=8`, so the cover is drawn on its skin's
+sheet rather than as a volume fit over the bumper's nodes: in the 64 and 80 km/h offsets it tears
+dashed seams across the cover and makes its corner jagged, where the volume fit stays smooth
+(local `out/kit/sheets/amp8b` against `out/kit/sheets/arm`). Not kept. By the two-tries rule
+this stops here: the strip's fold is drawn by the bumper's 20 nodes, so a smoother fold needs
+nodes or a binding that follows the cover's own surface between them, a design question
+rather than a switch.
+
