@@ -7179,3 +7179,16 @@ rides) brought the summary's height gap from 8.6 to 4.0 mm, the hubs 32.6 and 27
 - Not adopted: the reduced car's centre of mass already passes its row, and the card loses
   three. The patch is kept locally (`out/kit/diag/hubhost/hubhost.patch`); nothing committed
   changes.
+
+### The fender's front tip as a local hard point: tried, not adopted (2026-12-07)
+
+The tip node tried above moved the hinge pillar's nodes and doubled the pole's door intrusion. The
+same point as a local hard point (the left fender's `local_points`, which the reduction adds
+without moving the car's other nodes; on the adopted design, local `out/kit/diag/tiplocal`):
+- The poles are as before (20 km/h door 42.9 mm, width 152.9; 56 km/h peak deceleration 18.3 g),
+  so the placement stayed local.
+- The walls' roofs drop further: 56 km/h 74.9 -> 93.0 mm, 80 km/h 134.4 -> 154.4 (the five cars
+  to 83.2 and 148.9). The 80 km/h offset's left door comes inside the meshes' spread.
+- Card: 111 of 121 against 113 (118 both counting the meshes' spread), no energy created. Not
+  adopted: a node at the tip carries the crushing fender's load into the hood line and the roof
+  takes it. The tip stays drawn by the surface reach.
