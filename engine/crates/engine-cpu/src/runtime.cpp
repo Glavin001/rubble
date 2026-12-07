@@ -1,0 +1,316 @@
+// engine-cpu's runtime: runs the lanes of a workgroup of a Slang kernel compiled to C++
+// (engine-slang-build cpp_layout) on one OS thread.
+//
+// A kernel without barriers runs its lanes one after another. A kernel with barriers
+// runs each lane as a fiber (its own stack): the scheduler resumes every lane that is
+// not finished in turn, and each runs until its next barrier (rubble_cpu_barrier) or its
+// end, so every lane reaches barrier n before any lane passes it, as on a GPU. The
+// context switch saves the callee-saved registers and the floating-point control
+// words (x86-64 SysV, AArch64; Linux and macOS).
+//
+// RUBBLE_CPU_SHUFFLE=<seed> resumes the lanes in a different random order at every
+// barrier: a kernel whose results depend on the lanes' order between barriers (a
+// race on a GPU) gives different results run to run.
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
+
+#if defined(__APPLE__)
+#define RUBBLE_SYM(x) "_" #x
+#else
+#define RUBBLE_SYM(x) #x
+#endif
+
+extern "C" void rubble_ctx_switch(void** save_sp, void* to_sp);
+extern "C" void rubble_fiber_trampoline();
+
+#if defined(__x86_64__)
+asm(".text\n"
+    ".p2align 4\n"
+    ".globl " RUBBLE_SYM(rubble_ctx_switch) "\n" RUBBLE_SYM(rubble_ctx_switch) ":\n"
+    "    pushq %rbp\n"
+    "    pushq %rbx\n"
+    "    pushq %r12\n"
+    "    pushq %r13\n"
+    "    pushq %r14\n"
+    "    pushq %r15\n"
+    "    subq $8, %rsp\n"
+    "    stmxcsr (%rsp)\n"
+    "    fnstcw 4(%rsp)\n"
+    "    movq %rsp, (%rdi)\n"
+    "    movq %rsi, %rsp\n"
+    "    ldmxcsr (%rsp)\n"
+    "    fldcw 4(%rsp)\n"
+    "    addq $8, %rsp\n"
+    "    popq %r15\n"
+    "    popq %r14\n"
+    "    popq %r13\n"
+    "    popq %r12\n"
+    "    popq %rbx\n"
+    "    popq %rbp\n"
+    "    ret\n"
+    ".p2align 4\n"
+    ".globl " RUBBLE_SYM(rubble_fiber_trampoline) "\n" RUBBLE_SYM(rubble_fiber_trampoline) ":\n"
+    "    movq %r12, %rdi\n"
+    "    andq $-16, %rsp\n"
+    "    callq *%r13\n"
+    "    ud2\n");
+#elif defined(__aarch64__)
+asm(".text\n"
+    ".p2align 4\n"
+    ".globl " RUBBLE_SYM(rubble_ctx_switch) "\n" RUBBLE_SYM(rubble_ctx_switch) ":\n"
+    "    sub sp, sp, #176\n"
+    "    stp x19, x20, [sp, #0]\n"
+    "    stp x21, x22, [sp, #16]\n"
+    "    stp x23, x24, [sp, #32]\n"
+    "    stp x25, x26, [sp, #48]\n"
+    "    stp x27, x28, [sp, #64]\n"
+    "    stp x29, x30, [sp, #80]\n"
+    "    stp d8, d9, [sp, #96]\n"
+    "    stp d10, d11, [sp, #112]\n"
+    "    stp d12, d13, [sp, #128]\n"
+    "    stp d14, d15, [sp, #144]\n"
+    "    mrs x9, fpcr\n"
+    "    str x9, [sp, #160]\n"
+    "    mov x9, sp\n"
+    "    str x9, [x0]\n"
+    "    mov sp, x1\n"
+    "    ldr x9, [sp, #160]\n"
+    "    msr fpcr, x9\n"
+    "    ldp x19, x20, [sp, #0]\n"
+    "    ldp x21, x22, [sp, #16]\n"
+    "    ldp x23, x24, [sp, #32]\n"
+    "    ldp x25, x26, [sp, #48]\n"
+    "    ldp x27, x28, [sp, #64]\n"
+    "    ldp x29, x30, [sp, #80]\n"
+    "    ldp d8, d9, [sp, #96]\n"
+    "    ldp d10, d11, [sp, #112]\n"
+    "    ldp d12, d13, [sp, #128]\n"
+    "    ldp d14, d15, [sp, #144]\n"
+    "    add sp, sp, #176\n"
+    "    ret\n"
+    ".p2align 4\n"
+    ".globl " RUBBLE_SYM(rubble_fiber_trampoline) "\n" RUBBLE_SYM(rubble_fiber_trampoline) ":\n"
+    "    mov x0, x19\n"
+    "    blr x20\n"
+    "    brk #0\n");
+#else
+#error "engine-cpu's runtime has a context switch for x86-64 and AArch64 only"
+#endif
+
+namespace {
+
+// Slang's ComputeThreadVaryingInput: groupID, groupThreadID (uint3 each).
+struct LaneInput {
+    uint32_t group[3];
+    uint32_t thread[3];
+};
+
+typedef void (*LaneFn)(LaneInput* lane, void* globals);
+
+enum : uint8_t { READY, WAITING, DONE };
+
+struct Lane {
+    void* sp;
+    LaneInput input;
+    uint8_t state;
+};
+
+struct Group {
+    LaneFn fn = nullptr;
+    void* globals = nullptr;
+    void* main_sp = nullptr;
+    std::vector<Lane> lanes;
+    std::vector<char*> stacks;
+    std::vector<uint32_t> order;
+    size_t stack_bytes = 0;
+    uint32_t current = 0;
+    bool in_fiber = false;
+    uint64_t rng = 0;
+    bool shuffle_set = false;
+};
+
+thread_local Group g;
+
+size_t stack_bytes() {
+    static size_t bytes = [] {
+        const char* kb = std::getenv("RUBBLE_CPU_STACK_KB");
+        size_t k = kb ? std::strtoull(kb, nullptr, 10) : 256;
+        return (k < 16 ? 16 : k) * 1024;
+    }();
+    return bytes;
+}
+
+uint64_t shuffle_seed() {
+    static uint64_t seed = [] {
+        const char* s = std::getenv("RUBBLE_CPU_SHUFFLE");
+        return s ? std::strtoull(s, nullptr, 10) | 1 : 0;
+    }();
+    return seed;
+}
+
+// Stacks with a guard page below each (an overflow faults instead of corrupting).
+void ensure_stacks(size_t n) {
+    size_t bytes = stack_bytes();
+    long page = sysconf(_SC_PAGESIZE);
+    while (g.stacks.size() < n) {
+        size_t total = bytes + page;
+        void* m = mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (m == MAP_FAILED) {
+            std::fprintf(stderr, "engine-cpu: cannot map a lane stack\n");
+            std::abort();
+        }
+        mprotect(m, page, PROT_NONE);
+        g.stacks.push_back(static_cast<char*>(m) + page);
+    }
+    g.stack_bytes = bytes;
+}
+
+extern "C" void rubble_fiber_main(void* arg) {
+    Lane* lane = static_cast<Lane*>(arg);
+    g.fn(&lane->input, g.globals);
+    lane->state = DONE;
+    void* dead;
+    rubble_ctx_switch(&dead, g.main_sp);
+    std::abort();
+}
+
+void* fiber_stack_init(char* stack, size_t bytes, Lane* lane) {
+    uintptr_t top = (reinterpret_cast<uintptr_t>(stack) + bytes) & ~uintptr_t(15);
+#if defined(__x86_64__)
+    uint64_t* s = reinterpret_cast<uint64_t*>(top);
+    s[-1] = 0;                                                   // (alignment)
+    s[-2] = reinterpret_cast<uint64_t>(&rubble_fiber_trampoline); // ret
+    s[-3] = 0;                                                   // rbp
+    s[-4] = 0;                                                   // rbx
+    s[-5] = reinterpret_cast<uint64_t>(lane);                    // r12: argument
+    s[-6] = reinterpret_cast<uint64_t>(&rubble_fiber_main);      // r13: function
+    s[-7] = 0;                                                   // r14
+    s[-8] = 0;                                                   // r15
+    uint32_t csr[2];
+    asm volatile("stmxcsr %0" : "=m"(csr[0]));
+    asm volatile("fnstcw %0" : "=m"(csr[1]));
+    std::memcpy(&s[-9], csr, 8);
+    return &s[-9];
+#else
+    uint64_t* s = reinterpret_cast<uint64_t*>(top - 176);
+    std::memset(s, 0, 176);
+    s[0] = reinterpret_cast<uint64_t>(lane);                     // x19: argument
+    s[1] = reinterpret_cast<uint64_t>(&rubble_fiber_main);       // x20: function
+    s[11] = reinterpret_cast<uint64_t>(&rubble_fiber_trampoline); // x30
+    uint64_t fpcr;
+    asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+    s[20] = fpcr;
+    return s;
+#endif
+}
+
+uint64_t next_random() {
+    g.rng ^= g.rng << 13;
+    g.rng ^= g.rng >> 7;
+    g.rng ^= g.rng << 17;
+    return g.rng;
+}
+
+// One workgroup's lanes as fibers until every one is done. Returns the barriers some
+// lanes reached after others had returned (non-uniform barriers).
+uint64_t run_fibers(uint32_t n) {
+    ensure_stacks(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        g.lanes[i].state = READY;
+        g.lanes[i].sp = fiber_stack_init(g.stacks[i], g.stack_bytes, &g.lanes[i]);
+    }
+    g.order.resize(n);
+    for (uint32_t i = 0; i < n; ++i) g.order[i] = i;
+    uint64_t uneven = 0;
+    g.in_fiber = true;
+    for (;;) {
+        if (g.rng) {
+            for (uint32_t i = n; i > 1; --i) {
+                uint32_t j = uint32_t(next_random() % i);
+                uint32_t t = g.order[i - 1];
+                g.order[i - 1] = g.order[j];
+                g.order[j] = t;
+            }
+        }
+        uint32_t waiting = 0, done = 0;
+        for (uint32_t k = 0; k < n; ++k) {
+            uint32_t i = g.order[k];
+            Lane& l = g.lanes[i];
+            if (l.state == DONE) continue;
+            l.state = READY;
+            g.current = i;
+            rubble_ctx_switch(&g.main_sp, l.sp);
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            waiting += g.lanes[i].state == WAITING;
+            done += g.lanes[i].state == DONE;
+        }
+        if (waiting == 0) break;
+        if (done) ++uneven;
+    }
+    g.in_fiber = false;
+    return uneven;
+}
+
+} // namespace
+
+extern "C" void rubble_cpu_barrier() {
+    if (!g.in_fiber) {
+        std::fprintf(stderr, "engine-cpu: a barrier in a kernel built as having none\n");
+        std::abort();
+    }
+    Lane& l = g.lanes[g.current];
+    l.state = WAITING;
+    rubble_ctx_switch(&l.sp, g.main_sp);
+}
+
+// Resume the lanes in a random order at every barrier from now on on this thread
+// (seed 0: in lane order). See RUBBLE_CPU_SHUFFLE.
+extern "C" void rubble_cpu_set_shuffle(uint64_t seed) {
+    g.rng = seed ? (seed | 1) : 0;
+    g.shuffle_set = true;
+}
+
+// Run groups (gx, gy, gz) of (tx, ty, tz) lanes of `fn` over `globals`, one workgroup
+// after another on this thread. `fibers`: the kernel has barriers. Returns the
+// non-uniform barriers met (0 for a well-formed kernel).
+extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty,
+                                        uint32_t tz, void* globals, int fibers) {
+    uint32_t n = tx * ty * tz;
+    g.fn = fn;
+    g.globals = globals;
+    if (g.lanes.size() < n) g.lanes.resize(n);
+    if (!g.shuffle_set) {
+        g.rng = shuffle_seed();
+        g.shuffle_set = true;
+    }
+    uint64_t uneven = 0;
+    for (uint32_t z = 0; z < gz; ++z)
+        for (uint32_t y = 0; y < gy; ++y)
+            for (uint32_t x = 0; x < gx; ++x) {
+                uint32_t i = 0;
+                for (uint32_t c = 0; c < tz; ++c)
+                    for (uint32_t b = 0; b < ty; ++b)
+                        for (uint32_t a = 0; a < tx; ++a, ++i) {
+                            LaneInput& in = g.lanes[i].input;
+                            in.group[0] = x;
+                            in.group[1] = y;
+                            in.group[2] = z;
+                            in.thread[0] = a;
+                            in.thread[1] = b;
+                            in.thread[2] = c;
+                        }
+                if (fibers) {
+                    uneven += run_fibers(n);
+                } else {
+                    for (uint32_t k = 0; k < n; ++k) fn(&g.lanes[k].input, globals);
+                }
+            }
+    return uneven;
+}
