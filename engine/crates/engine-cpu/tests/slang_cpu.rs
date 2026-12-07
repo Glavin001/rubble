@@ -72,6 +72,12 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
+/// Runs `f` on a thread with a 64 MB stack (the Rust reference's world and the sedan's
+/// rigging overflow a test thread's 2 MB; the kernels run on the runtime's own stacks).
+fn big_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(f).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
 }
@@ -119,6 +125,10 @@ fn build_cost() {
 /// The Slang kernels on the CPU against the Rust reference: the bars CUDA is held to.
 #[test]
 fn slang_cpu_matches_the_rust_reference() {
+    big_stack(slang_cpu_matches_the_rust_reference_body);
+}
+
+fn slang_cpu_matches_the_rust_reference_body() {
     for s in scenarios().into_iter().filter(|s| s.fleet.len() == 1) {
         let mut reference = s.fleet[0].clone();
         let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
@@ -165,6 +175,10 @@ fn slang_cpu_matches_the_rust_reference() {
 /// word after every frame, bit-exact results on.
 #[test]
 fn slang_cpu_matches_webgpu_bit_for_bit() {
+    big_stack(slang_cpu_matches_webgpu_bit_for_bit_body);
+}
+
+fn slang_cpu_matches_webgpu_bit_for_bit_body() {
     let Ok((info, device, queue)) = default_device() else {
         eprintln!("skipped: no WebGPU adapter (on a machine without a GPU: WGPU_BACKEND=vulkan with Mesa's lavapipe)");
         return;
@@ -214,6 +228,10 @@ fn slang_cpu_matches_webgpu_bit_for_bit() {
 /// state, bit for bit (the kernels' results do not depend on lane order).
 #[test]
 fn lane_order_does_not_change_results() {
+    big_stack(lane_order_does_not_change_results_body);
+}
+
+fn lane_order_does_not_change_results_body() {
     for s in scenarios().into_iter().skip(1) {
         let run = |seed: Option<u64>| {
             set_lane_shuffle(seed);
@@ -241,6 +259,10 @@ fn lane_order_does_not_change_results() {
 /// (vehicle contact), positions after the crash.
 #[test]
 fn head_on_matches_the_rust_reference_world() {
+    big_stack(head_on_matches_the_rust_reference_world_body);
+}
+
+fn head_on_matches_the_rust_reference_world_body() {
     let s = scenarios().pop().unwrap();
     let mut world = ExplicitBeamsWorld::new(s.fleet.clone());
     let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();

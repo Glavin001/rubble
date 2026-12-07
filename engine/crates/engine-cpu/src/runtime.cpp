@@ -1,9 +1,8 @@
 // engine-cpu's runtime: runs the lanes of a workgroup of a Slang kernel compiled to C++
 // (engine-slang-build cpp_layout) on one OS thread.
 //
-// A kernel without barriers runs its lanes one after another. A kernel with barriers
-// runs each lane as a fiber (its own stack): the scheduler resumes every lane that is
-// not finished in turn, and each runs until its next barrier (rubble_cpu_barrier) or its
+// Each lane runs as a fiber (its own stack, a guard page below it): the scheduler
+// resumes every lane that is not finished in turn, and each runs until its next barrier (rubble_cpu_barrier) or its
 // end, so every lane reaches barrier n before any lane passes it, as on a GPU. The
 // context switch saves the callee-saved registers and the floating-point control
 // words (x86-64 SysV, AArch64; Linux and macOS).
@@ -261,10 +260,6 @@ uint64_t run_fibers(uint32_t n) {
 } // namespace
 
 extern "C" void rubble_cpu_barrier() {
-    if (!g.in_fiber) {
-        std::fprintf(stderr, "engine-cpu: a barrier in a kernel built as having none\n");
-        std::abort();
-    }
     Lane& l = g.lanes[g.current];
     l.state = WAITING;
     rubble_ctx_switch(&l.sp, g.main_sp);
@@ -306,11 +301,11 @@ extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, uint32_t gx, uint32_t gy, uin
                             in.thread[1] = b;
                             in.thread[2] = c;
                         }
-                if (fibers) {
-                    uneven += run_fibers(n);
-                } else {
-                    for (uint32_t k = 0; k < n; ++k) fn(&g.lanes[k].input, globals);
-                }
+                // Every kernel's lanes run on the fibers' stacks (guarded), with barriers
+                // or not: a lane's locals (Slang puts its arrays on the stack) do not
+                // depend on the caller's stack.
+                (void)fibers;
+                uneven += run_fibers(n);
             }
     return uneven;
 }
