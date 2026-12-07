@@ -6953,3 +6953,19 @@ now writes the design without its grids (1.9 MB) and the grids in `kit_midsize_d
 the one from the single file. The wasm crates do not reach the kit, so the page's download does
 not grow. `bind.rs` passed the 1000-line limit with the
 drawing hints, so `DrawOpts` and the bumper rebinding moved to `bind_draw.rs`.
+
+### The left radiator-support arm: a mirrored bracket classed alike (2026-12-07)
+
+The left arm was fitted 2.6 cm below the right and missed the fender by 36 mm, so the left
+fender had no top-front bolt. Cause: the two fender-top brackets of the tie bar are one mirrored
+pressing (centroids mirrored within 1 cm, both 0.018 kg) named for different parts in the
+reference, so the left went to the upper rail; the right arm had 3 sheets and the left 2, the
+left upper rail 9 and the right 7. The base fit pairs mirrored sheets (`FIT_MIRROR`,
+`kit_geom.mirror_classes`), but a part fit's env does not include the base's, so the upper rail
+and radiator support's own fit never did. The recipe now gives that fit `FIT_MIRROR=1` with
+`MIRROR_CENTROID=1`: both arms 3 sheets, their tops 0.828 and 0.829 m, both upper rails 8, and
+the left fender bolted to its arm as the right is. Card: 114 of 121 (118 counting the meshes'
+spread), the same rows in and out, rows moved by under 2 %; no energy created; the sheets the
+same by eye (local `out/kit/diag/armmirror`, `out/kit/sheets/arm`). Frozen again; `gen_summary
+kit_midsize` equals the trial's summary byte for byte (`model.json` apart from the name).
+
