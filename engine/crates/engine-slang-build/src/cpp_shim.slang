@@ -12,7 +12,20 @@
 // * `groupshared` variables are left to the post-pass in cpp_layout.rs, which makes
 //   the locals Slang emits for them one copy per OS thread.
 
-void rubbleCpuBarrier() { __intrinsic_asm "rubble_cpu_barrier()"; }
+void rubbleCpuBarrierCall() { __intrinsic_asm "rubble_cpu_barrier()"; }
+// The barrier also writes memory Slang can see. A call to the body-less intrinsic alone
+// reads to Slang's C++ emitter as touching no memory, so it folded a groupshared load
+// into its use past the barrier (`go = flag; sync(); if (go == 0) break;` became `if
+// (*flag == 0)` after the barrier): lane 0 had cleared the flag for the next pass by
+// then, the other lanes left the loop and the workgroup's lanes fell out of step
+// (explicit_beams_vv_group's grouping: two cars in contact listed as one twice). The
+// write to a lane's own counter keeps every load on its side of the barrier.
+static uint rubbleCpuBarriers;
+void rubbleCpuBarrier()
+{
+    rubbleCpuBarrierCall();
+    rubbleCpuBarriers = rubbleCpuBarriers + 1u;
+}
 
 struct RubbleCpuAtomic<T : __BuiltinIntegerType>
 {

@@ -308,6 +308,9 @@ fn head_on_matches_the_rust_reference_world_body() {
         cpu.wait().unwrap();
         t_cpu.push(ms(t));
     }
+    // Every lane of every workgroup passed the same barriers (a load Slang moved past a
+    // barrier once split the grouping kernel's lanes: cpp_shim.slang).
+    assert_eq!(cpu.uneven_barriers, 0, "lanes of a workgroup passed different barriers");
     let pos = cpu.positions().unwrap();
     for (v, p) in pos.iter().enumerate() {
         let (rms, max) = rms_max(&world.vehicles[v].positions(), p);
@@ -393,12 +396,52 @@ fn step_fixed_point(cpu: &mut ExplicitBeams) {
     }
 }
 
+/// The sedan into the wall, frame after frame from rest: the Slang kernels on the CPU
+/// against the Rust reference's world, every node's position bit for bit after each frame
+/// (the crash, its first frames). It parted at the 28th step while `asint` of a uint was
+/// unsigned in the C++ build (cpp_layout.rs).
+#[test]
+fn wall_frames_match_the_rust_reference_world() {
+    big_stack(|| {
+        let s = scenarios().remove(1);
+        let mut world = ExplicitBeamsWorld::new(s.fleet.clone());
+        let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
+        let mut clock = FrameClock::default();
+        for f in 0..8 {
+            let steps = clock.next();
+            world.frame(steps);
+            cpu.frame(steps).unwrap();
+            let got = cpu.positions().unwrap().remove(0);
+            let want = world.vehicles[0].positions();
+            let (rms, max) = rms_max(&got, &want);
+            assert_eq!(
+                bits_differ(&got, &want),
+                0,
+                "{}: frame {f}, {} nodes apart from the reference (rms {:.4} mm, max {:.4} mm)",
+                s.name,
+                bits_differ(&got, &want),
+                rms * 1e3,
+                max * 1e3
+            );
+        }
+        assert_eq!(cpu.uneven_barriers, 0);
+        eprintln!("{}: 8 frames from rest, bit for bit with the reference world", s.name);
+    });
+}
+
 /// The sedan into the wall, one frame at a time from the Rust reference's state (no
 /// chaos carried between frames): each frame the CPU build uploads the reference's
 /// vehicle and runs the frame's steps, and the reference runs them as it is and with
 /// the GPU's fixed-point self-collision forces. The bar is the GPU kernels' own
 /// (`cpu_reference_per_frame`): at most 20 µm RMS a frame from the fixed-point reference.
+///
+/// Diagnostic (`--ignored`): restarted from the reference's state mid-crash, WebGPU on
+/// lavapipe with bit-exact results is as far from the reference as the CPU build (frames
+/// 1-3: 0.35, 1.34, 0.75 mm against 0.37, 1.37, 0.75 mm), so the gap is the restart's
+/// (state the upload does not carry), not the CPU build's; run from rest the CPU build
+/// is bit for bit (`wall_frames_match_the_rust_reference_world`).
 #[test]
+#[ignore]
 fn wall_per_frame_from_the_reference() {
     big_stack(|| {
         let s = scenarios().remove(1);
