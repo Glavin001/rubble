@@ -155,8 +155,8 @@ pub struct ExplicitBeamsGpu {
     /// The level slots this frame's parameters carry ([`Self::fleet_level_slots`], fixed
     /// when they are written: the dispatches follow them, whatever a report read since).
     level_slots: std::cell::Cell<u32>,
-    /// The last frame ran a split path ([`Self::split_path_used`]).
-    split_last: std::cell::Cell<bool>,
+    /// The last frame's paths and launches ([`Self::split_path_used`], [`Self::last_frame`]).
+    split_last: std::cell::Cell<(schedule::FrameKind, u32)>,
     /// Measurement only (time; results meaningless): self split dispatches not encoded
     /// (bit 0 the walks, bit 1 the pairs; [`ExplicitBeamsGpu::set_self_split_skip`]).
     self_split_skip: u32,
@@ -1852,7 +1852,7 @@ impl ExplicitBeamsGpu {
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
             level_slots: std::cell::Cell::new(0),
-            split_last: std::cell::Cell::new(false),
+            split_last: std::cell::Cell::new(Default::default()),
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
@@ -3458,7 +3458,7 @@ impl ExplicitBeamsGpu {
             })
         });
         let alt = self.alt_pipes();
-        self.split_last.set(frame.kind.split());
+        self.split_last.set((frame.kind, frame.launches.len() as u32));
         let set = self.timing.as_ref().map(|t| &t.set);
         let stamps = |begin: bool, end: bool| {
             ext.or(set.zip(slot))
@@ -4238,7 +4238,7 @@ impl ExplicitBeamsGpu {
     /// contact (tests: the fast paths were taken, not a workgroup a vehicle or group).
     #[doc(hidden)]
     pub fn split_path_used(&self) -> bool {
-        self.split_last.get()
+        self.split_last.get().0.split()
     }
 
     fn self_split_pipes(&self) -> &SelfSplit {

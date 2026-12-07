@@ -202,7 +202,29 @@ GOAL = (
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
     ]
+    # The brick ring's impact (docs/measurements/ring-impact-wide.md): the generated sedan
+    # into the 110,440-brick ring at 100 km/h, rigid sleep on, its car frame as the World
+    # left it (the proxies as the window placed them). Portable fixtures only (CUDA): the
+    # World that makes them is brick_ring_drive_probe's, not vehicle_lab's, so there is no
+    # Mac .fx and --make / --make-portable do not make them; see RING_ROWS.
+    + [
+        ("ring_impact", 1, None, [], 6.75, "the ring's impact, step 405: the nose in the bricks, 183 proxies, coupling lists rebuilt"),
+        ("ring_impact_411", 1, None, [], 6.85, "the ring's impact, step 411: the frame's peak, 207 proxies, first broken beam"),
+    ]
 )
+# The rows whose portable fixtures come from brick_ring_drive_probe (BR_SAVE=405 / 411,
+# copied to STATES/portable/ROW.pfx): BR_CAR=gen BR_AUTO=1 BR_SLEEP=1 BR_BALL=0
+# BR_DENSITY=100 BR_RUNUP=100 BR_SAVE=K BR_SAVE_DIR=out/ring-impact/states.
+RING_ROWS = {"ring_impact": 405, "ring_impact_411": 411}
+
+
+def skip_ring(rows, what):
+    """The rows a vehicle_lab command can make (the ring's are the probe's: say so)."""
+    for r in rows:
+        if r[0] in RING_ROWS:
+            print(f"{r[0]}: not made by {what}: brick_ring_drive_probe BR_SAVE={RING_ROWS[r[0]]} makes its "
+                  f"portable fixture (copy out/ring-impact/states/ring_{RING_ROWS[r[0]]}.pfx to {portable_file(r)})")
+    return [r for r in rows if r[0] not in RING_ROWS]
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
 # gate): the car-to-car rows' scenes. Named one by one (`run.sh SWITCH headon_e side_e`).
 EDGE = [
@@ -758,7 +780,7 @@ def main():
     if args[0] == "--nsight":
         return nsight(args[1:])
     if args[0] == "--make-portable":
-        return make_portable(pick(args[1:]))
+        return make_portable(skip_ring(pick(args[1:]), "--make-portable"))
     if args[0] == "--make-world":
         return make_world(pick(args[1:]) if args[1:] else [r for r in ROWS if r[2]])
     if args[0] == "--end-state" and len(args) >= 2:
@@ -773,7 +795,7 @@ def main():
         print(" ".join(r[0] for r in pick(args[2:])))
         return 0
     if args[0] == "--make":
-        make(pick(args[1:]))
+        make(skip_ring(pick(args[1:]), "--make"))
         return 0
     if args[0] == "--world":
         return world(pick(args[1:]) if args[1:] else [r for r in ROWS if r[2]])

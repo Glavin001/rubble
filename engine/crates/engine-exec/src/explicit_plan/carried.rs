@@ -14,7 +14,7 @@
 //! | 14 | free (was `PERF2_WIDE_HITS_NONE`, removed: wide-floor.md §1) | |
 //! | 15 | [`PERF2_WIDE_RAYS_BESIDE`] | second word, bit 5 |
 //! | 16 | [`PERF2_WIDE_HUB_SUMS`] | second word, bit 6 |
-//! | 17 | free | |
+//! | 17 | [`PERF2_CPL_LIST_SHRINK`] | second word, bit 7 |
 //! | 18 | [`PERF2_FLEET_GIANT_LIST`] | second word, bit 2 |
 //! | 19 | [`PERF2_FLEET_GIANT_ANY`] | second word, bit 3 |
 //! | 20 | free (`LEVELS_ONE_LANE_PAD`, PR #193) | |
@@ -88,17 +88,26 @@ pub const PERF2_WIDE_RAYS_BESIDE: u32 = 32;
 /// same sums of the same values in the same order, so the same results bit for bit.
 /// engine/docs/measurements/wide-floor.md §3.
 pub const PERF2_WIDE_HUB_SUMS: u32 = 64;
+/// The callers' second word, bit 7; bit 17 of the word after the beam order; on by default. The coupling's candidate
+/// list (rigid shapes a node may touch): a node whose shapes within its skin pass the list's cap (16) kept
+/// no list (every shape, rebuilt each substep); with this switch it keeps the list from the largest of
+/// the skin's halvings (1/2 .. 1/64) that fits the cap and outlasts this substep, valid while the node
+/// and the shapes stay within that smaller skin. The list holds every shape the node is inside, in shape
+/// order, as every shape's walk finds them: the same tests' hits in the same order, the same results bit
+/// for bit. engine/docs/measurements/ring-impact-wide.md.
+pub const PERF2_CPL_LIST_SHRINK: u32 = 128;
 
 /// The callers' perf bits kept in the word after [`super::W_BEAM_ORDER`], and where: (bit, its place there).
 const PERF_CARRIED: [(u32, u32); 2] = [(PERF_FLEET_WALK_BOX, 1 << 30), (PERF_OFFSETS_BY_TRI, 1 << 27)];
 /// The callers' second word's bits, and where the word after the beam order holds them.
-const PERF2_CARRIED: [(u32, u32); 6] = [
+const PERF2_CARRIED: [(u32, u32); 7] = [
     (PERF2_FLEET_HOIST, 1 << 26),
     (PERF2_FLEET_KEEP_PILE, 1 << 22),
     (PERF2_FLEET_GIANT_LIST, 1 << 18),
     (PERF2_FLEET_GIANT_ANY, 1 << 19),
     (PERF2_WIDE_RAYS_BESIDE, 1 << 15),
     (PERF2_WIDE_HUB_SUMS, 1 << 16),
+    (PERF2_CPL_LIST_SHRINK, 1 << 17),
 ];
 
 const fn fold(table: &[(u32, u32)], v: u32, out: bool) -> u32 {
@@ -139,7 +148,13 @@ pub const CARRIED_FLAGS: u32 = PERF_FLEET_WALK_BOX | PERF_OFFSETS_BY_TRI;
 pub const CARRIED_WORD: u32 = carried_in(CARRIED_FLAGS);
 /// Every bit of the callers' second word.
 pub const PERF2_ALL: u32 =
-    PERF2_FLEET_HOIST | PERF2_FLEET_KEEP_PILE | PERF2_FLEET_GIANT_LIST | PERF2_FLEET_GIANT_ANY | PERF2_WIDE_RAYS_BESIDE | PERF2_WIDE_HUB_SUMS;
+    PERF2_FLEET_HOIST
+        | PERF2_FLEET_KEEP_PILE
+        | PERF2_FLEET_GIANT_LIST
+        | PERF2_FLEET_GIANT_ANY
+        | PERF2_WIDE_RAYS_BESIDE
+        | PERF2_WIDE_HUB_SUMS
+        | PERF2_CPL_LIST_SHRINK;
 /// The word after the beam order's bits of the callers' second word.
 pub const CARRIED2_WORD: u32 = carried2_in(PERF2_ALL);
 /// [`PERF2_FLEET_HOIST`]'s settings in the same word, which no perf flag carries: the margin (bits 23..24)
@@ -188,6 +203,7 @@ const _: () = {
         PERF2_CARRIED[3].1,
         PERF2_CARRIED[4].1,
         PERF2_CARRIED[5].1,
+        PERF2_CARRIED[6].1,
         1 << 31,
         3 << 28,
         LEVELS_FULL_PAD,
@@ -199,7 +215,7 @@ const _: () = {
         used |= pad[j];
         j += 1;
     }
-    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 6);
+    assert!(PERF2_FLEET_HOIST & PERF2_FLEET_KEEP_PILE == 0 && PERF2_ALL.count_ones() == 7);
     assert!(carried2_out(CARRIED2_WORD) == PERF2_ALL && carried_out(CARRIED_WORD) == CARRIED_FLAGS);
 };
 
