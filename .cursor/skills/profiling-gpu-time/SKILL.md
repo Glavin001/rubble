@@ -33,6 +33,7 @@ inside, or it waits on itself until the time limit.
 | Where is the GPU idle, and where does the host wait? | Instruments Metal System Trace, summarized to text | `scripts/metal-trace.sh --name X -- <binary …>` writes `out/metal-trace/X/summary.txt` |
 | What does a browser frame cost: JS, WASM host, Dawn, GPU, draw? | Browser harness (headless system Chrome) | `tools/webgpu-profile/run.sh --page … --query … --name X --replay 15` |
 | Same vehicle state on Mac and CUDA, per kernel | Scenario matrix with `PROFILE_SPLIT=1` (Mac) and `--cuda` (Modal T4, hardware counters with `COUNTERS=1`) | `PROFILE_SPLIT=1 tools/scenario-matrix/run.sh [--cuda] perf=0 ROW` after `--make ROW` and `matrix.py --make-portable ROW` (`profiling-webgpu.md`) |
+| Where does a vehicle frame's wall time go, by dispatch class? (the bound for removing a class) | **Wall split** (`--ab-wall`): consecutive launches of a class share a timed pass, end state checked bit for bit | `PROFILE_SPLIT=wall RUBBLE_WALL_CLASSES=split tools/scenario-matrix/run.sh perf=0 ROW` (`profiling-metal.md` "Wall split") |
 | Why is this kernel slow on NVIDIA? (limiter, rule findings with estimated speedups, hot `.slang` lines, the launch timeline) | Profile mode on Modal CUDA: Nsight Systems and Nsight Compute per row, after the timed A/B, as small text files plus `timeline.sqlite` and `.ncu-rep` | `PROFILE=1 tools/scenario-matrix/run.sh --cuda SWITCH ROW` (or `--base REF`), then `out/modal-profile/TAG/ROW/kernels.md` and `tools/modal/profile_query.py` (Modal README, "Profile mode") |
 | How does the cost scale (bodies, contacts, sleep, cars apart, head-on, piled up), and what to fix first for 60/120 Hz? | Scaling sweeps with ranked findings (`analyzing-performance-scaling`) | `tools/perf-scaling/run.sh` (about 5 min; `--compare OLD_TAG`) |
 | Did my change help, and where? | Diff two runs | `node tools/webgpu-profile/diff.mjs A/summary.json B/summary.json`; Metal: compare the `.json` files |
@@ -61,6 +62,16 @@ inside, or it waits on itself until the time limit.
    adopting it is the user's decision (`AGENTS.md`).
 
 ## Reading the numbers
+
+**Rank vehicle-frame leads by the wall split, not the per-dispatch profile.** `PROFILE_SPLIT=1` /
+`--ab-profile` time each dispatch in its own pass: a one-workgroup launch then pays its whole
+latency alone, with no overlap with its neighbours, so its row overstates what removing it would
+save (this misled four perf items in 2026-12). The wall split (`PROFILE_SPLIT=wall`, `--ab-wall`)
+times consecutive launches of one class in one pass (about 3 µs of timing a pass, printed), puts
+the untimed frame's wall beside the classes' sum so the unexplained rest shows, and fails if its
+end state is not bit for bit the untimed run's. It matched time-only skips and doublings within
+0.01–0.4 ms (`profiling-metal.md` "Wall split"). Use the per-dispatch table only to find which
+launch inside a class to look at.
 
 **Get the total from the single-pass step; get attribution from the replay's rows.**
 Split-pass shapes (`timing=phases`, `step_profiled`, a pass per dispatch) change the

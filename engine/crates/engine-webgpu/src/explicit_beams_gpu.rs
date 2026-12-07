@@ -51,7 +51,7 @@ use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
 #[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
-pub use profile::{LaunchProfile, LaunchTiming, ProfileStaged};
+pub use profile::{wall_classes, LaunchProfile, LaunchTiming, ProfileStaged, WallProfile, WallRow, PER_DISPATCH_NOTE, WALL_PASS_COST_MS};
 
 pub struct ExplicitBeamsGpu {
     device: wgpu::Device,
@@ -171,6 +171,7 @@ pub struct ExplicitBeamsGpu {
     split_dispatch_timing: bool,
     /// Measurement ([`Self::profile_launches`]): 1 each launch its own timed pass, 2 each also alone.
     launch_timing: u8,
+    wall: Option<profile::Wall>, // measurement: a wall split's classes and passes (`profile_wall`)
     /// Contact errors for the host ([`Self::take_contact_errors`]), and those a
     /// `wait` saw, not yet handled.
     contact_errors: std::sync::Mutex<Vec<String>>,
@@ -1856,7 +1857,7 @@ impl ExplicitBeamsGpu {
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
-            launch_timing: 0,
+            launch_timing: 0, wall: None,
             contact_errors: Default::default(),
             contact_errors_seen: Default::default(),
             bufs,
@@ -3445,6 +3446,7 @@ impl ExplicitBeamsGpu {
         per: Option<(&wgpu::QuerySet, u32, u32)>,
     ) -> (bool, Vec<&'static str>) {
         let mut labels = Vec::new();
+        let mut wall = self.wall.take();
         self.check_contact_status();
         self.write_wakes();
         let wide_allowed = self.alt_pipes().is_none();
@@ -3505,6 +3507,7 @@ impl ExplicitBeamsGpu {
                 // RUBBLE_SPLIT_DISPATCH_TIMING=1: a hundred-odd passes a frame cost more
                 // than the dispatches they time, and empty indirect passes time nothing.)
                 let (each, every) = (self.split_dispatch_timing, self.launch_timing);
+                if let Some(w) = &mut wall { w.encode(self, enc, run, alt, &mut timed_pass); continue; }
                 for unit in units(run) {
                     if every > 0 {
                         for l in unit {
@@ -3555,6 +3558,7 @@ impl ExplicitBeamsGpu {
                 }
             }
         }
+        self.wall = wall;
         // The status every STATUS_EVERY frames (the counters and the loop-cap
         // flag keep an error), with or without contact.
         let read = self.planner.status_due();
