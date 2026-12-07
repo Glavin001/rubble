@@ -8,6 +8,7 @@
 //!   prefix); the others are listed without code and fail when a fleet needs them.
 //! * `ENGINE_CPU_CXXFLAGS`: extra compiler flags (e.g. `-O3 -march=native`). The floats
 //!   stay strict: `-ffp-contract=off` and no fast-math, as the bit-exact GPU builds.
+//!   Variables are zero-initialized (`-ftrivial-auto-var-init=zero`), as in WGSL.
 //! * `ENGINE_CPU_CHECKED=1`: Slang's bounds assertions on every buffer and array access.
 //!
 //! Each module's object is kept by the hash of its C++ text and flags, so an edit
@@ -77,6 +78,9 @@ fn main() -> Result<()> {
     let checked = env::var("ENGINE_CPU_CHECKED").as_deref() == Ok("1");
     let mut build = cc::Build::new();
     build.cpp(true).std("c++17").opt_level(2).flag("-ffp-contract=off").flag("-fno-fast-math").warnings(false).flag("-w");
+    // WGSL zero-initializes function variables (and the runtime zeroes workgroup memory):
+    // a kernel that reads a variable before writing it reads zero here as in the browser.
+    build.flag_if_supported("-ftrivial-auto-var-init=zero");
     if checked {
         build.define("SLANG_PRELUDE_ENABLE_ASSERT", None);
     }
@@ -137,6 +141,7 @@ fn main() -> Result<()> {
     table.push_str("extern \"C\" {\n");
     for k in &generated {
         let _ = writeln!(table, "    fn {}(lane: *mut core::ffi::c_void, globals: *mut core::ffi::c_void);", k.symbol);
+        let _ = writeln!(table, "    fn {}_reset();", k.symbol);
     }
     table.push_str("}\npub static CPU_EXPLICIT_KERNELS: &[CpuKernel] = &[\n");
     let mut by_name = generated.iter().zip(&picked).map(|(k, m)| (m.0.as_str(), k)).collect::<Vec<_>>();
@@ -144,7 +149,7 @@ fn main() -> Result<()> {
     for (name, entry, _) in &modules {
         let k = by_name.binary_search_by_key(&name.as_str(), |x| x.0).ok().map(|i| by_name[i].1);
         let Some(k) = k else {
-            let _ = writeln!(table, "    CpuKernel {{ name: {name:?}, entry: {entry:?}, run: None, threads: [0; 3], barriers: false, groupshared: 0, params_bytes: 0, binds: &[] }},");
+            let _ = writeln!(table, "    CpuKernel {{ name: {name:?}, entry: {entry:?}, run: None, reset: None, threads: [0; 3], barriers: false, groupshared: 0, params_bytes: 0, binds: &[] }},");
             continue;
         };
         let mut binds = String::new();
@@ -156,8 +161,8 @@ fn main() -> Result<()> {
         }
         let _ = writeln!(
             table,
-            "    CpuKernel {{ name: {name:?}, entry: {entry:?}, run: Some({}), threads: {:?}, barriers: {}, groupshared: {}, params_bytes: {params_bytes}, binds: &[{binds}] }},",
-            k.symbol, k.threads, k.barriers, k.groupshared
+            "    CpuKernel {{ name: {name:?}, entry: {entry:?}, run: Some({}), reset: Some({}_reset), threads: {:?}, barriers: {}, groupshared: {}, params_bytes: {params_bytes}, binds: &[{binds}] }},",
+            k.symbol, k.symbol, k.threads, k.barriers, k.groupshared
         );
     }
     table.push_str("];\n");

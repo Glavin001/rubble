@@ -18,6 +18,9 @@ pub mod table {
         /// Runs one lane (None: the build left the module out,
         /// `ENGINE_CPU_EXPLICIT_MODULES`).
         pub run: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void)>,
+        /// Zeroes the module's groupshared variables (the runtime calls it at the start of
+        /// each workgroup, as WGSL zero-initializes workgroup memory).
+        pub reset: Option<unsafe extern "C" fn()>,
         pub threads: [u32; 3],
         /// The kernel has workgroup barriers (its lanes run as fibers).
         pub barriers: bool,

@@ -1,8 +1,10 @@
 // engine-cpu's runtime: runs the lanes of a workgroup of a Slang kernel compiled to C++
 // (engine-slang-build cpp_layout) on one OS thread.
 //
-// Each lane runs as a fiber (its own stack, a guard page below it): the scheduler
-// resumes every lane that is not finished in turn, and each runs until its next barrier (rubble_cpu_barrier) or its
+// Lanes run on guarded fiber stacks, never the caller's (Slang puts a lane's arrays on
+// the stack). A kernel without barriers runs every lane in turn on one fiber. In a
+// kernel with barriers each lane is a fiber: the scheduler resumes every lane that is
+// not finished in turn, and each runs until its next barrier (rubble_cpu_barrier) or its
 // end, so every lane reaches barrier n before any lane passes it, as on a GPU. The
 // context switch saves the callee-saved registers and the floating-point control
 // words (x86-64 SysV, AArch64; Linux and macOS).
@@ -111,6 +113,7 @@ struct LaneInput {
 };
 
 typedef void (*LaneFn)(LaneInput* lane, void* globals);
+typedef void (*ResetFn)();
 
 enum : uint8_t { READY, WAITING, DONE };
 
@@ -122,6 +125,7 @@ struct Lane {
 
 struct Group {
     LaneFn fn = nullptr;
+    ResetFn reset = nullptr;
     void* globals = nullptr;
     void* main_sp = nullptr;
     std::vector<Lane> lanes;
@@ -132,6 +136,9 @@ struct Group {
     bool in_fiber = false;
     uint64_t rng = 0;
     bool shuffle_set = false;
+    // The lanes' float control words (this thread's, FTZ added with RUBBLE_CPU_FTZ).
+    uint32_t csr[2] = {0, 0};
+    uint64_t fpcr = 0;
 };
 
 thread_local Group g;
@@ -143,6 +150,16 @@ size_t stack_bytes() {
         return (k < 16 ? 16 : k) * 1024;
     }();
     return bytes;
+}
+
+// RUBBLE_CPU_FTZ=1: the lanes flush subnormal floats to zero (inputs and results), as
+// GPUs may (WGSL allows it).
+bool flush_subnormals() {
+    static bool on = [] {
+        const char* s = std::getenv("RUBBLE_CPU_FTZ");
+        return s && s[0] == '1';
+    }();
+    return on;
 }
 
 uint64_t shuffle_seed() {
@@ -170,9 +187,42 @@ void ensure_stacks(size_t n) {
     g.stack_bytes = bytes;
 }
 
+// A barrier-free dispatch: every lane of every workgroup called in turn on one fiber
+// (one switch a dispatch; the stack is still a guarded fiber stack).
+struct Direct {
+    uint32_t groups[3];
+    uint32_t threads[3];
+};
+thread_local Direct direct;
+thread_local Lane direct_lane;
+
+void run_direct() {
+    LaneInput in;
+    for (uint32_t z = 0; z < direct.groups[2]; ++z)
+        for (uint32_t y = 0; y < direct.groups[1]; ++y)
+            for (uint32_t x = 0; x < direct.groups[0]; ++x) {
+                g.reset();
+                for (uint32_t c = 0; c < direct.threads[2]; ++c)
+                    for (uint32_t b = 0; b < direct.threads[1]; ++b)
+                        for (uint32_t a = 0; a < direct.threads[0]; ++a) {
+                            in.group[0] = x;
+                            in.group[1] = y;
+                            in.group[2] = z;
+                            in.thread[0] = a;
+                            in.thread[1] = b;
+                            in.thread[2] = c;
+                            g.fn(&in, g.globals);
+                        }
+            }
+}
+
 extern "C" void rubble_fiber_main(void* arg) {
     Lane* lane = static_cast<Lane*>(arg);
-    g.fn(&lane->input, g.globals);
+    if (lane == &direct_lane) {
+        run_direct();
+    } else {
+        g.fn(&lane->input, g.globals);
+    }
     lane->state = DONE;
     void* dead;
     rubble_ctx_switch(&dead, g.main_sp);
@@ -191,10 +241,7 @@ void* fiber_stack_init(char* stack, size_t bytes, Lane* lane) {
     s[-6] = reinterpret_cast<uint64_t>(&rubble_fiber_main);      // r13: function
     s[-7] = 0;                                                   // r14
     s[-8] = 0;                                                   // r15
-    uint32_t csr[2];
-    asm volatile("stmxcsr %0" : "=m"(csr[0]));
-    asm volatile("fnstcw %0" : "=m"(csr[1]));
-    std::memcpy(&s[-9], csr, 8);
+    std::memcpy(&s[-9], g.csr, 8);
     return &s[-9];
 #else
     uint64_t* s = reinterpret_cast<uint64_t*>(top - 176);
@@ -202,10 +249,19 @@ void* fiber_stack_init(char* stack, size_t bytes, Lane* lane) {
     s[0] = reinterpret_cast<uint64_t>(lane);                     // x19: argument
     s[1] = reinterpret_cast<uint64_t>(&rubble_fiber_main);       // x20: function
     s[11] = reinterpret_cast<uint64_t>(&rubble_fiber_trampoline); // x30
-    uint64_t fpcr;
-    asm volatile("mrs %0, fpcr" : "=r"(fpcr));
-    s[20] = fpcr;
+    s[20] = g.fpcr;
     return s;
+#endif
+}
+
+void capture_float_control() {
+#if defined(__x86_64__)
+    asm volatile("stmxcsr %0" : "=m"(g.csr[0]));
+    asm volatile("fnstcw %0" : "=m"(g.csr[1]));
+    if (flush_subnormals()) g.csr[0] |= 0x8040; // FTZ | DAZ
+#else
+    asm volatile("mrs %0, fpcr" : "=r"(g.fpcr));
+    if (flush_subnormals()) g.fpcr |= (1ull << 24); // FZ
 #endif
 }
 
@@ -273,17 +329,31 @@ extern "C" void rubble_cpu_set_shuffle(uint64_t seed) {
 }
 
 // Run groups (gx, gy, gz) of (tx, ty, tz) lanes of `fn` over `globals`, one workgroup
-// after another on this thread. `fibers`: the kernel has barriers. Returns the
+// after another on this thread, each after `reset` (zeroes the module's workgroup
+// memory). `fibers`: the kernel has barriers. Returns the
 // non-uniform barriers met (0 for a well-formed kernel).
-extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty,
+extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, ResetFn reset, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty,
                                         uint32_t tz, void* globals, int fibers) {
     uint32_t n = tx * ty * tz;
     g.fn = fn;
+    g.reset = reset;
     g.globals = globals;
     if (g.lanes.size() < n) g.lanes.resize(n);
     if (!g.shuffle_set) {
         g.rng = shuffle_seed();
         g.shuffle_set = true;
+    }
+    capture_float_control();
+    if (!fibers) {
+        // No barriers: one fiber runs every lane in turn.
+        ensure_stacks(1);
+        direct = Direct{{gx, gy, gz}, {tx, ty, tz}};
+        direct_lane.state = READY;
+        direct_lane.sp = fiber_stack_init(g.stacks[0], g.stack_bytes, &direct_lane);
+        g.in_fiber = true;
+        rubble_ctx_switch(&g.main_sp, direct_lane.sp);
+        g.in_fiber = false;
+        return 0;
     }
     uint64_t uneven = 0;
     for (uint32_t z = 0; z < gz; ++z)
@@ -301,10 +371,7 @@ extern "C" uint64_t rubble_cpu_dispatch(LaneFn fn, uint32_t gx, uint32_t gy, uin
                             in.thread[1] = b;
                             in.thread[2] = c;
                         }
-                // Every kernel's lanes run on the fibers' stacks (guarded), with barriers
-                // or not: a lane's locals (Slang puts its arrays on the stack) do not
-                // depend on the caller's stack.
-                (void)fibers;
+                reset();
                 uneven += run_fibers(n);
             }
     return uneven;

@@ -11,9 +11,13 @@
 //! * **`Atomic<T>`** (no C++ form in Slang) maps onto a plain value type with the same
 //!   methods: lanes switch only at barriers, so a read-modify-write is atomic.
 //! * **`groupshared`.** Slang emits each groupshared variable as a local of the entry
-//!   function, so each lane would have its own copy. [`hoist_groupshared`] makes those
-//!   locals `static thread_local`: one copy that every lane of the workgroup (one OS
-//!   thread) shares, as on a GPU.
+//!   function, so each lane would have its own copy. [`hoist_groupshared`] moves them
+//!   out as `static thread_local`: one copy that every lane of the workgroup (one OS
+//!   thread) shares, as on a GPU, zeroed at each workgroup's start by the module's reset
+//!   function, as WGSL zero-initializes workgroup memory.
+//!
+//! WGSL also zero-initializes function variables; engine-cpu compiles with
+//! `-ftrivial-auto-var-init=zero` for the same.
 //!
 //! Each module's code goes into a namespace of its own (every module of a source has
 //! the same type and entry names) with one `extern "C"` function per module that runs
@@ -107,9 +111,10 @@ pub fn compile_kernel_cpp(
             hazards.join("\n  ")
         );
     }
-    let (text, groupshared) = hoist_groupshared(&text);
+    let (text, shared) = hoist_groupshared(&text);
     let barriers = text.contains("rubble_cpu_barrier()");
-    let text = namespaced(&text, entry, symbol)?;
+    let text = namespaced(&text, entry, symbol, &shared)?;
+    let groupshared = shared.len();
     write_if_changed(dest, &text)?;
     let json = std::fs::read_to_string(&reflection)?;
     Ok(CppKernel {
@@ -128,53 +133,68 @@ fn write_if_changed(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Make every groupshared variable one copy per OS thread. Slang emits each as a local
-/// of the entry function wired into the kernel context,
-/// `T gsX_1;` then `(&kernelContext_N)->gsX_0 = &gsX_1;`; the local becomes
-/// `static thread_local`. (Private `static` globals are context fields by value, not
-/// pointers, and stay per lane.) Returns the text and the variables changed.
-pub fn hoist_groupshared(text: &str) -> (String, usize) {
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    let mut count = 0;
+/// Make every groupshared variable one copy per OS thread, zeroed at the start of each
+/// workgroup as WGSL zero-initializes workgroup memory. Slang emits each as a local of
+/// the entry function wired into the kernel context,
+/// `T gsX_1;` then `(&kernelContext_N)->gsX_0 = &gsX_1;`. The local's declaration moves
+/// out of the function as `static thread_local` (returned, to be placed ahead of the
+/// entry); the module's reset function zeroes them. (Private `static` globals are context
+/// fields by value, not pointers, and stay per lane.) Returns the text without those
+/// declarations, and the declarations.
+pub fn hoist_groupshared(text: &str) -> (String, Vec<(String, String)>) {
+    let mut lines: Vec<Option<String>> = text.lines().map(|l| Some(l.to_string())).collect();
+    let mut hoisted = Vec::new();
     let mut last_decl: Option<usize> = None;
     for i in 0..lines.len() {
-        let t = lines[i].trim();
+        let Some(t) = lines[i].as_deref().map(str::trim) else { continue };
         if t.is_empty() || t.starts_with("#line") {
             continue;
         }
         if t.starts_with("(&kernelContext_") && t.contains("= &") && t.ends_with(';') {
-            let local = t.rsplit("= &").next().unwrap_or("").trim_end_matches(';').trim();
+            let local = t.rsplit("= &").next().unwrap_or("").trim_end_matches(';').trim().to_string();
             if let Some(d) = last_decl {
-                let decl = lines[d].trim_end();
-                if decl.ends_with(&format!(" {local};")) && !decl.trim_start().starts_with("static ") {
-                    let indent = &lines[d][..lines[d].len() - lines[d].trim_start().len()];
-                    lines[d] = format!("{indent}static thread_local {}", lines[d].trim_start());
-                    count += 1;
+                let decl = lines[d].as_deref().unwrap_or("").trim().to_string();
+                if decl.ends_with(&format!(" {local};")) && !decl.starts_with("static ") {
+                    hoisted.push((local, decl));
+                    lines[d] = None;
                 }
             }
         }
         last_decl = Some(i);
     }
-    let mut out = lines.join("\n");
+    let mut out = lines.into_iter().flatten().collect::<Vec<_>>().join("\n");
     out.push('\n');
-    (out, count)
+    (out, hoisted)
 }
 
-/// The module's code in `namespace rubble_<symbol>`, its exports made internal, and one
-/// `extern "C"` lane function, `rubble_cpu_<symbol>`.
-fn namespaced(text: &str, entry: &str, symbol: &str) -> Result<String> {
+/// The module's code in `namespace rubble_<symbol>`, its exports made internal, its
+/// groupshared variables ([`hoist_groupshared`]) ahead of the entry, and two `extern "C"`
+/// functions: `rubble_cpu_<symbol>` runs one lane, `rubble_cpu_<symbol>_reset` zeroes
+/// the workgroup's shared memory.
+fn namespaced(text: &str, entry: &str, symbol: &str, shared: &[(String, String)]) -> Result<String> {
     // The prelude and its `using` stay at file scope.
     let anchor = "using namespace SLANG_PRELUDE_NAMESPACE;\n#endif\n";
     let at = text.find(anchor).ok_or_else(|| anyhow!("{symbol}: no prelude in Slang's C++ output"))? + anchor.len();
-    let body = text[at..].replace("SLANG_PRELUDE_EXPORT\n", "");
+    let mut body = text[at..].replace("SLANG_PRELUDE_EXPORT\n", "");
     let thread = format!("{entry}_Thread(");
     if !body.contains(&thread) {
         bail!("{symbol}: Slang's C++ output has no {entry}_Thread");
     }
+    let head = format!("\nvoid _{entry}(");
+    let at_entry = body.find(&head).ok_or_else(|| anyhow!("{symbol}: no _{entry} in Slang's C++ output"))?;
+    let mut decls = String::from("\n// Groupshared (cpp_layout::hoist_groupshared).\n");
+    let mut reset = String::from("\nvoid rubble_reset_shared()\n{\n");
+    for (name, decl) in shared {
+        decls.push_str(&format!("static thread_local {decl}\n"));
+        reset.push_str(&format!("    std::memset((void*)&{name}, 0, sizeof({name}));\n"));
+    }
+    reset.push_str("}\n");
+    body.insert_str(at_entry, &format!("{decls}{reset}"));
     Ok(format!(
-        "{}\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{body}\n}} // namespace\n\
+        "{}\n#include <cstring>\nextern \"C\" void rubble_cpu_barrier();\nnamespace rubble_{symbol} {{\n{body}\n}} // namespace\n\
          extern \"C\" void rubble_cpu_{symbol}(ComputeThreadVaryingInput* lane, void* globals)\n\
-         {{\n    rubble_{symbol}::{entry}_Thread(lane, nullptr, globals);\n}}\n",
+         {{\n    rubble_{symbol}::{entry}_Thread(lane, nullptr, globals);\n}}\n\
+         extern \"C\" void rubble_cpu_{symbol}_reset()\n{{\n    rubble_{symbol}::rubble_reset_shared();\n}}\n",
         &text[..at]
     ))
 }
@@ -217,9 +237,10 @@ mod tests {
     #[test]
     fn groupshared_locals_become_thread_local() {
         let src = "void f()\n{\n    KernelContext_0 kernelContext_1;\n\n    FixedArray<uint32_t, 4>  gsA_1;\n\n#line 3\n    (&kernelContext_1)->gsA_0 = &gsA_1;\n    uint32_t i_0;\n}\n";
-        let (out, n) = hoist_groupshared(src);
-        assert_eq!(n, 1);
-        assert!(out.contains("    static thread_local FixedArray<uint32_t, 4>  gsA_1;"));
+        let (out, shared) = hoist_groupshared(src);
+        assert_eq!(shared, vec![("gsA_1".to_string(), "FixedArray<uint32_t, 4>  gsA_1;".to_string())]);
+        assert!(!out.contains("FixedArray<uint32_t, 4>  gsA_1;"));
+        assert!(out.contains("    (&kernelContext_1)->gsA_0 = &gsA_1;"));
         assert!(out.contains("    uint32_t i_0;"));
     }
 }

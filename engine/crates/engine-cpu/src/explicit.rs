@@ -26,6 +26,7 @@ type LaneFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
 extern "C" {
     fn rubble_cpu_dispatch(
         f: LaneFn,
+        reset: unsafe extern "C" fn(),
         gx: u32,
         gy: u32,
         gz: u32,
@@ -328,6 +329,7 @@ impl CpuExplicitBeams {
         let uneven = unsafe {
             rubble_cpu_dispatch(
                 run,
+                t.reset.expect("a built module"),
                 groups.0,
                 groups.1,
                 groups.2,
