@@ -205,6 +205,21 @@ pub fn glb_file(cc: &CoarseCar) -> String {
     format!("{}.glb", cc.name)
 }
 
+/// The drawing's options a car's hints may set (`classify::Hints`): off by default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DrawOpts {
+    /// `Hints::bind_nearest`.
+    pub bind_nearest: Option<f64>,
+    /// `Hints::screen_sheet`.
+    pub screen_sheet: bool,
+}
+
+impl DrawOpts {
+    pub fn of(h: &super::classify::Hints) -> DrawOpts {
+        DrawOpts { bind_nearest: h.bind_nearest, screen_sheet: h.screen_sheet }
+    }
+}
+
 /// Bind every mesh of `glb` (as `glb::read` gives it: world space) described by `info` to
 /// the fitted car `car` (`fit::fit(cc).rig.car`, nodes in `cc`'s order, JBeam frame;
 /// `to_jbeam` its glTF-to-JBeam map). A mesh `info` does not name, or whose part is not the
@@ -212,7 +227,7 @@ pub fn glb_file(cc: &CoarseCar) -> String {
 ///
 /// `rings`: each pane's ring ([`super::glass::ring_panes`], already given to `cc`'s beams): a
 /// pane binds over its ring's nodes and its row names its deform group.
-pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring], bind_nearest: Option<f64>) -> Result<Bound, String> {
+pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring], draw: &DrawOpts) -> Result<Bound, String> {
     let mut rings = rings.to_vec();
     let names: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
     // The nodes where the JBeam puts them (the exporter writes 0.1 mm): the fit's offsets are
@@ -239,7 +254,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
-        let part = nearest_bumper(cc, part, mi, &rest, &vp, bind_nearest);
+        let part = nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest);
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
@@ -247,6 +262,14 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
         let ring = rings.iter_mut().find(|r| r.mesh == m.name && mi.is_glass());
         let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone());
+        // FE_SCREEN_SHEET=1 or a car's `Hints::screen_sheet` (off by default; a kit car's hints set
+        // it): the laminated windscreen bound as the
+        // painted body is, a sheet over its part's skin nodes, so its edges follow the pillars,
+        // header and cowl drawn round it (bonded in, it bends and cracks with them); its ring
+        // still carries its deform group. Bound on its ring alone (V3's glass bound, the ring's
+        // 9-14 nodes) it keeps nearly flat and its edge lifts off a bent A-pillar
+        let screen_sheet = (draw.screen_sheet || std::env::var("FE_SCREEN_SHEET").as_deref() == Ok("1")) && mi.is_glass() && m.name.contains("windshield");
+        let ring = ring.filter(|_| !screen_sheet);
         let on_ring = ring.and_then(|r| {
             let (v, s) = super::glass::bind_pane(r, &rest, &vp, &vn)?;
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
@@ -254,7 +277,9 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let (verts, method, scale, note, used) = match on_ring {
             Some(f) => f,
             None => {
-                let (v, me, s, n, u) = bind_pieces(m, mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+                let as_paint = MeshInfo { look: "paint".into(), material: String::new(), glass: None, rigid: false, ..mi.clone() };
+                let mi_b = if screen_sheet { &as_paint } else { mi };
+                let (v, me, s, n, u) = bind_pieces(m, mi_b, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };

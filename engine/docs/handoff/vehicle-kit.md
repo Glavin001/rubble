@@ -6908,3 +6908,30 @@ cover in the offsets, inserts hanging loose in crashes, the cover and fender cor
   (`out/kit/diag/visual_list/hoodcol`); the windscreen's edge standing proud of a bent A-pillar
   at the offset's end is the pane bound to its ring within the glass bound (V3), which keeps it
   flat.
+- The windscreen lifting off its frame (the owner, from the 64 km/h offset's top view: it looks
+  like a sheet resting on the car, where the reference's warps with its metal; a bonded
+  laminated screen is held at every edge and bends and cracks inside it). Bound on its ring
+  alone within the glass bound, the twin's screen is fitted over 9 frame nodes (the reference's
+  12, with cowl nodes under its middle) and stays nearly flat: at 60 ms its edge moves from the
+  drawn frame round it by 42 mm (median; 95th percentile 91), the reference's 23 (88). A kit car's
+  hints now carry `screen_sheet` (`Hints::screen_sheet`, `bind::DrawOpts`; `FE_SCREEN_SHEET=1`
+  for any car): the laminated windscreen is bound as the painted body is, a sheet over its
+  part's skin nodes, and keeps its ring's deform group (it still cracks when its frame
+  deforms). Its edge now moves 0.7 mm (16) at 60 ms in the 64 km/h offset and 0.7 (10) at the
+  56 km/h wall; the top view warps with the frame and the wedge above the A-pillar at the end
+  is gone; the rest view the same. Drawing only: the car folder differs from the one before
+  only in its `.rskin` and bind report (local `out/kit/sheets/scr1`). The tempered side and rear
+  panes keep the ring rule.
+- The fenders' front corners in the barrier (10-12 cm at 60 ms in the offsets and the 80 km/h
+  wall, the nodes 0-3 mm): the fender's front 12 cm is drawn by body nodes a median 27 cm away.
+  The reference holds its fender there by three clips to the front cover, a bolt to the headlamp
+  and two top-flange bolts to apron brackets; the twin by its rear and one low front bracket
+  (the kit bolts a bolted piece only to body). Two tries, neither kept: (1) the fender bolted to
+  every bolted piece it touches (four to the cover, four to the lamp): the corner 103 -> 58 mm
+  in the 64 offset but 121 -> 112 at the 80 wall, and the card 111 of 121 (the 40 wall's
+  rebound, two offsets' seam opening and the fastening count out); (2) one bolt to the lamp at
+  the corner, as the reference's: the card unchanged (114) and the corner unchanged (102 mm).
+  Neither places a node at the corner. Left open: the left radiator-support arm is fitted 2.6
+  cm below the right and misses the fender by 36 mm, so the left fender has no top-front hold at
+  all (the right has one at the reference's place); a fit matter (local `out/kit/diag/boltf`,
+  `boltl`).

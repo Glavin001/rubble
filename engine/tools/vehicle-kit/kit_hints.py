@@ -33,8 +33,9 @@ def main():
     m = json.load(open(os.path.join(sys.argv[1], "model.json")))
     cls = {str(p["id"]): c for p in m["parts"] for pre, c in RULES if p["name"].startswith(pre)}
     # the drawing of a far body piece (the radiator support) on the bumper group's nearer nodes
-    # (`Hints::bind_nearest`): drawing only
-    out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9}
+    # (`Hints::bind_nearest`), and the windscreen drawn held in its frame (`Hints::screen_sheet`):
+    # drawing only
+    out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True}
     if BODY_HOST:
         out["body_host"] = True
         # KIT_BODY_JOINED=1 (off): the hosted parts bolted on, as the reference's fender

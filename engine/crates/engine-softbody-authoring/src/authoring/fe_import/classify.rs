@@ -241,6 +241,11 @@ pub struct Hints {
     /// it): drawing only, the car's physics is the same.
     #[serde(default)]
     pub bind_nearest: Option<f64>,
+    /// The laminated windscreen drawn as the painted body is, a sheet over its part's skin
+    /// nodes (`bind`; off by default, as `FE_SCREEN_SHEET=1`): bonded in, it follows the
+    /// pillars, header and cowl round it. Drawing only.
+    #[serde(default)]
+    pub screen_sheet: bool,
 }
 
 pub(super) struct Ctx<'a> {

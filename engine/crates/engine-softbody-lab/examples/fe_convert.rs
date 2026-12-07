@@ -125,7 +125,7 @@ fn run() -> Result<(), String> {
         return fe_import::rule_gate::gate(&r.report.rules, &o.hints.waive);
     }
     let visual = opt("--visual").map(|d| fe_import::bind::load_visual(Path::new(&d))).transpose()?;
-    let c = fe_import::convert_drawn(&coarse, visual.as_ref().map(|(g, i)| (g, &i[..])), o.hints.bind_nearest)?;
+    let c = fe_import::convert_drawn(&coarse, visual.as_ref().map(|(g, i)| (g, &i[..])), &fe_import::bind::DrawOpts::of(&o.hints))?;
     print!("{}", c.fit.text());
     if let Some(b) = &c.bind {
         print!("{}", b.text());
