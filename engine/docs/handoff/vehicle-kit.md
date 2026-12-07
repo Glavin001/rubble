@@ -6867,3 +6867,18 @@ cover in the offsets, inserts hanging loose in crashes, the cover and fender cor
   `out/kit/sheets/vis2`, `out/kit/diag/visual_list`); a faint ripple stays on the cover's own
   top edge. Drawing only: the summary's `model.json`, `nodes.f32` and `tris.u32` byte for byte
   the same.
+- The shut lines' dark bands: each fitted grid stops a cell or two short of its panel's edge, so
+  the drawn gaps between parts were 2-6 times a real shut line's 3-5 mm (`gaps.py`, local
+  `out/kit/diag/visual_list`; medians: hood to cover 28 mm, hood to headlamp 27, headlamp to
+  fender 24, fender to cover 19, doors 8-9). `kit::drawn_stitch::shut_lines` (on by default,
+  `KIT_DRAW_SHUT=0` turns it off) narrows them to `SHUT_GAP` (4 mm), three rounds, over the
+  painted panels and the lamps (a lamp drawn as its physics mesh gets a copy to move). Tried in
+  steps, each looked at: moving straight toward the other edge bent the hood's front edge down
+  onto the cover (a pale frilled lip, a spike at the A-pillar's foot); within the panel's own
+  surface it still frilled where one part laps over another; side by side only (the other
+  edge's offset along the panel's normal at most half the way across) the hood's lip went, but
+  the cover's narrow strip above the grille pulled its opening's edge across itself toward the
+  hood; outward only (away from the panel's own triangles) that went too. Now hood to fender 4.5
+  mm, hood to cover 7.4 (median), fender to door 6.8; the rest view's lines thin and continuous,
+  no frills or spikes (local `out/kit/sheets/vis6`). Drawing only: the summary's `model.json`,
+  `nodes.f32` and `tris.u32` byte for byte the same.
