@@ -7065,3 +7065,14 @@ two cars. The 80 km/h offset, the left fender's front corner (0.76, 0.80, 0.49):
   drawing of a member with no node near it on either car: the lever is a node on the radiator
   support's lower member (the generator's, a physics change for the card), not the binding;
   convex weights were measured worse before. Not taken further here.
+- The generator's lever for the fender tip, tried (2026-12-07): a declared hard point at the left
+  fender's front tip (mirrored by the reduction), so a skin node stands where the paint ends.
+  Card (8 meshes): 111 of 121 inside the references' range against the adopted 114 (118 against
+  118 counting rows out by less than the meshes' spread). The 80 km/h wall's rows moved toward the
+  references' middle (doors 106 and 112 → 80 mm, roof 143 → 106, cabin width 100 → 64), but the
+  pole's door intrusion more than doubled: 32 km/h 59.7 → 126 mm (references 21..55), 20 km/h
+  41.8 → 70.3 (13..28), with the pole's crush and side crush out too. The added point moves where
+  the reduction places the nodes around the front door's hinge pillar, which the pole loads. Not
+  adopted; the fender tip stays drawn by the surface reach above. A tip node that leaves the
+  hinge pillar's nodes where they are (a seed that does not reshuffle its neighbours) is what
+  would be needed; the trial's films were stopped unread once the card ruled it out.
