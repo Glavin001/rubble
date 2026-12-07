@@ -2765,6 +2765,11 @@ impl ExplicitBeamsGpu {
     pub fn acc_buffer(&self) -> &wgpu::Buffer {
         &self.acc
     }
+    /// Measurement: every gAcc word (blocking read).
+    #[doc(hidden)]
+    pub fn read_acc_words(&self) -> Vec<u32> {
+        bytemuck::cast_slice(&self.read(&self.acc)).to_vec()
+    }
 
     /// Turn the rigid coupling on or off from the next frame (its header's `on` word).
     /// Panics without [`Self::with_coupling`]. The frame kind is the planner's

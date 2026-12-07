@@ -39,6 +39,11 @@
 #                stepped to t = 25 s and recorded to 30 s, the 32-car one to 15 → 20 s; the
 #                moments a real-time window never reaches (a 28 s wall window reaches ~11 s
 #                of simulated time at 20 cars). Every step timed, no first-load window.
+#   ring-gen-lock  frame-locked: the ring with the generated sedan, sleep on, the scripted
+#                run (record=1 implies auto=1) stepped to t = 6.5 s unrecorded and recorded to
+#                12 s: the impact (step 408, t 6.8; measurements/dawn-rung.md) and the car among
+#                the bricks, every step, the same steps every run (wide-floor.md).
+# The frame-locked rows (`*-late`, `*-lock`) run only when named, or with LATE=1.
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
 # BUDGET (ms, 8), EXTRA_QUERY (page options appended to every lab/derby/ring scenario's query,
@@ -90,11 +95,12 @@ ALL=(
   "lab20-late|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|frame-locked, t = 25 to 30 s (natively 270-300 ms steps from t = 25 s)|25,30"
   "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
   "lab8-late|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|frame-locked, t = 12 to 21 s (real time: +3 ms from t 16.5, +5.5 ms from 19.5)|12,21"
+  "ring-gen-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s (impact at 6.8 s, then the car among the bricks)|6.5,12"
 )
 PICK=("$@")
 selected() {
   local n="$1"
-  if [[ ${#PICK[@]} -eq 0 ]]; then [[ "$n" != *-late || "${LATE:-0}" == 1 ]]; return; fi
+  if [[ ${#PICK[@]} -eq 0 ]]; then [[ ( "$n" != *-late && "$n" != *-lock ) || "${LATE:-0}" == 1 ]]; return; fi
   for p in "${PICK[@]}"; do [[ "$p" == "$n" ]] && return 0; done; return 1
 }
 for p in ${PICK[@]+"${PICK[@]}"}; do ok=0; for e in "${ALL[@]}"; do [[ "${e%%|*}" == "$p" ]] && ok=1; done; [[ $ok == 1 ]] || { echo "unknown scenario $p" >&2; exit 2; }; done
