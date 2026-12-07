@@ -33,7 +33,9 @@ const ASINT_AFTER_INCLUDE: &str = "#undef U32_asint\n// (engine_slang_build::cud
 /// signed one: inline, or (the prelude `#include`d) renamed by a macro around the include
 /// and the signed one defined after it. A prelude in neither form fails the build.
 pub fn fix_prelude(text: &str) -> Result<String> {
-    if text.contains(ASINT_AFTER_INCLUDE) || (text.contains(ASINT_SIGNED) && !text.contains(ASINT_UNSIGNED)) {
+    if text.contains(ASINT_AFTER_INCLUDE)
+        || (text.contains(ASINT_SIGNED) && !text.contains(ASINT_UNSIGNED))
+    {
         return Ok(text.to_string());
     }
     if text.contains(ASINT_UNSIGNED) {
@@ -45,7 +47,9 @@ pub fn fix_prelude(text: &str) -> Result<String> {
     match include {
         Some(line) => Ok(text.replacen(
             line,
-            &format!("#define U32_asint rubble_slang_U32_asint_unsigned\n{line}\n{ASINT_AFTER_INCLUDE}"),
+            &format!(
+                "#define U32_asint rubble_slang_U32_asint_unsigned\n{line}\n{ASINT_AFTER_INCLUDE}"
+            ),
             1,
         )),
         None if text.contains("U32_asint(") => {
@@ -75,6 +79,9 @@ mod tests {
         assert!(out.contains(&format!("{ASINT_AFTER_INCLUDE}\n\n{body}")));
         assert_eq!(fix_prelude(&out).unwrap(), out);
         assert!(fix_prelude(&format!("#include \"prelude.h\"\n{body}")).is_err());
-        assert_eq!(fix_prelude("int k() { return 1; }").unwrap(), "int k() { return 1; }");
+        assert_eq!(
+            fix_prelude("int k() { return 1; }").unwrap(),
+            "int k() { return 1; }"
+        );
     }
 }

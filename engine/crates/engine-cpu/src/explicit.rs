@@ -8,10 +8,12 @@
 //! (each launch's workgroups on `RUBBLE_CPU_THREADS` OS threads, runtime.cpp).
 //! An indirect launch reads its workgroup counts from memory directly.
 
-use engine_exec::explicit_plan::schedule::{self, ArgBuf, Grid, Op, FLEET_ARGS_BYTES, SELF_ARGS_BYTES};
+use engine_exec::explicit_plan::schedule::{
+    self, ArgBuf, Grid, Op, FLEET_ARGS_BYTES, SELF_ARGS_BYTES,
+};
 use engine_exec::explicit_plan::{
-    self as plan, Cmd, CouplingCapacity, ExplicitLayout, ExplicitUpload, FramePlanner, GpuBeam, Kernel, PlannerState,
-    BIND_ARGS, BIND_COUNT, BIND_PARAMS, PARAM_STRIDE,
+    self as plan, Cmd, CouplingCapacity, ExplicitLayout, ExplicitUpload, FramePlanner, GpuBeam,
+    Kernel, PlannerState, BIND_ARGS, BIND_COUNT, BIND_PARAMS, PARAM_STRIDE,
 };
 use engine_exec::ExecError;
 use engine_softbody::explicit_beams::ExplicitBeams;
@@ -58,10 +60,16 @@ impl Buf {
     fn new(bytes: &[u8]) -> Self {
         let mut words = vec![0u64; bytes.len().div_ceil(8).max(1)];
         bytemuck::cast_slice_mut::<u64, u8>(&mut words)[..bytes.len()].copy_from_slice(bytes);
-        Self { words, bytes: bytes.len() }
+        Self {
+            words,
+            bytes: bytes.len(),
+        }
     }
     fn zeroed(bytes: usize) -> Self {
-        Self { words: vec![0u64; bytes.div_ceil(8).max(1)], bytes }
+        Self {
+            words: vec![0u64; bytes.div_ceil(8).max(1)],
+            bytes,
+        }
     }
     fn as_bytes(&self) -> &[u8] {
         &bytemuck::cast_slice::<u64, u8>(&self.words)[..self.bytes]
@@ -138,7 +146,11 @@ impl CpuExplicitBeams {
     }
 
     fn from_parts(layout: ExplicitLayout, bindings: Vec<Vec<u8>>) -> anyhow::Result<Self> {
-        anyhow::ensure!(bindings.len() == BIND_COUNT, "{} bindings, not {BIND_COUNT}", bindings.len());
+        anyhow::ensure!(
+            bindings.len() == BIND_COUNT,
+            "{} bindings, not {BIND_COUNT}",
+            bindings.len()
+        );
         let wheels_bodies = layout.drive.is_some_and(|d| {
             let at = d.header as usize * 16;
             bindings[plan::BIND_MISC as usize]
@@ -201,7 +213,12 @@ impl CpuExplicitBeams {
 
     /// Seconds and launches per kind since timing was turned on, largest first.
     pub fn phase_times(&self) -> Vec<(String, f64, u32)> {
-        let mut v: Vec<_> = self.phase.iter().flatten().map(|(k, (s, n))| (k.clone(), *s, *n)).collect();
+        let mut v: Vec<_> = self
+            .phase
+            .iter()
+            .flatten()
+            .map(|(k, (s, n))| (k.clone(), *s, *n))
+            .collect();
         v.sort_by(|a, b| b.1.total_cmp(&a.1));
         v
     }
@@ -214,7 +231,8 @@ impl CpuExplicitBeams {
         let ready = |_: &str| true;
         if self.wheels_bodies {
             let f = self.planner.perf_flags();
-            self.planner.set_perf_flags(f & !schedule::WHEELS_AHEAD_FLAGS);
+            self.planner
+                .set_perf_flags(f & !schedule::WHEELS_AHEAD_FLAGS);
         }
         let sw = schedule::Switches {
             group_split: self.group_split,
@@ -242,17 +260,39 @@ impl CpuExplicitBeams {
         let (aero, lanes, surface) = (self.layout.aero, self.layout.lanes, self.layout.surface);
         for l in &frame.launches {
             match l.op {
-                Op::Cmd(Cmd::Dispatch { kernel, groups, param_copy }) => {
+                Op::Cmd(Cmd::Dispatch {
+                    kernel,
+                    groups,
+                    param_copy,
+                }) => {
                     let name = kernel.module_for(aero, lanes, surface).to_string();
-                    self.launch(&Key::Plan(kernel), &name, (groups, 1, 1), param_copy, [None, None])?;
+                    self.launch(
+                        &Key::Plan(kernel),
+                        &name,
+                        (groups, 1, 1),
+                        param_copy,
+                        [None, None],
+                    )?;
                 }
                 Op::Cmd(Cmd::Indirect { kernel, offset }) => {
                     let name = kernel.module_for(aero, lanes, surface).to_string();
                     let g = self.counts(ArgBuf::Plan, offset);
                     self.launch(&Key::Plan(kernel), &name, g, 0, [None, None])?;
                 }
-                Op::Cmd(Cmd::Copy { src, src_offset, dst, dst_offset, size }) => {
-                    let (src, dst, so, d, n) = (src as usize, dst as usize, src_offset as usize, dst_offset as usize, size as usize);
+                Op::Cmd(Cmd::Copy {
+                    src,
+                    src_offset,
+                    dst,
+                    dst_offset,
+                    size,
+                }) => {
+                    let (src, dst, so, d, n) = (
+                        src as usize,
+                        dst as usize,
+                        src_offset as usize,
+                        dst_offset as usize,
+                        size as usize,
+                    );
                     if src == dst {
                         self.bufs[src].as_bytes_mut().copy_within(so..so + n, d);
                     } else {
@@ -261,12 +301,19 @@ impl CpuExplicitBeams {
                     }
                 }
                 ref op => {
-                    let sl = schedule::split_launch(op, aero, lanes, &frame.kind).expect("a split path launch");
+                    let sl = schedule::split_launch(op, aero, lanes, &frame.kind)
+                        .expect("a split path launch");
                     let g = match sl.grid {
                         Grid::Groups(n) => (n, 1, 1),
                         Grid::Indirect(buf, offset) => self.counts(buf, offset),
                     };
-                    self.launch(&Key::Split(sl.module.clone()), &sl.module, g, sl.copy, [sl.binding10, sl.binding11])?;
+                    self.launch(
+                        &Key::Split(sl.module.clone()),
+                        &sl.module,
+                        g,
+                        sl.copy,
+                        [sl.binding10, sl.binding11],
+                    )?;
                 }
             }
         }
@@ -310,7 +357,10 @@ impl CpuExplicitBeams {
         for &(offset, size, slot, stride) in t.binds {
             let (ptr, bytes) = if slot == BIND_PARAMS {
                 let b = &mut self.bufs[BIND_PARAMS as usize];
-                (unsafe { b.ptr().add((u64::from(param_copy) * PARAM_STRIDE) as usize) }, 0)
+                (
+                    unsafe { b.ptr().add((u64::from(param_copy) * PARAM_STRIDE) as usize) },
+                    0,
+                )
             } else if (10..12).contains(&slot) && args[(slot - 10) as usize].is_some() {
                 let b = self.arg_buf_mut(args[(slot - 10) as usize].unwrap());
                 (b.ptr(), b.bytes)
@@ -364,7 +414,9 @@ impl CpuExplicitBeams {
         }
         if std::mem::take(&mut self.status_due) {
             let acc = self.download::<i32>(plan::BIND_ACC);
-            self.layout.kernel_status(&acc).map_err(ExecError::Backend)?;
+            self.layout
+                .kernel_status(&acc)
+                .map_err(ExecError::Backend)?;
         }
         Ok(())
     }
@@ -372,7 +424,11 @@ impl CpuExplicitBeams {
     fn download<T: bytemuck::Pod>(&self, b: u32) -> Vec<T> {
         let bytes = self.bufs[b as usize].as_bytes();
         let n = bytes.len() / std::mem::size_of::<T>();
-        bytes.chunks_exact(std::mem::size_of::<T>()).take(n).map(bytemuck::pod_read_unaligned).collect()
+        bytes
+            .chunks_exact(std::mem::size_of::<T>())
+            .take(n)
+            .map(bytemuck::pod_read_unaligned)
+            .collect()
     }
 
     pub fn snapshot(&mut self) -> Result<CpuSnapshot, ExecError> {
@@ -429,7 +485,10 @@ impl CpuExplicitBeams {
     /// Per vehicle, node positions.
     pub fn positions(&mut self) -> Result<Vec<Vec<Vec3>>, ExecError> {
         self.wait()?;
-        Ok(self.layout.positions(&self.download(plan::BIND_NODES), &self.download(plan::BIND_MISC)))
+        Ok(self.layout.positions(
+            &self.download(plan::BIND_NODES),
+            &self.download(plan::BIND_MISC),
+        ))
     }
 
     /// Per vehicle, every beam's broken flag and rest length.

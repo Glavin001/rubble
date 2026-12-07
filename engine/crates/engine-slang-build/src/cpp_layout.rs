@@ -74,7 +74,9 @@ pub fn compile_kernel_cpp(
     defines: &[(&str, &str)],
     symbol: &str,
 ) -> Result<CppKernel> {
-    let dir = dest.parent().ok_or_else(|| anyhow!("{}: no directory", dest.display()))?;
+    let dir = dest
+        .parent()
+        .ok_or_else(|| anyhow!("{}: no directory", dest.display()))?;
     std::fs::create_dir_all(dir)?;
     // A wrapper per module (modules compile in parallel): the shim, then the kernel.
     let name = source
@@ -88,7 +90,11 @@ pub fn compile_kernel_cpp(
     let mut all: Vec<(&str, &str)> = defines.to_vec();
     all.extend_from_slice(&SHIM_DEFINES);
     let source_dir = source.parent().unwrap_or(root);
-    let include_dirs = [root.join("physics"), root.join("kernels"), source_dir.to_path_buf()];
+    let include_dirs = [
+        root.join("physics"),
+        root.join("kernels"),
+        source_dir.to_path_buf(),
+    ];
     let include_dirs: Vec<&Path> = include_dirs.iter().map(PathBuf::as_path).collect();
     crate::Slangc {
         source: &wrapper,
@@ -146,12 +152,20 @@ pub fn hoist_groupshared(text: &str) -> (String, Vec<(String, String)>) {
     let mut hoisted = Vec::new();
     let mut last_decl: Option<usize> = None;
     for i in 0..lines.len() {
-        let Some(t) = lines[i].as_deref().map(str::trim) else { continue };
+        let Some(t) = lines[i].as_deref().map(str::trim) else {
+            continue;
+        };
         if t.is_empty() || t.starts_with("#line") {
             continue;
         }
         if t.starts_with("(&kernelContext_") && t.contains("= &") && t.ends_with(';') {
-            let local = t.rsplit("= &").next().unwrap_or("").trim_end_matches(';').trim().to_string();
+            let local = t
+                .rsplit("= &")
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(';')
+                .trim()
+                .to_string();
             if let Some(d) = last_decl {
                 let decl = lines[d].as_deref().unwrap_or("").trim().to_string();
                 if decl.ends_with(&format!(" {local};")) && !decl.starts_with("static ") {
@@ -172,7 +186,8 @@ pub fn hoist_groupshared(text: &str) -> (String, Vec<(String, String)>) {
 /// negative int, so every `asint(throttle) > 0` test skipped a triangle hit the step before
 /// (its throttle -20000), and the wall crash left the reference at its 28th step. Declared
 /// in the module's namespace, the signed one hides the prelude's for every call there.
-const ASINT_SIGNED: &str = "// (cpp_layout: asint of a uint is signed, as in WGSL, MSL and SPIR-V.)\n\
+const ASINT_SIGNED: &str =
+    "// (cpp_layout: asint of a uint is signed, as in WGSL, MSL and SPIR-V.)\n\
     SLANG_FORCE_INLINE int32_t U32_asint(uint32_t x) { return int32_t(x); }\n";
 
 /// The shim's `RubbleCpuAtomic` operations (`cpp_shim.slang`): relaxed C++ atomics, so a
@@ -206,22 +221,34 @@ const ATOMICS: &str = "// (cpp_layout: the shim's atomics.)\n\
 /// groupshared variables ([`hoist_groupshared`]) ahead of the entry, and two `extern "C"`
 /// functions: `rubble_cpu_<symbol>` runs one lane, `rubble_cpu_<symbol>_reset` zeroes
 /// the workgroup's shared memory.
-fn namespaced(text: &str, entry: &str, symbol: &str, shared: &[(String, String)]) -> Result<String> {
+fn namespaced(
+    text: &str,
+    entry: &str,
+    symbol: &str,
+    shared: &[(String, String)],
+) -> Result<String> {
     // The prelude and its `using` stay at file scope.
     let anchor = "using namespace SLANG_PRELUDE_NAMESPACE;\n#endif\n";
-    let at = text.find(anchor).ok_or_else(|| anyhow!("{symbol}: no prelude in Slang's C++ output"))? + anchor.len();
+    let at = text
+        .find(anchor)
+        .ok_or_else(|| anyhow!("{symbol}: no prelude in Slang's C++ output"))?
+        + anchor.len();
     let mut body = text[at..].replace("SLANG_PRELUDE_EXPORT\n", "");
     let thread = format!("{entry}_Thread(");
     if !body.contains(&thread) {
         bail!("{symbol}: Slang's C++ output has no {entry}_Thread");
     }
     let head = format!("\nvoid _{entry}(");
-    let at_entry = body.find(&head).ok_or_else(|| anyhow!("{symbol}: no _{entry} in Slang's C++ output"))?;
+    let at_entry = body
+        .find(&head)
+        .ok_or_else(|| anyhow!("{symbol}: no _{entry} in Slang's C++ output"))?;
     let mut decls = String::from("\n// Groupshared (cpp_layout::hoist_groupshared).\n");
     let mut reset = String::from("\nvoid rubble_reset_shared()\n{\n");
     for (name, decl) in shared {
         decls.push_str(&format!("static thread_local {decl}\n"));
-        reset.push_str(&format!("    std::memset((void*)&{name}, 0, sizeof({name}));\n"));
+        reset.push_str(&format!(
+            "    std::memset((void*)&{name}, 0, sizeof({name}));\n"
+        ));
     }
     reset.push_str("}\n");
     body.insert_str(at_entry, &format!("{decls}{reset}"));
@@ -236,22 +263,44 @@ fn namespaced(text: &str, entry: &str, symbol: &str, shared: &[(String, String)]
 
 /// The globals with their offsets, sizes and element strides.
 fn fields(json: &str, entry: &str) -> Result<Vec<CppField>> {
-    let v: serde_json::Value = serde_json::from_str(json).with_context(|| format!("{entry}: reflection json"))?;
-    let params = v["parameters"].as_array().ok_or_else(|| anyhow!("{entry}: reflection has no parameters"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(json).with_context(|| format!("{entry}: reflection json"))?;
+    let params = v["parameters"]
+        .as_array()
+        .ok_or_else(|| anyhow!("{entry}: reflection has no parameters"))?;
     let mut out = Vec::new();
     for p in params {
         let b = &p["binding"];
-        let name = p["name"].as_str().ok_or_else(|| anyhow!("{entry}: unnamed global"))?.to_string();
+        let name = p["name"]
+            .as_str()
+            .ok_or_else(|| anyhow!("{entry}: unnamed global"))?
+            .to_string();
         if b["kind"] != "uniform" {
-            bail!("{entry}: global {name} is bound as {}, not uniform", b["kind"]);
+            bail!(
+                "{entry}: global {name} is bound as {}, not uniform",
+                b["kind"]
+            );
         }
-        let num = |k: &str| b[k].as_u64().map(|x| x as u32).ok_or_else(|| anyhow!("{entry}: global {name} has no {k}"));
+        let num = |k: &str| {
+            b[k].as_u64()
+                .map(|x| x as u32)
+                .ok_or_else(|| anyhow!("{entry}: global {name} has no {k}"))
+        };
         let (size, offset) = (num("size")?, num("offset")?);
         if size != 8 && size != 16 {
             bail!("{entry}: global {name} is {size} bytes (expected a pointer or buffer)");
         }
-        let stride = if size == 16 { element_stride(&p["type"]["resultType"]).unwrap_or(4) } else { 0 };
-        out.push(CppField { name, offset, size, stride });
+        let stride = if size == 16 {
+            element_stride(&p["type"]["resultType"]).unwrap_or(4)
+        } else {
+            0
+        };
+        out.push(CppField {
+            name,
+            offset,
+            size,
+            stride,
+        });
     }
     Ok(out)
 }
@@ -273,7 +322,13 @@ mod tests {
     fn groupshared_locals_become_thread_local() {
         let src = "void f()\n{\n    KernelContext_0 kernelContext_1;\n\n    FixedArray<uint32_t, 4>  gsA_1;\n\n#line 3\n    (&kernelContext_1)->gsA_0 = &gsA_1;\n    uint32_t i_0;\n}\n";
         let (out, shared) = hoist_groupshared(src);
-        assert_eq!(shared, vec![("gsA_1".to_string(), "FixedArray<uint32_t, 4>  gsA_1;".to_string())]);
+        assert_eq!(
+            shared,
+            vec![(
+                "gsA_1".to_string(),
+                "FixedArray<uint32_t, 4>  gsA_1;".to_string()
+            )]
+        );
         assert!(!out.contains("FixedArray<uint32_t, 4>  gsA_1;"));
         assert!(out.contains("    (&kernelContext_1)->gsA_0 = &gsA_1;"));
         assert!(out.contains("    uint32_t i_0;"));

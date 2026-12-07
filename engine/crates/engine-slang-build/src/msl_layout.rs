@@ -6,13 +6,20 @@ use std::path::{Path, PathBuf};
 /// directory tree (relative to the including file; one a file split into parts
 /// declares its globals in), each once.
 fn with_includes(sources: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    let mut files: Vec<PathBuf> = sources.iter().map(|p| p.canonicalize().unwrap_or_else(|_| p.clone())).collect();
+    let mut files: Vec<PathBuf> = sources
+        .iter()
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
+        .collect();
     let mut at = 0;
     while at < files.len() {
         let path = files[at].clone();
         at += 1;
         for line in std::fs::read_to_string(&path)?.lines() {
-            let Some(inc) = line.trim_start().strip_prefix("#include \"").and_then(|r| r.split('"').next()) else {
+            let Some(inc) = line
+                .trim_start()
+                .strip_prefix("#include \"")
+                .and_then(|r| r.split('"').next())
+            else {
                 continue;
             };
             let Some(found) = path.parent().map(|d| d.join(inc)).filter(|p| p.is_file()) else {
@@ -175,7 +182,10 @@ pub fn compile_kernel_with_defines(
         source,
         entries: &[(entry, "compute")],
         target: "metal",
-        include_dirs: &include_dirs.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+        include_dirs: &include_dirs
+            .iter()
+            .map(PathBuf::as_path)
+            .collect::<Vec<_>>(),
         defines,
         out: dest,
         out_ext: "metal",

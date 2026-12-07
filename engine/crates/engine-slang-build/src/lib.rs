@@ -174,7 +174,14 @@ pub fn compile_stage(
     include_dirs: &[&Path],
     defines: &[(&str, &str)],
 ) -> Result<()> {
-    compile_entries_to(source, &[(entry, stage)], target, out, include_dirs, defines)
+    compile_entries_to(
+        source,
+        &[(entry, stage)],
+        target,
+        out,
+        include_dirs,
+        defines,
+    )
 }
 
 /// Several entries of one source in one output module (one slangc run, one cache
@@ -294,7 +301,15 @@ impl Slangc<'_> {
         if self.reflection.is_some() {
             kind.push_str("+reflection-json");
         }
-        let key = compile_key(slangc, self.source, base.as_deref(), self.entries, &kind, self.include_dirs, self.defines)?;
+        let key = compile_key(
+            slangc,
+            self.source,
+            base.as_deref(),
+            self.entries,
+            &kind,
+            self.include_dirs,
+            self.defines,
+        )?;
         compile_cache_dir().map(|d| d.join(key))
     }
 
@@ -308,7 +323,9 @@ impl Slangc<'_> {
 
     /// Copies the outputs from the cache when every one of them is there.
     pub(crate) fn restore(&self, cached: Option<&Path>) -> Result<bool> {
-        let Some(cached) = cached else { return Ok(false) };
+        let Some(cached) = cached else {
+            return Ok(false);
+        };
         let outputs = self.outputs();
         if !outputs.iter().all(|(_, ext)| kept(cached, ext).is_file()) {
             return Ok(false);
@@ -424,7 +441,9 @@ fn trim_cache(dir: &Path) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(8.0);
     let cap = (cap_gib * (1u64 << 30) as f64) as u64;
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = read
         .filter_map(|e| e.ok())
         .filter_map(|e| {
@@ -480,11 +499,15 @@ fn compile_key(
     // group path's file, say, in a module built without it). Anything less plain than
     // `#ifdef NAME` keeps its includes.
     let all = closure::include_closure(source, include_dirs, None)?;
-    let mut known: std::collections::HashSet<String> = defines.iter().map(|(n, _)| n.to_string()).collect();
+    let mut known: std::collections::HashSet<String> =
+        defines.iter().map(|(n, _)| n.to_string()).collect();
     for (_, text) in &all {
         for line in text.lines() {
             if let Some(rest) = line.trim_start().strip_prefix("#define") {
-                if let Some(name) = rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).find(|t| !t.is_empty()) {
+                if let Some(name) = rest
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .find(|t| !t.is_empty())
+                {
                     known.insert(name.to_string());
                 }
             }
@@ -517,13 +540,23 @@ fn compile_key(
     // (tab-separated): which compiles an edit of each file invalidates.
     if let Some(log) = std::env::var_os("RUBBLE_SLANG_CLOSURE_LOG") {
         use std::io::Write;
-        let mut line = format!("{}\t{}\t{:?}\t{:?}", rel(source).display(), target, entries, defines);
+        let mut line = format!(
+            "{}\t{}\t{:?}\t{:?}",
+            rel(source).display(),
+            target,
+            entries,
+            defines
+        );
         for (path, _) in &files {
             line.push('\t');
             line.push_str(&rel(path).display().to_string());
         }
         line.push('\n');
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+        {
             let _ = f.write_all(line.as_bytes());
         }
     }
@@ -561,13 +594,13 @@ pub fn report_slangc_for_cargo() {
 mod closure;
 mod cuda_prelude;
 
+/// Slang → C++ for the CPU executor (engine-cpu): barriers, atomics, groupshared.
+pub mod cpp_layout;
 /// Slang → MSL with the browser's `ENGINE_WGSL` buffer layout, so one host
 /// buffer set and one command list serve WebGPU and native Metal. Slang assigns
 /// Metal `[[buffer(n)]]` per entry; [`msl_layout::msl_buffers`] maps each back
 /// to the shared `BIND(slot)` numbering from [`msl_layout::bind_slots`].
 pub mod msl_layout;
-/// Slang → C++ for the CPU executor (engine-cpu): barriers, atomics, groupshared.
-pub mod cpp_layout;
 
 /// Slang → CUDA C++ → PTX for the shared rigid plan's kernels, in the
 /// browser's `ENGINE_WGSL` buffer layout. Slang gathers every global a CUDA
@@ -616,7 +649,17 @@ pub mod cuda_layout {
     ) -> Result<CudaKernel> {
         let _ = slangc;
         let include_dirs = [root.join("physics"), root.join("kernels")];
-        compile_kernel_at(None, &include_dirs.iter().map(PathBuf::as_path).collect::<Vec<_>>(), source, entry, dest, defines)
+        compile_kernel_at(
+            None,
+            &include_dirs
+                .iter()
+                .map(PathBuf::as_path)
+                .collect::<Vec<_>>(),
+            source,
+            entry,
+            dest,
+            defines,
+        )
     }
 
     /// [`compile_kernel_with_defines`] for a source outside the engine's Slang tree:
@@ -799,12 +842,27 @@ pub mod cuda_layout {
     /// workgroups.
     pub fn grid_stride_entry(cuda: &str, entry: &str) -> Result<String> {
         let head = format!("extern \"C\" __global__ void {entry}()");
-        anyhow::ensure!(cuda.matches(&head).count() == 1, "{entry}: no single `{head}` in the CUDA source");
-        anyhow::ensure!(cuda.matches("__global__").count() == 1, "{entry}: more than one __global__ in the CUDA source");
-        anyhow::ensure!(!cuda.contains("gridDim"), "{entry}: the CUDA source reads gridDim");
+        anyhow::ensure!(
+            cuda.matches(&head).count() == 1,
+            "{entry}: no single `{head}` in the CUDA source"
+        );
+        anyhow::ensure!(
+            cuda.matches("__global__").count() == 1,
+            "{entry}: more than one __global__ in the CUDA source"
+        );
+        anyhow::ensure!(
+            !cuda.contains("gridDim"),
+            "{entry}: the CUDA source reads gridDim"
+        );
         let at = cuda.find(&head).expect("checked");
-        anyhow::ensure!(!cuda[..at].contains("blockIdx"), "{entry}: blockIdx outside the entry");
-        let open = at + cuda[at..].find('{').ok_or_else(|| anyhow!("{entry}: entry has no body"))?;
+        anyhow::ensure!(
+            !cuda[..at].contains("blockIdx"),
+            "{entry}: blockIdx outside the entry"
+        );
+        let open = at
+            + cuda[at..]
+                .find('{')
+                .ok_or_else(|| anyhow!("{entry}: entry has no body"))?;
         let mut depth = 0usize;
         let mut close = None;
         for (i, c) in cuda[open..].char_indices() {
@@ -821,7 +879,10 @@ pub mod cuda_layout {
             }
         }
         let close = close.ok_or_else(|| anyhow!("{entry}: unbalanced entry body"))?;
-        anyhow::ensure!(!cuda[close + 1..].contains("blockIdx"), "{entry}: blockIdx past the entry");
+        anyhow::ensure!(
+            !cuda[close + 1..].contains("blockIdx"),
+            "{entry}: blockIdx past the entry"
+        );
         let body = cuda[open..=close].replace("blockIdx", "rubble_block");
         let suffix = GRID_STRIDE_SUFFIX;
         let pre = &cuda[..at];
@@ -936,7 +997,8 @@ pub mod cuda_layout {
 
     impl FatbinCache {
         fn open(nvcc: &Path, cmd: &std::process::Command, cu: &Path) -> Result<Option<Self>> {
-            let Some(dir) = std::env::var_os("ENGINE_CUDA_FATBIN_CACHE").filter(|d| !d.is_empty()) else {
+            let Some(dir) = std::env::var_os("ENGINE_CUDA_FATBIN_CACHE").filter(|d| !d.is_empty())
+            else {
                 return Ok(None);
             };
             static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -987,7 +1049,11 @@ pub mod cuda_layout {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir)?;
             let stem = dir.join(format!("{:016x}{:016x}", hash(1), hash(2)));
-            Ok(Some(Self { stem, source, words }))
+            Ok(Some(Self {
+                stem,
+                source,
+                words,
+            }))
         }
 
         fn path(&self, ext: &str) -> std::path::PathBuf {
@@ -996,14 +1062,21 @@ pub mod cuda_layout {
 
         /// Copy a matching entry to `dest`; false when there is none.
         fn fetch(&self, dest: &Path) -> Result<bool> {
-            let same = |ext: &str, want: &[u8]| std::fs::read(self.path(ext)).is_ok_and(|b| b == want);
-            if !same("cu", &self.source) || !same("args", self.words.as_bytes()) || !self.path("fatbin").exists() {
+            let same =
+                |ext: &str, want: &[u8]| std::fs::read(self.path(ext)).is_ok_and(|b| b == want);
+            if !same("cu", &self.source)
+                || !same("args", self.words.as_bytes())
+                || !self.path("fatbin").exists()
+            {
                 return Ok(false);
             }
             std::fs::copy(self.path("fatbin"), dest)?;
             let now = std::time::SystemTime::now();
             for ext in ["cu", "args", "fatbin"] {
-                std::fs::File::options().append(true).open(self.path(ext))?.set_modified(now)?;
+                std::fs::File::options()
+                    .append(true)
+                    .open(self.path(ext))?
+                    .set_modified(now)?;
             }
             Ok(true)
         }
@@ -1037,8 +1110,14 @@ pub mod cuda_layout {
             assert_eq!(out.matches("__global__").count(), 2);
             assert!(out.starts_with("typedef unsigned int uint;\nstatic __device__ uint f"));
             // A body that knows more of its grid than its workgroup id is refused.
-            assert!(grid_stride_entry(&cu.replace("return x;", "return blockIdx.x;"), "k").is_err());
-            assert!(grid_stride_entry(&cu.replace("uint g = blockIdx.x;", "uint g = gridDim.x;"), "k").is_err());
+            assert!(
+                grid_stride_entry(&cu.replace("return x;", "return blockIdx.x;"), "k").is_err()
+            );
+            assert!(grid_stride_entry(
+                &cu.replace("uint g = blockIdx.x;", "uint g = gridDim.x;"),
+                "k"
+            )
+            .is_err());
         }
 
         /// Slang 2026.19's output for prefix_color_tiles_parallel before the fix.
