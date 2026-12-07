@@ -58,9 +58,7 @@ fn build() -> Option<String> {
         .status()
         .ok()?;
     if !status.success() {
-        println!(
-            "cargo:warning=slang_batch did not build (every kernel compiles with slangc alone)"
-        );
+        println!("cargo:warning=slang_batch did not build (every kernel compiles with slangc alone)");
         return None;
     }
     Some(out.display().to_string())

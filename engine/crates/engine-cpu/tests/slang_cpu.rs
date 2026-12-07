@@ -30,19 +30,13 @@ fn sedan_desc() -> engine_softbody::desc::SoftVehicleDesc {
         .filter(|(p, _)| p.ends_with(".jbeam"))
         .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
         .collect();
-    let pc = files
-        .iter()
-        .find(|(p, _)| p.ends_with(".pc"))
-        .map(|(_, b)| String::from_utf8_lossy(b).into_owned());
+    let pc = files.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
     let refs: Vec<(&str, &str)> = txt.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).expect("load the generated sedan")
 }
 
 fn extent(d: &engine_softbody::desc::SoftVehicleDesc, k: usize) -> (f32, f32) {
-    d.nodes
-        .iter()
-        .map(|n| n.position[k])
-        .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)))
+    d.nodes.iter().map(|n| n.position[k]).fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)))
 }
 
 /// The generated sedan on the ground at `z`, moving at `v` along +z.
@@ -51,20 +45,8 @@ fn sedan(d: &engine_softbody::desc::SoftVehicleDesc, z: f32, v: f32) -> Explicit
     if std::env::var("WALL_THROTTLE").as_deref() == Ok("0") {
         settings.triangle_throttle = false;
     }
-    let (s, _) = ExplicitBeams::from_desc_jbeam_raycast(
-        d,
-        Vec3::new(
-            std::env::var("WALL_DX")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0.0),
-            0.02 - extent(d, 1).0,
-            z,
-        ),
-        Vec3::Z * v,
-        settings,
-    )
-    .expect("spawn");
+    let (s, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::new(std::env::var("WALL_DX").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), 0.02 - extent(d, 1).0, z), Vec3::Z * v, settings)
+        .expect("spawn");
     s
 }
 
@@ -79,56 +61,23 @@ fn scenarios() -> Vec<Scenario> {
     let d = sedan_desc();
     let rest = sedan(&d, 0.0, 0.0);
     let mut wall = sedan(&d, 0.0, 56.0 / 3.6);
-    let front = wall
-        .positions()
-        .iter()
-        .map(|p| p.z)
-        .fold(f32::MIN, f32::max);
-    wall.boxes.push(StaticBox::centered(
-        Vec3::new(0.0, 1.0, front + 0.05 + 1.0),
-        Vec3::new(3.0, 2.0, 1.0),
-    ));
+    let front = wall.positions().iter().map(|p| p.z).fold(f32::MIN, f32::max);
+    wall.boxes.push(StaticBox::centered(Vec3::new(0.0, 1.0, front + 0.05 + 1.0), Vec3::new(3.0, 2.0, 1.0)));
     let mut turned = d.clone();
-    turned
-        .nodes
-        .iter_mut()
-        .for_each(|n| n.position = [-n.position[0], n.position[1], -n.position[2]]);
+    turned.nodes.iter_mut().for_each(|n| n.position = [-n.position[0], n.position[1], -n.position[2]]);
     let speed = 60.0 / 3.6;
-    let head_on = vec![
-        sedan(&d, -0.125 - extent(&d, 2).1, speed),
-        sedan(&turned, 0.125 - extent(&turned, 2).0, -speed),
-    ];
+    let head_on = vec![sedan(&d, -0.125 - extent(&d, 2).1, speed), sedan(&turned, 0.125 - extent(&turned, 2).0, -speed)];
     vec![
-        Scenario {
-            name: "one sedan at rest",
-            fleet: vec![rest],
-            frames: 60,
-            contact: false,
-        },
-        Scenario {
-            name: "one sedan into a wall at 56 km/h",
-            fleet: vec![wall],
-            frames: 36,
-            contact: false,
-        },
-        Scenario {
-            name: "two sedans head on at 60 km/h each",
-            fleet: head_on,
-            frames: 24,
-            contact: true,
-        },
+        Scenario { name: "one sedan at rest", fleet: vec![rest], frames: 60, contact: false },
+        Scenario { name: "one sedan into a wall at 56 km/h", fleet: vec![wall], frames: 36, contact: false },
+        Scenario { name: "two sedans head on at 60 km/h each", fleet: head_on, frames: 24, contact: true },
     ]
 }
 
 /// Runs `f` on a thread with a 64 MB stack (the Rust reference's world and the sedan's
 /// rigging overflow a test thread's 2 MB; the kernels run on the runtime's own stacks).
 fn big_stack(f: impl FnOnce() + Send + 'static) {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    std::thread::Builder::new().stack_size(64 << 20).spawn(f).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
 }
 
 fn ms(t: Instant) -> f64 {
@@ -153,10 +102,7 @@ fn rms_max(a: &[Vec3], b: &[Vec3]) -> (f32, f32) {
 
 /// Nodes whose positions differ in any bit.
 fn bits_differ(a: &[Vec3], b: &[Vec3]) -> usize {
-    a.iter()
-        .zip(b)
-        .filter(|(p, q)| p.to_array().map(f32::to_bits) != q.to_array().map(f32::to_bits))
-        .count()
+    a.iter().zip(b).filter(|(p, q)| p.to_array().map(f32::to_bits) != q.to_array().map(f32::to_bits)).count()
 }
 
 fn close(a: usize, b: usize) -> bool {
@@ -171,10 +117,7 @@ fn first_diff(a: &[(&'static str, Vec<u32>)], b: &[(&'static str, Vec<u32>)]) ->
         }
         if let Some(i) = wa.iter().zip(wb).position(|(x, y)| x != y) {
             let n = wa.iter().zip(wb).filter(|(x, y)| x != y).count();
-            return Some(format!(
-                "{na}[{i}]: {:#010x} against {:#010x} ({n} words differ)",
-                wa[i], wb[i]
-            ));
+            return Some(format!("{na}[{i}]: {:#010x} against {:#010x} ({n} words differ)", wa[i], wb[i]));
         }
     }
     None
@@ -238,16 +181,8 @@ fn slang_cpu_matches_the_rust_reference_body() {
         if s.name.contains("rest") {
             assert!(rms < 3e-3 && max < 1e-2, "{}: rms {rms} max {max}", s.name);
         } else {
-            assert!(
-                close(r_broken, c_broken) && close(r_bent, c_bent),
-                "{}",
-                s.name
-            );
-            assert!(
-                c_broken + c_bent > 0,
-                "{}: the crash damaged nothing",
-                s.name
-            );
+            assert!(close(r_broken, c_broken) && close(r_bent, c_bent), "{}", s.name);
+            assert!(c_broken + c_bent > 0, "{}: the crash damaged nothing", s.name);
         }
         assert_eq!(cpu.uneven_barriers, 0);
     }
@@ -268,10 +203,7 @@ fn slang_cpu_against_webgpu_body() {
         eprintln!("skipped: no WebGPU adapter (on a machine without a GPU: WGPU_BACKEND=vulkan with Mesa's lavapipe)");
         return;
     };
-    eprintln!(
-        "WebGPU adapter: {} ({:?}, {:?})",
-        info.name, info.device_type, info.backend
-    );
+    eprintln!("WebGPU adapter: {} ({:?}, {:?})", info.name, info.device_type, info.backend);
     for s in scenarios() {
         let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
         cpu.set_vehicle_contact(s.contact);
@@ -301,11 +233,7 @@ fn slang_cpu_against_webgpu_body() {
         }
         let gp = gpu.positions();
         let cp = cpu.positions().unwrap();
-        let worst = gp
-            .iter()
-            .zip(&cp)
-            .map(|(a, b)| rms_max(a, b))
-            .fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        let worst = gp.iter().zip(&cp).map(|(a, b)| rms_max(a, b)).fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
         let first_frame = t_gpu[0];
         eprintln!(
             "{}: {} frames; first state word apart: {}; positions apart at the end: rms {:.4} mm, max {:.4} mm; \
@@ -348,16 +276,10 @@ fn lane_order_does_not_change_results_body() {
         let base = run(None);
         for seed in [1, 2] {
             if let Some(d) = first_diff(&base, &run(Some(seed))) {
-                panic!(
-                    "{}: lanes in a random order (seed {seed}) differ at {d}",
-                    s.name
-                );
+                panic!("{}: lanes in a random order (seed {seed}) differ at {d}", s.name);
             }
         }
-        eprintln!(
-            "{}: the same state with the lanes in two random orders",
-            s.name
-        );
+        eprintln!("{}: the same state with the lanes in two random orders", s.name);
     }
 }
 
@@ -387,18 +309,11 @@ fn head_on_matches_the_rust_reference_world_body() {
     }
     // Every lane of every workgroup passed the same barriers (a load Slang moved past a
     // barrier once split the grouping kernel's lanes: cpp_shim.slang).
-    assert_eq!(
-        cpu.uneven_barriers, 0,
-        "lanes of a workgroup passed different barriers"
-    );
+    assert_eq!(cpu.uneven_barriers, 0, "lanes of a workgroup passed different barriers");
     let pos = cpu.positions().unwrap();
     for (v, p) in pos.iter().enumerate() {
         let (rms, max) = rms_max(&world.vehicles[v].positions(), p);
-        eprintln!(
-            "head on, car {v}: positions from the reference: rms {:.3} mm, max {:.3} mm",
-            rms * 1e3,
-            max * 1e3
-        );
+        eprintln!("head on, car {v}: positions from the reference: rms {:.3} mm, max {:.3} mm", rms * 1e3, max * 1e3);
     }
     eprintln!(
         "head on: Slang on the CPU {:.1} ms a frame (median), Rust reference world {:.1} ms",
@@ -415,9 +330,7 @@ fn head_on_matches_the_rust_reference_world_body() {
 fn three_ways_after_a_few_steps() {
     big_stack(|| {
         let s = scenarios().remove(0);
-        let Ok((info, device, queue)) = default_device() else {
-            return;
-        };
+        let Ok((info, device, queue)) = default_device() else { return };
         for steps in [1u32, 2, 4] {
             let mut reference = s.fleet[0].clone();
             for _ in 0..steps {
@@ -432,14 +345,7 @@ fn three_ways_after_a_few_steps() {
             let r = reference.positions();
             let c = cpu.positions().unwrap().remove(0);
             let g = gpu.positions().remove(0);
-            let same = |a: &[Vec3], b: &[Vec3]| {
-                a.iter()
-                    .zip(b)
-                    .filter(|(p, q)| {
-                        p.to_array().map(f32::to_bits) == q.to_array().map(f32::to_bits)
-                    })
-                    .count()
-            };
+            let same = |a: &[Vec3], b: &[Vec3]| a.iter().zip(b).filter(|(p, q)| p.to_array().map(f32::to_bits) == q.to_array().map(f32::to_bits)).count();
             eprintln!(
                 "{steps} steps, {} nodes: CPU = reference {}, WebGPU ({}) = reference {}, CPU = WebGPU {}",
                 r.len(),
@@ -467,17 +373,9 @@ fn cpu_frame_by_launch() {
             cpu.frame(clock.next()).unwrap();
         }
         let total = ms(t);
-        eprintln!(
-            "{}: 20 frames, {:.1} ms a frame, {} launches",
-            s.name,
-            total / 20.0,
-            cpu.launches
-        );
+        eprintln!("{}: 20 frames, {:.1} ms a frame, {} launches", s.name, total / 20.0, cpu.launches);
         for (k, sec, n) in cpu.phase_times() {
-            eprintln!(
-                "  {k:<40} {:7.2} ms a frame ({n} launches)",
-                sec * 1e3 / 20.0
-            );
+            eprintln!("  {k:<40} {:7.2} ms a frame ({n} launches)", sec * 1e3 / 20.0);
         }
     });
 }
@@ -526,10 +424,7 @@ fn wall_frames_match_the_rust_reference_world() {
             );
         }
         assert_eq!(cpu.uneven_barriers, 0);
-        eprintln!(
-            "{}: 8 frames from rest, bit for bit with the reference world",
-            s.name
-        );
+        eprintln!("{}: 8 frames from rest, bit for bit with the reference world", s.name);
     });
 }
 
@@ -573,12 +468,7 @@ fn wall_per_frame_from_the_reference() {
                 step_fixed_point(&mut fixed);
             }
             let here = rms_max(&got, &cpu_ref.positions()).0;
-            let web_here = web.as_ref().map(|w| {
-                (
-                    rms_max(w, &cpu_ref.positions()).0 * 1e3,
-                    rms_max(w, &got).0 * 1e3,
-                )
-            });
+            let web_here = web.as_ref().map(|w| (rms_max(w, &cpu_ref.positions()).0 * 1e3, rms_max(w, &got).0 * 1e3));
             eprintln!("  frame: CPU build {:.5} mm from the reference; WebGPU (from the reference, from the CPU build) {web_here:.5?} mm", here * 1e3);
             worst_plain = worst_plain.max(here);
             worst_fixed = worst_fixed.max(rms_max(&got, &fixed.positions()).0);
@@ -592,11 +482,7 @@ fn wall_per_frame_from_the_reference() {
             worst_fixed * 1e3,
             s.frames
         );
-        assert!(
-            worst_fixed < 2e-5,
-            "a frame {} mm RMS from the fixed-point reference",
-            worst_fixed * 1e3
-        );
+        assert!(worst_fixed < 2e-5, "a frame {} mm RMS from the fixed-point reference", worst_fixed * 1e3);
     });
 }
 
@@ -616,10 +502,7 @@ fn wall_first_steps() {
             let a = it.next().unwrap();
             (a, it.next().unwrap_or(a))
         });
-        let last = std::env::var("WALL_LAST")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(34u32);
+        let last = std::env::var("WALL_LAST").ok().and_then(|v| v.parse().ok()).unwrap_or(34u32);
         for steps in 1..=last {
             plain.step();
             step_fixed_point(&mut fixed);
@@ -677,10 +560,7 @@ fn wall_step_28() {
         let got = cpu.positions().unwrap().remove(0);
         let want = r.positions();
         let face = r.boxes[0].lo.z - r.origin.z;
-        eprintln!(
-            "wall face z {face:.4} (vehicle frame); origin {:?}",
-            r.origin
-        );
+        eprintln!("wall face z {face:.4} (vehicle frame); origin {:?}", r.origin);
         for (i, (g, w)) in got.iter().zip(&want).enumerate() {
             if g.to_array().map(f32::to_bits) != w.to_array().map(f32::to_bits) {
                 eprintln!(
@@ -699,10 +579,7 @@ fn wall_step_28() {
             bent_c += usize::from(b.bent());
             bent_r += usize::from(rb.bent());
         }
-        eprintln!(
-            "beams: {} broken (CPU build); bent CPU {bent_c}, reference {bent_r}",
-            br
-        );
+        eprintln!("beams: {} broken (CPU build); bent CPU {bent_c}, reference {bent_r}", br);
     });
 }
 
@@ -714,9 +591,7 @@ fn wall_step_28() {
 fn wall_fields_against_webgpu() {
     big_stack(|| {
         let s = scenarios().remove(1);
-        let Ok((_, device, queue)) = default_device() else {
-            return;
-        };
+        let Ok((_, device, queue)) = default_device() else { return };
         for n in [27u32, 28] {
             let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
             cpu.frame(n).unwrap();
@@ -727,22 +602,12 @@ fn wall_fields_against_webgpu() {
             let (a, b) = (cpu.state_words().unwrap(), gpu.state_words());
             eprintln!("{n} steps:");
             for ((name, x), (_, y)) in a.iter().zip(&b) {
-                let differ: Vec<usize> = (0..x.len().min(y.len()))
-                    .filter(|&i| x[i] != y[i])
-                    .collect();
-                let worst = differ
-                    .iter()
-                    .map(|&i| (f32::from_bits(x[i]) - f32::from_bits(y[i])).abs())
-                    .fold(0.0f32, f32::max);
+                let differ: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
+                let worst = differ.iter().map(|&i| (f32::from_bits(x[i]) - f32::from_bits(y[i])).abs()).fold(0.0f32, f32::max);
                 if *name == "acc" {
                     for i in 0..x.len().min(y.len()) {
                         if x[i] != 0 || y[i] != 0 {
-                            eprintln!(
-                                "    acc[{i}] (node {}) CPU {} lavapipe {}",
-                                i / 3,
-                                x[i] as i32,
-                                y[i] as i32
-                            );
+                            eprintln!("    acc[{i}] (node {}) CPU {} lavapipe {}", i / 3, x[i] as i32, y[i] as i32);
                         }
                     }
                 }
@@ -773,24 +638,11 @@ fn wall_state_at_27() {
         let mut up = CpuExplicitBeams::new(std::slice::from_ref(&r)).unwrap();
         let (a, b) = (cpu.state_words().unwrap(), up.state_words().unwrap());
         for ((name, x), (_, y)) in a.iter().zip(&b) {
-            let differ: Vec<usize> = (0..x.len().min(y.len()))
-                .filter(|&i| x[i] != y[i])
-                .collect();
+            let differ: Vec<usize> = (0..x.len().min(y.len())).filter(|&i| x[i] != y[i]).collect();
             if !differ.is_empty() || x.len() != y.len() {
-                eprintln!(
-                    "  {name:<20} {} of {} words differ, first {:?}",
-                    differ.len(),
-                    x.len(),
-                    &differ[..differ.len().min(24)]
-                );
+                eprintln!("  {name:<20} {} of {} words differ, first {:?}", differ.len(), x.len(), &differ[..differ.len().min(24)]);
                 for &i in differ.iter().take(6) {
-                    eprintln!(
-                        "      [{i}] stepped {:#010x} ({:e}) uploaded {:#010x} ({:e})",
-                        x[i],
-                        f32::from_bits(x[i]),
-                        y[i],
-                        f32::from_bits(y[i])
-                    );
+                    eprintln!("      [{i}] stepped {:#010x} ({:e}) uploaded {:#010x} ({:e})", x[i], f32::from_bits(x[i]), y[i], f32::from_bits(y[i]));
                 }
             }
         }
@@ -814,11 +666,7 @@ fn wall_reference_self_forces() {
                 let (pr, pb) = (r.positions(), bare.positions());
                 for (i, (n, b)) in pr.iter().zip(&pb).enumerate() {
                     if n != b {
-                        eprintln!(
-                            "step {step} node {i}: with candidates moved {:.4} mm more (x {:.3})",
-                            (*n - *b).length() * 1e3,
-                            n.x
-                        );
+                        eprintln!("step {step} node {i}: with candidates moved {:.4} mm more (x {:.3})", (*n - *b).length() * 1e3, n.x);
                     }
                 }
             }
@@ -834,9 +682,7 @@ fn wall_reference_self_forces() {
 fn wall_clip_against_webgpu() {
     big_stack(|| {
         let s = scenarios().remove(1);
-        let Ok((_, device, queue)) = default_device() else {
-            return;
-        };
+        let Ok((_, device, queue)) = default_device() else { return };
         let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
         let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
         gpu.set_bit_exact(true);
@@ -845,31 +691,14 @@ fn wall_clip_against_webgpu() {
             gpu.frame(1);
             gpu.wait();
             let (a, b) = (cpu.state_words().unwrap(), gpu.state_words());
-            let pick = |w: &[(&'static str, Vec<u32>)]| {
-                w.iter()
-                    .find(|(k, _)| *k == "clip")
-                    .map(|(_, v)| v.clone())
-                    .unwrap()
-            };
+            let pick = |w: &[(&'static str, Vec<u32>)]| w.iter().find(|(k, _)| *k == "clip").map(|(_, v)| v.clone()).unwrap();
             let (x, y) = (pick(&a), pick(&b));
             let nonempty = x.iter().filter(|&&w| w != 0x7fff_ffff).count();
             let d: Vec<String> = (0..x.len())
                 .filter(|&i| x[i] != y[i])
-                .map(|i| {
-                    format!(
-                        "[{i}] node {} slot {}: CPU {:#x} lavapipe {:#x}",
-                        i / 4,
-                        i % 4,
-                        x[i],
-                        y[i]
-                    )
-                })
+                .map(|i| format!("[{i}] node {} slot {}: CPU {:#x} lavapipe {:#x}", i / 4, i % 4, x[i], y[i]))
                 .collect();
-            eprintln!(
-                "step {n}: {nonempty} CPU records; {} differ {:?}",
-                d.len(),
-                d
-            );
+            eprintln!("step {n}: {nonempty} CPU records; {} differ {:?}", d.len(), d);
         }
     });
 }
@@ -882,9 +711,7 @@ fn wall_clip_against_webgpu() {
 fn wall_acc_against_webgpu() {
     big_stack(|| {
         let s = scenarios().remove(1);
-        let Ok((_, device, queue)) = default_device() else {
-            return;
-        };
+        let Ok((_, device, queue)) = default_device() else { return };
         let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
         let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
         gpu.set_bit_exact(true);
@@ -898,10 +725,7 @@ fn wall_acc_against_webgpu() {
             }
             let x = cpu.buffer_words(5);
             let bytes = gpu.snapshot_to_bytes(&gpu.snapshot());
-            let w: Vec<u32> = bytes
-                .chunks_exact(4)
-                .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
-                .collect();
+            let w: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
             // (planner state 5 words, count, then each copy: length, words; acc is the third)
             let mut at = 6;
             for _ in 0..2 {
@@ -913,12 +737,7 @@ fn wall_acc_against_webgpu() {
                 .take(40)
                 .map(|i| format!("[{i}] CPU {:#x} lavapipe {:#x}", x[i], y[i]))
                 .collect();
-            eprintln!(
-                "step {n}: acc lengths {} {}; past the node accumulators {} differ: {d:?}",
-                x.len(),
-                y.len(),
-                d.len()
-            );
+            eprintln!("step {n}: acc lengths {} {}; past the node accumulators {} differ: {d:?}", x.len(), y.len(), d.len());
         }
     });
 }
@@ -937,12 +756,7 @@ fn wall_vmax() {
             cpu.frame(1).unwrap();
             if n >= 24 {
                 let a = cpu.buffer_words(5);
-                let (fast, at) = r
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .map(|(i, nd)| (nd.vel.length(), i))
-                    .fold((0.0f32, 0), |m, x| if x.0 > m.0 { x } else { m });
+                let (fast, at) = r.nodes.iter().enumerate().map(|(i, nd)| (nd.vel.length(), i)).fold((0.0f32, 0), |m, x| if x.0 > m.0 { x } else { m });
                 eprintln!(
                     "step {n}: reference fastest {fast} ({:#x}, node {at}); CPU words {:#x} {:#x} ({} {})",
                     fast.to_bits(), a[1654], a[1655], f32::from_bits(a[1654]), f32::from_bits(a[1655])
@@ -985,9 +799,7 @@ fn wall_throttle() {
 fn wall_step_27_from_webgpu_state() {
     big_stack(|| {
         let s = scenarios().remove(1);
-        let Ok((_, device, queue)) = default_device() else {
-            return;
-        };
+        let Ok((_, device, queue)) = default_device() else { return };
         let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &s.fleet);
         gpu.set_bit_exact(true);
         let mut cpu = CpuExplicitBeams::new(&s.fleet).unwrap();
@@ -999,10 +811,7 @@ fn wall_step_27_from_webgpu_state() {
             own.frame(1).unwrap();
         }
         let bytes = gpu.snapshot_to_bytes(&gpu.snapshot());
-        let w: Vec<u32> = bytes
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
+        let w: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         let mut at = 6;
         for b in 3..9u32 {
             let n = w[at] as usize;
@@ -1023,9 +832,7 @@ fn wall_step_27_from_webgpu_state() {
             tri(&cpu.buffer_words(7)),
             tri(&own.buffer_words(7))
         );
-        let pick = |w: Vec<(&'static str, Vec<u32>)>| {
-            w.into_iter().find(|(k, _)| *k == "clip").unwrap().1[50]
-        };
+        let pick = |w: Vec<(&'static str, Vec<u32>)>| w.into_iter().find(|(k, _)| *k == "clip").unwrap().1[50];
         eprintln!(
             "clip[50] (node 12's record): CPU from lavapipe's state {:#x}, CPU's own {:#x}, lavapipe {:#x}",
             pick(cpu.state_words().unwrap()),

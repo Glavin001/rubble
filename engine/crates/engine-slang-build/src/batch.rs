@@ -3,8 +3,7 @@
 //! per entry. engine/docs/build-architecture.md.
 
 use crate::{
-    build_jobs, closure::include_closure, find_slangc, par_map, rel_to, slang_base, unique,
-    SlangTarget, Slangc,
+    build_jobs, closure::include_closure, find_slangc, par_map, rel_to, slang_base, unique, SlangTarget, Slangc,
 };
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -53,10 +52,7 @@ pub fn compile_many(jobs: &[Compile]) -> Vec<Result<()>> {
     let t0 = std::time::Instant::now();
     let lap = |what: &str, n: usize| {
         if timing {
-            eprintln!(
-                "compile_many: {what}: {n} in {:.2} s",
-                t0.elapsed().as_secs_f64()
-            );
+            eprintln!("compile_many: {what}: {n} in {:.2} s", t0.elapsed().as_secs_f64());
         }
     };
     let Ok(slangc) = find_slangc() else {
@@ -69,8 +65,7 @@ pub fn compile_many(jobs: &[Compile]) -> Vec<Result<()>> {
         }
         let entries = [(j.entry, j.stage)];
         let s = j.slangc(&entries);
-        s.restore(s.cache_entry(&slangc).as_deref())
-            .unwrap_or(false)
+        s.restore(s.cache_entry(&slangc).as_deref()).unwrap_or(false)
     });
     let mut done = done;
     lap("cache hits", done.iter().filter(|d| **d).count());
@@ -88,14 +83,7 @@ pub fn compile_many(jobs: &[Compile]) -> Vec<Result<()>> {
             if done[i] || !matches!(j.target, SlangTarget::Wgsl | SlangTarget::Spirv) {
                 continue;
             }
-            let key = format!(
-                "{:?}|{}|{:?}|{:?}|{}",
-                j.source,
-                j.target.flag(),
-                j.include_dirs,
-                j.defines,
-                j.stage
-            );
+            let key = format!("{:?}|{}|{:?}|{:?}|{}", j.source, j.target.flag(), j.include_dirs, j.defines, j.stage);
             let g = *index.entry(key).or_insert_with(|| {
                 groups.push(Vec::new());
                 groups.len() - 1
@@ -106,9 +94,7 @@ pub fn compile_many(jobs: &[Compile]) -> Vec<Result<()>> {
         let pending: usize = groups.iter().map(Vec::len).sum();
         // (Two batches a core: the large entries do not all land in one.)
         let per = pending.div_ceil(2 * build_jobs()).max(4);
-        let calls = par_map(&groups, |g| {
-            entry_calls(jobs[g[0]].source, jobs[g[0]].include_dirs)
-        });
+        let calls = par_map(&groups, |g| entry_calls(jobs[g[0]].source, jobs[g[0]].include_dirs));
         for (g, calls) in groups.into_iter().zip(calls) {
             let eligible: Vec<usize> = g
                 .into_iter()
@@ -122,27 +108,21 @@ pub fn compile_many(jobs: &[Compile]) -> Vec<Result<()>> {
             }
         }
         lap("batches planned", chunks.len());
-        let written: Vec<usize> = par_map(&chunks, |c| run_batch(&tool, jobs, c))
-            .into_iter()
-            .flatten()
-            .collect();
+        let written: Vec<usize> = par_map(&chunks, |c| run_batch(&tool, jobs, c)).into_iter().flatten().collect();
         // The batch's outputs stand only if they are slangc's: one of each target is
         // compiled again with slangc and compared byte for byte (on this platform, with
         // this Slang). Any difference: every batch output goes back to slangc, and no
         // more batches in this process.
         let mut trusted = true;
         for target in [SlangTarget::Wgsl, SlangTarget::Spirv] {
-            let Some(&i) = written.iter().find(|&&i| jobs[i].target == target) else {
-                continue;
-            };
+            let Some(&i) = written.iter().find(|&&i| jobs[i].target == target) else { continue };
             let j = &jobs[i];
             let check = j.out.with_extension(format!("slangc-check{}", unique()));
             let entries = [(j.entry, j.stage)];
             let mut s = j.slangc(&entries);
             s.out = &check;
             // (Not through the cache: this is slangc's own output.)
-            let same =
-                s.spawn(&slangc).is_ok() && std::fs::read(&check).ok() == std::fs::read(j.out).ok();
+            let same = s.spawn(&slangc).is_ok() && std::fs::read(&check).ok() == std::fs::read(j.out).ok();
             let _ = std::fs::remove_file(&check);
             if !same {
                 trusted = false;
@@ -216,26 +196,15 @@ fn entry_calls(source: &Path, include_dirs: &[&Path]) -> Option<std::collections
     type Memo = std::collections::HashMap<String, Option<std::collections::HashSet<String>>>;
     static MEMO: std::sync::Mutex<Option<Memo>> = std::sync::Mutex::new(None);
     let key = format!("{source:?}|{include_dirs:?}");
-    if let Some(hit) = MEMO
-        .lock()
-        .unwrap()
-        .get_or_insert_with(Default::default)
-        .get(&key)
-    {
+    if let Some(hit) = MEMO.lock().unwrap().get_or_insert_with(Default::default).get(&key) {
         return hit.clone();
     }
     let found = scan_entry_calls(source, include_dirs);
-    MEMO.lock()
-        .unwrap()
-        .get_or_insert_with(Default::default)
-        .insert(key, found.clone());
+    MEMO.lock().unwrap().get_or_insert_with(Default::default).insert(key, found.clone());
     found
 }
 
-fn scan_entry_calls(
-    source: &Path,
-    include_dirs: &[&Path],
-) -> Option<std::collections::HashSet<String>> {
+fn scan_entry_calls(source: &Path, include_dirs: &[&Path]) -> Option<std::collections::HashSet<String>> {
     let texts = include_closure(source, include_dirs, None)?;
     let mut names = Vec::new();
     for (_, text) in &texts {
@@ -257,13 +226,8 @@ fn scan_entry_calls(
     let mut calls = std::collections::HashSet::new();
     for (_, text) in &texts {
         for name in &names {
-            let Some(body) = function_body(text, name) else {
-                continue;
-            };
-            if names
-                .iter()
-                .any(|other| other != name && calls_name(body, other))
-            {
+            let Some(body) = function_body(text, name) else { continue };
+            if names.iter().any(|other| other != name && calls_name(body, other)) {
                 calls.insert(name.clone());
             }
         }
@@ -314,35 +278,21 @@ fn run_batch(tool: &Path, jobs: &[Compile], chunk: &[usize]) -> Vec<usize> {
         rel_to(base.as_deref(), first.source).display()
     );
     for d in first.include_dirs {
-        job.push_str(&format!(
-            "include {}\n",
-            rel_to(base.as_deref(), d).display()
-        ));
+        job.push_str(&format!("include {}\n", rel_to(base.as_deref(), d).display()));
     }
     for (n, v) in first.defines {
         job.push_str(&format!("define {n}={v}\n"));
     }
     for &i in chunk {
         let j = &jobs[i];
-        job.push_str(&format!(
-            "entry {} {} {}\n",
-            j.entry,
-            j.stage,
-            j.out.display()
-        ));
+        job.push_str(&format!("entry {} {} {}\n", j.entry, j.stage, j.out.display()));
     }
-    let file = std::env::temp_dir().join(format!(
-        "rubble-slang-batch-{}-{}.job",
-        std::process::id(),
-        unique()
-    ));
+    let file = std::env::temp_dir().join(format!("rubble-slang-batch-{}-{}.job", std::process::id(), unique()));
     if std::fs::write(&file, job).is_err() {
         return Vec::new();
     }
     let mut cmd = Command::new(tool);
-    cmd.arg(&file)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
+    cmd.arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     if let Some(b) = &base {
         cmd.current_dir(b);
     }
@@ -353,14 +303,8 @@ fn run_batch(tool: &Path, jobs: &[Compile], chunk: &[usize]) -> Vec<usize> {
     let stdout = child.stdout.take().unwrap();
     let reader = std::thread::spawn(move || {
         let mut ok = Vec::new();
-        for line in std::io::BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-        {
-            if let Some(k) = line
-                .strip_prefix("ok ")
-                .and_then(|k| k.trim().parse::<usize>().ok())
-            {
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Some(k) = line.strip_prefix("ok ").and_then(|k| k.trim().parse::<usize>().ok()) {
                 ok.push(k);
             }
         }
@@ -372,9 +316,7 @@ fn run_batch(tool: &Path, jobs: &[Compile], chunk: &[usize]) -> Vec<usize> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < limit => {
-                std::thread::sleep(std::time::Duration::from_millis(10))
-            }
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -388,18 +330,13 @@ fn run_batch(tool: &Path, jobs: &[Compile], chunk: &[usize]) -> Vec<usize> {
         eprintln!(
             "slang_batch: {} {} {:?}: {} of {} in {:.2} s",
             first.target.flag(),
-            first
-                .source
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy(),
+            first.source.file_name().unwrap_or_default().to_string_lossy(),
             first.defines,
             ok.len(),
             chunk.len(),
             start.elapsed().as_secs_f64()
         );
     }
-    ok.into_iter()
-        .filter_map(|k| chunk.get(k).copied())
-        .collect()
+    ok.into_iter().filter_map(|k| chunk.get(k).copied()).collect()
 }
+
