@@ -206,6 +206,29 @@
     ],
     null
    ]
+  },
+  {
+   "name": "Coupling list levels (PR #199) + rest query in lanes (PR #198), ring 3 runs",
+   "when": "2026-12-02",
+   "what": "ring measured frame-locked through the wall impact (t 6.5–12 s), which earlier ring rows skipped; lab and derby one run on the same tree (main with #182, #183, #190, plus #196)",
+   "rows": [
+    [
+     5.22,
+     7.68
+    ],
+    null,
+    [
+     12.97,
+     18.39
+    ],
+    null,
+    null,
+    [
+     15.01,
+     17.79
+    ],
+    null
+   ]
   }
  ],
  "ring_runs": {
@@ -248,6 +271,90 @@
   ]
  },
  "ledger": [
+  [
+   "Lossless floor of the 8-car frame (study, branch claude/step-floor-study)",
+   "finding",
+   "8 ms not reachable losslessly with 8 cars in contact, median or peak; derived from measured unit costs",
+   "Native Metal floors: 8-car lab median about 7.5–8 ms (about 8.5–9 in Chrome) against 9.5 today; its peak frame about 10 ms in Chrome, because the ordered car-against-car levels cost 85–109 µs a substep with hits and their order is part of the result; 8-car pile 9.5–10.5 against 13–14.3. The study's first estimate (front on reuse substeps, 1.5 ms) was wrong: measured bit for bit, the only removable launch is the post, at most 0.9–1.3 % of the frame. More lanes per car, several substeps a launch and fusing wide stages give nothing"
+  ],
+  [
+   "Cars apart on the wide passes in the browser (PR #201, other session)",
+   "proven in Chrome",
+   "default on in the browser as natively; bit for bit",
+   "8-car derby while the cars are apart: median 8.0–8.7 → 6.10–6.48 ms, worst 6.87 (every step under 8 ms); 8-car lab unchanged (12.94 vs 12.98 with it off). It was off since an old commit waiting for a check, never for compile time"
+  ],
+  [
+   "Grouped cars on the wide passes: by car count on Metal",
+   "parked",
+   "wins only at two cars; needs two new inlining budget lines",
+   "Metal, two runs: 2 cars in contact −5.2 to −5.9 %, 2 cars near −0.2 to −0.9 %, 4 cars +0.5 to +1.1 %, 8-car lab +0.4 %, 8-car pile +4.7 to +5.0 %"
+  ],
+  [
+   "Grouped cars on the wide passes (branch claude/members-wide, no PR)",
+   "parked",
+   "bit for bit; Chrome mean −3 %, peak not improved; Metal slower",
+   "CUDA 36 rows none slower: 8-car lab −4.4 to −7.9 %, pile2/head-on/side/barrier −10 to −15 %. Metal: pile8 +4.7 to +9.1 %, late lab states +2.9 to +5.2 % (wide passes 8.45 ms against the member step's 7.39 ms a frame, 446 → 652 launches). Chrome, two runs each way: lab median 12.9 vs 12.8, worst step 19.5–19.7 vs 18.9–19.0; derby worst 16.5–16.8 vs 17.2–18.0. Pays only on CUDA; the inlining ratchet would need new budget lines"
+  ],
+  [
+   "Chrome over native on the same 8-car scene",
+   "closed",
+   "measured with Dawn in Node; nothing a page can turn off",
+   "Lab, calm window: native 7.68, Dawn 8.75, Chrome 8.97 ms. Indirect-launch validation 0.70 ms (480 indirect launches a step, ~1.5 µs each on top of a 2.1 µs launch; a direct launch is 0.35 µs), bounds clamps 0.49–0.90 ms, zero-init and pipeline switches under 2 %. With both off Dawn is 0.34 ms under native: the kernels' code is not slower"
+  ],
+  [
+   "Bounds clamps in Chrome's generated shader code",
+   "closed",
+   "spread out; only typed records drop a clamp",
+   "0.52–0.90 ms a frame; the member step carries 44–48 % (0.23–0.40 ms), every other kernel 0.01–0.14 ms. Masking, min or modulo on the index do not remove the clamp (checked in the generated code); a typed record costs one clamp instead of one per word, but the hot tables share buffers. Estimated 0.1–0.2 ms, under the bar"
+  ],
+  [
+   "Worst steps under Dawn, per kernel (other session)",
+   "finding",
+   "the peak is the car-against-car levels on a member-step floor",
+   "8-car lab, ten worst vs ten median steps: member step 6.95 vs 6.33 ms, levels 3.72 vs 0.81, tests 2.55 vs 1.66; total 19.2 vs 14.4 (about 20 % timing overhead). PR #193 lowers the ten worst steps 18.71 → 18.18 (lab) and 16.85 → 15.96 (derby)"
+  ],
+  [
+   "8-car frames: testing the kept car-against-car pairs on reuse substeps",
+   "closed",
+   "measured on CUDA, bit for bit; nothing built",
+   "The launch is 0.46 ms of a 16 ms frame. Spreading its 764 pairs from 2 workgroups to 24 changes nothing (+0.2 %, 20-car derby +21 %): the cost is each thread's chain of dependent loads, not packing. Running the whole chain twice costs +2.3 % (8-car lab) and +2.7 % (20-car derby), so the chain is worth about the 2 % bar in full, and 60 % of it is the shared triangle test. The part that could be removed losslessly is about 1 %"
+  ],
+  [
+   "Ring, first two seconds: every brick is awake until it falls asleep",
+   "parked",
+   "found 2 December; the rigid step is the other session's",
+   "new frame-locked row ring-gen-approach-lock (t 0.5–6.5 s), 2 runs with #199 + #198: steps are over 8 ms until t ≈ 2.2 s (12.2–12.6 ms median at 0.5–1 s, rigid step 9.5–9.9 of it), under from 2.5 s. Neither earlier ring row judged this window"
+  ],
+  [
+   "Ring wall impact: car nodes over the 16-brick list cap halve their search margin",
+   "kept",
+   "PR #199; on by default",
+   "Chrome frame-locked ring, 3 runs each: worst step 8.52–9.21 → 8.03–8.16 ms, steps over 8 ms 6–9 → 1. Metal car frame at impact −5 to −10 %, CUDA ring rows −8 and −10 %, bit for bit. With PR #198 (rigid rest query in lanes): 7.63–7.68 ms, 0 steps over, PASS"
+  ],
+  [
+   "Single car: wheel rays beside the context, hub sums one dispatch earlier",
+   "kept",
+   "PR #196; on by default",
+   "CUDA 38 rows bit for bit: one car driving −8.6 %, wall −7.3 %, rocks −7.6 %; Chrome ring car part −0.07 ms (2.5 %)"
+  ],
+  [
+   "Torn triangles of any length stay in the hoisted list",
+   "kept",
+   "PR #190, merged",
+   "Chrome 8-car lab from t 19 s: −1.7 to −1.8 ms a step; CUDA 36 rows bit for bit"
+  ],
+  [
+   "Peak gate judges the ring's wall impact (frame-locked row from 6.5 s)",
+   "kept",
+   "PR #199",
+   "the unlocked ring rows skipped their first 8 s and the impact is at 6.8 s; earlier 'ring passes' was only true after it"
+  ],
+  [
+   "Wheel chain in the per-car kernel (8-car scenes)",
+   "closed",
+   "built, under 2 %; branch claude/member-wheels kept, no PR",
+   "bound (drive skipped, CUDA): 8-car lab −6.4 %, pile −5.2 %, torn lab −3.8 %. Built rays beside + hub sums in the per-car kernel, bit for bit: −1.2, −0.9, −0.6 %. What is left is the drive context and its barriers"
+  ],
   [
    "Hoisted car-against-car list keeps a torn car's long triangles (up to 64 m)",
    "kept",
@@ -461,20 +568,20 @@
  ],
  "summary": {
   "title": "Physics step in Chrome against the 8 ms target",
-  "verdict": "The ring now passes 8 ms in two of three Chrome runs with both test cars: the ETK K-series (7.1, 7.7, 9.6 ms worst step) and the generated sedan (7.2, 8.2, 6.9 ms). The steps that still fail are one moment: the car wedged among the bricks. The lab and derby scenes are 2 to 7 times over and cannot reach 8 ms without changing results.",
+  "verdict": "The ring with the generated sedan passes 8 ms from t 2.5 s on, through the wall impact (worst step 7.63–7.68 ms, 3 runs), with PRs #199 and #198 together. Its first two seconds do not pass: every brick starts awake and the rigid step alone is 5–10 ms until they fall asleep (worst step 12.6–13.8 ms). The 8-car lab and derby are still about twice over (worst step 18.4 and 17.8 ms).",
   "measured": "Worst GPU time of one 1/60 s physics step, WebGPU in Chrome on an M3 Max, self-collision on, surface contact off (the pages' default). Ring rows with one car: PR #176 at 77b881527 on 2 December, three runs each, range shown; their main numbers are from 1 December, so compare loosely. Lab and derby rows: 2 December, two runs each where a range is shown. The authored sedan is no longer a test car (it is not stable); the ETK K-series and the generated sedan are.",
   "tiles": [
    [
     "0 of 8",
-    "scenes under 8 ms in every run; the ring passes 2 of 3"
+    "scenes under 8 ms for a whole run; the ring passes from t 2.5 s on"
    ],
    [
     "7.1–9.6 ms",
     "ring + ETK K-series, worst step, 3 runs (was 8.8–9.8)"
    ],
    [
-    "6.9–8.2 ms",
-    "ring + generated sedan, worst step, 3 runs"
+    "7.6–7.7 ms",
+    "ring + generated sedan, worst step through the wall impact, 3 runs (was 8.5–9.2)"
    ],
    [
     "23 landed · 1 building",
@@ -501,10 +608,10 @@
      10.8
     ],
     "now": [
-     6.9,
-     8.2
+     7.63,
+     7.68
     ],
-    "note": "3 runs"
+    "note": "3 runs, frame-locked through the impact, PRs #199 + #198"
    },
    {
     "name": "Ring 110k, every brick awake",
@@ -515,8 +622,8 @@
    {
     "name": "Lab mountain, 8 cars",
     "main": 21.2,
-    "now": 23.4,
-    "note": "1 run"
+    "now": 18.39,
+    "note": "1 run, 2 December evening"
    },
    {
     "name": "Lab mountain, 20 cars",
@@ -539,11 +646,8 @@
    {
     "name": "Derby, 8 cars",
     "main": 21.8,
-    "now": [
-     18.0,
-     18.6
-    ],
-    "note": "2 runs"
+    "now": 17.79,
+    "note": "1 run, 2 December evening"
    },
    {
     "name": "Derby, 32 cars",

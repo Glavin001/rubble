@@ -169,6 +169,27 @@ uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range, inout uint2 rec
     return select(range == CPL_NONE, k, range & 0xFFFFu) | (k << 16);
 }
 
+// --- The skin's level (perf2 bit 7, explicit_plan::PERF2_CPL_LIST_SHRINK; bit 17 of the word
+// after the beam order) ---
+// A node whose shapes within its skin pass the cap keeps no list (CPL_LIST_ALL: every shape,
+// and a build again the next substep). With the switch its builds take the skin m / 2^L, L
+// (0..3) the node's level, kept in the low two bits of its validity word (cplListNode's word
+// 3; the word first lowered by 3 units in the last place, so the validity it states is never
+// more than the build's): a build past the cap raises the level; one whose shapes within
+// twice its skin fit the cap lowers it (the skin a level down would have fit). Any skin's
+// list holds every shape the node is inside, in shape order, so the walks find the same
+// shapes in the same order: the same results bit for bit.
+static const uint CPL_LIST_SHRINK_PAD = 131072u;
+// (3 with the switch on, else 0: the mask of the level's bits.)
+uint cplListLevels() { return select((gP.beamOrderPad0 & CPL_LIST_SHRINK_PAD) != 0u, 3u, 0u); }
+// The validity word h with the next level (from the build's level lv, its count n, and nw
+// within twice its skin).
+uint cplListLevelWord(uint h, uint lv, uint n, uint nw)
+{
+    uint up = select(n > CPL_LIST_CAP, min(lv + 1u, 3u), lv - select(nw <= CPL_LIST_CAP, min(lv, 1u), 0u));
+    return ((h - 3u) & 0xFFFFFFFCu) | up;
+}
+
 // Node x's (node gi's) shapes counted, the range of those it is inside: mode 0 every
 // shape (cplCountBy; the sphere first when culled), 1 the node's list holds (its listed
 // shapes, in order, the sphere first), 2 the node (re)building its list (every shape, the
@@ -180,11 +201,16 @@ uint cplCountOne(uint v, uint k, float3 x, uint acc, uint range, inout uint2 rec
 uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, uint2 gr, uint mode, bool cull, float E,
                     float vs, uint left)
 {
-    float m = mode == 2u ? cplListMargin(length(gNodes[gi * 3u + 1u].xyz), vs, left) : 0.0;
+    // (The skin and level in every mode: only builds use them. The conditionals as select: no
+    // branch for the compilers to copy.)
+    uint levels = cplListLevels();
+    uint lv = gNext[nl + 3u] & levels;
+    float m = cplListMargin(length(gNodes[gi * 3u + 1u].xyz), vs, left) / float(1u << lv);
     uint range = CPL_NONE;
     uint n = 0u;
+    uint nw = 0u;
     uint word = 0xFFFFFFFFu;
-    bool every = mode == 0u && !cull;
+    bool every = select(mode == 0u, !cull, false);
     // The record's cursor and end (equal: none, the records off).
     uint rb = cplRecAt(gi);
     uint2 rec = select(rb != 0u, uint2(rb + 1u, rb + CPL_REC_WORDS), uint2(0u, 0u));
@@ -201,10 +227,12 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
         float3 d = x - asfloat(w.xyz);
         float dd = dot(d, d);
         bool inside = dd < asfloat(w.w);
-        if (every || inside) range = cplCountOne(v, k, x, acc, range, rec);
+        if (select(every, true, inside)) range = cplCountOne(v, k, x, acc, range, rec);
         float l = sqrt(asfloat(w.w)) + m;
+        float l2 = l + m;
+        nw += select(dd >= l2 * l2, 0u, 1u);
         // NaN lists the shape.
-        if (mode == 2u && !(dd >= l * l))
+        if (select(mode == 2u, !(dd >= l * l), false))
         {
             if (n < CPL_LIST_CAP)
             {
@@ -224,7 +252,8 @@ uint cplCountShapes(uint v, float3 x, uint gi, uint nl, uint shapes, uint acc, u
         gNext[nl] = asuint(x.x);
         gNext[nl + 1u] = asuint(x.y);
         gNext[nl + 2u] = asuint(x.z);
-        gNext[nl + 3u] = asuint(select(n > CPL_LIST_CAP, -1.0, m - E));
+        uint h = asuint(select(n > CPL_LIST_CAP, -1.0, m - E));
+        gNext[nl + 3u] = select(levels != 0u, cplListLevelWord(h, lv, n, nw), h);
     }
     uint nIn = (rec.x - rb - 1u) / 4u;
     if (rb != 0u) gNext[rb] = select(nIn <= CPL_REC_CAP, nIn + 1u, 0u);
@@ -237,6 +266,7 @@ uint cplListMode(uint gi, float3 x, float E, bool first)
     float4 h = asfloat(uint4(gNext[nl], gNext[nl + 1u], gNext[nl + 2u], gNext[nl + 3u]));
     return !first && length(x - h.xyz) + E < h.w ? 1u : 2u;
 }
+
 
 // cplCountBy with the list (step s; the cull on).
 void cplCountListedGr(uint v, uint lane, uint lanes, uint s, uint2 gr);

@@ -59,6 +59,7 @@
         <label title="Compile every GPU kernel the scene can reach before its first step (on, the default; the loading card shows progress). Off: the faster paths' kernels compile while it runs and the World's own kernels in the step that first needs them, which stalls those steps (first-load-peaks.md). The same physics either way. Reloads the page (URL: warmup=0)."><input type="checkbox" id="warmup" checked /> compile every kernel before starting</label>
         <label title="Off: no picture is drawn at all (the canvas keeps its last one) while the World keeps stepping; each frame still reads back the cars' nodes and beams (the crash detector, the auto-drive and the camera follow them), so the physics and its inputs are the same. A measurement: the World's GPU time with nothing else on the GPU (URL: draw=0). Applies as it runs."><input type="checkbox" id="drawOn" checked /> draw the picture</label>
         <label class="muted" for="drawTimerSel" title="GPU timestamps on the drawing's passes (the cars' skin, the shadow map, the picture), when the device has timestamp queries. Every picture: the World's step GPU times are measured with every picture timed (the peak gate's measurement, docs/profiling-webgpu.md). Only while no reading is out: about every other picture. Never: none (the page before 2026-12-02). The picture and the physics are the same either way. URL: drawTimer=all|one|off. Applies as it runs.">Time the drawing</label><select id="drawTimerSel"><option value="all">every picture</option><option value="one">only while no reading is out</option><option value="off">never</option></select>
+        <label title="The car's rigid-contact candidate list: a node with more bricks within its skin than the list holds takes a smaller skin (halved per build past the cap, back up when the larger one would fit) instead of testing every brick each step. The same bricks tested, so the same results bit for bit. Applies as it runs."><input type="checkbox" id="listLevels" checked /> contact list skin levels</label>
       </div>
     </div>
     <div id="stats"></div>
@@ -209,6 +210,11 @@
     };
     schedSel.onchange = applySched;
     applySched();
+    // The coupling list's skin levels (lossless; the checkbox starts at the engine's default).
+    const levelsEl = document.getElementById('listLevels');
+    if (qs.get('listLevels') === '0') levelsEl.checked = false;
+    levelsEl.onchange = () => world.setExplicitKnob('couplingListLevels', levelsEl.checked);
+    levelsEl.onchange();
     // The profiler panel (a toggle beside the controls): frame breakdown, GPU per step, kernel replay.
     const prof = attachProfiler(() => world, { parent: document.getElementById('controls'), pageConfig: () => ({ drawTimer: drawTimerEl.value, draw: drawEl.checked }) });
     loading.stage('Building the renderers');
