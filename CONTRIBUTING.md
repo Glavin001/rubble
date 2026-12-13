@@ -425,9 +425,14 @@ don't predict real ones. The legacy workspace's jobs are in
 [legacy.yml](.github/workflows/legacy.yml), manual only.
 
 Vercel builds the same site from [vercel.json](vercel.json): production from `main`
-([rubble-tau.vercel.app](https://rubble-tau.vercel.app)) and a preview for every pull
-request. A build takes 31–33 minutes after a change to the engine's crates (the cache keeps
+([rubble-tau.vercel.app](https://rubble-tau.vercel.app)) and a preview for every other
+branch. Vercel's automatic deployments are off (`git.deploymentEnabled`): each push made
+one, and a deployment whose build was skipped still counted towards the free plan's 100 a
+day. [vercel-deploy.yml](.github/workflows/vercel-deploy.yml) requests a deployment
+instead, only for a push that changes what the site is built from; it needs the repository
+secret `VERCEL_TOKEN` (a Vercel access token for the project's team). A build takes 31–33 minutes after a change to the engine's crates (the cache keeps
 third-party crates; [engine/docs/measurements/build-time.md](engine/docs/measurements/build-time.md)). Pushes that change nothing the site uses
-(docs, the stress solver, the legacy crates) skip the build (`ignoreCommand`). The project
+(docs, the stress solver's findings, the legacy crates) request none; `ignoreCommand` skips a commit a newer deployment
+replaces. The project
 needs **Git LFS enabled** (Project Settings → Git) so the fracture assets are real files;
 that setting can't live in `vercel.json`.
