@@ -30,7 +30,7 @@ fn box_car_paint_stays_with_its_nodes_in_a_56_kmh_wall() {
     let (g, info) = bind::load_visual(&data.join("box_visual")).unwrap();
     let c = fe_import::convert_with(&cj, Some((&g, &info))).unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("fe_bind_wall");
-    let dir = root.join("car");
+    let dir = root.join("alternate-kit-output");
     let _ = std::fs::remove_dir_all(&root);
     for (p, b) in &c.files {
         let f = dir.join(p);
@@ -41,8 +41,17 @@ fn box_car_paint_stays_with_its_nodes_in_a_56_kmh_wall() {
         std::fs::write(dir.join("bind_report.json"), serde_json::to_vec_pretty(b).unwrap()).unwrap();
     }
     let visual = data.join("box_visual");
-    let args: Vec<String> = [dir.to_str().unwrap(), "--crash", "--visual", visual.to_str().unwrap()].iter().map(|s| s.to_string()).collect();
+    let film = root.join("stills");
+    let args: Vec<String> = [dir.to_str().unwrap(), "--crash", "--visual", visual.to_str().unwrap(), "--film", film.to_str().unwrap()].iter().map(|s| s.to_string()).collect();
     let out = fe_bind_check::check(&args).unwrap();
+    let scene = read_scene(&film);
+    assert_eq!(scene["scenario"], "S11");
+    assert_eq!(scene["provenance"]["run"], 0);
+    assert_eq!(scene["contact"], "edge");
+    assert_eq!(scene["frames"], 3);
+    assert_eq!(scene["times_ms"][1], 60.);
+    assert!(scene["beams"].is_null());
+    assert!(!film.join("nodes.bin").exists());
     let rest = &out["rest"];
     assert!(rest["rest_max_m"].as_f64().unwrap() < 1e-5, "rest {rest}");
     let depths: Vec<&serde_json::Value> = out["stretch"].as_array().unwrap().iter().filter(|x| x["label"].as_str().unwrap().starts_with("depth")).collect();
@@ -62,4 +71,62 @@ fn box_car_paint_stays_with_its_nodes_in_a_56_kmh_wall() {
     let m = &out["s11"]["metrics"];
     println!("S11: crush peak {} m, energy created {} J", m["car.crush_peak"], m["all.energy_gain_j"]);
     assert!(bad.is_empty(), "{bad:?}");
+    check_synchronized_film(&root, &dir, &scene["design"]);
+}
+
+fn read_scene(dir: &std::path::Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(dir.join("scene.json")).unwrap()).unwrap()
+}
+
+/// Reuse the box-car fixture above. Check a different scenario in the same process,
+/// including that a second run has its own times, obstacle, contact mode and units.
+fn check_synchronized_film(root: &std::path::Path, dir: &std::path::Path, design: &serde_json::Value) {
+    let film = root.join("dense");
+    let skin = root.join("skin");
+    let args: Vec<_> = [
+        dir.to_str().unwrap(), "--scenario", "s01", "--continuous", "--run", "3",
+        "--every-ms", "4", "--start-ms", "-4", "--end-ms", "8",
+        "--film", film.to_str().unwrap(), "--skin-film", skin.to_str().unwrap(),
+    ].iter().map(|s| s.to_string()).collect();
+    let report = fe_bind_check::check(&args).unwrap();
+    assert!(report.get("s11").is_none());
+    let crash = &report["s01"];
+    assert!(crash["metrics"]["all.contact_removed_j"].is_number());
+    assert!(crash["series"]["t_ms"].as_array().unwrap().len() > 4);
+    let scene = read_scene(&film);
+    assert_eq!(scene["scenario"], "S01");
+    assert_eq!(scene["provenance"]["run"], 3);
+    assert_eq!(scene["speed_kmh"], 64.);
+    assert_eq!(scene["design"], *design);
+    assert_ne!(scene["design"], dir.file_name().unwrap().to_str().unwrap());
+    assert_eq!(scene["provenance"], crash["provenance"]);
+    assert_eq!(scene["contact"], "continuous");
+    assert_eq!(scene["continuous"], true);
+    assert_eq!(scene["obstacles"][0]["box"]["half"][1], 1.0);
+    assert_eq!(scene["dt"], 0.004);
+    assert_eq!(scene["frames"], 4);
+    assert_eq!(scene["times_ms"], serde_json::json!([-4., 0., 4., 8.]));
+    assert_eq!(scene["times_ms"], read_scene(&skin)["times_ms"]);
+    let n = scene["node_count"].as_u64().unwrap() as usize;
+    let b = scene["beams"].as_array().unwrap().len();
+    assert!(n > 0 && b > 0);
+    assert_eq!(scene["beam_is_length"].as_array().unwrap().len(), b);
+    assert_eq!(scene["beam_broken_ms"].as_array().unwrap().len(), b);
+    assert_eq!(std::fs::read(film.join("beam_flags.bin")).unwrap().len(), 4 * b);
+    let members: serde_json::Value = serde_json::from_slice(&std::fs::read(film.join("members.json")).unwrap()).unwrap();
+    assert_eq!(members["nodes"].as_array().unwrap().len(), n);
+    assert_eq!(members["beams"].as_array().unwrap().len(), b);
+    let rest = std::fs::read(film.join("beam_rest.bin")).unwrap();
+    assert_eq!(rest.len(), 4 * b * 4);
+    for i in 0..b {
+        assert_eq!(members["beams"][i]["ends"], scene["beams"][i]);
+        assert!(members["beams"][i]["rest_m"].is_number());
+    }
+    let nodes = std::fs::read(film.join("nodes.bin")).unwrap();
+    assert_eq!(nodes.len(), 4 * n * 12);
+    for (k, frame) in nodes.chunks_exact(n * 12).enumerate() {
+        let name = format!("frame_{k:04}.bin");
+        assert_eq!(frame, std::fs::read(skin.join(&name)).unwrap());
+        assert_eq!(std::fs::read(film.join(name)).unwrap().len(), 12 * report["rest"]["vertices"].as_u64().unwrap() as usize);
+    }
 }

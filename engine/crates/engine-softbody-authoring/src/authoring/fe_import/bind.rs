@@ -261,7 +261,9 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             let (v, s) = super::glass::bind_pane(r, &rest, &vp, &vn)?;
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
-        let (verts, method, scale, note, used) = match on_ring {
+        let on_carrier = super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)
+            .map(|(v, s)| (v, Method::Volume, s, "cover field".into(), pool.len()));
+        let (verts, method, scale, note, used) = match on_ring.or(on_carrier) {
             Some(f) => f,
             None => {
                 let as_paint = MeshInfo { look: "paint".into(), material: String::new(), glass: None, rigid: false, ..mi.clone() };
@@ -270,6 +272,12 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };
+        // The end of the reinforcement overhangs the last support in all
+        // three axes. Extrapolating its affine position weights amplifies
+        // a fold. Keep the offset in the moving local frame on the beam.
+        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
+            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
+        } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }

@@ -13,6 +13,8 @@ pub struct DrawOpts {
     pub bind_nearest: Option<f64>,
     /// `Hints::screen_sheet`.
     pub screen_sheet: bool,
+    /// Draw the projecting tips of a kit bumper beam with convex position weights.
+    pub convex_reinforcement: bool,
     /// `Hints::reach_surface` (or `FE_BIND_REACH_SURFACE=1`).
     pub reach_surface: bool,
 }
@@ -22,6 +24,7 @@ impl DrawOpts {
         DrawOpts {
             bind_nearest: h.bind_nearest,
             screen_sheet: h.screen_sheet,
+            convex_reinforcement: false,
             reach_surface: h.reach_surface || std::env::var("FE_BIND_REACH_SURFACE").as_deref() == Ok("1"),
         }
     }
@@ -101,4 +104,41 @@ pub(super) fn surface_reach() -> (f64, f64) {
         .ok()
         .and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
         .unwrap_or((SURFACE_REACH_M, SURFACE_REACH_BAND))
+}
+
+/// The grille and its louvres are trim carried by the bumper cover. Their
+/// visual-only meshes have no group of their own in the structural summary.
+pub(super) fn grille_carrier(name: &str) -> Option<&str> {
+    let cover = name.strip_suffix("_grille").or_else(|| name.strip_suffix("_grille_louvres"))?;
+    cover.starts_with("bumper_cover_").then_some(cover)
+}
+
+/// A cover bound by a volume fit and its insert must use the same field. The
+/// regular sheet fit may succeed on the smaller insert and fail on the cover,
+/// opening a seam between meshes on the same part. Reuse the cover's radii
+/// only if the insert has a well-posed fit within the cover's amplification.
+pub(super) fn insert_field(
+    name: &str,
+    part: &str,
+    reports: &[super::bind::MeshReport],
+    ids: &[u32],
+    rest: &[Vec3],
+    vp: &[Vec3],
+    vn: &[Vec3],
+) -> Option<(Vec<crate::flexskin::Vert>, f64)> {
+    use crate::flexskin::{self, Pool};
+    let cover = grille_carrier(name)?;
+    let fit = reports.iter().find(|m| m.mesh == cover && m.part == part && m.method == super::bind::Method::Volume)?;
+    let pos: Vec<_> = ids.iter().map(|&i| rest[i as usize].as_dvec3()).collect();
+    let field = Pool::new(ids.to_vec(), pos.clone(), fit.scale);
+    let frame = Pool::new(ids.to_vec(), pos, fit.scale * flexskin::FRAME_SCALE);
+    let mut verts = Vec::with_capacity(vp.len());
+    for (p, n) in vp.iter().zip(vn) {
+        let v = flexskin::bind_vertex(&field, &frame, p.as_dvec3(), n.as_dvec3())?;
+        if flexskin::amplification(&v) > fit.amp_max {
+            return None;
+        }
+        verts.push(v);
+    }
+    Some((verts, fit.scale))
 }

@@ -38,6 +38,14 @@
     #perf { left: 50%; transform: translateX(-50%); bottom: 10px; padding: 6px 12px; font: 12px ui-monospace, Menlo, monospace; white-space: nowrap; pointer-events: none; display: flex; gap: 14px; align-items: center; }
     #perf b { font-weight: 700; } #perf .bad { color: #ff8e8e; } #perf canvas { width: 180px; height: 28px; }
     #slowTag { left: 50%; transform: translateX(-50%); top: 18px; display: none; font-weight: 800; letter-spacing: 0.12em; color: #ffd166; font-size: 15px; }
+    #playBar { bottom: 54px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; text-align: center; }
+    #playBar .row { justify-content: center; margin: 0 0 7px; }
+    #playBar button { font-weight: 650; padding: 6px 11px; }
+    #playBar button:hover { border-color: #81cabb; }
+    #playBar button[aria-pressed=true] { color: #97ead8; border-color: #65baa8; }
+    #playBar #playGo { background: #8fe4cc; color: #12232c; min-width: 90px; }
+    #playHint { color: #c3cbd9; font-size: 12px; }
+    body:not(.crash) #playSpeeds, body:not(.drive):not(.crash) #playBar, body.clean #playBar { display: none; }
     #busy { left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; font-size: 15px; font-weight: 650; padding: 16px 22px; z-index: 5; }
     #caption { left: 22px; bottom: 22px; padding: 10px 16px; display: none; max-width: 40rem; }
     #caption b { font-size: 19px; font-weight: 750; display: block; }
@@ -89,6 +97,16 @@
   <canvas id="c" tabindex="0"></canvas>
   <button id="togHud" class="tog" aria-controls="hud" title="Show or hide the controls (H)">☰ Controls</button>
   <button id="togRight" class="tog" aria-controls="right" title="Show or hide the readouts (J)">Readouts</button>
+  <div id="playBar" class="panel" hidden>
+    <div class="row">
+      <button id="playGo">Launch</button>
+      <span id="playSpeeds"><button data-kmh="72">72</button> <button data-kmh="108">108</button> <button data-kmh="144">144</button> km/h</span>
+      <button id="playTime" title="Change time scale (T)">1×</button>
+      <button id="playReset">Restart</button>
+      <button id="playMode">Drive</button>
+    </div>
+    <div id="playHint"></div>
+  </div>
   <div id="hud" class="panel">
     <h1>Rubble · Vehicle Lab</h1>
     <div class="sub" id="subtitle">one soft-body car, and things to do to it</div>
@@ -285,7 +303,8 @@
     window.togglePanel = (cls) => setPanel(cls, !document.body.classList.contains(cls));
     document.getElementById('togHud').onclick = () => togglePanel('hideHud');
     document.getElementById('togRight').onclick = () => togglePanel('hideRight');
-    for (const c of ['hideHud', 'hideRight']) setPanel(c, narrow.matches ? true : panelPref(c) === '1', false);
+    const playView = new URLSearchParams(location.search).get('play') === '1';
+    for (const c of ['hideHud', 'hideRight']) setPanel(c, playView || narrow.matches || panelPref(c) === '1', false);
     narrow.addEventListener('change', () => { if (narrow.matches) for (const c of ['hideHud', 'hideRight']) setPanel(c, true, false); });
     // A failure must be seen even when the panels start hidden: the panel holding the
     // message opens when one is written, and an error before the page's own handling
@@ -338,6 +357,7 @@
 
     const qs = new URLSearchParams(location.search);
     const RECORD = qs.has('record');
+    const PLAY = !RECORD && qs.get('play') === '1';
     const $ = (id) => document.getElementById(id);
     const statusEl = $('status'), errEl = $('err'), busyEl = $('busy');
     const fail = (e) => { errEl.textContent = errorText(e); window.__failed = String(e?.message ?? e); console.error(e); };
@@ -435,6 +455,7 @@
       for (const c of controls) { const v = get(c.id); if (c.id === 'car' && v === 'custom') continue; // (a design made on this page: not a link)
       if (c.id === 'edge' ? edgeChosen : v !== defaults[c.id] || c.id === 'car' || c.id === 'surface') q.set(c.id, typeof v === 'boolean' ? (v ? '1' : '0') : v ?? ''); }
       if (RECORD) q.set('record', '1');
+      if (PLAY) q.set('play', '1');
       history.replaceState(null, '', `${location.pathname}?${q}`);
     }
     const outs = { speed: (v) => `${v} m/s`, pspeed: (v) => `${v.toFixed(2)} m/s`, steepness: (v) => `${v}°`, roughness: (v) => v.toFixed(2), launch: (v) => `${(3.6 * v).toFixed(0)} km/h`,
@@ -602,6 +623,7 @@
         // (A design of the Design panel is painted its own colour, the first paint.)
         const make = async (paint) => {
           if (m.paint && paint === PAINTS[0]) paint = m.paint;
+          else if (PLAY && kind === 'kit_midsize' && paint === PAINTS[0]) paint = [0.025, 0.19, 0.43];
           await modModels(mod);
           try { return await modVisualApart(mod, { native: true, raycast: true, paint }); }
           catch (e) { console.warn('the visual\'s worker failed; building it on the page', e); await modModels(mod); return modVisual(mod, { native: true, raycast: true, paint }); }
@@ -890,7 +912,9 @@
       const t0 = performance.now();
       const k = get('crashKind');
       const spec = { scene: scene(), mountain: mountainSpec(),
-        crash: mode === 'crash' ? { kind: k, kmh: get('kmh'), overlap: get('overlap'), offset: get('offset'), angle: get('angle') } : null,
+        crash: mode === 'crash' ? { kind: k, kmh: get('kmh'), overlap: get('overlap'), offset: get('offset'), angle: get('angle'),
+          // The kit offset film starts a tenth of a second before nominal impact.
+          ...(PLAY && k === 'offset' && get('car') === 'kit_midsize' ? { gap: get('kmh') / 36 } : {}) } : null,
         start: mode === 'drive' && get('startKmh') > 0 && !script ? { kmh: get('startKmh') } : null,
         ...(mode === 'derby' ? { derby: derbySpec() } : {}) };
       try {
@@ -900,7 +924,8 @@
       } catch (e) { warn(errorText(e)); return; }
       watch();
       W.skinGen = (W.skinGen ?? 0) + 1;
-      simSteps = 0; pageAt = 0; lastDrive = ''; paused = false; $('pause').classList.remove('on'); cam.init = false; window.__done = false;
+      simSteps = 0; pageAt = 0; lastDrive = ''; paused = PLAY && first && mode === 'crash'; $('pause').classList.toggle('on', paused); cam.init = false; window.__done = false;
+      if (PLAY) updatePlayBar();
       pose = { c: scene() === 'mountain' ? [0, 1, 3] : [0, 0.6, 0], v: [0, 0, 0], h: [0, 0, 1], speed: 0 };
       if (RECORD) orbit.auto = 0.35;
       $('ppause').textContent = 'Pause';
@@ -994,7 +1019,7 @@
     let paused = false, stepOnce = false;
     const slow = () => Number(get('slow'));
     const setSlow = (s) => { put('slow', s); syncUrl(); };
-    $('pause').onclick = () => { paused = !paused; $('pause').classList.toggle('on', paused); };
+    $('pause').onclick = () => { paused = !paused; $('pause').classList.toggle('on', paused); if (PLAY) updatePlayBar(); };
     $('step').onclick = () => { paused = true; $('pause').classList.add('on'); stepOnce = true; };
     // (The recorder's Chrome A/B, vehicle-lab-record.mjs --ab: the World held while it runs;
     // `at`: held by the loop itself before the first step at or past World time `at`, so
@@ -1002,6 +1027,30 @@
     let holdAt = null;
     window.__hold = (on, at = null) => { holdAt = at; paused = on; $('pause').classList.toggle('on', on); };
     window.__held = () => paused;
+
+    // ?play=1 keeps the full lab available but lets the driver launch the first hit.
+    // Forward inputs to the normal lab controls so the URL and solver stay in sync.
+    function updatePlayBar() {
+      $('playBar').hidden = false;
+      const crash = mode === 'crash';
+      $('playGo').textContent = paused ? (crash && !simSteps ? 'Launch' : 'Resume') : 'Pause';
+      $('playMode').textContent = crash ? 'Drive' : 'Crash test';
+      $('playTime').textContent = slow() === 1 ? '1×' : slow() === 0.25 ? '¼×' : '1/16×';
+      for (const b of $('playSpeeds').children) b.setAttribute('aria-pressed', String(Number(b.dataset.kmh) === get('kmh')));
+      const kind = get('crashKind') === 'offset' ? outs.overlap(get('overlap')) + ' overlap' : $('crashKind').selectedOptions[0].text;
+      $('playHint').textContent = crash ? kind + ' · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
+    }
+    if (PLAY) {
+      $('playGo').onclick = () => $('pause').click();
+      $('playReset').onclick = () => $('restart').click();
+      $('playMode').onclick = () => $('modes').querySelector(mode === 'crash' ? '[data-mode=drive]' : '[data-mode=crash]').click();
+      $('playTime').onclick = () => setSlow(slow() === 1 ? 0.25 : slow() === 0.25 ? 0.0625 : 1);
+      for (const b of $('playSpeeds').children) b.onclick = () => {
+        clearTimeout(restartTimer);
+        put('kmh', b.dataset.kmh); showOuts(); syncUrl(); restart();
+      };
+      $('playBar').addEventListener('click', () => { updatePlayBar(); canvas.focus(); });
+    }
 
     // ---------------------------------------------------------------- input
     const keys = new Set();
@@ -1112,7 +1161,7 @@
       };
     }
     const cam = { eye: [6, 3, -7], at: [0, 0.6, 0], init: false, target: [0, 0.6, 0] };
-    const orbit = { yaw: 0.9, pitch: 0.3, dist: 8.5, auto: RECORD ? 0.35 : 0 };
+    const orbit = { yaw: PLAY ? 1.95 : 0.9, pitch: PLAY ? 0.61 : 0.3, dist: PLAY ? 7 : 8.5, auto: RECORD ? 0.35 : 0 };
     let chaseHead = [0, 0, 1];
     let drag = null;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1253,7 +1302,7 @@
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
       env.frame({ viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
-        road: [0, 0, 0], fogDist: M ? 70 : 220 });
+        road: PLAY && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
       const enc = device.createCommandEncoder();
       // The drawing's GPU time (when GPU timing is on: the device has timestamp queries):
       // an empty pass marks its start, the picture's pass its own start and end. So the
@@ -1442,6 +1491,11 @@
     function perfBar(rt) {
       const el = $('perf');
       if (RECORD) { el.style.display = 'none'; return; }
+      if (PLAY && (mode === 'crash' || mode === 'drive')) {
+        const pace = paused ? 'Paused' : simRate ? Math.min(100, Math.round(100 * simRate / W.RATE)) + '% real time' : 'Starting…';
+        el.textContent = `WebGPU · ${lastStats.car.kmh.toFixed(1)} km/h · ${W.lab.time().toFixed(2)} s · ${pace}`;
+        return;
+      }
       const n = Math.max(1, takenHist.length), worst = stepHist.length ? Math.max(...stepHist) : 0;
       const c0 = takenHist.filter((k) => k === 0).length, c1 = takenHist.filter((k) => k === 1).length, c2 = n - c0 - c1;
       const refused = refusedHist.reduce((a, b) => a + b, 0), owedAll = takenHist.reduce((a, b) => a + b, 0) + refused;
@@ -1552,6 +1606,7 @@
       perfBar(rt);
       $('drawLevel').textContent = drawLevelText();
       const tag = $('slowTag');
+      if (PLAY) updatePlayBar();
       tag.style.display = paused || slow() < 1 ? 'block' : 'none';
       tag.textContent = paused ? 'PAUSED' : `SLOW MOTION ×${slow() === 0.25 ? '¼' : '1⁄16'}`;
     }

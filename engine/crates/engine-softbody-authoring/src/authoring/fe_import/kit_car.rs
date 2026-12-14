@@ -3,8 +3,9 @@
 //! the skin fit, the kit's own drawing bound to the nodes, and the conversion (fit, lint, rule
 //! gate). The steps the local build scripts ran (`gen_summary`, `kit_hints.py`, `fe_convert
 //! --coarse-only`, `gen_visual.py` with `GEN_VISUAL_BIW=1`, `fe_convert --visual`), in one
-//! call, so the web build and CI make the car with nothing but the committed code. Nothing
-//! here reads the environment: what the car is built with is written below.
+//! call, so the web build and CI make the car with nothing but the committed code.
+//! Stock coachwork binds grille and louvres to the cover (other fits can opt in via `KIT_IMPACT_BIND=1`)
+//! without changing the structural summary, node layout, or beam properties.
 
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
@@ -52,6 +53,22 @@ pub fn visual_meshes(
     host: &std::collections::HashMap<String, String>,
     looks: &serde_json::Value,
 ) -> Vec<MeshInfo> {
+    visual_meshes_with_inserts(
+        names,
+        groups,
+        host,
+        looks,
+        std::env::var("KIT_IMPACT_BIND").as_deref() == Ok("1"),
+    )
+}
+
+fn visual_meshes_with_inserts(
+    names: &[String],
+    groups: &[String],
+    host: &std::collections::HashMap<String, String>,
+    looks: &serde_json::Value,
+    inserts: bool,
+) -> Vec<MeshInfo> {
     let corner = |n: &str| -> Option<String> {
         let b = n.as_bytes();
         (b.len() > 3
@@ -66,7 +83,32 @@ pub fn visual_meshes(
     for name in names {
         let c = corner(name);
         let mut part: Option<String> = host.get(name).cloned();
-        if c.is_some() && starts(name, &["rim_", "tyre_", "brake_disc_", "hub_cap_"]) {
+        // Decorative pieces have no steel of their own. Their fit should use the
+        // component that carries them, even where a different part is nearer.
+        // In particular the grille sits in the bumper cover's opening, while
+        // the beam behind that cover can move independently when it buckles.
+        let lamp = name
+            .strip_suffix("_bezel")
+            .or_else(|| name.strip_suffix("_projector"))
+            .or_else(|| name.strip_suffix("_lens"))
+            .filter(|p| p.starts_with("headlamp_") || p.starts_with("tail_lamp_"));
+        let insert = super::bind_draw::grille_carrier(name).filter(|_| inserts);
+        let garnish = name
+            .strip_suffix("_garnish")
+            .filter(|p| *p == "trunk_outer_c");
+        let carrier = lamp
+            .or(insert)
+            .or(garnish)
+            .filter(|p| names.iter().any(|n| n == *p));
+        if let Some(p) = carrier.and_then(|p| host.get(p)) {
+            part = Some(p.clone());
+        }
+        // The kit calls the tyre itself wheel_FL etc. It shares the
+        // raycast hub with the rim. Wheel well liners belong to the shell.
+        if c.is_some()
+            && (starts(name, &["rim_", "tyre_", "brake_disc_", "hub_cap_"])
+                || (name.len() == 8 && name.starts_with("wheel_")))
+        {
             part = Some(format!("wheel_{}", c.clone().unwrap()));
         } else if c.is_some()
             && starts(name, &["arm_", "strut_", "toe_link_", "halfshaft_", "hub_"])
@@ -134,7 +176,7 @@ pub fn visual_meshes(
                 "grille",
             ],
         );
-        if let Some(l) = looks.get(name).and_then(|v| v.as_str()) {
+        if let Some(l) = looks.get(carrier.unwrap_or(name)).and_then(|v| v.as_str()) {
             glass = l == "glass";
             paint = l == "paint" && in_group;
             // the kit's own steel (pillars, rails, bows) bends with its nodes as the
@@ -154,11 +196,47 @@ pub fn visual_meshes(
     out
 }
 
+fn pack_primitive(p: &mut crate::glb::Prim) {
+    let mut used = vec![false; p.pos.len()];
+    for &i in &p.idx {
+        used[i as usize] = true;
+    }
+    if used.iter().all(|&x| x) {
+        return;
+    }
+    let mut map = vec![0; used.len()];
+    let mut next = 0;
+    for (i, &live) in used.iter().enumerate() {
+        if live {
+            map[i] = next as u32;
+            p.pos[next] = p.pos[i];
+            p.nrm[next] = p.nrm[i];
+            p.uv[next] = p.uv[i];
+            if !p.col.is_empty() {
+                p.col[next] = p.col[i];
+            }
+            next += 1;
+        }
+    }
+    for i in &mut p.idx {
+        *i = map[*i as usize];
+    }
+    p.pos.truncate(next);
+    p.nrm.truncate(next);
+    p.uv.truncate(next);
+    p.col.truncate(next);
+}
+
 /// Build the design `name` (a kit whole, e.g. `kit_midsize`) with `params` (JSON, `{}` for
 /// its own) into a car. `work` holds the summary while it is built.
 pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
     let sdir = work.join("summary");
-    super::super::gen2::fe_summary::write(name, params, &sdir)?;
+    let openings = if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
+        super::super::gen2::fe_summary::write_assembly(w, params, &sdir)?.1
+    } else {
+        super::super::gen2::fe_summary::write(name, params, &sdir)?;
+        None
+    };
     let s = Summary::load(&sdir)?;
     let o = reduce::Options {
         name: Some(name.to_string()),
@@ -179,7 +257,7 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
         .collect();
     let vis = sdir.join("visual");
     let glb_name = format!("{name}.glb");
-    let glb = crate::glb::read(
+    let mut glb = crate::glb::read(
         &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
     )?;
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
@@ -187,8 +265,38 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(serde_json::Value::Null);
     let names: Vec<String> = glb.meshes.iter().map(|m| m.name.clone()).collect();
-    let info = visual_meshes(&names, &groups, &host, &looks);
-    let c = super::convert_drawn(&coarse, Some((&glb, &info[..])), &super::bind::DrawOpts::of(&o.hints))?;
+    if openings.is_some() {
+        // Every material in the drawing shares its panel's position accessor.
+        // The importer expands it for each primitive. Bind just its indexed
+        // vertices, keeping triangle order, all material splits and attributes.
+        for mesh in &mut glb.meshes {
+            for prim in &mut mesh.prims {
+                pack_primitive(prim);
+            }
+        }
+        for m in &mut glb.materials {
+            if m.name == "paint" {
+                m.clearcoat = 0.58;
+                m.clearcoat_roughness = 0.12;
+            } else if m.name == "lamp_lens" {
+                m.base = [0.17, 0.20, 0.23, 0.085];
+                m.roughness = 0.085;
+            }
+        }
+    }
+    let info = if openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0") {
+        visual_meshes_with_inserts(&names, &groups, &host, &looks, true)
+    } else {
+        visual_meshes(&names, &groups, &host, &looks)
+    };
+    let mut drawing = super::bind::DrawOpts::of(&o.hints);
+    drawing.convex_reinforcement = openings.is_some();
+    let c = super::convert_over_openings(
+        &coarse,
+        Some((&glb, &info[..])),
+        &drawing,
+        openings.as_ref(),
+    )?;
     if c.gate.hard > 0 {
         return Err(format!("{name}: {} hard lint failures", c.gate.hard));
     }
@@ -209,4 +317,112 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
         files: c.files,
         log,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visual_meshes;
+
+    #[test]
+    fn binding_only_indexed_vertices_preserves_all_corners() {
+        let mut p = crate::glb::Prim {
+            material: 3,
+            pos: (0..8).map(|i| [i as f32, 0., 0.]).collect(),
+            nrm: (0..8).map(|i| [0., i as f32, 1.]).collect(),
+            col: (0..8).map(|i| [0., 1., i as f32]).collect(),
+            uv: (0..8).map(|i| [1., i as f32]).collect(),
+            idx: vec![6, 4, 2, 4, 1, 2],
+        };
+        let corners = |p: &crate::glb::Prim| {
+            p.idx
+                .iter()
+                .map(|&i| {
+                    let j = i as usize;
+                    (p.pos[j], p.nrm[j], p.col[j], p.uv[j])
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = corners(&p);
+        super::pack_primitive(&mut p);
+        assert_eq!(p.pos.len(), 4);
+        assert_eq!(corners(&p), before);
+    }
+
+    #[test]
+    fn tyre_and_rim_ride_the_same_hub() {
+        for c in ["FL", "FR", "RL", "RR"] {
+            let names = ["wheel", "rim", "wheel_well"].map(|n| format!("{n}_{c}"));
+            let m = visual_meshes(
+                &names,
+                &["body".into()],
+                &Default::default(),
+                &serde_json::json!({}),
+            );
+            assert_eq!(m[0].part, format!("wheel_{c}"));
+            assert_eq!(m[1].part, m[0].part);
+            assert_eq!(m[2].part, "body");
+        }
+    }
+
+    #[test]
+    fn lens_and_garnish_share_their_hosts() {
+        let names = [
+            "tail_lamp_l",
+            "tail_lamp_l_lens",
+            "trunk_outer_c",
+            "trunk_outer_c_garnish",
+            "bumper_cover_front_c",
+            "bumper_cover_front_c_grille",
+        ]
+        .map(str::to_owned);
+        let groups = ["body", "trunk", "bumper_F"].map(str::to_owned);
+        let host = [
+            (names[0].clone(), groups[0].clone()),
+            (names[2].clone(), groups[1].clone()),
+            (names[4].clone(), groups[2].clone()),
+        ]
+        .into();
+        let looks = serde_json::json!({"tail_lamp_l":"paint","trunk_outer_c":"paint","bumper_cover_front_c":"paint"});
+        let info = super::visual_meshes_with_inserts(&names, &groups, &host, &looks, true);
+        for (pair, group) in info.chunks_exact(2).zip(groups) {
+            assert_eq!(pair[1].part, group);
+            assert_eq!(pair[1].look, "paint");
+        }
+    }
+
+    #[test]
+    fn trim_follows_its_carrier() {
+        let names = [
+            "bumper_cover_front_c",
+            "bumper_cover_front_c_grille",
+            "bumper_cover_front_c_grille_louvres",
+            "headlamp_l",
+            "headlamp_l_bezel",
+            "headlamp_l_projector",
+            "unrelated_grille",
+        ]
+        .map(str::to_owned);
+        let groups = ["body", "bumper_F"].map(str::to_owned);
+        let host = [
+            (names[0].clone(), groups[1].clone()),
+            (names[3].clone(), groups[1].clone()),
+        ]
+        .into();
+        let looks = serde_json::json!({
+            "bumper_cover_front_c":"paint","bumper_cover_front_c_grille":"trim",
+            "bumper_cover_front_c_grille_louvres":"trim","headlamp_l":"paint",
+            "headlamp_l_bezel":"trim","headlamp_l_projector":"trim",
+        });
+        let meshes = visual_meshes(&names, &groups, &host, &looks);
+        let inserts = std::env::var("KIT_IMPACT_BIND").as_deref() == Ok("1");
+        for i in [1, 2] {
+            assert_eq!(meshes[i].part, if inserts { "bumper_F" } else { "body" });
+            assert_eq!(meshes[i].look, if inserts { "paint" } else { "trim" });
+        }
+        for i in [4, 5] {
+            assert_eq!(meshes[i].part, "bumper_F");
+            assert_eq!(meshes[i].look, "paint");
+        }
+        assert_eq!(meshes[6].part, "body");
+    }
 }

@@ -91,9 +91,20 @@ pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshIn
 
 /// [`convert_with`] with the drawing's options from a car's hints ([`bind::DrawOpts`]).
 pub fn convert_drawn(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>, draw: &bind::DrawOpts) -> Result<Converted, String> {
+    convert_over_openings(text, visual, draw, None)
+}
+
+/// Optional fitted glazing supplies the physical frame landmarks even when
+/// the displayed panes have different edges and tessellation.
+fn convert_over_openings(
+    text: &str,
+    visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>,
+    draw: &bind::DrawOpts,
+    openings: Option<&crate::glb::Glb>,
+) -> Result<Converted, String> {
     let mut car = CoarseCar::from_json(text)?;
     // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
-    let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, g, info)).unwrap_or_default();
+    let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, openings.unwrap_or(g), info)).unwrap_or_default();
     let fitted = fit::fit(&car);
     let bound = match visual {
         Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings, draw)?),

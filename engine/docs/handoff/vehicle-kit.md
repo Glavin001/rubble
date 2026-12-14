@@ -7192,3 +7192,105 @@ without moving the car's other nodes; on the adopted design, local `out/kit/diag
 - Card: 111 of 121 against 113 (118 both counting the meshes' spread), no energy created. Not
   adopted: a node at the tip carries the crushing fender's load into the hood line and the roof
   takes it. The tip stays drawn by the surface reach.
+
+### Optional fitted visual details (2026-12-14)
+
+`KIT_DRAW_DETAIL=1` on `gen_summary kit_midsize` or `vehicle_gen_rig kit_midsize`
+draws additional closed meshes. The stock mid-size drawing now includes trim by default. `kit::detail::trim` locates
+the finger recesses for the handles, the front window corners for mirrors, the rear
+quarter opening for the fuel flap, and the fitted bumper and light surfaces for louvres
+and projector assemblies. The front seats, bench, dash and steering wheel use the
+windshield, floor, roof and door positions. The trim uses the existing host bindings.
+These are visual approximations. They add no mass, independent material failure,
+contact or mechanical constraints. In particular a seat follows the body and cannot
+detach independently. If promoting a piece to an assembly, reconcile its mass with the
+existing riding mass and provide the connections, material and contact geometry.
+
+- `cargo test --release -p engine-vehiclegen --test kit_detail` checks the fitted car,
+  a translated assembly, a pre-existing dashboard and the frame with no passenger trim.
+  Each added solid must have paired, oppositely wound edges before the exporter splits
+  vertices for shading.
+- Compared the option off and on with the grille binding experiment disabled. The
+  summary's `model.json`, `nodes.f32` and `tris.u32` and all 23 JBeam files excluding
+  their flexbody lists were byte-identical. Meshes 273 → 294, vertices 446,610 → 483,831,
+  triangles 669,842 → 702,714. The loader reported zero unbound or unweighted vertices,
+  zero weights outside the host and a maximum rest error of 0.0015 mm.
+- The side-pole and wall films showed local stretch in the front seat meshes.
+  Inspect their weights and compare the seat to the floor and door at impact before
+  inferring cabin intrusion from the upholstery. Grille motion also depends on the
+  insert's host binding. Check the louvres and insert together against the bumper cover.
+
+### Studying the fitted kit in motion (2026-12-14)
+
+Use the [impact workflow](../../tools/vehicle-kit/impact/README.md) to capture
+`kit_midsize`, with an offline overlay, a 3D cutaway, and a per-assembly audit.
+This is an authoring experiment on the 2 kHz CPU reference. Retain the separate
+Chrome WebGPU peak gate for real-time claims.
+
+- `KIT_IMPACT_BIND=1` makes the front grille and its louvres share the bumper cover's
+  binding field. The option defaults off. With the visual detail option on for both
+  variants, 20 paired crashes returned identical solver metrics. At +400 ms in the
+  nominal 72 km/h full-width wall impact, the 95th percentile distance of 2,755
+  grille vertices to their original nearest cover vertices fell from 304.20 to
+  16.19 mm (19.46 mm at rest). The deepest remaining drawn overlap was the front
+  steel beam at +52 ms, 74.86 mm, above the 70 mm guard. No solver node entered
+  the wall. Contact removed 29.140 J. Synchronized energy rise measured 0 J.
+- At 32 km/h in the S13 post impact the greatest drawn overlap was 22.37 mm.
+  Contact removed 0.619 J. The recorder's 4 ms energy samples missed an 80.37 J
+  rise at +85.5 ms on the synchronized per-step diagnostic. Inspect the incident
+  beams of b66l before changing any contact setting.
+- Each test bent hundreds of length beams. Neither detached a part or broke a beam.
+  The generated JBeam contains 2,280 within-group beams without finite break force,
+  525 finite-strength links between groups and 282 inter-group supports. Four more
+  hub length records appear in the solver. A support can have a separate travel
+  limit. Audit joint groups and the load paths they represent before adjusting
+  any strength. Visual separation and glass triggers alone cannot establish failure.
+
+
+### Mid-size exterior and cabin (2026-12-14)
+
+The stock `kit_midsize` now draws panels in `kit::coachwork`. Measurements for this
+frozen fit are in mm from the front axle, positive aft. The profile function uses
+slope-limited Hermite sections. Adjacent panels evaluate the same stations, arch
+radii, roof rails and glass edges. A new panel has a continuous outer skin, an
+offset inner skin and returned edges. Tests check index topology, nonzero triangle
+area, winding, and the front-to-rear shut line on both sides. These checks apply to
+the newly generated shells. Existing structural pressings have their original
+topology. The subframe, fuel tank and drivetrain drawings still ride the same lump
+groups. Their visual detail does not imply independently simulated parts.
+
+The new drawing is specific to the stock frozen fit. With parameter overrides
+the generator uses the supplied drawing instead. `KIT_COACHWORK=0 KIT_DRAW_DETAIL=1`
+replays the earlier trimmed drawing. `KIT_DRAW_DETAIL=0` draws the underlying fit.
+Stock coachwork attaches grille trim to the bumper cover by default. Use
+`KIT_IMPACT_BIND=0` for a comparison, or `KIT_IMPACT_BIND=1` to opt in on other
+fits. See `tools/vehicle-kit/impact/README.md` for the studio cameras.
+
+Preserve glass triggers when changing a drawing. The binder assigns trigger beams
+from sampled pane coordinates. Even a change in tessellation can move a trigger to
+another beam. In the rig path, `write_assembly` passes the original fitted pane
+samples separately to `convert_over_openings` so the new pane binds over the same
+frame. Compare JBeam content including deform groups, excluding only flexbody rows.
+Check the solver streams again after a drawing change. Keep lower window seals
+on the doors that carry them, and measure the exposed rocker against the sill.
+A single lower strip stretched across two doors followed the body during side crush.
+
+The GLB parser expands a shared position accessor for each material. Packing only
+the referenced vertices in each primitive before binding avoids weighting the other
+materials' copies of those vertices. The packing test checks every indexed corner
+including normals, UVs and colours.
+
+Check both attachment and spin on a wheel. A tyre carried by the body can rotate
+correctly around the wrong centre during crush. The stock drawing carries each tyre
+and rim on the same hub. Run `tools/vehicle-kit/impact/attachments.py` on both
+recordings to measure every vertex relative to its moving axle. This measures
+binding errors on the raycast wheels. It cannot validate tyre deformation.
+
+Use `tools/vehicle-kit/impact/sweep.py` to exercise the eight standard variations
+of each impact after changing a binding. The front reinforcement now uses local
+convex weights with its moving frame. Inspect the steel beam as well as the
+bumper cover against the wall. A visual vertex can cross the wall with all
+sampled physical nodes outside. Also check the step-level energy probe on the
+side strike, where the 4 ms samples can miss a rise. Check finite break forces
+separately for internal links and joints before interpreting visible gaps as
+fracture. Glass damage triggers can fire with all structural links intact.
