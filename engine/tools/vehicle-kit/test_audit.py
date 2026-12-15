@@ -80,6 +80,17 @@ class KitAudit(unittest.TestCase):
         self.rig["demo_cap"]["beams"][1][2]["breakGroup"] = "other"
         self.assertNotIn("opposite_sides", self.codes())
 
+    def test_contact_is_required_even_without_recognised_mounts(self):
+        part = self.rig["demo_cap"]
+        part["beams"] = [[]]
+        part["flexbodies"] = [[], ["clip", ["demo_cap"]]]
+        part["triangles"] = [[], ["l", "r", "C"]]  # shared faces provide no independent skin
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "missing")
+        part["pressureWheels"] = [[], ["FL", "", "", "l", "r"]]
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "wheel")
+        part["pressureWheels"][1][4] = "R"
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "missing")
+
     def test_support_is_not_a_tether(self):
         data = self.inspect()
         self.assertEqual(data["hosts"]["cap"]["supports"], 1)
@@ -132,6 +143,10 @@ class KitAudit(unittest.TestCase):
             write("demo.jbeam", self.rig)
             write("audit/model.json", self.model)
             write("audit/reduce_report.json", self.report)
+            run(expected=1)
+            self.rig["demo_cap"]["nodes"].append(node("tip", .5))
+            self.rig["demo_cap"]["triangles"] = [[], ["l", "r", "tip"]]
+            write("demo.jbeam", self.rig)
             result = run("--part", "plate", "--separate", "plate", "clip")
             self.assertEqual(json.loads(result)["source"]["host"], "shell")
             self.assertTrue((folder / "index.html").is_file())
