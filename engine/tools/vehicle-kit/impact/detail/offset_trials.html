@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>7371 · Paired impact trials</title>
+<style>
+*{box-sizing:border-box}body{background:#0c121b;color:#f1f5fa;margin:0 auto;max-width:1880px;padding:2.4vw;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,section{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:clamp(23px,2.5vw,45px);letter-spacing:-.04em;margin:.2em 0}a,strong{color:#8ce6d8}
+nav{margin:12px 0}button,select{font:inherit;font-weight:600;padding:.5em .8em;color:#dae8f9;background:#152231;border:1px solid #33465b;border-radius:9px;cursor:pointer}
+button[aria-pressed=true]{background:#8ce6d8;color:#0f2231;border-color:#8ce6d8}
+p{margin:.5em 0;color:#b6c8da}#views{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
+figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:650}
+.frame{position:relative;overflow:hidden;border-radius:10px;background:#202c3e;aspect-ratio:1.5}
+.square .frame{aspect-ratio:1}
+img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
+path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
+#times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
+table{width:100%;border-collapse:collapse;background:#111c29;text-align:right;font-size:15px}td,th{padding:10px 14px;white-space:nowrap}
+th{font-weight:500;color:#b6c8da}td:first-child,th:first-child{text-align:left}tr+tr{border-top:1px solid #23334a}
+tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
+small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#trial{margin-right:auto}
+@media(max-width:850px){#views{grid-template-columns:1fr}body{font-size:14px}}
+</style>
+<header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
+<a href="../damage/">Full film and aftermath ↗</a></header>
+<p>15° offset · A strikes a stationary B. Red is A and blue is B in Rubble. Both real cars are red. The side camera reverses their order.</p>
+<nav id="cams"><select aria-label="Candidate" id="trial"></select></nav>
+<section id="views"></section>
+<nav id="times"></nav>
+<p id="detail"></p>
+<h2>Both hoods and front structures</h2>
+<div id="metrics"></div>
+<p id="ledger"></p>
+<small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
+<p id="setup"></p><p id="error"></p>
+<script type="module">
+const $ = id=>document.getElementById(id);
+const cams=['009','004','010'];
+const titles=['Overhead','Side','Contact close-up'];
+let cam='004', i=5, zoom=true, outlines=false;
+const pair=xs=>xs.map(n=>n??'—').join(' / ');
+function path(pts,color,close,dashed) {
+  if(!pts?.length)return '';
+  return '<path stroke="'+color+'" stroke-dasharray="'+(dashed?'8 5':'none')+'" d="M'+pts.map(([x,y])=>[x*1152,y*768].join(',')).join(' L')+(close?'Z':'')+'"/>';
+}
+function button(id,title,action) {
+  const b=document.createElement('button');b.textContent=title;b.onclick=()=>{action();draw()};$(id).append(b);return b;
+}
+let data;
+function draw(){
+  const {runs,times}=data, k=+$('trial').value, ms=times[i];
+  const s=runs[k].stats[i];
+  const real=runs[0].tracks.map(tr=>tr[i].percent.real);
+  const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));
+  $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
+  $('views').innerHTML='';
+  for(const id of ['real',0,k]){
+    const ref=id==='real',run=runs[ref?0:id];
+    const fig=document.createElement('figure');
+    const origin=cam==='004'?'32% 62%':cam==='009'?'58% 50%':'50% 50%';
+    const lines=run.tracks.map((tr,j)=>{
+      const v=tr[i].views[cam];
+      return path(ref?v.ref?.pts:v.outline,j?'#5cf4e4':'#ffb360',!ref||cam!=='004',ref&&!v.ref?.key);
+    }).join('');
+    fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
+    const title=ref?'NHTSA 7371':run.label;
+    fig.querySelector('span').textContent=title;
+    const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';img.src=id+'-'+cam+'-'+i+'.jpg';
+    $('views').append(fig);
+  }
+  $('detail').textContent='A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
+    'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Trial</th><th>Hood span %</th><th>Live faces %</th><th>Bar travel mm</th><th>Clips released</th><th>Cover links lost</th><th>Speed along track m/s</th></tr>';
+  runs.forEach((run,index)=>{
+    const row=table.insertRow(),cars=run.stats[i].cars;
+    if(index===k)row.className='selected';
+    row.insertCell().textContent=run.label;
+    for(const field of ['visible','live']){
+      const cell=row.insertCell(), vals=run.tracks.map(tr=>tr[i].percent[field]);
+      cell.textContent=pair(vals.map(v=>v==null?null:Math.round(v)));
+      if(vals.some((v,j)=>keys[j]&&v!=null&&real[j]!=null&&Math.abs(v-real[j])>=20))cell.className='warn';
+    }
+    for(const f of [c=>c.bar,c=>c.clips.length,c=>c.strips,c=>c.vz])row.insertCell().textContent=pair(cars.map(f));
+  });
+  $('metrics').replaceChildren(table);
+  $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';
+  const t=runs[k];
+  $('setup').textContent='Chrome WebGPU · '+t.approach+' km/h measured approach · '+t.kg+' kg each · '+t.overlap+'% projected cover overlap · '+t.rig.slice(0,12)+'. NHTSA measured 112.7 km/h with different cars. Rubble starts the clock at the first opposed longitudinal impulse over 5 N·s. Braking can affect late frames.';
+}
+try{
+  data=await (await fetch('results.json',{cache:'no-store'})).json();
+  data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
+  $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;
+  cams.forEach((id,j)=>button('cams',titles[j],()=>cam=id).active=()=>cam===id);
+  button('cams','Hood outlines',()=>outlines=!outlines).active=()=>outlines;
+  button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
+  data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
+  draw();
+}catch(e){$('error').textContent=e.message;throw e}
+</script>
+</html>
