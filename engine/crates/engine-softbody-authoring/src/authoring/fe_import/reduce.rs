@@ -19,6 +19,8 @@ use super::{connect, draft, mass, report, skin, skin_nodes, skin_surface, wheels
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
+mod hood;
+
 /// What to make.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -623,6 +625,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let skin_rep = skin::build(&mut d, &sites, s, surface);
     super::panels::validate(&cls, &d)?;
     frame_zones(&cls, &mut d);
+    let hood_rule = hood::apply(&mut d);
     let car = make_car(s, o, &cls, &d, &sites)?;
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
@@ -632,6 +635,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
+    rep.substitutions.extend(hood_rule);
     rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
