@@ -56,6 +56,16 @@ To distinguish a folding hood from a moving support, compare the heights of
 `hd8c` in the cabin frame. Run `python3 -I tools/vehicle-kit/hood_hardware.py
 RIG --out OUT` from `engine/` to test the hinge and latch without an impact.
 The pull tests attachment travel, not the force history in the two-car crash.
+Build `kit_pull` as below. This check expects `FE_LOCAL_HOOD_LATCH=1`,
+`FE_HOOD_LOCAL_FOLD=1` and `FE_HOOD_LATCH_TRAVEL=1` at export.
+
+For the paired CPU `rail_setback` control, add `KIT_HOOD_LOADS=1` to print
+`hood_cabin_lift_mm` and `hood_cabin_setback_mm` for both cars. Look for
+negative `hood_stop_world_up_ns` values. These integrate the signed vertical
+load of each hood compression stop from first kick, in world coordinates.
+Pair this with receiver motion and an isolated geometry change. A downward
+force can follow a fold as well as contribute to it. These loads exclude
+latch, hinge and contact impulses and cannot replace the energy ledger.
 
 For the optional upper grille strip, export with `FE_COVER_SITE=front
 FE_GRILLE_CONTACT=1` and check `KIT_CORNER_RIG="$PWD/RIG" cargo test --profile fast

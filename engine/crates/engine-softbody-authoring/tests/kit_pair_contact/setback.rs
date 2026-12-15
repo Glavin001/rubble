@@ -141,6 +141,27 @@ fn rail_setback() {
         .collect::<Vec<_>>();
     let dt = STEP * engine_softbody::STEP_DIV as f32;
     assert_eq!(dt, 0.0005, "measurements below require a 2 kHz step");
+    // A tangential compression stop can push a curling lip *down* once
+    // it slides past its receiver. Record that contribution separately
+    // from contact and latch forces. Only unyielding hood stops qualify
+    // since Beam.force precedes the plasticity update.
+    let mut hood_stops = Vec::new();
+    if env::var("KIT_HOOD_LOADS").as_deref() == Ok("1") {
+        for (j, b) in world.vehicles[0].beams.iter().enumerate() {
+            if b.kind != engine_softbody::explicit_beams::ExplicitKind::JbeamSupport {
+                continue;
+            }
+            let (mut a, mut z) = (b.a as usize, b.b as usize);
+            if car.nodes[z].name.starts_with("hd") {
+                std::mem::swap(&mut a, &mut z);
+            }
+            if car.nodes[a].name.starts_with("hd") && car.nodes[z].name.starts_with('b') {
+                assert!(b.gate > 1e8, "expected a non-yielding hood support");
+                hood_stops.push((j, a, z, [0.0_f32; 2]));
+            }
+        }
+        assert!(!hood_stops.is_empty(), "missing hood supports");
+    }
     let momentum = |s: &ExplicitBeams| {
         s.nodes
             .iter()
@@ -182,6 +203,13 @@ fn rail_setback() {
             let sample = matches!(elapsed, 0 | 84 | 136 | 188 | 300 | 600);
             for (i, s) in world.vehicles.iter().enumerate() {
                 let xyz = s.nodes.iter().map(|n| n.pos).collect::<Vec<_>>();
+                for (j, a, z, impulse) in &mut hood_stops {
+                    let b = &s.beams[*j];
+                    if !b.broken {
+                        let axis = (xyz[*a] - xyz[*z]).normalize_or_zero();
+                        impulse[i] += dt * b.force * axis.y;
+                    }
+                }
                 let fit = rigid_fit(&rest, &xyz, &cabin);
                 let setback = |nodes: &[usize]| {
                     nodes
@@ -201,6 +229,18 @@ fn rail_setback() {
                     row["steel_mm"] = json!(mm);
                     row["peak_steel_mm"] = json!(peak[i]);
                     row["web_mm"] = json!(setback(&web));
+                    if !hood_stops.is_empty() {
+                        for (_, a, z, impulse) in &hood_stops {
+                            let name = format!("{}-{}", car.nodes[*a].name, car.nodes[*z].name);
+                            row["hood_stop_world_up_ns"][name] = json!(impulse[i]);
+                        }
+                        for name in ["hd1c", "hd5l", "hd8c", "hds2l", "b7c", "b11l"] {
+                            let n = ids(name);
+                            let delta = (fit.to_rest(xyz[n]) - rest[n]) * 1000.;
+                            row["hood_cabin_lift_mm"][name] = json!(delta.y);
+                            row["hood_cabin_setback_mm"][name] = json!(-delta.z);
+                        }
+                    }
                     println!("{row}");
                 }
             }
