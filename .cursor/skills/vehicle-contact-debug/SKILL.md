@@ -95,6 +95,26 @@ before interpreting a large angle. Point samples cannot prove the time of
 first contact. Run the exported car's `kit_mirror` test for the isolated
 CPU cylinder at every 0.5 ms step.
 
+## Separate a lens overlap from a housing crossing
+
+From `engine/`, point `rig` at an audited midsize export with independent lamps.
+Use the same contact settings as the failing run. These reproduce the guarded
+S11 half-wall case at 108 km/h, seed zero.
+
+```bash
+export KIT_CORNER_RIG="$rig" RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1
+cargo test --profile fast -p engine-softbody-authoring --test kit_lamp_contact -- --ignored --nocapture
+```
+
+Read each lens peak against the weighted support depth and the live triangle
+crossing times. A long rotating lens offset can pass into the wall while the
+nodes and housing stay clear. The test clips live housing triangles to the
+finite box every 4 ms. It measures the packed lens before visual cuts and
+cannot establish whether broken glass is still on screen or what happened
+between readbacks. Keep the whole-skin `kit_bumper` gate. For wheels repeat
+`kit_wheel_contact` separately with identical `RUBBLE_TYRE_WALL` settings.
+Edge contact work is unavailable in this replay.
+
 ## Inspect both wheel arches
 
 For the curved strip behind a wheel, run `wheel_arch.py "$rig" "$continuous"
