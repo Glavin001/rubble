@@ -550,6 +550,45 @@ does not test it. On `compact_hood` only, try `RUBBLE_RIM_GROUND=1` in a
 second CPU run. Compare each wheel minimum, the added normal work, the
 continuous ledger and the material response. Chrome has no such rim stop.
 
+### Replay a road-height trial against all three cameras
+
+The old continuous-only trigger can be later than the first ordinary
+impact. Use the opposed impulse trigger for both the sparse trial and
+the full movie. Use the same rig, speed, pose and physical settings. From
+`engine/`, set `candidate` to the export, `short` to the matching 115 trial,
+`long` to a fresh output root, `reference` to the 7371 video directory
+and `study` to the local offset study. Use absolute paths and the pinned Node.
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+"$PY" -I "$detail/offset_loads.py" "$candidate" "$short" --trial --require-pivots
+# A rejected trial still writes its evidence. Continue for diagnosis only.
+WITHDRAW=pose CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$candidate" "$long" offset 115
+dir="$long/offset115"
+zero=$("$PY" -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["kickStep"])' "$short/film/budget.json")
+for mode in '' --hoodTrack --loadTrack; do
+  LIMIT=400 bash tools/vehicle-lab/run.sh --kitRig "$candidate" --size 1536x1024 \
+    --offsetFilm "$dir" --impactStep "$zero" --opposedClock $mode --out "$dir/film" || exit 1
+done
+"$PY" -I "$detail/offset_loads.py" "$candidate" "$dir"
+"$PY" -I "$detail/offset_film.py" "$dir" "$reference" "$study/road/fast"
+"$PY" -I "$detail/offset_motion.py" "$study/road/fast" "$dir/offset.nodes.json"
+"$PY" -I "$detail/offset_replay.py" "$dir" "$study/road" --side
+"$PY" -I "$detail/hood_landmarks.py" "$study/road/fast" "$short" > "$long/landmarks.json"
+```
+
+Use `road/#corner-94` for the roof-aligned target and `road/side.html` for
+the independent side markers. The latter requires a visible pair of disks
+through +94 ms. Never infer CG velocity from a roof marker alone. Compare
+the centre tape with the engaged-side section before changing hood strength.
+Use `trials/?base=Road&run=Rail&view=004&ms=94` with your own run labels.
+The pink hinge interval marks the first three supports flipping the pin
+to the opposite side while the nearby seat stays on its original side.
+Check both sides in the JSON. The plot only shows the struck side.
+A support triangle is a geometric datum, not a collision face.
+A hinge can change sides with every beam intact. A zero count after
+premature release is not a successful hinge test. Check release times.
+
 ### Check whether a 7371 mismatch comes from the setup, structure or drawing
 
 From `engine/`, use the same `PY`, `study`, `launch115` and `detail` as above.
