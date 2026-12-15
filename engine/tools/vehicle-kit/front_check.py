@@ -63,6 +63,8 @@ def summary(reports):
                 ccdRemovedJMax=value("all.contact_removed_j", stat=max),
                 datWallRemovedJMax=value("all.dat_wall_removed_j", stat=max),
                 datKineticRemovedJMax=value("all.dat_kinetic_removed_j", stat=max),
+                datImpulseWorkJMin=value("all.dat_impulse_work_j", stat=min),
+                datImpulseWorkJMax=value("all.dat_impulse_work_j", stat=max),
                 datMechanicalChangeJMax=value("all.dat_mechanical_change_j", stat=max),
                 unresolvedMax=value("all.ccd_unresolved", stat=max),
                 energyGainJMax=value("all.energy_gain_j", stat=max))
@@ -112,7 +114,8 @@ def write_page(out, data, comparisons):
         values = "".join(f"<td>{fmt(s[k])}</td>" for k in
                          ("frontKJ", "cabinKJ", "widthMm", "detachedMax", "allDepthMmMax",
                           "contactDepthMmMax", "datWallRemovedJMax", "ccdRemovedJMax", "datKineticRemovedJMax",
-                          "datMechanicalChangeJMax", "unresolvedMax", "energyGainJMax"))
+                          "datImpulseWorkJMin", "datImpulseWorkJMax", "datMechanicalChangeJMax",
+                          "unresolvedMax", "energyGainJMax"))
         rows.append(f'<tr><td>{TITLES[sid]}</td><td>{mode}</td>'
                     f'<td class="{status}">{passed}/{s["count"]}</td>{values}</tr>')
         for f in s["failures"]:
