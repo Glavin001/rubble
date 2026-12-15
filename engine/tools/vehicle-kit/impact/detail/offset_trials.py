@@ -18,7 +18,7 @@ def read(path):
 
 
 def matched_movie(study,expected):
-    for name in ('brace','road'):
+    for name in ('rim','brace','road'):
         folder = study/name
         match = folder/'match.json'
         if (folder/'index.html').is_file() and match.is_file() and read(match)==expected:
@@ -307,6 +307,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
     data = dict(grille=all((study/'grille'/name).is_file() for name in ('proof.json','index.html')),
                 wheels=(study/'wheels.html').is_file())
     controls = pull_reports(pulls)
+    loading = runpy.run_path(str(HERE/'offset_loading.py')) if stations else None
     for index, (label, folder) in enumerate(runs):
         trial, b = verify(folder)
         times = [s['ms'] for s in trial['shots']]
@@ -346,6 +347,8 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
+        if loading and all(c.get('launchLoads') and 'aftLever' in c['series'] for c in b['cars']):
+            data['runs'][-1]['loading'] = loading['check'](b, stations[1])
     if controls.keys() - {run['rig'] for run in data['runs']}:
         raise ValueError('Unmatched pull export')
     if instruments:

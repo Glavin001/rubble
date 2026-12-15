@@ -17,7 +17,7 @@ class Replay(unittest.TestCase):
         select = runpy.run_path(str(HERE/'offset_trials.py'))['matched_movie']
         with tempfile.TemporaryDirectory() as name:
             study = Path(name)
-            for folder in ('road','brace'):
+            for folder in ('road','brace','rim'):
                 out = study/folder
                 out.mkdir()
                 (out/'match.json').write_text(json.dumps(dict(rigDigest=folder,zero=718)))

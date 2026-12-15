@@ -85,6 +85,7 @@ header nav{gap:16px}
 <p id="spanDetail" hidden></p>
 <div id="review" hidden></div>
 <p id="detail"></p>
+<div id="loadingCheck" hidden></div>
 <div id="timing"></div>
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
 <div id="sensors" hidden>
@@ -492,6 +493,21 @@ function draw(){
     $('views').append(fig);
   }
   const cfg=runs[k];
+  const loading=$('loadingCheck');
+  loading.replaceChildren();
+  loading.hidden=!cfg.loading;
+  if(cfg.loading){
+    const note=document.createElement('small');
+    note.textContent=cfg.loading.loadMatch?'Mass and longitudinal balance match the test records.':
+      'Different test loads · Rubble minus NHTSA. Positive means heavier or farther behind the front axle. '+
+      Object.entries(cfg.loading.cars).map(([role,report])=>{
+        const d=report.simulationMinusTest;
+        const signed=v=>(v>0?'+':'')+Math.round(v);
+        return role+' '+signed(d.mass_kg)+' kg, centre of mass '+signed(d.cg_aft_mm)+' mm';
+      }).join(' · ');
+    if(!cfg.loading.loadMatch)note.style.color='#ffbf87';
+    loading.append(note);
+  }
   $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
     (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
     (cfg.rolling?' · Tyres on road':' · Node clearance')+
@@ -552,7 +568,8 @@ try{
   for(const id of ['grille','wheels','replay'])$(id).hidden=!data[id];
   if(data.replay){
     $('replay').textContent=data.runs.at(-1).label+' replay ↗';
-    $('replay').href='../'+(data.replay==='brace'?'brace':'road')+'/#both-94';
+    if(!['rim','brace','road'].includes(data.replay))throw Error('Unknown matched movie');
+    $('replay').href='../'+data.replay+'/#both-94';
   }
   $('axis').onchange=draw;
   $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
