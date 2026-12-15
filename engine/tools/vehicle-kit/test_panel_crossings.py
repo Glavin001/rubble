@@ -15,6 +15,7 @@ class TestPanelCrossings(unittest.TestCase):
             hit = pierces(a, b, *self.face)
             self.assertAlmostEqual(hit["edge_fraction"], f)
             self.assertEqual(hit["point_m"], [.2, .3, 0])
+            self.assertEqual(hit["endpoint_plane_m"], [a[2], b[2]])
             self.assertAlmostEqual(sum(hit["barycentrics"]), 1.)
 
     def test_projection_contact_and_degeneracy_are_not_piercings(self):

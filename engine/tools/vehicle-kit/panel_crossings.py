@@ -50,7 +50,10 @@ def pierces(p, q, a, b, c):
     # Discard hits within 10 micrometres of an edge endpoint.
     if min(fraction, 1-fraction)*math.dist(p, q) <= 1e-5:
         return None
-    return dict(edge_fraction=fraction, barycentrics=[1-u-v, u, v],
+    normal = cross(x, y)
+    length = math.sqrt(dot(normal, normal))
+    offsets = [dot(sub(r, a), normal) / length for r in (p, q)]
+    return dict(edge_fraction=fraction, barycentrics=[1-u-v, u, v], endpoint_plane_m=offsets,
                 point_m=[x0 + fraction*dx for x0, dx in zip(p, d)])
 
 
@@ -92,7 +95,7 @@ def inspect_pair(parts, pair, rows, draw=False):
         if draw:
             ids = {n for group in faces for tri in group for n in tri}
             plots.append(dict(t=time, faces=faces, points={n: pos[n] for n in sorted(ids)},
-                              crossings=[h["point_m"] for h in hits]))
+                              crossings=hits))
     report = dict(pair=pair, samples_with_hits=len(events), events=events)
     if draw:
         report["plots"] = plots

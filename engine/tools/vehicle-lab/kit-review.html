@@ -16,7 +16,8 @@ button:hover,select:hover,a:hover{border-color:#9ccfc7}button[aria-pressed=true]
 #timeline{display:flex;gap:2px;margin:10px 0 5px}#timeline button{padding:0;height:17px;flex:1;min-width:0;border:none;border-radius:2px;background:#344651}
 #timeline .hit{background:#ff9d67}#timeline button[aria-current=true]{outline:2px solid #fff;outline-offset:1px}
 #panels label{display:flex;align-items:center;gap:12px;color:#acbac2;font-size:13px}#panels input{flex:1}
-#panels small{display:block}#panels button:disabled{opacity:.5;cursor:default}
+#panels small{display:block;overflow-wrap:anywhere}#witness{margin-top:9px}#witness small{color:#ffe2b9}
+#nextHit{font-size:13px;padding:4px 9px}#panels button:disabled{opacity:.5;cursor:default}
 #map b{color:#ffc080}#map small{display:block;margin-top:6px}
 video{display:block;width:100%;aspect-ratio:16/9;background:#080a0b;border-radius:9px}
 .controls{margin:14px 0 6px}.between{justify-content:space-between}input{width:100%;accent-color:#a3edd9;cursor:pointer;margin:10px 0}
@@ -48,6 +49,8 @@ li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:
 <div class="between"><h2>Panel contact</h2><button id="firstHit">First crossing</button></div>
 <div class="between"><span><b id="leftName"></b> &nbsp; / &nbsp; <b id="rightName"></b></span><output id="hits"></output></div>
 <canvas id="surfacePlot" width="1500" height="580" aria-label="Surviving collision faces and intersections"></canvas>
+<div class="between" id="witness"><small id="edge"></small><button id="nextHit">Next crossing</button></div>
+<small id="distances"></small>
 <label>Orbit<input id="angle" type="range" min="-180" max="180" value="-18"></label>
 <div id="timeline" aria-label="Frames with intersections"></div>
 <small id="hitTotal"></small>
@@ -97,12 +100,27 @@ function preparePanels(){
  });
  el('hitTotal').textContent=hits+' of '+poses.length+' video frames have crossings. Choose any bar to inspect that frame.';
 }
+let selectedHit=0;
+el('nextHit').onclick=()=>{
+ video.pause();
+ const n=active.panels.poses[index].crossings.length;
+ if(n){selectedHit=(selectedHit+1)%n;drawPanels(index)}
+};
 function drawPanels(i){
  if(!active.panels)return;
  const {faces,points,crossings}=active.panels.poses[i];
  el('hits').textContent=ms(active.frames[i].t)+' · '+crossings.length+(crossings.length===1?' crossing':' crossings');
  el('timeline').querySelector('[aria-current]')?.removeAttribute('aria-current');
  el('timeline').children[i].setAttribute('aria-current','true');
+ const hit=crossings[selectedHit];
+ el('witness').hidden=!hit;
+ el('nextHit').disabled=crossings.length<2;
+ el('distances').textContent='';
+ if(hit){
+  el('edge').textContent=(selectedHit+1)+' / '+crossings.length+' · '+hit.edge.join(' → ')+' through '+hit.face.join(' / ');
+  const offsets=hit.endpoint_plane_m.map(x=>(x>0?'+':'')+(1000*x).toFixed(1)+' mm');
+  el('distances').textContent='The highlighted edge ends lie '+offsets.join(' and ')+' from the triangle plane. Opposite signs indicate opposite sides.';
+ }
  const c=el('surfacePlot').getContext('2d');
  c.clearRect(0,0,1500,580);
  if(!Object.keys(points).length)return;
@@ -122,7 +140,16 @@ function drawPanels(i){
   }
  });
  c.fillStyle='#ff9d67';c.strokeStyle='#451e0b';c.lineWidth=4;
- for(const q of crossings){c.beginPath();c.arc(...project(q),13,0,2*Math.PI);c.fill();c.stroke()}
+ for(const q of crossings){c.beginPath();c.arc(...project(q.point_m),12,0,2*Math.PI);c.fill();c.stroke()}
+ if(hit){
+  c.strokeStyle='#ffe3ba';c.fillStyle='#ffb7693d';c.lineWidth=5;c.beginPath();
+  for(const id of hit.face)c.lineTo(...project(points[id]));
+  c.closePath();c.fill();c.stroke();
+  c.strokeStyle='#fff';c.lineWidth=7;c.beginPath();
+  for(const id of hit.edge)c.lineTo(...project(points[id]));
+  c.stroke();
+  c.beginPath();c.arc(...project(hit.point_m),17,0,2*Math.PI);c.fillStyle='#ff732c';c.fill();c.stroke();
+ }
  c.fillStyle='#aec3cd';c.font='26px system-ui';c.fillRect(34,537,scale*.5,4);c.fillText('0.5 m',48+scale*.5,548);
 }
 el('angle').oninput=()=>drawPanels(index);
@@ -163,7 +190,7 @@ function paint(i){
  el('frame').textContent='Frame '+(i+1)+' / '+active.frames.length;
  el('stamp').textContent=ms(f.t);el('kmh').textContent=f.kmh.toFixed(1)+' km/h';
  el('broken').textContent=f.beams.broken;el('yielded').textContent=f.beams.yielded;el('loose').textContent=Math.abs(r.outsideMainKg).toFixed(2)+' kg';
- drawMap(i,r.fragments||[]);drawPanels(i);
+ selectedHit=0;drawMap(i,r.fragments||[]);drawPanels(i);
  const parts=el('parts');parts.replaceChildren();
  for(const part of r.fragments||[]){
   const item=document.createElement('p');
