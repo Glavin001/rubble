@@ -2,6 +2,7 @@
 //! KIT_CORNER_RIG and KIT_PAIR_TRACE always refer to the recorded baseline.
 //! KIT_PAIR_TRIAL optionally supplies a second export with identical nodes.
 //! The +300 ms reading measures early recovery, not residual damage at rest.
+mod cover;
 mod lower;
 use super::*;
 use engine_softbody::{desc::SoftVehicleDesc, explicit_contact::elastic_terms};
@@ -178,6 +179,7 @@ fn rail_setback() {
     let dt = STEP * engine_softbody::STEP_DIV as f32;
     assert_eq!(dt, 0.0005, "measurements below require a 2 kHz step");
     let mut hood_stops = hood_stops(car, &world.vehicles[0]);
+    let mut clips = [0, 1].map(|i| cover::Clips::new(car, &world.vehicles[i]));
     let mut cabin_z = [None; 2];
     let momentum = |s: &ExplicitBeams| {
         s.nodes
@@ -228,6 +230,9 @@ fn rail_setback() {
                     }
                 }
                 let fit = rigid_fit(&rest, &xyz, &cabin);
+                if let Some(links) = &mut clips[i] {
+                    links.observe(elapsed, s, &rest, fit);
+                }
                 let setback = |nodes: &[usize]| {
                     nodes
                         .iter()
@@ -242,6 +247,9 @@ fn rail_setback() {
                     let mut row = release_counts(car, s, &bar);
                     if env::var("KIT_RAIL_LOADS").as_deref() == Ok("1") {
                         row["lower"] = lower::sample(car, s, fit, &web, &mut cabin_z[i]);
+                    }
+                    if let Some(links) = &clips[i] {
+                        row["cover_clips"] = links.report(car, s, &rest);
                     }
                     row["car"] = json!(i);
                     row["ms"] = json!(elapsed / 2);

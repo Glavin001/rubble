@@ -187,6 +187,15 @@ follow fixed node pairs on every export. A large separation can be a
 loose housing moving away from a still-attached bumper. Check both
 groups before calling it a peeled cover.
 
+Set `KIT_COVER_LOADS=1` on the CPU `rail_setback` replay to inspect each
+direct clip in `cover_clips`. The 2 kHz peaks start at the opposed kick.
+`extension_mm` measures length change while attached, `plastic_mm` measures
+permanent rest change including the release step, and `max_swing_deg`
+measures rotation in the cabin frame. A large `max_abs_relative_xyz_mm`
+with little extension can be a swinging link. Its three axis peaks need
+not coincide. Divide `release_step_from_kick` by two for ms and check
+the group siblings before attributing release to a particular link.
+
 For a cover that stays tied across missing faces, add
 `FE_COVER_PATCH_RELEASE=1` to both the tearing export and the
 `kit_cover` check above. A passive link can follow up to three groups.
