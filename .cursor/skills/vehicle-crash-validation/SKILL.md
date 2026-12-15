@@ -257,3 +257,23 @@ cross those paths. Compare `rimTear=0` and `rimTear=1` on `sheetFracture=1`
 with identical recorded nodes, especially around peak extension and after
 the lips close. Check the floor reflection too. A successful assignment is
 insufficient if one adjacent support face has failed before the draw.
+
+### Rebound after peak crush
+
+With a complete offset survey from −30 through +300 ms, run this from
+`engine/` with NumPy installed.
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/offset_rebound.py "$rig" "$short" "$work/rebound.json"
+```
+
+Compare the same steel node (`bpbeam_f0l`), rail (`b20l`), cradle and
+firewall landmarks in cabin coordinates. A moving maximum can jump between
+nodes. Check the angle change and anchor omission sensitivity before
+attributing recovery to rotation. Compare drops in stored energy by part,
+bolt fan, stop and shell region. The probe advances the plain/support
+plastic rest rule on recorded states, checks summed pre-update energy
+against every survey sample and uses recorded breaks. Reject large ledger
+mismatches. Aggregate agreement cannot certify individual beam values,
+and a drop can include irreversible material loss. Read pair work and
+impulse separately. The late sample is early recovery, not final rest.
