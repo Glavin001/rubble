@@ -287,13 +287,31 @@ def cabin_motion(b):
     series = [c['series'] for c in b['cars']]
     if not any(k in s for s in series for k in keys):
         return None
+    has_foot = any('hingeFootM' in s for s in series)
+    compact = b.get('assembly') == 'subcompact'
+    anchors = b.get('groups', {})
+    if has_foot != ('hingeFoot' in anchors) or (has_foot and compact):
+        raise ValueError('Inconsistent hinge pillar track')
+    if has_foot:
+        keys += ('hingeFootM',)
+        if (len(anchors.get('sill', [])) != 2 or len(anchors['hingeFoot']) != 2
+                or len(set(anchors['sill'] + anchors['hingeFoot'])) != 4):
+            raise ValueError('Need separate sill and hinge stations')
+    elif not compact and 'sill' in anchors:
+        raise ValueError('Missing paired hinge pillar track')
     expected = list(range(-20,301))
     if len(series)!=2 or any(s['sinceKickMs'][20::2]!=expected for s in series):
         raise ValueError('Misaligned motion samples')
     for s in series:
         if any(k not in s or len(s[k])!=661 or s[k][60]!=0 for k in keys):
             raise ValueError('Incomplete or shifted motion track')
-    return [{k:s[k][20::2] for k in keys} for s in series]
+    # Old midsize exports called the lower hinge pillar a sill. Keep the
+    # measurement available without ever putting it on the actual sill line.
+    tracks = [{k:s[k][20::2] for k in keys} for s in series]
+    if not compact and not has_foot:
+        for car in tracks:
+            car['hingeFootM'] = car.pop('sillM')
+    return tracks
 
 
 def comparison_query(query, assembly):

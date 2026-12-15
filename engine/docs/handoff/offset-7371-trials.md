@@ -93,7 +93,7 @@ four latch beams.
   At +94 ms B’s roof disk travels about 52 cm on film. Its CG-labelled
   instrument gives 75 cm and its two front sills give 74 and 76 cm under
   fixed initial projection. The real A longitudinal CG channel failed.
-  At +64 ms LocalRail B sills give 41 cm against 27 cm in the test.
+  At +64 ms the historical LocalRail B hinge feet give 41 cm against 27 cm at the test sills.
   This starts before the late rebound. The instrument axes rotate and
   kit sensor locations are approximate. Compare the same mounting point.
 - **Springback.** LocalRail’s struck steel landmark moves back 540 / 606 mm
@@ -249,3 +249,19 @@ earlier than Cut. Central setback falls from 163 to 115 mm by +94 ms.
 The drawing and contact fit improved while the fold discrepancy persists.
 C004 shows B's other flank. Read T on the film as target (our B) and
 B as bullet (our A). Never match the two cameras by screen order.
+
+### Compare the same part of the cabin
+
+The historical midsize `sillM` tracks the lower hinge pillar. Refresh
+the budget with `offset_loads.py` before comparing forward sills. The
+viewer preserves the historical series in pink and leaves the true sill
+reading blank on older midsize runs. The fitted compact has a separate
+forward sill station. Exact instrument mounting locations are unknown.
+
+On Lip at +64 ms the target hinge feet travel 406 mm, its forward sills
+368 mm and the virtual roof-mounted point at initial CG 225 mm. The
+test sill mean is 273 mm. Compare the sensors individually. On the same
+run the front roof-to-sill chord grows by 93 mm on average. A changing
+roof angle can move the projected point even with no local shortening.
+Use `offset_cabin.py` for direct distance changes and a check that
+removes one roof anchor at a time.

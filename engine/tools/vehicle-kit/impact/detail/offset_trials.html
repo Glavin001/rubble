@@ -97,9 +97,9 @@ header nav{gap:16px}
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
 <div id="sensors" hidden>
 <h2>When does each cabin start moving?</h2>
-<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble floor or sills</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
+<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble sills</span> &nbsp; <span style="color:#ffa1c8">● Lower hinge pillars</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
 <div id="pulses"></div>
-<p><small>Travel along the track since contact. Sills use the mean of both sides. Rubble uses two front sill nodes (inboard floor points on the fitted compact) and a virtual point fixed to the cabin at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
+<p><small>Travel along the track since contact. Sills use the mean of both sides. The sill points and the lower hinge pillars are separate measurements. Older midsize runs only tracked the pillars. Exact test sensor locations are unknown. The blue line follows a virtual point fixed to the roof at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
 </div>
 <div id="structure" hidden>
 <h2>How the front moves relative to the cabin</h2>
@@ -280,7 +280,9 @@ function sensors(run,ms) {
   const cm=n=>Math.round(100*n)+' cm';
   run.motion.forEach((car,k)=>{
     const source=pulse.cars[k], measured=source.sillMean.m;
-    const series=[[car.massM,'#93a3b5'],[measured,'#feb866'],[car.sillM,'#6be8cd']];
+    const series=[[car.massM,'#93a3b5'],[measured,'#feb866']];
+    if(car.sillM)series.push([car.sillM,'#6be8cd']);
+    if(car.hingeFootM)series.push([car.hingeFootM,'#ffa1c8']);
     if(source.cg)series.push([source.cg.m,'#bdabff'],[car.mountedM,'#69baff']);
     const top=Math.ceil(10*Math.max(...series.flatMap(([v])=>v.slice(20,end+21))))/10;
     const x=t=>48+470*t/end, y=m=>165-142*m/top;
@@ -298,7 +300,9 @@ function sensors(run,ms) {
       '<text x="280" y="188" text-anchor="middle">'+end/2+' ms</text><text x="518" y="188" text-anchor="end">'+end+' ms</text></g>'+
       '<path stroke="#ced7e1" opacity=".65" d="M'+x(ms)+' 15v152"/>'+curves+'</svg>');
     const row=document.createElement('div');
-    row.textContent=(run.compact?'Inboard floor vs sills · test ':'Sills · test ')+cm(measured[index])+' · Rubble '+cm(car.sillM[index]);
+    row.textContent='Test sill '+cm(measured[index])+
+      (car.sillM?' · Kit sill '+cm(car.sillM[index]):' · Kit sill unavailable')+
+      (car.hingeFootM?' · Hinge foot '+cm(car.hingeFootM[index]):'');
     const small=document.createElement('small');
     small.textContent=(source.cg?'CG sensor '+cm(source.cg.m[index])+' · mounted '+cm(car.mountedM[index])+' · ':'')+
       'Rubble mass centre '+cm(car.massM[index]);

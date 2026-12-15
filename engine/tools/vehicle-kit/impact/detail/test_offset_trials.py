@@ -129,6 +129,21 @@ class TrialTests(unittest.TestCase):
         budget = dict(cars=[dict(series=series),dict(series=series.copy())])
         tracks = trials['cabin_motion'](budget)
         self.assertEqual(tracks[1]['massM'], list(range(-20,301)))
+        self.assertNotIn('sillM', tracks[0])
+        self.assertEqual(tracks[1]['hingeFootM'], list(range(-20,301)))
+        compact = trials['cabin_motion'](dict(budget, assembly='subcompact'))
+        self.assertNotIn('hingeFootM', compact[0])
+        self.assertIn('sillM', compact[1])
+        budget['groups'] = dict(sill=['s1','s2'], hingeFoot=['a','b'])
+        with self.assertRaisesRegex(ValueError, 'hinge pillar'):
+            trials['cabin_motion'](budget)
+        for car in budget['cars']:
+            car['series']['hingeFootM'] = [2*v for v in clock]
+        updated = trials['cabin_motion'](budget)
+        self.assertEqual(updated[1]['sillM'][84], 64)
+        self.assertEqual(updated[1]['hingeFootM'][84], 128)
+        with self.assertRaisesRegex(ValueError, 'separate sill'):
+            trials['cabin_motion'](dict(budget, groups=dict(sill=['s1','s2'], hingeFoot=['s2','a'])))
         series.pop('mountedM')
         with self.assertRaises(ValueError):
             trials['cabin_motion'](budget)
