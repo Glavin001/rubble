@@ -594,3 +594,7 @@ Compare `sillForward` and `sillInboard` against the roof fit at each
 point. Check both sides' direct chord changes, roof fit error and anchor
 omission sensitivity. A large residual alone cannot identify which end
 bent. The actual test's sill sensor coordinates remain unknown.
+For a midsize C004 trial run
+`python3 -I "$detail/offset_cabin_view.py" "$rig" "$short" "$work/cabin"`.
+The side view checks registration against recorded hood nodes. Compare
+near and far sides before interpreting a mean gap.
