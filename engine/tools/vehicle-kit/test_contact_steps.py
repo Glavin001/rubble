@@ -9,6 +9,22 @@ probe = runpy.run_path(str(Path(__file__).with_name("contact_steps.py")))
 
 
 class ContactSteps(unittest.TestCase):
+    def test_rail_point_vs_opposing_battery_and_legacy_subset(self):
+        names = ["b11l", "lbattery1", "lbattery5", "lbattery7", "lbattery9", "b11r"]
+        self.assertEqual(probe["pick"](names), [0, 1, 2, 3, 5])
+        triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        a = [.3, .3, 1, *triangle]
+        b = [.3, .3, -1, *triangle]
+        target = dict(start=a, before=a, after=a, faces=[1, 2, 3])
+        moving = dict(start=a, before=b, after=b, faces=[1, 2, 3])
+        rows = [dict(cars=[moving, target])]
+        hits = probe["changes"](rows, [0, 1, 2, 3], names)
+        self.assertEqual([(h["point_car"], h["face_car"], h["stage"]) for h in hits],
+                         [(0, 1, "before"), (0, 1, "after")])
+        # An older recording contains only the indices it actually traced.
+        old = dict(start=a[:3], before=b[:3], after=b[:3], faces=[])
+        self.assertFalse(probe["changes"]([dict(cars=[old, old])], [0], names))
+
     def test_moving_plane_crossing_and_miss(self):
         # The triangle rises 2 units. Point at z=0 stays still.
         first = np.array([[[.2, .1, 0], [0, 0, -1], [1, 0, -1], [0, 1, -1]]]*3)

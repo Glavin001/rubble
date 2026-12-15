@@ -15,12 +15,15 @@ from urllib.parse import parse_qs
 import numpy as np
 
 drive = runpy.run_path(str(Path(__file__).with_name("pair_drive.py")))
+BATTERY = {f"lbattery{i}" for i in range(1, 9)}
+BODY_POINTS = {"bs13l", "bs13r", "b11l", "b11r", "b22r", "headlamp_l_7"}
 
 
 def pick(names):
-    """Previous head-on witnesses plus the cover and steel bar in all modes."""
+    """Cover, steel, head-on and angled withdrawal witnesses on both cars."""
+    witnesses = BATTERY | BODY_POINTS | {"b35r", "bs3r", "bs18r"}
     return [i for i, name in enumerate(names) if name.startswith(("bpbeam_f", "bpfs"))
-            or name in {"bs13l", "bs13r", "b22r", "b35r", "bs3r", "bs18r", "headlamp_l_7"}]
+            or name in witnesses]
 
 
 def piercing(a, b):
@@ -86,15 +89,14 @@ def changes(steps, selected, names):
             face = [names[n] for n in tri]
             cover = all(n.startswith("bpfs") for n in face)
             steel = all(n.startswith("bpbeam_f") for n in face)
-            if not (cover or steel or set(face) == {"b35r", "bs3r", "bs18r"}):
+            if not (cover or steel or set(face) <= BATTERY or set(face) == {"b35r", "bs3r", "bs18r"}):
                 continue
             ids = [slots[n] for n in tri]
             lower = lo[target, ids].min(axis=0)
             upper = hi[target, ids].max(axis=0)
             for node in selected:
                 name = names[node]
-                if not (name.startswith(("bpbeam_f", "bpfs")) or name in
-                        ("bs13l", "bs13r", "b22r", "headlamp_l_7")):
+                if not (name.startswith(("bpbeam_f", "bpfs")) or name in BODY_POINTS):
                     continue
                 for source in range(2):
                     if source == target and not (
