@@ -11,7 +11,7 @@
 use super::super::{
     classify::Kind,
     coarse::{BeamKind, BeamRole},
-    draft::Draft,
+    draft::{DBeam, Draft},
     strength::BRACE_SHARE,
 };
 use std::collections::BTreeSet;
@@ -57,6 +57,17 @@ fn fan(d: &Draft, edges: &[usize], start: usize, end: usize) -> Option<Vec<(usiz
     Some(aligned)
 }
 
+fn sheet(d: &Draft, b: &DBeam) -> bool {
+    b.kind == BeamKind::Normal
+        && matches!(b.role, BeamRole::Panel | BeamRole::Brace)
+        && b.break_group.is_none()
+        && b.break_n.is_none()
+        && b.yield_n.is_some_and(|y| y.is_finite() && y > 0.)
+        && [b.a, b.b]
+            .iter()
+            .all(|&n| d.nodes[n].group == b.group && d.nodes[n].contact)
+}
+
 fn route(d: &mut Draft) -> usize {
     let mut count = 0;
     for g in 0..d.groups.len() {
@@ -71,16 +82,7 @@ fn route(d: &mut Draft) -> usize {
         let mut edges = Vec::new();
         let mut ties = Vec::new();
         for (i, b) in d.beams.iter().enumerate() {
-            if b.group != g
-                || b.kind != BeamKind::Normal
-                || !matches!(b.role, BeamRole::Panel | BeamRole::Brace)
-                || b.break_group.is_some()
-                || b.break_n.is_some()
-                || !b.yield_n.is_some_and(|y| y.is_finite() && y > 0.)
-                || [b.a, b.b]
-                    .iter()
-                    .any(|&n| d.nodes[n].group != g || !d.nodes[n].contact)
-            {
+            if b.group != g || !sheet(d, b) {
                 continue;
             }
             if surface.contains(&pair(b.a, b.b)) {
@@ -107,6 +109,13 @@ fn route(d: &mut Draft) -> usize {
             count += 1;
         }
     }
+    if count > 0 {
+        // Panels added since the general symmetry pass have independent yields.
+        // Reaveraging those here would change fenders and lamps with the hood.
+        super::super::symmetry::yields_where(d, |d, b| {
+            d.groups[b.group].kind == Kind::Hood && sheet(d, b)
+        });
+    }
     count
 }
 
@@ -118,7 +127,6 @@ pub(super) fn apply(d: &mut Draft) -> Option<String> {
     if count == 0 {
         return None;
     }
-    super::super::symmetry::yields(d);
     Some(format!(
         "hood: {count} cross-centre ties share their yield with the local sheet edges"
     ))
@@ -176,6 +184,37 @@ mod tests {
             assert_eq!(beam.yield_n, d.beams[0].yield_n);
         }
         assert!((work(&d) - before).abs() < 1e-9);
+    }
+
+    #[test]
+    fn balancing_the_hood_preserves_other_panels_and_hardware() {
+        let mut d = diamond();
+        // Two unequal mirror-image beams on an independent panel, then a
+        // mirror-image pair attaching that panel to the hood.
+        d.groups.push(DGroup {
+            name: "other".into(),
+            kind: Kind::Body,
+            zone: engine_vehiclegen::crash::Zone::FrontUpper,
+            mirror: None,
+            prefix: String::new(),
+        });
+        let left = d.node(1, "l".into(), DVec3::new(-0.8, 1., 0.), true);
+        let right = d.node(1, "r".into(), DVec3::new(0.8, 1., 0.), true);
+        let mid = d.node(1, "m".into(), DVec3::new(0., 0.9, 0.), true);
+        for (group, a, b, y) in [
+            (1, left, mid, 20.),
+            (1, right, mid, 30.),
+            (0, 0, left, 40.),
+            (0, 1, right, 50.),
+        ] {
+            assert!(d.plain(a, b, group, BeamRole::Panel, Some(y)));
+        }
+        d.beams[0].yield_n = Some(110.);
+        assert_eq!(route(&mut d), 1);
+        assert_eq!(d.beams[0].yield_n, d.beams[2].yield_n);
+        for (b, y) in d.beams[6..].iter().zip([20., 30., 40., 50.]) {
+            assert_eq!(b.yield_n, Some(y));
+        }
     }
 
     #[test]
