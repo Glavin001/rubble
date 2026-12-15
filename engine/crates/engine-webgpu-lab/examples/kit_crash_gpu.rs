@@ -1,6 +1,6 @@
 //! Run the kit flexbody recorder on the native wgpu explicit solver.
 //! Pass the same arguments as fe_bind_check. --bit-exact uses strict floats.
-//! A second, independent CPU edge run observes the same fleet for diagnosis.
+//! A second, independent CPU run observes the same fleet with the same contact mode.
 //! Its samples never feed the GPU or the recorded drawing.
 #[allow(dead_code)]
 #[path = "../../engine-softbody-lab/examples/fe_bind_check.rs"]
@@ -19,11 +19,8 @@ struct Gpu {
 }
 
 fn backend(built: &cr::Built) -> Result<(Box<dyn Runner>, serde_json::Value), String> {
-    if built.contact != Contact::Edge || built.fleet.len() != 1 {
-        return Err(
-            "Use one car with edge contact. The GPU continuous pass needs multiple vehicles."
-                .into(),
-        );
+    if !matches!(built.contact, Contact::Edge | Contact::Continuous) || built.fleet.len() != 1 {
+        return Err("Use one car with edge or continuous contact.".into());
     }
     let exact = std::env::args().any(|s| s == "--bit-exact");
     let (info, device, queue) = default_device().map_err(|e| e.to_string())?;
@@ -34,7 +31,12 @@ fn backend(built: &cr::Built) -> Result<(Box<dyn Runner>, serde_json::Value), St
     let mut solver =
         ExplicitBeamsGpu::with_settings(&device, &queue, &built.fleet, None, None, exact);
     solver.set_vehicle_contact(true);
-    if !solver.set_wide(true) || !solver.is_wide() {
+    if built.contact == Contact::Continuous {
+        solver.set_continuous(true)?;
+        solver.set_group_split(true);
+        solver.set_self_split(false);
+        solver.set_wide(false);
+    } else if !solver.set_wide(true) || !solver.is_wide() {
         return Err("wide GPU passes unavailable".into());
     }
     let metadata = json!({
@@ -63,7 +65,12 @@ impl Runner for Gpu {
         self.control.frame(steps)?;
         self.solver.wait();
         self.elapsed += steps;
-        self.solver.kernel_status()
+        self.solver.kernel_status()?;
+        let (on, [asked, scheduled]) = self.solver.continuous_schedule();
+        if on && (asked != u64::from(self.elapsed) || scheduled != asked) {
+            return Err(format!("continuous contact scheduled {scheduled} of {asked} requested substeps at step {}", self.elapsed));
+        }
+        Ok(())
     }
 
     fn sample(&mut self) -> Result<Sample, String> {
@@ -145,7 +152,7 @@ impl Runner for Gpu {
     }
 
     fn continuous_engaged(&mut self) -> Option<bool> {
-        Some(false)
+        Some(self.solver.continuous_schedule().1[1] > 0)
     }
 }
 

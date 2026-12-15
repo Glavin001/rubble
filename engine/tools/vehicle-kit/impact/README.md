@@ -244,11 +244,23 @@ fold alone does not imply that any beam broke.
 
 ## A single kit car on the GPU
 
-The native wgpu recorder accepts one vehicle with edge contact. It reads the
-GPU state back every 4 ms. A separate CPU edge simulation feeds the CONTROL
-log only. The GPU recording and the Blender mesh use the GPU state. The
-continuous pass in the fleet solver still requires multiple vehicles.
-Use the repository GPU lock and a time bound for each native capture.
+The native wgpu recorder accepts one vehicle with edge contact (default)
+or continuous moving-panel contact (`--continuous`). It reads the GPU
+state every 4 ms. A separate CPU simulation with the same contact setting
+feeds the CONTROL log only. The film always uses the GPU state. The
+continuous run checks requested and scheduled steps and reports actual
+engagement in the JSON. CPU contact work cannot be used as GPU contact
+work. Use the repository GPU lock and a time bound for each capture.
+
+To check a single-car full frontal with continuous contact in its own
+output file, after building the recorder and setting `RIG`, run
+
+```sh
+RUBBLE_SERIES_BAR=1 RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 \
+  python3 scripts/with-gpu-lock.py --limit 280 -- env RUBBLE_GPU_LOCK=0 \
+  target/fast/examples/kit_crash_gpu "$RIG" --scenario S11 --crash --continuous \
+  --bit-exact --json out/s11-gpu.json
+```
 
 For a 50% left overlap, use the same generated rig and script settings on both
 sides. From engine/ with the build prerequisites above, run this in a fresh
