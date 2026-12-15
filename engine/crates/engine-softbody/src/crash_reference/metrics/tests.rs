@@ -266,11 +266,26 @@ fn crash_metrics_parts_count_when_a_beam_breaks() {
 
 #[test]
 fn crash_metrics_box_depth_of_a_node_inside() {
-    let d = desc(vec![node("a", [0.0, 0.5, 0.0], 1.0), node("b", [0.0, 0.5, 2.9], 1.0)], &[(0, 1)]);
-    // A box from z = 2.8 to 4: node b is 0.1 m in.
-    let (t, b) = scene(&[("car", &d, ZoneMap::default(), Vec3::ZERO, 0.0, Vec3::ZERO)], vec![(Vec3::new(0.0, 1.0, 3.4), Vec3::new(2.0, 2.0, 0.6))]);
+    // A collision-disabled helper still contributes to the all-node gate.
+    let mut helper = node("helper", [0.0, 0.5, 3.1], 0.2);
+    helper.collision = false;
+    let d = desc(vec![node("skin", [0.0, 0.5, 2.9], 1.0), helper], &[(0, 1)]);
+    let wall = (Vec3::new(0.0, 1.0, 3.4), Vec3::new(2.0, 2.0, 0.6));
+    let (t, b) = scene(&[("car", &d, ZoneMap::default(), Vec3::ZERO, 0.0, Vec3::ZERO)], vec![wall]);
     let x0 = sample(&b, 0.0);
-    near(&run(&t, &b, &[x0]), "all.box_depth_m", 0.1, 1e-5);
+    let m = run(&t, &b, &[x0.clone()]);
+    near(&m, "all.box_depth_m", 0.3, 1e-5);
+    near(&m, "all.box_collidable_depth_m", 0.1, 1e-5);
+    near(&m, "all.box_noncollidable_depth_m", 0.3, 1e-5);
+
+    let mut x1 = x0.clone();
+    x1.t = 0.004;
+    x1.pos[0][0].z = 3.3;
+    x1.pos[0][1].z = 2.6;
+    let m = run(&t, &b, &[x0, x1]);
+    near(&m, "all.box_depth_m", 0.5, 1e-5);
+    near(&m, "all.box_collidable_depth_m", 0.5, 1e-5);
+    near(&m, "all.box_noncollidable_depth_m", 0.3, 1e-5);
 }
 
 #[test]
