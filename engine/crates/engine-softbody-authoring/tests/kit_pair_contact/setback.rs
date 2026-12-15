@@ -169,6 +169,30 @@ fn film(compact: bool) -> Value {
     trace
 }
 
+fn roof_stations(car: &SoftVehicleDesc) -> Vec<u32> {
+    // Same bilateral roof stations as offset_roof.py. Skin ids can
+    // change after a front panel refit even if the roof did not move.
+    let mut cabin = Vec::new();
+    for [x, y, z] in [
+        [0.6148, 1.3549, -1.2174],
+        [0.5242, 1.3925, -1.3051],
+        [0.5300, 1.4262, -1.9672],
+        [0.4836, 1.4112, -2.2376],
+    ] {
+        for (sign, side) in [(1., 'l'), (-1., 'r')] {
+            let wanted = Vec3::new(x * sign, y, z);
+            let mut matches = car.nodes.iter().enumerate().filter(|(_, n)| {
+                Vec3::from_array(n.position).distance(wanted) <= 0.0002
+            });
+            let (i, n) = matches.next().expect("missing midsize roof station");
+            assert!(matches.next().is_none(), "ambiguous midsize roof station");
+            assert!(n.name.starts_with('b') && n.name.ends_with(side));
+            cabin.push(i as u32);
+        }
+    }
+    cabin
+}
+
 #[test]
 #[ignore = "requires a matched offset recording, kit export and NumPy"]
 fn rail_setback() {
@@ -195,26 +219,7 @@ fn rail_setback() {
     });
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
-    // Same bilateral roof stations as offset_roof.py. Skin ids can
-    // change after a front panel refit even if the roof did not move.
-    let mut cabin = Vec::new();
-    for [x, y, z] in [
-        [0.6148, 1.3549, -1.2174],
-        [0.5242, 1.3925, -1.3051],
-        [0.5300, 1.4262, -1.9672],
-        [0.4836, 1.4112, -2.2376],
-    ] {
-        for (sign, side) in [(1., 'l'), (-1., 'r')] {
-            let wanted = Vec3::new(x * sign, y, z);
-            let mut matches = car.nodes.iter().enumerate().filter(|(_, n)| {
-                Vec3::from_array(n.position).distance(wanted) <= 0.0002
-            });
-            let (i, n) = matches.next().expect("missing midsize roof station");
-            assert!(matches.next().is_none(), "ambiguous midsize roof station");
-            assert!(n.name.starts_with('b') && n.name.ends_with(side));
-            cabin.push(i as u32);
-        }
-    }
+    let cabin = roof_stations(car);
     let bar = car
         .nodes
         .iter()
