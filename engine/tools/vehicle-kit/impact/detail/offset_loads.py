@@ -287,6 +287,10 @@ def audit(rig, folder, trial=False, *, compact=False):
                   launchKmh=float(parse_qs(trace['query'])['startKmh'][0]),
                   kg=mass.sum(), approachKmh=3.6*com[base, 0, 2],
                   coverOverlap=(hi.min()-lo.max())/(hi[0]-lo[0]), cars=[])
+    wheel_check = runpy.run_path(str(Path(__file__).with_name('offset_rims.py')))
+    rims = list(wheel_check['rims'](parts,ids))
+    if len(rims) != 4:
+        raise ValueError('Missing axle geometry in paired trial')
     for k in (0, 1):
         # All original mass stays in the budget even after a part detaches.
         kinetic = .5*((v[:, k]**2).sum(2) @ mass)
@@ -378,7 +382,9 @@ def audit(rig, folder, trial=False, *, compact=False):
         clips = cover_clips(reference, p[:, k], anchors, ids,
                             {r[0] for r in parts['bumper_F']['nodes'][1:]}, sites, broken, dt)
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
-                                   coverClips=clips,
+                                   spawnRims=wheel_check['launch'](snapshot(trace['data'][0]['cars'][k])[0],
+                                       rims, parse_qs(trace['query']).get('rideHeight') == ['tyres']),
+                                   coverClips=clips, rims=wheel_check['survey'](p[:,k],ms,rims),
                                    impulses=regional_impulses(pair_nodes[:,k], cc[:,k], regions, base) if all(extended) else None,
                                    finalBarMm=rounded(registered[-1]),
                                    leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],

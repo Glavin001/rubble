@@ -118,6 +118,18 @@ class TrialTests(unittest.TestCase):
 
 
 class SurveyTests(unittest.TestCase):
+    def test_rolling_both_cars_requires_checked_treads(self):
+        check = trials['height_control']
+        q = 'mode=drive&rideHeight=tyres&continuous=1'
+        cars = [dict(spawnRims={i: dict(firstTreadMm=0) for i in range(4)}) for _ in range(2)]
+        self.assertEqual(check(q,True,cars), ('mode=drive&continuous=1',True))
+        for s, allowed in [(q,False),(q+'&rideHeight=tyres',True),(q.replace('tyres','auto'),True)]:
+            with self.assertRaises(ValueError):
+                check(s,allowed,cars)
+        cars[1]['spawnRims'][2]['firstTreadMm'] = -1
+        with self.assertRaises(ValueError):
+            check(q,True,cars)
+
     def test_lateral_placement_requires_opt_in_and_preserves_all_other_flags(self):
         f=trials['placement']
         q='mode=drive&pairX=0.43735&continuous=1'

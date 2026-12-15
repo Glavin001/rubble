@@ -369,8 +369,17 @@ function draw(){
   const cfg=runs[k];
   $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
     (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
+    (cfg.rolling?' · Tyres on road':' · Node clearance')+
     (cfg.compact?' · Fitted compact, non-rupturing hood':'')+'. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
     'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
+  if(cfg.rims?.every(Boolean)) {
+    const warning=cfg.rims.some(r=>r.spawn<0||r.low<0);
+    const line=document.createElement('div');
+    line.style.color=warning?'#ffbb79':'#83e6d7';
+    line.textContent=(warning?'⚠ Below road · ':'')+'Launch tread clearance A / B '+cfg.rims.map(r=>r.spawn).join(' / ')+
+      ' mm · Minimum metal rim clearance during impact A / B '+cfg.rims.map(r=>r.low).join(' / ')+' mm';
+    $('detail').append(line);
+  }
   $('timing').replaceChildren();
   runs[k].tracks.forEach((tr,j)=>{
     const card=document.createElement('article'), title=document.createElement('h3');

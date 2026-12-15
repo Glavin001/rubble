@@ -248,7 +248,21 @@ def placement(query, allowed):
     return '&'.join(flags), float(values[0])
 
 
-def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False):
+def height_control(query, allowed, cars):
+    flags = query.split('&')
+    values = [f for f in flags if f.startswith('rideHeight=')]
+    if not values:
+        return query, False
+    if not allowed or values != ['rideHeight=tyres']:
+        raise ValueError('Expected one explicitly permitted rolling launch')
+    if len(cars) != 2 or any(len(c.get('spawnRims', {})) != 4 or
+            any(not (r['firstTreadMm'] >= 0) for r in c['spawnRims'].values()) for c in cars):
+        raise ValueError('Unverified rolling launch')
+    flags.remove(values[0])
+    return '&'.join(flags), True
+
+
+def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False, rolling=False):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
@@ -275,6 +289,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                     '-start_number','0',str(dest/f'real-{cam}-%d.jpg')],check=True)
         compact = b.get('assembly') == 'subcompact'
         launch, x = placement(trial['query'], lateral and index>0)
+        launch, tyres = height_control(launch, rolling and index>0, b['cars'])
         if comparison_query(launch,b.get('assembly')) != query or trial['cameras'] != data['cameras'] or times != data['times']:
             raise ValueError('Mismatched launch, cameras or sampling')
         for i,t in enumerate(times):
@@ -286,7 +301,11 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                                     'crop=ih:ih','-q:v','2',str(out)],check=True)
                 else:
                     shutil.copyfile(src, out)
-        data['runs'].append(dict(label=label, compact=compact, targetX=x, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+        data['runs'].append(dict(label=label, compact=compact, targetX=x, rolling=tyres,
+            rims=[dict(spawn=min(v['firstTreadMm'] for v in car['spawnRims'].values()),
+                       low=min(v['minimumMm'] for v in car['rims'].values()))
+                  if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
+            rig=b['rigDigest'], approach=round(b['approachKmh'],2),
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
@@ -318,9 +337,10 @@ if __name__ == '__main__':
     ap.add_argument('dest', type=Path)
     ap.add_argument('--instruments', type=Path, help='Directory of original 7371 UDS and metadata files')
     ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
+    ap.add_argument('--rolling', action='store_true', help='Allow verified rolling starts as labelled controls')
     ap.add_argument('--lateral', action='store_true', help='Allow and label changed target X controls')
     ap.add_argument('--stations', nargs=2, type=Path, metavar=('RIG','API'),
                     help='Compare physical points to the two 7371 vehicle-detail-info files')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral,args.rolling)
