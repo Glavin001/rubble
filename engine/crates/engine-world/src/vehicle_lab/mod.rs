@@ -21,6 +21,7 @@ pub mod cpu;
 pub mod derby;
 pub mod monitor;
 pub mod mountain;
+pub mod release;
 pub mod settings;
 
 use crate::explicit_scene::place_vehicle;
@@ -812,16 +813,13 @@ impl Bench {
     }
 
     fn with_debris_check(mut self, car: &ExplicitBeams) -> Self {
-        if let (Some(_), Err(e)) = (self.opts.debris_ttl, DebrisTtl::check(car)) {
+        if self.opts.continuous && self.opts.debris_ttl.is_some() {
+            self.set_debris_ttl(None);
+            self.notes.push("continuous contact keeps detached pieces active".into());
+        } else if let (Some(_), Err(e)) = (self.opts.debris_ttl, DebrisTtl::check(car)) {
             self.notes.push(format!("debris time to live off: {e}"));
         }
         self
-    }
-
-    /// The debris time to live from now on (retired pieces stay retired).
-    pub fn set_debris_ttl(&mut self, ttl: Option<DebrisTtl>) {
-        self.opts.debris_ttl = ttl;
-        self.debris.ttl = ttl;
     }
 
     /// The debris time to live failed in the solver (`reason`): off from now on.
@@ -2714,7 +2712,8 @@ impl Lab {
     /// { kmh, angle (degrees), x, z }, crash: { kind: 'wall' | 'offset' | 'pole' |
     /// 'sidepole', kmh, overlap (0–1 of the car's width, the offset wall's), offset (m,
     /// the pole's from the car's centre line; along the car for the side pole), angle
-    /// (degrees, the wall's from square), gap (m to the obstacle at the start) } }`; what
+    /// (degrees, the wall's from square), gap (m to the obstacle at the start),
+    /// rollingHeight (place raycast tyres on the road before any sled lift) } }`; what
     /// is left out keeps the lab's setting (the start: the scene's own). The car's
     /// surface contact and the second car stay as built.
     pub fn restart(&mut self, world: &mut World, v: &Value) -> anyhow::Result<()> {
@@ -2760,23 +2759,8 @@ impl Lab {
                 (0.0..=70.0).contains(&speed),
                 "vehicle lab: crash speed out of range (0 to 250 km/h)"
             );
-            start = Some(match kind {
-                "wall" | "offset" | "pole" => Start {
-                    speed,
-                    ..Start::default()
-                },
-                // On a sled: carried sideways with its wheels off the ground (0.5 m up,
-                // past the suspension's droop), so the tyres' grip takes nothing before
-                // the pole does; it starts 0.3 m from the pole and drops as it strikes.
-                "sidepole" => Start {
-                    lateral: speed,
-                    lift: 0.5,
-                    ..Start::default()
-                },
-                other => anyhow::bail!(
-                    "vehicle lab: unknown crash '{other}' (wall, offset, pole, sidepole)"
-                ),
-            });
+            let rolling = c.get("rollingHeight").and_then(Value::as_bool) == Some(true);
+            start = Some(setup::crash_start(&self.templates[0], kind, speed, rolling)?);
         }
         let cars = Self::cars(&self.templates, &opts, start)?;
         // The car first: a fleet the World was not built for is refused before anything
@@ -3021,6 +3005,7 @@ impl Lab {
         // (LabOptions::debris_ttl), now and after a restart.
         if let Some(d) = cmd.get("debris") {
             let ttl = debris_ttl_from(d);
+            anyhow::ensure!(!self.bench.opts.continuous || ttl.is_none(), "continuous contact keeps detached pieces active");
             self.bench.set_debris_ttl(ttl);
             return Ok(json!({ "debris": debris_json(ttl) }));
         }
@@ -3051,13 +3036,8 @@ impl Lab {
             self.bench.opts.wheels_hit_bodies = on;
             return Ok(json!({ "wheelsHitBodies": on }));
         }
-        // { continuous: bool }: continuous contact (LabOptions::continuous).
         if let Some(on) = cmd.get("continuous").and_then(Value::as_bool) {
-            self.bench.opts.continuous = on;
-            if let Some(x) = world.explicit_vehicles_mut() {
-                continuous_on(x, on)?;
-            }
-            return Ok(json!({ "continuous": on }));
+            return self.continuous_command(world, on);
         }
         // { groupSplit: bool }: contact groups across workgroups (LabOptions::group_split).
         if let Some(on) = cmd.get("groupSplit").and_then(Value::as_bool) {

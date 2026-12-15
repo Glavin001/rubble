@@ -132,6 +132,9 @@ pub struct Assembly {
     pub axles: Vec<Axle>,
     /// what the writer decided that a reader should know (printed with the summary)
     pub notes: Vec<String>,
+    /// where a piece's riding mass sits when not spread evenly over it: the piece's name and its
+    /// places with their kg ([`super::fitted_rides`]); the writer weights the mass toward them
+    pub riding_at: Vec<(String, Vec<(DVec3, f64)>)>,
 }
 
 /// An assembly with every fastening placed.

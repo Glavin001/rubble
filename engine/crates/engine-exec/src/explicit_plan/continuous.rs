@@ -32,6 +32,22 @@ pub struct CcMode {
     pub velocity: bool,
 }
 
+impl FramePlanner {
+    /// The host checks the upload's clearance refusal before calling this.
+    pub fn set_continuous(&mut self, on: bool) -> Result<(), String> {
+        if on && (self.words[W_CC] == 0 || self.words[super::W_EDGE] == 0) {
+            return Err("continuous contact requires an upload with edge contact enabled".into());
+        }
+        if self.nv == 1 && on != self.continuous.on {
+            // An ordinary solo frame does not maintain the contact plan.
+            self.contact.fresh = true;
+            self.contact.left = 0;
+        }
+        self.continuous.on = on;
+        Ok(())
+    }
+}
+
 /// Whether this frame's members run in two halves.
 pub fn on(planner: &FramePlanner, kind: &FrameKind) -> bool {
     planner.continuous.on && kind.group_split && !kind.self_split_vv
@@ -199,4 +215,51 @@ pub(super) fn cc_tables(
         }
     }
     (base, acc_at + (CC_ACC_NODE * total) as u32, refused)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::schedule::{frame, tests::{surface_cars, switches}, GroupOp, Op};
+    use super::super::{ExplicitUpload, FramePlanner};
+
+    #[test]
+    fn solo_cc_requires_edge_tables_and_leaves_the_ordinary_schedule_alone() {
+        let mut vehicles = surface_cars(1);
+        let mut plain = FramePlanner::new(&ExplicitUpload::new(&vehicles, None).layout);
+        assert!(plain.set_continuous(true).unwrap_err().contains("edge contact"));
+        assert!(!plain.contact_active() && !plain.continuous.on);
+
+        vehicles[0].two_body_contact = true;
+        vehicles[0].dissipative_contact = true;
+        vehicles[0].edge_contact = true;
+        let layout = ExplicitUpload::new(&vehicles, None).layout;
+        for split in [false, true] {
+            let mut plan = FramePlanner::new(&layout);
+            let mut sw = switches(&|_| true, 1, layout.lanes);
+            sw.group_split_tests = split;
+            assert!(!plan.contact_active());
+            for _ in 0..2 {
+                plan.set_continuous(true).unwrap();
+                let f = frame(&mut plan, &sw, 3);
+                assert!(plan.planning(), "must build a fresh group on activation");
+                assert!(super::on(&plan, &f.kind) && !f.kind.vv_wide);
+                let mut members = 0;
+                let mut edges = 0;
+                let mut begins = 0;
+                for launch in f.launches {
+                    match launch.op {
+                        Op::Group(GroupOp::Member(_)) => members += 1,
+                        Op::Group(GroupOp::Edge { .. }) => edges += 1,
+                        Op::Group(GroupOp::Group { part: 0, .. }) => begins += 1,
+                        Op::Group(_) => panic!("unexpected pair pass for a singleton"),
+                        _ => {}
+                    }
+                }
+                // Two halves, six continuous stages and one group end each step.
+                assert_eq!((begins, members, edges), (1, 6, 21));
+                plan.set_continuous(false).unwrap();
+                assert!(!frame(&mut plan, &sw, 3).kind.group_split);
+            }
+        }
+    }
 }

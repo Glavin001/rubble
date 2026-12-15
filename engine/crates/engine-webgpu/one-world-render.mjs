@@ -10,6 +10,8 @@
 //   env.shadowPass(encoder, world, (pass, lightVP) => cars.drawDepth(pass, { viewProj: lightVP }))
 //   env.draw(pass, world)              // sky, ground, colliders, rods
 
+import { HALL_WGSL, FLOOR_WGSL } from './crash-facility.mjs';
+
 const SHADOW = 2048;
 // Triangles drawn per collider (a box 12; a hull its faces' fans).
 const HULL_TRIS = 60;
@@ -28,7 +30,7 @@ struct Frame {
   rod: vec4f,       // anchor xyz, ball body slot (bits; 0xffffffff none)
   focus: vec4f,     // xyz, fog distance
   cut: vec4f,       // the ghost cut's centre xyz, its radius about it (m; 0: no cut)
-  cut2: vec4f,      // the cut's radius along the line to the eye (m), ghost opacity
+  cut2: vec4f,      // cut radius toward eye (m), ghost opacity, close road detail, hall (+1) or asphalt apron (-1)
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
 // The ghost cut (rendering only): a body whose centre is within cut.w of the cut's
@@ -81,20 +83,32 @@ fn fog(c: vec3f, p: vec3f) -> vec3f {
 const SHADE = /* wgsl */ `
 @group(0) @binding(4) var shadowMap: texture_depth_2d;
 @group(0) @binding(5) var shadowSamp: sampler_comparison;
-fn shadow(p: vec3f, n: vec3f) -> f32 {
-  let q = frame.lightVP * vec4f(p + n * 0.03, 1.0);
+fn shadow(p: vec3f, n: vec3f, road: bool) -> f32 {
+  // The road is a receiver only. The collider bias (0.0015 across 199 m)
+  // erases the entire shadow of a low panel. Keep 2 mm of depth tolerance.
+  let q = frame.lightVP * vec4f(p + n * select(0.03, 0.0, road), 1.0);
+  let bias = select(0.0015, 0.00001, road);
   let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
   if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || q.z > 1.0) { return 1.0; }
   let t = 1.0 / ${SHADOW}.0;
   var s = 0.0;
+  // A broad overhead fixture softens the cast shadow on the slab.
+  // Keep the sharper tyre contact layer separate.
+  if (road && frame.cut2.w > 0.) {
+    for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) {
+      let delta = (vec2f(f32(x), f32(y)) - 1.5) * (t * 1.8);
+      s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + delta, q.z - bias);
+    } }
+    return mix(s / 16., 1., smoothstep(.92, 1., max(abs(q.x), abs(q.y))));
+  }
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2f(f32(x), f32(y)) * t * 1.2, q.z - 0.0015);
+    s += textureSampleCompareLevel(shadowMap, shadowSamp, uv + vec2f(f32(x), f32(y)) * t * 1.2, q.z - bias);
   } }
   return s / 9.0;
 }
-fn lit(albedo: vec3f, n: vec3f, p: vec3f, ao: f32, spec: f32) -> vec3f {
+fn lit(albedo: vec3f, n: vec3f, p: vec3f, ao: f32, spec: f32, road: bool) -> vec3f {
   let l = frame.sun.xyz;
-  let sh = shadow(p, n);
+  let sh = shadow(p, n, road);
   let diff = max(dot(n, l), 0.0) * sh;
   let sky = 0.5 + 0.5 * n.y;
   let v = normalize(frame.eye.xyz - p);
@@ -324,7 +338,7 @@ fn rodWorld(vi: u32, o: ptr<function, Out>) -> bool {
     if (frameW > 0.84) { albedo = vec3f(0.45, 0.3, 0.16); }
     ao = 0.9;
   }
-  var c = lit(albedo * edge, n, i.w, ao, spec);
+  var c = lit(albedo * edge, n, i.w, ao, spec, false);
   return vec4f(fog(c, i.w), 1.0);
 }
 // A ghosted collider: a faint pale fill and its face outlines (cut2.y the fill's
@@ -344,6 +358,8 @@ fn rodWorld(vi: u32, o: ptr<function, Out>) -> bool {
 `;
 
 const ENV = /* wgsl */ `
+${HALL_WGSL}
+${FLOOR_WGSL}
 ${COMMON}
 ${SHADE}
 struct SkyOut { @builtin(position) clip: vec4f, @location(0) ndc: vec2f };
@@ -355,6 +371,11 @@ struct SkyOut { @builtin(position) clip: vec4f, @location(0) ndc: vec2f };
   let a = frame.invViewProj * vec4f(i.ndc, 0.0, 1.0);
   let b = frame.invViewProj * vec4f(i.ndc, 1.0, 1.0);
   let d = normalize(b.xyz / b.w - a.xyz / a.w);
+  if (frame.cut2.w > 0.) {
+    let hit = hallHit(frame.eye.xyz, d);
+    if (hit.w < 0.) { return vec4f(hallDisplay(HALL_SLAB), 1.); }
+    return vec4f(hallDisplay(hallLight(hit, 0.)), 1.);
+  }
   var c = skyColor(d);
   // Thin clouds.
   if (d.y > 0.0) {
@@ -374,6 +395,13 @@ struct GOut { @builtin(position) clip: vec4f, @location(0) w: vec3f };
 }
 @fragment fn fsGround(i: GOut) -> @location(0) vec4f {
   let p = i.w.xz;
+  if (frame.cut2.w > 0.) {
+    let pixel = max(fwidth(p.x), fwidth(p.y));
+    let hit = hallHit(frame.eye.xyz, normalize(i.w - frame.eye.xyz));
+    if (hit.w >= 0.) { discard; }
+    let fl = hallFloor(p, pixel, shadow(i.w, vec3f(0, 1, 0), true));
+    return vec4f(hallDisplay(fl), 1.);
+  }
   let roadHalf = frame.ground.y;
   let rx = abs(p.x - frame.ground.z);
   // Grass: two scales of noise, patches of dry earth.
@@ -383,20 +411,30 @@ struct GOut { @builtin(position) clip: vec4f, @location(0) w: vec3f };
   albedo = mix(albedo, vec3f(0.38, 0.32, 0.22), smoothstep(0.62, 0.75, fbm(p * 0.08 + 3.0)) * 0.7);
   var spec = 0.02;
   // The road (along z): asphalt, a dashed centre line, edge lines, a gravel verge.
-  if (roadHalf > 0.0) {
+  if (roadHalf > 0.0 || frame.cut2.w < 0.) {
     let asphalt = vec3f(0.16, 0.16, 0.17) * (0.85 + 0.3 * noise(p * 9.0)) * (0.9 + 0.2 * fbm(p * 0.5));
+    // Fine aggregate disappears before it aliases as the camera pulls away.
+    let footprint = max(fwidth(p.x), fwidth(p.y));
+    let fine = 1.0 - smoothstep(0.003, 0.009, footprint);
+    let coarse = 1.0 - smoothstep(0.009, 0.025, footprint);
+    var surface = asphalt;
+    if (frame.cut2.z > 0.0 && coarse > 0.0) {
+      let grit = (noise(p * 57.0) - 0.5) * 0.33 * coarse + (noise(p * 198.0) - 0.5) * 0.48 * fine;
+      surface *= 1.0 + grit;
+    }
     let verge = vec3f(0.42, 0.39, 0.34) * (0.8 + 0.4 * noise(p * 6.0));
     let inRoad = 1.0 - smoothstep(roadHalf - 0.02, roadHalf + 0.02, rx);
     let inVerge = 1.0 - smoothstep(roadHalf + 0.6, roadHalf + 1.1 + 0.4 * noise(p * 1.3), rx);
-    albedo = mix(albedo, verge, inVerge);
-    albedo = mix(albedo, asphalt, inRoad);
+    if (frame.cut2.w < 0.) { albedo = surface; }
+    else { albedo = mix(albedo, verge, inVerge); }
+    albedo = mix(albedo, surface, inRoad);
     let fw = fwidth(p.x) + 0.002;
     let edge = smoothstep(roadHalf - 0.35 - fw, roadHalf - 0.33, rx) * (1.0 - smoothstep(roadHalf - 0.2, roadHalf - 0.2 + fw, rx));
     let dash = step(0.5, fract(p.y / 6.0)) * (1.0 - smoothstep(0.08, 0.08 + fw, rx));
-    albedo = mix(albedo, vec3f(0.85, 0.84, 0.78), max(edge, dash) * inRoad * 0.9);
+    if (roadHalf > 0.) { albedo = mix(albedo, vec3f(0.85, 0.84, 0.78), max(edge, dash) * inRoad * 0.9); }
     spec = mix(spec, 0.15, inRoad);
   }
-  var c = lit(albedo, vec3f(0, 1, 0), i.w, 1.0, spec);
+  var c = lit(albedo, vec3f(0, 1, 0), i.w, 1.0, spec, frame.cut2.z > 0.0);
   return vec4f(fog(c, i.w), 1.0);
 }
 `;
@@ -435,7 +473,7 @@ export function createSceneRenderer(device, { format, depthFormat = 'depth32floa
     ? COLLIDERS.replace('let density = bitcast<f32>(i.kind.x);', 'let raw = bitcast<f32>(i.kind.x);\n  let density = select(raw, 1900.0, raw > 0.0 && raw < 700.0);')
     : COLLIDERS);
   const envMod = mod('one-world env', ENV);
-  const frameBuf = device.createBuffer({ size: 64 * 3 + 16 * 7, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const frameBuf = device.createBuffer({ label: 'one-world-frame', size: 64 * 3 + 16 * 7, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const frameData = new Float32Array((64 * 3 + 16 * 7) / 4);
   const shadowTex = device.createTexture({ size: [SHADOW, SHADOW], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const shadowView = shadowTex.createView();
@@ -497,9 +535,10 @@ export function createSceneRenderer(device, { format, depthFormat = 'depth32floa
   const api = {
     sun: (() => { const s = [0.55, 0.72, 0.42]; const l = Math.hypot(...s); return s.map((x) => x / l); })(),
     lightVP: () => lightVP,
+    shadow: { view: shadowView, sampler: shadowSamp },
     /** The frame's uniforms. */
-    frame({ viewProj, invViewProj, eye, focus, ground, lead = 0, time = 0, road = [3.6, 0, 400], rod = null, fogDist = 140 }) {
-      lightVP = lightViewProj(api.sun, focus, SHADOW_HALF);
+    frame({ viewProj, invViewProj, eye, focus, ground, lead = 0, time = 0, road = [3.6, 0, 400], rod = null, fogDist = 140, roadDetail = false, facility = false, asphalt = false, shadowHalf = SHADOW_HALF }) {
+      lightVP = lightViewProj(api.sun, focus, shadowHalf);
       frameData.set(viewProj, 0);
       frameData.set(invViewProj, 16);
       frameData.set(lightVP, 32);
@@ -510,6 +549,8 @@ export function createSceneRenderer(device, { format, depthFormat = 'depth32floa
       new Uint32Array(frameData.buffer, 63 * 4, 1)[0] = rod ? rod.body : 0xffffffff;
       frameData.set([focus[0], focus[1], focus[2], fogDist], 64);
       frameData.set(cut ? [cut.centre[0], cut.centre[1], cut.centre[2], cut.radius, cut.towardEye ?? 0, cut.opacity ?? 0.06, 0, 0] : [0, 0, 0, 0, 0, 0, 0, 0], 68);
+      frameData[74] = roadDetail ? 1 : 0;
+      frameData[75] = facility ? 1 : asphalt ? -1 : 0;
       device.queue.writeBuffer(frameBuf, 0, frameData);
     },
     /**

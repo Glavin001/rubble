@@ -126,6 +126,13 @@ AS_BLOCK = set() if os.environ.get("SUBFRAME_PART") == "1" else {"subframe_front
 # beams from it to the sill read 1 kN against 27 kN, and a pole's load stayed in the struck side's
 # floor instead of crossing the car (handoff, "the pole door")
 CROSS_BRACKETS = os.environ.get("FIT_CROSS_BRACKETS") == "1"
+# FIT_ADDED_AT=1 (off by default): a part records where its sheets carry their riding mass
+# (`added_at`: each sheet's added mass at its own centre, [x, y, z, kg]), and the kit places it
+# there, not spread over the part's whole fitted shape. Three rear floor pans carrying 15, 16 and
+# 16 kg (sealer, carpet, the spare wheel's well) fitted as one floor put their 47 kg at the
+# floor's centre, 16 cm behind where the measured car carries it: part of the mid-size twin's
+# centre of mass 24 mm off its reference's (bar 20)
+ADDED_AT = os.environ.get("FIT_ADDED_AT") == "1"
 BRACKET_IDS = set()
 
 
@@ -675,6 +682,8 @@ def fit_piece(job):
                e_pa=round(sum(p["mass_kg"] * (p["material"].get("e_pa") or 0) for p in sheets) / max(1e-9, sum(p["mass_kg"] for p in sheets))),
                mass_kg=round(sum(p["mass_kg"] for p in sheets) + sum(p["mass_kg"] for p in extra), 4),
                added_kg=round(sum(p.get("added_mass_kg") or 0.0 for p in sheets + extra), 4),
+               **({"added_at": [[round(c, 4) for c in p["centroid_m"]] + [round(p["added_mass_kg"], 4)] for p in sheets + extra
+                                if (p.get("added_mass_kg") or 0.0) > 0.0 and p.get("centroid_m")]} if ADDED_AT else {}),
                sheets=len(sheets) + len(extra), dropped_sheets=len(extra), dropped_kg=round(sum(p["mass_kg"] for p in extra), 4),
                bbox=[[round(min(p["box_lo_m"][k] for p in sheets), 4) for k in range(3)],
                      [round(max(p["box_hi_m"][k] for p in sheets), 4) for k in range(3)]])
@@ -706,7 +715,7 @@ def fit_piece(job):
             break
     if best is None:
         return key, None
-    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+    order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "added_at", "sheets", "dropped_sheets", "dropped_kg", "bbox",
              "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
     return key, {k: best[k] for k in order if k in best}
 
@@ -756,7 +765,7 @@ def mirror_failing(parts, sheets_of, car):
         if rm[1] < f["residual_mm"][1]:
             parts[key] = {k: (m[k] if k in ("form", "panel", "panels", "member") else f[k]) for k in f if k not in ("panel", "panels", "member")}
             parts[key].update({m["form"]: m[m["form"]]}, form=m["form"], residual_mm=rm, residual_detail_mm=res)
-            order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "sheets", "dropped_sheets", "dropped_kg", "bbox",
+            order = ["catalog", "side", "form", "gauge_m", "yield_pa", "flow_pa", "density_kg_m3", "e_pa", "mass_kg", "added_kg", "added_at", "sheets", "dropped_sheets", "dropped_kg", "bbox",
                      "residual_mm", "residual_detail_mm", "member", "panel", "panels"]
             parts[key] = {k: parts[key][k] for k in order if k in parts[key]}
 

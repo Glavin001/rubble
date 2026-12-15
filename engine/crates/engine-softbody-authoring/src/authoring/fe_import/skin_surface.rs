@@ -38,7 +38,7 @@ pub const PIT: u8 = 3;
 
 /// Whether a group gets a surface skin.
 pub fn skinned(k: Kind) -> bool {
-    matches!(k, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper)
+    k.sheet()
 }
 
 /// Each FE part's skinned group: a skinned group's own shells; glass and the other trim

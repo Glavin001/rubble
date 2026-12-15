@@ -24,6 +24,7 @@
 
 #[path = "fe_summary_asm.rs"]
 mod asm_stage;
+pub(crate) use asm_stage::{stock_midsize, write_assembly};
 #[path = "fe_summary_kit.rs"]
 mod kit_stage;
 #[path = "fe_summary_measured.rs"]
@@ -557,7 +558,7 @@ fn mech_part(p: &MechPart, extra: &[&Mesh]) -> Option<Part> {
 pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<String>, String> {
     // a whole kit assembly: no design under it
     if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
-        return asm_stage::write(w, params, dir);
+        return write_assembly(w, params, dir).map(|(notes, _)| notes);
     }
     // a kit vehicle: its design's surface, closures and mechanical parts, its own body parts
     let vehicle = engine_vehiclegen::kit::find(name);
@@ -680,7 +681,7 @@ pub fn write(name: &str, params: &str, dir: &std::path::Path) -> Result<Vec<Stri
     kit.bolt(&mut joins, &parts);
     joins.extend(kit.joins(&parts)?);
     measured::keep_kerb_mass(&mut parts, rule_kg);
-    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &kit_stage::Wheels::from(&spec))?;
+    let files = kit_stage::files(name, &parts, &joins, &kit.hard_points, &kit_stage::Wheels::from(&spec), &[])?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (f, bytes) in files {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;

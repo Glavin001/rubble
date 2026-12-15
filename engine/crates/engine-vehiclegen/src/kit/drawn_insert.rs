@@ -17,6 +17,10 @@ use super::shape::Tri;
 
 /// How far behind its opening's rim an insert's middle stands (m).
 pub const RECESS: f64 = 0.02;
+/// How far behind the cover an insert's rim stands (m). At the cover's surface the insert's rim,
+/// a staircase on this module's projection grid, met the cover's smoothed opening edge where the
+/// cover curls in at its lip, and the two drew interleaved: a dark comb along every opening.
+pub const RIM_BACK: f64 = 0.01;
 /// Openings larger than this share of the cover seen from outside are not openings (a cover
 /// that is mostly missing is the fit's, not the cover's). It was a quarter: the mid-size twin's
 /// front cover is a third openings seen from ahead (grille, lower grille, fog lamps; a real
@@ -162,6 +166,11 @@ pub fn inserts(rows: &[Vec<Option<DVec3>>], n: DVec3) -> Tri {
     for &k in &idx {
         p[k] -= n * RECESS * depth[k].min(1.0);
     }
+    for k in 0..nu * nv {
+        if !hole[k] {
+            p[k] -= n * RIM_BACK;
+        }
+    }
     // the insert's cells: every cell of the grid with all four corners drawn or filled and at
     // least one filled
     let mut id = vec![u32::MAX; nu * nv];
@@ -200,5 +209,6 @@ mod tests {
         assert_eq!(t.len(), 32);
         assert!(v.iter().any(|p| (p.z + RECESS).abs() < 1e-12), "the middle is set back");
         assert!(v.iter().all(|p| p.x > 0.025 && p.y > 0.025), "nothing at the missing corner");
+        assert!(v.iter().all(|p| p.z <= -RIM_BACK + 1e-12), "the rim stands behind the cover");
     }
 }

@@ -43,6 +43,7 @@ pub mod flextex;
 pub mod hires;
 pub mod host;
 pub mod jbeam;
+mod jbeam_rupture;
 pub mod jbeam_fixture;
 pub mod layout;
 pub mod metrics;

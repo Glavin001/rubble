@@ -2,9 +2,71 @@
 
 Anything that crashes, written as source code and turned into a node-beam body by one back
 end (`engine-vehiclegen/src/kit/`). The pieces are written as a neutral finite-element
-summary and reduced like a converted model, so every beam's strength is the steel between
-its nodes. This page is the rulebook for writers of vehicles;
+summary and reduced like a converted model. The reducer derives member strengths from
+material and section geometry where it can. It also uses hardware rules and fallback
+values. This page is the rulebook for writers of vehicles.
 `generated-vehicles-lessons.md` is the log behind it.
+
+## Start with the physical question
+
+BeamNG is a real-time feasibility baseline. Aim for the observed behaviour of the
+physical assembly, including failure modes beyond that baseline. For example, the
+fraction of unbreakable beams in a surveyed vehicle describes an authoring choice.
+It cannot tell us whether a pillar should buckle or rupture. The current Y10 rule
+in [the converter](fe-import-rules.md) limits shell fracture. Changes to it need
+material evidence, ordinary-impact controls and a test of the separated pieces.
+Performance acceptance still requires Chrome WebGPU at 60 Hz with self-collision
+enabled and at most 8 ms peak GPU physics per step.
+
+### Inspect a generated assembly
+
+From `engine/`, use the existing Cargo toolchain and Python 3.9+. The build is local
+and runs the usual rig lint. Later queries read the export without building,
+rendering or simulating. Keep outputs under `out/`.
+
+```sh
+python3 -I tools/vehicle-kit/audit.py out/check --build kit_midsize
+python3 -I tools/vehicle-kit/audit.py out/check --part fender_l
+python3 -I tools/vehicle-kit/audit.py out/check --separate hood_outer_c fender_l
+```
+
+Open `out/check/audit/index.html` to search the source parts, inspect physical
+groups and plot release links. For automation read `audit.json`. Each part
+records its material, joined neighbours, reduction decision and any exact-name
+visual groups. Each populated group records its own collision triangles, nodes,
+internal yield settings and breaking thresholds by count. The raw source summary
+and reduction report are saved alongside it by `vehicle_gen_rig --audit --out DIR`.
+Use that command directly with `--params FILE` for variants, then run the Python
+command on DIR without `--build`. Normal exports don't include these side files.
+
+| Observation | What to inspect next |
+|---|---|
+| `shared_host` | Both sides of a mechanical join reduced to one assembly. Check the classification reason and whether the part should move independently. |
+| `opposite_sides` | One release group contains separate left and right links with none at or across the centerline. Compare the source site and mirrored links. Pull one corner in isolation. |
+| `visual_owner` | A same-name mesh lists different groups from its physical host. Overlay binding weights and compare the part after release. |
+| `node_contact` | A mounted assembly has collidable nodes and no triangles of its own. Check its actual collision representation and try a second impact after release. |
+| `missing_site`, `fixed_link`, `shared_triangle` | Check the exported links against the reducer's mounting sites, links left in tension after release, and which triangles retire. |
+
+These are review prompts. A deliberate assembly can share a host. A compression
+stop can still push without keeping a part attached. The audit reads the kit's
+explicit JBeam rows and declared mesh groups. It cannot infer runtime constraints,
+per-vertex skin weights, stress histories or whether two pieces actually come free.
+Wheel and hub assignments have special runtime representations.
+
+Use `--separate PART CARRIER` for an explicit requirement that two named source
+parts map to distinct populated groups. Repeat it for additional requirements.
+Compare two exports with
+`python3 -I tools/vehicle-kit/audit.py out/after --baseline out/before/audit/audit.json`.
+The comparison flags new (code, subject) pairs. It does not detect severity
+changes under an existing pair. Exit 1 means a requested check failed, exit 2
+means the audit could not run. Exit 0 can still include review prompts.
+Test the tool with `python3 -m unittest tools/vehicle-kit/test_audit.py`.
+
+After a change, separate evidence for the source design, the exported rig, the
+GPU simulation and the rendered result. Keep a matched control and one focused
+failure case. Capture real-world evidence under comparable conditions and record
+what remains unmeasured. Turn each reproducible fault into a small test at the
+earliest stage that can observe it.
 
 ## The compositional core (`kit::asm`, `kit::prim`)
 

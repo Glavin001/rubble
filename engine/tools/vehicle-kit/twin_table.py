@@ -173,8 +173,11 @@ def car_rows(twins, ref, ref_car):
     out.append((2, "centre of mass (distance)", "-", 1000 * math.dist(c1, c2), 0.0, math.dist(c1, c2) <= 0.020, 1, "mm"))
     for lab, a, b in zip(("yaw inertia", "pitch inertia", "roll inertia"), i1, i2):
         out.append((2, lab, "-", a, b, abs(a - b) <= 0.05 * b, 1, "kg m2"))
+    # the counts of the twin's smallest mesh: the others carry the noise floor's extra skin nodes
+    # (`floors.sh` EXTRA), which the reference's first mesh does not
+    reps = [json.load(open(os.path.join(d, "car", "reduce_report.json"))) for d in twins]
     for lab, k in (("nodes", "nodes"), ("beams", "beams")):
-        a, b = tr["counts"][k], rr["counts"][k]
+        a, b = min(r["counts"][k] for r in reps), rr["counts"][k]
         out.append((14, lab + " (at most the reference's)", "-", a, b, a <= b, 1, ""))
     d = tr["park"]["worst_drift_m"]
     out.append((14, "parked drift", "-", d, rr["park"]["worst_drift_m"], d <= 0.005, 1000, "mm"))

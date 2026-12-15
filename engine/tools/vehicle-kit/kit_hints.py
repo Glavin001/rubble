@@ -32,12 +32,26 @@ BODY_HOST = os.environ.get("KIT_BODY_HOST", "1") == "1"
 def main():
     m = json.load(open(os.path.join(sys.argv[1], "model.json")))
     cls = {str(p["id"]): c for p in m["parts"] for pre, c in RULES if p["name"].startswith(pre)}
-    out = {"class": cls, "closure_share": CLOSURE_SHARE}
+    # the drawing of a far body piece (the radiator support) on the bumper group's nearer nodes
+    # (`Hints::bind_nearest`), the windscreen drawn held in its frame (`Hints::screen_sheet`), and
+    # a panel corner far from its part's skin drawn on its part's nodes (`Hints::reach_surface`):
+    # drawing only
+    out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True, "local_bumper_groups": True}
+    stock = "1" if BODY_HOST and m.get("name") == "kit_midsize" else "0"
+    fenders = os.environ.get("KIT_FENDERS", stock) == "1"
+    lamps = os.environ.get("KIT_HEADLAMPS", stock) == "1"
+    panels = [p["name"] for p in m["parts"]
+              if (fenders and p["name"] in ("fender_l", "fender_r"))
+              or (lamps and p["name"] in ("headlamp_l", "headlamp_r"))]
+    if panels:
+        if not BODY_HOST:
+            sys.exit("KIT_BODY_HOST=1 is required to fit the frame before separating front panels")
+        out.update(front_panels=panels, tyre_stops=True)
     if BODY_HOST:
         out["body_host"] = True
         # KIT_BODY_JOINED=1 (off): the hosted parts bolted on, as the reference's fender
         # (`Hints::body_joined`): their steel out of the body's strength
-        if os.environ.get("KIT_BODY_JOINED") == "1":
+        if os.environ.get("KIT_BODY_JOINED") == "1" or any(p.startswith("fender") for p in panels):
             out["body_joined"] = True
     json.dump(out, sys.stdout, indent=1)
 

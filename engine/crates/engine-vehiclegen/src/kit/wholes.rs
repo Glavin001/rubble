@@ -63,10 +63,32 @@ pub static WHOLES: &[Whole] = &[
     Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize },
 ];
 
+/// The mid-size sedan's drawn grids (`twin_recipe.py --freeze` writes them apart from the
+/// design so that no committed file passes CI's 5 MB limit for raw blobs).
+const MIDSIZE_DRAW: &[&str] = &[
+    include_str!("../../data/kit_midsize_draw1.json"),
+    include_str!("../../data/kit_midsize_draw2.json"),
+    include_str!("../../data/kit_midsize_draw3.json"),
+];
+
+/// Put a frozen design's drawn grids back: each side file maps the JSON pointer of the object
+/// that held a `draw_grid` to the grid.
+fn with_draw_grids(p: &mut serde_json::Value, files: &[&str]) -> Result<(), String> {
+    for (k, text) in files.iter().enumerate() {
+        let grids: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| format!("drawn grids {}: {e}", k + 1))?;
+        for (ptr, g) in grids {
+            let o = p.pointer_mut(&ptr).and_then(|o| o.as_object_mut()).ok_or_else(|| format!("drawn grids {}: no object at {ptr}", k + 1))?;
+            o.insert("draw_grid".into(), g);
+        }
+    }
+    Ok(())
+}
+
 /// The committed mid-size sedan (`data/kit_midsize.json`: parameters with the fit and lumps
 /// inline); `params` may override any of its parameters.
 fn midsize(params: &str) -> Result<Assembly, String> {
     let mut p: serde_json::Value = serde_json::from_str(include_str!("../../data/kit_midsize.json")).map_err(|e| format!("kit_midsize.json: {e}"))?;
+    with_draw_grids(&mut p, MIDSIZE_DRAW)?;
     let over: serde_json::Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
     for (k, v) in over.as_object().into_iter().flatten() {
         p[k] = v.clone();

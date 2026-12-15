@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Midsize validation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f9fafb;color:#162837;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1500px;margin:auto;padding:3vw}h1{font-size:clamp(30px,4vw,56px);line-height:1.05;letter-spacing:-.04em;margin:12px 0 22px}
+h2{font-size:24px;letter-spacing:-.02em;margin-top:36px}p{max-width:95ch}small{color:#16716b;letter-spacing:.1em;font-weight:650}
+div{overflow:auto}table{background:white;width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:12px 10px;border-bottom:1px solid #dbe4ec}td{white-space:nowrap}th{background:#1b3243;color:white;font-weight:550}
+td:first-child,th:first-child{text-align:left}td:nth-child(2){color:#416076}
+.ok,.warn{font-weight:700}.ok{color:#13775b}.warn{background:#ffefdd;color:#9b420f}
+ul{padding-left:22px}svg{width:100%;height:auto;min-width:1040px;aspect-ratio:1500/1420}footer{color:#48637a;overflow-wrap:anywhere}
+</style>
+<main>
+<small>RUBBLE &nbsp; / &nbsp; VEHICLE KIT &nbsp; / &nbsp; CPU REFERENCE</small>
+<h1>Midsize crash controls</h1>
+<p>Each row covers one impact geometry and one contact mode. Pass counts apply to the solver checks. Physical agreement with the measured crashes is a separate question.</p>
+<p style="overflow-wrap:anywhere"><code><!--SETTINGS--></code></p>
+<div><table><thead><tr>
+<th>Impact</th><th>Contact</th><th>Passed</th><th>Front kJ</th><th>Cabin kJ</th><th>Width Δ mm</th><th>Detached</th><th>All nodes mm</th><th>Contact nodes mm</th><th>Wall in CCD J</th><th>CCD loss J</th><th>Pass KE loss J</th><th>Pass ΔE J</th><th>Unresolved</th><th>Energy rise J</th>
+</tr></thead><tbody><!--ROWS--></tbody></table></div>
+<p>Front and cabin show median plastic work. Width shows the median peak change in cabin width. Remaining columns show maxima across runs. Both depth columns measure penetration of a static box. Contact nodes exclude internal braces with collision disabled. Wall in CCD shows the kinetic energy removed when the moving contact response would carry a node into a guarded static box. CCD loss includes this wall reaction. Pass KE loss measures the entire continuous contact pass including CCD and restitution. The three energy loss columns overlap. Pass ΔE includes changes in stored and gravitational energy too. Positive values include energy retained by loaded beams at held nodes. A rise alone cannot establish energy injection. Each maximum may occur on a different run. Unresolved counts pairs left over at the CCD limit. Earlier barrier forces and position shifts are outside these counters. A dash means unavailable.</p>
+<h2>Checks requiring attention</h2>
+<ul><!--FAILURES--></ul>
+<h2>Comparison with NHTSA tests</h2>
+<p>Each plot shows one reproducible run against the available measured curves. Check test mass, speed and gauge location before comparing. The frontal and side tests load different structures. Reference travel includes vehicle motion during rebound. Permanent shortening is measured separately.</p>
+<!--CHARTS-->
+<footer>Vehicle files SHA-256 &nbsp; <code><!--DIGEST--></code></footer>
+</main></html>

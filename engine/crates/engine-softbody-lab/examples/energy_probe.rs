@@ -3,7 +3,17 @@
 //! by term, by beam and by node.
 //!
 //! `energy_probe -- ID [--set name=value ...] [--run K] [--top N] [--from MS] [--to MS]
-//!  [--ledger] [--quiet] [--coarse COARSE_JSON] [--json FILE]`
+//!  [--contact discrete|edge|continuous] [--match-recorder] [--ledger] [--quiet] [--loads]
+//!  [--coarse COARSE_JSON] [--json FILE]`
+//!
+//! `--loads` adds per-link peak live trial force / current strength for finite-strength
+//! JbeamPlain links in the first vehicle to the JSON report. Positive is compression.
+//! These are pre-yield trial forces. Plastic relief can lower the force used to break.
+//!
+//! By default every step starts a new CPU frame. With `--match-recorder` the probe observes
+//! every step but starts frames on the crash recorder's 4 ms boundaries. This keeps the
+//! recorder's origin rebases and wing checks, which can affect the subsequent trajectory.
+//! Choose the same contact mode, vehicle settings and jitter as the recording.
 //!
 //! Two energies, both after every step (2 kHz):
 //! - **nodes and beams**: kinetic + gravitational + stored in the beams (as
@@ -24,6 +34,8 @@
 //! nearest triangle of another part: what it was pushed off). `--coarse` names the nodes' parts
 //! (the converted car's `coarse.json`). `--json FILE` writes the summary (one object) for the
 //! conversion's acceptance (`tools/fe-import/fleet_accept.py s11probe`).
+#[path = "energy_probe/loads.rs"]
+mod loads;
 use engine_softbody::crash_reference::metrics::beams::elastic;
 use engine_softbody::crash_reference::metrics::Recorder;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner, DT};
@@ -298,17 +310,46 @@ fn contact_flag(v: Option<String>) -> Result<Contact, String> {
     Ok(v.map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?.unwrap_or(Contact::Edge))
 }
 
+fn scenario(id: &str, args: &[String]) -> Result<cr::CrashScenario, String> {
+    let sets: Vec<_> = args.windows(2)
+        .filter(|w| w[0] == "--set")
+        .filter_map(|w| w[1].split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+        .collect();
+    let s = cr::get(id).ok_or(format!("no scenario {id}"))?;
+    if sets.is_empty() {
+        return Ok(s);
+    }
+    let (family, base) = s.family().ok_or("no family")?;
+    s.with_values(&family.parse_onto(base, &sets)?)
+}
+
+fn runner(built: &cr::Built, match_recorder: bool, ledger: bool) -> Result<CpuRunner, String> {
+    let mut r = CpuRunner::new(built);
+    if match_recorder && r.0.sleep.is_some() {
+        return Err("--match-recorder requires a CPU crash runner without vehicle sleep".into());
+    }
+    if ledger {
+        r.0.enable_ledger();
+    }
+    Ok(r)
+}
+
+fn advance(r: &mut CpuRunner, k: usize, match_recorder: bool) -> Result<(), String> {
+    // An awake CpuRunner runs the frame prologue once, then only world steps.
+    // Let frame(1) handle that prologue on the first step of each recorded frame.
+    if !match_recorder || (k - 1) % cr::SAMPLE_STEPS as usize == 0 {
+        r.frame(1)?;
+    } else {
+        r.0.step();
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
-    let sets: Vec<(String, String)> = a.windows(2).filter(|w| w[0] == "--set").filter_map(|w| w[1].split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
     let id = a.first().ok_or("ID")?;
-    let mut s = cr::get(id).ok_or(format!("no scenario {id}"))?;
-    if !sets.is_empty() {
-        let (f, base) = s.family().ok_or("no family")?;
-        let v = f.parse_onto(base, &sets)?;
-        s = s.with_values(&v)?;
-    }
+    let s = scenario(id, &a)?;
     let run: usize = flag("--run").and_then(|x| x.parse().ok()).unwrap_or(0);
     let top: usize = flag("--top").and_then(|x| x.parse().ok()).unwrap_or(5);
     let from: f64 = flag("--from").and_then(|x| x.parse().ok()).unwrap_or(-1e9);
@@ -318,11 +359,9 @@ fn main() -> Result<(), String> {
     let wheels_dbg = a.iter().any(|x| x == "--wheels");
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
     let built = s.build(&templates, Jitter::run(run), contact_flag(flag("--contact"))?)?;
-    let mut r = CpuRunner::new(&built);
+    let match_recorder = a.iter().any(|x| x == "--match-recorder");
     let ledger = a.iter().any(|x| x == "--ledger");
-    if ledger {
-        r.0.enable_ledger();
-    }
+    let mut r = runner(&built, match_recorder, ledger)?;
     let design = &built.layout.bodies[0].design;
     let info = Info::new(flag("--coarse"), templates.get(design).map(|t| &t.desc), &built.fleet[0])?;
     let lg = |r: &CpuRunner| r.0.ledger.as_ref().map(|l| vec![l.w_gravity, l.w_air, l.w_beams, l.w_self_contact, l.w_slides, l.w_contact_normal, l.w_contact_friction, l.w_ground_vertical, l.w_ground_horizontal, l.w_contact_shift, l.w_ground_shift, l.discretisation, l.mechanical(), l.elastic, l.kinetic]);
@@ -353,8 +392,9 @@ fn main() -> Result<(), String> {
     let (mut s_prev, mut smin, mut sgain, mut s4min, mut s4gain, mut sworst, mut sworst_t, mut ssum) = (f64::NAN, f64::INFINITY, 0.0f64, f64::INFINITY, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let mut drive_last = drive_energy(&r.0.vehicles[0]);
     let mut full_pos_sum = 0.0f64;
+    let mut loads = loads::Loads::new(&v0, a.iter().any(|x| x == "--loads"));
     for k in 1..=n {
-        r.frame(1)?;
+        advance(&mut r, k, match_recorder)?;
         let x = r.sample()?;
         rec_step.push(&x);
         if k % cr::SAMPLE_STEPS as usize == 0 {
@@ -364,6 +404,7 @@ fn main() -> Result<(), String> {
         let es: f64 = el.iter().sum();
         let e = ke + pe + es;
         let t_ms = k as f64 * f64::from(DT) * 1e3;
+        loads.observe(&r.0.vehicles[0], t_ms);
         wall.see(&v0, &built.layout.boxes, &x.pos[0], t_ms);
         let de = e - (pk + pp + pel.iter().sum::<f64>());
         let ed = e + drive_energy(&r.0.vehicles[0]);
@@ -482,8 +523,11 @@ fn main() -> Result<(), String> {
     print_top(&rises, top, &v0, &built.layout.boxes, &info);
     if let Some(f) = flag("--json") {
         let worst = rises.first();
-        let j = serde_json::json!({
+        let mut j = serde_json::json!({
             "scenario": id, "run": run, "wall_deep_m": wall.deep, "wall_deep_ms": wall.deep_t, "wall_node_steps": wall.steps,
+            "match_recorder": match_recorder, "contact_removed_j": r.contact_removed(),
+            "settings": a.windows(2).filter(|w| w[0] == "--set").map(|w| &w[1]).collect::<Vec<_>>(),
+            "contact": flag("--contact").unwrap_or_else(|| "edge".to_owned()),
             "metric_4ms_j": m_4ms, "metric_step_j": m_step,
             "sync_4ms_j": s4gain, "sync_step_j": sgain, "sync_worst_step_j": sworst, "sync_worst_ms": sworst_t, "sync_rises_sum_j": ssum,
             "drive_4ms_j": d4gain, "drive_step_j": dgain, "drive_worst_step_j": dworst, "drive_worst_ms": dworst_t, "drive_rises_sum_j": dsum,
@@ -494,7 +538,20 @@ fn main() -> Result<(), String> {
             "ledger_cshift_j": r.0.ledger.as_ref().map(|l| l.w_contact_shift), "ledger_self_j": r.0.ledger.as_ref().map(|l| l.w_self_contact),
             "worst_rise_nodes": worst.map(|x| x.shifted.iter().map(|(d, i)| serde_json::json!({"node": info.name(*i), "part": info.part(*i), "mass": v0.nodes[*i].mass, "beams": info.deg[*i], "k_over_m": info.k_over_m(*i), "skin": info.on_skin[*i], "moved_m": d})).collect::<Vec<_>>()),
         });
+        append_guard(&mut j, &r, v0.static_guard);
+        loads.append(&mut j, &r.0.vehicles[0], &info);
         std::fs::write(&f, serde_json::to_string(&j).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn append_guard(j: &mut serde_json::Value, r: &CpuRunner, static_guard: bool) {
+    if let Some(d) = &r.0.continuous {
+        // This is a subset of contact_removed_j, not additional loss.
+        j["ccd_guard"] = serde_json::json!({
+            "static_guard": static_guard, "velocity": d.velocity,
+            "wall_removed_j": -d.total.wall_ke, "wall_impulse_ns": d.total.wall_impulse.to_array(),
+            "unresolved": d.total.ccd.unresolved, "wall_limit": d.total.wall_limit,
+        });
+    }
 }

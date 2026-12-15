@@ -172,6 +172,25 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
     let mut gg = G { own: &own.grid, foreign, nodes: nodes.clone(), adj: HashMap::new() };
     let role = if matches!(kind, Kind::Body | Kind::Frame) { BeamRole::Structure } else { BeamRole::Panel };
     let yf = |d: &Draft, a: usize, b: usize, r: BeamRole| yield_for(kind, r, zone_at(cls, 0.5 * (d.p(a) + d.p(b))));
+    if kind == Kind::Bumper && nodes.iter().any(|i| d.rigid.contains(i) && d.nodes[*i].contact) {
+        // The rear wall and front face form a staggered truss. Include the
+        // diagonals across the section. An end-to-end chord would cut
+        // through the curved beam and bypass the local bending stations.
+        for (k, &a) in nodes.iter().enumerate() {
+            for &b in &nodes[k + 1..] {
+                if !(MIN_BEAM..=super::bumper::web::REACH).contains(&d.len(a, b)) {
+                    continue;
+                }
+                let web = d.rigid.contains(&a) || d.rigid.contains(&b);
+                let role = if web { BeamRole::Brace } else { BeamRole::Panel };
+                let y = yf(d, a, b, role);
+                if gg.add(d, a, b, g, role, y) {
+                    if web { t.rigidifier += 1 } else { t.steel += 1 }
+                }
+            }
+        }
+        return checked_topology(d, &gg, t);
+    }
     let solid: Vec<usize> = nodes.iter().copied().filter(|i| !d.rigid.contains(i)).collect();
     for &a in &solid {
         let mut near: Vec<(f64, usize)> = solid.iter().filter(|&&b| b != a).map(|&b| (d.len(a, b), b)).filter(|x| x.0 <= 1.0).collect();
@@ -215,7 +234,11 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
     if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
         d.mirror_beams(start);
     }
-    for &n in &nodes {
+    checked_topology(d, &gg, t)
+}
+
+fn checked_topology(d: &Draft, gg: &G<'_>, mut t: Topo) -> Topo {
+    for &n in &gg.nodes {
         if gg.node_spread(d, n).0 < SPREAD_MIN {
             t.flat_nodes.push(d.nodes[n].name.clone());
         }

@@ -31,6 +31,10 @@
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
+mod fascia;
+
+use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
+pub use super::bind_draw::DrawOpts;
 use super::coarse::{CoarseCar, PartClass};
 use super::fit::{gen2_name, unit};
 use crate::authoring::gen2::build::{Car, Part};
@@ -212,7 +216,7 @@ pub fn glb_file(cc: &CoarseCar) -> String {
 ///
 /// `rings`: each pane's ring ([`super::glass::ring_panes`], already given to `cc`'s beams): a
 /// pane binds over its ring's nodes and its row names its deform group.
-pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring]) -> Result<Bound, String> {
+pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Glb, info: &[MeshInfo], rings: &[super::glass::Ring], draw: &DrawOpts) -> Result<Bound, String> {
     let mut rings = rings.to_vec();
     let names: Vec<String> = car.nodes.iter().map(|n| n.name.clone()).collect();
     // The nodes where the JBeam puts them (the exporter writes 0.1 mm): the fit's offsets are
@@ -239,29 +243,61 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
-        let part = nearest_bumper(cc, part, mi, &rest, &vp);
+        let section = fascia::section(draw.front_fascia, &m.name, part);
+        let lamp = super::optics::group(cc, &m.name, part);
+        let part = if section.is_some() || lamp.is_some() { part } else {
+            nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest)
+        };
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
         let ring = rings.iter_mut().find(|r| r.mesh == m.name && mi.is_glass());
-        let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone());
+        let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone()).or_else(|| lamp.map(str::to_string));
+        // FE_SCREEN_SHEET=1 or a car's `Hints::screen_sheet` (off by default; a kit car's hints set
+        // it): the laminated windscreen bound as the
+        // painted body is, a sheet over its part's skin nodes, so its edges follow the pillars,
+        // header and cowl drawn round it (bonded in, it bends and cracks with them); its ring
+        // still carries its deform group. Bound on its ring alone (V3's glass bound, the ring's
+        // 9-14 nodes) it keeps nearly flat and its edge lifts off a bent A-pillar
+        let screen_sheet = (draw.screen_sheet || std::env::var("FE_SCREEN_SHEET").as_deref() == Ok("1")) && mi.is_glass() && m.name.contains("windshield");
+        let ring = ring.filter(|_| !screen_sheet);
         let on_ring = ring.and_then(|r| {
             let (v, s) = super::glass::bind_pane(r, &rest, &vp, &vn)?;
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
-        let (verts, method, scale, note, used) = match on_ring {
+        let on_carrier = if let Some(section) = section {
+            let (v, used) = fascia::bind(section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
+        } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
+            let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn, pool.iter().all(|&i| cc.nodes[i as usize].contact))?;
+            Some((v, Method::Volume, s, "convex lamp housing".into(), pool.len()))
+        } else {
+            super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)
+                .map(|(v, s)| (v, Method::Volume, s, "cover field".into(), pool.len()))
+        };
+        let (verts, method, scale, note, used) = match on_ring.or(on_carrier) {
             Some(f) => f,
             None => {
-                let (v, me, s, n, u) = bind_pieces(m, mi, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+                let as_paint = MeshInfo { look: "paint".into(), material: String::new(), glass: None, rigid: false, ..mi.clone() };
+                let mi_b = if screen_sheet { &as_paint } else { mi };
+                let (v, me, s, n, u) = bind_pieces(m, mi_b, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn, draw.reach_surface).map_err(|e| format!("{}: {e}", m.name))?;
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };
+        // Projecting tips keep the offset in the moving local frame.
+        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
+            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
+        } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }
-        let r = mesh_report(m, mi, part, method, scale, note, &pool, used, &rest, &vp, &verts);
+        let mut r = mesh_report(m, mi, part, method, scale, note, &pool, used, &rest, &vp, &verts);
+        if let Some(name) = lamp {
+            let count = cc.beams.iter().filter(|b| b.deform_group.as_ref().is_some_and(|g| g.name == name)).count();
+            r.note += &format!(" lamp {name} on {count} local frame beams");
+        }
         rep.vertices += r.vertices;
         rep.triangles += r.triangles;
         rep.entries += verts.iter().map(|v| v.w.len()).sum::<usize>();
@@ -293,54 +329,6 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
     skin.packable()?;
     rep.glass = rings;
     Ok(Bound { glb: glb.clone(), skin, flex, report: rep })
-}
-
-/// The median over a mesh's vertices of its third-nearest node among `ids` (m).
-fn near3_median(ids: &[u32], rest: &[Vec3], vp: &[Vec3]) -> f64 {
-    if ids.len() < 3 || vp.is_empty() {
-        return f64::MAX;
-    }
-    let mut m: Vec<f64> = vp
-        .iter()
-        .step_by((vp.len() / 400).max(1))
-        .map(|x| {
-            let mut d: Vec<f32> = ids.iter().map(|&i| rest[i as usize].distance(*x)).collect();
-            d.select_nth_unstable_by(2, f32::total_cmp);
-            d[2] as f64
-        })
-        .collect();
-    m.sort_by(f64::total_cmp);
-    m[m.len() / 2]
-}
-
-/// FE_BIND_NEAREST=share (off by default; measuring): a body piece drawn bending with its nodes
-/// (not paint, glass or one frame) whose nodes are far from it (a radiator support's lower cross
-/// member 0.36 to 0.52 m from the body's nearest three) is drawn on a bumper group's nodes
-/// instead when those are nearer than `share` of the body's (median third-nearest node): an
-/// affine field fitted over far nodes extrapolates a crushed front past the wall.
-fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo, rest: &[Vec3], vp: &[Vec3]) -> &'a str {
-    let Some(share) = std::env::var("FE_BIND_NEAREST").ok().and_then(|v| v.parse::<f64>().ok()) else {
-        return part;
-    };
-    let class_of = |p: &str| cc.parts.iter().find(|x| x.name == p).map(|x| x.class);
-    if mi.rigid || mi.is_glass() || mi.look == "paint" || class_of(part) != Some(PartClass::Body) {
-        return part;
-    }
-    let ids = |p: &str| (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == p).collect::<Vec<u32>>();
-    let own = near3_median(&ids(part), rest, vp);
-    let best = cc
-        .parts
-        .iter()
-        .filter(|p| p.class == PartClass::Bumper)
-        .map(|p| (near3_median(&ids(&p.name), rest, vp), p.name.as_str()))
-        .min_by(|a, b| a.0.total_cmp(&b.0));
-    match best {
-        Some((d, p)) if d < share * own => {
-            eprintln!("bind: {} drawn on {p} (near3 {d:.2} m against the body's {own:.2})", mi.name);
-            p
-        }
-        _ => part,
-    }
 }
 
 /// Per node: a corner of an outer (not inner) collision triangle.
@@ -424,12 +412,15 @@ pub const LME_EPS: f64 = 1e-4;
 /// affine field there; outside, it is the hull's nearest point (about). Smooth in x. Returns
 /// (node id, weight), the largest first, and Σ Aₐpₐ.
 pub fn lme(ids: &[u32], pos: &[DVec3], x: DVec3) -> (Vec<(u32, f64)>, DVec3) {
+    regularized_lme(ids, pos, x, LME_EPS)
+}
+pub(super) fn regularized_lme(ids: &[u32], pos: &[DVec3], x: DVec3, regularization: f64) -> (Vec<(u32, f64)>, DVec3) {
     let mut d: Vec<(f64, usize)> = pos.iter().enumerate().map(|(i, p)| (p.distance(x), i)).collect();
     d.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let k = LME_NEAR.min(d.len());
     let h = (d[..k].iter().map(|e| e.0).sum::<f64>() / k as f64).max(0.02);
     let beta = LME_GAMMA / (h * h);
-    let eps = LME_EPS * h * h;
+    let eps = regularization * h * h;
     let near: Vec<usize> = d.iter().take_while(|e| e.0 <= LME_CUT * h).map(|e| e.1).collect();
     let near = if near.len() < 4 { d.iter().take(4.min(d.len())).map(|e| e.1).collect() } else { near };
     let dx: Vec<DVec3> = near.iter().map(|&i| x - pos[i]).collect();
@@ -480,7 +471,7 @@ pub fn lme(ids: &[u32], pos: &[DVec3], x: DVec3) -> (Vec<(u32, f64)>, DVec3) {
 /// offset and the normal (`n`) measured from the quantised values (rest exact). The vertex is
 /// its offset from a point in the convex hull of its nodes, so past any plane its nodes stay
 /// behind it is never further than the offset's length. None where the frame is degenerate.
-fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
+pub(super) fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
     let mut acc: Vec<(u32, f64, f64, f64)> = a.iter().map(|&(j, w)| (j, w, 0.0, 0.0)).collect();
     for &(v, share) in fits {
         if share <= 0.0 {
@@ -525,6 +516,11 @@ fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3)
             }
         }
     }
+    pack(&acc, rest, x, n)
+}
+
+/// Quantise before measuring the offset and normal so they follow the exported frame.
+pub(super) fn pack(acc: &[(u32, f64, f64, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
     let qa = flexskin::quantise(&acc.iter().map(|e| e.1).collect::<Vec<_>>(), flexskin::Q_A, 1.0)?;
     let qt = flexskin::quantise(&acc.iter().map(|e| e.2).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
     let qb = flexskin::quantise(&acc.iter().map(|e| e.3).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
@@ -603,7 +599,7 @@ type Fitted = (Vec<Vert>, Method, f64, String, usize);
 /// One mesh's skins by its kind (the module's table), with the method, the kernels' scale,
 /// a note on any fallback and the size of the pool it used.
 #[allow(clippy::too_many_arguments)]
-fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], paint: bool) -> Result<Fitted, String> {
+fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], paint: bool, reach_surface: bool) -> Result<Fitted, String> {
     let at = |ids: &[u32]| ids.iter().map(|&i| rest[i as usize]).collect::<Vec<Vec3>>();
     let few = pool.len() < flexskin::MIN_NODES;
     let lump = class == Some(PartClass::Lump);
@@ -673,7 +669,12 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
                         let mut fits = vec![(&v[k], 1.0)];
                         if let Ok((vv, _)) = &vol {
                             let (a_v, p_v) = lme(pool, &alp, x);
-                            let share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
+                            let mut share = smooth((x.distance(p_s) - x.distance(p_v) - REACH_M) / REACH_BAND);
+                            // Hints::reach_surface: the reach to the skin's surface, not its nodes' hull
+                            if reach_surface {
+                                let (m0, band) = surface_reach();
+                                share = share.max(smooth((skin_distance(skin_tris, rest, vp[k]) - x.distance(p_v) - m0) / band));
+                            }
                             if share > 0.0 {
                                 moved += 1;
                                 // Out of the skin's reach the part's nodes carry the vertex by
@@ -801,7 +802,7 @@ fn over_skin(mem: &[usize], vp: &[Vec3], skin: &[Vec3], all: &[Vec3]) -> bool {
 /// mesh binds whole. The report's method is the most vertices', its scale the largest a set
 /// needed; the note counts the pieces.
 #[allow(clippy::too_many_arguments)]
-fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3]) -> Result<Fitted, String> {
+fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32], on_skin: &[bool], skin_tris: &[[usize; 3]], rest: &[Vec3], vp: &[Vec3], vn: &[Vec3], reach_surface: bool) -> Result<Fitted, String> {
     let paint = mi.look == "paint";
     let whole = mi.rigid
         || pool.len() < flexskin::MIN_NODES
@@ -810,7 +811,7 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         || mi.is_glass()
         || std::env::var("FE_BIND_WHOLE").is_ok_and(|v| v == "1");
     if whole || !paint {
-        return bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, vp, vn, paint);
+        return bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, vp, vn, paint, reach_surface);
     }
     let comps = components(m);
     let n = comps.iter().max().map_or(0, |c| c + 1);
@@ -847,7 +848,7 @@ fn bind_pieces(m: &crate::glb::Mesh, mi: &MeshInfo, class: Option<PartClass>, st
         let (mem, over) = (mem, *over);
         let pv: Vec<Vec3> = mem.iter().map(|&i| vp[i]).collect();
         let pn: Vec<Vec3> = mem.iter().map(|&i| vn[i]).collect();
-        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over)?;
+        let (v, method, s, note, u) = bind_mesh(mi, class, stiff, pool, on_skin, skin_tris, rest, &pv, &pn, over, reach_surface)?;
         for (&i, x) in mem.iter().zip(v) {
             out[i] = x;
         }

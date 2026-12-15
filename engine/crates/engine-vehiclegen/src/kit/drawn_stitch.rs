@@ -110,6 +110,98 @@ pub fn stitch(grids: &mut [Tri]) -> usize {
     moves.len()
 }
 
+/// A drawn shut line's width: the gap left between two parts' panels that face each other (m).
+pub const SHUT_GAP: f64 = 0.004;
+/// How far apart two parts' drawn edges may be and still be one shut line (m).
+pub const SHUT_REACH: f64 = 0.04;
+
+/// Narrows the drawn gaps between different parts' panels to [`SHUT_GAP`]. Each fitted grid stops
+/// up to a cell or two short of its panel's edge, so where two panels meet at a shut line (hood
+/// and cover, fender and headlamp, door and door) the drawing showed a dark band 2-3 cm wide where
+/// the real gap is 3-5 mm. Each open-edge point of a grid whose nearest open edge of another
+/// part's grid (`owner` differs) is within [`SHUT_REACH`], and lies across its own edge rather
+/// than along it, moves toward it by half the excess over [`SHUT_GAP`]; the other side's points
+/// do the same, so the two edges stand `SHUT_GAP` apart. Grids move from their positions before
+/// any move. Drawing only. Returns how many points moved.
+pub fn shut_lines(grids: &mut [&mut Tri], owner: &[usize]) -> usize {
+    let edges: Vec<Vec<(u32, u32)>> = grids.iter().map(|m| open_edges(m)).collect();
+    let segs: Vec<Vec<(DVec3, DVec3)>> = grids.iter().zip(&edges).map(|(m, e)| e.iter().map(|&(a, b)| (m.0[a as usize], m.0[b as usize])).collect()).collect();
+    let mut moves: Vec<(usize, u32, DVec3)> = Vec::new();
+    for (i, m) in grids.iter().enumerate() {
+        let mut tangent: std::collections::BTreeMap<u32, DVec3> = std::collections::BTreeMap::new();
+        for &(a, b) in &edges[i] {
+            let d = (m.0[b as usize] - m.0[a as usize]).normalize_or_zero();
+            for v in [a, b] {
+                let t = tangent.entry(v).or_insert(DVec3::ZERO);
+                *t += if t.dot(d) < 0.0 { -d } else { d };
+            }
+        }
+        // each outline point's surface normal (its triangles' area-weighted, signs agreed): a
+        // point moves within its panel's surface, so an edge is extended, never bent toward a
+        // part that stands above or below it (the hood's front edge over the cover)
+        let mut normal: std::collections::BTreeMap<u32, DVec3> = std::collections::BTreeMap::new();
+        // and the way back into its own panel (toward its triangles' centres): an edge moves only
+        // outward, so a narrow strip's far edge (a cover's grille opening below the hood) is not
+        // pulled across the strip to the part beyond it
+        let mut inward: std::collections::BTreeMap<u32, DVec3> = std::collections::BTreeMap::new();
+        for t in &m.1 {
+            let (a, b, c) = (m.0[t[0] as usize], m.0[t[1] as usize], m.0[t[2] as usize]);
+            let n = (b - a).cross(c - a);
+            let mid = (a + b + c) / 3.0;
+            for v in *t {
+                if tangent.contains_key(&v) {
+                    let e = normal.entry(v).or_insert(DVec3::ZERO);
+                    *e += if e.dot(n) < 0.0 { -n } else { n };
+                    *inward.entry(v).or_insert(DVec3::ZERO) += mid - m.0[v as usize];
+                }
+            }
+        }
+        for (&v, t) in &tangent {
+            let p = m.0[v as usize];
+            let t = t.normalize_or_zero();
+            let nv = normal.get(&v).copied().unwrap_or(DVec3::ZERO).normalize_or_zero();
+            let mut best: Option<(f64, DVec3)> = None;
+            for (j, s) in segs.iter().enumerate() {
+                if owner[j] == owner[i] {
+                    continue;
+                }
+                for &(a, b) in s {
+                    if (p - a).length() > SHUT_REACH + (b - a).length() {
+                        continue;
+                    }
+                    let q = on_segment(p, a, b);
+                    let d = (q - p).length();
+                    if d <= SHUT_REACH && best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, q));
+                    }
+                }
+            }
+            // the way to the other edge within this panel's surface, and how far that is
+            let w = (q_in_plane(p, best.map(|b| b.1), nv)).filter(|w| w.length() > SHUT_GAP);
+            if let (Some((d, q)), Some(w)) = (best, w) {
+                let l = w.length();
+                // (side by side only: an edge above or behind this panel, the hood's front edge
+                // over the cover's, is a lap, not a shut line to close)
+                let off = (q - p).dot(nv).abs();
+                let back = inward.get(&v).copied().unwrap_or(DVec3::ZERO);
+                if d > SHUT_GAP && ((q - p) / d).dot(t).abs() < ALONG && off <= 0.5 * l && w.dot(back) < 0.0 {
+                    moves.push((i, v, p + w * (0.5 * (l - SHUT_GAP) / l)));
+                }
+            }
+        }
+    }
+    for &(i, v, p) in &moves {
+        grids[i].0[v as usize] = p;
+    }
+    moves.len()
+}
+
+/// The way from `p` to `q` with its component along the unit normal `n` removed.
+fn q_in_plane(p: DVec3, q: Option<DVec3>, n: DVec3) -> Option<DVec3> {
+    let w = q? - p;
+    Some(w - n * w.dot(n))
+}
+
 /// Taubin's two steps (a pull toward the neighbours' mean, then a push back slightly larger), so
 /// a smoothed outline keeps its length and the panel does not shrink.
 const LAMBDA: f64 = 0.5;
@@ -182,6 +274,20 @@ mod tests {
         smooth_outline(&mut m, 6);
         assert!(before > 0.009 && spread(&m) < 0.5 * before, "staircase {before} -> {}", spread(&m));
         assert!(m.0.iter().all(|p| p.z == 0.0), "stays in the panel's plane");
+    }
+
+    #[test]
+    fn narrows_a_shut_line_between_two_parts_to_its_gap() {
+        // two parts' panels 20 mm apart along x = 0.1 .. 0.12: their facing edges end SHUT_GAP apart
+        let (mut a, mut b) = (sheet(0.0, 0.1, 0.0, 10), sheet(0.12, 0.22, 0.0, 10));
+        let moved = shut_lines(&mut [&mut a, &mut b], &[0, 1]);
+        assert_eq!(moved, 22);
+        let ea = a.0.iter().map(|p| p.x).fold(f64::MIN, f64::max);
+        let eb = b.0.iter().map(|p| p.x).fold(f64::MAX, f64::min);
+        assert!((eb - ea - SHUT_GAP).abs() < 1e-9, "gap {}", eb - ea);
+        // one part's own patches are left to `stitch`
+        let (mut c, mut d) = (sheet(0.0, 0.1, 0.0, 10), sheet(0.12, 0.22, 0.0, 10));
+        assert_eq!(shut_lines(&mut [&mut c, &mut d], &[0, 0]), 0);
     }
 
     #[test]

@@ -17,6 +17,118 @@ fn gpu() -> bool {
     true
 }
 
+/// Two nonadjacent triangles in one vehicle, 10 mm apart with 20 mm of
+/// unconstrained travel. All six nodes move, so measure the moving plane.
+fn panels() -> ExplicitBeams {
+    use engine_softbody::explicit_beams::{ExplicitBeamsSettings, Node, Triangle};
+    let mut v = ExplicitBeams::empty(ExplicitBeamsSettings {
+        fast_inv_sqrt: false,
+        drag: false,
+        turbulence: false,
+        triangle_throttle: true,
+        centred_damping: false,
+        centred_objective: false,
+    });
+    v.ground = -1000.0;
+    for (scale, y, speed) in [(0.15, 0.0, 0.0), (0.04, 0.01, -40.0)] {
+        let first = v.nodes.len() as u32;
+        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (0.0, 2.0)] {
+            v.nodes.push(Node {
+                pos: Vec3::new(x * scale, y, z * scale),
+                vel: Vec3::Y * speed,
+                force: Vec3::ZERO,
+                mass: 1.0,
+                friction: 1.0,
+                flags: 0,
+            });
+        }
+        v.triangles.push(Triangle { nodes: [first, first + 1, first + 2], wait: 0, idle: 0 });
+    }
+    v.two_body_contact = true;
+    v.dissipative_contact = true;
+    v.edge_contact = true;
+    v.finish();
+    v
+}
+
+fn gaps(p: &[Vec3]) -> [f32; 3] {
+    let normal = (p[2] - p[0]).cross(p[1] - p[0]).normalize();
+    [3, 4, 5].map(|i| (p[i] - p[0]).dot(normal))
+}
+
+fn panel_reference(continuous: bool) -> ExplicitBeams {
+    let mut w = ExplicitBeamsWorld::new(vec![panels()]);
+    if continuous {
+        w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+    }
+    w.frame(1);
+    if let Some(dat) = w.continuous {
+        assert_eq!(dat.total.pairs_vt, 3);
+        assert_eq!(dat.total.ccd.unresolved, 0);
+    }
+    w.vehicles.pop().unwrap()
+}
+
+/// The six free nodes have unit masses. Gravity acts on both runs. The extra
+/// impulse and work therefore come only from the self-contact response.
+fn panel_balance(velocities: &[Vec3]) {
+    let free = panel_reference(false);
+    let mut impulse = Vec3::ZERO;
+    let mut work = 0.0;
+    for (node, &v) in free.nodes.iter().zip(velocities) {
+        impulse += v - node.vel;
+        work += 0.5 * (v.length_squared() - node.vel.length_squared());
+    }
+    eprintln!("solo self-contact work {work} J, net impulse {impulse:?} N s");
+    assert!(impulse.length() < 1e-4);
+    assert!(work <= 0.0);
+}
+
+#[test]
+fn continuous_solo_panel_control() {
+    let free = panel_reference(false);
+    let stopped = panel_reference(true);
+    assert!(gaps(&free.positions()).iter().all(|g| *g < 0.0));
+    assert!(gaps(&stopped.positions()).iter().all(|g| *g >= 0.0));
+    panel_balance(&stopped.nodes.iter().map(|n| n.vel).collect::<Vec<_>>());
+}
+
+#[test]
+fn continuous_solo_panel_cuda() {
+    if !gpu() {
+        return;
+    }
+    use engine_exec::explicit_plan::{continuous, BIND_ACC};
+    let mut g = CudaExplicitBeams::new(&[panels()]).unwrap();
+    g.set_continuous(true).unwrap();
+    g.frame(1).unwrap();
+    assert_eq!(g.continuous_schedule(), (true, [1, 1]));
+    // The host schedule alone would miss a zero-sized indirect dispatch.
+    let acc = g.download_words(BIND_ACC).unwrap();
+    let base = g.layout().words[continuous::W_CC + 1] as usize;
+    // The speculative pass can stop an approach before the impact phase.
+    assert!(acc[base] > 0, "no listed pairs");
+    let at = base + continuous::CC_VEH_WORDS;
+    let counts = &acc[at..at + 8];
+    assert_eq!(counts[0], 0, "overflow {counts:?}");
+    assert_eq!(counts[3], 0, "unresolved crossings {counts:?}");
+    let p = &g.positions().unwrap()[0];
+    assert!(gaps(p).iter().all(|g| *g >= 0.0), "{p:?}");
+    let v = &g.velocities().unwrap()[0];
+    panel_balance(v);
+    let cpu = panel_reference(true);
+    for (&a, b) in p.iter().zip(cpu.positions()) {
+        assert!(a.distance(b) < 1e-6, "CUDA {a:?} vs CPU {b:?}");
+    }
+    for (&a, b) in v.iter().zip(&cpu.nodes) {
+        assert!(a.distance(b.vel) < 1e-4, "CUDA {a:?} vs CPU {:?}", b.vel);
+    }
+    g.set_continuous(false).unwrap();
+    g.frame(2).unwrap();
+    assert_eq!(g.continuous_schedule(), (false, [1, 1]));
+    assert!(g.continuous_ran(), "disabling the mode erased an earlier pass");
+}
+
 /// The generated sedans head on at 60 km/h each, 25 cm apart (surface and edge contact).
 fn sedans_head_on() -> Vec<ExplicitBeams> {
     use engine_softbody_authoring::authoring::rig;

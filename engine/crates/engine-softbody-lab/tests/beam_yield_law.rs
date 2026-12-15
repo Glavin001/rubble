@@ -16,6 +16,9 @@ use engine_vehiclegen::structure::{Grade, Member, Section};
 use glam::Vec3;
 use std::io::Write;
 
+#[path = "beam_yield_law/rebound.rs"]
+mod rebound;
+
 /// A NORMAL beam a–b as the JBeam loader makes it: spring `k`, damping `c`, `beamDeform` `peak`,
 /// `deformLimit` `dl`, optional crush law.
 fn beam(a: u32, b: u32, k: f32, c: f32, peak: f32, dl: f32, law: Option<CrushLaw>) -> SoftBeam {

@@ -20,6 +20,9 @@
 //! clamped: the step is then not covered, and the count says so.
 
 use super::ExplicitBeamsWorld;
+#[path = "dat_static.rs"]
+mod walls;
+
 #[path = "dat_vel.rs"]
 mod vel;
 use vel::ccd_pairs;
@@ -64,7 +67,7 @@ pub struct Dat {
     /// `DAT_NOWARM=1`, and the GPU's first port, which has none yet).
     pub warm_starts: bool,
     /// Velocity contact lists the records again where its response moved nodes past the
-    /// listing's reach (`dat_vel::relist_velocity`; on; off: the GPU's first port, which counts
+    /// listing's reach (`dat_vel::relist`; on; off: the GPU's first port, which counts
     /// those steps instead).
     pub relist: bool,
     /// The impact law's restitution e (Moreau: v⁺ = v_p + e·(v_p − v⁻) over the response's
@@ -134,8 +137,14 @@ pub struct DatStats {
     /// Surface nodes the speculative pass moved past twice their vehicle's listing reach (the
     /// listing's bound broken: an error).
     pub reach_over: u64,
-    /// Velocity contact: steps whose response ran again over pairs its motion newly reached.
+    /// Further moving solves for newly reachable pairs or static wall reactions.
     pub relisted: u64,
+    /// Kinetic energy change (J, included in ccd.ke) and reaction on static
+    /// boxes (N s) from guarding the contact response's proposed paths.
+    pub wall_ke: f64,
+    pub wall_impulse: glam::DVec3,
+    /// Wall impulses at the end of the re-list budget (also in ccd.unresolved).
+    pub wall_limit: u64,
     /// The smallest fraction taken, the kinetic energy (J) and momentum (N·s, summed
     /// magnitudes) the cuts removed.
     pub min_t: f32,
@@ -164,6 +173,9 @@ impl DatStats {
             self.ke_start = o.ke_start;
         }
         self.guarded += o.guarded;
+        self.wall_limit += o.wall_limit;
+        self.wall_ke += o.wall_ke;
+        self.wall_impulse += o.wall_impulse;
         self.steps += o.steps;
         self.pairs_vt += o.pairs_vt;
         self.pairs_ee += o.pairs_ee;
@@ -582,11 +594,7 @@ impl ExplicitBeamsWorld {
                 .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - x1p[v][i] - shift[v][i]) / STEP).collect())
                 .collect();
             let vpre: Vec<Vec<Vec3>> = if pre.is_empty() { Vec::new() } else { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() };
-            if dat.velocity {
-                vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &pairs, &mut st);
-            } else {
-                super::ccd::resolve(&pairs, &x0, &mut x1, &mut vs, &m, &im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpre, dat.restitution, None);
-            }
+            vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &pairs, &ov, &mut st);
             vfinal = Some(vs);
         }
         let q = reach(&x1, &zero);

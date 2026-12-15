@@ -27,6 +27,17 @@ Rules that are easy to break here:
 
 ## The loop, cheapest rung first
 
+BeamNG is the real-time feasibility baseline. Judge realism against physical
+evidence, including failures the surveyed cars cannot express. Keep engine
+support, generated ownership, observed simulation and rendered damage separate.
+
+For a shipped kit design, run `python3 -I tools/vehicle-kit/audit.py out/check --build kit_midsize`
+from `engine/`. Query `--part NAME` on that directory without rebuilding. Inspect
+`out/check/audit/index.html` or consume `audit.json`. Use `--separate PART CARRIER`
+for explicit ownership intent and `--baseline BEFORE/audit/audit.json` to catch
+new findings. [Interpret the checks](../../../engine/docs/vehicle-kit.md#inspect-a-generated-assembly)
+before changing physics. A static release group alone cannot prove separation.
+
 | Rung | Question | Tool | Cost |
 |---|---|---|---|
 | Summary | Is the steel where the reference's is? | `steel_table.py`, `steel_cut.py PART`, `twin_parts.py`, `shape.py` (surface distance per part), `part_shape.py SUMMARY REGEX` (how the reduction will judge a part: member or panel) | seconds, no reduction |

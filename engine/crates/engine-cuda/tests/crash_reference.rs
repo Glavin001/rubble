@@ -72,48 +72,28 @@ fn scenario(id: &str) {
     assert!(v.ok(), "{}", v.failed.join("\n"));
 }
 
-/// Whether continuous contact engages on CUDA (`all.continuous_engaged`,
-/// `CudaExplicitBeams::continuous_ran`): for one vehicle against static boxes (S11) it does
-/// not (the split group path it runs on needs two vehicles), and the continuous run is the
-/// edge run, metric for metric; for two vehicles (S08) it does. When one vehicle engages,
-/// this fails: the reports' note and `engine/docs/crash-reference.md` then change.
+/// A solo generated sedan at a static barrier (S11) needs the same continuous
+/// self-contact scheduling as either of the two sedans in the head-on (S08).
+/// This tests scheduling. `continuous_solo_panel_cuda` tests a physical response.
 #[test]
 fn continuous_engagement() {
     if !gpu() {
         return;
     }
-    // (`tune`: a change to the runner after it is set up, for the diagnosis below.)
-    let go_with = |id: &str, contact: Contact, tune: &dyn Fn(&mut CudaRunner)| {
+    for (id, mode) in [("S11", Contact::Edge), ("S11", Contact::Continuous), ("S08", Contact::Continuous)] {
         let s = cr::get(id).unwrap();
         let templates = engine_softbody_authoring::crash_templates::templates_for(&s).unwrap();
-        let built = s.build(&templates, Jitter::run(0), contact).unwrap();
+        let built = s.build(&templates, Jitter::run(0), mode).unwrap();
         let mut g = CudaRunner::new(&built).unwrap();
-        tune(&mut g);
-        cr::run(&s, &templates, &built, 0, &mut g, &mut |_| {}).unwrap()
-    };
-    let go = |id: &str, contact: Contact| go_with(id, contact, &|_| {});
-    let (edge, edge2, cont) = (go("S11", Contact::Edge), go("S11", Contact::Edge), go("S11", Contact::Continuous));
-    let differ = |a: &cr::CrashReport, b: &cr::CrashReport| a.metrics.iter().filter(|(k, v)| b.metrics.get(*k).is_none_or(|w| w.to_bits() != v.to_bits()) && !k.starts_with("all.continuous")).count();
-    let (repeat, against) = (differ(&edge, &edge2), differ(&edge, &cont));
-    // What makes them differ: the wide passes off (the continuous setting's), or the setting.
-    let edge_narrow = go_with("S11", Contact::Edge, &|g| {
-        let _ = g.0.set_wide(false);
-    });
-    let cont_wide = go_with("S11", Contact::Continuous, &|g| {
-        let _ = g.0.set_wide(true);
-    });
-    let (narrow, cw) = (differ(&edge_narrow, &cont), differ(&edge, &cont_wide));
-    let head = |r: &cr::CrashReport| ["all.energy_gain_j", "car.crush_peak", "car.rebound_ratio", "car.speed_end"].map(|k| format!("{k} {:.4}", r.metrics.get(k).copied().unwrap_or(f64::NAN))).join(", ");
-    eprintln!("CONTINUOUS_ENGAGEMENT S11 engaged={:?} edge_repeat_differ={repeat} continuous_vs_edge_differ={against} edge_wide_off_vs_continuous_differ={narrow} continuous_wide_on_vs_edge_differ={cw} metrics={}", cont.metrics.get("all.continuous_engaged"), edge.metrics.len());
-    eprintln!("  edge: {}\n  edge, wide off: {}\n  continuous: {}\n  continuous, wide on: {}", head(&edge), head(&edge_narrow), head(&cont), head(&cont_wide));
-    assert_eq!(cont.metrics.get("all.continuous_engaged"), Some(&0.0), "continuous contact now engages for one vehicle on CUDA: update the report's note and the doc");
-    assert!(!cont.notes().is_empty());
-    if repeat == 0 {
-        assert_eq!(narrow, 0, "one vehicle's continuous run differs from its edge run with the same passes on CUDA");
+        let report = cr::run(&s, &templates, &built, 0, &mut g, &mut |_| {}).unwrap();
+        let (enabled, [requested, scheduled]) = g.0.continuous_schedule();
+        eprintln!("{id} {mode:?} continuous substeps {scheduled}/{requested}");
+        assert_eq!(enabled, mode == Contact::Continuous);
+        assert_eq!(requested > 0, enabled);
+        assert_eq!(scheduled, requested);
+        assert_eq!(report.metrics["all.continuous_engaged"], f64::from(u8::from(enabled)));
+        assert_eq!(report.metrics["all.finite"], 1.0);
     }
-    let two = go("S08", Contact::Continuous);
-    eprintln!("CONTINUOUS_ENGAGEMENT S08 engaged={:?}", two.metrics.get("all.continuous_engaged"));
-    assert_eq!(two.metrics.get("all.continuous_engaged"), Some(&1.0), "two vehicles: continuous contact runs on the split group path");
 }
 
 /// The same run on CUDA and on the CPU reference: the same code measures both, so their

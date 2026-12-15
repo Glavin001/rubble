@@ -2,7 +2,7 @@
 // procedural soft-body car; showcase-car-render.mjs: the authored showcase
 // vehicles): one ring buffer of particles, a spawn function the host's own
 // event kernels call, the step (gravity, drag, a bouncing floor) and the
-// camera-facing draw. Visual only: nothing feeds back into the physics.
+// particle draw. Visual only: nothing feeds back into the physics.
 //
 // The host declares the buffer and its bindings, and supplies:
 //   compute: `var<storage, read_write> fx: FxParticles;` and a seed (u32) for fxRnd;
@@ -107,21 +107,41 @@ fn fxVertex(vi: u32, inst: u32, eye: vec3f, viewProj: mat4x4f) -> FxOut {
     p = q.pos + (r2 * corner.x + u2 * corner.y * 0.6) * s;
     o.c = vec4f(fxChip(q.kind, h), 1.0);
   } else if (kind == 4u) {
-    // A granule: a small tumbling chip of glass; it glints as it turns
-    // (a sharp flash when its face crosses the eye), dull in between.
-    let s = 0.006 + 0.012 * h;
-    let ang = h * 6.28 + q.life * 9.0 * (0.5 + h);
-    let r2 = right * cos(ang) + up * sin(ang);
-    let u2 = cross(r2, toEye);
-    p = q.pos + (r2 * corner.x + u2 * corner.y * (0.5 + 0.5 * h)) * s;
+    // A two-sided facet with a stable irregular outline. Rotate in world
+    // space so a shard can go edge-on. At low speed it settles parallel
+    // to the floor, rather than spinning in place as the camera moves.
     let tint = (q.kind >> 8u) & 255u;
-    var base = vec3f(0.55, 0.62, 0.6);
-    if (tint == 1u) { base = vec3f(0.12, 0.13, 0.14); }
-    if (tint == 2u) { base = vec3f(0.55, 0.03, 0.02); }
-    if (tint == 3u) { base = vec3f(0.8, 0.82, 0.85); }
-    let glint = pow(abs(sin(q.life * 7.0 * (1.0 + h) + h * 40.0)), 24.0) * 2.5;
-    let fade = clamp(q.life * 0.5, 0.0, 1.0);
-    o.c = vec4f(tonemap(base * (0.5 + glint)) * fade, fade);
+    let seed = inst * 747796405u + 2891336453u;
+    let j = f32((seed >> 8u) & 1023u) / 1024.0;
+    let k = f32((seed >> 19u) & 1023u) / 1024.0;
+    let moving = smoothstep(0.15, 1.05, length(q.vel));
+    let yaw = k * 6.283185;
+    let spin = q.life * (10.0 + 16.0 * j) + h * 6.283185;
+    let pitch = (spin - 6.283185 * round(spin / 6.283185)) * moving;
+    let axis = vec3f(cos(yaw), 0.0, sin(yaw));
+    let lateral = vec3f(-axis.z, 0.0, axis.x);
+    let vertical = vec3f(0.0, 1.0, 0.0);
+    let tangent = lateral * cos(pitch) + vertical * sin(pitch);
+    let normal = vertical * cos(pitch) - lateral * sin(pitch);
+    let radius = (0.005 + 0.010 * h * h) * select(1.0, 1.3, tint >= 2u);
+    let x = corner.x * (0.78 + (0.4 * j - 0.2) * corner.y) + corner.y * (k - 0.5) * 0.58;
+    let y = corner.y * (0.38 + 0.47 * k + 0.13 * corner.x);
+    p = q.pos + radius * (axis * x + tangent * y);
+    // fxStep places the particle centre 10 mm above the road.
+    p.y -= 0.008 * (1.0 - moving);
+    let facing = clamp(abs(dot(normal, toEye)), 0.0, 1.0);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+    let reflected = reflect(-toEye, normal);
+    let sky = smoothstep(-0.08, 0.28, reflected.y);
+    let glint = pow(max(0.0, dot(reflected, normalize(vec3f(0.45, 0.84, 0.3)))), 80.0);
+    var tintRgb = vec3f(0.21, 0.32, 0.34);
+    if (tint == 1u) { tintRgb = vec3f(0.045, 0.065, 0.078); }
+    if (tint == 2u) { tintRgb = vec3f(0.60, 0.018, 0.01); }
+    if (tint == 3u) { tintRgb = vec3f(0.32, 0.38, 0.44); }
+    let colour = tintRgb * (0.24 + sky * 1.25) + vec3f(1.0, 1.08, 1.15) * (fresnel * sky + 5.0 * glint);
+    let alpha = clamp(0.54 + fresnel * 0.8 + glint + select(0.0, 0.23, tint != 0u), 0.0, 1.0) * clamp(q.life * 0.5, 0.0, 1.0);
+    o.c = vec4f(tonemap(colour) * alpha, alpha);
+    o.uv = vec2f(0.0); // exempt translucent facets from the dust mask
   } else {
     let s = 0.1 + (1.0 - q.life) * 0.3;
     p = q.pos + (right * corner.x + up * corner.y) * s;

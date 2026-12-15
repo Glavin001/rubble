@@ -28,7 +28,13 @@ pub fn desc(d: &Draft) -> SoftVehicleDesc {
             ..Default::default()
         })
         .collect();
-    let triangles = d.tris.iter().map(|t| SoftTriangle { nodes: t.n.map(|i| i as u32), ..Default::default() }).collect();
+    let triangles = d.tris.iter().map(|t| {
+        let mut tri = SoftTriangle { nodes: t.n.map(|i| i as u32), ..Default::default() };
+        if t.inner {
+            tri.aero[..2].fill(0.0);
+        }
+        tri
+    }).collect();
     SoftVehicleDesc { name: "fe_skin".into(), nodes, triangles, ..Default::default() }
 }
 

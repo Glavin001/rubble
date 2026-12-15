@@ -51,6 +51,11 @@ const CSS = `
 #labLegend .bar { width: 170px; height: 10px; border-radius: 5px; }
 #labLegend .chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
 #labLegend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+/* The wall strip can run directly through the clock or the legend. Extend
+   the backing beyond the text without changing HUD layout measurements. */
+.lab-hall-readout:not(:empty) { background: rgba(10,16,30,.83); border-radius: 4px; box-shadow: 0 0 0 6px rgba(10,16,30,.83); }
+#labTime.lab-hall-readout .big.pre { color: #c1cde0; }
+#labTime.lab-hall-readout .sub, #labCounts.lab-hall-readout small { color: #cdd9eb; }
 #labScrub { flex: 1; min-width: 120px; }
 #labPanel .sep { width: 1px; height: 18px; background: #2c3b5c; margin: 0 2px; }
 #labPanel .tag { color: #ffcf5a; font-weight: 700; letter-spacing: 0.1em; }
@@ -218,6 +223,7 @@ export function createCrashLab(ctx) {
     $('labPlay').textContent = st.paused || st.replay >= 0 ? 'play ▶' : 'pause ❚❚';
     $('labSlow').value = st.auto ? 'auto' : String(st.slow);
     const o = renderer.opts;
+    for (const el of [timeEl, countsEl, legendEl]) el.classList.toggle('lab-hall-readout', o.studio && qs.get('facility') !== '0');
     toggle($('labSkel'), o.skeleton); toggle($('labNodes'), o.nodes); toggle($('labStubs'), o.stubs); toggle($('labStudio'), o.studio);
     $('labColor').value = o.colorMode; $('labSkin').value = o.skin;
     toggle($('labGrab'), st.grabTool); toggle($('labSpin'), st.spin);

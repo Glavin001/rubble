@@ -196,9 +196,9 @@ pub struct CudaExplicitBeams {
     /// copy's or an argument buffer's pointer): the host's per-frame work (profiles).
     pub launches: u64,
     pub bank_writes: u64,
-    /// Frames that ran a split path ([`schedule::FrameKind::split`]): tests see the
-    /// switches took effect.
+    /// Frames that ran a split path ([`schedule::FrameKind::split`]).
     pub split_frames: u64,
+    continuous_steps: [u64; 2],
     /// The last frame's switches, kind and launch kinds (a replay's report).
     pub last_frame: String,
     /// A frame queued since the last wait copied the status.
@@ -500,6 +500,7 @@ impl CudaExplicitBeams {
             launches: 0,
             bank_writes: 0,
             split_frames: 0,
+            continuous_steps: [0; 2],
             last_frame: String::new(),
             status_due: false,
             timing_left: 0,
@@ -630,8 +631,6 @@ impl CudaExplicitBeams {
             ready: &ready,
         };
         let frame = schedule::frame(&mut self.planner, &sw, steps);
-        self.split_frames += u64::from(frame.kind.split());
-        self.note_frame(&frame);
         // Pageable sources are staged before the call returns; stream order keeps
         // the last frame's kernels reading the old parameters.
         unsafe { result::memcpy_htod_async(self.bufs[BIND_PARAMS as usize], &frame.params, self.stream) }
@@ -690,6 +689,7 @@ impl CudaExplicitBeams {
         if self.planner.status_due() {
             self.status_due = true;
         }
+        self.note_frame(&frame, steps);
         Ok(())
     }
 

@@ -164,6 +164,43 @@ def check(out, other):
         print(f"  {n:10} {'SAME' if same else 'DIFF'} against {b}")
 
 
+# The committed design is split so that no file passes CI's 5 MB limit for raw blobs: the
+# design without its drawn grids (`draw_grid`, drawing only, most of the bytes), and the grids
+# in side files `<name>_draw<k>.json` of at most DRAW_FILE_MAX bytes each, a map from the JSON
+# pointer of the object that held the grid to the grid. `kit/wholes.rs` puts them back.
+DRAW_FILE_MAX = 4_000_000
+
+
+def freeze(design, path):
+    design = json.loads(json.dumps(design))
+    grids = []
+
+    def walk(x, ptr):
+        if isinstance(x, dict):
+            if "draw_grid" in x:
+                grids.append((ptr, x.pop("draw_grid")))
+            for k, v in x.items():
+                walk(v, f"{ptr}/{k}")
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, f"{ptr}/{i}")
+    walk(design, "")
+    open(path, "w").write(json.dumps(design, separators=(",", ":")))
+    files, cur, size = [], {}, 0
+    for ptr, g in grids:
+        n = len(json.dumps({ptr: g}, separators=(",", ":")))
+        if cur and size + n > DRAW_FILE_MAX:
+            files.append(cur)
+            cur, size = {}, 0
+        cur[ptr], size = g, size + n
+    if cur:
+        files.append(cur)
+    stem = path[:-len(".json")] if path.endswith(".json") else path
+    for k, f in enumerate(files, 1):
+        open(f"{stem}_draw{k}.json", "w").write(json.dumps(f, separators=(",", ":")))
+    print(f"frozen: {path} and {len(files)} drawn-grid files ({len(grids)} grids)")
+
+
 def main():
     a = sys.argv[1:]
     opts = {}
@@ -186,7 +223,7 @@ def main():
     text = json.dumps(design, separators=(",", ":"))
     open(os.path.join(out, "design.json"), "w").write(text)
     if opts.get("--freeze"):
-        open(opts["--freeze"], "w").write(text)
+        freeze(design, opts["--freeze"])
     print(f"design: {len(design['fit']['parts'])} fitted parts, {len(text) / 1e6:.1f} MB -> {out}/design.json"
           + (f" and {opts['--freeze']}" if opts.get("--freeze") else ""))
     if opts.get("--check"):

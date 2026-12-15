@@ -2514,3 +2514,212 @@ source's, the count rules are judged without them), `engine-softbody` host `expl
 old rule with both wheels down; a landing switches nothing on, against the old rule's 1,147 N
 and 36 J at once; ground under a hanging wheel is no landing, whatever the damper's load; the bar lifts a
 lightly loaded wheel; the force is the energy's derivative).
+
+### Experimental front bumper rear web (B2, B3, B10, B15, Y4)
+
+Set `FE_BUMPER_WEB=1` during generation to test the rear wall of the kit
+midsize's pressed front reinforcement. **Leave it off for release builds.**
+The normal model uses four non-contact B15 points. In S01 run 5 a yielded
+upper brace (`bpbeam_frg1l`) swung ahead of the reinforcement. At 144 ms
+the brace was 50.54 mm inside the block in continuous contact while the
+reinforcement's nearest contact node was still 35.6 mm clear. At that sample
+the drawn reinforcement had 78 mm clearance. Enabling collision on an
+off-surface brace would place material outside the source section.
+
+The experiment keeps the centre and outboard anchors and the same 15 nodes.
+The four internal braces take positions on the rear wall and participate in
+contact. The front points and rear points alternate between the upper and
+lower flanges. At about 60 mm deep by 110 mm high, a rectangular section
+with coincident stations cannot carry a 120 mm minimum beam between its
+walls. The staggered layout has 124 mm minimum beam length and at least
+0.033 direction spread on this fit. Every point has at least five neighbours
+and belongs to a non-flat tetrahedron. There are no extra skin triangles.
+The source must contain the pressed section and a counterpart at every
+mirrored station. The existing section calculation sets Y4 strength.
+
+The CPU reference using series bars and eight matched variations exposes
+a trade-off. In S01 maximum depth over all nodes fell to 0.12 mm with
+continuous contact (13.41 mm with edge contact). Maximum recorded CCD
+energy removal was 316 J, compared with 323 J before the change. The median
+peak change in left door gauge increased from 107 to 120 mm and cabin
+width change increased from 39 to 45 mm. In S11 median dynamic crush at
+the reference location increased from 592 to 608 mm. Rebound fell from
+4.39 to 4.07 m/s, but peak CFC60 deceleration rose from 54 to 66 g. The
+CCD removal channel reported 0 J for this S11 candidate.
+
+**Known failure.** At 108 km/h against the half-width wall the edge-contact
+guard found the colliding cover node `bpfs3l` 7.16 mm inside the wall at
+32 ms after impact. The limit is 1 mm. That runner does not expose contact
+work. Keep the guard unchanged and investigate contact and section response
+before adopting the experiment. Also inspect the visual ownership audit.
+The experimental closer web nodes can attract the ends of both front
+rails (`front_rail_l_s4` and `front_rail_r_s4`) to the reinforcement.
+Their intended structural owner remains the body.
+
+Run the topology and parked checks from `engine/`. The last command
+reproduces the outstanding wall failure.
+
+```sh
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_designs
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+```
+
+### Sharing front reinforcement brace strength
+
+During generation, `FE_BUMPER_BRACE=1` limits the combined yield of links
+from a physical face node to the upper and lower virtual points at one
+station. Both links represent the same section. Count only the links
+actually present and divide the Y3 brace allowance between them. Retain
+any lower yield already set by Y4. This leaves material chords, contact
+nodes and the drawn reinforcement unchanged. The allowance is an estimate.
+
+Run `FE_BUMPER_BRACE=1 cargo test --profile fast -p engine-softbody-authoring
+--test kit_bumper -- --nocapture` from `engine/` to check S01 variation 5
+in continuous and edge modes and the 108 km/h half-wall regression.
+The S01 check includes virtual points. Check the other variations with
+`tools/vehicle-kit/front_check.py` on the exported rig. A passing
+reinforcement check does not establish clearance of other assemblies
+across speeds or approach angles.
+
+### Experimental hood striker and lamp housing
+
+The front corner has two separate load paths to check after changing the
+reinforcement. A closure must rotate about its hardware. A detached lamp
+must still have a physical back wall. These generator switches default
+off and require a fresh export.
+
+* `FE_LOCAL_HOOD_LATCH=1` limits tensile attachment on the hood side of a
+  source latch to the existing 150 mm hardware reach. A more distant row
+  may rest on the local receiver in compression. Holding that row in
+  tension too clamps a long strip of sheet to the carrier. The remaining
+  links share one site's force and stiffness allowances, including their
+  mirrors. Generation fails if no retaining link survives.
+* `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
+  housing together with the seven existing surface samples. All nine
+  participate in contact. The search keeps the minimum node spacing and
+  rejects a housing with insufficient depth for B3. On this surface-only
+  layout the optical layers blend over twice the regularisation length
+  to avoid a sharp weight transition between walls. They stay bound to
+  their own housing through separation.
+
+Run the combined regression from `engine/` with
+
+```sh
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- \
+  kit_midsize --out "$PWD/out/front-trial" --audit
+```
+
+The test checks lamp ownership and clearance at 108 km/h with eight
+approaches to the half wall. It evaluates the full drawing on approach
+zero. Look for buried noncontact points separately from contact-node
+depth. A change to the hood alone can bury an internal lamp brace.
+Also check full frontal rebound, cabin loads and continuous contact work
+on the exported rig before promoting a combination. The site ratings
+are estimates. A passing clearance test does not calibrate them.
+
+Use `tools/vehicle-lab/kit-hood.py RIG TRACE` on matched recordings.
+Compare the three physical segment lengths, overall chord and crest
+relative to the rear edge with the bow of the same tracked paint
+vertices. A shorter chord with preserved segments suggests a fold.
+A short first segment can instead mean the first bay collapsed axially.
+The bow is measured relative to the moving chord. It can increase with
+little change to the height of the crest above the cowl.
+
+The ordinary recorder samples at 4 ms intervals. To identify a particular
+node and catch peaks between samples, run the CPU diagnostic from `engine/`
+on that same export. Keep the preset even when overriding speed and
+overlap. S01 uses a 2 m block and S11 uses a 4 m wall, with different
+recording durations.
+
+```sh
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S01 local:front-trial/kit_midsize/kit_midsize.pc 64 0.4 continuous 8
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S11 local:front-trial/kit_midsize/kit_midsize.pc 108 0.5 edge 8
+```
+
+Each JSON line lists nodes with positive centre depth, deepest first.
+Compare `peak_mm` at every step with `recorder_peak_mm` on the usual
+cadence. `longest_inside_ms` counts consecutive inside samples times the
+step length. `collision` distinguishes contact nodes from virtual supports.
+The CCD counter excludes static wall work. A null counter is unavailable.
+
+### Experimental tensile failure of a closure
+
+Y10 still limits finite **force** cutoffs in the main body. The stock generated
+midsize also accepts `FE_HOOD_FRACTURE=1` during kit export. Only the hood's
+internal yielding links, including the braces, then carry the separate JBeam
+flag `rubbleBreakAtExpansion: true`. Each link fails independently when its
+unconstrained plastic rest length would grow beyond its initial length times
+`1 + deformLimitExpansion`. Compression still folds the metal. An expansion
+limit alone retains its usual capping behavior. Hardware retains its own
+break forces and groups. No scenario outcome is prescribed.
+
+The outer sheet and light inner frame use their grade elongations as provisional
+strain limits. Test-specimen elongation is a proxy on long reduced links.
+Validation against measured tears and sensitivity to link length remain open.
+The model does not accumulate cyclic damage or resolve cracks within a face.
+
+The exporter checks that each hood face has at least two tearable sides.
+The explicit solver retires a face after a supporting side fails. Check the
+ordinary CPU regressions and the isolated component pull from `engine/` with
+
+```sh
+HOOD_JBEAM=/absolute/path/to/kit_midsize_hood.jbeam \
+  cargo test -p engine-softbody --test hood_rupture -- --include-ignored --nocapture
+```
+
+The component test applies balanced opposing loads to a free hood until the
+two loaded regions separate. It checks that surviving collision faces stay on
+one side. This is an extreme mechanical test with the hardware removed.
+
+Set `HOOD_PULL_JSON` to an absolute output filename to record the physical
+positions before loading, at the first failure, at separation and one free
+step later (`before`, `first`, `release`, `after`). Coordinates are world metres
+in node order. Faces index that order. Beam endpoints are node names.
+The per-step `history` counts failures, links still carrying load across the
+two regions and disabled faces. Multiply step numbers by `dt` for seconds.
+Each entry in `failures` records the node positions, cumulative broken links and
+disabled faces at the end of a step in which links failed. Face invalidation
+takes effect on the next step. Use the final `dead` mask for the released part.
+
+### Experimental local support for virtual sheet ties
+
+The reduced hood has long stabilization ties as well as actual surface
+edges. In the isolated tensile pull some long ties kept loading the local
+edges after the surface had torn. Deleting fewer collision triangles would
+have spanned real openings with stretched faces.
+
+Run `FE_HOOD_PATCHES=1 HOOD_REQUIRE_PATCHES=1 bash tools/vehicle-kit/hood-trial.sh out/patches`
+from `engine/` to export and check this variant. The trial enables
+`FE_HOOD_FRACTURE=1`, a prerequisite. On an existing export rerun the
+generated hood pull with `HOOD_REQUIRE_PATCHES=1` to require passive
+supports and retention of a majority of the original collision area
+on each side. Faces crossing the split are excluded. The JSON
+`coverage` rows use areas at rest, independent of how far the surviving
+triangles stretch.
+
+Each supported triangle edge has an independent active break group.
+An embedded tie subscribes passively to the two end supports and the
+longest intervening span along the shortest path on the sheet. For a
+given strain this span opens the furthest. Inner reinforcement projects
+to the nearest supported node. A tie local to one node keeps its own
+rupture law alone. This is a three-site approximation. Longer paths
+can survive an unsampled intermediate break until a site or the tie
+itself fails. The audit lists the actual `sheet_sites` and `sheet_ties`
+separately from attachment hardware. Passive release uses the native
+JBeam `breakGroupType=1` mechanism, with up to three sites per tie.
+
+Coverage on an individual side is different from global connectivity.
+The severe tensile test can release one- and two-node pieces retaining
+point contact only. It stops applying load at separation, which occurs
+at different times for different configurations. Verify ordinary impacts
+separately. The rule does not calibrate fracture energy or resolve cracks
+inside a triangle.

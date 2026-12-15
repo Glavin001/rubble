@@ -8,6 +8,8 @@
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
+//! For kit designs, `--audit` also saves the source summary and reduction report
+//! beside the mod directory for `tools/vehicle-kit/audit.py`. Use a local --out.
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
 //! `.lite.rskin`: its body meshed at edge `--lite` metres, default
 //! `vg_input::LITE_EDGE`, bound to the same lattice; `--lite 0` for none), which the
@@ -48,12 +50,16 @@ fn main() -> Result<(), String> {
             .cloned()
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let audit = a.iter().any(|x| x == "--audit");
+    if audit && (!kit.contains(&design.as_str()) || opt("--out").is_none()) {
+        return Err("--audit needs a shipped kit design and an explicit --out directory".into());
+    }
     let out: PathBuf = opt("--out")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("crates/engine-webgpu/__mods").join(&design));
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
     if kit.contains(&design.as_str()) {
-        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out);
+        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out, audit);
     }
     let input_dir = opt("--in").map(PathBuf::from);
     let t0 = std::time::Instant::now();
@@ -221,27 +227,24 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-/// `--list`: the registry's designs, one name per line. `--list-json`: the index the web
-/// pages read (`__mods/designs.json`: name, title, folder, pc path), in registry order. The
-/// vehicle kit's shipped designs (`kit::wholes::SHIPPED`) are listed after the generated ones
-/// and built by `fe_import::kit_car`. True when it listed.
+/// `--list`: every vehicle (`engine_vehiclegen::vehicles`), one name per line. `--list-json`:
+/// the index the web pages read (`__mods/designs.json`: name, title, folder, pc path, kit), in
+/// that order: the generated designs, then the vehicle kit's shipped designs (built by
+/// `fe_import::kit_car`). True when it listed.
 fn list(a: &[String]) -> bool {
-    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
+    let all = engine_vehiclegen::vehicles();
     if a.iter().any(|x| x == "--list") {
-        for n in engine_vehiclegen::design_names().into_iter().chain(kit.iter().copied()) {
-            println!("{n}");
+        for v in &all {
+            println!("{}", v.name);
         }
         return true;
     }
     if a.iter().any(|x| x == "--list-json") {
-        let kit_titles = kit.iter().filter_map(|n| engine_vehiclegen::kit::wholes::whole(n)).map(|w| (w.name, w.title));
-        let rows: Vec<String> = engine_vehiclegen::design_titles()
-            .into_iter()
-            .chain(kit_titles)
-            .map(|(n, t)| {
-                format!(
-                    "{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\"}}"
-                )
+        let rows: Vec<String> = all
+            .iter()
+            .map(|v| {
+                let (n, t, k) = (v.name, v.title, v.kit);
+                format!("{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\",\"kit\":{k}}}")
             })
             .collect();
         println!("[{}]", rows.join(","));
@@ -252,10 +255,20 @@ fn list(a: &[String]) -> bool {
 
 /// A vehicle-kit design: built from its committed source into a car (`fe_import::kit_car`),
 /// written as a mod folder and linted as the generated designs are.
-fn kit_design(design: &str, params: &str, out: &Path) -> Result<(), String> {
+fn kit_design(design: &str, params: &str, out: &Path, audit: bool) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     let work = std::env::temp_dir().join(format!("rubble-kit-{design}-{}", std::process::id()));
-    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build(design, params, &work);
+    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build_with_report(design, params, &work)
+        .and_then(|(car, report)| {
+            if audit {
+                let dir = out.join("audit");
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                std::fs::copy(work.join("summary/model.json"), dir.join("model.json")).map_err(|e| e.to_string())?;
+                let data = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join("reduce_report.json"), data).map_err(|e| e.to_string())?;
+            }
+            Ok(car)
+        });
     let _ = std::fs::remove_dir_all(&work);
     let car = car?;
     let mut bytes = 0usize;

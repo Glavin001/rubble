@@ -1,5 +1,15 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-14 · [Inspect a generated assembly](../vehicle-kit.md#inspect-a-generated-assembly).**
+The optional audit retains the actual reduction decisions from the same build as
+the exported car. Use it to trace ownership, mirrored mounts and visual carrier
+disagreements before opening a crash film. A fresh audited midsize export and the
+existing local build matched byte for byte across the vehicle manifest. The review
+found shared release signals at both ends of the vehicle. Test one-sided loading
+and whether the surviving hardware retains the cover, with a frontal control.
+No solver, rig or rendering defaults changed. BeamNG sets a baseline for feasible
+real-time behaviour. Physical tests guide where to go beyond it.
+
 For the next worker on the vehicle kit. Read this, then `docs/vehicle-kit.md` (what a kit car
 models), `docs/vehicle-part-table.md` (the reference ranges) and
 `docs/generated-vehicles-lessons.md` section 30.13 (the measurements behind every statement
@@ -6767,6 +6777,44 @@ crash creates energy (the most 5.7 J, 0.03 %, the 20 km/h pole on one mesh). Out
   layouts above already tried. Not adopted; `RIDE_CELL` stays 0.5. Two tries on the springs
   (the ride cell, the layouts): the pole rows stay at the reference's edge, for the owner.
 
+- Two more tries at spreading that node's mass (2026-12-07; local `out/kit/diag/rideeven`,
+  `ridehalf`; eight meshes, the ten crashes, the series rule):
+  - `FE_RIDE_SPREAD=even` (riding lumps' weights nearest uniform instead of least moment) does
+    nothing here: the twin has no riding lumps (`reduce_report.json` `mass.riding` is empty).
+    Its seat and trim mass is plastic trim, and each of its nodes goes to the nearest coarse
+    node. Both cars' crashes are byte for byte the same with it.
+  - Each riding box up to its cell's half (0.25 m instead of 5 cm, about its mass centre;
+    a cell lighter than the larger box's plastic keeps the small one, so the mass is exact):
+    the 20 km/h pole improves (door 33.9 mm, width 116 against 41.3 and 139), but the 32 and
+    56 km/h poles open the door much further (92.7 and 317 mm against 60.6 and 187; ranges to
+    55.4 and 258), and the score falls to 109 of 121 from 114. The seat's mass held near the
+    tunnel is part of what keeps the floor from folding in the faster poles. Not adopted;
+    no switch kept.
+  - Three tries on the one node (cell size, layouts, the spread): the pole rows are the
+    owner's call, as above.
+
+- All ten crashes drawn, twin beside reference (2026-12-07; local `out/kit/sheets/mid_all`, the
+  drawing with inserts and wheels): the frontals crush alike and both cars wrap the pole alike.
+  Three differences by eye. (1) The poles' roof, as above (at 80 km/h spikes stand from its
+  skin). (2) The front cover in the walls and offsets breaks into many loose shards where the
+  reference's cover breaks into a few. The twin's front opens no fastening, breaks no beam and
+  loses no part in any frontal (the reference breaks 1.3 % of its front's beams and opens one
+  fastening at the 64 km/h offset), and its front groups are the reference's (the beam its own
+  bolted group, the radiator support body), so it is not the subcompact's module boundary. So
+  it is the drawing, but not its patches binding apart: the cover's four drawn pieces are all
+  over the skin and are bound as one sheet field (`bind_pieces`, scale 1.12; 16 vertices out of
+  the skin's reach on the part's nodes). What tears is that field following the cover's
+  crushing nodes. Measured (`fe_bind_check` film logs): not stretch (the 56 km/h wall's paint
+  p99 1.12, max 1.53 against the reference's 1.18, 1.63). It is the drawing passing into the
+  barrier while the nodes do not (deepest node 0 on both): at 60 ms the twin's drawn panels go
+  89-129 mm into it at the 80 km/h wall and every offset (fenders and the radiator support:
+  S11-80 129 fender_r, S01-40 89 radiator support, S01-64 100 and S01-80 105 fender_l; the walls
+  at 40 and 56 km/h 57 and 66, the beam), against the reference's 5-58; both 0 at the end. Past
+  the 7 cm bar during a crash. The drawn front corners reach ahead of what the collision skin's
+  nodes hold: a paint-against-skin finding, for the generator (which skin triangles are missing
+  or set back at the fender and radiator support's front corners), not yet fixed. (3) At the 80 km/h wall the twin's doors and
+  rear quarter ripple; the reference's stay smooth.
+
 ### A mirrored pair fitted alike: the right fender (2026-12-06)
 
 The at-rest sheet beside the reference, looked at close (local `out/kit/diag/drawn`, Blender
@@ -6808,3 +6856,721 @@ so both were left out and the panels form fell short.
   only (the summary's physics files byte for byte the same); the sheets (local
   `out/kit/sheets/mid_wh`) show them riding with the car through the 20 km/h pole. The
   reference's are dark steel wheels: a style, left as is.
+
+### Drawing clean-up: the openings' comb (2026-12-07)
+
+The owner, looking at the crash sheets: the twin's drawing has jagged edges that make a
+realistic crash look wrong; list and fix the obvious ones. First, a caution: the ten-crash
+sheets first sent today reused a reduced car cached at 2026-12-06 05:59, before the drawing
+fixes (`out/kit/sheets/mid_all`); re-rendered with today's drawing (`mid_now`) the sides,
+doors and shut lines are clean. What remains, easiest first: the openings' comb edges at
+rest, dark wavy shut lines, the headlamp drawn as paint, a member's drawing poking through the
+cover in the offsets, inserts hanging loose in crashes, the cover and fender corners' slivers
+(their drawing 9-13 cm into the barrier, above), and the hood's rear corner lifting.
+
+- The comb along every grille and fog-lamp opening: the dark insert (`kit::drawn_insert`) is
+  built on its own 8 mm projection grid, so its outline was a hard staircase, and its rim lay
+  on the cover's surface where the cover curls in at the opening's lip; the two drew
+  interleaved. Setting the rim back 4 mm alone did not change the picture. Now the insert's
+  outline is smoothed along itself as the cover's is (`smooth_outline`, six passes) and its rim
+  stands `RIM_BACK` (1 cm) behind the cover. The rest view's comb is gone (local
+  `out/kit/sheets/vis2`, `out/kit/diag/visual_list`); a faint ripple stays on the cover's own
+  top edge. Drawing only: the summary's `model.json`, `nodes.f32` and `tris.u32` byte for byte
+  the same.
+- The shut lines' dark bands: each fitted grid stops a cell or two short of its panel's edge, so
+  the drawn gaps between parts were 2-6 times a real shut line's 3-5 mm (`gaps.py`, local
+  `out/kit/diag/visual_list`; medians: hood to cover 28 mm, hood to headlamp 27, headlamp to
+  fender 24, fender to cover 19, doors 8-9). `kit::drawn_stitch::shut_lines` (on by default,
+  `KIT_DRAW_SHUT=0` turns it off) narrows them to `SHUT_GAP` (4 mm), three rounds, over the
+  painted panels and the lamps (a lamp drawn as its physics mesh gets a copy to move). Tried in
+  steps, each looked at: moving straight toward the other edge bent the hood's front edge down
+  onto the cover (a pale frilled lip, a spike at the A-pillar's foot); within the panel's own
+  surface it still frilled where one part laps over another; side by side only (the other
+  edge's offset along the panel's normal at most half the way across) the hood's lip went, but
+  the cover's narrow strip above the grille pulled its opening's edge across itself toward the
+  hood; outward only (away from the panel's own triangles) that went too. Now hood to fender 4.5
+  mm, hood to cover 7.4 (median), fender to door 6.8; the rest view's lines thin and continuous,
+  no frills or spikes (local `out/kit/sheets/vis6`). Drawing only: the summary's `model.json`,
+  `nodes.f32` and `tris.u32` byte for byte the same.
+- The grey bar through the cover in the offsets: nine pieces of the radiator support and the
+  bumper beam's ends had no body node within 0.27-0.53 m (third nearest); bound to the body's
+  far nodes, their drawing was extrapolated 0.23-0.29 m past the crushed cover at 60 ms in the
+  64 km/h offset (`poke.py`, local `out/kit/diag/visual_list`). A kit car's hints now carry
+  `bind_nearest: 0.9` (`Hints::bind_nearest`, `kit_hints.py`, `kit_car::hints`): such a piece is
+  drawn on the bumper group's nodes when they are nearer than 0.9 of the body's. The shipped
+  sedan has no hints and is drawn as before (`FE_BIND_NEAREST` still overrides). Drawing only:
+  the car folder differs from the one before only in which part's flexbody row names those
+  nine meshes (local `out/kit/sheets/vis7`); the rest view as before.
+- The lamps drawn in the body's paint: a fitted lamp is an outer piece, so it took the paint and
+  the headlamps and tail lamps read as holes in the car. Now (`KIT_DRAW_LAMPS`, on; `=0` paints
+  them) a lamp is drawn in the opaque lamp material, light grey in front and red behind (the
+  generated cars' lens tints), and still bound as a painted panel; the page's loader reads a
+  `tail_lamp_*` mesh as a rear lamp. Drawing only: the summary's `model.json`, `nodes.f32` and
+  `tris.u32` byte for byte the same (local `out/kit/sheets/vis8`).
+- Tried and not kept: the grille insert drawn in its cover's own mesh, so one field binds both
+  (the cover and the insert are each a volume fit over the bumper's 20 nodes, with kernels grown
+  for their own vertices). No visible change: the sawtooth along the grille's top in the 64 km/h
+  offset's end is the cover's own narrow strip folding (cover and insert coloured apart, local
+  `out/kit/diag/visual_list/inscol`), the insert only follows it.
+- Looked at and left: the light-grey plate in the lower opening after the offsets is the bumper
+  beam showing through the crushed cover, as the reference's does; the hood's rear corner
+  lifting is the hood's own fold drawn by its 26 nodes, its edge 15-22 cm from the nearest
+  (`out/kit/diag/visual_list/hoodcol`); the windscreen's edge standing proud of a bent A-pillar
+  at the offset's end is the pane bound to its ring within the glass bound (V3), which keeps it
+  flat.
+- The windscreen lifting off its frame (the owner, from the 64 km/h offset's top view: it looks
+  like a sheet resting on the car, where the reference's warps with its metal; a bonded
+  laminated screen is held at every edge and bends and cracks inside it). Bound on its ring
+  alone within the glass bound, the twin's screen is fitted over 9 frame nodes (the reference's
+  12, with cowl nodes under its middle) and stays nearly flat: at 60 ms its edge moves from the
+  drawn frame round it by 42 mm (median; 95th percentile 91), the reference's 23 (88). A kit car's
+  hints now carry `screen_sheet` (`Hints::screen_sheet`, `bind::DrawOpts`; `FE_SCREEN_SHEET=1`
+  for any car): the laminated windscreen is bound as the painted body is, a sheet over its
+  part's skin nodes, and keeps its ring's deform group (it still cracks when its frame
+  deforms). Its edge now moves 0.7 mm (16) at 60 ms in the 64 km/h offset and 0.7 (10) at the
+  56 km/h wall; the top view warps with the frame and the wedge above the A-pillar at the end
+  is gone; the rest view the same. Drawing only: the car folder differs from the one before
+  only in its `.rskin` and bind report (local `out/kit/sheets/scr1`). The tempered side and rear
+  panes keep the ring rule.
+- The fenders' front corners in the barrier (10-12 cm at 60 ms in the offsets and the 80 km/h
+  wall, the nodes 0-3 mm): the fender's front 12 cm is drawn by body nodes a median 27 cm away.
+  The reference holds its fender there by three clips to the front cover, a bolt to the headlamp
+  and two top-flange bolts to apron brackets; the twin by its rear and one low front bracket
+  (the kit bolts a bolted piece only to body). Two tries, neither kept: (1) the fender bolted to
+  every bolted piece it touches (four to the cover, four to the lamp): the corner 103 -> 58 mm
+  in the 64 offset but 121 -> 112 at the 80 wall, and the card 111 of 121 (the 40 wall's
+  rebound, two offsets' seam opening and the fastening count out); (2) one bolt to the lamp at
+  the corner, as the reference's: the card unchanged (114) and the corner unchanged (102 mm).
+  Neither places a node at the corner. Left open: the left radiator-support arm is fitted 2.6
+  cm below the right and misses the fender by 36 mm, so the left fender has no top-front hold at
+  all (the right has one at the reference's place); a fit matter (local `out/kit/diag/boltf`,
+  `boltl`).
+
+### The page's mid-size twin refrozen from its recipe (2026-12-07)
+
+The committed `data/kit_midsize.json` (2026-12-04) predated two recipe changes adopted since:
+the 8 mm drawn grid (`fit_env` `FIT_DRAW_CELL`) and the right fender fitted as its mirror's
+form. The page's twin (`vehicle_gen_rig kit_midsize`) was built from it, so it showed the
+coarser drawing (cracks along panels at rest) and the older fit, not the car measured at 114 of
+121. Refrozen with `twin_recipe.py recipes/midsize.json REF OUT --ref-coarse ... --groups ...
+--freeze`: `fit0.json`, `fit.json` and the lumps SAME as the measured run's, the design byte
+for byte. `gen_summary kit_midsize` against the measured summary: `nodes.f32`, `tris.u32`, the
+drawing's `.glb` and `looks.json` byte for byte, `model.json` equal apart from the name. The
+design is 11.5 MB, most of it the drawn grids, past CI's 5 MB limit for a raw file: the freeze
+now writes the design without its grids (1.9 MB) and the grids in `kit_midsize_draw<k>.json`
+(at most 4 MB each, keyed by the JSON pointer of the object that held each), and
+`kit/wholes.rs` puts them back; `gen_summary kit_midsize` from the split files is byte for byte
+the one from the single file. The wasm crates do not reach the kit, so the page's download does
+not grow. `bind.rs` passed the 1000-line limit with the
+drawing hints, so `DrawOpts` and the bumper rebinding moved to `bind_draw.rs`.
+
+### The left radiator-support arm: a mirrored bracket classed alike (2026-12-07)
+
+The left arm was fitted 2.6 cm below the right and missed the fender by 36 mm, so the left
+fender had no top-front bolt. Cause: the two fender-top brackets of the tie bar are one mirrored
+pressing (centroids mirrored within 1 cm, both 0.018 kg) named for different parts in the
+reference, so the left went to the upper rail; the right arm had 3 sheets and the left 2, the
+left upper rail 9 and the right 7. The base fit pairs mirrored sheets (`FIT_MIRROR`,
+`kit_geom.mirror_classes`), but a part fit's env does not include the base's, so the upper rail
+and radiator support's own fit never did. The recipe now gives that fit `FIT_MIRROR=1` with
+`MIRROR_CENTROID=1`: both arms 3 sheets, their tops 0.828 and 0.829 m, both upper rails 8, and
+the left fender bolted to its arm as the right is. Card: 114 of 121 (118 counting the meshes'
+spread), the same rows in and out, rows moved by under 2 %; no energy created; the sheets the
+same by eye (local `out/kit/diag/armmirror`, `out/kit/sheets/arm`). Frozen again; `gen_summary
+kit_midsize` equals the trial's summary byte for byte (`model.json` apart from the name).
+
+### The front cover's sawtooth in the offsets: bound as a sheet, not kept (2026-12-07)
+
+Second try on the sawtooth along the cover's grille strip (the first, the insert drawn in the
+cover's own mesh, changed nothing). `FE_BIND_SHEET_AMP=8`, so the cover is drawn on its skin's
+sheet rather than as a volume fit over the bumper's nodes: in the 64 and 80 km/h offsets it tears
+dashed seams across the cover and makes its corner jagged, where the volume fit stays smooth
+(local `out/kit/sheets/amp8b` against `out/kit/sheets/arm`). Not kept. By the two-tries rule
+this stops here: the strip's fold is drawn by the bumper's 20 nodes, so a smoother fold needs
+nodes or a binding that follows the cover's own surface between them, a design question
+rather than a switch.
+
+### The roof's front edge over the windscreen: not the outline smoothing (2026-12-07)
+
+The roof-front "dots" seen from above are a staircase along the line where the windscreen
+meets the roof (8 mm steps, at rest, the same before and after the windscreen was bound as a
+sheet). A panel's trimmed outline is smoothed with 6 λ/μ passes, and a shallow line's flat runs
+are 8-12 cells long, so the passes were the first suspect. With 24 passes (a measuring knob,
+not kept) the drawing changed elsewhere (about 920 pixels of the top view) but that edge not
+at all: the windscreen's outline is smoothed the same way, so the steps are most likely where
+the windscreen's and the roof's faceted surfaces cross at a shallow angle (local
+`out/kit/sheets/outline24`, `out/kit/diag/outline`). The physics is unchanged either way.
+Next, if it is taken up: measure the windscreen's top outline against the roof's front edge
+(gap or overlap per point), and either trim the screen to end under the roof's edge or lay its
+top edge on the roof's surface, as the insert's rim was set behind the cover.
+- Measured (the drawing's `.glb` of the frozen design; local `out/kit/diag/outline/screen_roof.py`):
+  every one of the windscreen's 82 top-edge outline points lies outside the roof's surface, 2.2
+  to 8.7 mm above it along the roof's normal (median 5.0, 95th percentile 7.9), jumping between
+  about 2.5 and 8 mm from point to point: that uneven edge standing proud of the paint is the
+  staircase seen from above. A bonded screen's top edge sits under the roof's front flange (a
+  moulding covers it). The fix this points to, drawing only: a pane's outline points lying over
+  a painted outer panel within a few millimetres are laid just under that panel's surface (and
+  the row inside them eased to meet), as the insert's rim was set behind the cover; then the
+  same measurement must read every point below the roof.
+- Tried and not kept (second try): every glass piece's outline points lying over a painted outer
+  piece within 12 mm laid 1.5 mm under its drawn surface, the ring inside them following by half
+  (a kit drawing pass). Measured, 93 of the windscreen's 107 top-edge points went under the roof
+  (14 in three clusters stayed up to 7.6 mm proud), physics byte for byte the same; but from
+  above the edge stays stepped and the glass's bend down under the roof draws dark notches
+  along it (local `out/kit/sheets/tuck`). So the staircase seen is the roof panel's own front
+  outline over the glass, which 24 smoothing passes did not move either: its points there are
+  likely not plain outline points (where patches or outlines touch, `smooth_outline` leaves a
+  point with other than two outline neighbours). By the two-tries rule this stops here; next,
+  count the roof's front-edge points by their outline neighbours before any change.
+- Counted (local `out/kit/diag/outline/roof_edge.py`): 744 of the roof panel's 752 front-edge
+  outline points have exactly two outline neighbours (8 have four), so `smooth_outline` does
+  reach them; the steps that 24 passes leave are then not the outline's but most likely the
+  shading of the grid rows where the roof's front flange bends down under the glass (each row a
+  flat strip at its own angle). Next, if taken up: render the roof alone with flat and smooth
+  normals to tell shading from outline, before any change.
+
+
+### The fender's front tip drawn into the barrier: reach measured to the skin's surface (2026-12-07)
+
+The paint finding left open in the ten crashes (drawn front corners 89-129 mm into the barrier at
+60 ms, past the 7 cm bar, while every node stays out). `fe_bind_check` gains `FE_PROBE_AT="x,y,z;..."`
+(also probe the vertex nearest each rest point, deep or not), so one place is compared between the
+two cars. The 80 km/h offset, the left fender's front corner (0.76, 0.80, 0.49):
+- Both cars have the same nodes there (a body node 8-9 cm away, a hood node, a bumper node), and the
+  reference binds its body paint with weights as large (Σ|A| 2.5 against the twin's 2.3). What
+  differs is where the skin is: the twin's body skin has one outer triangle over the fender's wheel
+  arch (its rear corner 0.57 m back) and none at the fender's front; the reference's body skin has
+  none on the fender at all. So the twin's corner was drawn by the sheet from that triangle (its
+  node 9 cm away weighted 0.05, a node 0.57 m back −0.61): as the crush shortens the fender, the
+  extrapolation carries the tip forward, 102 mm into the barrier. The reference's corner is out of
+  its skin's reach and drawn from its own near nodes (largest negative −0.06).
+- The sheet's reach (V10) is measured against the hull of all the part's skin nodes, which for the
+  body spans the car, so the corner counted as within reach. `Hints::reach_surface` (a kit car's
+  hints set it; `FE_BIND_REACH_SURFACE=1`) also measures it to the part's skin surface (its nearest
+  outer triangle): past `SURFACE_REACH_M` (5 cm) beyond the part's nodes, blended over 10 cm, the
+  vertex takes the part's volume fit. The left fender's front: 365 vertices on the part's nodes
+  where the hull's reach put 108. Seconds of the twin's bind, no new nodes.
+- Measured (60 ms, deepest painted vertex, local `out/kit/sheets/arm`, `reach`, `reach5`): with the
+  sheet's own reach constants (10 cm, full at 25) the 80 km/h offset 102 → 94 mm, the wall 108 →
+  103; at 5 cm 69 and 82, the 64 km/h offset's fender out of the top piece (87 mm, the radiator
+  support's). The 40 and 56 km/h walls, the 40 offset and the 32 km/h pole unchanged. Paint stretch
+  p99 within 0.03 everywhere (1.22 → 1.25 at 56 km/h), the 80 km/h wall's worst triangle 1.74 → 2.35.
+  Looked at, old beside new: the flap of fender paint that crossed the left headlamp at 80 km/h is
+  gone, the hood's torn edge by the windscreen curls less, no new tear; the offset the same by eye.
+  Adopted. Drawing only: every JBeam file of the twin byte for byte the same (the page's
+  `kit_midsize` differs only in its `.rskin`), the default build equal to the measured one file for
+  file, the shipped sedan's folder byte for byte the same (it has no hints).
+- Left over the bar: the 80 km/h wall's right fender (82 mm) and the 40 km/h offset's left radiator
+  support (103 mm; structure, not paint: `bind_nearest` leaves it on the body, whose nodes are
+  nearer than the bumper's). The fender's front has no skin of its own on either car, so a skin
+  triangle there is the generator's lever if the tip is taken further; the twin's hood also has its
+  two rear corner nodes on the body's skin (its own skin 0.29 m from its panel's rear corners at p99,
+  the reference's 0.02; covered for contact by the body's).
+- The 40 km/h offset's left radiator support (103 mm), probed at its lower corner (0.28, 0.22,
+  0.73) on both cars: neither has a body node within 0.30 m, both draw it by the volume fit with
+  Σ|A| 2.4-2.5. The reference's field leans on a centreline node low at the front (0, 0.33, 0.39),
+  which stands on its exhaust manifold's mount (the twin has no steel within 8 cm there, and the
+  kit does not copy nodes the reference puts on its exhaust, as above); the twin's leans on the
+  left rail node that swings 0.2 m outward and on the right side's 0.84 m away. So it stays a
+  drawing of a member with no node near it on either car: the lever is a node on the radiator
+  support's lower member (the generator's, a physics change for the card), not the binding;
+  convex weights were measured worse before. Not taken further here.
+- The generator's lever for the fender tip, tried (2026-12-07): a declared hard point at the left
+  fender's front tip (mirrored by the reduction), so a skin node stands where the paint ends.
+  Card (8 meshes): 111 of 121 inside the references' range against the adopted 114 (118 against
+  118 counting rows out by less than the meshes' spread). The 80 km/h wall's rows moved toward the
+  references' middle (doors 106 and 112 → 80 mm, roof 143 → 106, cabin width 100 → 64), but the
+  pole's door intrusion more than doubled: 32 km/h 59.7 → 126 mm (references 21..55), 20 km/h
+  41.8 → 70.3 (13..28), with the pole's crush and side crush out too. The added point moves where
+  the reduction places the nodes around the front door's hinge pillar, which the pole loads. Not
+  adopted; the fender tip stays drawn by the surface reach above. A tip node that leaves the
+  hinge pillar's nodes where they are (a seed that does not reshuffle its neighbours) is what
+  would be needed; the trial's films were stopped unread once the card ruled it out.
+
+### The fifteen-row table on the adopted mid-size build (2026-12-07)
+
+`twin_table.py` on the adopted card's eight meshes against the reference's first mesh: 2 of 15
+rows (rows 1 and 5; 9 measured). Row 14 had compared the card's first mesh (x16: the skin fit's
+8 body nodes plus the noise floor's 8) with the reference's x0; it now takes the twin's smallest
+mesh. Measured on the base build (`floors.sh`'s `fit/` mesh, no noise-floor extra): beams 3,087
+against 3,116 (pass), nodes 427 against 419: the body's 165 as the reference's, plus 8 skin
+nodes the skin fit adds so the collision skin reaches the paint (rulebook 12.ai). Dropping them
+trades paint against node count: the owner's call, not taken. The other failing rows (residual
+crush, the front's and cabin's shares of the work, door openings, roof, seams in the frontals;
+centre of mass 21.8 mm against 20) are the frontal load path the sections above trace to the
+reduction's chord share and the hub's link pick, each closed after its tries.
+
+### The right front rail rode the wheel: its fit mirrored (2026-12-07)
+
+Tracing the centre-of-mass row, the reduction's report showed one of the right front rail's
+fitted pieces (`front_rail_r_s2`, 5.61 kg) classed running gear and hosted by the front right
+wheel ("inside wheel FR's cylinder, reaching 0.67 of the tyre radius"): its steel was mass on
+the wheel, not body, in every mid-size build since the rail was fitted in its own recipe step
+(the four wheels weighed 9.79, 12.59, 9.79 and 9.79 kg in the reduction; the reference's are even).
+The cause is the step that fits hinge pillar, A-pillar and front rail: like the radiator
+support's step before it (above), it did not pair mirrored sheets, so the right rail was fitted
+as six pieces and the left as four, and the right's second piece lay inside the wheel's box.
+The recipe now gives that step `FIT_MIRROR=1` and `MIRROR_CENTROID=1`: both rails four
+pieces (8.14 and 7.99 kg), every piece body, the wheels even; the pillars unchanged.
+
+- Card (eight meshes, ten crashes, local `out/kit/diag/railmirror`): 113 of 121 inside the five
+  cars' range against 114 (119 counting the meshes' spread, against 118); out by more than the
+  spread only the 20 km/h pole's door and cabin width, as before; the 56 km/h pole's
+  deceleration now inside the spread. No energy created.
+- Fifteen-row table: 33 failing measures of 105 against 37 (rows passed 2 of 15 both). Better:
+  residual crush in four crashes (80 wall 666 -> 614 mm, reference 476; 80 pole 467 -> 431,
+  364; the 32 pole now passes), the 56 wall's time to stop (passes), the front's share of the
+  work up 1-1.5 points in every frontal, door openings in the 80 offset (left, passes) and the
+  poles (right, both pass), seams in four crashes. Worse: the 80 wall's seam p90 163 -> 182 mm,
+  the 80 offset's residual crush now under its reference's (229 against 283 mm), the centre of
+  mass 21.8 -> 24.3 mm (the rail's steel moved from the wheel to the body).
+- Pictures (local `out/kit/sheets/railmirror`, the 80 wall and offset, 64 offset, 32 pole beside
+  `out/kit/sheets/arm`): the same folds; at the 80 km/h wall the right corner's paint hangs a
+  little less at 60 ms. Nothing new by eye. Adopted (a fit fault fixed: a mirrored part fitted
+  alike); frozen, and `gen_summary kit_midsize` equals the trial's summary byte for byte.
+- The centre of mass, still open (24.3 mm against the 20 mm bar; the twin's 19 mm behind and
+  9 mm below its reference's). It is in the summary already, not the reduction. Split by kind,
+  the twin carries 386 kg of riding mass (added mass: sealer, trim, fluids) against 308 and
+  1,071 kg of its own against 1,128, and its riding mass sits further back (moment about the
+  reference's centre -145 against -39 kg m). One part is named: the rear floor is one fitted
+  part carrying the three pans' 47 kg riding mass spread over its whole shape (centroid 2.73 m
+  back), where the reference carries it on each pan (15, 16, 16 kg at 3.28, 2.47 and 2.00 m:
+  their centre 2.57 m), about 5 mm of the offset. A fitted part keeping where its sheets'
+  riding mass sits (each sheet's added mass at its own centre, as the lumps' rides are placed)
+  is the lever; not built yet.
+
+### A fitted part's riding mass where its sheets carry it (2026-12-07)
+
+The centre of mass (24.3 mm off, bar 20; the twin's 19 mm behind and 9 mm below its
+reference's in the summaries already) traced to the riding mass (sealer, trim, fluids: the
+sheets' added mass). A fitted part standing for several sheets spread their riding mass evenly
+over its fitted shape: the rear floor's three pans carry 15, 16 and 16 kg at 3.28, 2.47 and
+2.00 m behind the axle (centre 2.57 m), the fitted floor put the 47 kg at its centre, 2.73 m.
+
+- `fit.py` `FIT_ADDED_AT=1` (off by default; on in the mid-size recipe's `fit_env`): a part
+  records `added_at`, each sheet's riding mass at the sheet's centre. `kit::fitted_rides`: a
+  part whose riding-mass centre lies more than 5 cm from where its pieces would carry it evenly
+  gives each place's kg to its nearest own piece and records it (`Assembly::riding_at`); the
+  summary writer (`fe_summary_kit::files`) spreads that share over the piece's nodes by area
+  times a Gaussian of the distance to the place (σ 0.15 m). The mass stays on the part's own
+  steel. A part edited after the fit (an inner split off its outer) no longer sums to its
+  places and keeps the even spread. Without places every part is written as before: the
+  previous design builds byte for byte.
+- Tried first and withdrawn: small plastic boxes at the places, bonded to the part, as the
+  lumps' rides. The reduction puts each box's corners on one coarse node, and the reduced car's
+  centre moved 10.7 mm from its summary's (4.9 before): 23.6 mm, little gain.
+- Measured (eight meshes, ten crashes; local `out/kit/diag/addedat`): the summary's centre
+  6 mm forward; the reduced car's 19.8 mm from the reference's (row 2 passes, at the bar's
+  edge; the reduction itself still moves it 7.0 mm from the summary's). 19 parts placed (the
+  rear floor, the front rails, the pillars, the parcel shelf, the upper rails, the rear struts
+  and wheel houses). Card: 113 of 121 inside the five cars' range (118 counting the meshes'
+  spread, against 119), no energy created. Fifteen-row table: 3 of 15 rows (2 before), 34
+  failing measures against 33: the 80 km/h offset's left door (123.8 against 113.5 mm,
+  reference 105) and the 64 km/h offset's pitch (4.7 degrees, at its bar) now fail, both inside
+  the meshes' spread. The 80 km/h offset filmed beside its reference (local
+  `out/kit/sheets/addedat`) looks as before. Adopted (the riding mass where the measured car
+  carries it); frozen, `gen_summary kit_midsize` equals the trial's summary byte for byte.
+- Left on the centre of mass: 9 mm low in the summary (the twin's own steel and riding mass by
+  height against the reference's), and the reduction's own 7 mm.
+
+### Running gear on the hubs ridden by the body: tried, not adopted (2026-12-07)
+
+The summary's 9 mm low centre of mass: the reference's running gear that its hubs carry (knuckles,
+brakes, half shafts) is grouped with the hubs, the twin's lumps put all of it on the hubs as
+unsprung mass. A trial (`fe_convert --groups` also listing the parts each hub hosts;
+`fit_lumps.py` putting running-gear parts that are neither tyre nor hub-hosted on the body as
+rides) brought the summary's height gap from 8.6 to 4.0 mm, the hubs 32.6 and 27.0 kg.
+- Card (eight meshes, ten crashes, local `out/kit/diag/hubhost`): 110 of 121 inside the five
+  cars' range against the adopted 113 (117 counting the meshes' spread, against 118), no energy
+  created. In: the 80 km/h offset's left door. Out, all within a few per cent of their bars: the
+  40 km/h wall's rebound (28.0 against 28.2), the 80 km/h pole's pitch (7.0 against 6.9), the
+  80 km/h offset's seam opening (160.7 against 159.0) and the 20 km/h pole's rebound (now outside
+  the meshes' spread too); the 32 km/h pole's rebound at its edge.
+- Not adopted: the reduced car's centre of mass already passes its row, and the card loses
+  three. The patch is kept locally (`out/kit/diag/hubhost/hubhost.patch`); nothing committed
+  changes.
+
+### The fender's front tip as a local hard point: tried, not adopted (2026-12-07)
+
+The tip node tried above moved the hinge pillar's nodes and doubled the pole's door intrusion. The
+same point as a local hard point (the left fender's `local_points`, which the reduction adds
+without moving the car's other nodes; on the adopted design, local `out/kit/diag/tiplocal`):
+- The poles are as before (20 km/h door 42.9 mm, width 152.9; 56 km/h peak deceleration 18.3 g),
+  so the placement stayed local.
+- The walls' roofs drop further: 56 km/h 74.9 -> 93.0 mm, 80 km/h 134.4 -> 154.4 (the five cars
+  to 83.2 and 148.9). The 80 km/h offset's left door comes inside the meshes' spread.
+- Card: 111 of 121 against 113 (118 both counting the meshes' spread), no energy created. Not
+  adopted: a node at the tip carries the crushing fender's load into the hood line and the roof
+  takes it. The tip stays drawn by the surface reach.
+
+### Optional fitted visual details (2026-12-14)
+
+`KIT_DRAW_DETAIL=1` on `gen_summary kit_midsize` or `vehicle_gen_rig kit_midsize`
+draws additional closed meshes. The stock mid-size drawing now includes trim by default. `kit::detail::trim` locates
+the finger recesses for the handles, the front window corners for mirrors, the rear
+quarter opening for the fuel flap, and the fitted bumper and light surfaces for louvres
+and projector assemblies. The front seats, bench, dash and steering wheel use the
+windshield, floor, roof and door positions. The trim uses the existing host bindings.
+These are visual approximations. They add no mass, independent material failure,
+contact or mechanical constraints. In particular a seat follows the body and cannot
+detach independently. If promoting a piece to an assembly, reconcile its mass with the
+existing riding mass and provide the connections, material and contact geometry.
+
+- `cargo test --release -p engine-vehiclegen --test kit_detail` checks the fitted car,
+  a translated assembly, a pre-existing dashboard and the frame with no passenger trim.
+  Each added solid must have paired, oppositely wound edges before the exporter splits
+  vertices for shading.
+- Compared the option off and on with the grille binding experiment disabled. The
+  summary's `model.json`, `nodes.f32` and `tris.u32` and all 23 JBeam files excluding
+  their flexbody lists were byte-identical. Meshes 273 → 294, vertices 446,610 → 483,831,
+  triangles 669,842 → 702,714. The loader reported zero unbound or unweighted vertices,
+  zero weights outside the host and a maximum rest error of 0.0015 mm.
+- The side-pole and wall films showed local stretch in the front seat meshes.
+  Inspect their weights and compare the seat to the floor and door at impact before
+  inferring cabin intrusion from the upholstery. Grille motion also depends on the
+  insert's host binding. Check the louvres and insert together against the bumper cover.
+
+### Studying the fitted kit in motion (2026-12-14)
+
+Use the [impact workflow](../../tools/vehicle-kit/impact/README.md) to capture
+`kit_midsize`, with an offline overlay, a 3D cutaway, and a per-assembly audit.
+This is an authoring experiment on the 2 kHz CPU reference. Retain the separate
+Chrome WebGPU peak gate for real-time claims.
+
+- `KIT_IMPACT_BIND=1` makes the front grille and its louvres share the bumper cover's
+  binding field. The option defaults off. With the visual detail option on for both
+  variants, 20 paired crashes returned identical solver metrics. At +400 ms in the
+  nominal 72 km/h full-width wall impact, the 95th percentile distance of 2,755
+  grille vertices to their original nearest cover vertices fell from 304.20 to
+  16.19 mm (19.46 mm at rest). The deepest remaining drawn overlap was the front
+  steel beam at +52 ms, 74.86 mm, above the 70 mm guard. No solver node entered
+  the wall. Contact removed 29.140 J. Synchronized energy rise measured 0 J.
+- At 32 km/h in the S13 post impact the greatest drawn overlap was 22.37 mm.
+  Contact removed 0.619 J. The recorder's 4 ms energy samples missed an 80.37 J
+  rise at +85.5 ms on the synchronized per-step diagnostic. Inspect the incident
+  beams of b66l before changing any contact setting.
+- Each test bent hundreds of length beams. Neither detached a part or broke a beam.
+  The generated JBeam contains 2,280 within-group beams without finite break force,
+  525 finite-strength links between groups and 282 inter-group supports. Four more
+  hub length records appear in the solver. A support can have a separate travel
+  limit. Audit joint groups and the load paths they represent before adjusting
+  any strength. Visual separation and glass triggers alone cannot establish failure.
+
+
+### Mid-size exterior and cabin (2026-12-14)
+
+The stock `kit_midsize` now draws panels in `kit::coachwork`. Measurements for this
+frozen fit are in mm from the front axle, positive aft. The profile function uses
+slope-limited Hermite sections. Adjacent panels evaluate the same stations, arch
+radii, roof rails and glass edges. A new panel has a continuous outer skin, an
+offset inner skin and returned edges. Tests check index topology, nonzero triangle
+area, winding, and the front-to-rear shut line on both sides. These checks apply to
+the newly generated shells. Existing structural pressings have their original
+topology. The subframe, fuel tank and drivetrain drawings still ride the same lump
+groups. Their visual detail does not imply independently simulated parts.
+
+The new drawing is specific to the stock frozen fit. With parameter overrides
+the generator uses the supplied drawing instead. `KIT_COACHWORK=0 KIT_DRAW_DETAIL=1`
+replays the earlier trimmed drawing. `KIT_DRAW_DETAIL=0` draws the underlying fit.
+Stock coachwork attaches grille trim to the bumper cover by default. Use
+`KIT_IMPACT_BIND=0` for a comparison, or `KIT_IMPACT_BIND=1` to opt in on other
+fits. See `tools/vehicle-kit/impact/README.md` for the studio cameras.
+
+Preserve glass triggers when changing a drawing. The binder assigns trigger beams
+from sampled pane coordinates. Even a change in tessellation can move a trigger to
+another beam. In the rig path, `write_assembly` passes the original fitted pane
+samples separately to `convert_over_openings` so the new pane binds over the same
+frame. Compare JBeam content including deform groups, excluding only flexbody rows.
+Check the solver streams again after a drawing change. Keep lower window seals
+on the doors that carry them, and measure the exposed rocker against the sill.
+A single lower strip stretched across two doors followed the body during side crush.
+
+The GLB parser expands a shared position accessor for each material. Packing only
+the referenced vertices in each primitive before binding avoids weighting the other
+materials' copies of those vertices. The packing test checks every indexed corner
+including normals, UVs and colours.
+
+Check both attachment and spin on a wheel. A tyre carried by the body can rotate
+correctly around the wrong centre during crush. The stock drawing carries each tyre
+and rim on the same hub. Run `tools/vehicle-kit/impact/attachments.py` on both
+recordings to measure every vertex relative to its moving axle. This measures
+binding errors on the raycast wheels. It cannot validate tyre deformation.
+
+Use `tools/vehicle-kit/impact/sweep.py` to exercise the eight standard variations
+of each impact after changing a binding. The front reinforcement now uses local
+convex weights with its moving frame. Inspect the steel beam as well as the
+bumper cover against the wall. A visual vertex can cross the wall with all
+sampled physical nodes outside. Also check the step-level energy probe on the
+side strike, where the 4 ms samples can miss a rise. Check finite break forces
+separately for internal links and joints before interpreting visible gaps as
+fracture. Glass damage triggers can fire with all structural links intact.
+
+### Independent front-corner parts on the stock midsize
+
+The shipped midsize keeps a physical owner for each front fender and headlamp.
+Use `KIT_FENDERS=0 KIT_HEADLAMPS=0` for the earlier grouped vehicle. Set either
+switch to `1` to try that pair on another layout with the same component names.
+`FE_LOCAL_BUMPER_GROUPS=0` separately restores the older shared left/right
+release signal for comparison. Leave it on for normal use. The optional
+`FE_COVER_SITE=1` experiment changes bumper clip capacity and is independent.
+
+From `engine/`, build and inspect the actual exported car with these commands.
+
+```sh
+cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/corner" --audit
+python3 -I tools/vehicle-kit/audit.py out/corner
+cargo build --profile fast -p engine-softbody-lab --example kit_pull
+python3 -I tools/vehicle-kit/pull_check.py out/corner --out out/corner-pulls --panels
+cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_designs -- --nocapture
+```
+
+Fit the original carrier first. Reuse its fitted node counts so adding a lamp
+cannot cancel a skin refinement on an unrelated door. Then resolve the carriers
+of the panels' source joins, transfer their mass, fit their own contact faces
+and run the normal rule gate. A lamp's bolt on the radiator support must not
+also create a direct bolt from the bumper cover to that support. The lamp has
+a closed contact hull including its rear faces. Only the lens-facing side
+takes air load. A fender is a sheet with depth bracing and an open lower edge.
+
+Inspect `fender_L`, `fender_R`, `headlamp_l` and `headlamp_r` in the audit. Each
+should have its own nodes, yielding beams, contact triangles and several
+separate release groups with no permanent path into the body. Source samples
+are clustered by mechanism and carrier within 120 mm. Each panel site's
+triangulated links share a directional strength and stiffness budget. The
+12 kN bolt and 6 kN tied-interface ratings are provisional. A source tied
+contact can stand for clips or glue. The input does not identify which.
+Connections can release progressively while the component itself remains
+internally connected. Local tearing needs separate material failure work.
+
+Check the low-speed control, frontal, offset and glancing pole runs together.
+Compare cabin and front plastic work, physical penetration, energy lost to
+contact, opening order and detached mass. Check peak and late flexbody
+penetration separately. On this fit the custom inner lens extends past the
+underlying housing. Moving a housing node straight to the visible tip failed
+the N6 source-surface rule. Change the housing section itself if revisiting
+that corner, then repeat the mass, initial equilibrium and crash checks.
+
+### Diagnosing a broken lamp or window
+
+Read the mount state, damage group and drawing separately. A bolt can release
+with the lamp still lit. A lens can break with every bolt still holding. A
+failed mount changes structural connectivity. The optical trigger only changes
+what is drawn. The lamp housing stays on its own nodes when its lens is gone.
+
+* `fe_import/optics.rs` assigns each lens and its emitters to yielding or
+  breakable members near that lens on the same carrier. A broken member or
+  a permanent rest length change above 3% triggers the lamp. Glazing uses
+  2% on its opening's frame. These are visual proxies. A physical test is
+  still needed to calibrate either threshold against measured lens or pane
+  failure. The rear lamps still share the main structure.
+* Check the export log for excluded remote beams and short V5 rings. The
+  two rear door panes and two quarter lights on this fit have six local
+  members each against a target of twelve. Recruiting distant braces can
+  make unrelated panes shatter in the same frame. Review the opening's
+  supports before changing the threshold.
+* In a recorded Vehicle Lab session, call `await window.__damageSnapshot()`
+  after `await window.__rec.frame(60)`. Compare current `active` triggers
+  with latched `broken` state, then check `discarded` and `dark` vertex counts.
+  A trigger can unload. The damage persists until restart. An event occurring
+  and unloading entirely between samples can be missed. The windscreen
+  remains attached and its crack pattern is procedural, weighted by local
+  frame strain. The counter measures vertices eligible for shading.
+* The housing, bezel, projector and lens use one outward frame direction
+  with smooth local volume weights. Their rest offsets still follow the
+  changing orientation of each local patch. A switch of tangent at a
+  collision triangle boundary once put a spike through the narrow bezel
+  despite passing the wall-depth check. `kit_bumper` now checks every lamp
+  edge against V9 at 4 ms intervals as well as checking node ownership,
+  amplification and depth. Recheck the physical files byte for byte after
+  a binding edit. Only the `.rskin` should change.
+
+### Spikes on a released or crushed headlamp
+
+The local frames above can still flip when a thin housing folds. In the
+90 km/h glancing post recording at 400 ms, adjacent bezel vertices had
+oppositely directed normals after their two frame tangents nearly aligned.
+An edge measuring 6.42 mm at rest grew to 113.72 mm. The projector had a
+different edge stretching by a factor of 24.9. Inspect these separately
+from the failed lens, which the renderer can already have discarded.
+
+`front-trial.sh` enables `FE_LAMP_FRAME=1` when generating its rig. The
+position weights still follow local housing deformation. Only the orientation
+of the small offsets and shading basis is shared, fitted by least squares
+across the width and height of each housing. Set `FE_LAMP_FRAME=0` for the
+previous trial. Ordinary builds keep the previous binding. An existing rig
+passed to the script retains the binding it was built with.
+
+Replaying the same poses, that edge measured 7.65 mm. All 26,790 front
+lamp vertices kept their convex position weights. Only the `.rskin`
+changed among the exported vehicle files. Across the five standard runs,
+the worst sampled length ratio was 1.295 in the 108 km/h half wall.
+Some smaller distortions increased. For example, the 50 km/h post's peak
+left projector extension for edges over 2 mm rose from 14.5% to 17.2%.
+These measurements test drawing stability. Lamp strength needs separate calibration.
+
+From `engine/`, use the V9 limit of 1.6 times rest for edges at least
+0.1 mm long. The command checks both lamps before visual discard, including
+every material of the housing and bezel. It covers the recorded poses only.
+The physical files and pose order must match when comparing two bindings.
+
+```sh
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/review/corner90.nodes.json --v9
+```
+
+### Hood rupture sensitivity
+
+[Hood calibration](../hood-calibration.md) compares the experimental
+export, thickness-specific elongation minima and a gauge-length sensitivity
+on the same isolated tensile pull. It can fit two measured series and
+produce separate CPU-control rigs. The first study found substantial changes
+in separation time without improving collision coverage on the smaller
+piece. No generator default changed. Next measure the two physical sheets
+at more than one gauge length, then check the result on independent layouts.
+
+### Rear hood hem experiment
+
+From `engine/`, compare two fresh runs of `bash tools/vehicle-kit/hood-trial.sh out/hood`
+and `FE_HOOD_HEM=1 bash tools/vehicle-kit/hood-trial.sh out/hem`. The trial
+already sets `FE_HOOD_BUCKLE=1`, which enables the underlying load transfer.
+Both generator switches default off.
+
+A transverse tie from the centre to a rear corner can bypass the hinge-side
+node. Find chords that span two consecutive boundary edges on the rear
+half of the hood and run farther across the car than along it in plan
+view. Assume that the folded return carries
+half the load directly and the face carries half. Keep the usual brace share
+of the face on the chord. Each end passes its remaining share to adjacent
+triangle edges pointing toward the opposite end of the chord. This
+conserves summed yield force times rest length before export rounding.
+Unequal strains during a crash can still change the work done.
+
+Review the rear arch as well as the peak. In the upper cabin frame, measure
+the centre of the rear edge against both hinge-side nodes, then measure the
+crown against that rear edge and against its own rest position. The fold
+can steepen because the rear centre moves down. The equal split is an
+assumption pending section and load measurements. Check the surviving
+collision faces on both fragments in the pull test before adopting a change.
+In the first hem trial the [gauge-length sensitivity](../hood-calibration.md)
+halved the smaller fragment’s surviving interior face count compared to the
+export and minimum cases. The coverage is sensitive to the rupture law.
+
+### Fender fit and wheel clearance
+
+From `engine/`, compare `bash tools/vehicle-kit/hood-trial.sh out/original`
+with `FE_FENDER_FIT=1 bash tools/vehicle-kit/hood-trial.sh out/arch`.
+Keep `FE_HOOD_HEM` identical for both. The fender change defaults off
+and requires the stock midsize with its finished coachwork.
+
+The original leading node lies about 77 mm from the finished fender.
+Its chord to the wheel arch cuts inside the panel where the bumper
+loads it. Moving the binding alone would pull paint toward that chord.
+The experimental fit changes the collision geometry before binding.
+
+* Move the leading node to the closest sample of the finished pressing
+  that preserves minimum beam spans, including the body mounts. Split
+  the upper triangle through the existing shoulder node. This adds one
+  face per fender. Keep the node count, mass, fasteners and beam properties.
+  Beam lengths, directions and load transfer can change.
+* The original lower leg ended well above the sill. Extend it toward the
+  pressed hem. Moving only the leading node shortened the perimeter
+  around each wing to 2.47 m and failed the collision skin check.
+* Check the whole chord across the rear of the front wheel opening.
+  Extending the leg alone put the chord 14 mm inside the nominal tyre
+  cylinder at rest, even with both endpoints clear. Move the existing
+  unbolted arch node to the nearest compatible panel sample preserving
+  the original clearances at both adjacent edges. Check the rounded
+  coordinates and reject inverted faces. This test looks down the axle
+  at rest. Steering and suspension travel still need checking.
+
+`audit/reduce_report.json` keeps the original reduction and its rule
+rows. Its substitutions list the moves, radial clearances and collision
+face count after fitting. Check the actual emitted files and the separate
+assembly audit for the final layout. Compare `kit_corner_contact` profiles
+against both wall cases and the side pole in the trial. A closer edge
+can still leave paint unsupported elsewhere. Check the entire contact
+pass and penetration as well as CCD energy loss before considering a
+change of default.
+
+### One export for the front assembly trial
+
+From `engine/`, the following commands build the opt-in midsize, check
+the ordinary and guarded contact settings, and record an offline replay
+from the current web build. Supply an existing matching export as the
+second argument of `front-trial.sh` to repeat the checks without generation.
+Use fresh output directories. The shell and browser runs are separate.
+
+```sh
+bash tools/vehicle-kit/front-trial.sh out/front
+KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds \
+  LIMIT=250 bash tools/vehicle-lab/kit-review.sh out/front/rig out/front/review angles
+python3 -I tools/vehicle-lab/kit-review.py out/front/review --rig out/front/rig --pair fender_L door_FL
+python3 -I tools/vehicle-kit/panel_crossings.py out/front/rig out/front/review/corner130.nodes.json \
+  --pair fender_L door_FL --pair fender_L body --json
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/front/review/frontal56.nodes.json
+python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
+```
+
+* **Hood.** The optional transverse web aligns a free center sample with
+  the shoulders on the sheet. A support from below changes length and
+  leverage as well. Recomputing shortest paths in these new coordinates
+  switched which sheet edges released ten long braces and left only one
+  of eight faces on the smaller piece in the pull test. Use the material
+  coordinates from the section fit for routing, then check every site
+  against the final surface. The revised pull retained four of eight
+  faces, about 59% of that side's original area. The previous hood kept
+  six of eight and about 85%. Keep this experimental. Measure support
+  placement, retained area and hinge motion as well as peak lift.
+* **Fender and cover.** Fit the heel at the trailing corner of the painted
+  sill. Count close pairs after fitting and check clearance during travel.
+  The vertical rubber return meets the bumper tray at twelve points and
+  moves with the cover. `loaded_return_seams` checks packed support at
+  every pair. A perfect seam can still pass through the wheel. Check the
+  cover and liner against the deformed wheel region separately.
+* **Wall contact.** Both sets of CPU controls use the same exported car.
+  Inspect `controls/index.html`, `guarded/index.html` and `corner.json`.
+  The latter checks the guarded continuous offset test at every 0.5 ms
+  step. Contact between moving panels can redirect a node into a box
+  after its node pass. Both CPU CCD responses now check that path from
+  the original start and revisit moving constraints after a reaction.
+  An already inside node gets no guessed side. A budget exhaustion
+  counts as unresolved. This change applies to guarded boxes in CPU
+  continuous contact. The browser command above uses the ordinary
+  self-collision and rigid surface contact paths. For a matched run add
+  `KIT_CONTINUOUS=1`, use another folder and allow enough time for cold
+  shader compilation. This schedules continuous moving-panel contact in
+  a group of one. Check `continuousSchedule` and run the
+  [whole-surface inspection](../../tools/vehicle-kit/impact/README.md#check-every-live-collision-face).
+  The GPU does not yet repeat the CPU's guarded-box check after the moving
+  response. The raycast wheels still need side contact against the post.
+* **Energy.** Wall loss inside CCD is included in CCD loss, which is part
+  of the continuous pass. Earlier static forces and position shifts are
+  outside these readings. The edge path has no equivalent energy counter.
+  Inspect the signed mechanical change and the separate whole-run energy
+  check. A positive pass change can include elastic energy held by loaded
+  beams. Passing controls alone cannot establish physical calibration.
+* **Separation.** In the offline review choose a run with detached mass
+  and select First separation. The highlighted nodes come directly from
+  the tensile connectivity graph. The two views use the same pose and
+  scale, with a millimetre display copy. A detached component can remain
+  in contact. A projected overlap needs a further 3D contact check.
+* **Panel crossings.** The recorder saves surviving triangle node IDs.
+  The monitor follows the shader's break and pending words. Only sides
+  of surviving faces are candidates. Inspect `First crossing` in the
+  offline review, orbit the physical panels, then compare to the video
+  and the release times. A dot marks an edge piercing the interior of
+  a triangle in 3D. The check excludes coplanar and boundary touches.
+  It does not establish a cause, report solver contact pairs or detect
+  events that resolve between samples. `--export-only` in the command
+  line tool is for older traces and includes faces that may be gone.
+  The command counts rest as sample zero, while the video starts one
+  World step later.
+* **Lamps.** Compare measured rest-length changes to instantaneous
+  extension and packed lens stretch. The renderer watches the first of
+  these and beam failures. A broken mount alone leaves the optics intact.
+  Bezels can remain bright after the lens is gone. Review the housing,
+  attachment loads and finish before changing a material threshold.
+
+These options do not change the vehicle supplied by the ordinary web
+build. The Chrome recorder uses frame-locked simulation for inspection.
+Use a separate real-time run to evaluate the GPU budget.

@@ -527,12 +527,35 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     }
                     a.add(piece);
                 }
+                if let Some(e) = super::fitted_rides::entries(part) { super::fitted_rides::place(&mut a, name, &e); }
             }
             Err(e) => skipped.push(format!("{name}: {e}")),
         }
     }
     if !skipped.is_empty() {
         return Err(format!("fit: {} parts could not be built: {}", skipped.len(), skipped.join("; ")));
+    }
+    // (on by default, KIT_DRAW_SHUT=0 turns it off: the painted panels' and lamps' drawn gaps at their shut
+    // lines narrowed to a real shut line's width, `kit::drawn_stitch::shut_lines`; drawing only)
+    if std::env::var("KIT_DRAW_SHUT").as_deref() != Ok("0") {
+        let owner_of = |n: &str| super::wall_runs::member_of(n).to_string();
+        let mut names: Vec<String> = Vec::new();
+        let mut grids: Vec<&mut super::shape::Tri> = Vec::new();
+        for q in a.pieces.iter_mut().filter(|q| (q.outer || q.name.contains("lamp")) && q.material != Material::Glass) {
+            // (a lamp drawn as its physics mesh gets its own copy to move: the mesh stays)
+            if q.drawn.is_none() && q.name.contains("lamp") {
+                q.drawn = Some(q.mesh.clone());
+            }
+            if let Some(d) = q.drawn.as_mut() {
+                names.push(owner_of(&q.name));
+                grids.push(d);
+            }
+        }
+        let owner: Vec<usize> = names.iter().map(|n| names.iter().position(|m| m == n).unwrap_or(0)).collect();
+        // (three rounds: each moves from both edges' last positions, so facing edges whose
+        // nearest partners differ still close)
+        let moved: usize = (0..3).map(|_| super::drawn_stitch::shut_lines(&mut grids, &owner)).sum();
+        a.notes.push(format!("drawn shut lines: {moved} edge points moved to a {:.0} mm gap", 1e3 * super::drawn_stitch::SHUT_GAP));
     }
     let l = &fit["layout"];
     let num = |k: &str| l[k]["value"].as_f64().ok_or(format!("fit layout: no `{k}`"));
