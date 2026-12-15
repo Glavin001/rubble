@@ -130,6 +130,16 @@ speed choices change to 50, 90 and 130. **Full wall** offers 40, 56 and 80.
 144. Use **Inspect** after a part releases to orbit the heaviest separated
 piece. **Back to car** restores the view. Restart clears the selection.
 
+**Which contact passes ran?** `continuous=1` requests the experimental
+split-group solver. The current GPU planner needs at least two vehicles to
+schedule those passes. A single vehicle still has its usual self-collision,
+wall and ground contacts. Read `window.__stats().continuousSchedule` after
+stepping. The counters compare requested and scheduled physics substeps
+since restart. Zero scheduled steps means the continuous passes were never
+in the plan. Even full coverage cannot prove that a particular pair made
+contact or that a crossing was prevented. The kit review packer rejects
+continuous recordings with absent or incomplete scheduling evidence.
+
 Starting a midsize crash with `play=1` or a diagnostic review keeps loose
 parts active past the lab's small-debris timeout. Set `debris=1` to restore
 retirement. Inspecting a part reads beam state with each monitored sample,

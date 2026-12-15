@@ -215,6 +215,9 @@ impl WebVehicleLab {
     pub fn restart(&mut self, world: &mut WebWorld, spec: JsValue) -> Result<(), JsValue> {
         let spec: serde_json::Value = serde_wasm_bindgen::from_value(spec).map_err(err)?;
         res(self.lab.restart(&mut world.world, &spec))?;
+        if let Some(gpu) = world.world.explicit_vehicles_mut() {
+            gpu.reset_continuous_schedule();
+        }
         if let Some(r) = &mut self.releases {
             r.reset();
         }
@@ -235,6 +238,17 @@ impl WebVehicleLab {
             stats["car"]["retention"] = r.report().clone();
         }
         js(&stats)
+    }
+
+    /// Planner evidence for the current run. No GPU readback.
+    #[wasm_bindgen(js_name = continuousSchedule)]
+    pub fn continuous_schedule(&self, world: &WebWorld) -> Result<JsValue, JsValue> {
+        let gpu = world.world.explicit_vehicles().ok_or_else(|| err("no explicit vehicles"))?;
+        let (requested, [asked, planned]) = gpu.continuous_schedule();
+        Ok(js(&serde_json::json!({
+            "requested": requested, "requestedSteps": asked, "scheduledSteps": planned,
+            "vehicles": gpu.vehicle_count(), "vehicleContactActive": gpu.contact_active(),
+        })))
     }
 
     /// The stats as the offline example's text table.

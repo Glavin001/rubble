@@ -51,6 +51,11 @@ def pack(trace, rig=None):
     kind = q["crashKind"][0]
     frames = data["frames"]
     stats = json.loads((trace.parent / (name + ".stats.json")).read_text())["stats"]
+    schedule = stats.get("continuousSchedule", {})
+    if q.get("continuous", ["0"])[0] in ("1", "true"):
+        steps = schedule.get("requestedSteps", 0)
+        if not (schedule.get("requested") and steps > 0 and schedule.get("scheduledSteps") == steps):
+            raise ValueError(f"{name} lacks full continuous contact scheduling evidence")
     if q.get("wallContact") == ["1"] and not stats.get("wallContact"):
         raise ValueError(f"{name} requested wall contact but the solver did not enable it")
     if (not frames or not data.get("rigDigest") or stats["car"]["nonFinite"]

@@ -203,7 +203,7 @@
         <label title="Self-collision's reused pair list told which nodes are off the main body, so a piece torn off no longer invalidates it (the same results either way). Applies as it runs."><input type="checkbox" id="pieceLabels" data-opt="live" checked /> torn pieces apart in the pair list</label>
         <label title="With the torn pieces labelled, the rigid bodies in the car's window are those near some piece, not everything between the car and a piece far away (the same contacts). Applies as it runs."><input type="checkbox" id="pieceWindows" data-opt="live" checked /> a coupling window per piece</label>
         <label title="Self-collision's contact tests run one GPU thread per candidate pair across the whole GPU, a pass every 2 kHz step, instead of inside the car's one thread group (the same results bit for bit). Used on frames without surface contact. Applies as it runs."><input type="checkbox" id="selfSplit" data-opt="live" checked /> self-collision across the GPU</label>
-        <label title="Continuous contact: every step, contact pairs that could meet are found and stopped by momentum-conserving inelastic impulses and continuous collision checks, so car surfaces never pass through each other or themselves. Not yet real time (about 2 frames a second). Turns on edge contact and touching cars across the GPU, and turns off self-collision across the GPU and the wide passes. Rebuilds the cars."><input type="checkbox" id="continuous" data-opt="build" /> continuous contact (slow)</label>
+        <label title="Experimental continuous collision checks for vehicles in contact groups. Requires at least two vehicles. Enables edge contact and split groups. Changes the self-collision schedule and disables wide passes. Rebuilds the cars."><input type="checkbox" id="continuous" data-opt="build" /> continuous contact (slow)</label>
         <label title="Cars touching each other are stepped each in its own GPU thread group, with their contact tests across the whole GPU, instead of every touching group on one thread group (the same results bit for bit). Applies as it runs."><input type="checkbox" id="groupSplit" data-opt="live" checked /> touching cars across the GPU</label>
         <label title="Self-collision's hit forces: each hit's four node beam forces are summed once on idle GPU threads instead of three times in a row (the same results bit for bit). Applies as it runs."><input type="checkbox" id="hitCache" data-opt="live" checked /> hit forces summed once</label>
         <label title="Self-collision's hits applied with each hit's four nodes on GPU threads of their own (the adds, the nodes' accelerations and the residual pass's shares), instead of one thread a hit doing its four nodes in a row (the same results bit for bit). Needs hit forces summed once. Applies as it runs."><input type="checkbox" id="hitRoles" data-opt="live" checked /> hits a node a thread</label>
@@ -268,6 +268,7 @@
     </div>
     <div class="grid" id="stats"></div>
     <div id="about" class="muted"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> handbrake · drag to orbit, wheel to zoom (any camera) · <kbd>T</kbd> slow motion · <kbd>P</kbd> pause · <kbd>.</kbd> step · <kbd>C</kbd> camera · <kbd>V</kbd> next car to follow · <kbd>R</kbd> restart</div>
+    <div id="continuousStatus" class="note" hidden></div>
     <div id="status" class="muted">starting…</div>
     <div id="err"></div>
   </div>
@@ -1693,7 +1694,16 @@
     function hud() {
       if (!W) return;
       derbyHud();
-      const s = W.lab.stats(); lastStats = s;
+      const s = labStats(); lastStats = s;
+      const cc = s.continuousSchedule, note = $('continuousStatus');
+      note.hidden = !cc.requested && !cc.requestedSteps;
+      if (!note.hidden) {
+        const missing = cc.requestedSteps > cc.scheduledSteps;
+        const solo = cc.requested && cc.vehicles === 1;
+        note.style.color = solo || missing ? '#ffc56b' : '';
+        note.textContent = (solo ? 'Single vehicle · continuous passes unavailable. ' : '')
+          + `Continuous contact scheduled for ${cc.scheduledSteps} of ${cc.requestedSteps} requested substeps.`;
+      }
       const c = s.car, p = c.penetration, g = gpuSplit(), RATE = W.RATE;
       const rt = simRate / RATE / (slow() || 1);
       const retention = c.retention;
@@ -1767,7 +1777,13 @@
       tag.style.display = paused || slow() < 1 ? 'block' : 'none';
       tag.textContent = paused ? 'PAUSED' : `SLOW MOTION ×${slow() === 0.25 ? '¼' : '1⁄16'}`;
     }
-    window.__stats = () => W.lab.stats();
+    // Count the actual plans, including partial coverage during asynchronous compilation.
+    function labStats() {
+      const stats = W.lab.stats();
+      stats.continuousSchedule = W.lab.continuousSchedule(W.world);
+      return stats;
+    }
+    window.__stats = labStats;
     window.__table = () => W.lab.table();
     window.__cmd = (c) => W.lab.command(W.world, c);
     window.__restart = () => restart();

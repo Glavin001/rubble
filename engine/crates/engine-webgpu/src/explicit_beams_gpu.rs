@@ -155,7 +155,7 @@ pub struct ExplicitBeamsGpu {
     /// The level slots this frame's parameters carry ([`Self::fleet_level_slots`], fixed
     /// when they are written: the dispatches follow them, whatever a report read since).
     level_slots: std::cell::Cell<u32>,
-    /// The last frame ran a split path ([`Self::split_path_used`]).
+    continuous_steps: [u64; 2],
     split_last: std::cell::Cell<bool>,
     /// Measurement only (time; results meaningless): self split dispatches not encoded
     /// (bit 0 the walks, bit 1 the pairs; [`ExplicitBeamsGpu::set_self_split_skip`]).
@@ -1850,7 +1850,8 @@ impl ExplicitBeamsGpu {
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
             level_slots: std::cell::Cell::new(0),
-            split_last: std::cell::Cell::new(false),
+            split_last: Default::default(),
+            continuous_steps: [0; 2],
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
@@ -4154,11 +4155,11 @@ impl ExplicitBeamsGpu {
         std::mem::take(&mut *self.contact_errors.lock().unwrap())
     }
 
-    /// This frame's schedule ([`schedule::frame`]): its parameter copies written, the
-    /// paths it runs noted for the measurements.
+    /// Write this frame's parameters and record its scheduled paths.
     fn write_params(&mut self, steps: u32, wide_allowed: bool) -> schedule::Frame {
         let sw = self.switches(wide_allowed);
         let frame = schedule::frame(&mut self.planner, &sw, steps);
+        self.note_continuous_steps(steps, &frame.kind);
         self.self_split_frame.set(frame.kind.self_split);
         self.self_split_vv.set(frame.kind.self_split_vv);
         self.wide_list_frame.set(frame.kind.wide_list);

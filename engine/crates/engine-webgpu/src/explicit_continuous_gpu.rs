@@ -14,6 +14,27 @@ impl GroupSplit {
 }
 
 impl ExplicitBeamsGpu {
+    /// The same per-frame choice that emits the contact passes in member_ops.
+    /// Scheduling a dispatch does not mean any pair actually needed an impulse.
+    pub(super) fn note_continuous_steps(&mut self, steps: u32, kind: &plan::schedule::FrameKind) {
+        if self.planner.continuous.on {
+            self.continuous_steps[0] += u64::from(steps);
+            if plan::continuous::on(&self.planner, kind) {
+                self.continuous_steps[1] += u64::from(steps);
+            }
+        }
+    }
+
+    /// Current request and cumulative requested / scheduled substeps since reset.
+    pub fn continuous_schedule(&self) -> (bool, [u64; 2]) {
+        (self.planner.continuous.on, self.continuous_steps)
+    }
+
+    /// Begin a fresh measurement without changing the simulation.
+    pub fn reset_continuous_schedule(&mut self) {
+        self.continuous_steps = [0; 2];
+    }
+
     /// Continuous contact on or off (off, the default). It runs on the split group path
     /// ([`ExplicitBeamsGpu::set_group_split`]); without it, frames are as before. Refused for
     /// a fleet with a vehicle whose own surfaces are closer than the own clearance at spawn

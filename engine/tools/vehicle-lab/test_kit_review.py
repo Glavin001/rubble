@@ -48,6 +48,26 @@ class TestReview(unittest.TestCase):
         path.write_text(json.dumps(data))
         build(self.folder, "", "")
 
+    def test_request_alone_is_not_continuous_contact_evidence(self):
+        self.write()
+        trace = self.folder / "a.trace.json"
+        run = json.loads(trace.read_text())
+        run["query"] += "&continuous=1"
+        trace.write_text(json.dumps(run))
+        path = self.folder / "a.stats.json"
+        data = json.loads(path.read_text())
+        with self.assertRaisesRegex(ValueError, "continuous contact"):
+            build(self.folder, "", "")
+        for requested, scheduled in [(0, 0), (34, 0), (34, 33), (34, 34)]:
+            data["stats"]["continuousSchedule"] = dict(
+                requested=True, requestedSteps=requested, scheduledSteps=scheduled)
+            path.write_text(json.dumps(data))
+            if requested == scheduled == 34:
+                build(self.folder, "", "")
+            else:
+                with self.assertRaisesRegex(ValueError, "continuous contact"):
+                    build(self.folder, "", "")
+
     def test_fragment_map_uses_membership_and_matching_poses(self):
         part = dict(firstNode=0, nodes=2, nodeIds=[0, 2])
         self.retention["fragments"] = [part]

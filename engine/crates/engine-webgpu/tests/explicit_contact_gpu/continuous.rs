@@ -26,6 +26,24 @@ fn sedans_head_on() -> Vec<ExplicitBeams> {
     vec![make(&d, -0.125 - ext(&d, 2).1, speed), make(&turned, 0.125 - ext(&turned, 2).0, -speed)]
 }
 
+/// A solo vehicle has no split contact group. A request must not count as coverage.
+#[test]
+fn solo_continuous_request_is_observable() {
+    let fleet = sedans_head_on();
+    let Some(mut g) = gpu(&fleet[..1]) else { return };
+    g.set_vehicle_contact(true);
+    g.set_group_split(true);
+    g.set_self_split(false);
+    g.set_continuous(true).unwrap();
+    g.frame(3);
+    assert_eq!(g.continuous_schedule(), (true, [3, 0]));
+    g.set_continuous(false).unwrap();
+    g.frame(2);
+    assert_eq!(g.continuous_schedule(), (false, [3, 0]));
+    g.reset_continuous_schedule();
+    assert_eq!(g.continuous_schedule(), (false, [0, 0]));
+}
+
 /// Continuous contact through the generated sedans' head-on, GPU == CPU bit for bit every
 /// step (the pass's listing, speculative contact, CCD impulses and impact zones), with the
 /// split path's tests split off and on.
@@ -55,6 +73,7 @@ fn continuous_head_on_steps_like_the_cpu() {
                 assert_eq!(d, 0.0, "tests split {tests}, step {f}, sedan {k}: GPU-CPU {d} m; GPU counters {c:?}, CPU impacts {} zones {}", cpu.hits, cpu.zones);
             }
         }
+        assert_eq!(g.continuous_schedule(), (true, [80, 80]));
         let cpu = w.continuous.as_ref().unwrap().total;
         let (_, c) = g.continuous_counts().unwrap();
         eprintln!("tests split {tests}: GPU counters {c:?}; CPU impacts {} zones {} unresolved {}", cpu.ccd.hits, cpu.ccd.zones, cpu.ccd.unresolved);
