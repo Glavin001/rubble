@@ -222,3 +222,22 @@ of their positive position votes still on that patch. Rest, peak and last
 spans are endpoint distances. They measure neither hole size nor the
 visibility of a tear after local corrections, clipping and shading. Check
 the film near peak extension even if the rim has folded closed at rest.
+
+### Bent hubs and upright tyres
+
+Run both 7371 offsets at 50 and 115 with and without `hubAxles=1`. The
+option changes both tyre forces and the wheel renderer. From `engine/` run
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/offset_wheels.py "$rig" "$drive/offset115" "$work/wheels.json"
+```
+
+Add `--survey "$short"` for a matching short movie and 2 kHz loads.
+Inspect both cars' FL and FR. Compare the chassis and aligned wheel angles
+against the line between the measured hub nodes after registering the cabin.
+These are reconstructed unsteered axes. They cannot establish what the GPU
+actually drew or a camber angle from an oblique photo. Check the isolated
+left views too. In the CPU pair replay, `KIT_HUB_AXLES=1` reports the
+actual drive axis error. Run the same test binary with
+`aligned_wheels_under_power --ignored --nocapture` to compare zero-steer
+drift and twist in both configurations even if both can withdraw.
