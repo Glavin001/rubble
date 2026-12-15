@@ -27,6 +27,13 @@ LOADS = runpy.run_path(str(HERE / 'offset_loads.py'))
 TIMES = (0, 42, 64, 94, 115, 145, 170, 250, 300)
 # Separately report the frame, its load path to the cabin and the front wheel.
 WATCH = 'bpbeam_f0l bpbeam_f3l b20l b22l b50l hub_fl_ai lsubframe4 b53l b48l'.split()
+# Bar end, tip, lower rail, main rail, torque box, A-pillar foot. Verify
+# both sides since the reducer can reuse a node name at a different station.
+MIDSIZE_PATH = {
+    'bpbeam_f0': (.523, .473, .760), 'b50': (.532, .376, .644),
+    'b20': (.495, .314, .436), 'b45': (.497, .467, .218),
+    'b51': (.406, .357, -.265), 'b48': (.797, .365, -.603),
+}
 
 
 def partition(part, settings, mid, *, compact=False):
@@ -117,6 +124,55 @@ def span(local, rest):
     shortening = chord[2] - v[:, 2]
     return dict(lengthMm=measured * 1000, projectedMm=shortening * 1000,
                 axialMm=axial * 1000, orientationMm=(shortening - axial) * 1000)
+
+
+def midsize_profile(rest, points, cabin, ids, clock, select):
+    """Resolve the fixed left-minus-right bar setback along matching spans.
+
+    Return from a common instant, the peak difference between bar ends.
+    Subtracting independently timed maxima would create phantom recovery.
+    """
+    local = LOADS['register'](rest, points, cabin, list(range(len(ids))))
+    ends, spans = [], []
+    for side, sign in [('l', 1), ('r', -1)]:
+        path = []
+        for prefix, (x, y, z) in MIDSIZE_PATH.items():
+            name = prefix + side
+            gap = np.linalg.norm(rest[ids.index(name)] - [sign*x, y, z]) if name in ids else np.inf
+            if not np.isfinite(gap) or gap > .02:
+                raise ValueError(f'Mismatched midsize landmark {name}')
+            path.append(ids.index(name))
+        travel = 1000 * (rest[path, 2] - local[:, path, 2])
+        ends.append(travel[:, 0])
+        spans.append([span(local[:, [a, b]], rest[[a, b]]) for a, b in zip(path, path[1:])]
+                     + [dict(projectedMm=travel[:, -1])])
+    diff = ends[0] - ends[1]
+    peak = int(np.argmax(np.where(clock >= 0, diff, -np.inf)))
+
+    def series(x):
+        return x[select].round(1).tolist()
+
+    rows = {}
+    total = np.zeros_like(diff)
+    for a, b, left, right in zip(MIDSIZE_PATH, [*MIDSIZE_PATH, 'cabin'][1:], *spans):
+        delta = {k: left[k] - right[k] for k in left if k != 'lengthMm'}
+        d = delta['projectedMm']
+        total += d
+        row = {k: series(x) for k, x in delta.items()}
+        row['returnPeakTo300Mm'] = round(float(d[peak] - d[-1]), 1)
+        if 'orientationMm' in delta:
+            # Keep the lengths separate. The same projected difference can
+            # arise from shortening one side or stretching the other.
+            row['leftLengthMm'] = series(left['lengthMm'])
+            row['rightLengthMm'] = series(right['lengthMm'])
+            rot = delta['orientationMm']
+            row['orientationReturnMm'] = round(float(rot[peak] - rot[-1]), 1)
+        rows[a + '–' + b] = row
+    if not np.allclose(total, diff, atol=1e-6, rtol=0.):
+        raise ValueError('Differential bar travel does not close')
+    return dict(leftMm=series(ends[0]), rightMm=series(ends[1]), differenceMm=series(diff),
+                peakMs=float(clock[peak]), peakMm=round(float(diff[peak]), 1),
+                returnPeakTo300Mm=round(float(diff[peak] - diff[-1]), 1), intervals=rows)
 
 
 def station_report(rest, points, cabin, ids, clock, select):
@@ -227,8 +283,11 @@ def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
     names, watch = compact or (LOADS['roof']['resolve'](ids,rest), WATCH)
     cabin = [ids.index(n) for n in names]
     anchors = [ids.index(n) for n in watch]
-    detail = dict(stations=station_report(rest, points, cabin, ids, clock, select),
-                  sites=joint_report(samples, ids, beams, clock, energy, select, rest)) if compact else {}
+    detail = dict(sites=joint_report(samples, ids, beams, clock, energy, select, rest))
+    if compact:
+        detail['stations'] = station_report(rest, points, cabin, ids, clock, select)
+    else:
+        detail['barProfile'] = midsize_profile(rest, points, cabin, ids, clock, select)
     _, inv, _ = LOADS['cabin_fit'](rest, points, cabin)
     yaw = np.unwrap(np.arctan2(inv[:, 0, 2], inv[:, 2, 2]))
     travel = LOADS['setback'](rest, points, cabin, anchors)
@@ -296,17 +355,23 @@ def audit(rig, folder, *, compact=False):
                                    ordinaryWorkJ=round(float(ordinary[window].sum()), 1),
                                    worldZImpulseNs=(impulses + impulse)[window, :, 2].sum(0).round(1).tolist()),
                   cars={})
+    report.update(pairWindowJ=dict(continuous=round(float(work.sum()), 1),
+                                   ordinary=round(float(ordinary.sum()), 1),
+                                   total=round(float((work + ordinary).sum()), 1)),
+                  siteNote='Initial longitudinal stiffness and sum of projected yield ratings at rest. '
+                           'These omit changing angles, rate and failure sequence. No dynamic load inferred.')
     if compact:
         report.update(assembly='subcompact', cabin=watch[0],
-                      pairWindowJ=dict(continuous=round(float(work.sum()), 1),
-                                       ordinary=round(float(ordinary.sum()), 1),
-                                       total=round(float((work + ordinary).sum()), 1)),
-                      siteNote='Initial longitudinal stiffness and sum of projected yield ratings at rest. '
-                               'These omit changing angles, rate and failure sequence. No dynamic load inferred.',
                       spanNote='Left corner minus web, web minus axle section, axle section minus sill, '
                                'and sill relative to cabin. Each span includes motion of both ends. '
                                'After release these are gaps, not metal strains. Bar angle about cabin up. '
                                'Peak follows the same left corner throughout, not a moving maximum.')
+    else:
+        report.update(assembly='midsize',
+                      spanNote='Bar profile is left minus right at fixed points in cabin coordinates. '
+                               'Each interval contributes to the difference through shortening and rotation. '
+                               'After a mount releases, the span can include separation. '
+                               'Check sites before interpreting bar travel as crush.')
     for j, role in enumerate(('striker', 'target')):
         report['cars'][role] = describe([r[j] for r in rows], xyz[:, j], velocity[:, j],
                                         rest, beams, ids, clock, watch)

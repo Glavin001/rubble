@@ -73,6 +73,34 @@ class SpringbackTests(unittest.TestCase):
         self.assertEqual(result['mount'], dict(links=2, lost=1, firstMs=0., releasedMs=None, to=['a', 'b'],
                                                elasticJ=[5., 2.], kZkNPerM=1., yieldBoundZkN=2.))
 
+    def test_midsize_profile_uses_common_peak_and_opposite_end(self):
+        pos = {key + side: [sign * x, y, z] for key, (x, y, z) in probe['MIDSIZE_PATH'].items()
+               for side, sign in [('l', 1), ('r', -1)]}
+        pos.update(c1=[0., 1., -1.], c2=[1., 1., -1.], c3=[1., 1., -2.])
+        ids, rest = list(pos), np.array(list(pos.values()))
+        tr = np.stack([rest.copy() for _ in range(4)])
+        tr[:, ids.index('bpbeam_f0l'), 2] -= [0., .4, .6, .3]
+        tr[:, ids.index('bpbeam_f0r'), 2] -= [0., .1, .5, .2]
+        tr[:, ids.index('b50l'), 2] -= [0., .15, .22, .08]
+        tr[3] = tr[3] @ np.array([[0., 0., 1.], [0., 1., 0.], [-1., 0., 0.]]) + 3
+
+        def measure():
+            return probe['midsize_profile'](rest, tr, [-3, -2, -1], ids, np.array([0, 55, 94, 300]),
+                                            np.array([True, False, True, True]))
+
+        p = measure()
+        self.assertEqual(p['peakMs'], 55.)
+        self.assertEqual(p['differenceMm'], [0., 100., 100.])
+        self.assertEqual(p['returnPeakTo300Mm'], 200.)
+        self.assertEqual(p['intervals']['bpbeam_f0–b50']['returnPeakTo300Mm'], 130.)
+        tip = p['intervals']['b50–b20']
+        self.assertEqual(tip['returnPeakTo300Mm'], 70.)
+        self.assertLess(tip['leftLengthMm'][-1], tip['leftLengthMm'][0])
+        self.assertEqual(len(set(tip['rightLengthMm'])), 1)
+        rest[ids.index('b50r'), 2] += .08
+        with self.assertRaisesRegex(ValueError, 'landmark b50r'):
+            measure()
+
     def test_compact_checks_rest_lengths_and_corner_identity(self):
         parts = dict(body=dict(nodes=[[]]), bumper_F=dict(nodes=[[]]), bumper_beam_F=dict(nodes=[[]]))
         for side, sign in [('l', 1), ('r', -1)]:
