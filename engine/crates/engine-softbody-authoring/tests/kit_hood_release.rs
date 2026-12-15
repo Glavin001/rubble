@@ -79,6 +79,7 @@ fn generated_hood_paint() {
         let mut panel = FragmentSkin::new(verts, mesh.tris.clone(), rest.len()).unwrap();
         let mut jump = 0f32;
         let mut events = vec![];
+        let mut islands = vec![0; rest.len()];
         for event in &pull.failures {
             let positions = pose(&event.positions);
             let broken: Vec<_> = event.broken.iter().map(link).collect();
@@ -98,7 +99,7 @@ fn generated_hood_paint() {
                 .zip(&event.dead)
                 .map(|(t, d)| *d || broken.iter().any(|[a, b]| t.contains(a) && t.contains(b)))
                 .collect();
-            let islands = surface.labels(&pieces, &dead).unwrap();
+            islands = surface.labels_after(&pieces, &dead, &islands).unwrap();
             let before: Vec<_> = (0..mesh.pos.len())
                 .map(|i| panel.eval(i, &positions).0)
                 .collect();
@@ -136,6 +137,12 @@ fn generated_hood_paint() {
                 (d > 1e-6).then(|| longest(t.map(|i| paint[i as usize])) / d)
             })
             .collect();
+        if env::var("HOOD_REQUIRE_PATCHES").as_deref() == Ok("1") {
+            assert!(
+                stretch.iter().all(|&ratio| ratio <= 3.),
+                "{name} retains paint stretched beyond 3x after release"
+            );
+        }
         report.push(json!({"mesh":name,"events":events,"max_jump_m":jump,
             "total":mesh.tris.len(),"retained":tris.len(),"measured":stretch.len(),
             "over_1_6":stretch.iter().filter(|&&x|x>1.6).count(),

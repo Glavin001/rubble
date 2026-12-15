@@ -216,6 +216,7 @@ impl FragmentSkin {
 pub struct SurfacePatches {
     faces: Vec<[u32; 3]>,
     anchor: Vec<usize>,
+    neighbors: Vec<Vec<usize>>,
 }
 
 impl SurfacePatches {
@@ -242,7 +243,40 @@ impl SurfacePatches {
                     .unwrap();
             }
         }
-        let panel = Self { faces, anchor };
+        // A sheet can tear into two patches whose only remaining
+        // connection is one corner. Follow full live edges in that case.
+        // Legacy panels already joined only at points at rest keep their
+        // original connectivity, so undamaged paint cannot split.
+        let neighbors = |overlap: usize| {
+            let mut neighbors = vec![vec![]; faces.len()];
+            for (i, t) in faces.iter().enumerate() {
+                for (j, r) in faces[..i].iter().enumerate() {
+                    if t.iter().filter(|k| r.contains(k)).count() >= overlap {
+                        neighbors[i].push(j);
+                        neighbors[j].push(i);
+                    }
+                }
+            }
+            neighbors
+        };
+        let edge = neighbors(2);
+        let mut reached = std::collections::BTreeSet::new();
+        let mut stack = vec![0];
+        while let Some(i) = stack.pop() {
+            if reached.insert(i) {
+                stack.extend(&edge[i]);
+            }
+        }
+        let neighbors = if reached.len() == faces.len() {
+            edge
+        } else {
+            neighbors(1)
+        };
+        let panel = Self {
+            faces,
+            anchor,
+            neighbors,
+        };
         let initial = panel.labels(&vec![0; rest.len()], &vec![false; panel.faces.len()])?;
         if initial.iter().any(|&i| i != initial[0]) {
             return Err("expected a single connected panel at rest".into());
@@ -255,39 +289,84 @@ impl SurfacePatches {
     /// including when the contact pass consumes those changes a step later.
     /// A face spanning different components never joins their paint.
     pub fn labels(&self, pieces: &[u32], dead: &[bool]) -> Result<Vec<u32>, String> {
-        if pieces.len() != self.anchor.len() || dead.len() != self.faces.len() {
-            return Err("expected one component per node and one flag per panel face".into());
+        self.labels_after(pieces, dead, &vec![0; self.anchor.len()])
+    }
+
+    /// For a sequence of release poses pass the previous result (initially
+    /// all zeroes). A vertex at the tip of a crack can belong to two face
+    /// patches. If one later disappears its support must not rejoin the other.
+    pub fn labels_after(
+        &self,
+        pieces: &[u32],
+        dead: &[bool],
+        previous: &[u32],
+    ) -> Result<Vec<u32>, String> {
+        if pieces.len() != self.anchor.len()
+            || previous.len() != pieces.len()
+            || dead.len() != self.faces.len()
+        {
+            return Err(
+                "expected one component and prior label per node and one flag per panel face"
+                    .into(),
+            );
         }
-        let mut neighbors = vec![Vec::new(); pieces.len()];
-        for (&[a, b, c], &gone) in self.faces.iter().zip(dead) {
-            let [a, b, c] = [a, b, c].map(|i| i as usize);
-            if gone || pieces[a] != pieces[b] || pieces[a] != pieces[c] {
+        let mut seen: Vec<_> = self
+            .faces
+            .iter()
+            .zip(dead)
+            .map(|(&[a, b, c], &gone)| {
+                gone || pieces[a as usize] != pieces[b as usize]
+                    || pieces[a as usize] != pieces[c as usize]
+            })
+            .collect();
+        let mut choice = vec![usize::MAX; pieces.len()];
+        let mut scores = vec![(0, 0); pieces.len()];
+        for root in 0..self.faces.len() {
+            if seen[root] {
                 continue;
             }
-            for (i, j) in [(a, b), (b, c), (c, a)] {
-                neighbors[i].push(j);
-                neighbors[j].push(i);
-            }
-        }
-        let mut labels = vec![u32::MAX; pieces.len()];
-        let mut stack = Vec::new();
-        for i in 0..pieces.len() {
-            if labels[i] != u32::MAX {
-                continue;
-            }
-            labels[i] = i as u32;
-            stack.push(i);
-            while let Some(k) = stack.pop() {
-                for &j in &neighbors[k] {
-                    if labels[j] == u32::MAX {
-                        labels[j] = i as u32;
-                        stack.push(j);
+            let mut region = vec![root];
+            seen[root] = true;
+            let mut count = vec![0usize; pieces.len()];
+            let mut head = 0;
+            while head < region.len() {
+                let t = region[head];
+                head += 1;
+                for i in self.faces[t] {
+                    count[i as usize] += 1;
+                }
+                for &other in &self.neighbors[t] {
+                    if !seen[other] {
+                        region.push(other);
+                        seen[other] = true;
                     }
                 }
             }
+            // A shared tip has only one physical position. Choose its
+            // strongest local fan by incident face count, then total patch
+            // size, then lowest source face. Never promote a point to a seam.
+            for (i, n) in count.into_iter().enumerate() {
+                let score = (n, region.len());
+                if n > 0 && score > scores[i] {
+                    scores[i] = score;
+                    choice[i] = root;
+                }
+            }
         }
+        let mut first = std::collections::BTreeMap::new();
+        let mut labels: Vec<_> = choice
+            .iter()
+            .enumerate()
+            .map(|(i, &g)| {
+                if g == usize::MAX {
+                    i as u32
+                } else {
+                    *first.entry((g, previous[i])).or_insert(i as u32)
+                }
+            })
+            .collect();
         for (i, &a) in self.anchor.iter().enumerate() {
-            if pieces[i] == pieces[a] {
+            if pieces[i] == pieces[a] && previous[i] == previous[a] {
                 labels[i] = labels[a];
             }
         }
@@ -477,6 +556,21 @@ mod tests {
         // reinforcement that physically detached from its sheet anchor.
         let split = sheet.labels(&[0, 0, 0, 1, 1, 1, 0], &[false; 3]).unwrap();
         assert_eq!(split, [0, 0, 0, 3, 3, 3, 6]);
+    }
+
+    #[test]
+    fn a_crack_releases_at_a_shared_tip_without_regrowing_on_the_next_break() {
+        let points = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE];
+        let panel = SurfacePatches::new(&points, vec![[0, 1, 2], [1, 2, 3], [2, 3, 4]]).unwrap();
+        let pieces = [0; 5];
+        assert_eq!(panel.labels(&pieces, &[false; 3]).unwrap(), pieces);
+        let split = panel.labels(&pieces, &[false, true, false]).unwrap();
+        assert_eq!(split, [0, 0, 0, 3, 3]);
+        let next = panel
+            .labels_after(&pieces, &[true, true, false], &split)
+            .unwrap();
+        assert_eq!(next, [0, 1, 2, 3, 3]);
+        assert!(panel.labels_after(&pieces, &[true; 3], &[0; 4]).is_err());
     }
 
     #[test]
