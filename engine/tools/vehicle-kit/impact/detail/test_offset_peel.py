@@ -1,5 +1,6 @@
 """Synthetic camera, attachment and paint checks. No downloaded media required."""
 from pathlib import Path
+from unittest.mock import patch
 import runpy
 import unittest
 
@@ -40,6 +41,44 @@ class Peel(unittest.TestCase):
         self.assertEqual(peel['sample'](frame,anchor,2)['low'],0)
         with self.assertRaisesRegex(ValueError,'Clipped'):
             peel['sample'](frame,(154,80),0)
+
+    def test_trial_uses_its_own_contact_and_rejects_wrong_camera(self):
+        shots = [dict(ms=m,step=719+2*m,views={'004':f'view-{m}'}) for m in peel['SEEDS']]
+        reference = dict(count=321,cameras={'004':{}},zero=718)
+        trial = dict(cameras={'004':{}},clock='opposed-5Ns',zero=719,
+                     shots=shots,query='rideHeight=tyres')
+        wheel = dict(firstTreadMm=0)
+        budget = dict(kickStep=719,launchKmh=115,
+                      cars=[dict(spawnRims=dict.fromkeys('abcd',wheel))]*2)
+        check = peel['sparse_keys']
+        self.assertEqual(check(trial,budget,reference)[134],'view-134')
+        for changed in (dict(cameras={'004':{'fov':.5}}),dict(clock='other'),
+                        dict(zero=718),dict(query='mode=drive'),dict(shots=shots[:-1])):
+            with self.assertRaises(ValueError):
+                check({**trial,**changed},budget,reference)
+        shots[2]['step'] += 1
+        with self.assertRaisesRegex(ValueError,'off-clock'):
+            check(trial,budget,reference)
+
+    def test_sparse_uses_trial_pixels_and_no_borrowed_marker(self):
+        side = dict(reference=[dict(forward=dict(x=10,y=20))],
+                    simulation=[dict(forward=dict(x=30,y=40))])
+        target = {}
+        peel['add_disk'](target,side,'simulation',0,True)
+        self.assertEqual(target,{})
+        peel['add_disk'](target,side,'reference',0,True)
+        self.assertEqual(target['disk'],[10,20])
+        peel['add_disk'](target,side,'simulation',0,False)
+        self.assertEqual(target['disk'],[30,40])
+        frames = peel['paired_frames']
+        def still(path):
+            return np.full((2,2,3),int(path.stem.split('-')[1]),np.uint8)
+        with patch.dict(frames.__globals__, W=2,H=2,sparse_view=still), \
+                patch('subprocess.check_output',return_value=bytes([200])*12*len(peel['SEEDS'])) as decode:
+            images = frames(Path('movie'),Path('trial'),True)
+        self.assertIn('crop=2:2:0:0',' '.join(decode.call_args.args[0]))
+        self.assertTrue((images[:,:,:2]==200).all())
+        self.assertEqual(images[:,0,2,0].tolist(),list(peel['SEEDS']))
 
     def test_link_roles_and_partial_loss(self):
         def link(a,b,name,kind='|NORMAL'):

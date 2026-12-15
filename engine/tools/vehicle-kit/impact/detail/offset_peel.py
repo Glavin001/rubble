@@ -3,6 +3,8 @@
 From engine/ after offset_replay.py --side, use the same export and paired film.
     python3 -I tools/vehicle-kit/impact/detail/offset_peel.py RIG RUN MOVIE/fast --html MOVIE/peel.html >MOVIE/peel.json
 
+For sparse --offsetTrial captures add --trial. Only the reference half of
+the movie is used. Each trial supplies its own C004 images and 2 kHz traces.
 Colour occupancy is a screen for visual review. A real fastener failure
 cannot be identified from colour or from projected displacement alone.
 """
@@ -19,6 +21,7 @@ import numpy as np
 HERE = Path(__file__).parent
 SIDE = runpy.run_path(str(HERE/'offset_side.py'))
 REPLAY = runpy.run_path(str(HERE/'offset_replay.py'))
+TRIALS = runpy.run_path(str(HERE/'offset_trials.py'))
 LOADS = runpy.run_path(str(HERE/'offset_loads.py'))
 W, H = SIDE['WIDTH'], SIDE['HEIGHT']
 # Manual search windows for the visible, bright B lamp in the fixed C004 half.
@@ -97,13 +100,61 @@ def check_depth(depth, ids):
     return columns
 
 
-def build(rig,run,folder):
-    film = REPLAY['verify'](run,folder)['film']
+def sparse_keys(trial, budget, reference):
+    # Step indices can differ. Compare only times relative to each opposed kick.
+    if (trial['cameras'] != reference['cameras'] or reference['count'] != 321
+            or trial['clock'] != 'opposed-5Ns' or trial['zero'] != budget['kickStep']
+            or budget['launchKmh'] != 115 or budget.get('assembly') == 'subcompact'
+            or not TRIALS['height_control'](trial['query'],True,budget['cars'])[1]):
+        raise ValueError('Expected a matching 7371 camera and rolling midsize trial')
+    keys = {s['ms']:s['views']['004'] for s in trial['shots']
+            if s['ms'] in SEEDS and s['step'] == trial['zero']+s['ms']*2}
+    if list(keys) != list(SEEDS):
+        raise ValueError('Missing or off-clock side views')
+    return keys
+
+
+def sparse_view(path):
+    dims = subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0',
+        '-show_entries','stream=width,height','-of','csv=p=0',str(path)],text=True).strip()
+    if dims != '1536,1024':
+        raise ValueError('Unexpected C004 trial dimensions')
+    rgb = subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-vf',f'scale={W}:{H}',
+                                   '-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
+    return np.frombuffer(rgb,np.uint8).reshape(H,W,3)
+
+
+def add_disk(window,side,key,ms,trial):
+    # A sparse candidate must never display another run's tracking overlays.
+    if ms<=SIDE['LAST_MS'] and (not trial or key=='reference'):
+        disk = side[key][ms]['forward']
+        window['disk'] = [disk['x'],disk['y']]
+
+
+def paired_frames(folder,run,sparse):
+    vf = 'select=' + '+'.join(f'eq(n\\,{20+m})' for m in SEEDS)
+    if sparse:
+        vf += f',crop={W}:{H}:0:0'
+    raw = subprocess.check_output(['ffmpeg','-v','error','-i',str(folder/'film-004.mp4'),
+        '-vf',vf,'-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
+    if sparse:
+        reference = np.frombuffer(raw,np.uint8).reshape(len(SEEDS),H,W,3)
+        views = np.stack([sparse_view(run/'film'/f'004-{ms}.jpg') for ms in SEEDS])
+        return np.concatenate([reference,views],axis=2)
+    return np.frombuffer(raw,np.uint8).reshape(len(SEEDS),H,2*W,3)
+
+
+def build(rig,run,folder,*,trial=False):
+    read = REPLAY['read']
+    if trial:
+        film,_ = TRIALS['verify'](run)
+    else:
+        film = REPLAY['verify'](run,folder)['film']
     side = SIDE['build'](folder)
-    budget = LOADS['audit'](rig,run)
+    budget = LOADS['audit'](rig,run,trial=trial)
+    keys = sparse_keys(film,budget,read(folder/'film.json')) if trial else None
     if budget['kickStep'] != film['zero'] or budget['nodesHash'] != film['nodesHash']:
         raise ValueError('Mismatched contact step or recording')
-    read = REPLAY['read']
     doc = {k:v for path in read(rig/'files.json') if path.endswith('.jbeam')
            for k,v in read(rig/path).items()}
     parts = {n.removeprefix('kit_midsize_'):doc[n] for _,n,*_ in doc['kit_midsize']['slots'][1:]}
@@ -126,10 +177,7 @@ def build(rig,run,folder):
                  key=lambda n: np.linalg.norm(xyz[zero,ids[n]]-xyz[zero,grip]))
     separation = np.linalg.norm(xyz[:,ids[fender]]-xyz[:,grip],axis=1)*1000
     gap = separation-separation[zero]
-    vf = 'select=' + '+'.join(f'eq(n\\,{20+m})' for m in SEEDS)
-    raw = subprocess.check_output(['ffmpeg','-v','error','-i',str(folder/'film-004.mp4'),
-        '-vf',vf,'-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
-    images = np.frombuffer(raw,np.uint8).reshape(len(SEEDS),H,2*W,3)
+    images = paired_frames(folder,run,trial)
     rows = []
     for (ms, seed),image in zip(SEEDS.items(),images):
         i = np.searchsorted(times,ms).item()
@@ -138,9 +186,7 @@ def build(rig,run,folder):
         if not ms and min(ref['pct'],sim['pct'])<75:
             raise ValueError('Inspect initial bumper patch')
         for key,window in [('reference',ref),('simulation',sim)]:
-            if ms<=SIDE['LAST_MS']:
-                disk = side[key][ms]['forward']
-                window['disk'] = [disk['x'],disk['y']]
+            add_disk(window,side,key,ms,trial)
         active = [name for name,v in events.items()
                   if any(e['lostMs'] is None or e['lostMs']>ms for e in v['links'])]
         rows.append(dict(ms=ms,reference=ref,simulation=sim,
@@ -151,7 +197,9 @@ def build(rig,run,folder):
     end = np.searchsorted(times,max(SEEDS),side="right")
     peak = int(np.argmax(gap[zero:end]))+zero
     return dict(camera="004",target="B",side="right",surveyEndMs=300,
-                movie=side['movie'],rigDigest=film['rigDigest'],nodesHash=film['nodesHash'],
+                mode='sparse' if trial else 'movie',zero=film['zero'],clock=film['clock'],
+                referenceMovie=side['movie'],movie=None if trial else side['movie'],trialViews=keys,
+                rigDigest=film['rigDigest'],nodesHash=film['nodesHash'],
                 lamp=lamp[0],grip='bpf3r',fender=fender,initialSeparationMm=round(float(separation[zero]),1),
                 peakChangeMm=round(float(gap[peak]),1),peakMs=float(times[peak]),
                 rightTies=events,rows=rows),images
@@ -180,6 +228,11 @@ section p{padding:10px 14px;background:#152538;border-radius:8px}
 </style><h1>Does the bumper pull away below the lamp?</h1>
 <p>Target B · right front corner · C004. Follow the box as red paint gives way to exposed structure in the film.
 The two pink points follow Rubble’s cover and fender. The white ring tracks the forward disk through +94 ms.</p>''']
+    if result['mode']=='sparse':
+        out.append(f'''<p><strong>Sparse trial · {result['rigDigest'][:12]}</strong> · Seven captured frames aligned
+to this trial’s first opposed impulse. Only the reference has disk guides.
+The attachment history uses the full 2 kHz survey.</p>''')
+    data_url = base64.b64encode(json.dumps(result,allow_nan=False).encode()).decode()
     start = next((r['ms'] for r in result['rows'] if r['review']),0)
     out.append('<nav aria-label="Time from contact">'+''.join(
         f'<button data-ms="{m}" aria-pressed="{str(m==start).lower()}">+{m} ms</button>' for m in SEEDS)
@@ -228,8 +281,8 @@ within a hand-selected search area in the film and a projected lamp node in Rubb
 The range shifts the box by ±6 px on each axis and varies colour dominance from
 12 to 24 levels around 18 on the 255 scale. Review flags require at least 50 percentage
 points more blue than red across those variations. Lighting, pose, occlusion and shape can change the score.
-The film alone cannot identify which fastener released.</p>
-<a href="peel.json" style="color:#87ecdc">Measurements and attachment histories ↓</a>
+A gap can open behind the lamp while the box still shows paint. The film alone cannot identify which fastener released.</p>
+<a download="peel-{result['rigDigest'][:12]}.json" href="data:application/json;base64,{data_url}" style="color:#87ecdc">Measurements and attachment histories ↓</a>
 <script>for (const button of document.querySelectorAll('button')) button.onclick=()=>{{
 for (const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',b===button);
 for (const s of document.querySelectorAll('section')) s.hidden=s.id!=='t'+button.dataset.ms;
@@ -242,9 +295,10 @@ if __name__ == '__main__':
     parser.add_argument('rig',type=Path)
     parser.add_argument('run',type=Path)
     parser.add_argument('folder',type=Path)
+    parser.add_argument('--trial',action='store_true',help='Compare sparse trial stills with the reference half only')
     parser.add_argument('--html',type=Path)
     args = parser.parse_args()
-    result,frames = build(args.rig,args.run,args.folder)
+    result,frames = build(args.rig,args.run,args.folder,trial=args.trial)
     if args.html:
         args.html.write_text(sheet(result,frames))
     print(json.dumps(result,allow_nan=False,indent=2))
