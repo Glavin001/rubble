@@ -2553,7 +2553,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      */
     addCar(visual, { nodeOffset = 0, vehicle = 0, beamOffset = 0, lod = null, texBase = 0, dataBase = 0, wheelRecords = null, retireAt = 0, labelAt = 0, bindsLike = null } = {}) {
       const nodeCount = visual.nodeCount;
-      // Every level of detail is the same car: closed solids or sheets.
+      // Explicit generator tags cover the model. Untagged kit models can
+      // mix solids and open sheets, classified per vertex at each level.
       const closedPanels = !!visual.closedPanels;
       const nt = visual.normalTris, start = visual.nodeTriStart, list = visual.nodeTriList;
       const units = visual.unitKind?.length ?? 0;
@@ -2837,7 +2838,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
           // Material (low byte), a closed solid's paint (bit 8), texture set + 1
           // (high half; 0 none).
           const t = v.tex ? v.tex[i] : 0;
-          au[10 * i + 4] = v.material[i] | (closedPanels && v.material[i] === 0 ? 1 << 8 : 0)
+          au[10 * i + 4] = v.material[i] | ((closedPanels || v.closedPaint?.[i]) && v.material[i] === 0 ? 1 << 8 : 0)
             | (inward && inward(i) ? 1 << 9 : 0) | (t ? (t + setBase) << 16 : 0);
           af.set(v.positions.subarray(3 * i, 3 * i + 3), 10 * i + 5);
           if (v.uvs) af.set(v.uvs.subarray(2 * i, 2 * i + 2), 10 * i + 8);
