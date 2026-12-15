@@ -533,6 +533,13 @@ mismatches. Aggregate agreement cannot certify individual beam values,
 and a drop can include irreversible material loss. Read pair work and
 impulse separately. The late sample is early recovery, not final rest.
 
+On a midsize rig, read each car's `barProfile` for left minus right
+setback. All intervals use the same peak instant from the 2 kHz survey.
+Compare `orientationReturnMm` with `returnPeakTo300Mm` and both lengths
+to distinguish rail rotation from a return to its initial length. Check `sites` for
+released bolts first. A gap between detached parts can mimic recovery.
+Use `pairWindowJ` for the full contact work and `pair94To300` for late work.
+
 For a tyre-height compact offset launch, screen a mount-only change before
 recording a second film. Keep the original rig and verified trace together.
 Use an absolute path for the NumPy interpreter and run from `engine/`.
