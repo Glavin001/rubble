@@ -575,6 +575,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     };
     bpn(&d, "sheet and hardware");
+    // add() also counts existing nodes snapped to the surface. Record the
+    // boundary explicitly so only newly allocated nodes get a second pass.
+    let first_skin = d.nodes.len();
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
     bpn(&d, "skin nodes");
     if added > 0 {
@@ -595,6 +598,11 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     bpn(&d, "hold_all");
     hardware::support_share(&mut d, &sites, cls.riding.iter().any(|r| !r.on_lump));
+    // Add only gapped push stops, after the suspension links and the B12
+    // support selection so neither gets reassigned to lighter surface nodes.
+    if switch("FE_TYRE_SKIN_STOPS", false) {
+        wheels::tyre_stops(&cls, &mut d, Some(first_skin));
+    }
     // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
     // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
     // one side only)

@@ -368,9 +368,7 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             steered: wd.front,
         });
     }
-    if cls.tyre_stops || std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
-        tyre_stops(cls, d);
-    }
+    tyre_stops(cls, d, None);
     why
 }
 
@@ -392,30 +390,77 @@ pub const TYRE_STOP_GAP_MIN: f64 = 0.005;
 /// and take a stop. A crushed front reaches the tyre from well ahead of it: a node 0.5 m ahead,
 /// on the tyre's line, is met by the tread once it has travelled its own gap, which its stop's
 /// precompression is.
-fn tyre_stops(cls: &Classification, d: &mut Draft) {
-    let reach = std::env::var("FE_TYRE_STOP_REACH").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(TYRE_STOP_REACH);
+///
+/// `FE_TYRE_SKIN_STOPS=1` adds a second pass over newly added collision skin
+/// nodes only. Keep their centres inside the nominal tyre width. The older
+/// carrier pass allows 80 mm each side for inboard structure. Both use the
+/// same cylindrical tread approximation, without resolving shoulder shape.
+pub(super) fn tyre_stops(cls: &Classification, d: &mut Draft, first_skin: Option<usize>) {
+    if !cls.tyre_stops && !std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let reach = std::env::var("FE_TYRE_STOP_REACH")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(TYRE_STOP_REACH);
     let cs = centres(cls);
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
-        let (c, wd) = (cs[w], &cls.wheels[w]);
-        let hub = d.of(g);
-        let near: Vec<(usize, f64)> = (0..d.nodes.len())
-            .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper) && !d.rigid.contains(&i))
-            .filter_map(|i| {
-                let p = d.p(i);
-                let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
-                let gap = radial - wd.radius;
-                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < reach && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
-            })
-            .collect();
-        for (t, gap) in near {
-            let Some(&h) = hub.iter().min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b))) else { continue };
-            let l = d.len(h, t);
-            let role = BeamRole::Stop;
-            if d.beam(DBeam { a: h, b: t, group: g, kind: super::coarse::BeamKind::Support, role, yield_n: None, break_n: None, k: None, break_group: None }) {
-                let j = d.beams.len() - 1;
-                d.precomp.insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
-            }
+        add_stops(d, g, cs[w], &cls.wheels[w], reach, first_skin);
+    }
+}
+
+fn add_stops(
+    d: &mut Draft,
+    g: usize,
+    c: DVec3,
+    wd: &super::classify::WheelDef,
+    reach: f64,
+    first_skin: Option<usize>,
+) {
+    let (first, margin) = first_skin.map_or((0, 0.08), |i| (i, 0.0));
+    let hub = d.of(g);
+    let near: Vec<(usize, f64)> = (first..d.nodes.len())
+        .filter(|&i| {
+            matches!(
+                d.groups[d.nodes[i].group].kind,
+                Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper
+            ) && !d.rigid.contains(&i)
+        })
+        .filter_map(|i| {
+            let p = d.p(i);
+            let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
+            let gap = radial - wd.radius;
+            ((p.x - c.x).abs() < 0.5 * wd.width + margin && gap < reach && radial > 0.5 * wd.radius)
+                .then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
+        })
+        .collect();
+    for (t, gap) in near {
+        let Some(&h) = hub
+            .iter()
+            .min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b)))
+        else {
+            continue;
+        };
+        let l = d.len(h, t);
+        let role = BeamRole::Stop;
+        if d.beam(DBeam {
+            a: h,
+            b: t,
+            group: g,
+            kind: super::coarse::BeamKind::Support,
+            role,
+            yield_n: None,
+            break_n: None,
+            k: None,
+            break_group: None,
+        }) {
+            let j = d.beams.len() - 1;
+            d.precomp
+                .insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
