@@ -538,8 +538,20 @@ fn main() -> Result<(), String> {
             "ledger_cshift_j": r.0.ledger.as_ref().map(|l| l.w_contact_shift), "ledger_self_j": r.0.ledger.as_ref().map(|l| l.w_self_contact),
             "worst_rise_nodes": worst.map(|x| x.shifted.iter().map(|(d, i)| serde_json::json!({"node": info.name(*i), "part": info.part(*i), "mass": v0.nodes[*i].mass, "beams": info.deg[*i], "k_over_m": info.k_over_m(*i), "skin": info.on_skin[*i], "moved_m": d})).collect::<Vec<_>>()),
         });
+        append_guard(&mut j, &r, v0.static_guard);
         loads.append(&mut j, &r.0.vehicles[0], &info);
         std::fs::write(&f, serde_json::to_string(&j).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn append_guard(j: &mut serde_json::Value, r: &CpuRunner, static_guard: bool) {
+    if let Some(d) = &r.0.continuous {
+        // This is a subset of contact_removed_j, not additional loss.
+        j["ccd_guard"] = serde_json::json!({
+            "static_guard": static_guard, "velocity": d.velocity,
+            "wall_removed_j": -d.total.wall_ke, "wall_impulse_ns": d.total.wall_impulse.to_array(),
+            "unresolved": d.total.ccd.unresolved, "wall_limit": d.total.wall_limit,
+        });
+    }
 }
