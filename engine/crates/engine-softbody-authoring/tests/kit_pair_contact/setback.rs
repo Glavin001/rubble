@@ -301,3 +301,5 @@ fn rail_setback() {
     }
     panic!("trace did not reach +300 ms after a paired impact");
 }
+
+mod compact;
