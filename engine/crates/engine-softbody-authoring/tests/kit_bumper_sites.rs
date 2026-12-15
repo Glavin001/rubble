@@ -1,0 +1,95 @@
+//! The exported site must retain its assembly rating after symmetry, fitting,
+//! rounding and import. Test the actual normal links, excluding compression stops.
+//! KIT_CORNER_RIG=... cargo test --profile fast -p engine-softbody-authoring
+//! --test kit_bumper_sites -- --ignored --nocapture
+mod kit_corner_fixture;
+
+use engine_softbody::desc::BeamKind;
+use engine_softbody_authoring::authoring::fe_import::{bumper, draft};
+use engine_softbody_authoring::crash_templates;
+use glam::{DVec3, Vec3};
+use std::collections::BTreeMap;
+
+// The file rounds node positions to 0.1 mm and spring/force ratings to four
+// significant figures. 0.12 m minimum link length gives a direction error
+// under 0.002 rad. Allow these round trips, never a second copy of a joint.
+fn rating(name: &str, value: f64, target: f64) {
+    assert!(
+        (value / target - 1.).abs() < 0.005,
+        "{name}: {value} vs {target} N"
+    );
+}
+
+#[test]
+#[ignore = "requires a midsize export generated with FE_COVER_SITE=front or 1"]
+fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
+    let template =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let car = &template.desc;
+    let body = car.part("kit_midsize_body").unwrap();
+    let point = |i: u32| Vec3::from_array(car.nodes[i as usize].position).as_dvec3();
+    for (part, steel) in [("bumper_F", false), ("bumper_beam_F", true)] {
+        let mounted = car.part(&format!("kit_midsize_{part}")).unwrap();
+        let mut sites = BTreeMap::<&str, Vec<(DVec3, f64, f64, f64)>>::new();
+        for b in &car.beams {
+            if b.kind == BeamKind::Support {
+                continue;
+            }
+            let (p, q) = if mounted.nodes.contains(&b.a) && body.nodes.contains(&b.b) {
+                (b.a, b.b)
+            } else if mounted.nodes.contains(&b.b) && body.nodes.contains(&b.a) {
+                (b.b, b.a)
+            } else {
+                continue;
+            };
+            assert_eq!(b.kind, BeamKind::Normal);
+            assert!(
+                b.break_group != 0 && !b.break_group_passive,
+                "{part}: unnamed or passive link"
+            );
+            let name = &car.break_groups[b.break_group as usize - 1];
+            assert!(name.starts_with(&format!("{part}_bolt_")), "{part}: {name}");
+            let unit = (point(p) - point(q)).normalize();
+            sites.entry(name).or_default().push((
+                unit,
+                b.deform as f64,
+                b.strength as f64,
+                point(p).x,
+            ));
+        }
+        assert!(sites.len() >= 2, "{part}: no independent release sites");
+        let mut sides = [false; 2];
+        for (name, fan) in sites {
+            let left = fan.iter().any(|r| r.3 > 0.1);
+            let right = fan.iter().any(|r| r.3 < -0.1);
+            assert!(
+                !(left && right),
+                "{name}: shared release across opposite corners"
+            );
+            sides[0] |= left;
+            sides[1] |= right;
+            let (y, br) = if steel {
+                // The bolt group is rated in the car's longitudinal direction.
+                let y: f64 = fan.iter().map(|r| r.1 * r.0.z.abs()).sum();
+                let br: f64 = fan.iter().map(|r| r.2 * r.0.z.abs()).sum();
+                rating(name, y, bumper::BOLT_PROOF_N);
+                rating(name, br, bumper::BOLT_PROOF_N * bumper::BOLT_ULTIMATE);
+                (y, br)
+            } else {
+                // Cauchy–Schwarz bounds the fan's resultant on any axis by
+                // sqrt(lambda_max(sum u u^T)) * ||link ratings||_2.
+                let lambda = draft::eig3(draft::dir_tensor(fan.iter().map(|r| r.0))).0[2];
+                let y = (lambda * fan.iter().map(|r| r.1 * r.1).sum::<f64>()).sqrt();
+                let br = (lambda * fan.iter().map(|r| r.2 * r.2).sum::<f64>()).sqrt();
+                rating(name, y, bumper::COVER_CLIP[0]);
+                rating(name, br, bumper::COVER_CLIP[1]);
+                (y, br)
+            };
+            println!(
+                "{name}: {} links, yield {y:.1} N, ultimate {br:.1} N",
+                fan.len()
+            );
+        }
+        assert_eq!(sides, [true, true], "{part}: missing one mounted side");
+    }
+}

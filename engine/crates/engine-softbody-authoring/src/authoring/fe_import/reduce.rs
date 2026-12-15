@@ -442,14 +442,16 @@ fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let mut car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
-    let covers = switch("FE_COVER_SITE", false) && switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
+    let local = switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
+    let cover_mode = std::env::var("FE_COVER_SITE").unwrap_or_default();
+    let covers = super::bumper::clips::cover_sites(d, sites, local, &cover_mode)?;
     let latches = if hardware::latch::enabled() {
         sites.iter().filter(|s| hardware::latch::applies(d, s)).collect()
     } else {
         Vec::new()
     };
-    if covers || !o.hints.front_panels.is_empty() || !latches.is_empty() {
-        super::bumper::clips::share(&mut car, d, covers, &latches)?;
+    if !covers.is_empty() || !o.hints.front_panels.is_empty() || !latches.is_empty() {
+        super::bumper::clips::share(&mut car, d, &covers, &latches)?;
         car.validate()?;
     }
     Ok(car)
