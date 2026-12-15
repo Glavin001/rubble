@@ -70,6 +70,12 @@ class KitAudit(unittest.TestCase):
         host = data["hosts"]["shell"]
         self.assertEqual(host["sheet_sites"]["left"], ["L", "C"])
         self.assertEqual(host["sheet_ties"][0]["follows"], ["left", "right"])
+        for name in ("top", "bottom"):
+            row = beam("L", "C", name)
+            row[2].update(rubbleBreakAtExpansion=True, deformLimitExpansion=.3)
+            rows.append(row)
+        tie["breakGroup"] = ["left", "right", "top", "bottom"]
+        self.assertEqual(self.inspect()["hosts"]["shell"]["sheet_ties"][0]["follows"], tie["breakGroup"])
         for bad in (["left", "left"], ["left", "right", "a", "b"], ["clips"]):
             tie["breakGroup"] = bad
             with self.assertRaisesRegex(ValueError, "sheet site"):

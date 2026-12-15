@@ -205,7 +205,9 @@ fn passive_sheet_sites_cannot_silently_lose_a_support() {
     let tie = indices[4];
     car.beams[tie].sheet_sites = Some(SheetSites::Follows(vec!["edge0".into(), "edge1".into(), "edge2".into()]));
     car.validate().unwrap();
-    for bad in [vec![], vec![0, 0], vec![4], vec![0, 1, 2, 3]] {
+    car.beams[tie].sheet_sites = Some(SheetSites::Follows((0..4).map(|i| format!("edge{i}")).collect()));
+    car.validate().unwrap();
+    for bad in [vec![], vec![0, 0], vec![4], vec![0, 1, 2, 3, 1]] {
         car.beams[tie].sheet_sites = Some(SheetSites::Follows(bad.iter().map(|i| format!("edge{i}")).collect()));
         assert!(car.validate().unwrap_err().contains("distinct sheet sites"));
     }

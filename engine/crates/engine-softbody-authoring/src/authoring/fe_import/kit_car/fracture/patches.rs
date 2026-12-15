@@ -73,8 +73,8 @@ impl Sheet {
         }
         // Two end supports plus the longest intervening span on the
         // shortest path. At a given strain that span opens the furthest.
-        // This defines three independent failure sites at most, within
-        // the native break-group representation on CPU and GPU.
+        // These local strain samples stay the same when adding release
+        // dependencies on complete cuts in the collision sheet.
         if path.len() > 3 {
             let middle = path[1..path.len() - 1]
                 .iter()
@@ -134,22 +134,33 @@ pub(super) fn apply(
             .ok_or_else(|| format!("missing {part} sample {node}"))?;
         sheet.use_material_sample(i, DVec3::from_array(*pos))?;
     }
-    let cuts =
-        if part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1") {
-            let faces: Vec<_> = car
-                .triangles
-                .iter()
-                .filter(|t| t.part == part)
-                .map(|t| t.nodes.each_ref().map(|n| idx[n.as_str()]))
-                .collect();
-            cover::cuts(&faces, &sheet.adj)?
-        } else {
-            Vec::new()
+    let full = part == "bumper_F"
+        && match std::env::var("FE_COVER_FULL_CUT").as_deref() {
+            Err(_) | Ok("0") => false,
+            Ok("1") => true,
+            Ok(_) => return Err("FE_COVER_FULL_CUT expects 0 or 1".into()),
         };
+    let cuts = if full
+        || (part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1"))
+    {
+        let faces: Vec<_> = car
+            .triangles
+            .iter()
+            .filter(|t| t.part == part)
+            .map(|t| t.nodes.each_ref().map(|n| idx[n.as_str()]))
+            .collect();
+        cover::cuts(&faces, &sheet.adj, full)?
+    } else {
+        Vec::new()
+    };
     for (k, i, j) in ties {
         let mut path = sheet.sites(i, j)?;
-        if !cuts.is_empty() && !path.is_empty() && path.len() < 3 {
-            cover::supplement(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+        if !cuts.is_empty() && !path.is_empty() {
+            if full {
+                cover::complete(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+            } else if path.len() < 3 {
+                cover::supplement(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+            }
         }
         for &(a, b) in &path {
             if !sheet.adj[a].contains(&b) || !surface.contains(&(a, b)) {

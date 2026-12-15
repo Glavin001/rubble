@@ -348,10 +348,10 @@ fn check_sheet_sites(beams: &[CoarseBeam]) -> Result<(), String> {
     }
     for b in beams {
         if let Some(SheetSites::Follows(sites)) = &b.sheet_sites {
-            if !(1..=3).contains(&sites.len()) || sites.iter().enumerate().any(|(i,g)| {
+            if sites.is_empty() || sites.iter().enumerate().any(|(i,g)| {
                 edges.get(g).copied() != Some(&b.part) || sites[..i].contains(g)
             }) {
-                return Err(format!("{}–{}: expected 1..3 distinct sheet sites on {}", b.a, b.b, b.part));
+                return Err(format!("{}–{}: expected nonempty distinct sheet sites on {}", b.a, b.b, b.part));
             }
         }
         if b.break_group.as_ref().is_some_and(|g| edges.contains_key(g)) {

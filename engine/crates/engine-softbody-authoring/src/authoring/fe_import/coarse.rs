@@ -185,7 +185,7 @@ pub struct CoarseBeam {
     pub precompression: Option<f64>,
 }
 
-/// A surface edge initiates a failure. An embedded tie follows up to three
+/// A surface edge initiates a failure. An embedded tie follows the
 /// independent sites, but cannot break any of them when it fails on its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

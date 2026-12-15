@@ -1,8 +1,90 @@
 //! Import checks on the actual stock trial export. See kit_bumper_sites.rs
 //! for the independent resultant checks on the same clip groups.
 mod kit_corner_fixture;
+use engine_softbody::desc::{SoftBeam, SoftVehicleDesc};
 use engine_softbody_authoring::crash_templates;
 use std::collections::BTreeSet;
+
+fn triggers(b: &SoftBeam) -> impl Iterator<Item = u32> + '_ {
+    std::iter::once(b.break_group)
+        .chain(b.jbeam.as_ref().unwrap().extra_break_groups)
+        .chain(b.passive_break_groups.iter().copied())
+        .filter(|&g| g != 0)
+}
+
+/// Independently remove the incident triangles of each primary beam
+/// on the reimported cover. Probe every virtual brace, including the
+/// off-surface supports whose endpoints project to the nearest skin.
+fn check_complete_cuts(d: &SoftVehicleDesc) {
+    use glam::Vec3;
+    let cover = d.part("kit_midsize_bumper_F").unwrap();
+    let faces: Vec<_> = d
+        .triangles
+        .iter()
+        .filter(|f| f.collision && f.nodes.iter().all(|i| cover.nodes.contains(i)))
+        .map(|f| f.nodes)
+        .collect();
+    let skin: BTreeSet<_> = faces.iter().flatten().copied().collect();
+    let pos = |i: u32| Vec3::from_array(d.nodes[i as usize].position);
+    let anchor = |i| {
+        let dist = |j| pos(i).distance_squared(pos(j));
+        *skin
+            .iter()
+            .min_by(|&&a, &&b| dist(a).total_cmp(&dist(b)))
+            .unwrap()
+    };
+    let (edges, ties): (Vec<_>, Vec<_>) = d
+        .beams
+        .iter()
+        .filter(|b| cover.nodes.contains(&b.a) && cover.nodes.contains(&b.b))
+        .partition(|b| faces.iter().any(|f| f.contains(&b.a) && f.contains(&b.b)));
+    let mut checks = 0;
+    let mut extended = 0;
+    for edge in edges {
+        // Merge all connected triangles without assuming which nodes
+        // become separated, or which edge on the rim might be orphaned.
+        let mut patches: Vec<BTreeSet<u32>> = Vec::new();
+        for f in &faces {
+            if f.contains(&edge.a) && f.contains(&edge.b) {
+                continue;
+            }
+            let mut patch = BTreeSet::from(*f);
+            patches.retain(|p| {
+                if p.is_disjoint(&patch) {
+                    true
+                } else {
+                    patch.extend(p);
+                    false
+                }
+            });
+            patches.push(patch);
+        }
+        if patches.len() < 2 || patches.iter().map(BTreeSet::len).sum::<usize>() != skin.len() {
+            continue;
+        }
+        for b in &ties {
+            let side = |i| patches.iter().position(|p| p.contains(&anchor(i))).unwrap();
+            if side(b.a) == side(b.b) {
+                continue;
+            }
+            assert!(
+                b.break_group_passive && triggers(b).any(|g| g == edge.break_group),
+                "brace {}–{} bypasses complete cover cut {}–{}",
+                b.a,
+                b.b,
+                edge.a,
+                edge.b
+            );
+            checks += 1;
+            extended += usize::from(b.passive_break_groups.contains(&edge.break_group));
+        }
+    }
+    assert!(
+        extended > 0,
+        "stock export did not exercise extended trigger lists"
+    );
+    println!("{checks} crossing brace checks, {extended} beyond the first three triggers");
+}
 
 #[test]
 #[ignore = "requires FE_COVER_TEAR=1 export in KIT_CORNER_RIG"]
@@ -34,17 +116,23 @@ fn cover_tear_paths_survive_roundtrip() {
         assert_eq!(j.deform_limit_expansion, 0.25);
         if surface.remove(&edge(b.a, b.b)) {
             assert!(!b.break_group_passive && b.break_group != 0);
+            assert_eq!(triggers(b).count(), 1);
             assert!(primary.insert(b.break_group));
             assert!(d.break_groups[b.break_group as usize - 1].starts_with("sheet_bumper_F_"));
         } else if b.break_group != 0 {
             assert!(b.break_group_passive);
-            follows.insert(b.break_group);
-            follows.extend(j.extra_break_groups.into_iter().filter(|&id| id != 0));
+            let sites: BTreeSet<_> = triggers(b).collect();
+            assert_eq!(sites.len(), triggers(b).count(), "duplicate trigger");
+            follows.extend(sites);
         }
     }
     assert!(surface.is_empty(), "unsupported cover edges {surface:?}");
     assert!(!follows.is_empty() && follows.is_subset(&primary));
-    if std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1") {
+    let full = std::env::var("FE_COVER_FULL_CUT").as_deref() == Ok("1");
+    if full {
+        check_complete_cuts(d);
+    }
+    if full || std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1") {
         // The depth brace behind the lamp depends on a perimeter strip.
         // Either adjacent transverse rupture leaves that strip with no
         // live face. Keep the original trigger and both additional sites.
@@ -55,8 +143,7 @@ fn cover_tear_paths_survive_roundtrip() {
                 d.beams.iter().find(|b| edge(b.a, b.b) == key).unwrap()
             };
             let brace = link("bpfs1", "bpf1");
-            let [second, third] = brace.jbeam.as_ref().unwrap().extra_break_groups;
-            let triggers = BTreeSet::from([brace.break_group, second, third]);
+            let triggers: BTreeSet<_> = triggers(brace).collect();
             let expected = [("bpfs1", "bpfs3"), ("bpfs2", "bpfs1"), ("bpfs3", "bpfs2")]
                 .map(|(a, b)| link(a, b).break_group);
             assert!(brace.break_group_passive);

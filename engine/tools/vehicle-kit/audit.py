@@ -185,10 +185,10 @@ def inspect(model, report, rig):
         if group and ruptures and ha == hb:
             if props.get("breakGroupType", 0) == 1:
                 groups = [group] if isinstance(group, str) else group
-                if (not isinstance(groups, list) or not 1 <= len(groups) <= 3
+                if (not isinstance(groups, list) or not groups
                         or any(not isinstance(g, str) or not g for g in groups)
                         or len(set(groups)) != len(groups)):
-                    raise ValueError(f"Expected 1..3 distinct sheet sites on {a}/{b}")
+                    raise ValueError(f"Expected nonempty distinct sheet sites on {a}/{b}")
                 followers.append((ha, a, b, groups))
             else:
                 if not isinstance(group, str) or group in edges:
