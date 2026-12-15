@@ -82,7 +82,11 @@ def score(folder, shots, compare, marks, shift):
             rgb = subprocess.check_output(['ffmpeg','-v','error','-i',str(image),
                 '-vf','scale=1152:768','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
             lines = tracks['sections'](sample, refs['009'], rgb, k)
-            disk = marker(rgb,marks['sim']['cars'][k][20+ms+shift],locate)
+            # A shorter nose reaches the target later. The old track is
+            # only a search seed. Never copy its position into the result.
+            seeds = marks['sim']['cars'][k]
+            seed = seeds[max(0,min(len(seeds)-1,20+ms+shift))]
+            disk = marker(rgb,seed,locate)
             if ms==0 and not disk:
                 raise ValueError('Could not locate roof disk at impact')
             if disk:
@@ -94,6 +98,23 @@ def score(folder, shots, compare, marks, shift):
         review(samples, compare)
         result.append(samples)
     return result
+
+
+def fasteners(car):
+    """Collapse only parallel members of the same physical attachment."""
+    rows = []
+    for site, values in car['sites'].items():
+        first, release = values['first'], values['released']
+        count, lost = values['links'], values['lost']
+        if (not 0 <= lost <= count or count < 1 or
+            (lost > 0) != (first is not None) or
+            (count == lost) != (release is not None) or
+            any(t is not None and (t*2 != round(t*2) or not -30 <= t <= 300)
+                for t in (first,release)) or
+            (release is not None and release < first)):
+            raise ValueError('Check physical attachment timing for '+site)
+        rows.append(dict(site=site,first=first,release=release))
+    return rows
 
 
 def stats(b, times):
@@ -252,6 +273,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
                 else:
                     shutil.copyfile(src, out)
         data['runs'].append(dict(label=label, compact=compact, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+            fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
     if instruments:

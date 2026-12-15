@@ -48,6 +48,15 @@ header nav{gap:16px}
 #stations .lane b{position:absolute;white-space:nowrap;font-size:14px;top:0}
 #stations .film{color:#ffc079}#stations .skin{color:#8ce6d8}#stations .steel{color:#c6abff}
 #stations small{display:block}
+#connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:14px}
+#connections article{padding:16px;border-radius:12px;background:#111c29}
+#connections strong{display:block;margin-bottom:12px}
+#connections .event{display:grid;grid-template-columns:105px 1fr 76px;align-items:center;font-size:14px;gap:10px;line-height:1.85}
+.event b{font-variant-numeric:tabular-nums;text-align:right}
+.event i{position:relative;background:#344859;height:4px}
+.event em{position:absolute;top:-4px;width:12px;height:12px;background:currentColor;border-radius:100%;transform:translateX(-50%)}
+.event i:after{content:"";position:absolute;left:var(--now);height:24px;top:-10px;border-left:1px solid #fff9}
+.event.later{color:#a9b8c8}.event.later em{background:#111c29;border:2px solid currentColor;box-sizing:border-box}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
 <nav><a href="../damage/">Full film and aftermath ↗</a>
@@ -72,6 +81,11 @@ header nav{gap:16px}
 <p><span style="color:#6be8cd">● Hood centre</span> &nbsp; <span style="color:#feb866">● Struck shoulder</span> &nbsp; <span style="color:#bdabff">● Rail and bumper</span> &nbsp; <span style="color:#ff809a">● Latch receiver</span></p>
 <div id="paths"></div>
 <small>Both cars face right here. Dashed lines show the starting shape. Solid lines join the same landmarks in side projection, even after a break. They do not represent surviving beams. The latch distance includes sideways motion. Fit error is the RMS movement of eight cabin landmarks after alignment.</small>
+</div>
+<div id="joints">
+<h2 id="jointTitle"></h2>
+<div id="connections"></div>
+<p><small>Each dot marks the loss of the last normal link at one simulated attachment. Open dots occur after the selected frame. The white line follows the frame. A damaged site with surviving links remains attached. A released site alone cannot establish that a part came free. Film does not resolve individual fasteners.</small></p>
 </div>
 <div id="regional" hidden>
 <h2>Where does each car take the hit?</h2>
@@ -281,11 +295,41 @@ function impulses(stats,ms){
   }
   $('loads').replaceChildren(table);
 }
+function connections(run,ms) {
+  const panel=$('connections');
+  panel.replaceChildren();
+  $('jointTitle').textContent=run.label+' · Attachment release through +300 ms';
+  panel.style.setProperty('--now',ms/3+'%');
+  run.fasteners.forEach((sites,j)=>{
+    const card=document.createElement('article'),title=document.createElement('strong');
+    const events=sites.filter(v=>v.release!==null).sort((a,b)=>a.release-b.release);
+    const partial=sites.filter(v=>v.first!==null&&v.first<=ms&&(v.release===null||v.release>ms)).length;
+    title.textContent=(j?'B · Target':'A · Striker')+' at +'+ms+' ms · '+events.filter(v=>v.release<=ms).length+
+      ' of '+sites.length+' released'+(partial?' · '+partial+' partial':'');
+    card.append(title);
+    for(const e of events){
+      const row=document.createElement('div');
+      row.className='event'+(e.release>ms?' later':'');
+      if(e.release<=ms)row.style.color=j?'#72e9d5':'#ffbb79';
+      row.title=e.site+' · First link lost at '+e.first+' ms';
+      row.innerHTML='<span></span><i><em></em></i><b></b>';
+      row.firstChild.textContent=e.site.replace('bumper_F_bolt_','Cover ').replace('bumper_beam_F_bolt_','Steel ')
+        .replace('headlamp_l_bolt_','Lamp bolt ').replace('headlamp_l_bond_','Lamp tie ').replace('fender_L_bolt_','Fender ')
+        .replace('_mirror',' R').replaceAll('_',' ');
+      row.querySelector('em').style.left=Math.max(0,e.release)/3+'%';
+      row.lastChild.textContent=(e.release>=0?'+':'')+e.release+' ms';
+      card.append(row);
+    }
+    if(!events.length)card.append('No complete site releases recorded.');
+    panel.append(card);
+  });
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, ms=times[i];
   const s=runs[k].stats[i];
   structure(runs[k],s);
   sensors(runs[k],ms);
+  connections(runs[k],ms);
   impulses(s,ms);
   const real=runs[0].tracks.map(tr=>tr[i].percent.real);
   const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);

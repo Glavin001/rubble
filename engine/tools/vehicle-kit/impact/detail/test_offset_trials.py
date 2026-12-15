@@ -9,6 +9,17 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_partial_fastener_damage_is_not_release(self):
+        links = dict(first=0, released=None, links=3, lost=1)
+        car = dict(sites={'clip':links})
+        self.assertEqual(trials['fasteners'](car), [dict(site='clip',first=0,release=None)])
+        links.update(lost=3, released=42.5)
+        self.assertEqual(trials['fasteners'](car)[0]['release'],42.5)
+        for t in (None, -1, 42.25, 301):
+            links.update(released=t)
+            with self.assertRaisesRegex(ValueError,'clip'):
+                trials['fasteners'](car)
+
     def test_review_requires_persistent_manual_disagreement_before_braking(self):
         def sample(ms, ratio, key=True):
             def line(length):
