@@ -102,14 +102,19 @@ class ProfileTests(unittest.TestCase):
             data = dict(meta=dict(pagination=dict(total=4)), results=people)
             occ.write_text(json.dumps(data))
             mass = dict(summary_kg=1200, coarse_kg=1200, nodes_kg=1140, wheels_kg=60, cg_coarse=[0, .5, .9])
-            report = dict(mass=mass, failed=[], waived=[])
+            mass.update(wheel_kg=[15] * 4, hub_from_wheel_kg=60)
+            groups = [dict(kind=dict(hub=i), kg=10) for i in range(4)]
+            report = dict(mass=mass, failed=[], waived=[], groups=groups)
 
             def read(**changes):
                 (d / 'reduce_report.json').write_text(json.dumps(dict(report, **changes)))
                 return p['rig_loads'](rig, kit, {}, occ, None)
 
             self.assertEqual(read()['rig']['cg_aft_mm'], 1100)
-            for changes in [dict(mass=dict(mass, wheels_kg=50)), dict(waived=['Y1']), dict(failed=['P16'])]:
+            self.assertEqual(read()['running_gear']['hub_and_tyre_kg'], 160)
+            self.assertEqual(read()['running_gear']['remaining_kg'], 1040)
+            for changes in [dict(mass=dict(mass, wheels_kg=50)), dict(groups=groups[:-1]),
+                            dict(mass=dict(mass, wheel_kg=[10] * 4)), dict(waived=['Y1']), dict(failed=['P16'])]:
                 with self.assertRaises(ValueError):
                     read(**changes)
             people.pop()

@@ -194,6 +194,23 @@ def axle_loads(kg, aft_mm, wheelbase_mm):
     return dict(front_kg=round(kg - rear, 2), rear_kg=round(rear, 2), wheelbase_mm=wheelbase_mm)
 
 
+def running_gear(row):
+    """Estimated reduction allocation, before small mass floors and quantization.
+    The hub group kg excludes the portion subsequently transferred to axle nodes."""
+    mass = row['mass']
+    hubs = [g for g in row['groups'] if isinstance(g['kind'], dict) and 'hub' in g['kind']]
+    count = len(mass['wheel_kg'])
+    if (count != 4 or sorted(g['kind']['hub'] for g in hubs) != list(range(count))
+            or not math.isclose(sum(mass['wheel_kg']), mass['wheels_kg'], abs_tol=.0001)):
+        raise ValueError('expected four indexed hubs and consistent wheel masses')
+    assigned = sum(g['kg'] for g in hubs) + mass['hub_from_wheel_kg'] + mass['wheels_kg']
+    if not 0 < assigned < mass['coarse_kg']:
+        raise ValueError('invalid hub and tyre mass')
+    return {'hub_and_tyre_kg': round(assigned, 3),
+            'remaining_kg': round(mass['coarse_kg'] - assigned, 3),
+            'scope': 'Model group allocation before mass floors. No measured sprung split for either test car.'}
+
+
 def seat_sensitivity(kit, target, rail_moment, passenger_mm, seat_kg):
     """Best-case centroid bound. Remove rear loads, remove a front passenger,
     then let every gram of replacement ballast sit as far back as the tail."""
@@ -253,6 +270,7 @@ def rig_loads(rig, compact, refs, occupants_file, right_front_kg):
                  'No scale readings, sprung split or payload map. No rig changes.',
         'report_sha256': hashlib.sha256(report).hexdigest(),
         'occupants': occupants(occupants_file),
+        'running_gear': running_gear(row),
         'rig': dict(mass_kg=round(kit['mass_kg'], 3), cg_aft_mm=round(kit['cg_aft_mm'], 2),
                     **axle_loads(kit['mass_kg'], kit['cg_aft_mm'], kit['wheelbase_mm'])),
         'reference': {k: dict(**axle_loads(r['test_mass_kg'], r['cg_aft_mm'], NOMINAL['wheelbase_mm']),
