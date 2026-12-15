@@ -12,7 +12,8 @@ import { labTables, crashRefParams } from './crash-lab-scene.mjs';
 
 // What a scene or preset change keeps: the vehicle (built-in car, .truck, imported mod and
 // configuration, wheels, JBeam mode) and the view and contact options.
-const KEEP_KEYS = ['car', 'style', 'res', 'truck', 'mod', 'pc', 'wheels', 'jbeamMode', 'tyres', 'drag', 'lab', 'drive', 'tex', 'skin', 'surfaceContact', 'fullContact', 'centredDamping', 'wheelBoxes'];
+const RENDER_KEYS = ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug'];
+const KEEP_KEYS = [...RENDER_KEYS, 'car', 'style', 'res', 'truck', 'mod', 'pc', 'wheels', 'jbeamMode', 'tyres', 'drag', 'lab', 'drive', 'tex', 'skin', 'surfaceContact', 'fullContact', 'centredDamping', 'wheelBoxes'];
 // The soft solver's scene names (?scene=, as softbody.html's links write them), each mapped
 // to the nearest explicit scene.
 const XMAP = { yard: 'yard', crates: 'idle', traffic: 'traffic', drop: 'drop', crusher: 'idle', ramp: 'coast', rollover: 'coast',
@@ -133,7 +134,7 @@ function urlBuilders(page, keepVehicle) {
     s.set('crashRef', id);
     const keep = { run: page.crash?.scenario.id === id ? String(page.crash.run) : null, contact: page.crash?.contact ?? 'edge', ...change };
     for (const [k, v] of Object.entries(keep)) if (v != null && !(k === 'run' && v === '0')) s.set(k, v);
-    for (const k of ['skin3', 'color', 'skeleton', 'nodes']) if (qs.has(k)) s.set(k, qs.get(k));
+    for (const k of [...RENDER_KEYS, 'skin3', 'color', 'skeleton', 'nodes']) if (qs.has(k)) s.set(k, qs.get(k));
     if (page.crash?.sel.id === id) for (const [k, v] of qs) if (k.startsWith('f.')) s.set(k, v);
     return here(s);
   };
