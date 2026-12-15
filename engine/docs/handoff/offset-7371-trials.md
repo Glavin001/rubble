@@ -442,3 +442,42 @@ continuous work through +300 ms includes self-contact in the latter.
   +134 ms (film 114). Seven right attachment groups survive. Work
   −43.97 / −19.28 kJ. Preserving these seams alone cannot explain the
   missing peel. Do not ship either change.
+
+### Separating a steel rim crossing from an undeformed tread
+
+The [upright tyre sweep](../../../.cursor/skills/vehicle-crash-validation/SKILL.md#bent-hubs-and-upright-tyres)
+uses a separate CPU S11 half wall at 108 km/h with Edge contact,
+self-contact and the series bar enabled. This tests the raycast wheel
+against a static box. It does not explain the two-car hood discrepancy.
+The suspension ray points down and a vertical wall can escape it.
+
+Peak signed depths in mm across eight placements, sampled at every
+0.5 ms step. Negative means clearance at the sampled support. Energy
+is the range removed by the selected wheel constraint per run. The
+Edge solver does not report total contact work here.
+
+| Midsize export digest | Upright stop | Rim | Uncompressed tread | Wheel loss (kJ) |
+|---|---|---:|---:|---:|
+| Lip `d291fa73` | Ordinary | −42.5 | 91.7 | Off |
+| Lip | Metal only | −42.5 | 91.7 | 0 |
+| Lip | Rigid tread | −136.2 | <0.001 | 3.25–4.25 |
+| PinSite `a963f5bf` | Ordinary | 79.1 | 212.1 | Off |
+| PinSite | Metal only | <0.001 | 136.3 | 1.21–2.18 |
+| PinSite | Rigid tread | −136.2 | <0.001 | 9.39–10.93 |
+
+PinSite puts steel through the wall in all eight ordinary runs.
+`RUBBLE_RIM_WALL=1` uses the authored 200 mm radius and 200 mm width
+and leaves the rubber travel free. Lip never reaches that limit.
+`RUBBLE_TYRE_WALL=1` assumes a rigid 336.2 mm outer radius and stops
+earlier. Keep both as independent CPU controls. The visible wheel
+still needs a loaded tyre shape and a measured force–deflection law.
+The two-shoulder face test can miss thin posts, box edges and turning
+support outside a finite face.
+
+For a production port, carry the rim dimensions alongside the raycast
+wheel (drive record 6 has spare z and w components) and retain the two
+initial hub positions. Solve on the velocity proposal after centred
+damping and before the next beam force evaluation on every schedule.
+Verify shared-node ordering, energy, rebasing and CPU/GPU agreement
+before enabling a default. A drawing-only correction cannot supply a
+missing wall reaction.
