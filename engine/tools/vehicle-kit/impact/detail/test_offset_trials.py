@@ -106,6 +106,15 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'clip'):
                 trials['fasteners'](car)
 
+    def test_projection_disagreement_is_distinct_from_film_review(self):
+        check = trials['section_disagreement']
+        sample = dict(percent=dict(visible=48, live=75), fixed=dict(pct=42.5))
+        self.assertEqual(check(sample), dict(paint=-27, points=-32.5))
+        self.assertEqual(check(sample | dict(fixed=None)), dict(paint=-27))
+        self.assertEqual(check(sample | dict(percent=dict(live=None, visible=90))), {})
+        self.assertEqual(check(dict(percent=dict(live=50, visible=69.99))), {})
+        self.assertEqual(check(dict(percent=dict(live=50, visible=70))), dict(paint=20))
+
     def test_review_requires_persistent_manual_disagreement_before_braking(self):
         def sample(ms, ratio, key=True):
             def line(length):

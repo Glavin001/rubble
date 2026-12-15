@@ -34,6 +34,13 @@ th{font-weight:500;color:#b6c8da}td:first-child,th:first-child{text-align:left}t
 tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
 small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#trial{margin-right:auto}
 @media(max-width:850px){#views{grid-template-columns:1fr}body{font-size:14px}}
+.readings{padding:10px 12px;background:#132233;border-radius:0 0 10px 10px;font-size:14px}
+.readings div{display:flex;gap:4px;align-items:center;justify-content:space-between}
+.readings div+div{margin-top:5px}
+.readings b,.readings span{flex:1;text-align:right}
+.readings b:first-child{flex:.85;text-align:left}
+.readings .check{color:#ffc387;text-decoration:underline dotted;text-underline-offset:4px}
+#sectionHint{color:#b7cbe0;font-size:14px;margin:8px 0}
 #review{color:#ffd4aa;background:#30231f;padding:10px 16px;border-radius:9px;border-left:3px solid #ffb360}
 #fixtures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:12px}
 #fixtures details{padding:10px 14px;border-radius:9px;background:#111c29}
@@ -83,14 +90,15 @@ header nav{gap:16px}
 <div id="renderControls" role="status"></div>
 <small>Sheet fracture draws separated patches. Rim tear also opens local cracks at failed bumper edges. Neither setting changes the physics.</small>
 <section id="views"></section>
+<p id="sectionHint" hidden></p>
 <nav id="times"></nav>
+<div id="review" hidden></div>
 <div id="fixtures"></div>
 <div id="pins" hidden>
 <div id="pivots"></div>
 <small>Left hood pin to nearby body point · 0 to +300 ms. Pink dots mark the pins. Pink shading flags an intact pin crossing the original support plane, or crossing another plane while overstretching the opposite link. The status checks both sides. Lines end at the first broken support.</small>
 </div>
-<p id="spanDetail" hidden></p>
-<div id="review" hidden></div>
+
 <p id="detail"></p>
 <div id="loadingCheck" hidden></div>
 <div id="timing"></div>
@@ -532,11 +540,9 @@ function draw(){
   $('review').textContent=issues.join(' ')+' Review triggered by a gap of at least 20 percentage points at three or more hand-traced checkpoints before braking.';
   $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
   const trace=cam==='009'&&follow&&outlines;
-  $('spanDetail').hidden=!trace;
+  $('sectionHint').hidden=!trace;
+  $('sectionHint').textContent='Overhead span remaining · Paint is the visible strip. Faces follow the collision mesh at that row. Points follow the same two locations as the hood turns. Underlines mark a difference of 20 points or more from Faces.';
   const pct=n=>n==null?'—':Math.round(n)+'%';
-  $('spanDetail').textContent='White lines follow the same two points on each simulated hood. Dashes measure the changing horizontal section. '+
-    runs[k].tracks.map((tr,j)=>(j?'B':'A')+' points '+pct(tr[i].fixed?.pct)+' · section '+pct(tr[i].percent.live)).join('   /   ')+
-    '. Both use overhead image width. The film has section measurements only.';
   $('views').innerHTML='';
   for(const id of ['real',base,k]){
     const ref=id==='real',run=runs[ref?0:id];
@@ -564,6 +570,21 @@ function draw(){
     const title=ref?'NHTSA 7371':run.label;
     fig.querySelector('span').textContent=title;
     const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';img.src=id+'-'+cam+'-'+i+'.jpg';
+    if(trace){
+      const box=document.createElement('div');
+      box.className='readings';
+      box.innerHTML=(ref?'<div><small>Film · original horizontal section</small></div>':
+        '<div><b>Hood</b><span>Paint</span><span>Faces</span><span>Points</span></div>')+
+        run.tracks.map((tr,j)=>{
+          const r=tr[i], check=r.sectionReview||{};
+          const label='<b style="color:'+(j?'#5cf4e4':'#ffb360')+'">'+(j?'B · Target':'A · Striker')+'</b>';
+          const cell=(v,flag)=>'<span class="'+(flag!=null?'check':'')+'">'+v+'</span>';
+          const value=ref?cell(r.percent.real==null?'—':(r.views['009'].ref?.key?'Traced':'Interpolated'))+cell(pct(r.percent.real)):
+              cell(pct(r.percent.visible),check.paint)+cell(pct(r.percent.live))+cell(pct(r.fixed?.pct),check.points);
+          return '<div>'+label+value+'</div>';
+        }).join('');
+      fig.append(box);
+    }
     $('views').append(fig);
   }
   const cfg=runs[k];

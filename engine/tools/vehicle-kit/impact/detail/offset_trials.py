@@ -117,11 +117,29 @@ def marker(rgb, seed, locate):
     return None
 
 
+def section_disagreement(frame):
+    """Screen for projection sensitivity independently of the film score.
+
+    A horizontal slice can migrate from one piece to another. A missing
+    permanent point pair means that test is unavailable after separation.
+    """
+    pct = frame['percent']
+    live = pct.get('live')
+    if live is None:
+        return {}
+    result = {}
+    for name, value in [('paint', pct.get('visible')), ('points', (frame.get('fixed') or {}).get('pct'))]:
+        if value is not None and abs(value-live) >= 20:
+            result[name] = round(value-live, 2)
+    return result
+
+
 def review(samples, compare):
     """Apply the same manual-key uncertainty guard as the full-speed film."""
     flagged = tracks['measure'](samples, compare, 170)
     for frame in samples:
         frame['review'] = frame['ms'] in flagged
+        frame['sectionReview'] = section_disagreement(frame)
 
 
 def score(folder, shots, compare, marks, shift):
