@@ -2,12 +2,12 @@
 
 Keep the vehicle changes experimental. The front cover can tear, local clips
 can release and a lamp can hang from the cover after losing its body mounts.
-The struck car still moves too early and retains too much front structure.
+The struck car’s sills advance too far early on and its hood stays too long.
 The appearance of its hood follows the physical error.
 
 The [recording procedure](../../../.cursor/skills/vehicle-contact-debug/SKILL.md#screen-a-new-two-car-assembly-against-the-same-7371-cameras)
 uses the [front assembly export](../../../.cursor/skills/vehicle-crash-validation/SKILL.md#front-cover-intervention-order-for-the-paired-offset-test).
-The local study has nine entries. Use the rig digest to distinguish future builds.
+The first nine entries provide the following controls. Use the rig digest to distinguish future builds.
 
 | Entry | Intervention | Decision |
 |---|---|---|
@@ -62,17 +62,58 @@ verdict. Compare Seams (`659f0275f041`) on the same clock. Signed contact work
 was −42.45 and −65.58 kJ. Three lamp sites across both cars released at 50,
 versus zero for Grille. Avoid tuning the ties to one frame.
 
-### Remaining gates
+### Later controls and findings
 
-1. Measure latch receiver and rail travel together before changing hood hardware.
-   Correcting downward bearing alone made middle-hood lift worse. Recheck the
-   small hood patch pull. It retains 38% against the existing 50% gate after
-   correcting the CPU multi-site rupture rule.
-2. Attribute displacement by contact pass and compare the early cabin impulse
-   against matched vehicle masses and geometry. Preserve both powered checks
-   and wall controls. Do not move the wall convergence limit.
-3. Separate sheet edges from follower braces and surviving mounts. The
-   target cover in P027 has a free end. Grille still retains all five clip
-   groups on B. Neither its eight broken internal links nor a broken lamp
-   bolt reproduces that condition. Obtain component data before changing
-   proof strengths.
+Compare the same 15° approach in Chrome with the same contact settings.
+The 50 launch is a control. Only the high-speed launch is close to the film.
+The intervals below start one solver sample before the first opposed kick
+and end 300 ms later. Continuous includes self-contact. The part impulse
+table in the trial viewer uses world axes and disjoint rows. Its latch
+entry is direct contact on the hood centre node, not the force through the
+four latch beams.
+
+| Kit variant | Launch km/h | Ordinary kJ | Continuous kJ | B hood visible / live at +94 ms |
+|---|---:|---:|---:|---|
+| Edges 91866c8cd | 115 | −40.29 | −20.92 | 78 / 73% |
+| Same, target x 0.16 m | 115 | −32.64 | −30.94 | 79 / 75% |
+| Same, target x 0.38 m | 115 | −35.98 | −23.98 | 86 / 80% |
+| LocalRail 888079fb6 | 115 | −38.85 | −25.99 | 81 / 79% |
+| Orphan 76437f194 | 115 | −36.91 | −23.36 | 79 / 74% |
+| Orphan 76437f194 | 50 | −36.73 | −6.33 | control only |
+
+- **Hood.** The layer-weighted rupture rule fixed the small patch pull,
+  retaining about 80% with the large pull at 100%. The active shoulder
+  in the film retains 28% of its initial projected span on B and 51% on A.
+  The repeat discrepancy on B survives 50.2, 53.6 and 62.5% measured
+  overlap. Edges A retains 57%. Do not infer crush depth from the outline.
+  In cabin coordinates B’s latch node lost only 147 mm of forward reach
+  against 365 mm at its shoulder. A lost 551 and 683 mm respectively.
+- **Motion.** Use the original binary channels and metadata listed in
+  [offset_instruments.py](../../tools/vehicle-kit/impact/detail/offset_instruments.py).
+  At +94 ms B’s roof disk travels about 52 cm on film. Its CG-labelled
+  instrument gives 75 cm and its two front sills give 74 and 76 cm under
+  fixed initial projection. The real A longitudinal CG channel failed.
+  At +64 ms LocalRail B sills give 41 cm against 27 cm in the test.
+  This starts before the late rebound. The instrument axes rotate and
+  kit sensor locations are approximate. Compare the same mounting point.
+- **Springback.** LocalRail’s struck steel landmark moves back 540 / 606 mm
+  at +94 ms and retains 346 / 488 mm at +300 ms. The elastic reconstruction
+  in [offset_rebound.py](../../tools/vehicle-kit/impact/detail/offset_rebound.py)
+  matches total recorded storage to within 7 J on this capture. Aft body
+  and cradle unload more than the steel mounts. That does not identify the
+  path of each joule. Keep the power and settled geometry checks separate.
+- **Release.** Orphan adds 18 failure dependencies to 14 cover braces
+  whose supporting face can disappear. The 115 launch releases outer
+  clip 2 on each car, while 50 keeps all cover clips. The target retains
+  its inner connections. Counting broken braces overstates actual tears.
+  The optional rim drawing follows the two lips when the path around a
+  crack tip remains. Compare only with identical 2 kHz load hashes.
+- **Wheels.** The bent-hub experiment aligns camber with the measured hub
+  more closely. Straight-line drift increased. Keep it experimental.
+  The independent half-wall wheel envelope still exceeds the limit with
+  a raycast tyre. A paint adjustment cannot fix the missing wall reaction.
+
+Remaining gates include the high-speed target hood fold, residual steel
+profile and cover peel, the early sill pulse and the independent upright
+tyre check. Match geometry and weight distribution before using the
+reference for material calibration. Do not weaken a joint to match a frame.
