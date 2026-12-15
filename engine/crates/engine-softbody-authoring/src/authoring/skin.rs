@@ -538,7 +538,8 @@ pub struct BeamState {
 
 /// A damage unit's state: broken (any of its beams broken, or its live
 /// beams' largest plastic strain past the unit's trigger) and that strain.
-/// The renderer's `units` pass computes exactly this on the GPU.
+/// The GPU computes the same instantaneous trigger, then keeps an observed
+/// break across frames even if a later reverse yield lowers the strain.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnitState {
     pub broken: bool,

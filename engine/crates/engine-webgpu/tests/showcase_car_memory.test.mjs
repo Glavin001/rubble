@@ -25,6 +25,7 @@ function fakeDevice() {
   const buffers = [];
   const any = () => new Proxy(function () {}, { get: (_, k) => (k === 'then' ? undefined : any()), apply: () => any() });
   const writes = [];
+  const clears = [];
   const queue = {
     writeBuffer(buffer, offset, data, dataOffset = 0, size) {
       const src = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
@@ -38,6 +39,14 @@ function fakeDevice() {
   const device = new Proxy({}, {
     get: (_, k) => {
       if (k === 'queue') return queue;
+      if (k === 'createCommandEncoder') return () => ({
+        clearBuffer(buffer, offset = 0, size = buffer.size - offset) {
+          assert.ok(buffer.usage & GPUBufferUsage.COPY_DST);
+          clears.push([buffer.label, offset, size]);
+          buffer.image.fill(0, offset, offset + size);
+        },
+        finish() {},
+      });
       if (k === 'createBuffer') return (d) => { const b = { label: d.label, size: d.size, usage: d.usage, image: new Uint8Array(d.size), destroy() {} }; buffers.push(b); return b; };
       if (k === 'then') return undefined;
       return any();
@@ -45,7 +54,7 @@ function fakeDevice() {
   });
   // A buffer's contents once every write has landed (the first with that label).
   const image = (label) => buffers.find((b) => b.label === label).image;
-  return { device, writes, image };
+  return { device, writes, image, clears };
 }
 
 // A small weighted-skin visual in the wasm's format (showcase.rs visual_js): three nodes,
@@ -70,6 +79,24 @@ function skinnedVisual() {
 }
 
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+
+test('restart clears the previous damage and debris but keeps the uploaded skin', () => {
+  const { device, image, clears } = fakeDevice();
+  const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
+  r.addCar(skinnedVisual());
+  r.addCar(skinnedVisual());
+  const state = image('showcase-node-state');
+  const fx = image('showcase-fx');
+  state.fill(255);
+  fx.fill(255);
+  r.resetDamage();
+  assert.deepEqual(clears, [
+    ['showcase-node-state', 0, state.length],
+    ['showcase-node-state', 0, state.length],
+    ['showcase-fx', 0, fx.length],
+  ]);
+  assert.ok(!state.some(Boolean) && !fx.some(Boolean));
+});
 
 // Pinned from the renderer before the memory work (5b5a527f): what it uploads must not change.
 test('a skinned car\'s uploads are the same bytes (binds, rest pose, attributes, indices)', () => {

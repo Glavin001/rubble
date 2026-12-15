@@ -148,7 +148,7 @@ export async function createDraw(page) {
       const step = lab?.shownStep() ?? 0;
       const dt = bodyFor.step === null ? 0 : (step - bodyFor.step) / 2000;
       bodyFor.step = step;
-      bodyR.update(enc, { dt, floorY: labR.opts.floorY, boxes: layout.boxes });
+      bodyR.update(enc, { dt, step, replay: lab?.st.replay >= 0, floorY: labR.opts.floorY, boxes: layout.boxes });
     }
     // Sun shadow map.
     const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });

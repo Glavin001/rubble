@@ -62,20 +62,18 @@ impl Window {
 
 /// The kit evaluates strain at the current instant. During a crash a beam can yield
 /// again in reverse and the instantaneous strain can drop below the trigger. Keep a
-/// pane's first observed damage in the film, including triggers before the film window.
+/// unit's first observed damage in the film, including triggers before the film window.
 /// E.g. the right quarter pane in the mid-size 72 km/h wall would return at +104 ms.
-/// This changes only the recorded display. The live shader computes instantaneous
-/// breakage in `showcase-car-render.mjs`, and the solver never reads this state.
+/// The live shader also keeps the first observed break. Its sample times can
+/// differ from this recording. The solver never reads either display state.
 pub(super) fn film_units(
     visual: &skin::ShowcaseVisual,
     beams: &[skin::BeamState],
     first: &[Option<(f32, String)>],
 ) -> Vec<skin::UnitState> {
     let mut states = skin::unit_states(visual, beams);
-    for ((st, unit), trigger) in states.iter_mut().zip(&visual.units).zip(first) {
-        if matches!(unit.kind, skin::unit_kind::TEMPERED | skin::unit_kind::LAMINATED) && trigger.is_some() {
-            st.broken = true;
-        }
+    for (st, trigger) in states.iter_mut().zip(first) {
+        st.broken |= trigger.is_some();
     }
     states
 }
@@ -228,12 +226,13 @@ mod tests {
         let pane = |kind| skin::DamageUnit { kind, strain: 0.02, beams: vec![0], ..Default::default() };
         let visual = skin::ShowcaseVisual {
             beam_rest0: vec![1.0],
-            units: vec![pane(skin::unit_kind::TEMPERED), pane(skin::unit_kind::LAMINATED)],
+            units: vec![pane(skin::unit_kind::TEMPERED), pane(skin::unit_kind::LAMINATED),
+                        pane(skin::unit_kind::LAMP), pane(skin::unit_kind::MIRROR)],
             ..Default::default()
         };
         let displaced = [skin::BeamState { rest: 1.028, broken: false }];
         let relaxed = [skin::BeamState { rest: 1.005, broken: false }];
-        let mut first = vec![None, None];
+        let mut first = vec![None; visual.units.len()];
         assert!(film_units(&visual, &relaxed, &first).iter().all(|s| !s.broken));
         for (i, state) in film_units(&visual, &displaced, &first).iter().enumerate() {
             if state.broken {

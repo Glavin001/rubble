@@ -145,6 +145,8 @@ struct Params { count: u32, nodeOffset: u32, nodeCount: u32, vehicle: u32, listA
 // (centre, kind; half extents) the sparks and scrapes test.
 // lead.x: seconds the shown state is carried past the solver's (node velocity ×
 // lead; FramePacer.lead: smooth motion between fixed steps in slow motion).
+// lead.y: displayed simulation step + 1 (1 for forward-only viewers).
+// lead.z: replaying a saved frame instead of advancing the live run.
 struct Fx { dt: f32, seed: u32, floorY: f32, boxes: u32, lead: vec4f, box: array<vec4f, ${2 * FX_BOXES}> };
 @group(0) @binding(0) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(1) var<storage, read> misc: array<vec4u>;
@@ -155,9 +157,9 @@ struct Fx { dt: f32, seed: u32, floorY: f32, boxes: u32, lead: vec4f, box: array
 @group(0) @binding(4) var<uniform> params: Params;
 @group(0) @binding(5) var<storage, read> topo: array<u32>;
 @group(0) @binding(6) var<storage, read> beams: array<vec4f>;
-// Per node NS (6) vec4: (plane a, tear), (last world position, valid), (plastic
-// strain, broken beams, paint worn (µm), 0); then per damage unit
-// (broken, strain, shards due, broken as of the last moving update) at
+// Per node NS vec4 including (plastic strain, broken beams, paint worn (µm),
+// peak live strain). Then per damage unit
+// (broken, current strain, shards due, first observed break) at
 // stateAt; then the level of detail state (picked, picked last update) at
 // stateAt + unitCount.
 @group(0) @binding(7) var<storage, read_write> nodeN: array<vec4f>;
@@ -182,7 +184,7 @@ const CREASE_SHARP = ${CREASE_SHARP};
 const ENVELOPE_MAX = ${ENVELOPE_MAX};
 const SPLIT_COS = ${SPLIT_COS};
 // Per node: (plane a now, tear), (last world position, valid), (plastic
-// strain, broken beams, scrape, 0), (plane b now, two planes), plane a at
+// strain, broken beams, scrape, peak strain), (plane b now, two planes), plane a at
 // rest (and two), plane b at rest; then the node frame (skin.rs
 // node_frames::node_frame): (P, valid), M's three columns; its reach (two
 // vec4: 16 bits a float); its component (x).
@@ -390,10 +392,17 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
     }
     broken = broken || strain > bitcast<f32>(topo[rec + 3u]);
     let old = nodeN[params.stateAt + u];
-    var st = vec4f(select(0.0, 1.0, broken), strain, 0.0, old.w);
-    // Shards are thrown once, on the first moving update after it broke.
-    if (fxu.dt > 0.0) { st.z = select(0.0, 1.0, broken && old.w < 0.5); st.w = st.x; }
-    nodeN[params.stateAt + u] = st;
+    // A reverse yield can bring a beam back below threshold. The fractured
+    // pane or lamp stays broken. Keep the first observed step so scrubbing
+    // to an earlier frame still shows it intact. Zero means never broken,
+    // negative means the first moving update still owes it shards.
+    let now = fxu.lead.y;
+    var first = abs(old.w);
+    if (broken && (first == 0.0 || now < first)) { first = now; }
+    let failed = first > 0.0 && now >= first;
+    let due = failed && old.w <= 0.0 && fxu.dt > 0.0;
+    let stamp = select(-first, first, old.w > 0.0 || due);
+    nodeN[params.stateAt + u] = vec4f(select(0.0, 1.0, failed), strain, select(0.0, 1.0, due), stamp);
     return;
   }
   var stretch = 0.0;
@@ -486,7 +495,8 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
     }
     nodeN[NS * i + 1u] = vec4f(p, 1.0);
   }
-  nodeN[NS * i + 2u] = vec4f(plastic, nb, scrape, 0.0);
+  let peak = select(max(plastic, was.w), was.w, fxu.lead.z > 0.0);
+  nodeN[NS * i + 2u] = vec4f(plastic, nb, scrape, peak);
 }
 
 
@@ -1132,7 +1142,11 @@ fn skin(@builtin(global_invocation_id) gid: vec3u) {
     let st = nodeN[params.stateAt + unit - 1u];
     if (topo[params.unitAt + 4u * (unit - 1u) + 2u] == LAMINATED) {
       let broke = select(0.0, 1.0, q0.y + q1.y + q2.y > 0.0);
-      dmg = max(smoothstep(ANNEALED_CRACK, 20.0 * ANNEALED_CRACK, plastic), broke);
+      // Laminated cracks stay local. A replay snapshot has no per-node
+      // history, so never project the live run's later cracks into it.
+      let peak = w.x * q0.w + w.y * q1.w + w.z * q2.w;
+      let glass = select(max(peak, plastic), plastic, fxu.lead.z > 0.0);
+      dmg = max(smoothstep(ANNEALED_CRACK, 20.0 * ANNEALED_CRACK, glass), broke);
     } else {
       dmg = select(0.0, -1.0, st.x > 0.5);
       due = st.z > 0.5 && ((bd.flags >> 16u) & 1u) != 0u;
@@ -2733,10 +2747,22 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       if (data.byteLength !== s.size) throw new Error(`showcase writeNodeState: ${data.byteLength} bytes for a ${s.size}-byte state`);
       device.queue.writeBuffer(s.buffer, s.offset, data);
     },
+    /** In-place simulation restart. Drop damage, debris and previous positions
+     * while preserving the immutable skin and its bindings. */
+    resetDamage() {
+      const enc = device.createCommandEncoder({ label: 'showcase-reset-damage' });
+      for (const car of cars.values()) {
+        const s = rng(car.nodeN);
+        enc.clearBuffer(s.buffer, s.offset, s.size);
+      }
+      enc.clearBuffer(fxBuf);
+      device.queue.submit([enc.finish()]);
+      fxLive = false;
+    },
     /**
      * The damage units' state as the renderer holds it (for checks): per car id
      * `{ names, state: Float32Array(4 per unit: broken, strain, shards due,
-     * broken as of the last moving update) }`, copied in `encoder` (after
+     * first break step + 1, negative until shards emitted or zero if intact) }`, copied in `encoder` (after
      * update) and resolved once mapped.
      */
     readUnits(encoder) {
@@ -2764,7 +2790,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * buffer given to setPositions): node normals, the level-of-detail pick (by
      * the last draw's eye), then the picked level's skin.
      */
-    update(encoder, { dt = 0, floorY = 0, boxes = null, lead = 0, timestampWrites = undefined } = {}) {
+    update(encoder, { dt = 0, floorY = 0, boxes = null, lead = 0, step = 0, replay = false, timestampWrites = undefined } = {}) {
       const usePos = !!posBuf;
       if (!usePos && !nodesBuf) return;
       // Effects: dt the simulated seconds since the last update (0: nothing
@@ -2775,6 +2801,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       uw[1] = ++fxSeed;
       uf[2] = floorY;
       uf[4] = lead;
+      uf[5] = step + 1;
+      uf[6] = replay ? 1 : 0;
       const nb = boxes ? Math.min(boxes.length, FX_BOXES) : 0;
       uw[3] = nb;
       for (let k = 0; k < nb; k++) {

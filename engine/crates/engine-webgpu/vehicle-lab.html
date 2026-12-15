@@ -919,6 +919,7 @@
         ...(mode === 'derby' ? { derby: derbySpec() } : {}) };
       try {
         W.lab.restart(W.world, spec);
+        if (!first) W.cars.resetDamage();
         W.blend?.invalidate();
         if (script) W.lab.setScript(script);
       } catch (e) { warn(errorText(e)); return; }
