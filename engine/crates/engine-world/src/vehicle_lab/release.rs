@@ -1,6 +1,7 @@
 //! Observation only. A compression stop can still push a loose cover but
 //! cannot retain it. Keep that distinction out of collision/debris routing.
 use engine_softbody::{
+    crash_reference::metrics::beams::is_link,
     explicit_beams::{ExplicitBeams, ExplicitKind, NODE_NO_GROUND},
     explicit_debris::Pieces,
 };
@@ -45,7 +46,12 @@ impl ReleaseMonitor {
             .collect();
         let mut links = vec![];
         for (j, b) in sim.beams.iter().enumerate() {
-            if b.kind == ExplicitKind::JbeamSupport || b.broken {
+            // Drag and pressure records share the beam buffer. Their endpoints
+            // distribute loads, so they cannot retain a released panel.
+            if b.broken
+                || !is_link(b.kind)
+                || matches!(b.kind, ExplicitKind::Support | ExplicitKind::JbeamSupport)
+            {
                 continue;
             }
             links.push((j, b.a, b.b));
@@ -241,6 +247,55 @@ fn surviving<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aerodynamic_records_do_not_hold_a_broken_panel_together() {
+        let panel = json!({"panel": {
+            "slotType": "main",
+            "nodes": [["id", "posX", "posY", "posZ"],
+                      ["a", 0, 0, 0, {"nodeWeight": 5}],
+                      ["b", 1, 0, 0, {"nodeWeight": 2}],
+                      ["c", 0, 1, 0, {"nodeWeight": 5}]],
+            "beams": [["id1:", "id2:"], ["a", "c"], ["a", "b", {"breakGroup": "clip"}],
+                      ["b", "c", {"breakGroup": "clip"}]],
+            "triangles": [["id1:", "id2:", "id3:"], {"dragCoef": 10}, ["a", "b", "c"]]
+        }});
+        let desc = engine_softbody::jbeam::load_jbeam(&[("panel.jbeam", &panel.to_string())], None)
+            .unwrap();
+        for drag in [false, true] {
+            let (sim, _) = ExplicitBeams::from_desc_jbeam(
+                &desc,
+                Default::default(),
+                glam::Vec3::ZERO,
+                glam::Vec3::ZERO,
+                engine_softbody::explicit_beams::ExplicitBeamsSettings {
+                    drag,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                sim.beams
+                    .iter()
+                    .any(|b| b.kind == ExplicitKind::JbeamAeroTri),
+                drag
+            );
+            let mut monitor = ReleaseMonitor::new(&sim, desc.break_groups.clone());
+            let mut words = vec![0; sim.beams.len() * 8];
+            monitor.ingest(&words, 0.);
+            assert_eq!(monitor.report()["outsideMainKg"], 0.);
+            for (i, b) in sim.beams.iter().enumerate() {
+                if b.group != 0 {
+                    words[i * 8 + 6] = 1f32.to_bits();
+                    words[i * 8 + 7] = 1f32.to_bits(); // Face still live until the break commits.
+                }
+            }
+            monitor.ingest(&words, 0.1);
+            assert_eq!(monitor.report()["released"], 1);
+            assert_eq!(monitor.report()["outsideMainKg"], 2., "drag={drag}");
+            assert_eq!(monitor.report()["bridgingTriangles"], 1, "drag={drag}");
+        }
+    }
 
     #[test]
     fn a_push_stop_does_not_retain_the_panel_or_trigger_a_release() {
