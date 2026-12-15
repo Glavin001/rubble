@@ -45,10 +45,13 @@ setTimeout(() => { console.error('time limit'); process.exit(9); }, Number(opt('
 // Variants: [name, edits of the draw shader (find, replace)…, pipeline primitive overrides].
 // Every `find` must be in the shader (a moved line fails the run, not the comparison).
 // The debug colours are mixed over the shaded one, so every binding stays in use.
+const closedBack = 'if ((i.surfaceFlags & 1u) != 0u && i.torn < CLOSED_TEAR) { discard; }';
 const VARIANTS = {
   page: { edits: [] },
   // The shader before closed solids' back faces were left out (the dark patches).
-  before: { edits: [['if (i.closed != 0u && i.torn < CLOSED_TEAR) { discard; }', '']] },
+  before: { edits: [[closedBack, '']] },
+  // Only the back faces suppressed on closed, untorn panels, in pink.
+  closedBacks: { edits: [[closedBack, closedBack.replace('discard;', 'return vec4f(1.0, 0.0, 0.5, 1.0);')]] },
   // No scratches (paint worn to primer and steel where the car slid).
   noScratch: { edits: [['let scr = i.wear.y;', 'let scr = 0.0;']] },
   // No dark inside for a body panel's back face.
