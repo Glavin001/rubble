@@ -29,6 +29,8 @@ def load(root, case):
             raise ValueError("Mismatched door evidence")
         door_hits = [f["t"] for f in doors["frames"] if f["intersections"]]
     recorded = parse_qs(json.loads((folder / f"{name}.stats.json").read_text())["query"])
+    if recorded.get("withdraw", ["fixed"]) != [result.get("withdrawal", "fixed")]:
+        raise ValueError("Mismatched withdrawal driver")
     nose = None
     if name == "offset" and (folder / "noses.json").is_file():
         evidence = json.loads((folder / "noses.json").read_text())
@@ -72,8 +74,8 @@ td,th{padding:7px;border-bottom:1px solid #283746}th:first-child,td:first-child{
 <nav></nav>
 __STUDY__
 <section class=grid><div><video controls muted playsinline></video>
-<div class=line style="margin-top:10px"><button data-t=".4">Impact</button><button data-t="2.2">Before power</button>
-<button data-t="4.1">End of power</button><button id=slow>¼ speed</button></div></div>
+<div class=line style="margin-top:10px"><button data-t=".4">Impact</button><button id=start data-t="2.2">Before power</button>
+<button id=end data-t="4.1">End of power</button><button id=slow>¼ speed</button></div></div>
 <div class=card><h2 id=verdict></h2><div id=travel></div><p id=summary></p>
 <a id=play target="_blank">Run in Vehicle Lab ↗</a> &nbsp; <a id=data>Drive data</a></div></section>
 <h2>What happened behind the grille?</h2>
@@ -85,7 +87,7 @@ __STUDY__
 <a id=raw>Bumper data</a> &nbsp; <a id=doors>Door data</a></div></section>
 <h2>Inspect both cars at the same instant</h2>
 <div class=line id=angles></div><section class=grid id=views></section>
-<p>Both cars brake from 0.55 s, drive from 2.20 to 4.10 s, then brake until the lab pauses.
+<p><span id=policy></span>
 The test checks each car’s acceleration and travel plus clearance. The face check samples 60 poses per second.
 It cannot rule out crossings between samples, unskinned nodes or visual overlap.
 </p>
@@ -114,6 +116,18 @@ function show(run){
  video.src=folder+'/vehicle-lab-'+r.scene+'.mp4';video.poster=file+'-car1-front.jpg';video.playbackRate=1;
  el('slow').textContent='¼ speed';
  el('play').href='http://127.0.0.1:__PORT__/vehicle-lab.html?mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest='+r.scene+'&startKmh='+Math.round(r.cars[0].launch_kmh)+'&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&play=1';
+ const adaptive=r.withdrawal==='pose';
+ const powered=r.power_start_s!==null;
+ el('start').disabled=el('end').disabled=!powered;
+ el('start').dataset.t=r.power_start_s??2.2;
+ el('end').dataset.t=r.power_end_s??4.1;
+ el('play').textContent=adaptive?'Run fixed control in Vehicle Lab ↗':'Run in Vehicle Lab ↗';
+ el('policy').textContent='Both cars brake from 0.55 s. '+(adaptive?
+    'After both stay below 0.5 m/s for 0.10 s, each selects the direction away from the other car. ':
+    'The control uses fixed directions. ')+(powered?
+    'Power runs from '+fmt(r.power_start_s??2.2)+' to '+fmt(r.power_end_s??4.1)+' s, then both cars brake. '+
+    (r.throttle_signs?'Car 1 / Car 2 · '+r.throttle_signs.map(v=>v<0?'reverse':'forward').join(' / ')+'.':''):
+    'The cars did not settle by 3.40 s, so both stayed on the brakes.');
  el('data').href=folder+'/drive.json';el('raw').href=folder+'/stack.json';
  el('verdict').textContent=r.powered_pass?'Both drove apart':'Powered separation failed';
  el('verdict').className=r.powered_pass?'good':'bad';

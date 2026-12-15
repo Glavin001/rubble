@@ -7,6 +7,7 @@ refer to continuous response only, not grip, the ground, static obstacles,
 beam damping or the ordinary force solve.
 """
 import argparse
+import gzip
 import json
 from pathlib import Path
 import runpy
@@ -202,7 +203,15 @@ def powered_reaction(impulse, power, cars):
 
 
 def inspect(rig, path, plane=None, source=0):
-    capture = json.loads(path.read_text())
+    # Stored suites gzip the raw per-step files after rendering their reports.
+    # Resolve siblings from the original stem in either case.
+    raw = path
+    if path.suffix == ".gz":
+        path = path.with_suffix("")
+    elif not path.exists():
+        raw = path.with_suffix(".json.gz")
+    with (gzip.open(raw, "rt") if raw.suffix == ".gz" else raw.open()) as f:
+        capture = json.load(f)
     rest, _ = drive["pair"]["load_rig"](rig)
     names = list(rest)
     digest = drive["prepare"]["rig_digest"](rig, json.loads((rig/"files.json").read_text()))
@@ -234,13 +243,9 @@ def inspect(rig, path, plane=None, source=0):
     change, work = totals[:, 0], totals[:, 1]
     start = float(query.get("startKmh", [50])[0]) or 50.
     launch = .5 * stats["stats"]["car"]["mass"] * (start/3.6)**2 * (2 if query["pairTest"] == ["head"] else 1)
-    # pairDrive uses the World clock, switching throttle at the 2.20 and
-    # 4.10 s frame boundaries, i.e., before kicks 4401 and 8201.
-    phases = {}
-    for label, span in (("through_braking", slice(0, 4400)), ("power", slice(4400, 8200)),
-                        ("final_braking", slice(8200, None))):
-        phases[label] = dict(zip(terms, totals[span].sum(0).tolist()))
-
+    # Fixed driver fallback boundaries for historical captures. Pose-driven
+    # withdrawal must use the actual throttle frames, including any delay.
+    power_start, power_end = 4400, 8200
     # Older stand-alone contact recordings may have no companion pose file.
     reaction = None
     nodes = path.with_name(path.name.removesuffix(".contact.json")+".nodes.json")
@@ -250,8 +255,19 @@ def inspect(rig, path, plane=None, source=0):
             raise ValueError("mismatched pose and contact recordings")
         drive["validate"](trace, stats, digest, len(rest))
         power = [i for i, frame in enumerate(trace["data"]) if frame["phase"] == "power"]
-        cars = [drive["cabin"](trace["data"], k, rest) for k in range(2)]
-        reaction = powered_reaction(impulse, power, cars)
+        if power:
+            cars = [drive["cabin"](trace["data"], k, rest) for k in range(2)]
+            reaction = powered_reaction(impulse, power, cars)
+            power_start, power_end = reaction["first_step"]-1, reaction["last_step"]
+        else:
+            stop = next(i for i, frame in enumerate(trace["data"]) if frame["phase"] == "stop")
+            power_start = power_end = (stop-1)*2000//60
+    elif query.get("withdraw") == ["pose"]:
+        raise ValueError("pose withdrawal requires a matching full control trace")
+    phases = {}
+    for label, span in (("through_braking", slice(0, power_start)), ("power", slice(power_start, power_end)),
+                        ("final_braking", slice(power_end, None))):
+        phases[label] = dict(zip(terms, totals[span].sum(0).tolist()))
     hits = changes(steps, selected, names) if selected else []
     after = [h for h in hits if h["stage"] == "after"]
     across = sum(h["point_car"] != h["face_car"] for h in after)

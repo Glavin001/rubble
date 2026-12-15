@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # From engine/ with NumPy available. Exit 1 for a completed red suite, 2 for invalid evidence.
+# WITHDRAW=pose chooses the throttle directions after impact. Record in a
+# separate output folder so the default fixed-driver control stays available.
 set -eu
 if [[ $# -ne 2 && $# -ne 4 ]]; then
   echo "Usage: $0 RIG OUTPUT [side|oblique|offset|head KMH]" >&2
@@ -14,6 +16,12 @@ py=${PY:-python3}
 cases=(oblique:50 side:35 side:50 offset:50 offset:65 head:25 head:50)
 if [[ $# == 4 ]]; then cases=("$3:$4"); fi
 kit=$engine/tools/vehicle-kit
+withdraw=""
+case ${WITHDRAW:-fixed} in
+  fixed) ;;
+  pose) withdraw="&withdraw=pose" ;;
+  *) echo 'WITHDRAW must be fixed or pose' >&2; exit 2 ;;
+esac
 contact=""
 if [[ ${CC_TRACE:-0} == 1 ]]; then
   ids=$("$py" -I "$kit/contact_steps.py" "$rig")
@@ -29,7 +37,15 @@ for row in "${cases[@]}"; do
   if [[ ${REVIEW_ONLY:-0} != 1 ]]; then
     LIMIT=${LIMIT:-300} bash "$engine/tools/vehicle-lab/run.sh" --kitRig "$rig" --out "$target" \
       --secs 5.5 --stills '0.2,0.45,0.7,2.2,3.6,5.5' \
-      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact" || exit 2
+      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact$withdraw" || exit 2
+  fi
+  if [[ -n ${WITHDRAW:-} ]]; then
+    actual=fixed
+    if grep -q 'withdraw=pose' "$target/$scene.stats.json"; then actual=pose; fi
+    if [[ $actual != "$WITHDRAW" ]]; then
+      echo "Expected $WITHDRAW withdrawal, found $actual in $target" >&2
+      exit 2
+    fi
   fi
   trace=$target/$scene.nodes.json
   echo "Checking $scene $speed km/h"

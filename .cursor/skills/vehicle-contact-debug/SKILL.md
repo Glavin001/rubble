@@ -145,6 +145,29 @@ main-body gap. Zero gap is inconclusive. Use the recorded cameras to compare
 the same paused step and the same vehicle. The live replay link assumes
 the matched export at localhost port 8787.
 
+### Distinguish a bad driving command from an interlock
+
+If a crash spins both vehicles toward the same heading, the fixed driver
+may reverse back into the other car. Keep the fixed run. Repeat with the
+same rig and launch in a **separate folder**.
+
+```bash
+WITHDRAW=pose CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/escape offset 115
+```
+
+The recorder keeps braking until both cabin speeds stay at or below
+0.5 m/s for 100 ms. Between 2.20 and 3.40 s, it picks forward or reverse
+once per car from the current cabin headings and the line between centres.
+It applies those commands for 1.90 s. Missing the deadline leaves the
+brakes on and fails the test. The live lab link runs the fixed control.
+
+Compare both node traces through the first driver change. Check
+`throttle_signs`, `power_start_s`, `power_end_s` and each car’s speed and travel
+in `drive.json`. A successful second run demonstrates powered withdrawal
+from that pose. Still check live faces, loose parts and painted overlap.
+The contact ledger splits work using the actual throttle frames. Archived
+`NAME.contact.json.gz` files can be rechecked directly with `REVIEW_ONLY=1`.
+
 ### Measure visual cuts and separate loose hardware
 
 Use the matched rig and 60 Hz node trace. From `engine/` with NumPy:
