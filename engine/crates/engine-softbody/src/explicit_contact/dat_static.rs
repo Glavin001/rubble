@@ -1,4 +1,4 @@
-//! The guarded node pass runs before the velocity contact constraints. A
+//! The guarded node pass runs before the moving contact constraints. A
 //! contact impulse can give an outside node a new path into the wall. Test
 //! that proposal against the original start, before DAT commits anything.
 //! The stationary wall receives the opposite impulse. Moving contacts must
@@ -14,6 +14,12 @@ pub(super) struct Walls<'a> {
 }
 
 impl Walls<'_> {
+    pub(super) fn active(&self) -> bool {
+        self.vehicles
+            .iter()
+            .any(|v| v.static_guard && v.surface_contact && !v.boxes.is_empty())
+    }
+
     /// Project the proposed velocity and any closing part of its integration
     /// residual together. Never infer a side for a node already inside.
     pub(super) fn constrain(
@@ -126,13 +132,15 @@ mod tests {
             vehicle.surface_contact = true;
             vehicle
         };
-        let impact = |guard, relist| {
+        let impact = |guard, relist, velocity, iters| {
             let mut w = ExplicitBeamsWorld::new(vec![
                 sheet(-0.0051, 0.1, 3.0, 10.0, guard),
                 sheet(-0.001, 0.3, 1.0, 0.0, guard),
             ]);
             let mut dat = Dat::new(0.08, 0.85);
-            dat.velocity = true;
+            dat.velocity = velocity;
+            dat.iters = iters;
+            dat.restitution = 0.0;
             dat.relist = relist;
             dat.velocity_restitution = 0.0;
             w.continuous = Some(dat);
@@ -155,23 +163,27 @@ mod tests {
             let stats = w.continuous.unwrap().total;
             (max_z, momentum, stats)
         };
-        let (free, _, _) = impact(false, true);
-        let (held, p, st) = impact(true, true);
-        assert!(
-            free > 0.0,
-            "control must exercise the secondary contact: {free}"
-        );
-        assert!(held <= 0.0, "wall crossing {held}");
-        assert!(st.wall_ke < 0.0 && st.ccd.ke <= st.wall_ke);
-        assert_eq!(st.ccd.unresolved, 0);
-        assert_eq!(st.wall_limit, 0);
-        assert!(
-            (p + st.wall_impulse.z - 90.0).abs() < 1e-4,
-            "wall reaction changed momentum"
-        );
-        let (_, _, unchecked) = impact(true, false);
-        assert_eq!(unchecked.wall_limit, 1);
-        assert!(unchecked.ccd.unresolved > 0);
+        // A secondary impact can be introduced either by speculative
+        // velocities, by CCD alone, or by the velocity-only response.
+        for (velocity, iters) in [(true, 0), (false, 0), (false, 8)] {
+            let (free, _, _) = impact(false, true, velocity, iters);
+            let (held, p, st) = impact(true, true, velocity, iters);
+            assert!(
+                free > 0.0,
+                "control must exercise the secondary contact: {free}"
+            );
+            assert!(held <= 0.0, "wall crossing {held} ({velocity}, {iters})");
+            assert!(st.wall_ke < 0.0 && st.ccd.ke <= st.wall_ke);
+            assert_eq!(st.ccd.unresolved, 0);
+            assert_eq!(st.wall_limit, 0);
+            assert!(
+                (p + st.wall_impulse.z - 90.0).abs() < 1e-4,
+                "wall reaction changed momentum"
+            );
+            let (_, _, unchecked) = impact(true, false, velocity, iters);
+            assert_eq!(unchecked.wall_limit, 1);
+            assert!(unchecked.ccd.unresolved > 0);
+        }
     }
 
     #[test]

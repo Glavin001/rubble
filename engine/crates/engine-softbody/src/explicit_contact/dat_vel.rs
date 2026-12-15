@@ -1,4 +1,4 @@
-//! Velocity contact's pass (`Dat::velocity`; `ccd_vel`): the response over the listed pairs
+//! Contact responses (`Dat::velocity`; `ccd_vel`): the response over the listed pairs
 //! and the spheres the vehicles' rigid proxies carry, the listing grown when the response
 //! moved nodes past its reach.
 
@@ -7,9 +7,20 @@ use crate::explicit_beams::ExplicitBeams;
 use glam::Vec3;
 
 /// The response (positions `x1` and velocities `vs` moved): the CCD's `pairs`, the rigid
-/// proxies' spheres as bodies of their own, and [`relist_velocity`].
+/// proxies' spheres (velocity contact only), and [`relist`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], pairs: &[super::super::ccd::CcdPair], offsets: &[Vec<Vec3>], st: &mut DatStats) {
+    if !dat.velocity {
+        super::super::ccd::resolve(pairs, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.restitution, None);
+        // The speculative pass and the moving CCD rows can both redirect a
+        // node after the node pass tested the wall. Only a new wall reaction
+        // requires more moving constraints on this path.
+        let walls = super::walls::Walls { vehicles, offsets };
+        if walls.active() {
+            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, pairs.len(), &[], &walls, st);
+        }
+        return;
+    }
     if std::env::var("DAT_ZONE_WHY").is_ok() {
         super::super::ccd::set_beam_hops(vehicles.iter().map(|v| v.beams.iter().map(|b| (b.a, b.b)).collect()).collect());
     }
@@ -35,13 +46,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.vf = vse.clone();
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm));
     let walls = super::walls::Walls { vehicles, offsets };
-    if dat.relist {
-        relist_velocity(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, &walls, st);
-    } else if walls.constrain(&x0e, &mut x1e, &mut vse, st) {
-        // No budget for checking the moving contacts after a wall reaction.
-        st.wall_limit += 1;
-        st.ccd.unresolved += 1;
-    }
+    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, &walls, st);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
     }
@@ -126,14 +131,22 @@ pub(super) fn ccd_pairs(recs: &[Rec], q: &[Vec<f32>], min_gap: f32, penalty: f32
         .collect()
 }
 
-/// Velocity contact moves nodes by impulses, which can carry a node farther than the reach its
+/// Contact moves nodes by impulses, which can carry a node farther than the reach its
 /// pairs and records were listed for (a bounce, a push from its neighbours' rows; and the records
 /// are listed relative to each vehicle's first node, which the response may move too): it could
 /// then meet a pair not listed. Each vehicle's reach the response grew lists the records again,
 /// the pairs the final reach adds are listed, and the response runs again from here, until the
 /// listing covers the motion (four rounds plus the zone budget for wall reactions).
 #[allow(clippy::too_many_arguments)]
-fn relist_velocity(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], listed: usize, extra: &[super::super::ccd::CcdPair], walls: &super::walls::Walls, st: &mut DatStats) {
+fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], listed: usize, extra: &[super::super::ccd::CcdPair], walls: &super::walls::Walls, st: &mut DatStats) {
+    if !dat.relist {
+        // No budget for checking the moving contacts after a wall reaction.
+        if walls.constrain(x0, x1, vs, st) {
+            st.wall_limit += 1;
+            st.ccd.unresolved += 1;
+        }
+        return;
+    }
     let mut reach_l = reach_v.to_vec();
     let mut n = listed;
     // A wall reaction can close a previously checked moving pair. Iterate
@@ -141,7 +154,7 @@ fn relist_velocity(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], su
     // budget. No extra moving solves when no wall impulse was needed.
     for round in 0..4u32.saturating_add(dat.zone_rounds) {
         let wall = walls.constrain(x0, x1, vs, st);
-        if round >= 4 && !wall { return; }
+        if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
             let r0 = x1[v][0] - x0[v][0];
             s.nodes.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
@@ -153,7 +166,9 @@ fn relist_velocity(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], su
                 grew = true;
             }
         }
-        if grew {
+        // A wall may arrest the reference node itself. Even if the car's
+        // relative reach did not grow, its motion relative to a peer can.
+        if grew || (wall && !dat.velocity) {
             let refs_l: Vec<(Vec3, Vec3)> = (0..surf.len()).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect();
             let mut own_l = vec![0.0f32; surf.len()];
             *recs = list_pairs(dat, &x0[..surf.len()], surf, off, &reach_l, &refs_l, &mut own_l, st);
@@ -162,7 +177,8 @@ fn relist_velocity(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], su
             }
         }
         let q: Vec<Vec<f32>> = x1.iter().zip(x0).map(|(a, b)| a.iter().zip(b).map(|(p, o)| (*p - *o).length()).collect()).collect();
-        let mut more = ccd_pairs(recs, &q, dat.min_gap, dat.penalty, 1.0);
+        let share = if dat.velocity { 1.0 } else { super::xi_share() };
+        let mut more = ccd_pairs(recs, &q, dat.min_gap, dat.penalty, share);
         more.extend(extra.iter().cloned());
         if !wall && !grew && more.len() <= n {
             return;
@@ -170,7 +186,8 @@ fn relist_velocity(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], su
         n = more.len();
         st.relisted += 1;
         let z0 = st.ccd.zones;
-        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.velocity_restitution, Some(&mut dat.warm));
+        let (e, warm) = if dat.velocity { (dat.velocity_restitution, Some(&mut dat.warm)) } else { (dat.restitution, None) };
+        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm);
         st.ccd.zones_relist += st.ccd.zones - z0;
     }
     // The last moving constraint can press into a box again. Charge an
