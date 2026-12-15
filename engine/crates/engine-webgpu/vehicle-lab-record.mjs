@@ -31,6 +31,7 @@
 // machine's one GPU job: engine/scripts/with-gpu-lock.py --limit 900 -- node …
 // A hard time limit (--limit, minutes) bounds every run.
 import { createHash } from 'node:crypto';
+import { pairNames } from './vehicle-lab-pair.mjs';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
@@ -331,9 +332,12 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const options = new URLSearchParams(`${query}&${EXTRA}`);
   const review = options.get('review') === '1';
   const nodeTrace = review && options.get('nodeTrace') === '1' ? [] : null;
+  const paired = options.get('mode') === 'drive' && !options.get('script') && pairNames.has(options.get('pairTest'));
   async function sampleNodes(t) {
-    const sample = await evaluate('window.__nodeSample');
-    if (!sample || Math.abs(sample.t - t) > 1e-6 || !sample.n.every(Number.isFinite)) {
+    const sample = await evaluate(paired ? 'window.__pairSample' : 'window.__nodeSample');
+    const cars = paired ? sample?.cars : [sample];
+    if (!sample || Math.abs(sample.t - t) > 1e-6 || cars?.length !== (paired ? 2 : 1) ||
+        cars.some(c => !c.n.every(Number.isFinite))) {
       throw new Error(`${name}: missing, stale or non-finite node data at ${t} s`);
     }
     nodeTrace.push(sample);
@@ -355,7 +359,7 @@ for (const run of runs.length ? runs : ['shoot-box']) {
         const damage = await evaluate('window.__damageSnapshot()');
         // Keep same-frame optical evidence with the nodes. Absent samples
         // remain unknown. Reuse the review readback without another GPU copy.
-        if (nodeTrace) nodeTrace.at(-1).lamps = damage.units.filter(u => u.kind === 'lamp');
+        if (nodeTrace) (paired ? nodeTrace.at(-1).cars[0] : nodeTrace.at(-1)).lamps = damage.units.filter(u => u.kind === 'lamp');
         for (const unit of damage.units) {
           if (unit.broken) failedUnits.add(unit.name);
           else if (failedUnits.has(unit.name)) damage.issues.push(unit.name + ' healed');
@@ -384,6 +388,32 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const derby = await evaluate('window.__derby?.() ? { ...window.__derby(), log: window.__abLog ?? null } : null');
   writeFileSync(join(OUT, `${name}.stats.json`), JSON.stringify({ name, query, videoSeconds: frameNo / FPS, simulatedSeconds: st.t, stats, ...(derby ? { derby } : {}) }, null, 1));
   writeFileSync(join(OUT, `${name}.table.txt`), await evaluate('window.__table()'));
+  if (paired && review) {
+    const views = [];
+    await evaluate('window.__hold(true)');
+    for (const index of [0, 1]) {
+      await evaluate(`window.__inspectCar(${index})`);
+      await rec('R.frame(R.rate)');
+      await rec('R.frame(R.rate)');
+      const direction = await evaluate('window.__inspection().heading');
+      const heading = Math.atan2(direction[0], direction[2]);
+      for (const [angle, yaw] of [['front', .78], ['left', 1.57], ['right', -1.57]]) {
+        await evaluate(`window.__inspectCar(${index}, { yaw: ${heading + yaw}, pitch: .29, dist: 5.45 })`);
+        let camera;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await rec('R.frame(R.rate)');
+          camera = await evaluate('window.__inspection()');
+          if (camera.ready) break;
+        }
+        if (!camera.ready || camera.index !== index || !camera.paused || camera.t !== st.t)
+          throw Error('Failed to inspect each vehicle on the same paused step');
+        const image = `${name}-car${index + 1}-${angle}.jpg`;
+        await grabTo(join(OUT, image), 94);
+        views.push({ ...camera, image });
+      }
+    }
+    writeFileSync(join(OUT, name + '.inspection.json'), JSON.stringify(views, null, 2));
+  }
   const file = join(OUT, `vehicle-lab-${name}.mp4`);
   const enc = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(FPS), '-i', join(frameDir, 'f%06d.jpg'),
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { stdio: 'inherit' });
