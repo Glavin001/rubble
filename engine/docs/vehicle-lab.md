@@ -82,6 +82,61 @@ cargo run --release -p engine-world-lab --example vehicle_lab -- --mode gpu --cr
 
 The CPU reference is the explicit solver with `explicit_rigid`'s proxies and **no rigid solver**: between their contacts with the car, bodies fly free, fall and stop on the flat ground. That is the coupling exactly for one projectile, one plate or static rock. It is not the World for piles: a brick stack does not stack there.
 
+### Inspect a generated midsize front corner
+
+From `engine/`, with the web lab built and Chrome and ffmpeg installed, export the
+stock kit and record it under the GPU lock. Use a fresh output directory per run.
+The export includes the source part map used by the audit.
+
+```sh
+cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/rig" --audit
+python3 -I tools/vehicle-kit/audit.py out/rig
+cargo build --profile fast -p engine-softbody-lab --example kit_pull
+python3 -I tools/vehicle-kit/pull_check.py out/rig --panels --out out/pulls
+tools/vehicle-lab/kit-review.sh out/rig out/review all
+```
+
+Open `out/review/index.html` locally. The HTML contains all movies and traces.
+Click a released group to seek its first observed release, then step forward to
+see whether the other mounts hold. Each frame is one 60 Hz World step from
+launch. The solver can break multiple links between frames. Time comparisons
+between speeds must account for the approach to first contact.
+
+| Selection | Runs |
+| --- | --- |
+| `controls` (default) | 50 km/h glancing post, 56 km/h full wall, 108 km/h half wall |
+| `post` | 50, 90 and 130 km/h at the same 0.82 m lateral offset |
+| `all` | All five runs |
+| One case | `corner50`, `corner90`, `corner130`, `frontal56` or `half108` |
+
+The Vehicle Lab post has a 127 mm radius and a 1 m starting gap. Check the
+obstacle, offset and approach before comparing to other labs. The camera widens
+for the fastest post strike to keep the post and the departing car visible.
+The recorder supplies the requested export without overwriting the installed
+vehicle. It fingerprints the served kit files, requires both physics and skin,
+and rejects a mixed set. Rebuild the page from existing recordings with
+`python3 tools/vehicle-lab/kit-review.py out/review`.
+
+**Reading the evidence.** A release group is open when all its tracked links
+break. The heaviest connected piece defines the main body. Compression stops
+can still transmit force but cannot retain a loose panel in tension. The trace
+tracks each separated piece by lowest node index, mass, centre, velocity,
+lowest point and lowest ground-contact point. An internal brace can sit below
+the road. Use `minContactY` for physical contact on the flat road and inspect
+paint separately. Surviving triangle counts follow break dependencies. A live
+triangle spanning disconnected pieces fails review. Actual contact impulses
+and tunnelling need independent checks.
+
+The recorder samples rendered glass and lamp geometry on the first frame,
+every sixth frame and the last frame. Compare those samples with the
+attachment timeline. A cracked lens can remain mounted. The pull probes
+check intact, partial and full release at prescribed displacements. They
+exercise connectivity only and cannot establish real fastener ratings.
+
+Recordings include explicit surface and edge contact. The readbacks and
+frame locking preclude performance claims. Use the CPU reference ledger for
+contact work until the GPU reports it, and the Chrome peak gate for timing.
+
 ## The in-place restart
 
 `Lab::restart` puts the same fleet back at a new start without making a device, buffer or pipeline:
