@@ -49,6 +49,21 @@ python3 -I tools/vehicle-kit/lamp_strain.py "$rig" "$trace" --json > out/front/l
 
 Add another `--case LABEL RIG TRACE` for a baseline. Compare world axes too. Inspect roof landmark fit error before relying on a cabin transform. Record where the fold starts, its direction, peak height, permanent set and relation to cowl, hinge and latch. Check the [failure assumptions](../../../engine/docs/hood-calibration.md) before assigning rupture thresholds from yield or an elongation specification.
 
+## Isolate a front attachment or contact regression
+
+New front trials use `FE_COVER_SITE=front`. To recheck an export made with this policy, from `engine/` run
+
+```bash
+KIT_CORNER_RIG="$PWD/out/front/rig" cargo test --profile fast -p engine-softbody-authoring \
+  --test kit_bumper_sites -- --ignored --nocapture
+cargo build --profile fast -p engine-softbody-lab --example kit_pull
+python3 -I tools/vehicle-kit/pull_check.py out/front/rig --front-sites --out out/front/bumper-pulls
+```
+
+The first check bounds the exported link fans by their site ratings. The second pulls at four stations and checks retention, locality and progressive release at distinct **direct** sites. Lamp bonds and several links at one site do not establish progression. Grab-target stroke is not clip travel. The effective site ratings are model assumptions pending measured load data.
+
+After adding hidden collision panels, compare `front_check.py --wall-contact --runs 8` on both exports even when every assertion passes. Inspect raw per-run DAT kinetic removal, mechanical change and CCD work alongside the cabin gauges. A loaded beam can press repeatedly against a contact. These counters overlap and cannot be summed as dissipated energy. To locate the cause, isolate one new panel at a time in disposable copies, verify that only the intended triangle rows changed, then repeat on the actual regenerated export. A whole inertia box can act as an artificial sheet across empty space.
+
 ## Anchor the claim in evidence
 
 - Start at [reference scenarios and measurements](../../../engine/docs/crash-reference.md) and [indexed footage](../../../engine/docs/crash-reference/nhtsa/media/). Match test ID, model generation, test mass, impact speed, overlap, struck side, obstacle compliance and camera. A 40% offset control and a 50% half-wall run are different loads. Label mismatches and use unmatched footage only for qualitative observations. A finite-element run is a model. A real-time game is evidence of feasibility. Neither is a measured test.
