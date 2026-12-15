@@ -158,6 +158,8 @@ fn relief(i:u32)->vec3f {
   if(plastic<=0.0){return vec3f(0);}
   let p=rest(i);
   var sum=vec3f(0);
+  var area0=vec3f(0);var area1=vec3f(0);
+  var lap0=vec3f(0);var lap1=vec3f(0);var span=0.0;
   for(var k=0u;k<128u;k++){
     if(k>=table[o+1u]){break;}
     let at=table[o]+3u*k;
@@ -170,19 +172,24 @@ fn relief(i:u32)->vec3f {
     let sx=shortening(vec3f(1,0,0),n,u,v,du,dv);
     let sz=shortening(vec3f(0,0,1),n,u,v,du,dv);
     sum+=length(area)*vec3f(sx,sz,1);
+    // A signed bend indicator from the rest-metric cotangent Laplacian.
+    // Project onto each pose's geometric normal, so rigid motion and
+    // pre-existing styling lines do not create a wrinkle by themselves.
+    let inv=1.0/max(length(area),1e-15);
+    let cu=dot(v,v-u)*inv;let cv=dot(u,u-v)*inv;
+    area0+=area;area1+=cross(du,dv);
+    lap0+=cu*u+cv*v;lap1+=cu*du+cv*dv;
+    span+=abs(cu)*length(u)+abs(cv)*length(v);
   }
-  // Small-slope arc length of one sinusoidal mode: shortening ~ (pi*A/L)^2.
-  // This is a bounded visual reconstruction of unresolved compressive slack.
-  // Wavelength and onset are experimental display parameters, not metal laws.
+  // Sharpen a local fold only where shortening coincides with plastic
+  // strain. The signed displacement follows the existing crease. The
+  // arc-length estimate bounds it by the available compressive slack.
+  let n=safeNormal(area1);
+  let bend=(dot(lap0,safeNormal(area0))-dot(lap1,n))/max(span,1e-8);
   let e=sum.xy/max(sum.z,1e-15);
   let slack=min(max(e.x,e.y),plastic);
-  let strength=smoothstep(0.02,0.16,slack);
-  let wavelength=0.14;
-  let amplitude=min(0.005,wavelength*sqrt(slack)/3.14159265)*strength;
-  let phase=6.2831853*p.xz/wavelength;
-  let w=e*e;
-  let wave=dot(w,sin(phase))/max(w.x+w.y,1e-8);
-  return a.normal*(amplitude*wave*taper);
+  let amplitude=min(0.005,0.14*sqrt(slack)/3.14159265)*smoothstep(0.02,0.16,slack);
+  return n*(amplitude*tanh(14.0*bend)*taper);
 }
 @compute @workgroup_size(64)
 fn prepare(@builtin(global_invocation_id) id:vec3u) {
