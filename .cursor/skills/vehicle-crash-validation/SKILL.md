@@ -130,6 +130,22 @@ manifest files. Recheck the stretch matrix and full half-wall with
 `KIT_CORNER_RIG` pointing to the result. Reduced stretch can coincide
 with a larger transient wall excursion. Keep both measurements.
 
+When steel shows through a cover in an isolated nose shot, compare the
+frontmost physical and drawn layers on one ray. The arguments identify
+car (0 striker or 1 target), ms and x/y on a 1536 × 1024 image.
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/nose_clearance.py "$rig" "$trial" \
+  --ray 0 42 603 778 --ray 0 134 938 820
+```
+
+Positive `beamLeadMm` means the reinforcement is nearer the camera.
+Missing depth is unknown. `confirmedMs` lists strict triangle pierces at
+2 kHz. `uncertainMs` lists pierces confined to faces retiring between
+sparse snapshots. Drawing counts depend on tessellation and precede GPU
+detail and cuts. `--against NEW_RIG` changes only the evaluated binding.
+The isolated screenshots still belong to the original recording.
+
 To compare two bindings on the same poses, use the original recording and original export as the first inputs. The comparison rejects any change in the manifest, geometry or simulation files. Use the same nine frames for both 15° runs at 50 and 115 km/h if both recordings reach frame 330.
 
 ```bash

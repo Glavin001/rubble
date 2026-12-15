@@ -1,0 +1,33 @@
+"""A screen-space stripe can be a drawing crossing even on ordered contact faces."""
+from pathlib import Path
+import runpy
+import unittest
+
+import numpy as np
+
+nose = runpy.run_path(str(Path(__file__).with_name('nose_clearance.py')))
+
+
+class NoseClearance(unittest.TestCase):
+    def test_ray_reports_nearest_layer_independent_of_winding_and_coplanar_faces(self):
+        camera = dict(eye=[0,0,0], at=[0,0,-2], up=[0,1,0], fov=.52)
+        def layer(z):
+            return (np.array([[-1.,-1,z], [0.,1,z], [1.,-1,z]]),
+                    np.array([[1,1,2], [0,1,2], [2,1,0]]))
+        physical = nose['layers']([layer(-1.04),layer(-1.)],camera,768,512)
+        self.assertEqual(physical['beamLeadMm'], -40.)
+        drawing = nose['layers']([layer(-.99),layer(-1.02)],camera,768,512)
+        self.assertEqual(drawing['beamLeadMm'], 30.)
+        missing = nose['layers']([layer(1.),layer(-1.02)],camera,768,512)
+        self.assertIsNone(missing['beamLeadMm'])
+        _, d = nose['ray'](camera,0,0)
+        self.assertAlmostEqual(d[0]/d[2], 1.5*np.tan(.26))
+        self.assertAlmostEqual(d[1]/d[2], -np.tan(.26))
+
+    def test_face_loss_between_snapshots_is_bracketed(self):
+        live = {0: {1,2}, 33: {2}}
+        self.assertEqual(nose['bounds'](live,15), ({2},{1,2}))
+        self.assertEqual(nose['bounds'](live,33), ({2},{2}))
+        self.assertEqual(nose['bounds'](live,0), ({1,2},{1,2}))
+        with self.assertRaises(ValueError):
+            nose['bounds'](live,34)
