@@ -436,6 +436,7 @@
     const put = (id, v) => { const c = $(id); if (!c || v == null) return; if (c.type === 'checkbox') c.checked = v === true || v === '1' || v === 'true'; else c.value = v; };
     const defaults = Object.fromEntries(controls.map((c) => [c.id, get(c.id)]));
     let mode = 'shoot';
+    const hallEnabled = qs.get('facility') !== '0';
     // The run's vehicle types. Mixed (the derby and the mountain, when more than one
     // generated design is built): every generated design that is there, the cars taking
     // turns through them (car i is of type i % n); otherwise the one under Car.
@@ -478,6 +479,10 @@
       for (const c of controls) { const v = get(c.id); if (c.id === 'car' && v === 'custom') continue; // (a design made on this page: not a link)
       if (c.id === 'edge' ? edgeChosen : v !== defaults[c.id] || c.id === 'car' || c.id === 'surface') q.set(c.id, typeof v === 'boolean' ? (v ? '1' : '0') : v ?? ''); }
       if (RECORD) q.set('record', '1');
+      // Preserve the renderer comparison settings on rebuild and reload.
+      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture']) {
+        if (qs.has(key)) q.set(key, qs.get(key));
+      }
       if (PLAY) q.set('play', '1');
       if (REVIEW) { q.set('review', '1'); q.set('view', qs.get('view') || 'corner'); }
       history.replaceState(null, '', `${location.pathname}?${q}`);
@@ -777,7 +782,8 @@
         const blend = labRec ? createNodeBlend(device, { nodes: world.explicitNodesBuffer(), misc: world.explicitMiscBuffer(), nodeVehicles: labRec.nodeVehicles }) : null;
         const { env, cars, texBase, dataBase } = await gpuPhase(device, `building the ${car.name}'s renderers`, async () => {
           const env = createSceneRenderer(device, { format, depthFormat: DEPTH, sampleCount: SAMPLES, firstCollider: 1, sphereCols: 2048 });
-          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: ['reflect'], skinBatch: get('skinBatch') });
+          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, facility: hallEnabled, contactDepth: true,
+            shadow: qs.get('carShadow') === '0' ? null : env.shadow, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: ['reflect'], skinBatch: get('skinBatch') });
           cars.setSolver(blend?.out ?? world.explicitNodesBuffer(), world.explicitMiscBuffer(), world.explicitBeamsBuffer());
           // The types' texture layers, one array each for the colour and the data maps (a
           // type's car draws from its own layers: addCar's texBase and dataBase).
@@ -1421,11 +1427,15 @@
       const M = scene() === 'mountain';
       const vp = viewProj(cam.eye, cam.at, canvas.width / canvas.height, 0.1, 2500);
       lastInv = invert(vp);
+      // On one crash the shadow map resolves 6 mm per texel. Keep the wider
+      // field for groups, and invalidate a cached map on a scene switch.
+      const shadowHalf = pieceView ? 5 : mode === 'crash' && w.n === 1 ? 6 : undefined;
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
-      env.frame({ viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+      const facility = hallEnabled && mode === 'crash';
+      env.frame({ facility, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
         roadDetail: (PLAY || REVIEW) && mode === 'crash',
-        ...(pieceView ? { shadowHalf: 5 } : {}),
+        shadowHalf,
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
       const enc = device.createCommandEncoder();
       // The drawing's GPU time (when GPU timing is on: the device has timestamp queries):
@@ -1438,7 +1448,7 @@
       // since the last, another lead, a restart or a car added (skinGen), or (the shadow)
       // another light focus. A level-of-detail pick follows the eye: cars with more than
       // one level are skinned every drawn frame. The same picture, without the work.
-      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${!!pieceView}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
+      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
       const skinSame = skinKey === w.skinKey && w.singleLevel && !forceSkin;
       const shadowSame = skinSame && focusKey === w.focusKey;
       w.skinKey = skinKey; w.focusKey = focusKey;
@@ -1469,7 +1479,12 @@
         ...stamp(2),
       });
       env.draw(pass, world, { perfSkip: drawSkip });
-      if (get('body')) cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height });
+      if (get('body')) {
+        // Preserve the ground's depth. Only the near-floor contact pass
+        // draws here (the mirror is disabled via perfSkip above).
+        if (facility) cars.drawReflection(pass, { viewProj: vp, eye: cam.eye, light: env.sun, contact: 0.18 });
+        cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height, facility });
+      }
       wire?.r.drawOpaque(pass);
       env.drawGhosts(pass, world);
       pass.end();

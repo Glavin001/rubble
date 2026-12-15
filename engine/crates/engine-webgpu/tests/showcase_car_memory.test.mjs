@@ -80,6 +80,45 @@ function skinnedVisual() {
 
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 
+test('sorting the two window surfaces leaves skin and damage data unchanged', () => {
+  const visual = skinnedVisual();
+  visual.material.set([25, 25, 27]);
+  // Front pane exterior and interior, then the back pane exterior.
+  visual.positions.set([1, 2, 6, 1, 2, 5.996, 1, 2, 3]);
+  visual.normals.set([0, 0, 1, 0, 0, -1, 0, 0, -1]);
+  const build = (facility) => {
+    const { device, image } = fakeDevice();
+    const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm', facility });
+    r.addCar(visual);
+    return { r, image };
+  };
+  const { image, r } = build(true);
+  const control = build(false).image;
+  for (const label of ['showcase-binds', 'showcase-out', 'showcase-index', 'showcase-topology']) {
+    assert.deepEqual(image(label), control(label));
+  }
+  const attrs = (read) => [4, 14, 24].map(k => new Uint32Array(read('showcase-attrs').buffer)[k]);
+  assert.deepEqual(attrs(control), [25, 25, 27]);
+  assert.deepEqual(attrs(image), [25, 25 | (1 << 9), 27]);
+  const draw = (facility) => {
+    const offsets = [];
+    const pass = {
+      setPipeline() {}, setBindGroup() {}, setVertexBuffer() {}, setIndexBuffer() {},
+      drawIndexedIndirect(_, offset) { offsets.push(offset); },
+    };
+    r.draw(pass, { facility, viewProj: new Float32Array(16), eye: [0, 1, 8] });
+    return offsets;
+  };
+  const side = name => new Float32Array(image(name).buffer)[19];
+  assert.deepEqual(draw(true), [12, 32, 32]);
+  assert.equal(side('showcase-far-glass'), -1);
+  assert.equal(side('showcase-frame'), 1);
+  assert.deepEqual(draw(false), [12, 32]);
+  assert.equal(side('showcase-frame'), 0);
+  r.setPerfSkip(['glass']);
+  assert.deepEqual(draw(true), [12]);
+});
+
 test('the windshield uses its own frame beams even at a shared node', () => {
   const { device, image } = fakeDevice();
   const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
