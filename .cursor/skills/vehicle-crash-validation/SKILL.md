@@ -307,6 +307,25 @@ null `releaseMs` only means no release during the survey. Use the 2 kHz
 letting go together. The GPU lengths include both elastic and permanent
 travel. Only the CPU trace above separates plastic travel.
 
+For a midsize outer clip that swivels without releasing, check where
+its physical receiver landed before changing the material. Run
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/cover_receivers.py \
+  "$rig" "$summary" "$trial" --require-support
+```
+
+Use the matching kit summary with `model.json` and `nodes.f32`.
+Omit the trial to check the rest geometry before launching. For a
+drawing-only rebind add `--audit-rig "$original"` to verify every
+JBeam against the source export. The gate requires a direct link to the
+nearest local receiver with grip and receiver within 20 mm of their own
+source vertices. The join can lie on the plastic lip. A nearby body
+node can still be well off the actual rail. Compare `FE_FRAME_SUPPORT=1`
+if the body sample lies on a removable panel. A gap without a direct
+link measures relative motion, never a clip stroke or release threshold.
+Use matching tyre height and the same cover, latch and liner settings.
+
 For the independent 2539 mm subcompact add `--compact` to the same
 command. Verify `assembly=subcompact` and the emitted `groups` before
 comparing motion. The slot prefix alone does not identify the rig.
