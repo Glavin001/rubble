@@ -7384,6 +7384,25 @@ Use `pull_check.py` with `--front-peel --panels` on both exports. Review
 cover release, housing bolts and lamp-to-cover ties separately. A free
 housing can move far from the cover even if its direct clips still hold.
 
+Vehicle Lab's optional `sheetFracture=1&rimTear=1` handles local front
+cover tears while the rest of the panel remains connected. It requires a
+fracturing front cover. The grille and louvres are drawn inserts carried by
+the cover. A single live path around a failed edge can leave them spanning
+the crack under whole-patch skinning. The remedy uses the broken primary
+tensile edge and the live neighbouring support triangles on its two sides.
+The median toward the opposite vertex is an estimated crack path. Each
+lip follows its own adjacent edge and rotating face with its original
+material offset, tapering to the unmodified binding along intact edges.
+Triangle cuts persist until reset. If a support fails later, motion returns
+to patch binding. No extra separation force or visual gap is applied.
+
+This is a drawing experiment. It does not model grille clips, separate
+trim fragments or exposed cut walls. The opening still follows visual
+tessellation and folded lips may overlap. Use the paired grille diagnostic
+and matched Chrome controls in the vehicle crash validation skill. Inspect
+both the newly exposed seam and the surrounding unchanged bumper. A
+reactive grille alone cannot validate the timing or extent of cover peel.
+
 The optional `FE_FENDER_TAB=1` treats the bolt and the fender's mounting
 flange as parts in series. The proof load is capped by the tensile section of
 one or two Y13 strips according to the spacing between sheet pickups. The

@@ -130,7 +130,7 @@ fn patches(){
 
 struct Vertex { pos:vec3f, tear:u32, normal:vec3f, wear:u32 }
 struct Release {
-  mask:u32, owner:u32, norm:f32, unused:u32,
+  mask:u32, owner:u32, norm:f32, rim:u32,
   ids:vec4u, x:vec4f, z:vec4f, offset:vec4f, normal:vec4f
 }
 @group(0) @binding(7) var<storage, read> bind:array<u32>;
@@ -171,12 +171,7 @@ fn center(at:u32,end:u32,r:Release)->vec3f{
   }
   return p+d;
 }
-@compute @workgroup_size(64)
-fn carry(@builtin(global_invocation_id) id:vec3u){
-  let i=id.x;
-  if(i>=bind[0]){return;}
-  if(sheet.reset!=0u){history[i].mask=0u;}
-  if(sheet.split==0u){return;}
+fn carryPatch(i:u32){
   let j=4u+4u*i;let vi=bind[j];let at=bind[j+1u];let end=at+2u*bind[j+2u];
   var r=history[i];
   let activeMask=select(r.mask,0xffffffffu,r.mask==0u);
@@ -218,13 +213,55 @@ fn carry(@builtin(global_invocation_id) id:vec3u){
   history[i]=r;
 }
 
+// See rim-tear.mjs. Only the two intact adjacent triangles can supply
+// the local frames. Once a side loses support, leave motion to carryPatch.
+// Keep the actual cut until reset even when the lips close again.
+fn rimLip(i:u32, h:u32){
+  let key=bind[h];
+  if(!broken((key>>1u)-1u)){return;}
+  for(var j=4u;j<10u;j++){if(broken(bind[h+j])){return;}}
+  let axis=vec3u(bind[h+1u],bind[h+2u],bind[h+3u]);
+  let label=sheet.labels[axis.x];
+  if(sheet.labels[axis.y]!=label||sheet.labels[axis.z]!=label){return;}
+  if(sheet.split!=0u && history[i].owner!=label){return;}
+  let frame=basis(axis);
+  if(dot(frame[2],frame[2])<0.5){return;}
+  let t=bitcast<f32>(bind[h+10u]);
+  let blend=bitcast<f32>(bind[h+11u]);
+  let offset=bitcast<vec3f>(vec3u(bind[h+12u],bind[h+13u],bind[h+14u]));
+  let normal=bitcast<vec3f>(vec3u(bind[h+15u],bind[h+16u],bind[h+17u]));
+  let p=mix(point(axis.x),point(axis.y),t)+frame*offset;
+  let vi=bind[4u+4u*i];
+  live[vi].pos=mix(live[vi].pos,p+sheet.org,blend);
+  live[vi].normal=unit(mix(live[vi].normal,frame*normal,blend));
+  history[i].rim=key;
+}
+
+@compute @workgroup_size(64)
+fn carry(@builtin(global_invocation_id) id:vec3u){
+  let i=id.x;
+  if(i>=bind[0]){return;}
+  if(sheet.reset!=0u){history[i].mask=0u;history[i].rim=0u;}
+  if(sheet.split!=0u){carryPatch(i);}
+  if(bind[7]!=0u && sheet.previous!=0u){
+    let h=bind[bind[7]+i];
+    if(h!=0u){rimLip(i,h);}
+  }
+}
+
 @compute @workgroup_size(64)
 fn cut(@builtin(global_invocation_id) id:vec3u){
   let i=id.x;
-  if(i>=bind[2]||(sheet.split==0u && sheet.reset==0u)){return;}
+  let rim=bind[7]!=0u && sheet.previous!=0u;
+  if(i>=bind[2]||(!rim && sheet.split==0u && sheet.reset==0u)){return;}
   let j=bind[3]+i*4u;
   let dst=bind[j];let ia=bind[j+1u];let ib=bind[j+2u];let ic=bind[j+3u];
-  let hide=sheet.split!=0u && (history[ia].owner!=history[ib].owner||history[ia].owner!=history[ic].owner);
+  var hide=sheet.split!=0u && (history[ia].owner!=history[ib].owner||history[ia].owner!=history[ic].owner);
+  if(rim){
+    let x=history[ia].rim;let y=history[ib].rim;let z=history[ic].rim;
+    // Two sides of the *same* failed edge differ by exactly the low bit.
+    hide=hide||((x^y)==1u)||((y^z)==1u)||((z^x)==1u);
+  }
   let a=bind[4u+ia*4u];let b=select(bind[4u+ib*4u],a,hide);let c=select(bind[4u+ic*4u],a,hide);
   if(i<bind[1]){triangles[dst]=a;triangles[dst+1u]=b;triangles[dst+2u]=c;}
   else{floorList[dst]=a;floorList[dst+1u]=b;floorList[dst+2u]=c;}

@@ -241,3 +241,19 @@ left views too. In the CPU pair replay, `KIT_HUB_AXLES=1` reports the
 actual drive axis error. Run the same test binary with
 `aligned_wheels_under_power --ignored --nocapture` to compare zero-steer
 drift and twist in both configurations even if both can withdraw.
+
+For the stock paired recording with a confirmed central grille break, feed
+the diagnostic back to the JS test. From the engine directory after
+selecting the repo's Node version, use
+
+```bash
+KIT_CORNER_RIG="$rig" KIT_RIM_WITNESS="$work/grille.json" \
+  node --test crates/engine-webgpu/tests/{rim_tear,rim_recording,fragment_skin}.test.mjs
+```
+
+The integration check requires the same rig digest and a surviving path
+in both cars' original paint and chrome. It verifies the local seam keys
+cross those paths. Compare `rimTear=0` and `rimTear=1` on `sheetFracture=1`
+with identical recorded nodes, especially around peak extension and after
+the lips close. Check the floor reflection too. A successful assignment is
+insufficient if one adjacent support face has failed before the draw.

@@ -2,6 +2,7 @@
 // connectivity matters: the collision broad phase aliases small pieces.
 // The renderer samples failures at draw time and never changes solver state.
 import { locateSheet, sheetPrimitives } from './panel-detail.mjs';
+import { rimTable } from './rim-tear.mjs';
 import { FRAGMENT_WGSL } from './fragment-skin-wgsl.mjs';
 
 // Only generated, single-part JSON. Keep just the panel while the model
@@ -25,9 +26,11 @@ export function loadSheet(mod, name, optional = false) {
 
 // Keep the primary hood for measurement scripts. New exports add a separate
 // graph and release history for each independently fracturing assembly.
-export function loadKitSheets(mod) {
+export function loadKitSheets(mod, rimTear = false) {
   const hood = loadSheet(mod, 'kit_midsize_hood');
   const cover = loadSheet(mod, 'kit_midsize_bumper_F', true);
+  if (rimTear && !cover) throw Error('rimTear requires a fracturing cover');
+  if (rimTear) cover.rimTear = true;
   if (cover) hood.additional = { bumper_F: cover };
   return hood;
 }
@@ -35,7 +38,7 @@ export function loadKitSheets(mod) {
 export function fractureTables(v, ordered, floor) {
   const seen = new Set();
   const sheets = [v.sheetFracture, ...Object.values(v.sheetFracture.additional ?? {})];
-  return sheets.map(({part, meshes}) => {
+  return sheets.map(({part, meshes, rimTear}) => {
     const graph = sheetGraph(v, part);
     for (const id of graph.ids) {
       if (seen.has(id)) throw Error('Multiple sheets claim the same support');
@@ -43,7 +46,8 @@ export function fractureTables(v, ordered, floor) {
     }
     // sheetBinds rejects foreign support nodes, so these disjoint graphs
     // cannot write the same vertex or a triangle in either draw list.
-    return { graph, table: sheetBinds(v, meshes, graph.ids, ordered, floor) };
+    const table = sheetBinds(v, meshes, graph.ids, ordered, floor);
+    return { graph, table: rimTear ? rimTable(table, part, graph, v) : table };
   });
 }
 
@@ -213,7 +217,7 @@ export function fragmentPass(device, upload, rng) {
   const steps = [pipeline('patches'), pipeline('carry'), pipeline('cut')];
   const slots = [
     [0, 1, 2, 3, 4, 5, 6],
-    [0, 1, 7, 8, 9],
+    [0, 1, 3, 5, 7, 8, 9],
     [0, 7, 8, 10, 11],
   ];
   return (graph, table, index, floorIndex) => {

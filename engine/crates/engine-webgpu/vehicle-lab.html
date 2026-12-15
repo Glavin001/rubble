@@ -497,7 +497,7 @@
       if (c.id === 'edge' ? edgeChosen : v !== defaults[c.id] || c.id === 'car' || c.id === 'surface') q.set(c.id, typeof v === 'boolean' ? (v ? '1' : '0') : v ?? ''); }
       if (RECORD) q.set('record', '1');
       // Preserve the renderer comparison settings on rebuild and reload.
-      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture']) {
+      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture', 'rimTear']) {
         if (qs.has(key)) q.set(key, qs.get(key));
       }
       if (PLAY) q.set('play', '1');
@@ -683,7 +683,7 @@
           const sheet = kind === 'kit_midsize' && (detail === 'normals' || detail === 'folds')
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
           const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
-            ? loadKitSheets(mod) : null;
+            ? loadKitSheets(mod, qs.get('rimTear') === '1') : null;
           const bind = (r) => {
             if (fracture) r.visual.sheetFracture = fracture;
             if (sheet) r.visual.panelDetail = { sheet, wrinkles: detail === 'folds' };
