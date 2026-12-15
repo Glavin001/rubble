@@ -13,6 +13,12 @@ py=${PY:-python3}
 "$py" -I -c 'import numpy'
 cases=(oblique:50 side:35 side:50 offset:50 offset:65 head:25 head:50)
 if [[ $# == 4 ]]; then cases=("$3:$4"); fi
+kit=$engine/tools/vehicle-kit
+contact=""
+if [[ ${CC_TRACE:-0} == 1 ]]; then
+  ids=$("$py" -I "$kit/contact_steps.py" "$rig")
+  contact="&ccTrace=1&ccNodes=$ids"
+fi
 status=0
 for row in "${cases[@]}"; do
   scene=${row%:*}
@@ -23,11 +29,10 @@ for row in "${cases[@]}"; do
   if [[ ${REVIEW_ONLY:-0} != 1 ]]; then
     LIMIT=${LIMIT:-300} bash "$engine/tools/vehicle-lab/run.sh" --kitRig "$rig" --out "$target" \
       --secs 5.5 --stills '0.2,0.45,0.7,2.2,3.6,5.5' \
-      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint" || exit 2
+      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact" || exit 2
   fi
   trace=$target/$scene.nodes.json
   echo "Checking $scene $speed km/h"
-  kit=$engine/tools/vehicle-kit
   rc=0
   "$py" -I "$kit/pair_drive.py" "$rig" "$trace" --json >"$target/drive.json" || rc=$?
   if [[ $rc != 0 ]]; then
@@ -35,6 +40,9 @@ for row in "${cases[@]}"; do
     status=1
   fi
   "$py" -I "$kit/impact/detail/bumper_stack.py" "$rig" "$trace" >"$target/stack.json" || exit 2
+  if [[ ${CC_TRACE:-0} == 1 ]] || grep -q 'ccTrace=1' "$target/$scene.stats.json"; then
+    "$py" -I "$kit/contact_steps.py" "$rig" --trace "$target/$scene.contact.json" >"$target/contact.json" || exit 2
+  fi
   if [[ $scene == side ]]; then
     "$py" -I "$kit/impact/detail/pair_paint.py" "$rig" "$trace" --frames 0,20,21,22,23,24,25,30,60,132,140,146,330 \
       --json "$target/doors.json" >"$target/doors.log" || exit 2

@@ -400,7 +400,7 @@ for (const run of runs.length ? runs : ['shoot-box']) {
       const ledger = { scope: 'continuous response only (both cars, self and inter-car)', hz: 2000,
         deltaJ: sum('deltaJ'), workJ: sum('workJ'), kineticJ: sum('kineticJ'), gravityJ: sum('gravityJ'), storedJ: sum('storedJ') };
       writeFileSync(join(OUT, name + '.contact.json'), JSON.stringify({ ...meta, selected, ledger, steps: contact }));
-      console.log(name, contact.length, 'continuous steps, net mechanical energy removed (J)', -ledger.deltaJ, 'work (J)', ledger.workJ);
+      console.log(name, contact.length, 'continuous steps, net impulse work removed (J)', -ledger.workJ, 'raw mechanical delta (J)', ledger.deltaJ);
     }
     if (nodeTrace) writeFileSync(join(OUT, `${name}.nodes.json`), JSON.stringify({ ...meta, data: nodeTrace }));
     const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);

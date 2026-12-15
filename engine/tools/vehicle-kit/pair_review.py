@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+from urllib.parse import parse_qs
 
 LABEL = dict(side="90° side", oblique="63° side", offset="15° offset", head="Head-on")
 
@@ -26,7 +27,18 @@ def load(root, case):
         if doors["rigDigest"] != result["rigDigest"]:
             raise ValueError("Mismatched door evidence")
         door_hits = [f["t"] for f in doors["frames"] if f["intersections"]]
-    return dict(label=label, folder=folder.name, result=result, stack=stack, door_hits=door_hits)
+    ledger = None
+    recorded = parse_qs(json.loads((folder / f"{name}.stats.json").read_text())["query"])
+    if recorded.get("ccTrace") == ["1"]:
+        contact = json.loads((folder / "contact.json").read_text())
+        query = parse_qs(contact["query"])
+        if (any(query.get(k) != v for k, v in recorded.items())
+                or contact["rigDigest"] != result["rigDigest"]
+                or contact["steps"] != result["continuousSchedule"]["scheduledSteps"]):
+            raise ValueError("Mismatched substep evidence")
+        ledger = {k: contact[k] for k in ("steps", "raw_mechanical_delta_j", "net_impulse_work_removed_j",
+                                          "peak_positive_work_j", "remaining")}
+    return dict(label=label, folder=folder.name, result=result, stack=stack, door_hits=door_hits, ledger=ledger)
 
 
 PAGE = """<!doctype html>
@@ -66,7 +78,8 @@ td,th{padding:7px;border-bottom:1px solid #283746}th:first-child,td:first-child{
 <p>Both cars brake from 0.55 s, drive from 2.20 to 4.10 s, then brake until the lab pauses.
 The test checks each car’s acceleration and travel plus clearance. The face check samples 60 poses per second.
 It cannot rule out crossings between samples, unskinned nodes or visual overlap.
-Contact energy removal is unavailable in this recording.</p>
+</p>
+<div id=ledger class=card></div>
 <script>
 const runs=__RUNS__, el=id=>document.getElementById(id), video=document.querySelector('video');
 const fmt=x=>x.toFixed(2), press=(b,v)=>b.setAttribute('aria-pressed',v);
@@ -104,6 +117,8 @@ function show(run){
  el('detail').textContent='Tracked central patches relative to the cabin. Overlap means steel intersected the packed cover or grille. At most '+s.max_bar_nodes_on_live_faces+' of '+s.bar_nodes+' steel nodes belonged to live collision faces. '+s.candidate_side_changes.length+' possible point crossings in the sampled poses.';
  el('doors').hidden=run.door_hits===null;el('doors').href=folder+'/doors.json';
  if(run.door_hits?.length)el('summary').textContent+=' Packed nose and door meshes intersect in '+run.door_hits.length+' of 13 selected poses, including '+fmt(run.door_hits[0])+' s.';
+ const c=run.ledger;
+ el('ledger').innerHTML=c?'<b>Continuous contact · '+c.steps+' substeps</b><br>Net impulse work removed '+fmt(c.net_impulse_work_removed_j)+' J · peak positive work '+fmt(c.peak_positive_work_j)+' J · raw mechanical change '+fmt(c.raw_mechanical_delta_j)+' J. The raw sum includes stored spring energy on held nodes. Covers both cars and self-contact. Excludes road, beam damping and discrete force passes.<br>'+c.remaining+' post-response crossings among selected point probes. <a href="'+folder+'/contact.json">Substep report</a>':'Contact energy removal unavailable for this recording.';
  inspect('front')
 }
 for(const k of ['front','left','right']){const b=document.createElement('button');b.textContent=k;b.onclick=()=>inspect(k);el('angles').append(b)}

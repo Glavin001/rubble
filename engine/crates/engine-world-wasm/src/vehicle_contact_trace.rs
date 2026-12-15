@@ -162,24 +162,72 @@ fn observe(
 mod tests {
     use super::*;
 
-    #[test]
-    fn substep_trace_resolves_energy_and_uses_both_origins() {
+    fn pair() -> (ExplicitBeams, [f32; 168]) {
         let panel = r#"{"panel":{"slotType":"main",
         "nodes":[["id","posX","posY","posZ"],["a",0,0,0,{"nodeWeight":2}],["b",1,0,0,{"nodeWeight":2}]],
         "beams":[["id1:","id2:"],["a","b",{"beamSpring":100}]]}}"#;
         let desc = engine_softbody::jbeam::load_jbeam(&[("panel.jbeam", panel)], None).unwrap();
-        let mut sim = ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
+        let sim = ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
         let mut data = [0f32; 168];
         for car in data[..144].chunks_exact_mut(24) {
             car[3] = 2.;
             car[12] = 1.;
             car[15] = 2.;
         }
+        data[144] = 1.;
+        data[152] = 1.;
+        (sim, data)
+    }
+
+    #[test]
+    fn substep_trace_held_spring_does_no_impulse_work() {
+        // A stretched 8 kN/m spring pulls its 2 kg endpoint at rest with
+        // 4 kN, predicting +1 m/s over 0.5 ms. Contact keeps the endpoint
+        // still. That retains 1.999 J of spring energy vs the free step.
+        let (mut sim, mut data) = pair();
+        sim.beams[0].k = 8000.;
+        data[144] = 0.5;
+        data[48] = 0.0005;
+        data[48 + 4] = 1.;
+        let rows = decode(&mut sim, &[], &data, 1, 1).unwrap();
+        let a = &rows[0]["cars"][0];
+        assert_eq!(a["workJ"], 0.);
+        assert_eq!(a["kineticJ"], -1.);
+        assert!((a["storedJ"].as_f64().unwrap() - 1.999).abs() < 1e-4);
+    }
+
+    #[test]
+    fn substep_trace_opposing_inelastic_contact() {
+        // Two 2 kg points closing at 8 m/s. Reduced mass is 1 kg.
+        let (mut sim, mut data) = pair();
+        for (i, velocity) in [4., -4.].into_iter().enumerate() {
+            data[i * 24 + 4] = velocity;
+            data[i * 24 + 48 + 4] = velocity;
+            data[i * 24 + 48] = 0.0005 * velocity;
+            data[144 + i * 8 + 6] = 1.;
+        }
+        let rows = decode(&mut sim, &[], &data, 1, 1).unwrap();
+        let cars = rows[0]["cars"].as_array().unwrap();
+        assert_eq!(
+            cars.iter()
+                .map(|c| c["workJ"].as_f64().unwrap())
+                .sum::<f64>(),
+            -32.
+        );
+        assert_eq!(
+            cars.iter()
+                .map(|c| c["impulseNs"][0].as_f64().unwrap())
+                .sum::<f64>(),
+            0.
+        );
+    }
+
+    #[test]
+    fn substep_trace_resolves_energy_and_uses_both_origins() {
+        let (mut sim, mut data) = pair();
         data[4] = 4.;
         data[48 + 4] = 2.;
         data[96 + 12] = 1.5;
-        data[144] = 1.;
-        data[152] = 1.;
         data[164] = 10.;
         let k = sim.beams[0].k as f64;
         let rows = decode(&mut sim, &[0, 1], &data, 1, 33).unwrap();

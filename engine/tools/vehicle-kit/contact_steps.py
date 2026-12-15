@@ -1,0 +1,175 @@
+"""Select paired witnesses and inspect the recorder's 2 kHz continuous contact trace.
+
+ccNodes are local slot indices for both cars. Select by name against this
+exact export. Every step records the before/after response of the full pair
+for energy and selected points for geometric diagnostics. Work and energy
+refer to continuous response only, not grip, the ground, static obstacles,
+beam damping or the ordinary force solve.
+"""
+import argparse
+import json
+from pathlib import Path
+import runpy
+from urllib.parse import parse_qs
+
+import numpy as np
+
+drive = runpy.run_path(str(Path(__file__).with_name("pair_drive.py")))
+
+
+def pick(names):
+    """Previous head-on witnesses plus the cover and steel bar in all modes."""
+    return [i for i, name in enumerate(names) if name.startswith(("bpbeam_f", "bpfs"))
+            or name in {"bs13l", "bs13r", "b22r", "b35r", "bs3r", "bs18r", "headlamp_l_7"}]
+
+
+def piercing(a, b):
+    """Strict interior sign-changing crossings on the linear substep path.
+
+    For each [step, point + triangle, xyz], bracket a moving-plane root
+    on one substep, bisect it and require interior barycentric coordinates.
+    A positive hit is a geometric witness. Excludes coplanar paths and
+    same-side double roots, so zero is inconclusive.
+    """
+    def plane(q):
+        p, x, y, z = q.transpose(1, 0, 2)
+        normal = np.cross(y-x, z-x)
+        return ((p-x)*normal).sum(1), np.linalg.norm(normal, axis=1)
+
+    u, n = plane(a)
+    v, m = plane(b)
+    ids = np.flatnonzero((u*v < 0) & (np.abs(u) > n*1e-6) & (np.abs(v) > m*1e-6))
+    if not len(ids):
+        return
+    origin, delta = a[ids], b[ids] - a[ids]
+    lo, hi = np.zeros(len(ids)), np.ones(len(ids))
+    for _ in range(30):
+        mid = (lo+hi)*.5
+        d, _ = plane(origin + mid[:, None, None]*delta)
+        left = d*u[ids] > 0
+        lo[left], hi[~left] = mid[left], mid[~left]
+    p, x, y, z = (origin + mid[:, None, None]*delta).transpose(1, 0, 2)
+    normal = np.cross(y-x, z-x)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        normal /= (normal*normal).sum(1, keepdims=True)
+    r = (np.cross(p-x, z-x)*normal).sum(1)
+    s = (np.cross(y-x, p-x)*normal).sum(1)
+    for k in np.flatnonzero(np.minimum(np.minimum(r, s), 1-r-s) > 1e-5):
+        i = int(ids[k])
+        yield i, dict(fraction=float(mid[k]), signed_mm=[1000*u[i]/n[i], 1000*v[i]/m[i]],
+                      weights=[1-r[k]-s[k], r[k], s[k]])
+
+
+def changes(steps, selected, names):
+    slots = {n: j for j, n in enumerate(selected)}
+    points = {state: np.array([[car[state] for car in s["cars"]] for s in steps]).reshape(
+        len(steps), 2, len(selected), 3) for state in ("start", "before", "after")}
+    if not all(np.isfinite(v).all() for v in points.values()):
+        raise ValueError("invalid positions")
+    events = []
+    for target in range(2):
+        coverage = {}
+        for i, step in enumerate(steps):
+            faces = step["cars"][target]["faces"]
+            if len(faces) % 3:
+                raise ValueError("invalid face data")
+            for j in range(0, len(faces), 3):
+                tri = tuple(sorted(faces[j:j+3]))
+                if tri not in coverage:
+                    coverage[tri] = np.zeros(len(steps), dtype=bool)
+                coverage[tri][i] = True
+        for tri, alive in coverage.items():
+            face = [names[n] for n in tri]
+            if not (all(n.startswith("bpfs") for n in face) or set(face) == {"b35r", "bs3r", "bs18r"}):
+                continue
+            ids = [slots[n] for n in tri]
+            for node in selected:
+                name = names[node]
+                own = name.startswith("bpbeam_f")
+                if not own and name not in ("bs13l", "bs13r", "b22r", "headlamp_l_7"):
+                    continue
+                source = target if own else 1-target
+
+                def pose(mode):
+                    xyz = points[mode]
+                    return np.concatenate((xyz[:, source, slots[node], None], xyz[:, target][:, ids]), axis=1)
+                start = pose("start")
+                for mode in ("before", "after"):
+                    for i, hit in piercing(start, pose(mode)):
+                        if alive[i]:
+                            events.append(dict(step=i+1, point_car=source, face_car=target, point=name,
+                                               face=face, stage=mode, **hit))
+    return sorted(events, key=lambda h: h["step"])
+
+
+def inspect(rig, path):
+    capture = json.loads(path.read_text())
+    names = list(drive["pair"]["load_rig"](rig)[0])
+    digest = drive["prepare"]["rig_digest"](rig, json.loads((rig/"files.json").read_text()))
+    stats = json.loads(path.with_name(path.name.removesuffix(".contact.json")+".stats.json").read_text())
+    schedule = stats["stats"]["continuousSchedule"]
+    steps, selected = capture["steps"], capture["selected"]
+    query = parse_qs(capture["query"])
+    recorded = parse_qs(stats["query"])
+    if (not recorded or any(query.get(k) != v for k, v in recorded.items())
+            or query.get("ccTrace") != ["1"]
+            or selected != [int(n) for n in query.get("ccNodes", [""])[0].split(",") if n]
+            or capture["rigDigest"] != digest or not steps or capture["ledger"]["hz"] != 2000
+            or not schedule["requested"] or schedule["requestedSteps"] != len(steps)
+            or schedule["scheduledSteps"] != len(steps)
+            or any(row["step"] != i+1 or len(row["cars"]) != 2 for i, row in enumerate(steps))
+            or len(selected) != len(set(selected)) or any(n < 0 or n >= len(names) for n in selected)):
+        raise ValueError("missing, stale or incomplete substep trace")
+    terms = ("deltaJ", "workJ", "kineticJ", "gravityJ", "storedJ")
+    series = np.array([[[c[k] for k in terms] for c in row["cars"]] for row in steps])
+    totals = series.sum(axis=1)
+    if (not np.isfinite(series).all() or not np.allclose(series[:, :, 0], series[:, :, 2:].sum(2))
+            or not np.allclose(totals.sum(0), [capture["ledger"][k] for k in terms], atol=1e-6)):
+        raise ValueError("inconsistent energy ledger")
+    impulse = np.array([[c["impulseNs"] for c in row["cars"]] for row in steps])
+    if not np.isfinite(impulse).all():
+        raise ValueError("invalid impulse")
+    change, work = totals[:, 0], totals[:, 1]
+    start = float(query.get("startKmh", [50])[0]) or 50.
+    launch = .5 * stats["stats"]["car"]["mass"] * (start/3.6)**2 * (2 if query["pairTest"] == ["head"] else 1)
+    # pairDrive uses the World clock, switching throttle at the 2.20 and
+    # 4.10 s frame boundaries, i.e., before kicks 4401 and 8201.
+    phases = {}
+    for label, span in (("through_braking", slice(0, 4400)), ("power", slice(4400, 8200)),
+                        ("final_braking", slice(8200, None))):
+        phases[label] = dict(zip(terms, totals[span].sum(0).tolist()))
+
+    hits = changes(steps, selected, names) if selected else []
+    return dict(rigDigest=digest, query=capture["query"], steps=len(steps),
+                selected=[names[n] for n in selected], ledger=capture["ledger"],
+                phases=phases, nominal_launch_j=launch,
+                net_impulse_work_removed_j=-work.sum(),
+                removed_percent_of_launch=-100*work.sum()/launch,
+                peak_positive_work_j=max(0., work.max()),
+                sum_positive_work_j=work[work > 0].sum(),
+                peak_cumulative_work_j=max(0., work.cumsum().max()),
+                peak_kinetic_gain_j=max(0., totals[:, 2].max()),
+                raw_mechanical_delta_j=change.sum(),
+                peak_raw_increase_j=max(0., change.max()),
+                peak_raw_decrease_j=max(0., -change.min()),
+                impulse_by_car_ns=impulse.sum(0).tolist(),
+                net_impulse_ns=impulse.sum((0, 1)).tolist(),
+                peak_net_impulse_ns=np.linalg.norm(impulse.sum(1), axis=1).max(),
+                tentative=sum(h["stage"] == "before" for h in hits),
+                remaining=sum(h["stage"] == "after" for h in hits), witnesses=hits)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("rig", type=Path)
+    parser.add_argument("--nodes", help="comma-separated override by name")
+    parser.add_argument("--trace", type=Path, help="inspect NAME.contact.json instead of listing indices")
+    args = parser.parse_args()
+    if args.trace:
+        print(json.dumps(inspect(args.rig, args.trace), allow_nan=False))
+        raise SystemExit
+    names = list(drive["pair"]["load_rig"](args.rig)[0])
+    ids = [names.index(n) for n in args.nodes.split(",")] if args.nodes else pick(names)
+    if not ids or len(ids) != len(set(ids)):
+        parser.error("no matching nodes or duplicate witnesses")
+    print(",".join(map(str, ids)))

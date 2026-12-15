@@ -133,7 +133,7 @@ PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair oblique 50
 # Omit the last two arguments for all seven cases. Recheck without Chrome:
 REVIEW_ONLY=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair oblique 50
 # After the full suite, inspect stalled withdrawal and packed drawing intersections.
-"$PY" -I tools/vehicle-kit/pair_interlock.py "$rig" out/pair/head25/head.nodes.json --json
+"$PY" -I tools/vehicle-kit/pair_interlock.py "$rig" out/pair/offset50/offset.nodes.json --json
 "$PY" -I tools/vehicle-kit/impact/detail/pair_paint.py "$rig" out/pair/side50/side.nodes.json \
   --frames 0,20,21,22,23,24,25,30,60,132,140,146,330 --json out/pair/doors.json
 ```
@@ -154,4 +154,25 @@ A collision-enabled node need not enter that pass. A plane side change is
 a candidate until checked at solver cadence. A short reverse ray is an
 obstruction to one translation, not proof that contact caused a stall.
 Check wheel loads, drivetrain, loose fragments and contact work independently.
-The browser trace does not measure contact energy removal.
+
+For the continuous solver's actual 2 kHz steps, rebuild the world WASM and
+opt in while recording. The diagnostic copies invalidate timings. Use a fresh
+output folder and allow for a large raw file per case.
+
+```bash
+CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair-cc offset 50
+# Recheck the same recording without Chrome:
+REVIEW_ONLY=1 CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair-cc offset 50
+```
+
+Read `offset50/contact.json` for the ledger, `offset50/offset.contact.json`
+for every step. Net impulse work removed is minus signed work on both cars,
+including self-contact. Inspect positive steps and residual impulse too.
+This excludes ordinary force passes, road and beam damping. A raw energy
+difference includes spring energy counted repeatedly on held nodes
+(`engine/docs/continuous-contact-design.md`). It does not measure dissipation.
+Compare strict sign-changing point crossings before and after response. These
+probe selected live moving faces only, missing edge hits, coplanar paths and
+same-side double crossings. A clean subset cannot establish clearance. Extend
+`pick` and `changes` in `tools/vehicle-kit/contact_steps.py` before recording
+new witnesses. Select points by name against the exact export.

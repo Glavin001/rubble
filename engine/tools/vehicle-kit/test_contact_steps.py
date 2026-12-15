@@ -1,0 +1,35 @@
+from pathlib import Path
+import runpy
+import unittest
+
+import numpy as np
+
+
+probe = runpy.run_path(str(Path(__file__).with_name("contact_steps.py")))
+
+
+class ContactSteps(unittest.TestCase):
+    def test_moving_plane_crossing_and_miss(self):
+        # The triangle rises 2 units. Point at z=0 stays still.
+        first = np.array([[[.2, .1, 0], [0, 0, -1], [1, 0, -1], [0, 1, -1]]]*3)
+        first[1, 0, 0] = 2
+        first[2, 0, 0] = 0
+        last = first.copy()
+        last[:, 1:, 2] = 1
+        hits = list(probe["piercing"](first, last))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0][0], 0)
+        self.assertAlmostEqual(hits[0][1]["fraction"], .5)
+        np.testing.assert_allclose(hits[0][1]["weights"], [.7, .2, .1])
+
+    def test_record_partial_selection_and_retired_faces(self):
+        names = ["missing", "b22r", "bpfs2l", "bpfs3l", "bpfs4l"]
+        triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        a = [.3, .3, 1, *triangle]
+        b = [.3, .3, -1, *triangle]
+        target = dict(start=a, before=a, after=a, faces=[2, 3, 4])
+        moving = dict(start=a, before=b, after=a, faces=[])
+        hits = probe["changes"]([dict(cars=[target, moving])], [1, 2, 3, 4], names)
+        self.assertEqual([(h["point_car"], h["face_car"], h["stage"]) for h in hits], [(1, 0, "before")])
+        target["faces"] = []
+        self.assertFalse(probe["changes"]([dict(cars=[target, moving])], [1, 2, 3, 4], names))
