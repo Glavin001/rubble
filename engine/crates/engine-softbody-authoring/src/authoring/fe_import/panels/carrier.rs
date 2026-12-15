@@ -21,6 +21,10 @@ pub(crate) fn refit(
     names: &[String],
     d: &mut Draft,
 ) -> Result<Vec<String>, String> {
+    // Diagnostic ablation. Keep the cowl samples unchanged while isolating
+    // the effects of reseating body samples at source cover attachment sites.
+    // A partial refit must never claim to validate the complete frame.
+    let cover_only = std::env::var("FE_FRAME_COVER_ONLY").as_deref() == Ok("1");
     let mut notes = Vec::new();
     for (g, group) in cls
         .groups
@@ -53,7 +57,23 @@ pub(crate) fn refit(
                 .filter(|i| !group.joined.contains(i))
                 .collect(),
         );
-        notes.extend(place(d, &d.of(g), &carried, &steel)?);
+        let ids = d.of(g);
+        if cover_only {
+            let sites: Vec<_> = super::super::hardware::frame_sites(s, cls, names)
+                .into_iter()
+                .filter(|site| {
+                    site.from_fe && site.to == g && cls.groups[site.g].name == "bumper_F"
+                })
+                .map(|site| DVec3::from_array(site.to_at))
+                .collect();
+            if sites.is_empty() {
+                return Err("Cover-only refit needs source front cover receivers".into());
+            }
+            notes.push("Diagnostic cover-only frame refit. Other panel supports unchecked.".into());
+            notes.extend(place_near(d, &ids, &carried, &steel, Some(&sites))?);
+        } else {
+            notes.extend(place(d, &ids, &carried, &steel)?);
+        }
     }
     Ok(notes)
 }
@@ -64,10 +84,31 @@ fn place(
     carried: &Grid,
     steel: &Grid,
 ) -> Result<Vec<String>, String> {
+    place_near(d, ids, carried, steel, None)
+}
+
+fn place_near(
+    d: &mut Draft,
+    ids: &[usize],
+    carried: &Grid,
+    steel: &Grid,
+    receivers: Option<&[DVec3]>,
+) -> Result<Vec<String>, String> {
+    let selected = |p: DVec3| {
+        receivers.is_none_or(|sites| {
+            sites
+                .iter()
+                .any(|q| p.distance(*q) <= f64::from(HARDWARE_REACH))
+        })
+    };
     let mut notes = Vec::new();
     for &i in ids {
         let p = d.p(i);
-        if p.x <= 0. || carried.nearest(p, NEAR).is_none() || steel.nearest(p, NEAR).is_some() {
+        if !selected(p)
+            || p.x <= 0.
+            || carried.nearest(p, NEAR).is_none()
+            || steel.nearest(p, NEAR).is_some()
+        {
             continue;
         }
         let j = d
@@ -105,7 +146,10 @@ fn place(
         d.move_node(j, mirror(at));
     }
     for &i in ids {
-        if carried.nearest(d.p(i), NEAR).is_some() && steel.nearest(d.p(i), NEAR).is_none() {
+        if selected(d.p(i))
+            && carried.nearest(d.p(i), NEAR).is_some()
+            && steel.nearest(d.p(i), NEAR).is_none()
+        {
             return Err(format!(
                 "{} is supported only by a removable panel",
                 d.nodes[i].name
@@ -197,6 +241,27 @@ mod tests {
         assert!(d.p(0).distance(DVec3::X * 0.90) < 1e-6);
         assert_eq!(d.mirror(0), Some(1));
         assert!(d.nodes.iter().all(|n| n.contact));
+    }
+
+    #[test]
+    fn receiver_control_keeps_unselected_members_in_spacing_check() {
+        let (mut d, skin) = pair();
+        let remote = [DVec3::Y];
+        assert!(
+            place_near(&mut d, &[0, 1], &skin, &grid(0.9), Some(&remote))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(d.p(0), DVec3::X);
+        d.node(0, "adjacent".into(), DVec3::X * 0.8, true);
+        let local = [DVec3::X, -DVec3::X];
+        assert!(place_near(&mut d, &[0, 1, 2], &skin, &grid(0.89), Some(&local)).is_err());
+        assert_eq!(
+            place_near(&mut d, &[0, 1, 2], &skin, &grid(0.93), Some(&local))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
