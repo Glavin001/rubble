@@ -338,3 +338,23 @@ identical recorded node data and work series through +300 ms (ordinary
 differ because the recording includes the asset digest. The adjustment
 cannot resolve the struck hood. S01 run 5 still failed on the outer hood
 with 1.606 at 192 ms and 1.498 kJ removed by continuous contact.
+
+### Separate the exposed edge from the motion of the hood
+
+C010 shows A obscuring B's shoulder by +42 ms. In C009 compare the
+smaller quartered marker nearest the windshield to the roof disk along
+the projected roof stripe. The two markers on the hood also give a
+second reading, independent of its outline.
+
+| B at +94 ms | Film | Road | Rim | Brace |
+|---|---:|---:|---:|---:|
+| Projected roof-to-rear-disk gap closed | 22.9% | −2.0% | −2.3% | −0.9% |
+
+The film and Brace ranges overlap at +20 and +42. At +94 the film
+range is 19.9–25.9% and Brace −4.5–2.9%. Spacing between the two hood
+disks at +94 still measures 89.0% versus 94.4%. This points to a
+difference in where the marked area travels. It does not establish
+a hinge break or an amount of permanent crush. Lens distortion, height
+and sticker location remain outside the pixel and yaw sensitivity check.
+Run offset_disk_view.py on the paired folder to see the registered
+images, toggle the shoulder slice and download the measurements.

@@ -643,3 +643,14 @@ For a binding-only change compare all exported files except .rskin,
 then compare query and data inside offset.nodes.json plus both cars'
 budget series. The rig digest changes with the skin and is embedded in
 the node recording. Retain both original files for provenance checks.
+
+For NHTSA 7371 target B, first distinguish exposed hood from motion
+of the same patch. From engine/ run `"$PY" -I tools/vehicle-kit/impact/detail/offset_disk_view.py "$paired" "$review"`
+with a paired movie folder containing film.json, hood.json, motion.json
+and both C009 and C010. Open the review's index.html. Check the rear
+hood disk against its dotted starting ring at impact, +20, +42 and
++94 ms. C010 shows occlusion of the shoulder. C009 still resolves the
+disks. Read rearRangePct for the yaw and pixel sensitivity before
+classifying any motion mismatch. This registers an image axis, with
+no depth recovery. The roof marker is not a mass centre. Keep the
+underlying movie and track digests with the exported metrics.
