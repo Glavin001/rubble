@@ -210,11 +210,11 @@ pub struct Drive {
     /// collision triangles and this vehicle's index before each step.
     pub partners: Option<std::sync::Arc<PartnerScene>>,
     pub owner: u32,
-    /// The reactions of this step's wheels on other vehicles' triangles, for the world to
-    /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
+    /// Reactions on other vehicles’ triangles, applied in the next node pass.
     pub reactions: Vec<WheelReaction>,
     pub tyre_wall: Option<wall::TyreWall>,
     pub rim_wall: Option<wall::TyreWall>,
+    pub pressure_wall: Option<wall::PressureWall>,
     pub rim_ground: Option<wall::TyreWall>,
 }
 
@@ -892,12 +892,10 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
     let Some(mut d) = s.drive.take() else {
         return;
     };
+    wall::pressure_load(s, &mut d);
     let h = STEP;
     let nw = d.config.wheels.len();
-    // The wheels work in the vehicle's frame (positions relative to its origin, so their
-    // precision does not depend on where the vehicle is); the origin is added only at
-    // the World's boundary: the ground's height, the static boxes' and shapes' rays and
-    // the wheel centres reported.
+    // Keep wheel positions vehicle-local. Add the origin only for world rays and reports.
     let ow = s.origin;
     let o = Vec3::ZERO;
     let c = &d.config;
@@ -1218,6 +1216,7 @@ impl Drive {
             reactions: Vec::new(),
             tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
             rim_wall: wall::TyreWall::enabled("RUBBLE_RIM_WALL"),
+            pressure_wall: None,
             rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }
@@ -1558,6 +1557,7 @@ impl ExplicitBeams {
             }
         }
         let mut drive = Drive::new(config);
+        drive.pressure_wall = wall::PressureWall::configured(desc, &drive)?;
         let [c, b, _] = drive.config.refs;
         let fw = nrm(self.nodes[c as usize].pos + o - (self.nodes[b as usize].pos + o));
         drive.roll(dot(velocity, fw));

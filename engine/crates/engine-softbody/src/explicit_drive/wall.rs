@@ -6,10 +6,14 @@
 //! upright wall. Guard the two shoulders of a *rigid* cylindrical tyre on
 //! a two-node axle against crossing the upright faces of static boxes.
 //! Like the node guard this is frictionless and removes only the contact's
-//! own closing. There is no pressure or sidewall compliance model here.
+//! own closing. RUBBLE_PRESSURE_WALL=1 with RUBBLE_RIM_WALL=1 instead
+//! loads the axle from air compression before the rim reaches the face.
 //! This is a face test. A corner or thin post that misses both shoulder
 //! points requires a separate edge test. No vehicle or moving-body hits.
 
+mod pressure;
+pub(super) use pressure::pressure_load;
+pub use pressure::PressureWall;
 use super::{ExplicitBeams, STEP};
 use crate::explicit_beams::{StaticBox, NODE_IMMOVABLE, NODE_NO_GROUND};
 use glam::{DVec3, Vec3};

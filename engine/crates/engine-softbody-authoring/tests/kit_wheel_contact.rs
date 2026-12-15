@@ -165,6 +165,17 @@ fn half_wall_rim_sweep() {
             tyre.map(|w| w.removed_j),
             total
         );
+        if let Some(air) = &drive.pressure_wall {
+            assert!(rim.is_some() && tyre.is_none());
+            println!(
+                "air {run} peak {:.3} N stored {:.3} J end {:.3} J in {:.3} J out {:.3} J sampled work {:.3} J",
+                air.peak_n, air.peak_j, air.stored_j, air.charged_j, air.released_j, air.sampled_work_j
+            );
+            assert!(air.peak_n.is_finite() && air.peak_n > 0.);
+            assert!(air.peak_j.is_finite() && air.peak_j > 0.);
+            assert!(air.released_j > 0. && air.sampled_work_j.is_finite());
+            assert!((air.charged_j - air.released_j - air.stored_j).abs() < 1e-8);
+        }
         for wall in [rim, tyre].into_iter().flatten() {
             assert!(wall.removed_j.is_finite() && wall.removed_j >= 0.);
         }
