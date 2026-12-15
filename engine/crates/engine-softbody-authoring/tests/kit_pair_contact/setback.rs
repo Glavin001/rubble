@@ -79,12 +79,36 @@ fn rail_setback() {
         "node order, mass or launch geometry changed"
     );
     // A tear trial can reindex break groups, never move the launch skin.
-    assert_eq!(car.triangles.len(), baseline.triangles.len());
-    for (a, b) in car.triangles.iter().zip(&baseline.triangles) {
+    let mut extra = BTreeSet::new();
+    if env::var("FE_GRILLE_CONTACT").as_deref() == Ok("1") && candidate.is_some() {
+        // Allow only the upper centre grille addition, on the original
+        // cover nodes. Keep ordering and all checks on the rest of the skin.
+        for mut face in [
+            ["bpfs5c", "bpfs1l", "bpf4l"],
+            ["bpfs5c", "bpf4l", "bpf4r"],
+            ["bpfs5c", "bpf4r", "bpfs1r"],
+        ] {
+            face.sort_unstable();
+            extra.insert(face);
+        }
+    }
+    assert_eq!(car.triangles.len(), baseline.triangles.len() + extra.len());
+    let mut original = baseline.triangles.iter();
+    for a in &car.triangles {
+        if !extra.is_empty() {
+            let mut names = a.nodes.map(|i| car.nodes[i as usize].name.as_str());
+            names.sort_unstable();
+            if extra.remove(&names) {
+                assert!(a.collision, "inactive upper grille face {names:?}");
+                continue;
+            }
+        }
+        let b = original.next().expect("unexpected extra contact face");
         let mut x = *a;
         x.break_group = b.break_group;
         assert_eq!(x, *b, "contact skin changed");
     }
+    assert!(extra.is_empty() && original.next().is_none());
     assert_eq!(car.wheels, baseline.wheels, "drivetrain changed");
     let frames = trace["data"].as_array().unwrap();
     let mut world = spawn(frames[0]["cars"].as_array().unwrap(), car);

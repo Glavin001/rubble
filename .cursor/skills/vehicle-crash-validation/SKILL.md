@@ -51,6 +51,19 @@ Add another `--case LABEL RIG TRACE` for a baseline. Compare world axes too. Ins
 
 ## Isolate a front attachment or contact regression
 
+To distinguish a folding hood from a moving support, compare the heights of
+`hd5l` with `b11l` (left edge), `hd1c` with `b7c` (latch) and the middle
+`hd8c` in the cabin frame. Run `python3 -I tools/vehicle-kit/hood_hardware.py
+RIG --out OUT` from `engine/` to test the hinge and latch without an impact.
+The pull tests attachment travel, not the force history in the two-car crash.
+
+For the optional upper grille strip, export with `FE_COVER_SITE=front
+FE_GRILLE_CONTACT=1` and check `KIT_CORNER_RIG="$PWD/RIG" cargo test --profile fast
+-p engine-softbody-authoring --test kit_cover grille_meets -- --ignored`.
+Set `FE_GRILLE_CONTACT=1` on the paired `rail_setback` test too when the trial
+adds these three triangles to a baseline without them. The probe checks the
+central opening, not clearance near the lamps or whether the hood folds upwards.
+
 New front trials use `FE_COVER_SITE=front`. To recheck an export made with this policy, from `engine/` run
 
 ```bash

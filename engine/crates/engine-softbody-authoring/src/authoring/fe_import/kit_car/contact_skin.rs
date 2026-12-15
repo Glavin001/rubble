@@ -12,6 +12,48 @@ use std::collections::HashMap;
 
 type Face = [Vec3; 3];
 
+/// The upper grille follows the plastic cover to the two points just
+/// below the hood lip. The sampler stops at the lower row, 134 mm lower.
+/// Complete only the centre on its existing loaded edges, before assigning
+/// fracture patches. Continuing across the lamps violates skin clearance.
+pub(super) fn grille(c: &mut CoarseCar) -> Result<(), String> {
+    let part = "bumper_F";
+    for names in [
+        ["bpfs5c", "bpfs1l", "bpf4l"],
+        ["bpfs5c", "bpf4l", "bpf4r"],
+        ["bpfs5c", "bpf4r", "bpfs1r"],
+    ] {
+        for i in 0..3 {
+            let (a, b) = (names[i], names[(i + 1) % 3]);
+            if !c
+                .nodes
+                .iter()
+                .any(|n| n.name == a && n.part == part && n.contact)
+                || !c
+                    .beams
+                    .iter()
+                    .any(|x| x.part == part && ((x.a == a && x.b == b) || (x.a == b && x.b == a)))
+            {
+                return Err(format!("missing loaded upper grille edge {a}–{b}"));
+            }
+        }
+        let nodes = names.map(str::to_owned);
+        if c.triangles
+            .iter()
+            .any(|f| nodes.iter().all(|i| f.nodes.contains(i)))
+        {
+            return Err(format!("duplicate upper grille triangle {names:?}"));
+        }
+        c.triangles.push(CoarseTri {
+            nodes,
+            part: part.into(),
+            inner: false,
+            break_group: None,
+        });
+    }
+    Ok(())
+}
+
 fn clears(a: Face, b: Face) -> bool {
     use engine_softbody::explicit_contact::closest_segments;
     for (s, t) in [(a, b), (b, a)] {

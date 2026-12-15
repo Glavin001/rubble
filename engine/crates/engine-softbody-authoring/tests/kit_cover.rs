@@ -99,3 +99,35 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
         sites.len()
     );
 }
+
+#[test]
+#[ignore = "requires FE_GRILLE_CONTACT=1 stock export in KIT_CORNER_RIG"]
+fn grille_meets_the_hood_lip_on_live_cover_faces() {
+    use glam::Vec3;
+    let t =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let d = &t.desc;
+    let cover = d.part("kit_midsize_bumper_F").unwrap();
+    let at =
+        |name: &str| Vec3::from_array(d.nodes.iter().find(|n| n.name == name).unwrap().position);
+    let low = at("bpfs5c");
+    let top = (at("bpf4l") + at("bpf4r")) * 0.5;
+    assert!(top.y - low.y > 0.12);
+    // Slice below the hood. The two shoulders and centre must all stop
+    // a probe without depending on a steel web, lamp or hood triangle.
+    for x in [-0.095, 0.0, 0.095] {
+        let p = Vec3::new(x, (low.y + top.y) * 0.5, low.z);
+        let hit = d.triangles.iter().any(|f| {
+            if !f.collision || !f.nodes.iter().all(|i| cover.nodes.contains(i)) {
+                return false;
+            }
+            let [a, b, c] = f
+                .nodes
+                .map(|i| Vec3::from_array(d.nodes[i as usize].position));
+            let side = |a: Vec3, b: Vec3| (b - a).cross(p - a).z;
+            let signs = [side(a, b), side(b, c), side(c, a)];
+            signs.iter().all(|&s| s > 0.) || signs.iter().all(|&s| s < 0.)
+        });
+        assert!(hit, "uncovered upper grille at {p:?}");
+    }
+}

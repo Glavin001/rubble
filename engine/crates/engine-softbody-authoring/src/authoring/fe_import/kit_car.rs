@@ -291,6 +291,10 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         r.car.validate()?;
     }
 
+    if std::env::var("FE_GRILLE_CONTACT").as_deref() == Ok("1") && o.hints.front_cover_sites {
+        contact_skin::grille(&mut r.car)?;
+        r.car.validate()?;
+    }
     if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1") && o.hints.front_cover_sites {
         fracture::cover(&mut r.car)?;
         r.car.validate()?;
