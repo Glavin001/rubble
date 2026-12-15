@@ -60,6 +60,44 @@ class FloorSections(unittest.TestCase):
         rows[1]['links'].pop(0)
         self.assertFalse(check())
 
+    def test_spot_path_does_not_waive_missing_centroid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rig = Path(tmp)
+            export(rig, 100000.)
+            file = rig / 'audit/model.json'
+            model = json.loads(file.read_bytes())
+            model['joins'][1]['points_m'].append([.4, .32, -.6])
+            # A redundant source record must not overweight a reachable spot.
+            model['joins'].append(dict(a=3, b=1, kind="spotweld", points_m=[[.4, .12, -.6]]))
+            file.write_text(json.dumps(model))
+            member = tool["audit"](rig)["members"][0]
+            self.assertFalse(member["connected"])
+            self.assertTrue(member["spotConnected"])
+            self.assertEqual(member["spotPath"], ["a", "b"])
+            self.assertEqual(member["sill"]["spotsInReach"], 1)
+            self.assertEqual(member["sill"]["spotCount"], 2)
+            self.assertEqual(member["sill"]["spotFraction"], .5)
+            self.assertEqual(member["sill"]["missMm"], 100.)
+            self.assertEqual(member["sill"]["spotMissMm"], 0.)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(tool["main"]([tmp, "--strict"]), 1)
+
+    def test_centroid_does_not_imply_spot_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rig = Path(tmp)
+            export(rig, 100000.)
+            file = rig / 'audit/model.json'
+            model = json.loads(file.read_bytes())
+            model['joins'][1]['points_m'] = [[.4, .02, -.6], [.4, .22, -.6]]
+            file.write_text(json.dumps(model))
+            report = tool["audit"](rig)
+            self.assertTrue(report["passed"])
+            member = report["members"][0]
+            self.assertTrue(member["connected"])
+            self.assertFalse(member["spotConnected"])
+            self.assertEqual(member["spotPath"], [])
+            self.assertEqual(member["sill"]["spotFraction"], 0.)
+
     def test_strict_only_on_request_and_invalid_data_always_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             rig = Path(tmp)

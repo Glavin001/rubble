@@ -6,12 +6,15 @@ constant-X cut with nearby body links. Use the two edge assumptions of strength.
 on the isolated open sheet. The welded assembly may have different capacity.
 Projected link yield is generous: even braces carrying other loads count.
 A low ratio is evidence for review, not a multiplier for the generator.
+The strict path test uses weld centroids. Actual spot proximity and paths
+use the same cut graph as supplementary evidence, independent of the gate.
+Proximity to a body node does not establish weld capacity or force transfer.
 """
 import argparse
 import json
 import math
 import struct
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path
 
 import numpy as np
@@ -141,16 +144,39 @@ def crossings(seg, x, pos, beams):
     return result
 
 
+def support_path(graph, starts, stops):
+    """Shortest witness with distinct tunnel and sill nodes, deterministic on ties."""
+    queue = deque([[node] for node in sorted(starts)])
+    visited = set(starts)
+    while queue:
+        path = queue.popleft()
+        for other in sorted(graph[path[-1]] - visited):
+            if other in stops:
+                return path + [other]
+            visited.add(other)
+            queue.append(path + [other])
+    return []
+
+
 def continuity(rows, pos, ends):
-    """A path from tunnel to sill, with each spanning link close at every cut it crosses."""
-    end_nodes = []
-    witness = []
-    for point in ends:
-        distances = sorted((float(np.linalg.norm(p-point)), node) for node, p in pos.items())
-        end_nodes.append({n for d, n in distances if d <= NEAR})
-        witness.append(dict(xyzM=point.tolist(), nearest=distances[0][1],
-                            missMm=round(1000*distances[0][0], 2)))
-    visited = set(end_nodes[0])
+    """Require each spanning link close at every sampled cut it crosses."""
+    centres, spots, witness = [], [], []
+    nodes = list(pos)
+    xyz = np.array([pos[n] for n in nodes])
+    for points in ends:
+        points = np.atleast_2d(points)
+        centre = points.mean(axis=0)
+        distances = np.linalg.norm(xyz-centre, axis=1)
+        centres.append({n for n, d in zip(nodes, distances) if d <= NEAR})
+        # Count each distinct weld site once, even if it has multiple nodes nearby.
+        gap = np.linalg.norm(xyz[None, :, :]-points[:, None, :], axis=2)
+        spots.append({n for n, d in zip(nodes, gap.min(axis=0)) if d <= NEAR})
+        covered = int((gap.min(axis=1) <= NEAR).sum())
+        witness.append(dict(xyzM=centre.tolist(), nearest=nodes[distances.argmin()],
+                            missMm=round(float(distances.min())*1000, 2),
+                            spotMissMm=round(float(gap.min())*1000, 2),
+                            spotsInReach=covered, spotCount=len(points),
+                            spotFraction=covered / len(points)))
     edges = defaultdict(set)
     for row in rows:
         for b in row['links']:
@@ -161,13 +187,7 @@ def continuity(rows, pos, ends):
         if all(row['xMm'] in good for row in rows if lo <= row['xMm']/1000 < hi):
             graph[a].add(b)
             graph[b].add(a)
-    stack = list(visited)
-    while stack:
-        node = stack.pop()
-        for other in graph[node] - visited:
-            visited.add(other)
-            stack.append(other)
-    return witness, bool((end_nodes[1] - end_nodes[0]) & visited)
+    return witness, bool(support_path(graph, *centres)), support_path(graph, *spots)
 
 
 def assess(part, triangles, ends, pos, beams):
@@ -183,7 +203,7 @@ def assess(part, triangles, ends, pos, beams):
     if not all(math.isfinite(v) and v > 0 for v in props):
         raise ValueError(f"{name}: invalid sheet material")
     rows, issues = [], []
-    lo, hi = sorted(point[0] for point in ends)
+    lo, hi = sorted(points.mean(axis=0)[0] for points in ends)
     for k in range(math.floor(lo / PITCH)+1, math.ceil(hi / PITCH)):
         mm = round(1000*k*PITCH)
         x = mm/1000.
@@ -205,11 +225,11 @@ def assess(part, triangles, ends, pos, beams):
                          low=low, links=links))
     if not rows:
         raise ValueError(f"{name}: no transverse stations between welds")
-    witnesses, connected = continuity(rows, pos, ends)
+    witnesses, connected, spot_path = continuity(rows, pos, ends)
     if not connected:
         issues.append("no local tunnel-to-sill path")
     return dict(name=name, tunnel=witnesses[0], sill=witnesses[1], connected=connected,
-                sections=rows, issues=issues)
+                sections=rows, issues=issues, spotConnected=bool(spot_path), spotPath=spot_path)
 
 
 def welds(model, part_id, prefix):
@@ -219,7 +239,7 @@ def welds(model, part_id, prefix):
            and {join["a"], join["b"]} & ids for p in join["points_m"]]
     if not pts or not np.isfinite(pts).all():
         raise ValueError(f"Missing {prefix} welds for part {part_id}")
-    return np.unique(pts, axis=0).mean(axis=0)
+    return np.unique(pts, axis=0)
 
 
 def audit(rig):
@@ -271,17 +291,22 @@ def main(argv=None):
         print(json.dumps(reports, allow_nan=False))
     else:
         print(f"X cuts every {PITCH*1000:g} mm. Review below {LOW:.0%} of isolated sheet collapse "
-              f"load or missing path within {NEAR*1000:g} mm.")
+              f"load or missing centroid path within {NEAR*1000:g} mm. "
+              "Spot checks are supplementary.")
         for report in reports:
             print(report['rig'])
             for m in report['members']:
                 worst = min(m['sections'], key=lambda r: r['ratio'])
                 low = sum(r['low'] for r in m['sections'])
-                print(f"  {m['name']}  weld miss (tunnel/sill) {m['tunnel']['missMm']:.1f}/"
+                print(f"  {m['name']}  centroid miss (tunnel/sill) {m['tunnel']['missMm']:.1f}/"
                       f"{m['sill']['missMm']:.1f} mm  path {'yes' if m['connected'] else 'no'}"
                       f"  low {low}/{len(m['sections'])}  worst {worst['xMm']} mm"
                       f"  {worst['coarseN']/1000:.1f} / {worst['freeEndsN']/1000:.1f} kN"
                       f"  {'REVIEW' if m['issues'] else 'OK'}")
+                counts = '  '.join(f"{end} {m[end]['spotsInReach']}/{m[end]['spotCount']}"
+                                   f" (nearest {m[end]['spotMissMm']:.1f} mm)"
+                                   for end in ('tunnel', 'sill'))
+                print(f"    spots in reach  {counts}  path {' → '.join(m['spotPath']) or 'none'}")
     return int(args.strict and not all(r['passed'] for r in reports))
 
 
