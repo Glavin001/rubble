@@ -341,7 +341,11 @@ fn rail_setback() {
                             let name = format!("{}-{}", car.nodes[*a].name, car.nodes[*z].name);
                             row["hood_stop_world_up_ns"][name] = json!(impulse[i]);
                         }
-                        for name in ["hd1c", "hd5l", "hd8c", "hds2l", "b7c", "b11l"] {
+                        // Follow the same two material points even if the
+                        // projected shoulder scan moves to a different edge.
+                        let (a, b) = (ids("hd5l"), ids("hds1l"));
+                        row["hood_rim_length_mm"] = json!(1000. * xyz[a].distance(xyz[b]));
+                        for name in ["hd1c", "hd5l", "hd8c", "hds1l", "hds2l", "b7c", "b11l"] {
                             let n = ids(name);
                             let delta = (fit.to_rest(xyz[n]) - rest[n]) * 1000.;
                             row["hood_cabin_lift_mm"][name] = json!(delta.y);
