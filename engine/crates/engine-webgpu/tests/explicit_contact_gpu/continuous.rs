@@ -64,7 +64,7 @@ fn solo_continuous_stops_a_panel_crossing() {
     g.frame(1);
     let cpu = w.continuous.as_ref().unwrap().total;
     let (pairs, counts) = g.continuous_counts().unwrap();
-    eprintln!("solo GPU {counts:?}, CPU speculative work {} J, CCD work {} J", cpu.spec_ke, cpu.ccd.ke);
+    eprintln!("solo GPU {counts:?}, CPU contact work {} J (CCD share {} J)", cpu.spec_ke, cpu.ccd.ke);
     assert_eq!(cpu.pairs_vt, 3);
     assert_eq!(u64::from(pairs[0]), cpu.pairs_vt + cpu.pairs_ee);
     assert_eq!(g.continuous_schedule(), (true, [1, 1]));
@@ -266,4 +266,52 @@ fn continuous_cost() {
         let c = g.continuous_counts().map(|c| c.1);
         eprintln!("continuous {on}, velocity {vel}: ms a frame {:?}; counters {c:?}", ms.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>());
     }
+}
+
+/// A probe outside its own skin supplies the only overlapping box and all of
+/// the listing reach. The receiving face and both reference nodes are at rest.
+#[test]
+fn continuous_intervehicle_point_without_a_face() {
+    let mut target = vehicle(&[
+        Vec3::new(-0.15, 0.0, -0.15),
+        Vec3::new(0.15, 0.0, -0.15),
+        Vec3::new(0.0, 0.0, 0.3),
+        Vec3::Y * 0.01,
+    ]);
+    let mut striker = target.clone();
+    target.nodes.pop();
+    for node in &mut striker.nodes[..3] {
+        node.pos.y += 1.0;
+    }
+    striker.nodes[3].vel = -Vec3::Y * 40.0;
+    striker.nodes[3].flags = NODE_CONTACTER;
+    for v in [&mut target, &mut striker] {
+        v.two_body_contact = true;
+        v.dissipative_contact = true;
+        v.edge_contact = true;
+        v.triangles.push(Triangle { nodes: [0, 1, 2], wait: 0, idle: 0 });
+        v.finish();
+    }
+    let mut w = ExplicitBeamsWorld::new(vec![target, striker]);
+    w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+    let Some(mut g) = gpu(&w.vehicles) else { return };
+    g.set_bit_exact(true);
+    g.set_vehicle_contact(true);
+    g.set_group_split(true);
+    g.set_continuous(true).unwrap();
+    w.frame(1);
+    g.frame(1);
+    let cpu = w.continuous.as_ref().unwrap().total;
+    let (pairs, counts) = g.continuous_counts().unwrap();
+    eprintln!("GPU {counts:?}, CPU contact work {} J (CCD share {} J)", cpu.spec_ke, cpu.ccd.ke);
+    assert_eq!(cpu.pairs_vt, 1);
+    assert_eq!(pairs.iter().sum::<u32>(), 1);
+    assert_eq!(counts[0], 0, "overflow");
+    assert_eq!(counts[3], 0, "unresolved");
+    let p = g.positions();
+    for i in 0..2 {
+        assert_eq!(p[i], w.vehicles[i].positions());
+    }
+    let normal = (p[0][2] - p[0][0]).cross(p[0][1] - p[0][0]).normalize();
+    assert!((p[1][3] - p[0][0]).dot(normal) >= 0.0);
 }

@@ -52,9 +52,24 @@ more is.
 Edge against face reduces to these two. Face against face does too: it is a set of point-face
 and edge-edge contacts.
 
-The surface is the **contact surface**: the collision triangles pushed out to the paint
-(`contact_offset`), so what you see is what touches. The same machinery serves a car against
-another car and a car against itself. Self pairs that share a node are excluded; nothing else is.
+The two-car point list includes every vertex of a live collision triangle
+and every non-retired intervehicle contact point (`ExplicitBeams::finish_contact`).
+A JBeam node with collision enabled can hit the other vehicle even if it has no
+triangle of its own, or its last triangle has already torn. Both the vehicle
+bounds and the motion used to select nearby pairs cover this union. Missing
+a point from either test can let it cross a face before the solver sees it.
+
+Self CCD still uses the live triangle vertices and edges. It requires clearance
+at spawn for pairs with no shared node. Interior mass and brace points can lie
+next to their own panel without that clearance. Give a component that must
+stop its own cover a real collision skin, even if it already has intervehicle
+contact points. Contact offsets can improve the fit to the drawing. Check the
+drawing separately because it can still extend beyond these primitives.
+
+Regression tests are `engine-softbody --test continuous_points` and
+`engine-webgpu --test explicit_contact_gpu continuous_intervehicle_point_without_a_face`.
+The point in these tests supplies both the overlap of the two vehicle bounds and
+the motion that brings the pair together.
 
 ## Each step (explicit, 2 kHz)
 

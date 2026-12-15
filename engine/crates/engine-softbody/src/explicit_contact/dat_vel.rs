@@ -157,7 +157,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
             let r0 = x1[v][0] - x0[v][0];
-            s.nodes.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
+            s.external.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
         }).collect();
         let mut grew = false;
         for (l, f) in reach_l.iter_mut().zip(&fin) {

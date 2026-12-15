@@ -244,6 +244,9 @@ pub(crate) struct Surface {
     pub tris: Vec<[u32; 3]>,
     pub edges: Vec<[u32; 2]>,
     pub nodes: Vec<u32>,
+    /// Live vertices plus authored contact points when another vehicle exists.
+    /// The self-clearance invariant applies to the live skin alone.
+    pub external: Vec<u32>,
 }
 
 pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
@@ -264,7 +267,7 @@ pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
     let mut nodes: Vec<u32> = tris.iter().flatten().copied().collect();
     nodes.sort_unstable();
     nodes.dedup();
-    Surface { tris, edges, nodes }
+    Surface { tris, edges, external: nodes.clone(), nodes }
 }
 
 /// A uniform grid of primitives' boxes (cell `h`), each primitive in every cell its box
@@ -499,9 +502,16 @@ impl ExplicitBeamsWorld {
             }).sum::<f64>();
         }
         let cap = 0.5 * dat.gamma * dat.r_q;
-        let surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
+        let mut surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
+        if surf.len() > 1 {
+            for (s, v) in surf.iter_mut().zip(&self.vehicles) {
+                s.external.extend(v.contact_points.iter().copied().filter(|&i| !v.is_retired(i as usize)));
+                s.external.sort_unstable();
+                s.external.dedup();
+            }
+        }
         for (v, s) in surf.iter().enumerate() {
-            for &i in s.nodes.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
+            for &i in s.external.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
                 st.over_step += 1;
                 if let Some(w) = dat.who.as_mut() {
                     w.entry((v, i)).or_default()[0] += 1;
@@ -518,7 +528,7 @@ impl ExplicitBeamsWorld {
             .iter()
             .enumerate()
             .map(|(v, s)| {
-                s.nodes.iter().map(|&i| (dx(v, i as usize) - dx(v, 0)).length().max((vel(v, i as usize) - vel(v, 0)).length() * STEP)).fold(0.0f32, f32::max)
+                s.external.iter().map(|&i| (dx(v, i as usize) - dx(v, 0)).length().max((vel(v, i as usize) - vel(v, 0)).length() * STEP)).fold(0.0f32, f32::max)
             })
             .collect();
         let refs: Vec<(Vec3, Vec3)> = (0..x0.len()).map(|v| (dx(v, 0), vel(v, 0))).collect();
@@ -581,7 +591,7 @@ impl ExplicitBeamsWorld {
         // error, counted).
         for (v, sf) in surf.iter().enumerate() {
             let r = x1[v][0] - x0[v][0];
-            st.reach_over += sf.nodes.iter().filter(|&&i| ((x1[v][i as usize] - x0[v][i as usize]) - r).length() > 0.5 * own_reach[v]).count() as u64;
+            st.reach_over += sf.external.iter().filter(|&&i| ((x1[v][i as usize] - x0[v][i as usize]) - r).length() > 0.5 * own_reach[v]).count() as u64;
         }
         let mut vfinal: Option<Vec<Vec<Vec3>>> = None;
         if dat.ccd_rounds > 0 {
@@ -840,7 +850,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
     // Pairs are listed within r_q of their paint (the gap less the two sides' offsets).
     let mo: Vec<f32> = off.iter().map(|o| o.iter().map(|v| v.length()).fold(0.0f32, f32::max)).collect();
     let boxes: Vec<(Vec3, Vec3)> =
-        surf.iter().enumerate().map(|(v, s)| bounds(s.nodes.iter().map(|&i| x0[v][i as usize]))).collect();
+        surf.iter().enumerate().map(|(v, s)| bounds(s.external.iter().map(|&i| x0[v][i as usize]))).collect();
     let mut found = Vec::new();
     let nv = x0.len();
     let none: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
@@ -892,7 +902,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 let (lo, hi) = bounds(tri.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
             }
-            for &i in &sa.nodes {
+            for &i in if own { &sa.nodes } else { &sa.external } {
                 let p = x0[a][i as usize];
                 grid.query(p, p, &mut found);
                 for &k in &found {

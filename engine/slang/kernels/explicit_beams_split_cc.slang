@@ -375,7 +375,7 @@ void ccMeasure(uint v, uint lane)
     {
         uint gi = r0.x + i;
         off = max(off, asint(ccLen(contactOff(gi))));
-        if (!ccOnSurface(v, gi)) continue;
+        if (!ccPoint(gi, false)) continue;
         any = true;
         float3 x0 = ccX0(v, gi);
         reach = max(reach, asint(max(ccLen(ssub3(ssub3(ccX1(gi), x0), ccRefDx(v))), smul(ccLen(ssub3(ccVel(gi), ccVel(r0.x))), STEP))));
@@ -392,19 +392,28 @@ void ccMeasure(uint v, uint lane)
     gAcc[ccVW(v, 7u)].max(hi.y);
     gAcc[ccVW(v, 8u)].max(hi.z);
 }
-// (Marked once a pass in the node's count word, ccMarkSurface; cleared after the listing.)
-// (Word 8: the node's vehicle << 1, bit 0 its surface mark.)
-bool ccOnSurface(uint v, uint gi) { return (gAcc[ccA(gi, 8u)].load() & 1) != 0; }
+// Word 8: vehicle << 2, bit 0 live triangle, bit 1 authored intervehicle point.
+// Merely having an intervehicle point does not give a car's interior structure
+// clearance from its own shell at spawn. Self CCD still uses the live skin.
+bool ccPoint(uint gi, bool own) { return (gAcc[ccA(gi, 8u)].load() & (own ? 1 : 3)) != 0; }
 void ccMarkSurface(uint v, uint lane)
 {
+    if (gP.vehicles > 1u)
+    {
+        for (uint i = lane, stop = EB_END(1207, i, vvCpCount(v), LANES); i < stop; i += LANES)
+        {
+            uint gi = gLists[vvCpOff(v) + i];
+            if (gP.retireBase == 0u || !nodeRetired(gi)) gAcc[ccA(gi, 8u)].or(2);
+        }
+    }
     uint4 r1 = gStatic[v * 4u + 1u];
     for (uint t = lane, tStop = EB_END(897, t, r1.y, LANES); t < tStop; t += LANES)
     {
         if (!ccTriLive(r1.x + t)) continue;
         uint4 tn = gStatic[gP.triBase + r1.x + t];
-        gAcc[ccA(tn.x, 8u)].store(int(v << 1) | 1);
-        gAcc[ccA(tn.y, 8u)].store(int(v << 1) | 1);
-        gAcc[ccA(tn.z, 8u)].store(int(v << 1) | 1);
+        gAcc[ccA(tn.x, 8u)].or(1);
+        gAcc[ccA(tn.y, 8u)].or(1);
+        gAcc[ccA(tn.z, 8u)].or(1);
     }
 }
 
@@ -435,7 +444,7 @@ void ccList(uint a, uint b, float rq, float moA, float moB, uint lane, uint slic
         uint i = t >> 6;
         int3 cls = int3(int(t & 3u), int((t >> 2) & 3u), int((t >> 4) & 3u));
         uint gi = ra.x + i;
-        if (!ccOnSurface(a, gi)) continue;
+        if (!ccPoint(gi, own)) continue;
         float3 p = ccX0(a, gi);
         if (any(p < blo) || any(p > bhi)) continue;
         // (The query grown by the reach and, between cars, the point's own offset.)
@@ -627,7 +636,7 @@ void ccPrep(uint off, uint k, uint lane)
             gBeams[ccB(gi, 2u)] = float4(x, 0.0);
             gBeams[ccB(gi, 3u)] = float4(vel, 0.0);
             gBeams[ccB(gi, 4u)] = float4(vel, 0.0);
-            for (uint w = 0u; w < CC_ACC_NODE; w++) gAcc[ccA(gi, w)].store(w == 7u ? -1 : (w == 8u ? int(v << 1) : 0));
+            for (uint w = 0u; w < CC_ACC_NODE; w++) gAcc[ccA(gi, w)].store(w == 7u ? -1 : (w == 8u ? int(v << 2) : 0));
         }
         if (lane < CC_VEH_WORDS) gAcc[ccVW(v, lane)].store(lane >= 3u && lane < 6u ? VV_INT_MAX : (lane >= 6u && lane < 9u ? VV_INT_MIN : 0));
     }
