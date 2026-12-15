@@ -145,6 +145,29 @@ main-body gap. Zero gap is inconclusive. Use the recorded cameras to compare
 the same paused step and the same vehicle. The live replay link assumes
 the matched export at localhost port 8787.
 
+### Measure visual cuts and separate loose hardware
+
+Use the matched rig and 60 Hz node trace. From `engine/` with NumPy:
+
+```bash
+"$PY" -I tools/vehicle-kit/impact/detail/pair_severity.py "$rig" \
+  out/pair/offset50/offset.nodes.json --json out/pair/offset50/cuts.json
+```
+
+This checks the left lamp housing against the opposing nose primitives and
+painted front cover against opposing reinforcement steel, in both directions.
+Inspect `ownership_changes` and `summary[].sample_runs` before judging a
+persistent crossing. All nonzero packed position and tangent influences
+must belong to one component for a main or fragment label. Each car has
+its own fragment IDs. Mixed bindings warrant a separate inspection.
+
+Sum of strict intersection line lengths counts individual mesh layers.
+One-axis span can include empty space between patches. Neither gives
+penetration depth on open meshes. Sample runs are inclusive, with no
+proof between frames. Check close-ups for actual visibility after GPU
+detail and tear clipping. Use the physical contact probes below to test
+whether an apparent intersection obstructs withdrawal.
+
 Keep the matching `NAME.trace.json` with the nodes file. A side strike
 can plastically deform hundreds of beams while all the monitored joints
 survive. `pair_drive.py` verifies the monitor's query, rig, sample times and
