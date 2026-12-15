@@ -7421,3 +7421,40 @@ collision faces on both fragments in the pull test before adopting a change.
 In the first hem trial the [gauge-length sensitivity](../hood-calibration.md)
 halved the smaller fragment’s surviving interior face count compared to the
 export and minimum cases. The coverage is sensitive to the rupture law.
+
+### Fender fit and wheel clearance
+
+From `engine/`, compare `bash tools/vehicle-kit/hood-trial.sh out/original`
+with `FE_FENDER_FIT=1 bash tools/vehicle-kit/hood-trial.sh out/arch`.
+Keep `FE_HOOD_HEM` identical for both. The fender change defaults off
+and requires the stock midsize with its finished coachwork.
+
+The original leading node lies about 77 mm from the finished fender.
+Its chord to the wheel arch cuts inside the panel where the bumper
+loads it. Moving the binding alone would pull paint toward that chord.
+The experimental fit changes the collision geometry before binding.
+
+* Move the leading node to the closest sample of the finished pressing
+  that preserves minimum beam spans, including the body mounts. Split
+  the upper triangle through the existing shoulder node. This adds one
+  face per fender. Keep the node count, mass, fasteners and beam properties.
+  Beam lengths, directions and load transfer can change.
+* The original lower leg ended well above the sill. Extend it toward the
+  pressed hem. Moving only the leading node shortened the perimeter
+  around each wing to 2.47 m and failed the collision skin check.
+* Check the whole chord across the rear of the front wheel opening.
+  Extending the leg alone put the chord 14 mm inside the nominal tyre
+  cylinder at rest, even with both endpoints clear. Move the existing
+  unbolted arch node to the nearest compatible panel sample preserving
+  the original clearances at both adjacent edges. Check the rounded
+  coordinates and reject inverted faces. This test looks down the axle
+  at rest. Steering and suspension travel still need checking.
+
+`audit/reduce_report.json` keeps the original reduction and its rule
+rows. Its substitutions list the moves, radial clearances and collision
+face count after fitting. Check the actual emitted files and the separate
+assembly audit for the final layout. Compare `kit_corner_contact` profiles
+against both wall cases and the side pole in the trial. A closer edge
+can still leave paint unsupported elsewhere. Check the entire contact
+pass and penetration as well as CCD energy loss before considering a
+change of default.

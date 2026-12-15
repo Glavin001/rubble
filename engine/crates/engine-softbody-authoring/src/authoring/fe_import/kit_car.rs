@@ -7,6 +7,7 @@
 //! Stock coachwork binds grille and louvres to the cover (other fits can opt in via `KIT_IMPACT_BIND=1`)
 //! without changing the structural summary, node layout, or beam properties.
 
+mod fender;
 mod fracture;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
@@ -276,7 +277,6 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         fracture::apply(&mut r.car)?;
         r.car.validate()?;
     }
-    let coarse = r.car.to_json();
     let groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
     let host = r
         .report
@@ -289,6 +289,15 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     let mut glb = crate::glb::read(
         &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
     )?;
+    if std::env::var("FE_FENDER_FIT").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        if openings.is_none() {
+            return Err("FE_FENDER_FIT requires finished midsize coachwork".into());
+        }
+        fender::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
+    }
+    let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
