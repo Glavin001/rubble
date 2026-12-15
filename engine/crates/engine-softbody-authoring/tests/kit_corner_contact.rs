@@ -174,6 +174,7 @@ fn loaded_corner() {
     let s = s.with_values(&values).unwrap();
     let templates = cr::Templates::from([(name.to_string(), car)]);
     let mut runs = Vec::new();
+    let mut crossings = Vec::new();
     for run in 0..8 {
         let mut built = s
             .build(&templates, Jitter::run(run), Contact::Continuous)
@@ -194,6 +195,7 @@ fn loaded_corner() {
         let mut supported_steps = 0;
         let mut sampled = Depth::default();
         let mut fine = Depth::default();
+        let mut guarded = Depth::default();
         let (centre, half) = built.layout.boxes[0];
         let names = &templates[name].desc.nodes;
         for k in 0..s.samples(&built.layout) {
@@ -223,6 +225,9 @@ fn loaded_corner() {
                     if mm > 0. {
                         let collidable = !n.has(engine_softbody::explicit_beams::NODE_NO_GROUND);
                         fine.observe(mm, step + 1, &names[i].name, collidable);
+                        if collidable && !v.is_retired(i) {
+                            guarded.observe(mm, step + 1, &names[i].name, true);
+                        }
                         if j + 1 == cr::SAMPLE_STEPS {
                             sampled.observe(mm, step + 1, &names[i].name, collidable);
                         }
@@ -291,6 +296,10 @@ fn loaded_corner() {
             -dat.total.ccd.ke,
             json!(at_peak)
         );
+        let wall_guard = w.vehicles[0].static_guard && w.vehicles[0].surface_contact;
+        if wall_guard && guarded.mm > 0. {
+            crossings.push((run, guarded.event.clone()));
+        }
         runs.push(json!({
             "run": run,
             "live_steps": supported_steps,
@@ -298,6 +307,10 @@ fn loaded_corner() {
             "fender_profile": profile,
             "deepest_sample": sampled.event,
             "deepest_substep": fine.event,
+            "deepest_live_collidable": guarded.event,
+            "wall_guard": wall_guard,
+            "dat_wall_loss_j": -dat.total.wall_ke,
+            "wall_impulse_ns": dat.total.wall_impulse.to_array(),
             "all_ccd_loss_j": -dat.total.ccd.ke,
             "peak_step": at_peak,
             "positive_steps": events
@@ -310,4 +323,9 @@ fn loaded_corner() {
         )
         .unwrap();
     }
+    // Keep the diagnostic evidence even if an enabled guard regresses.
+    assert!(
+        crossings.is_empty(),
+        "guarded S01 wall crossings: {crossings:?}"
+    );
 }

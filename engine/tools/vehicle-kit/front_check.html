@@ -15,14 +15,15 @@ ul{padding-left:22px}svg{width:100%;height:auto;min-width:1040px;aspect-ratio:15
 <small>RUBBLE &nbsp; / &nbsp; VEHICLE KIT &nbsp; / &nbsp; CPU REFERENCE</small>
 <h1>Midsize crash controls</h1>
 <p>Each row covers one impact geometry and one contact mode. Pass counts apply to the solver checks. Physical agreement with the measured crashes is a separate question.</p>
+<p style="overflow-wrap:anywhere"><code><!--SETTINGS--></code></p>
 <div><table><thead><tr>
-<th>Impact</th><th>Contact</th><th>Passed</th><th>Front kJ</th><th>Cabin kJ</th><th>Width Δ mm</th><th>Detached</th><th>All nodes mm</th><th>Contact nodes mm</th><th>CCD loss J</th><th>Pass KE loss J</th><th>Pass ΔE J</th><th>Unresolved</th><th>Energy rise J</th>
+<th>Impact</th><th>Contact</th><th>Passed</th><th>Front kJ</th><th>Cabin kJ</th><th>Width Δ mm</th><th>Detached</th><th>All nodes mm</th><th>Contact nodes mm</th><th>Wall in CCD J</th><th>CCD loss J</th><th>Pass KE loss J</th><th>Pass ΔE J</th><th>Unresolved</th><th>Energy rise J</th>
 </tr></thead><tbody><!--ROWS--></tbody></table></div>
-<p>Front and cabin show median plastic work. Width shows the median peak change in cabin width. Remaining columns show maxima across runs. Both depth columns measure penetration of a static box. Contact nodes exclude internal braces with collision disabled. CCD loss counts the CCD response. Pass KE loss measures the entire continuous contact pass including CCD and restitution. Do not add the two columns. Pass ΔE includes changes in stored and gravitational energy too. Positive values include energy retained by loaded beams at held nodes. A rise alone cannot establish energy injection. Each maximum may occur on a different run. Unresolved counts pairs left over at the CCD limit. These counters exclude separate static barrier work. A dash means unavailable.</p>
+<p>Front and cabin show median plastic work. Width shows the median peak change in cabin width. Remaining columns show maxima across runs. Both depth columns measure penetration of a static box. Contact nodes exclude internal braces with collision disabled. Wall in CCD shows the kinetic energy removed when the moving contact response would carry a node into a guarded static box. CCD loss includes this wall reaction. Pass KE loss measures the entire continuous contact pass including CCD and restitution. The three energy loss columns overlap. Pass ΔE includes changes in stored and gravitational energy too. Positive values include energy retained by loaded beams at held nodes. A rise alone cannot establish energy injection. Each maximum may occur on a different run. Unresolved counts pairs left over at the CCD limit. Earlier barrier forces and position shifts are outside these counters. A dash means unavailable.</p>
 <h2>Checks requiring attention</h2>
 <ul><!--FAILURES--></ul>
 <h2>Comparison with NHTSA tests</h2>
 <p>Each plot shows one reproducible run against the available measured curves. Check test mass, speed and gauge location before comparing. The frontal and side tests load different structures. Reference travel includes vehicle motion during rebound. Permanent shortening is measured separately.</p>
 <!--CHARTS-->
-<footer>Physics input SHA-256 &nbsp; <code><!--DIGEST--></code></footer>
+<footer>Vehicle files SHA-256 &nbsp; <code><!--DIGEST--></code></footer>
 </main></html>

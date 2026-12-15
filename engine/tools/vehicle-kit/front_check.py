@@ -3,6 +3,8 @@
 From engine/ with the crash_ref example built in the fast profile:
 python3 -I tools/vehicle-kit/front_check.py out/rig --out out/controls
 
+Add --wall-contact for the three opt-in switches behind Vehicle Lab's
+wallContact=1. The CPU continuous response differs from WebGPU edge contact.
 Each scenario has a different loading direction. Only compare the gauges
 within the same scenario. The side pole is a cabin-loading control.
 """
@@ -21,6 +23,18 @@ ENGINE = Path(__file__).resolve().parents[2]
 SCENARIOS = ("S11", "S01", "S13")
 MODES = ("continuous", "edge")
 TITLES = {"S11": "Full wall · 56.3 km/h", "S01": "40% offset · 64 km/h", "S13": "Side pole · 32 km/h"}
+
+
+WALL_SWITCHES = ("RUBBLE_STATIC_GUARD", "RUBBLE_WEIGHTED_SPLIT", "RUBBLE_BUDGETED_SHIFT")
+
+
+def contact_settings(wall_contact, env):
+    settings = {key: "1" if wall_contact else env.get(key, "0") for key in WALL_SWITCHES}
+    for key in ("DAT_RESPONSE", "DAT_SELF", "DAT_SELF_GAP", "DAT_CCD", "DAT_ZONES", "DAT_ITERS",
+                "DAT_E", "DAT_PENALTY", "DAT_BETA", "DAT_MIN_GAP", "DAT_SURFACE", "DAT_ENFORCE"):
+        if key in env:
+            settings[key] = env[key]
+    return dict(settings, DAT_ENERGY="1", RUBBLE_SERIES_BAR="1")
 
 
 def fingerprint(rig):
@@ -47,6 +61,7 @@ def summary(reports):
                 allDepthMmMax=value("all.box_depth_m", 1000, max),
                 contactDepthMmMax=value("all.box_collidable_depth_m", 1000, max),
                 ccdRemovedJMax=value("all.contact_removed_j", stat=max),
+                datWallRemovedJMax=value("all.dat_wall_removed_j", stat=max),
                 datKineticRemovedJMax=value("all.dat_kinetic_removed_j", stat=max),
                 datMechanicalChangeJMax=value("all.dat_mechanical_change_j", stat=max),
                 unresolvedMax=value("all.ccd_unresolved", stat=max),
@@ -60,7 +75,7 @@ def run_case(args, scenario, mode):
                "--contact", mode, "--json"]
     with path.open("w") as out, path.with_suffix(".log").open("w") as log:
         job = subprocess.run(command, stdout=out, stderr=log, timeout=300,
-                             env={**os.environ, "RUBBLE_LOCAL_MODS": str(args.rig.parent), "RUBBLE_SERIES_BAR": "1", "DAT_ENERGY": "1"})
+                             env={**os.environ, "RUBBLE_LOCAL_MODS": str(args.rig.parent), **args.settings})
     reports = [json.loads(line) for line in path.read_text().splitlines()]
     keys = [(r["id"], r["contact"], r["run"]) for r in reports]
     if keys != [(scenario, mode, i) for i in range(args.runs)]:
@@ -96,7 +111,7 @@ def write_page(out, data, comparisons):
         status = "warn" if s["failedRuns"] else "ok"
         values = "".join(f"<td>{fmt(s[k])}</td>" for k in
                          ("frontKJ", "cabinKJ", "widthMm", "detachedMax", "allDepthMmMax",
-                          "contactDepthMmMax", "ccdRemovedJMax", "datKineticRemovedJMax",
+                          "contactDepthMmMax", "datWallRemovedJMax", "ccdRemovedJMax", "datKineticRemovedJMax",
                           "datMechanicalChangeJMax", "unresolvedMax", "energyGainJMax"))
         rows.append(f'<tr><td>{TITLES[sid]}</td><td>{mode}</td>'
                     f'<td class="{status}">{passed}/{s["count"]}</td>{values}</tr>')
@@ -107,6 +122,8 @@ def write_page(out, data, comparisons):
     template = Path(__file__).with_suffix(".html").read_text()
     page = template.replace("<!--ROWS-->", "".join(rows)).replace("<!--CHARTS-->", "".join(comparisons))
     page = page.replace("<!--FAILURES-->", "".join(failures) or "<li>All asserted checks passed.</li>")
+    settings = " · ".join(k + "=" + v for k, v in sorted(data["contactSettings"].items()))
+    page = page.replace("<!--SETTINGS-->", html.escape(settings))
     (out / "index.html").write_text(page.replace("<!--DIGEST-->", data["physicsSha256"]))
 
 
@@ -116,7 +133,10 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--binary", type=Path, default=ENGINE / "target/fast/examples/crash_ref")
     ap.add_argument("--runs", type=int, choices=range(1, 9), default=8)
+    ap.add_argument("--wall-contact", action="store_true",
+                    help="enable the static guard, weighted split and budgeted shift together")
     args = ap.parse_args()
+    args.settings = contact_settings(args.wall_contact, os.environ)
     args.rig = args.rig.resolve()
     if not (args.rig / "kit_midsize/kit_midsize.pc").is_file():
         ap.error("Expected a generated kit_midsize export")
@@ -128,7 +148,7 @@ def main():
     if before != fingerprint(args.rig):
         raise RuntimeError("Vehicle changed during the controls")
     results = [s for s, _ in pairs]
-    data = dict(physicsSha256=before, results=results)
+    data = dict(physicsSha256=before, contactSettings=args.settings, results=results)
     (args.out / "summary.json").write_text(json.dumps(data, indent=2, allow_nan=False))
     overlay = runpy.run_path(str(ENGINE / "tools/crash-reference/overlay.py"))
     refs = [json.loads(p.read_text()) for p in (ENGINE / "docs/crash-reference/nhtsa").glob("*.json")]

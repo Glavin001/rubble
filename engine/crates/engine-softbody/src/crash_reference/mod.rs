@@ -556,6 +556,8 @@ impl Runner for CpuRunner {
         // It includes CCD and restitution. Enforced truncation comes afterwards.
         let cut = if d.enforce { stats.ke_removed } else { 0.0 };
         metrics.insert("all.dat_kinetic_removed_j".into(), -stats.spec_ke + cut);
+        // A subset of CCD. Excludes earlier static forces and position steps.
+        metrics.insert("all.dat_wall_removed_j".into(), -stats.wall_ke);
         metrics.insert("all.ccd_unresolved".into(), stats.ccd.unresolved as f64);
         if std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1") {
             metrics.insert("all.dat_mechanical_change_j".into(), stats.contact_de);
