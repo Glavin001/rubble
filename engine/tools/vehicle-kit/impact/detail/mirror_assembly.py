@@ -4,6 +4,7 @@ From engine/ with NumPy:
   python3 -I tools/vehicle-kit/impact/detail/mirror_assembly.py RIG REVIEW corner50 frontal56
   python3 -I tools/vehicle-kit/impact/detail/mirror_assembly.py RIG REVIEW corner50 --json --require-release --intact R
   python3 -I tools/vehicle-kit/impact/detail/mirror_assembly.py RIG REVIEW frontal56 --intact both
+  python3 -I tools/vehicle-kit/impact/detail/mirror_assembly.py RIG REVIEW clip50 clipR50 half108 --require-fold
 
 Use KIT_CONTINUOUS=1 KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 with kit-review.sh.
 Pass --ordinary for the matching control. All time labels start at launch.
@@ -214,7 +215,7 @@ def inspect(root, folder, scene, continuous):
 
 
 def folded(side, result):
-    """Regression envelope for an isolated clip, not a calibrated hinge limit."""
+    """Sampled regression envelope for a clip or severe offset, not a calibrated hinge limit."""
     stem = "mirror_" + side.lower() + "_"
     links = result.get("mount_links", {})
     pins = (stem + "lower", stem + "upper")
@@ -223,10 +224,12 @@ def folded(side, result):
     return bool(history and links.get(detent) and not result["untracked_links"]
                 and all(links.get(pin) for pin in pins)
                 and all(sample["whole"] and not sample["detached_from_door"]
+                        and sample["swing_deg"] is not None and abs(sample["swing_deg"]) < 90
                         and all(sample["remaining"][pin] == links[pin] for pin in pins)
                         for sample in history)
                 and history[-1]["remaining"][detent] == 0
-                and 15 < (result.get("peak_attached_swing_deg") or 0) < 90)
+                and any(sample["remaining"][detent] == 0 and abs(sample["swing_deg"]) > 15
+                        for sample in history))
 
 
 def main():
@@ -240,12 +243,12 @@ def main():
     parser.add_argument("--require-physical", action="store_true", help="Both mirrors need independent collidable nodes")
     parser.add_argument("--require-release", action="store_true", help="Struck housing must disconnect from door (left unless clipR50)")
     parser.add_argument("--require-fold", action="store_true",
-                        help="Isolated clip opens the detent, keeps both pins and swings 15–90 degrees")
+                        help="Open the detent, keep both pins and swing 15–90 degrees on the clipped side or both sides of half108")
     parser.add_argument("--intact", choices=["L", "R", "both"], help="Control side(s) must keep all mount links")
     parser.add_argument("--fail-on-overlap", action="store_true", help="Any sampled housing paint or node inside post")
     args = parser.parse_args()
-    if args.require_fold and (args.require_release or any(s not in ("clip50", "clipR50") for s in args.scenes)):
-        parser.error("Fold checks require isolated clip scenes and exclude release checks")
+    if args.require_fold and (args.require_release or any(s not in ("clip50", "clipR50", "half108") for s in args.scenes)):
+        parser.error("Fold checks require isolated clips or half108 and exclude release checks")
     if args.fail_on_overlap and any(s in ("frontal56", "half108") for s in args.scenes):
         parser.error("Post overlap requires post scenes")
     try:
@@ -264,9 +267,9 @@ def main():
                       "peak attached swing deg", r.get("peak_attached_swing_deg"),
                       "paint/node peak inside post mm", *(round(d["peak_mm"], 2) if d else None for d in (paint, nodes)))
             failed |= args.require_physical and not r["collidable"]
-            if side == ("R" if scene == "clipR50" else "L"):
-                failed |= args.require_release and r.get("first_separated_ms") is None
-                failed |= args.require_fold and not folded(side, r)
+            struck = side == ("R" if scene == "clipR50" else "L")
+            failed |= args.require_release and struck and r.get("first_separated_ms") is None
+            failed |= args.require_fold and (struck or scene == "half108") and not folded(side, r)
             if args.intact in (side, "both"):
                 failed |= (not r.get("mount_links") or bool(r["untracked_links"])
                            or r["first_mount_damage_ms"] is not None or r["first_separated_ms"] is not None)

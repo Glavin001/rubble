@@ -30,7 +30,7 @@ class MirrorAssembly(unittest.TestCase):
                               [], ["ml0", "d0", dict(beamType="|NORMAL", breakGroup="lower")],
                               ["ml1", "d1", dict(beamType="|NORMAL", breakGroup="upper")],
                               ["ml1", "d3", dict(beamType="|NORMAL", breakGroup="upper")],
-                              ["ml1", "d2", dict(beamType="|SUPPORT", breakGroup="push")],
+                              ["ml1", "d2", dict(beamType="|SUPPORT", breakGroup="lower")],
                               ["ml0", "ml1", dict(beamType="|NORMAL", breakGroup="bar")]]))
 
     def test_measure_swing_independently_of_vehicle_translation_and_yaw(self):
@@ -70,15 +70,34 @@ class MirrorAssembly(unittest.TestCase):
 
     def test_fold_requires_live_pins_release_and_limited_swing(self):
         links = dict(mirror_r_lower=5, mirror_r_upper=4, mirror_r_detent=1)
-        sample = dict(whole=True, detached_from_door=False, remaining=links.copy())
-        result = dict(samples=[sample], peak_attached_swing_deg=60, untracked_links=0, mount_links=links)
+        sample = dict(whole=True, detached_from_door=False, remaining=links.copy(), swing_deg=60)
+        result = dict(samples=[sample], untracked_links=0, mount_links=links)
         self.assertFalse(tool["folded"]("R", result))
         sample["remaining"]["mirror_r_detent"] = 0
         self.assertTrue(tool["folded"]("R", result))
-        for angle in [0, 140]:
-            self.assertFalse(tool["folded"]("R", dict(result, peak_attached_swing_deg=angle)))
+        for angle in [0, 90, -140, None]:
+            self.assertFalse(tool["folded"]("R", dict(result, samples=[dict(sample, swing_deg=angle)])))
+        # A large angle before the detent opens cannot count as a successful fold.
+        result["samples"] = [dict(sample, remaining=links), dict(sample, swing_deg=5)]
+        self.assertFalse(tool["folded"]("R", result))
+        result["samples"] = [sample]
         sample["remaining"]["mirror_r_upper"] = 0
         self.assertFalse(tool["folded"]("R", result))
+
+    def test_offset_checks_the_far_side_too(self):
+        def report(s):
+            groups = {f"mirror_{s}_{site}": 1 for site in ("lower", "upper", "detent")}
+            live = {**groups, f"mirror_{s}_detent": 0}
+            sample = dict(whole=True, detached_from_door=False, remaining=live, swing_deg=60)
+            return dict(samples=[sample], untracked_links=0, mount_links=groups,
+                        collidable=6, paint_post=None, node_post=None)
+        pair = dict(L=report("l"), R=report("r"))
+        with patch.dict(tool["main"].__globals__, inspect=lambda *a: dict(sides=pair)), \
+                patch("sys.argv", ["mirror", "rig", "run", "half108", "--require-fold"]), \
+                patch("builtins.print"):
+            self.assertEqual(tool["main"](), 0)
+            pair["R"]["samples"][0]["swing_deg"] = 178
+            self.assertEqual(tool["main"](), 1)
 
     def test_stale_overlapping_or_partial_fragments_are_rejected(self):
         stale = snapshot([1])
