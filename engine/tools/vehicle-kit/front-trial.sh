@@ -4,6 +4,19 @@
 set -euo pipefail
 root=${1:?usage: bash tools/vehicle-kit/front-trial.sh OUT [EXISTING_RIG]}
 rig=${2:-$root/rig}
+# Opt-in integrated experiment. Keep this separate from the standard car.
+# Use FRONT_TRIAL=fender on both generation and replay of an export.
+case ${FRONT_TRIAL:-base} in
+  base) ;;
+  fender)
+    export FE_COVER_RELEASE=1 FE_COVER_TEAR=1 FE_COVER_SITE=front
+    export FE_HOOD_LOCAL_FOLD=1 FE_HOOD_LATCH_TRAVEL=1 FE_HOOD_TRIBUTARY=layers
+    export FE_COVER_TAB=patch FE_GRILLE_CONTACT=1 FE_COVER_SEAMS=1
+    export FE_FENDER_TAB=1 FE_LAMP_TAB=1 FE_LAMP_FRAME=1 FE_MIRRORS=1
+    export FE_RAIL_CRUSH=0 FE_RAIL_FOOTPRINT=0
+    ;;
+  *) echo "FRONT_TRIAL must be base or fender" >&2; exit 2 ;;
+esac
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 # The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.
 export FE_LAMP_FRAME=${FE_LAMP_FRAME:-1}
@@ -23,9 +36,9 @@ if [[ ${FE_COVER_SITE:-0} == front || ${FE_COVER_SITE:-0} == 1 ]]; then
   cargo test --profile fast -p engine-softbody-authoring --test kit_bumper_sites -- --ignored --nocapture \
     2>&1 | tee "$root/bumper-sites.log"
   cargo build --profile fast -p engine-softbody-lab --example kit_pull
-  pull=--front-sites
+  pull=(--front-sites)
   if [[ ${FE_COVER_TEAR:-0} == 1 ]]; then
-    pull=--front-peel
+    pull=(--front-peel)
   fi
   if [[ ${FE_COVER_TEAR:-0} == 1 && ${FE_COVER_RELEASE:-0} == 1 ]]; then
     cargo test --profile fast -p engine-softbody-authoring --test kit_cover -- --ignored --skip grille_meets \
@@ -35,7 +48,12 @@ if [[ ${FE_COVER_SITE:-0} == front || ${FE_COVER_SITE:-0} == 1 ]]; then
         2>&1 | tee "$root/grille.log"
     fi
   fi
-  python3 -I tools/vehicle-kit/pull_check.py "$rig" "$pull" --out "$root/bumper-pulls" \
+  if [[ ${FE_FENDER_TAB:-0} == 1 ]]; then
+    cargo test --profile fast -p engine-softbody-authoring --test kit_fender_tab -- --ignored --nocapture \
+      2>&1 | tee "$root/fender.log"
+    pull+=(--panels)
+  fi
+  python3 -I tools/vehicle-kit/pull_check.py "$rig" "${pull[@]}" --out "$root/bumper-pulls" \
     --binary "${CARGO_TARGET_DIR:-target}/fast/examples/kit_pull" | tee "$root/bumper-pulls.log"
 fi
 # Older exports may still have the door-bound drawing. Inspect the actual
