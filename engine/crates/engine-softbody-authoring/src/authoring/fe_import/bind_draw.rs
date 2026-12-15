@@ -61,7 +61,9 @@ pub(super) fn nearest_bumper<'a>(cc: &'a CoarseCar, part: &'a str, mi: &MeshInfo
         return part;
     };
     let class_of = |p: &str| cc.parts.iter().find(|x| x.name == p).map(|x| x.class);
-    if mi.rigid || mi.is_glass() || mi.look == "paint" || class_of(part) != Some(PartClass::Body) {
+    // The reinforcement's steel mounting brackets share the rail ends'
+    // deformation field. A nearer plastic cover can release independently.
+    if mi.rigid || mi.is_glass() || mi.look == "paint" || mi.name.starts_with("bumper_beam_") || class_of(part) != Some(PartClass::Body) {
         return part;
     }
     let ids = |p: &str| (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == p).collect::<Vec<u32>>();

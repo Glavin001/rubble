@@ -22,6 +22,26 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
         .unwrap()
         .1;
     let skin = flexskin::SkinBytes::parse(bytes).unwrap();
+    // A pull on the plastic cover must leave the brackets on the rails.
+    let body = template.desc.part("kit_midsize_body").unwrap();
+    let body_nodes: std::collections::HashSet<_> = body
+        .nodes
+        .iter()
+        .map(|&i| &template.desc.nodes[i as usize].name)
+        .collect();
+    for name in ["bumper_beam_front_l", "bumper_beam_front_r"] {
+        let mesh = skin.mesh(name).unwrap();
+        assert!(!mesh.is_empty());
+        for v in mesh.verts() {
+            assert!(
+                !v.w.is_empty()
+                    && v.w
+                        .iter()
+                        .all(|w| body_nodes.contains(&skin.nodes[w.0 as usize])),
+                "{name} must follow the body"
+            );
+        }
+    }
     let ids: Vec<_> = skin
         .nodes
         .iter()
