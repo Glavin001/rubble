@@ -575,7 +575,7 @@
       </div>
     </header>
     <div class="row">
-      <small>Impact speed · km/h</small>
+      <small>Nominal speed · km/h</small>
       <small>Chrome WebGPU · single car · 2,000 steps/s</small>
     </div>
     <nav id="cases" aria-label="Select a crash"></nav>
@@ -656,7 +656,7 @@
         </p>
         <p>
           <b>Paint points</b>
-          samples 120 vertices on the selected painted part. A dot appears when its projected depth is within
+          samples up to 120 vertices on the selected painted part. A dot appears when its projected depth is within
           3 mm of the nearest opaque depth sample. A missing dot may be hidden or fall on a silhouette. A
           white ring identifies one matching vertex when it passes the test in both views.
         </p>
@@ -1066,7 +1066,7 @@
             s.visible[0].length +
             '</b> &nbsp; / &nbsp; <b class="b">B &nbsp;' +
             s.visible[1].length +
-            '</b> of 120 near the visible surface in the full view. ' +
+            '</b> of ' + pack.ids.length + ' near the visible surface in the full view. ' +
             (matched(s) ? 'White rings follow the same paint vertex.' : 'No shared visible sample.');
         } else if (other)
           caption =

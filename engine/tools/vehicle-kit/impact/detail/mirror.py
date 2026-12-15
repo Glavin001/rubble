@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 import numpy as np
 
 prep = runpy.run_path(str(Path(__file__).with_name("prepare.py")))
+view_digest = runpy.run_path(str(Path(__file__).with_name("include.py")))["view_digest"]
 RADIUS = .127
 SIDES = 16
 
@@ -96,6 +97,7 @@ def inspect(root, continuous, work, scenes):
         output[scene] = summarize(points, center, cameras)
         digest_input = (continuous / (scene + ".nodes.json")).read_bytes()
         output[scene]["pose_sha256"] = hashlib.sha256(digest_input).hexdigest()
+        output[scene]["view_sha256"] = view_digest(work / scene / "collectcc")
     (work / "mirrors.json").write_text(json.dumps(output, separators=(",", ":"), allow_nan=False))
 
 
@@ -104,5 +106,16 @@ if __name__ == "__main__":
     for arg in ("rig", "continuous", "work"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("scenes", nargs="+", choices=["corner50", "corner90", "corner130"])
+    parser.add_argument("--fail-on-overlap", action="store_true",
+                        help="Write the report, then return 1 if any paint vertex lies inside the post")
     args = parser.parse_args()
     inspect(args.rig, args.continuous, args.work, args.scenes)
+    report = json.loads((args.work / "mirrors.json").read_text())
+    failed = False
+    for scene, case in report.items():
+        samples = [f for f in case["frames"] if f["count"]]
+        peak = max((f["inside_mm"] for f in samples), default=0)
+        print(f"{scene}  {len(samples)} of {len(case['frames'])} poses inside  {peak:.2f} mm maximum")
+        failed |= bool(samples)
+    if args.fail_on_overlap and failed:
+        raise SystemExit(1)

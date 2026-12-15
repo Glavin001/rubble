@@ -417,7 +417,8 @@ The optional left mirror check tests every vertex of the housing's first
 paint primitive against the fixed 16-sided post. It assumes the stock
 kit-review post configuration and a continuous, uncut mirror skin. Check the
 raw GPU output if bindings, break rules or post geometry change. The
-`mirrors.json` report records all 48 frames per post speed. A clean
+`mirrors.json` report records all 48 frames per post speed. Pass `--fail-on-overlap` to
+`mirror.py` to return 1 after reporting any sampled overlap. A clean
 vehicle-face check says nothing about this obstacle test. Neither test
 covers the intervals between samples, detects all possible render clipping
 or demonstrates real-time performance.

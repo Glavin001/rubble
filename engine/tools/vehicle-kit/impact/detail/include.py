@@ -5,7 +5,17 @@ import base64
 from pathlib import Path
 
 
-def mirror_section(work, scenes, continuous=None):
+def view_digest(folder):
+    """Bind projected points to the exact side cameras and source images."""
+    h = hashlib.sha256()
+    for frame in range(1, 49):
+        for ext in ("json", "jpg"):
+            path = folder / f"side{frame:02d}.{ext}"
+            h.update(hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def mirror_section(work, scenes, continuous):
     filename = work / "mirrors.json"
     if not filename.exists():
         return ""
@@ -15,10 +25,9 @@ def mirror_section(work, scenes, continuous=None):
         if scene not in data:
             continue
         item = data[scene]
-        if continuous is not None:
-            digest = hashlib.sha256((continuous / (scene + ".nodes.json")).read_bytes()).hexdigest()
-            if digest != item.get("pose_sha256"):
-                raise ValueError(f"{scene} mirror data is stale. Rerun mirror.py.")
+        digest = hashlib.sha256((continuous / (scene + ".nodes.json")).read_bytes()).hexdigest()
+        if digest != item.get("pose_sha256") or view_digest(work / scene / "collectcc") != item.get("view_sha256"):
+            raise ValueError(f"{scene} mirror poses or views are stale. Rerun mirror.py.")
         frames = item["frames"]
         hits = [i for i, f in enumerate(frames) if f["count"]]
         peak = max(hits, key=lambda i: frames[i]["inside_mm"]) if hits else len(frames) // 2

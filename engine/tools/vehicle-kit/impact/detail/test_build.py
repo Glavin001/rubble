@@ -1,4 +1,5 @@
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -35,6 +36,22 @@ class Witness(unittest.TestCase):
     def test_depth_gate_excludes_hidden_or_offscreen_points(self):
         pixels = [[10, 20, 1, .998, .998], [10, 20, 1, .5, .5], [-1, 4, 1, 1, 1]]
         self.assertEqual(build["visible"](pixels, [0, 1, 2]), [[0, 10, 20]])
+
+
+class ViewDigest(unittest.TestCase):
+    def test_camera_and_image_are_both_required(self):
+        digest = runpy.run_path(str(Path(__file__).with_name("include.py")))["view_digest"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for i in range(1, 49):
+                for ext in ("json", "jpg"):
+                    (root / f"side{i:02d}.{ext}").write_bytes(bytes([i]))
+            initial = digest(root)
+            (root / "side16.json").write_bytes(b"changed camera")
+            changed = digest(root)
+            self.assertNotEqual(initial, changed)
+            (root / "side01.jpg").write_bytes(b"stale photo")
+            self.assertNotEqual(changed, digest(root))
 
 
 if __name__ == "__main__":
