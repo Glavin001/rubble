@@ -7,6 +7,7 @@
 //! Stock coachwork binds grille and louvres to the cover (other fits can opt in via `KIT_IMPACT_BIND=1`)
 //! without changing the structural summary, node layout, or beam properties.
 
+pub(crate) mod contact_skin;
 mod fender;
 mod fracture;
 mod liners;
@@ -40,6 +41,7 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         body_host: true,
         tyre_stops: true,
         local_bumper_groups: true,
+        front_cover_sites: stock,
         bind_nearest: Some(0.9),
         screen_sheet: true,
         reach_surface: true,
@@ -333,6 +335,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         liners::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
+    contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
     let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
         .ok()
@@ -373,6 +376,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         &drawing,
         openings.as_ref(),
     )?;
+    contact_skin::verify(&c.car, &c.gate.desc)?;
     if c.gate.hard > 0 {
         return Err(format!("{name}: {} hard lint failures", c.gate.hard));
     }

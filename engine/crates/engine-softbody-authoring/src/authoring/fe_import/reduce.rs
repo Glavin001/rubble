@@ -443,7 +443,7 @@ fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[
     let mut car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
     let local = switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
-    let cover_mode = std::env::var("FE_COVER_SITE").unwrap_or_default();
+    let cover_mode = std::env::var("FE_COVER_SITE").unwrap_or_else(|_| if o.hints.front_cover_sites && local { "front".into() } else { String::new() });
     let covers = super::bumper::clips::cover_sites(d, sites, local, &cover_mode)?;
     let latches = if hardware::latch::enabled() {
         sites.iter().filter(|s| hardware::latch::applies(d, s)).collect()

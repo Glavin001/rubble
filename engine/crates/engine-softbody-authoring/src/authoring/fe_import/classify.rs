@@ -246,6 +246,9 @@ pub struct Hints {
     /// kit assemblies, overridable for comparisons with FE_LOCAL_BUMPER_GROUPS.
     #[serde(default)]
     pub local_bumper_groups: bool,
+    /// Divide the effective front clip strength across its reduction links.
+    #[serde(default)]
+    pub front_cover_sites: bool,
     /// Draw a far body piece on a bumper group's nodes when they are nearer than this share of
     /// the body's (`bind::nearest_bumper`; off by default, as `FE_BIND_NEAREST`, which overrides
     /// it): drawing only, the car's physics is the same.
