@@ -9,6 +9,8 @@ use glam::{Mat3, Vec3};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path};
 
+#[path = "affine.rs"]
+pub mod affine;
 #[path = "patch.rs"]
 mod patch;
 pub use patch::Pair;
