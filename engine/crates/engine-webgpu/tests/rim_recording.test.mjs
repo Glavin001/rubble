@@ -7,9 +7,18 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { rimTable } from '../rim-tear.mjs';
 
-test('paired grille witness paths cross opposite lips of the recorded failed rim',
-  {skip: !process.env.KIT_RIM_WITNESS}, () => {
-    const witness = JSON.parse(readFileSync(process.env.KIT_RIM_WITNESS));
+// A rolling pair need not tear the same rim on both cars. Keep the
+// original two-car gate. Survey mode takes cover_faces.py's explicit
+// edge failures and requires cuts only where the tear occurred.
+const cases = [
+  ['KIT_RIM_WITNESS', 'paired grille witness paths cross opposite lips of the recorded failed rim'],
+  ['KIT_COVER_WITNESS', 'every recorded upper cover rim rupture has supported opposite cut keys'],
+];
+for (const [key, title] of cases) {
+  test(title, {skip: !process.env[key]}, () => {
+    const survey = key === 'KIT_COVER_WITNESS';
+    const witness = JSON.parse(readFileSync(process.env[key]));
+    if (survey) assert.equal(witness.rimTear, true, 'Survey must enable the rim shader');
     const read = name => readFileSync(join(process.env.KIT_CORNER_RIG, name));
     const digest = bytes => createHash('sha256').update(bytes).digest('hex');
     const entries = ['files.json', ...JSON.parse(read('files.json'))]
@@ -41,14 +50,24 @@ test('paired grille witness paths cross opposite lips of the recorded failed rim
       return new Float32Array(glb.buffer,offset,a.count*3);
     }
     assert.equal(witness.cars.length,2);
+    let checked = 0;
+    const grille = edge => edge.includes('bpf4l') && edge.includes('bpf4r');
     for (const car of witness.cars) {
-      const event = car.events.find(e => e.edge.includes('bpf4l') && e.edge.includes('bpf4r'));
-      assert.ok(event?.connected_peak?.span_mm > event.rest_mm);
-      const paths = event.connected_peak.paths;
+      const event = car.events.find(e => grille(e.edge));
+      if (survey && !event) continue;
+      if (survey) {
+        assert.ok(event.sameLivePatch && event.maskConfirmedMs != null);
+        assert.equal(event.retired.length, 1);
+      } else {
+        assert.ok(event?.connected_peak?.span_mm > event.rest_mm);
+      }
+      const paths = survey ? event.retired[0].paths : event.connected_peak.paths;
       assert.ok(paths.some(p => p.material === 'paint'));
       assert.ok(paths.some(p => p.material === 'chrome'));
-      const edge = part.beams.slice(1).findIndex(([, , spec]) => spec.breakGroup === event.group);
+      const edge = part.beams.slice(1).findIndex(([a,b,spec]) =>
+        survey ? grille([a,b]) : spec.breakGroup === event.group);
       assert.ok(edge >= 0);
+      checked++;
       for (const path of paths) {
         const mesh = doc.meshes.find(m => m.name === path.mesh);
         const prim = mesh.primitives.find(p => doc.materials[p.material].name === path.material);
@@ -57,9 +76,22 @@ test('paired grille witness paths cross opposite lips of the recorded failed rim
         input[0] = path.vertices.length;
         path.vertices.forEach((i,j) => input[4+4*j]=i);
         const t = rimTable(input,part,{ids,links,faces},{nodeRest:rest,positions:pos,normals:norm});
-        const keys = path.vertices.map((_,i) => t[t[7]+i] ? t[t[t[7]+i]] : 0);
+        const keys = path.vertices.map((_,i) => {
+          const start = t[t[7]+i];
+          if (!start) return 0;
+          if (survey && (t[start]>>>1) === edge+1) {
+            for (const id of t.slice(start+4,start+10)) {
+              const [a,b] = part.beams[id+1];
+              assert.ok(!car.events.some(e => e.brokenMs <= event.brokenMs &&
+                  e.edge.includes(a) && e.edge.includes(b)), `Lip support ${a}–${b} already broken`);
+            }
+          }
+          return t[start];
+        });
         assert.ok(keys.some((key,i) => i && (key>>>1) === edge+1 && (key^keys[i-1]) === 1),
           'Missing local seam on ' + path.mesh + ' ' + path.material);
       }
     }
+    assert.ok(checked > 0, 'Need a recorded rupture at the upper rim');
   });
+}

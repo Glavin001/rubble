@@ -436,6 +436,30 @@ spans are endpoint distances. They measure neither hole size nor the
 visibility of a tear after local corrections, clipping and shading. Check
 the film near peak extension even if the rim has folded closed at rest.
 
+For the stock paired recording with a confirmed central grille break, feed
+the diagnostic back to the JS test. From the engine directory after
+selecting the repo's Node version, use
+
+```bash
+KIT_CORNER_RIG="$rig" KIT_RIM_WITNESS="$work/grille.json" \
+  node --test crates/engine-webgpu/tests/{rim_tear,rim_recording,fragment_skin}.test.mjs
+```
+
+The integration check requires the same rig digest and a surviving path
+in both cars' original paint and chrome. It verifies the local seam keys
+cross those paths. Compare `rimTear=0` and `rimTear=1` on `sheetFracture=1`
+with identical recorded nodes, especially around peak extension and after
+the lips close. Check the floor reflection too. A successful assignment is
+insufficient if one adjacent support face has failed before the draw.
+
+When only one upper grille edge fails in a survey with `rimTear=1`,
+save the output of `cover_faces.py` and supply it as
+`KIT_COVER_WITNESS="$work/cover.json"` in place of `KIT_RIM_WITNESS`.
+This test requires at least one recorded central rim rupture. For each
+such rupture it checks paint and chrome seam keys and all six adjacent
+support links at the break step. Inspect later support loss separately.
+A car that never ruptured this edge cannot show that cut.
+
 ### Bent hubs and upright tyres
 
 Run both 7371 offsets at 50 and 115 with and without `hubAxles=1`. The
@@ -454,22 +478,6 @@ left views too. In the CPU pair replay, `KIT_HUB_AXLES=1` reports the
 actual drive axis error. Run the same test binary with
 `aligned_wheels_under_power --ignored --nocapture` to compare zero-steer
 drift and twist in both configurations even if both can withdraw.
-
-For the stock paired recording with a confirmed central grille break, feed
-the diagnostic back to the JS test. From the engine directory after
-selecting the repo's Node version, use
-
-```bash
-KIT_CORNER_RIG="$rig" KIT_RIM_WITNESS="$work/grille.json" \
-  node --test crates/engine-webgpu/tests/{rim_tear,rim_recording,fragment_skin}.test.mjs
-```
-
-The integration check requires the same rig digest and a surviving path
-in both cars' original paint and chrome. It verifies the local seam keys
-cross those paths. Compare `rimTear=0` and `rimTear=1` on `sheetFracture=1`
-with identical recorded nodes, especially around peak extension and after
-the lips close. Check the floor reflection too. A successful assignment is
-insufficient if one adjacent support face has failed before the draw.
 
 ### Rebound after peak crush
 
