@@ -673,3 +673,12 @@ a mismatched source. For the complete export and controls run
 Compare both pressings, the peak edge and its neighbours. A narrow
 change can move the worst stretch onto the next row. The rebind
 alone is insufficient for physical acceptance.
+
+Add `--trial "Label=SHORT"` to offset_disk_view.py for each 115 km/h
+sparse midsize run. Use `offset_disk_trial.py PAIRED SHORT [SHORT ...]`
+for JSON only. Each sparse trial supplies its own measured roof disk,
+hood disks and sensitivity flag. Preserve the original and generated
+rig digests separately. Do not mix a scratch link replacement with the
+final stiffness refit. To verify a three-station hub trial, run
+`python3 -I tools/vehicle-kit/front_pickups.py "$rig"`. An ineligible
+FE_HUB_SEED_LINKS=tripod request can leave the old hub topology in place.

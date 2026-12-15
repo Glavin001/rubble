@@ -388,3 +388,33 @@ At +94 ms the initial proportions explain a small part of the marker
 difference. With Brace's initial proportions the film would read 19.7%
 rather than 22.9%. A separate correction for roof scale gives 21.9%.
 Neither calculation reveals the concealed metal cowl.
+
+### Separate component controls from the two-car outcome
+
+`FRONT_TRIAL=pitch` passed all 48 ordinary and 48 guarded CPU controls,
+the raw matrix, the three release cadences and the loaded corner. Use it
+as a binding control. It does not establish real-world crash agreement.
+
+`FRONT_TRIAL=grips` generates and checks four independent lamp bonds per
+side. The 34 paired pulls and 48 ordinary controls pass. S11 run 7 Edge
+still reaches 1.630 on a 9.49 mm bumper edge (30221–30222 at 476 ms).
+This exceeds the limit even though the arm reach check now passes.
+At +134 ms the target paint edge moves 6 px (2–10), versus 114 px on
+film. All seven right attachment groups retain links.
+
+`FRONT_TRIAL=tripod` adds three distinct front hub stations to Seated.
+These are estimated hardpoints. On the generated export all twelve
+links per side reach the intended stations. S01 Edge run 0 fails the
+energy control (0.001054736 vs 0.001). Keep the setting experimental.
+The fully generated vehicle refits spring rates outside the knuckles.
+Do not substitute a hand-edited fixture for the generated comparison.
+
+| Trial at 115 km/h launch | Ordinary kJ | Continuous kJ | B marker gap closed +94 ms | B visible / live shoulder +94 ms |
+|---|---:|---:|---:|---:|
+| Pitch | −44.56 | −23.29 | −2.5% | 77 / 76% |
+| Grips | −40.35 | −23.93 | -2.3% | 77 / 74% |
+| Tripod | −36.34 | −24.80 | 5.4% | 72 / 76% |
+| Tripod at half overlap | −48.15 | −17.67 | 5.7% | 78 / 78% |
+
+Signed work covers both cars through +300 ms, including self-contact.
+The Edge control provides no separate contact work measurement.
