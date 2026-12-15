@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectDamage } from '../vehicle-lab-damage.mjs';
+import { firstCarTrace, inspectDamage } from '../vehicle-lab-damage.mjs';
 
 function fixture() {
   const visual = {
@@ -52,4 +52,15 @@ test('a stale skinned buffer or stale damage state is visible to the recorder', 
     'screen cracked before its frame trigger',
     'left lamp has inconsistent lighting',
   ]);
+});
+
+test('a sheet trace takes exactly the first origin and first car beams in a mixed fleet', () => {
+  const plan = { nSize: 48, oSize: 32, cSize: 16, bSize: 96 };
+  const range = new Float32Array(48).map((_, i) => i);
+  const { n, beams } = firstCarTrace(range.buffer, plan, [0, 0, 1, 2], true);
+  assert.deepEqual(n, Array.from(range.slice(0, 16)));
+  assert.deepEqual(beams, range.slice(24, 40));
+  assert.throws(() => firstCarTrace(range.buffer, plan, [0, 0, 1, 4], true), /beam range/);
+  assert.equal(firstCarTrace(range.buffer, plan, [0, 0], true).beams.length, 24);
+  assert.equal(firstCarTrace(range.buffer, plan, [0, 0], false).beams, undefined);
 });

@@ -62,6 +62,18 @@ export function inspectDamage(visual, state, words, beams) {
   return result;
 }
 
+// ReadPlan packs first-car nodes, every origin, coupling and a contiguous
+// fleet beam range. A trace follows car 0. Keep its one origin and bound
+// the beam slice by the next car before checking the visual's beam count.
+export function firstCarTrace(buffer, { nSize, oSize, cSize, bSize }, spans, readSheet) {
+  if (oSize < 16 || nSize % 48) throw Error('Incomplete node trace');
+  const n = Array.from(new Float32Array(buffer, 0, nSize / 4 + 4));
+  if (!readSheet) return { n };
+  const bytes = spans.length >= 4 ? (spans[3] - spans[1]) * 32 : bSize;
+  if (bytes < 0 || bytes > bSize || bytes % 32) throw Error('Incomplete first-car beam range');
+  return { n, beams: new Float32Array(buffer, nSize + oSize + cSize, bytes / 4) };
+}
+
 export function sheetDamage(v, beams) {
   const { part } = v.sheetFracture;
   const { links, faces } = sheetGraph(v, part);

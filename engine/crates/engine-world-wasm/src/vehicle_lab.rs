@@ -240,6 +240,12 @@ impl WebVehicleLab {
         js(&stats)
     }
 
+    /// Retain collision face membership with each frame-locked node trace.
+    #[wasm_bindgen(js_name = collisionFaces)]
+    pub fn collision_faces(&self, taken: f64) -> Option<Vec<u32>> {
+        self.releases.as_ref()?.collision_faces(taken)
+    }
+
     /// Planner evidence for the current run. No GPU readback.
     #[wasm_bindgen(js_name = continuousSchedule)]
     pub fn continuous_schedule(&self, world: &WebWorld) -> Result<JsValue, JsValue> {

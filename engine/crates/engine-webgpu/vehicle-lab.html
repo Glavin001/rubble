@@ -357,7 +357,7 @@
     // Only ?record=1 (the frame-locked recorder's harness, vehicle-lab-record.mjs) has no
     // control: it is not an option of the lab.
     import { createVehicleLab, loadWasm, showcaseCar, pollFrame, stepFrames, errorText, FramePacer, DrawPacer, setStepsInFlight } from './rubble-world.mjs';
-    import { sheetDamage } from './vehicle-lab-damage.mjs';
+    import { firstCarTrace, sheetDamage } from './vehicle-lab-damage.mjs';
     import { loadSheet } from './fragment-skin.mjs';
     import { sheetPositions, locateSheet } from './panel-detail.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
@@ -1030,16 +1030,19 @@
             // Copy before unmap. Include the origin so saved coordinates
             // still work if the vehicle switches its local frame.
             if (traceNodes) {
-              const sample = { t: taken, n: Array.from(new Float32Array(a, 0, (nSize + oSize) / 4)) };
               const v = w.car.visuals?.[0]?.visual;
-              if (wantBeams && v?.sheetFracture) {
-                sample.sheet = sheetDamage(v, new Float32Array(a, nSize + oSize + cSize, bSize / 4));
-              }
+              const { n, beams } = firstCarTrace(a, w.plan, w.spans, wantBeams && v?.sheetFracture);
+              const sample = { t: taken, n };
+              if (beams) sample.sheet = sheetDamage(v, beams);
               window.__nodeSample = sample;
             }
             w.lab.ingest(new Uint32Array(a, 0, nSize / 4), new Uint32Array(a, nSize, oSize / 4), new Uint32Array(a, nSize + oSize, cSize / 4),
               wantBeams ? new Uint32Array(a, nSize + oSize + cSize, bSize / 4) : undefined, taken,
               wantBeams && fSize ? new Uint32Array(a, nSize + oSize + cSize + bSize, fSize / 4) : undefined);
+            if (traceNodes && wantBeams) {
+              const faces = w.lab.collisionFaces(taken);
+              if (faces) window.__nodeSample.collisionFaces = Array.from(faces);
+            }
           }
         } catch (e) { fail(e); } finally { slot.buf.unmap(); slot.busy = false; }
       };

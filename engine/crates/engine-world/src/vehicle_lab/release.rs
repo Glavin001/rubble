@@ -20,6 +20,7 @@ pub struct ReleaseMonitor {
     ground_contact: Vec<bool>,
     links: Vec<(usize, u32, u32)>,
     broken: Vec<bool>,
+    torn: Vec<bool>,
     surfaces: Vec<([u32; 3], [u32; 4])>,
     loose: Vec<Fragment>,
     last: Option<f64>,
@@ -64,6 +65,7 @@ impl ReleaseMonitor {
             ground_contact: sim.nodes.iter().map(|n| !n.has(NODE_NO_GROUND)).collect(),
             masses: sim.nodes.iter().map(|n| n.mass).collect(),
             broken: vec![false; sim.beams.len()],
+            torn: vec![false; sim.beams.len()],
             surfaces: sim
                 .triangles
                 .iter()
@@ -103,7 +105,11 @@ impl ReleaseMonitor {
         self.last = Some(t);
         for (j, b) in self.broken.iter_mut().enumerate() {
             let now = f32::from_bits(words[j * 8 + 6]) != 0.0;
-            changed |= now != *b;
+            // triangleDead in explicit_beams_triangles.slang reads both words.
+            // A new break can still be pending for the current contact pass.
+            let torn = now && f32::from_bits(words[j * 8 + 7]) != 1.0;
+            changed |= now != *b || torn != self.torn[j];
+            self.torn[j] = torn;
             *b = now;
         }
         if !changed {
@@ -131,13 +137,7 @@ impl ReleaseMonitor {
                     self.loose[k as usize].nodes.push(i);
                 }
             }
-            for &(tri, breaks) in &self.surfaces {
-                if breaks
-                    .iter()
-                    .any(|&j| self.broken.get(j as usize) == Some(&true))
-                {
-                    continue;
-                }
+            for tri in surviving(&self.surfaces, &self.torn) {
                 let k = pieces.piece[tri[0] as usize];
                 if tri.iter().all(|&v| pieces.piece[v as usize] == k) {
                     self.loose[k as usize].triangles += 1;
@@ -215,9 +215,27 @@ impl ReleaseMonitor {
         self.report["sampledAtS"] = json!(t);
     }
 
+    /// First-car contact triangles at this beam sample, as flat node triples.
+    /// Excludes anti-clip-only faces. No inference about pair eligibility.
+    pub fn collision_faces(&self, taken: f64) -> Option<Vec<u32>> {
+        (self.last == Some(taken)).then(|| {
+            surviving(&self.surfaces, &self.torn).flatten().collect()
+        })
+    }
+
     pub fn report(&self) -> &Value {
         &self.report
     }
+}
+
+fn surviving<'a>(
+    surfaces: &'a [([u32; 3], [u32; 4])],
+    torn: &'a [bool],
+) -> impl Iterator<Item = [u32; 3]> + 'a {
+    surfaces.iter().filter_map(|&(tri, breaks)| {
+        let dead = breaks.iter().any(|&j| torn.get(j as usize) == Some(&true));
+        (!dead).then_some(tri)
+    })
 }
 
 #[cfg(test)]
@@ -236,6 +254,7 @@ mod tests {
             ground_contact: vec![true, true, false],
             links: vec![(0, 0, 2), (1, 1, 2), (2, 0, 1)],
             broken: vec![false; 4],
+            torn: vec![false; 4],
             loose: vec![],
             surfaces: vec![([0, 1, 2], [0; 4]), ([0, 1, 2], [u32::MAX; 4])],
             last: None,
@@ -245,7 +264,14 @@ mod tests {
         m.ingest(&words, 0.);
         assert_eq!(m.report()["released"], 0);
         words[6] = 1f32.to_bits();
+        words[7] = 1f32.to_bits();
+        m.ingest(&words, 0.05);
+        assert_eq!(m.collision_faces(0.05).unwrap().len(), 6);
+        assert_eq!(m.report()["damaged"][0]["broken"], 1);
+        words[7] = 0;
         m.ingest(&words, 0.1);
+        assert_eq!(m.collision_faces(0.1).unwrap(), [0, 1, 2]);
+        assert!(m.collision_faces(0.05).is_none());
         assert_eq!(m.report()["damaged"][0]["broken"], 1);
         assert_eq!(m.report()["outsideMainKg"], 0.);
         words[14] = 1f32.to_bits();
