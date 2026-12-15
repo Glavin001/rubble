@@ -45,26 +45,65 @@ fn patches(){
     let a=structure[j];let b=structure[j+1u];
     reach[a]|=1u<<b; reach[b]|=1u<<a;
   }
-  sheet.reset=select(0u,1u,failures<sheet.previous);
+  let old=sheet.previous;
+  sheet.reset=select(0u,1u,failures<old);
+  // Within a run failure flags only accumulate. Rebuild topology on
+  // changes alone. Positions above still drive carry on every draw.
+  if(failures==old){return;}
   sheet.previous=failures;
   sheet.split=0u;
   if(failures==0u){return;}
   closeGraph(n);
-  var body:array<u32,32>;
-  for(var i=0u;i<n;i++){body[i]=reach[i];reach[i]=1u<<i;}
+  var prior:array<u32,32>;
+  for(var i=0u;i<n;i++){prior[i]=select(0u,sheet.labels[i],old<failures && old>0u);}
+  // Face islands use shared live edges (or existing point joints at
+  // rest). Remove faces as they are queued, so each enters exactly once.
+  let overlap=max(1u,structure[3]); // Old tables set the reserved word to zero.
+  var pending:array<u32,256>;
+  var queue:array<u32,256>;
+  var choice:array<u32,32>;
+  var scores:array<u32,32>;
   for(var t=0u;t<faces;t++){
     let j=start+edges*3u+6u*t;
     if(broken(structure[j+3u])||broken(structure[j+4u])||broken(structure[j+5u])){continue;}
     let a=structure[j];let b=structure[j+1u];let c=structure[j+2u];
-    if(body[a]!=body[b]||body[b]!=body[c]){continue;}
-    let bits=(1u<<a)|(1u<<b)|(1u<<c);
-    reach[a]|=bits;reach[b]|=bits;reach[c]|=bits;
+    if(reach[a]!=reach[b]||reach[b]!=reach[c]){continue;}
+    pending[t]=(1u<<a)|(1u<<b)|(1u<<c);
   }
-  closeGraph(n);
+  for(var root=0u;root<faces;root++){
+    if(pending[root]==0u){continue;}
+    queue[0]=pending[root]; pending[root]=0u;
+    var size=1u;
+    var votes:array<u32,32>;
+    for(var h=0u;h<size;h++){
+      let bits=queue[h];
+      for(var mask=bits;mask!=0u;mask=mask&(mask-1u)){votes[firstTrailingBit(mask)]++;}
+      for(var k=root+1u;k<faces;k++){
+        if(countOneBits(bits&pending[k])>=overlap){
+          queue[size]=pending[k]; size++; pending[k]=0u;
+        }
+      }
+    }
+    // A tip can belong to more than one patch. The largest incident
+    // fan wins, then total faces, then earliest source face. Size <= 256.
+    for(var i=0u;i<n;i++){
+      let score=(votes[i]<<9u)+size;
+      if(votes[i]>0u && score>scores[i]){scores[i]=score;choice[i]=root;}
+    }
+  }
+  // Intersect with the preceding labels so that losing a fan never
+  // hands its paint to the other side of an already open crack.
   for(var i=0u;i<n;i++){
     let a=structure[4u+n+i];
-    sheet.labels[i]=firstTrailingBit(select(reach[i],reach[a],body[i]==body[a]));
-    if(sheet.labels[i]!=sheet.labels[0]){sheet.split=1u;}
+    let k=select(i,a,reach[i]==reach[a] && prior[i]==prior[a]);
+    var first=k;
+    if(scores[k]>0u){
+      for(var j=0u;j<k;j++){
+        if(scores[j]>0u && choice[j]==choice[k] && prior[j]==prior[k]){first=j;break;}
+      }
+    }
+    sheet.labels[i]=first;
+    if(first!=sheet.labels[0]){sheet.split=1u;}
   }
   // One frame per patch. Neighbours can have very different support
   // lists, even when their surviving position weights agree.

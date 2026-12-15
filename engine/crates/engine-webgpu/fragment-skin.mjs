@@ -47,6 +47,19 @@ export function fractureTables(v, ordered, floor) {
   });
 }
 
+// Preserve existing point joints on legacy panels. Continuous sheets
+// need a shared edge: a lone tip left at a tear cannot carry paint across it.
+export function sheetOverlap(faces) {
+  const connected = new Set([0]);
+  for (const i of connected) {
+    for (let j = 0; j < faces.length; j++) {
+      if (connected.has(j)) continue;
+      if (faces[j].filter((k) => faces[i].includes(k)).length >= 2) connected.add(j);
+    }
+  }
+  return connected.size === faces.length ? 2 : 1;
+}
+
 export function sheetGraph(v, part) {
   const nodes = part.nodes.slice(1),
     n = nodes.length;
@@ -130,7 +143,7 @@ export function sheetGraph(v, part) {
       n,
       links.length,
       faces.length,
-      0,
+      sheetOverlap(faces),
       ...ids,
       ...anchor,
       ...links.flat(),

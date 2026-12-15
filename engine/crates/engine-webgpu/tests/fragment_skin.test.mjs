@@ -1,7 +1,7 @@
 import { inspectDamage } from '../vehicle-lab-damage.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fractureTables, loadSheet, sheetGraph, sheetBinds } from '../fragment-skin.mjs';
+import { fractureTables, loadSheet, sheetGraph, sheetBinds, sheetOverlap } from '../fragment-skin.mjs';
 
 function fixture() {
   const v = {
@@ -29,6 +29,7 @@ function fixture() {
 test('graph locates structural edges in solver order and anchors off-sheet nodes by rest distance', () => {
   const { v, part } = fixture();
   const g = sheetGraph(v, part);
+  assert.equal(g.words[3], 2);
   assert.deepEqual(g.links, [
     [0, 1, 2],
     [0, 2, 1],
@@ -133,4 +134,10 @@ test('two panels address their own beam, vertex and draw ranges', () => {
   assert.deepEqual(damage.additional.cover.broken, [['x', 'z', 6]]);
   v.sheetFracture.additional.cover.part = part;
   assert.throws(() => fractureTables(v, ordered, floor), /Multiple sheets/);
+});
+
+test('a point at a tear is no longer a full seam on an edge-connected sheet', () => {
+  const faces = [[0, 1, 2], [2, 3, 4], [1, 2, 3]];
+  assert.equal(sheetOverlap(faces), 2);
+  assert.equal(sheetOverlap(faces.slice(0, 2)), 1, 'preserve point joints present at rest');
 });
