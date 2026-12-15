@@ -64,6 +64,8 @@ The first check bounds the exported link fans by their site ratings. The second 
 
 After adding hidden collision panels, compare `front_check.py --wall-contact --runs 8` on both exports even when every assertion passes. Inspect raw per-run DAT kinetic removal, mechanical change and CCD work alongside the cabin gauges. A loaded beam can press repeatedly against a contact. These counters overlap and cannot be summed as dissipated energy. To locate the cause, isolate one new panel at a time in disposable copies, verify that only the intended triangle rows changed, then repeat on the actual regenerated export. A whole inertia box can act as an artificial sheet across empty space.
 
+For axis-aligned internal plates, `"$PY" -I tools/vehicle-kit/lump_fit.py out/front/rig --out out/front/engine` compares the engine drawing with its own face depths at rest using NumPy and Pillow. Use `--part lump_subframe --mesh lump_subframe_front` for the front subframe. Check `depth.png` and `depth.json`. Empty rays, missing panels and depth errors on shared rays are separate findings. Other components may fill the space and mass-frame nodes can still collide.
+
 ## Anchor the claim in evidence
 
 - Start at [reference scenarios and measurements](../../../engine/docs/crash-reference.md) and [indexed footage](../../../engine/docs/crash-reference/nhtsa/media/). Match test ID, model generation, test mass, impact speed, overlap, struck side, obstacle compliance and camera. A 40% offset control and a 50% half-wall run are different loads. Label mismatches and use unmatched footage only for qualitative observations. A finite-element run is a model. A real-time game is evidence of feasibility. Neither is a measured test.
