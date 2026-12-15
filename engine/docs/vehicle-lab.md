@@ -43,7 +43,7 @@ Build the World wasm (CONTRIBUTING.md), serve `engine/crates/engine-webgpu` (or 
 | restart | Restarts the test in place: the car back to its rest shape at the new start, the scene laid out again. No device, pipeline, download or page load | Mode, scenario, crash sliders, mountain settings, start speed |
 | build | Rebuilds the simulation in place, with progress shown; parsed cars are kept in memory | Car, surface contact, second car, air drag, centred damping, rigid sleep, GPU timing, the coupling's room |
 
-The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. `?record=1` is the one query key without a control: it is the recorder's frame-locked harness, not an option of the lab.
+The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. The recorder uses `?record=1` for frame-locked playback.
 
 ## What is shown
 
@@ -57,6 +57,46 @@ All numbers come from Rust (`Bench::stats`), read from the car's node, beam and 
 - **Crash:** the stated speed and the speed at first contact.
 - **Run:** World steps per second and the share of real time, FPS with frame p50/p95, GPU ms per step and its rigid/vehicle split (GPU timing on), the coupling's use against its room, the share of steps read back, and the last restart's time.
 - **Energy ledger:** not exposed by the GPU World. The CPU reference has it (`tests/energy_ledger.rs`); the page says so.
+
+### Compare automotive rendering
+
+Vehicle Lab uses the indoor facility in crash mode. Crash Lab uses it in the
+studio view. Open `vehicle-lab.html?mode=crash&car=kit_midsize&visual=full`
+and append one setting at a time. Match the recorded node and damage states,
+camera, viewport and sample time before judging a difference.
+
+| URL setting | What to check |
+| --- | --- |
+| `facility=0` | Compare against the outdoor Vehicle Lab or the original Crash Lab studio. This also turns off the hall's material defaults and glass ordering. |
+| `carShadow=0` | Disable shadow reception by vehicle materials. Check folded edges and overlapping parts. Ground shadows remain. |
+| `optics=0` | Compare the earlier material response and lamp defaults under the same lights. Glass ordering is independent. |
+| `finish=silver`, `deep-blue` or `pearl` | Check the same crease under different paint colours. Omit this option to keep the asset colour. |
+| `lamps=1` or `lamps=0` | Power intact light guides on or off. The hall defaults to off. Broken units remain dark. |
+| `glassOrder=0` | Restore mesh-order blending to isolate transparency errors. Compare through the cabin from both ends. |
+| `labReflect=0.16` | In Crash Lab only, add a floor reflection. The matte hall floor defaults to zero. |
+
+The kit draws both faces of each pane. At normal incidence a windshield face
+transmits about `(1 − 0.10) × (1 − 0.04)` of the incoming background. Two faces
+leave roughly 75% before cracks. These are blend weights. The shader does
+not simulate light transport through laminated glass. The visible fissures
+follow the pane in rest coordinates and respond to local frame damage.
+
+To diagnose a dark patch, set `opticsDebug=1`. A blue windshield marks
+coverage, green adds the local damage amount and red marks the tear cutoff.
+Mode 2 hides the windshield. Modes 3 and 4 display flat material IDs with
+and without the windshield. Sample a pixel away from edges in a lossless
+capture. Its red byte is seven times the ID. Windshield 25 gives 175 and
+privacy glass 27 gives 189. If the distant pane draws over the near one,
+an intact windshield can look torn.
+
+In the hall, the renderer draws far glazing first and near glazing second.
+Rest normals relative to the window bounds distinguish the inner surface
+from the outer one. Projected winding chooses the pass as the camera or
+vehicle turns. Each fragment shades once. This assumes a roughly convex
+cabin. Detached or folded panes and overlapping cars can still require
+finer depth sorting. Run `node --test tests/showcase_car_memory.test.mjs`
+from `engine/crates/engine-webgpu` to check the draw passes, scene switch
+and unchanged skin uploads.
 
 ## Scenarios and the recorder
 

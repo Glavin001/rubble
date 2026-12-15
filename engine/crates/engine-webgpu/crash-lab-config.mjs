@@ -12,7 +12,7 @@ import { labTables, crashRefParams } from './crash-lab-scene.mjs';
 
 // What a scene or preset change keeps: the vehicle (built-in car, .truck, imported mod and
 // configuration, wheels, JBeam mode) and the view and contact options.
-const RENDER_KEYS = ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug'];
+const RENDER_KEYS = ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'labReflect'];
 const KEEP_KEYS = [...RENDER_KEYS, 'car', 'style', 'res', 'truck', 'mod', 'pc', 'wheels', 'jbeamMode', 'tyres', 'drag', 'lab', 'drive', 'tex', 'skin', 'surfaceContact', 'fullContact', 'centredDamping', 'wheelBoxes'];
 // The soft solver's scene names (?scene=, as softbody.html's links write them), each mapped
 // to the nearest explicit scene.
