@@ -428,6 +428,10 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
+    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"));
+}
+
+pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
     let start = d.beams.len();
     for site in sites {
         let (nf, nt, y, br, kind, role) = spec(d, site);
@@ -462,7 +466,7 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     // lower index won): each hardware beam's image too, before the seals take any pair
     let first_image = d.beams.len();
     d.mirror_beams(start);
-    if std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1") {
+    if local {
         local_bumper_groups(&mut d.beams[first_image..], sites);
     }
     stops(d, sites);

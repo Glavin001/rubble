@@ -36,7 +36,7 @@ def main():
     # (`Hints::bind_nearest`), the windscreen drawn held in its frame (`Hints::screen_sheet`), and
     # a panel corner far from its part's skin drawn on its part's nodes (`Hints::reach_surface`):
     # drawing only
-    out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True}
+    out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True, "local_bumper_groups": True}
     if BODY_HOST:
         out["body_host"] = True
         # KIT_BODY_JOINED=1 (off): the hosted parts bolted on, as the reference's fender

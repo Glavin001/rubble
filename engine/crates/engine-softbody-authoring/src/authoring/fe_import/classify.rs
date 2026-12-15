@@ -236,6 +236,10 @@ pub struct Hints {
     /// built with it carries it here, so its conversion does not depend on the environment.
     #[serde(default)]
     pub tyre_stops: bool,
+    /// Each reflected bumper fastening releases with its own side. Enabled for
+    /// kit assemblies, overridable for comparisons with FE_LOCAL_BUMPER_GROUPS.
+    #[serde(default)]
+    pub local_bumper_groups: bool,
     /// Draw a far body piece on a bumper group's nodes when they are nearer than this share of
     /// the body's (`bind::nearest_bumper`; off by default, as `FE_BIND_NEAREST`, which overrides
     /// it): drawing only, the car's physics is the same.

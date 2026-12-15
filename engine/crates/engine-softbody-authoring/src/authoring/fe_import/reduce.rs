@@ -512,7 +512,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    hardware::build(&mut d, &sites);
+    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups));
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to

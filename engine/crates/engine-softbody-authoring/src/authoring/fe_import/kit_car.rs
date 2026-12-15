@@ -30,6 +30,7 @@ pub fn hints(s: &Summary) -> Hints {
         closure_share: Some(0.2),
         body_host: true,
         tyre_stops: true,
+        local_bumper_groups: true,
         bind_nearest: Some(0.9),
         screen_sheet: true,
         reach_surface: true,
