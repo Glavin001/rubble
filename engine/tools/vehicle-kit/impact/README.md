@@ -430,3 +430,87 @@ raw GPU output if bindings, break rules or post geometry change. The
 vehicle-face check says nothing about this obstacle test. Neither test
 covers the intervals between samples, detects all possible render clipping
 or demonstrates real-time performance.
+
+## Freeze the front assembly baseline
+
+Package the exact exported vehicle, CPU summaries, Chrome videos and matching
+node histories before changing simulation or rendering. Work from `engine/`.
+Keep the bundle and source recordings in ignored `out/` directories. For an
+existing trial, skip directly to the offline step with the matching paths.
+
+**Fresh trial.** Use the normal Rust setup and a clean generator environment.
+Keep the physical mirrors and lamp frames enabled. Leave experimental liner
+and tire stops off for the comparison vehicle. Avoid inherited `DAT_*` tuning
+overrides. The trial builds an audited export and runs the mechanical checks
+and both CPU matrices.
+
+```bash
+trial=out/front
+rig="$trial/rig"
+FE_MIRRORS=1 FE_LAMP_FRAME=1 FE_LINERS=0 FE_TYRE_CARRIER_STOPS=0 FE_TYRE_SKIN_STOPS=0 \
+  bash tools/vehicle-kit/front-trial.sh "$trial"
+```
+
+To rerun CPU checks on an existing audited rig, use
+`bash tools/vehicle-kit/front-trial.sh "$trial" "$rig"` with a fresh trial
+directory. Keep `rig` pointed at the original export. For a completed trial,
+`trial` is the parent of `controls/summary.json` and `guarded/summary.json`.
+Each matrix covers S11, S01 and S13 with continuous and edge contact, eight
+runs per combination. The CPU offset case and Chrome half wall use different
+speeds and overlaps.
+
+**Capture.** Use Chrome WebGPU, FFmpeg with libx264, a built Vehicle Lab
+and a `kit_midsize` entry in `crates/engine-webgpu/__mods/designs.json`.
+Run `nvm use` at the repository root first. The recorder overrides the files
+for that entry with the supplied rig. Queue these bounded jobs sequentially
+in the background. Each takes the GPU lock itself.
+
+```bash
+bash tools/vehicle-lab/kit-review.sh --list
+export KIT_NODE_TRACE=1 KIT_CONTINUOUS=1 KIT_WALL_CONTACT=1 KIT_PANEL_DETAIL=folds KIT_SHEET_FRACTURE=1
+LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$trial/continuous" all
+LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$trial/clips" clips
+```
+
+The `mirrors` selection runs all eight in one job. For a retry use the exact
+case name printed by `--list` and a fresh folder. Keep each original
+`vehicle-lab-CASE.mp4` with `CASE.trace.json`, `CASE.nodes.json` and
+`CASE.stats.json`. Record the source revision, dirty changes, web build
+and flags at capture time. Video timestamps and shape are checked. A
+substituted film of the same format and timing can still go undetected.
+
+**Offline step.** Set `PY` to a Python with NumPy and put ffprobe on PATH.
+Supply a fresh output directory followed by one or more capture directories
+with exactly one trace per required scene. For a single `mirrors` run pass
+just its folder. Optionally pass `--capture-ref` with the known capture
+revision or build note. This label is supplied by the operator.
+
+```bash
+PY=out/impact-tools/bin/python
+bundle=out/baseline
+"$PY" -I tools/vehicle-kit/impact/detail/front_baseline.py \
+  "$rig" "$trial" "$bundle" "$trial/continuous" "$trial/clips"
+(cd "$bundle" && shasum -a 256 -c SHA256SUMS)
+```
+
+Exit 0 means the checks passed. Exit 1 keeps a failed gallery and witnesses
+for diagnosis. Exit 2 means invalid or incomplete inputs, which can leave
+a partial directory. Check `BASELINE.md`, open `index.html` offline and use
+`results.json` for both mirror histories and the offending live faces.
+Keep the original mechanical logs and CPU run files separately.
+
+- The three corner strikes require left release and right retention. Each
+  clean clip should fold the struck mirror while retaining its pins. Both
+  sides should fold on the half wall and stay intact for a miss or full wall.
+  These are regression expectations pending calibration.
+- Each recording covers 0.8 seconds from launch, including 1,600 scheduled
+  continuous steps. The live-face test samples rest and 48 video poses.
+  Check paint, tire contact, later damage and between-frame motion separately.
+  CPU contact removal already includes CCD. No GPU energy ledger is inferred.
+- For performance work, keep the export, physics settings and camera fixed.
+  Profile live playback separately from the frame-locked captures. Follow
+  [scaling analysis](../../../../.cursor/skills/analyzing-performance-scaling/SKILL.md)
+  and [Chrome profiling](../../../docs/profiling-webgpu.md). Report the kit
+  case alongside the standard generated sedan benchmarks. Check peak GPU
+  physics against 8 ms per 1/60 s with self-collision on. Measure drawing
+  separately. The on-screen real-time percentage describes total throughput.

@@ -13,6 +13,8 @@ Use the repository GPU safety rules. Run `nvm use` at the root, then work from `
 
 The example uses the experimental rig from [the crash validation workflow](../vehicle-crash-validation/SKILL.md). Change the rig, query, views and times to match the report. The rig directory contains `files.json`. Omit `--kitRig` to examine the installed model. Use a fresh output directory. For a first check try `--secs 0,0.03` before the long fall.
 
+With a [frozen front trial](../../../engine/tools/vehicle-kit/impact/README.md#freeze-the-front-assembly-baseline), start from `index.html`, the scene's `.trace.json` query and `results.json` video size. Use the bundle's `rig/` for both shader passes. Check the sample at the same time and camera, including the opposite side and neighboring frames. A packed liner can pierce the fender even with zero sampled collision-face crossings. Use the [arch comparison](../vehicle-contact-debug/SKILL.md#inspect-both-wheel-arches) for that geometry. A report beyond 0.8 seconds needs a longer recording.
+
 ```bash
 rig=out/front/rig
 run=out/paint-check

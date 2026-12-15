@@ -1,6 +1,6 @@
 ---
 name: vehicle-crash-validation
-description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes against physical measurements and reference footage. Use for crumple zones, cabin strength, folding, fastener release, tearing, part ownership, front assembly trials and deciding whether a defect belongs to authoring, simulation or the visible flexbody.
+description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes against physical measurements and reference footage. Use for crumple zones, cabin strength, folding, fastener release, tearing, part ownership, front assembly trials, freezing fidelity before optimization and deciding whether a defect belongs to authoring, simulation or the visible flexbody.
 ---
 
 # Establish what failed and where
@@ -14,6 +14,18 @@ From `engine/`, keep each variant under a fresh `out/` directory. Record Git rev
 - **Stock kit** — `python3 -I tools/vehicle-kit/audit.py out/stock --build kit_midsize` builds a normal audited export at `out/stock`.
 - **Experimental front assembly** — `bash tools/vehicle-kit/front-trial.sh out/front` builds `out/front/rig` and runs pull, release and CPU crash controls. With a second argument pointing to an existing audited trial, it reuses that export. Inspect `pull.json`, `paint.json`, `controls/index.html`, `guarded/index.html` and `corner.json` as available. A failed stage can leave useful logs. A trial changes no web defaults.
 - **Existing capture** — start with its actual export. The browser's served-file digest includes visual data. The CPU control's `physicsSha256` covers physical files. Compare like digests. For read-only worktrees, inspect existing reports or copy the needed inputs under local `out/` before running a tool that writes beside them.
+
+## Freeze fidelity before optimizing
+
+Follow the [eight-scene baseline recipe](../../../engine/tools/vehicle-kit/impact/README.md#freeze-the-front-assembly-baseline).
+Reuse completed trials and recordings without running another simulation. From `engine/`, set `PY` to a NumPy-enabled Python and put ffprobe on PATH.
+
+```bash
+"$PY" -I tools/vehicle-kit/impact/detail/front_baseline.py \
+  out/front/rig out/front out/baseline out/front/continuous out/front/clips
+```
+
+Use the directory containing both CPU summaries as the second argument. The last argument can be several disjoint recording folders. Confirm `BASELINE.md` and `results.json` agree with the reported change. Keep the original trial logs for pull, bumper and mount tests. Packaging checks the two crash matrices and the Chrome recordings only. It does not establish material calibration, an energy balance for the browser or a real-time result.
 
 ## Find the first layer with a measurable error
 

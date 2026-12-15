@@ -33,6 +33,8 @@ KIT_CONTINUOUS=1 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$continu
 
 Use `controls` to include frontal56 and half108, `post` for the three post speeds, or `all` for five scenes. Read the effective settings in the trace and stats. In this 0.8 s, single-vehicle review at 2 kHz, continuousSchedule should report one vehicle, an active pass and 1600 requested and scheduled steps. Check both counts are zero in the ordinary control. A scheduled pass does not prove a particular contact was detected. A single car still needs self-collision. Keep setup and cold shader compilation separate from step timing.
 
+`bash tools/vehicle-lab/kit-review.sh --list` prints the eight front trial queries without launching Chrome. `mirrors` combines `all` and `clips`. After an interruption, rerun only the missing cases by name, including `clip50`, `clipR50` or `miss50`, in separate fresh folders. For the [front baseline](../../../engine/tools/vehicle-kit/impact/README.md#freeze-the-front-assembly-baseline), supply exactly one trace per case. If a partial trace exists, stage just the complete sets of four files in a new folder. Never mix revisions to make up a set.
+
 ## Find a witness before changing physics
 
 ```bash
@@ -72,8 +74,8 @@ For a comparison, keep the original videos alongside their traces.
 ```bash
 detail=tools/vehicle-kit/impact/detail
 export KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds KIT_CONTINUOUS=1
-LIMIT=380 bash tools/vehicle-lab/kit-review.sh "$rig" "$after" mirrors
-LIMIT=380 bash tools/vehicle-lab/kit-review.sh "$control" "$before" mirrors
+LIMIT=300 bash tools/vehicle-lab/kit-review.sh "$rig" "$after" mirrors
+LIMIT=300 bash tools/vehicle-lab/kit-review.sh "$control" "$before" mirrors
 check_mirror_response() { "$PY" -I "$detail/mirror_assembly.py" "$rig" "$after" --require-physical "$@"; }
 check_mirror_response corner50 corner90 corner130 --intact R --require-release --fail-on-overlap
 check_mirror_response clip50 --intact R --require-fold --fail-on-overlap
@@ -92,6 +94,8 @@ With a broken pin or a distorted door, read the anchor fit and pivot travel
 before interpreting a large angle. Point samples cannot prove the time of
 first contact. Run the exported car's `kit_mirror` test for the isolated
 CPU cylinder at every 0.5 ms step.
+
+## Inspect both wheel arches
 
 For the curved strip behind a wheel, run `wheel_arch.py "$rig" "$continuous"
 "$work" corner50 --sample 16` with the matching camera data from the
