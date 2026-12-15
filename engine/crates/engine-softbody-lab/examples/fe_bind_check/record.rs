@@ -154,7 +154,7 @@ impl Movie {
         self.metadata = metadata;
         self.metadata["dt"] = json!(dt);
         self.metadata["damage_mode"] = if self.window.is_some() {
-            json!("film: glass retains its first sampled damage trigger")
+            json!("film: each damage unit retains its first sampled trigger")
         } else {
             json!("stills: preserve panes for geometry inspection")
         };

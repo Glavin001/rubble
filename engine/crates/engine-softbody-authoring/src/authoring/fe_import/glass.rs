@@ -52,6 +52,8 @@ pub struct Ring {
     pub nodes: Vec<u32>,
     /// Beams carrying the group (after shared beams went to the nearer pane).
     pub beams: usize,
+    /// Structural braces rejected as triggers because they miss the opening.
+    pub remote_beams: usize,
     pub reach_m: f64,
     pub ratio: f64,
     /// The pane's worst vertex distance to its nearest ring node (m): how far the frame's
@@ -66,6 +68,44 @@ pub struct Ring {
     /// The binding's pool: nodes and reach (m), set by [`bind_pane`].
     pub bound_nodes: usize,
     pub bound_reach_m: f64,
+}
+
+/// A large ring can include braces serving entirely different sheet metal.
+/// For kit panes keep the full deformation fit, but restrict *failure* to
+/// members with an endpoint at the actual glazed opening. Interior mass
+/// supports away from the opening cannot stand in for the frame either.
+/// All distances refer to the fitted opening, independent of painted detail.
+pub(super) fn local_triggers(cc: &mut CoarseCar, rings: &mut [Ring]) -> Result<(), String> {
+    let ids: std::collections::HashMap<_, _> = cc.nodes.iter().enumerate()
+        .map(|(i, n)| (n.name.as_str(), i)).collect();
+    for r in rings {
+        let mut distance = vec![f64::INFINITY; cc.nodes.len()];
+        for &(i, d) in &r.by_distance {
+            distance[i as usize] = d;
+        }
+        for b in &mut cc.beams {
+            if !b.deform_group.as_ref().is_some_and(|g| g.name == r.group) {
+                continue;
+            }
+            let a = ids[b.a.as_str()];
+            let c = ids[b.b.as_str()];
+            if !touches_opening((distance[a], cc.nodes[a].contact), (distance[c], cc.nodes[c].contact)) {
+                b.deform_group = None;
+                r.remote_beams += 1;
+                r.beams -= 1;
+            }
+        }
+        r.v5 = r.beams >= MIN_TRIGGERS;
+        if r.beams == 0 {
+            return Err(format!("{} has no local trigger beam at its opening. Check supports on {}", r.mesh, r.part));
+        }
+    }
+    Ok(())
+}
+
+fn touches_opening(a: (f64, bool), b: (f64, bool)) -> bool {
+    let near = |(d, _): (f64, bool)| d <= REACH_M;
+    (near(a) && (near(b) || b.1)) || (near(b) && a.1)
 }
 
 /// The binding's pool growth past the ring (m) where its nodes give no fit within the glass
@@ -188,11 +228,12 @@ pub fn text(rings: &[Ring]) -> String {
     let mut s = String::new();
     for r in rings {
         s += &format!(
-            "  glass {}: part {}, deform group {} on {} ring beams (V5 >= {}: {}) at ratio {}, {} ring nodes within {:.2} m, pane at most {:.3} m from a ring node; bound on {} nodes within {:.2} m\n",
+            "  glass {}: part {}, deform group {} on {} ring beams ({} remote excluded, V5 >= {}: {}) at ratio {}, {} ring nodes within {:.2} m, pane at most {:.3} m from a ring node; bound on {} nodes within {:.2} m\n",
             r.mesh,
             r.part,
             r.group,
             r.beams,
+            r.remote_beams,
             MIN_TRIGGERS,
             if r.v5 { "met" } else { "NOT met" },
             r.ratio,
@@ -204,4 +245,20 @@ pub fn text(rings: &[Ring]) -> String {
         );
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn support_at_window_edge_is_required_even_when_ring_grows() {
+        let near = (0.04, true);
+        let far = (0.26, true);
+        let mass = (0.25, false);
+        assert!(touches_opening(near, far) && touches_opening(far, near));
+        assert!(touches_opening((0.04, false), near));
+        assert!(!touches_opening(near, mass) && !touches_opening(mass, near));
+        assert!(!touches_opening(far, far));
+    }
 }

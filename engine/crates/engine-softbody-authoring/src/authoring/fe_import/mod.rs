@@ -105,8 +105,9 @@ fn convert_over_openings(
 ) -> Result<Converted, String> {
     let mut car = CoarseCar::from_json(text)?;
     // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
-    let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, openings.unwrap_or(g), info)).unwrap_or_default();
+    let mut rings = visual.map(|(g, info)| glass::ring_panes(&mut car, openings.unwrap_or(g), info)).unwrap_or_default();
     if let (Some((g, info)), Some(_)) = (visual, openings) {
+        glass::local_triggers(&mut car, &mut rings)?;
         optics::assign(&mut car, g, info)?;
     }
     let fitted = fit::fit(&car);

@@ -80,6 +80,29 @@ function skinnedVisual() {
 
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 
+test('the windshield uses its own frame beams even at a shared node', () => {
+  const { device, image } = fakeDevice();
+  const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
+  const visual = {
+    ...skinnedVisual(),
+    nodeBeamStart: new Uint32Array([0, 2, 3, 4]),
+    nodeBeamList: new Uint32Array([0, 1, 0, 1]),
+    beamRest0: new Float32Array([1, 1]),
+    unitKind: new Uint8Array([0, 1]),
+    unitStart: new Uint32Array([0, 1, 2]),
+    unitBeams: new Uint32Array([0, 1]),
+    unitStrain: new Float32Array([0.02, 0.02]),
+  };
+  r.addCar(visual);
+  const tagged = [];
+  const topo = new Uint32Array(image('showcase-topology').buffer);
+  const offset = visual.nodeTriStart.length + visual.nodeTriList.length
+    + visual.normalTris.length / 3 * 4 + 8 * visual.nodeCount + visual.nodeBeamStart.length;
+  for (const j of topo.subarray(offset, offset + 4)) tagged.push(j);
+  assert.deepEqual(tagged, [0, 0x80000001, 0, 0x80000001]);
+  assert.deepEqual([...visual.nodeBeamList], [0, 1, 0, 1]);
+});
+
 test('restart clears the previous damage and debris but keeps the uploaded skin', () => {
   const { device, image, clears } = fakeDevice();
   const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });

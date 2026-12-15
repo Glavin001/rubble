@@ -29,9 +29,9 @@
 //! the standard crash time histories (`series`), synchronized by `series.t_ms`.
 //! The default three stills preserve all panes for geometry inspection. In a moving
 //! film, broken tempered panes drop out and broken laminated panes stay attached.
-//! The film holds a pane's first damage trigger for the rest of the recording, even
-//! if later strain falls back under the threshold. This is a diagnostic playback rule.
-//! The live renderer recomputes damage every update. Neither rule changes the solver.
+//! The film and live renderer each hold their first observed damage trigger, even
+//! if later strain falls back under the threshold. Their sample times can differ.
+//! Neither updates the solver.
 //!
 //! `CAR_DIR` is `fe_convert --out`'s folder (its `files.json`). Prints:
 //! - **rest**: the skinned mesh on the rest nodes against the `.glb` (worst vertex, p99);

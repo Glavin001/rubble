@@ -91,6 +91,8 @@ const FX_BOXES = 16;
 // Annealed glass's strain at which the windscreen cracks (skin.rs
 // LAMINATED_CRACK_STRAIN: 45 MPa over 70 GPa).
 const LAMINATED_CRACK_STRAIN = 45e6 / 70e9;
+const LAMINATED = 1; // skin::unit_kind::LAMINATED
+const SCREEN_EDGE = 0x80000000;
 // Crease sharpness (skin.rs CREASE_SHARP): the envelope's temperature over
 // the binding triangle's size. A fold whose planes differ by θ switches
 // planes over about CREASE_SHARP · L / sin θ.
@@ -127,7 +129,7 @@ struct Bind { n0: u32, n1: u32, n2: u32, vehicle: u32, a: f32, b: f32, h: f32, r
 // triangle range (nodeCount + 1 starts), the triangle list (listAt), the
 // triangles' nodes and rest perimeter (4 words each, trisAt), rest normals and
 // positions (8 words a node, restNAt), per node its beams (nodeCount + 1 starts then the
-// list, nodeBeamAt), every beam's spawn rest length (rest0At), the damage
+// list, nodeBeamAt, high bit for a laminated frame), every beam's spawn rest length (rest0At), the damage
 // units (4 words each: beam list start and end in topo, kind, strain trigger;
 // then the lists, unitAt) and per node its surface material (nodeMatAt).
 // Shut-line fallbacks: a Bind's word 3 (\`vehicle\`, unused here) is 0 or
@@ -157,8 +159,8 @@ struct Fx { dt: f32, seed: u32, floorY: f32, boxes: u32, lead: vec4f, box: array
 @group(0) @binding(4) var<uniform> params: Params;
 @group(0) @binding(5) var<storage, read> topo: array<u32>;
 @group(0) @binding(6) var<storage, read> beams: array<vec4f>;
-// Per node NS vec4 including (plastic strain, broken beams, paint worn (µm),
-// peak live strain). Then per damage unit
+// Per node NS vec4 including (plastic strain, screen strain, paint worn (µm),
+// peak live screen strain). Then per damage unit
 // (broken, current strain, shards due, first observed break) at
 // stateAt; then the level of detail state (picked, picked last update) at
 // stateAt + unitCount.
@@ -179,12 +181,13 @@ struct Lod { n: vec4u, opq: vec4u, gl: vec4u, low: vec4u, mid: vec4u, edge: vec4
 @group(1) @binding(1) var<storage, read_write> args: array<u32>;
 @group(1) @binding(2) var<uniform> view: vec4f;
 
-const LAMINATED = 1u;
+const LAMINATED = ${LAMINATED}u;
+const SCREEN_EDGE = ${SCREEN_EDGE}u;
 const CREASE_SHARP = ${CREASE_SHARP};
 const ENVELOPE_MAX = ${ENVELOPE_MAX};
 const SPLIT_COS = ${SPLIT_COS};
 // Per node: (plane a now, tear), (last world position, valid), (plastic
-// strain, broken beams, scrape, peak strain), (plane b now, two planes), plane a at
+// strain, screen strain, scrape, peak screen strain), (plane b now, two planes), plane a at
 // rest (and two), plane b at rest; then the node frame (skin.rs
 // node_frames::node_frame): (P, valid), M's three columns; its reach (two
 // vec4: 16 bits a float); its component (x).
@@ -447,16 +450,23 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
   nodeN[NS * i + 3u] = pn[1];
   nodeN[NS * i + 4u] = pr[0];
   nodeN[NS * i + 5u] = pr[1];
-  // Plastic strain: the node's beams' largest permanent length change, and
-  // its broken beams.
+  // The paint sees all incident beams. Only the laminated frame's own
+  // members may crack the glass, even where a mount shares the same node.
   var plastic = 0.0;
-  var nb = 0.0;
+  var screen = 0.0;
   let bl = params.nodeBeamAt + params.nodeCount + 1u;
   for (var k = topo[params.nodeBeamAt + i]; k < topo[params.nodeBeamAt + i + 1u]; k++) {
-    let j = topo[bl + k];
-    if (beamBroken(j)) { nb += 1.0; continue; }
+    let entry = topo[bl + k];
+    let j = entry & ~SCREEN_EDGE;
+    let onScreen = (entry & SCREEN_EDGE) != 0u;
+    if (beamBroken(j)) {
+      if (onScreen) { screen = 1.0; }
+      continue;
+    }
     let r0 = bitcast<f32>(topo[params.rest0At + j]);
-    plastic = max(plastic, abs(beamRest(j) - r0) / max(abs(r0), 1e-6));
+    let strain = abs(beamRest(j) - r0) / max(abs(r0), 1e-6);
+    plastic = max(plastic, strain);
+    if (onScreen) { screen = max(screen, strain); }
   }
   let was = nodeN[NS * i + 2u];
   var scrape = was.z;
@@ -495,8 +505,10 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
     }
     nodeN[NS * i + 1u] = vec4f(p, 1.0);
   }
-  let peak = select(max(plastic, was.w), was.w, fxu.lead.z > 0.0);
-  nodeN[NS * i + 2u] = vec4f(plastic, nb, scrape, peak);
+  // Replay snapshots have no per-node history. Keep the live peak without
+  // projecting a later crack into an earlier replay frame.
+  let peak = select(max(screen, was.w), was.w, fxu.lead.z > 0.0);
+  nodeN[NS * i + 2u] = vec4f(plastic, select(peak, screen, fxu.lead.z > 0.0), scrape, peak);
 }
 
 
@@ -1127,26 +1139,28 @@ fn skin(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   }
-  // The binding nodes' plastic strain, broken beams and scrape.
+  // The binding nodes' plastic strain, screen strain and scrape.
   let q0 = nodeN[NS * bd.n0 + 2u]; let q1 = nodeN[NS * bd.n1 + 2u]; let q2 = nodeN[NS * bd.n2 + 2u];
   let plastic = w.x * q0.x + w.y * q1.x + w.z * q2.x;
   let scrape = w.x * q0.z + w.y * q1.z + w.z * q2.z;
   // Damage: −1 on a broken unit (its glass, lenses and mirror glass are
   // dropped, its lamps dark); on the laminated windscreen its cracks (0..1)
-  // where its beams yielded past annealed glass's strain or broke.
+  // where its frame yielded past the authored threshold or broke.
   let unit = (bd.flags >> 2u) & 0x3fffu;
   let mat = (bd.flags >> 17u) & 63u;
   var dmg = 0.0;
   var due = false;
   if (unit != 0u) {
     let st = nodeN[params.stateAt + unit - 1u];
-    if (topo[params.unitAt + 4u * (unit - 1u) + 2u] == LAMINATED) {
-      let broke = select(0.0, 1.0, q0.y + q1.y + q2.y > 0.0);
-      // Laminated cracks stay local. A replay snapshot has no per-node
-      // history, so never project the live run's later cracks into it.
-      let peak = w.x * q0.w + w.y * q1.w + w.z * q2.w;
-      let glass = select(max(peak, plastic), plastic, fxu.lead.z > 0.0);
-      dmg = max(smoothstep(ANNEALED_CRACK, 20.0 * ANNEALED_CRACK, glass), broke);
+    let record = params.unitAt + 4u * (unit - 1u);
+    if (topo[record + 2u] == LAMINATED) {
+      // A generated shell measures steel at the opening, not glass strain.
+      // Use its authored onset. Direct glass units have no finite frame
+      // threshold and still crack at the annealed material's strain.
+      let trigger = bitcast<f32>(topo[record + 3u]);
+      let onset = select(ANNEALED_CRACK, trigger, trigger > 0.0 && trigger < 1.0);
+      let amounts = smoothstep(vec3f(onset), vec3f(onset + 19.0 * ANNEALED_CRACK), vec3f(q0.y, q1.y, q2.y));
+      dmg = clamp(dot(w, amounts), 0.0, 1.0);
     } else {
       dmg = select(0.0, -1.0, st.x > 0.5);
       due = st.z > 0.5 && ((bd.flags >> 16u) & 1u) != 0u;
@@ -2410,6 +2424,18 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
       topo.set(nbs, nodeBeamAt);
       topo.set(nbl, nodeBeamAt + nbs.length);
+      // Mark the renderer's copy alone. One beam in a storage buffer takes
+      // more than a byte, so its index always fits in the remaining 31 bits.
+      if (visual.unitKind?.includes(LAMINATED)) {
+        const screen = new Set();
+        for (let u = 0; u < units; u++) {
+          if (visual.unitKind[u] !== LAMINATED) continue;
+          for (let j = visual.unitStart[u]; j < visual.unitStart[u + 1]; j++) screen.add(visual.unitBeams[j]);
+        }
+        for (let k = 0; k < nbl.length; k++) {
+          if (screen.has(nbl[k])) topo[nodeBeamAt + nbs.length + k] |= SCREEN_EDGE;
+        }
+      }
       tf.set(r0, rest0At);
       for (let u = 0; u < units; u++) {
         topo[unitAt + 4 * u] = unitListAt + visual.unitStart[u];
