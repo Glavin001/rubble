@@ -1275,11 +1275,11 @@
     const norm3 = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
     const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     const FOV = 55 * Math.PI / 180;
-    function viewProj(eye, at, aspect, near, far) {
-      const z = norm3(sub3(eye, at)), x = norm3(cross3([0, 1, 0], z)), y = cross3(z, x);
+    function viewProj(eye, at, aspect, near, far, up = [0, 1, 0], fov = FOV) {
+      const z = norm3(sub3(eye, at)), x = norm3(cross3(up, z)), y = cross3(z, x);
       const v = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
         -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]), -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]), -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]), 1];
-      const f = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
+      const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
       const p = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, far * nf, -1, 0, 0, far * near * nf, 0];
       const o = new Float32Array(16);
       for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = p[r] * v[c * 4] + p[4 + r] * v[c * 4 + 1] + p[8 + r] * v[c * 4 + 2] + p[12 + r] * v[c * 4 + 3];
@@ -1506,7 +1506,7 @@
 
     // ---------------------------------------------------------------- frame
     let simSteps = 0;
-    function draw(lead, simDt, wallDt, read) {
+    function draw(lead, simDt, wallDt, read, view = null) {
       const w = W;
       if (!w) return Promise.resolve();
       const { device, env, cars, world, blend } = w;
@@ -1523,10 +1523,13 @@
         w.depthTex = device.createTexture({ size: [canvas.width, canvas.height], format: DEPTH, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT });
         w.msaaTex = device.createTexture({ size: [canvas.width, canvas.height], format, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT });
       }
-      readPose();
-      updateCamera(shown, wallDt);
+      if (!view) {
+        readPose();
+        updateCamera(shown, wallDt);
+      }
+      const { eye, at } = view ?? cam;
       const M = scene() === 'mountain';
-      const vp = viewProj(cam.eye, cam.at, canvas.width / canvas.height, 0.1, 2500);
+      const vp = viewProj(eye, at, canvas.width / canvas.height, 0.1, 2500, view?.up, view?.fov);
       lastInv = invert(vp);
       // On one crash the shadow map resolves 6 mm per texel. Keep the wider
       // field for groups, and invalidate a cached map on a scene switch.
@@ -1534,7 +1537,7 @@
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
       const facility = hallEnabled && mode === 'crash';
-      env.frame({ facility, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+      env.frame({ facility, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
         roadDetail: (PLAY || REVIEW) && mode === 'crash',
         shadowHalf,
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
@@ -1567,7 +1570,7 @@
       const wire = (get('beams') || get('nodes')) ? w.wire : null;
       if (wire) {
         const f = new Float32Array(60);
-        f.set(vp, 0); f.set([...cam.eye, 1], 16); f.set([...env.sun, 0], 20); f.set(lastInv, 44);
+        f.set(vp, 0); f.set([...eye, 1], 16); f.set([...env.sun, 0], 20); f.set(lastInv, 44);
         device.queue.writeBuffer(wire.frameBuf, 0, f);
         wire.r.gather(enc, blend ? 0 : lead);
       }
@@ -1583,8 +1586,8 @@
       if (get('body')) {
         // Preserve the ground's depth. Only the near-floor contact pass
         // draws here (the mirror is disabled via perfSkip above).
-        if (facility) cars.drawReflection(pass, { viewProj: vp, eye: cam.eye, light: env.sun, contact: 0.18 });
-        cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height, facility });
+        if (facility) cars.drawReflection(pass, { viewProj: vp, eye, light: env.sun, contact: 0.18 });
+        cars.draw(pass, { viewProj: vp, eye, light: env.sun, height: canvas.height, facility });
       }
       wire?.r.drawOpaque(pass);
       env.drawGhosts(pass, world);
@@ -2039,6 +2042,15 @@
       };
       window.__rec = {
         get rate() { return W.RATE; },
+        // Draw every reference camera from the same completed physics step.
+        async redraw(view) {
+          if (!REVIEW) throw Error('Fixed views require a locked review');
+          const t = W.lab.time();
+          await draw(0, 0, 0, false, view);
+          await W.device.queue.onSubmittedWorkDone();
+          if (window.__failed || W.lab.time() !== t) throw Error(window.__failed || 'Step changed during redraw');
+          return { t, width: canvas.width, height: canvas.height };
+        },
         async frame(fpsV = 60) {
           const w = W;
           runPageEvents(w.lab.time());

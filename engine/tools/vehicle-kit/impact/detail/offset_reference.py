@@ -1,16 +1,44 @@
 """Create a local interactive 15° comparison with NHTSA 7371. Requires FFmpeg.
-Run pair_noses.py on each offset trace first. Do not publish the reference files.
+Run pair_noses.py on each trace and vehicle-lab-record.mjs --offsetViews on
+each revised run first. Do not publish the reference files.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 from urllib.parse import parse_qs
 
+CAMERAS = ("004", "009", "010")
+OFFSETS = (0, 2, 3, 5, 6, 9, 11, 12)
+
 
 def read(path):
     return json.loads(path.read_text())
+
+
+def camera_stills(folder, target, run):
+    source = folder / "views"
+    manifest = read(source / "views.json")
+    if (manifest["rigDigest"] != run["digest"] or set(manifest["cameras"]) != set(CAMERAS)
+            or manifest["query"] != read(folder / "noses.json")["query"]
+            or manifest["nodesHash"] != hashlib.sha256((folder / "offset.nodes.json").read_bytes()).hexdigest()
+            or [f["sample"] for f in manifest["frames"]] != [run["close"] + dt for dt in OFFSETS]):
+        raise ValueError(f"Camera recording does not match {folder}")
+    for frame in manifest["frames"]:
+        i = frame["sample"]
+        if (abs(frame["t"] - run["rows"][i]["t"]) > 1e-7
+                or len(set(frame["views"].values())) != len(CAMERAS)):
+            raise ValueError(f"Stale or duplicated view at sample {i}")
+        for camera in CAMERAS:
+            name = f"{i}.jpg"
+            image = (source / camera / name).read_bytes()
+            if hashlib.sha256(image).hexdigest() != frame["views"][camera]:
+                raise ValueError(f"Wrong image for camera {camera} at sample {i}")
+            (target / camera).mkdir(exist_ok=True)
+            (target / camera / name).write_bytes(image)
+    return manifest["cameras"]
 
 
 def stills(movie, frames, folder):
@@ -40,7 +68,7 @@ def simulation(folder, target, speed):
             continue
         if abs(trace["frames"][i-1]["t"] - frame["t"]) > .0001 or abs(frame["t"] - i/60) > .0001:
             raise ValueError("Expected one recording per 60 Hz frame")
-        rows[i] = dict(outlines=frame["outlines"],
+        rows[i] = dict(t=frame["t"], outlines=frame["outlines"],
                        hits=[[h["first"], h["second"], h["witness"]["point_m"]] for h in frame["hits"]])
     stack = read(folder / "stack.json")
     if stack["rigDigest"] != report["rigDigest"]:
@@ -50,7 +78,7 @@ def simulation(folder, target, speed):
             rows[sample["frame"]]["motion"] = sample["rearward_mm"]
             rows[sample["frame"]]["own"] = [part for part, n in sample["steel_hits"].items() if n]
     close = round(60*result["first_close_s"])
-    if not all(close + dt in rows for dt in (0, 2, 3, 5, 6, 9, 11, 12)):
+    if not all(close + dt in rows for dt in OFFSETS):
         raise ValueError(f"Missing impact-aligned nose samples for {folder}")
     movie = folder / "vehicle-lab-offset.mp4"
     stills(movie, [n-1 for n in rows], target)
@@ -65,10 +93,12 @@ def build(old, new, fast, reference, out):
             [("old", old, 50), ("new", new, 50), ("fast", fast, 115)]}
     if data["new"]["digest"] != data["fast"]["digest"]:
         raise ValueError("Use the same export for both new recordings")
+    if camera_stills(new, out/"new", data["new"]) != camera_stills(fast, out/"fast", data["fast"]):
+        raise ValueError("Use the same fixed cameras for both speeds")
     # Burned-in camera time in the official 1,000 fps sequences.
-    for camera in ("004", "009", "010"):
+    for camera in CAMERAS:
         stills(reference / f"v07371C{camera}.mp4",
-               [23+ms for ms in (0, 33, 50, 83, 100, 150, 183, 200)], out/camera)
+               [23 + round(dt*1000/60) for dt in OFFSETS], out/camera)
     page = Path(__file__).with_suffix(".html").read_text()
     (out / "index.html").write_text(page.replace("__DATA__", json.dumps(data, allow_nan=False).replace("<", r"\u003c")))
 

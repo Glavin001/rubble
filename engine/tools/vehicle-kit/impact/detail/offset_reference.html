@@ -15,7 +15,11 @@ nav{padding:20px 0 10px}#steps{display:flex;gap:7px;flex-wrap:wrap;padding:10px 
 #steps button{font-size:.91rem}section{display:grid;grid-template-columns:1fr 1fr;gap:18px}article{min-width:0}
 .frame{aspect-ratio:16/9;overflow:hidden;background:#04090f;border-radius:10px;margin:10px 0;display:grid;place-items:center}
 .frame img{width:100%;height:100%;min-height:0;object-fit:contain;transition:transform .15s} .frame.enlarge img{transform:scale(1.9);transform-origin:58% 52%}
-.frame.real{background:#000}.real.enlarge img{transform-origin:50% 48%;transform:scale(1.45)}
+.frame.real{background:#000}
+#views[data-camera] .frame{aspect-ratio:3/2}
+#views[data-camera="010"] .frame{aspect-ratio:1}
+#views[data-camera] .frame img{display:block;min-width:0;object-fit:cover}
+#views[data-camera] .enlarge img{transform-origin:center;transform:scale(1.6)}
 svg{display:block;width:100%;height:auto;background:#111e2c;border-radius:8px;margin:9px 0}
 strong{color:#f9b583}details{font-size:.92rem;color:#bccadd}summary{cursor:pointer}
 footer{margin-top:22px;padding:16px 0;border-top:1px solid #29384a}#legend{font-size:.89rem}#note{min-height:3em}
@@ -26,7 +30,7 @@ footer{margin-top:22px;padding:16px 0;border-top:1px solid #29384a}#legend{font-
 <h1>Where did the front ends go?</h1>
 <p>15° offset into a stationary car. Compare the same instant in two Rubble builds, then use high-speed film to check how the struck corners fold and the cars rotate.</p>
 <nav><div class="row" id="modes"><button>Before &amp; after · 50</button><button>Film vs 50</button><button>Film vs 115</button></div>
-<div class="row"><select id="angle" aria-label="NHTSA camera"><option value="009">Overhead</option><option value="004">Side</option><option value="010">Contact close-up</option></select><button id="zoom">Zoom</button></div></nav>
+<div class="row"><label id="pairView">Both cameras <select id="angle"><option value="009">Overhead</option><option value="004">Side</option><option value="010">Contact close-up</option></select></label><button id="zoom">Zoom</button></div></nav>
 <div id="steps"></div>
 <section id="views"></section>
 <p id="legend"></p><p id="note"></p>
@@ -62,18 +66,20 @@ function topView(row){
  }
  return html+'</svg>';
 }
-function simulation(key,i){
+function simulation(key,i,camera){
  const row=runs[key].rows[i], n=row.hits.length, m=row.motion;
  const tracking=m?'<p>Car 1 · rearward relative to cabin<br>Steel <b>'+Math.round(m.steel)+' mm</b> &nbsp; Cover <b>'+Math.round(m.cover)+' mm</b><br>Steel intersects its own '+(row.own.length?'<strong>'+row.own.join(' and ')+'</strong>':'cover or grille · no')+'</p>':'';
  const engines=row.hits.filter(([a,b])=>[a,b].includes('lump_powertrain')).length;
  const drive='<p>'+(runs[key].gap>0?'Clearance before reverse ≥ '+runs[key].gap.toFixed(2)+' m':'No clearance confirmed before reverse')+' · '+(runs[key].powered?'Both drove apart':'<strong>Withdrawal check failed</strong>')+'</p>';
- return '<article><div class="row"><h2>'+titles[key]+'</h2><small>'+(i/60).toFixed(3)+' s</small></div><div class="frame"><img alt="'+titles[key]+'" src="'+key+'/'+(i-1)+'.jpg"></div>'+
+ const path=camera?camera+'/'+i:i-1;
+ const label=camera?$('angle').selectedOptions[0].text+' · +'+Math.round(tick*1000/60)+' ms':(i/60).toFixed(3)+' s';
+ return '<article><div class="row"><h2>'+titles[key]+'</h2><small>'+label+'</small></div><div class="frame"><img alt="'+titles[key]+' · '+label+'" src="'+key+'/'+path+'.jpg"></div>'+
  (mode?'':topView(row))+'<details><summary>'+(n?'<strong>'+n+' intersecting mesh pairs between cars</strong> · '+engines+' involving a powertrain':'No intersections between cars in the sampled parts')+'</summary>'+
  row.hits.map(([a,b])=>a+' × '+b).join('<br>')+'</details>'+tracking+drive+'</article>';
 }
 function draw(){
  [...$('modes').children].forEach((b,i)=>active(b,i===mode));
- $('angle').hidden=!mode; $('steps').replaceChildren();
+ $('pairView').hidden=!mode; $('steps').replaceChildren();
  const ms=Math.round(tick*1000/60);
  for(const value of (mode?early:steps)){
    const b=document.createElement('button');
@@ -81,13 +87,15 @@ function draw(){
    active(b,value===tick);b.onclick=()=>{tick=value;draw()};$('steps').append(b);
  }
  if(!mode){
+   delete $('views').dataset.camera;
    $('views').innerHTML=simulation('old',tick)+simulation('new',tick);
    $('legend').textContent='Top view, auto-fit per frame · Teal and violet identify cars. Filled shapes show powertrains, thick lines steel, dashed lines covers. Each orange point marks one 3D intersection per mesh pair. Open the counts for part names.';
    $('note').textContent='Outlines are projected convex envelopes. Only the orange points use triangle tests. They cover selected drawings before final GPU tearing and shading. A point does not establish collision force or how far a part penetrated.';
  }else{
    const camera=$('angle').value, key=mode===1?'new':'fast';
-   $('views').innerHTML='<article><div class="row"><h2>NHTSA 7371 · 112.7 km/h</h2><small>Camera '+camera+'</small></div><div class="frame real"><img src="'+camera+'/'+(23+ms)+'.jpg" alt="NHTSA test 7371"></div><a href="'+source(camera)+'">Watch this camera ↗</a></article>'+simulation(key,runs[key].close+tick);
-   $('legend').textContent='Elapsed time from impact · The reference camera records 1,000 frames/s. One Rubble movie frame covers 33 or 34 physics steps.';
+   $('views').dataset.camera=camera;
+   $('views').innerHTML='<article><div class="row"><h2>NHTSA 7371 · 112.7 km/h</h2><small>Camera '+camera+' · +'+ms+' ms</small></div><div class="frame real"><img src="'+camera+'/'+(23+ms)+'.jpg" alt="NHTSA test 7371 · camera '+camera+'"></div><a href="'+source(camera)+'">Watch this camera ↗</a></article>'+simulation(key,runs[key].close+tick,camera);
+   $('legend').textContent='Both cameras are fixed. Rubble approximates the reference angle and framing. '+(camera==='004'?'The striking car travels right to left.':'The striking car travels left to right.')+' Times are relative to impact.';
    $('note').textContent=mode===1?'The reference carries about 5.1 times the striking energy per kilogram. Compare where damage starts. The amount of crush is not a 50 km/h target.':'This is the closer speed comparison. Follow the struck wheel relative to the door and the impact-side bumper relative to the hood. Compare yaw and separation only before scripted braking.';
  }
  active($('zoom'),zoom);document.querySelectorAll('.frame').forEach(f=>f.classList.toggle('enlarge',zoom));

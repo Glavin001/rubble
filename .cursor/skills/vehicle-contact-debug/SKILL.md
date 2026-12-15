@@ -274,10 +274,23 @@ from engine/ with FFmpeg and NumPy:
 ```bash
 detail=tools/vehicle-kit/impact/detail
 "$PY" -I "$detail/pair_noses.py" "$oldrig" "$old/offset50/offset.nodes.json" --json "$old/offset50/noses.json"
+# Use absolute paths because the Chrome wrapper starts Node at the repo root.
+for run in "$new/offset50" "$extra/offset115"; do
+  LIMIT=160 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024 \
+    --offsetViews "$(cd "$run" && pwd)" --out "$(cd "$run" && pwd)/views" || exit 1
+done
 "$PY" -I "$detail/offset_reference.py" "$old/offset50" "$new/offset50" "$extra/offset115" \
   "$refs/nhtsa-7371/media/videos" "$new/offset-study"
 KIT_LAB_PORT=8791 "$PY" -I tools/vehicle-kit/pair_review.py "$new" offset:50 offset:65 head:25 head:50 side:35 side:50 oblique:50
 ```
+
+The camera pass needs both revised runs' original uncompressed `offset.nodes.json`.
+For each selected frame it checks both vehicles' node data and live faces
+against the recording, then redraws three views without stepping. If replay
+diverges, capture fresh matching evidence. Do not reuse an unrelated run.
+C004 sees the striking car moving right to left. C009 and the central square
+of C010 look down with travel to the right. These views approximate framing,
+not optical calibration. Keep both speeds on the same camera definitions.
 
 Serve the same export with `python3 -I tools/vehicle-kit/impact/play.py "$rig" --front-trial --port 8791`.
 The study needs the official C004, C009 and C010 MP4s (see

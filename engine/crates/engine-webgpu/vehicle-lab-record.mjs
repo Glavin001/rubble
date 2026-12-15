@@ -317,6 +317,13 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--offsetViews', null)) {
+  const { captureOffsetViews } = await import('./vehicle-lab-offset-views.mjs');
+  await captureOffsetViews(opt('--offsetViews'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset views');
+  process.exit(0);
+}
+
 const FPS = 60;
 for (const run of runs.length ? runs : ['shoot-box']) {
   const { name, query, scripted } = parse(run);
