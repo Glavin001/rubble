@@ -9,6 +9,23 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_review_requires_persistent_manual_disagreement_before_braking(self):
+        def sample(ms, ratio, key=True):
+            def line(length):
+                return [[0,0],[.3*length,0]]
+            return dict(ms=ms, views={'009':dict(ref=dict(key=key))},
+                        section=dict(real=line(ratio), visible=line(1), live=line(.9)))
+        rows=[sample(0,1),sample(20,.6),sample(42,.3),sample(64,.3,False),
+              sample(94,.3),sample(170,.4)]
+        trials['review'](rows, True)
+        self.assertEqual([r['ms'] for r in rows if r['review']], [20,42,94])
+        rows[1]=sample(20,.91)
+        trials['review'](rows, True)
+        self.assertFalse(any(r['review'] for r in rows))
+        rows[1]=sample(20,.5)
+        trials['review'](rows, False)
+        self.assertFalse(any(r['review'] for r in rows))
+
     def test_motion_uses_the_impact_sample_and_rejects_partial_data(self):
         clock = [i*.5 for i in range(-60,601)]
         series = dict(mountedM=clock, cabinM=clock, massM=clock, sillM=clock, sinceKickMs=clock)

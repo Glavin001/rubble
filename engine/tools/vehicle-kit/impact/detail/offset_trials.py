@@ -61,6 +61,13 @@ def marker(rgb, seed, locate):
     return None
 
 
+def review(samples, compare):
+    """Apply the same manual-key uncertainty guard as the full-speed film."""
+    flagged = tracks['measure'](samples, compare, 170)
+    for frame in samples:
+        frame['review'] = frame['ms'] in flagged
+
+
 def score(folder, shots, compare, marks, shift):
     locate = runpy.run_path(str(HERE/'offset_motion.py'))['locate']
     result = []
@@ -84,7 +91,7 @@ def score(folder, shots, compare, marks, shift):
             samples.append(dict(ms=ms, section=lines, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
                                 views={cam:dict(ref=refs[cam],
                 outline=sample['views'][cam]['outline']) for cam in CAMS}))
-        tracks['measure'](samples, compare, 170)
+        review(samples, compare)
         result.append(samples)
     return result
 
@@ -201,7 +208,8 @@ def build(study, dest, runs, withdrawal=None, instruments=None):
     if (marks['movie'] != film['movies']['009']['hash'] or marks['zero'] != film['zero']
             or marks['nodesHash'] != film['nodesHash']):
         raise ValueError('Mismatched roof calibration')
-    data = {}
+    data = dict(grille=all((study/'grille'/name).is_file() for name in ('proof.json','index.html')),
+                wheels=(study/'wheels.html').is_file())
     for index, (label, folder) in enumerate(runs):
         trial, b = verify(folder)
         times = [s['ms'] for s in trial['shots']]

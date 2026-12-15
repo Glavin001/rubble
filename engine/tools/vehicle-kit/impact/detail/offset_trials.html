@@ -34,13 +34,19 @@ th{font-weight:500;color:#b6c8da}td:first-child,th:first-child{text-align:left}t
 tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
 small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#trial{margin-right:auto}
 @media(max-width:850px){#views{grid-template-columns:1fr}body{font-size:14px}}
+#review{color:#ffd4aa;background:#30231f;padding:10px 16px;border-radius:9px;border-left:3px solid #ffb360}
+#times [data-flag]{border-color:#ffb360}
+header nav{gap:16px}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
-<a href="../damage/">Full film and aftermath ↗</a></header>
+<nav><a href="../damage/">Full film and aftermath ↗</a>
+<a id="grille" hidden href="../grille/">Grille tear ↗</a>
+<a id="wheels" hidden href="../wheels.html">Wheel angle ↗</a></nav></header>
 <p>15° offset · A strikes a stationary B. Red is A and blue is B in Rubble. Both real cars are red. The side camera reverses their order.</p>
 <nav id="cams"><select aria-label="Candidate" id="trial"></select></nav>
 <section id="views"></section>
 <nav id="times"></nav>
+<div id="review" hidden></div>
 <p id="detail"></p>
 <div id="timing"></div>
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
@@ -188,6 +194,20 @@ function draw(){
   const real=runs[0].tracks.map(tr=>tr[i].percent.real);
   const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));
+  const issues=[];
+  document.querySelectorAll('#times button').forEach((b,n)=>{
+    const roles=runs[k].tracks.flatMap((tr,j)=>tr[n].review?[j?'B':'A']:[]);
+    b.toggleAttribute('data-flag',roles.length>0);
+    b.title=roles.length?'Review hood span on '+roles.join(' and '):'';
+  });
+  runs[k].tracks.forEach((tr,j)=>{
+    if(!tr[i].review)return;
+    const {real,visible,live}=tr[i].percent;
+    issues.push((j?'B · Target':'A · Striker')+' hood retains '+Math.round(visible)+'% of its overhead span against '+Math.round(real)+'% in the film.'+
+      (live==null?' No live section.':' Live faces retain '+Math.round(live)+'%.'));
+  });
+  $('review').hidden=!issues.length;
+  $('review').textContent=issues.join(' ')+' Review triggered by a gap of at least 20 percentage points at three or more hand-traced checkpoints before braking.';
   $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
   $('views').innerHTML='';
   for(const id of ['real',0,k]){
@@ -250,6 +270,7 @@ function draw(){
 }
 try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
+  for(const id of ['grille','wheels'])$(id).hidden=!data[id];
   $('angle').onchange=aftermath;aftermath();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
   $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;
