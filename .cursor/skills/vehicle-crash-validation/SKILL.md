@@ -598,3 +598,13 @@ For a midsize C004 trial run
 `python3 -I "$detail/offset_cabin_view.py" "$rig" "$short" "$work/cabin"`.
 The side view checks registration against recorded hood nodes. Compare
 near and far sides before interpreting a mean gap.
+
+For a hood pushed down into the bay, use matched midsize Chrome trials
+and their own exports. Run `python3 -I "$detail/offset_seals.py" "$baseRig"
+"$baseShort" "$rig" "$short" "$work/seals"`. Compare both cars at the
+same instant with and without projected links. Orange marks a downward
+spring component. Audit the rest axes separately from the current
+directions after rotation. The integrated curves omit damping and other
+loads. A bearing angle fix can change the upward impulse substantially
+without improving the fold. Recheck both hood sections and the ordinary
+pull and wall controls before adopting a change.

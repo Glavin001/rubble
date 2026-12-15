@@ -265,3 +265,36 @@ run the front roof-to-sill chord grows by 93 mm on average. A changing
 roof angle can move the projected point even with no local shortening.
 Use `offset_cabin.py` for direct distance changes and a check that
 removes one roof anchor at a time.
+
+### Hood bearing direction after panel fitting
+
+Run `FRONT_TRIAL=seals` beside Lip. This experiment reselects push-only
+hood supports after final panel fitting, including the mirror of each link.
+It checks the seat direction again on the finished export. The original
+21 links become 22. The change redistributes local stiffness, so treat this
+as a whole authoring trial. The experiment remains off by default.
+
+With two Chrome recordings on the same launch, run
+`offset_seals.py LIP_RIG LIP_RUN SEATED_RIG SEATED_RUN DIRECTORY`.
+The viewer projects the hood and body ends into C004. The two traces
+sum positive and negative vertical spring forces separately at 2 kHz.
+These exclude damping, other constraints and collisions. On target B,
+through +94 ms the estimated downward impulse falls from 76 to 0 N·s,
+while upward rises from 78 to 237 N·s. This isolates a reversed reaction.
+It does not explain the missing target fold.
+
+| Midsize at 115 launch | Ordinary kJ | Continuous kJ | A visible at +94 | B visible / live at +94 |
+|---|---:|---:|---:|---:|
+| Seated, 53.5% | −40.86 | −22.46 | 49% | 76% / 79% |
+| HalfSeated, 50% | −42.04 | −23.45 | 62% | 81% / 79% |
+
+Work through +300 ms includes both cars and self-contact. Both hood
+hardware and 34 paired component pulls pass. B still retains 86% of
+the section at +42 ms at 53.5% overlap, up from 78% with Lip. The
+reference estimate is 28%. See also the earlier CPU control at 6e5024b95.
+
+The Seated export also fails the independent S11 run 3 Edge check.
+At 500 ms the raw front cover edge 17917–17495 reaches 1.668 times
+its initial length. This scan precedes visual tear processing. The
+Edge control returned no contact work reading. Keep this as a failed
+control even if the released surface later hides the offending triangle.
