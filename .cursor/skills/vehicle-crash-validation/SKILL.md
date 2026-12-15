@@ -175,6 +175,13 @@ It counts rays striking both packed surfaces with steel closer to the
 camera, excluding exposed steel where the cover is absent. It ignores
 occlusion by other parts, cuts, folds and lighting. A smaller patch can
 have more boundary intersections than a larger one.
+Within those rays, compare `surviving.missingCover` against
+`possible.missingCover` to bracket retirement timing.
+`includingRetired` projects even broken triangles at their current
+positions for diagnosis only. A drop in missing rays implicates face
+retirement. Persistent misses can indicate an offset or an uncovered
+return. `coverAhead` counts rays on which both physical surfaces are
+present and their depth order is opposite to the packed meshes.
 
 The midsize `FE_FRONT_FACE_FIT=1` trial needs `FE_COVER_TEAR=1` and
 `FE_COVER_FIT=1`. Start from the old field on that same tearing cover.
@@ -420,3 +427,27 @@ against every survey sample and uses recorded breaks. Reject large ledger
 mismatches. Aggregate agreement cannot certify individual beam values,
 and a drop can include irreversible material loss. Read pair work and
 impulse separately. The late sample is early recovery, not final rest.
+
+For a tyre-height compact offset launch, screen a mount-only change before
+recording a second film. Keep the original rig and verified trace together.
+Use an absolute path for the NumPy interpreter and run from `engine/`.
+
+```bash
+KIT_CORNER_RIG="$rig" KIT_PAIR_TRACE="$short/offset.nodes.json" \
+KIT_PAIR_TRIAL="$trial" PY="$python" KIT_PAIR_HISTORY=1 DAT_ENERGY=1 \
+RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 \
+RUBBLE_SERIES_BAR=1 RUBBLE_RIM_GROUND=1 cargo test --profile fast \
+  -p engine-softbody-authoring --test kit_pair_contact compact_hood -- --ignored --nocapture
+```
+
+First omit `KIT_PAIR_TRIAL` for a control. At each half millisecond compare
+`motion_mm.bpbeam_f0l[0]` with `b11l` and `b17l` on **each** car. Divide
+the +300 ms setback by that same point's peak. Use the timestamp in the
+row since the trace can continue past +300. Check `released_bar_bolts`
+and `released_engine_mounts` to catch a freely pivoting bar or block.
+The opt-in export `FE_MOUNT_SHARED=engine` shares each site's force rating
+across its beams, including engine-to-battery sites. It preserves spring
+rates. A site can include six links and a centre tie, all representing
+one attachment. Check the carrier before counting engine supports.
+Report continuous work and rim loss separately. Confirm in Chrome with
+the corresponding wheel settings before treating CPU screening as a fix.
