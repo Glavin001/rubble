@@ -95,7 +95,7 @@ def surfaces(mesh, index, local, rest, frames, drawing, binding, min_mm, thresho
         if len(pos) != len(base) or not all(math.dist(p, q) < 1e-4 for p, q in zip(pos, base)):
             raise ValueError(f"{mesh} GLB and skin disagree at rest")
         edges = {tuple(sorted((a, b))) for t in tris for a, b in zip(t, (*t[1:], t[0]))}
-        kept = sorted((a, b) for a, b in edges if math.dist(base[a], base[b]) > min_mm / 1000)
+        kept = sorted((a, b) for a, b in edges if (d := math.dist(base[a], base[b])) > 0 and d >= min_mm / 1000)
         # A narrow trim piece may have no edges above the selected gauge length.
         values = peaks(kept, base, map(vertices, frames), threshold) if kept else dict(edges=0)
         result.append(dict(material=material, vertices=len(pos), excluded_edges=len(edges)-len(kept), **values))
@@ -178,8 +178,24 @@ def report(root, trace, min_mm=2.):
     return dict(samples=len(rows), min_lens_edge_mm=min_mm, strain_units="fraction", lamps=lamps)
 
 
+def check_v9(result):
+    """The kit_bumper V9 limit applied to sampled edges before fragment discard."""
+    if result["samples"] < 2 or result["min_lens_edge_mm"] != 0.1:
+        raise ValueError("V9 requires at least one moving sample and a 0.1 mm gauge")
+    for lamp in result["lamps"]:
+        for mesh, layer in lamp["layers"].items():
+            for part in layer["sections"]:
+                label = f"{mesh} {part['material']}"
+                if not part["edges"]:
+                    raise ValueError(f"V9 has no measurable edges on {label}")
+                ratio = 1 + part["peak_tension"]
+                if ratio > 1.6:
+                    raise ValueError(f"V9 stretch {ratio:.3f} exceeds 1.6 on {label}, "
+                                     f"sample {part['peak_sample']}, edge {part['peak_edge']}")
+
+
 def summary(result):
-    print(f"{result['samples']} pose samples. Drawn edges longer than {result['min_lens_edge_mm']:g} mm.")
+    print(f"{result['samples']} pose samples. Drawn edges at least {result['min_lens_edge_mm']:g} mm.")
     print("Surface stretch is a drawing diagnostic. Only observed damage snapshots report optical failure.")
     for lamp in result["lamps"]:
         h, l, s = lamp["housing"], lamp["lens"], lamp["snapshots"]
@@ -215,14 +231,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("rig", type=Path)
     parser.add_argument("trace", type=Path)
-    parser.add_argument("--min-mm", type=float, default=2.)
+    gauge = parser.add_mutually_exclusive_group()
+    gauge.add_argument("--min-mm", type=float, default=2.)
+    gauge.add_argument("--v9", action="store_true",
+                       help="Fail on a sampled edge at least 0.1 mm long stretching past 1.6 times rest")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        data = report(args.rig, recording(args.trace), args.min_mm)
+        data = report(args.rig, recording(args.trace), .1 if args.v9 else args.min_mm)
         if args.json:
             print(json.dumps(data, allow_nan=False, indent=2))
         else:
             summary(data)
+        if args.v9:
+            check_v9(data)
     except (KeyError, ValueError, OSError, struct.error) as e:
         parser.error(str(e))

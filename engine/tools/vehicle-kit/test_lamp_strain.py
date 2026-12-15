@@ -121,3 +121,15 @@ class LampStrain(unittest.TestCase):
             self.assertEqual(section["edges"], 3)
             self.assertAlmostEqual(section["peak_tension"], .4)
             self.assertNotIn("above_threshold", section)
+
+    def test_v9_catches_one_bezel_spike_in_a_secondary_material(self):
+        section = dict(material="chrome", edges=2, peak_tension=.6, peak_sample=3, peak_edge=[1, 2])
+        part = dict(sections=[section, dict(section, material="black")])
+        data = dict(samples=4, min_lens_edge_mm=.1, lamps=[dict(layers=dict(bezel=part))])
+        check = probe["check_v9"]
+        check(data)
+        part["sections"][1]["peak_tension"] = .7
+        with self.assertRaisesRegex(ValueError, "bezel black, sample 3"):
+            check(data)
+        with self.assertRaisesRegex(ValueError, "0.1 mm"):
+            check(dict(data, min_lens_edge_mm=2))

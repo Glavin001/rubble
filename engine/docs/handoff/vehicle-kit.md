@@ -7385,6 +7385,39 @@ what is drawn. The lamp housing stays on its own nodes when its lens is gone.
   amplification and depth. Recheck the physical files byte for byte after
   a binding edit. Only the `.rskin` should change.
 
+### Spikes on a released or crushed headlamp
+
+The local frames above can still flip when a thin housing folds. In the
+90 km/h glancing post recording at 400 ms, adjacent bezel vertices had
+oppositely directed normals after their two frame tangents nearly aligned.
+An edge measuring 6.42 mm at rest grew to 113.72 mm. The projector had a
+different edge stretching by a factor of 24.9. Inspect these separately
+from the failed lens, which the renderer can already have discarded.
+
+`front-trial.sh` enables `FE_LAMP_FRAME=1` when generating its rig. The
+position weights still follow local housing deformation. Only the orientation
+of the small offsets and shading basis is shared, fitted by least squares
+across the width and height of each housing. Set `FE_LAMP_FRAME=0` for the
+previous trial. Ordinary builds keep the previous binding. An existing rig
+passed to the script retains the binding it was built with.
+
+Replaying the same poses, that edge measured 7.65 mm. All 26,790 front
+lamp vertices kept their convex position weights. Only the `.rskin`
+changed among the exported vehicle files. Across the five standard runs,
+the worst sampled length ratio was 1.295 in the 108 km/h half wall.
+Some smaller distortions increased. For example, the 50 km/h post's peak
+left projector extension for edges over 2 mm rose from 14.5% to 17.2%.
+These measurements test drawing stability. Lamp strength needs separate calibration.
+
+From `engine/`, use the V9 limit of 1.6 times rest for edges at least
+0.1 mm long. The command checks both lamps before visual discard, including
+every material of the housing and bezel. It covers the recorded poses only.
+The physical files and pose order must match when comparing two bindings.
+
+```sh
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/review/corner90.nodes.json --v9
+```
+
 ### Hood rupture sensitivity
 
 [Hood calibration](../hood-calibration.md) compares the experimental
