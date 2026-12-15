@@ -44,6 +44,30 @@ fn cover_tear_paths_survive_roundtrip() {
     }
     assert!(surface.is_empty(), "unsupported cover edges {surface:?}");
     assert!(!follows.is_empty() && follows.is_subset(&primary));
+    if std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1") {
+        // The depth brace behind the lamp depends on a perimeter strip.
+        // Either adjacent transverse rupture leaves that strip with no
+        // live face. Keep the original trigger and both additional sites.
+        let index = d.node_index();
+        for side in ["l", "r"] {
+            let link = |a: &str, b: &str| {
+                let key = edge(index[&format!("{a}{side}")], index[&format!("{b}{side}")]);
+                d.beams.iter().find(|b| edge(b.a, b.b) == key).unwrap()
+            };
+            let brace = link("bpfs1", "bpf1");
+            let [second, third] = brace.jbeam.as_ref().unwrap().extra_break_groups;
+            let triggers = BTreeSet::from([brace.break_group, second, third]);
+            let expected = [("bpfs1", "bpfs3"), ("bpfs2", "bpfs1"), ("bpfs3", "bpfs2")]
+                .map(|(a, b)| link(a, b).break_group);
+            assert!(brace.break_group_passive);
+            assert_eq!(triggers.len(), 3);
+            assert_eq!(
+                triggers,
+                BTreeSet::from(expected),
+                "missing local {side} rim release"
+            );
+        }
+    }
     println!(
         "{count} yielding cover links, {} independent surface edges, {} sites with followers",
         primary.len(),

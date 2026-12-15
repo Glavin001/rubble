@@ -185,6 +185,16 @@ follow fixed node pairs on every export. A large separation can be a
 loose housing moving away from a still-attached bumper. Check both
 groups before calling it a peeled cover.
 
+For a cover that stays tied across missing faces, add
+`FE_COVER_PATCH_RELEASE=1` to both the tearing export and the
+`kit_cover` check above. A passive link can follow up to three groups.
+Inspect its whole `breakGroup` list. The browser retention totals by
+first group omit secondary triggers. A rim strip can keep carrying load
+after losing its last incident triangle. Check the virtual brace across
+the gap separately from the real perimeter strip, then compare the 50
+and 115 km/h pair and both distributed pulls. A symmetrical appearance
+does not exclude far-side clip release.
+
 For the stock steel fender hypothesis, generate an additional export with
 `FE_FENDER_TAB=1`. Check the emitted assembly after the wheel-arch fit, then
 repeat the unchanged full `--front-peel --panels` controls above.

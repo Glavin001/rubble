@@ -14,6 +14,16 @@ the shoulders by the lamps unresolved. Use the grille probe, tear-path
 test and paired controls in the crash validation skill. This addition
 changes contact and can change which links follow a tearing edge.
 
+With the optional `FE_COVER_TEAR=1`, use `FE_COVER_PATCH_RELEASE=1`
+to stop a virtual brace riding a perimeter strip after loss of its last
+face splits the cover into two patches with no shared node. Only braces
+spanning the patches qualify. The original strip, clip and lamp ratings
+stay unchanged. The native three-trigger limit remains. If the additional
+triggers cannot all fit, the brace keeps its original route. This tests
+one-edge cuts only. Replacing existing triggers in a broader trial caused
+a distributed pull to release the opposite clip and was rejected. Run
+`kit_cover` with the same switches to check both lamp shoulders after import.
+
 Check `hood-stops.json` from `hood_hardware.py` against the matching
 `KIT_HOOD_LOADS=1` output from `rail_setback`. On the struck car the
 compression stops `hds0l-b7c` and `hds2l-b7c` run nearly horizontally

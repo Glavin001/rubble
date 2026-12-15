@@ -7,6 +7,8 @@ use crate::authoring::fe_import::coarse::SheetSites;
 use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
 
+mod cover;
+
 type Edge = (usize, usize);
 fn pair(a: usize, b: usize) -> Edge {
     (a.min(b), a.max(b))
@@ -132,8 +134,23 @@ pub(super) fn apply(
             .ok_or_else(|| format!("missing {part} sample {node}"))?;
         sheet.use_material_sample(i, DVec3::from_array(*pos))?;
     }
+    let cuts =
+        if part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1") {
+            let faces: Vec<_> = car
+                .triangles
+                .iter()
+                .filter(|t| t.part == part)
+                .map(|t| t.nodes.each_ref().map(|n| idx[n.as_str()]))
+                .collect();
+            cover::cuts(&faces, &sheet.adj)?
+        } else {
+            Vec::new()
+        };
     for (k, i, j) in ties {
-        let path = sheet.sites(i, j)?;
+        let mut path = sheet.sites(i, j)?;
+        if !cuts.is_empty() && !path.is_empty() && path.len() < 3 {
+            cover::supplement(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+        }
         for &(a, b) in &path {
             if !sheet.adj[a].contains(&b) || !surface.contains(&(a, b)) {
                 return Err(format!("tie {i}–{j} lost physical support {a}–{b}"));
