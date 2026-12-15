@@ -13,6 +13,9 @@ a{color:#95e5dc}canvas{width:100%;display:block;border-radius:10px;background:#1
 table{width:100%;border-collapse:collapse;text-align:right;font-size:15px}td,th{border-bottom:1px solid #263344;padding:9px}th:first-child,td:first-child{text-align:left;padding-left:0}
 td:last-child,th:last-child{text-align:left;width:43%;color:#aac1db}aside{background:#152330;border-left:3px solid #90ded4;padding:12px 15px;margin:16px 0}footer{margin:16px 0;color:#b3c3d6;font-size:14px}
 @media(max-width:740px){section{grid-template-columns:1fr}td:last-child,th:last-child{display:none}button{font-size:14px;padding:7px}main{padding:14px}td{padding:6px}}
+#physical{padding:12px 16px;background:#142231;border-radius:10px;margin-top:14px}
+#physical nav{gap:16px}#physical b{display:block;font-size:21px}#physical span{flex:1;white-space:nowrap;color:#b6cadc}
+#physical p{margin:6px 0 0;font-size:14px}
 </style>
 <main>
 <header><small>NHTSA 7371　/　C009 OVERHEAD　/　TARGET B</small><a href="markers.json" download>Download measurements ↓</a></header>
@@ -22,6 +25,9 @@ td:last-child,th:last-child{text-align:left;width:43%;color:#aac1db}aside{backgr
 <section><article><div class="cap">NHTSA · 112.7 km/h<strong></strong></div><canvas width="1360" height="660"></canvas></article>
 <article><div class="cap"><span id="label"></span><strong></strong></div><canvas width="1360" height="660"></canvas></article></section>
 <aside id="status" aria-live="polite"></aside>
+<div id="physical" hidden>
+<small>RUBBLE　/　HOOD MOTION RELATIVE TO THE ROOF</small>
+<nav></nav><p></p></div>
 <table><thead><tr><th>Projected distance</th><th class="film">NHTSA</th><th class="sim">Rubble</th><th>What it tells us</th></tr></thead><tbody id="data"></tbody></table>
 <footer>Roof angle corrected in the image plane. Scale fixed at impact for each car. Height, lens effects and sticker placement still matter.
 <a id="movie">Open original paired slow motion ↗</a></footer>
@@ -50,6 +56,12 @@ function paint(canvas,i,role){
  function stroke(c,width=5){ctx.lineWidth=width+5;ctx.strokeStyle='#07131f';ctx.stroke();ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke()}
  const start=point(base,base.rear),rear=point(r,r.rear),roof=point(r,r.roof);
  if(enabled('guide')){
+  if(r.physical){
+   const p=point(r,r.physical.proxyPx),q=point(r,r.physical.fixedPx);
+   line(q,p);stroke('#fff',3);
+   ring(q,10);stroke('#fff',3);
+   ring(p,8);ctx.fillStyle='#88e9dc';ctx.fill();stroke('#102334',3);
+  }
   if(r.roofCheck){
    const [x,y]=point(r,r.roofCheck.upper);
    line([x,y-44],[x,y+44]);stroke('#fff',4);
@@ -77,6 +89,17 @@ function render(){
  const verdict=row.review?('Review · '+row.review+'. '):jump?'The ranges separate. ':'The ranges still overlap. ';
  $('status').textContent=(row.ms?('+'+row.ms+' ms · '+verdict):'Impact · ')+row.occlusion+'. A shorter outline can also mean another panel is in front.';
  const fmt=v=>v.toFixed(1)+'%', range=r=>r.map(fmt).join(' to ');
+ const m=b.physical, panel=$('physical');
+ panel.hidden=!m;
+ if(m){
+  const list=panel.querySelector('nav');list.replaceChildren();
+  for(const [label,key] of [['Body mounts','receiverMm'],['Pins vs mounts','pinRelativeMm'],['Panel vs pins','panelRelativeMm'],['Total rearward','proxyMm'],['Lift','proxyRiseMm']]){
+   const span=document.createElement('span'),v=document.createElement('b');
+   span.textContent=label;v.textContent=(m[key]>0?'+':'')+Math.round(m[key])+' mm';
+   v.className=key==='proxyMm'?'sim':'';span.append(v);list.append(span);
+  }
+  panel.querySelector('p').textContent='The first three distances add up to rearward movement. The white dot follows a rigid roof. The mint dot follows the hood supports, '+m.diskErrorPx.toFixed(1)+' px from the paint marker in the source image.';
+ }
  $('data').replaceChildren();
  function metric(label,key,note,f=fmt){
   const tr=$('data').insertRow();

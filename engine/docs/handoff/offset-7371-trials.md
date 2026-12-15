@@ -418,3 +418,27 @@ Do not substitute a hand-edited fixture for the generated comparison.
 
 Signed work covers both cars through +300 ms, including self-contact.
 The Edge control provides no separate contact work measurement.
+
+### Separate hinge travel from the drawing
+
+Run the sparse marker comparison with matching `--rig` labels. At +94 ms
+on Tripod, B's receiver pair moves 113 mm aft in the roof frame. Pin
+motion adds 18 mm and the centre panel takes away 5 mm. The resulting
+physical station moves 126 mm aft and 191 mm up. Its projection misses
+the detected paint disk by 0.4 px on the 1152 px image. The projected
+gap closes by 5.4% against 22.9% on film. Physical deformation contributes
+8.46 percentage points, rigid motion and projection −3.26 and the
+remaining discrepancy +0.21. This is one station on one simulated hood.
+
+Two rejected sensitivity checks used Chrome WebGPU and two midsize cars
+with self-contact at the same 115 km/h launch. Signed ordinary and
+continuous work through +300 ms includes self-contact in the latter.
+
+* Assigning the existing 40 kN rating to the peak initial resultant at
+  each Tripod hinge yields 128 mm aft and 220 mm up, 5.6% in projection.
+  Work −39.83 / −22.62 kJ. The optical discrepancy remains.
+* Keeping the first pair of Lip cover seams intact by disabling rupture
+  at their expansion limit gives only 8 px of target edge motion at
+  +134 ms (film 114). Seven right attachment groups survive. Work
+  −43.97 / −19.28 kJ. Preserving these seams alone cannot explain the
+  missing peel. Do not ship either change.

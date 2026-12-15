@@ -682,3 +682,16 @@ rig digests separately. Do not mix a scratch link replacement with the
 final stiffness refit. To verify a three-station hub trial, run
 `python3 -I tools/vehicle-kit/front_pickups.py "$rig"`. An ineligible
 FE_HUB_SEED_LINKS=tripod request can leave the old hub topology in place.
+
+### Check which part moved beneath a hood marker
+
+For a sparse midsize 7371 trial, pass both `--trial "NAME=$short"` and
+`--rig "NAME=$rig"` to `impact/detail/offset_disk_view.py`. At +42 and +94,
+compare the body receivers with the pins and the rear hood station in the
+same roof frame. Positive is aft. The chord between hd3c and hd9c estimates
+the physical station under the painted rear disk. Check the projected
+distance from the detected disk in source pixels before trusting the proxy.
+The hollow point follows the roof rigidly, so it can move away from the
+original dashed circle as the car pitches. The mint point includes physical
+deformation. A close match rules out a large screen-space binding error
+there only. Never infer real hinge travel from a single overhead view.
