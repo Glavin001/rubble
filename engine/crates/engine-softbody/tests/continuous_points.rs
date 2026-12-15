@@ -44,6 +44,18 @@ fn strike_with_meter(
     velocity: bool,
     measure: bool,
 ) -> ExplicitBeamsWorld {
+    let mut world = approach(flags, retired, full, velocity, measure);
+    world.frame(1);
+    world
+}
+
+fn approach(
+    flags: u32,
+    retired: bool,
+    full: bool,
+    velocity: bool,
+    measure: bool,
+) -> ExplicitBeamsWorld {
     // Stationary reference nodes. The only source of both the broad-phase
     // box overlap and the relative listing reach is the last node.
     let mut striker = panel(1.0);
@@ -63,8 +75,98 @@ fn strike_with_meter(
     dat.velocity = velocity;
     dat.measure_energy = measure;
     world.continuous = Some(dat);
-    world.frame(1);
     world
+}
+
+#[test]
+fn continuous_node_work_is_not_ground_work_with_or_without_the_dat_meter() {
+    for velocity in [false, true] {
+        for measure in [false, true] {
+            let mut world = approach(NODE_CONTACTER, false, false, velocity, measure);
+            // Tilt the whole fixture so both ground components would be polluted.
+            let turn = glam::Quat::from_rotation_z(0.7);
+            for car in &mut world.vehicles {
+                for node in &mut car.nodes {
+                    node.pos = turn * node.pos;
+                    node.vel = turn * node.vel;
+                }
+            }
+            let mut control = world.clone();
+            control.frame(1);
+            world.enable_ledger();
+            let initial = world.ledger.as_ref().unwrap().kinetic;
+            world.frame(1);
+            for (a, b) in world.vehicles.iter().zip(&control.vehicles) {
+                for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                    assert_eq!(p.pos, q.pos);
+                    assert_eq!(p.vel, q.vel);
+                }
+            }
+            let ledger = world.ledger.as_ref().unwrap();
+            let change = ledger.kinetic - initial;
+            // Only the contact impulse acts. The reduced mass is 0.75 kg,
+            // so no more than 600 J of normal energy can be dissipated.
+            assert!((-600.001..-400.).contains(&change));
+            assert!((ledger.w_continuous - change).abs() < 1e-3);
+            assert!(ledger.w_ground_vertical.abs() < 1e-3);
+            assert!(ledger.w_ground_horizontal.abs() < 1e-3);
+            assert!((ledger.kinetic_change() - change).abs() < 1e-3);
+            let measured = world.continuous.as_ref().unwrap().total.contact_work;
+            if measure {
+                assert!((ledger.w_continuous - measured).abs() < 1e-3);
+            } else {
+                assert_eq!(measured, 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn continuous_impulse_uses_the_whole_step_mean_velocity() {
+    let mut world = approach(NODE_CONTACTER, false, false, false, false);
+    // A known impulse during the node pass takes the incoming point from
+    // -40 to -45 m/s before contact. Its work uses the same mean velocity.
+    world.vehicles[1].nodes[3].force = -Vec3::Y * (5. / STEP);
+    world.enable_ledger();
+    let initial = world.ledger.as_ref().unwrap().kinetic;
+    world.step();
+    let end = f64::from(world.vehicles[1].nodes[3].vel.y);
+    let applied = -5. * (-40. + end) / 2.;
+    let ledger = world.ledger.as_ref().unwrap();
+    assert!(ledger.w_continuous < -400.);
+    assert!((ledger.w_continuous + applied - (ledger.kinetic - initial)).abs() < 1e-3);
+    assert!(ledger.w_ground_vertical.abs() < 1e-3);
+}
+
+#[test]
+fn ground_and_continuous_contact_split_the_same_nodes_work() {
+    let mut hit = approach(NODE_CONTACTER, false, false, false, false);
+    hit.vehicles[0].ground = 0.001;
+    for n in &mut hit.vehicles[0].nodes {
+        n.vel = Vec3::new(4., -5., 0.);
+    }
+    // Without the continuous response, the ground is the only force on
+    // the initially unloaded panel. Recover its impulse independently.
+    let mut ground = hit.clone();
+    ground.continuous = None;
+    ground.enable_ledger();
+    ground.step();
+    assert_eq!(ground.ledger.as_ref().unwrap().w_continuous, 0.);
+
+    hit.enable_ledger();
+    let initial = hit.ledger.as_ref().unwrap().kinetic;
+    hit.step();
+    let ledger = hit.ledger.as_ref().unwrap();
+    let mut work = glam::DVec3::ZERO;
+    for (p, q) in ground.vehicles[0].nodes.iter().zip(&hit.vehicles[0].nodes) {
+        let start = Vec3::new(4., -5., 0.);
+        work += f64::from(p.mass) * (p.vel - start).as_dvec3() * (q.vel + start).as_dvec3() * 0.5;
+    }
+    assert!(work.y.abs() > 1. && work.x.abs() > 1.);
+    assert!((ledger.w_ground_vertical - work.y).abs() < 1e-3);
+    assert!((ledger.w_ground_horizontal - work.x - work.z).abs() < 1e-3);
+    assert!(ledger.w_continuous < -100.);
+    assert!((ledger.kinetic_change() - (ledger.kinetic - initial)).abs() < 1e-3);
 }
 
 fn gap(world: &ExplicitBeamsWorld) -> f32 {
