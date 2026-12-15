@@ -1,4 +1,4 @@
-//! Read-only transverse fixture. Track each authored joint as two virtual
+//! Transverse fixture. Track each authored joint as two virtual
 //! points on independent local patches, not as the length of a diagonal
 //! spring. Force acts at the start of a step, gap is sampled at its end.
 use engine_softbody::{
@@ -8,6 +8,10 @@ use engine_softbody::{
 use glam::{Mat3, Vec3};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path};
+
+#[path = "patch.rs"]
+mod patch;
+pub use patch::Pair;
 
 type Link = (usize, usize, usize); // beam, cover node, receiver node
 
@@ -136,6 +140,7 @@ struct Seat {
     links: Vec<(usize, Vec3)>,
     cover: Patch,
     receiver: Patch,
+    material: [glam::DVec3; 2],
     pivot: Option<Vec3>,
     geometry: Value,
 }
@@ -233,6 +238,7 @@ impl Probe {
             let geometry = json!({"site":name,"distanceToBoltM":distance,"links":members,"auditM":seat.to_array(),"startWorldM":pivot.to_array(),
                 "transverseArmM":lever,"cover":cover.report(d),"receiver":receiver.report(d)});
             seats.push(Seat {
+                material: patch::coordinates(car, [&cover, &receiver], pivot)?,
                 links: attached
                     .iter()
                     .map(|&(i, _, _)| {
