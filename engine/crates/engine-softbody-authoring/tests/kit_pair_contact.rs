@@ -44,8 +44,7 @@ fn recording() -> Value {
     trace
 }
 
-fn spawn(cars: &[Value]) -> ExplicitBeamsWorld {
-    let files = kit_corner_fixture::files();
+fn desc(files: &[(String, Vec<u8>)]) -> engine_softbody::desc::SoftVehicleDesc {
     let text = |ext: &str| {
         files
             .iter()
@@ -53,12 +52,15 @@ fn spawn(cars: &[Value]) -> ExplicitBeamsWorld {
             .map(|(p, b)| (p.as_str(), std::str::from_utf8(b).unwrap()))
             .collect::<Vec<_>>()
     };
-    let desc = engine_softbody::jbeam::load_jbeam(&text(".jbeam"), Some(text(".pc")[0].1)).unwrap();
+    engine_softbody::jbeam::load_jbeam(&text(".jbeam"), Some(text(".pc")[0].1)).unwrap()
+}
+
+fn spawn(cars: &[Value], desc: &engine_softbody::desc::SoftVehicleDesc) -> ExplicitBeamsWorld {
     let mut world = ExplicitBeamsWorld::new(
         cars.iter()
             .map(|car| {
                 let (mut s, _) = ExplicitBeams::from_desc_jbeam_raycast(
-                    &desc,
+                    desc,
                     Vec3::ZERO,
                     Vec3::ZERO,
                     settings(),
@@ -115,7 +117,10 @@ fn report(world: &ExplicitBeamsWorld, peak: usize, phase: &Value) {
 fn compare_pair_response() {
     let trace = recording();
     let frames = trace["data"].as_array().unwrap();
-    let mut world = spawn(frames[0]["cars"].as_array().unwrap());
+    let mut world = spawn(
+        frames[0]["cars"].as_array().unwrap(),
+        &desc(&kit_corner_fixture::files()),
+    );
     let dt = STEP * engine_softbody::STEP_DIV as f32;
     let mut peak = 0;
     let mut steps = 0;
@@ -146,3 +151,8 @@ fn compare_pair_response() {
         .all(|n| n.pos.is_finite() && n.vel.is_finite()));
     assert_eq!(world.continuous.unwrap().total.steps as usize, steps);
 }
+
+// Keep CPU evidence distinct from the recorded GPU states. Reuse only the
+// verified launch and driver commands, including when changing the rig.
+#[path = "kit_pair_contact/setback.rs"]
+mod setback;

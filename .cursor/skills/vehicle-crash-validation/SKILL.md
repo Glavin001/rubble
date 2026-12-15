@@ -87,6 +87,19 @@ To compare two bindings on the same poses, use the original recording and origin
 
 Compare `frames[].steel_hits` with `comparison.frames[].steel_hits` and check `rearward_mm` per part. The steel follows its own contact web. The cover and inserts share a smooth field with a 175 mm central width and a 270 mm upper wrap width. Even a 180 mm centre passed the cover check alone while a louvre stretched 1.623× at 152 ms in S01 variation 3. The 175 mm trial peaked at 1.589× over all four meshes. On the same 50 km/h replay the sum of sampled steel–cover intersections fell from 2,903 to 2,559, yet the worst sampled frame rose from 772 to 793. These counts depend on tessellation and precede shader tearing. They measure neither penetration depth nor live physical crossings.
 
+### Screen front reinforcement recovery from one recorded offset launch
+
+From `engine/`, use a stock two-car `pairTest=offset` recording. Keep `KIT_CORNER_RIG` on its exact original export. `PY` is an absolute Python path with NumPy. Run once without `KIT_PAIR_TRIAL`, then with the alternate export.
+
+```bash
+export KIT_CORNER_RIG="$PWD/out/baseline" KIT_PAIR_TRACE="$PWD/out/offset115/offset.nodes.json"
+export RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 RUBBLE_SERIES_BAR=1 DAT_ENERGY=1
+KIT_PAIR_TRIAL="$PWD/out/candidate" cargo test --profile fast -p engine-softbody-authoring \
+  --test kit_pair_contact rail_setback -- --ignored --nocapture
+```
+
+The CPU trial verifies the original recording, checks node order, masses, wheels and contact geometry against the candidate, then reuses only the launch and driver commands. Compare both cars at 50 and 115 km/h. Zero is the first opposed longitudinal kick above 5 N s in both cars. The eight roof anchors register each 2 kHz pose. Compare `peak_steel_mm`, `steel_mm` and `web_mm` at +300 ms to distinguish bar motion from front rail motion. Check bolt release first. A loose bar travelling rearward is not a shorter rail. The +300 ms value is early recovery, never permanent crush at rest. Validate again after withdrawal on the GPU. A check on total mechanical gain from launch cannot exclude positive work in a contact pass.
+
 ## Anchor the claim in evidence
 
 - Start at [reference scenarios and measurements](../../../engine/docs/crash-reference.md) and [indexed footage](../../../engine/docs/crash-reference/nhtsa/media/). Match test ID, model generation, test mass, impact speed, overlap, struck side, obstacle compliance and camera. A 40% offset control and a 50% half-wall run are different loads. Label mismatches and use unmatched footage only for qualitative observations. A finite-element run is a model. A real-time game is evidence of feasibility. Neither is a measured test.

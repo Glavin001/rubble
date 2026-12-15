@@ -1,0 +1,200 @@
+//! Screen a strength or mounting change from a verified offset launch.
+//! KIT_CORNER_RIG and KIT_PAIR_TRACE always refer to the recorded baseline.
+//! KIT_PAIR_TRIAL optionally supplies a second export with identical nodes.
+//! The +300 ms reading measures early recovery, not residual damage at rest.
+use super::*;
+use engine_softbody::{desc::SoftVehicleDesc, explicit_contact::elastic_terms};
+use engine_softbody_authoring::vehicle_compare::rigid_fit;
+use std::collections::BTreeSet;
+
+fn trial(path: &Path) -> SoftVehicleDesc {
+    let list: Vec<String> =
+        serde_json::from_slice(&fs::read(path.join("files.json")).unwrap()).unwrap();
+    let files: Vec<_> = list
+        .into_iter()
+        .filter(|p| p.ends_with(".jbeam") || p.ends_with(".pc"))
+        .map(|p| {
+            let data = fs::read(path.join(&p)).unwrap();
+            (p, data)
+        })
+        .collect();
+    desc(&files)
+}
+
+// Positive break groups are active edges/fasteners. The corresponding
+// negative group marks a passive tie whose loss cannot initiate the tear.
+fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Value {
+    let mut bar_j = 0.;
+    let mut sheet_edges = 0;
+    let mut followers = 0;
+    let mut clips = BTreeSet::new();
+    let mut bolts = BTreeSet::new();
+    let mut hood = BTreeSet::new();
+    let mut mount_j = 0.;
+    for (b, e) in s.beams.iter().zip(elastic_terms(s)) {
+        if b.broken && b.group != 0 {
+            let g = &car.break_groups[b.group.unsigned_abs() as usize - 1];
+            if g.starts_with("sheet_bumper_F_") {
+                if b.group < 0 {
+                    followers += 1;
+                } else {
+                    sheet_edges += 1;
+                }
+            } else if b.group > 0 && g.starts_with("bumper_F_bolt_") {
+                clips.insert(g);
+            } else if b.group > 0 && g.starts_with("bumper_beam_F_bolt_") {
+                bolts.insert(g);
+            } else if b.group > 0 && (g == "hood_latch" || g.starts_with("hood_hinge_")) {
+                hood.insert(g);
+            }
+        }
+        match (bar.contains(&(b.a as usize)), bar.contains(&(b.b as usize))) {
+            (true, true) => bar_j += e,
+            (true, false) | (false, true) => mount_j += e,
+            _ => {}
+        }
+    }
+
+    json!({
+        "steel_elastic_j":bar_j, "links_elastic_j":mount_j,
+        "broken_cover_edges":sheet_edges,"broken_cover_followers":followers,
+        "released_clips":clips,"released_bar_bolts":bolts,"released_hood_hardware":hood
+    })
+}
+
+#[test]
+#[ignore = "requires a matched offset recording, kit export and NumPy"]
+fn rail_setback() {
+    let trace = recording();
+    assert!(trace["query"]
+        .as_str()
+        .unwrap()
+        .split('&')
+        .any(|p| p == "pairTest=offset"));
+    let baseline = desc(&kit_corner_fixture::files());
+    let candidate = env::var_os("KIT_PAIR_TRIAL").map(|p| trial(Path::new(&p)));
+    let car = candidate.as_ref().unwrap_or(&baseline);
+    assert_eq!(
+        car.nodes, baseline.nodes,
+        "node order, mass or launch geometry changed"
+    );
+    // A tear trial can reindex break groups, never move the launch skin.
+    assert_eq!(car.triangles.len(), baseline.triangles.len());
+    for (a, b) in car.triangles.iter().zip(&baseline.triangles) {
+        let mut x = *a;
+        x.break_group = b.break_group;
+        assert_eq!(x, *b, "contact skin changed");
+    }
+    assert_eq!(car.wheels, baseline.wheels, "drivetrain changed");
+    let frames = trace["data"].as_array().unwrap();
+    let mut world = spawn(frames[0]["cars"].as_array().unwrap(), car);
+    world.enable_ledger();
+    let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
+    let cabin = ["bs10", "b63", "bs19", "bs20"]
+        .into_iter()
+        .flat_map(|id| ["l", "r"].map(|s| ids(&format!("{id}{s}")) as u32))
+        .collect::<Vec<_>>();
+    let bar = car
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, n)| n.name.starts_with("bpbeam_f").then_some(i))
+        .collect::<Vec<_>>();
+    let steel = bar
+        .iter()
+        .copied()
+        .filter(|&i| !car.nodes[i].name.contains("rg"))
+        .collect::<Vec<_>>();
+    assert_eq!(steel.len(), 11, "expected the stock midsize reinforcement");
+    let web = [10, 50, 20, 22]
+        .into_iter()
+        .flat_map(|id| ["l", "r"].map(|s| ids(&format!("b{id}{s}"))))
+        .collect::<Vec<_>>();
+    let rest = car
+        .nodes
+        .iter()
+        .map(|n| Vec3::from_array(n.position))
+        .collect::<Vec<_>>();
+    let dt = STEP * engine_softbody::STEP_DIV as f32;
+    assert_eq!(dt, 0.0005, "measurements below require a 2 kHz step");
+    let momentum = |s: &ExplicitBeams| {
+        s.nodes
+            .iter()
+            .map(|n| f64::from(n.vel.z) * f64::from(n.mass))
+            .sum::<f64>()
+    };
+    let mut peak = [0.0_f32; 2];
+    let mut kick = None;
+    let mut steps = 0;
+    let mut crossings = 0;
+    let mut peak_gain = 0.0_f64;
+    for frame in frames.iter().skip(1) {
+        for (k, v) in world.vehicles.iter_mut().enumerate() {
+            let driver = &frame["cars"][k];
+            v.set_drive_input(DriveInput {
+                forward: driver["forward"].as_f64().unwrap() as f32,
+                brake: driver["brake"].as_f64().unwrap() as f32,
+                ..Default::default()
+            });
+        }
+        let end = (frame["t"].as_f64().unwrap() / f64::from(dt)).round() as usize;
+        while steps < end {
+            let before = [0, 1].map(|i| momentum(&world.vehicles[i]));
+            world.step();
+            steps += 1;
+            let energy = world.ledger.as_ref().unwrap();
+            assert!(energy.mechanical().is_finite());
+            peak_gain = peak_gain.max(energy.mechanical() - energy.start);
+            crossings = crossings.max(world.mesh_crossings());
+            // Match offset_loads.py's first opposed 5 N s longitudinal kick.
+            if kick.is_none()
+                && momentum(&world.vehicles[0]) - before[0] < -5.
+                && momentum(&world.vehicles[1]) - before[1] > 5.
+            {
+                kick = Some(steps);
+            }
+            let Some(start) = kick else { continue };
+            let elapsed = steps - start;
+            let sample = matches!(elapsed, 0 | 84 | 136 | 188 | 300 | 600);
+            for (i, s) in world.vehicles.iter().enumerate() {
+                let xyz = s.nodes.iter().map(|n| n.pos).collect::<Vec<_>>();
+                let fit = rigid_fit(&rest, &xyz, &cabin);
+                let setback = |nodes: &[usize]| {
+                    nodes
+                        .iter()
+                        .map(|&j| 1000. * (rest[j].z - fit.to_rest(xyz[j]).z))
+                        .reduce(f32::max)
+                        .unwrap()
+                };
+                let mm = setback(&steel);
+                assert!(mm.is_finite());
+                peak[i] = peak[i].max(mm);
+                if sample {
+                    let mut row = release_counts(car, s, &bar);
+                    row["car"] = json!(i);
+                    row["ms"] = json!(elapsed / 2);
+                    row["kick_step"] = json!(start);
+                    row["steel_mm"] = json!(mm);
+                    row["peak_steel_mm"] = json!(peak[i]);
+                    row["web_mm"] = json!(setback(&web));
+                    println!("{row}");
+                }
+            }
+            if elapsed == 600 {
+                report(&world, crossings, &frame["phase"]);
+                println!(
+                    "{}",
+                    json!({"peak_mechanical_gain_j":peak_gain,"beam_dissipation_j":energy.beam_dissipation()})
+                );
+                assert_eq!(world.continuous.unwrap().total.ccd.unresolved, 0);
+                assert_eq!(crossings, 0);
+                assert!(
+                    peak_gain <= 0.001 * energy.start,
+                    "whole-car mechanical energy rose by {peak_gain} J"
+                );
+                return;
+            }
+        }
+    }
+    panic!("trace did not reach +300 ms after a paired impact");
+}
