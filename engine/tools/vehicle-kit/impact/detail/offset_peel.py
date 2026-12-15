@@ -19,6 +19,7 @@ import subprocess
 import numpy as np
 
 HERE = Path(__file__).parent
+LAMP = runpy.run_path(str(HERE/'offset_lamp.py'))
 SIDE = runpy.run_path(str(HERE/'offset_side.py'))
 REPLAY = runpy.run_path(str(HERE/'offset_replay.py'))
 TRIALS = runpy.run_path(str(HERE/'offset_trials.py'))
@@ -178,6 +179,9 @@ def build(rig,run,folder,*,trial=False):
     separation = np.linalg.norm(xyz[:,ids[fender]]-xyz[:,grip],axis=1)*1000
     gap = separation-separation[zero]
     images = paired_frames(folder,run,trial)
+    housing = [n[0] for n in parts['headlamp_r']['nodes'][1:]]
+    motion = LAMP['motion'](xyz, times, ids, housing, events, SEEDS)
+    baseline = {}
     rows = []
     for (ms, seed),image in zip(SEEDS.items(),images):
         i = np.searchsorted(times,ms).item()
@@ -187,6 +191,9 @@ def build(rig,run,folder,*,trial=False):
             raise ValueError('Inspect initial bumper patch')
         for key,window in [('reference',ref),('simulation',sim)]:
             add_disk(window,side,key,ms,trial)
+            pixels, channel = (image[:,:W], 0) if key == 'reference' else (image[:,W:], 2)
+            edge = LAMP['edge_samples'](pixels, window['lamp'], channel)
+            window['edge'] = LAMP['edge_shift'](baseline.setdefault(key, edge), edge)
         active = [name for name,v in events.items()
                   if any(e['lostMs'] is None or e['lostMs']>ms for e in v['links'])]
         rows.append(dict(ms=ms,reference=ref,simulation=sim,
@@ -202,7 +209,7 @@ def build(rig,run,folder,*,trial=False):
                 rigDigest=film['rigDigest'],nodesHash=film['nodesHash'],
                 lamp=lamp[0],grip='bpf3r',fender=fender,initialSeparationMm=round(float(separation[zero]),1),
                 peakChangeMm=round(float(gap[peak]),1),peakMs=float(times[peak]),
-                rightTies=events,rows=rows),images
+                rightTies=events,lampMotion=motion,rows=rows),images
 
 
 def sheet(result,images):
