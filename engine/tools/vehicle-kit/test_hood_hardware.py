@@ -2,10 +2,29 @@ from pathlib import Path
 import runpy
 import unittest
 
-check = runpy.run_path(str(Path(__file__).with_name("hood_hardware.py")))["check_brace"]
+hardware = runpy.run_path(str(Path(__file__).with_name("hood_hardware.py")))
+check = hardware["check_brace"]
 
 
 class Receiver(unittest.TestCase):
+    def test_local_link_requires_mirrored_braces_and_one_site_budget(self):
+        check_receiver = hardware['check_receiver']
+        nodes = dict(hd1c=(0, 0, 0), b7c=(0, -.10, -.08), b10l=(-.52, .08, -.34),
+                     b10r=(.52, .08, -.34), b11l=(-.49, -.07, -.07), b11r=(.49, -.07, -.07),
+                     b22l=(-.47, -.34, -.28), b22r=(.47, -.34, -.28))
+        links = [('hd1c', k, dict(beamDeform=2100, beamStrength=5300))
+                 for k in nodes if k != 'hd1c']
+        check_receiver(nodes, links)
+        with self.assertRaisesRegex(ValueError, 'direct striker'):
+            check_receiver(nodes, links[1:])
+        with self.assertRaisesRegex(ValueError, 'stable link'):
+            check_receiver(dict(nodes, b7c=(0, 0, -.09)), links)
+        with self.assertRaisesRegex(ValueError, 'centred receiver'):
+            check_receiver(dict(nodes, b7c=(0, 0, .14)), links)
+        links[-1][2]['beamStrength'] = 14000
+        with self.assertRaisesRegex(ValueError, 'aggregate'):
+            check_receiver(nodes, links)
+
     def test_receiver_identity_changes_but_geometry_and_strength_must_hold(self):
         nodes = dict(hd0l=(0, 0, 0), b0l=(0, 0, -.3), b26l=(-.2, 0, -.3),
                      b47l=(0, .2, -.3), extra=(.1, -.2, .3))

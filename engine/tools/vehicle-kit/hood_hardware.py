@@ -3,9 +3,11 @@
 Build the kit_pull example and a front trial with FE_HOOD_LOCAL_FOLD=1
 and FE_HOOD_LATCH_TRAVEL=1. Run from engine/ with RIG --out OUT.
 For the fourth support trial, set FE_HOOD_HINGE_BRACE=1 on both steps.
+For the direct striker trial, set FE_HOOD_RECEIVER=1 on both steps.
 The 200 ms lateral grab probes topology, not the real latch's release load.
 """
 import argparse
+from itertools import product
 import json
 import math
 import os
@@ -38,7 +40,36 @@ def check_brace(nodes, body, hinge, side):
             raise ValueError(f'wrong hinge rating on {side}: {key}')
 
 
-def hardware(rig, bearings=None, *, braced=False):
+def check_receiver(nodes, latch):
+    # The skin-fitted pin picks three independent braces. Mirror each
+    # across the centreline, leaving the short central link unpaired.
+    expected = {'b7c', 'b10l', 'b10r', 'b11l', 'b11r', 'b22l', 'b22r'}
+    if len(latch) != len(expected) or {b for _, b, _ in latch} != expected:
+        raise ValueError('expected one direct striker link and three mirrored braces')
+    pin, seat = nodes['hd1c'], nodes['b7c']
+    if pin[0] != 0 or seat[0] != 0 or seat[2] >= pin[2]:
+        raise ValueError('expected a centred receiver below the striker')
+    if not 0.12 <= math.dist(pin, seat) <= 0.15:
+        raise ValueError('expected a local receiver within the stable link range')
+    # Maximise the resultant at rest over all compression/tension directions.
+    # More links must not grant a second proof load to this one latch.
+    for key, rating in [('beamDeform', 12000), ('beamStrength', 30000)]:
+        def force(a, b, beam):
+            p, q = nodes[a], nodes[b]
+            scale = beam[key] / math.dist(p, q)
+            if not math.isfinite(scale) or scale <= 0:
+                raise ValueError(f'invalid striker rating: {key}')
+            return [scale * (x - y) for x, y in zip(p, q)]
+        axes = list(zip(*(force(*link) for link in latch)))
+        for signs in product([-1, 1], repeat=len(latch)):
+            resultant = math.hypot(*(sum(x * s for x, s in zip(v, signs)) for v in axes))
+            if resultant > rating:
+                raise ValueError(f'aggregate striker rating exceeds {rating} N: {key}')
+        if len({beam[key] for _, _, beam in latch}) != 1:
+            raise ValueError(f'expected evenly shared striker rating: {key}')
+
+
+def hardware(rig, bearings=None, *, braced=False, receiver=False):
     base = rig / 'kit_midsize'
 
     def part(name):
@@ -78,7 +109,9 @@ def hardware(rig, bearings=None, *, braced=False):
         if braced:
             check_brace(nodes, body, hinge, side)
     latch = holds['hood_latch']
-    if len({b for _, b, _ in latch}) != 4 or len(latch) != 4:
+    if receiver:
+        check_receiver(nodes, latch)
+    elif len({b for _, b, _ in latch}) != 4 or len(latch) != 4:
         raise ValueError('expected a four-link striker fan')
     for a, b, beam in latch:
         if a != 'hd1c' or not beam.get('rubbleBreakAtExpansion'):
@@ -98,7 +131,8 @@ def main():
     args = parser.parse_args()
     bearings = {}
     braced = os.environ.get('FE_HOOD_HINGE_BRACE') == '1'
-    fan = hardware(args.rig, bearings, braced=braced)
+    receiver = os.environ.get('FE_HOOD_RECEIVER') == '1'
+    fan = hardware(args.rig, bearings, braced=braced, receiver=receiver)
     initial = len(fan) + (8 if braced else 6)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'hood-stops.json').write_text(json.dumps(bearings, indent=2, sort_keys=True) + '\n')

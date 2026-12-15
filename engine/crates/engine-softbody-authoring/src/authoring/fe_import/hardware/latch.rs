@@ -18,6 +18,149 @@ pub(super) fn local(at: DVec3, p: DVec3) -> bool {
     p.distance(at) <= f64::from(HARDWARE_REACH)
 }
 
+pub(super) fn receiver_enabled() -> bool {
+    std::env::var("FE_HOOD_RECEIVER").as_deref() == Ok("1")
+}
+
+/// A short local link is not permitted by the hardware rule. Find a new
+/// sample on the same upper carrier where it is long enough, before
+/// fitting masses, links or the collision skin. Keep centre-plane symmetry.
+fn seat(
+    triangles: impl Iterator<Item = [DVec3; 3]>,
+    d: &Draft,
+    receiver: usize,
+    striker: usize,
+    joint: DVec3,
+) -> Option<DVec3> {
+    use super::super::draft::round;
+    let current = d.p(receiver);
+    let legal = |p: &DVec3| {
+        local(joint, *p)
+            && p.y < d.p(striker).y
+            && p.distance(d.p(striker)) >= super::MIN_BEAM
+            && d.nodes.iter().enumerate().all(|(i, n)| {
+                i == receiver
+                    || n.group != d.nodes[receiver].group
+                    || p.distance(n.pos) >= super::MIN_BEAM
+            })
+    };
+    if current.x != 0. || d.p(striker).x != 0. || !local(joint, current) {
+        return None;
+    }
+    if legal(&current) {
+        return Some(current);
+    }
+    triangles
+        .flat_map(|[a, b, c]| [(a, b), (b, c), (c, a)])
+        .filter_map(|(a, b)| {
+            if a.x == 0. {
+                Some(round(a))
+            } else if a.x * b.x < 0. {
+                Some(round(a.lerp(b, -a.x / (b.x - a.x))))
+            } else {
+                None
+            }
+        })
+        .filter(legal)
+        .min_by(|a, b| {
+            a.distance_squared(current)
+                .total_cmp(&b.distance_squared(current))
+        })
+}
+
+pub(in super::super) fn refit(
+    s: &super::Summary,
+    sites: &[Site],
+    surface: &[Vec<DVec3>],
+    d: &mut Draft,
+) -> Result<Option<String>, String> {
+    if !receiver_enabled() {
+        return Ok(None);
+    }
+    if !enabled() || std::env::var("FE_HOOD_LATCH_TRAVEL").as_deref() != Ok("1") {
+        return Err("FE_HOOD_RECEIVER needs FE_LOCAL_HOOD_LATCH and FE_HOOD_LATCH_TRAVEL".into());
+    }
+    let mut matches = sites.iter().filter(|site| applies(d, site));
+    let site = matches.next().ok_or("no FE hood latch")?;
+    if matches.next().is_some() || d.groups[site.to].kind != Kind::Body {
+        return Err("expected one body-mounted hood latch".into());
+    }
+    let joint = DVec3::from_array(site.to_at);
+    let mut receivers = s
+        .model
+        .joins
+        .iter()
+        .filter(|j| j.kind == "extra_nodes" && j.points_m.as_slice() == [site.to_at])
+        .flat_map(|j| [j.a, j.b])
+        .filter_map(|id| s.part_index.get(&id).copied())
+        .filter(|&i| s.model.parts[i].name.starts_with("radiator_support_"));
+    let part = receivers
+        .next()
+        .ok_or("missing radiator receiver at hood latch")?;
+    if receivers.next().is_some() {
+        return Err("ambiguous hood latch receiver".into());
+    }
+    let nearest = |group| {
+        super::nearest_nodes(d, group, joint, 1)
+            .into_iter()
+            .next()
+            .ok_or("unresolved hood latch")
+    };
+    let (pin, receiver) = (nearest(site.g)?, nearest(site.to)?);
+    // Fit this one striker to the hood now. The normal skin pass is
+    // after hardware, when the initial short link has already been lost.
+    let seed = d.p(pin);
+    let fit = super::super::skin_snap::predict(&[seed], &surface[site.g], &[])[0];
+    let fit = super::super::draft::round(fit);
+    if seed.x != 0.
+        || !local(joint, fit)
+        || d.nodes
+            .iter()
+            .enumerate()
+            .any(|(i, n)| i != pin && i != receiver && fit.distance(n.pos) < super::MIN_BEAM)
+    {
+        return Err(format!(
+            "no stable striker on hood near {seed:?}, tried {fit:?}"
+        ));
+    }
+    d.move_node(pin, fit);
+    let triangles = s
+        .part_tris(part)
+        .map(|i| s.tris[i].map(|n| s.pos(n as usize)));
+    let old = d.p(receiver);
+    let next = seat(triangles, d, receiver, pin, joint).ok_or_else(|| {
+        format!(
+            "no legal local hood latch span on {} at {joint:?}, {} {:?} to {} {old:?}",
+            s.model.parts[part].name,
+            d.nodes[pin].name,
+            d.p(pin),
+            d.nodes[receiver].name
+        )
+    })?;
+    d.move_node(receiver, next);
+    Ok(Some(format!(
+        "hood latch striker {seed:?} to {fit:?}, receiver {} on {} from {old:?} to {next:?}",
+        d.nodes[receiver].name, s.model.parts[part].name
+    )))
+}
+
+/// Keep the other directions. The local point plus the two upper ends
+/// alone are almost collinear on the midsize. clips::share distributes
+/// the one existing site rating over the final, mirrored set.
+pub(super) fn anchors(d: &Draft, site: &Site, f: usize, targets: &[usize], n: usize) -> Vec<usize> {
+    let at = DVec3::from_array(site.to_at);
+    let Some(seat) = super::nearest_nodes(d, site.to, at, 1)
+        .into_iter()
+        .find(|&t| local(at, d.p(t)) && d.len(f, t) >= super::MIN_BEAM)
+    else {
+        return Vec::new(); // travel() rejects a missing direct link.
+    };
+    let others: Vec<_> = targets.iter().copied().filter(|&t| t != seat).collect();
+    let mut links = super::spread_pick(d, f, &others, n, 0.6, super::MIN_BEAM);
+    links.push(seat);
+    links
+}
+
 /// A hood hinge can hold more than one point on its mounting plate, but
 /// not a second inboard point across the cowl. On the midsize, that point
 /// lies 398 mm from the hinge. Three tension links from it to the body
@@ -39,6 +182,15 @@ pub(in super::super) fn travel(
     car: &mut CoarseCar,
     d: &Draft,
     sites: &[&Site],
+) -> Result<(), String> {
+    set_travel(car, d, sites, receiver_enabled())
+}
+
+fn set_travel(
+    car: &mut CoarseCar,
+    d: &Draft,
+    sites: &[&Site],
+    require_direct: bool,
 ) -> Result<(), String> {
     if sites.is_empty() {
         return Err(
@@ -64,6 +216,7 @@ pub(in super::super) fn travel(
             Some(target)
         };
         let mut linked = false;
+        let mut direct = false;
         for (b, src) in car.beams.iter_mut().zip(&d.beams) {
             if src.group != s.g || src.break_group.as_ref() != Some(&s.name) {
                 continue;
@@ -84,6 +237,10 @@ pub(in super::super) fn travel(
             b.deform_limit_expansion = Some(gauge * elong / d.len(src.a, src.b));
             b.break_at_expansion = true;
             linked = true;
+            direct |= Some(src.b) == target;
+        }
+        if require_direct && !direct {
+            return Err(format!("{}: missing direct hood latch link", s.name));
         }
         if !linked {
             return Err(format!("{}: no retaining links", s.name));
@@ -119,6 +276,25 @@ pub(super) fn select(d: &mut Draft, site: &Site, held: &mut Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receiver_resamples_the_carrier_without_shortening_the_minimum_link() {
+        let mut d = Draft::default();
+        let at = DVec3::new(0.0246, 0.7716, 0.6857);
+        let old = DVec3::new(0., 0.745, 0.678);
+        let receiver = d.node(0, "receiver".into(), old, true);
+        let tip = d.node(1, "striker".into(), DVec3::new(0., 0.8263, 0.7176), true);
+        let section = |p: DVec3| [p - 0.1 * DVec3::X, p + 0.1 * DVec3::X, old];
+        let face = section(DVec3::new(0., 0.7531, 0.6196));
+        let remote = section(DVec3::new(0., 0.45, 0.6196));
+        assert!(d.len(tip, receiver) < super::super::MIN_BEAM);
+        assert!(seat([remote].into_iter(), &d, receiver, tip, at).is_none());
+        let fit = seat([remote, face].into_iter(), &d, receiver, tip, at).unwrap();
+        assert!(fit.distance((face[0] + face[1]) * 0.5) < 1e-8);
+        assert!(fit.distance(d.p(tip)) >= super::super::MIN_BEAM);
+        d.node(0, "other".into(), fit + 0.1 * DVec3::X, true);
+        assert!(seat([face].into_iter(), &d, receiver, tip, at).is_none());
+    }
 
     #[test]
     fn hinge_constrains_the_mounting_plate_only_when_resolved() {
@@ -192,8 +368,12 @@ mod tests {
             up: "0.64".into(),
         };
         let mut car = d.to_coarse("fixture", "test", refs.clone(), vec![]);
-        assert!(travel(&mut car, &d, &[]).is_err());
-        travel(&mut car, &d, &[&site]).unwrap();
+        assert!(set_travel(&mut car, &d, &[], false).is_err());
+        let mut missing = d.to_coarse("fixture", "test", refs.clone(), vec![]);
+        assert!(set_travel(&mut missing, &d, &[&site], true)
+            .unwrap_err()
+            .contains("missing direct"));
+        set_travel(&mut car, &d, &[&site], false).unwrap();
         for (b, src) in car.beams[..2].iter().zip(&d.beams) {
             assert!(b.break_at_expansion);
             assert!(
@@ -208,7 +388,7 @@ mod tests {
         assert!(!car.beams[2].break_at_expansion);
         assert!(car.beams[2].deform_limit_expansion.is_none());
         d.move_node(receiver, DVec3::Z * 0.50);
-        assert!(travel(&mut car, &d, &[&site])
+        assert!(set_travel(&mut car, &d, &[&site], false)
             .unwrap_err()
             .contains("no local latch receiver"));
 
@@ -221,7 +401,7 @@ mod tests {
             ..site
         };
         let mut car = d.to_coarse("fixture", "test", refs, vec![]);
-        travel(&mut car, &d, &[&fitted]).unwrap();
+        set_travel(&mut car, &d, &[&fitted], false).unwrap();
         for (b, src) in car.beams[..2].iter().zip(&d.beams) {
             assert!(b.break_at_expansion);
             assert!(
@@ -265,5 +445,27 @@ mod tests {
         assert_eq!(d.beams[0].kind, BeamKind::Support);
         assert_eq!(d.beams[0].role, BeamRole::Stop);
         assert!(d.beams[0].break_group.is_none());
+        let sides: Vec<_> = [-1., 1.]
+            .into_iter()
+            .flat_map(|x| {
+                [
+                    DVec3::new(0.49 * x, 0., -0.07),
+                    DVec3::new(0.52 * x, -0.26, 0.08),
+                ]
+            })
+            .enumerate()
+            .map(|(i, p)| d.node(0, format!("side{i}"), p, true))
+            .collect();
+        let mut targets = sides.clone();
+        targets.push(receiver);
+        assert!(anchors(&d, &site, tip, &targets, 3).is_empty());
+        d.move_node(receiver, DVec3::Z * -0.10);
+        let mut links = anchors(&d, &site, tip, &targets, 3);
+        assert_eq!(links.pop(), Some(receiver));
+        assert_eq!(links.len(), 3);
+        assert_eq!(
+            links,
+            super::super::spread_pick(&d, tip, &sides, 3, 0.6, super::super::MIN_BEAM)
+        );
     }
 }

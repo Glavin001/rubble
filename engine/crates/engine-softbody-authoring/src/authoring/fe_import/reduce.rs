@@ -514,6 +514,25 @@ fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site]) -> (Vec<Vec<
     (seeds, tags)
 }
 
+/// Fit the front assembly before assigning mass and connecting its members.
+fn refit_front(
+    s: &Summary,
+    cls: &Classification,
+    panels: &[String],
+    sites: &[Site],
+    surface: &[Vec<DVec3>],
+    d: &mut Draft,
+) -> Result<Vec<String>, String> {
+    super::kit_car::contact_skin::fit::cover(s, d)?;
+    let mut notes = if switch("FE_FRAME_SUPPORT", false) {
+        super::panels::carrier::refit(s, cls, panels, d)?
+    } else {
+        Vec::new()
+    };
+    notes.extend(hardware::latch::refit(s, sites, surface, d)?);
+    Ok(notes)
+}
+
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let mut cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -554,10 +573,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
-    super::kit_car::contact_skin::fit::cover(s, &mut d)?;
-    let frame_notes = if switch("FE_FRAME_SUPPORT", false) {
-        super::panels::carrier::refit(s, &cls, &o.hints.front_panels, &mut d)?
-    } else { Vec::new() };
+    let frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);

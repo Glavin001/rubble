@@ -479,7 +479,12 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, loca
         }
         let first = d.beams.len();
         for f in from {
-            for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+            let anchors = if local_latch && latch::applies(d, site) && latch::receiver_enabled() {
+                latch::anchors(d, site, f, &ts, nt)
+            } else {
+                spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM)
+            };
+            for t in anchors {
                 let k = (d.groups[site.g].name == "engine").then_some(5e5);
                 d.beam(DBeam { a: f, b: t, group: site.g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
             }
