@@ -196,6 +196,22 @@ with little extension can be a swinging link. Its three axis peaks need
 not coincide. Divide `release_step_from_kick` by two for ms and check
 the group siblings before attributing release to a particular link.
 
+For the short Chrome run, use the folder containing `offset.nodes.json`
+and `film/{trial.json,loads.json.gz}` from the same capture. Regenerate
+the budget on the matching rig and inspect target B with
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/offset_loads.py "$rig" "$trial" --trial
+python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["cars"][1]["coverClips"])' "$trial/film/budget.json"
+```
+
+Omit `--trial` on a full film. These measurements start with the first
+opposed kick and stop before the first broken sample of each link. A
+null `releaseMs` only means no release during the survey. Use the 2 kHz
+`releaseMs` for timing, since a video frame may show several clips
+letting go together. The GPU lengths include both elastic and permanent
+travel. Only the CPU trace above separates plastic travel.
+
 Test `FE_COVER_BACKING=1` with `FE_COVER_RELEASE=1` on the export and
 on the checks above. Confirm a single release group per grip, both
 carrier triangles, principal spring stiffness and total tab rating.

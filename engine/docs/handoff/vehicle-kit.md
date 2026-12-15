@@ -31,8 +31,13 @@ pulls away from its seat. The experiment restores tension along that axis
 by sharing the same site with a second station of the existing carrier
 triangle. At this station, projecting the spring onto the grip-to-seat
 axis with the carrier held fixed gives 0.68 kN/m on the original export
-and 58 kN/m on the two-link trial. The stiffest direction remains capped
-at 100 kN/m. This is a model of local restraint. It does not establish
+and 58 kN/m on the isolated two-link trial. The generator fit can further
+limit stiffness. The regenerated trial with the lamp tip fit gave 54.8
+kN/m along this axis, 94.4 kN/m in the stiffest direction. In a matched
+2 kHz Chrome budget, inspect `cars[1].coverClips` from `offset_loads.py`
+and compare rotation and extension before the first recorded link failure
+against `KIT_COVER_LOADS=1` on the paired CPU launch. This is a model of
+local restraint. It does not establish
 the real release load or prove which clip failed in the reference film.
 Check both sides with `kit_cover` and `kit_bumper_sites` on the final
 export, since moving the carrier can change the selected supports.

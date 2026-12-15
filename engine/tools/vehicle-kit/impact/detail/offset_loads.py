@@ -52,6 +52,49 @@ def setback(reference, xyz, cabin, bar):
     return 1000*(reference[bar, 2] - register(reference, xyz, cabin, bar)[:, :, 2])
 
 
+def cover_clips(reference, xyz, cabin, ids, cover, sites, broken, dt):
+    """From kick to the last intact 2 kHz sample. No post-release motion.
+
+    The group may fail through a sibling. These are geometric measurements,
+    not individual yield, plastic rest change or load at failure.
+    """
+    out = {}
+    _, rotation, _ = cabin_fit(reference, xyz, cabin)
+    for site, edges in sites.items():
+        if not site.startswith('bumper_F_bolt_'):
+            continue
+        for edge in edges:
+            a, b = edge
+            if (ids[a] in cover) == (ids[b] in cover):
+                raise ValueError('Expected a direct cover attachment')
+            if ids[b] in cover:
+                a, b = b, a
+            key = f'{ids[a]}-{ids[b]}'
+            baseline = reference[a] - reference[b]
+            length = np.linalg.norm(baseline)
+            if key in out or not length > 0:
+                raise ValueError(f'Ambiguous clip {key}')
+            axis = baseline / length
+            release = broken.get(edge)
+            live = (dt >= 0) & (dt < (np.inf if release is None else release))
+            row = dict(site=site, releaseMs=release, samples=int(live.sum()),
+                       spawnAxis=axis.round(5).tolist(), restMm=round(1000*length, 2))
+            out[key] = row
+            if not live.any():
+                continue
+            spans = xyz[live, a] - xyz[live, b]
+            local = np.einsum('ki,kij->kj', spans, rotation[live])
+            lengths = np.linalg.norm(local, axis=1)
+            if not (lengths > 0).all():
+                raise ValueError(f'Collapsed clip axis {key}')
+            swing = np.rad2deg(np.arccos(np.clip(local @ axis / lengths, -1., 1.)))
+            delta = 1000 * (lengths - length)
+            row.update(maxSwingDeg=round(float(swing.max()), 2),
+                       maxAbsRelativeXyzMm=(1000*np.abs(local-baseline).max(0)).round(2).tolist(),
+                       extensionMm=[round(float(v), 2) for v in (delta.min(), delta.max())])
+    return out
+
+
 def front_path(reference, xyz, cabin, ids):
     """Coordinates in mm relative to the initial latch, independent of global yaw and pitch."""
     names = "hd3c hd8c hd1c hd0l hd4l hd5l b7c b11l b22l b10l bpbeam_f0l".split()
@@ -279,7 +322,10 @@ def audit(rig, folder, trial=False):
         observed = {d['name']: d['broken'] for d in end['retention']['damaged']}
         if any(v['lost'] > observed.get(n, 0) for n,v in events.items()):
             raise ValueError('Ambiguous site break, inspect beam indices')
+        clips = cover_clips(reference, p[:, k], anchors, ids,
+                            {r[0] for r in parts['bumper_F']['nodes'][1:]}, sites, broken, dt)
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
+                                   coverClips=clips,
                                    impulses=regional_impulses(pair_nodes[:,k], cc[:,k], regions, base) if all(extended) else None,
                                    frontPath=front_path(reference, p[:, k], anchors, ids),
                                    finalBarMm=rounded(registered[-1]),

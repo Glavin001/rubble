@@ -12,6 +12,33 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_cover_clip_rotation_excludes_body_motion_and_free_flight(self):
+        ids = ['c0', 'c1', 'c2', 'c3', 'receiver', 'grip']
+        ref = np.array([[0.,0,0], [1,0,0], [0,1,0], [0,0,1], [1,0,0], [1,1,0]])
+        turn = np.array([[0.,0,1], [0,1,0], [-1,0,0]])
+        xyz = np.stack([ref, ref@turn + 2, ref.copy(), ref.copy()])
+        xyz[0,5,1] = 4.   # before kick
+        xyz[2,5] = [1, 0, 1.02]
+        xyz[3,5] = [1, -20, 0]  # detached
+        edge = (4, 5)
+        groups = {'bumper_F_bolt_1': [edge], 'headlamp_l_bolt_1': [(1,2)]}
+        def clips(release):
+            return loads['cover_clips'](ref, xyz, [0,1,2,3], ids, {'grip'}, groups,
+                                        {edge: release}, np.array([-.5, 0., .5, 1.]))
+        result = clips(1.)
+        self.assertEqual(list(result), ['grip-receiver'])
+        row = result['grip-receiver']
+        self.assertEqual(row['spawnAxis'], [0.,1.,0.])
+        self.assertEqual(row['maxSwingDeg'], 90.)
+        self.assertEqual(row['samples'], 2)
+        self.assertEqual(row['releaseMs'], 1.)
+        self.assertEqual(row['extensionMm'], [0.,20.])
+        self.assertEqual(row['maxAbsRelativeXyzMm'], [0.,1000.,1020.])
+        self.assertNotIn('maxSwingDeg', clips(0.)['grip-receiver'])
+        groups['bumper_F_bolt_1'].append(edge)
+        with self.assertRaises(ValueError):
+            clips(1.)
+
     def test_paired_onset_rejects_one_car_braking(self):
         v = np.array([[10, 0], [9, 0], [9, .01], [8.98, .03]])
         self.assertEqual(loads["onset"](v, 1000), 3)
