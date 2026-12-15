@@ -501,3 +501,233 @@ fn cover_stretch_matrix() {
         }
     }
 }
+
+// Independent comparison for the Seals trial's S11 run 3 regression. Keep
+// cover_stretch_matrix as the unconditional raw V9 gate. A face can stop
+// carrying paint long before its original weights reach peak extension.
+// Use the exact same physical frames even at a different observation rate.
+#[derive(Default, Debug)]
+struct PaintPeak {
+    ratio: f32,
+    step: u32,
+    edge: [usize; 2],
+}
+
+impl PaintPeak {
+    fn observe(&mut self, step: u32, a: usize, b: usize, pos: &[Vec3], rest: &[Vec3]) {
+        let length = rest[a].distance(rest[b]);
+        if length >= 1e-4 {
+            let ratio = pos[a].distance(pos[b]) / length;
+            assert!(ratio.is_finite());
+            if ratio > self.ratio {
+                *self = Self {
+                    ratio,
+                    step,
+                    edge: [a, b],
+                };
+            }
+        }
+    }
+    fn report(&self, label: &str) {
+        assert!(self.ratio > 0.);
+        println!(
+            "{label}: {:.6} at {:.1} ms {:?}, exceeds V9: {}",
+            self.ratio,
+            self.step as f32 / 2.,
+            self.edge,
+            self.ratio > 1.6
+        );
+    }
+}
+
+/// Reproduce the guarded wall fixture from engine/ with
+/// RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 \
+/// KIT_CORNER_RIG=$PWD/out/rig KIT_PAINT_HZ=250 cargo test --profile fast \
+/// -p engine-softbody-authoring --test kit_bumper cover_carry_trace -- --ignored --nocapture
+/// Try 60 or 2000 for draw-cadence sensitivity. This is CPU sheet carry,
+/// without optional local rim cuts, presentation interpolation or GPU shading.
+/// Passing verifies split continuity and trace integrity only. Read the
+/// four reported peaks independently of the raw cover_stretch_matrix gate.
+#[test]
+#[ignore = "requires a midsize export with a front cover"]
+fn cover_carry_trace() {
+    use engine_softbody_authoring::fragment_skin::{FragmentSkin, SurfacePatches};
+    let hz = std::env::var("KIT_PAINT_HZ").map_or(250, |s| s.parse::<u32>().unwrap());
+    assert!(matches!(hz, 60 | 250 | 2000));
+    let files = kit_corner_fixture::files();
+    let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
+    let drawing = glb::read(file(".glb")).unwrap();
+    let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let part = "bumper_cover_front_c";
+    let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+    let mesh = flexskin::glb_mesh(&drawing, model);
+    let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+    let name = "kit_midsize";
+    let car = crash_templates::template_from_files(name, &files).unwrap();
+    let ids: Vec<_> = skin
+        .nodes
+        .iter()
+        .map(|n| car.desc.nodes.iter().position(|q| q.name == *n).unwrap())
+        .collect();
+    let templates = cr::Templates::from([(name.to_string(), car)]);
+    let scenario = cr::get("S11").unwrap();
+    let (family, base) = scenario.family().unwrap();
+    let values = family
+        .parse_onto(
+            base,
+            &[
+                ("car".into(), name.into()),
+                ("speed".into(), "108".into()),
+                ("overlap".into(), "0.5".into()),
+            ],
+        )
+        .unwrap();
+    let scenario = scenario.with_values(&values).unwrap();
+    let mut built = scenario
+        .build(&templates, Jitter::run(3), Contact::Edge)
+        .unwrap();
+    built.fleet[0].series_bar = true;
+    let mut runner = CpuRunner::new(&built);
+    assert!(runner.0.sleep.is_none());
+    let doc: serde_json::Value = serde_json::from_slice(file("_bumper_F.jbeam")).unwrap();
+    let data = &doc["kit_midsize_bumper_F"];
+    let idx = |s: &str| skin.nodes.iter().position(|x| x == s).unwrap();
+    let mut rest = vec![Vec3::ZERO; ids.len()];
+    let mut local = std::collections::HashMap::new();
+    for row in data["nodes"].as_array().unwrap().iter().skip(1) {
+        let i = idx(row[0].as_str().unwrap());
+        rest[i] = Vec3::from_array([1, 2, 3].map(|k| row[k].as_f64().unwrap() as f32));
+        local.insert(ids[i] as u32, i as u32);
+    }
+    let faces: Vec<_> = data["triangles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|r| [0, 1, 2].map(|i| idx(r[i].as_str().unwrap()) as u32))
+        .collect();
+    let links: Vec<_> = built.fleet[0]
+        .beams
+        .iter()
+        .enumerate()
+        .filter_map(|(k, b)| Some((k, *local.get(&b.a)?, *local.get(&b.b)?)))
+        .collect();
+    let patch = SurfacePatches::new(&rest, faces.clone()).unwrap();
+    let mut islands = vec![0; ids.len()];
+    let mut panel = FragmentSkin::new(verts.clone(), mesh.tris.clone(), ids.len()).unwrap();
+    let mut broken = vec![false; links.len()];
+    let mut raw = vec![Vec3::ZERO; verts.len()];
+    let mut carried = raw.clone();
+    let mut peaks: [PaintPeak; 4] = Default::default();
+    let (a, b) = (17917, 17495);
+    for i in [a, b] {
+        let weights: Vec<_> = verts[i]
+            .w
+            .iter()
+            .filter(|w| w.1 != 0.)
+            .map(|w| (&skin.nodes[w.0 as usize], w.1))
+            .collect();
+        println!("vertex {i} {:?} position weights {weights:?}", mesh.pos[i]);
+    }
+    let adjacent = |t: &&[u32; 3]| t.contains(&(a as u32)) && t.contains(&(b as u32));
+    assert_eq!(
+        mesh.tris.iter().filter(adjacent).count(),
+        2,
+        "changed bumper witness"
+    );
+    let mut next = 0;
+    for step in 0..=1000 {
+        // frame(0) runs the wing and origin update once per original sample.
+        if step > 0 {
+            if (step - 1) % cr::SAMPLE_STEPS == 0 {
+                runner.frame(0).unwrap();
+            }
+            runner.0.step();
+        }
+        if step * hz < next {
+            continue;
+        }
+        next += 2000;
+        let f = runner.sample().unwrap();
+        let nodes: Vec<_> = ids.iter().map(|&i| f.pos[0][i]).collect();
+        let mut changed = false;
+        for (gone, &(k, x, y)) in broken.iter_mut().zip(&links) {
+            if !*gone && f.beams[0][k].broken {
+                *gone = true;
+                changed = true;
+                println!(
+                    "{:.1} ms: observed {}–{} broken",
+                    step as f32 / 2.,
+                    skin.nodes[x as usize],
+                    skin.nodes[y as usize]
+                );
+            }
+        }
+        if changed {
+            let mut pieces: Vec<_> = (0..ids.len() as u32).collect();
+            let mut dead = vec![false; faces.len()];
+            for (&gone, &(_, x, y)) in broken.iter().zip(&links) {
+                if gone {
+                    for (d, t) in dead.iter_mut().zip(&faces) {
+                        *d |= t.contains(&x) && t.contains(&y);
+                    }
+                } else {
+                    let (l, r) = (pieces[x as usize], pieces[y as usize]);
+                    for p in &mut pieces {
+                        if *p == r {
+                            *p = l;
+                        }
+                    }
+                }
+            }
+            islands = patch.labels_after(&pieces, &dead, &islands).unwrap();
+            let before = [a, b].map(|i| panel.eval(i, &nodes).0);
+            let cut = panel.split(&nodes, &islands).unwrap();
+            for (i, pos) in [a, b].into_iter().zip(before) {
+                assert!(
+                    panel.eval(i, &nodes).0.distance(pos) < 1e-5,
+                    "release jump at {i}"
+                );
+            }
+            println!(
+                "{cut} triangles cut, {} witness faces retained",
+                panel.draw().0.iter().filter(adjacent).count()
+            );
+        }
+        for (i, v) in verts.iter().enumerate() {
+            raw[i] = flexskin::eval(&v.w, v.off, v.nrm, &nodes).0;
+            carried[i] = panel.eval(i, &nodes).0;
+        }
+        peaks[0].observe(step, a, b, &raw, &mesh.pos);
+        if panel.draw().0.iter().any(|t| adjacent(&t)) {
+            peaks[1].observe(step, a, b, &carried, &mesh.pos);
+        }
+        for (peak, positions, triangles) in [
+            (2, &raw, mesh.tris.as_slice()),
+            (3, &carried, panel.draw().0),
+        ] {
+            for t in triangles {
+                for j in 0..3 {
+                    peaks[peak].observe(
+                        step,
+                        t[j] as usize,
+                        t[(j + 1) % 3] as usize,
+                        positions,
+                        &mesh.pos,
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "S11 run 3 Edge {hz} Hz observations, contact work {:?} J",
+        runner.contact_removed()
+    );
+    for (peak, name) in
+        peaks
+            .iter()
+            .zip(["witness raw", "witness carry", "cover raw", "cover carry"])
+    {
+        peak.report(name);
+    }
+}
