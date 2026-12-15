@@ -423,3 +423,33 @@ fn a_virtual_tie_follows_every_support_and_never_breaks_its_neighbours() {
         }
     }
 }
+
+#[test]
+fn hood_bearing_pushes_along_its_axis_and_releases_on_opening() {
+    // Same compression and mass in every orientation. An inverted stop can
+    // accelerate the hood downwards even with a perfectly unilateral spring.
+    let response = |height: f32, squeeze: f32| {
+        let (mut s, names) = spawn(&json!({"seal": {
+            "slotType": "main",
+            "nodes": [["id","posX","posY","posZ"],
+                      ["seat",0,0,0,{"nodeWeight":1}],
+                      ["lip",0.15,0,height,{"nodeWeight":1}]],
+            "beams": [["id1:","id2:"],
+                      ["lip","seat",{"beamSpring":100000,"beamDamp":0,"beamType":"|SUPPORT",
+                        "beamDeform":"FLT_MAX","beamStrength":"FLT_MAX"}]]
+        }}));
+        let lip = names.iter().position(|n| n == "lip").unwrap();
+        let seat = 1 - lip;
+        let axis = (s.nodes[lip].pos - s.nodes[seat].pos).normalize();
+        s.nodes[lip].pos -= squeeze * axis;
+        s.step();
+        s.step();
+        let relative = s.nodes[lip].vel - s.nodes[seat].vel;
+        assert!((s.nodes[lip].vel.x + s.nodes[seat].vel.x).abs() < 1e-6);
+        assert!(axis.cross(relative).length() < 1e-5);
+        relative.y
+    };
+    assert!(response(0.2, 0.01) > 0.);
+    assert!(response(-0.2, 0.01) < 0.);
+    assert_eq!(response(0.2, -0.01), 0.);
+}
