@@ -9,6 +9,7 @@
 
 mod fender;
 mod fracture;
+mod liners;
 mod mirrors;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
@@ -134,6 +135,8 @@ fn visual_meshes_with_inserts(
             && starts(name, &["arm_", "strut_", "toe_link_", "halfshaft_", "hub_"])
         {
             part = Some(format!("hub_{}", c.clone().unwrap().to_lowercase()));
+        } else if name.starts_with("wheel_liner_") && has(name) {
+            part = Some(name.clone());
         } else if name == "body_shell" || name.starts_with("structure_") {
             part = Some("body".into());
         } else if name == "steering_wheel" {
@@ -193,6 +196,7 @@ fn visual_meshes_with_inserts(
                 "structure_",
                 "door_trim_",
                 "wheel_well_",
+                "wheel_liner_",
                 "subframe_",
                 "impact_beam_",
                 "exhaust",
@@ -320,6 +324,13 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         }
         let before = r.car.parts.len();
         mirrors::apply(&mut r.car, &mut r.report.substitutions)?;
+        groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
+    }
+    if std::env::var("FE_LINERS").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        let before = r.car.parts.len();
+        liners::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     let coarse = r.car.to_json();

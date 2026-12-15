@@ -247,7 +247,11 @@ mod tests {
         // than just counts. No material should go missing or be doubled.
         let rubber = |parts: &BTreeMap<String, Mesh>| {
             let mut faces = Vec::new();
-            for name in [key, "wheel_well_l", "wheel_well_r"] {
+            let mut names = vec![key, "wheel_well_l", "wheel_well_r"];
+            if std::env::var("FE_LINERS").as_deref() == Ok("1") {
+                names.extend(["wheel_liner_FL", "wheel_liner_FR"]);
+            }
+            for name in names {
                 let mesh = &parts[name];
                 for (face, &mat) in mesh.q.iter().zip(&mesh.qm) {
                     if mat == Mat::Rubber {
@@ -275,8 +279,14 @@ mod tests {
                     );
                 }
             }
-            // The arch itself stays on the shell.
-            assert!(well
+            // Only the nose return moves onto the tray. The arch stays
+            // with the wheel house or the independently clipped liner.
+            let arch = if std::env::var("FE_LINERS").as_deref() == Ok("1") {
+                &after[&format!("wheel_liner_F{}", side.to_ascii_uppercase())]
+            } else {
+                well
+            };
+            assert!(arch
                 .v
                 .iter()
                 .any(|q| q.distance(point(s * 699., 716., 0.)) < 1e-9));

@@ -23,6 +23,11 @@ if [[ -f "$rig/kit_midsize/kit_midsize_mirror_l.jbeam" || -f "$rig/kit_midsize/k
   cargo test --profile fast -p engine-softbody-authoring --test kit_mirror -- --ignored --nocapture \
     2>&1 | tee "$root/mirror.log"
 fi
+if [[ -f "$rig/kit_midsize/kit_midsize_wheel_liner_FL.jbeam" || -f "$rig/kit_midsize/kit_midsize_wheel_liner_FR.jbeam" ||
+      ( $# == 1 && ${FE_LINERS:-0} == 1 ) ]]; then
+  cargo test --profile fast -p engine-softbody-authoring --test kit_liner -- --ignored --nocapture \
+    2>&1 | tee "$root/liner.log"
+fi
 export KIT_CORNER_LOG="$root/corner.json"
 export RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1
 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_corner_contact \
