@@ -314,8 +314,12 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         rail_stop::apply(&mut r.car, &s.model.parts, &mut r.report.substitutions)?;
         r.car.validate()?;
     }
+    // Sheet failure uses the generated mesh and material, independent of the
+    // stock grille topology, lamp grips and cover fastener layout. Never
+    // opt a fitted design into those stock-specific mechanisms by accident.
+    let fitted_sheet = contact_skin::fit::enabled(&s);
     if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
-        && super::super::gen2::fe_summary::stock_midsize(name, params)
+        && (fitted_sheet || super::super::gen2::fe_summary::stock_midsize(name, params))
     {
         fracture::apply(&mut r.car, &r.hood_material, &s.model.parts)?;
         r.car.validate()?;
@@ -325,7 +329,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         contact_skin::grille(&mut r.car)?;
         r.car.validate()?;
     }
-    if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1") && o.hints.front_cover_sites {
+    if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1")
+        && (o.hints.front_cover_sites || fitted_sheet)
+    {
         fracture::cover(&mut r.car)?;
         if std::env::var("FE_COVER_TENSION").as_deref() == Ok("1") {
             let front = r.report.front.as_ref().ok_or("missing front material survey")?;
