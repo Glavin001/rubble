@@ -37,7 +37,7 @@ import struct
 GAUGES = ("hd1c", "hd8c", "hd9c", "hd3c")
 
 
-def hood_skin(path, index):
+def hood_skin(path, index, name="hood_outer_c"):
     """RSKN v2, see engine-softbody-authoring/src/flexskin.rs. Skip other meshes."""
     with path.open("rb") as f:
         def unpack(fmt):
@@ -52,12 +52,12 @@ def hood_skin(path, index):
         for _ in range(unpack("<I")[0]):
             mesh = string()
             nv, ne = unpack("<II")
-            if mesh != "hood_outer_c":
+            if mesh != name:
                 f.seek(25 * nv + 8 * ne, 1)
                 continue
             headers = list(struct.iter_unpack("<B3f12x", f.read(25 * nv)))
             if not nv or len(headers) != nv or sum(h[0] for h in headers) != ne:
-                raise ValueError("Invalid hood skin counts")
+                raise ValueError(f"Invalid {name} skin counts")
             entries = iter(struct.iter_unpack("<Hhhh", f.read(8 * ne)))
             vertices = []
             for count, *off in headers:
@@ -67,10 +67,10 @@ def hood_skin(path, index):
                     weights.append((index[names[node]], a / 8192, u / 512, v / 512))
                 if (sum(w[1] for w in weights) != 1 or sum(w[2] for w in weights) != 0
                         or sum(w[3] for w in weights) != 0 or not all(map(math.isfinite, off))):
-                    raise ValueError("Invalid hood binding")
+                    raise ValueError(f"Invalid {name} binding")
                 vertices.append((weights, off))
             return vertices
-    raise ValueError("No hood_outer_c mesh in skin")
+    raise ValueError(f"No {name} mesh in skin")
 
 
 def cross(a, b):

@@ -62,7 +62,7 @@ def cabin_transform(rest, live):
     return project, rms
 
 
-def geometry(path):
+def geometry(path, name="hood_outer_c"):
     """Only the tightly packed format written by the kit exporter."""
     with path.open("rb") as f:
         magic, version, _, size, kind = struct.unpack("<4sIII4s", f.read(20))
@@ -78,16 +78,16 @@ def geometry(path):
             b = doc["bufferViews"][a["bufferView"]]
             if (a["componentType"] != component or a["type"] != shape or
                     "byteStride" in b or "sparse" in a or b["buffer"] != 0):
-                raise ValueError("Unexpected hood vertex layout")
+                raise ValueError(f"Unexpected {name} vertex layout")
             f.seek(start + b.get("byteOffset", 0) + a.get("byteOffset", 0))
             return f.read(a["count"] * struct.calcsize(fmt))
 
-        mesh, = (m for m in doc["meshes"] if m["name"] == "hood_outer_c")
+        mesh, = (m for m in doc["meshes"] if m["name"] == name)
         part, = mesh["primitives"]
         pos = list(struct.iter_unpack("<fff", read(part["attributes"]["POSITION"], "<fff", 5126, "VEC3")))
         tris = list(struct.iter_unpack("<III", read(part["indices"], "<I", 5125, "SCALAR")))
         if not tris or max(map(max, tris)) >= len(pos) or len(pos) > 65535:
-            raise ValueError("Unexpected hood topology")
+            raise ValueError(f"Unexpected {name} topology")
         return pos, tris
 
 
