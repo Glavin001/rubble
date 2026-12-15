@@ -144,3 +144,31 @@ Start with one focused case and an unchanged control. For front changes, [front_
 For drawing-only generator changes, `python3 -I tools/vehicle-kit/impact/verify_drawing.py BEFORE AFTER --runs post wall` compares summary, rig and matching CPU films when those directories exist. For a renderer fix use locked evidence. For physics optimization start with [the scaling analysis](../analyzing-performance-scaling/SKILL.md), then follow the project's measured CUDA and Chrome gates with self-collision. A recorded film is unsuitable for timing.
 
 Show the user one annotated observation per issue. Pair it with the measurable witness, strongest disconfirming control, suspected owner, confidence, severity relative to other issues and next test. Prioritize a reproducible failure of conservation or contact, then wrong load paths and cabin response. A misleading visual defect can be urgent when it obscures those judgments. Report what remains unverified.
+
+### Front cover intervention order for the paired offset test
+
+Keep a no-change control and use new empty output folders. The 7371
+experiments use the flags in `front-trial.sh` plus `FE_COVER_SITE=front`,
+`FE_HOOD_LOCAL_FOLD=1`, `FE_HOOD_LATCH_TRAVEL=1`, `FE_COVER_TEAR=1`,
+`FE_COVER_RELEASE=1`, `FE_COVER_TAB=patch` and `FE_GRILLE_CONTACT=1`.
+These are hypotheses, not defaults. Report a failed hood coupon even if
+the cover passes. For a separate cover check on the same export, use
+
+```bash
+KIT_CORNER_RIG="$PWD/$rig" FE_COVER_TAB=patch cargo test --profile fast \
+  -p engine-softbody-authoring --test kit_cover --test kit_bumper_sites -- --ignored
+python3 -I tools/vehicle-kit/pull_check.py "$rig" --front-peel --out "$work/peel"
+```
+
+`FE_COVER_TAB=1` assumes one tensile ligament. It failed the small outer
+pull on the integrated export. The patch trial bounds the second ligament
+by the physical span between attachment points, retaining the assembly
+rating cap regardless of link count. No coupon data establishes a production
+strength. Preserve steel bolt loads and the rear control. Run both speeds
+and count lamp-to-cover ties separately from lamp bolts and direct clips.
+
+Set `FE_COVER_SEAMS=1` during generation and the kit_cover test for the
+additional panel-side stroke hypothesis. Check that exactly the two lamp
+files change on this midsize. The exported regression inspects four tied
+sites and two separate body mounts per lamp. The latter keep their own
+failure rule. A passed distributed peel does not prove crash calibration.

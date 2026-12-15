@@ -94,6 +94,40 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
         min > 0. && max - min < 0.0001,
         "different tab strokes {min}–{max} m"
     );
+    if std::env::var("FE_COVER_SEAMS").as_deref() == Ok("1") {
+        for side in ["l", "r"] {
+            let lamp = d.part(&format!("kit_midsize_headlamp_{side}")).unwrap();
+            let mut ties = BTreeSet::new();
+            let mut bolts = BTreeSet::new();
+            for b in &d.beams {
+                let other = if lamp.nodes.contains(&b.a) {
+                    b.b
+                } else if lamp.nodes.contains(&b.b) {
+                    b.a
+                } else {
+                    continue;
+                };
+                if b.kind != BeamKind::Normal {
+                    continue;
+                }
+                if body.nodes.contains(&other) {
+                    assert!(!b.jbeam.as_ref().unwrap().break_at_expansion);
+                    bolts.insert(b.break_group);
+                } else if cover.nodes.contains(&other) {
+                    let j = b.jbeam.as_ref().unwrap();
+                    assert!(j.break_at_expansion && b.break_group != 0 && b.strength.is_finite());
+                    let stroke = pos(b.a).distance(pos(b.b)) * j.deform_limit_expansion;
+                    assert!(
+                        (stroke - min).abs() < 0.0001,
+                        "{side} lamp seam {stroke} vs {min}"
+                    );
+                    ties.insert(b.break_group);
+                }
+            }
+            assert_eq!((ties.len(), bolts.len()), (4, 2));
+            assert!(ties.is_disjoint(&bolts));
+        }
+    }
     println!(
         "{} clips / {links} links, max span {longest} m, stroke {min}–{max} m",
         sites.len()

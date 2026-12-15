@@ -579,8 +579,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // The sizing pass still treats lamp ties as body bolts. Localize
     // only the final assembly with independent front hardware.
     let local_cover = o.hints.front_cover_sites && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);
-    if !switch("FE_COVER_RELEASE", false) && std::env::var("FE_COVER_TAB").is_ok_and(|v| v != "0") {
-        return Err("FE_COVER_TAB requires FE_COVER_RELEASE=1".into());
+    if !switch("FE_COVER_RELEASE", false) && (std::env::var("FE_COVER_TAB").is_ok_and(|v| v != "0") || switch("FE_COVER_SEAMS",false)) {
+        return Err("FE_COVER_TAB and FE_COVER_SEAMS require FE_COVER_RELEASE=1".into());
     }
     hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups), local_cover);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());

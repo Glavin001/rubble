@@ -72,8 +72,40 @@ pub(in super::super) fn apply(
             ends.entry(key).or_insert_with(Vec::new).push(d.p(src.a));
         }
     }
+    let seams = std::env::var("FE_COVER_SEAMS").as_deref() == Ok("1");
     let mut links = 0;
+    let mut ties = 0;
     for (b, src) in car.beams.iter_mut().zip(&d.beams) {
+        // A tied interface authored by a neighbouring panel still pulls on
+        // this same plastic. Bound its plastic travel at the cover end.
+        // Preserve its own joint rating, never modify panel-to-body bolts.
+        if seams
+            && b.part != COVER
+            && b.role == BeamRole::Mount
+            && b.kind == BeamKind::Normal
+            && d.groups[src.group].kind == super::Kind::Panel
+            && [src.a, src.b]
+                .iter()
+                .any(|&i| d.groups[d.nodes[i].group].name == COVER)
+        {
+            let length = d.len(src.a, src.b);
+            if !length.is_finite()
+                || length <= 0.
+                || b.break_group.is_none()
+                || b.break_n.is_none()
+                || b.yield_n.is_none()
+                || b.k.is_none()
+            {
+                return Err(format!(
+                    "{}: missing panel-to-cover tie rating or span",
+                    b.part
+                ));
+            }
+            b.deform_limit_expansion = Some(stroke / length);
+            b.break_at_expansion = true;
+            ties += 1;
+            continue;
+        }
         if b.part != COVER || b.kind != BeamKind::Normal || b.role != BeamRole::Mount {
             continue;
         }
@@ -99,6 +131,9 @@ pub(in super::super) fn apply(
     }
     if links == 0 {
         return Err("front cover has no local clips".into());
+    }
+    if seams && ties == 0 {
+        return Err("FE_COVER_SEAMS needs mounted panels tied to the front cover".into());
     }
     Ok(())
 }
