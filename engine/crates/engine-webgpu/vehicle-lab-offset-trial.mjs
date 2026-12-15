@@ -21,6 +21,13 @@ export function lateralLaunch(launch, x) {
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const times = [0, 20, 42, 64, 94, 134, 145, 170, 250, 300];
 
+export function intactLaunch(query) {
+  const p = new URLSearchParams(query);
+  if (p.has('intactSurvey') || p.has('rimTear') || p.getAll('sheetFracture').join() !== '1')
+    throw Error('Need a recorded fracture launch for the fitted control');
+  return query.replace(/(^|&)sheetFracture=1(?=&|$)/, '$1sheetFracture=0&intactSurvey=1');
+}
+
 export function trialQuery(query) {
   const q = new URLSearchParams(query);
   for (const [key, value] of Object.entries({ pairTest: 'offset', car: 'kit_midsize',
@@ -55,9 +62,9 @@ export function noseViews(ms) {
   ];
 }
 
-export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, pairX=null }) {
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, intact=false, pairX=null }) {
   const { query: input } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
-  const launch = lateralLaunch(input, pairX);
+  const launch = lateralLaunch(intact ? intactLaunch(input) : input, pairX);
   const query = trialQuery(launch);
   const opts = new URLSearchParams(query);
   if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');

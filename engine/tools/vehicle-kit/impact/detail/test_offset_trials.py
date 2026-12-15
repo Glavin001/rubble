@@ -104,3 +104,16 @@ class TrialTests(unittest.TestCase):
             (film/'budget.json').write_text(json.dumps(dict(info,kickStep=82)))
             with self.assertRaisesRegex(ValueError,'clock'):
                 trials['verify'](root)
+
+
+class SurveyTests(unittest.TestCase):
+    def test_identify_intact_comparison_without_masking_other_differences(self):
+        normalize = trials['comparison_query']
+        original = 'speed=115&sheetFracture=1&continuous=1'
+        compact = 'speed=115&sheetFracture=0&intactSurvey=1&continuous=1'
+        self.assertEqual(normalize(compact,'subcompact'),original)
+        self.assertNotEqual(normalize(compact.replace('115','90'),'subcompact'),original)
+        with self.assertRaises(ValueError):
+            normalize(compact,None)
+        with self.assertRaises(ValueError):
+            normalize(original,'subcompact')

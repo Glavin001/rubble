@@ -685,7 +685,10 @@
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
           const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
             ? loadKitSheets(mod, qs.get('rimTear') === '1') : null;
+          const intact = survey && !fracture && qs.get('intactSurvey') === '1'
+            ? (await import('./vehicle-lab-hood.mjs')).intactSurvey(mod.files, sheet) : null;
           const bind = (r) => {
+            if (intact) r.visual.intactSurvey = intact;
             if (fracture) r.visual.sheetFracture = fracture;
             if (sheet) r.visual.panelDetail = { sheet, wrinkles: detail === 'folds' };
             return r;

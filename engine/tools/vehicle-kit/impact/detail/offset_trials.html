@@ -100,7 +100,7 @@ header nav{gap:16px}
 <nav><span class="film">● NHTSA post-test</span> · <span class="skin" id="stationKey"></span> · <span class="steel">● Reinforcement</span></nav>
 <div id="stationRows"></div>
 <p>Signed change in distance from the rear in mm. Negative means forward. The fit removes cabin travel and rotation.</p>
-<small>Different vehicle lengths and measurement locations. Rubble tracks fixed points through withdrawal, including any released parts. The front cover can move independently of the steel behind it. The sill approximates the A-post base. Hover a value for the original and final lengths.</small>
+<small>Different vehicle lengths and measurement locations. Rubble tracks fixed points through withdrawal, excluding detached pieces from the bars. The front cover can move independently of the steel behind it. The sill approximates the A-post base. Hover a value for the original and final lengths.</small>
 </div>
 <script type="module">
 const $ = id=>document.getElementById(id);
@@ -136,6 +136,14 @@ function stations(){
     row.innerHTML='<div></div><div class="chart"></div>';
     row.firstChild.textContent=title;
     points.forEach((p,i)=>{
+      if(p?.detached_kg){
+        const release=document.createElement('b');
+        release.className=i===2?'steel':'skin';
+        release.textContent='Detached · '+p.detached_kg.toFixed(2)+' kg fragment';
+        release.title=c.fragments.find(f=>f.nodes.includes(p.node)).nodes.join(', ');
+        row.lastChild.append(release);
+        return;
+      }
       if(p?.setback_mm==null)return;
       const lane=document.createElement('div'),v=p.setback_mm;
       lane.className='lane '+['film','skin','steel'][i];
@@ -348,7 +356,9 @@ function draw(){
     for(const f of [c=>c.bar,c=>c.clips.length,c=>c.strips,c=>c.vz])row.insertCell().textContent=pair(cars.map(f));
   });
   $('metrics').replaceChildren(table);
-  $('mounts').textContent=runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
+  $('mounts').textContent=runs[k].compact?
+    'Geometry control only. The fitted subcompact has a shorter, non-rupturing hood and no separate lamp or fender joints. The same two-car contact and camera settings apply.':
+    runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
     s.cars.map((c,j)=>(j?'B':'A')+' has '+(c.lampBolts-c.bolts.length)+' of '+c.lampBolts+
       ' body mounts and '+(c.lampSeams-c.seams.length)+' of '+c.lampSeams+' ties to the cover.').join(' ');
   $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';

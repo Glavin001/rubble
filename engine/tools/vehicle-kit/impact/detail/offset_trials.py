@@ -201,6 +201,19 @@ def cabin_motion(b):
     return [{k:s[k][20::2] for k in keys} for s in series]
 
 
+def comparison_query(query, assembly):
+    """Undo only the explicit non-rupturing hood survey for launch matching."""
+    flags = query.split('&')
+    if assembly == 'subcompact':
+        if (flags.count('intactSurvey=1') != 1 or flags.count('sheetFracture=0') != 1
+                or 'sheetFracture=0&intactSurvey=1' not in query):
+            raise ValueError('Identify the intact fitted control explicitly')
+        return query.replace('sheetFracture=0&intactSurvey=1','sheetFracture=1')
+    if any(f.startswith('intactSurvey=') for f in flags):
+        raise ValueError('Unexpected intact survey on midsize run')
+    return query
+
+
 def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
@@ -226,7 +239,8 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
                 subprocess.run(['ffmpeg','-v','error','-y','-i',str(path),'-vf',
                     'select='+select+',crop=iw/2:ih:0:0','-fps_mode','passthrough','-q:v','2',
                     '-start_number','0',str(dest/f'real-{cam}-%d.jpg')],check=True)
-        if trial['query'] != query or trial['cameras'] != data['cameras'] or times != data['times']:
+        compact = b.get('assembly') == 'subcompact'
+        if comparison_query(trial['query'],b.get('assembly')) != query or trial['cameras'] != data['cameras'] or times != data['times']:
             raise ValueError('Mismatched launch, cameras or sampling')
         for i,t in enumerate(times):
             for cam in CAMS:
@@ -237,7 +251,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
                                     'crop=ih:ih','-q:v','2',str(out)],check=True)
                 else:
                     shutil.copyfile(src, out)
-        data['runs'].append(dict(label=label, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+        data['runs'].append(dict(label=label, compact=compact, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
     if instruments:

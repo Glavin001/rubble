@@ -122,3 +122,19 @@ test('diagnostic nose views isolate each vehicle without changing the film camer
     }
   }
 });
+
+import { intactLaunch } from '../vehicle-lab-offset-trial.mjs';
+import { intactSurvey } from '../vehicle-lab-hood.mjs';
+test('fitted control records its own query and refuses a rupturing hood', () => {
+  const launch = intactLaunch('sheetFracture=1&continuous=1');
+  assert.equal(launch, 'sheetFracture=0&intactSurvey=1&continuous=1');
+  assert.throws(()=>intactLaunch(launch));
+  const files=spec=>[['mod/kit_midsize_hood.jbeam',JSON.stringify({kit_midsize_hood:{
+    nodes:[[],['hd0l'],['hd0r']],beams:[[],['hd0l','hd0r',spec],['hd0l','b0l',{beamStrength:30000}]],
+    flexbodies:[[],['inner'],['hood_outer_c']]
+  }})]];
+  const outer=new Float32Array(12);
+  assert.equal(intactSurvey(files({beamStrength:'FLT_MAX'}),outer).meshes[1],outer);
+  assert.throws(()=>intactSurvey(files({beamStrength:9000}),outer), /breakable/);
+  assert.throws(()=>intactSurvey(files({rubbleBreakAtExpansion:true}),outer), /breakable/);
+});

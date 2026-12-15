@@ -3,8 +3,24 @@
 import { locateSheet } from './panel-detail.mjs';
 import { sheetGraph } from './fragment-skin.mjs';
 
+// A fitted reference can have a physical but non-rupturing hood. Keep the
+// survey separate from the fracture shader and refuse a silent downgrade.
+export function intactSurvey(files, outer) {
+  const file = files.find(([path])=>path.endsWith('/kit_midsize_hood.jbeam'));
+  const part = file && JSON.parse(file[1]).kit_midsize_hood;
+  if (!outer?.length || !part) throw Error('Missing fitted hood');
+  const ids = new Set(part.nodes.slice(1).map(([n])=>n));
+  if (part.beams.slice(1).some(([a,b,m])=>ids.has(a) && ids.has(b) &&
+      (m.rubbleBreakAtExpansion || Number.isFinite(m.beamStrength)))) {
+    throw Error('A breakable hood needs fracture rendering');
+  }
+  const meshes = part.flexbodies.slice(1).map(([name])=>name==='hood_outer_c'?outer:null);
+  if (!meshes.includes(outer)) throw Error('Missing fitted outer panel');
+  return { part, meshes };
+}
+
 function selectHood(v) {
-  const { part, meshes } = v.sheetFracture;
+  const { part, meshes } = v.sheetFracture ?? v.intactSurvey;
   const outer = meshes[part.flexbodies.slice(1).findIndex(row => row[0] === 'hood_outer_c')];
   // The measurement row uses projected node 0 as the struck cowl corner.
   if (!outer || part.nodes[1]?.[0] !== 'hd0l') throw Error('Check hood and cowl landmark');
