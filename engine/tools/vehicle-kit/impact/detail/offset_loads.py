@@ -34,10 +34,10 @@ def snapshot(c):
     return nodes[:, :3]+n[-4:-1], nodes[:, 3]
 
 
-def audit(rig, folder):
+def audit(rig, folder, trial=False):
     raw = (folder/'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
-    film = json.loads((folder/'film/film.json').read_bytes())
+    film = json.loads((folder/'film'/('trial.json' if trial else 'film.json')).read_bytes())
     with gzip.open(folder/'film/loads.json.gz') as f:
         rec = json.load(f)
     prep = runpy.run_path(str(Path(__file__).with_name('prepare.py')))
@@ -172,7 +172,9 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('rig', type=Path)
     cli.add_argument('folder', type=Path)
+    cli.add_argument('--trial', action='store_true', help='Sparse trial, endpoint is still moving')
     args = cli.parse_args()
-    data = audit(args.rig, args.folder)
+    data = audit(args.rig, args.folder, args.trial)
+    data["trial"] = args.trial
     (args.folder/'film/budget.json').write_text(json.dumps(data, allow_nan=False))
     print({k:v for k,v in data.items() if k not in ('cars','groups')})

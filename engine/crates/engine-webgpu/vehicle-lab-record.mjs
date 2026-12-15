@@ -317,6 +317,14 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--offsetTrial', null)) {
+  if (EXTRA) throw Error('Trial uses the recorded launch query');
+  const { captureTrial } = await import('./vehicle-lab-offset-trial.mjs');
+  await captureTrial(opt('--offsetTrial'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset trial');
+  process.exit(0);
+}
+
 if (opt('--aftermath', null)) {
   const { captureAftermath } = await import('./vehicle-lab-offset-views.mjs');
   await captureAftermath(opt('--aftermath'), OUT, { open, evaluate, rigDigest, grabTo });

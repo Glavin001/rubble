@@ -1,0 +1,72 @@
+// Sparse render pass over a *new* paired trajectory. The reference recording
+// supplies the launch conditions only. Never substitute these for film poses.
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { join } from 'node:path';
+import { filmCameras, poseHash } from './vehicle-lab-offset-views.mjs';
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+export const times = [0, 20, 42, 64, 94, 134, 145, 170, 250, 300];
+
+export function trialQuery(query) {
+  const q = new URLSearchParams(query);
+  for (const [key, value] of Object.entries({ pairTest: 'offset', car: 'kit_midsize',
+    mode: 'drive', cars: '2', ccTrace: '1', continuous: '1', surface: '1', review: '1', nodeTrace: '1' })) {
+    if (q.getAll(key).join() !== value) throw Error('Missing or inconsistent ' + key);
+  }
+  if (q.has('survey') || q.has('record')) throw Error('Use the launch query');
+  return query + '&record=1&clean=1&survey=1';
+}
+
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo }) {
+  const { query: launch } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
+  const query = trialQuery(launch);
+  await open(query);
+  const digest = rigDigest();
+  const film = join(out, 'film');
+  mkdirSync(film, { recursive: true });
+  const data = [await evaluate('window.__pairSample')];
+  poseHash(data[0]);
+  const poses = [], frames = [], shots = [];
+  let zero, prev = 0;
+  for (let i = 1; i <= 90; ++i) {
+    const st = await evaluate('window.__rec.frame(window.__rec.rate)');
+    const sample = await evaluate('window.__pairSample');
+    if (st.failed || sample.t !== st.t || sample.t <= data.at(-1).t) throw Error(st.failed || 'Stale paired pose');
+    poses.push(poseHash(sample));
+    data.push(sample);
+    const rows = await evaluate('window.__contactSteps.map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))');
+    if (!rows.length) throw Error('Missing load data');
+    for (const row of rows) {
+      if (row.step !== ++prev || row.cars.length !== 2 || row.cars.some(c => !c.after.length || c.budget?.velocity?.length !== c.after.length))
+        throw Error('Incomplete 2 kHz paired survey at ' + prev);
+      if (!zero && Math.hypot(...row.cars[0].impulseNs) > 1) zero = prev;
+      frames.push(row);
+      if (!zero && frames.length > 60) frames.shift();
+      const ms = (prev - zero) / 2;
+      if (!times.includes(ms)) continue;
+      const views = {};
+      for (const [id, view] of Object.entries(filmCameras)) {
+        const draw = await evaluate('window.__rec.redraw(' + JSON.stringify({ ...view, filmStep: prev }) + ')');
+        if (draw.t !== st.t || draw.width * 2 !== draw.height * 3) throw Error('Expected locked 3:2 view');
+        const file = join(film, id + '-' + ms + '.jpg');
+        await grabTo(file, 94);
+        views[id] = hash(readFileSync(file));
+      }
+      if (new Set(Object.values(views)).size !== 3) throw Error('Repeated camera');
+      const tracks = await evaluate('window.__rec.hood(' + JSON.stringify(filmCameras) + ',' + prev + ')');
+      if (tracks.length !== 2 || tracks.some(t => t.step !== prev)) throw Error('Stale hood');
+      shots.push({ ms, step: prev, sample: i, views, tracks });
+      console.log('Trial', prev, ms, digest.slice(0, 12));
+      if (ms === 300) break;
+    }
+    if (zero && prev === zero + 600) break;
+  }
+  if (frames.length !== 661 || shots.length !== times.length) throw Error('Incomplete trial');
+  const bytes = JSON.stringify({ query: launch, rigDigest: digest, data });
+  const meta = { nodesHash: hash(bytes), rigDigest: digest, zero, query, poses };
+  writeFileSync(join(out, 'offset.nodes.json'), bytes);
+  writeFileSync(join(film, 'loads.json.gz'), gzipSync(JSON.stringify({ ...meta, frames }), { level: 1 }));
+  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, cameras: filmCameras, shots }));
+}
