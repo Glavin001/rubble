@@ -70,19 +70,43 @@ fn face(v: &ExplicitBeams, a: usize, b: usize) -> usize {
 }
 
 fn paint_distance(mesh: &DaeMesh, verts: &[flexskin::Vert], nodes: &[Vec3], p: Vec3) -> f32 {
+    paint_distances(mesh, verts, nodes, [p])[0]
+}
+
+fn paint_distances<const N: usize>(
+    mesh: &DaeMesh,
+    verts: &[flexskin::Vert],
+    nodes: &[Vec3],
+    samples: [Vec3; N],
+) -> [f32; N] {
     assert_eq!(mesh.pos.len(), verts.len());
     let points: Vec<_> = verts
         .iter()
         .map(|v| flexskin::eval(&v.w, v.off, v.nrm, nodes).0)
         .collect();
-    mesh.tris
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|i| points[i as usize]);
-            p.distance(closest_on_triangle(p, a, b, c))
-        })
-        .reduce(f32::min)
-        .unwrap()
+    samples.map(|p| {
+        mesh.tris
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| points[i as usize]);
+                p.distance(closest_on_triangle(p, a, b, c))
+            })
+            .reduce(f32::min)
+            .unwrap()
+    })
+}
+
+// Equal fractions make meshes comparable even when the peak impulse moves
+// to a different pair, or disappears. These are unsigned distances.
+fn fender_profile(
+    (mesh, verts): &(DaeMesh, Vec<flexskin::Vert>),
+    nodes: &[Vec3],
+    [a, b, _, _]: [Vec3; 4],
+) -> [f32; 11] {
+    let samples = std::array::from_fn(|i| a.lerp(b, i as f32 / 10.));
+    let mm = paint_distances(mesh, verts, nodes, samples).map(|x| x * 1000.);
+    assert!(mm.iter().all(|x| x.is_finite()));
+    mm
 }
 
 #[test]
@@ -149,6 +173,7 @@ fn loaded_corner() {
         let mut events = Vec::new();
         let mut peak_pose = None;
         let mut min_gap = f32::INFINITY;
+        let mut closest = None;
         let mut supported_steps = 0;
         for k in 0..s.samples(&built.layout) {
             // Same cadence as the CPU reference's fine trace.
@@ -160,7 +185,8 @@ fn loaded_corner() {
                 let step = k * cr::SAMPLE_STEPS as usize + j as usize;
                 let v = &w.vehicles[0];
                 let p = contact_surface_positions(v);
-                let pair = Pair::at(indices.map(|n| p[n]));
+                let current = indices.map(|n| p[n]);
+                let pair = Pair::at(current);
                 let before = pair.speed(indices.map(|n| v.nodes[n].vel));
                 let alive = faces
                     .iter()
@@ -175,7 +201,10 @@ fn loaded_corner() {
                     continue;
                 }
                 supported_steps += 1;
-                min_gap = min_gap.min(pair.gap());
+                if pair.gap() < min_gap {
+                    min_gap = pair.gap();
+                    closest = Some((step, coords.clone(), current));
+                }
                 if loss <= 0. {
                     continue;
                 }
@@ -198,6 +227,12 @@ fn loaded_corner() {
         assert!(dat.self_contact);
         assert_eq!(dat.total.ccd.unresolved, 0);
         assert!(supported_steps > 0);
+        let (step, coords, current) = closest.unwrap();
+        let profile = json!({
+            "closest_step":step,
+            "rest_mm":fender_profile(&panels[0], &skin_rest, edges),
+            "closest_mm":fender_profile(&panels[0], &coords, current)
+        });
         let at_peak = peak_pose.map(|(step, coords, pair)| {
             let points = pair.points_on(edges);
             let rest = [0, 1].map(|i| {
@@ -227,6 +262,7 @@ fn loaded_corner() {
             "run": run,
             "live_steps": supported_steps,
             "min_gap_mm": min_gap * 1000.,
+            "fender_profile": profile,
             "all_ccd_loss_j": -dat.total.ccd.ke,
             "peak_step": at_peak,
             "positive_steps": events

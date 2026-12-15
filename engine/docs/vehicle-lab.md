@@ -508,6 +508,14 @@ KIT_CORNER_LOG="$PWD/out/hood/corner.json" cargo test --profile fast \
     -p engine-softbody-authoring --test kit_corner_contact -- --include-ignored --nocapture
 ```
 
+Each run in `corner.json` includes a `fender_profile`. Compare `rest_mm`
+and `closest_mm` at eleven equally spaced points from `fender_L_1` to
+`fender_L_7`. These are distances to the fender's own paint, measured at
+rest and when the two live collision edges are closest. The largest loss
+of contact energy can occur at a different time. Check `peak_step` separately.
+This test says how well this edge follows the drawing. It cannot establish
+coverage of the whole panel or separation between the two painted parts.
+
 ### Compare a fold independently of body motion
 
 Add `--cabin` to `kit-hood-view.py` for frontal comparisons on the same
