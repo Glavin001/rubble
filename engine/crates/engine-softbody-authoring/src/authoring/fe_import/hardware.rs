@@ -444,6 +444,7 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
 pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
     let start = d.beams.len();
     let local_latch = latch::enabled();
+    let local_hinge = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
     for site in sites {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
@@ -456,6 +457,9 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
         // that row to the radiator support prevents the first fold rotating.
         if local_latch && latch::applies(d, site) {
             latch::select(d, site, &mut from);
+        }
+        if local_hinge && site.from_fe && site.kind == SiteKind::Hinge && d.groups[site.g].kind == Kind::Hood {
+            latch::hinge(d, at, &mut from);
         }
         let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let near_to = DVec3::from_array(site.to_at);

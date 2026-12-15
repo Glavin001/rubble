@@ -17,6 +17,18 @@ pub(super) fn local(at: DVec3, p: DVec3) -> bool {
     p.distance(at) <= f64::from(HARDWARE_REACH)
 }
 
+/// A hood hinge can hold more than one point on its mounting plate, but
+/// not a second inboard point across the cowl. On the midsize, that point
+/// lies 398 mm from the hinge. Three tension links from it to the body
+/// prevent the rear edge rotating when the struck shoulder folds.
+/// Keep the existing fan at each actual hinge. Leave the seal pass to
+/// select compression bearings. Do not strand a coarse unresolved site.
+pub(super) fn hinge(d: &Draft, at: DVec3, held: &mut Vec<usize>) {
+    if held.iter().any(|&i| local(at, d.p(i))) {
+        held.retain(|&i| local(at, d.p(i)));
+    }
+}
+
 /// Reserve the nearest local bearing on the receiver before the general
 /// seal pass. A remote hood row can bear against the bracket, but cannot
 /// carry tension across the gap or restrain rotation about the striker.
@@ -44,6 +56,20 @@ pub(super) fn select(d: &mut Draft, site: &Site, held: &mut Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hinge_constrains_the_mounting_plate_only_when_resolved() {
+        let mut d = Draft::default();
+        let pivot = d.node(0, "pivot".into(), DVec3::ZERO, true);
+        let arm = d.node(0, "arm".into(), DVec3::Z * 0.13, true);
+        let inboard = d.node(0, "inboard".into(), DVec3::X * 0.398, true);
+        let mut held = vec![pivot, arm, inboard];
+        hinge(&d, DVec3::Y, &mut held);
+        assert_eq!(held, [pivot, arm, inboard]);
+        hinge(&d, DVec3::ZERO, &mut held);
+        assert_eq!(held, [pivot, arm]);
+        assert!(d.beams.is_empty());
+    }
 
     #[test]
     fn striker_reach_is_measured_from_the_join_in_three_dimensions() {
