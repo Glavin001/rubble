@@ -255,6 +255,18 @@ def stats(b, times):
             def released(prefix):
                 return [n for n,v in c['sites'].items() if n.startswith(prefix)
                         and v['released'] is not None and v['released'] <= t]
+            def state(prefix):
+                matches = [v for n,v in c['sites'].items() if n.startswith(prefix)]
+                if not matches:
+                    return None
+                return dict(total=len(matches), released=len(released(prefix)),
+                            started=sum(v.get('first', v['released']) is not None and
+                                        v.get('first', v['released']) <= t for v in matches))
+            def lost(prefix):
+                # Count endpoint pairs, including braces that follow another
+                # link. A fracture line can take out several in a single step.
+                return sum(a.startswith(prefix) and z.startswith(prefix) and when <= t
+                           for a,z,when in c['breaks'])
             path = c.get('frontPath')
             profile = None if path is None else dict(names=path['names'], rest=path['rest'],
                 points=path['points'][j], gauge=path['gauge'][j], fitRms=path['fitRms'][j],
@@ -266,8 +278,11 @@ def stats(b, times):
                 bolts=released('headlamp_l_bolt_'), seams=released('headlamp_l_bond_'),
                 lampBolts=sum(n.startswith('headlamp_l_bolt_') for n in c['sites']),
                 lampSeams=sum(n.startswith('headlamp_l_bond_') for n in c['sites']),
-                strips=sum(a.startswith('bpf') and z.startswith('bpf') and when <= t
-                           for a,z,when in c['breaks'])))
+                mounts={label:state(prefix) for label,prefix in (
+                    ('cover','bumper_F_'), ('bar','bumper_beam_F_'), ('latch','hood_latch'),
+                    ('hinges','hood_hinge_'), ('fender','fender_L_'), ('lamp','headlamp_l_bolt_'),
+                    ('ties','headlamp_l_bond_'))},
+                strips=lost('bpf'), hoodLinks=lost('hd')))
         result.append(dict(cars=cars,**summed))
     return result
 

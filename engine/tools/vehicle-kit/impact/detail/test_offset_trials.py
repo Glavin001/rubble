@@ -185,12 +185,17 @@ class TrialTests(unittest.TestCase):
             workKj=-1, restReleaseKj=1, breakReleaseKj=.5, totalChangeKj=-5,
             positionKj=1,otherKj=-1.5,residualKj=-.5, pairNs=0, barMm=12, vz=2).items()}
         car = dict(series=series, sites={"bumper_F_bolt_1":dict(released=0),
-            "hood_latch":dict(released=.5), "headlamp_l_bolt_0":dict(released=0),
-            "headlamp_l_bond_1":dict(released=None)}, breaks=[["bpf1","bpf2",0],["bpf2","bpf3",1]])
+            "hood_hinge_l":dict(first=0,released=None), "hood_latch":dict(first=.5,released=.5), "headlamp_l_bolt_0":dict(released=0),
+            "headlamp_l_bond_1":dict(released=None)}, breaks=[["bpf1","bpf2",0],["bpf2","bpf3",1],["hd0l","hd1l",0],["hd0l","b1l",0]])
         budget = dict(cars=[car,car])
         row, = trials['stats'](budget,[0])
         self.assertEqual(row['contactKj'], -6)
         for c in row['cars']:
+            self.assertEqual(c['mounts']['hinges'], dict(total=1, started=1, released=0))
+            self.assertEqual(c['mounts']['latch'], dict(total=1, started=0, released=0))
+            self.assertEqual(c['mounts']['cover'], dict(total=1, started=1, released=1))
+            self.assertIsNone(c['mounts']['fender'])
+            self.assertEqual(c['hoodLinks'], 1)
             self.assertEqual(c['clips'], ["bumper_F_bolt_1"])
             self.assertEqual((c['hood'], c['strips']), ([],1))
             self.assertEqual((c['lampBolts'], c['lampSeams'], len(c['bolts']),len(c['seams'])),(1,1,1,0))

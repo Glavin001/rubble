@@ -12,6 +12,21 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_fitted_panels_follow_ownership_and_require_mirrored_sides(self):
+        owners = loads['tracked_parts']
+        parts = {'fender_L': {'nodes': ['header']}}
+        self.assertEqual(owners(parts, True), ['bumper_F', 'bumper_beam_F', 'hood'])
+        parts['fender_L']['nodes'].append('node')
+        with self.assertRaisesRegex(ValueError, 'paired physical'):
+            owners(parts, True)
+        parts['fender_R'] = parts['fender_L']
+        self.assertIn('fender_R', owners(parts, True))
+        with self.assertRaisesRegex(ValueError, 'paired physical'):
+            owners(parts, False)
+        parts['headlamp_l'] = parts['headlamp_r'] = parts['fender_L']
+        self.assertIn('headlamp_l', owners(parts, True))
+        self.assertIn('bumper_R', owners(parts, False))
+
     def test_sill_and_hinge_follow_positions_even_when_body_ids_change(self):
         stations = loads['MIDSIZE_LOWER']
         body = {prefix + side: [sign*x, y, z]

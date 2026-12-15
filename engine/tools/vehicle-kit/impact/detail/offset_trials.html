@@ -130,7 +130,9 @@ header nav{gap:16px}
 </div>
 <h2>Both hoods and front structures</h2>
 <div id="metrics"></div>
-<p id="mounts"></p>
+<h2>What is still attached?</h2>
+<div id="mounts"></div>
+<small>Each cell counts intact, partly broken and released attachment sites. A dash means no separate sites were tracked. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
 <p id="ledger"></p>
 <small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
 <p id="setup"></p><p id="error"></p>
@@ -675,11 +677,22 @@ function draw(){
     for(const f of [c=>c.bar,c=>c.clips.length,c=>c.strips,c=>c.vz])row.insertCell().textContent=pair(cars.map(f));
   });
   $('metrics').replaceChildren(table);
-  $('mounts').textContent=runs[k].compact?
-    'Fitted compact. Check the exported lamp and fender owners separately. Compare target position, overlap and sheet settings above.':
-    runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
-    s.cars.map((c,j)=>(j?'B':'A')+' has '+(c.lampBolts-c.bolts.length)+' of '+c.lampBolts+
-      ' body mounts and '+(c.lampSeams-c.seams.length)+' of '+c.lampSeams+' ties to the cover.').join(' ');
+  const mounts=document.createElement('table');
+  mounts.innerHTML='<tr><th>At '+ms+' ms</th><th>Cover</th><th>Bar</th><th>Latch</th><th>Hinges</th><th>Left fender</th><th>Left lamp</th><th>Cover ties</th><th>Broken cover / hood links</th></tr>';
+  for(const n of [base,k]){
+    runs[n].stats[i].cars.forEach((c,j)=>{
+      const row=mounts.insertRow();
+      row.insertCell().textContent=runs[n].label+' · '+(j?'B':'A');
+      for(const key of ['cover','bar','latch','hinges','fender','lamp','ties']){
+        const m=c.mounts[key], cell=row.insertCell();
+        cell.textContent=m?[m.total-m.started,m.started-m.released,m.released].join(' · '):'—';
+        if(m?.started)cell.style.color=m.released?'#feb866':'#6be8cd';
+      }
+      row.insertCell().textContent=pair([c.strips,c.hoodLinks]);
+    });
+    if(base===k)break;
+  }
+  $('mounts').replaceChildren(mounts);
   $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';
   if(s.positionKj!=null)$('ledger').textContent+=' Of that balance, displacement beyond velocity integration accounts for '+s.positionKj+' kJ of potential change, including ground lift. Other terms total '+s.otherKj+' kJ.';
   const t=runs[k];

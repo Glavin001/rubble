@@ -246,6 +246,19 @@ COMPACT_ANCHORS = {
 }
 
 
+def tracked_parts(parts, compact):
+    """Include the paired fitted parts only when they have their own physics."""
+    tracked = ['bumper_F', 'bumper_beam_F', 'hood']
+    for pair in [('fender_L', 'fender_R'), ('headlamp_l', 'headlamp_r')]:
+        active = [name for name in pair if name in parts and len(parts[name]['nodes']) > 1]
+        if len(active) != 2 and (active or not compact):
+            raise ValueError(f'Expected paired physical owners for {pair}')
+        tracked.extend(active)
+    if not compact:
+        tracked.append('bumper_R')
+    return tracked
+
+
 def compact_groups(parts, cars, check_rest):
     """Only issue measurements on a verified compact rig in its actual slot order."""
     rest = {name: (x, z, -y) for part in parts.values() for name, x, y, z, *_ in part['nodes'][1:]}
@@ -466,8 +479,7 @@ def audit(rig, folder, trial=False, *, compact=False):
             return tuple(sorted((ids.index(a), ids.index(b))))
         sites = {}
         internal = {}
-        tracked = ('bumper_F', 'bumper_beam_F', 'hood')
-        for key in tracked if compact else (*tracked, 'fender_L', 'headlamp_l', 'fender_R', 'headlamp_r', 'bumper_R'):
+        for key in tracked_parts(parts, compact):
             own = {n[0] for n in parts[key]['nodes'][1:]}
             links = []
             for a, b, spec in parts[key]['beams'][1:]:
