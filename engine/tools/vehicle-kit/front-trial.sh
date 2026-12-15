@@ -5,6 +5,8 @@ set -euo pipefail
 root=${1:?usage: bash tools/vehicle-kit/front-trial.sh OUT [EXISTING_RIG]}
 rig=${2:-$root/rig}
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
+# The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.
+export FE_LAMP_FRAME=${FE_LAMP_FRAME:-1}
 export HOOD_REQUIRE_PATCHES=1
 # Always establish a control even from a shell configured for the trial.
 export RUBBLE_STATIC_GUARD=0 RUBBLE_WEIGHTED_SPLIT=0 RUBBLE_BUDGETED_SHIFT=0

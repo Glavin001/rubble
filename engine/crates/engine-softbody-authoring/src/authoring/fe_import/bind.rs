@@ -520,7 +520,7 @@ pub(super) fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec
 }
 
 /// Quantise before measuring the offset and normal so they follow the exported frame.
-fn pack(acc: &[(u32, f64, f64, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
+pub(super) fn pack(acc: &[(u32, f64, f64, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
     let qa = flexskin::quantise(&acc.iter().map(|e| e.1).collect::<Vec<_>>(), flexskin::Q_A, 1.0)?;
     let qt = flexskin::quantise(&acc.iter().map(|e| e.2).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
     let qb = flexskin::quantise(&acc.iter().map(|e| e.3).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;

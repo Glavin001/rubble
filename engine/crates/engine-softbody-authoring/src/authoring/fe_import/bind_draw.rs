@@ -33,6 +33,30 @@ impl DrawOpts {
     }
 }
 
+/// Least-squares change of position across the housing and up it. The
+/// short depth direction can invert when an impact buckles the rear of
+/// the housing. Fit only the two broad axes. Every layer then turns its
+/// small rest offsets together, while each vertex retains its own convex
+/// position weights (and so still bends and compresses with the housing).
+fn housing_gradients(pos: &[glam::DVec3], outward: Vec3) -> Result<Vec<glam::DVec2>, String> {
+    use glam::{DMat2, DVec2, DVec3};
+    let centre = pos.iter().sum::<DVec3>() / pos.len() as f64;
+    let across = DVec3::Z.cross(outward.as_dvec3()).normalize();
+    let uv: Vec<_> = pos.iter().map(|p| {
+        let d = *p - centre;
+        DVec2::new(across.dot(d), d.z)
+    }).collect();
+    let mut covariance = DMat2::ZERO;
+    for &d in &uv {
+        covariance += DMat2::from_cols(d * d.x, d * d.y);
+    }
+    if !covariance.is_finite() || covariance.determinant() <= 0.0 {
+        return Err("lamp housing needs two independent in-plane directions".into());
+    }
+    let inv = covariance.inverse();
+    Ok(uv.iter().map(|&d| inv * d).collect())
+}
+
 /// The kit's wraparound light faces diagonally out and forward. Use that
 /// direction for the *frame* everywhere, preserving each actual shading
 /// normal in the frame. Choosing the nearest collision triangle's tangent
@@ -45,12 +69,23 @@ pub(super) fn housing_field(
     vn: &[Vec3],
     surface_only: bool,
 ) -> Result<(Vec<crate::flexskin::Vert>, f64), String> {
+    let shared = std::env::var("FE_LAMP_FRAME").as_deref() == Ok("1");
+    housing_field_with(ids, rest, vp, vn, surface_only, shared)
+}
+
+fn housing_field_with(
+    ids: &[u32],
+    rest: &[Vec3],
+    vp: &[Vec3],
+    vn: &[Vec3],
+    surface_only: bool,
+    shared: bool,
+) -> Result<(Vec<crate::flexskin::Vert>, f64), String> {
     use crate::flexskin;
     let pts: Vec<_> = ids.iter().map(|&i| rest[i as usize]).collect();
     let pos: Vec<_> = pts.iter().map(|p| p.as_dvec3()).collect();
     let side = pts.iter().map(|p| p.x).sum::<f32>().signum();
     let outward = Vec3::new(side, -1., 0.); // JBeam coordinates
-    let (frames, scale) = flexskin::bind(ids, &pts, vp, &vec![outward; vp.len()])?;
     // The slim bezel crosses a ridge of the nodes' hull. Blend the two
     // supports over a wider region there. The packed local offset still
     // reproduces the exact rest shape. See kit_bumper's stretch guard.
@@ -59,6 +94,22 @@ pub(super) fn housing_field(
     // regularisation length (epsilon scales as its square) to smooth the
     // transition across the two walls without rigidifying the lens.
     let eps = if surface_only { 0.04 } else { 0.01 };
+    if shared {
+        let gradients = housing_gradients(&pos, outward)?;
+        let mut verts = Vec::with_capacity(vp.len());
+        for (k, &x) in vp.iter().enumerate() {
+            let (a, _) = super::bind::regularized_lme(ids, &pos, x.as_dvec3(), eps);
+            let acc: Vec<_> = ids.iter().zip(&gradients).map(|(&id, g)| {
+                let w = a.iter().find(|e| e.0 == id).map_or(0., |e| e.1);
+                (id, w, g.x, g.y)
+            }).collect();
+            let v = super::bind::pack(&acc, rest, x, vn[k])
+                .ok_or_else(|| format!("lamp vertex {k}: degenerate shared housing frame"))?;
+            verts.push(v);
+        }
+        return Ok((verts, 1.));
+    }
+    let (frames, scale) = flexskin::bind(ids, &pts, vp, &vec![outward; vp.len()])?;
     let mut verts = Vec::with_capacity(vp.len());
     for (k, frame) in frames.iter().enumerate() {
         let (a, _) = super::bind::regularized_lme(ids, &pos, vp[k].as_dvec3(), eps);
@@ -205,6 +256,48 @@ fn housing_offsets_and_normals_follow_a_detached_light_on_either_side() {
             let (p, n) = crate::flexskin::eval(&t.w, t.off, t.nrm, &rest.map(moved));
             assert!(p.distance(moved(tip)) < 1e-5);
             assert!(n.distance(turn * normal) < 1e-5);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flexskin::{amplification, eval};
+
+    #[test]
+    fn lamp_offsets_turn_together_when_the_back_wall_buckles() {
+        for side in [-1., 1.] {
+            let origin = Vec3::new(side * 0.6, -1., 0.8);
+            let n = Vec3::new(side, -1., 0.).normalize();
+            let t = Vec3::Z.cross(n);
+            let point = |u: f32, v: f32, w: f32| origin + t * u + Vec3::Z * v + n * w;
+            let mut nodes = vec![];
+            for u in [-0.25, 0., 0.25] {
+                for v in [-0.07, 0.07] {
+                    nodes.extend([point(u, v, 0.), point(u, v, -0.04)]);
+                }
+            }
+            let ids: Vec<_> = (0..nodes.len() as u32).collect();
+            let pos = [point(-0.003, 0., 0.05), point(0.003, 0., 0.05)];
+            let (verts, _) = housing_field_with(&ids, &nodes, &pos, &[n, n], true, true).unwrap();
+            let at = |i: usize, p: &[Vec3]| {
+                let v = &verts[i];
+                eval(&v.w, v.off, v.nrm, p).0
+            };
+            for i in 0..2 {
+                assert_eq!(amplification(&verts[i]), 1.);
+                assert!(at(i, &nodes).distance(pos[i]) < 1e-6);
+            }
+            let turn = glam::Quat::from_rotation_y(1.1);
+            let moved: Vec<_> = nodes.iter().map(|p| turn * *p + Vec3::X).collect();
+            assert!(at(0, &moved).distance(turn * pos[0] + Vec3::X) < 1e-6);
+            nodes[5] += n * 0.07;
+            nodes[7] += n * 0.07;
+            // The middle of the housing moves with the buckled nodes. A
+            // shared basis prevents a frame flip through the narrow strip.
+            assert!(at(0, &nodes).distance(pos[0]) > 1e-4);
+            assert!(at(0, &nodes).distance(at(1, &nodes)) < 0.0061);
         }
     }
 }
