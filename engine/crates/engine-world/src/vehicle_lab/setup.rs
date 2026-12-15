@@ -180,8 +180,11 @@ pub fn lab_car(template: &ExplicitBeams, opts: &LabOptions, start: Option<Start>
         .as_vec3();
     }
     car.ground = ground;
-    if start.speed != 0.0 && start.lateral == 0.0 {
-        if let Some(d) = car.drive.as_mut() {
+    if let Some(d) = car.drive.as_mut() {
+        if opts.hub_axles {
+            d.config.hub_axles = true;
+        }
+        if start.speed != 0.0 && start.lateral == 0.0 {
             d.roll(start.speed);
         }
     }
@@ -281,6 +284,21 @@ mod ride_height_tests {
         )
         .unwrap()
         .0
+    }
+
+    #[test]
+    fn deformed_hub_axes_are_opt_in_for_parked_and_moving_cars() {
+        let template = test_vehicle();
+        let ordinary = LabOptions::from_json(&serde_json::json!({}));
+        let aligned = LabOptions::from_json(&serde_json::json!({"hubAxles":true}));
+        for start in [None, Some(Start { speed: 14., ..Default::default() })] {
+            let a = lab_car(&template, &ordinary, start);
+            let b = lab_car(&template, &aligned, start);
+            let mut expected = a.drive.unwrap();
+            assert!(!expected.config.hub_axles);
+            expected.config.hub_axles = true;
+            assert_eq!(expected, b.drive.unwrap());
+        }
     }
 
     #[test]

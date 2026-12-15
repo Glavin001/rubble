@@ -106,6 +106,8 @@ pub struct LabOptions {
     /// The anti-roll bars' series rule (`ExplicitBeams::series_bar`, `explicit_bar.rs`;
     /// `{ seriesBar }`, a build option, off by default).
     pub series_bar: bool,
+    /// Align raycast tyres to the deformed hub axes, with rest toe and camber removed.
+    pub hub_axles: bool,
     /// Edge vehicle contact (`ExplicitBeams::edge_contact`; `{ edge }`, a build option).
     pub edge_contact: bool,
     /// The car-to-car band (m; `ExplicitBeams::vehicle_contact_range`; `{ vvBandMm }`; None: each car's own).
@@ -286,18 +288,13 @@ impl LabOptions {
         }
         Self {
             scene: v.get("scene").and_then(Value::as_str).and_then(Scene::from_name).unwrap_or(Scene::Flat),
-            surface_contact: v
-                .get("surface")
-                .and_then(Value::as_bool)
-                .unwrap_or(d.surface_contact),
+            surface_contact: v.get("surface").and_then(Value::as_bool).unwrap_or(d.surface_contact),
             wall_contact: v.get("wallContact").and_then(Value::as_bool).unwrap_or(d.wall_contact),
             series_bar: v.get("seriesBar").and_then(Value::as_bool).unwrap_or(d.series_bar),
+            hub_axles: v.get("hubAxles").and_then(Value::as_bool).unwrap_or(d.hub_axles),
             edge_contact: v.get("edge").and_then(Value::as_bool).unwrap_or(d.edge_contact),
             vehicle_contact_range: v.get("vvBandMm").and_then(Value::as_f64).filter(|&x| x > 0.0).map(|x| x as f32 * 1e-3).or(d.vehicle_contact_range),
-            own_travel_reach: v
-                .get("ownTravel")
-                .and_then(Value::as_bool)
-                .unwrap_or(d.own_travel_reach),
+            own_travel_reach: v.get("ownTravel").and_then(Value::as_bool).unwrap_or(d.own_travel_reach),
             piece_labels: v
                 .get("pieceLabels")
                 .and_then(Value::as_bool)
@@ -1937,6 +1934,7 @@ impl Bench {
             "surfaceContact": self.opts.surface_contact,
             "wallContact": self.opts.wall_contact,
             "seriesBar": self.opts.series_bar,
+            "hubAxles": self.opts.hub_axles,
             "edgeContact": self.opts.edge_contact,
             "vvBandMm": self.opts.vehicle_contact_range.map(|r| r * 1e3),
             "ownTravel": self.opts.own_travel_reach,
