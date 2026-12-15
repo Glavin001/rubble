@@ -8,7 +8,7 @@ frontal56.nodes.json files. The first pair is the default display.
         --case Previous out/old out/before/frontal56.nodes.json
 
 Projects the exported internal network and triangle topology on recorded
-nodes. No failure masks are inferred. Outer vertices follow the packed
+nodes. Uses recorded sheet failures when available. Outer vertices follow the packed
 binding. Zoom and highlights are diagnostics, independent of game shading.
 """
 import argparse
@@ -84,6 +84,22 @@ def encode(blob):
     return base64.b64encode(blob).decode("ascii")
 
 
+def sheet_mask(sheet, local, beams, faces):
+    """Map recorded node names to this export, without assuming beam array order."""
+    if sheet["links"] != len(beams) or sheet["faces"] != len(faces):
+        raise ValueError("Sheet topology differs from the recording")
+
+    def indices(ids, rows):
+        index = {tuple(sorted(row)): i for i, row in enumerate(rows)}
+        try:
+            return sorted(index[tuple(sorted(local[n] for n in names))] for names in ids)
+        except KeyError as e:
+            raise ValueError("Sheet support absent from this export") from e
+
+    return dict(broken=indices((row[:2] for row in sheet["broken"]), beams),
+                unsupported=indices(sheet["unsupported"], faces))
+
+
 def build(label, root, trace, selected, photos=None):
     files = json.loads((root / "files.json").read_text())
 
@@ -137,6 +153,8 @@ def build(label, root, trace, selected, photos=None):
         edge = [(a+b)/2 for a, b in zip(*(points[j] for j in lip))]
         frame = dict(i=i, points=points, paint=encode(buf), edge=edge,
                      gap=math.dist(edge, paint[strip[0]]), **metrics)
+        if rows[i].get("sheet"):
+            frame.update(sheet_mask(rows[i]["sheet"], local, beams, faces))
         if photos:
             frame["photo"] = encode(Path(photos.format(i=i)).read_bytes())
         frames.append(frame)

@@ -43,7 +43,7 @@ footer{font-size:.86em;line-height:1.55;color:#a6bad1;padding:.85em .2em}
 <div id="readout"></div></article>
 <article id="camera"><h2>In the vehicle</h2><p>Matched frame from Chrome</p><img id="photo" alt="Recorded vehicle from the side"></article>
 </div>
-<footer>All views follow the same sample. The diagrams show exported internal beams and collision faces at recorded positions. They omit mounts, live failure masks and shading from the game.
+<footer>All views follow the same sample. The diagrams show exported internal beams and collision faces at recorded positions. Live counts exclude recorded broken links and faces with broken sides. Initial counts indicate missing failure data. Collision may consume breaks one substep later. Mounts are omitted. The skin diagram shows the original binding before fragment release and visual effects.
 The paint line follows the original centre seam. Bend is the change in direction across hd1c, hd8c and hd9c or corresponding paint samples, chosen by longitudinal position at rest.
 Crest measures the higher of hd8c and hd9c above hd3c. The dashed chord joins hd1c to hd3c. Lip gap compares the midpoint of the leading collision edge with the tip of the paint seam in 3D. Times use 60 Hz and the supplied nominal impact time, if present.</footer>
 <script>
@@ -109,13 +109,13 @@ function diagrams(c,f,skin){
   const spine=c.gauges.map(i=>nodes[i]);
   const ctx=canvases.map(x=>x.getContext('2d'));
   for(const x of ctx)x.clearRect(0,0,800,440);
-  for(const [a,b] of c.beams)line(ctx[0],[nodes[a],nodes[b]],'#8fb4d571',1.9);
+  c.beams.forEach(([a,b],j)=>{if(!f.broken?.includes(j))line(ctx[0],[nodes[a],nodes[b]],'#8fb4d571',1.9)});
   nodes.forEach(([x,y],i)=>{
     if(c.contact[i])dot(ctx[0],[x,y],7,'#d2eaff');
     else line(ctx[0],[[x,y-10],[x+10,y],[x,y+10],[x-10,y]],'#ecf2fa',4,true);
   });
   center(ctx[0],spine,amber);
-  const faces=c.faces.map(t=>t.map(i=>nodes[i]));
+  const faces=c.faces.filter((_,j)=>!f.unsupported?.includes(j)).map(t=>t.map(i=>nodes[i]));
   const depth=t=>t.reduce((s,p)=>s+p[2],0);
   faces.sort((a,b)=>depth(a)-depth(b)).forEach(t=>{
     const [a,b,d]=t;
@@ -169,8 +169,8 @@ function draw(){
   $('frame').textContent='Frame '+f.i;
   const t=Math.round(f.i*1000/60-(data.impact??0));
   $('time').textContent=(t>0?'+':'')+t+' ms';
-  $('lattice').textContent=c.names.length+' nodes · '+c.beams.length+' internal beams';
-  $('contact').textContent=c.contact.filter(Boolean).length+' contact nodes · '+c.faces.length+' triangles';
+  $('lattice').textContent=c.names.length+' nodes · '+(f.broken ? (c.beams.length-f.broken.length)+' live · '+f.broken.length+' broken' : c.beams.length+' initial beams');
+  $('contact').textContent=c.contact.filter(Boolean).length+' contact nodes · '+(f.unsupported ? (c.faces.length-f.unsupported.length)+' supported faces' : c.faces.length+' initial faces');
   $('paint').textContent=c.count.toLocaleString('en-US')+' vertices · '+(c.index.length/3).toLocaleString('en-US')+' triangles';
   if(f.photo){
     if($('photo').dataset.id!==current+'-'+f.i){

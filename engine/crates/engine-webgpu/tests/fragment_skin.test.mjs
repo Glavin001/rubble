@@ -47,8 +47,18 @@ test('reject missing, duplicate and oversized topology before dispatch', () => {
   assert.throws(() => loadSheet({ files: [['folder/demo.jbeam', JSON.stringify({ demo: part })]] }, 'demo'), /rupture/);
   assert.throws(() => sheetGraph(v, { ...part, nodes: Array(34).fill([]) }), /3–32/);
   assert.throws(() => sheetGraph(v, { ...part, beams: part.beams.slice(0, 4) }), /links differ/);
+  const repeated = part.beams.slice();
+  repeated[2] = ['b', 'a'];
+  assert.throws(() => sheetGraph(v, { ...part, beams: repeated }), /links differ/);
   v.beamRest0[4] = 1;
   assert.throws(() => sheetGraph(v, part), /Parallel/);
+});
+
+test('an isolated brace cannot silently start as part of the sheet', () => {
+  const { v, part } = fixture();
+  v.beamRest0[3] = 0;
+  part.beams.splice(4, 1);
+  assert.throws(() => sheetGraph(v, part), /Disconnected/);
 });
 
 test('both lists map to original vertices, including zero position votes with texture gradients', () => {

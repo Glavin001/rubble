@@ -55,12 +55,26 @@ export function sheetGraph(v, part) {
     .slice(1)
     .map(([a, b]) => [names.indexOf(a), names.indexOf(b)])
     .filter(([a, b]) => a >= 0 && b >= 0);
-  if (links.length !== expected.length || !expected.every(([a, b]) => pairs.has(key(a, b))))
+  const expectedPairs = new Set(expected.map(([a, b]) => key(a, b)));
+  if (links.length !== expected.length || expectedPairs.size !== links.length ||
+      !expected.every(([a, b]) => pairs.has(key(a, b))))
     throw Error('Sheet links differ from solver');
   const faces = part.triangles.slice(1).map((row) => row.slice(0, 3).map((x) => names.indexOf(x)));
   const surface = new Set(faces.flat());
   if (!faces.length || surface.has(-1) || faces.some((t) => new Set(t).size !== 3))
     throw Error('Invalid sheet contact faces');
+  // The shader skips connectivity work until the first break. Both graphs
+  // must therefore start as one piece, even when hidden braces tie two
+  // otherwise disconnected surface patches together.
+  function requireConnected(rows, count) {
+    const seen = new Set([faces[0][0]]);
+    for (const i of seen) {
+      for (const row of rows) if (row.includes(i)) for (const j of row) seen.add(j);
+    }
+    if (seen.size !== count) throw Error('Disconnected sheet at rest');
+  }
+  requireConnected(faces, surface.size);
+  requireConnected(expected, n);
   const anchor = nodes.map((p, i) => {
     if (surface.has(i)) return i;
     const d = (j) => (p[1] - nodes[j][1]) ** 2 + (p[2] - nodes[j][2]) ** 2 + (p[3] - nodes[j][3]) ** 2;

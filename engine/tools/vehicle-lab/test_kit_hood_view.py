@@ -21,3 +21,12 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(view["turn"]([(0, 0, 3), (1, 0, 1), (0, 1, 1)]), 90)
         with self.assertRaisesRegex(ValueError, "Collapsed"):
             view["turn"]([(0, 0, 0), (0, 1, 1), (1, 1, 1)])
+
+    def test_sheet_failures_are_mapped_by_name(self):
+        sheet = dict(links=2, faces=1, broken=[["c", "b", 547]], unsupported=[["b", "c", "a"]])
+        local = dict(a=0, b=1, c=2)
+        check = lambda: view["sheet_mask"](sheet, local, [[0, 1], [1, 2]], [[0, 1, 2]])
+        self.assertEqual(check(), dict(broken=[1], unsupported=[0]))
+        sheet["broken"] = [["c", "a", 123]]
+        with self.assertRaisesRegex(ValueError, "absent"):
+            check()
