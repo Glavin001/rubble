@@ -572,7 +572,10 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
-    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups));
+    // The sizing pass still treats lamp ties as body bolts. Localize
+    // only the final assembly with independent front hardware.
+    let local_cover = o.hints.front_cover_sites && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);
+    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups), local_cover);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
@@ -651,7 +654,11 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     frame_zones(&cls, &mut d);
     let mut hood_material = Vec::new();
     let hood_rule = hood::apply(&mut d, &mut hood_material);
-    let car = make_car(s, o, &cls, &d, &sites)?;
+    let mut car = make_car(s, o, &cls, &d, &sites)?;
+    if local_cover {
+        super::bumper::release::apply(&mut car, &d, &front)?;
+        car.validate()?;
+    }
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
     let members: Vec<Option<nodes::Cands>> = cands

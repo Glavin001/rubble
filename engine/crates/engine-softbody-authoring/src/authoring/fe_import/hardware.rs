@@ -438,10 +438,10 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
-    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"));
+    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"), false);
 }
 
-pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
+pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, local_cover: bool) {
     let start = d.beams.len();
     let local_latch = latch::enabled();
     let local_hinge = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
@@ -467,6 +467,9 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
         let mut ts = targets.clone();
         ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
         ts.truncate(12);
+        if local_cover {
+            super::bumper::release::select(d, site, &mut from, &mut ts);
+        }
         let first = d.beams.len();
         for f in from {
             for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
@@ -966,39 +969,4 @@ pub fn after_strength(d: &mut Draft, s: &Summary, cls: &Classification, index: &
 }
 
 #[cfg(test)]
-mod bumper_tests {
-    use super::*;
-
-    fn site(name: &str, x: f64) -> Site {
-        let at = [x, 0.6, 1.2];
-        Site { kind: SiteKind::Bolt, g: 1, to: 0, at, to_at: at, name: name.into(), from_fe: true }
-    }
-
-    fn image_group(sites: &[Site]) -> String {
-        let mut beam = DBeam {
-            a: 1, b: 2, group: 1, kind: BeamKind::Normal, role: BeamRole::Mount,
-            yield_n: Some(1000.0), break_n: Some(2000.0), k: None,
-            break_group: Some(sites[0].name.clone()),
-        };
-        local_bumper_groups(std::slice::from_mut(&mut beam), sites);
-        beam.break_group.unwrap()
-    }
-
-    #[test]
-    fn image_releases_with_local_site_only() {
-        let original = site("cover_bolt_1", 0.85);
-        let wrong_carrier = Site { to: 2, ..site("other", -0.85) };
-        let unrelated = site("cover_bolt_2", -0.4);
-        let mate = site("cover_bolt_3", -0.82);
-        let sites = [original, wrong_carrier, unrelated, mate];
-        assert_eq!(image_group(&sites), "cover_bolt_3");
-        assert_eq!(image_group(&sites[..3]), "cover_bolt_1_mirror");
-    }
-
-    #[test]
-    fn central_joint_and_named_fallback_keep_their_signal() {
-        assert_eq!(image_group(&[site("centre", 0.025)]), "centre");
-        let fallback = Site { from_fe: false, ..site("cover_bolt_l", 0.7) };
-        assert_eq!(image_group(&[fallback]), "cover_bolt_l");
-    }
-}
+mod bumper_tests;

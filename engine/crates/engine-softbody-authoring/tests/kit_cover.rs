@@ -50,3 +50,52 @@ fn cover_tear_paths_survive_roundtrip() {
         follows.len()
     );
 }
+
+#[test]
+#[ignore = "requires FE_COVER_RELEASE=1 export in KIT_CORNER_RIG"]
+fn one_stroke_per_tab_without_a_cross_car_brace() {
+    use engine_softbody::desc::BeamKind;
+    use engine_softbody_authoring::authoring::lint::HARDWARE_REACH;
+    use glam::Vec3;
+    let t =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let d = &t.desc;
+    let cover = d.part("kit_midsize_bumper_F").unwrap();
+    let body = d.part("kit_midsize_body").unwrap();
+    let mut sites = BTreeSet::new();
+    let mut min = f32::INFINITY;
+    let mut max = 0f32;
+    let mut longest = 0f32;
+    let pos = |i: u32| Vec3::from_array(d.nodes[i as usize].position);
+    let mut links = 0;
+    for b in &d.beams {
+        if !((cover.nodes.contains(&b.a) && body.nodes.contains(&b.b))
+            || (cover.nodes.contains(&b.b) && body.nodes.contains(&b.a)))
+        {
+            continue;
+        }
+        let j = b.jbeam.as_ref().unwrap();
+        if b.kind == BeamKind::Support {
+            assert!(!j.break_at_expansion);
+            continue;
+        }
+        assert!(j.break_at_expansion && b.strength.is_finite() && b.break_group != 0);
+        let len = pos(b.a).distance(pos(b.b));
+        assert!(len <= 3. * HARDWARE_REACH);
+        longest = longest.max(len);
+        let stroke = len * j.deform_limit_expansion;
+        min = min.min(stroke);
+        max = max.max(stroke);
+        sites.insert(b.break_group);
+        links += 1;
+    }
+    assert!(sites.len() >= 4, "a factory mounting site was lost");
+    assert!(
+        min > 0. && max - min < 0.0001,
+        "different tab strokes {min}–{max} m"
+    );
+    println!(
+        "{} clips / {links} links, max span {longest} m, stroke {min}–{max} m",
+        sites.len()
+    );
+}
