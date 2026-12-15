@@ -12,8 +12,10 @@ A tensile link between a corner and the body must fail locally. The opposite
 corner may carry redistributed load, but should stay attached during this test.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 
 
@@ -88,11 +90,24 @@ def main():
     ap.add_argument("--panels", action="store_true", help="Also exercise the independent front fenders and lamps")
     ap.add_argument("--front-sites", action="store_true", help="Check progressive direct cover clips on FE_COVER_SITE=front")
     ap.add_argument("--front-peel", action="store_true", help="Run --front-sites and a distributed peel on each side for tearing covers")
+    ap.add_argument("--paired", action="store_true", help="Run the complete front suite and bind its report to the WebGPU export (requires NumPy)")
     args = ap.parse_args()
+    if args.paired:
+        args.panels = args.front_peel = True
+        prep = runpy.run_path(str(Path(__file__).parent / "impact/detail/prepare.py"))
+        def digest():
+            return prep["rig_digest"](args.export, json.loads((args.export/"files.json").read_bytes()))
+        def solver():
+            return hashlib.sha256(args.binary.read_bytes()).hexdigest()
+        identity = digest(), solver()
     args.front_sites |= args.front_peel
     args.out.mkdir(parents=True, exist_ok=True)
     failed = False
     covers = []
+    checks = []
+    report = args.out / "pulls.json"
+    if args.paired:
+        report.write_text(json.dumps({"complete": False}))
     for node, strokes in cases(args.panels, args.front_sites, args.front_peel):
         for distance, expected in strokes:
             raw = subprocess.check_output([args.binary, args.export, node, distance], timeout=60)
@@ -104,14 +119,24 @@ def main():
                 if not cover_steps(row):
                     error = error or "only secondary attachments released"
             failed |= bool(error)
+            checks.append(dict(node=node, stroke=distance, expected=expected, error=error,
+                               lost=len(row["events"]), peakN=round(row["peakPullN"]),
+                               surfaceJ=row["selfSurfaceWorkJ"]))
             print(node, distance, "m", len(row["events"]), "links released,",
                   row["remainingLinks"], "retained,",
                   round(row["peakPullN"]), "N peak,",
                   round(row["selfSurfaceWorkJ"], 2), "J self/surface work,",
                   error or "pass")
-    if args.front_sites and not progressive(covers):
+    staged = progressive(covers)
+    if args.front_sites and not staged:
         print("No pull released multiple direct cover clips at different steps")
         failed = True
+    if args.paired:
+        if identity != (digest(), solver()):
+            raise ValueError("Rig or solver changed during pulls")
+        report.write_text(json.dumps(dict(complete=True, rigDigest=identity[0],
+                                          binaryHash=identity[1], progressive=staged,
+                                          checks=checks), allow_nan=False, indent=2))
     raise SystemExit(int(failed))
 
 

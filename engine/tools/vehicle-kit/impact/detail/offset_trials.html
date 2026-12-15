@@ -35,6 +35,11 @@ tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
 small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#trial{margin-right:auto}
 @media(max-width:850px){#views{grid-template-columns:1fr}body{font-size:14px}}
 #review{color:#ffd4aa;background:#30231f;padding:10px 16px;border-radius:9px;border-left:3px solid #ffb360}
+#fixtures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:12px}
+#fixtures details{padding:10px 14px;border-radius:9px;background:#111c29}
+#fixtures summary{cursor:pointer}
+#fixtures .failed{color:#ffd4aa;background:#30231f}
+#fixtures li{font-size:14px;margin:.45em 0}
 #times [data-flag]{border-color:#ffb360}
 header nav{gap:16px}
 #loads table{min-width:680px}#loads{overflow-x:auto}#loads td{padding-block:5px}
@@ -72,6 +77,7 @@ header nav{gap:16px}
 <label>Trial <select aria-label="Candidate" id="trial"></select></label></nav>
 <section id="views"></section>
 <nav id="times"></nav>
+<div id="fixtures"></div>
 <div id="pins" hidden>
 <div id="pivots"></div>
 <small>Left hood pin to nearby body point · 0 to +300 ms. Pink dots mark the pins. Pink shading flags an intact pin crossing the original support plane, or crossing another plane while overstretching the opposite link. The status checks both sides. Lines end at the first broken support.</small>
@@ -376,9 +382,39 @@ function pivots(runs,ms){
   }
   $('pins').hidden=!panel.childElementCount;
 }
+function fixtures(runs){
+  const root=$('fixtures');
+  if(root.dataset.key===JSON.stringify(runs.map(r=>r.label)))return;
+  root.dataset.key=JSON.stringify(runs.map(r=>r.label));
+  root.replaceChildren();
+  if(!runs.some(r=>r.pulls))return;
+  for(const {label,pulls:p} of runs){
+    const card=document.createElement('details'), title=document.createElement('summary');
+    const failed=p&&(p.failed.length||!p.progressive);
+    title.textContent=label+' · CPU pull tests · '+(!p?'No matched report':
+      p.failed.length+' of '+p.total+' failed'+(p.progressive?'':' · no staged release'));
+    card.classList.toggle('failed',!!failed);
+    card.append(title);
+    const note=document.createElement('small');
+    note.textContent=p?'Bumper, lamp and fender pulls on this export. Strokes are fixture controls. Real fastener strengths remain unverified.':
+      'Run pull_check.py --paired on this export.';
+    card.append(note);
+    if(p?.failed.length){
+      const list=document.createElement('ul');
+      for(const c of p.failed){
+        const item=document.createElement('li');
+        item.textContent=c.node+' · '+c.stroke+' m · '+c.peakN+' N peak · '+c.lost+' links lost · '+c.error;
+        list.append(item);
+      }
+      card.append(list);
+    }
+    root.append(card);
+  }
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, base=+$('base').value, ms=times[i];
   const s=runs[k].stats[i];
+  fixtures([runs[base],runs[k]]);
   pivots([runs[base],runs[k]],ms);
   structure(runs[k],s);
   sensors(runs[k],ms);

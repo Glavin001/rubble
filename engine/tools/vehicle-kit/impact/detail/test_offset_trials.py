@@ -9,6 +9,32 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_pulls_must_cover_both_sides_on_one_solver(self):
+        cases = runpy.run_path(str(Path(__file__).resolve().parents[2]/'pull_check.py'))['cases']
+        doc = dict(complete=True, binaryHash='solver', rigDigest='car', progressive=True,
+                   checks=[dict(node=n, stroke=s, expected=e, error=None)
+                           for n, group in cases(True, True, True) for s,e in group])
+        doc['checks'][1]['error'] = 'early release'
+        with tempfile.TemporaryDirectory() as name:
+            one, two = Path(name)/'one', Path(name)/'two'
+            one.write_text(json.dumps(doc))
+            result = trials['pull_reports']([one])['car']
+            self.assertEqual(result['total'],34)
+            self.assertEqual(result['failed'],[doc['checks'][1]])
+            with self.assertRaisesRegex(ValueError,'Duplicate'):
+                trials['pull_reports']([one,one])
+            doc.update(binaryHash='other',rigDigest='second')
+            two.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(ValueError,'solver'):
+                trials['pull_reports']([one,two])
+            doc['checks'].pop()
+            two.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(ValueError,'Missing'):
+                trials['pull_reports']([two])
+            two.write_text('{"complete":false}')
+            with self.assertRaisesRegex(ValueError,'Incomplete'):
+                trials['pull_reports']([two])
+
     def test_partial_fastener_damage_is_not_release(self):
         links = dict(first=0, released=None, links=3, lost=1)
         car = dict(sites={'clip':links})

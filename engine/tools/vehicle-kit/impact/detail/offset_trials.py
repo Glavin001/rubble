@@ -272,7 +272,30 @@ def height_control(query, allowed, cars):
     return '&'.join(flags), True
 
 
-def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False, rolling=False):
+def pull_reports(paths):
+    """A fixture result belongs to an export, independent of speed and overlap."""
+    cases = runpy.run_path(str(HERE.parents[1]/'pull_check.py'))['cases']
+    required = [(name, stroke, expected) for name, group in cases(True, True, True)
+                for stroke, expected in group]
+    reports = {}
+    solver = None
+    for path in paths:
+        doc = read(path)
+        if doc.get('complete') is not True:
+            raise ValueError('Incomplete pull run')
+        rig = doc['rigDigest']
+        if rig in reports or (solver is not None and solver != doc['binaryHash']):
+            raise ValueError('Duplicate rig or different pull solver')
+        solver = doc['binaryHash']
+        checks = doc['checks']
+        if [(c['node'], c['stroke'], c['expected']) for c in checks] != required:
+            raise ValueError('Missing or reordered pull checks')
+        reports[rig] = dict(total=len(checks), failed=[c for c in checks if c['error']],
+                            progressive=doc['progressive'], binaryHash=solver)
+    return reports
+
+
+def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False, rolling=False, pulls=()):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
@@ -283,6 +306,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
         raise ValueError('Mismatched roof calibration')
     data = dict(grille=all((study/'grille'/name).is_file() for name in ('proof.json','index.html')),
                 wheels=(study/'wheels.html').is_file())
+    controls = pull_reports(pulls)
     for index, (label, folder) in enumerate(runs):
         trial, b = verify(folder)
         times = [s['ms'] for s in trial['shots']]
@@ -315,12 +339,14 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
             rims=[dict(spawn=min(v['firstTreadMm'] for v in car['spawnRims'].values()),
                        low=min(v['minimumMm'] for v in car['rims'].values()))
                   if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
-            rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+            rig=b['rigDigest'], pulls=controls.get(b['rigDigest']), approach=round(b['approachKmh'],2),
             pivots=[c.get('pivots',{}).get('l') for c in b['cars']],
             farPivots=[c.get('pivots',{}).get('r') for c in b['cars']],
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
+    if controls.keys() - {run['rig'] for run in data['runs']}:
+        raise ValueError('Unmatched pull export')
     if instruments:
         pulse = runpy.run_path(str(HERE/'offset_instruments.py'))['build'](instruments)
         if (pulse['test']!=7371 or pulse['ms']!=list(range(-20,301)) or
@@ -356,6 +382,7 @@ if __name__ == '__main__':
     ap.add_argument('--lateral', action='store_true', help='Allow and label changed target X controls')
     ap.add_argument('--stations', nargs=2, type=Path, metavar=('RIG','API'),
                     help='Compare physical points to the two 7371 vehicle-detail-info files')
+    ap.add_argument('--pulls', action='append', type=Path, default=[], help='Repeat per export with pull_check.py --paired pulls.json')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral,args.rolling)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral,args.rolling,args.pulls)
