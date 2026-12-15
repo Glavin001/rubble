@@ -358,24 +358,36 @@ for speed in 115 50; do
   LIMIT=400 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024 \
     --offsetFilm "$dir" --impactStep "$zero" --out "$dir/film" --hoodTrack || exit 1
   "$PY" -I "$detail/offset_film.py" "$dir" "$refs/nhtsa-7371/media/videos" "$new/offset-study/$key" || exit 1
+  "$PY" -I "$detail/offset_motion.py" "$new/offset-study/$key" "$dir/offset.nodes.json" || exit 1
   "$PY" -I "$detail/pair_severity.py" "$rig" "$dir/offset.nodes.json" --json "$dir/severity.json" || exit 1
 done
 "$PY" -I "$detail/offset_reference.py" "$old/offset50" "$new/offset50" "$extra/offset115"   "$refs/nhtsa-7371/media/videos" "$new/offset-study"
 "$PY" -I tools/vehicle-kit/impact/serve_study.py "$new" --port 8793
 ```
 
-The second pass reads the actual GPU hood vertices and live target faces
-against the saved film poses. For an existing paired movie, run just that
-pass and rebuild with `offset_reference.py`. Open `/offset-study/#target-94`,
-toggle Collision faces, then step to +95 ms. The reference should change
-from solid to dashed. Check Side too (target on left). The saved `fast/hood.json`
-uses normalized half-frame coordinates. The companion `hood-review.md`
-only scores consecutive overhead hand keys before the brakes engage.
-`7371-target.json` holds local-crop pixel keys in the encoded reference frame.
-Check the source hash, zero index and crop before retracing. End a track
-when the feature disappears. The blue pixel gate assumes the survey livery.
-A short visible span can be occlusion, yaw or a different initial engagement.
-Compare skin, live faces and another camera before changing the rig or solver.
+Use a NumPy Python for the motion pass. After an existing film capture,
+run the second GPU pass (`--hoodTrack`) for both hoods, then `offset_motion.py`
+and `offset_reference.py`. Each car gets its own live faces, GPU envelope,
+paint estimate, hand traces and review. Check `/offset-study/#both-42` and
+`#both-94`. A (striker, red in Rubble) is on the left overhead and right
+in Side. B (target, blue) is opposite. Check that both bars agree with
+their own paint and switch from solid to dashed at +43 ms. Both rigs
+engage at hd0l. Separate `7371-{striker,target}.json` use crop-local pixel
+keys and hashed footage. End a trace at loss of visibility. The exported
+`{striker,hood}.json` use normalized half-frame coordinates. The review
+rule requires consecutive hand keys in the same direction before braking.
+
+C009 `motion.json` follows the actual quartered disks. For another movie,
+check the seed centres, polarity and unobstructed radius at zero, then
+check first, peak and final tracked frames. A repeated opening picture
+is outside the −18 to −5 ms calibration window. Compare 10, 25 and 50 cm
+times on B and check both speeds on A and B. Roof travel uses a single
+estimated roof-plane scale per camera. Pitch, yaw and perspective matter.
+Rubble's independent mass average includes detached nodes. Check the
+60 Hz samples around the impulse threshold before calling zero the first
+touch. Earlier target travel suggests checking load timing, initial
+overlap, mass ratio and rail engagement. It cannot prove energy loss.
+Never retime or fit motion to hide a discrepancy.
 
 Open `/offset-study/`. Use the range server above for exact seeking. A server
 returning 200 for MP4 byte ranges can play smoothly but jump to the start

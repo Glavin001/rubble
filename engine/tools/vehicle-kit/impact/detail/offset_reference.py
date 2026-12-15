@@ -131,13 +131,23 @@ def build(old, new, fast, reference, out):
                     or record["source"] != hashlib.sha256((reference / f"v07371C{camera}.mp4").read_bytes()).hexdigest()):
                 raise ValueError(f"Stale movie for {camera}")
         data[key]["film"] = film
-        path = folder / "film/hood.json"
-        if path.exists():
-            tracks = runpy.run_path(str(Path(__file__).with_name("offset_tracks.py")))
-            destination = movie.parent / "hood.json"
-            tracks["build"](path, film, movie.parent / "film-009.mp4",
-                            115 if key == "fast" else 50, destination)
-            data[key]["track"] = read(destination)
+        tracks = runpy.run_path(str(Path(__file__).with_name("offset_tracks.py")))
+        motion = movie.parent / "motion.json"
+        if motion.exists():
+            marks = read(motion)
+            if (marks["nodesHash"] != film["nodesHash"] or marks["zero"] != film["zero"]
+                    or marks["movie"] != film["movies"]["009"]["hash"]):
+                raise ValueError("Stale roof tracks")
+            data[key]["motion"] = marks
+            if key == "fast":
+                (movie.parent / "motion-review.md").write_text(tracks["motion_review"](marks))
+        for car, stem in enumerate(("striker", "hood")):
+            path = folder / "film" / (stem + ".json")
+            if path.exists():
+                destination = movie.parent / path.name
+                tracks["build"](path, film, movie.parent / "film-009.mp4",
+                                115 if key == "fast" else 50, destination, car)
+                data[key][stem] = read(destination)
     if ("film" in data["fast"] and "film" in data["new"]
             and data["fast"]["film"]["cameras"] != data["new"]["film"]["cameras"]):
         raise ValueError("Use identical film cameras at both speeds")
@@ -155,7 +165,7 @@ def build(old, new, fast, reference, out):
                      f'Final main-body clearance {result["final_gap_m"]:.2f} m. '
                      f'Including loose parts {result["final_all_gap_m"]:.2f} m. The films above keep the original controls.</p>')
     page = page.replace("<!--ESCAPE-->", extra)
-    (out / "index.html").write_text(page.replace("__DATA__", json.dumps(data, allow_nan=False).replace("<", r"\u003c")))
+    (out / "index.html").write_text(page.replace("__DATA__", json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", r"\u003c")))
 
 
 if __name__ == "__main__":

@@ -66,3 +66,36 @@ class HoodTrack(unittest.TestCase):
             path.write_text(json.dumps(dict(zero=740, rigDigest="old")))
             with self.assertRaisesRegex(ValueError, "Mismatched"):
                 tracks["build"](path, dict(zero=740, rigDigest="new"), None, 115, None)
+
+    def test_separate_car_keys_and_ownership(self):
+        striker = json.loads((detail / "7371-striker.json").read_text())
+        for cam in tracks["CAMS"]:
+            self.assertEqual(striker[cam]["source"], traces[cam]["source"])
+            for ms in range(-20, 301):
+                ref = tracks["reference"](striker[cam], ms)
+                if ref:
+                    self.assertTrue(all(0 <= x <= 1 for p in ref["pts"] for x in p))
+        for source in [striker, traces]:
+            self.assertTrue(tracks["reference"](source["009"], 42)["key"])
+        self.assertIsNone(tracks["reference"](striker["010"], -20))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"track.json"
+            path.write_text(json.dumps(dict(car=1)))
+            with self.assertRaisesRegex(ValueError, "Mismatched"):
+                tracks["build"](path, {}, None, 115, None, car=0)
+
+    def test_opposite_mismatch_needs_its_own_streak(self):
+        frames = [sample(0, 100, 100)] + [sample(t, 80, 30) for t in (30,40,50)]
+        self.assertEqual(tracks["measure"](frames, True, 180), [30,40,50])
+        frames[2] = sample(40, 30, 80)
+        self.assertEqual(tracks["measure"](frames, True, 180), [])
+
+    def test_timing_review_uses_opposite_scale_errors_and_skips_braked_milestones(self):
+        def side(rate):
+            path = [dict(ms=t, x=t*rate) for t in range(-20,181)]
+            times = {str(cm): next((p["ms"] for p in path if p["x"] >= cm), None)
+                     for cm in (5,10,25,50,100)}
+            return dict(cars=[None,path], targetCm=times, pxPerM=100)
+        report = tracks["motion_review"](dict(real=side(.5),sim=side(1),zero=740,method="test"))
+        self.assertIn("| 10 cm | 20 ms | 10 ms | +10 ms | +7 ms |", report)
+        self.assertNotIn("| 100 cm |", report)
