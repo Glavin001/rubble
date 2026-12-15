@@ -54,6 +54,8 @@
 //! at the contact point (force and moment, as node contact's), or onto the triangle's
 //! nodes by their weights before the next step (vehicle contact's timing).
 
+pub mod wall;
+
 use crate::explicit_beams::{to_fixed, ExplicitBeams, StaticShape, CONTACT_FIXED, STEP};
 use crate::explicit_rigid::{ProxyGeom, ProxyShape, RigidProxy};
 use crate::pack::{raycast_core, SpawnOptions};
@@ -212,6 +214,8 @@ pub struct Drive {
     /// The reactions of this step's wheels on other vehicles' triangles, for the world to
     /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
     pub reactions: Vec<WheelReaction>,
+    /// CPU reference only. Upright static box faces for non-colliding two-node hubs.
+    pub tyre_wall: Option<wall::TyreWall>,
 }
 
 /// Other vehicles' collision triangles a vehicle's raycast wheels may stand on: every
@@ -1213,6 +1217,7 @@ impl Drive {
             partners: None,
             owner: 0,
             reactions: Vec::new(),
+            tyre_wall: wall::TyreWall::from_env(),
         }
     }
 

@@ -3560,11 +3560,10 @@ impl ExplicitBeams {
     }
 
     /// [`Self::step`]'s first part: the drive, the node update and the centred
-    /// damping's correction (every velocity change of the step). A world
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]) runs it on every vehicle,
-    /// then its contact work guard on the final velocities (spec §37.1), then
-    /// [`Self::step_rest`].
+    /// damping proposal, then optional tyre contact. The world runs this on every
+    /// vehicle before its contact work guard (§37.1) and [`Self::step_rest`].
     pub fn step_nodes(&mut self) {
+        let tyres = crate::explicit_drive::wall::start(self);
         if self.drive.is_some() {
             crate::explicit_drive::drive_pass(self);
         }
@@ -3580,6 +3579,7 @@ impl ExplicitBeams {
         } else {
             self.node_pass();
         }
+        crate::explicit_drive::wall::guard(self, tyres);
     }
 
     /// [`Self::step`]'s second part: everything after [`Self::step_nodes`].
