@@ -1106,7 +1106,7 @@
         else if (loosePart) {
           pieceView = { orbit: { ...orbit }, camera: get('cam'), node: loosePart.firstNode };
           put('cam', 'orbit');
-          Object.assign(orbit, { pitch: 0.86, dist: 2.5, auto: 0 });
+          Object.assign(orbit, { pitch: 0.72, dist: 1.8, auto: 0 });
           cam.init = false;
         }
       };
@@ -1271,7 +1271,7 @@
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const k = Math.exp(e.deltaY * 0.001);
-      if (get('cam') === 'orbit') orbit.dist = Math.max(2.5, Math.min(120, orbit.dist * k));
+      if (get('cam') === 'orbit') orbit.dist = Math.max(pieceView ? 0.6 : 2.5, Math.min(120, orbit.dist * k));
       else camZoom = Math.max(0.2, Math.min(8, camZoom * k));
     }, { passive: false });
     let lastInv = new Float32Array(16);
@@ -1398,6 +1398,8 @@
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
       env.frame({ viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+        roadDetail: (PLAY || REVIEW) && mode === 'crash',
+        ...(pieceView ? { shadowHalf: 5 } : {}),
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
       const enc = device.createCommandEncoder();
       // The drawing's GPU time (when GPU timing is on: the device has timestamp queries):
@@ -1410,7 +1412,7 @@
       // since the last, another lead, a restart or a car added (skinGen), or (the shadow)
       // another light focus. A level-of-detail pick follows the eye: cars with more than
       // one level are skinned every drawn frame. The same picture, without the work.
-      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
+      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${!!pieceView}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
       const skinSame = skinKey === w.skinKey && w.singleLevel && !forceSkin;
       const shadowSame = skinSame && focusKey === w.focusKey;
       w.skinKey = skinKey; w.focusKey = focusKey;
