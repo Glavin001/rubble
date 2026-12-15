@@ -204,3 +204,21 @@ or under direct rear loading, inspect force distribution before diagnosing a
 permanent connection. The longer probe never replaces the 0.5 m acceptance
 test. The import check bounds the resultant over all axial force signs at
 each site. It cannot establish the real pull-through strength of a tab.
+
+### Why a grille can look intact after a rupture
+
+On a full paired run with `sheetFracture=1`, `monitor=1` and `nodeTrace=1`,
+run this with NumPy in the engine directory.
+
+```bash
+python3 -I tools/vehicle-kit/impact/detail/grille_release.py "$rig" "$trace" > "$work/grille.json"
+```
+
+Review both cars' `connected_peak` at the reported sample. A primary tensile
+group must have released and its single rim face retired. An alternate path
+through surviving faces can keep both sides in one patch. The diagnostic
+looks for connected runs on the original paint and trim with a majority
+of their positive position votes still on that patch. Rest, peak and last
+spans are endpoint distances. They measure neither hole size nor the
+visibility of a tear after local corrections, clipping and shading. Check
+the film near peak extension even if the rim has folded closed at rest.
