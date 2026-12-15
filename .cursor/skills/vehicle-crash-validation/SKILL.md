@@ -172,3 +172,15 @@ additional panel-side stroke hypothesis. Check that exactly the two lamp
 files change on this midsize. The exported regression inspects four tied
 sites and two separate body mounts per lamp. The latter keep their own
 failure rule. A passed distributed peel does not prove crash calibration.
+
+Test the single-grip seam hypothesis with `FE_LAMP_TAB=1` alongside
+`FE_COVER_SEAMS=1` and `FE_COVER_RELEASE=1`. Use the same flags on the
+exported tests and keep the reduction audit. Check all four independent
+source ties per lamp, their reach and their grip on one plastic strip.
+Run `pull_check.py` with `--front-peel --panels` on both control and trial.
+The cover-only check misses premature release in the 0.2 m lamp pull.
+Compare `released_lamp_ties`, `released_lamp_bolts` and `released_clips`
+separately in `rail_setback`. The `lamp_cover_extension_mm` witnesses
+follow fixed node pairs on every export. A large separation can be a
+loose housing moving away from a still-attached bumper. Check both
+groups before calling it a peeled cover.

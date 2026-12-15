@@ -95,6 +95,14 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
         "different tab strokes {min}–{max} m"
     );
     if std::env::var("FE_COVER_SEAMS").as_deref() == Ok("1") {
+        let tabs = std::env::var("FE_LAMP_TAB").as_deref() == Ok("1");
+        let audit = tabs.then(|| {
+            let root = std::path::PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
+            serde_json::from_slice::<serde_json::Value>(
+                &std::fs::read(root.join("audit/reduce_report.json")).unwrap(),
+            )
+            .unwrap()
+        });
         for side in ["l", "r"] {
             let lamp = d.part(&format!("kit_midsize_headlamp_{side}")).unwrap();
             let mut ties = BTreeSet::new();
@@ -121,6 +129,50 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
                         (stroke - min).abs() < 0.0001,
                         "{side} lamp seam {stroke} vs {min}"
                     );
+                    if let Some(report) = &audit {
+                        let name = &d.break_groups[b.break_group as usize - 1];
+                        assert!(!ties.contains(&b.break_group), "{name}: duplicate tab");
+                        assert!(!b.break_group_passive);
+                        let site = report["sites"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|s| s["name"].as_str() == Some(name))
+                            .unwrap();
+                        assert!(site["kind"] == "bond" && site["from_fe"] == true);
+                        let at =
+                            Vec3::from_array(serde_json::from_value(site["at"].clone()).unwrap());
+                        let diameter = 2. * HARDWARE_REACH + 0.0002; // JBeam position rounding
+                        for p in [pos(b.a), pos(b.b)] {
+                            assert!(
+                                p.distance(at) <= diameter,
+                                "{name}: remote anchor {p:?} at {at:?}"
+                            );
+                        }
+                        assert!(pos(b.a).distance(pos(b.b)) <= diameter);
+                        let sheet = report["front"]["bumpers"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|v| v["group"] == "bumper_F")
+                            .unwrap();
+                        let limit = ["strip_m", "t_m", "yield_pa"]
+                            .map(|k| sheet[k].as_f64().unwrap())
+                            .into_iter()
+                            .product::<f64>()
+                            .min(4800.);
+                        assert!(
+                            (b.deform as f64 / limit - 1.).abs() < 0.005,
+                            "{name}: yield {} vs {limit} N",
+                            b.deform
+                        );
+                        assert!(
+                            (b.strength as f64 * 0.8 / limit - 1.).abs() < 0.005,
+                            "{name}: ultimate {} vs {} N",
+                            b.strength,
+                            limit / 0.8
+                        );
+                    }
                     ties.insert(b.break_group);
                 }
             }

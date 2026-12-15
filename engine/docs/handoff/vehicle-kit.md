@@ -7368,6 +7368,22 @@ contact can stand for clips or glue. The input does not identify which.
 Connections can release progressively while the component itself remains
 internally connected. Local tearing needs separate material failure work.
 
+For the optional stock `FE_LAMP_TAB=1` experiment, also set `FE_COVER_RELEASE=1`
+and `FE_COVER_SEAMS=1`. Each sampled lamp-to-cover joint gets a single local
+tensile path. Both ends must lie within a hardware patch diameter of its
+source sample and the link cannot exceed that diameter. The grip can rotate
+and its capacity is limited by one cover strip. This assumes a tab at each
+sample. The source does not establish attachment type or pull-through load.
+
+Fit the original assembly before removing the other directions. Otherwise,
+lower node degree assigns stiffer springs to surviving links across the
+cover and lamp. The first trial changed 95 cover links and lost a clip on
+the opposite side during the distributed peel. Keep the original spring
+ceilings, recheck the assembled vehicle and compare the emitted JBeam files.
+Use `pull_check.py` with `--front-peel --panels` on both exports. Review
+cover release, housing bolts and lamp-to-cover ties separately. A free
+housing can move far from the cover even if its direct clips still hold.
+
 Check the low-speed control, frontal, offset and glancing pole runs together.
 Compare cabin and front plastic work, physical penetration, energy lost to
 contact, opening order and detached mass. Check peak and late flexbody

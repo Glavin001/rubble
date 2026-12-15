@@ -36,6 +36,98 @@ pub(in super::super) fn select(
     targets.retain(|&i| d.p(i).distance(to) <= 2. * REACH);
 }
 
+/// Each sampled seam attachment is a local tie, not a structural bracket.
+/// The body bolts locate the lamp. A single axial link here lets the cover
+/// rotate at that tie without a diagonal brace to another row. Keep both
+/// its endpoints and the link itself within a patch diameter. Prefer the
+/// most local valid pair from the site's physically separated candidates.
+pub(in super::super) fn lamp_tabs(
+    car: &mut CoarseCar,
+    d: &mut Draft,
+    sites: &[Site],
+) -> Result<(), String> {
+    if ["FE_COVER_RELEASE", "FE_COVER_SEAMS"]
+        .iter()
+        .any(|k| std::env::var(k).as_deref() != Ok("1"))
+    {
+        return Err("FE_LAMP_TAB requires FE_COVER_RELEASE=1 and FE_COVER_SEAMS=1".into());
+    }
+    use super::super::hardware::SiteKind;
+    let mut remove = std::collections::HashSet::new();
+    let mut sampled = 0;
+    for site in sites.iter().filter(|s| {
+        s.kind == SiteKind::Bond
+            && d.groups[s.g].name.starts_with("headlamp_")
+            && d.groups[s.to].name == COVER
+    }) {
+        sampled += 1;
+        let fan: Vec<_> = d
+            .beams
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.group == site.g && b.break_group.as_deref() == Some(&site.name))
+            .collect();
+        if fan.iter().any(|(_, b)| {
+            b.role != BeamRole::Mount
+                || b.kind != BeamKind::Normal
+                || d.nodes[b.a].group != site.g
+                || d.nodes[b.b].group != site.to
+        }) {
+            return Err(format!("{}: unrelated links in lamp attachment", site.name));
+        }
+        let pairs: Vec<_> = fan.iter().map(|(_, b)| (b.a, b.b)).collect();
+        let tab = local_pair(
+            d,
+            DVec3::from_array(site.at),
+            DVec3::from_array(site.to_at),
+            &pairs,
+        )
+        .ok_or_else(|| format!("{}: missing local lamp-to-cover attachment", site.name))?;
+        for (i, b) in fan {
+            if (b.a, b.b) != tab {
+                remove.insert(i);
+            }
+        }
+    }
+    if sampled == 0 {
+        return Err("FE_LAMP_TAB requires a mounted lamp and front cover".into());
+    }
+    if remove.is_empty() {
+        return Ok(());
+    }
+    // Removing remote ties frees numerical stiffness budget. Reassigning
+    // that budget stiffens unrelated strips and changes the peel test.
+    // Preserve the original per-link ceilings before sharing site loads.
+    let fit = super::super::fit::fit(car);
+    for (i, b) in car.beams.iter_mut().enumerate() {
+        if b.part == COVER || b.part.starts_with("headlamp_") {
+            b.k = Some(f64::from(fit.rig.car.beams[i].k));
+        }
+    }
+    d.remove_beams(&remove);
+    let mut i = 0;
+    car.beams.retain(|_| {
+        let keep = !remove.contains(&i);
+        i += 1;
+        keep
+    });
+    Ok(())
+}
+
+fn local_pair(d: &Draft, at: DVec3, to: DVec3, pairs: &[(usize, usize)]) -> Option<(usize, usize)> {
+    pairs
+        .iter()
+        .copied()
+        .filter_map(|(a, b)| {
+            let da = d.p(a).distance(at);
+            let db = d.p(b).distance(to);
+            (da <= 2. * REACH && db <= 2. * REACH && d.len(a, b) <= 2. * REACH)
+                .then_some((da * da + db * db, (a, b)))
+        })
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
+}
+
 /// The plastic stroke is a property of the tab. Convert to a fractional
 /// extension separately on each link. The elastic part is handled by the
 /// solver before this limit is tested. Never attach a tear event to a stop.
@@ -73,12 +165,13 @@ pub(in super::super) fn apply(
         }
     }
     let seams = std::env::var("FE_COVER_SEAMS").as_deref() == Ok("1");
+    let lamp_tab = std::env::var("FE_LAMP_TAB").as_deref() == Ok("1");
     let mut links = 0;
     let mut ties = 0;
     for (b, src) in car.beams.iter_mut().zip(&d.beams) {
         // A tied interface authored by a neighbouring panel still pulls on
         // this same plastic. Bound its plastic travel at the cover end.
-        // Preserve its own joint rating, never modify panel-to-body bolts.
+        // Panel-to-body bolts keep their own stroke and capacity.
         if seams
             && b.part != COVER
             && b.role == BeamRole::Mount
@@ -100,6 +193,17 @@ pub(in super::super) fn apply(
                     "{}: missing panel-to-cover tie rating or span",
                     b.part
                 ));
+            }
+            if lamp_tab && b.part.starts_with("headlamp_") {
+                // A single grip can pull through one tensile strip of the cover.
+                // Preserve the bond's proof/ultimate ratio below that limit.
+                let y = b.yield_n.unwrap();
+                let limit = sheet.t_m * sheet.strip_m * sheet.yield_pa;
+                if !(y > 0. && y.is_finite() && limit > 0. && limit.is_finite()) {
+                    return Err(format!("{}: invalid lamp tab capacity", b.part));
+                }
+                b.yield_n = Some(y.min(limit));
+                b.break_n = b.break_n.map(|n| n * (limit / y).min(1.));
             }
             b.deform_limit_expansion = Some(stroke / length);
             b.break_at_expansion = true;
@@ -173,4 +277,17 @@ fn sheet_or_clip_limits_each_site() {
     assert_eq!(tab_fraction(0.005, 0.08, 25e6), Ok(1.));
     assert!(tab_fraction(0., 0.08, 25e6).is_err());
     assert!(tab_fraction(0.001, f64::NAN, 25e6).is_err());
+}
+
+#[test]
+fn lamp_tab_uses_the_nearest_site_pair_and_rejects_remote_links() {
+    let mut d = Draft::default();
+    let [a, b, c, remote] =
+        [-0.10, 0.05, 0.24, 0.39].map(|x| d.node(0, x.to_string(), DVec3::X * x, true));
+    let pick = |pairs: &[(usize, usize)]| local_pair(&d, DVec3::ZERO, DVec3::ZERO, pairs);
+    // A short span near a different station and a long span across this
+    // station are both invalid, even if the site has no other candidate.
+    assert_eq!(pick(&[(a, c), (c, remote)]), None);
+    assert_eq!(pick(&[(b, c), (a, b)]), Some((a, b)));
+    assert_eq!(pick(&[(a, b), (b, c)]), Some((a, b)));
 }

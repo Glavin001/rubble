@@ -436,12 +436,16 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
 
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
 
-fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[Site]) -> Result<CoarseCar, String> {
+fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &mut Draft, sites: &[Site]) -> Result<CoarseCar, String> {
     let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
     let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
     let mut car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
+    if !o.hints.front_panels.is_empty() && o.hints.front_cover_sites && switch("FE_LAMP_TAB", false) {
+        super::bumper::release::lamp_tabs(&mut car, d, sites)?;
+        car.validate()?;
+    }
     let local = switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
     let cover_mode = std::env::var("FE_COVER_SITE").unwrap_or_else(|_| if o.hints.front_cover_sites && local { "front".into() } else { String::new() });
     let covers = super::bumper::clips::cover_sites(d, sites, local, &cover_mode)?;
@@ -661,7 +665,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     frame_zones(&cls, &mut d);
     let mut hood_material = Vec::new();
     let hood_rule = hood::apply(&mut d, &mut hood_material);
-    let mut car = make_car(s, o, &cls, &d, &sites)?;
+    let mut car = make_car(s, o, &cls, &mut d, &sites)?;
     if local_cover {
         super::bumper::release::apply(&mut car, &d, &front)?;
         car.validate()?;
