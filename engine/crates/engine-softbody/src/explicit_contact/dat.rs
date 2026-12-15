@@ -61,6 +61,8 @@ pub struct Dat {
     /// Velocity-only impulse contact (`ccd_vel`; `DAT_RESPONSE=vel` sets it): its rows take the
     /// speculative pass's place too, so every contact goes through one law.
     pub velocity: bool,
+    /// Measure impulse work and raw mechanical change (`DAT_ENERGY=1` at construction).
+    pub measure_energy: bool,
     /// Velocity contact's warm starts (`ccd_vel::Warm`).
     pub(crate) warm: super::ccd_vel::Warm,
     /// Velocity contact starts each step's rows from the last step's impulses (on; off:
@@ -160,7 +162,7 @@ pub struct DatStats {
     /// The vehicles' mechanical energy changed by the pass (J, summed; `DAT_ENERGY=1`).
     pub contact_de: f64,
     /// The pass's work on the integrator's conserved energy (J, summed; `DAT_ENERGY=1`, with the
-    /// step's start velocities, `DAT_RESPONSE=vel`): Σ m·Δv·(v⁻ + v⁺)/2, Δv the pass's change,
+    /// step's start velocities in either mode): Σ m·Δv·(v⁻ + v⁺)/2, Δv the pass's change,
     /// v⁻ the velocity before the step's kick and v⁺ after the pass. Symplectic Euler with an
     /// impulse at the kick: a contact holding a node its beams press does none, an inelastic
     /// impact −½μv². (`contact_de` also counts the beams' energy a held node keeps.)
@@ -234,7 +236,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -435,13 +437,11 @@ fn bounds(ps: impl IntoIterator<Item = Vec3>) -> (Vec3, Vec3) {
         .fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(l, h), p| (l.min(p), h.max(p)))
 }
 
-/// A step's start: every node's World position and its offset to the paint.
 /// The step's start: world positions, contact offsets, and each node's force and velocity
-/// before the node update (subcycled penalty contact's).
+/// before the node update for velocity contact, subcycled penalty or work measurement.
 pub(super) type DatStart = (Vec<Vec<Vec3>>, Vec<Vec<Vec3>>, Vec<Vec<(Vec3, Vec3)>>);
 
 impl ExplicitBeamsWorld {
-    /// The continuous mode's start of a step: every node's World position (None: off).
     pub(super) fn dat_start(&mut self) -> Option<DatStart> {
         let dat = self.continuous.as_ref()?;
         let velocity = dat.velocity;
@@ -457,7 +457,7 @@ impl ExplicitBeamsWorld {
                 let o = super::edge::contact_offset_vectors(v);
                 if o.is_empty() { vec![Vec3::ZERO; x.len()] } else { o }
             }).collect();
-            let pre = if dat.penalty > 0.0 || dat.velocity { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
+            let pre = if dat.penalty > 0.0 || dat.velocity || dat.measure_energy { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
             (x, o, pre)
         })
     }
@@ -603,7 +603,8 @@ impl ExplicitBeamsWorld {
             let mut vs: Vec<Vec<Vec3>> = (0..x1.len())
                 .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - x1p[v][i] - shift[v][i]) / STEP).collect())
                 .collect();
-            let vpre: Vec<Vec<Vec3>> = if pre.is_empty() { Vec::new() } else { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() };
+            // A measurement must never change the CCD solver's inputs.
+            let vpre: Vec<Vec<Vec3>> = if dat.velocity || dat.penalty > 0.0 { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() } else { Vec::new() };
             vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &pairs, &ov, &mut st);
             vfinal = Some(vs);
         }

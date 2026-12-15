@@ -71,6 +71,16 @@ Regression tests are `engine-softbody --test continuous_points` and
 The point in these tests supplies both the overlap of the two vehicle bounds and
 the motion that brings the pair together.
 
+Set `DAT_ENERGY=1` before creating the CPU world to record impulse work for
+both response modes. In a `crash_ref` run, `all.dat_impulse_work_j` uses the
+same sign and velocities as the paired WebGPU trace's `workJ`. Negative work
+means energy removed. Older position-mode runs omitted the starting velocities
+and reported zero work even on an impact. Keep `all.dat_mechanical_change_j`
+beside it. Impulse work alone misses work from changing positions independently
+of velocity, while the raw mechanical change includes changes in elastic
+energy when a pressed contact stops a beam from unloading. Neither quantity
+alone certifies energy conservation.
+
 ## Each step (explicit, 2 kHz)
 
 1. **Predict.** Integrate forces as today, giving each node a start `x0` and an end `x1`.

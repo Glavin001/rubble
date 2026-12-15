@@ -1722,7 +1722,7 @@ impl ExplicitBeamsWorld {
     /// it into the continuous counters' `contact_de`: what contact did to the energy, whatever
     /// it moved, positions or velocities.
     fn dat_truncate_measured(&mut self, x0: Option<dat::DatStart>) {
-        let on = self.continuous.is_some() && std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1");
+        let on = self.continuous.as_ref().is_some_and(|d| d.measure_energy);
         let mech = |w: &ExplicitBeamsWorld| -> f64 {
             w.vehicles.iter().map(|v| {
                 let ke: f64 = v.nodes.iter().map(|n| 0.5 * n.mass as f64 * n.vel.length_squared() as f64).sum();

@@ -34,6 +34,16 @@ fn panel(y: f32) -> ExplicitBeams {
 }
 
 fn strike(flags: u32, retired: bool, full: bool, velocity: bool) -> ExplicitBeamsWorld {
+    strike_with_meter(flags, retired, full, velocity, false)
+}
+
+fn strike_with_meter(
+    flags: u32,
+    retired: bool,
+    full: bool,
+    velocity: bool,
+    measure: bool,
+) -> ExplicitBeamsWorld {
     // Stationary reference nodes. The only source of both the broad-phase
     // box overlap and the relative listing reach is the last node.
     let mut striker = panel(1.0);
@@ -51,6 +61,7 @@ fn strike(flags: u32, retired: bool, full: bool, velocity: bool) -> ExplicitBeam
     let mut world = ExplicitBeamsWorld::new(vec![panel(0.0), striker]);
     let mut dat = Dat::new(0.08, 0.85);
     dat.velocity = velocity;
+    dat.measure_energy = measure;
     world.continuous = Some(dat);
     world.frame(1);
     world
@@ -60,6 +71,25 @@ fn gap(world: &ExplicitBeamsWorld) -> f32 {
     let p = world.vehicles[0].positions();
     let n = (p[2] - p[0]).cross(p[1] - p[0]).normalize();
     (world.vehicles[1].positions()[3] - p[0]).dot(n)
+}
+
+#[test]
+fn measured_work_matches_the_isolated_impact_in_both_response_modes() {
+    for velocity in [false, true] {
+        let world = strike_with_meter(NODE_CONTACTER, false, false, velocity, true);
+        let control = strike(NODE_CONTACTER, false, false, velocity);
+        for (a, b) in world.vehicles.iter().zip(&control.vehicles) {
+            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                assert_eq!(p.pos, q.pos);
+                assert_eq!(p.vel, q.vel);
+            }
+        }
+        let stats = world.continuous.unwrap().total;
+        // No beams, uniform acceleration and zero net impulse. With no
+        // opposing forces doing work, contact work equals kinetic change.
+        assert!(stats.contact_work < -400.);
+        assert!((stats.contact_work - stats.spec_ke).abs() < 1e-3);
+    }
 }
 
 #[test]
