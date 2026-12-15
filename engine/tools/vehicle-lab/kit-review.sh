@@ -38,6 +38,7 @@ if compgen -G "$out/*.trace.json" >/dev/null; then
   exit 1
 fi
 query='mode=crash&car=kit_midsize&cam=orbit&visual=full&edge=1&surface=1&seriesBar=1&monitor=1&review=1&slow=1'
+if [[ ${KIT_WALL_CONTACT:-0} == 1 ]]; then query+='&wallContact=1'; fi
 case ${KIT_PANEL_DETAIL:-off} in
   off) ;;
   normals|folds) query+="&panelDetail=$KIT_PANEL_DETAIL" ;;
@@ -47,4 +48,4 @@ if [[ ${KIT_SHEET_FRACTURE:-0} == 1 ]]; then query+='&sheetFracture=1'; fi
 if [[ ${KIT_NODE_TRACE:-0} == 1 ]]; then query+='&nodeTrace=1'; fi
 bash "$(dirname "$0")/run.sh" --kitRig "$rig" --out "$out" --secs 0.8 --stills '0.017,0.133,0.2,0.4,0.65' \
   --query "$query" "${runs[@]}"
-python3 "$(dirname "$0")/kit-review.py" "$out"
+python3 "$(dirname "$0")/kit-review.py" "$out" --rig "$rig"

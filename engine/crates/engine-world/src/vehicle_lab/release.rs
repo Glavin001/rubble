@@ -202,7 +202,10 @@ impl ReleaseMonitor {
                 }
             }
             if kg > 0. {
+                // An island can contain nonconsecutive nodes. Keep the actual
+                // membership for the recorder, even after a second split.
                 fragments.push(json!({"firstNode":piece.nodes[0],"nodes":piece.nodes.len(),
+                    "nodeIds":piece.nodes,
                     "kg":kg,"triangles":piece.triangles,"minY":low,
                     "minContactY":contact_low.is_finite().then_some(contact_low),
                     "centre":centre.map(|v| v/kg), "velocity":velocity.map(|v| v/kg)}));
@@ -254,6 +257,7 @@ mod tests {
         let p = &m.report()["fragments"][0];
         assert_eq!(p["centre"], json!([0.0, 0.25, 9.0]));
         assert_eq!(p["velocity"], json!([2.0, 0.0, 0.0]));
+        assert_eq!(p["nodeIds"], json!([2]));
         assert_eq!(p["triangles"], 0);
         assert!(p["minContactY"].is_null());
         assert_eq!(m.report()["bridgingTriangles"], 1);

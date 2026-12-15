@@ -353,6 +353,9 @@ for (const run of runs.length ? runs : ['shoot-box']) {
       const row = { frame: frameNo, t: st.t, kmh: car.kmh, velocity: car.velocity, beams: car.beams, retention: car.retention };
       if (kitRoot && (frameNo === 0 || frameNo % 6 === 5 || (secs && st.t >= secs))) {
         const damage = await evaluate('window.__damageSnapshot()');
+        // Keep same-frame optical evidence with the nodes. Absent samples
+        // remain unknown. Reuse the review readback without another GPU copy.
+        if (nodeTrace) nodeTrace.at(-1).lamps = damage.units.filter(u => u.kind === 'lamp');
         for (const unit of damage.units) {
           if (unit.broken) failedUnits.add(unit.name);
           else if (failedUnits.has(unit.name)) damage.issues.push(unit.name + ' healed');

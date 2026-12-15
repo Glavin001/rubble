@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 
-build = runpy.run_path(str(Path(__file__).with_name("kit-review.py")))["build"]
+review = runpy.run_path(str(Path(__file__).with_name("kit-review.py")))
+build = review["build"]
 
 
 class TestReview(unittest.TestCase):
@@ -32,6 +33,39 @@ class TestReview(unittest.TestCase):
         page = (self.folder / "index.html").read_text()
         self.assertNotIn("/*RECORDINGS*/", page)
         self.assertNotIn("</script><script>alert()", page)
+
+    def test_requested_guard_must_be_active(self):
+        self.write()
+        path = self.folder / "a.trace.json"
+        data = json.loads(path.read_text())
+        data["query"] += "&wallContact=1"
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "wall contact"):
+            build(self.folder, "", "")
+        path = self.folder / "a.stats.json"
+        data = json.loads(path.read_text())
+        data["stats"]["wallContact"] = True
+        path.write_text(json.dumps(data))
+        build(self.folder, "", "")
+
+    def test_fragment_map_uses_membership_and_matching_poses(self):
+        part = dict(firstNode=0, nodes=2, nodeIds=[0, 2])
+        self.retention["fragments"] = [part]
+        data = dict(frames=[self.frame], query="same", rigDigest="rig")
+        words = [0.] * 40
+        words[24], words[37] = 1.5, -0.2
+        poses = dict(data=[dict(t=0, n=words), dict(t=1/60, n=words)], query="same", rigDigest="rig")
+        cloud = review["fragment_map"](data, poses, 3)
+        self.assertEqual(cloud["mm"][0], [[0,-200,0],[0,-200,0],[1500,-200,0]])
+        with self.assertRaisesRegex(ValueError, "Mismatched"):
+            review["fragment_map"](data, dict(poses, rigDigest="other"), 3)
+        for bad in ([0], [0, 0], [0, 3], [2, 0]):
+            part["nodeIds"] = bad
+            with self.assertRaisesRegex(ValueError, "membership"):
+                review["fragment_map"](data, poses, 3)
+        poses["data"][1]["t"] = 0
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            review["fragment_map"](data, poses, 3)
 
     def test_different_exports(self):
         self.write()

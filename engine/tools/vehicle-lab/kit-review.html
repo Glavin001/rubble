@@ -11,6 +11,8 @@ h2{margin:0 0 10px}p{margin:8px 0;color:#aab7c0;max-width:94ch}nav{margin:24px 0
 button,select,a{color:inherit;font:inherit;border-radius:7px;background:#21292e;border:1px solid #3e494f;padding:8px 14px;cursor:pointer;text-decoration:none}
 button:hover,select:hover,a:hover{border-color:#9ccfc7}button[aria-pressed=true],#play{background:#a3edd9;border-color:transparent;color:#0f241f;font-weight:620}
 .layout{display:grid;grid-template-columns:minmax(0,2.45fr) minmax(292px,1fr);gap:18px;align-items:start}
+#map canvas{width:100%;background:#101c24;border-radius:8px;display:block}
+#map b{color:#ffc080}#map small{display:block;margin-top:6px}
 video{display:block;width:100%;aspect-ratio:16/9;background:#080a0b;border-radius:9px}
 .controls{margin:14px 0 6px}.between{justify-content:space-between}input{width:100%;accent-color:#a3edd9;cursor:pointer;margin:10px 0}
 small,.muted{font-size:13px;color:#acbac2}aside{background:#1b2227;padding:19px;border-radius:10px}
@@ -30,7 +32,13 @@ li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:
 <select id="speed" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25" selected>¼ speed</option><option value="0.5">½ speed</option><option value="1">Real time</option></select><select id="view" aria-label="Camera angle"></select><time id="stamp"></time></div>
 <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Simulation frame">
 <div class="between muted"><span id="config"></span><span id="frame"></span></div>
-<p id="arrival"></p></div>
+<p id="arrival"></p>
+<section id="map" hidden>
+<div class="between"><h2>Detached nodes</h2><button id="split">First separation</button></div>
+<p id="pieces"></p>
+<canvas id="cloud" width="1500" height="472" aria-label="Top and side views of recorded vehicle nodes"></canvas>
+<small>All physical nodes, centered on the assembly. <b>Amber</b> marks nodes without a tensile path to the main body at this frame. Each view shows a projection. Overlap alone cannot establish penetration.</small>
+</section></div>
 <aside>
 <h2>Physics at this frame</h2>
 <div class="values"><div>Speed<strong id="kmh"></strong></div><div>Broken links<strong id="broken"></strong></div><div>Yielded links<strong id="yielded"></strong></div><div>Off main body<strong id="loose"></strong></div></div>
@@ -55,11 +63,44 @@ function list(id,items,empty){
   if(at!=null){b.onclick=()=>seek(at);li.append(b)}root.append(li);
  }
 }
+function drawMap(i,fragments){
+ const map=active.cloud;
+ el('map').hidden=!map;
+ if(!map)return;
+ const group=new Set(fragments.flatMap(p=>p.nodeIds));
+ const names=new Set([...group].map(id=>map.owners[id]).filter(Boolean));
+ const label=names.size?[...names].join(', ')+' · ':'';
+ el('pieces').textContent=group.size?label+group.size+' of '+active.nodes+' nodes separated':'All nodes still connected';
+ const points=map.mm[i], c=el('cloud').getContext('2d');
+ // Both projections share a scale within a frame. Leave room for every
+ // fragment, including the ones that move beyond the original outline.
+ const range=[0,1,2].map(k=>{
+  const v=points.map(p=>p[k]),a=Math.min(...v),b=Math.max(...v);
+  return {mid:(a+b)/2,span:b-a};
+ });
+ const scale=Math.min(680/Math.max(5000,range[2].span),360/Math.max(2200,range[0].span,range[1].span));
+ c.clearRect(0,0,1500,472);
+ c.font='26px system-ui';
+ for(const k of [0,1]){
+  const x=375+k*750;
+  c.fillStyle='#afc5cf';c.fillText(k?'Side · Y / Z':'Top · X / Z',x-341,44);
+  c.fillRect(x+335-1000*scale,35,1000*scale,3);c.fillText('1 m',x+261-1000*scale,44);
+  for(const detached of [false,true]){
+   c.fillStyle=detached?'#ffc080':'#81a8b8ad';
+   points.forEach((p,j)=>{
+    if(group.has(j)!==detached)return;
+    c.beginPath();c.arc(x+(p[2]-range[2].mid)*scale,257-(p[k]-range[k].mid)*scale,detached?8:4,0,Math.PI*2);c.fill();
+   });
+  }
+ }
+}
+el('split').onclick=()=>seek(active.frames.findIndex(f=>f.retention.fragments?.length));
 function paint(i){
  const f=active.frames[i], r=f.retention;index=i;scrub.value=i;
  el('frame').textContent='Frame '+(i+1)+' / '+active.frames.length;
  el('stamp').textContent=ms(f.t);el('kmh').textContent=f.kmh.toFixed(1)+' km/h';
  el('broken').textContent=f.beams.broken;el('yielded').textContent=f.beams.yielded;el('loose').textContent=Math.abs(r.outsideMainKg).toFixed(2)+' kg';
+ drawMap(i,r.fragments||[]);
  const parts=el('parts');parts.replaceChildren();
  for(const part of r.fragments||[]){
   const item=document.createElement('p');

@@ -2,17 +2,57 @@
 import argparse
 import base64
 import json
+import math
+import runpy
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl
 
 
-def pack(trace):
+def fragment_map(data, nodes, count, rig=None):
+    """Use the actual detached sets. Slots can split into noncontiguous pieces."""
+    frames, poses = data["frames"], nodes["data"]
+    if (len(poses) != len(frames) + 1 or abs(poses[0]["t"]) > 1e-6
+            or any(nodes[k] != data[k] for k in ("query", "rigDigest"))):
+        raise ValueError("Mismatched recording and node trace")
+    reader = runpy.run_path(str(Path(__file__).with_name("kit-hood.py")))
+    owners = []
+    if rig is not None:
+        parts = {k: v for path in (rig / "kit_midsize").glob("*.jbeam")
+                 for k, v in json.loads(path.read_text()).items()}
+        main, = (v for v in parts.values() if v.get("slotType") == "main")
+        order = [(name.removeprefix("kit_midsize_"), (x, z, -y)) for _, name, *_ in main["slots"][1:]
+                 for _, x, y, z, *_ in parts[name]["nodes"][1:]]
+        if len(order) != count:
+            raise ValueError("Node count does not match export")
+        reader["check_rest"]([p for _, p in order], reader["positions"](poses[0]["n"], count))
+        owners = [name for name, _ in order]
+    coords = []
+    for f, pose in zip(frames, poses[1:]):
+        if not math.isclose(f["t"], pose["t"], abs_tol=1e-6):
+            raise ValueError("Stale fragment map")
+        seen = set()
+        for piece in f["retention"].get("fragments", []):
+            ids = piece.get("nodeIds")
+            if (not isinstance(ids, list) or not ids or len(ids) != piece["nodes"] or ids[0] != piece["firstNode"]
+                    or any(type(i) is not int or not 0 <= i < count for i in ids)
+                    or len(set(ids)) != len(ids) or seen.intersection(ids)):
+                raise ValueError("Invalid fragment membership")
+            seen.update(ids)
+        points = reader["positions"](pose["n"], count)
+        # Quantize only the small display copy to millimetres. No node is culled.
+        coords.append([[round(v * 1000) for v in p] for p in points])
+    return dict(owners=owners, mm=coords)
+
+
+def pack(trace, rig=None):
     name = trace.name.removesuffix(".trace.json")
     data = json.loads(trace.read_text())
     q = parse_qs(data["query"])
     kind = q["crashKind"][0]
     frames = data["frames"]
     stats = json.loads((trace.parent / (name + ".stats.json")).read_text())["stats"]
+    if q.get("wallContact") == ["1"] and not stats.get("wallContact"):
+        raise ValueError(f"{name} requested wall contact but the solver did not enable it")
     if (not frames or not data.get("rigDigest") or stats["car"]["nonFinite"]
             or not all(stats[k] for k in ("surfaceContact", "edgeContact", "seriesBar"))
             or abs(stats["t"] - len(frames)/60) > 0.0001):
@@ -40,6 +80,10 @@ def pack(trace):
         label = "Full width"
     else:
         label = kind
+    node_path = trace.parent / (name + ".nodes.json")
+    pieces = [p for f in frames for p in f["retention"].get("fragments", [])]
+    if pieces and node_path.exists() and any("nodeIds" in p for p in pieces):
+        data["cloud"] = fragment_map(data, json.loads(node_path.read_text()), stats["car"]["nodes"], rig)
     movie = trace.parent / ("vehicle-lab-" + name + ".mp4")
     return dict(**data, name=name, label=label, speed=q["kmh"][0],
                 nodes=stats["car"]["nodes"], arrival=stats["arrivalKmh"],
@@ -56,7 +100,7 @@ def group_views(runs):
             raise ValueError(f"Unknown camera {view}")
         key = tuple(sorted((k, v) for k, v in options if k != "view"))
         main = grouped.setdefault(key, dict(run, views={}))
-        if main["frames"] != run["frames"]:
+        if main["frames"] != run["frames"] or main.get("cloud") != run.get("cloud"):
             raise ValueError(f'{run["name"]} disagrees with {main["name"]} on the same timeline')
         if view in main["views"]:
             raise ValueError(f'Duplicate {view} view for {run["name"]}')
@@ -65,8 +109,8 @@ def group_views(runs):
     return list(grouped.values())
 
 
-def build(folder, title, note):
-    runs = sorted((pack(p) for p in folder.glob("*.trace.json")), key=lambda r: float(r["speed"]))
+def build(folder, title, note, rig=None):
+    runs = sorted((pack(p, rig) for p in folder.glob("*.trace.json")), key=lambda r: float(r["speed"]))
     if not runs:
         raise ValueError("No *.trace.json recordings")
     if len({r["rigDigest"] for r in runs}) > 1:
@@ -82,5 +126,6 @@ if __name__ == "__main__":
     ap.add_argument("folder", type=Path)
     ap.add_argument("--title", default="Midsize crash review")
     ap.add_argument("--note", default="")
+    ap.add_argument("--rig", type=Path, help="label detached nodes using the matched midsize export")
     args = ap.parse_args()
-    build(args.folder, args.title, args.note)
+    build(args.folder, args.title, args.note, args.rig)
