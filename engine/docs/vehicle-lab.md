@@ -131,14 +131,29 @@ speed choices change to 50, 90 and 130. **Full wall** offers 40, 56 and 80.
 piece. **Back to car** restores the view. Restart clears the selection.
 
 **Which contact passes ran?** `continuous=1` requests the experimental
-split-group solver. The current GPU planner needs at least two vehicles to
-schedule those passes. A single vehicle still has its usual self-collision,
-wall and ground contacts. Read `window.__stats().continuousSchedule` after
-stepping. The counters compare requested and scheduled physics substeps
+split-group solver. With one vehicle the GPU makes a group of one and
+checks its moving surfaces against one another. The separate ground and
+rigid obstacle paths still apply. Continuous contact requires the edge
+tables, clearance at spawn and the split pipelines. Use a rebuild to enable
+it on the page. Detached components keep simulating because contact groups
+cannot retire individual nodes. Read `window.__stats().continuousSchedule`
+after stepping. The counters compare requested and scheduled physics substeps
 since restart. Zero scheduled steps means the continuous passes were never
 in the plan. Even full coverage cannot prove that a particular pair made
 contact or that a crossing was prevented. The kit review packer rejects
 continuous recordings with absent or incomplete scheduling evidence.
+Pass `KIT_CONTINUOUS=1 KIT_NODE_TRACE=1` to `tools/vehicle-lab/kit-review.sh`
+and [check all recorded surfaces](../tools/vehicle-kit/impact/README.md#check-every-live-collision-face).
+
+**Rigid obstacle overlaps.** The original all-node peak remains visible,
+including nodes authored with collision disabled. In
+`window.__stats().car.penetration`, `nodeDepthWitness` gives the zero-based
+node index, sample time and authored collision flag at the largest overlap.
+It is null if no overlap was seen. `collisionNodeDepthPeak` tracks the
+largest sampled depth for collision-enabled nodes separately. For example,
+a raycast wheel's axle can enter a rigid post even when this second peak
+is zero. That exposes missing side contact on the wheel. Neither reading
+checks the swept volume of the tire or the space between samples.
 
 Starting a midsize crash with `play=1` or a diagnostic review keeps loose
 parts active past the lab's small-debris timeout. Set `debris=1` to restore

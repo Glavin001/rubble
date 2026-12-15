@@ -7535,9 +7535,14 @@ python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
   the original start and revisit moving constraints after a reaction.
   An already inside node gets no guessed side. A budget exhaustion
   counts as unresolved. This change applies to guarded boxes in CPU
-  continuous contact. The single-car browser runs use self-collision and
-  rigid surface contact. The edge option is on but inter-vehicle contact
-  passes need multiple vehicles. See `continuousSchedule` in the stats.
+  continuous contact. The browser command above uses the ordinary
+  self-collision and rigid surface contact paths. For a matched run add
+  `KIT_CONTINUOUS=1`, use another folder and allow enough time for cold
+  shader compilation. This schedules continuous moving-panel contact in
+  a group of one. Check `continuousSchedule` and run the
+  [whole-surface inspection](../../tools/vehicle-kit/impact/README.md#check-every-live-collision-face).
+  The GPU does not yet repeat the CPU's guarded-box check after the moving
+  response. The raycast wheels still need side contact against the post.
 * **Energy.** Wall loss inside CCD is included in CCD loss, which is part
   of the continuous pass. Earlier static forces and position shifts are
   outside these readings. The edge path has no equivalent energy counter.
