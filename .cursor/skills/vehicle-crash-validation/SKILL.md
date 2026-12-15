@@ -110,6 +110,23 @@ KIT_CORNER_RIG="$PWD/out/front/rig" RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=
 
 For a layered hood, add `FE_HOOD_TRIBUTARY=layers` to include both hood sheets in that matrix. With the same environment and `KIT_CORNER_RIG`, replace the test selection with `--test kit_bumper midsize_visual -- --nocapture` for the whole drawing on S11 run 0. This measures raw vertices before visual tear cuts. A clean node-depth readout can coexist with a lamp projecting past the inboard end of its housing. Check the nearest support's distance to the lens and whether that support owns a face. For suspected wheel penetration use `--test kit_wheel_contact -- --ignored --nocapture`. It compares the cylindrical tyre envelope around the live axle midpoint and the mass-weighted hub used for the suspension ray. An upright wall can miss the downward ray. The cylinder approximates tread shape and samples one support point per frame, so a passing result cannot rule out other contact at a wall edge.
 
+For the layered hood's centre lip, test `FE_HOOD_LIP_FIT=1` with
+`FE_HOOD_FIT=1`, `FE_HOOD_FRACTURE=1` and `FE_HOOD_TRIBUTARY=layers`.
+To try the wider position field without another generation, start from
+a baseline layered export with local fit enabled and lip fit off.
+
+```bash
+KIT_CORNER_RIG="$PWD/out/front/rig" KIT_HOOD_OUTPUT="$PWD/out/front/lip" \
+  cargo test --profile fast -p engine-softbody-authoring --lib rebind_layered_hood -- --ignored
+```
+
+The output folder must be new. The replay verifies the original position
+weights and offsets and keeps the original normals on the same gradient
+basis. It only replaces the two hood fields and copies the remaining
+manifest files. Recheck the stretch matrix and full half-wall with
+`KIT_CORNER_RIG` pointing to the result. Reduced stretch can coincide
+with a larger transient wall excursion. Keep both measurements.
+
 To compare two bindings on the same poses, use the original recording and original export as the first inputs. The comparison rejects any change in the manifest, geometry or simulation files. Use the same nine frames for both 15° runs at 50 and 115 km/h if both recordings reach frame 330.
 
 ```bash
