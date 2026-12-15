@@ -623,3 +623,23 @@ lamp-to-cover transfer with `python3 -I tools/vehicle-kit/lamp_seats.py
 one-radius screen. Fitted corner samples are estimates. A site that
 projects near the correct sheet can still move onto a remote spring end.
 Always follow with the paired one- and two-point pulls.
+
+For the S11 half-wall painted cover, repeat the exported raw and
+post-release V9 checks using this command from engine/. Keep the full
+16-case `cover_stretch_matrix` with FE_HOOD_TRIBUTARY=layers as well.
+The targeted run covers one jitter and CPU carry only. The three
+observation cadences all use the same 2 kHz solver. Edge contact
+work can be unavailable. Never read None as zero.
+
+```bash
+for hz in 60 250 2000; do
+  KIT_CORNER_RIG="$rig" KIT_PAINT_HZ=$hz KIT_REQUIRE_CARRY_V9=1 \
+    RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1 \
+    cargo test --profile fast -p engine-softbody-authoring --test kit_bumper cover_carry_trace -- --ignored --nocapture || break
+done
+```
+
+For a binding-only change compare all exported files except .rskin,
+then compare query and data inside offset.nodes.json plus both cars'
+budget series. The rig digest changes with the skin and is embedded in
+the node recording. Retain both original files for provenance checks.

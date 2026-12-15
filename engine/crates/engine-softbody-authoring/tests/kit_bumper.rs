@@ -540,6 +540,21 @@ impl PaintPeak {
     }
 }
 
+fn require_cover_limits() -> bool {
+    let require_v9 = std::env::var("KIT_REQUIRE_CARRY_V9").as_deref() == Ok("1");
+    if require_v9 {
+        assert_ne!(std::env::var("KIT_REPLAY_MICRO_FIT").as_deref(), Ok("1"));
+        for key in [
+            "RUBBLE_STATIC_GUARD",
+            "RUBBLE_WEIGHTED_SPLIT",
+            "RUBBLE_BUDGETED_SHIFT",
+        ] {
+            assert_eq!(std::env::var(key).as_deref(), Ok("1"), "{key}");
+        }
+    }
+    require_v9
+}
+
 /// Reproduce the guarded wall fixture from engine/ with
 /// RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 \
 /// KIT_CORNER_RIG=$PWD/out/rig KIT_PAINT_HZ=250 cargo test --profile fast \
@@ -548,11 +563,14 @@ impl PaintPeak {
 /// without optional local rim cuts, presentation interpolation or GPU shading.
 /// KIT_REPLAY_MICRO_FIT=1 applies the opt-in cover refit in memory to an
 /// existing FE_FRONT_FACE_FIT export, without re-exporting any physics.
-/// Passing verifies split continuity and trace integrity only. Read the
+/// By default, passing verifies split continuity and trace integrity only. Read the
 /// four reported peaks independently of the raw cover_stretch_matrix gate.
+/// Set KIT_REQUIRE_CARRY_V9=1 to require the finished export to meet
+/// V9 on the entire cover before and after release.
 #[test]
 #[ignore = "requires a midsize export with a front cover"]
 fn cover_carry_trace() {
+    let require_v9 = require_cover_limits();
     use engine_softbody_authoring::fragment_skin::{FragmentSkin, SurfacePatches};
     let hz = std::env::var("KIT_PAINT_HZ").map_or(250, |s| s.parse::<u32>().unwrap());
     assert!(matches!(hz, 60 | 250 | 2000));
@@ -740,5 +758,13 @@ fn cover_carry_trace() {
             .zip(["witness raw", "witness carry", "cover raw", "cover carry"])
     {
         peak.report(name);
+    }
+    if require_v9 {
+        for (kind, peak) in ["raw", "carried"].iter().zip(&peaks[2..]) {
+            assert!(
+                peak.ratio <= 1.6,
+                "{kind} cover exceeds V9 at {hz} Hz: {peak:?}"
+            );
+        }
     }
 }

@@ -324,3 +324,17 @@ pixels (−10 to 14 across probes), with all seven restraints intact.
 Chrome 115 launch, both midsize cars with self-contact through +300 ms,
 signed work −45.00 kJ ordinary and −27.72 kJ continuous. This experiment
 does not justify adding angular constraints to the production assembly.
+
+### Check release on the finished cover
+
+`FRONT_TRIAL=micro` adds a shared packed support for sub-resolution
+front cover edges to the Lip trial. In S11 run 3 at 250 Hz, the maximum
+stretch of the released surface fell from 1.607 to 1.558. The new export
+also passed at 60 and 2000 Hz (1.559 and 1.574). These are observations
+of one CPU physics cadence. The Edge runner has no contact work reading.
+Only the .rskin file changed. The two 115 km/h Chrome captures have
+identical recorded node data and work series through +300 ms (ordinary
+−44.56 kJ and continuous including self −23.29 kJ). Their file hashes
+differ because the recording includes the asset digest. The adjustment
+cannot resolve the struck hood. S01 run 5 still failed on the outer hood
+with 1.606 at 192 ms and 1.498 kJ removed by continuous contact.

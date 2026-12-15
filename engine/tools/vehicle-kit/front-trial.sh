@@ -8,8 +8,8 @@ rig=${2:-$root/rig}
 # Use the same FRONT_TRIAL on generation and replay of an export.
 case ${FRONT_TRIAL:-base} in
   base) ;;
-  fender|brace|rim|both-covers|full-cut|lip|seals|seam|receiver)
-    export FE_LAMP_SEATS=box
+  fender|brace|rim|both-covers|full-cut|lip|micro|seals|seam|receiver)
+    export FE_LAMP_SEATS=box FE_COVER_MICRO_FIT=0
     export FE_HOOD_CORNER=0 FE_COVER_RELEASE=1 FE_COVER_TEAR=1 FE_COVER_SITE=front
     export FE_HOOD_LOCAL_FOLD=1 FE_HOOD_LATCH_TRAVEL=1 FE_HOOD_TRIBUTARY=layers
     export FE_COVER_TAB=patch FE_GRILLE_CONTACT=1 FE_COVER_SEAMS=1
@@ -23,12 +23,13 @@ case ${FRONT_TRIAL:-base} in
       if [[ $FRONT_TRIAL == full-cut ]]; then export FE_COVER_FULL_CUT=1; fi
       if [[ $FRONT_TRIAL == seam ]]; then export FE_LAMP_SEATS=seam; fi
       if [[ $FRONT_TRIAL == seals ]]; then export FE_SEAL_INWARD=hood; fi
-      if [[ $FRONT_TRIAL == lip || $FRONT_TRIAL == seam || $FRONT_TRIAL == seals ]]; then export FE_COVER_FULL_CUT=1 FE_HOOD_CORNER=1; fi
+      if [[ $FRONT_TRIAL == micro ]]; then export FE_COVER_MICRO_FIT=1; fi
+      if [[ $FRONT_TRIAL == lip || $FRONT_TRIAL == micro || $FRONT_TRIAL == seam || $FRONT_TRIAL == seals ]]; then export FE_COVER_FULL_CUT=1 FE_HOOD_CORNER=1; fi
       if [[ $FRONT_TRIAL == receiver ]]; then export FE_HOOD_RECEIVER=1; fi
       if [[ $FRONT_TRIAL == both-covers ]]; then export FE_COVER_SITE=1; fi
     fi
     ;;
-  *) echo "FRONT_TRIAL must be base, fender, brace, rim, both-covers, full-cut, lip, seals, seam or receiver" >&2; exit 2 ;;
+  *) echo "FRONT_TRIAL must be base, fender, brace, rim, both-covers, full-cut, lip, micro, seals, seam or receiver" >&2; exit 2 ;;
 esac
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 # The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.
@@ -89,6 +90,13 @@ if [[ -f "$rig/kit_midsize/kit_midsize_wheel_liner_FL.jbeam" || -f "$rig/kit_mid
 fi
 export KIT_CORNER_LOG="$root/corner.json"
 export RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1
+if [[ ${FRONT_TRIAL:-base} == micro ]]; then
+  export KIT_REQUIRE_CARRY_V9=1 KIT_PAINT_HZ=250
+  for hz in 60 2000; do
+    KIT_PAINT_HZ=$hz cargo test --profile fast -p engine-softbody-authoring --test kit_bumper cover_carry_trace \
+      -- --ignored --nocapture 2>&1 | tee "$root/carry-$hz.log"
+  done
+fi
 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_corner_contact \
   -- --ignored --nocapture 2>&1 | tee "$root/corner.log"
 python3 -I tools/vehicle-kit/front_check.py "$rig" --out "$root/guarded" --wall-contact \
