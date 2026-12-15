@@ -47,6 +47,9 @@ def summary(reports):
                 allDepthMmMax=value("all.box_depth_m", 1000, max),
                 contactDepthMmMax=value("all.box_collidable_depth_m", 1000, max),
                 ccdRemovedJMax=value("all.contact_removed_j", stat=max),
+                datKineticRemovedJMax=value("all.dat_kinetic_removed_j", stat=max),
+                datMechanicalChangeJMax=value("all.dat_mechanical_change_j", stat=max),
+                unresolvedMax=value("all.ccd_unresolved", stat=max),
                 energyGainJMax=value("all.energy_gain_j", stat=max))
 
 
@@ -57,7 +60,7 @@ def run_case(args, scenario, mode):
                "--contact", mode, "--json"]
     with path.open("w") as out, path.with_suffix(".log").open("w") as log:
         job = subprocess.run(command, stdout=out, stderr=log, timeout=300,
-                             env={**os.environ, "RUBBLE_LOCAL_MODS": str(args.rig.parent), "RUBBLE_SERIES_BAR": "1"})
+                             env={**os.environ, "RUBBLE_LOCAL_MODS": str(args.rig.parent), "RUBBLE_SERIES_BAR": "1", "DAT_ENERGY": "1"})
     reports = [json.loads(line) for line in path.read_text().splitlines()]
     keys = [(r["id"], r["contact"], r["run"]) for r in reports]
     if keys != [(scenario, mode, i) for i in range(args.runs)]:
@@ -93,7 +96,8 @@ def write_page(out, data, comparisons):
         status = "warn" if s["failedRuns"] else "ok"
         values = "".join(f"<td>{fmt(s[k])}</td>" for k in
                          ("frontKJ", "cabinKJ", "widthMm", "detachedMax", "allDepthMmMax",
-                          "contactDepthMmMax", "ccdRemovedJMax", "energyGainJMax"))
+                          "contactDepthMmMax", "ccdRemovedJMax", "datKineticRemovedJMax",
+                          "datMechanicalChangeJMax", "unresolvedMax", "energyGainJMax"))
         rows.append(f'<tr><td>{TITLES[sid]}</td><td>{mode}</td>'
                     f'<td class="{status}">{passed}/{s["count"]}</td>{values}</tr>')
         for f in s["failures"]:

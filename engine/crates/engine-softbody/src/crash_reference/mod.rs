@@ -451,6 +451,8 @@ pub trait Runner {
     fn contact_removed(&mut self) -> Option<f64> {
         None
     }
+    /// Optional breakdown beyond the historical CCD-only kinetic counter.
+    fn contact_diagnostics(&self, _metrics: &mut BTreeMap<String, f64>) {}
     /// Start a per-step trace (the 2 kHz time history, [`metrics::series::Fine`]): after every
     /// step, the mean velocity of each location in `sets`, a body and its nodes (unweighted; no
     /// nodes: the body's centre of mass, mass-weighted). False when the executor cannot trace;
@@ -546,6 +548,18 @@ impl Runner for CpuRunner {
     }
     fn contact_removed(&mut self) -> Option<f64> {
         self.0.continuous.as_ref().map(|d| -d.total.ccd.ke)
+    }
+    fn contact_diagnostics(&self, metrics: &mut BTreeMap<String, f64>) {
+        let Some(d) = self.0.continuous.as_ref() else { return };
+        let stats = &d.total;
+        // spec_ke compares the final applied velocities to the pre-pass ones.
+        // It includes CCD and restitution. Enforced truncation comes afterwards.
+        let cut = if d.enforce { stats.ke_removed } else { 0.0 };
+        metrics.insert("all.dat_kinetic_removed_j".into(), -stats.spec_ke + cut);
+        metrics.insert("all.ccd_unresolved".into(), stats.ccd.unresolved as f64);
+        if std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1") {
+            metrics.insert("all.dat_mechanical_change_j".into(), stats.contact_de);
+        }
     }
     fn continuous_engaged(&mut self) -> Option<bool> {
         Some(self.0.continuous.is_some())
@@ -690,6 +704,7 @@ pub fn run(
         }
     }
     let (mut metrics, series) = rec.finish_with_series();
+    runner.contact_diagnostics(&mut metrics);
     if let Some(j) = runner.contact_removed() {
         metrics.insert("all.contact_removed_j".into(), j);
     }
