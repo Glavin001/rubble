@@ -1,5 +1,5 @@
-// Film evidence only. Project the target car's actual GPU skin, including
-// hidden geometry, and the independent surface used for contact.
+// Film evidence only. Project both cars' actual GPU skins, including
+// hidden geometry, and their independent surfaces used for contact.
 import { locateSheet } from './panel-detail.mjs';
 import { sheetGraph } from './fragment-skin.mjs';
 
@@ -7,7 +7,7 @@ function selectHood(v) {
   const { part, meshes } = v.sheetFracture;
   const outer = meshes[part.flexbodies.slice(1).findIndex(row => row[0] === 'hood_outer_c')];
   // The measurement row uses projected node 0 as the struck cowl corner.
-  if (!outer || part.nodes[1]?.[0] !== 'hd0l') throw Error('Check target hood and cowl landmark');
+  if (!outer || part.nodes[1]?.[0] !== 'hd0l') throw Error('Check hood and cowl landmark');
   const base = locateSheet(v.positions, outer);
   const ids = sheetGraph(v, part).ids;
   const count = outer.length / 3;
@@ -53,31 +53,33 @@ export async function captureHood(w, matrices, step) {
   const v = w.car.visuals[0].visual;
   const { base, count, ids, centre } = w.hoodSurvey ??= selectHood(v);
   const { device, cars } = w;
-  const skin = cars.outRange(w.carIds[1]);
+  const skins = [0, 1].map(i => cars.outRange(w.carIds[i]));
   const bytes = count * 32;
-  if ((base + count)*32 > skin.size) throw Error('Wrong skin for target');
-  const rb = device.createBuffer({size:bytes, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  if (skins.some(s => (base + count)*32 > s.size)) throw Error('Wrong paired hood skin');
+  const rb = device.createBuffer({size:2*bytes, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
   try {
     const enc = device.createCommandEncoder();
-    enc.copyBufferToBuffer(skin.buffer, skin.offset + base*32, rb, 0, bytes);
+    skins.forEach((s,i) => enc.copyBufferToBuffer(s.buffer, s.offset + base*32, rb, i*bytes, bytes));
     device.queue.submit([enc.finish()]);
     await rb.mapAsync(GPUMapMode.READ);
-    const data = new Float32Array(rb.getMappedRange());
-    const { after, faces } = step.cars[1];
-    const triangles = [];
-    for (let i=0;i<faces.length;i+=3) {
-      const t = faces.slice(i,i+3).map(id=>ids.indexOf(id));
-      if (t.every(j=>j>=0)) triangles.push(t);
-    }
-    const views = {};
-    for (const [id, matrix] of Object.entries(matrices)) {
-      const project = projection(matrix, id === '010');
-      const points = Array.from({length: count}, (_,i)=>project(data[8*i],data[8*i+1],data[8*i+2]));
-      const [front, back] = envelope(points, id !== '004');
-      const nodes = ids.map(j=>project(...after.slice(3*j,3*j+3)));
-      views[id] = { outline: [...front, ...back], nodes, tape: [points[centre[0]],points[centre.at(-1)]] };
-    }
-    return { step: step.step, triangles, views };
+    const buffer = rb.getMappedRange();
+    return step.cars.map(({after, faces}, i) => {
+      const data = new Float32Array(buffer, i*bytes, count*8);
+      const triangles = [];
+      for (let i=0;i<faces.length;i+=3) {
+        const t = faces.slice(i,i+3).map(id=>ids.indexOf(id));
+        if (t.every(j=>j>=0)) triangles.push(t);
+      }
+      const views = {};
+      for (const [id, matrix] of Object.entries(matrices)) {
+        const project = projection(matrix, id === '010');
+        const points = Array.from({length: count}, (_,i)=>project(data[8*i],data[8*i+1],data[8*i+2]));
+        const [front, back] = envelope(points, id !== '004');
+        const nodes = ids.map(j=>project(...after.slice(3*j,3*j+3)));
+        views[id] = { outline: [...front, ...back], nodes, tape: [points[centre[0]],points[centre.at(-1)]] };
+      }
+      return { step: step.step, triangles, views };
+    });
   } finally {
     rb.destroy();
   }

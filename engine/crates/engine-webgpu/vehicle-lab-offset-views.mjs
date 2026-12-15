@@ -79,7 +79,7 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
   if (film && (film.nodesHash !== sha(bytes) || film.zero !== zero || film.query !== query ||
       JSON.stringify(film.cameras) !== JSON.stringify(filmCameras))) throw Error('Mismatched film');
   for (const id of Object.keys(filmCameras)) mkdirSync(join(out, id), { recursive: true });
-  const frames = [], poses = [];
+  const frames = [], poses = [], striker = [];
   let first, prev = 0;
   for (let i = 1; prev < zero + 2 * last; i++) {
     const st = await evaluate('window.__rec.frame(window.__rec.rate)');
@@ -100,9 +100,10 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
         if (film.poses[i-1] !== pose || frame?.step !== step || frame.sample !== i)
           throw Error('Stale film frame at ' + ms);
         await evaluate('window.__rec.redraw(' + JSON.stringify({ ...filmCameras['009'], filmStep: step }) + ')');
-        const track = await evaluate('window.__rec.hood(' + JSON.stringify(filmCameras) + ',' + step + ')');
-        if (track.step !== step) throw Error('Stale hood');
+        const [moving, track] = await evaluate('window.__rec.hood(' + JSON.stringify(filmCameras) + ',' + step + ')');
+        if (track.step !== step || moving.step !== step) throw Error('Stale hood');
         frames.push({ ms, ...track });
+        striker.push({ ms, ...moving });
         continue;
       }
       for (const [id, view] of Object.entries(filmCameras)) {
@@ -120,9 +121,10 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
   if (first !== zero) throw Error('Expected first impulse over 1 N s at ' + first + ', got ' + zero);
   if (film) {
     if (film.frames.length !== frames.length) throw Error('Incomplete hood recording');
-    return writeFileSync(join(out, 'hood.json'), JSON.stringify({
-      nodesHash: film.nodesHash, rigDigest: film.rigDigest, zero, cameras: filmCameras, frames,
-    }));
+    const common = { nodesHash: film.nodesHash, rigDigest: film.rigDigest, zero, cameras: filmCameras };
+    writeFileSync(join(out, 'striker.json'), JSON.stringify({ ...common, car: 0, frames: striker }));
+    writeFileSync(join(out, 'hood.json'), JSON.stringify({ ...common, car: 1, frames }));
+    return;
   }
   writeFileSync(join(out, 'film.json'), JSON.stringify({
     rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero,
