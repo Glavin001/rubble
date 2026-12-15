@@ -7384,3 +7384,13 @@ what is drawn. The lamp housing stays on its own nodes when its lens is gone.
   edge against V9 at 4 ms intervals as well as checking node ownership,
   amplification and depth. Recheck the physical files byte for byte after
   a binding edit. Only the `.rskin` should change.
+
+### Hood rupture sensitivity
+
+[Hood calibration](../hood-calibration.md) compares the experimental
+export, thickness-specific elongation minima and a gauge-length sensitivity
+on the same isolated tensile pull. It can fit two measured series and
+produce separate CPU-control rigs. The first study found substantial changes
+in separation time without improving collision coverage on the smaller
+piece. No generator default changed. Next measure the two physical sheets
+at more than one gauge length, then check the result on independent layouts.
