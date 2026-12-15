@@ -1,4 +1,4 @@
-"""Compare the generated midsize's headlamp supports, lens skin and optical failure.
+"""Compare the generated midsize's lamp mounts, trigger beams, drawn layers and optical failure.
 
 python3 -I tools/vehicle-kit/lamp_strain.py out/rig out/review/frontal56.nodes.json --json
 
@@ -7,7 +7,7 @@ beside the .nodes.json for mount failures. Without it, standalone node traces
 may still supply row.lamps = (await __damageSnapshot()).units and row.s.
 Absent snapshots mean unknown optical state. The renderer tests permanent
 beam rest-length changes and failures. Neither instantaneous beam length nor
-packed lens stretch measures that state. Lens edges are evaluated before
+packed surface stretch measures that state. Drawn edges are evaluated before
 fragment discard and may include geometry no longer visible.
 """
 import argparse
@@ -45,15 +45,17 @@ def recording(path):
     return trace
 
 
-def peaks(edges, rest, frames, threshold):
+def peaks(edges, rest, frames, threshold=None):
     """Engineering strain relative to rest. Each edge votes once across all samples."""
     lengths = [math.dist(rest[i], rest[j]) for i, j in edges]
     if not lengths or not all(math.isfinite(r) and r > 0 for r in lengths):
         raise ValueError("Empty or degenerate support")
     tensile = [0.] * len(edges)
     peak = (0., None, None)
-    compression = 0.
+    compressed = [0.] * len(edges)
+    final = None
     for step, points in enumerate(frames):
+        final = []
         for k, (a, b) in enumerate(edges):
             strain = math.dist(points[a], points[b]) / lengths[k] - 1
             if not math.isfinite(strain):
@@ -62,11 +64,45 @@ def peaks(edges, rest, frames, threshold):
                 tensile[k] = strain
                 if strain > peak[0]:
                     peak = strain, step, [a, b]
-            compression = max(compression, -strain)
-    return dict(edges=len(edges), peak_tension=peak[0], peak_sample=peak[1],
-                peak_edge=peak[2], peak_compression=compression,
-                p95_tension=sorted(tensile)[math.ceil(.95 * len(edges)) - 1],
-                above_threshold=sum(v > threshold for v in tensile))
+            compressed[k] = max(compressed[k], -strain)
+            final.append(abs(strain))
+    if not final:
+        raise ValueError("Expected at least one pose")
+    rank = math.ceil(.95 * len(edges)) - 1
+    result = dict(edges=len(edges), peak_tension=peak[0], peak_sample=peak[1],
+                  peak_edge=peak[2], peak_compression=max(compressed),
+                  p95_tension=sorted(tensile)[rank], p95_compression=sorted(compressed)[rank],
+                  final_p95_abs=sorted(final)[rank])
+    if threshold is not None:
+        result["above_threshold"] = sum(v > threshold for v in tensile)
+    return result
+
+
+def surfaces(mesh, index, local, rest, frames, drawing, binding, min_mm, threshold):
+    """Evaluate each material separately. The bezel includes both chrome and black trim."""
+    packed = skin["hood_skin"](binding, index, mesh)
+    if any(i not in local for weights, _ in packed for i, *_ in weights):
+        raise ValueError(f"{mesh} follows nodes outside its housing")
+    offset = 0
+    result = []
+    for material, pos, tris in view["primitives"](drawing, mesh):
+        section = packed[offset:offset + len(pos)]
+
+        def vertices(nodes):
+            return [skin["vertex"](nodes, *v) for v in section]
+
+        base = vertices(rest)
+        if len(pos) != len(base) or not all(math.dist(p, q) < 1e-4 for p, q in zip(pos, base)):
+            raise ValueError(f"{mesh} GLB and skin disagree at rest")
+        edges = {tuple(sorted((a, b))) for t in tris for a, b in zip(t, (*t[1:], t[0]))}
+        kept = sorted((a, b) for a, b in edges if math.dist(base[a], base[b]) > min_mm / 1000)
+        # A narrow trim piece may have no edges above the selected gauge length.
+        values = peaks(kept, base, map(vertices, frames), threshold) if kept else dict(edges=0)
+        result.append(dict(material=material, vertices=len(pos), excluded_edges=len(edges)-len(kept), **values))
+        offset += len(pos)
+    if offset != len(packed):
+        raise ValueError(f"{mesh} GLB and skin vertex counts disagree")
+    return result
 
 
 def observations(rows, name, threshold, count):
@@ -95,25 +131,22 @@ def lamp(name, part, index, rest, frames, rows, drawing, binding, min_mm):
         names = {i: n for n, i in index.items()}
         support["peak_edge"] = [names[i] for i in support["peak_edge"]]
 
-    mesh = name + "_lens"
-    pos, tris = view["geometry"](drawing, mesh)
-    packed = skin["hood_skin"](binding, index, mesh)
-
-    def vertices(nodes):
-        return [skin["vertex"](nodes, *v) for v in packed]
-
-    base = vertices(rest)
-    if len(pos) != len(base) or not all(math.dist(p, q) < 1e-4 for p, q in zip(pos, base)):
-        raise ValueError(f"{mesh} GLB and skin disagree at rest")
-    all_edges = {tuple(sorted((a, b))) for t in tris for a, b in zip(t, (*t[1:], t[0]))}
-    # Exclude very short edges across the lens wall from the surface comparison.
-    kept = sorted((a, b) for a, b in all_edges if math.dist(base[a], base[b]) > min_mm / 1000)
-    lens = peaks(kept, base, map(vertices, frames), threshold)
-    lens["excluded_edges"] = len(all_edges) - len(kept)
+    nodes = {index[n] for n in local}
+    layers = {}
+    for mesh, _, _, props in part["flexbodies"][1:]:
+        group = props.get("deformGroup")
+        if group not in (None, name):
+            raise ValueError(f"{mesh} assigned to unrelated damage group {group}")
+        sections = surfaces(mesh, index, nodes, rest, frames, drawing, binding, min_mm,
+                            threshold if mesh == name + "_lens" else None)
+        layers[mesh] = dict(group=group, sections=sections)
+    lens, = layers[name + "_lens"]["sections"]
+    if not lens["edges"]:
+        raise ValueError(f"No {name} lens edges above {min_mm} mm")
     final = rows[-1].get("s", {})
     car = final.get("car", final)
     mounts = car.get("retention", {}).get("damaged")
-    return dict(name=name, threshold=threshold, housing=support, lens=lens,
+    return dict(name=name, threshold=threshold, housing=support, lens=lens, layers=layers,
                 internal_beams=len(beams),
                 breakable_internal=sum(p.get("beamStrength", "FLT_MAX") != "FLT_MAX" for _, _, p in beams),
                 final_unit=next((p for p in car.get("parts", []) if p["name"] == name), None),
@@ -146,12 +179,12 @@ def report(root, trace, min_mm=2.):
 
 
 def summary(result):
-    print(f"{result['samples']} pose samples. Lens edges longer than {result['min_lens_edge_mm']:g} mm.")
-    print("Lens stretch is a drawing diagnostic. Only observed damage snapshots report optical failure.")
+    print(f"{result['samples']} pose samples. Drawn edges longer than {result['min_lens_edge_mm']:g} mm.")
+    print("Surface stretch is a drawing diagnostic. Only observed damage snapshots report optical failure.")
     for lamp in result["lamps"]:
         h, l, s = lamp["housing"], lamp["lens"], lamp["snapshots"]
         peak = f" on {h['peak_edge']} at sample {h['peak_sample']}" if h["peak_edge"] else ""
-        print(lamp["name"], f"peak live housing extension {h['peak_tension']:.2%}{peak}")
+        print(lamp["name"], f"peak live trigger beam extension {h['peak_tension']:.2%}{peak}")
         mounts = lamp["failed_mount_links"]
         if mounts is None:
             print("  Mount state unknown. No matched retention data.")
@@ -160,6 +193,16 @@ def summary(result):
             print("  Failed mount links", ", ".join(failed) or "none")
         print(f"  Peak lens extension p95 {l['p95_tension']:.2%}, "
               f"{l['above_threshold']}/{l['edges']} edges exceeded {lamp['threshold']:.2%}")
+        for mesh, layer in lamp["layers"].items():
+            for section in layer["sections"]:
+                label = f"{mesh} {section['material']} ({section['vertices']} vertices)"
+                if section["edges"]:
+                    print(f"  {label} p95 peak stretch {section['p95_tension']:.2%}, "
+                          f"maximum {section['peak_tension']:.2%} at sample {section['peak_sample']}, "
+                          f"p95 peak compression {section['p95_compression']:.2%}, "
+                          f"final absolute strain {section['final_p95_abs']:.2%}")
+                else:
+                    print(f"  {label} too short to measure")
         if s:
             print(f"  {len(s)} snapshots, peak rest change {max(x['rest_change'] for x in s):.2%}, "
                   f"sample {s[-1]['sample']} broken={s[-1]['broken']} "

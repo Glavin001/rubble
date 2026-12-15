@@ -44,6 +44,8 @@ class LampStrain(unittest.TestCase):
         self.assertAlmostEqual(r["peak_tension"], .1)
         self.assertAlmostEqual(r["peak_compression"], .2)
         self.assertEqual(r["above_threshold"], 1)
+        self.assertAlmostEqual(r["p95_compression"], .2)
+        self.assertEqual(r["final_p95_abs"], 0)
         with self.assertRaisesRegex(ValueError, "degenerate"):
             probe["peaks"]([(0, 0)], rest, [rest], .03)
         with self.assertRaisesRegex(ValueError, "Invalid length"):
@@ -71,20 +73,33 @@ class LampStrain(unittest.TestCase):
             [], ["a", "b", dict(deformGroup=name, deformationTriggerRatio=.03)],
             ["a", "c", {}], ["b", "frame", dict(beamStrength=1500)]])
 
+        part["flexbodies"] = [[], [name + "_lens", [], [], dict(deformGroup=name)],
+                              [name + "_bezel", [], [], {}]]
+
         def string(s):
             return pack("<H", len(s)) + s.encode()
 
         data = pack("<4sII", b"RSKN", 2, 3) + b"".join(map(string, reversed(index)))
-        data += pack("<I", 1) + string(name + "_lens") + pack("<II", 3, 3)
+        data += pack("<I", 2) + string(name + "_lens") + pack("<II", 3, 3)
         data += pack("<B24x", 1) * 3 + b"".join(pack("<Hhhh", i, 8192, 0, 0) for i in [2, 1, 0])
-        mesh = dict(name=name + "_lens", primitives=[dict(attributes=dict(POSITION=0), indices=1)])
-        doc = json.dumps(dict(meshes=[mesh], accessors=[
+        # The bezel's two material sections use separate sets of packed offsets.
+        # A second section with reversed positions catches stale global indices.
+        data += string(name + "_bezel") + pack("<II", 6, 6) + pack("<B24x", 1) * 6
+        data += b"".join(pack("<Hhhh", i, 8192, 0, 0) for i in [2, 1, 0, 0, 1, 2])
+        primitive = dict(attributes=dict(POSITION=0), indices=1)
+        mesh = dict(name=name + "_lens", primitives=[primitive])
+        bezel = dict(name=name + "_bezel", primitives=[dict(primitive, material=0),
+                     dict(primitive, material=1, attributes=dict(POSITION=2))])
+        doc = json.dumps(dict(meshes=[mesh, bezel],
+            materials=[dict(name="chrome"), dict(name="black")], accessors=[
             dict(bufferView=0, componentType=5126, type="VEC3", count=3),
-            dict(bufferView=1, componentType=5125, type="SCALAR", count=3)],
-            bufferViews=[dict(buffer=0), dict(buffer=0, byteOffset=36)])).encode()
+            dict(bufferView=1, componentType=5125, type="SCALAR", count=3),
+            dict(bufferView=2, componentType=5126, type="VEC3", count=3)],
+            bufferViews=[dict(buffer=0), dict(buffer=0, byteOffset=36), dict(buffer=0, byteOffset=48)])).encode()
         doc += b" " * (-len(doc) % 4)
-        glb = pack("<4sIII4s", b"glTF", 2, len(doc) + 76, len(doc), b"JSON") + doc
-        glb += pack("<I4s", 48, b"BIN\0") + b"".join(pack("<fff", *p) for p in rest) + pack("<III", 0, 1, 2)
+        glb = pack("<4sIII4s", b"glTF", 2, len(doc) + 112, len(doc), b"JSON") + doc
+        glb += pack("<I4s", 84, b"BIN\0") + b"".join(pack("<fff", *p) for p in rest) + pack("<III", 0, 1, 2)
+        glb += b"".join(pack("<fff", *p) for p in reversed(rest))
         with tempfile.TemporaryDirectory() as tmp:
             binding, drawing = Path(tmp) / "test.rskin", Path(tmp) / "test.glb"
             binding.write_bytes(data)
@@ -99,3 +114,10 @@ class LampStrain(unittest.TestCase):
         self.assertAlmostEqual(r["housing"]["peak_tension"], .1)
         self.assertAlmostEqual(r["lens"]["peak_tension"], .4)
         self.assertEqual(r["snapshots"], [])
+        bezel = r["layers"][name + "_bezel"]
+        self.assertIsNone(bezel["group"])
+        self.assertEqual([s["material"] for s in bezel["sections"]], ["chrome", "black"])
+        for section in bezel["sections"]:
+            self.assertEqual(section["edges"], 3)
+            self.assertAlmostEqual(section["peak_tension"], .4)
+            self.assertNotIn("above_threshold", section)

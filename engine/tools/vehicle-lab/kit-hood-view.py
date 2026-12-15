@@ -62,8 +62,8 @@ def cabin_transform(rest, live):
     return project, rms
 
 
-def geometry(path, name="hood_outer_c"):
-    """Only the tightly packed format written by the kit exporter."""
+def primitives(path, name):
+    """Read tightly packed kit primitives in skin order, with local indices."""
     with path.open("rb") as f:
         magic, version, _, size, kind = struct.unpack("<4sIII4s", f.read(20))
         if (magic, version, kind) != (b"glTF", 2, b"JSON"):
@@ -83,12 +83,20 @@ def geometry(path, name="hood_outer_c"):
             return f.read(a["count"] * struct.calcsize(fmt))
 
         mesh, = (m for m in doc["meshes"] if m["name"] == name)
-        part, = mesh["primitives"]
-        pos = list(struct.iter_unpack("<fff", read(part["attributes"]["POSITION"], "<fff", 5126, "VEC3")))
-        tris = list(struct.iter_unpack("<III", read(part["indices"], "<I", 5125, "SCALAR")))
-        if not tris or max(map(max, tris)) >= len(pos) or len(pos) > 65535:
-            raise ValueError(f"Unexpected {name} topology")
-        return pos, tris
+        result = []
+        for part in mesh["primitives"]:
+            pos = list(struct.iter_unpack("<fff", read(part["attributes"]["POSITION"], "<fff", 5126, "VEC3")))
+            tris = list(struct.iter_unpack("<III", read(part["indices"], "<I", 5125, "SCALAR")))
+            if not tris or max(map(max, tris)) >= len(pos) or len(pos) > 65535:
+                raise ValueError(f"Unexpected {name} topology")
+            material = doc["materials"][part["material"]]["name"] if "material" in part else None
+            result.append((material, pos, tris))
+        return result
+
+
+def geometry(path, name="hood_outer_c"):
+    (_, pos, tris), = primitives(path, name)
+    return pos, tris
 
 
 def centre_strip(pos, tris):
