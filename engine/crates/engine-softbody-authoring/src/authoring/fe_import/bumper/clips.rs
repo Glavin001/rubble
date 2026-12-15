@@ -13,6 +13,12 @@ use super::super::{
 use glam::DVec3;
 use std::collections::BTreeMap;
 
+/// Material::steel stores the grade's nominal strain in its strength.
+pub(in super::super) fn plastic_strain() -> f64 {
+    let plastic = crate::authoring::material::Grades::default().plastic;
+    f64::from((plastic.strength - plastic.deform) / plastic.kl())
+}
+
 /// For unit link directions u, the largest eigenvalue of Σ uuᵀ is the
 /// greatest sum of squared projections on any axis. This is also the
 /// stiffness multiplier when identical springs act together. By Cauchy–

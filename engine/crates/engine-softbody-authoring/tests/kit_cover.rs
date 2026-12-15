@@ -1,0 +1,52 @@
+//! Import checks on the actual stock trial export. See kit_bumper_sites.rs
+//! for the independent resultant checks on the same clip groups.
+mod kit_corner_fixture;
+use engine_softbody_authoring::crash_templates;
+use std::collections::BTreeSet;
+
+#[test]
+#[ignore = "requires FE_COVER_TEAR=1 export in KIT_CORNER_RIG"]
+fn cover_tear_paths_survive_roundtrip() {
+    let t =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let d = &t.desc;
+    let cover = d.part("kit_midsize_bumper_F").unwrap();
+    let edge = |i: u32, j: u32| (i.min(j), i.max(j));
+    let mut surface = BTreeSet::new();
+    for face in &d.triangles {
+        if face.collision && face.nodes.iter().all(|i| cover.nodes.contains(i)) {
+            for i in 0..3 {
+                surface.insert(edge(face.nodes[i], face.nodes[(i + 1) % 3]));
+            }
+        }
+    }
+    assert!(!surface.is_empty());
+    let mut primary = BTreeSet::new();
+    let mut follows = BTreeSet::new();
+    let mut count = 0;
+    for b in &d.beams {
+        if !(cover.nodes.contains(&b.a) && cover.nodes.contains(&b.b)) {
+            continue;
+        }
+        count += 1;
+        let j = b.jbeam.as_ref().unwrap();
+        assert!(j.break_at_expansion && j.deform.is_finite());
+        assert_eq!(j.deform_limit_expansion, 0.25);
+        if surface.remove(&edge(b.a, b.b)) {
+            assert!(!b.break_group_passive && b.break_group != 0);
+            assert!(primary.insert(b.break_group));
+            assert!(d.break_groups[b.break_group as usize - 1].starts_with("sheet_bumper_F_"));
+        } else if b.break_group != 0 {
+            assert!(b.break_group_passive);
+            follows.insert(b.break_group);
+            follows.extend(j.extra_break_groups.into_iter().filter(|&id| id != 0));
+        }
+    }
+    assert!(surface.is_empty(), "unsupported cover edges {surface:?}");
+    assert!(!follows.is_empty() && follows.is_subset(&primary));
+    println!(
+        "{count} yielding cover links, {} independent surface edges, {} sites with followers",
+        primary.len(),
+        follows.len()
+    );
+}

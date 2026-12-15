@@ -29,7 +29,7 @@ impl Sheet {
     // physical sheet.
     fn use_material_sample(&mut self, i: usize, p: DVec3) -> Result<(), String> {
         if self.adj[i].is_empty() || !p.is_finite() {
-            return Err(format!("invalid material sample at hood node {i}"));
+            return Err(format!("invalid material sample at sheet node {i}"));
         }
         self.pos[i] = p;
         Ok(())
@@ -40,7 +40,7 @@ impl Sheet {
         (0..self.adj.len())
             .filter(|&j| !self.adj[j].is_empty())
             .min_by(|&a, &b| self.len(i, a).total_cmp(&self.len(i, b)))
-            .ok_or_else(|| "hood has no connected surface supports".to_string())
+            .ok_or_else(|| "sheet has no connected surface supports".to_string())
     }
 
     fn sites(&self, a: usize, b: usize) -> Result<Vec<Edge>, String> {
@@ -85,7 +85,11 @@ impl Sheet {
     }
 }
 
-pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
+pub(super) fn apply(
+    car: &mut CoarseCar,
+    part: &str,
+    material: &[(String, [f64; 3])],
+) -> Result<(), String> {
     let idx: HashMap<_, _> = car
         .nodes
         .iter()
@@ -93,7 +97,7 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
         .map(|(i, n)| (n.name.as_str(), i))
         .collect();
     let mut surface = BTreeSet::new();
-    for face in car.triangles.iter().filter(|t| t.part == "hood") {
+    for face in car.triangles.iter().filter(|t| t.part == part) {
         for i in 0..3 {
             surface.insert(pair(
                 idx[face.nodes[i].as_str()],
@@ -106,12 +110,12 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
         adj: vec![Vec::new(); car.nodes.len()],
     };
     let mut ties = Vec::new();
-    let name = |(i, j): Edge| format!("sheet_hood_{i}_{j}");
+    let name = |(i, j): Edge| format!("sheet_{part}_{i}_{j}");
     for (k, beam) in car
         .beams
         .iter_mut()
         .enumerate()
-        .filter(|(_, b)| b.break_at_expansion && b.part == "hood")
+        .filter(|(_, b)| b.break_at_expansion && b.part == part && b.break_group.is_none())
     {
         let (i, j) = pair(idx[beam.a.as_str()], idx[beam.b.as_str()]);
         if surface.contains(&(i, j)) {
@@ -125,7 +129,7 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
     for (node, pos) in material {
         let &i = idx
             .get(node.as_str())
-            .ok_or_else(|| format!("missing hood sample {node}"))?;
+            .ok_or_else(|| format!("missing {part} sample {node}"))?;
         sheet.use_material_sample(i, DVec3::from_array(*pos))?;
     }
     for (k, i, j) in ties {
