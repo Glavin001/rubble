@@ -87,6 +87,17 @@ class TestReview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Stale"):
             review["fragment_map"](data, poses, 3)
 
+    def test_panel_view_cannot_mix_timelines(self):
+        run = dict(query="q", rigDigest="rig", frames=[self.frame])
+        poses = dict(query="q", rigDigest="rig", data=[{}, {}])
+        for mismatch in (dict(query="other"), dict(rigDigest="old"), dict(data=[{}])):
+            with self.assertRaisesRegex(ValueError, "recording differ"):
+                review["panel_frames"](run, {**poses, **mismatch}, self.folder, ["a", "b"])
+        base = dict(run, name="left", movie="...", query="view=side", panels={"poses": []})
+        other = dict(base, query="view=corner", panels={"poses": [{}]})
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            review["group_views"]([base, other])
+
     def test_different_exports(self):
         self.write()
         self.write("b", "changed")

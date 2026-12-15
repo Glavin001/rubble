@@ -177,7 +177,7 @@ between speeds must account for the approach to first contact.
 | `controls` (default) | 50 km/h glancing post, 56 km/h full wall, 108 km/h half wall |
 | `post` | 50, 90 and 130 km/h at the same 0.82 m lateral offset |
 | `all` | All five runs |
-| `angles` | All five runs with matching front-quarter, side and high cameras for each post speed, plus a wide view at 130 km/h |
+| `angles` | All five runs with matching front-quarter, side and high cameras for each post speed, plus a wide view at 130 km/h and a second camera for each wall strike |
 | One case | `corner50`, `corner90`, `corner130`, `frontal56` or `half108` |
 
 The Vehicle Lab post has a 127 mm radius and a 1 m starting gap. Check the

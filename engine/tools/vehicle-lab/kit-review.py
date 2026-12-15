@@ -44,7 +44,23 @@ def fragment_map(data, nodes, count, rig=None):
     return dict(owners=owners, mm=coords)
 
 
-def pack(trace, rig=None):
+def panel_frames(data, nodes, rig, pair):
+    if rig is None:
+        raise ValueError("A panel comparison requires --rig")
+    if (len(nodes["data"]) != len(data["frames"]) + 1
+            or any(nodes[k] != data[k] for k in ("query", "rigDigest"))):
+        raise ValueError("Panel trace and recording differ")
+    tool = runpy.run_path(str(Path(__file__).resolve().parents[1] / "vehicle-kit/panel_crossings.py"))
+    result = tool["inspect"](rig, nodes, [pair], draw=True)["comparisons"][0]
+    # Each video frame follows a step. The node trace also includes rest.
+    poses = result["plots"][1:]
+    if any(not math.isclose(f["t"], p["t"], abs_tol=1e-6)
+           for f, p in zip(data["frames"], poses)):
+        raise ValueError("Panel samples and video times differ")
+    return dict(names=pair, poses=poses)
+
+
+def pack(trace, rig=None, pair=None):
     name = trace.name.removesuffix(".trace.json")
     data = json.loads(trace.read_text())
     q = parse_qs(data["query"])
@@ -87,8 +103,13 @@ def pack(trace, rig=None):
         label = kind
     node_path = trace.parent / (name + ".nodes.json")
     pieces = [p for f in frames for p in f["retention"].get("fragments", [])]
-    if pieces and node_path.exists() and any("nodeIds" in p for p in pieces):
-        data["cloud"] = fragment_map(data, json.loads(node_path.read_text()), stats["car"]["nodes"], rig)
+    cloud = pieces and node_path.exists() and any("nodeIds" in p for p in pieces)
+    if pair or cloud:
+        nodes = json.loads(node_path.read_text())
+        if pair:
+            data["panels"] = panel_frames(data, nodes, rig, pair)
+        if cloud:
+            data["cloud"] = fragment_map(data, nodes, stats["car"]["nodes"], rig)
     movie = trace.parent / ("vehicle-lab-" + name + ".mp4")
     return dict(**data, name=name, label=label, speed=q["kmh"][0],
                 nodes=stats["car"]["nodes"], arrival=stats["arrivalKmh"],
@@ -105,7 +126,7 @@ def group_views(runs):
             raise ValueError(f"Unknown camera {view}")
         key = tuple(sorted((k, v) for k, v in options if k != "view"))
         main = grouped.setdefault(key, dict(run, views={}))
-        if main["frames"] != run["frames"] or main.get("cloud") != run.get("cloud"):
+        if any(main.get(k) != run.get(k) for k in ("frames", "cloud", "panels")):
             raise ValueError(f'{run["name"]} disagrees with {main["name"]} on the same timeline')
         if view in main["views"]:
             raise ValueError(f'Duplicate {view} view for {run["name"]}')
@@ -114,8 +135,8 @@ def group_views(runs):
     return list(grouped.values())
 
 
-def build(folder, title, note, rig=None):
-    runs = sorted((pack(p, rig) for p in folder.glob("*.trace.json")), key=lambda r: float(r["speed"]))
+def build(folder, title, note, rig=None, pair=None):
+    runs = sorted((pack(p, rig, pair) for p in folder.glob("*.trace.json")), key=lambda r: float(r["speed"]))
     if not runs:
         raise ValueError("No *.trace.json recordings")
     if len({r["rigDigest"] for r in runs}) > 1:
@@ -132,5 +153,6 @@ if __name__ == "__main__":
     ap.add_argument("--title", default="Midsize crash review")
     ap.add_argument("--note", default="")
     ap.add_argument("--rig", type=Path, help="label detached nodes using the matched midsize export")
+    ap.add_argument("--pair", nargs=2, help="compare two collision parts in a node trace, e.g. fender_L door_FL")
     args = ap.parse_args()
-    build(args.folder, args.title, args.note, args.rig)
+    build(args.folder, args.title, args.note, args.rig, args.pair)

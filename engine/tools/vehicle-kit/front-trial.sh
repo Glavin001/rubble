@@ -6,6 +6,8 @@ root=${1:?usage: bash tools/vehicle-kit/front-trial.sh OUT [EXISTING_RIG]}
 rig=${2:-$root/rig}
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 export HOOD_REQUIRE_PATCHES=1
+# Always establish a control even from a shell configured for the trial.
+export RUBBLE_STATIC_GUARD=0 RUBBLE_WEIGHTED_SPLIT=0 RUBBLE_BUDGETED_SHIFT=0
 bash tools/vehicle-kit/hood-trial.sh "$@"
 root=$(cd "$root" && pwd)
 export KIT_CORNER_RIG

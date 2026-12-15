@@ -11,7 +11,12 @@ h2{margin:0 0 10px}p{margin:8px 0;color:#aab7c0;max-width:94ch}nav{margin:24px 0
 button,select,a{color:inherit;font:inherit;border-radius:7px;background:#21292e;border:1px solid #3e494f;padding:8px 14px;cursor:pointer;text-decoration:none}
 button:hover,select:hover,a:hover{border-color:#9ccfc7}button[aria-pressed=true],#play{background:#a3edd9;border-color:transparent;color:#0f241f;font-weight:620}
 .layout{display:grid;grid-template-columns:minmax(0,2.45fr) minmax(292px,1fr);gap:18px;align-items:start}
-#map canvas{width:100%;background:#101c24;border-radius:8px;display:block}
+#map canvas,#surfacePlot{width:100%;background:#101c24;border-radius:8px;display:block}
+#panels b{font-weight:600}#leftName{color:#62daca}#rightName{color:#a6baff}
+#timeline{display:flex;gap:2px;margin:10px 0 5px}#timeline button{padding:0;height:17px;flex:1;min-width:0;border:none;border-radius:2px;background:#344651}
+#timeline .hit{background:#ff9d67}#timeline button[aria-current=true]{outline:2px solid #fff;outline-offset:1px}
+#panels label{display:flex;align-items:center;gap:12px;color:#acbac2;font-size:13px}#panels input{flex:1}
+#panels small{display:block}#panels button:disabled{opacity:.5;cursor:default}
 #map b{color:#ffc080}#map small{display:block;margin-top:6px}
 video{display:block;width:100%;aspect-ratio:16/9;background:#080a0b;border-radius:9px}
 .controls{margin:14px 0 6px}.between{justify-content:space-between}input{width:100%;accent-color:#a3edd9;cursor:pointer;margin:10px 0}
@@ -38,6 +43,15 @@ li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:
 <p id="pieces"></p>
 <canvas id="cloud" width="1500" height="472" aria-label="Top and side views of recorded vehicle nodes"></canvas>
 <small>All physical nodes, centered on the assembly. <b>Amber</b> marks nodes without a tensile path to the main body at this frame. Each view shows a projection. Overlap alone cannot establish penetration.</small>
+</section>
+<section id="panels" hidden>
+<div class="between"><h2>Panel contact</h2><button id="firstHit">First crossing</button></div>
+<div class="between"><span><b id="leftName"></b> &nbsp; / &nbsp; <b id="rightName"></b></span><output id="hits"></output></div>
+<canvas id="surfacePlot" width="1500" height="580" aria-label="Surviving collision faces and intersections"></canvas>
+<label>Orbit<input id="angle" type="range" min="-180" max="180" value="-18"></label>
+<div id="timeline" aria-label="Frames with intersections"></div>
+<small id="hitTotal"></small>
+<p>Orange dots mark an edge passing through the inside of a surviving triangle in 3D. The test uses recorded nodes, independent of the painted mesh. It cannot see what happened between frames or which contacts the solver processed.</p>
 </section></div>
 <aside>
 <h2>Physics at this frame</h2>
@@ -63,6 +77,55 @@ function list(id,items,empty){
   if(at!=null){b.onclick=()=>seek(at);li.append(b)}root.append(li);
  }
 }
+function preparePanels(){
+ const panels=active.panels;
+ el('panels').hidden=!panels;
+ if(!panels)return;
+ const {names,poses}=panels;
+ el('leftName').textContent=names[0];el('rightName').textContent=names[1];
+ const first=poses.findIndex(p=>p.crossings.length);
+ el('firstHit').disabled=first<0;
+ el('firstHit').onclick=()=>seek(first);
+ const bar=el('timeline');bar.replaceChildren();
+ let hits=0;
+ poses.forEach((pose,i)=>{
+  const b=document.createElement('button');
+  b.title=ms(pose.t)+' · '+pose.crossings.length+' intersections';
+  b.setAttribute('aria-label',b.title);b.onclick=()=>seek(i);
+  if(pose.crossings.length){b.className='hit';hits++}
+  bar.append(b);
+ });
+ el('hitTotal').textContent=hits+' of '+poses.length+' video frames have crossings. Choose any bar to inspect that frame.';
+}
+function drawPanels(i){
+ if(!active.panels)return;
+ const {faces,points,crossings}=active.panels.poses[i];
+ el('hits').textContent=ms(active.frames[i].t)+' · '+crossings.length+(crossings.length===1?' crossing':' crossings');
+ el('timeline').querySelector('[aria-current]')?.removeAttribute('aria-current');
+ el('timeline').children[i].setAttribute('aria-current','true');
+ const c=el('surfacePlot').getContext('2d');
+ c.clearRect(0,0,1500,580);
+ if(!Object.keys(points).length)return;
+ const yaw=Number(el('angle').value)*Math.PI/180, co=Math.cos(yaw),si=Math.sin(yaw);
+ // Orthographic view pitched slightly toward the upper panel faces.
+ const rotate=([x,y,z])=>[si*x+co*z,.966*y+.259*(co*x-si*z)];
+ const xy=Object.values(points).map(rotate);
+ const extent=k=>{const vals=xy.map(p=>p[k]);return [Math.min(...vals),Math.max(...vals)]};
+ const [l,r]=extent(0),[b,t]=extent(1),scale=Math.min(1410/Math.max(1.5,r-l),456/Math.max(.5,t-b));
+ const project=p=>{const [u,v]=rotate(p);return [750+(u-(l+r)/2)*scale,264-(v-(b+t)/2)*scale]};
+ faces.forEach((group,k)=>{
+  c.strokeStyle=k?'#a6baff':'#62daca';c.fillStyle=c.strokeStyle+'22';c.lineWidth=3;
+  for(const tri of group){
+   c.beginPath();
+   for(const node of tri)c.lineTo(...project(points[node]));
+   c.closePath();c.fill();c.stroke();
+  }
+ });
+ c.fillStyle='#ff9d67';c.strokeStyle='#451e0b';c.lineWidth=4;
+ for(const q of crossings){c.beginPath();c.arc(...project(q),13,0,2*Math.PI);c.fill();c.stroke()}
+ c.fillStyle='#aec3cd';c.font='26px system-ui';c.fillRect(34,537,scale*.5,4);c.fillText('0.5 m',48+scale*.5,548);
+}
+el('angle').oninput=()=>drawPanels(index);
 function drawMap(i,fragments){
  const map=active.cloud;
  el('map').hidden=!map;
@@ -100,7 +163,7 @@ function paint(i){
  el('frame').textContent='Frame '+(i+1)+' / '+active.frames.length;
  el('stamp').textContent=ms(f.t);el('kmh').textContent=f.kmh.toFixed(1)+' km/h';
  el('broken').textContent=f.beams.broken;el('yielded').textContent=f.beams.yielded;el('loose').textContent=Math.abs(r.outsideMainKg).toFixed(2)+' kg';
- drawMap(i,r.fragments||[]);
+ drawMap(i,r.fragments||[]);drawPanels(i);
  const parts=el('parts');parts.replaceChildren();
  for(const part of r.fragments||[]){
   const item=document.createElement('p');
@@ -142,7 +205,7 @@ function choose(k){
  el('download').href=previousUrl;el('download').download=active.name+'.trace.json';
  el('config').textContent='Chrome WebGPU · '+active.nodes+' nodes · '+active.frames[0].beams.total+' links';
  el('arrival').textContent=active.arrival==null?'':'Speed at first contact was '+active.arrival.toFixed(1)+' km/h.';
- paint(0);
+ preparePanels();paint(0);
 }
 function tick(){
  if(!video.paused){const i=Math.min(active.frames.length-1,Math.floor(video.currentTime*60));if(i!==index)paint(i)}

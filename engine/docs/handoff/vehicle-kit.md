@@ -7458,3 +7458,81 @@ against both wall cases and the side pole in the trial. A closer edge
 can still leave paint unsupported elsewhere. Check the entire contact
 pass and penetration as well as CCD energy loss before considering a
 change of default.
+
+### One export for the front assembly trial
+
+From `engine/`, the following commands build the opt-in midsize, check
+the ordinary and guarded contact settings, and record an offline replay
+from the current web build. Supply an existing matching export as the
+second argument of `front-trial.sh` to repeat the checks without generation.
+Use fresh output directories. The shell and browser runs are separate.
+
+```sh
+bash tools/vehicle-kit/front-trial.sh out/front
+KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds \
+  LIMIT=250 bash tools/vehicle-lab/kit-review.sh out/front/rig out/front/review angles
+python3 -I tools/vehicle-lab/kit-review.py out/front/review --rig out/front/rig --pair fender_L door_FL
+python3 -I tools/vehicle-kit/panel_crossings.py out/front/rig out/front/review/corner130.nodes.json \
+  --pair fender_L door_FL --pair fender_L body --json
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/front/review/frontal56.nodes.json
+python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
+```
+
+* **Hood.** The optional transverse web aligns a free center sample with
+  the shoulders on the sheet. A support from below changes length and
+  leverage as well. Recomputing shortest paths in these new coordinates
+  switched which sheet edges released ten long braces and left only one
+  of eight faces on the smaller piece in the pull test. Use the material
+  coordinates from the section fit for routing, then check every site
+  against the final surface. The revised pull retained four of eight
+  faces, about 59% of that side's original area. The previous hood kept
+  six of eight and about 85%. Keep this experimental. Measure support
+  placement, retained area and hinge motion as well as peak lift.
+* **Fender and cover.** Fit the heel at the trailing corner of the painted
+  sill. Count close pairs after fitting and check clearance during travel.
+  The vertical rubber return meets the bumper tray at twelve points and
+  moves with the cover. `loaded_return_seams` checks packed support at
+  every pair. A perfect seam can still pass through the wheel. Check the
+  cover and liner against the deformed wheel region separately.
+* **Wall contact.** Both sets of CPU controls use the same exported car.
+  Inspect `controls/index.html`, `guarded/index.html` and `corner.json`.
+  The latter checks the guarded continuous offset test at every 0.5 ms
+  step. Contact between moving panels can redirect a node into a box
+  after its node pass. Both CPU CCD responses now check that path from
+  the original start and revisit moving constraints after a reaction.
+  An already inside node gets no guessed side. A budget exhaustion
+  counts as unresolved. This change applies to guarded boxes in CPU
+  continuous contact. The single-car browser runs use self-collision and
+  rigid surface contact. The edge option is on but inter-vehicle contact
+  passes need multiple vehicles. See `continuousSchedule` in the stats.
+* **Energy.** Wall loss inside CCD is included in CCD loss, which is part
+  of the continuous pass. Earlier static forces and position shifts are
+  outside these readings. The edge path has no equivalent energy counter.
+  Inspect the signed mechanical change and the separate whole-run energy
+  check. A positive pass change can include elastic energy held by loaded
+  beams. Passing controls alone cannot establish physical calibration.
+* **Separation.** In the offline review choose a run with detached mass
+  and select First separation. The highlighted nodes come directly from
+  the tensile connectivity graph. The two views use the same pose and
+  scale, with a millimetre display copy. A detached component can remain
+  in contact. A projected overlap needs a further 3D contact check.
+* **Panel crossings.** The recorder saves surviving triangle node IDs.
+  The monitor follows the shader's break and pending words. Only sides
+  of surviving faces are candidates. Inspect `First crossing` in the
+  offline review, orbit the physical panels, then compare to the video
+  and the release times. A dot marks an edge piercing the interior of
+  a triangle in 3D. The check excludes coplanar and boundary touches.
+  It does not establish a cause, report solver contact pairs or detect
+  events that resolve between samples. `--export-only` in the command
+  line tool is for older traces and includes faces that may be gone.
+  The command counts rest as sample zero, while the video starts one
+  World step later.
+* **Lamps.** Compare measured rest-length changes to instantaneous
+  extension and packed lens stretch. The renderer watches the first of
+  these and beam failures. A broken mount alone leaves the optics intact.
+  Bezels can remain bright after the lens is gone. Review the housing,
+  attachment loads and finish before changing a material threshold.
+
+These options do not change the vehicle supplied by the ordinary web
+build. The Chrome recorder uses frame-locked simulation for inspection.
+Use a separate real-time run to evaluate the GPU budget.

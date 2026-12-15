@@ -22,6 +22,8 @@ for item in "${cases[@]}"; do
   esac
 done
 if [[ $selection == angles ]]; then
+  runs+=('half108-corner:crashKind=offset&overlap=0.5&kmh=108&view=corner'
+         'frontal56-corner:crashKind=wall&kmh=56&view=corner')
   for speed in 50 90 130; do
     for view in corner side high; do
       if [[ $speed:$view == 50:corner || $speed:$view == 90:high ]]; then continue; fi
