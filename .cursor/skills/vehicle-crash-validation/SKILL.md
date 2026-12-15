@@ -460,7 +460,10 @@ save the output of `cover_faces.py` and supply it as
 `KIT_COVER_WITNESS="$work/cover.json"` in place of `KIT_RIM_WITNESS`.
 This test requires at least one recorded central rim rupture. For each
 such rupture it checks paint and chrome seam keys and all six adjacent
-support links at the break step. Inspect later support loss separately.
+support links at the break step. A rim that is already disconnected
+fails this fixture's precondition. Inspect fragment ownership instead
+of attributing a missing local cut to the renderer. Inspect later
+support loss separately.
 A car that never ruptured this edge cannot show that cut.
 
 ### Bent hubs and upright tyres

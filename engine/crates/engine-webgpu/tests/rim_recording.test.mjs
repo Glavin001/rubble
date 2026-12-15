@@ -56,7 +56,8 @@ for (const [key, title] of cases) {
       const event = car.events.find(e => grille(e.edge));
       if (survey && !event) continue;
       if (survey) {
-        assert.ok(event.sameLivePatch && event.maskConfirmedMs != null);
+        assert.ok(event.sameLivePatch, 'Disconnected rim requires a fragment witness, not a local cut');
+        assert.ok(Number.isFinite(event.maskConfirmedMs), 'No newly retired face confirmed at this rupture');
         assert.equal(event.retired.length, 1);
       } else {
         assert.ok(event?.connected_peak?.span_mm > event.rest_mm);
