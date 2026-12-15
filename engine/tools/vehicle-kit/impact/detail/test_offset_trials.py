@@ -267,3 +267,15 @@ class SurveyTests(unittest.TestCase):
                     compact.replace('&intactSurvey=1','')):
             with self.assertRaises(ValueError):
                 normalize(bad,'subcompact')
+
+    def test_projected_faces_skip_holes_and_never_double_count_folds(self):
+        sample = dict(views={'009': dict(tape=[[.1,.5]], nodes=[
+            [.1,.5],[.2,.8],[.3,.5],[.25,.5],[.4,.8],[.5,.5],[.7,.5],[.9,.5],[.8,.7]])},
+            triangles=[[0,1,2],[3,4,5],[6,7,8]])
+        self.assertEqual(trials['occupied'](sample),
+                         [[[.1,.5],[.5,.5]],[[.7,.5],[.9,.5]]])
+        sample['triangles'] = []
+        self.assertEqual(trials['occupied'](sample), [])
+        sample['triangles'] = [[0,1,-1]]
+        with self.assertRaises(ValueError):
+            trials['occupied'](sample)

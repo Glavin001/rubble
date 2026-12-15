@@ -142,6 +142,28 @@ def review(samples, compare):
         frame['sectionReview'] = section_disagreement(frame)
 
 
+def occupied(sample):
+    """Union of surviving face intervals at the hood row. Projection only."""
+    view = sample['views']['009']
+    y = (view['tape'][0][1] + view['nodes'][0][1]) / 2
+    intervals = []
+    for face in sample['triangles']:
+        if len(set(face)) != 3 or len(face) != 3 or not all(
+                type(j) is int and 0 <= j < len(view['nodes']) for j in face):
+            raise ValueError('Invalid hood triangle')
+        bounds = tracks['span']([view['nodes'][j] for j in face], y)
+        if bounds and bounds[1] > bounds[0]:
+            intervals.append(bounds)
+    merged = []
+    for left, right in sorted(intervals):
+        # Opposite traversal of a shared edge can differ by an ulp.
+        if merged and left <= merged[-1][1] + 1e-12:
+            merged[-1][1] = max(right, merged[-1][1])
+        else:
+            merged.append([left, right])
+    return [[[left,y],[right,y]] for left,right in merged]
+
+
 def score(folder, shots, compare, marks, shift):
     locate = runpy.run_path(str(HERE/'offset_motion.py'))['locate']
     trace_points = runpy.run_path(str(HERE/'offset_hood.py'))['image_trace']
@@ -167,8 +189,9 @@ def score(folder, shots, compare, marks, shift):
             if disk:
                 start = samples[0]['disk'] if samples else disk
                 disk['m'] = round((disk['x']-start['x'])/marks['sim']['pxPerM'],4)
-            samples.append(dict(ms=ms, section=lines, fixed=fixed, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
-                                views={cam:dict(ref=refs[cam],
+            samples.append(dict(ms=ms, section=lines, occupied=occupied(sample),
+                                triangles=sample['triangles'], fixed=fixed, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
+                                views={cam:dict(ref=refs[cam], nodes=sample['views'][cam]['nodes'],
                 pivot=sample['views'][cam]['nodes'][0],outline=sample['views'][cam]['outline']) for cam in CAMS}))
         review(samples, compare)
         result.append(samples)

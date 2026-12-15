@@ -159,6 +159,7 @@ const $ = id=>document.getElementById(id);
 const cams=['009','004','010'];
 const titles=['Overhead','Side','Contact close-up'];
 let cam='009', i=4, zoom=true, outlines=true, follow=true;
+let faces=new URLSearchParams(location.search).get('faces')==='1';
 const pair=xs=>xs.map(n=>n??'—').join(' / ');
 function path(pts,color,close,dashed) {
   if(!pts?.length)return '';
@@ -506,6 +507,14 @@ function fixtures(runs){
     root.append(card);
   }
 }
+// Keep the same denominator as the envelope so the difference is the
+// missing projected interval, even if the initial row already has gaps.
+function coveredSpan(tr,i){
+  const first=tr[0].section.live;
+  const row=tr[i];
+  if(!row.occupied || !first || !row.section.live)return null;
+  return 100*row.occupied.reduce((n,[a,b])=>n+b[0]-a[0],0)/(first[1][0]-first[0][0]);
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, base=+$('base').value, ms=times[i];
   const flag=v=>v==null?'unknown':v?'on':'off';
@@ -534,14 +543,15 @@ function draw(){
     if(!tr[i].review)return;
     const {real,visible,live}=tr[i].percent;
     issues.push((j?'B · Target':'A · Striker')+' hood retains '+Math.round(visible)+'% of its overhead span against '+Math.round(real)+'% in the film.'+
-      (live==null?' No live section.':' Live faces retain '+Math.round(live)+'%.'));
+      (live==null?' No live section.':' Live faces span '+Math.round(live)+'%.'+
+        (coveredSpan(tr,i)==null||live-coveredSpan(tr,i)<1?'':' Excluding gaps, they cover '+Math.round(coveredSpan(tr,i))+'%.')));
   });
   $('review').hidden=!issues.length;
   $('review').textContent=issues.join(' ')+' Review triggered by a gap of at least 20 percentage points at three or more hand-traced checkpoints before braking.';
   $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
   const trace=cam==='009'&&follow&&outlines;
   $('sectionHint').hidden=!trace;
-  $('sectionHint').textContent='Overhead span remaining · Paint is the visible strip. Faces follow the collision mesh at that row. Points follow the same two locations as the hood turns. Underlines mark a difference of 20 points or more from Faces.';
+  $('sectionHint').textContent='Overhead span remaining · Paint is the visible strip. Edges span the outermost live faces. Filled excludes gaps and counts overlapping faces once. Points follow the same two locations as the hood turns. Underlines mark a difference of 20 points or more from Edges.';
   const pct=n=>n==null?'—':Math.round(n)+'%';
   $('views').innerHTML='';
   for(const id of ['real',base,k]){
@@ -553,9 +563,17 @@ function draw(){
       const dot=ref?tr[i].filmDisk:tr[i].disk, color=j?'#5cf4e4':'#ffb360';
       const ring=cam==='009'&&dot?'<circle cx="'+dot.x+'" cy="'+dot.y+'" r="29" fill="none" stroke="'+color+'" stroke-width="2"/>':'';
       let chord='';
+      if(!ref && faces && v.nodes && tr[i].triangles){
+        chord='<g opacity=".68">'+tr[i].triangles.map(t=>
+          path(t.map(n=>v.nodes[n]),color,true,false)).join('')+'</g>';
+      }
       if(trace){
         const line=ref?tr[i].section.real:tr[i].section.live;
-        if(line)chord=path(line,color,false,true);
+        if(!ref && tr[i].occupied){
+          const cuts=tr[i].occupied;
+          chord+=cuts.map((seg,n)=>(n?path([cuts[n-1][1],seg[0]],'#ff478b',false,true):'')+path(seg,color,false,false)).join('');
+        }
+        else if(line)chord+=path(line,color,false,true);
         const points=tr[i].fixed?.line;
         if(!ref&&points)chord+=path(points,'white',false,false)+points.map(([x,y])=>
           '<circle cx="'+1152*x+'" cy="'+768*y+'" r="4" stroke="#051824" stroke-width="2" fill="#fff"/>').join('');
@@ -574,15 +592,24 @@ function draw(){
       const box=document.createElement('div');
       box.className='readings';
       box.innerHTML=(ref?'<div><small>Film · original horizontal section</small></div>':
-        '<div><b>Hood</b><span>Paint</span><span>Faces</span><span>Points</span></div>')+
+        '<div><b>Hood</b><span>Paint</span><span>Edges</span><span>Filled</span><span>Points</span></div>')+
         run.tracks.map((tr,j)=>{
           const r=tr[i], check=r.sectionReview||{};
           const label='<b style="color:'+(j?'#5cf4e4':'#ffb360')+'">'+(j?'B · Target':'A · Striker')+'</b>';
           const cell=(v,flag)=>'<span class="'+(flag!=null?'check':'')+'">'+v+'</span>';
           const value=ref?cell(r.percent.real==null?'—':(r.views['009'].ref?.key?'Traced':'Interpolated'))+cell(pct(r.percent.real)):
-              cell(pct(r.percent.visible),check.paint)+cell(pct(r.percent.live))+cell(pct(r.fixed?.pct),check.points);
+              cell(pct(r.percent.visible),check.paint)+cell(pct(r.percent.live))+cell(pct(coveredSpan(tr,i)))+cell(pct(r.fixed?.pct),check.points);
           return '<div>'+label+value+'</div>';
         }).join('');
+      if(!ref && faces && run.tracks.every(t=>t[i].triangles)){
+        const note=document.createElement('small');
+        note.textContent=run.tracks.map((tr,j)=>{
+          const r=tr[i];
+          const gaps=Math.max(0,r.occupied.length-1);
+          return (j?'B':'A')+' · '+r.triangles.length+'/'+tr[0].triangles.length+' faces · '+(r.occupied.length ? gaps+(gaps===1?' gap':' gaps') : 'no section');
+        }).join('     /     ');
+        box.append(note);
+      }
       fig.append(box);
     }
     $('views').append(fig);
@@ -606,7 +633,7 @@ function draw(){
   $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
     (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
     (cfg.rolling?' · Tyres on road':' · Node clearance')+
-    (cfg.compact?' · Fitted compact, non-rupturing hood':'')+'. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
+    (cfg.compact?' · Fitted compact, '+(cfg.render.sheetFracture?'fracturing hood':'intact hood control'):'')+'. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
     'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
   if(cfg.rims?.every(Boolean)) {
     const warning=cfg.rims.some(r=>r.spawn<0||r.low<0);
@@ -649,7 +676,7 @@ function draw(){
   });
   $('metrics').replaceChildren(table);
   $('mounts').textContent=runs[k].compact?
-    'Geometry control only. The fitted subcompact has a shorter, non-rupturing hood and no separate lamp or fender joints. Camera and contact settings match. Check the target position and overlap above.':
+    'Fitted compact. Check the exported lamp and fender owners separately. Compare target position, overlap and sheet settings above.':
     runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
     s.cars.map((c,j)=>(j?'B':'A')+' has '+(c.lampBolts-c.bolts.length)+' of '+c.lampBolts+
       ' body mounts and '+(c.lampSeams-c.seams.length)+' of '+c.lampSeams+' ties to the cover.').join(' ');
@@ -681,6 +708,7 @@ try{
   cams.forEach((id,j)=>button('cams',titles[j],()=>{cam=id;if(cam==='010')zoom=false}).active=()=>cam===id);
   button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
   button('cams','Hood points',()=>{follow=!(follow&&outlines&&cam==='009');cam='009';outlines=true}).active=()=>follow&&outlines&&cam==='009';
+  button('cams','Live triangles',()=>{faces=!(faces&&outlines);outlines=true}).active=()=>faces&&outlines;
   button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
   data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
   draw();
