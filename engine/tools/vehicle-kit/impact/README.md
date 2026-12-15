@@ -361,3 +361,63 @@ This checks the sampled vehicle geometry. It cannot establish what happened
 between frames, whether a wall was crossed, or how much energy contact removed.
 Coplanar overlaps, boundary touches, and hits within 10 µm of the edge's
 endpoints are excluded. Check continuous scheduling and energy separately.
+
+## Inspect the actual paint and collision geometry together
+
+The `detail` tools compare two single-car Chrome recordings of the same
+midsize export. Use a NumPy-enabled Python, FFmpeg with libx264, Chrome,
+the web project's Playwright and a built lab. Follow the GPU lock and time
+limits for both the recorder and the second camera pass. Run `nvm use` at
+the repository root. From `engine/`, choose fresh output directories.
+The rig is the directory containing files.json.
+
+```bash
+rig=out/front/rig
+ordinary=out/front/ordinary
+continuous=out/front/continuous
+work=out/front/detail
+tools=tools/vehicle-kit/impact/detail
+scenes=(corner50 corner90 corner130 frontal56 half108)
+export KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds
+KIT_CONTINUOUS=0 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$ordinary" all
+KIT_CONTINUOUS=1 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$continuous" all
+python3 -I "$tools/prepare.py" "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 scripts/with-gpu-lock.py --limit 500 -- node "$tools/capture.cjs" \
+  "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 -I "$tools/mirror.py" "$rig" "$continuous" "$work" corner50 corner90 corner130
+python3 -I "$tools/build.py" "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 -I -m unittest discover -s "$tools"
+```
+
+For a short run use `corner50` instead of `all`, a one-element scenes
+array and only `corner50` in the mirror command. Omit the mirror command
+for wall tests. The capture script reads Playwright from `web/node_modules`
+or the directory specified by `WEB_MODULES`. It serves a temporary loopback
+version of the lab with an extra camera and a readout of the depth buffer.
+It checks the served export digest, timestep, nodes, face mask and sheet
+damage against each original pose before recording. A camera pass that
+diverges must be investigated before using the images.
+
+Open `$work/index.html` offline. The two timelines stay together. The
+upper one tracks a selected pair. The lower one covers every surviving
+collision face. X-ray marks a strict 3D piercing in orange. The displayed
+gap is the closest distance between those two particular features in the
+other run. The highlighted pair can change from frame to frame. Both
+features must survive in both runs. The underlying full-precision analysis
+is separate from the rounded overview drawing.
+
+Paint points show which parts of the selected panel are near the camera's
+front depth layer. The camera follows eight roof landmarks and the panel
+metrics distinguish translation and rotation from residual shape changes.
+The method reports roof fit error because the roof also bends. The gallery
+requires a continuous run with zero sampled face crossings. For a failing
+run inspect `panel_crossings.py` directly.
+
+The optional left mirror check tests every vertex of the housing's first
+paint primitive against the fixed 16-sided post. It assumes the stock
+kit-review post configuration and a continuous, uncut mirror skin. Check the
+raw GPU output if bindings, break rules or post geometry change. The
+`mirrors.json` report records all 48 frames per post speed. A clean
+vehicle-face check says nothing about this obstacle test. Neither test
+covers the intervals between samples, detects all possible render clipping
+or demonstrates real-time performance.
