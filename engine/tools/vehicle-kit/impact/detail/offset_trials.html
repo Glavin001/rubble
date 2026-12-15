@@ -16,8 +16,8 @@ figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-betwee
 img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
 path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
 #times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
-#paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px}
-#paths svg{position:static;height:auto;background:#101d2a;border-radius:8px;margin:8px 0}
+#pulses,#paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px}
+#pulses svg,#paths svg{position:static;height:auto;background:#101d2a;border-radius:8px;margin:8px 0}
 #paths article{min-width:0}
 #timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px}
 #timing article{background:#111c29;border:1px solid #25384b;padding:14px;border-radius:12px}
@@ -44,6 +44,12 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 <p id="detail"></p>
 <div id="timing"></div>
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
+<div id="sensors" hidden>
+<h2>When does each cabin start moving?</h2>
+<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble sills</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
+<div id="pulses"></div>
+<p><small>Travel along the track since contact. Sills use the mean of both sides. Rubble uses two front sill nodes and a virtual point fixed to the cabin at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
+</div>
 <div id="structure" hidden>
 <h2>How the front moves relative to the cabin</h2>
 <p><span style="color:#6be8cd">● Hood centre</span> &nbsp; <span style="color:#feb866">● Struck shoulder</span> &nbsp; <span style="color:#bdabff">● Rail and bumper</span> &nbsp; <span style="color:#ff809a">● Latch receiver</span></p>
@@ -106,6 +112,41 @@ function aftermath(){
     $('photos').append(row);
   });
 }
+function sensors(run,ms) {
+  const pulse=data.pulse, root=$('pulses');
+  $('sensors').hidden=!(pulse&&run.motion);
+  root.replaceChildren();
+  if(!pulse||!run.motion)return;
+  const index=ms+20, end=Math.max(100,ms);
+  const cm=n=>Math.round(100*n)+' cm';
+  run.motion.forEach((car,k)=>{
+    const source=pulse.cars[k], measured=source.sillMean.m;
+    const series=[[car.massM,'#93a3b5'],[measured,'#feb866'],[car.sillM,'#6be8cd']];
+    if(source.cg)series.push([source.cg.m,'#bdabff'],[car.mountedM,'#69baff']);
+    const top=Math.ceil(10*Math.max(...series.flatMap(([v])=>v.slice(20,end+21))))/10;
+    const x=t=>48+470*t/end, y=m=>165-142*m/top;
+    const curves=series.map(([values,color],n)=>{
+      const pts=values.slice(20,21+end).map((m,t)=>[x(t).toFixed(1),y(m).toFixed(1)]);
+      return '<path stroke="'+color+'" d="M'+pts.join(' L')+'" '+(n?'':'stroke-dasharray="3 6"')+'/>'+
+        '<circle r="4" fill="'+color+'" stroke="#111" cx="'+x(ms)+'" cy="'+y(values[index])+'"/>';
+    }).join('');
+    const card=document.createElement('article'), title=document.createElement('strong');
+    title.textContent=(k?'B · Target':'A · Striker')+' · +'+ms+' ms';
+    card.append(title);
+    card.insertAdjacentHTML('beforeend','<svg viewBox="0 0 535 198" role="img" aria-label="Travel in metres since contact"><g font-size="13" fill="#bbc8d7">'+
+      '<path stroke="#32465e" d="M48 23H518 M48 94H518 M48 165H518"/>'+
+      '<text x="4" y="27">'+top.toFixed(1)+' m</text><text x="4" y="99">'+(top/2).toFixed(2)+'</text><text x="42" y="188">0</text>'+
+      '<text x="280" y="188" text-anchor="middle">'+end/2+' ms</text><text x="518" y="188" text-anchor="end">'+end+' ms</text></g>'+
+      '<path stroke="#ced7e1" opacity=".65" d="M'+x(ms)+' 15v152"/>'+curves+'</svg>');
+    const row=document.createElement('div');
+    row.textContent='Sills · test '+cm(measured[index])+' · Rubble '+cm(car.sillM[index]);
+    const small=document.createElement('small');
+    small.textContent=(source.cg?'CG sensor '+cm(source.cg.m[index])+' · mounted '+cm(car.mountedM[index])+' · ':'')+
+      'Rubble mass centre '+cm(car.massM[index]);
+    card.append(row,small);
+    root.append(card);
+  });
+}
 function structure(run,stats) {
   const show=stats.cars.every(c=>c.profile);
   $('structure').hidden=!show;
@@ -143,6 +184,7 @@ function draw(){
   const {runs,times}=data, k=+$('trial').value, ms=times[i];
   const s=runs[k].stats[i];
   structure(runs[k],s);
+  sensors(runs[k],ms);
   const real=runs[0].tracks.map(tr=>tr[i].percent.real);
   const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));

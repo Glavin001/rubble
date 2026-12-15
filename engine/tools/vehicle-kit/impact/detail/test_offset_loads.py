@@ -42,6 +42,17 @@ class OffsetTests(unittest.TestCase):
         self.assertEqual(result["gauge"], [150])
         self.assertEqual(result["points"][0][ids.index("hd5l")], [0,-100,-400])
 
+    def test_mass_and_cabin_are_distinct_after_part_loss(self):
+        ref = np.array([[0.,0,0], [1,0,0], [0,1,0], [0,0,1], [0,0,2]])
+        turn = np.array([[0.,0,1],[0,1,0],[-1,0,0]])
+        poses = np.stack([ref@turn, ref@turn+[2.,0,1.]])
+        poses[1,4,2] -= 1.
+        result = loads['motion'](ref, np.array([1.,1.,1.,1.,4.]), poses, [0,1,2,3], 0)
+        np.testing.assert_allclose(result['mountedM'], [0.,1.])
+        np.testing.assert_allclose(result['massM'], [0.,.5])
+        result = loads['motion'](ref, np.ones(5), np.stack([ref,ref@turn]), [0,1,2,3], 0)
+        np.testing.assert_allclose(result['mountedM'], [0.,-.4], atol=1e-8)
+
     def test_shift_origin_before_testing_travel(self):
         track = [dict(ms=i, m=i*.04) for i in range(-2,5)] + [None]
         values = damage['travel'](track, -1.5)

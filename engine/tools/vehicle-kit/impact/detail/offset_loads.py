@@ -19,13 +19,32 @@ def onset(v, mass):
     return int(candidates[0]+1)
 
 
-def register(reference, xyz, cabin, indices):
+def cabin_fit(reference, xyz, cabin):
     """Co-rotating coordinates, removing the best rigid motion of the cabin."""
     base = reference[cabin].mean(0)
     centre = xyz[:, cabin].mean(1, keepdims=True)
     u, _, vt = np.linalg.svd((xyz[:, cabin]-centre).transpose(0, 2, 1) @ (reference[cabin]-base))
     u[:, :, -1] *= np.sign(np.linalg.det(u @ vt))[:, None]
-    return (xyz[:, indices]-centre) @ u @ vt + base
+    return centre, u @ vt, base
+
+
+def register(reference, xyz, cabin, indices):
+    centre, rotation, base = cabin_fit(reference, xyz, cabin)
+    return (xyz[:, indices]-centre) @ rotation + base
+
+
+def motion(reference, mass, xyz, cabin, zero):
+    """Compare a cabin-mounted point at the initial CG with the moving CG.
+    For the target the fit rotates the initial striker coordinate frame
+    into the actual target orientation. Include all detached mass in CG.
+    """
+    centre, inverse, base = cabin_fit(reference, xyz, cabin)
+    point = np.average(reference, weights=mass, axis=0)
+    mounted = centre[:,0] + (inverse @ (point-base))
+    cg = np.average(xyz, axis=1, weights=mass)
+    def travel(points):
+        return points[:,2] - points[zero,2]
+    return dict(mountedM=travel(mounted), massM=travel(cg), cabinM=travel(centre[:,0]))
 
 
 def setback(reference, xyz, cabin, bar):
@@ -118,6 +137,9 @@ def audit(rig, folder, trial=False):
                   web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
                   cabin=[f'{i}{s}' for i in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'])
     group = {k: [ids.index(i) for i in ns] for k, ns in groups.items()}
+    # Nearest bilateral proxy to the midsize front sill, exact sensor
+    # mounting position was not identified in the two reference cars.
+    sill = [ids.index('b48'+side) for side in 'lr']
     cover = p[base][:, group['cover'], 0]
     lo, hi = cover.min(1), cover.max(1)
     if not np.all(np.isfinite(p)) or not np.all(np.isfinite(v)):
@@ -164,7 +186,9 @@ def audit(rig, folder, trial=False):
         series = dict(clockMs=ms, sinceKickMs=dt, vz=com[:, k, 2], ccNs=cc[:, k, :, 2].sum(1),
                       cabinCcNs=cc[:, k, group['cabin'], 2].sum(1), workKj=change(work),
                       kineticKj=change(kinetic), elasticKj=change(elastic), gravityKj=change(gravity),
-                      barMm=registered[:-1].max(1), **signals)
+                      sillM=(p[:,k,sill,2]-p[j,k,sill,2]).mean(1),
+                      barMm=registered[:-1].max(1), **signals,
+                      **motion(reference, mass, p[:, k], anchors, j))
         if all(extended):
             # Absolute stored energy is measured BEFORE the material update.
             # Use post-update energy to close each interval at the same phase.

@@ -9,6 +9,16 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_motion_uses_the_impact_sample_and_rejects_partial_data(self):
+        clock = [i*.5 for i in range(-60,601)]
+        series = dict(mountedM=clock, cabinM=clock, massM=clock, sillM=clock, sinceKickMs=clock)
+        budget = dict(cars=[dict(series=series),dict(series=series.copy())])
+        tracks = trials['cabin_motion'](budget)
+        self.assertEqual(tracks[1]['massM'], list(range(-20,301)))
+        series.pop('mountedM')
+        with self.assertRaises(ValueError):
+            trials['cabin_motion'](budget)
+
     def test_after_ignores_only_the_extra_lamp_readout(self):
         a = dict(t=.5, cars=[dict(n=[0]),dict(n=[1])])
         b = dict(t=.5, cars=[dict(n=[0],lamps={}),dict(n=[1])])

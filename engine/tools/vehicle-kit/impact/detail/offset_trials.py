@@ -177,7 +177,22 @@ def inspect_after(dest, short, folder):
                 t=evidence['t'])
 
 
-def build(study, dest, runs, withdrawal=None):
+def cabin_motion(b):
+    """Use one common time base and distinguish mounted sensors from all-mass motion."""
+    keys = ('mountedM','cabinM','massM','sillM')
+    series = [c['series'] for c in b['cars']]
+    if not any(k in s for s in series for k in keys):
+        return None
+    expected = list(range(-20,301))
+    if len(series)!=2 or any(s['sinceKickMs'][20::2]!=expected for s in series):
+        raise ValueError('Misaligned motion samples')
+    for s in series:
+        if any(k not in s or len(s[k])!=661 or s[k][60]!=0 for k in keys):
+            raise ValueError('Incomplete or shifted motion track')
+    return [{k:s[k][20::2] for k in keys} for s in series]
+
+
+def build(study, dest, runs, withdrawal=None, instruments=None):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
@@ -213,8 +228,15 @@ def build(study, dest, runs, withdrawal=None):
                 else:
                     shutil.copyfile(src, out)
         data['runs'].append(dict(label=label, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
-            kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
+            motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
+    if instruments:
+        pulse = runpy.run_path(str(HERE/'offset_instruments.py'))['build'](instruments)
+        if (pulse['test']!=7371 or pulse['ms']!=list(range(-20,301)) or
+                len(pulse['cars'])!=2 or not data['runs'][-1]['motion']):
+            raise ValueError('Need 7371 sensors and matching candidate motion')
+        data['pulse'] = pulse
+        (dest/'instruments.json').write_text(json.dumps(pulse,allow_nan=False))
     if withdrawal:
         data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
         audit = read(study/'damage/audit.json')
@@ -228,7 +250,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('study', type=Path)
     ap.add_argument('dest', type=Path)
+    ap.add_argument('--instruments', type=Path, help='Directory of original 7371 UDS and metadata files')
     ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments)
