@@ -443,22 +443,76 @@ fn add_stops(
             continue;
         };
         let l = d.len(h, t);
-        let role = BeamRole::Stop;
-        if d.beam(DBeam {
-            a: h,
-            b: t,
-            group: g,
-            kind: super::coarse::BeamKind::Support,
-            role,
-            yield_n: None,
-            break_n: None,
-            k: None,
-            break_group: None,
-        }) {
-            let j = d.beams.len() - 1;
-            d.precomp
-                .insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
+        push_stop(d, g, h, t, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
+    }
+}
+
+fn push_stop(d: &mut Draft, group: usize, a: usize, b: usize, precompression: f64) {
+    if d.beam(DBeam {
+        a,
+        b,
+        group,
+        kind: super::coarse::BeamKind::Support,
+        role: BeamRole::Stop,
+        yield_n: None,
+        break_n: None,
+        k: None,
+        break_group: None,
+    }) {
+        d.precomp.insert(d.beams.len() - 1, precompression);
+    }
+}
+
+/// FE_TYRE_CARRIER_STOPS=1. The nearest load-bearing wheel-house and
+/// bumper nodes can lie beyond the normal 120 mm search. Look up to half
+/// a tyre radius beyond the tread, inside its nominal width. A longer
+/// search must not lengthen the support's unloaded spring.
+pub(super) fn carrier_stops(cls: &Classification, d: &mut Draft, first_skin: usize) {
+    let cs = centres(cls);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let Kind::Hub(w) = gr.kind else { continue };
+        add_carrier_stops(d, g, cs[w], &cls.wheels[w], first_skin);
+    }
+}
+
+fn add_carrier_stops(
+    d: &mut Draft,
+    g: usize,
+    c: DVec3,
+    wd: &super::classify::WheelDef,
+    first_skin: usize,
+) {
+    let hub = d.of(g);
+    // The first two hub nodes define the axle in hub_nodes() and build().
+    // The knuckle points above and below it cannot define a tread radius.
+    let axle = &hub[..2];
+    for t in 0..first_skin {
+        let node = &d.nodes[t];
+        if !matches!(
+            d.groups[node.group].kind,
+            Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper
+        ) || d.rigid.contains(&t)
+        {
+            continue;
         }
+        let p = d.p(t) - c;
+        let radial = p.y.hypot(p.z);
+        if p.x.abs() >= 0.5 * wd.width
+            || radial <= wd.radius
+            || radial >= 1.5 * wd.radius
+            || hub.iter().any(|&h| d.has(h, t))
+        {
+            continue;
+        }
+        let h = if d.len(axle[0], t) < d.len(axle[1], t) {
+            axle[0]
+        } else {
+            axle[1]
+        };
+        // A push-only spring measured to an axle end, slack until its
+        // length is below the rolling radius. Its transverse component
+        // can delay engagement but never push outside that radius.
+        push_stop(d, g, h, t, wd.radius / d.len(h, t));
     }
 }
 

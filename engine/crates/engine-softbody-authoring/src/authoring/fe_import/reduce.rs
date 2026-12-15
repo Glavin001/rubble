@@ -600,6 +600,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     hardware::support_share(&mut d, &sites, cls.riding.iter().any(|r| !r.on_lump));
     // Add only gapped push stops, after the suspension links and the B12
     // support selection so neither gets reassigned to lighter surface nodes.
+    if switch("FE_TYRE_CARRIER_STOPS", false) {
+        wheels::carrier_stops(&cls, &mut d, first_skin);
+    }
     if switch("FE_TYRE_SKIN_STOPS", false) {
         wheels::tyre_stops(&cls, &mut d, Some(first_skin));
     }

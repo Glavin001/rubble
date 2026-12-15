@@ -3,13 +3,13 @@ use super::super::{classify::WheelDef, coarse::BeamKind, draft::DGroup};
 use super::*;
 use engine_vehiclegen::crash::Zone;
 
-#[test]
-fn skin_stops_only_reach_new_nodes_inside_tyre_width() {
+fn fixture() -> (Draft, WheelDef, usize, usize) {
     let mut d = Draft::default();
     for (name, kind) in [
         ("body", Kind::Body),
         ("hub", Kind::Hub(0)),
         ("door", Kind::Door),
+        ("cover", Kind::Bumper),
     ] {
         d.groups.push(DGroup {
             name: name.into(),
@@ -19,8 +19,7 @@ fn skin_stops_only_reach_new_nodes_inside_tyre_width() {
             prefix: name.into(),
         });
     }
-    // Stock front wheel, in metres. The legacy carrier pass also accepts
-    // inboard structural nodes outside the tread, which the skin pass must skip.
+    // Stock front wheel, in metres.
     let c = DVec3::new(0.80475, 0.3362, 0.);
     let wheel = WheelDef {
         name: "FL".into(),
@@ -33,6 +32,15 @@ fn skin_stops_only_reach_new_nodes_inside_tyre_width() {
     };
     let inner = d.node(1, "ai".into(), c - DVec3::X * HUB_HALF, false);
     let outer = d.node(1, "ao".into(), c + DVec3::X * HUB_HALF, false);
+    (d, wheel, inner, outer)
+}
+
+#[test]
+fn skin_stops_only_reach_new_nodes_inside_tyre_width() {
+    let (mut d, wheel, inner, outer) = fixture();
+    let c = wheel.centre;
+    // The legacy carrier pass also accepts inboard structural nodes
+    // outside the tread, which the skin pass must skip.
     let old = d.node(0, "rail".into(), c + DVec3::new(-0.15, 0., 0.4), true);
     let snapped = d.node(0, "existing".into(), c + DVec3::Z * 0.5, true);
     add_stops(&mut d, 1, c, &wheel, TYRE_STOP_REACH, None);
@@ -63,3 +71,38 @@ fn skin_stops_only_reach_new_nodes_inside_tyre_width() {
     let gap = (1. - d.precomp[&1]) * d.len(outer, arch);
     assert!((gap - clearance).abs() < 1e-12);
 }
+
+#[test]
+fn wheel_house_and_bumper_meet_tread_without_moving_suspension() {
+    let (mut d, wheel, inner, outer) = fixture();
+    let c = wheel.centre;
+    let up = d.node(1, "up".into(), d.p(inner) + DVec3::Y * 0.15, false);
+    // These two carrier nodes are 130 and 142 mm from the tread. Both
+    // missed the previous 120 mm search in the generated midsize.
+    let body = d.node(0, "body".into(), DVec3::new(0.89, 0.6485, 0.3464), true);
+    let cover = d.node(3, "cover".into(), DVec3::new(0.8933, 0.6508, 0.3595), true);
+    let mount = d.node(0, "tower".into(), c + DVec3::Y * 0.49, true);
+    d.plain(up, mount, 1, BeamRole::Mount, Some(155e3));
+    d.node(
+        0,
+        "past_sidewall".into(),
+        c + DVec3::new(0.106, 0., 0.47),
+        true,
+    );
+    d.node(0, "distant".into(), c + DVec3::Z * 0.6, true);
+    let first_skin = d.nodes.len();
+    d.node(0, "skin".into(), c - DVec3::Z * 0.47, true);
+    add_carrier_stops(&mut d, 1, c, &wheel, first_skin);
+    assert_eq!(d.beams.len(), 3);
+    assert!(d.has(up, mount));
+    assert_eq!(d.beams[0].yield_n, Some(155e3));
+    for (id, target) in [(1, body), (2, cover)] {
+        assert!(d.has(outer, target));
+        assert!(matches!(d.beams[id].kind, BeamKind::Support));
+        let engagement = d.precomp[&id] * d.len(outer, target);
+        assert!((engagement - wheel.radius).abs() < 1e-12);
+        assert!(d.precomp[&id] < 1.);
+    }
+}
+
+mod impact;
