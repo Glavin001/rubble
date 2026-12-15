@@ -193,6 +193,98 @@ impl FragmentSkin {
     }
 }
 
+/// Resolve local paint support on one continuous sheet. A brace can still
+/// connect fragments after the sheet between them fails. Use these labels
+/// with [FragmentSkin::split] at each failure pose, without waiting for the
+/// last brace to break. These labels describe paint support only, never
+/// physical debris, collisions or mass.
+///
+/// The caller supplies the collision triangles of the panel, in skin node
+/// order. Do not mix unrelated panels. Off-surface supports (e.g. reinforcement
+/// nodes) follow the nearest sheet node in the **rest** pose. A support that
+/// loses that structural connection becomes independent.
+pub struct SurfacePatches {
+    faces: Vec<[u32; 3]>,
+    anchor: Vec<usize>,
+}
+
+impl SurfacePatches {
+    pub fn new(rest: &[Vec3], faces: Vec<[u32; 3]>) -> Result<Self, String> {
+        if faces.is_empty()
+            || rest.len() > u32::MAX as usize
+            || rest.iter().any(|p| !p.is_finite())
+            || faces.iter().any(|&[a, b, c]| {
+                a == b || b == c || a == c || [a, b, c].iter().any(|&i| i as usize >= rest.len())
+            })
+        {
+            return Err("expected finite rest positions and valid panel faces".into());
+        }
+        let mut sheet: Vec<_> = faces.iter().flatten().map(|&i| i as usize).collect();
+        sheet.sort_unstable();
+        sheet.dedup();
+        let mut anchor: Vec<_> = (0..rest.len()).collect();
+        for (i, a) in anchor.iter_mut().enumerate() {
+            if sheet.binary_search(&i).is_err() {
+                let d = |j: usize| rest[i].distance_squared(rest[j]);
+                *a = *sheet
+                    .iter()
+                    .min_by(|&&j, &&k| d(j).total_cmp(&d(k)))
+                    .unwrap();
+            }
+        }
+        let panel = Self { faces, anchor };
+        let initial = panel.labels(&vec![0; rest.len()], &vec![false; panel.faces.len()])?;
+        if initial.iter().any(|&i| i != initial[0]) {
+            return Err("expected a single connected panel at rest".into());
+        }
+        Ok(panel)
+    }
+
+    /// Supply full structural component IDs, and one failure flag per face.
+    /// Mark faces carried by failed edges as soon as those edges break,
+    /// including when the contact pass consumes those changes a step later.
+    /// A face spanning different components never joins their paint.
+    pub fn labels(&self, pieces: &[u32], dead: &[bool]) -> Result<Vec<u32>, String> {
+        if pieces.len() != self.anchor.len() || dead.len() != self.faces.len() {
+            return Err("expected one component per node and one flag per panel face".into());
+        }
+        let mut neighbors = vec![Vec::new(); pieces.len()];
+        for (&[a, b, c], &gone) in self.faces.iter().zip(dead) {
+            let [a, b, c] = [a, b, c].map(|i| i as usize);
+            if gone || pieces[a] != pieces[b] || pieces[a] != pieces[c] {
+                continue;
+            }
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                neighbors[i].push(j);
+                neighbors[j].push(i);
+            }
+        }
+        let mut labels = vec![u32::MAX; pieces.len()];
+        let mut stack = Vec::new();
+        for i in 0..pieces.len() {
+            if labels[i] != u32::MAX {
+                continue;
+            }
+            labels[i] = i as u32;
+            stack.push(i);
+            while let Some(k) = stack.pop() {
+                for &j in &neighbors[k] {
+                    if labels[j] == u32::MAX {
+                        labels[j] = i as u32;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        for (i, &a) in self.anchor.iter().enumerate() {
+            if pieces[i] == pieces[a] {
+                labels[i] = labels[a];
+            }
+        }
+        Ok(labels)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +376,72 @@ mod tests {
         moved[2] += Vec3::splat(80.);
         moved[3] += Vec3::splat(100.);
         assert_eq!(skin.eval(0, &moved), original);
+    }
+
+    #[test]
+    fn sheet_opens_while_a_brace_still_connects_both_sides() {
+        let points = [
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::Z,
+            Vec3::X + Vec3::Z,
+            Vec3::Y + Vec3::Z,
+            Vec3::Z * 0.95,
+        ];
+        let sheet = SurfacePatches::new(&points, vec![[0, 1, 2], [1, 2, 3], [3, 4, 5]]).unwrap();
+        let v = mixed();
+        let mut other = v.clone();
+        other.w[0].1 = 0.1;
+        other.w[3].1 = 0.6;
+        let mut skin = FragmentSkin::new(
+            vec![v.clone(), v.clone(), v.clone(), other],
+            vec![[0, 1, 2], [1, 2, 3]],
+            points.len(),
+        )
+        .unwrap();
+        let initial = skin.eval(0, &points);
+        let intact = sheet.labels(&[0; 7], &[false; 3]).unwrap();
+        assert_eq!(skin.split(&points, &intact).unwrap(), 0);
+        assert_eq!(skin.eval(0, &points), initial);
+
+        // One physical component remains, but its sheet has opened.
+        let patches = sheet.labels(&[0; 7], &[false, true, false]).unwrap();
+        assert_eq!(patches, [0, 0, 0, 3, 3, 3, 3]);
+        assert_eq!(skin.split(&points, &patches).unwrap(), 1);
+        assert_eq!(skin.split(&points, &patches).unwrap(), 0);
+        let mut moved = points;
+        for p in &mut moved[3..] {
+            *p += Vec3::X * 10.;
+        }
+        assert!(skin.eval(0, &moved).0.distance(initial.0) < 1e-6);
+        assert!(
+            skin.eval(3, &moved)
+                .0
+                .distance(skin.eval(3, &points).0 + Vec3::X * 10.)
+                < 1e-6
+        );
+
+        // Component IDs overrule a stale collision face and a nearby
+        // reinforcement that physically detached from its sheet anchor.
+        let split = sheet.labels(&[0, 0, 0, 1, 1, 1, 0], &[false; 3]).unwrap();
+        assert_eq!(split, [0, 0, 0, 3, 3, 3, 6]);
+    }
+
+    #[test]
+    fn reject_disconnected_panels_and_misaligned_damage() {
+        let rest = [
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::Z,
+            Vec3::X + Vec3::Z,
+            Vec3::Y + Vec3::Z,
+        ];
+        assert!(SurfacePatches::new(&rest, vec![[0, 1, 2], [3, 4, 5]]).is_err());
+        assert!(SurfacePatches::new(&rest, vec![[0, 1, 6]]).is_err());
+        let sheet = SurfacePatches::new(&rest, vec![[0, 1, 2]]).unwrap();
+        assert!(sheet.labels(&[0; 6], &[]).is_err());
+        assert!(sheet.labels(&[0; 5], &[true]).is_err());
     }
 }
