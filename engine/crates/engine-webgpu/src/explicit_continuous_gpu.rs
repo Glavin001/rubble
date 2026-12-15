@@ -2,7 +2,7 @@
 //! host's switch. The split group path's members then run each step in two halves (the node
 //! update, the rest) with the continuous passes between (`engine_exec::explicit_plan::continuous`).
 
-use super::{plan, split_pipe, ExplicitBeamsGpu, GroupSplit};
+use super::{frame_module, module_wgsl, plan, split_pipe, Contact, ExplicitBeamsGpu, GroupSplit, Kernel};
 
 impl GroupSplit {
     /// The edges' module, or with velocity contact the response's own (`ccvel`), created at
@@ -35,6 +35,23 @@ impl ExplicitBeamsGpu {
         self.continuous_steps = [0; 2];
     }
 
+    pub(super) fn build_contact_pipes(&mut self) {
+        let (aero, _, lanes) = self.module_kind;
+        let (surface, coupled) = (self.layout.surface, self.layout.coupling.is_some());
+        let big = self.contact.pipes.as_ref().is_some_and(|p| p.big.is_some());
+        self.contact.pipes = Some(Contact::pipes(
+            &self.device,
+            (&self.contact.plan_layout, &self.contact.contact_layout),
+            (
+                module_wgsl(frame_module(Kernel::Contact, aero, lanes, surface, coupled)),
+                module_wgsl(frame_module(Kernel::Solo, aero, lanes, surface, coupled)),
+                module_wgsl(frame_module(Kernel::ContactBig, aero, lanes, surface, coupled)),
+            ),
+            big,
+            self.bit_exact,
+        ));
+    }
+
     /// Continuous contact on or off (off, the default). It runs on the split group path
     /// ([`ExplicitBeamsGpu::set_group_split`]); without it, frames are as before. Refused for
     /// a fleet with a vehicle whose own surfaces are closer than the own clearance at spawn
@@ -43,7 +60,10 @@ impl ExplicitBeamsGpu {
         if let (true, Some(e)) = (on, &self.layout.cc_refused) {
             return Err(e.clone());
         }
-        self.planner.continuous.on = on;
+        self.planner.set_continuous(on)?;
+        if on && self.contact.pipes.is_none() {
+            self.build_contact_pipes();
+        }
         self.write_cc_mode();
         Ok(())
     }

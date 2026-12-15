@@ -466,7 +466,7 @@ pub trait Runner {
     }
     /// Whether continuous contact ran on any frame so far, where the executor can tell
     /// (`all.continuous_engaged`): an executor may take the setting and not run it for a
-    /// scene (CUDA's runs only on the split group path, two vehicles or more).
+    /// scene (CUDA runs it on the split group path, including groups of one).
     fn continuous_engaged(&mut self) -> Option<bool> {
         None
     }

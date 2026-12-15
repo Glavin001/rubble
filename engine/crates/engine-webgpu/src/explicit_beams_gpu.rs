@@ -348,10 +348,7 @@ fn coupling_words_of(layout: &ExplicitLayout, misc: &[u32], acc: &[u32]) -> Vec<
 
 /// Vehicle–vehicle contact's pipelines, buffers and status reads.
 struct Contact {
-    /// Its pipelines: built only for a fleet of more than one vehicle (a single
-    /// vehicle never runs the contact passes: [`FramePlanner`]'s `contact_active`),
-    /// which spares a one-vehicle scene the contact frame's compile (the largest
-    /// kernel, about a minute cold in Chrome on Metal).
+    /// Created at upload for fleets or on demand for single-vehicle continuous contact.
     pipes: Option<ContactPipes>,
     /// The plan passes' and the contact entries' layouts (the pipelines are made again
     /// when the arithmetic setting changes: [`ExplicitBeamsGpu::set_bit_exact`]).
@@ -1474,6 +1471,16 @@ impl ExplicitBeamsGpu {
         coupling: Option<CouplingCapacity>,
         bit_exact: bool,
     ) -> Vec<crate::ComputeSpec> {
+        Self::compute_specs_for_contact(vehicles, coupling, bit_exact, false)
+    }
+
+    /// Include the split group pipelines for continuous self-contact even with one vehicle.
+    pub fn compute_specs_for_contact(
+        vehicles: &[ExplicitBeams],
+        coupling: Option<CouplingCapacity>,
+        bit_exact: bool,
+        continuous: bool,
+    ) -> Vec<crate::ComputeSpec> {
         let layout = ExplicitUpload::new(vehicles, coupling).layout;
         let (aero, lanes, surface) = (layout.aero, layout.lanes, layout.surface);
         let u = |w: &str| host_wgsl(w, bit_exact);
@@ -1519,7 +1526,7 @@ impl ExplicitBeamsGpu {
                 deferred: false,
             }));
         }
-        if vehicles.len() > 1 {
+        if vehicles.len() > 1 || continuous {
             specs.extend(plan::VV_PASSES.iter().chain([&plan::SLEEP_LIST]).map(|&entry| crate::ComputeSpec {
                 label: entry,
                 module: entry,
@@ -2271,7 +2278,7 @@ impl ExplicitBeamsGpu {
 
     /// Vehicle–vehicle contact between every vehicle of the fleet
     /// (`engine/docs/explicit-beams-vehicle-contact-spec.md`): on by default; it
-    /// runs when the fleet has more than one vehicle. Off, every vehicle steps
+    /// also runs for continuous contact on one vehicle. Off, every vehicle steps
     /// alone (the one-dispatch frame).
     pub fn set_vehicle_contact(&mut self, on: bool) {
         self.planner.set_vehicle_contact(on);
@@ -2282,7 +2289,7 @@ impl ExplicitBeamsGpu {
         self.planner.vehicle_contact()
     }
 
-    /// Whether frames run the vehicle contact passes (on, more than one vehicle).
+    /// Whether frames run the vehicle contact passes, including continuous self-contact.
     pub fn contact_active(&self) -> bool {
         self.planner.contact_active()
     }
@@ -2375,7 +2382,7 @@ impl ExplicitBeamsGpu {
     /// scratch (explicit_beams_split.slang splitVvExport).
     #[doc(hidden)]
     pub fn contact_group_counts(&self) -> Vec<(u32, u32, Vec<[u32; 4]>)> {
-        if !self.contact_active() {
+        if !self.contact_active() || self.planner.vehicles() < 2 {
             return Vec::new();
         }
         let n = bytemuck::cast_slice::<u8, u32>(&self.read(&self.contact.args))[3] as usize;
@@ -2824,20 +2831,7 @@ impl ExplicitBeamsGpu {
             w.passes = Wide::pipes(&self.device, &w.pipeline_layout, on);
         }
         if self.contact.pipes.is_some() {
-            let (aero, _, lanes) = self.module_kind;
-            let (surface, coupled) = (self.layout.surface, self.layout.coupling.is_some());
-            let big = self.contact.pipes.as_ref().is_some_and(|p| p.big.is_some());
-            self.contact.pipes = Some(Contact::pipes(
-                &self.device,
-                (&self.contact.plan_layout, &self.contact.contact_layout),
-                (
-                    module_wgsl(frame_module(Kernel::Contact, aero, lanes, surface, coupled)),
-                    module_wgsl(frame_module(Kernel::Solo, aero, lanes, surface, coupled)),
-                    module_wgsl(frame_module(Kernel::ContactBig, aero, lanes, surface, coupled)),
-                ),
-                big,
-                on,
-            ));
+            self.build_contact_pipes();
         }
         // (A single vehicle runs its frame from the first frame on: as the constructor.)
         if self.layout.spans.len() <= 1 {
