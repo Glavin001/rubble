@@ -1548,6 +1548,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             },
             deform_limit_stress: g("deformLimitStress", f32::INFINITY).max(0.0),
             break_group_passive: g("breakGroupType", 0.0) as i32 == 1,
+            passive_break_groups: Vec::new(),
             limit_damp: 0.0,
             jbeam: None,
         };
@@ -1596,28 +1597,12 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
                 deform_limit_expansion,
                 ..Default::default()
             });
+            if let Some(Value::Array(names)) = f.get("breakGroup") {
+                crate::jbeam_rupture::groups(&mut beam, names, &mut groups, &mut jbeam_unsupported);
+            }
             let jb = beam.jbeam.as_mut().unwrap();
             // Part II (spec §17–§23).
             let opt = |k: &str| f.get(k).and_then(as_f32).filter(|x| x.is_finite());
-            if let Some(Value::Array(a)) = f.get("breakGroup") {
-                let names: Vec<&str> = a
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                for (k, name) in names.iter().skip(1).take(2).enumerate() {
-                    let n = groups.len() as u32 + 1;
-                    let gi = *groups.entry(name.to_string()).or_insert(n);
-                    if gi != beam.break_group {
-                        jb.extra_break_groups[k] = gi;
-                    }
-                }
-                if names.len() > 3 {
-                    *jbeam_unsupported
-                        .entry("breakGroup with more than three groups (first three used)")
-                        .or_default() += 1;
-                }
-            }
             crate::jbeam_rupture::read_keys(jb, &f, &ty, beam.spring, rest)?;
             let deform_names: Vec<String> = match f.get("deformGroup") {
                 Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],

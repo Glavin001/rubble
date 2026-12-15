@@ -41,3 +41,33 @@ pub(super) fn read_keys(
     jb.break_at_expansion = true;
     Ok(())
 }
+
+/// Active beams use the original three-slot cascade. Passive ties can follow
+/// any number of independent sites without setting off a second group.
+pub(super) fn groups(
+    beam: &mut crate::desc::SoftBeam,
+    names: &[Value],
+    groups: &mut std::collections::HashMap<String, u32>,
+    unsupported: &mut std::collections::BTreeMap<&'static str, u32>,
+) {
+    let jb = beam.jbeam.as_mut().unwrap();
+    let names = names.iter().filter_map(Value::as_str).filter(|s| !s.is_empty());
+    for (k, name) in names.skip(1).enumerate() {
+        if k >= 2 && (!beam.break_group_passive || beam.break_group == 0) {
+            *unsupported.entry("breakGroup with more than three groups (first three used)").or_default() += 1;
+            break;
+        }
+        let n = groups.len() as u32 + 1;
+        let id = *groups.entry(name.to_string()).or_insert(n);
+        if id == beam.break_group { continue; }
+        if k < 2 {
+            jb.extra_break_groups[k] = id;
+        } else if !jb.extra_break_groups.contains(&id) && !beam.passive_break_groups.contains(&id) {
+            if let Some(slot) = jb.extra_break_groups.iter_mut().find(|g| **g == 0) {
+                *slot = id;
+            } else {
+                beam.passive_break_groups.push(id);
+            }
+        }
+    }
+}

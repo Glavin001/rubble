@@ -400,7 +400,7 @@ void ccMarkSurface(uint v, uint lane)
 {
     if (gP.vehicles > 1u)
     {
-        for (uint i = lane, stop = EB_END(1207, i, vvCpCount(v), LANES); i < stop; i += LANES)
+        for (uint i = lane, iStop = EB_END(1207, i, vvCpCount(v), LANES); i < iStop; i += LANES)
         {
             uint gi = gLists[vvCpOff(v) + i];
             if (gP.retireBase == 0u || !nodeRetired(gi)) gAcc[ccA(gi, 8u)].or(2);

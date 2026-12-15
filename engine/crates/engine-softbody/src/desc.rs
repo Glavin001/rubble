@@ -139,6 +139,10 @@ pub struct SoftBeam {
     /// Breaking does not set off its break group, though the group still breaks it
     /// (JBeam `breakGroupType` 1).
     pub break_group_passive: bool,
+    /// Additional passive dependencies after the three inline JBeam groups.
+    /// These can break the beam but a broken beam never propagates to them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub passive_break_groups: Vec<u32>,
     /// Bounded (shock) beams: damping toward which a beam past its bounds moves
     /// (Rigs of Rods `sbd_damp`, the beam defaults' damping; 0 = the default damping).
     /// The matching spring is `deform` (RoR `sbd_spring`, JBeam `beamLimitSpring`).
@@ -314,6 +318,7 @@ impl Default for SoftBeam {
             damp_expansion: 0.0,
             deform_limit_stress: f32::INFINITY,
             break_group_passive: false,
+            passive_break_groups: Vec::new(),
             limit_damp: 0.0,
             jbeam: None,
         }
@@ -669,7 +674,7 @@ impl SoftVehicleDesc {
     }
 
     /// Beam `i`'s deform group names and break group names (JBeam beams; empty for
-    /// others). Deform groups: at most two per beam, break groups three.
+    /// others). Deform groups: at most two per beam, active break groups three.
     pub fn beam_group_names(&self, i: usize) -> (Vec<&str>, Vec<&str>) {
         let b = &self.beams[i];
         let deform = b
@@ -684,6 +689,7 @@ impl SoftVehicleDesc {
         if let Some(j) = b.jbeam {
             gs.extend(j.extra_break_groups);
         }
+        gs.extend_from_slice(&b.passive_break_groups);
         let breaks = gs
             .into_iter()
             .filter(|&g| g != 0)

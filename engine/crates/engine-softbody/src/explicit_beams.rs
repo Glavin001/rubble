@@ -1121,6 +1121,8 @@ pub struct ExplicitBeams {
     /// [`crate::explicit_jbeam_ext`]). All empty for vehicles that use none of it.
     /// Extension records, and per beam its record + 1 (0 none; empty: none).
     pub beam_ext: Vec<crate::explicit_jbeam_ext::BeamExt>,
+    /// Overflow memberships by solver beam index, for passive followers only.
+    pub passive_groups: std::collections::BTreeMap<usize, Vec<u32>>,
     pub ext_of: Vec<u32>,
     /// Per collision triangle the beams whose break kills it (u32::MAX none; §18)
     /// and whether it is dead (from the start of this step's beam pass).
@@ -1815,6 +1817,7 @@ impl ExplicitBeams {
             torn: Default::default(),
             grab: None,
             beam_ext: Vec::new(),
+            passive_groups: Default::default(),
             ext_of: Vec::new(),
             tri_breaks: Vec::new(),
             tri_dead: Vec::new(),
@@ -3091,6 +3094,10 @@ impl ExplicitBeams {
                 };
             }
         }
+        if !b.passive_break_groups.is_empty() {
+            assert!(beam.group < 0 && jb.extra_break_groups.iter().all(|&g| g != 0));
+            self.passive_groups.insert(self.beams.len(), b.passive_break_groups.clone());
+        }
         self.beams.push(beam);
         if jb.needs_ext() || jb.long_extent.is_some() {
             self.attach_ext(self.beams.len() - 1, &jb, spawn);
@@ -4276,22 +4283,6 @@ impl ExplicitBeams {
             self.fire_contact_breaks();
         }
         self.torn.end();
-    }
-
-    /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
-    pub(crate) fn cascade(&mut self, g: i32) {
-        self.groups_now.push(g as u32);
-        for (k, other) in self.beams.iter_mut().enumerate() {
-            if other.group.abs() == g {
-                if !other.broken {
-                    self.torn.cascaded(k);
-                }
-                other.broken = true;
-            }
-        }
-        if !self.ext_of.is_empty() {
-            self.cascade_ext(g);
-        }
     }
 
     fn collision_pass(&mut self) {

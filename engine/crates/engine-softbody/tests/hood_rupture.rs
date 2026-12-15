@@ -391,3 +391,35 @@ fn passive_multi_site_ties_tear_at_the_same_step_as_plain_links() {
     }
     assert_eq!(tied.beams.iter().filter(|b| b.broken).count(), 3);
 }
+
+#[test]
+fn a_virtual_tie_follows_every_support_and_never_breaks_its_neighbours() {
+    let mut car = coupon();
+    let mut beams = vec![
+        json!(["id1:", "id2:"]),
+        json!({"beamSpring":10000,"beamDamp":3,"beamDeform":10000,"beamStrength":20000}),
+    ];
+    let names: Vec<_> = (0..8).map(|i| format!("support{i}")).collect();
+    for (i, name) in names.iter().enumerate() {
+        let row = &car["coupon"]["beams"][i + 2];
+        beams.push(json!([row[0], row[1], {"breakGroup":name}]));
+    }
+    beams.push(json!(["a0","b3",{"breakGroupType":1,"breakGroup":names}]));
+    car["coupon"]["beams"] = json!(beams);
+    let desc = load_jbeam(&[("sheet.jbeam", &car.to_string())], None).unwrap();
+    assert_eq!(desc.beam_group_names(8).1, names);
+    for master in 0..=8 {
+        let (mut s, _) = spawn(&car);
+        assert_eq!(s.passive_groups[&8], [4, 5, 6, 7, 8]);
+        let j = s.beams[master].a as usize;
+        s.nodes[j].pos.y += 0.025;
+        s.beams[master].strength = 0.01;
+        s.beams[master].gate = 0.01;
+        for _ in 0..4 {
+            s.step();
+        }
+        for (index, beam) in s.beams.iter().enumerate() {
+            assert_eq!(beam.broken, index == master || index == 8, "master={master} beam={index}");
+        }
+    }
+}

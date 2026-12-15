@@ -40,6 +40,36 @@ impl Torn {
 }
 
 impl ExplicitBeams {
+    /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
+    pub(crate) fn cascade(&mut self, g: i32) {
+        self.groups_now.push(g as u32);
+        for (k, other) in self.beams.iter_mut().enumerate() {
+            if other.group.abs() == g {
+                if !other.broken {
+                    self.torn.cascaded(k);
+                }
+                other.broken = true;
+            }
+        }
+        if !self.ext_of.is_empty() {
+            self.cascade_ext(g);
+        }
+    }
+
+    /// Triangles whose listed beams are broken die (spec §18); at the start of the
+    /// beam pass.
+    pub(crate) fn triangle_breaks(&mut self) {
+        use crate::explicit_jbeam_ext::NO_BEAM;
+        for t in 0..self.tri_breaks.len() {
+            if self.tri_dead[t] {
+                continue;
+            }
+            self.tri_dead[t] = self.tri_breaks[t]
+                .iter()
+                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
+        }
+    }
+
     /// Whether collision triangle `t` is torn for the contact pass, as the kernels see it.
     pub fn tri_torn(&self, t: usize) -> bool {
         self.tri_dead.get(t).copied().unwrap_or(false)

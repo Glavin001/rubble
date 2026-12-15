@@ -448,27 +448,18 @@ impl ExplicitBeams {
             let ext = self.beam_ext[x];
             let j = ext.beam as usize;
             let member =
-                self.beams[j].group.abs() == g || ext.extra_groups.iter().any(|&e| e.abs() == g);
+                self.beams[j].group.abs() == g || ext.extra_groups.iter().any(|&e| e.abs() == g)
+                || self.passive_groups.get(&j).is_some_and(|gs| gs.contains(&(g as u32)));
             if !member {
                 continue;
             }
-            self.beams[j].broken = true;
+            if !self.beams[j].broken {
+                self.torn.cascaded(j);
+                self.beams[j].broken = true;
+            }
             if ext.mask & EXT_DEFORM != 0 {
                 self.trigger_deform(x);
             }
-        }
-    }
-
-    /// Triangles whose listed beams are broken die (spec §18); at the start of the
-    /// beam pass.
-    pub(crate) fn triangle_breaks(&mut self) {
-        for t in 0..self.tri_breaks.len() {
-            if self.tri_dead[t] {
-                continue;
-            }
-            self.tri_dead[t] = self.tri_breaks[t]
-                .iter()
-                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
         }
     }
 

@@ -613,6 +613,18 @@ bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, 
         if (asint(e3.z) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.z))))].load());
         if (asint(e3.w) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.w))))].load());
     }
+    // PASSIVE_LIST in explicit_plan.rs. Include all supporting groups
+    // before testing beam order. Passive ties never fire these groups.
+    else if ((e0.x & 64u) != 0u)
+    {
+        for (uint i = e3.z, iStop = EB_END(1208, i, e3.w, 1u); i < iStop; ++i)
+        {
+            uint g = gLists[gP.extIndex + i];
+            master = min(master, gGroups[groupSlot(parity, groupOff, g)].load());
+        }
+        // Wide end can reach this loop without any other capped work.
+        ebLoopCapFlush();
+    }
     if (master == NO_GROUP) return false;
     if (mark)
     {
