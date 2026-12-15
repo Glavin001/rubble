@@ -170,3 +170,30 @@ cabin accompanies only 1.4 to 4.0 mm additional separation locally.
 Check test equipment before attributing the rear cover displacement
 to fastener failure. On B all seven right front site groups survive and
 the lamp remains covered at +134 ms. The real cover has swung clear.
+
+## Internal supports across the tear
+
+Run the Rim control against `FRONT_TRIAL=full-cut` (Cut) or
+`FRONT_TRIAL=receiver` (Direct). Both are separate trials. Direct moves
+the hood striker and its seat, which also affects the links chosen for
+the engine and bumper. Keep the same generator settings on replay.
+
+On the struck car in the 53.5% overlap test the cover splits at +16.5 ms.
+Rim retains 13 virtual braces between surviving patches. Cut releases
+all 13 in that step. The independent face check agrees at all 36
+car snapshots in each recording. The 50% overlap control has no such
+bridge on either rig. The two Cut withdrawals (50 and 115 km/h launch)
+pass all 331 samples each. A withdrawal pass does not imply an accurate
+crush profile.
+
+| Chrome midsize, 115 launch, first 300 ms | Ordinary kJ | Continuous kJ | B visible / live span at +94 ms |
+|---|---:|---:|---:|
+| Cut | −44.10 | −18.77 | 80% / 74% |
+| HalfCut | −44.34 | −21.11 | 82% / 78% |
+| Direct | −40.02 | −29.69 | 79% / 73% |
+
+Signed work includes both cars and self-contact. The corresponding film
+section retains 28%. All three exports (Rim, Cut and Direct) pass the
+same 34 component pulls. The right cover remains under B's headlamp
+at +134 ms on Cut. Internal release alone does not explain the peel.
+Use the [brace comparison procedure](../../../.cursor/skills/vehicle-contact-debug/SKILL.md#check-for-virtual-supports-across-a-torn-front-cover).

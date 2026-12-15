@@ -8,7 +8,7 @@ rig=${2:-$root/rig}
 # Use the same FRONT_TRIAL on generation and replay of an export.
 case ${FRONT_TRIAL:-base} in
   base) ;;
-  fender|brace|rim|both-covers)
+  fender|brace|rim|both-covers|full-cut|receiver)
     export FE_COVER_RELEASE=1 FE_COVER_TEAR=1 FE_COVER_SITE=front
     export FE_HOOD_LOCAL_FOLD=1 FE_HOOD_LATCH_TRAVEL=1 FE_HOOD_TRIBUTARY=layers
     export FE_COVER_TAB=patch FE_GRILLE_CONTACT=1 FE_COVER_SEAMS=1
@@ -18,10 +18,13 @@ case ${FRONT_TRIAL:-base} in
       export FE_HOOD_HINGE_BRACE=1 FE_COVER_BACKING=1 FE_COVER_PATCH_RELEASE=1
       export FE_HOOD_LIP_FIT=1 FE_FRONT_FACE_FIT=1 FE_HOOD_RIM=0
       if [[ $FRONT_TRIAL != brace ]]; then export FE_HOOD_RIM=1; fi
+      export FE_COVER_FULL_CUT=0 FE_HOOD_RECEIVER=0
+      if [[ $FRONT_TRIAL == full-cut ]]; then export FE_COVER_FULL_CUT=1; fi
+      if [[ $FRONT_TRIAL == receiver ]]; then export FE_HOOD_RECEIVER=1; fi
       if [[ $FRONT_TRIAL == both-covers ]]; then export FE_COVER_SITE=1; fi
     fi
     ;;
-  *) echo "FRONT_TRIAL must be base, fender, brace, rim or both-covers" >&2; exit 2 ;;
+  *) echo "FRONT_TRIAL must be base, fender, brace, rim, both-covers, full-cut or receiver" >&2; exit 2 ;;
 esac
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 # The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.

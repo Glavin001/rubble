@@ -639,6 +639,29 @@ A support triangle is a geometric datum, not a collision face.
 A hinge can change sides with every beam intact. A zero count after
 premature release is not a successful hinge test. Check release times.
 
+### Check for virtual supports across a torn front cover
+
+For this test use two matching Chrome offset trials from the same launch
+and camera list. From `engine/`, build the control with `FRONT_TRIAL=rim`
+and the candidate with `FRONT_TRIAL=full-cut` via `tools/vehicle-kit/front-trial.sh`.
+Use a current build of both the solver and kit_pull. Re-run every paired pull
+with that binary when its hash changes, including the control.
+
+```bash
+"$PY" -I tools/vehicle-kit/impact/detail/offset_braces.py \
+  "$oldrig" "$oldrun" "$candidate" "$short" "$study/braces" --require-clear
+```
+
+Serve the study and open `braces/?car=1&view=010&ms=20`. Each projected
+brace must join two different patches which both still have faces.
+A shared vertex counts as connected. Check both cars, including a second
+run at half overlap. The check uses every recorded break, including those
+between pictures. It cross-checks live faces on matching 60 Hz snapshots
+by exact positions. It cannot establish load, fastener release, or the
+motion of dangling strips which have lost all faces. With native tests
+inside an outer GPU lock, set `RUBBLE_GPU_LOCK=0` **only on the child
+inside that lock** to avoid recursively waiting on the same GPU.
+
 ### Check whether a 7371 mismatch comes from the setup, structure or drawing
 
 From `engine/`, use the same `PY`, `study`, `launch115` and `detail` as above.
