@@ -225,6 +225,21 @@ def inspect(rig, trace, run, monitor=None):
     rest, _ = pair["load_rig"](rig)
     digest = prepare["rig_digest"](rig, json.loads((rig / "files.json").read_text()))
     scene = validate(trace, run, digest, len(rest))
+    rolling = parse_qs(trace["query"]).get("rideHeight") == ["tyres"]
+    if rolling:
+        # Detect a stale WASM module that accepted the launch but placed
+        # one or both axles below the floor. Work in the car's world frame.
+        check = runpy.run_path(str(HERE / "impact/detail/offset_rims.py"))
+        parts = {k: v for f in (rig / "kit_midsize").glob("*.jbeam")
+                 for k, v in json.loads(f.read_text()).items()}
+        wheels = list(check["rims"](parts, list(rest)))
+        if len(wheels) != 4:
+            raise ValueError("Expected all four rim dimensions")
+        starts = []
+        for car in trace["data"][0]["cars"]:
+            words = np.array(car["n"])
+            points = words[:-4].reshape(-1,12)[:, :3] + words[-4:-1]
+            starts.append(check["launch"](points, wheels, True))
     geometry = pair["inspect"](rig, trace)
     cars = [cabin(trace["data"], i, rest) for i in range(2)]
     counts = yield_history(trace, monitor) if monitor is not None else None
@@ -236,6 +251,8 @@ def inspect(rig, trace, run, monitor=None):
         if not math.isclose(car["launch_kmh"], target, abs_tol=.1):
             report["failures"].append(f"car {i} launch speed differs from scene")
             report["powered_pass"] = False
+    if rolling:
+        report["spawnRims"] = starts
     report.update(rigDigest=digest, continuousSchedule=run["stats"]["continuousSchedule"])
     return report
 

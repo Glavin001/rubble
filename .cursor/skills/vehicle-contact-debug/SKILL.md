@@ -530,6 +530,26 @@ driver pulled the cars free. The long run can already have rebounded apart.
   Count the surviving interfaces, direct cover clips and internal edges
   separately. Failed follower braces do not each represent a new tear.
 
+### Check the launch before judging crush
+
+The full `kit-pair.sh` suite starts on the tyres and checks both initial
+poses in `drive.json`. To inspect an older run with no height in its query
+use `PAIR_HEIGHT=nodes REVIEW_ONLY=1`. To reproduce that old launch omit
+`REVIEW_ONLY`. Mark this control as suspect for physical calibration.
+The lowest structural node can be well above a raycast tyre's tread.
+
+When the short `--offsetTrial` uses a historical source run, add
+`--rollingPair` to start both vehicles on the road. If the source query
+already has `rideHeight=tyres`, it is inherited. Check `spawnRims` (initial
+tread) separately from `rims` (minimum metal clearance at 2 kHz) in each
+car's `film/budget.json`. Add `--rolling` to `offset_trials.py` to allow
+labelled controls against the historical film. The source radius and width
+assume a rigid cylindrical rim aligned to the current hub nodes. A negative
+clearance can occur even on a good launch. Horizontal car-to-car withdrawal
+does not test it. On `compact_hood` only, try `RUBBLE_RIM_GROUND=1` in a
+second CPU run. Compare each wheel minimum, the added normal work, the
+continuous ledger and the material response. Chrome has no such rim stop.
+
 ### Check whether a 7371 mismatch comes from the setup, structure or drawing
 
 From `engine/`, use the same `PY`, `study`, `launch115` and `detail` as above.

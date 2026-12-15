@@ -28,6 +28,13 @@ case ${HUB_AXLES:-0} in
   1) axles="&hubAxles=1" ;;
   *) echo "HUB_AXLES must be 0 or 1" >&2; exit 2 ;;
 esac
+# Make height part of the recorded query. Old recordings omitted it.
+height=""
+case ${PAIR_HEIGHT:-tyres} in
+  tyres) height="&rideHeight=tyres" ;;
+  nodes) ;;
+  *) echo 'PAIR_HEIGHT must be tyres or nodes' >&2; exit 2 ;;
+esac
 contact=""
 if [[ ${CC_TRACE:-0} == 1 ]]; then
   ids=$("$py" -I "$kit/contact_steps.py" "$rig")
@@ -43,14 +50,16 @@ for row in "${cases[@]}"; do
   if [[ ${REVIEW_ONLY:-0} != 1 ]]; then
     LIMIT=${LIMIT:-300} bash "$engine/tools/vehicle-lab/run.sh" --kitRig "$rig" --out "$target" \
       --secs 5.5 --stills '0.2,0.45,0.7,2.2,3.6,5.5' \
-      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact$withdraw$axles" || exit 2
+      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact$height$withdraw$axles" || exit 2
   fi
   # Detect a stale world build or an inspection of the wrong trajectory.
-  "$py" -I - "$target/$scene.stats.json" "${HUB_AXLES:-0}" <<'PYAX' || exit 2
+  "$py" -I - "$target/$scene.stats.json" "${HUB_AXLES:-0}" "${PAIR_HEIGHT:-tyres}" <<'PYAX' || exit 2
 import json, sys
 from urllib.parse import parse_qs
 with open(sys.argv[1]) as stream:
     run = json.load(stream)
+if parse_qs(run["query"]).get("rideHeight", ["nodes"]) != [sys.argv[3]]:
+    raise SystemExit("Wrong pair ride height, use PAIR_HEIGHT=nodes for historical evidence")
 expected = sys.argv[2]
 if (parse_qs(run["query"]).get("hubAxles", ["0"]) != [expected] or
         run["stats"].get("hubAxles", False) is not (expected == "1")):
