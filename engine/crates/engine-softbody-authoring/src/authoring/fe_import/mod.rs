@@ -38,6 +38,7 @@ pub mod members;
 pub mod mount_check;
 pub mod mount_share;
 pub mod nodes;
+mod optics;
 pub mod place_dump;
 pub mod reduce;
 pub mod rule_gate;
@@ -105,6 +106,9 @@ fn convert_over_openings(
     let mut car = CoarseCar::from_json(text)?;
     // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
     let rings = visual.map(|(g, info)| glass::ring_panes(&mut car, openings.unwrap_or(g), info)).unwrap_or_default();
+    if let (Some((g, info)), Some(_)) = (visual, openings) {
+        optics::assign(&mut car, g, info)?;
+    }
     let fitted = fit::fit(&car);
     let bound = match visual {
         Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings, draw)?),

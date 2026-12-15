@@ -244,7 +244,8 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
         let section = fascia::section(draw.front_fascia, &m.name, part);
-        let part = if section.is_some() { part } else {
+        let lamp = super::optics::group(cc, &m.name, part);
+        let part = if section.is_some() || lamp.is_some() { part } else {
             nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest)
         };
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
@@ -253,7 +254,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
         let tris: Vec<[usize; 3]> = skin_tris.iter().filter(|t| t.0 == part).map(|t| t.1).collect();
         let ring = rings.iter_mut().find(|r| r.mesh == m.name && mi.is_glass());
-        let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone());
+        let group = ring.as_ref().filter(|r| r.beams > 0).map(|r| r.group.clone()).or_else(|| lamp.map(str::to_string));
         // FE_SCREEN_SHEET=1 or a car's `Hints::screen_sheet` (off by default; a kit car's hints set
         // it): the laminated windscreen bound as the
         // painted body is, a sheet over its part's skin nodes, so its edges follow the pillars,
@@ -291,7 +292,11 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
         }
-        let r = mesh_report(m, mi, part, method, scale, note, &pool, used, &rest, &vp, &verts);
+        let mut r = mesh_report(m, mi, part, method, scale, note, &pool, used, &rest, &vp, &verts);
+        if let Some(name) = lamp {
+            let count = cc.beams.iter().filter(|b| b.deform_group.as_ref().is_some_and(|g| g.name == name)).count();
+            r.note += &format!(" lamp {name} on {count} local frame beams");
+        }
         rep.vertices += r.vertices;
         rep.triangles += r.triangles;
         rep.entries += verts.iter().map(|v| v.w.len()).sum::<usize>();
