@@ -8,6 +8,13 @@ elapsed time. imageXPx omits yaw correction for sensitivity. centreRemainingPct
 is the remaining projected length of the centre tape. The side and close
 cameras have no metric calibration. The visible lip, particularly
 where A overlaps B, need not identify the same material over time.
+
+C010 stagger is leading edge X on the engaged side minus X at the centre
+tape. Compare the raw image rows with rows translated by tapeShiftPx from
+the filmed to the simulated tape tip, either once at impact (simFixed)
+or at each key (simTape). Pixel coordinates are relative to each half.
+Translation tests framing sensitivity only. It leaves yaw, perspective,
+occlusion and the changing spacing between the hand keys unresolved.
 """
 import argparse
 import hashlib
@@ -75,6 +82,44 @@ def side(points, closed):
                 rearDipPx=round(float(mid-(y+end)/2), 1))
 
 
+def close_stagger(points, outline, tape, size, impact_shift):
+    """C010 key 0 is below key 1 on B. Positive stagger means further right."""
+    rows = points[:2, 1]
+    if (tape.shape != (2, 2) or not np.isfinite(tape).all()
+            or not np.isfinite(outline).all() or not rows[0] > rows[1]
+            or not np.all((points[:2] >= 0) & (points[:2] < size))):
+        raise ValueError('Invalid C010 target tape or leading seam')
+    # Simulator tape runs from cowl to lip. Only the tip needs to be
+    # onscreen. Both rows move together, preserving the signed separation.
+    tip = tape[1]
+    shift = float(tip[1]-rows[1])
+
+    def sample(offset):
+        line = []
+        for y in rows + offset:
+            if not (0 <= y < size[1] and outline[:, 1].min() <= y < outline[:, 1].max()):
+                return None
+            x = profile(outline[:, ::-1], True, y)
+            if not 0 <= x < size[0]:
+                return None
+            line.append([x, y])
+        return np.array(line)
+
+    def stagger(line):
+        return None if line is None else round(float(line[0, 0]-line[1, 0]), 1)
+
+    raw = sample(0.)
+    if raw is None:
+        raise ValueError('Missing raw C010 target profile')
+    if not np.all((tip >= 0) & (tip < size)):
+        raise ValueError('C010 tape tip outside frame')
+    moved = sample(shift)
+    return dict(realStaggerPx=stagger(points), simStaggerPx=stagger(raw),
+                tapeShiftPx=round(shift, 1), simFixedStaggerPx=stagger(sample(impact_shift)),
+                simTapeStaggerPx=stagger(moved),
+                simTapePointsPx=moved.round(2).tolist() if moved is not None else None)
+
+
 def change(current, initial, approach_px):
     labels = ('tapeFront','cowlCentre','engagedRear','oppositeRear','scanFront','scanRear')
     result = {}
@@ -131,12 +176,12 @@ def rows(hood, motion):
                 # and complete simulated silhouette have different visibility.
                 row.update(real=side(points, False), sim=side(outline, True))
             else:
-                # Same image rows, not matched material. Positive means the
-                # lower (engaged) leading seam is further right than the next.
-                y0, y1 = points[:2, 1]
-                xs = [profile(outline[:, ::-1], True, y) for y in (y0, y1)]
-                row.update(realStaggerPx=round(float(points[0,0]-points[1,0]),1),
-                           simStaggerPx=round(float(xs[0]-xs[1]),1))
+                tape = np.asarray(view['tape'])*size
+                if ms == 0 and tape.shape == (2, 2):
+                    base[cam] = tape[1, 1]-points[1, 1]
+                if cam not in base:
+                    raise ValueError('Missing C010 impact tape')
+                row.update(close_stagger(points, outline, tape, size, base[cam]))
             output.append(row)
     return result
 

@@ -40,6 +40,38 @@ class LandmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Off-clock'):
             mod['rows'](dict(zero=718, frames=[dict(step=719, ms=0)]), {})
 
+    def close(self, dy, impact=0, reverse=False):
+        # B faces left. The leading seam changes slope at the tape.
+        ref = np.array([[30., 60.], [20., 50.]])
+        hull = np.array([[60., 10.], [20., 50.], [60., 90.], [90., 50.]])
+        tape = np.array([[110., 65.], [20., 50.]])  # cowl outside crop
+        return mod['close_stagger'](ref[::-1] if reverse else ref,
+                                    hull + [0., dy], tape + [0., dy], [100, 100], impact)
+
+    def test_close_zero_shift_is_the_raw_scan(self):
+        row = self.close(0)
+        for key in ('realStaggerPx', 'simStaggerPx', 'simTapeStaggerPx', 'simFixedStaggerPx'):
+            self.assertEqual(row[key], 10.)
+        self.assertEqual(row['tapeShiftPx'], 0.)
+
+    def test_close_translation_and_fixed_impact_control(self):
+        first = self.close(10, 10)
+        self.assertEqual(first['simFixedStaggerPx'], first['simTapeStaggerPx'])
+        moved = self.close(20, 10)
+        self.assertEqual(moved['simStaggerPx'], -10.)
+        self.assertEqual(moved['simFixedStaggerPx'], -10.)
+        self.assertEqual(moved['simTapeStaggerPx'], 10.)
+        self.assertEqual(moved['simTapePointsPx'], [[30., 80.], [20., 70.]])
+        self.assertEqual(self.close(-15)['tapeShiftPx'], -15.)
+
+    def test_close_cropped_translated_row_has_no_estimate(self):
+        row = self.close(40)
+        self.assertEqual(row['simStaggerPx'], -10.)
+        self.assertIsNone(row['simTapePointsPx'])
+        self.assertIsNone(row['simTapeStaggerPx'])
+        with self.assertRaisesRegex(ValueError, 'leading seam'):
+            self.close(0, reverse=True)
+
 
 if __name__ == '__main__':
     unittest.main()
