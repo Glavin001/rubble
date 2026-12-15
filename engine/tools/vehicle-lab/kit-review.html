@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Vehicle Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101417;color:#e7ecef;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1400px;margin:auto;padding:clamp(12px,3vw,42px)}
+header,nav,.controls,.between,.values{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}.tag,h2{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.14em;color:#96decf}
+h1{letter-spacing:-.045em;font-size:clamp(28px,3vw,46px);line-height:1.15;margin:8px 0}
+h2{margin:0 0 10px}p{margin:8px 0;color:#aab7c0;max-width:94ch}nav{margin:24px 0 14px}
+button,select,a{color:inherit;font:inherit;border-radius:7px;background:#21292e;border:1px solid #3e494f;padding:8px 14px;cursor:pointer;text-decoration:none}
+button:hover,select:hover,a:hover{border-color:#9ccfc7}button[aria-pressed=true],#play{background:#a3edd9;border-color:transparent;color:#0f241f;font-weight:620}
+.layout{display:grid;grid-template-columns:minmax(0,2.45fr) minmax(292px,1fr);gap:18px;align-items:start}
+video{display:block;width:100%;aspect-ratio:16/9;background:#080a0b;border-radius:9px}
+.controls{margin:14px 0 6px}.between{justify-content:space-between}input{width:100%;accent-color:#a3edd9;cursor:pointer;margin:10px 0}
+small,.muted{font-size:13px;color:#acbac2}aside{background:#1b2227;padding:19px;border-radius:10px}
+section{border-top:1px solid #354046;padding:15px 0 6px;margin-top:12px}.values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+strong,time,output{font-variant-numeric:tabular-nums}strong{display:block;font-size:24px;letter-spacing:-.03em}time{margin-left:auto;font-size:18px}
+ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:5px 0;font-size:14px}
+li button{display:flex;width:100%;justify-content:space-between;font-size:13px;text-align:left;padding:6px 9px;gap:8px;overflow-wrap:anywhere}
+li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:26px;border-top:1px solid #354046;padding:12px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.controls button,.controls select{padding:7px 9px}}
+</style>
+<main>
+<header><div><div class="tag">Rubble &nbsp; / &nbsp; Vehicle Lab</div><h1 id="title"></h1></div><a id="download">Download trace ↓</a></header>
+<p id="note"></p><nav id="tabs" aria-label="Impacts"></nav>
+<div class="layout">
+<div><video id="movie" playsinline muted preload="auto" aria-label="Chrome WebGPU recording"></video>
+<div class="controls"><button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
+<select id="speed" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25" selected>¼ speed</option><option value="0.5">½ speed</option><option value="1">Real time</option></select><time id="stamp"></time></div>
+<input id="scrub" type="range" min="0" value="0" step="1" aria-label="Simulation frame">
+<div class="between muted"><span id="config"></span><span id="frame"></span></div>
+<p id="arrival"></p></div>
+<aside>
+<h2>Physics at this frame</h2>
+<div class="values"><div>Speed<strong id="kmh"></strong></div><div>Broken links<strong id="broken"></strong></div><div>Yielded links<strong id="yielded"></strong></div><div>Off main body<strong id="loose"></strong></div></div>
+<div id="parts" class="muted"></div>
+<section><h2 id="joints"></h2><ul id="events"></ul><small>Choose a group to inspect its first observed release.</small></section>
+<section><h2>Visible damage</h2><ul id="optics"></ul><small id="sample"></small></section>
+</aside></div>
+<footer><p>Each frame shows one 60 Hz World step. The time is measured from launch. A group can open while other attachments still hold the panel. Off-body mass excludes connections that only resist compression.</p>
+<p>Collision triangle counts follow beam break rules. They do not certify contact. Glass and lamp checks read the rendered vertices at selected frames. Shard particles are visual effects. The GPU recording does not measure contact work or establish real-time performance.</p></footer>
+</main>
+<script>
+const data=/*RECORDINGS*/;
+const el=id=>document.getElementById(id), video=el('movie'), scrub=el('scrub');
+let active, index=0, previousUrl;
+const ms=t=>Math.round(t*1000)+' ms';
+function list(id,items,empty){
+ const root=el(id);root.replaceChildren();
+ if(!items.length){const li=document.createElement('li');li.textContent=empty;li.className='empty';root.append(li)}
+ for(const {name,value,at} of items){
+  const li=document.createElement('li'), b=document.createElement('button'), line=at==null?li:b;
+  line.textContent=name+' ';const span=document.createElement('span');span.textContent=value;line.append(span);
+  if(at!=null){b.onclick=()=>seek(at);li.append(b)}root.append(li);
+ }
+}
+function paint(i){
+ const f=active.frames[i], r=f.retention;index=i;scrub.value=i;
+ el('frame').textContent='Frame '+(i+1)+' / '+active.frames.length;
+ el('stamp').textContent=ms(f.t);el('kmh').textContent=f.kmh.toFixed(1)+' km/h';
+ el('broken').textContent=f.beams.broken;el('yielded').textContent=f.beams.yielded;el('loose').textContent=Math.abs(r.outsideMainKg).toFixed(2)+' kg';
+ const parts=el('parts');parts.replaceChildren();
+ for(const part of r.fragments||[]){
+  const item=document.createElement('p');
+  item.textContent=part.kg.toFixed(2)+' kg · '+part.nodes+' nodes · '+part.triangles+' collision triangles · '+(3.6*Math.hypot(...part.velocity)).toFixed(1)+' km/h';
+  parts.append(item);
+ }
+ el('joints').textContent='Released groups · '+r.released+' / '+r.sites;
+ const events=r.damaged.map(g=>({name:g.name,value:g.firstReleasedS==null?'partial':ms(g.firstReleasedS),at:g.firstReleasedS==null?null:Math.round(g.firstReleasedS*60)-1})).sort((a,b)=>(a.at??Infinity)-(b.at??Infinity));
+ list('events',events,'All monitored groups intact');
+ const sample=active.frames.slice(0,i+1).reverse().find(row=>row.damage);
+ const units=sample?.damage.units.filter(u=>u.broken).map(u=>({name:u.name,value:u.kind==='lamp'?'dark':u.kind==='laminated'?'cracked':'broken'}))||[];
+ list('optics',units,sample?'No failed optical units':'No optical sample');
+ el('sample').textContent=sample?'Last GPU sample at '+ms(sample.t):'';
+}
+function seek(i){video.pause();i=Math.max(0,Math.min(active.frames.length-1,i));video.currentTime=(i+0.5)/60;paint(i)}
+function choose(k){
+ video.pause();active=data.runs[k];scrub.max=active.frames.length-1;
+ [...el('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===k)));
+ video.src='data:video/mp4;base64,'+active.movie;video.playbackRate=+el('speed').value;
+ const {movie,...trace}=active;
+ if(previousUrl)URL.revokeObjectURL(previousUrl);
+ previousUrl=URL.createObjectURL(new Blob([JSON.stringify(trace)],{type:'application/json'}));
+ el('download').href=previousUrl;el('download').download=active.name+'.trace.json';
+ el('config').textContent='Chrome WebGPU · '+active.nodes+' nodes · '+active.frames[0].beams.total+' links';
+ el('arrival').textContent=active.arrival==null?'':'Speed at first contact was '+active.arrival.toFixed(1)+' km/h.';
+ paint(0);
+}
+function tick(){
+ if(!video.paused){const i=Math.min(active.frames.length-1,Math.floor(video.currentTime*60));if(i!==index)paint(i)}
+ requestAnimationFrame(tick);
+}
+el('title').textContent=data.title;el('note').textContent=data.note;
+data.runs.forEach((r,i)=>{const b=document.createElement('button');b.textContent=r.speed+' km/h · '+r.label;b.onclick=()=>choose(i);el('tabs').append(b)});
+el('play').onclick=()=>video.paused?video.play():video.pause();
+video.onplay=()=>el('play').textContent='Pause';video.onpause=()=>el('play').textContent='Play';video.onended=()=>paint(active.frames.length-1);
+el('prev').onclick=()=>seek(index-1);el('next').onclick=()=>seek(index+1);scrub.oninput=()=>seek(+scrub.value);
+el('speed').onchange=e=>video.playbackRate=+e.target.value;
+choose(0);tick();
+</script></html>

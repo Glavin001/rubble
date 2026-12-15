@@ -30,6 +30,7 @@
 // Needs Chrome and ffmpeg (record), the World wasm (CONTRIBUTING.md). Run it as the
 // machine's one GPU job: engine/scripts/with-gpu-lock.py --limit 900 -- node …
 // A hard time limit (--limit, minutes) bounds every run.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
@@ -64,6 +65,14 @@ const AB_OUT = opt('--abOut', join(ROOT, '..', '..', 'out', 'chrome-ab'));
 // Review a fresh export without replacing the lab's installed car.
 const kitRoot = opt('--kitRig', null);
 const kitPrefix = /^\/__mods\/kit_midsize(?:_new)?\//;
+const served = new Map();
+function rigDigest() {
+  const entries = [...served].sort(([a], [b]) => a.localeCompare(b));
+  for (const ext of ['.jbeam', '.rskin']) {
+    if (!entries.some(([path]) => path.endsWith(ext))) throw new Error(`Missing ${ext} from --kitRig. Check the selected car and visual mode.`);
+  }
+  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+}
 const server = createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   // (--ab: the page's saved state, POSTed to /__ab/<name>.fx.)
@@ -79,7 +88,9 @@ const server = createServer((req, res) => {
   if (!path.startsWith(root + sep) || !existsSync(path) || statSync(path).isDirectory()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' });
   if (req.method === 'HEAD') { res.end(); return; }
-  res.end(readFileSync(realpathSync(path)));
+  const bytes = readFileSync(realpathSync(path));
+  if (override) served.set(p.replace(kitPrefix, ''), createHash('sha256').update(bytes).digest('hex'));
+  res.end(bytes);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -312,6 +323,7 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const frameDir = mkdtempSync(join(OUT, 'frames', `${name}-`));
   let frameNo = 0;
   const rec = (expr) => evaluate(`(async () => { const R = window.__rec; return ${expr}; })()`);
+  served.clear();
   await open(`${query}&record=1&clean=1`);
   if (opt('--eval', null)) await evaluate(readFileSync(opt('--eval'), 'utf8'));
   const secs = Number(opt('--secs', '0'));
@@ -345,7 +357,7 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   }
   if (review) {
     if (!trace.length || trace.some(row => !row.beams || !Number.isFinite(row.t))) throw new Error(`${name}: incomplete trace`);
-    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ query: [query, EXTRA].filter(Boolean).join('&'), frames: trace }));
+    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ query: [query, EXTRA].filter(Boolean).join('&'), frames: trace, rigDigest: kitRoot ? rigDigest() : undefined }));
     const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);
     if (issues.length) throw new Error(`${name}: ${issues.join(', ')}`);
   }
