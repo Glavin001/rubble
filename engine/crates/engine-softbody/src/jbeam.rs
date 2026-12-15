@@ -1474,6 +1474,14 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             .trim_start_matches('|')
             .to_ascii_uppercase();
         let g = |k: &str, d: f32| f.get(k).and_then(as_f32).unwrap_or(d);
+        // Rubble's generated slack tie uses the existing JBeam rope law.
+        // A rope retains 10% of damping in compression. Require zero so
+        // neither motion nor a shrinking chord can load a loose sheet.
+        let tension = match f.get("rubbleTensionOnly") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) if matches!(ty.as_str(), "NORMAL" | "") => true,
+            _ => return Err("rubbleTensionOnly needs a boolean on a NORMAL beam".into()),
+        };
         if ty == "LBEAM" {
             // Three nodes; the angle at the middle one (the plan's reading: BeamNG's
             // documentation does not name the vertex). A row without a third node
@@ -1495,6 +1503,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             continue;
         }
         let kind = match ty.as_str() {
+            _ if tension => BeamKind::Rope,
             "NORMAL" | "PRESSURED" | "" => BeamKind::Normal,
             "ANISOTROPIC" => BeamKind::Anisotropic,
             "SUPPORT" => BeamKind::Support,
@@ -1604,6 +1613,12 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             // Part II (spec §17–§23).
             let opt = |k: &str| f.get(k).and_then(as_f32).filter(|x| x.is_finite());
             crate::jbeam_rupture::read_keys(jb, &f, &ty, beam.spring, rest)?;
+            if tension && (damp != 0.0 || !(beam.spring > 0.0 && beam.spring.is_finite())
+                || !(rest.is_finite() && rest > 0.0 && beam.precompression >= 1.0)
+                || jb.crush.is_some() || g("beamPrecompressionTime", 0.0) > 0.0)
+            {
+                return Err("rubbleTensionOnly requires beamDamp=0, positive spring, static rest at least the chord and no crush law".into());
+            }
             let deform_names: Vec<String> = match f.get("deformGroup") {
                 Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
                 Some(Value::Array(a)) => a

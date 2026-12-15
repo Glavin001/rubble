@@ -3057,6 +3057,7 @@ impl ExplicitBeams {
         let (kind, ty) = match b.kind {
             BeamKind::Bounded => (ExplicitKind::JbeamBounded, ExplicitType::Actuator),
             BeamKind::Support => (ExplicitKind::JbeamSupport, ExplicitType::Deformable),
+            BeamKind::Rope if b.jbeam.is_some() => (ExplicitKind::JbeamRope, ExplicitType::Deformable),
             _ => (ExplicitKind::JbeamPlain, ExplicitType::Deformable),
         };
         let mut beam = Beam::new(
