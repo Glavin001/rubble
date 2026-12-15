@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairStart, pairDrive, PAIR_END, pairSample, poseWithdrawal } from '../vehicle-lab-pair.mjs';
+import { pairStart, offsetPosition, pairDrive, PAIR_END, pairSample, poseWithdrawal } from '../vehicle-lab-pair.mjs';
 
 test('head speed is per vehicle, the other targets start stationary', () => {
   const { first, second } = pairStart('head', 25);
@@ -78,4 +78,19 @@ test('pose withdrawal reverses opposing cars and refuses to drive rolling cars',
   for (let f = 33; f <= 204; f++) assert.equal(rolling(f, 2).phase, 'brake');
   assert.equal(rolling(205).phase, 'stop');
   assert.equal(rolling(329).phase, 'stop');
+});
+
+test('offset sensitivity varies only the lateral position, preserving the recorded control', () => {
+  const position = text => offsetPosition(new URLSearchParams(text));
+  const control = pairStart('offset', 115);
+  assert.equal(position(''), .32);
+  assert.equal(control.second.x, .32);
+  for (const x of [0, .16, .38, -.24]) {
+    const moved = pairStart('offset', 115, position('pairX='+x));
+    assert.deepEqual(moved, {first:control.first, second:{...control.second,x}});
+    assert.deepEqual(pairStart('side', 50, x), pairStart('side', 50));
+  }
+  for (const input of ['',' ','NaN','1m','Infinity','.2&pairX=.2']) {
+    assert.throws(() => position('pairX='+input), /target position/);
+  }
 });

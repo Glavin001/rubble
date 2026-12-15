@@ -64,10 +64,14 @@ test('projected envelope preserves a folded edge and skips empty strips', () => 
   assert.throws(() => envelope([[1,2],[1,3]], false));
 });
 
-import { pairedKick, trialQuery, times } from '../vehicle-lab-offset-trial.mjs';
+import { lateralLaunch, pairedKick, trialQuery, times } from '../vehicle-lab-offset-trial.mjs';
 
 test('sparse trials require both cars, retain launch settings and cover both review instants', () => {
   const launch = 'pairTest=offset&mode=drive&car=kit_midsize&cars=2&surface=1&review=1&ccTrace=1&continuous=1&nodeTrace=1&startKmh=115';
+  assert.equal(lateralLaunch(launch, null), launch);
+  assert.equal(lateralLaunch(launch, '.16'), launch+'&pairX=0.16');
+  assert.throws(() => lateralLaunch(launch+'&pairX=0', '.16'));
+  assert.throws(() => lateralLaunch(launch, '.16&cars=1'));
   assert.equal(trialQuery(launch), launch + '&record=1&clean=1&survey=1');
   for (const bad of ['cars=1', 'ccTrace=0', 'continuous=0', 'surface=0', 'survey=0'])
     assert.throws(() => trialQuery(launch + '&' + bad));

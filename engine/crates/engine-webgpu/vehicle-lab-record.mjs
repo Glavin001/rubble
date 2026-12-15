@@ -321,7 +321,7 @@ if (opt('--offsetTrial', null)) {
   if (EXTRA) throw Error('Trial uses the recorded launch query');
   const { captureTrial } = await import('./vehicle-lab-offset-trial.mjs');
   await captureTrial(opt('--offsetTrial'), OUT, { open, evaluate, rigDigest, grabTo,
-    noses: args.includes('--noseViews'), rimTear: args.includes('--rimTear') });
+    pairX: opt('--pairX', null), noses: args.includes('--noseViews'), rimTear: args.includes('--rimTear') });
   failOnErrors('offset trial');
   process.exit(0);
 }

@@ -8,7 +8,17 @@ export const pairNames = new Map([
   ['offset', 'Offset frontal · 15°'],
 ]);
 
-export function pairStart(kind, kmh) {
+// Lateral position in metres at the target's origin. This is neither the
+// bumper centre nor an overlap fraction. Measure the resulting contact.
+export function offsetPosition(query) {
+  const values = query.getAll('pairX');
+  if (!values.length) return .32;
+  if (values.length !== 1 || !/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(values[0])
+      || !Number.isFinite(+values[0])) throw Error('Invalid target position');
+  return +values[0];
+}
+
+export function pairStart(kind, kmh, x = .32) {
   if (!pairNames.has(kind) || !(kmh > 0 && kmh <= 200)) throw Error('Invalid two-car approach');
   // Nominal 0.35 s run-up. The stationary offset target is angled
   // 15° from opposing, with its nose roughly half a car width to the
@@ -18,7 +28,7 @@ export function pairStart(kind, kmh) {
     return { first: { kmh, z: -run - 2.45 }, second: { kmh, z: run + 2.45, angle: 180 } };
   }
   if (kind === 'offset') {
-    return { first: { kmh, z: -run - 4.9 }, second: { kmh: 0, x: .32, angle: 165 } };
+    return { first: { kmh, z: -run - 4.9 }, second: { kmh: 0, x, angle: 165 } };
   }
   return { first: { kmh, z: -run - 3.35 }, second: { kmh: 0, angle: kind === 'side' ? 90 : 63 } };
 }

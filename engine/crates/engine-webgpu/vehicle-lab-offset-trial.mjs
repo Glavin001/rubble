@@ -6,6 +6,18 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { filmCameras, poseHash, readContactSteps } from './vehicle-lab-offset-views.mjs';
 
+import { offsetPosition } from './vehicle-lab-pair.mjs';
+
+// Save the altered launch in every hash and manifest. Do not let a lateral
+// sensitivity control pass verification as a matched vehicle-only trial.
+export function lateralLaunch(launch, x) {
+  const params = new URLSearchParams(launch);
+  if (x === null) return launch;
+  if (params.has('pairX')) throw Error('Already a lateral trial');
+  params.set('pairX', x);
+  return launch + '&pairX=' + offsetPosition(params);
+}
+
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const times = [0, 20, 42, 64, 94, 134, 145, 170, 250, 300];
 
@@ -43,8 +55,9 @@ export function noseViews(ms) {
   ];
 }
 
-export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false }) {
-  const { query: launch } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, pairX=null }) {
+  const { query: input } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
+  const launch = lateralLaunch(input, pairX);
   const query = trialQuery(launch);
   const opts = new URLSearchParams(query);
   if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');
