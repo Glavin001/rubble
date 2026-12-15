@@ -77,6 +77,19 @@ Pair this with receiver motion and an isolated geometry change. A downward
 force can follow a fold as well as contribute to it. These loads exclude
 latch, hinge and contact impulses and cannot replace the energy ledger.
 
+For the road midsize, use `KIT_HINGE_AUDIT=1` on **both** paired
+`rail_setback` runs below. This fixture initializes rolling wheel speed.
+For short `offset.nodes.json` traces with a verified 2 kHz `film/trial.json`
+bundle, set `KIT_PAIR_FILM=1` too. Continue to match the original export
+to the trace, especially when the frame layout changes node masses.
+The `hinge_lr` readings follow each rear pin and the nearest cowl point every
+0.5 ms. `KIT_HINGE_STRICT=1` also fails if a pin crosses the original three
+anchors’ plane while the receiver stays put and the hardware is intact.
+Check peak gap too. A pin can drift substantially without crossing.
+Export and repeat `hood_hardware.py` with `FE_HOOD_HINGE_BRACE=1` to test a
+fourth support sharing the original budget. Confirm using a fresh WebGPU
+recording. These checks cannot establish a real hinge's failure force.
+
 For the optional upper grille strip, export with `FE_COVER_SITE=front
 FE_GRILLE_CONTACT=1` and check `KIT_CORNER_RIG="$PWD/RIG" cargo test --profile fast
 -p engine-softbody-authoring --test kit_cover grille_meets -- --ignored`.

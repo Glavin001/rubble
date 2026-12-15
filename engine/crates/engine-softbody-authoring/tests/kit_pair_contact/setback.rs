@@ -143,10 +143,40 @@ fn same_launch(car: &SoftVehicleDesc, baseline: &SoftVehicleDesc, trial: bool) {
     assert_eq!(car.wheels, baseline.wheels, "drivetrain changed");
 }
 
+// Sparse trials have no withdrawal phase. Match the full rig digest,
+// launch, camera and 2 kHz telemetry through the film validator.
+fn film(compact: bool) -> Value {
+    let path = Path::new(&env::var_os("KIT_PAIR_TRACE").unwrap()).to_path_buf();
+    assert_eq!(path.file_name().unwrap(), "offset.nodes.json");
+    let status = Command::new(env::var_os("PY").unwrap_or_else(|| "python3".into()))
+        .args(["-I", "-c", concat!(
+            "import runpy,sys,pathlib;runpy.run_path(sys.argv[1])['audit'](",
+            "pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3]),trial=True,compact=sys.argv[4]=='1')"
+        )])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/vehicle-kit/impact/detail/offset_loads.py"))
+        .arg(env::var_os("KIT_CORNER_RIG").unwrap())
+        .arg(path.parent().unwrap())
+        .arg(if compact { "1" } else { "0" })
+        .status().unwrap();
+    assert!(status.success());
+    let trace: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert!(trace["query"]
+        .as_str()
+        .unwrap()
+        .split('&')
+        .any(|p| p == "pairTest=offset"));
+    println!("{}  {}", trace["rigDigest"], trace["query"]);
+    trace
+}
+
 #[test]
 #[ignore = "requires a matched offset recording, kit export and NumPy"]
 fn rail_setback() {
-    let trace = recording();
+    let trace = if env::var("KIT_PAIR_FILM").as_deref() == Ok("1") {
+        film(false)
+    } else {
+        recording()
+    };
     assert!(trace["query"]
         .as_str()
         .unwrap()

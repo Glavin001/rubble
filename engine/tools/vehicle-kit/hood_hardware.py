@@ -2,16 +2,43 @@
 
 Build the kit_pull example and a front trial with FE_HOOD_LOCAL_FOLD=1
 and FE_HOOD_LATCH_TRAVEL=1. Run from engine/ with RIG --out OUT.
+For the fourth support trial, set FE_HOOD_HINGE_BRACE=1 on both steps.
 The 200 ms lateral grab probes topology, not the real latch's release load.
 """
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 
 
-def hardware(rig, bearings=None):
+def check_brace(nodes, body, hinge, side):
+    # The frame support trial reindexes surface nodes. Identify the
+    # fourth receiver mechanically, independent of that ordering.
+    anchors = [name + side for name in ('b0', 'b26', 'b47')]
+    targets = {b for _, b, _ in hinge}
+    if len(targets) != 4 or not targets.issuperset(anchors):
+        raise ValueError(f'wrong midsize pivot anchors on {side}: {targets}')
+    fourth, = targets.difference(anchors)
+    if not any({a, b} == {'b6' + side, fourth} and link['beamType'] == '|NORMAL'
+               for a, b, link in body['beams'][1:]):
+        raise ValueError(f'fourth anchor unsupported at the receiver on {side}')
+    pin = nodes['hd0' + side]
+    a, b, c, u = ([x - y for x, y in zip(nodes[k], pin)] for k in [*anchors, fourth])
+    ab = [x - y for x, y in zip(b, a)]
+    ac = [x - y for x, y in zip(c, a)]
+    normal = [ab[j] * ac[k] - ab[k] * ac[j] for j, k in [(1, 2), (2, 0), (0, 1)]]
+    def along(p):
+        return sum(x * y for x, y in zip(p, normal))
+    if along(a) * along(u) >= 0:
+        raise ValueError(f'fourth anchor fails to bracket pivot on {side}')
+    for key, limit in [('beamDeform', 16000), ('beamStrength', 40000)]:
+        if not all(link[key] == limit * 3 / 4 for _, _, link in hinge):
+            raise ValueError(f'wrong hinge rating on {side}: {key}')
+
+
+def hardware(rig, bearings=None, *, braced=False):
     base = rig / 'kit_midsize'
 
     def part(name):
@@ -45,8 +72,11 @@ def hardware(rig, bearings=None):
         raise ValueError(f'unexpected retaining groups {list(holds)}')
     for side in 'lr':
         hinge = holds['hood_hinge_' + side]
-        if len(hinge) != 3 or any(a != 'hd0' + side for a, _, _ in hinge):
-            raise ValueError(f'expected one three-link mount on {side}')
+        links = 4 if braced else 3
+        if len(hinge) != links or any(a != 'hd0' + side for a, _, _ in hinge):
+            raise ValueError(f'expected one {links}-link mount on {side}')
+        if braced:
+            check_brace(nodes, body, hinge, side)
     latch = holds['hood_latch']
     if len({b for _, b, _ in latch}) != 4 or len(latch) != 4:
         raise ValueError('expected a four-link striker fan')
@@ -67,7 +97,9 @@ def main():
     parser.add_argument('--binary', type=Path, default=Path('target/fast/examples/kit_pull'))
     args = parser.parse_args()
     bearings = {}
-    fan = hardware(args.rig, bearings)
+    braced = os.environ.get('FE_HOOD_HINGE_BRACE') == '1'
+    fan = hardware(args.rig, bearings, braced=braced)
+    initial = len(fan) + (8 if braced else 6)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'hood-stops.json').write_text(json.dumps(bearings, indent=2, sort_keys=True) + '\n')
     for stroke, release in [('0', False), ('0.15', False), ('0.75', True)]:
@@ -79,7 +111,7 @@ def main():
               f"{row['selfSurfaceWorkJ']:.2f} J self/surface work, "
               f"{len(events)} links released, {row['remainingLinks']} retained")
         expected = fan if release else set()
-        if (row['initialLinks'] != len(fan) + 6 or row['remainingLinks'] != len(fan) + 6 - len(expected)
+        if (row['initialLinks'] != initial or row['remainingLinks'] != initial - len(expected)
                 or len(events) != len(expected) or {e['otherNode'] for e in events} != expected
                 or any(e['group'] != 'hood_latch' for e in events)):
             raise ValueError(f'unexpected hardware response at {stroke} m')

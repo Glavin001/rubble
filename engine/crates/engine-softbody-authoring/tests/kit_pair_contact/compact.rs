@@ -6,21 +6,7 @@ use super::*;
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
 fn compact_hood() {
-    // Sparse film traces stop after first rebound. They have no withdrawal
-    // phases, so use the film verifier rather than the driving harness.
-    let path = Path::new(&env::var_os("KIT_PAIR_TRACE").unwrap()).to_path_buf();
-    assert_eq!(path.file_name().unwrap(), "offset.nodes.json");
-    let status=Command::new(env::var_os("PY").unwrap_or_else(|| "python3".into()))
-        .args(["-I","-c", "import runpy,sys,pathlib;runpy.run_path(sys.argv[1])['audit'](pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3]),trial=True,compact=True)"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/vehicle-kit/impact/detail/offset_loads.py"))
-        .arg(env::var_os("KIT_CORNER_RIG").unwrap()).arg(path.parent().unwrap()).status().unwrap();
-    assert!(status.success());
-    let trace: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    assert!(trace["query"]
-        .as_str()
-        .unwrap()
-        .split('&')
-        .any(|p| p == "pairTest=offset"));
+    let trace = film(true);
     let baseline = desc(&kit_corner_fixture::files());
     let candidate = env::var_os("KIT_PAIR_TRIAL").map(|p| trial(Path::new(&p)));
     let car = candidate.as_ref().unwrap_or(&baseline);

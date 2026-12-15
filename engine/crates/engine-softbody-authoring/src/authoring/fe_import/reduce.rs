@@ -440,8 +440,8 @@ fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &mut Draft, sites
     let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
     let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
-    let mut car = d.to_coarse(&name, &source, refs, gauges);
-    car.validate()?;
+    let car = d.to_coarse(&name, &source, refs, gauges);
+    let mut car = hardware::hinge::apply(d, sites, car, switch("FE_HOOD_HINGE_BRACE", false))?;
     if !o.hints.front_panels.is_empty() && o.hints.front_cover_sites && switch("FE_LAMP_TAB", false) {
         super::bumper::release::lamp_tabs(&mut car, d, sites)?;
         car.validate()?;

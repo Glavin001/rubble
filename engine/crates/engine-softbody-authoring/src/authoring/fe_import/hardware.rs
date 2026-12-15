@@ -20,7 +20,7 @@
 //! box car a bounded mount's limit spring broke the mounts in a 30 km/h wall and created
 //! 58 J (0.21 % of the start); plain mounts broke nothing and created none. SUPPORT stops: each
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
-
+pub(super) mod hinge;
 pub(super) mod latch;
 pub(super) mod latch_receiver;
 mod rail;
