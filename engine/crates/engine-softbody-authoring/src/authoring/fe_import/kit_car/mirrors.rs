@@ -142,8 +142,22 @@ pub(super) fn apply(car: &mut CoarseCar, notes: &mut Vec<String>) -> Result<(), 
         let mut friction = link(&part, node(5), carrier("10"), BeamRole::Hinge, None);
         friction.break_group = Some(format!("{part}_lower"));
         friction.k = Some(40_000.);
-        friction.yield_n = Some(120.);
+        // 7.5 mm of elastic stroke at the link before sliding. Its moment
+        // arm changes as the housing rotates, so friction alone cannot
+        // represent an end stop.
+        friction.yield_n = Some(300.);
         car.beams.push(friction);
+        // The forward travel stop bears against the top of the carrier.
+        // At this height tip-to-anchor length falls from 358 mm at rest
+        // to 265 mm at about 56 degrees forward. Rearward folding stays
+        // clear. Give the stop compliance, not an angle clamp. It can only
+        // push and is discarded with the lower pivot like its slip link.
+        let mut stop = link(&part, node(3), carrier("0"), BeamRole::Hinge, None);
+        stop.kind = BeamKind::Support;
+        stop.break_group = Some(format!("{part}_lower"));
+        stop.k = Some(20_000.);
+        stop.precompression = Some(0.74);
+        car.beams.push(stop);
         notes.push(format!("{part}: transferred {MASS} kg from {door} trim to six collidable points after reduction"));
     }
     car.validate()

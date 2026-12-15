@@ -4,11 +4,50 @@
 mod kit_corner_fixture;
 use engine_softbody::{
     crash_reference::Extent,
-    explicit_beams::{ExplicitBeams, Grab, STEP},
+    explicit_beams::{ExplicitBeams, ExplicitKind, Grab, STEP},
     explicit_contact::ExplicitBeamsWorld,
 };
 use engine_softbody_authoring::crash_templates;
 use glam::Vec3;
+
+/// Sweep the exported lever geometrically. A stop anchored too far below
+/// the tip misses the forward fold. A stop on the wrong side resists a
+/// light rearward clip. This checks both sides without changing a pose.
+#[test]
+#[ignore = "requires an FE_MIRRORS=1 export in KIT_CORNER_RIG"]
+fn forward_stops_leave_rearward_travel_clear() {
+    let t = crash_templates::template_from_files("mirror", &kit_corner_fixture::files()).unwrap();
+    let (car, _) =
+        ExplicitBeams::from_desc_jbeam_raycast(&t.desc, Vec3::ZERO, Vec3::ZERO, t.settings)
+            .unwrap();
+    let id = |name: &str| t.desc.nodes.iter().position(|n| n.name == name).unwrap();
+    let link = |a: usize, b: usize| {
+        car.beams
+            .iter()
+            .find(|link| {
+                let ends = (link.a as usize, link.b as usize);
+                ends == (a, b) || ends == (b, a)
+            })
+            .unwrap()
+    };
+    for (side, sign) in [('l', 1.), ('r', -1.)] {
+        let tip = id(&format!("m{side}3"));
+        let carrier = id(&format!("df{side}0"));
+        let lower = id(&format!("m{side}0"));
+        let pivot = car.nodes[lower].pos;
+        let stop = link(tip, carrier);
+        assert_eq!(stop.kind, ExplicitKind::JbeamSupport);
+        assert_ne!(stop.group, 0);
+        assert_eq!(stop.group.abs(), link(lower, carrier).group.abs());
+        let gap = |degrees: i32| {
+            let turn = glam::Quat::from_rotation_y(-sign * (degrees as f32).to_radians());
+            let point = pivot + turn * (car.nodes[tip].pos - pivot);
+            point.distance(car.nodes[carrier].pos) - stop.rest
+        };
+        assert!((-75..=45).all(|a| gap(a) > 0.));
+        assert!((65..=180).all(|a| gap(a) < 0.));
+    }
+}
 
 #[test]
 #[ignore = "requires an FE_MIRRORS=1 export in KIT_CORNER_RIG"]
@@ -30,7 +69,11 @@ fn mirror_load_paths() {
         let links = |car: &ExplicitBeams, group: u32| {
             car.beams
                 .iter()
-                .filter(|b| !b.broken && (owner(b.a) == group) != (owner(b.b) == group))
+                .filter(|b| {
+                    !b.broken
+                        && b.kind != ExplicitKind::JbeamSupport
+                        && (owner(b.a) == group) != (owner(b.b) == group)
+                })
                 .count()
         };
         let left = owner(id("ml3") as u32);
@@ -88,6 +131,12 @@ fn mirror_load_paths() {
             assert_eq!(previous, 0);
             let c = &world.vehicles[0];
             assert!(pos(c, "ml3").distance(pos(c, "dfl10")) > 0.40);
+            assert!(
+                c.beams
+                    .iter()
+                    .all(|b| b.broken || (owner(b.a) == left) == (owner(b.b) == left)),
+                "a stop survived both pins breaking"
+            );
         }
         let ledger = world.ledger.as_ref().unwrap();
         println!(
@@ -156,7 +205,13 @@ fn isolated_mirror_post() {
                         && (d.nodes[b.a as usize].self_group == g
                             || d.nodes[b.b as usize].self_group == g)
                 })
-                .count()
+                .map(|b| {
+                    [
+                        d.nodes[b.a as usize].name.as_str(),
+                        d.nodes[b.b as usize].name.as_str(),
+                    ]
+                })
+                .collect::<Vec<_>>()
         });
         let e = world.ledger.unwrap();
         println!("post={x} min_gap={min_gap:?} other={other} first={first:?} broken={broken:?} selfJ={} staticAndGroundJ={} shiftJ={}",e.w_self_contact,e.w_ground_vertical+e.w_ground_horizontal,e.w_contact_shift+e.w_ground_shift);
@@ -165,9 +220,16 @@ fn isolated_mirror_post() {
         // to traverse that range despite a successful surface reaction.
         println!("contact range {}", c.collision_range);
         assert!(other > c.collision_range);
-        for (i, &n) in broken.iter().enumerate() {
+        for (i, links) in broken.iter().enumerate() {
             let hit = x.abs() < 1.2 && i == usize::from(x < 0.);
-            assert_eq!(n > 0, hit);
+            assert_eq!(links.len(), usize::from(hit));
+            if hit {
+                let detent = [["ml3", "dfls2"], ["mr3", "dfrs2"]][i];
+                assert!(
+                    detent.iter().all(|end| links[0].contains(end)),
+                    "a light clip must release only the detent"
+                );
+            }
             assert_eq!(min_gap[i] <= c.collision_range, hit);
         }
     }
