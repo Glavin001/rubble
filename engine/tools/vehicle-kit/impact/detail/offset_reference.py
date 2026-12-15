@@ -154,6 +154,15 @@ def build(old, new, fast, reference, out):
     if "film" in data["fast"]:
         player = Path(__file__).with_name("offset_player.html").read_text()
         player = player.replace("/* OVERLAY */", Path(__file__).with_name("offset_overlay.js").read_text())
+    review = out / "damage" / "audit.json"
+    if player and review.exists() and (review.parent / "index.html").is_file():
+        audit = read(review)
+        if all(audit[run]["nodesHash"] == data[key].get("film", {}).get("nodesHash")
+               for run, key in (("fast","fast"),("slow","new"))):
+            for run, key in (("fast","fast"),("slow","new")):
+                data[key]["kickMs"] = audit[run]["kickMs"]
+            player = player.replace('<!--DAMAGE-->', '<div class="pair"><span id="clockNote" class="real"></span>'
+                                    '<a href="damage/">Re-timed film, fasteners &amp; aftermath →</a></div>')
     page = page.replace("<!--PLAYER-->", player)
     escape = out.parent / "escape" / "offset115" / "drive.json"
     extra = ""

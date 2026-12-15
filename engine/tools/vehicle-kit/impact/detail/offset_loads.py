@@ -1,0 +1,178 @@
+"""Check the original offset film against both cars' recorded 2 kHz states."""
+import argparse
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import runpy
+from urllib.parse import parse_qs
+
+import numpy as np
+
+
+def onset(v, mass):
+    """First opposed longitudinal kick over 5 Ns in both cars (diagnostic only)."""
+    kick = np.diff(v, axis=0) * mass
+    candidates = np.flatnonzero((kick[:, 0] < -5) & (kick[:, 1] > 5))
+    if not candidates.size or candidates[0] < 2:
+        raise ValueError("Need an approach and a paired momentum change")
+    return int(candidates[0]+1)
+
+
+def setback(reference, xyz, cabin, bar):
+    """Rearward travel in each car's initial forward axis after cabin registration."""
+    base = reference[cabin].mean(0)
+    centre = xyz[:, cabin].mean(1, keepdims=True)
+    u, _, vt = np.linalg.svd((xyz[:, cabin]-centre).transpose(0, 2, 1) @ (reference[cabin]-base))
+    u[:, :, -1] *= np.sign(np.linalg.det(u @ vt))[:, None]
+    return 1000*(reference[bar, 2] - ((xyz[:, bar]-centre) @ u @ vt + base)[:, :, 2])
+
+
+def snapshot(c):
+    n = np.array(c["n"])
+    nodes = n[:-4].reshape(-1, 12)
+    return nodes[:, :3]+n[-4:-1], nodes[:, 3]
+
+
+def audit(rig, folder):
+    raw = (folder/'offset.nodes.json').read_bytes()
+    trace = json.loads(raw)
+    film = json.loads((folder/'film/film.json').read_bytes())
+    with gzip.open(folder/'film/loads.json.gz') as f:
+        rec = json.load(f)
+    prep = runpy.run_path(str(Path(__file__).with_name('prepare.py')))
+    files = json.loads((rig/'files.json').read_bytes())
+    if (prep["rig_digest"](rig, files) != trace['rigDigest'] or rec['rigDigest'] != trace['rigDigest']
+            or rec['nodesHash'] != hashlib.sha256(raw).hexdigest()
+            or rec['query'] != trace['query']+'&record=1&clean=1&survey=1'
+            or any(rec[k] != film[k] for k in ('nodesHash', 'rigDigest', 'poses', 'query', 'zero'))):
+        raise ValueError('Mismatched rig, pose or movie')
+    doc = {k: v for path in files if path.endswith('.jbeam')
+           for k, v in json.loads((rig/path).read_bytes()).items()}
+    parts = {n.removeprefix('kit_midsize_'): doc[n] for _, n, *_ in doc['kit_midsize']['slots'][1:]}
+    ids = [row[0] for part in parts.values() for row in part['nodes'][1:]]
+    reference, mass = snapshot(trace['data'][0]['cars'][0])
+    if (len(set(ids)) != len(ids) or len(ids) != len(mass) or
+            not np.array_equal(mass, snapshot(trace['data'][0]['cars'][1])[1])):
+        raise ValueError("Need identical paired masses")
+    ms = (np.array([row['step'] for row in rec['frames']])-rec['zero'])/2
+    if not np.array_equal(ms, np.arange(-30, 300.5, .5)):
+        raise ValueError("Need continuous 300 ms survey")
+    cars = [row['cars'] for row in rec['frames']]
+    shape = len(ms), 2, len(ids), 3
+    p = np.array([[c['after'] for c in row] for row in cars]).reshape(shape)
+    v = np.array([[c['budget']['velocity'] for c in row] for row in cars]).reshape(shape)
+    com = (v * mass[:, None]).sum(2)/mass.sum()
+    j = onset(com[:, :, 2], mass.sum())
+    dt = ms-ms[j]
+    base = j-1
+    cc = np.zeros_like(v)
+    for i, row in enumerate(cars):
+        for k, c in enumerate(row):
+            for idx, dv in c['budget']['ccDv']:
+                cc[i, k, idx] = mass[idx]*np.array(dv)
+    impulse = np.array([[c['impulseNs'] for c in row] for row in cars])
+    if not np.allclose(cc.sum(2), impulse, atol=1e-5):
+        raise ValueError("Node impulse sum differs from contact ledger")
+    cc = cc.cumsum(0)
+    cc -= cc[base].copy()
+    groups = dict(cover=[i for i in ids if i.startswith('bpf')],
+                  bar=[i for i in ids if i.startswith('bpbeam_f') and 'rg' not in i],
+                  web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
+                  cabin=[f'{i}{s}' for i in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'])
+    group = {k: [ids.index(i) for i in ns] for k, ns in groups.items()}
+    cover = p[base][:, group['cover'], 0]
+    lo, hi = cover.min(1), cover.max(1)
+    if not np.all(np.isfinite(p)) or not np.all(np.isfinite(v)):
+        raise ValueError('Non-finite node data')
+    # Confirm the first opposed kick is at the front cover in both cars.
+    hot = np.abs(v[j, :, :, 2]-v[base, :, :, 2]).argmax(1)
+    if not all(h in group['cover'] for h in hot):
+        raise ValueError("First kick away from bumper. Inspect the timing manually")
+    result = dict(firstNodes=[ids[h] for h in hot], nodesHash=rec['nodesHash'], rigDigest=rec['rigDigest'], zero=rec['zero'],
+                  kickStep=rec['frames'][j]['step'], kickMs=ms[j], groups=groups,
+                  launchKmh=float(parse_qs(trace['query'])['startKmh'][0]),
+                  kg=mass.sum(), approachKmh=3.6*com[base, 0, 2],
+                  coverOverlap=(hi.min()-lo.max())/(hi[0]-lo[0]), cars=[])
+    for k in (0, 1):
+        # All original mass stays in the budget even after a part detaches.
+        kinetic = .5*((v[:, k]**2).sum(2) @ mass)
+        elastic = np.array([row[k]['budget']['elasticJ'] for row in cars])
+        gravity = 9.81*(p[:, k, :, 1] @ mass)
+        work = np.cumsum([row[k]['workJ'] for row in cars])
+        end = trace['data'][-1]['cars'][k]
+        registered = setback(reference, np.concatenate((p[:, k], snapshot(end)[0][None])),
+                             group['cabin'], group['bar'])
+        # Leave one cabin landmark out at a time to check fit sensitivity.
+        anchors = group['cabin']
+        final = snapshot(end)[0][None]
+        checks = [setback(reference, final, anchors[:i]+anchors[i+1:], group['bar']).max()
+                  for i in range(len(anchors))]
+        signals = {}
+        for name, g in group.items():
+            dv = np.average(v[:, k, g, 2], axis=1, weights=mass[g])
+            signals[name] = (dv-dv[base]) * (1 if k else -1)
+        def change(x):
+            return (x-x[base])/1000
+        def rounded(x):
+            return np.round(x, 5).tolist()
+        series = dict(clockMs=ms, sinceKickMs=dt, vz=com[:, k, 2], ccNs=cc[:, k, :, 2].sum(1),
+                      cabinCcNs=cc[:, k, group['cabin'], 2].sum(1), workKj=change(work),
+                      kineticKj=change(kinetic), elasticKj=change(elastic), gravityKj=change(gravity),
+                      barMm=registered[:-1].max(1), **signals)
+        def edge(a, b):
+            return tuple(sorted((ids.index(a), ids.index(b))))
+        sites = {}
+        internal = {}
+        for key in ('bumper_F', 'bumper_beam_F', 'hood', 'fender_L', 'headlamp_l'):
+            own = {n[0] for n in parts[key]['nodes'][1:]}
+            links = []
+            for a, b, spec in parts[key]['beams'][1:]:
+                if spec['beamType'] != '|NORMAL':
+                    continue
+                if a in own and b in own:
+                    links.append(spec['beamStrength'])
+                elif isinstance(spec.get('breakGroup'), str) and spec['breakGroup']:
+                    sites.setdefault(spec['breakGroup'], []).append(edge(a,b))
+            internal[key] = dict(total=len(links), finite=sum(t != 'FLT_MAX' for t in links))
+        broken = {}
+        for i, row in enumerate(cars):
+            for a, b in row[k]['budget']['broken']:
+                broken.setdefault(tuple(sorted((a,b))), dt[i])
+        events = {}
+        for site, edges in sites.items():
+            times = [broken[e] for e in edges if e in broken]
+            lengths = [np.linalg.norm(reference[a]-reference[b]) for a,b in edges]
+            # Extension relative to the approach geometry. It includes elastic
+            # and plastic travel and is not a force estimate.
+            travel = []
+            for a, b in edges:
+                stop = np.searchsorted(dt, broken.get((a,b), np.inf))
+                if stop <= base:
+                    raise ValueError("Link already broken on approach")
+                travel.append(np.linalg.norm(p[:stop, k, a]-p[:stop, k, b], axis=1))
+            events[site] = dict(maxExtensionMm=round(1000*max(x.max()-x[base] for x in travel)),
+                                links=len(edges), lost=len(times), first=min(times, default=None),
+                                released=max(times) if len(times)==len(edges) else None,
+                                maxSpanMm=round(1000*max(lengths)))
+        # Endpoint lookup is ambiguous for coincident support and tensile
+        # records. Cross-check each site with the independent group monitor.
+        observed = {d['name']: d['broken'] for d in end['retention']['damaged']}
+        if any(v['lost'] > observed.get(n, 0) for n,v in events.items()):
+            raise ValueError('Ambiguous site break, inspect beam indices')
+        result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
+                                   finalBarMm=rounded(registered[-1]),
+                                   leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],
+                                   sites=events, internal=internal, retention=end['retention'],
+                                   breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
+    return result
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('rig', type=Path)
+    cli.add_argument('folder', type=Path)
+    args = cli.parse_args()
+    data = audit(args.rig, args.folder)
+    (args.folder/'film/budget.json').write_text(json.dumps(data, allow_nan=False))
+    print({k:v for k,v in data.items() if k not in ('cars','groups')})

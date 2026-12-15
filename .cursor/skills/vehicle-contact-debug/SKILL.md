@@ -414,3 +414,50 @@ their burned-in clocks. The test uses 70 mph, 15° and 50% overlap. Use it
 for the deformation sequence. The 115 km/h case is a separate severity
 control, with different cars and only approximate overlap. Never infer
 penetration depth from a silhouette, hit count or initial-point separation.
+
+### Audit simultaneous impacts, fasteners and residual crush
+
+After the paired film recipe, reuse the same variables and the exact rig. Rebuild
+world wasm if a full survey lacks `budget`. These readbacks are diagnostic only.
+Queue the two replays with the GPU lock in the background, as for the film.
+
+```bash
+for speed in 115 50; do
+  if [ "$speed" = 115 ]; then run="$extra/offset115"; else run="$new/offset50"; fi
+  dir=$(cd "$run" && pwd) || exit 1
+  zero=$("$PY" -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["zero"])' "$dir/film/film.json")
+  LIMIT=290 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024 \
+    --offsetFilm "$dir" --impactStep "$zero" --loadTrack --out "$dir/film" || exit 1
+  "$PY" -I "$detail/offset_loads.py" "$rig" "$dir" || exit 1
+done
+dir=$(cd "$extra/offset115" && pwd) || exit 1
+LIMIT=290 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024 \
+  --aftermath "$dir" --out "$dir/inspect" || exit 1
+"$PY" -I "$detail/offset_damage.py" "$dir" "$new/offset50" "$refs/nhtsa-7371" "$new/offset-study"
+```
+
+Use NHTSA's public [vehicle database](https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/swagger-ui/index.html).
+Under the local test folder keep the JSON responses to
+`get-vehicle-detail-info/{1,2}/7371` at `api/vehicle-detail-info-{1,2}.json`, the
+original photos P025, P027, P029, P032 and P045 from `get-multimedia-files/7371`
+under `full/`, and the extra MP4s C002, C006, C008 and C016 under `media/videos/`.
+Use the v07371 filenames. Rerun offset_reference.py to link the audit at
+`/offset-study/damage/`. Both cars are red in the real film. B on the door
+means bullet (our A), T means target (our B). Verify the parts actually fitted
+in C016 at approach. The staged alignment images show exposed reinforcement.
+
+- Confirm the opposed kick above 5 N·s on both covers before interpreting the
+  clock. In these captures the continuous pass begins materially later. Preserve
+  the original marker. Correct both time and displacement origin, never stretch
+  time to fit the result. The rebased movie rounds to a whole millisecond.
+- Separate peak and final cabin-relative reinforcement setback. NHTSA's six CMM
+  stations differ from eleven generated nodes. This screens for excessive recovery.
+  Repeat before driver input and inspect registration sensitivity before fitting.
+- Cross-check broken endpoints with the final tensile group monitor. Group names
+  can reflect reduction rather than the manufactured fastener type. Link excursion
+  includes panel deformation. Inspect internal strength and sheet failure separately.
+- Compare velocity fronts and signed continuous work on both cars. Those include
+  self-contact. The free-predictor energy difference is a different measurement.
+  A full dissipation split requires separate ordinary-contact and beam work probes.
+- Run unittest discovery in both tools/vehicle-kit and tools/vehicle-kit/impact/detail.
+  The first directory alone skips the nested tests.
