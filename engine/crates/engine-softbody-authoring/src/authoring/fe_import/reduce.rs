@@ -454,6 +454,10 @@ fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[
         super::bumper::clips::share(&mut car, d, &covers, &latches)?;
         car.validate()?;
     }
+    if switch("FE_HOOD_LATCH_TRAVEL", false) {
+        hardware::latch::travel(&mut car, d, &latches)?;
+        car.validate()?;
+    }
     Ok(car)
 }
 
