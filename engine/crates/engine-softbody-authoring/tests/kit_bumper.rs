@@ -5,6 +5,7 @@
 //! --test kit_bumper -- --nocapture.
 //! FE_COVER_FIT=1 includes the front cover in the V9 edge stretch guard.
 //! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
+//! FE_LINER_RETURN=1 checks both front returns on the exported bumper tray.
 mod kit_corner_fixture;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
 use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin, glb};
@@ -146,6 +147,80 @@ fn check_ownership(
     }
 }
 
+// The tray and its end panels use different materials and have duplicate
+// vertices at hard edges. Check every copy by location in the exported GLB.
+// Matching positions at rest alone misses a seam that opens during a crash.
+fn check_return_seams(car: &cr::Template, skin: &flexskin::SkinBytes<'_>, drawing: &glb::Glb) {
+    use std::collections::{BTreeMap, HashSet};
+    let mut stations: BTreeMap<_, [Vec<_>; 2]> = BTreeMap::new();
+    for (name, part) in [
+        ("bumper_cover_front_c", "kit_midsize_bumper_F"),
+        ("wheel_well_l", "kit_midsize_body"),
+        ("wheel_well_r", "kit_midsize_body"),
+    ] {
+        let nodes: HashSet<_> = car
+            .desc
+            .part(part)
+            .unwrap()
+            .nodes
+            .iter()
+            .map(|&i| &car.desc.nodes[i as usize].name)
+            .collect();
+        let model = drawing.meshes.iter().find(|m| m.name == name).unwrap();
+        let mut verts = skin.mesh(name).unwrap().verts();
+        for prim in &model.prims {
+            let material = &drawing.materials[prim.material].name;
+            for &p in &prim.pos {
+                let v = verts.next().unwrap();
+                assert!(
+                    !v.w.is_empty()
+                        && v.w
+                            .iter()
+                            .all(|w| nodes.contains(&skin.nodes[w.0 as usize])),
+                    "{name} at {p:?} must be carried exclusively by {part}"
+                );
+                let slot = match material.as_str() {
+                    "trim_black" if part == "kit_midsize_bumper_F" => 0,
+                    "rubber" => 1,
+                    _ => continue,
+                };
+                stations.entry(p.map(f32::to_bits)).or_default()[slot].push((name, v));
+            }
+        }
+        assert!(verts.next().is_none(), "{name} GLB/skin length mismatch");
+    }
+    let mut counts = [0; 2];
+    for (key, [tray, rubber]) in stations {
+        if tray.is_empty() || rubber.is_empty() {
+            continue;
+        }
+        let p = key.map(f32::from_bits);
+        counts[usize::from(p[0] > 0.)] += 1;
+        let (owner, base) = &tray[0];
+        for (name, v) in tray.iter().chain(&rubber) {
+            assert_eq!(name, owner, "split ownership of tray seam at {p:?}");
+            // Different normals are correct. Translation, both frame
+            // gradients and the rotating offset must agree for any pose.
+            assert_eq!(v.w, base.w, "different packed support at {p:?}");
+            assert_eq!(v.off, base.off, "different tray offset at {p:?}");
+        }
+    }
+    assert_eq!(counts, [6, 6], "missing or extra shared tray stations");
+}
+
+/// Run from engine with KIT_CORNER_RIG=$PWD/out/rig cargo test --profile fast
+/// -p engine-softbody-authoring --test kit_bumper loaded_return_seams -- --ignored
+#[test]
+#[ignore = "requires a midsize export generated with FE_LINER_RETURN=1"]
+fn loaded_return_seams() {
+    let files = kit_corner_fixture::files();
+    let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
+    let drawing = glb::read(file(".glb")).unwrap();
+    let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let car = crash_templates::template_from_files("kit_midsize", &files).unwrap();
+    check_return_seams(&car, &skin, &drawing);
+}
+
 #[test]
 fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     let name = "kit_midsize";
@@ -274,6 +349,9 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     )
     .unwrap();
     let cover_fit = std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
+    if std::env::var("FE_LINER_RETURN").as_deref() == Ok("1") {
+        check_return_seams(&templates[name], &skin, &drawing);
+    }
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
         if (cover_fit && mesh.name == COVER)
