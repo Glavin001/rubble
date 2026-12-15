@@ -60,6 +60,24 @@ class KitAudit(unittest.TestCase):
         self.report["sites"].append(dict(name="missing"))
         self.assertTrue({"visual_owner", "shared_triangle", "missing_site"} <= self.codes())
 
+    def test_housing_faces_keep_colliding_across_section_defaults(self):
+        self.rig["demo_cap"]["nodes"].append(node("tip", .5))
+        self.rig["demo_cap"]["triangles"] = [
+            [], {"breakGroup": "ring"}, ["l", "r", "tip"],
+            {"dragCoef": 0, "liftCoef": 0, "breakGroup": ""}, ["r", "l", "tip"],
+            ["r", "l", "C"]]
+        hosts = self.inspect()["hosts"]
+        self.assertEqual(hosts["cap"]["triangles"], 2)
+        self.assertEqual(hosts["cap"]["airless_triangles"], 1)
+        self.assertEqual(hosts["shell"]["airless_triangles"], 0)
+        self.assertNotIn("node_contact", self.codes())
+        self.assertIn("shared_triangle", self.codes())
+
+    def test_reject_unsupported_triangle_defaults(self):
+        self.rig["demo_shell"]["triangles"].insert(1, {"collision": False})
+        with self.assertRaisesRegex(ValueError, "Unexpected triangle defaults"):
+            self.inspect()
+
     def test_reject_inconsistent_input(self):
         self.report["decisions"][0]["name"] = "other"
         with self.assertRaisesRegex(ValueError, "mismatched"):

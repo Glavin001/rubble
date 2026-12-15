@@ -44,17 +44,30 @@ def inspect(model, report, rig):
 
     def rows(section):
         for key, data in sorted(rig.items()):
+            # gen2::export emits section defaults before inner walls and
+            # grouped faces. Zero air load leaves collision enabled. Defaults
+            # belong to this part only. Reject unknown directives that might
+            # change which rows count as collision geometry.
+            defaults = {}
             for row in data.get(section, [])[1:]:
+                if section == "triangles" and isinstance(row, dict):
+                    if not row or row.keys() - {"dragCoef", "liftCoef", "breakGroup"}:
+                        raise ValueError(f"Unexpected triangle defaults in {key}.{section}")
+                    defaults.update(row)
+                    continue
                 if not isinstance(row, list):
                     raise ValueError(f"Expected explicit kit rows in {key}.{section}")
-                yield key.removeprefix(prefix), row
+                if section == "triangles":
+                    yield key.removeprefix(prefix), (row, defaults.get("dragCoef") == 0 and defaults.get("liftCoef") == 0)
+                else:
+                    yield key.removeprefix(prefix), row
 
     for host, (name, x, y, z, props) in rows("nodes"):
         if name in nodes:
             raise ValueError(f"Duplicate node {name}")
         nodes[name] = dict(host=host, xyz=[x, y, z])
         part = hosts.setdefault(host, dict(
-            nodes=0, collidable=0, triangles=0, internal=0, internal_breakable=0,
+            nodes=0, collidable=0, triangles=0, airless_triangles=0, internal=0, internal_breakable=0,
             mounts=[], supports=0, fixed_links=[]))
         part["nodes"] += 1
         part["collidable"] += int(props["collision"])
@@ -62,10 +75,12 @@ def inspect(model, report, rig):
         raise ValueError("Empty physical rig")
     for _, (name, groups, *_) in rows("flexbodies"):
         meshes.setdefault(name, set()).update(g.removeprefix(prefix) for g in groups)
-    for _, (a, b, c, *_) in rows("triangles"):
+    for _, ((a, b, c, *_), airless) in rows("triangles"):
         groups = {nodes[n]["host"] for n in (a, b, c)}
         if len(groups) == 1:
-            hosts[groups.pop()]["triangles"] += 1
+            host = hosts[groups.pop()]
+            host["triangles"] += 1
+            host["airless_triangles"] += int(airless)
         else:
             review("shared_triangle", f"{a}/{b}/{c}", "skin", f"Spans {sorted(groups)}. Check retirement on release.")
 

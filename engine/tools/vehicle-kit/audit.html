@@ -106,7 +106,7 @@ function show(view, key) {
       add('span',j.kind+' × '+j.count+' ');related('Source parts',[j.other]);add('br','');
     }
   } else if (view==='Physical groups') {
-    add('p',r.nodes+' nodes · '+r.collidable+' collision enabled · '+r.triangles+' owned triangles');
+    add('p',r.nodes+' nodes · '+r.collidable+' collision enabled · '+r.triangles+' owned triangles'+(r.airless_triangles?' · '+r.airless_triangles+' with zero air load':''));
     add('p',r.internal_breakable+' of '+r.internal+' internal beams have finite strength. '+r.supports+' cross-group compression supports.');
     const values=r.internal_yield_n;
     add('p',values.length+' distinct finite internal yield settings'+(values.length?' · '+values[0]+' to '+values.at(-1)+' N':''));
