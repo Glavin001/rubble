@@ -14,6 +14,14 @@ def spec(group):
 
 
 class CoverFaces(unittest.TestCase):
+    def test_rim_option_is_recorded_separately_from_launch_query(self):
+        query = 'sheetFracture=1'
+        self.assertTrue(tool['rim_tear'](dict(query=query, rimTear=True)))
+        self.assertFalse(tool['rim_tear'](dict(query=query, rimTear=False)))
+        self.assertIsNone(tool['rim_tear'](dict(query=query)))
+        with self.assertRaises(ValueError):
+            tool['rim_tear'](dict(query=query, rimTear='0'))
+
     def test_authoring_rejects_missing_side_ambiguous_and_passive_support(self):
         part = dict(triangles=[[], list('abc')], beams=[[], ['a', 'b', spec('x')], ['b', 'c', spec('y')]])
         with self.assertRaisesRegex(ValueError, 'Unsupported at rest'):

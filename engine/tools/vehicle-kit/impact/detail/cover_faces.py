@@ -183,11 +183,21 @@ def review(faces, limits, timeline, frames, car, rest, kick, nodes, meshes):
                 remainingAtLastMask=len(timeline[steps[-1]][1])), breaks
 
 
+def rim_tear(meta):
+    # captureTrial keeps the source launch query, appending rimTear=1
+    # only when opening the drawing page. Old manifests lack this flag.
+    setting = meta.get('rimTear')
+    if setting is not None and type(setting) is not bool:
+        raise ValueError('Invalid trial rimTear setting')
+    return setting
+
+
 def inspect(rig, folder):
     loads = nose['loads']
     budget = loads['audit'](rig, folder, trial=True)
     trace = json.loads((folder/'offset.nodes.json').read_bytes())
     qs = parse_qs(trace['query'])
+    meta = json.loads((folder/'film/trial.json').read_bytes())
     if qs.get('sheetFracture') != ['1']:
         raise ValueError('Need sheet fracture enabled')
     with gzip.open(folder/'film/loads.json.gz') as f:
@@ -207,7 +217,7 @@ def inspect(rig, folder):
         report['barVsCover'] = pierces(timeline, poses, spawn, list(rest), frames[0]['step'], kick, breaks)
         cars.append(report)
     return dict(rigDigest=budget['rigDigest'], nodesHash=budget['nodesHash'],
-                rideHeight=qs.get('rideHeight', [None])[0], rimTear=qs.get('rimTear') == ['1'],
+                rideHeight=qs.get('rideHeight', [None])[0], rimTear=rim_tear(meta),
                 signedWorkKj=loads['signed_work'](budget['cars']), faces=len(faces),
                 supportedEdges=len(limits), cars=cars, note=__doc__)
 
