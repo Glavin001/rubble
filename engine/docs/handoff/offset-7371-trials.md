@@ -544,3 +544,80 @@ weighted point, fixed through deformation. Opening and slip share one
 stroke. Negative weights reveal extrapolation. A disconnected support
 cloud ends the experiment for that site and releases the original group.
 This is a separate failure mode from consuming the plastic stroke.
+
+### Is the floor transmitting load across the cabin?
+
+`FRONT_TRIAL=floor` (25a7ca0ee075) replaces two mirrored pan stations
+with existing tunnel weld locations on Retainer. It changes four body
+positions and retains the original node count. The rear pair is now
+at ±136.5, 231, −1552 mm and the forward pair at ±129.8, 281.1,
+−1095.4 mm in left, up, forward coordinates. Four of four members now
+have a path near actual welds, up from zero. All nine tunnel welds
+are within reach. Twelve of 38 sill spots remain in reach. Two of
+four centroid paths pass. The strict section audit remains open.
+
+The 48 ordinary and 48 guarded CPU controls, loaded corner and 34 pulls
+pass. At +64 ms the change of the distance between the middle floor
+stations on A/B drops from +227/+198 mm to −11/−22 mm. The forward
+sill pair changes from +113/+86 mm to −18/−22 mm. B's mean forward sill
+travel at +64/+94 ms goes from 364/804 mm to 326/774 mm. The test
+sills give 273/751 mm. The remaining early difference matters.
+
+The forward supports can still travel farther apart than the available
+sheet path of 392.7 mm, including 353.2 mm of unfolded steel and two
+short offsets. The diagnostic strip (1dbd6107bf96) uses one tributary
+width of 24.53 mm, 2.188 mm thick, with 133.1 mm slack and 16.42 kN yield.
+It adds no mass or damping. It assumes an intact joint. At 50% projected
+overlap peak excess falls from 71/64 mm to 6.1/5.5 mm. At 53.5% it falls
+from 39/66 mm to 4.8/5.4 mm. Peak elastic energy immediately before
+the material update at +52 ms is 274/153 J at 50%. The corresponding
+trial spring forces approach 132/99 kN. Check timestep sensitivity and
+joint release before promotion. Reconstructed elastic energy passes the
+10 J residual screen on Strip. The unmodified 50% Floor control misses
+that screen on A by 1.85 J. Keep the original limit.
+
+### Separate material, attachment and placement effects
+
+Two generated midsize cars, 115 km/h launch, tyres on ground, Chrome
+WebGPU at 2 kHz with self-contact and continuous contact. Signed work in
+kJ for both vehicles through +300 ms from each run's first opposing
+impulse. Continuous includes self-contact. The final columns show
+projected visible / live hood span left at +94 ms. The hand-traced
+film sections retain 51% and 28%. The 58% runs change lateral placement
+to check the hood markers. They are sensitivity runs only.
+
+| Trial | Cover overlap | Ordinary | Continuous | A % | B % |
+|---|---:|---:|---:|---:|---:|
+| Floor | 53.5% | −44.41 | −21.97 | 50 / 54 | 75 / 72 |
+| Floor | 50% | −35.74 | −26.60 | 49 / 51 | 81 / 79 |
+| Strip | 53.5% | −44.37 | −21.49 | 49 / 53 | 76 / 73 |
+| Strip | 50% | −37.32 | −26.58 | 52 / 54 | 78 / 78 |
+| Cover tension | 53.5% | −39.71 | −22.33 | 44 / 46 | 75 / 72 |
+| Cover tension | 50% | −36.41 | −25.09 | 56 / 54 | 78 / 76 |
+| Cover tension + hood lip | 50% | −41.26 | −26.91 | 64 / 65 | 77 / 77 |
+| Floor + three tensile hood edges | 50% | −38.68 | −24.19 | 40 / 39 | 82 / 79 |
+| Floor + fender triangle | 50% | −41.62 | −26.35 | 62 / 64 | 75 / 76 |
+| Floor | 58% | −39.46 | −28.60 | 48 / 55 | 76 / 73 |
+| Floor + three tensile hood edges | 58% | −32.50 | −25.46 | 48 / 55 | 78 / 76 |
+
+`FRONT_TRIAL=tension` (2ec004d31681) preserves the 419 N compression
+rating and uses the full polymer strip in tension (2233 N) on 84 links.
+It passes the import test but fails six large peel pulls. At +134 ms
+the cover moves 11 px relative to the fender disk versus 8 on Floor
+and 112 in C004. Seven right attachment groups still have links.
+The arch clip releases at +248 ms. Even the independent fender pickup
+experiment (c026dba2231a), with three directions to the linked fender
+nodes 1, 7 and 9 and a shared capacity per grip, leaves a 7 px paint
+edge shift relative to the lamp. All 34 pulls pass but the factory
+body-site guard fails. Do not weaken that guard to accept this export.
+
+The fitted compact (55e2f05b07d6) has a 558 mm hood in plan compared to
+971–972 mm on the midsize. It lacks separate lamps, fenders and a
+rupturing hood. Its initial loading also differs. At 50% overlap the
+compact rolls in at 112.67 km/h and B retains 68/75% at +94 ms. At 57%
+it approaches at 112.68 km/h and retains 51/51%. Ordinary/continuous
+work is −34.45/−16.23 and −63.34/−11.91 kJ respectively. The same two
+points on B span 43% and 33% in the overhead image at that instant.
+Contact geometry, occlusion and the choice of section all matter. The
+metal rim proxies drop up to 107 and 88 mm below the flat road. Neither
+case passes physical validation.

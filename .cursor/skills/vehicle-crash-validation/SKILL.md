@@ -796,3 +796,53 @@ A near-zero `accountingError` checks the sum only. A large shift can
 still change the failure time. A changed clock or a change in the
 contact solve needs its own motion and energy comparison. Never select
 a response solely by which one releases a part sooner.
+
+### Separate floor reach, fender movement and hood length in paired offset trials
+
+Run from engine with a NumPy-enabled interpreter and ffmpeg. Use the rolling
+start and 2 kHz capture from vehicle-contact-debug. Keep the generated
+assembly and the exact recording together. The exported audit is required.
+
+```bash
+D=tools/vehicle-kit/impact/detail
+FRONT_TRIAL=floor PY="$PY" bash tools/vehicle-kit/front-trial.sh "$work/floor"
+rig="$work/floor/rig"
+"$PY" -I tools/vehicle-kit/floor_sections.py "$rig" --require-midsize-paths
+"$PY" -I "$D/offset_floor.py" "$rig" "$run" "$work/floor.json" --trial
+"$PY" -I "$D/offset_tunnel.py" "$rig" "$run" "$work/reach.json" --trial
+"$PY" -I "$D/tunnel_strip.py" "$rig" "$work/strip"
+# Record strip/rig with the control's original query into stripRun first.
+"$PY" -I "$D/offset_tunnel_view.py" "$rig" "$study/strip-review" "$run" \
+  --strip "$work/strip" "$stripRun"
+"$PY" -I "$D/offset_fender_disk.py" "$study/brace/fast" \
+  --trial Control "$rig" "$run" --trial Strip "$work/strip/rig" "$stripRun" \
+  --html "$study/fender.html" >"$work/fender.json"
+```
+
+At `?ms=77.5` the strip comparison shows the control in gold. Compare the
+maximum 3D length to the unrolled sheet plus offsets. The ties have slack,
+so the initial chord in the floor report is shorter than the unloaded path.
+Use offset_rebound for elastic energy. Review peak trial force on first
+engagement even if the energy residual passes. The strip assumes intact
+welds and a yielding plate. Use its manifest alongside the source reduction
+report. The latter predates the added tie. Generate new crash recordings.
+
+For C004 at +134 and +145 ms, compare the motion of the same paint edge
+relative to both the fender disk and the headlamp. Leave weak observations
+blank. This is a projected distance in the source images. Check the 3D
+direction of relative movement in the cabin frame, plus surviving links
+and the pull tests, before attributing an apparent opening to tab release.
+`FRONT_TRIAL=tension` changes the cover's tensile yield. It fails the 2 m
+pulls even though the short pulls and import check pass. Read all 34 rows.
+
+Before changing the hood law, measure both hoods at first contact.
+`"$PY" -I "$D/offset_geometry.py" "$study/brace/fast" "$study/geometry" --trial "$run" --compact "$compact"`
+takes repeatable sparse recording directories with 2 kHz loads. Use the
+matching full paired movie folder containing film.json and both camera
+movies. Compare the overhead and contact estimates. The painted film nose
+and the forward cover node are distinct landmarks. Camera timing and
+perspective limit precision. Never translate the cars to force agreement.
+In offset_trials check Paint, Faces and Points on each car at the same
+instant. Underlines identify ≥20 percentage points of disagreement with
+the live section. A fixed material pair and a moving section can diverge
+under yaw even when the drawing follows its nodes correctly.
