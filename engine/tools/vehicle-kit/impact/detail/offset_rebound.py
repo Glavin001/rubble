@@ -5,7 +5,7 @@ python3 -I offset_rebound.py RIG SHORT OUTPUT.json [--compact]
 With --compact check a 2539 mm fitted kit, otherwise use the midsize landmarks.
 Read only a matched kit_midsize offset movie with the 2 kHz loads survey.
 Estimate each beam's PRE-material elastic energy from the recorded geometry
-and the plain/support rest evolution (explicit_beams_jbeams.slang). Take
+and the plain/support/tension-only rest evolution (explicit_beams_jbeams.slang). Take
 broken pairs from the recording. The survey starts at −30 ms, not spawn,
 and lacks individual rest lengths, so reject a bad aggregate reconstruction.
 A fall in stored energy includes material loss and work on other members.
@@ -51,9 +51,13 @@ def partition(part, settings, mid, *, compact=False):
     return part
 
 
-def evolution(length, rate, rest, tc, tt, spring, damp, support, live, cap):
+def evolution(length, rate, rest, tc, tt, spring, damp, support, live, cap, rope=None):
     """Current elastic terms and next rest/yields. Released edges never re-enter."""
     extension = np.where(live & (~support | (length < rest)), length - rest, 0.)
+    # explicit_contact::elastic_terms and KIND_JROPE reference the current
+    # plastic rest length. A loose rope cannot buckle or recover permanent set.
+    if rope is not None:
+        extension = np.where(rope & (length < rest), 0., extension)
     stored = .5 * spring * extension**2
     force = -spring * extension - damp * rate
     compress = (force > tc) & (extension < -tc / spring)
@@ -65,27 +69,83 @@ def evolution(length, rate, rest, tc, tt, spring, damp, support, live, cap):
             np.minimum(tt * np.maximum(new / rest, 1.), np.maximum(cap, tt)))
 
 
+def validate_rope(s):
+    """Match the generated JBeam subset in jbeam.rs and jbeam_rupture.rs."""
+    allowed = {'beamType', 'beamSpring', 'beamDeform', 'beamDamp', 'beamStrength',
+               'rubbleTensionOnly', 'beamPrecompression', 'precompressionRange',
+               'deformLimitStress', 'deformLimitExpansion', 'rubbleBreakAtExpansion',
+               'breakGroup', 'breakGroupType'}
+
+    def finite(v):
+        return type(v) in (float, int) and np.isfinite(v)
+
+    # The general rope law retains 10% damping in compression. Generated
+    # ties forbid it and cannot have a separate tensile yield or crush law.
+    tear = 'deformLimitExpansion' in s
+    limit = s.get('deformLimitExpansion', 1.)
+    proof = s.get('beamDeform')
+    if (s.keys() - allowed or s['beamType'] != '|NORMAL'
+            or not finite(s.get('beamDamp')) or s['beamDamp'] != 0
+            or not finite(s.get('beamSpring')) or s['beamSpring'] <= 0
+            or (not (finite(proof) and proof > 0) and (tear or proof != 'FLT_MAX'))
+            or s.get('rubbleBreakAtExpansion', False) is not tear
+            or not finite(limit) or limit <= 0):
+        raise ValueError('Unsupported tension-only beam rule')
+
+
+def initial_lengths(chord, spec):
+    """Generated JBeam rows only. Range in metres overrides scale per jbeam.rs."""
+    flags = [s.get('rubbleTensionOnly', False) for s in spec]
+    if any(type(f) is not bool for f in flags):
+        raise ValueError('Expected boolean rubbleTensionOnly')
+    scale = [s.get('beamPrecompression', 1.) for s in spec]
+    if any(type(f) not in (float, int) or not np.isfinite(f) for f in scale):
+        raise ValueError('Invalid beamPrecompression')
+    rest = chord * np.array(scale)
+    for i, s in enumerate(spec):
+        if 'precompressionRange' in s:
+            distance = s['precompressionRange']
+            if type(distance) not in (float, int) or not np.isfinite(distance) or chord[i] <= 1e-6:
+                raise ValueError('Invalid precompressionRange or chord')
+            rest[i] = chord[i] + distance
+        if flags[i]:
+            validate_rope(s)
+            if rest[i] < chord[i]:
+                raise ValueError('Tension-only rest below chord')
+    if not np.isfinite(rest).all() or np.any(chord <= 0) or np.any(rest < .01 * chord):
+        raise ValueError('Invalid beam rest length')
+    return rest, np.array(flags) if any(flags) else None
+
+
 def reconstruct(samples, points, velocity, rest_nodes, beams):
     x, y = np.array([(a, b) for a, b, *_ in beams]).T
     spec = [s for _, _, _, s in beams]
     if any(s['beamType'] not in ('|NORMAL', '|SUPPORT')
            or ('deformLimitExpansion' in s and not s.get('rubbleBreakAtExpansion'))
            or set(s).intersection(('deformLimit', 'dampCutoffHz', 'beamPrecompressionTime',
-                                   'beamDampRebound', 'rubbleCrush')) for s in spec):
+                                   'beamDampRebound', 'rubbleCrush', 'rubbleCrushPlateau')) for s in spec):
         raise ValueError('Unsupported beam rule for elastic reconstruction')
     count = len(rest_nodes)
     keys = np.minimum(x, y) * count + np.maximum(x, y)
     if len(set(keys)) != len(keys):
         raise ValueError('Duplicate node pairs cannot be identified by broken endpoints')
+    rest, rope = initial_lengths(np.linalg.norm(rest_nodes[x] - rest_nodes[y], axis=1), spec)
     support = np.array([s['beamType'] == '|SUPPORT' for s in spec])
     spring = np.array([s['beamSpring'] for s in spec])
     damp = np.array([s['beamDamp'] for s in spec])
     cap = np.array([s.get('deformLimitStress', np.inf) for s in spec])
-    tc = tt = np.array([np.inf if s['beamDeform'] == 'FLT_MAX' else s['beamDeform'] for s in spec])
+    tc = np.array([np.inf if s['beamDeform'] == 'FLT_MAX' else s['beamDeform'] for s in spec])
+    tt = tc.astype(float)
+    # A separate tensile proof load on a two-way sheet is not a slack tie.
+    for i, s in enumerate(spec):
+        if 'rubbleTensionYield' in s:
+            value = s['rubbleTensionYield']
+            if (s['beamType'] != '|NORMAL' or type(value) not in (float, int)
+                    or not 0 < value < np.inf):
+                raise ValueError('Invalid tensile proof load')
+            tt[i] = value
     if np.min(spring) <= 0 or np.min(tc) < 0:
         raise ValueError('Expected positive spring and nonnegative yield')
-    rest = np.linalg.norm(rest_nodes[x] - rest_nodes[y], axis=1)
-    rest *= np.array([s.get('beamPrecompression', 1.) for s in spec])
     energy = []
     for c, p, v in zip(samples, points, velocity, strict=True):
         broken = np.array(c['budget']['broken'], dtype=int).reshape(-1, 2)
@@ -95,7 +155,7 @@ def reconstruct(samples, points, velocity, rest_nodes, beams):
         length = np.linalg.norm(delta, axis=1)
         rate = np.sum(delta * (v[x] - v[y]), axis=1) / np.maximum(length, 1e-12)
         stored, rest, tc, tt = evolution(
-            length, rate, rest, tc, tt, spring, damp, support, live, cap)
+            length, rate, rest, tc, tt, spring, damp, support, live, cap, rope)
         energy.append(stored)
     values = np.array(energy)
     actual = np.array([c['budget']['elasticJ'] for c in samples])
@@ -232,7 +292,7 @@ def joint_limits(rest, site):
     for a, b, _, spec in site:
         v = rest[a] - rest[b]
         length = float(np.linalg.norm(v))
-        if length <= 0 or spec['beamType'] != '|NORMAL':
+        if length <= 0 or spec['beamType'] != '|NORMAL' or spec.get('rubbleTensionOnly'):
             raise ValueError('Joint limits need normal links with nonzero length')
         cosine = abs(float(v[2])) / length
         spring += spec['beamSpring'] * cosine**2
@@ -284,6 +344,15 @@ def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
     cabin = [ids.index(n) for n in names]
     anchors = [ids.index(n) for n in watch]
     detail = dict(sites=joint_report(samples, ids, beams, clock, energy, select, rest))
+    for i, (a, b, _, s) in enumerate(beams):
+        if not s.get('rubbleTensionOnly'):
+            continue
+        loaded = np.flatnonzero(energy[:, i] > 0)
+        peak = int(energy[:, i].argmax())
+        detail.setdefault('tensionOnly', []).append(dict(
+            pair=[ids[a], ids[b]], firstStoredMs=float(clock[loaded[0]]) if loaded.size else None,
+            peakMs=float(clock[peak]) if loaded.size else None,
+            peakElasticJ=round(float(energy[peak, i]), 3), elasticJ=energy[select, i].round(3).tolist()))
     if compact:
         detail['stations'] = station_report(rest, points, cabin, ids, clock, select)
     else:

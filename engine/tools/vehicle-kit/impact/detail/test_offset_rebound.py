@@ -5,9 +5,55 @@ from pathlib import Path
 import numpy as np
 
 probe = runpy.run_path(str(Path(__file__).with_name('offset_rebound.py')))
+TIE = dict(beamType='|NORMAL', beamSpring=8192., beamDamp=0., beamDeform=64.,
+           rubbleTensionOnly=True, beamPrecompression=1.25)
 
 
 class SpringbackTests(unittest.TestCase):
+    def test_rope_only_holds_energy_past_current_plastic_rest(self):
+        # Mirror engine-softbody/tests/jbeam_tension.rs. The ledger samples
+        # the 1.5x proof extension *before* the new plastic rest takes effect.
+        chord, developed, proof = .125, .15625, 64./8192.
+        lengths = [chord, .04, developed, developed + .5*proof, developed + 1.5*proof,
+                   developed, developed + .5*proof, developed + proof, developed + 3*proof]
+        expected = [0., 0., 0., .0625, .5625, 0., 0., .0625, 0.]
+        xyz = np.zeros((len(lengths), 2, 3))
+        xyz[:, 1, 0] = lengths
+        samples = [dict(budget=dict(broken=[], elasticJ=e)) for e in expected]
+        samples[-1]['budget']['broken'] = [[1, 0]]
+        for spec in (TIE, dict(TIE, beamPrecompression=.75, precompressionRange=developed-chord,
+                               rubbleBreakAtExpansion=True, deformLimitExpansion=.05)):
+            with self.subTest(spec=spec):
+                stored, error = probe['reconstruct'](samples, xyz, xyz*90, xyz[0], [(0, 1, 'body', spec)])
+                np.testing.assert_array_equal(stored[:, 0], expected)
+                np.testing.assert_array_equal(error, 0.)
+
+    def test_ropes_do_not_disable_compression_or_tensile_proof_on_other_links(self):
+        plain = dict(TIE, rubbleTensionOnly=False, beamPrecompression=1., rubbleTensionYield=128.)
+        beams = [(0, 1, 'body', TIE), (0, 2, 'body', plain)]
+        rest = np.array([[0., 0., 0.], [.125, 0., 0.], [0., .125, 0.]])
+        xyz = np.stack([rest.copy() for _ in range(3)])
+        xyz[:, 1, 0] = [.125, .15625, .15625 + 1./128]
+        xyz[:, 2, 1] += np.array([1., 1., -1.])/64
+        expected = np.array([[0., 1.], [0., 1.], [.25, 1.]])
+        samples = [dict(budget=dict(broken=[], elasticJ=e)) for e in expected.sum(1)]
+        stored, _ = probe['reconstruct'](samples, xyz, xyz*0, rest, beams)
+        np.testing.assert_array_equal(stored, expected)
+
+    def test_unsupported_rope_rules_fail_even_if_unloaded(self):
+        rest = np.array([[0., 0., 0.], [.125, 0., 0.]])
+        for change in (dict(beamType='|SUPPORT'), dict(beamDamp=1.), dict(beamSpring=np.nan),
+                       dict(rubbleTensionOnly=1), dict(beamPrecompression=.99),
+                       dict(beamPrecompressionTime=1.), dict(precompressionRange=-.001),
+                       dict(precompressionRange=np.inf), dict(rubbleTensionYield=65.),
+                       dict(deformLimitExpansion=.2), dict(rubbleBreakAtExpansion=True),
+                       dict(rubbleCrushPlateau=1.), dict(rubbleTensionOnly=False, rubbleTensionYield=-1.)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                probe['reconstruct']([dict(budget=dict(broken=[], elasticJ=0.))],
+                                     [rest], [rest*0], rest, [(0, 1, 'body', dict(TIE, **change))])
+        with self.assertRaisesRegex(ValueError, 'normal links'):
+            probe['joint_limits'](rest, [(0, 1, 'engine.joints', TIE)])
+
     def test_ec_before_rest_update_and_hardening(self):
         # A 1 m plain link has shortened 0.2 m and exceeded a 100 N threshold.
         state = probe['evolution'](*map(np.array, [
