@@ -5,7 +5,6 @@
 //! [`super::connect`] (beams), [`super::hardware::build`], [`super::wheels::build`],
 //! [`super::skin`] (the collision skin on the FE outer surface); then reference nodes, gauges and the report ([`super::report`]).
 //! Deterministic: the same summary and options give the same bytes.
-
 use super::classify::{self, Classification, Hints, Kind};
 use super::coarse::{CoarseCar, CoarseGauge, Refs};
 use super::draft::{DGroup, Draft};
@@ -108,6 +107,7 @@ pub const RIGID_LEAN: f64 = 0.58;
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
     let web = switch("FE_BUMPER_WEB", false);
+    if switch("FE_STEEL_FACE", false) { super::bumper::steel::fit(s, cls, d, web)?; }
     if web && !cls.groups.iter().any(|gr| gr.kind == Kind::Bumper && gr.name == "bumper_beam_F") {
         return Err("FE_BUMPER_WEB requires a separate front bumper reinforcement".into());
     }

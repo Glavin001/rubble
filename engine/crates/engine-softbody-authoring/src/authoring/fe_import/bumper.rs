@@ -27,6 +27,7 @@
 mod brace;
 pub(super) mod clips;
 pub(super) mod release;
+pub(super) mod steel;
 pub(super) mod web;
 
 use super::budget::Budget;
