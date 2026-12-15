@@ -25,6 +25,7 @@
 //! car per site, breaking at their ultimate (1.25 × proof).
 
 pub(super) mod clips;
+pub(super) mod web;
 
 use super::budget::Budget;
 use super::classify::{Classification, Kind};

@@ -1,5 +1,6 @@
 //! Full generated integration fixture. No downloaded car or prebuilt files.
 //! cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+//! Set FE_BUMPER_WEB=1 to include the experimental rear-wall assertions.
 use engine_softbody_authoring::authoring::{
     fe_import::{classify::Kind, hardware::SiteKind, kit_car, reduce, summary::Summary},
     gen2::fe_summary,
@@ -37,6 +38,9 @@ fn mounts_masses_and_collision_faces_follow_their_own_front_panel() {
     let (car, report) = (reduced.car, reduced.report);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert!((report.mass.summary_kg - report.mass.coarse_kg).abs() < 1e-6);
+    if std::env::var("FE_BUMPER_WEB").as_deref() == Ok("1") {
+        check_rear_web(&s, &car);
+    }
     for (part, owner) in parts {
         let source = report.decisions.iter().find(|d| d.name == part).unwrap();
         assert_eq!(source.host, owner);
@@ -106,5 +110,58 @@ fn mounts_masses_and_collision_faces_follow_their_own_front_panel() {
                     .any(|s| report.groups[s.g].name == "bumper_F" && s.at == site.at));
             }
         }
+    }
+}
+
+fn check_rear_web(
+    s: &Summary,
+    car: &engine_softbody_authoring::authoring::fe_import::coarse::CoarseCar,
+) {
+    use engine_softbody_authoring::authoring::fe_import::{connect, draft};
+    use glam::DVec3;
+    let source = s
+        .model
+        .parts
+        .iter()
+        .position(|p| p.name == "bumper_beam_front_c")
+        .unwrap();
+    let beam: std::collections::BTreeMap<_, _> = car
+        .nodes
+        .iter()
+        .filter(|n| n.part == "bumper_beam_F")
+        .map(|n| {
+            assert!(n.contact, "virtual point {} still present", n.name);
+            let p = DVec3::from_array(n.pos);
+            assert!(
+                s.part_nodes(source).any(|i| p.distance(s.pos(i)) <= 0.02),
+                "{}",
+                n.name
+            );
+            (&n.name, p)
+        })
+        .collect();
+    assert_eq!(beam.len(), 15);
+    assert_eq!(beam.keys().filter(|name| name.contains("web")).count(), 4);
+    for (&n, &p) in &beam {
+        let dirs = car
+            .beams
+            .iter()
+            .filter_map(|b| {
+                let other = if &b.a == n {
+                    &b.b
+                } else if &b.b == n {
+                    &b.a
+                } else {
+                    return None;
+                };
+                beam.get(other).map(|q| *q - p)
+            })
+            .collect::<Vec<_>>();
+        assert!(dirs.len() >= connect::NEIGHBOURS_MIN);
+        assert!(dirs.iter().all(|v| v.length() >= draft::MIN_BEAM));
+        assert!(
+            draft::spread(draft::dir_tensor(dirs.into_iter())).0 >= connect::SPREAD_MIN,
+            "{n}"
+        );
     }
 }

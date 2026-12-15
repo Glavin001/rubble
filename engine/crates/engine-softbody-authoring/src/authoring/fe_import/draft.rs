@@ -57,7 +57,8 @@ pub struct Draft {
     pub beams: Vec<DBeam>,
     pub tris: Vec<DTri>,
     pub wheels: Vec<CoarseWheel>,
-    /// The closures' rigidifier nodes (behind the skin, not colliding).
+    /// Internal braces, separate from exterior skin nodes. Virtual braces
+    /// are non-contact. The optional rear web uses real contact points.
     pub rigid: HashSet<usize>,
     /// Per beam index: JBeam `beamPrecompression` (a gapped stop's 1 - gap / L).
     pub precomp: HashMap<usize, f64>,

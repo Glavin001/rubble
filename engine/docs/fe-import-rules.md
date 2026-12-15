@@ -2514,3 +2514,53 @@ source's, the count rules are judged without them), `engine-softbody` host `expl
 old rule with both wheels down; a landing switches nothing on, against the old rule's 1,147 N
 and 36 J at once; ground under a hanging wheel is no landing, whatever the damper's load; the bar lifts a
 lightly loaded wheel; the force is the energy's derivative).
+
+### Experimental front bumper rear web (B2, B3, B10, B15, Y4)
+
+Set `FE_BUMPER_WEB=1` during generation to test the rear wall of the kit
+midsize's pressed front reinforcement. **Leave it off for release builds.**
+The normal model uses four non-contact B15 points. In S01 run 5 a yielded
+upper brace (`bpbeam_frg1l`) swung ahead of the reinforcement. At 144 ms
+the brace was 50.54 mm inside the block in continuous contact while the
+reinforcement's nearest contact node was still 35.6 mm clear. At that sample
+the drawn reinforcement had 78 mm clearance. Enabling collision on an
+off-surface brace would place material outside the source section.
+
+The experiment keeps the centre and outboard anchors and the same 15 nodes.
+The four internal braces take positions on the rear wall and participate in
+contact. The front points and rear points alternate between the upper and
+lower flanges. At about 60 mm deep by 110 mm high, a rectangular section
+with coincident stations cannot carry a 120 mm minimum beam between its
+walls. The staggered layout has 124 mm minimum beam length and at least
+0.033 direction spread on this fit. Every point has at least five neighbours
+and belongs to a non-flat tetrahedron. There are no extra skin triangles.
+The source must contain the pressed section and a counterpart at every
+mirrored station. The existing section calculation sets Y4 strength.
+
+The CPU reference using series bars and eight matched variations exposes
+a trade-off. In S01 maximum depth over all nodes fell to 0.12 mm with
+continuous contact (13.41 mm with edge contact). Maximum recorded CCD
+energy removal was 316 J, compared with 323 J before the change. The median
+peak change in left door gauge increased from 107 to 120 mm and cabin
+width change increased from 39 to 45 mm. In S11 median dynamic crush at
+the reference location increased from 592 to 608 mm. Rebound fell from
+4.39 to 4.07 m/s, but peak CFC60 deceleration rose from 54 to 66 g. The
+CCD removal channel reported 0 J for this S11 candidate.
+
+**Known failure.** At 108 km/h against the half-width wall the edge-contact
+guard found the colliding cover node `bpfs3l` 7.16 mm inside the wall at
+32 ms after impact. The limit is 1 mm. That runner does not expose contact
+work. Keep the guard unchanged and investigate contact and section response
+before adopting the experiment. Also inspect the visual ownership audit.
+The experimental closer web nodes can attract the ends of both front
+rails (`front_rail_l_s4` and `front_rail_r_s4`) to the reinforcement.
+Their intended structural owner remains the body.
+
+Run the topology and parked checks from `engine/`. The last command
+reproduces the outstanding wall failure.
+
+```sh
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_designs
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+```

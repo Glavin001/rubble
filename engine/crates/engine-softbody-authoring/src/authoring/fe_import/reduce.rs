@@ -101,9 +101,17 @@ pub const RIGID_LEAN: f64 = 0.58;
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
 /// right for the rest); a mirrored door's are its twin's mirrored.
-fn rigidifiers(cls: &Classification, d: &mut Draft) {
+fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
+    let web = switch("FE_BUMPER_WEB", false);
+    if web && !cls.groups.iter().any(|gr| gr.kind == Kind::Bumper && gr.name == "bumper_beam_F") {
+        return Err("FE_BUMPER_WEB requires a separate front bumper reinforcement".into());
+    }
     for (g, gr) in cls.groups.iter().enumerate() {
         if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) || super::bumper::is_cover(gr.kind, &gr.name) {
+            continue;
+        }
+        if web && gr.name == "bumper_beam_F" {
+            super::bumper::web::place(s, cls, g, d)?;
             continue;
         }
         let pre = d.groups[g].prefix.clone();
@@ -169,6 +177,7 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             }
         }
     }
+    Ok(())
 }
 
 /// Glass and the closures' surfaces: what a body beam must not pass through.
@@ -518,7 +527,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
-    rigidifiers(&cls, &mut d);
+    rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
     let fb = foreign(s, &cls, &cands, true);
