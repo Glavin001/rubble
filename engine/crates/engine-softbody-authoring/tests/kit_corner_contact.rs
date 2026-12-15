@@ -130,6 +130,23 @@ fn sampled_velocity_follows_the_contact_points() {
     assert_eq!(p.speed([Vec3::Y; 4]), None);
 }
 
+#[derive(Default)]
+struct Depth {
+    mm: f32,
+    event: Option<serde_json::Value>,
+}
+
+impl Depth {
+    fn observe(&mut self, mm: f32, step: usize, name: &str, collidable: bool) {
+        if mm > self.mm {
+            self.mm = mm;
+            self.event = Some(json!({
+                "depth_mm": mm, "step": step, "node": name, "collidable": collidable
+            }));
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires the generated midsize export with independent front panels"]
 fn loaded_corner() {
@@ -175,6 +192,10 @@ fn loaded_corner() {
         let mut min_gap = f32::INFINITY;
         let mut closest = None;
         let mut supported_steps = 0;
+        let mut sampled = Depth::default();
+        let mut fine = Depth::default();
+        let (centre, half) = built.layout.boxes[0];
+        let names = &templates[name].desc.nodes;
         for k in 0..s.samples(&built.layout) {
             // Same cadence as the CPU reference's fine trace.
             for v in &mut w.vehicles {
@@ -195,6 +216,18 @@ fn loaded_corner() {
                 w.step();
                 let v = &w.vehicles[0];
                 let dat = w.continuous.as_ref().unwrap();
+                // Match all.box_depth_m at the reference sample cadence. Also
+                // keep the worst substep, even after a corner face retires.
+                for (i, n) in v.nodes.iter().enumerate() {
+                    let mm = 1000. * (half - (v.origin + n.pos - centre).abs()).min_element();
+                    if mm > 0. {
+                        let collidable = !n.has(engine_softbody::explicit_beams::NODE_NO_GROUND);
+                        fine.observe(mm, step + 1, &names[i].name, collidable);
+                        if j + 1 == cr::SAMPLE_STEPS {
+                            sampled.observe(mm, step + 1, &names[i].name, collidable);
+                        }
+                    }
+                }
                 let loss = -dat.last.ccd.ke;
                 assert!(loss.is_finite() && pair.gap().is_finite());
                 if !alive {
@@ -263,6 +296,8 @@ fn loaded_corner() {
             "live_steps": supported_steps,
             "min_gap_mm": min_gap * 1000.,
             "fender_profile": profile,
+            "deepest_sample": sampled.event,
+            "deepest_substep": fine.event,
             "all_ccd_loss_j": -dat.total.ccd.ke,
             "peak_step": at_peak,
             "positive_steps": events

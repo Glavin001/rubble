@@ -516,6 +516,18 @@ of contact energy can occur at a different time. Check `peak_step` separately.
 This test says how well this edge follows the drawing. It cannot establish
 coverage of the whole panel or separation between the two painted parts.
 
+For a straight front axle, `tools/vehicle-kit/audit.py RIG --part fender_l`
+reports `wheel_envelope` on the physical host when the panel spans the tire.
+The audit clips each face to the exported tread width and checks the whole
+triangle against the nominal tire radius. A negative radial margin flags
+possible interference at rest. Check the rounded shoulder and suspension
+travel separately. This diagnostic does not add contact or move geometry.
+
+The corner trace reports `deepest_sample` at the reference recording cadence
+and `deepest_substep` at the physics cadence. Both include noncolliding
+braces and name the deepest node inside the offset block. A null event means
+no node centre was inside at that cadence. Times count from launch.
+
 ### Compare a fold independently of body motion
 
 Add `--cabin` to `kit-hood-view.py` for frontal comparisons on the same
