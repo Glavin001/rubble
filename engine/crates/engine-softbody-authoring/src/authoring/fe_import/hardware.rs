@@ -22,6 +22,7 @@
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
 
 pub(super) mod latch;
+pub(super) mod latch_receiver;
 mod rail;
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};

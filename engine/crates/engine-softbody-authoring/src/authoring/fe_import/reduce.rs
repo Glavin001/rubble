@@ -584,6 +584,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
+    hardware::latch_receiver::resolve(s, &cls, &mut sites)?;
     // The sizing pass still treats lamp ties as body bolts. Localize
     // only the final assembly with independent front hardware.
     let local_cover = o.hints.front_cover_sites && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);

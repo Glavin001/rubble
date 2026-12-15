@@ -48,10 +48,21 @@ pub(in super::super) fn travel(
     let elong = f64::from(crate::authoring::material::Grades::default().frame.elong);
     for s in sites {
         let at = DVec3::from_array(s.to_at);
-        let target = super::nearest_nodes(d, s.to, at, 1)
-            .into_iter()
-            .find(|&t| local(at, d.p(t)))
-            .ok_or_else(|| format!("{}: no local latch receiver", s.name))?;
+        let point = DVec3::from_array(s.at);
+        let target = if s.from_fe
+            && d.groups[s.to].kind == Kind::Bumper
+            && d.groups[s.to].name == "bumper_beam_F"
+            && local(point, at)
+        {
+            // Actual FE bracket span, independent of the spread of reduced nodes.
+            None
+        } else {
+            let target = super::nearest_nodes(d, s.to, at, 1)
+                .into_iter()
+                .find(|&t| local(at, d.p(t)))
+                .ok_or_else(|| format!("{}: no local latch receiver", s.name))?;
+            Some(target)
+        };
         let mut linked = false;
         for (b, src) in car.beams.iter_mut().zip(&d.beams) {
             if src.group != s.g || src.break_group.as_ref() != Some(&s.name) {
@@ -66,8 +77,8 @@ pub(in super::super) fn travel(
             {
                 return Err(format!("{}: expected shared normal latch links", s.name));
             }
-            let gauge = d.len(src.a, target);
-            if !(gauge > 0. && local(DVec3::from_array(s.at), d.p(src.a))) {
+            let gauge = target.map_or_else(|| at.distance(point), |t| d.len(src.a, t));
+            if !(gauge > 0. && local(point, d.p(src.a))) {
                 return Err(format!("{}: unresolved striker gauge length", s.name));
             }
             b.deform_limit_expansion = Some(gauge * elong / d.len(src.a, src.b));
@@ -180,7 +191,7 @@ mod tests {
             left: "-0.5".into(),
             up: "0.64".into(),
         };
-        let mut car = d.to_coarse("fixture", "test", refs, vec![]);
+        let mut car = d.to_coarse("fixture", "test", refs.clone(), vec![]);
         assert!(travel(&mut car, &d, &[]).is_err());
         travel(&mut car, &d, &[&site]).unwrap();
         for (b, src) in car.beams[..2].iter().zip(&d.beams) {
@@ -200,6 +211,24 @@ mod tests {
         assert!(travel(&mut car, &d, &[&site])
             .unwrap_err()
             .contains("no local latch receiver"));
+
+        // The fitted radiator module can retain its FE bracket even when
+        // all of the reduced carrier nodes lie outside the bracket.
+        d.groups[0].kind = Kind::Bumper;
+        d.groups[0].name = "bumper_beam_F".into();
+        let fitted = Site {
+            at: [0., 0.04, 0.],
+            ..site
+        };
+        let mut car = d.to_coarse("fixture", "test", refs, vec![]);
+        travel(&mut car, &d, &[&fitted]).unwrap();
+        for (b, src) in car.beams[..2].iter().zip(&d.beams) {
+            assert!(b.break_at_expansion);
+            assert!(
+                (b.deform_limit_expansion.unwrap() * d.len(src.a, src.b) - 0.04 * 0.32).abs()
+                    < 1e-8
+            );
+        }
     }
 
     #[test]
