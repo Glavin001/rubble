@@ -119,9 +119,11 @@ PY
 | Elastic energy at centre-of-mass stop / peak rebound (kJ) | 30.60 / 8.80 | 29.89 / 8.20 |
 | Final self/surface contact work / estimated position-shift work (kJ) | −14.65 / +0.59 | −15.98 / +0.48 |
 
-The fitted car still rebounds at 4.41 m/s at the rear reference. The Camry tests
-8545 and 7520 measured 1.50 and 0.89 m/s (section 4). Treat these as comparison
-points. The kit weighs 1,457 kg and the test cars weighed 1,664 and 1,662 kg.
+The fitted car still rebounds at 4.41 m/s at the rear reference. Compare with
+the measured frontal tests in section 4. Their test masses include occupants
+and ballast. The generated kit weighs 1,457 kg without that load.
+To compare the full traces, run the [Vehicle Lab controls](vehicle-lab.md#inspect-a-generated-midsize-front-corner).
+Use the matching speed and starting height when comparing runs.
 Use `car.ref.restitution` for that comparison. `car.com.restitution` measures
 whole-car motion. Use `car.crush_residual` for permanent shortening because
 `ref_dx_m` also includes the car moving away from the wall.
