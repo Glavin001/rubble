@@ -507,3 +507,29 @@ cargo test --profile fast -p engine-softbody-authoring --test kit_bumper \
 KIT_CORNER_LOG="$PWD/out/hood/corner.json" cargo test --profile fast \
     -p engine-softbody-authoring --test kit_corner_contact -- --include-ignored --nocapture
 ```
+
+### Compare a fold independently of body motion
+
+Add `--cabin` to `kit-hood-view.py` for frontal comparisons on the same
+generated midsize layout. Use the same speed, frame times and camera
+for both captures. For example, from `engine/` run
+
+```sh
+python3 -I tools/vehicle-lab/kit-hood-view.py out/fold.html --cabin \
+    --case Earlier out/old/rig out/old/review/frontal56.nodes.json \
+    --case Trial out/new/rig out/new/review/frontal56.nodes.json \
+    --frames 0,4,6,8,10,12,16,21,48 --impact-ms 64.3
+```
+
+Switch cases at a fixed frame. The violet profile keeps the first run's
+physical centreline in the same cabin frame. With one case, it shows the
+rest geometry. A moving rear hood node changes the reported crest, so
+also check its position relative to the violet rear point.
+
+Four left/right pairs on the upper cabin determine the pose. The front
+and rear pair centres give the longitudinal axis. Their average lateral
+direction fixes roll. Registration removes the rigid transform relative
+to rest, including the original roof slope. The displayed roof RMS is
+the remaining root mean square distance of those points to rest. A large
+residual means that the reference itself is deforming. Avoid using this
+alignment for roof strikes. The unregistered mode retains world axes.

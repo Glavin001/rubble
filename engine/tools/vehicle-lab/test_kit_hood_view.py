@@ -30,3 +30,23 @@ class ProfileTest(unittest.TestCase):
         sheet["broken"] = [["c", "a", 123]]
         with self.assertRaisesRegex(ValueError, "absent"):
             check()
+
+    def test_cabin_registration_removes_pitch_roll_yaw_and_translation(self):
+        # Include the original roof slope and rake. Axis permutation is a
+        # rigid rotation, so even a point outside the anchors is recovered.
+        rest = [(x, 1 + z/6, z) for z in (3, 2, 1, 0) for x in (1, -1)]
+        def move(p):
+            x, y, z = p
+            return y + 8, z - 3, x + 1
+
+        project, rms = view["cabin_transform"](rest, list(map(move, rest)))
+        self.assertAlmostEqual(rms, 0)
+        for v, want in zip(project(move((0, 3, 5))), (0, 3, 5)):
+            self.assertAlmostEqual(v, want)
+
+    def test_registration_exposes_distorted_or_collapsed_reference(self):
+        rest = [(x, 1, z) for z in (3, 2, 1, 0) for x in (1, -1)]
+        _, rms = view["cabin_transform"](rest, [(x*1.05, y, z) for x, y, z in rest])
+        self.assertAlmostEqual(rms, 0.05)
+        with self.assertRaisesRegex(ValueError, "Degenerate"):
+            view["cabin_transform"](rest, [rest[0]]*8)

@@ -22,6 +22,46 @@ import struct
 hood = runpy.run_path(str(Path(__file__).with_name("kit-hood.py")))
 
 
+def cabin_transform(rest, live):
+    """Map live points into the original vehicle axes using paired roof landmarks.
+
+    The first four points are forward. Each pair is left then right. Register
+    both poses so that the original roof slope isn't mistaken for pitch.
+    """
+    def mean(vectors):
+        return tuple(sum(axis)/len(axis) for axis in zip(*vectors))
+
+    def sub(a, b):
+        return tuple(x-y for x, y in zip(a, b))
+
+    def unit(v):
+        d = math.hypot(*v)
+        if not math.isfinite(d) or d < 1e-6:
+            raise ValueError("Degenerate cabin reference")
+        return tuple(x/d for x in v)
+
+    def axes(points):
+        if len(points) != 8:
+            raise ValueError("Expected four pairs of cabin landmarks")
+        front = unit(sub(mean(points[:4]), mean(points[4:])))
+        left = unit(sub(mean(points[::2]), mean(points[1::2])))
+        up = unit(hood["cross"](front, left))
+        return hood["cross"](up, front), up, front
+
+    a, b = mean(rest), mean(live)
+    source, dest = axes(live), axes(rest)
+    rotation = [[sum(x*y for x, y in zip(col, row)) for col in zip(*source)]
+                for row in zip(*dest)]
+
+    def project(p):
+        v = sub(p, b)
+        return tuple(offset + sum(x*y for x, y in zip(row, v))
+                     for offset, row in zip(a, rotation))
+
+    rms = math.sqrt(sum(math.dist(project(p), q)**2 for p, q in zip(live, rest))/8)
+    return project, rms
+
+
 def geometry(path):
     """Only the tightly packed format written by the kit exporter."""
     with path.open("rb") as f:
@@ -100,7 +140,7 @@ def sheet_mask(sheet, local, beams, faces):
                 unsupported=indices(sheet["unsupported"], faces))
 
 
-def build(label, root, trace, selected, photos=None):
+def build(label, root, trace, selected, photos=None, cabin=False):
     files = json.loads((root / "files.json").read_text())
 
     def one(ext):
@@ -133,9 +173,14 @@ def build(label, root, trace, selected, photos=None):
     anchors = [min(strip, key=lambda i: abs(pos[i][2] - rest[n][2])) for n in hood["GAUGES"]]
     rows = json.loads(trace.read_text())["data"]
     hood["check_rest"](base, hood["positions"](rows[0]["n"], len(base)))
+    if cabin:
+        roof = [index[key + side] for key in ("bs10", "b63", "bs19", "bs20") for side in "lr"]
     frames = []
     for i in selected:
         live = hood["positions"](rows[i]["n"], len(base))
+        if cabin:
+            project, rms = cabin_transform([base[j] for j in roof], [live[j] for j in roof])
+            live = [project(p) for p in live]
         origin = live[index[hood["GAUGES"][-1]]]
 
         def mm(p):
@@ -153,6 +198,8 @@ def build(label, root, trace, selected, photos=None):
         edge = [(a+b)/2 for a, b in zip(*(points[j] for j in lip))]
         frame = dict(i=i, points=points, paint=encode(buf), edge=edge,
                      gap=math.dist(edge, paint[strip[0]]), **metrics)
+        if cabin:
+            frame.update(roofRms=rms*1000, rear=[x*1000 for x in origin])
         if rows[i].get("sheet"):
             frame.update(sheet_mask(rows[i]["sheet"], local, beams, faces))
         if photos:
@@ -171,13 +218,16 @@ if __name__ == "__main__":
     parser.add_argument("--photos", action="append", help="One JPEG pattern per case, e.g. nose{i}.jpg")
     parser.add_argument("--frames", default="0,4,6,8,12,16,48")
     parser.add_argument("--impact-ms", type=float, help="Nominal contact time from launch, at 60 fps")
+    parser.add_argument("--cabin", action="store_true", help="Remove cabin rotation using eight roof landmarks")
     args = parser.parse_args()
     ids = sorted(set(map(int, args.frames.split(","))))
+    if args.cabin and len(args.case) == 1 and 0 not in ids:
+        ids.insert(0, 0)
     if min(ids) < 0 or (args.photos and len(args.photos) != len(args.case)):
         parser.error("Expected nonnegative frames and matching photo patterns")
-    cases = [build(label, Path(root), Path(trace), ids, args.photos[i] if args.photos else None)
+    cases = [build(label, Path(root), Path(trace), ids, args.photos[i] if args.photos else None, args.cabin)
              for i, (label, root, trace) in enumerate(args.case)]
     template = Path(__file__).with_suffix(".html").read_text()
-    payload = json.dumps(dict(cases=cases, impact=args.impact_ms), allow_nan=False,
+    payload = json.dumps(dict(cases=cases, impact=args.impact_ms, cabin=args.cabin), allow_nan=False,
                          separators=(",", ":")).replace("<", r"\u003c")
     args.out.write_text(template.replace("/*DATA*/", payload))

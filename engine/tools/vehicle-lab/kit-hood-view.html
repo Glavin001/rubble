@@ -39,13 +39,16 @@ footer{font-size:.86em;line-height:1.55;color:#a6bad1;padding:.85em .2em}
 <div class="legend"><div><span class="amber">● &nbsp;Physical centreline</span> &nbsp; · &nbsp; <span class="cyan">━ &nbsp;Painted centreline</span> &nbsp; · &nbsp; ◇ &nbsp;Internal brace</div>
 <label><input type="checkbox" id="overlay"> Show collision edges on skin</label> Drag any hood to rotate all three</div>
 <div class="lower">
-<article><h2>Centre profile &nbsp; <span>Front at left · equal scales</span></h2><canvas id="profile" width="1450" height="455"></canvas>
+<article><h2>Centre profile &nbsp; <span>Front at left · equal scales</span></h2>
+<p id="alignment" hidden><label><input type="checkbox" id="compare" checked> <span id="compareText"></span></label> · <span id="residual"></span></p>
+<canvas id="profile" width="1450" height="455"></canvas>
 <div id="readout"></div></article>
 <article id="camera"><h2>In the vehicle</h2><p>Matched frame from Chrome</p><img id="photo" alt="Recorded vehicle from the side"></article>
 </div>
 <footer>All views follow the same sample. The diagrams show exported internal beams and collision faces at recorded positions. Live counts exclude recorded broken links and faces with broken sides. Initial counts indicate missing failure data. Collision may consume breaks one substep later. Mounts are omitted. The skin diagram shows the original binding before fragment release and visual effects.
 The paint line follows the original centre seam. Bend is the change in direction across hd1c, hd8c and hd9c or corresponding paint samples, chosen by longitudinal position at rest.
-Crest measures the higher of hd8c and hd9c above hd3c. The dashed chord joins hd1c to hd3c. Lip gap compares the midpoint of the leading collision edge with the tip of the paint seam in 3D. Times use 60 Hz and the supplied nominal impact time, if present.</footer>
+Crest measures the higher of hd8c and hd9c above hd3c. The dashed chord joins hd1c to hd3c. Lip gap compares the midpoint of the leading collision edge with the tip of the paint seam in 3D. Times use 60 Hz and the supplied nominal impact time, if present.
+<span id="explanation" hidden>Diagrams use the original car axes after alignment to eight roof nodes. The reference line shows the first case at the same frame, or the initial geometry for a single case. Roof RMS measures how far those nodes still differ from rest. A deformed roof makes the alignment less reliable.</span></footer>
 <script>
 const data=/*DATA*/;
 const $=id=>document.getElementById(id), canvases=[...document.querySelectorAll('main canvas')];
@@ -134,7 +137,15 @@ function profile(c,f,skin){
   ctx.clearRect(0,0,w,h);
   const g=c.gauges.map(i=>f.points[i]), strip=c.strip.map(i=>skin[i]);
   const project=([,y,z])=>[-z,-y,0];
-  const fitTo=fit([f.edge,...g,...strip].map(project),w,h,52);
+  let reference=[];
+  if(data.cabin){
+    const first=data.cases[0], other=first.frames[data.cases.length>1?+$('seek').value:0];
+    $('residual').textContent='Roof RMS '+f.roofRms.toFixed(1)+' mm';
+    if($('compare').checked){
+      reference=[other.edge,...first.gauges.map(i=>other.points[i])].map(p=>p.map((v,i)=>v+other.rear[i]-f.rear[i]));
+    }
+  }
+  const fitTo=fit([f.edge,...g,...strip,...reference].map(project),w,h,52);
   const at=p=>fitTo(project(p));
   const [a,b,d,e]=g.map(at);
   const scale=at([0,0,0])[0]-at([0,0,100])[0];
@@ -146,6 +157,10 @@ function profile(c,f,skin){
   ctx.font='23px system-ui';ctx.fillStyle='#adc3d9';
   ctx.fillText('100 mm grid',28,38);
   ctx.setLineDash([10,8]);line(ctx,[a,e],'#92a8bf',2.8);ctx.setLineDash([]);
+  if(reference.length){
+    line(ctx,reference.map(at),'#cdabff',5);
+    for(const p of reference)dot(ctx,at(p),8,'#cdabff');
+  }
   line(ctx,[f.edge,...g].map(at),amber,5);line(ctx,strip.map(at),cyan,5);
   dot(ctx,at(f.edge),8,amber);
   dot(ctx,at(strip[0]),6,cyan);
@@ -195,6 +210,12 @@ for(const canvas of canvases){
   };
 }
 const seek=$('seek');
+if(data.cabin){
+  $('alignment').hidden=$('explanation').hidden=false;
+  $('compareText').style.color='#cdabff';
+  $('compareText').textContent=data.cases.length>1?'Compare with '+data.cases[0].label:'Show rest shape';
+  $('compare').onchange=draw;
+}
 seek.max=data.cases[0].frames.length-1;
 function go(i){seek.value=Math.max(0,Math.min(+seek.max,i));draw()}
 seek.oninput=draw;$('overlay').onchange=draw;
