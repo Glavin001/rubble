@@ -394,7 +394,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     )?;
     contact_skin::verify(&c.car, &c.gate.desc)?;
     if c.gate.hard > 0 {
-        return Err(format!("{name}: {} hard lint failures", c.gate.hard));
+        return Err(format!("{name}: {} hard lint failures\n{}", c.gate.hard, c.gate.failure_detail()));
     }
     super::rule_gate::gate(&r.report.rules, &o.hints.waive)?;
     let log = format!(
