@@ -42,7 +42,7 @@ def verify(run, folder):
     return dict(film=film,motion=motion)
 
 
-def build(run, out, *, side=False, trials='trials'):
+def build(run, out, *, side=False, trials='trials', peel_rig=None):
     if trials not in ('trials','supports'):
         raise ValueError('Unknown trial page')
     folder = out/'fast'
@@ -72,6 +72,13 @@ The coloured bars sample a changing section. All spans are projected image width
     page = page.replace('../trials/', '../'+trials+'/')
     if side:
         page = page.replace('</header>', '<a href="side.html">Side markers ↗</a></header>')
+    if peel_rig is not None:
+        peel = runpy.run_path(str(HERE/'offset_peel.py'))
+        result, frames = peel['build'](peel_rig, run, folder)
+        report = json.dumps(result, allow_nan=False)
+        (out/'peel.html').write_text(peel['sheet'](result, frames))
+        (out/'peel.json').write_text(report)
+        page = page.replace('</header>', '<a href="peel.html">Bumper close-up ↗</a></header>')
     player = (HERE/'offset_player.html').read_text()
     page += player.replace('/* OVERLAY */',(HERE/'offset_overlay.js').read_text())
     payload = json.dumps(dict(fast=data,new={}),separators=(',',':'),allow_nan=False)
@@ -87,6 +94,7 @@ if __name__ == '__main__':
     p.add_argument('run',type=Path)
     p.add_argument('out',type=Path)
     p.add_argument('--side', action='store_true', help='Verify and display both C004 target disks')
+    p.add_argument('--peel-rig', type=Path, help='Verify the matched rig and trace the right bumper in C004')
     p.add_argument('--trials', choices=['trials','supports'],default='trials')
     args = p.parse_args()
-    build(args.run,args.out,side=args.side,trials=args.trials)
+    build(args.run,args.out,side=args.side,trials=args.trials,peel_rig=args.peel_rig)
