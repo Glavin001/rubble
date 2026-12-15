@@ -460,9 +460,11 @@ Edge solver does not report total contact work here.
 |---|---|---:|---:|---:|
 | Lip `d291fa73` | Ordinary | −42.5 | 91.7 | Off |
 | Lip | Metal only | −42.5 | 91.7 | 0 |
+| Lip | Air and metal | −58.1 | 77.2 | 0 |
 | Lip | Rigid tread | −136.2 | <0.001 | 3.25–4.25 |
 | PinSite `a963f5bf` | Ordinary | 79.1 | 212.1 | Off |
 | PinSite | Metal only | <0.001 | 136.3 | 1.21–2.18 |
+| PinSite | Air and metal | <0.001 | 136.3 | 0.30–1.01 |
 | PinSite | Rigid tread | −136.2 | <0.001 | 9.39–10.93 |
 
 PinSite puts steel through the wall in all eight ordinary runs.
@@ -473,6 +475,20 @@ earlier. Keep both as independent CPU controls. The visible wheel
 still needs a loaded tyre shape and a measured force–deflection law.
 The two-shoulder face test can miss thin posts, box edges and turning
 support outside a finite face.
+
+Add `RUBBLE_PRESSURE_WALL=1` to the metal-only control for a CPU
+experiment on a single broad upright face. An ideal sealed annular
+chamber starts at the authored 32 psi gauge. Pressure acts on the
+flattened area with its moment about the axle. The isothermal gas
+stored 0.63–0.81 kJ in Lip and 2.52–2.69 kJ in PinSite and unloaded
+fully. The trapezoidal integral of pressure force along the hub paths
+was −1.62 to −0.53 J and −3.84 to −2.32 J respectively. This is
+sampling and integration error, separate from metal contact loss.
+A 500 J free-wheel control rebounded with 499.80 J at 2 kHz.
+
+Neither trial models rubber stiffness or a deformed tread drawing.
+The separate 70 mm uncompressed tyre check still fails with air on
+both exports. Keep that check independent of the passing metal sweep.
 
 For a production port, carry the rim dimensions alongside the raycast
 wheel (drive record 6 has spare z and w components) and retain the two

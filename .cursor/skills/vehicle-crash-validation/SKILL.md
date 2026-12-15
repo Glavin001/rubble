@@ -497,16 +497,20 @@ A car that never ruptured this edge cannot show that cut.
 ### Bent hubs and upright tyres
 
 For an upright static half wall, check the steel rim before blaming
-paint. From `engine/` with the same midsize export in all three runs,
+paint. From `engine/` with the same midsize export in all four runs,
 
 ```bash
 export KIT_CORNER_RIG="$rig" CARGO_INCREMENTAL=0 RUBBLE_STATIC_GUARD=1
 export RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1
 status_code=0
-for mode in ordinary rim tyre; do
+for mode in ordinary rim air tyre; do
   echo "$mode"
-  (export RUBBLE_RIM_WALL=0 RUBBLE_TYRE_WALL=0
-   case "$mode" in rim) export RUBBLE_RIM_WALL=1 ;; tyre) export RUBBLE_TYRE_WALL=1 ;; esac
+  (export RUBBLE_RIM_WALL=0 RUBBLE_PRESSURE_WALL=0 RUBBLE_TYRE_WALL=0
+   case "$mode" in
+     rim) export RUBBLE_RIM_WALL=1 ;;
+     air) export RUBBLE_RIM_WALL=1 RUBBLE_PRESSURE_WALL=1 ;;
+     tyre) export RUBBLE_TYRE_WALL=1 ;;
+   esac
    cargo test --profile fast -p engine-softbody-authoring --test kit_wheel_contact \
      half_wall_rim_sweep -- --ignored --nocapture) || status_code=1
 done
@@ -514,11 +518,18 @@ test "$status_code" = 0
 ```
 
 The ordinary measurement may fail on metal penetration. Run the other
-two separately even then. Compare all eight S11 Edge placements at
+three separately even then. Compare all eight S11 Edge placements at
 2 kHz. The rim-only stop uses the exported hub dimensions and gives no
 rubber reaction. The rigid tread stops sooner. Read the separate wheel
 energy losses in joules. Edge total contact work remains unavailable.
-Neither switch models pneumatic deformation or runs on the GPU. Keep
+Air adds the load of an ideal isothermal chamber to the metal stop.
+Use a single broad upright box and initially unloaded pressure tyres
+with two hub nodes. The trial rejects incomplete patches. Check gas
+storage at peak and at exit, and compare sampled force work with the
+change in storage. Count only rim work as wheel constraint loss. Air
+omits casing stiffness, bulging and visible deformation.
+
+These controls are CPU-only. Keep
 `half_wall_tyre_envelope` and the full visual check independent. Sampling
 the forward support of a cylinder can miss a narrow obstacle or an edge.
 
