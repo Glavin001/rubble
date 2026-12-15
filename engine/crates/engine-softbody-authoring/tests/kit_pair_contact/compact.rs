@@ -120,6 +120,17 @@ fn compact_hood() {
                 row["total_mass_travel_mm"] = json!(1000. * (centre(s) - kick_centre[i]));
                 row["track_momentum_ns"] = json!(momentum(s));
                 record_breaks(&mut row, car, s);
+                // Shared signed work appears once per step. Never ascribe
+                // both cars' work or the ground response to the target.
+                if i == 0 {
+                    row["pair_ledger_j"] = json!({
+                        "continuous": energy.w_continuous,
+                        "ordinary": energy.w_contact_normal + energy.w_contact_friction,
+                        "self": energy.w_self_contact,
+                        "beam_loss": energy.beam_dissipation(),
+                        "mechanical_change": energy.mechanical() - energy.start,
+                    });
+                }
                 row["half_steps"] = json!(elapsed);
                 row["ms"] = json!(elapsed as f64 / 2.);
                 for name in [
@@ -161,28 +172,7 @@ fn compact_hood() {
                         "rim crossed the ground"
                     );
                 }
-                println!(
-                    "{}",
-                    json!({
-                        "peak_mechanical_gain_j":peak_gain,
-                        "beam_dissipation_j":energy.beam_dissipation(),
-                        "net_mechanical_change_j": energy.mechanical() - energy.start,
-                        "continuous_pass_change_j":world.continuous.as_ref().unwrap().total.contact_de,
-                        "work_j": {
-                            "continuous":energy.w_continuous,
-                            "pair_normal":energy.w_contact_normal,
-                            "pair_friction":energy.w_contact_friction,
-                            "self":energy.w_self_contact,
-                            "ground_vertical":energy.w_ground_vertical,
-                            "ground_horizontal":energy.w_ground_horizontal,
-                            "air":energy.w_air, "gravity":energy.w_gravity,
-                            "slides":energy.w_slides, "beams":energy.w_beams,
-                            "unassigned":energy.kinetic - initial_ke - energy.kinetic_change()
-                        },
-                        "recorded_baseline_only": candidate.is_none(),
-                        "trial":env::var_os("KIT_PAIR_TRIAL").map(|s|s.to_string_lossy().into_owned()),
-                    })
-                );
+                print_energy(&world, initial_ke, peak_gain, candidate.is_none());
                 let dat = world.continuous.as_ref().unwrap();
                 assert!(
                     (energy.w_continuous - dat.total.contact_work).abs() < 0.01,
@@ -214,4 +204,34 @@ fn record_breaks(row: &mut Value, car: &SoftVehicleDesc, s: &ExplicitBeams) {
         }
         row["broken_internal"][key] = json!(hits);
     }
+}
+
+fn print_energy(world: &ExplicitBeamsWorld, initial_ke: f64, peak_gain: f64, baseline: bool) {
+    let energy = world.ledger.as_ref().unwrap();
+    println!(
+        "{}",
+        json!({
+            "peak_mechanical_gain_j":peak_gain,
+            "beam_dissipation_j":energy.beam_dissipation(),
+            "net_mechanical_change_j": energy.mechanical() - energy.start,
+            "continuous_pass_change_j":world.continuous.as_ref().unwrap().total.contact_de,
+            "work_j": {
+                "continuous":energy.w_continuous,
+                "pair_normal":energy.w_contact_normal,
+                "pair_friction":energy.w_contact_friction,
+                "self":energy.w_self_contact,
+                "ground_vertical":energy.w_ground_vertical,
+                "ground_horizontal":energy.w_ground_horizontal,
+                "air":energy.w_air, "gravity":energy.w_gravity,
+                "slides":energy.w_slides, "beams":energy.w_beams,
+                "unassigned":energy.kinetic - initial_ke - energy.kinetic_change()
+            },
+            "recorded_baseline_only": baseline,
+            "trial":env::var_os("KIT_PAIR_TRIAL").map(|s|s.to_string_lossy().into_owned()),
+        })
+    );
+    assert!(
+        (energy.kinetic - initial_ke - energy.kinetic_change()).abs() < 0.1,
+        "work does not account for the change of node kinetic energy"
+    );
 }
