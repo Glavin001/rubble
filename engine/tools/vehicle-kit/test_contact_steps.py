@@ -9,6 +9,23 @@ probe = runpy.run_path(str(Path(__file__).with_name("contact_steps.py")))
 
 
 class ContactSteps(unittest.TestCase):
+    def test_power_projection_uses_current_heading_and_exact_substep_interval(self):
+        impulses = np.zeros((101, 2, 3))
+        # Outside power. Each of these would dominate the result if included.
+        impulses[[32, 100], :, :] = 10000
+        impulses[33:66, 0] = [0, 9, 1]
+        impulses[66:100, 0] = [1, 9, 0]
+        impulses[33:100, 1] = [-2, 0, 0]
+        a = dict(heading=np.array([[1, 0], [0, 1], [1, 0], [0, 1]]),
+                 controls=np.array([[0, 0], [0, 1], [-1, 0], [-1, 0]]))
+        b = dict(heading=np.array([[1, 0]]*4), controls=-a["controls"])
+        result = probe["powered_reaction"](impulses, [2, 3], [a, b])
+        self.assertEqual((result["first_step"], result["last_step"]), (34, 100))
+        self.assertEqual(result["cars"][0]["along_command_ns"], -67)
+        self.assertAlmostEqual(result["cars"][1]["mean_along_command_n"], -4000)
+        with self.assertRaises(ValueError):
+            probe["powered_reaction"](impulses[:99], [2, 3], [a, b])
+
     def test_rail_point_vs_opposing_battery_and_legacy_subset(self):
         names = ["b11l", "lbattery1", "lbattery5", "lbattery7", "lbattery9", "b11r"]
         self.assertEqual(probe["pick"](names), [0, 1, 2, 3, 5])

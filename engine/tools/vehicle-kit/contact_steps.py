@@ -121,9 +121,39 @@ def changes(steps, selected, names):
     return sorted(events, key=lambda h: h["step"])
 
 
+def powered_reaction(impulse, power, cars):
+    """Project each interval's total CC impulse onto its starting cabin heading.
+
+    The inputs reported at frame j acted over [j-1,j]. Negative projections
+    resist the commanded movement. Includes self-contact and every component.
+    Does not assign impulse to an individual node, triangle or wheel.
+    """
+    if impulse.shape != (len(impulse), 2, 3) or len(cars) != 2:
+        raise ValueError("expected 3D impulses for both cars")
+    power = np.asarray(power, dtype=int)
+    if not len(power) or power[0] < 1 or np.any(np.diff(power) != 1):
+        raise ValueError("invalid power phase")
+    # Vehicle Lab schedules 33, 33, 34 kicks for successive 60 Hz frames.
+    edges = np.arange(power[0]-1, power[-1]+1) * 2000 // 60
+    if edges[-1] > len(impulse):
+        raise ValueError("missing power steps")
+    duration = (edges[-1]-edges[0])/2000
+    interval = np.add.reduceat(impulse[:edges[-1]], edges[:-1], axis=0)
+    results = []
+    for k, car in enumerate(cars):
+        sign = np.sign(car["controls"][power, 0])
+        if np.any(sign == 0) or np.any(sign != sign[0]):
+            raise ValueError("inconsistent power direction")
+        axis = car["heading"][power-1] * sign[:, None]
+        projected = float((interval[:, k][:, [0, 2]] * axis).sum())
+        results.append(dict(along_command_ns=projected, mean_along_command_n=projected/duration))
+    return dict(first_step=int(edges[0]+1), last_step=int(edges[-1]), cars=results)
+
+
 def inspect(rig, path):
     capture = json.loads(path.read_text())
-    names = list(drive["pair"]["load_rig"](rig)[0])
+    rest, _ = drive["pair"]["load_rig"](rig)
+    names = list(rest)
     digest = drive["prepare"]["rig_digest"](rig, json.loads((rig/"files.json").read_text()))
     stats = json.loads(path.with_name(path.name.removesuffix(".contact.json")+".stats.json").read_text())
     schedule = stats["stats"]["continuousSchedule"]
@@ -158,12 +188,23 @@ def inspect(rig, path):
                         ("final_braking", slice(8200, None))):
         phases[label] = dict(zip(terms, totals[span].sum(0).tolist()))
 
+    # Older stand-alone contact recordings may have no companion pose file.
+    reaction = None
+    nodes = path.with_name(path.name.removesuffix(".contact.json")+".nodes.json")
+    if nodes.exists() and len(steps) >= 8200:
+        trace = json.loads(nodes.read_text())
+        if parse_qs(trace["query"]) != query:
+            raise ValueError("mismatched pose and contact recordings")
+        drive["validate"](trace, stats, digest, len(rest))
+        power = [i for i, frame in enumerate(trace["data"]) if frame["phase"] == "power"]
+        cars = [drive["cabin"](trace["data"], k, rest) for k in range(2)]
+        reaction = powered_reaction(impulse, power, cars)
     hits = changes(steps, selected, names) if selected else []
     after = [h for h in hits if h["stage"] == "after"]
     across = sum(h["point_car"] != h["face_car"] for h in after)
     return dict(rigDigest=digest, query=capture["query"], steps=len(steps),
                 selected=[names[n] for n in selected], ledger=capture["ledger"],
-                phases=phases, nominal_launch_j=launch,
+                phases=phases, nominal_launch_j=launch, powered_reaction=reaction,
                 net_impulse_work_removed_j=-work.sum(),
                 removed_percent_of_launch=-100*work.sum()/launch,
                 peak_positive_work_j=max(0., work.max()),

@@ -184,6 +184,18 @@ subset cannot establish clearance. Extend
 `pick` and `changes` in `tools/vehicle-kit/contact_steps.py` before recording
 new witnesses. Select points by name against the exact export.
 
+For a suspected hook, keep the matching `.nodes.json` and `.stats.json`
+beside the `.contact.json` file. Recheck a single case with
+`"$PY" -I tools/vehicle-kit/contact_steps.py "$rig" --trace out/pair-cc/offset50/offset.contact.json`.
+Inspect `powered_reaction.cars` in the JSON. Negative `along_command_ns`
+means the net continuous-contact impulse resisted that car's command.
+The projection uses each 60 Hz interval's starting cabin heading and
+every 2 kHz impulse within the interval. Compare `mean_along_command_n`
+against a separating control. Pair this with repeated withdrawal ray hits
+and check the same node and face at 2 kHz before alleging penetration.
+The aggregate reaction includes all pieces. It cannot identify one contact
+as the source, measure available tyre force or rule out physical snagging.
+
 For a CPU response control, use the matched rig and a complete Chrome
 recording, including its stats file. Use absolute paths because Cargo runs
 the test from its crate. From `engine/` with NumPy installed in `$PY`:
