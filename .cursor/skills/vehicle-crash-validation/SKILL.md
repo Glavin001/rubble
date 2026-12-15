@@ -149,6 +149,10 @@ python3 -I tools/vehicle-kit/impact/detail/nose_clearance.py "$rig" "$trial" \
 ```
 
 Positive `beamLeadMm` means the reinforcement is nearer the camera.
+For a packed hit, `restLeadMm` follows the same material point back to
+its undeformed part. Positive means the drawing already lay forward of
+its own collision surface along the car's longitudinal axis. This
+differs from the camera axis and measures no impact motion.
 Missing depth is unknown. `confirmedMs` lists strict triangle pierces at
 2 kHz. `uncertainMs` lists pierces confined to faces retiring between
 sparse snapshots. Drawing counts depend on tessellation and precede GPU

@@ -61,6 +61,19 @@ def first_hit(points, faces, eye, direction):
     return dict(depthMm=round(float(t[k]*1000), 3), triangle=int(ids[k]))
 
 
+def rest_offset(triangle, source, eye, direction, nodes, faces):
+    """Track this material point back to local space and probe its own rest web."""
+    # Exact intersection instead of using the rounded depth from first_hit.
+    a, b, c = triangle
+    u, v, _ = np.linalg.solve(np.column_stack((b-a, c-a, -direction)), eye-a)
+    q = np.array([1-u-v, u, v]) @ source
+    # Front is +z in load_rig's coordinates. Cast from ahead of all faces.
+    z = max(q[2], nodes[:,2].max())+1.
+    hit = first_hit(nodes, faces, np.array([q[0], q[1], z]), np.array([0.,0.,-1.]))
+    lead = round(float(hit['depthMm']-1000*(z-q[2])), 3) if hit else None
+    return dict(restXyzMm=(q*1000).round(3).tolist(), restLeadMm=lead)
+
+
 def layers(meshes, camera, x, y):
     hits = {part: first_hit(*mesh, *ray(camera, x, y)) for part, mesh in zip(PARTS, meshes)}
     beam, cover = hits.values()
@@ -165,6 +178,7 @@ def inspect(rig, folder, rays, against=None):
                   signedWorkKj=loads['signed_work'](budget['cars']), cars=[])
     result['drawingRigDigest'] = prep['rig_digest'](drawing, files)
     pending = set(rays)
+    local = np.array(list(rest.values()))
     for vehicle in [0,1]:
         poses = np.array([r['cars'][vehicle]['after'] for r in rec['frames']]).reshape(-1,len(index),3)
         timeline = surfaces(trace, vehicle, rest, owners, poses, first)
@@ -182,7 +196,7 @@ def inspect(rig, folder, rays, against=None):
                 rows['confirmedMs'].append((first+i-budget['kickStep'])/2)
             elif certain != possible and crossings(possible):
                 rows['uncertainMs'].append((first+i-budget['kickStep'])/2)
-        selected = np.concatenate((spawn[None], poses[np.array(steps)-first]))
+        selected = np.concatenate((local[None], poses[np.array(steps)-first]))
         drawings = [paint['arch']['arch']['mesh'](base, name, mat, index, selected)[:2]
                     for name,mat in [paint['FRONT'][2], paint['FRONT'][0]]]
         for i,q in enumerate(shots, start=1):
@@ -202,6 +216,11 @@ def inspect(rig, folder, rays, against=None):
                 pending.discard(key)
                 x, y = key[2:]
                 probe = dict(x=x, y=y, drawing=layers(packed,camera,x,y))
+                for part, (pos, faces), web in zip(PARTS, drawings, triangles(timeline[0])):
+                    hit = probe['drawing'][part]
+                    if hit:
+                        ids = faces[hit['triangle']]
+                        hit.update(rest_offset(pos[i,ids], pos[0,ids], *ray(camera,x,y), local, web))
                 certain, possible = bounds(timeline, q['step'])
                 for label, faces in [('physical',certain),('possible',possible)]:
                     if label == 'possible' and certain == possible:

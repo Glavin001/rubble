@@ -30,6 +30,18 @@ class NoseClearance(unittest.TestCase):
         self.assertAlmostEqual(d[0]/d[2], 1.5*np.tan(.26))
         self.assertAlmostEqual(d[1]/d[2], -np.tan(.26))
 
+    def test_material_offset_follows_barycentric_point_across_rotation_and_stretch(self):
+        src = np.array([[0.,0.,1.], [1.,0.,1.], [0.,1.,1.1]])
+        current = np.array([[2.,1.,7.], [2.,3.,7.], [2.,1.,11.]])
+        def check(z):
+            web = np.array([[0.,0.,z], [1.,0.,z], [0.,1.,z]])
+            return nose['rest_offset'](current,src,np.array([0.,1.5,9.]),np.array([1.,0.,0.]),
+                                       web,np.array([[0,1,2]]))
+        self.assertEqual(check(1.), dict(restXyzMm=[250.,500.,1050.], restLeadMm=50.))
+        self.assertEqual(check(1.06)['restLeadMm'], -10.)
+        src[:,0] += 1.
+        self.assertIsNone(check(1.)['restLeadMm'])
+
     def test_face_loss_between_snapshots_is_bracketed(self):
         live = {0: {1,2}, 33: {2}}
         self.assertEqual(nose['bounds'](live,15), ({2},{1,2}))
