@@ -608,3 +608,11 @@ directions after rotation. The integrated curves omit damping and other
 loads. A bearing angle fix can change the upward impulse substantially
 without improving the fold. Recheck both hood sections and the ordinary
 pull and wall controls before adopting a change.
+
+For a bumper that appears to recover, run
+`python3 -I "$detail/offset_recovery_view.py" "$rig" "$short" "$work/recovery"`.
+This projects midsize steel ends on paired Chrome 7371 frames, with the
++64 ms geometry held in a roof-fixed frame. Compare rotation to shortening.
+Check `roofRmsMm` and use `offset_recovery.py` for both sides at 2 kHz
+or to specify a different time interval. A fixed checkpoint can miss peak
+crush. The path split is kinematic, so do not assign forces from it.

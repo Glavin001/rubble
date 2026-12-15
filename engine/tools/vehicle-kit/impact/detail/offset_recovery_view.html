@@ -123,7 +123,7 @@ function schematic(d,i,ms){
  let g='';
  for(let u=-3;u<=7;u++)g+=stroke([199+u*50.4,0],[199+u*50.4,298],line,.6);
  for(let v=-1;v<=4;v++)g+=stroke([0,223-v*50.4],[520,223-v*50.4],line,.6);
- g+=stroke([22,24],[72.4,24],dim,2)+label([47,41],'200 mm',dim,'middle',11);
+ g+=stroke([22,251],[72.4,251],dim,2)+label([47,273],'200 mm',dim,'middle',11);
  if(i!==baseline)g+=chain(old,4,true);
  g+=chain(now,5);
  for(let j=0;j<3;j++){
