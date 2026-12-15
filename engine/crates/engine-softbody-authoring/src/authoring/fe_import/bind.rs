@@ -32,6 +32,7 @@
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
 mod fascia;
+pub mod micro;
 
 use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
 pub use super::bind_draw::DrawOpts;
@@ -268,7 +269,10 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
         let on_carrier = if let Some(section) = section {
-            let (v, used) = fascia::front::bind_carrier((cc, part), section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            let (mut v, used) = fascia::front::bind_carrier((cc, part), section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            if matches!(section, fascia::Section::TearCover) && micro::enabled()? {
+                micro::cover(&mut v, &rest, &vp, glb, m, to_jbeam)?;
+            }
             Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
         } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
             let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn, pool.iter().all(|&i| cc.nodes[i as usize].contact))?;

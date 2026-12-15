@@ -546,6 +546,8 @@ impl PaintPeak {
 /// -p engine-softbody-authoring --test kit_bumper cover_carry_trace -- --ignored --nocapture
 /// Try 60 or 2000 for draw-cadence sensitivity. This is CPU sheet carry,
 /// without optional local rim cuts, presentation interpolation or GPU shading.
+/// KIT_REPLAY_MICRO_FIT=1 applies the opt-in cover refit in memory to an
+/// existing FE_FRONT_FACE_FIT export, without re-exporting any physics.
 /// Passing verifies split continuity and trace integrity only. Read the
 /// four reported peaks independently of the raw cover_stretch_matrix gate.
 #[test]
@@ -561,7 +563,7 @@ fn cover_carry_trace() {
     let part = "bumper_cover_front_c";
     let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
     let mesh = flexskin::glb_mesh(&drawing, model);
-    let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+    let mut verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
     let name = "kit_midsize";
     let car = crash_templates::template_from_files(name, &files).unwrap();
     let ids: Vec<_> = skin
@@ -598,6 +600,15 @@ fn cover_carry_trace() {
         let i = idx(row[0].as_str().unwrap());
         rest[i] = Vec3::from_array([1, 2, 3].map(|k| row[k].as_f64().unwrap() as f32));
         local.insert(ids[i] as u32, i as u32);
+    }
+    if std::env::var("KIT_REPLAY_MICRO_FIT").as_deref() == Ok("1") {
+        use engine_softbody_authoring::authoring::fe_import::bind::micro;
+        let n = micro::cover(&mut verts, &rest, &mesh.pos, &drawing, model, &|x| {
+            Vec3::new(x.x, -x.z, x.y)
+        })
+        .unwrap();
+        assert!(n > 0, "no sub-resolution groups refitted");
+        println!("micro-fit repacked {n} cover vertices");
     }
     let faces: Vec<_> = data["triangles"]
         .as_array()
