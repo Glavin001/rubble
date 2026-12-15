@@ -143,6 +143,27 @@ to make `three-speeds.mp4`. Each row lines up the first observed contacts.
 The mass in its caption includes every piece outside the main body. Rebuild the page from existing recordings with
 `python3 tools/vehicle-lab/kit-review.py out/review`.
 
+**Checking a hood fold.** Save the physical node positions alongside the
+review, then replay the exported skin offline against those positions.
+
+```sh
+KIT_NODE_TRACE=1 bash tools/vehicle-lab/kit-review.sh out/rig out/hood-review frontal56
+python3 -I tools/vehicle-lab/kit-hood.py out/rig out/hood-review/frontal56.nodes.json --frames 0,6,8,16,48
+```
+
+The separate `.nodes.json` includes the query, export digest and node buffer
+with its origin at every sample. Frame 0 is the initial pose. Frame 1 is
+the first recorded image. Use the same export or verify byte-identical
+physics before comparing two skins. The tool checks the rest pose, which
+alone cannot catch changes to mass or strength.
+
+The four gauges run along the hood centreline. Compare each node's distance
+to the closest outer vertex with its distance to the vertex closest at rest.
+A growing difference can reveal paint sliding across the structure. Bow
+measures the higher of the middle two points above the line between the
+ends in side view. Compare node bow with tracked paint bow. Both meshes
+can have a small offset at rest. Use `--json` for automated comparisons.
+
 **Reading the evidence.** A release group is open when all its tracked links
 break. The heaviest connected piece defines the main body. Compression stops
 can still transmit force but cannot retain a loose panel in tension. The trace

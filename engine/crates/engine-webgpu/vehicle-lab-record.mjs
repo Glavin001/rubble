@@ -328,7 +328,17 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   if (opt('--eval', null)) await evaluate(readFileSync(opt('--eval'), 'utf8'));
   const secs = Number(opt('--secs', '0'));
   const trace = [], failedUnits = new Set();
-  const review = new URLSearchParams(`${query}&${EXTRA}`).get('review') === '1';
+  const options = new URLSearchParams(`${query}&${EXTRA}`);
+  const review = options.get('review') === '1';
+  const nodeTrace = review && options.get('nodeTrace') === '1' ? [] : null;
+  async function sampleNodes(t) {
+    const sample = await evaluate('window.__nodeSample');
+    if (!sample || Math.abs(sample.t - t) > 1e-6 || !sample.n.every(Number.isFinite)) {
+      throw new Error(`${name}: missing, stale or non-finite node data at ${t} s`);
+    }
+    nodeTrace.push(sample);
+  }
+  if (nodeTrace) await sampleNodes(0);
   // Stills: a few video times through the clip (--stills '1.2,2.5,…' video seconds).
   const stillAt = (opt('--stills', '') || '').split(',').filter(Boolean).map(Number);
   let st = null, still = 0;
@@ -337,6 +347,7 @@ for (const run of runs.length ? runs : ['shoot-box']) {
     st = await rec(review ? 'R.frame(R.rate)' : 'R.frame(60)');
     if (st.failed) throw new Error(`${name}: ${st.failed}`);
     if (review) {
+      if (nodeTrace) await sampleNodes(st.t);
       const car = await evaluate('window.__stats().car');
       if (car.nonFinite) throw new Error(`${name}: non-finite vehicle at ${st.t}`);
       const row = { frame: frameNo, t: st.t, kmh: car.kmh, velocity: car.velocity, beams: car.beams, retention: car.retention };
@@ -357,7 +368,9 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   }
   if (review) {
     if (!trace.length || trace.some(row => !row.beams || !Number.isFinite(row.t))) throw new Error(`${name}: incomplete trace`);
-    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ query: [query, EXTRA].filter(Boolean).join('&'), frames: trace, rigDigest: kitRoot ? rigDigest() : undefined }));
+    const meta = { query: [query, EXTRA].filter(Boolean).join('&'), rigDigest: kitRoot ? rigDigest() : undefined };
+    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ ...meta, frames: trace }));
+    if (nodeTrace) writeFileSync(join(OUT, `${name}.nodes.json`), JSON.stringify({ ...meta, data: nodeTrace }));
     const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);
     if (issues.length) throw new Error(`${name}: ${issues.join(', ')}`);
   }

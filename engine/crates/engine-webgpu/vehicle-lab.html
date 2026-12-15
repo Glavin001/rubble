@@ -372,6 +372,7 @@
     // Diagnostic recording. Keep the rendered pose and the joint log on
     // the same World step. No effect on live play or performance probes.
     const REVIEW = RECORD && qs.get('review') === '1';
+    const traceNodes = REVIEW && qs.get('nodeTrace') === '1';
     if (REVIEW) document.body.classList.add('review');
     const PLAY = !RECORD && qs.get('play') === '1';
     const $ = (id) => document.getElementById(id);
@@ -1004,6 +1005,9 @@
           // (A reading taken before a restart is not the new run's.)
           if (W === w && !slot.stale) {
             const a = slot.buf.getMappedRange();
+            // Copy before unmap. Include the origin so saved coordinates
+            // still work if the vehicle switches its local frame.
+            if (traceNodes) window.__nodeSample = { t: taken, n: Array.from(new Float32Array(a, 0, (nSize + oSize) / 4)) };
             w.lab.ingest(new Uint32Array(a, 0, nSize / 4), new Uint32Array(a, nSize, oSize / 4), new Uint32Array(a, nSize + oSize, cSize / 4),
               wantBeams ? new Uint32Array(a, nSize + oSize + cSize, bSize / 4) : undefined, taken,
               wantBeams && fSize ? new Uint32Array(a, nSize + oSize + cSize + bSize, fSize / 4) : undefined);
