@@ -34,8 +34,16 @@ class ContactSummary(unittest.TestCase):
         self.assertEqual(s["datMechanicalChangeJMax"], -3)
         self.assertEqual(s["unresolvedMax"], 0)
 
+    def test_wall_budget_is_a_subset_and_can_peak_in_a_different_run(self):
+        rows = [dict(id="S01", contact="continuous", results=[], metrics={
+            "all.ccd_unresolved": total, "all.dat_wall_limit": wall,
+        }) for total, wall in [(12, 2), (9, 9)]]
+        s = summary(rows)
+        self.assertEqual(s["unresolvedMax"], 12)
+        self.assertEqual(s["wallLimitMax"], 9)
+
     def test_absent_counters_stay_unavailable(self):
         s = summary([dict(id="S11", contact="edge", results=[], metrics={})])
         for key in ("datWallRemovedJMax", "datKineticRemovedJMax", "datImpulseWorkJMin", "datImpulseWorkJMax",
-                    "datMechanicalChangeJMax", "unresolvedMax"):
+                    "datMechanicalChangeJMax", "unresolvedMax", "wallLimitMax"):
             self.assertIsNone(s[key])
