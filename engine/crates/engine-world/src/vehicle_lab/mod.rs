@@ -2714,7 +2714,8 @@ impl Lab {
     /// { kmh, angle (degrees), x, z }, crash: { kind: 'wall' | 'offset' | 'pole' |
     /// 'sidepole', kmh, overlap (0–1 of the car's width, the offset wall's), offset (m,
     /// the pole's from the car's centre line; along the car for the side pole), angle
-    /// (degrees, the wall's from square), gap (m to the obstacle at the start) } }`; what
+    /// (degrees, the wall's from square), gap (m to the obstacle at the start),
+    /// rollingHeight (place raycast tyres on the road before any sled lift) } }`; what
     /// is left out keeps the lab's setting (the start: the scene's own). The car's
     /// surface contact and the second car stay as built.
     pub fn restart(&mut self, world: &mut World, v: &Value) -> anyhow::Result<()> {
@@ -2760,23 +2761,8 @@ impl Lab {
                 (0.0..=70.0).contains(&speed),
                 "vehicle lab: crash speed out of range (0 to 250 km/h)"
             );
-            start = Some(match kind {
-                "wall" | "offset" | "pole" => Start {
-                    speed,
-                    ..Start::default()
-                },
-                // On a sled: carried sideways with its wheels off the ground (0.5 m up,
-                // past the suspension's droop), so the tyres' grip takes nothing before
-                // the pole does; it starts 0.3 m from the pole and drops as it strikes.
-                "sidepole" => Start {
-                    lateral: speed,
-                    lift: 0.5,
-                    ..Start::default()
-                },
-                other => anyhow::bail!(
-                    "vehicle lab: unknown crash '{other}' (wall, offset, pole, sidepole)"
-                ),
-            });
+            let rolling = c.get("rollingHeight").and_then(Value::as_bool) == Some(true);
+            start = Some(setup::crash_start(&self.templates[0], kind, speed, rolling)?);
         }
         let cars = Self::cars(&self.templates, &opts, start)?;
         // The car first: a fleet the World was not built for is refused before anything

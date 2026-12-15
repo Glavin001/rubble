@@ -180,8 +180,9 @@
         <h2>Crash test</h2>
         <div class="row"><select id="crashKind" data-opt="restart"><option value="offset">offset wall</option><option value="wall">full wall</option><option value="pole">pole, head on</option><option value="sidepole">side pole, on a sled</option></select></div>
         <div class="row"><span class="muted">speed</span><input type="range" id="kmh" data-opt="restart" min="5" max="200" step="1" value="56" /><b id="kmhOut"></b></div>
+        <div class="row" title="Automatic starts the kit midsize on its raycast tyres. Node clearance reproduces the original launch."><span class="muted">ride height</span><select id="rideHeight" data-opt="restart"><option value="auto">automatic</option><option value="tyres">tyres on road</option><option value="nodes">node clearance</option></select></div>
         <div class="row" id="rowOverlap"><span class="muted">overlap</span><input type="range" id="overlap" data-opt="restart" min="0.05" max="1" step="0.05" value="0.4" /><b id="overlapOut"></b></div>
-        <div class="row" id="rowOffset"><span class="muted">pole offset</span><input type="range" id="offset" data-opt="restart" min="-1.5" max="1.5" step="0.05" value="0" /><b id="offsetOut"></b></div>
+        <div class="row" id="rowOffset"><span class="muted">pole offset</span><input type="range" id="offset" data-opt="restart" min="-1.5" max="1.5" step="0.01" value="0" /><b id="offsetOut"></b></div>
         <div class="row" id="rowAngle"><span class="muted">wall angle</span><input type="range" id="angle" data-opt="restart" min="-45" max="45" step="1" value="0" /><b id="angleOut"></b></div>
         <div class="note">Every slider restarts the test in place: the car back to rest at the new speed, no reload.</div>
       </div>
@@ -913,6 +914,7 @@
       const k = get('crashKind');
       const spec = { scene: scene(), mountain: mountainSpec(),
         crash: mode === 'crash' ? { kind: k, kmh: get('kmh'), overlap: get('overlap'), offset: get('offset'), angle: get('angle'),
+          rollingHeight: get('rideHeight') === 'tyres' || (get('rideHeight') === 'auto' && get('car') === 'kit_midsize'),
           // The kit offset film starts a tenth of a second before nominal impact.
           ...(PLAY && k === 'offset' && get('car') === 'kit_midsize' ? { gap: get('kmh') / 36 } : {}) } : null,
         start: mode === 'drive' && get('startKmh') > 0 && !script ? { kmh: get('startKmh') } : null,
