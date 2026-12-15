@@ -165,6 +165,9 @@ pub struct CoarseBeam {
     /// JBeam `deformLimitExpansion` (absent: `deform_limit`).
     #[serde(default)]
     pub deform_limit_expansion: Option<f64>,
+    /// Tension-only fracture at a plastic extension limit. Independent of force failure.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub break_at_expansion: bool,
     /// JBeam `breakGroup`: when one beam of the group breaks, all of them do (a hinge, a
     /// latch, a mount).
     #[serde(default)]

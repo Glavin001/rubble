@@ -183,6 +183,10 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
                     .map(|d| (d.name.clone(), d.trigger_ratio as f32)),
             },
         );
+        if b.break_at_expansion {
+            r.car.crush_keys.entry(j).or_default()
+                .insert("rubbleBreakAtExpansion".into(), serde_json::Value::Bool(true));
+        }
         if let Some(d) = b.deform_limit {
             r.car.fixed_limits.insert(j, (d as f32, f32::INFINITY));
         }

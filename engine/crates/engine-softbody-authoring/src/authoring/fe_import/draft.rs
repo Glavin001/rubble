@@ -203,6 +203,7 @@ impl Draft {
                     k: b.k,
                     deform_limit: None,
                     deform_limit_expansion: None,
+                    break_at_expansion: false,
                     break_group: b.break_group.clone(),
                     deform_group: None,
                     precompression: self.precomp.get(&j).copied(),

@@ -3087,7 +3087,7 @@ impl ExplicitBeams {
                 beam.long_bound = if kind == ExplicitKind::JbeamSupport {
                     (1.0 + jb.long_bound) * spawn
                 } else {
-                    (1.0 + jb.deform_limit_expansion) * rest
+                    jb.expansion_bound(rest)
                 };
             }
         }

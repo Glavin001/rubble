@@ -7,6 +7,7 @@
 //! Stock coachwork binds grille and louvres to the cover (other fits can opt in via `KIT_IMPACT_BIND=1`)
 //! without changing the structural summary, node layout, or beam properties.
 
+mod fracture;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
 use super::reduce;
@@ -268,7 +269,13 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         part_skin_extra: Vec::new(),
         ..reduce::Options::default()
     };
-    let r = reduce::reduce(&s, &o)?;
+    let mut r = reduce::reduce(&s, &o)?;
+    if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        fracture::apply(&mut r.car)?;
+        r.car.validate()?;
+    }
     let coarse = r.car.to_json();
     let groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
     let host = r

@@ -2650,3 +2650,32 @@ Compare `peak_mm` at every step with `recorder_peak_mm` on the usual
 cadence. `longest_inside_ms` counts consecutive inside samples times the
 step length. `collision` distinguishes contact nodes from virtual supports.
 The CCD counter excludes static wall work. A null counter is unavailable.
+
+### Experimental tensile failure of a closure
+
+Y10 still limits finite **force** cutoffs in the main body. The stock generated
+midsize also accepts `FE_HOOD_FRACTURE=1` during kit export. Only the hood's
+internal yielding links, including the braces, then carry the separate JBeam
+flag `rubbleBreakAtExpansion: true`. Each link fails independently when its
+unconstrained plastic rest length would grow beyond its initial length times
+`1 + deformLimitExpansion`. Compression still folds the metal. An expansion
+limit alone retains its usual capping behavior. Hardware retains its own
+break forces and groups. No scenario outcome is prescribed.
+
+The outer sheet and light inner frame use their grade elongations as provisional
+strain limits. Test-specimen elongation is a proxy on long reduced links.
+Validation against measured tears and sensitivity to link length remain open.
+The model does not accumulate cyclic damage or resolve cracks within a face.
+
+The exporter checks that each hood face has at least two tearable sides.
+The explicit solver retires a face after a supporting side fails. Check the
+ordinary CPU regressions and the isolated component pull from `engine/` with
+
+```sh
+HOOD_JBEAM=/absolute/path/to/kit_midsize_hood.jbeam \
+  cargo test -p engine-softbody --test hood_rupture -- --include-ignored --nocapture
+```
+
+The component test applies balanced opposing loads to a free hood until the
+two loaded regions separate. It checks that surviving collision faces stay on
+one side. This is an extreme mechanical test with the hardware removed.

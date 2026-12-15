@@ -198,6 +198,11 @@ impl CoarseCar {
                     }
                 }
             }
+            if b.break_at_expansion
+                && (b.kind != BeamKind::Normal || b.yield_n.is_none() || b.deform_limit_expansion.is_none())
+            {
+                return Err(format!("{what}: plastic rupture requires a yielding normal beam with an expansion limit"));
+            }
             if let Some(x) = b.deform_limit {
                 if x >= 1.0 {
                     return Err(format!(

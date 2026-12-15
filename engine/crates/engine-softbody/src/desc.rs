@@ -182,6 +182,9 @@ pub struct JbeamBeam {
     pub deform_limit: f32,
     #[serde(with = "inf_f32")]
     pub deform_limit_expansion: f32,
+    /// Rubble's tension-only fracture switch. Expansion by itself only caps plastic set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub break_at_expansion: bool,
     /// `dampCutoffHz` (Hz; 0 = none): damping only below this frequency.
     pub damp_cutoff_hz: f32,
     // --- Part II of the spec (§16–§24); the defaults mean "unused". ---
@@ -227,6 +230,12 @@ pub struct JbeamBeam {
 }
 
 impl JbeamBeam {
+    /// CPU and GPU share the signed limit used by rubble_jbeam_plastic.
+    pub(crate) fn expansion_bound(&self, rest: f32) -> f32 {
+        let limit = (1.0 + self.deform_limit_expansion) * rest;
+        if self.break_at_expansion { -limit } else { limit }
+    }
+
     /// Whether the beam uses any Part II feature that needs an extension record
     /// (spec §16; triangle breaking and `beamLongExtent` need none).
     pub fn needs_ext(&self) -> bool {
@@ -257,6 +266,7 @@ impl Default for JbeamBeam {
             damp_velocity_split: f32::INFINITY,
             deform_limit: f32::INFINITY,
             deform_limit_expansion: f32::INFINITY,
+            break_at_expansion: false,
             damp_cutoff_hz: 0.0,
             extra_break_groups: [0, 0],
             disable_triangle_breaking: false,
