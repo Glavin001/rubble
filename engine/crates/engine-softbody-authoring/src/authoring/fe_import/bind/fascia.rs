@@ -4,6 +4,7 @@
 //! in a common frame across the section. The return, paint, grille and louvres
 //! must agree at coincident points even where their rest normals disagree.
 
+pub(super) mod front;
 use super::{pack, AMP_MAX};
 use crate::flexskin::{amplification, Vert};
 use glam::{DMat2, DMat3, DVec2, DVec3, Vec3};
@@ -322,6 +323,8 @@ fn bind_section(
 
 #[cfg(test)]
 mod hood_fit;
+#[cfg(test)]
+mod rebind;
 
 #[cfg(test)]
 mod tests {

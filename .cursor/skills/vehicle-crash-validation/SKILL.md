@@ -154,6 +154,24 @@ Missing depth is unknown. `confirmedMs` lists strict triangle pierces at
 sparse snapshots. Drawing counts depend on tessellation and precede GPU
 detail and cuts. `--against NEW_RIG` changes only the evaluated binding.
 The isolated screenshots still belong to the original recording.
+Compare `drawingGrid384x256.beamInFront` beside the strict hit counts.
+It counts rays striking both packed surfaces with steel closer to the
+camera, excluding exposed steel where the cover is absent. It ignores
+occlusion by other parts, cuts, folds and lighting. A smaller patch can
+have more boundary intersections than a larger one.
+
+The midsize `FE_FRONT_FACE_FIT=1` trial needs `FE_COVER_TEAR=1` and
+`FE_COVER_FIT=1`. Start from the old field on that same tearing cover.
+A quick replay can replace just the centre bindings in a new folder.
+
+```bash
+KIT_CORNER_RIG="$rig" KIT_FACE_OUTPUT="$PWD/out/front/faces" \
+  cargo test --profile fast -p engine-softbody-authoring --lib rebind_bumper_faces -- --ignored
+```
+
+Retain real folds and exposed edges. Check both cars at all nose shots,
+V9 across both speeds and the full half-wall. Some rays miss a physical
+face entirely, so a change in the drawing cannot fully address the gap.
 
 To compare two bindings on the same poses, use the original recording and original export as the first inputs. The comparison rejects any change in the manifest, geometry or simulation files. Use the same nine frames for both 15° runs at 50 and 115 km/h if both recordings reach frame 330.
 

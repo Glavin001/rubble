@@ -268,7 +268,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
         let on_carrier = if let Some(section) = section {
-            let (v, used) = fascia::bind(section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            let (v, used) = fascia::front::bind_carrier((cc, part), section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
             Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
         } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
             let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn, pool.iter().all(|&i| cc.nodes[i as usize].contact))?;

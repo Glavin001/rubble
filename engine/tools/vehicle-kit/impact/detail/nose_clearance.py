@@ -24,14 +24,21 @@ prep = paint['prep']
 PARTS = ('bumper_beam_F', 'bumper_F')
 
 
-def ray(camera, x, y):
-    """Top-left origin, virtual 1536 × 1024 grid for the 3:2 isolated shots."""
-    if not (0 <= x < 1536 and 0 <= y < 1024 and 0 < camera['fov'] < np.pi):
-        raise ValueError('Invalid ray or camera')
+def axes(camera):
+    if not 0 < camera['fov'] < np.pi:
+        raise ValueError('Invalid FOV')
     eye = np.array(camera['eye'])
     f = prep['unit'](np.array(camera['at'])-eye)
     right = prep['unit'](np.cross(f, camera['up']))
     down = np.cross(f, right)
+    return eye, f, right, down
+
+
+def ray(camera, x, y):
+    """Top-left origin, virtual 1536 × 1024 grid for the 3:2 isolated shots."""
+    if not (0 <= x < 1536 and 0 <= y < 1024):
+        raise ValueError('Ray outside frame')
+    eye, f, right, down = axes(camera)
     screen = right*(x-768) + down*(y-512)
     return eye, prep['unit'](f+screen*np.tan(camera['fov']/2)/512)
 
@@ -59,6 +66,43 @@ def layers(meshes, camera, x, y):
     beam, cover = hits.values()
     hits['beamLeadMm'] = (round(cover['depthMm']-beam['depthMm'], 3) if beam and cover else None)
     return hits
+
+
+def depth(view, points, faces):
+    """Nearest surface along each ray through a 384 × 256 sample centre."""
+    eye, forward, right, down = axes(view)
+    offsets = points-eye
+    z = offsets@forward
+    if not np.all(z > 0):
+        raise ValueError('Need both layers in front of the camera')
+    width, height = 384, 256
+    focal = .5*height/np.tan(view['fov']/2)
+    uv = (offsets@np.stack((right,down)).T)*focal/z[:,None] + [.5*width-.5, .5*height-.5]
+    lo = np.clip(np.ceil(uv[faces].min(1)).astype(int), [0,0], [width,height])
+    hi = np.clip(np.floor(uv[faces].max(1)).astype(int)+1, [0,0], [width,height])
+    size = (hi-lo).clip(0)
+    i,j = paint['arch']['repeat_ids'](size[:,0]*size[:,1])
+    # Sample the projected bounding box of each triangle, then reject
+    # misses. Both windings participate. Interpolate reciprocal depth.
+    x, y = lo[i,0]+j%size[i,0], lo[i,1]+j//size[i,0]
+    a,b,c = uv[faces[i]].transpose(1,0,2)
+    u,v,w = b-a, c-a, np.stack([x,y],1)-a
+    def cross(x,y):
+        return x[:,0]*y[:,1]-x[:,1]*y[:,0]
+    with np.errstate(invalid='ignore', divide='ignore'):
+        alpha,beta = cross(w,v)/cross(u,v), cross(u,w)/cross(u,v)
+        weights = np.stack((1-alpha-beta,alpha,beta),1)
+    ok = weights.min(1) >= 0
+    buffer = np.full((height,width), np.inf)
+    np.minimum.at(buffer, (y[ok],x[ok]), 1/(weights[ok]/z[faces[i[ok]]]).sum(1))
+    return buffer
+
+
+def projection(camera, meshes):
+    """Area proxy independent of triangle count. Exclude uncovered beam."""
+    beam, cover = [depth(camera, points, faces) for points, faces in meshes]
+    both = np.isfinite(beam) & np.isfinite(cover)
+    return dict(shared=int(both.sum()), beamInFront=int((both & (beam < cover)).sum()))
 
 
 def bounds(timeline, step):
@@ -150,6 +194,7 @@ def inspect(rig, folder, rays, against=None):
             packed = [(pos[i], f) for pos,f in drawings]
             pierce = paint['overlap']([p for p,_ in packed], [f for _,f in packed], [p[0] for p,_ in drawings])
             row = dict(ms=ms, image=name, drawingEdgeHits=(pierce or {}).get('hits',0), rays=[])
+            row['drawingGrid384x256'] = projection(camera, packed)
             rows['shots'].append(row)
             for key in rays:
                 if key[:2] != (vehicle,ms):
