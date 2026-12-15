@@ -89,6 +89,59 @@ class PairDrive(unittest.TestCase):
         self.a["damage"] = self.b["damage"] = [5]*73
         self.assertFalse(self.run_check()["contact_inferred"])
 
+    def test_pose_control_waits_for_a_settled_pair_and_uses_current_heading(self):
+        a, b = [dict(pos=np.tile([0., z], (331, 1)), v=np.zeros((331, 2)),
+                     heading=np.tile([0., 1.], (331, 1))) for z in (-3, 3)]
+        self.assertEqual(tool["withdrawal"]([a, b]), (132, [-1, 1]))
+        b["v"][132, 0] = .51
+        b["heading"][139] *= -1
+        self.assertEqual(tool["withdrawal"]([a, b]), (139, [-1, -1]))
+        a["v"][120:205] = 1.
+        self.assertEqual(tool["withdrawal"]([a, b]), (None, [0, 0]))
+
+    def test_pose_control_verifies_input_against_the_decision_frame(self):
+        # Both face +Z after a collision, A behind B. Only B should go forward.
+        n = 331
+        phases = ["approach"]*34 + ["brake"]*106 + ["power"]*114 + ["stop"]*77
+        data = [dict(t=i/60, phase=phase) for i, phase in enumerate(phases)]
+        cars = []
+        for j, sign in enumerate((-1, 1)):
+            v = np.zeros((n, 2))
+            v[:20, 1] = 10 if j == 0 else 0
+            v[20:30, 1] = 5
+            v[132, 1] = .51
+            v[140:254, 1] = sign*2
+            controls = np.zeros((n, 2))
+            controls[34:140, 1] = controls[254:, 1] = 1
+            controls[140:254, 0] = sign
+            heading = np.tile([0., 1.], (n, 1))
+            if j:
+                heading[:20] *= -1
+            cars.append(dict(pos=np.cumsum(v/60, axis=0)+[0, sign*3], v=v,
+                             controls=controls, heading=heading, damage=[0]*20+[3]*(n-20)))
+        geometry = dict(self.geometry, frames=[dict(gap_m=g, hits=[]) for g in [2]*20+[0]*120+[3]*191], samples=n)
+        def check():
+            return tool["evaluate"]("head", data, cars, geometry, policy="pose")
+        result = check()
+        self.assertTrue(result["powered_pass"], result)
+        self.assertEqual(result["throttle_signs"], [-1, 1])
+        self.assertEqual(result["power_start_s"], 139/60)
+        self.assertEqual(result["power_end_s"], 253/60)
+        cars[1]["controls"][140, 0] = -1
+        self.assertFalse(check()["powered_pass"])
+        cars[1]["controls"][140, 0] = 1
+        cars[1]["v"][132, 1] = cars[0]["v"][132, 1] = 0
+        self.assertIn("unexpected pose withdrawal timing", check()["failures"])
+        for i in range(140, n):
+            data[i]["phase"] = "brake" if i < 206 else "stop"
+        for car in cars:
+            car["controls"][140:] = [0, 1]
+            car["v"][132:] = 1.
+        result = check()
+        self.assertFalse(result["powered_pass"])
+        self.assertIsNone(result["power_start_s"])
+        self.assertEqual(result["throttle_signs"], [0, 0])
+
     def test_schedule_and_export_identity(self):
         trace = dict(query="mode=drive&cars=2&visual=full&car=kit_midsize&continuous=1&pairTest=side", rigDigest="rig", data=self.data)
         cc = dict(requestedSteps=2400, scheduledSteps=2400, requested=True, vehicleContactActive=True, vehicles=2)

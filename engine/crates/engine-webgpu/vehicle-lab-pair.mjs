@@ -42,3 +42,50 @@ export function pairSample(buffer, plan, first, retention, second, inputs) {
   const cars = [{ n: first.n, collisionFaces: first.collisionFaces, retention }, { ...second, n }];
   return { t: first.t, phase: inputs.phase, cars: cars.map((car, i) => ({ ...car, ...inputs.cars[i] })) };
 }
+
+// Optional frame-locked control. Only the driver commands change. Match the
+// eight cabin landmarks used independently by pair_drive.py, not the wheels,
+// detached panels or either car's original spawn direction.
+export function poseWithdrawal(files) {
+  const parts = Object.assign({}, ...files.filter(([path]) => path.endsWith('.jbeam')).map(([, text]) => JSON.parse(text)));
+  const rows = parts.kit_midsize.slots.slice(1).flatMap(([, name]) => parts[name].nodes.slice(1));
+  const roof = ['bs10', 'b63', 'bs19', 'bs20'].flatMap(prefix => ['l', 'r'].map(side => {
+    const id = rows.findIndex(([name]) => name === prefix + side);
+    if (id < 0) throw Error('Missing cabin landmark ' + prefix + side);
+    return { offset: 12 * id, x: rows[id][1], z: -rows[id][2] };
+  }));
+  const mean = f => roof.reduce((s, p) => s + f(p), 0) / roof.length;
+  const x0 = mean(p => p.x), z0 = mean(p => p.z);
+  function cabin({ n }) {
+    if (n.length !== 12 * rows.length + 4) throw Error('Unexpected paired vehicle node count');
+    const x = mean(p => n[p.offset]), z = mean(p => n[p.offset + 2]);
+    const dot = mean(p => (n[p.offset] - x) * (p.x - x0) + (n[p.offset+2] - z) * (p.z - z0));
+    const turn = mean(p => (n[p.offset] - x) * (p.z - z0) - (n[p.offset+2] - z) * (p.x - x0));
+    const speed = Math.hypot(mean(p => n[p.offset+4]), mean(p => n[p.offset+6]));
+    if (!(Math.hypot(dot, turn) > 1e-6) || !Number.isFinite(speed)) throw Error('Invalid cabin pose');
+    return { x: x + n.at(-4), z: z + n.at(-2), dot, turn, speed };
+  }
+  let start = null, settled = null, signs;
+  return (t, sample) => {
+    const frame = Math.round(t * 60);
+    if (frame < 33) return { phase: 'approach', cars: [0, 1].map(() => ({ forward: 0, brake: 0 })) };
+    if (start === null && frame <= 204) {
+      if (!(Math.abs(sample?.t - t) < 1e-6)) throw Error('Missing contemporaneous pair pose');
+      const poses = sample.cars.map(cabin);
+      // Require 100 ms below the same speed ceiling used by the validator.
+      settled = poses.every(p => p.speed <= .5) ? settled ?? frame : null;
+      if (frame >= 132 && settled !== null && frame - settled >= 6) {
+        start = frame;
+        signs = poses.map((p, i) => {
+          const other = poses[1-i];
+          return p.turn * (p.x - other.x) + p.dot * (p.z - other.z) >= 0 ? 1 : -1;
+        });
+      }
+    }
+    // Keep both directions fixed through the full 1.9 s throttle window.
+    // If still rolling after 3.4 s, keep braking. This fails the test.
+    const phase = start === null ? (frame <= 204 ? 'brake' : 'stop') : frame < start + 114 ? 'power' : 'stop';
+    const power = phase === 'power';
+    return { phase, cars: [0, 1].map(i => ({ forward: power ? signs[i] : 0, brake: Number(!power) })) };
+  };
+}

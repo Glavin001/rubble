@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairStart, pairDrive, PAIR_END, pairSample } from '../vehicle-lab-pair.mjs';
+import { pairStart, pairDrive, PAIR_END, pairSample, poseWithdrawal } from '../vehicle-lab-pair.mjs';
 
 test('head speed is per vehicle, the other targets start stationary', () => {
   const { first, second } = pairStart('head', 25);
@@ -41,4 +41,41 @@ test('car two gets its own origin and span beyond both beam monitors', () => {
   assert.deepEqual(cars[1].collisionFaces, [2, 0, 1]);
   plan.fSize = 0;
   assert.throws(sample, /Missing paired/);
+});
+
+function posePair() {
+  const rows = ['bs10', 'b63', 'bs19', 'bs20'].flatMap((name, j) =>
+    [[name + 'l', .6, j/2, 1], [name + 'r', -.6, j/2, 1]]);
+  const files = [['kit.jbeam', JSON.stringify({
+    kit_midsize: { slots: [[], ['body', 'body']] }, body: { nodes: [[], ...rows] },
+  })]];
+  const pose = (z, speed, heading = 1) => ({
+    n: [...rows.flatMap(([, x, y]) => [x*heading, 1, -y*heading, 1, 0, 0, speed, 0, 0, 0, 0, 0]), 0, 0, z, 0],
+  });
+  const driver = poseWithdrawal(files);
+  return (f, speed = 0, heading = 1) => driver(f/60, { t: f/60, cars: [pose(-4, 0), pose(4, speed, heading)] });
+}
+
+test('pose withdrawal waits out residual velocity and gives parallel cars opposite throttle', () => {
+  const step = posePair();
+  assert.equal(step(32).phase, 'approach');
+  for (let f = 33; f <= 138; f++) {
+    const input = step(f, f === 132 ? .51 : 0);
+    assert.equal(input.phase, 'brake');
+    assert.ok(input.cars.every(c => c.brake && !c.forward));
+  }
+  for (let f = 139; f < 139+114; f++) {
+    // A subsequent turn must not switch direction while driving under power.
+    assert.deepEqual(step(f, 0, f > 139 ? -1 : 1).cars.map(x => x.forward), [-1, 1]);
+  }
+  assert.equal(step(139+114).phase, 'stop');
+});
+
+test('pose withdrawal reverses opposing cars and refuses to drive rolling cars', () => {
+  const settled = posePair(), rolling = posePair();
+  for (let f = 33; f < 132; f++) settled(f);
+  assert.deepEqual(settled(132, 0, -1).cars.map(c => c.forward), [-1, -1]);
+  for (let f = 33; f <= 204; f++) assert.equal(rolling(f, 2).phase, 'brake');
+  assert.equal(rolling(205).phase, 'stop');
+  assert.equal(rolling(329).phase, 'stop');
 });

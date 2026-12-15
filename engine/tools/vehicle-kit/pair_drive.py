@@ -50,7 +50,11 @@ def validate(trace, run, digest, count):
             or cc["scheduledSteps"] != cc["requestedSteps"] or abs(cc["scheduledSteps"]-steps) >= 1):
         raise ValueError("Incomplete two-car continuous schedule")
     phases = [phase for phase, _ in groupby(s["phase"] for s in data)]
-    if phases != ["approach", "brake", "power", "stop"]:
+    policy = query.get("withdraw", ["fixed"])[0]
+    if policy not in ("fixed", "pose"):
+        raise ValueError("Unknown withdrawal policy")
+    timeout = policy == "pose" and phases == ["approach", "brake", "stop"]
+    if not timeout and phases != ["approach", "brake", "power", "stop"]:
         raise ValueError(f"Expected approach, brake, power and stop, got {phases}")
     return query["pairTest"][0]
 
@@ -89,7 +93,7 @@ def motion(car, times, brake, power, stop, sign, start_direction):
     aligned_speed = (v[power:stop]*direction).sum(axis=1)
     integrated = np.dot(aligned_speed, np.diff(times[start:stop]))
     initial_speed = np.linalg.norm(v[start])
-    peak_speed = aligned_speed.max()
+    peak_speed = aligned_speed.max() if len(aligned_speed) else 0.
     displacement = np.linalg.norm(pos[stop-1]-pos[start])
     failures = []
     if np.dot(car["heading"][0], start_direction) < .99:
@@ -101,7 +105,7 @@ def motion(car, times, brake, power, stop, sign, start_direction):
         failures.append("missing brake command")
     if initial_speed > .5:
         failures.append("still rolling before throttle")
-    if np.any(controls[power:stop, 0]*sign <= 0) or np.any(controls[power:stop, 1] != 0):
+    if power == stop or np.any(controls[power:stop, 0]*sign <= 0) or np.any(controls[power:stop, 1] != 0):
         failures.append("missing or opposing throttle")
     if displacement <= 1 or along <= 1 or integrated <= 1:
         failures.append("insufficient powered travel")
@@ -133,10 +137,24 @@ def yield_history(trace, monitor):
     return counts
 
 
-def evaluate(scene, data, cars, geometry, yielded=None):
+def withdrawal(cars):
+    """Independently reconstruct the driver decision from the recorded poses."""
+    speed = np.maximum(*(np.linalg.norm(car["v"], axis=1) for car in cars))
+    # The 7 samples span 100 ms. The next input acts over the following frame.
+    for i in range(132, 205):
+        if np.all(speed[i-6:i+1] <= .5):
+            signs = []
+            for j, car in enumerate(cars):
+                away = car["pos"][i] - cars[1-j]["pos"][i]
+                signs.append(1 if np.dot(car["heading"][i], away) >= 0 else -1)
+            return i, signs
+    return None, [0, 0]
+
+
+def evaluate(scene, data, cars, geometry, yielded=None, policy="fixed"):
     times = np.array([s["t"] for s in data])
-    brake, power, stop = [next(i for i, s in enumerate(data) if s["phase"] == p)
-                          for p in ("brake", "power", "stop")]
+    brake, stop = [next(i for i, s in enumerate(data) if s["phase"] == p) for p in ("brake", "stop")]
+    power = next((i for i, s in enumerate(data) if s["phase"] == "power"), stop)
     gap = np.array([f["gap_m"] for f in geometry["frames"]])
     near = np.flatnonzero(gap[:power] < .05)
     failures = []
@@ -164,7 +182,19 @@ def evaluate(scene, data, cars, geometry, yielded=None):
     touched = not failures
     yaw, sign = SECOND[scene]
     angle = math.radians(yaw)
-    controls = [(-1, (0, 1)), (sign, (math.sin(angle), math.cos(angle)))]
+    signs = [-1, sign]
+    if policy == "pose":
+        if len(data) < 331:
+            raise ValueError("Incomplete pose withdrawal recording")
+        decision, signs = withdrawal(cars)
+        if decision is None:
+            failures.append("cars did not settle by the withdrawal deadline")
+            expected = (34, 206, 206)
+        else:
+            expected = (34, decision+1, decision+115)
+        if (brake, power, stop) != expected:
+            failures.append("unexpected pose withdrawal timing")
+    controls = [(signs[0], (0, 1)), (signs[1], (math.sin(angle), math.cos(angle)))]
     reports = [motion(car, times, brake, power, stop, *control) for car, control in zip(cars, controls)]
     for i, report in enumerate(reports):
         failures.extend(f"car {i} {error}" for error in report["failures"])
@@ -183,7 +213,10 @@ def evaluate(scene, data, cars, geometry, yielded=None):
                 first_close_s=float(times[first]) if len(near) else None,
                 opposing_delta_v_mps=transfer, new_broken_links=damage,
                 sustained_yield_excess_a=excess, plastic_damage_confirmed_a=plastic,
-                power_start_s=float(times[power-1]), gap_before_power_m=float(gap[power-1]),
+                withdrawal=policy, throttle_signs=signs,
+                power_start_s=float(times[power-1]) if power < stop else None,
+                power_end_s=float(times[stop-1]) if power < stop else None,
+                gap_before_power_m=float(gap[power-1]),
                 gap_after_power_m=float(gap[stop-1]), final_gap_m=float(gap[-1]),
                 final_all_gap_m=geometry["final_all_gap_m"], gap_scope=geometry["gap_scope"], cars=reports)
 
@@ -195,7 +228,8 @@ def inspect(rig, trace, run, monitor=None):
     geometry = pair["inspect"](rig, trace)
     cars = [cabin(trace["data"], i, rest) for i in range(2)]
     counts = yield_history(trace, monitor) if monitor is not None else None
-    report = evaluate(scene, trace["data"], cars, geometry, counts)
+    policy = parse_qs(trace["query"]).get("withdraw", ["fixed"])[0]
+    report = evaluate(scene, trace["data"], cars, geometry, counts, policy)
     requested = float(parse_qs(trace["query"]).get("startKmh", [50])[0]) or 50.
     for i, car in enumerate(report["cars"]):
         target = 0. if i == 1 and scene != "head" else requested

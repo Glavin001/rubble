@@ -376,7 +376,7 @@
     import { createSceneRenderer } from './one-world-render.mjs';
     import { createLoading } from './load-progress.mjs';
     import { attachProfiler } from './profiler.mjs';
-    import { PAIR_END, pairNames, pairStart, pairDrive, pairSample } from './vehicle-lab-pair.mjs';
+    import { PAIR_END, pairNames, pairStart, pairDrive, pairSample, poseWithdrawal } from './vehicle-lab-pair.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
 
     const qs = new URLSearchParams(location.search);
@@ -751,6 +751,8 @@
         // (The derby: its own cars control, up to 32 cars; no parked car.)
         const derby = mode === 'derby';
         const pair = pairKind();
+        if (pair && qs.get('withdraw') === 'pose' && (!traceNodes || kinds[0] !== 'kit_midsize'))
+          throw Error('Pose withdrawal requires a kit_midsize nodeTrace recording in review mode');
         if (pair) { put('startKmh', pairSpeed()); showOuts(); put('cars', 2); put('parked', false); syncUrl(); }
         const asked = derby ? Math.min(32, Math.max(2, Number(get('derbyCars')) || 4)) : Math.min(32, Math.max(1, Math.round(get('cars') || 1)));
         const nCars = smallDevice ? Math.min(derby ? 2 : SMALL_DEVICE_CARS, asked) : asked, n = nCars + (get('parked') && !derby ? 1 : 0);
@@ -992,6 +994,7 @@
           throw Error('Two-car test needs two drivable vehicles');
         if (W.pairKind || driver !== 0 && W.n > 1) W.world.setExplicitDriveInput(1, 0, 0, 0, 0);
         driver = 0;
+        W.withdraw = W.pairKind && qs.get('withdraw') === 'pose' ? poseWithdrawal(W.car.mod.files) : null;
         W.inputs = W.pairKind ? pairDrive(W.pairKind, 0) : null;
         W.pairDone = false;
         if (!first) W.cars.resetDamage();
@@ -1249,7 +1252,7 @@
       // (The derby with no player: every car is the AI's.)
       if (mode === 'derby' && !get('derbyPlayer')) return;
       if (W.pairKind && !W.pairDone) {
-        const inputs = pairDrive(W.pairKind, W.lab.time());
+        const inputs = W.withdraw ? W.withdraw(W.lab.time(), window.__pairSample) : pairDrive(W.pairKind, W.lab.time());
         if (inputs.phase !== lastDrive) {
           inputs.cars.forEach(({ forward, brake }, i) => W.world.setExplicitDriveInput(i, forward, 0, brake, 0));
           lastDrive = inputs.phase;
