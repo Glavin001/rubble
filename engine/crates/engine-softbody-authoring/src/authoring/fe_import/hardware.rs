@@ -56,6 +56,9 @@ pub struct Site {
 /// across it) before the mounts hold it as a cantilever.
 pub const CANTILEVER: f64 = 0.05;
 
+/// Bumper fastening points within this distance form a single joint during reduction.
+const BUMPER_CLUSTER_M: f64 = 0.2;
+
 /// Per part: whether its group holds it fast: one of the group's own parts, or trim the group
 /// carries that is fastened (welds, shared nodes, bolts: `classify_gear::FASTENINGS`) or pinned
 /// (joints: a leaf spring hanger pin) to them, not hung on springs (discrete elements),
@@ -235,7 +238,7 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
             }
             Kind::Bumper => {
                 // every cluster of its joins (beam bolts, cover clips), else two bolts
-                let cl = cluster(&pts, 0.2);
+                let cl = cluster(&pts, BUMPER_CLUSTER_M);
                 if cl.is_empty() {
                     let near_body = if gr.cg.z > 0.0 { lo.z } else { hi.z };
                     for (tag, sx) in [("bolt_l", 1.0), ("bolt_r", -1.0)] {
@@ -457,8 +460,35 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     }
     // rulebook N13: a centre-plane site's nearest nodes tie between a node and its image (the
     // lower index won): each hardware beam's image too, before the seals take any pair
+    let first_image = d.beams.len();
     d.mirror_beams(start);
+    if std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1") {
+        local_bumper_groups(&mut d.beams[first_image..], sites);
+    }
     stops(d, sites);
+}
+
+/// A numbered bolt has no left/right suffix for `mirror_name` to exchange. Copying the
+/// name would make one clip's failure release the opposite corner as well. Match the
+/// reflected site to the nearest real clip on that assembly using the same clustering
+/// rule as `sites`. A central site can match itself. An unmatched image gets a separate
+/// release signal. Only the links added by symmetry participate here.
+fn local_bumper_groups(images: &mut [DBeam], sites: &[Site]) {
+    for b in images {
+        let Some(name) = &b.break_group else { continue };
+        let Some(site) = sites.iter().find(|s| s.kind == SiteKind::Bolt && s.name == *name && s.g == b.group) else { continue };
+        if !site.from_fe {
+            // The fallback pair has explicit _l / _r names, already exchanged.
+            continue;
+        }
+        let mut p = DVec3::from_array(site.at);
+        p.x = -p.x;
+        let dist = |s: &Site| p.distance_squared(DVec3::from_array(s.at));
+        let target = sites.iter()
+            .filter(|s| s.kind == site.kind && s.g == site.g && s.to == site.to && dist(s) <= BUMPER_CLUSTER_M.powi(2))
+            .min_by(|a, b| dist(a).total_cmp(&dist(b)));
+        b.break_group = Some(target.map_or_else(|| format!("{name}_mirror"), |s| s.name.clone()));
+    }
 }
 
 /// A lump's mount (rulebook P16). The bracket as for any part: the lump's `nf` nodes nearest
@@ -908,4 +938,42 @@ pub fn after_strength(d: &mut Draft, s: &Summary, cls: &Classification, index: &
         rep.stops.push(sr);
     }
     rep
+}
+
+#[cfg(test)]
+mod bumper_tests {
+    use super::*;
+
+    fn site(name: &str, x: f64) -> Site {
+        let at = [x, 0.6, 1.2];
+        Site { kind: SiteKind::Bolt, g: 1, to: 0, at, to_at: at, name: name.into(), from_fe: true }
+    }
+
+    fn image_group(sites: &[Site]) -> String {
+        let mut beam = DBeam {
+            a: 1, b: 2, group: 1, kind: BeamKind::Normal, role: BeamRole::Mount,
+            yield_n: Some(1000.0), break_n: Some(2000.0), k: None,
+            break_group: Some(sites[0].name.clone()),
+        };
+        local_bumper_groups(std::slice::from_mut(&mut beam), sites);
+        beam.break_group.unwrap()
+    }
+
+    #[test]
+    fn image_releases_with_local_site_only() {
+        let original = site("cover_bolt_1", 0.85);
+        let wrong_carrier = Site { to: 2, ..site("other", -0.85) };
+        let unrelated = site("cover_bolt_2", -0.4);
+        let mate = site("cover_bolt_3", -0.82);
+        let sites = [original, wrong_carrier, unrelated, mate];
+        assert_eq!(image_group(&sites), "cover_bolt_3");
+        assert_eq!(image_group(&sites[..3]), "cover_bolt_1_mirror");
+    }
+
+    #[test]
+    fn central_joint_and_named_fallback_keep_their_signal() {
+        assert_eq!(image_group(&[site("centre", 0.025)]), "centre");
+        let fallback = Site { from_fe: false, ..site("cover_bolt_l", 0.7) };
+        assert_eq!(image_group(&[fallback]), "cover_bolt_l");
+    }
 }
