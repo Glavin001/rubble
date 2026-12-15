@@ -5,7 +5,8 @@
 
 use crate::{err, res, WebWorld};
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
-use rubble::showcase_scene::jbeam_vehicle_on;
+use rubble::showcase_scene::jbeam_from_desc;
+use rubble::vehicle_lab::release::ReleaseMonitor;
 use rubble::vehicle_lab::{lab_car, Lab, LabOptions, MATERIALS};
 use rubble::GpuContext;
 use wasm_bindgen::prelude::*;
@@ -20,6 +21,7 @@ fn js(v: &serde_json::Value) -> JsValue {
 #[wasm_bindgen]
 pub struct WebVehicleLab {
     lab: Lab,
+    releases: Option<ReleaseMonitor>,
 }
 
 /// The vehicle lab on a new device: `[WebWorld, WebVehicleLab]`. `spec`: `{ vehicle:
@@ -55,8 +57,13 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
             .ok_or_else(|| err("createVehicleLab: no vehicle"))?],
     };
     let mut templates: Vec<ExplicitBeams> = Vec::new();
+    let mut releases = None;
     for v in list {
-        templates.push(template_of(v, &settings)?);
+        let (sim, groups) = template_of(v, &settings)?;
+        if templates.is_empty() && !groups.is_empty() {
+            releases = Some(ReleaseMonitor::new(&sim, groups));
+        }
+        templates.push(sim);
     }
     let opts = LabOptions::from_json(&spec);
     let timing = match spec.get("gpuTiming").and_then(|t| t.as_str()) {
@@ -108,14 +115,14 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
     crate::creation_check(&world).await?;
     Ok(js_sys::Array::of2(
         &JsValue::from(WebWorld::of(world)),
-        &JsValue::from(WebVehicleLab { lab }),
+        &JsValue::from(WebVehicleLab { lab, releases }),
     ))
 }
 
 /// One vehicle of the spec: `{ truck }` or `{ jbeam: [[name, text]], pc }` (on raycast wheels).
-fn template_of(v: &serde_json::Value, settings: &ExplicitBeamsSettings) -> Result<ExplicitBeams, JsValue> {
+fn template_of(v: &serde_json::Value, settings: &ExplicitBeamsSettings) -> Result<(ExplicitBeams, Vec<String>), JsValue> {
     if let Some(truck) = v.get("truck").and_then(|t| t.as_str()) {
-        Ok(ExplicitBeams::from_truck_raycast(
+        Ok((ExplicitBeams::from_truck_raycast(
             truck,
             None,
             glam::Vec3::ZERO,
@@ -124,7 +131,7 @@ fn template_of(v: &serde_json::Value, settings: &ExplicitBeamsSettings) -> Resul
             settings.clone(),
         )
         .map_err(err)?
-        .0)
+        .0, vec![]))
     } else if let Some(files) = v.get("jbeam").and_then(|f| f.as_array()) {
         let files: Vec<(&str, &str)> = files
             .iter()
@@ -136,7 +143,9 @@ fn template_of(v: &serde_json::Value, settings: &ExplicitBeamsSettings) -> Resul
             })
             .collect();
         let pc = v.get("pc").and_then(|t| t.as_str());
-        Ok(res(jbeam_vehicle_on(&files, pc, settings.clone(), JbeamWheels::Raycast))?.0)
+        let desc = engine_softbody::jbeam::load_jbeam(&files, pc).map_err(err)?;
+        let sim = res(jbeam_from_desc(&desc, settings.clone(), JbeamWheels::Raycast))?.0;
+        Ok((sim, desc.break_groups))
     } else {
         Err(err("createVehicleLab: the vehicle needs `truck` or `jbeam`"))
     }
@@ -186,7 +195,11 @@ impl WebVehicleLab {
         taken: Option<f64>,
         fleet_nodes: Option<Vec<u32>>,
     ) -> Result<(), JsValue> {
-        res(self.lab.ingest_at(nodes, origin, coupling, beams.as_deref(), taken, fleet_nodes.as_deref()))
+        res(self.lab.ingest_at(nodes, origin, coupling, beams.as_deref(), taken, fleet_nodes.as_deref()))?;
+        if let (Some(r), Some(words)) = (&mut self.releases, beams.as_deref()) {
+            r.ingest(words, taken.unwrap_or(self.lab.bench.t));
+        }
+        Ok(())
     }
 
     /// One command (`rubble::vehicle_lab::Bench::command`): fire, plates, plateControl,
@@ -201,7 +214,11 @@ impl WebVehicleLab {
     /// buffer or pipeline is made. `spec`: `{ scene, mountain, start, crash }`.
     pub fn restart(&mut self, world: &mut WebWorld, spec: JsValue) -> Result<(), JsValue> {
         let spec: serde_json::Value = serde_wasm_bindgen::from_value(spec).map_err(err)?;
-        res(self.lab.restart(&mut world.world, &spec))
+        res(self.lab.restart(&mut world.world, &spec))?;
+        if let Some(r) = &mut self.releases {
+            r.reset();
+        }
+        Ok(())
     }
 
     /// A scripted run (`{ events: [{ t, …command }], duration }`).
@@ -213,7 +230,11 @@ impl WebVehicleLab {
 
     /// The lab's numbers (`rubble::vehicle_lab::Bench::stats`).
     pub fn stats(&self) -> JsValue {
-        js(&self.lab.bench.stats())
+        let mut stats = self.lab.bench.stats();
+        if let Some(r) = &self.releases {
+            stats["car"]["retention"] = r.report().clone();
+        }
+        js(&stats)
     }
 
     /// The stats as the offline example's text table.

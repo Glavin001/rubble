@@ -101,6 +101,8 @@
     <div class="row">
       <button id="playGo">Launch</button>
       <span id="playSpeeds"><button data-kmh="72">72</button> <button data-kmh="108">108</button> <button data-kmh="144">144</button> km/h</span>
+      <button id="playCorner" title="Strike the left front corner against a post at 50 km/h">Corner</button>
+      <button id="playHalf" title="Half-width wall at the selected speed">Half wall</button>
       <button id="playTime" title="Change time scale (T)">1×</button>
       <button id="playReset">Restart</button>
       <button id="playMode">Drive</button>
@@ -271,6 +273,11 @@
     <div class="mode mountain"><h2>Run</h2><div class="grid" id="mstats"></div></div>
     <div class="mode crash"><h2 style="margin-top:0">Crash</h2><div class="grid" id="cstats"></div></div>
     <h2>Penetration monitor</h2><div class="grid" id="pen"></div>
+    <div id="retention" hidden>
+      <h2>Attachment failures</h2>
+      <div class="muted">First observation on a beam readback. Compression stops can still touch loose parts.</div>
+      <table id="releaseTable"></table>
+    </div>
     <h2>Parts</h2><table id="parts"></table>
     <h2>Events</h2><div id="log"></div>
   </div>
@@ -1036,15 +1043,25 @@
     function updatePlayBar() {
       $('playBar').hidden = false;
       const crash = mode === 'crash';
+      $('playCorner').hidden = $('playHalf').hidden = !crash;
       $('playGo').textContent = paused ? (crash && !simSteps ? 'Launch' : 'Resume') : 'Pause';
       $('playMode').textContent = crash ? 'Drive' : 'Crash test';
       $('playTime').textContent = slow() === 1 ? '1×' : slow() === 0.25 ? '¼×' : '1/16×';
       for (const b of $('playSpeeds').children) b.setAttribute('aria-pressed', String(Number(b.dataset.kmh) === get('kmh')));
-      const kind = get('crashKind') === 'offset' ? outs.overlap(get('overlap')) + ' overlap' : $('crashKind').selectedOptions[0].text;
-      $('playHint').textContent = crash ? kind + ' · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
+      const kind = get('crashKind') === 'offset' ? outs.overlap(get('overlap')) + ' overlap'
+        : get('crashKind') === 'pole' ? 'Post · ' + outs.offset(get('offset')) + ' offset' : $('crashKind').selectedOptions[0].text;
+      $('playHint').textContent = crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
     }
     if (PLAY) {
       $('playGo').onclick = () => $('pause').click();
+      function impact(kind, settings) {
+        clearTimeout(restartTimer);
+        put('crashKind', kind);
+        for (const [key, value] of Object.entries(settings)) put(key, value);
+        showOuts(); shapeUi(); syncUrl(); restart();
+      }
+      $('playCorner').onclick = () => impact('pole', { kmh: 50, offset: 0.82, angle: 0 });
+      $('playHalf').onclick = () => impact('offset', { overlap: 0.5, angle: 0 });
       $('playReset').onclick = () => $('restart').click();
       $('playMode').onclick = () => $('modes').querySelector(mode === 'crash' ? '[data-mode=drive]' : '[data-mode=crash]').click();
       $('playTime').onclick = () => setSlow(slow() === 1 ? 0.25 : slow() === 0.25 ? 0.0625 : 1);
@@ -1560,6 +1577,14 @@
       const s = W.lab.stats(); lastStats = s;
       const c = s.car, p = c.penetration, g = gpuSplit(), RATE = W.RATE;
       const rt = simRate / RATE / (slow() || 1);
+      const retention = c.retention;
+      $('retention').hidden = !retention?.damaged.length;
+      if (retention?.damaged.length) {
+        const rows = [...retention.damaged].sort((a, b) => (a.firstReleasedS ?? Infinity) - (b.firstReleasedS ?? Infinity));
+        $('releaseTable').innerHTML = '<tr><th>break group</th><th>broken</th><th>open by</th></tr>' + rows.map(q =>
+          `<tr><td>${esc(q.name)}</td><td>${q.broken}/${q.total}</td><td>${q.firstReleasedS == null ? 'partial' : nf(1000 * q.firstReleasedS) + ' ms'}</td></tr>`
+        ).join('');
+      }
       grid($('stats'), [
         ['speed', `${nf(c.kmh, 1)} km/h`],
         ['kinetic energy', `${nf(c.kineticJ / 1000, 1)} kJ`],
@@ -1568,6 +1593,10 @@
         ['beams yielded · broken', `${nf(c.beams.yielded)} · ${nf(c.beams.broken)} of ${nf(c.beams.total)}`],
         ['deformation · peak', `${nf(100 * c.deform)} · ${nf(100 * c.deformPeak)} cm`],
         ['nodes moved > 10 cm', `${nf(c.nodesMoved10cm)} of ${nf(c.nodes)}`],
+        ...(retention ? [
+          ['break groups released', `${nf(retention.released)} of ${nf(retention.sites)}`],
+          ['mass without a tensile path', `${nf(retention.outsideMainKg, 2)} kg`],
+        ] : []),
         ['mass on the main body', `${nf(100 * c.attachedMass, 1)} %`, c.attachedMass < 0.995],
         ['debris retired', s.retired.pieces ? `${nf(s.retired.pieces)} pieces · ${nf(s.retired.nodes)} nodes · ${nf(s.retired.mass, 2)} kg` : (s.debris.on ? 'none yet' : 'off')],
         ['energy ledger', 'CPU reference only'],

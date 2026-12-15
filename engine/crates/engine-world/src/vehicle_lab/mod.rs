@@ -21,6 +21,7 @@ pub mod cpu;
 pub mod derby;
 pub mod monitor;
 pub mod mountain;
+pub mod release;
 pub mod settings;
 
 use crate::explicit_scene::place_vehicle;

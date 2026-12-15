@@ -269,15 +269,24 @@ pub fn jbeam_vehicle_on(
     wheels: JbeamWheels,
 ) -> anyhow::Result<(ExplicitBeams, Vec<String>)> {
     let desc = engine_softbody::jbeam::load_jbeam(files, pc).map_err(anyhow::Error::msg)?;
+    jbeam_from_desc(&desc, settings, wheels)
+}
+
+/// As `jbeam_vehicle_on` for a lab that also reads the description's group names.
+pub fn jbeam_from_desc(
+    desc: &engine_softbody::SoftVehicleDesc,
+    settings: ExplicitBeamsSettings,
+    wheels: JbeamWheels,
+) -> anyhow::Result<(ExplicitBeams, Vec<String>)> {
     let (mut sim, warnings) = match wheels {
         JbeamWheels::Raycast => {
-            ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings)
+            ExplicitBeams::from_desc_jbeam_raycast(desc, Vec3::ZERO, Vec3::ZERO, settings)
         }
-        w => ExplicitBeams::from_desc_jbeam_with(&desc, w, Vec3::ZERO, Vec3::ZERO, settings),
+        w => ExplicitBeams::from_desc_jbeam_with(desc, w, Vec3::ZERO, Vec3::ZERO, settings),
     }
     .map_err(anyhow::Error::msg)?;
     anyhow::ensure!(!sim.nodes.is_empty(), "the vehicle has no nodes");
-    let f = engine_softbody::pack::forward_axis(&desc);
+    let f = engine_softbody::pack::forward_axis(desc);
     let angle = -f.x.atan2(f.z);
     let quarter = angle / std::f32::consts::FRAC_PI_2;
     let k = quarter.round();
