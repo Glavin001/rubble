@@ -10,6 +10,7 @@
 pub(crate) mod contact_skin;
 mod fender;
 mod fracture;
+mod lamp;
 mod liners;
 mod mirrors;
 mod rail_stop;
@@ -325,6 +326,11 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
             return Err("FE_FENDER_FIT requires finished midsize coachwork".into());
         }
         fender::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
+    }
+    if std::env::var("FE_LAMP_TIP").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        lamp::apply(&mut r.car, &glb, &s, &mut r.report.substitutions)?;
     }
     let mut groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
     if std::env::var("FE_MIRRORS").as_deref() == Ok("1")
