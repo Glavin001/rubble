@@ -2679,3 +2679,13 @@ HOOD_JBEAM=/absolute/path/to/kit_midsize_hood.jbeam \
 The component test applies balanced opposing loads to a free hood until the
 two loaded regions separate. It checks that surviving collision faces stay on
 one side. This is an extreme mechanical test with the hardware removed.
+
+Set `HOOD_PULL_JSON` to an absolute output filename to record the physical
+positions before loading, at the first failure, at separation and one free
+step later (`before`, `first`, `release`, `after`). Coordinates are world metres
+in node order. Faces index that order. Beam endpoints are node names.
+The per-step `history` counts failures, links still carrying load across the
+two regions and disabled faces. Multiply step numbers by `dt` for seconds.
+Each entry in `failures` records the node positions, cumulative broken links and
+disabled faces at the end of a step in which links failed. Face invalidation
+takes effect on the next step. Use the final `dead` mask for the released part.

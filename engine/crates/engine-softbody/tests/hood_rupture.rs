@@ -30,9 +30,9 @@ fn coupon() -> Value {
     json!({"coupon":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":faces}})
 }
 
-fn spawn(car: &Value) -> ExplicitBeams {
+fn spawn(car: &Value) -> (ExplicitBeams, Vec<String>) {
     let desc = load_jbeam(&[("sheet.jbeam", &car.to_string())], None).unwrap();
-    ExplicitBeams::from_desc_jbeam(
+    let sim = ExplicitBeams::from_desc_jbeam(
         &desc,
         Default::default(),
         Vec3::Y * 3.,
@@ -44,12 +44,13 @@ fn spawn(car: &Value) -> ExplicitBeams {
         },
     )
     .unwrap()
-    .0
+    .0;
+    (sim, desc.nodes.into_iter().map(|n| n.name).collect())
 }
 
 #[test]
 fn physical_pull_breaks_progressively_and_opens_only_crossing_faces() {
-    let mut s = spawn(&coupon());
+    let (mut s, _) = spawn(&coupon());
     let positive: Vec<_> = s.nodes.iter().map(|n| n.pos.x > 0.).collect();
     let mass: f32 = s.nodes.iter().map(|n| n.mass).sum();
     for (n, right) in s.nodes.iter_mut().zip(&positive) {
@@ -92,7 +93,7 @@ fn compression_subcritical_stretch_and_plain_limit_do_not_tear() {
                 .unwrap()
                 .remove("rubbleBreakAtExpansion");
         }
-        let mut s = spawn(&car);
+        let (mut s, _) = spawn(&car);
         for n in &mut s.nodes {
             if n.pos.x > 0. {
                 n.pos.x += delta;
@@ -143,7 +144,7 @@ fn generated_hood_pull() {
         .as_array_mut()
         .unwrap()
         .retain(|r| r[0] == "id1:" || (ids.contains(&r[0]) && ids.contains(&r[1])));
-    let mut s = spawn(&car);
+    let (mut s, names) = spawn(&car);
     assert!(s.beams.iter().all(|b| b.long_bound < 0.0));
     // Distributed tensile load, balanced for asymmetry in the node masses.
     // This is a destructive coupon test, not the accelerations in a crash.
@@ -158,23 +159,57 @@ fn generated_hood_pull() {
         .map(|(n, _)| n.mass)
         .sum();
     assert!(right_mass > 0. && right_mass < mass);
-    let mut instants = 0;
+    let coords = |s: &ExplicitBeams| {
+        s.nodes
+            .iter()
+            .map(|n| [n.pos.x, n.pos.y, n.pos.z])
+            .collect::<Vec<_>>()
+    };
+    let edges = |s: &ExplicitBeams, broken| {
+        s.beams
+            .iter()
+            .filter(|b| b.broken == broken)
+            .map(|b| [&names[b.a as usize], &names[b.b as usize]])
+            .collect::<Vec<_>>()
+    };
+    let before = coords(&s);
+    let mut first = vec![];
+    let mut release = vec![];
+    let mut states = vec![];
+    let mut failures = vec![];
     let mut broken = 0;
-    for _ in 0..500 {
+    for step in 1..=500 {
         for (n, right) in s.nodes.iter_mut().zip(&side) {
             n.vel.x += STEP * 8000. * (f32::from(*right) - right_mass / mass);
         }
         s.step();
         let now = s.beams.iter().filter(|b| b.broken).count();
+        let cross = s
+            .beams
+            .iter()
+            .filter(|b| !b.broken && crossing(b.a, b.b))
+            .count();
+        if first.is_empty() && now > 0 {
+            first = coords(&s);
+        }
+        states.push(json!({
+            "step":step, "broken":now, "crossing":cross,
+            "dead":s.tri_dead.iter().filter(|b|**b).count()
+        }));
         if now > broken {
-            instants += 1;
+            failures.push(json!({
+                "step":step, "positions":coords(&s),
+                "broken":edges(&s,true), "dead":s.tri_dead
+            }));
             broken = now;
         }
-        if s.beams.iter().all(|b| b.broken || !crossing(b.a, b.b)) {
+        if cross == 0 {
+            release = coords(&s);
             break;
         }
     }
     s.step(); // Consume the last break on the collision path.
+    let instants = failures.len();
     assert!(instants > 1 && broken < s.beams.len());
     assert!(s.beams.iter().all(|b| b.broken || !crossing(b.a, b.b)));
     assert!(s
@@ -183,9 +218,29 @@ fn generated_hood_pull() {
         .all(|n| n.pos.is_finite() && n.vel.is_finite()));
     let alive = s.tri_dead.iter().filter(|dead| !**dead).count();
     assert!(alive > 0 && alive < s.triangles.len());
-    for (face, dead) in s.triangles.iter().zip(&s.tri_dead) {
+    for ((face, dead), sides) in s.triangles.iter().zip(&s.tri_dead).zip(&s.tri_breaks) {
+        if !dead {
+            let live = sides[..3]
+                .iter()
+                .filter(|&&j| s.beams.get(j as usize).is_some_and(|b| !b.broken))
+                .count();
+            assert!(
+                live >= 2,
+                "live collision triangle has fewer than two supported edges"
+            );
+        }
         let [a, b, c] = face.nodes;
         assert!(*dead || (!crossing(a, b) && !crossing(b, c)));
+    }
+    if let Some(output) = std::env::var_os("HOOD_PULL_JSON") {
+        let faces: Vec<_> = s.triangles.iter().map(|t| t.nodes).collect();
+        let report = json!({
+            "nodes":names,"broken":edges(&s,true),"live":edges(&s,false),
+            "before":before,"first":first,"release":release,"after":coords(&s),
+            "side":side,"faces":faces,"dead":s.tri_dead,"history":states,
+            "dt":STEP,"mass":mass,"right":right_mass,"instants":instants, "failures":failures
+        });
+        std::fs::write(output, report.to_string()).unwrap();
     }
     println!(
         "{broken}/{} internal links failed in {instants} steps, {alive}/{} faces survived",
