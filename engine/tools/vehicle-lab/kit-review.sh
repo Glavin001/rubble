@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from engine after building the web lab. Supply a vehicle_gen_rig export
 # with files.json at its root. Example: tools/vehicle-lab/kit-review.sh out/rig
-# Third argument selects controls (default), post, all, angles, or one case.
+# Third argument selects controls (default), post, mirrors, all, angles, or one case.
 set -euo pipefail
 rig=${1:?pass the kit_midsize export folder}
 out=${2:-out/kit-review}
@@ -18,9 +18,16 @@ runs=()
 selection=${3:-controls}
 for item in "${cases[@]}"; do
   case "$selection/${item%%:*}" in
-    angles/*|all/*|controls/corner50|controls/frontal56|controls/half108|post/corner*|"$selection/$selection") runs+=("$item") ;;
+    mirrors/*|angles/*|all/*|controls/corner50|controls/frontal56|controls/half108|post/corner*|"$selection/$selection") runs+=("$item") ;;
   esac
 done
+if [[ $selection == mirrors ]]; then
+  # Same post and launch speed, aimed at either housing clear of the body,
+  # plus a miss outside both. Retain the standard five controls above.
+  runs+=('clip50:crashKind=pole&offset=1.12&kmh=50&view=corner'
+         'clipR50:crashKind=pole&offset=-1.12&kmh=50&view=high'
+         'miss50:crashKind=pole&offset=1.30&kmh=50&view=corner')
+fi
 if [[ $selection == angles ]]; then
   runs+=('half108-corner:crashKind=offset&overlap=0.5&kmh=108&view=corner'
          'frontal56-corner:crashKind=wall&kmh=56&view=corner')
@@ -31,7 +38,7 @@ if [[ $selection == angles ]]; then
     done
   done
 fi
-(( ${#runs[@]} )) || { echo 'Expected controls, post, all, angles, corner50, corner90, corner130, frontal56 or half108' >&2; exit 1; }
+(( ${#runs[@]} )) || { echo 'Expected controls, post, mirrors, all, angles, corner50, corner90, corner130, frontal56 or half108' >&2; exit 1; }
 rig=$(cd "$rig" && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)

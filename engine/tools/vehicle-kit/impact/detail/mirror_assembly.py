@@ -217,15 +217,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rig", type=Path)
     parser.add_argument("review", type=Path)
-    parser.add_argument("scenes", nargs="+", choices=["corner50", "corner90", "corner130", "frontal56", "half108"])
+    parser.add_argument("scenes", nargs="+", choices=["corner50", "corner90", "corner130", "frontal56", "half108",
+                                                    "clip50", "clipR50", "miss50"])
     parser.add_argument("--ordinary", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--require-physical", action="store_true", help="Both mirrors need independent collidable nodes")
-    parser.add_argument("--require-release", action="store_true", help="Left housing must disconnect from door")
+    parser.add_argument("--require-release", action="store_true", help="Struck housing must disconnect from door (left unless clipR50)")
     parser.add_argument("--intact", choices=["L", "R", "both"], help="Control side(s) must keep all mount links")
     parser.add_argument("--fail-on-overlap", action="store_true", help="Any sampled housing paint or node inside post")
     args = parser.parse_args()
-    if args.fail_on_overlap and any(not s.startswith("corner") for s in args.scenes):
+    if args.fail_on_overlap and any(s in ("frontal56", "half108") for s in args.scenes):
         parser.error("Post overlap requires post scenes")
     try:
         report = {s: inspect(args.rig, args.review, s, not args.ordinary) for s in args.scenes}
@@ -243,7 +244,7 @@ def main():
                       "peak attached swing deg", r.get("peak_attached_swing_deg"),
                       "paint/node peak inside post mm", *(round(d["peak_mm"], 2) if d else None for d in (paint, nodes)))
             failed |= args.require_physical and not r["collidable"]
-            failed |= args.require_release and side == "L" and r.get("first_separated_ms") is None
+            failed |= args.require_release and side == ("R" if scene == "clipR50" else "L") and r.get("first_separated_ms") is None
             if args.intact in (side, "both"):
                 failed |= (not r.get("mount_links") or bool(r["untracked_links"])
                            or r["first_mount_damage_ms"] is not None or r["first_separated_ms"] is not None)
