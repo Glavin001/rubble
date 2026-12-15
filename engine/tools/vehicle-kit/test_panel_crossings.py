@@ -1,5 +1,9 @@
+import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
 
 tool = runpy.run_path(str(Path(__file__).with_name("panel_crossings.py")))
@@ -65,3 +69,43 @@ class TestPanelCrossings(unittest.TestCase):
             with self.assertRaises(ValueError):
                 live(sample, "abc")
         self.assertEqual(live({"collisionFaces": [0, 2, 1]}, "abc"), {tuple("abc")})
+
+    def test_all_faces_checks_folds_deduplicates_edges_and_skips_torn_faces(self):
+        groups = {"lamp": ["abc", "pqr", "pqs"], "door": ["def"]}
+        parts = {"kit_midsize_" + name: {"triangles": [[], *map(list, tris)]}
+                 for name, tris in groups.items()}
+        points = dict(zip("abc", self.face), p=(.2, .2, 1), q=(.2, .2, -1),
+                      r=(2, 0, 1), s=(2, 1, 1), d=(0, 0, .5), e=(1, 0, .5), f=(0, 1, .5))
+        live = {tuple(t) for tris in groups.values() for t in tris}
+        report = tool["inspect_all"](parts, [(0, points, live), (1, points, {tuple("abc")})])
+        self.assertEqual([row["pair"] for row in report], [("door", "lamp"), ("lamp", "lamp")])
+        for row in report:
+            self.assertEqual(row["samples_with_hits"], 1)
+            hits = row["events"][0]["hits"]
+            self.assertEqual(sum(h["edge"] == ("p", "q") for h in hits), 1)
+        for mask in [set(), {tuple("ade")}]:
+            with self.assertRaises(ValueError):
+                tool["inspect_all"](parts, [(0, points, mask)])
+
+    def test_all_faces_cli_guard_reports_before_exiting(self):
+        points = [*self.face, (.2, .2, 1), (.2, .2, -1), (2, 0, 1)]
+        nodes = [[n, x, -z, y] for n, (x, y, z) in zip("abcpqr", points)]
+        export = {"kit_midsize": {"slots": [[], ["lamp", "kit_midsize_lamp"]]},
+                  "kit_midsize_lamp": {"nodes": [[], *nodes],
+                                       "triangles": [[], list("abc"), list("pqr")]}}
+        words = [v for xyz in points for v in [*xyz, *([0]*9)]] + [0]*4
+        with tempfile.TemporaryDirectory() as tmp:
+            rig = Path(tmp) / "kit_midsize"
+            rig.mkdir()
+            (rig / "parts.jbeam").write_text(json.dumps(export))
+            trace = Path(tmp) / "test.nodes.json"
+            cmd = [sys.executable, "-I", str(Path(__file__).with_name("panel_crossings.py")),
+                   tmp, str(trace), "--all-faces", "--fail-on-crossing", "--json"]
+            for mask, code in [([0, 1, 2], 0), (list(range(6)), 1), ([], 2)]:
+                trace.write_text(json.dumps({"data": [{"t": 0, "n": words, "collisionFaces": mask}]}))
+                run = subprocess.run(cmd, text=True, capture_output=True)
+                self.assertEqual(run.returncode, code, run.stderr)
+                if code != 2:
+                    report = json.loads(run.stdout)
+                    self.assertEqual(report["samples_with_hits"], code)
+                    self.assertEqual(report["live_faces_per_sample"], [len(mask)//3])

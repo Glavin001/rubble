@@ -2,6 +2,8 @@
 
 python3 -I tools/vehicle-kit/panel_crossings.py out/rig out/review/corner130.nodes.json \
     --pair fender_L door_FL --pair fender_L body --json
+python3 -I tools/vehicle-kit/panel_crossings.py out/rig out/review/corner130.nodes.json \
+    --all-faces --fail-on-crossing
 
 A strict segment through a triangle interior is a witness in the sampled
 geometry. Both sides must survive the beam break rules at that sample.
@@ -118,6 +120,51 @@ def inspect_pair(parts, pair, rows, draw=False):
     return report
 
 
+def overlapping_faces(pos, live):
+    """Sweep by x, keeping boundary contact for the strict edge/face test."""
+    boxes = []
+    for tri in live:
+        axes = list(zip(*(pos[n] for n in tri)))
+        boxes.append((*(min(axis) for axis in axes), *(max(axis) for axis in axes), tri))
+    boxes.sort()
+    for i, (x, y, z, x1, y1, z1, a) in enumerate(boxes):
+        for j in range(i + 1, len(boxes)):
+            u, v, w, _, v1, w1, b = boxes[j]
+            if u > x1:
+                break
+            if v <= y1 and w <= z1 and v1 >= y and w1 >= z:
+                yield a, b
+
+
+def inspect_all(parts, rows):
+    """Include folds within one part. Emit each edge/face witness once per part pair."""
+    owners = {}
+    for key, part in parts.items():
+        if "triangles" in part:
+            name = key.removeprefix("kit_midsize_")
+            for tri in panel_faces(parts, name):
+                face = tuple(sorted(tri))
+                if owners.setdefault(face, name) != name:
+                    raise ValueError(f"Ambiguous collision face ownership: {face}")
+    events = {}
+    for i, (time, pos, live) in enumerate(rows):
+        if not live:
+            raise ValueError(f"No live collision faces to check at sample {i}")
+        unknown = live.difference(owners)
+        if unknown:
+            raise ValueError(f"Collision face missing from export at sample {i}: {min(unknown)}")
+        hits = {}
+        for a, b in overlapping_faces(pos, live):
+            for edge, face in candidates([a], [b]):
+                hit = pierces(*(pos[n] for n in (*edge, *face)))
+                if hit:
+                    pair = tuple(sorted((owners[a], owners[b])))
+                    hits.setdefault(pair, {})[edge, face] = dict(edge=edge, face=face, **hit)
+        for pair, found in hits.items():
+            events.setdefault(pair, []).append(dict(sample=i, time_s=time, hits=list(found.values())))
+    return [dict(pair=pair, samples_with_hits=len(e), events=e) for pair, e in sorted(events.items())]
+
+
 def inspect(rig, trace, pairs, *, export_only=False, draw=False):
     parts = {k: v for f in (rig / "kit_midsize").glob("*.jbeam")
              for k, v in json.loads(f.read_text()).items()}
@@ -138,17 +185,29 @@ def inspect(rig, trace, pairs, *, export_only=False, draw=False):
         rows.append((t, dict(zip(names, p)), live))
     if not rows:
         raise ValueError("Empty node trace")
-    return dict(samples=len(rows), query=trace.get("query"), rig_digest=trace.get("rigDigest"),
-                geometry=("exported faces without retirement masks" if export_only
-                          else "surviving collision faces at recorded poses"),
-                comparisons=[inspect_pair(parts, pair, rows, draw) for pair in pairs])
+    report = dict(samples=len(rows), query=trace.get("query"), rig_digest=trace.get("rigDigest"),
+                  geometry=("exported faces without retirement masks" if export_only
+                            else "surviving collision faces at recorded poses"))
+    if pairs is None:
+        if export_only or draw:
+            raise ValueError("--all-faces needs live collision masks and runs without drawing")
+        report["comparisons"] = inspect_all(parts, rows)
+        report["live_faces_per_sample"] = [len(live) for _, _, live in rows]
+    else:
+        report["comparisons"] = [inspect_pair(parts, pair, rows, draw) for pair in pairs]
+    report["samples_with_hits"] = len({e["sample"] for c in report["comparisons"] for e in c["events"]})
+    return report
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("rig", type=Path)
     ap.add_argument("trace", type=Path)
-    ap.add_argument("--pair", action="append", nargs=2, required=True)
+    scope = ap.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--pair", action="append", nargs=2)
+    scope.add_argument("--all-faces", action="store_true",
+                       help="Scan every surviving face, including same-part folds. List only pairs with hits.")
+    ap.add_argument("--fail-on-crossing", action="store_true", help="Exit 1 after reporting any crossing.")
     ap.add_argument("--export-only", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
@@ -160,9 +219,15 @@ if __name__ == "__main__":
         print(json.dumps(report, allow_nan=False))
     else:
         print(report["geometry"])
+        if args.all_faces:
+            counts = report["live_faces_per_sample"]
+            print(f"All live faces ({min(counts)}–{max(counts)}), "
+                  f"{report['samples_with_hits']} of {report['samples']} poses with crossings")
         for row in report["comparisons"]:
             print(*row["pair"], row["samples_with_hits"], "of", report["samples"], "poses")
             if row["events"]:
                 event = row["events"][0]
                 witness = event["hits"][0]
                 print("  First sample", event["sample"], "edge", witness["edge"], "face", witness["face"])
+    if args.fail_on_crossing and report["samples_with_hits"]:
+        raise SystemExit(1)

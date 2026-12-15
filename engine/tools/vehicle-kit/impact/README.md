@@ -320,3 +320,32 @@ This runs the live Vehicle Lab World. It uses the World obstacle and
 coupling, so results can differ from the standalone S11 recorder. The
 display shows simulated seconds and the fraction of real time reached.
 The first load can take a while to bind the full body and compile kernels.
+
+## Check every live collision face
+
+From `engine/`, use the same midsize export for capture and inspection.
+The recorder saves the resting pose and the surviving collision faces at
+each video frame. Use a fresh output folder for each capture.
+
+```sh
+KIT_CONTINUOUS=1 KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds \
+  LIMIT=280 bash tools/vehicle-lab/kit-review.sh out/front/rig out/front/review all
+for scene in corner50 corner90 corner130 frontal56 half108; do
+  python3 -I tools/vehicle-kit/panel_crossings.py out/front/rig \
+    "out/front/review/$scene.nodes.json" --all-faces --fail-on-crossing --json \
+    >"out/front/review/$scene.crossings.json" || exit $?
+done
+```
+
+`--all-faces` checks for an edge passing through the interior of another
+live triangle, including a fold within one part. `samples_with_hits` counts
+each affected pose once. `comparisons` lists only part pairs with witnesses.
+Use `--pair fender_L door_FL` in place of `--all-faces` to inspect just those
+two panels. With `--fail-on-crossing` the command prints the report before
+returning 1 for a crossing. Invalid input returns 2. Omit that flag to
+collect all reports for a baseline with known crossings.
+
+This checks the sampled vehicle geometry. It cannot establish what happened
+between frames, whether a wall was crossed, or how much energy contact removed.
+Coplanar overlaps, boundary touches, and hits within 10 µm of the edge's
+endpoints are excluded. Check continuous scheduling and energy separately.
