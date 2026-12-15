@@ -25,6 +25,12 @@ class NoseClearance(unittest.TestCase):
         self.assertGreater(front['shared'], 0)
         self.assertEqual(front['shared'], front['beamInFront'])
         self.assertEqual(back['beamInFront'], 0)
+        missing = (layer(-1.)[0],np.empty((0,3),dtype=int))
+        counted = nose['projection'](camera,[layer(-1.),layer(-1.1)], dict(
+            surviving=[layer(-1.1),missing], includingRetired=[layer(-1.1),layer(-1.)]))
+        self.assertEqual(counted['surviving']['missingCover'], front['beamInFront'])
+        self.assertEqual(counted['includingRetired']['missingCover'], 0)
+        self.assertEqual(counted['includingRetired']['coverAhead'], front['beamInFront'])
         self.assertEqual(front['shared'], back['shared'])
         _, d = nose['ray'](camera,0,0)
         self.assertAlmostEqual(d[0]/d[2], 1.5*np.tan(.26))

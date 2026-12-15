@@ -151,11 +151,26 @@ def rest_audit(rig):
     return rest_grid(physical,drawing)
 
 
-def projection(camera, meshes):
+def projection(camera, meshes, surfaces=None):
     """Area proxy independent of triangle count. Exclude uncovered beam."""
     beam, cover = [depth(camera, points, faces) for points, faces in meshes]
     both = np.isfinite(beam) & np.isfinite(cover)
-    return dict(shared=int(both.sum()), beamInFront=int((both & (beam < cover)).sum()))
+    exposed = both & (beam < cover)
+    result = dict(shared=int(both.sum()), beamInFront=int(exposed.sum()))
+    if surfaces is not None:
+        # Count only the drawn reversals. Lack of a ray hit can also
+        # mean a geometric offset. Retired faces are never treated as
+        # contact. Project the original topology at this pose solely
+        # to distinguish an opening from unrepresented returns.
+        for label, pair in surfaces.items():
+            bar, fascia = [depth(camera,points,faces) for points,faces in pair]
+            has_bar, has_cover = np.isfinite(bar), np.isfinite(fascia)
+            result[label] = dict(
+                coverFaces=len(pair[1][1]),
+                missingBar=int((exposed & ~has_bar).sum()),
+                missingCover=int((exposed & ~has_cover).sum()),
+                coverAhead=int((exposed & has_bar & has_cover & (fascia < bar)).sum()))
+    return result
 
 
 def bounds(timeline, step):
@@ -248,7 +263,10 @@ def inspect(rig, folder, rays, against=None):
             packed = [(pos[i], f) for pos,f in drawings]
             pierce = paint['overlap']([p for p,_ in packed], [f for _,f in packed], [p[0] for p,_ in drawings])
             row = dict(ms=ms, image=name, drawingEdgeHits=(pierce or {}).get('hits',0), rays=[])
-            row['drawingGrid384x256'] = projection(camera, packed)
+            certain, possible = bounds(timeline, q['step'])
+            geometry = {label: [(selected[i],f) for f in triangles(sets)] for label,sets in [
+                ('surviving',certain), ('possible',possible), ('includingRetired',timeline[0])]}
+            row['drawingGrid384x256'] = projection(camera, packed, geometry)
             rows['shots'].append(row)
             for key in rays:
                 if key[:2] != (vehicle,ms):
@@ -261,7 +279,6 @@ def inspect(rig, folder, rays, against=None):
                     if hit:
                         ids = faces[hit['triangle']]
                         hit.update(rest_offset(pos[i,ids], pos[0,ids], *ray(camera,x,y), local, web))
-                certain, possible = bounds(timeline, q['step'])
                 for label, faces in [('physical',certain),('possible',possible)]:
                     if label == 'possible' and certain == possible:
                         continue
