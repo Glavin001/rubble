@@ -159,6 +159,12 @@ pub(super) fn apply(
     drawing: &Glb,
     notes: &mut Vec<String>,
 ) -> Result<(), String> {
+    let original = (std::env::var("FE_FRAME_SUPPORT").as_deref() == Ok("1")).then(|| {
+        car.nodes
+            .iter()
+            .map(|n| (n.name.clone(), DVec3::from_array(n.pos)))
+            .collect()
+    });
     let before = car.triangles.len();
     for side in ["L", "R"] {
         let part = format!("fender_{side}");
@@ -312,6 +318,9 @@ pub(super) fn apply(
         "Fender fit after reduction. Source skin and rule rows describe the reduced layout ({before} faces). The bound car has {} collision faces.",
         car.triangles.len()
     ));
+    if let Some(original) = original {
+        super::super::panels::carrier::reshare(car, &original, notes)?;
+    }
     car.validate()
 }
 

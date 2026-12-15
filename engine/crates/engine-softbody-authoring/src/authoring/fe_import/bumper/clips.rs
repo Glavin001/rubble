@@ -25,7 +25,7 @@ pub(in super::super) fn plastic_strain() -> f64 {
 /// Schwarz the sum of absolute projections cannot exceed √(n λmax).
 /// Using that upper bound caps the rated resultant on *any* axis, including
 /// oblique pulls. Both divisors scale linearly if a fan is duplicated.
-fn divisors(dirs: &[DVec3]) -> (f64, f64) {
+pub(in super::super) fn divisors(dirs: &[DVec3]) -> (f64, f64) {
     let (values, _) = eig3(dir_tensor(dirs.iter().copied()));
     let spring = values[2].max(1.0);
     ((dirs.len() as f64 * spring).sqrt().max(1.0), spring)

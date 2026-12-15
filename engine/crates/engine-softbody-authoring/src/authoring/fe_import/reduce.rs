@@ -554,6 +554,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    let frame_notes = if switch("FE_FRAME_SUPPORT", false) {
+        super::panels::carrier::refit(s, &cls, &o.hints.front_panels, &mut d)?
+    } else { Vec::new() };
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);
@@ -679,6 +682,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.substitutions.extend(hood_rule);
+    rep.substitutions.extend(frame_notes);
     rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));

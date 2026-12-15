@@ -1,5 +1,6 @@
 //! Separate thin front components after the frame's load paths have been placed.
 mod bolt;
+pub(super) mod carrier;
 
 use self::bolt::{bolt_limit, Sheet};
 use super::classify::{Classification, Group, Host, Kind};
