@@ -39,6 +39,7 @@ pub mod mount_check;
 pub mod mount_share;
 pub mod nodes;
 mod optics;
+mod panels;
 pub mod place_dump;
 pub mod reduce;
 pub mod rule_gate;

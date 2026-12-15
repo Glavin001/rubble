@@ -168,7 +168,7 @@ pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: 
 /// Whether a group is a skinned panel whose nodes stand on its visible face first: a closure
 /// (door, hood, boot lid or tailgate) or a bumper cover (rulebook N6, "Placement").
 pub fn is_panel(kind: Kind, name: &str) -> bool {
-    matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk) || super::bumper::is_cover(kind, name)
+    matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Panel) || super::bumper::is_cover(kind, name)
 }
 
 /// A panel's outline is covered when its farthest outline candidate lies within this of a
@@ -292,6 +292,7 @@ pub fn prefix(name: &str, kind: Kind) -> String {
         Kind::Frame if name == super::classify::BED => "bd".into(),
         Kind::Frame => "f".into(),
         Kind::Door => format!("d{}", name.trim_start_matches("door_").to_ascii_lowercase()),
+        Kind::Panel => format!("{name}_"),
         Kind::Hood => "hd".into(),
         Kind::Trunk => "tk".into(),
         Kind::Bumper => format!("bp{}", name.trim_start_matches("bumper_").to_ascii_lowercase()),

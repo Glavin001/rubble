@@ -37,11 +37,20 @@ def main():
     # a panel corner far from its part's skin drawn on its part's nodes (`Hints::reach_surface`):
     # drawing only
     out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True, "local_bumper_groups": True}
+    fenders = os.environ.get("KIT_FENDERS") == "1"
+    lamps = os.environ.get("KIT_HEADLAMPS") == "1"
+    panels = [p["name"] for p in m["parts"]
+              if (fenders and p["name"] in ("fender_l", "fender_r"))
+              or (lamps and p["name"] in ("headlamp_l", "headlamp_r"))]
+    if panels:
+        if not BODY_HOST:
+            sys.exit("KIT_BODY_HOST=1 is required to fit the frame before separating front panels")
+        out.update(front_panels=panels, tyre_stops=True)
     if BODY_HOST:
         out["body_host"] = True
         # KIT_BODY_JOINED=1 (off): the hosted parts bolted on, as the reference's fender
         # (`Hints::body_joined`): their steel out of the body's strength
-        if os.environ.get("KIT_BODY_JOINED") == "1":
+        if os.environ.get("KIT_BODY_JOINED") == "1" or any(p.startswith("fender") for p in panels):
             out["body_joined"] = True
     json.dump(out, sys.stdout, indent=1)
 

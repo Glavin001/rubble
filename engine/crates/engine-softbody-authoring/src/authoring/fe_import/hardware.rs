@@ -34,6 +34,8 @@ pub enum SiteKind {
     Hinge,
     Latch,
     Bolt,
+    /// A tied interface on a kit assembly. The source can represent glue or clips.
+    Bond,
     Mount,
 }
 
@@ -91,7 +93,7 @@ pub fn fastened(s: &Summary, cls: &Classification) -> Vec<bool> {
 }
 
 /// FE join points between two groups' parts: (held, carrier, point).
-fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> {
+fn join_points(s: &Summary, cls: &Classification, separate: &[String]) -> Vec<(usize, usize, DVec3)> {
     let mut fast = fastened(s, cls);
     if !cls.lump_bolts {
         fast.iter_mut().for_each(|x| *x = true);
@@ -100,7 +102,7 @@ fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> 
     for j in &s.model.joins {
         let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
         let (Host::Group(ga), Host::Group(gb)) = (cls.host[a], cls.host[b]) else { continue };
-        if ga == gb {
+        if ga == gb || separate.contains(&s.model.parts[a].name) || separate.contains(&s.model.parts[b].name) {
             continue;
         }
         // a lump hangs on what its carrier holds fast: the carrier's side of the join is one
@@ -161,7 +163,14 @@ fn mean(v: &[DVec3]) -> DVec3 {
 
 /// Every group's sites (see the module docs).
 pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
-    let jp = join_points(s, cls);
+    frame_sites(s, cls, &[])
+}
+
+/// Skip joins assigned to their own components. Otherwise, a lamp mounted
+/// to the crossmember and also retained on the cover would create both its
+/// lamp bolt and a fictitious direct cover bolt at the same point.
+pub(super) fn frame_sites(s: &Summary, cls: &Classification, separate: &[String]) -> Vec<Site> {
+    let jp = join_points(s, cls, separate);
     let mut out = Vec::new();
     for g in 0..cls.groups.len() {
         let cs = carriers(cls, g);

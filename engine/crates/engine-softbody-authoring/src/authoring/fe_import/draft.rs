@@ -43,6 +43,8 @@ pub struct DBeam {
 }
 
 pub struct DTri {
+    /// An inward-facing housing wall still collides but carries no exterior air load.
+    pub inner: bool,
     pub n: [usize; 3],
     pub group: usize,
     pub break_group: Option<String>,
@@ -208,7 +210,7 @@ impl Draft {
             triangles: self
                 .tris
                 .iter()
-                .map(|t| CoarseTri { nodes: t.n.map(nm), part: self.groups[t.group].name.clone(), inner: false, break_group: t.break_group.clone() })
+                .map(|t| CoarseTri { nodes: t.n.map(nm), part: self.groups[t.group].name.clone(), inner: t.inner, break_group: t.break_group.clone() })
                 .collect(),
             wheels: self.wheels.clone(),
             refs,
@@ -250,6 +252,7 @@ fn part_class(k: Kind) -> PartClass {
         Kind::Body | Kind::Frame => PartClass::Body,
         Kind::Door | Kind::Hood | Kind::Trunk => PartClass::Closure,
         Kind::Bumper => PartClass::Bumper,
+        Kind::Panel => PartClass::Other,
         Kind::Subframe | Kind::Lump => PartClass::Lump,
         Kind::Hub(_) => PartClass::Wheel,
     }

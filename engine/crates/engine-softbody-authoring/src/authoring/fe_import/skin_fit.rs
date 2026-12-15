@@ -98,6 +98,21 @@ fn with(s: &Summary, o: &Options, body: &str, extra: &std::collections::BTreeMap
 /// C1 and C9 pass. When no round passes, the car is as built: the fit never trades one failing
 /// rule for another.
 pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    if !o.hints.front_panels.is_empty() && o.skin_fit && o.body_skin_extra == 0 && o.part_skin_extra.is_empty() {
+        // The skin solver measures the whole vehicle. Adding a lamp or fender
+        // can otherwise remove nodes from unrelated panels (including the
+        // opposite doors) when their combined coverage first reaches C1.
+        // Keep the original carrier's fitted counts, then check the assembled
+        // vehicle against every rule again with the panels attached.
+        let mut frame = o.clone();
+        frame.hints.front_panels.clear();
+        let baseline = fit(s, &frame)?;
+        let body = baseline.report.groups.iter().find(|g| g.kind == super::classify::Kind::Body)
+            .ok_or("front panels need a body")?;
+        let extra = baseline.report.budget.iter().flat_map(|b| b.parts.iter().flatten())
+            .filter(|p| p.skin_extra > 0).map(|p| (p.src.clone(),p.skin_extra)).collect();
+        return with(s, o, &body.name, &extra);
+    }
     let mut first = reduce_once(s, o)?;
     if o.body_skin_extra != 0 || !o.part_skin_extra.is_empty() || skin_fails(&first) == 0 {
         return Ok(first);

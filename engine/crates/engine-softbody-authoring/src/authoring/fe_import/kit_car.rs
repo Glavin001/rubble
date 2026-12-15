@@ -36,7 +36,16 @@ pub fn hints(s: &Summary) -> Hints {
         reach_surface: true,
         ..Hints::default()
     };
+    let fenders = std::env::var("KIT_FENDERS").as_deref() == Ok("1");
+    let lamps = std::env::var("KIT_HEADLAMPS").as_deref() == Ok("1");
     for p in &s.model.parts {
+        let fender = fenders && matches!(p.name.as_str(), "fender_l" | "fender_r");
+        if fender || (lamps && matches!(p.name.as_str(), "headlamp_l" | "headlamp_r")) {
+            // Preserve the original frame placement, without counting a
+            // separately bolted fender as the frame's welded section too.
+            h.body_joined |= fender;
+            h.front_panels.push(p.name.clone());
+        }
         if p.name.starts_with("fender") {
             h.class.insert(p.id.to_string(), Class::Body);
         }

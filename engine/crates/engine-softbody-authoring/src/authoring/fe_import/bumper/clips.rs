@@ -22,13 +22,13 @@ fn divisors(dirs: &[DVec3]) -> (f64, f64) {
     ((dirs.len() as f64 * spring).sqrt().max(1.0), spring)
 }
 
-pub(in super::super) fn share(car: &mut CoarseCar, d: &Draft) {
+pub(in super::super) fn share(car: &mut CoarseCar, d: &Draft, covers: bool) {
     let mut sites = BTreeMap::<_, Vec<usize>>::new();
     for (i, b) in d.beams.iter().enumerate() {
         let g = &d.groups[b.group];
         if b.role == BeamRole::Mount
             && b.kind == BeamKind::Normal
-            && super::is_cover(g.kind, &g.name)
+            && ((covers && super::is_cover(g.kind, &g.name)) || g.kind == super::Kind::Panel)
         {
             if let Some(name) = &b.break_group {
                 sites.entry((b.group, name)).or_default().push(i);
