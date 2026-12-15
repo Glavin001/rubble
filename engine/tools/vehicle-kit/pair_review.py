@@ -38,6 +38,8 @@ def load(root, case):
             raise ValueError("Mismatched substep evidence")
         ledger = {k: contact[k] for k in ("steps", "raw_mechanical_delta_j", "net_impulse_work_removed_j",
                                           "peak_positive_work_j", "remaining")}
+        ledger["across"] = sum(h["stage"] == "after" and h["point_car"] != h["face_car"]
+                               for h in contact["witnesses"])
     return dict(label=label, folder=folder.name, result=result, stack=stack, door_hits=door_hits, ledger=ledger)
 
 
@@ -118,7 +120,13 @@ function show(run){
  el('doors').hidden=run.door_hits===null;el('doors').href=folder+'/doors.json';
  if(run.door_hits?.length)el('summary').textContent+=' Packed nose and door meshes intersect in '+run.door_hits.length+' of 13 selected poses, including '+fmt(run.door_hits[0])+' s.';
  const c=run.ledger;
- el('ledger').innerHTML=c?'<b>Continuous contact · '+c.steps+' substeps</b><br>Net impulse work removed '+fmt(c.net_impulse_work_removed_j)+' J · peak positive work '+fmt(c.peak_positive_work_j)+' J · raw mechanical change '+fmt(c.raw_mechanical_delta_j)+' J. The raw sum includes stored spring energy on held nodes. Covers both cars and self-contact. Excludes road, beam damping and discrete force passes.<br>'+c.remaining+' post-response crossings among selected point probes. <a href="'+folder+'/contact.json">Substep report</a>':'Contact energy removal unavailable for this recording.';
+ el('ledger').innerHTML=c?
+  '<b>Continuous contact · '+c.steps+' substeps</b><br>Net impulse work removed '+fmt(c.net_impulse_work_removed_j)+
+  ' J · peak positive work '+fmt(c.peak_positive_work_j)+' J · raw mechanical change '+fmt(c.raw_mechanical_delta_j)+
+  ' J. The raw sum includes stored spring energy on held nodes. Covers both cars and self-contact. '+
+  'Excludes road, beam damping and discrete force passes.<br>Selected point crossings after response · '+
+  c.across+' between cars · '+(c.remaining-c.across)+' within a car. <a href="'+folder+'/contact.json">Substep report</a>':
+  'Contact energy removal unavailable for this recording.';
  inspect('front')
 }
 for(const k of ['front','left','right']){const b=document.createElement('button');b.textContent=k;b.onclick=()=>inspect(k);el('angles').append(b)}

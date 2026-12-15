@@ -66,6 +66,10 @@ def changes(steps, selected, names):
         len(steps), 2, len(selected), 3) for state in ("start", "before", "after")}
     if not all(np.isfinite(v).all() for v in points.values()):
         raise ValueError("invalid positions")
+    # Use a common swept box spanning both the free and corrected path.
+    # Node-major arrays keep early rejection cheap on the stationary tail.
+    lo = np.minimum.reduce(list(points.values())).transpose(1, 2, 3, 0).copy()
+    hi = np.maximum.reduce(list(points.values())).transpose(1, 2, 3, 0).copy()
     events = []
     for target in range(2):
         coverage = {}
@@ -80,25 +84,38 @@ def changes(steps, selected, names):
                 coverage[tri][i] = True
         for tri, alive in coverage.items():
             face = [names[n] for n in tri]
-            if not (all(n.startswith("bpfs") for n in face) or set(face) == {"b35r", "bs3r", "bs18r"}):
+            cover = all(n.startswith("bpfs") for n in face)
+            steel = all(n.startswith("bpbeam_f") for n in face)
+            if not (cover or steel or set(face) == {"b35r", "bs3r", "bs18r"}):
                 continue
             ids = [slots[n] for n in tri]
+            lower = lo[target, ids].min(axis=0)
+            upper = hi[target, ids].max(axis=0)
             for node in selected:
                 name = names[node]
-                own = name.startswith("bpbeam_f")
-                if not own and name not in ("bs13l", "bs13r", "b22r", "headlamp_l_7"):
+                if not (name.startswith(("bpbeam_f", "bpfs")) or name in
+                        ("bs13l", "bs13r", "b22r", "headlamp_l_7")):
                     continue
-                source = target if own else 1-target
+                for source in range(2):
+                    if source == target and not (
+                            (cover and name.startswith("bpbeam_f"))
+                            or (steel and name.startswith("bpfs"))):
+                        continue
+                    j = slots[node]
+                    rows = np.flatnonzero(alive & (lo[source, j] <= upper).all(0)
+                                          & (hi[source, j] >= lower).all(0))
+                    if not len(rows):
+                        continue
 
-                def pose(mode):
-                    xyz = points[mode]
-                    return np.concatenate((xyz[:, source, slots[node], None], xyz[:, target][:, ids]), axis=1)
-                start = pose("start")
-                for mode in ("before", "after"):
-                    for i, hit in piercing(start, pose(mode)):
-                        if alive[i]:
-                            events.append(dict(step=i+1, point_car=source, face_car=target, point=name,
-                                               face=face, stage=mode, **hit))
+                    def pose(mode):
+                        xyz = points[mode]
+                        return np.concatenate((xyz[rows, source, j, None],
+                                               xyz[rows[:, None], target, ids]), axis=1)
+                    start = pose("start")
+                    for mode in ("before", "after"):
+                        for i, hit in piercing(start, pose(mode)):
+                            events.append(dict(step=int(rows[i])+1, point_car=source, face_car=target,
+                                               point=name, face=face, stage=mode, **hit))
     return sorted(events, key=lambda h: h["step"])
 
 
@@ -140,6 +157,8 @@ def inspect(rig, path):
         phases[label] = dict(zip(terms, totals[span].sum(0).tolist()))
 
     hits = changes(steps, selected, names) if selected else []
+    after = [h for h in hits if h["stage"] == "after"]
+    across = sum(h["point_car"] != h["face_car"] for h in after)
     return dict(rigDigest=digest, query=capture["query"], steps=len(steps),
                 selected=[names[n] for n in selected], ledger=capture["ledger"],
                 phases=phases, nominal_launch_j=launch,
@@ -156,7 +175,7 @@ def inspect(rig, path):
                 net_impulse_ns=impulse.sum((0, 1)).tolist(),
                 peak_net_impulse_ns=np.linalg.norm(impulse.sum(1), axis=1).max(),
                 tentative=sum(h["stage"] == "before" for h in hits),
-                remaining=sum(h["stage"] == "after" for h in hits), witnesses=hits)
+                remaining=len(after), own=len(after)-across, across=across, witnesses=hits)
 
 
 if __name__ == "__main__":

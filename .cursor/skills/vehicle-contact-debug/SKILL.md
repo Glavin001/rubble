@@ -171,8 +171,10 @@ including self-contact. Inspect positive steps and residual impulse too.
 This excludes ordinary force passes, road and beam damping. A raw energy
 difference includes spring energy counted repeatedly on held nodes
 (`engine/docs/continuous-contact-design.md`). It does not measure dissipation.
-Compare strict sign-changing point crossings before and after response. These
-probe selected live moving faces only, missing edge hits, coplanar paths and
-same-side double crossings. A clean subset cannot establish clearance. Extend
+Compare strict sign-changing point crossings before and after response. The
+`own` and `across` counts distinguish a cover crossing its own steel from
+crossings between cars. These probes track selected live moving faces only,
+missing edge hits, coplanar paths and same-side double crossings. A clean
+subset cannot establish clearance. Extend
 `pick` and `changes` in `tools/vehicle-kit/contact_steps.py` before recording
 new witnesses. Select points by name against the exact export.

@@ -33,3 +33,15 @@ class ContactSteps(unittest.TestCase):
         self.assertEqual([(h["point_car"], h["face_car"], h["stage"]) for h in hits], [(1, 0, "before")])
         target["faces"] = []
         self.assertFalse(probe["changes"]([dict(cars=[target, moving])], [1, 2, 3, 4], names))
+
+    def test_cover_crosses_own_and_opposing_steel_after_response_only(self):
+        names = ["bpfs0c", "bpbeam_f0r", "bpbeam_f1c", "bpbeam_f0l"]
+        triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        a = [.3, .3, 1, *triangle]
+        b = [.3, .3, -1, *triangle]
+        idle = dict(start=a, before=a, after=a, faces=[1, 2, 3])
+        moving = dict(start=a, before=a, after=b, faces=[1, 2, 3])
+        steps = [dict(cars=[idle, idle]), dict(cars=[idle, moving])]
+        hits = probe["changes"](steps, list(range(4)), names)
+        self.assertEqual([(h["step"], h["point_car"], h["face_car"], h["stage"]) for h in hits],
+                         [(2, 1, 0, "after"), (2, 1, 1, "after")])
