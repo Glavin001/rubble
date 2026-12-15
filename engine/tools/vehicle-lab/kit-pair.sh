@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# From engine/ with NumPy available. Exit 1 for a completed red suite, 2 for invalid evidence.
+set -eu
+if [[ $# -ne 2 && $# -ne 4 ]]; then
+  echo "Usage: $0 RIG OUTPUT [side|oblique|offset|head KMH]" >&2
+  exit 2
+fi
+engine=$(cd "$(dirname "$0")/../.." && pwd)
+rig=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+py=${PY:-python3}
+"$py" -I -c 'import numpy'
+cases=(oblique:50 side:35 side:50 offset:50 offset:65 head:25 head:50)
+if [[ $# == 4 ]]; then cases=("$3:$4"); fi
+status=0
+for row in "${cases[@]}"; do
+  scene=${row%:*}
+  speed=${row#*:}
+  [[ $scene =~ ^(head|offset|side|oblique)$ && $speed =~ ^[1-9][0-9]{0,2}$ && $speed -le 200 && $((speed%5)) == 0 ]] || exit 2
+  target=$out/$scene$speed
+  mkdir -p "$target"
+  if [[ ${REVIEW_ONLY:-0} != 1 ]]; then
+    LIMIT=${LIMIT:-300} bash "$engine/tools/vehicle-lab/run.sh" --kitRig "$rig" --out "$target" \
+      --secs 5.5 --stills '0.2,0.45,0.7,2.2,3.6,5.5' \
+      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint" || exit 2
+  fi
+  trace=$target/$scene.nodes.json
+  echo "Checking $scene $speed km/h"
+  kit=$engine/tools/vehicle-kit
+  rc=0
+  "$py" -I "$kit/pair_drive.py" "$rig" "$trace" --json >"$target/drive.json" || rc=$?
+  if [[ $rc != 0 ]]; then
+    [[ $rc == 1 && -s $target/drive.json ]] || exit 2
+    status=1
+  fi
+  "$py" -I "$kit/impact/detail/bumper_stack.py" "$rig" "$trace" >"$target/stack.json" || exit 2
+  if [[ $scene == side ]]; then
+    "$py" -I "$kit/impact/detail/pair_paint.py" "$rig" "$trace" --frames 0,20,21,22,23,24,25,30,60,132,140,146,330 \
+      --json "$target/doors.json" >"$target/doors.log" || exit 2
+  fi
+done
+"$py" -I "$engine/tools/vehicle-kit/pair_review.py" "$out" "${cases[@]}" || exit 2
+exit "$status"

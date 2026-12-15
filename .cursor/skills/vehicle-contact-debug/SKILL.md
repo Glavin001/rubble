@@ -121,3 +121,37 @@ The CPU test needs the carrier stops. Check loads outside tread width and
 energy alongside radial inclusion. In the viewer, max_rest_mm measures how
 far apart intersecting points started, not penetration depth. A detached
 liner loses its clip stop. Check its later path through the wheel separately.
+
+## When two cars hook together or a bumper looks untouched
+
+From `engine/`, use the exact two-car kit export and current world WASM. A
+free-drive URL records options, not past steering, contact speed or pose.
+Use `startKmh` for drive launches. A head-on uses that speed **per car**.
+
+```bash
+PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair oblique 50
+# Omit the last two arguments for all seven cases. Recheck without Chrome:
+REVIEW_ONLY=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/pair oblique 50
+# After the full suite, inspect stalled withdrawal and packed drawing intersections.
+"$PY" -I tools/vehicle-kit/pair_interlock.py "$rig" out/pair/head25/head.nodes.json --json
+"$PY" -I tools/vehicle-kit/impact/detail/pair_paint.py "$rig" out/pair/side50/side.nodes.json \
+  --frames 0,20,21,22,23,24,25,30,60,132,140,146,330 --json out/pair/doors.json
+```
+
+Open `out/pair/index.html`. Exit 1 retains red cases. Inspect both
+`powered_pass` and `crossings_pass` in each drive.json. Validate both origins,
+braking before throttle, signed travel in each car's frame and the final
+main-body gap. Zero gap is inconclusive. Use the recorded cameras to compare
+the same paused step and the same vehicle. The live replay link assumes
+the matched export at localhost port 8787.
+
+Read stack.json separately. It tracks the same centre vertices in the cabin
+frame and projects the bar onto the first car's front view. Check roof fit,
+support groups, failed mounts and strict drawing hits. The 60 Hz face check
+misses faceless points and motion between samples. Compare incident live
+faces to `ccMarkSurface` and `ccList` in `explicit_beams_split_cc.slang`.
+A collision-enabled node need not enter that pass. A plane side change is
+a candidate until checked at solver cadence. A short reverse ray is an
+obstruction to one translation, not proof that contact caused a stall.
+Check wheel loads, drivetrain, loose fragments and contact work independently.
+The browser trace does not measure contact energy removal.

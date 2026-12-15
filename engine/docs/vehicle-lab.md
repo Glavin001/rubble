@@ -625,3 +625,42 @@ to rest, including the original roof slope. The displayed roof RMS is
 the remaining root mean square distance of those points to rest. A large
 residual means that the reference itself is deforming. Avoid using this
 alignment for roof strikes. The unregistered mode retains world axes.
+
+### Two-car withdrawal and inspection
+
+Select **Drive → Two-car test** or open
+[the 63° test](http://127.0.0.1:8787/vehicle-lab.html?mode=drive&car=kit_midsize&visual=full&pairTest=oblique&cars=2&startKmh=50&cam=orbit&continuous=1&surface=1&edge=1&wallContact=1&seriesBar=1&selfSplit=0&panelDetail=folds&sheetFracture=1&play=1)
+on the local development server. With a fresh web build and NumPy, run
+`PY=python3 bash tools/vehicle-lab/kit-pair.sh RIG out/pair` from engine/.
+The script uses the Chrome GPU lock and writes a local comparison page,
+video, paired traces and three views of each car. Append a case and speed
+to record just one. Set `REVIEW_ONLY=1` to rescore existing recordings.
+
+| Case | Approach | Launch km/h | Withdrawal after braking |
+|---|---|---|---|
+| side | 90° into stationary side | 35, 50 | A reverse, B forward |
+| oblique | 63° into stationary side | 50 | A reverse, B forward |
+| offset | 15° from opposing, stationary target, 0.32 m centre offset | 50, 65 | Both reverse |
+| head | Opposing, centred | 25 each, 50 each | Both reverse |
+
+Cars coast after launch, brake from 0.55 s, use their own drive inputs from
+2.20 to 4.10 s and brake again. At 5.50 s play mode pauses for inspection.
+**Orbit car 1** and **Orbit car 2** change the camera only. **Drive car 2**
+switches the keyboard driver. The script leaves damage and all contacts intact.
+A severe crash can genuinely disable a car. A failed withdrawal needs investigation.
+
+The suite requires a measured impact, low speed before throttle, acceleration
+and over a metre of directed travel for each car, increasing separation and
+over a metre of final clearance. It checks sampled live collision faces as
+a separate condition. Failure returns 1. Incomplete recordings return 2.
+Packed bumper intersections and side changes remain independent diagnostics.
+An empty face report cannot establish that all moving components had contact
+coverage. See [the diagnostic steps](../../.cursor/skills/vehicle-contact-debug/SKILL.md).
+
+These are regression tests. For external validation, reproduce actual masses,
+geometry, speeds and measurement locations from the [NHTSA vehicle-to-vehicle
+research matrix](https://www.nhtsa.gov/sites/nhtsa.gov/files/smalloverlapobliquetestmatrix9-10-13.pdf).
+Table 1 pairs target change in velocity with striking vehicle speed. The
+15° research setup specifies 50% overlap. The kit offset test does not enforce
+that protocol. [FMVSS 214 S7](https://www.law.cornell.edu/cfr/text/49/571.214)
+uses a moving deformable barrier, a different impactor from a second free car.
