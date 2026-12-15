@@ -197,7 +197,7 @@ impl WebVehicleLab {
     ) -> Result<(), JsValue> {
         res(self.lab.ingest_at(nodes, origin, coupling, beams.as_deref(), taken, fleet_nodes.as_deref()))?;
         if let (Some(r), Some(words)) = (&mut self.releases, beams.as_deref()) {
-            r.ingest(words, taken.unwrap_or(self.lab.bench.t));
+            r.ingest_frame(words, taken.unwrap_or(self.lab.bench.t), nodes, origin);
         }
         Ok(())
     }
