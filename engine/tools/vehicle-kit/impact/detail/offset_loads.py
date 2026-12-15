@@ -44,7 +44,10 @@ def motion(reference, mass, xyz, cabin, zero):
     cg = np.average(xyz, axis=1, weights=mass)
     def travel(points):
         return points[:,2] - points[zero,2]
-    return dict(mountedM=travel(mounted), massM=travel(cg), cabinM=travel(centre[:,0]))
+    # Local +Z faces forward on the reference striker. The fit carries
+    # its aft and up unit vectors into both cars' changing orientations.
+    return dict(mountedM=travel(mounted), massM=travel(cg), cabinM=travel(centre[:,0]),
+                aftLever=-travel(inverse[:,:,2]), upLever=travel(inverse[:,:,1]))
 
 
 def setback(reference, xyz, cabin, bar):
@@ -288,6 +291,7 @@ def audit(rig, folder, trial=False, *, compact=False):
                   kg=mass.sum(), approachKmh=3.6*com[base, 0, 2],
                   coverOverlap=(hi.min()-lo.max())/(hi[0]-lo[0]), cars=[])
     wheel_check = runpy.run_path(str(Path(__file__).with_name('offset_rims.py')))
+    loading = runpy.run_path(str(Path(__file__).with_name('offset_loading.py')))
     rims = list(wheel_check['rims'](parts,ids))
     if len(rims) != 4:
         raise ValueError('Missing axle geometry in paired trial')
@@ -381,8 +385,10 @@ def audit(rig, folder, trial=False, *, compact=False):
             raise ValueError('Ambiguous site break, inspect beam indices')
         clips = cover_clips(reference, p[:, k], anchors, ids,
                             {r[0] for r in parts['bumper_F']['nodes'][1:]}, sites, broken, dt)
+        start = snapshot(trace['data'][0]['cars'][k])[0]
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
-                                   spawnRims=wheel_check['launch'](snapshot(trace['data'][0]['cars'][k])[0],
+                                   launchLoads=loading['launch'](start, mass, rims),
+                                   spawnRims=wheel_check['launch'](start,
                                        rims, parse_qs(trace['query']).get('rideHeight') == ['tyres']),
                                    coverClips=clips, rims=wheel_check['survey'](p[:,k],ms,rims),
                                    impulses=regional_impulses(pair_nodes[:,k], cc[:,k], regions, base) if all(extended) else None,
