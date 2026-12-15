@@ -117,3 +117,56 @@ Remaining gates include the high-speed target hood fold, residual steel
 profile and cover peel, the early sill pulse and the independent upright
 tyre check. Match geometry and weight distribution before using the
 reference for material calibration. Do not weaken a joint to match a frame.
+
+### Hinge, rim and cover controls
+
+From engine/ use `FRONT_TRIAL=brace`, `rim` or `both-covers` with
+`bash tools/vehicle-kit/front-trial.sh "$out"`. Brace adds a fourth pin
+support and revised seating. Rim closes three gaps in the physical hood
+rim using the existing skin budget. BothCovers applies the front site
+rating policy to the rear as well. All three are experimental. The
+chained checks stop at a failed wall control. To diagnose an existing
+export independently, set candidate to its absolute path and short to
+its Chrome trial. Use site=front for Rim or site=1 for BothCovers.
+
+```bash
+KIT_CORNER_RIG="$candidate" FE_COVER_TAB=patch FE_COVER_SITE="$site" \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper_sites -- --ignored --nocapture
+"$PY" -I tools/vehicle-kit/pull_check.py "$candidate" --paired --out "$candidate-pulls"
+"$PY" -I tools/vehicle-kit/impact/detail/offset_loads.py "$candidate" "$short" --trial --require-pivots --require-rim
+```
+
+Rim passes all 34 front pulls. The struck striker edge starts at 247 mm.
+At +300 ms it extends to 341 mm with Brace and stays at 247 mm with Rim.
+At half overlap the corresponding lengths are 327 and 239 mm. The
+target shoulder discrepancy persists. At +94 ms in the nominal run the
+roof-aligned span remaining is 32% on film and 78% on the live mesh.
+The centre tape retains 89% and 86% respectively. Check the neighbouring
+sections on the 15 visible keys. A ray across the visible hood is a
+projection and can cross different material as the hood rotates.
+
+Chrome WebGPU, midsize, both vehicles, self-contact and continuous contact,
+first 300 ms. Signed contact work in kJ includes self-contact.
+
+| Trial | Ordinary | Continuous |
+|---|---:|---:|
+| Rim | −38.68 | −21.40 |
+| HalfRim | −44.34 | −21.11 |
+| BothCovers | −41.32 | −23.08 |
+
+At 5.5 s on Rim, attached reinforcement points span 69 to 382 mm on A
+and 80 to 397 mm on B. NHTSA 7371 records −70 to 554 and −55 to 648 mm.
+The spread is substantially narrower even allowing for a translation
+of the reference frame. Station positions and vehicle designs differ.
+Both Rim withdrawals (50 and 115 launch) pass the sampled checks. The
+cars already have clearance when throttle starts. The separate half-wall
+control still fails the tyre and lens clearance checks.
+
+Selecting both ends for the site check on a front-only export catches
+rear directional capacities of 34 to 50 kN per site. BothCovers restores
+one 6 kN rating per site and passes the same 34 front pulls. Neither
+trial releases a rear site. On A, large rear movement relative to the
+cabin accompanies only 1.4 to 4.0 mm additional separation locally.
+Check test equipment before attributing the rear cover displacement
+to fastener failure. On B all seven right front site groups survive and
+the lamp remains covered at +134 ms. The real cover has swung clear.

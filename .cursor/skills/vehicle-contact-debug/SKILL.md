@@ -603,9 +603,22 @@ done
 "$PY" -I "$detail/offset_loads.py" "$candidate" "$dir"
 "$PY" -I "$detail/offset_film.py" "$dir" "$reference" "$study/road/fast"
 "$PY" -I "$detail/offset_motion.py" "$study/road/fast" "$dir/offset.nodes.json"
-"$PY" -I "$detail/offset_replay.py" "$dir" "$study/road" --side
+"$PY" -I "$detail/offset_replay.py" "$dir" "$study/road" --side --peel-rig "$candidate"
+"$PY" -I "$detail/offset_section.py" "$study/road/fast" --ms 94
 "$PY" -I "$detail/hood_landmarks.py" "$study/road/fast" "$short" > "$long/landmarks.json"
 ```
+
+On C004 check the paint under the target’s right lamp and the attachment
+timeline in `road/peel.html`. Lost paint alone cannot identify a broken
+clip. Compare rear corner travel to the nearest attachment on the body.
+A long lever from the cabin amplifies small rotations at the rear bumper.
+For a matched fixture, rebuild kit_pull, then run
+`"$PY" -I tools/vehicle-kit/pull_check.py "$candidate" --paired --out "$candidate-pulls"`.
+Repeat `--pulls "$candidate-pulls/pulls.json"` per export on offset_trials.py.
+With `--withdrawal "$dir" --stations "$candidate" "$api"`, check the signed
+range on each reinforcement. The NHTSA six readings have no confirmed
+one-to-one match with the attached steel nodes. Exclude released material.
+See [the controls](../../../engine/docs/handoff/offset-7371-trials.md#hinge-rim-and-cover-controls).
 
 Use `road/#corner-94` for the roof-aligned target and `road/side.html` for
 the independent side markers. The latter requires a visible pair of disks
