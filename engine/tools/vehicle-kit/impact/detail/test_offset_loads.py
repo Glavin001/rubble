@@ -12,6 +12,28 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_sill_and_hinge_follow_positions_even_when_body_ids_change(self):
+        stations = loads['MIDSIZE_LOWER']
+        body = {prefix + side: [sign*x, y, z]
+                for prefix, (x, y, z) in zip(('b48', 'b66'), stations.values())
+                for sign, side in ((-1, 'r'), (1, 'l'))}
+        resolve = loads['position_pair']
+        names = {k: resolve(body, station, k) for k, station in stations.items()}
+        # The test deliberately swaps the current production names.
+        self.assertEqual(names, dict(sill=['b48l', 'b48r'], hingeFoot=['b66l', 'b66r']))
+        groups = {k: [list(body).index(n) for n in pair] for k, pair in names.items()}
+        xyz = np.zeros((3, 4, 3))
+        xyz[1, :, 2] = 2
+        xyz[2, :, 2] = [2.2, 2.4, 2.8, 3.2]
+        d = loads['lower_tracks'](xyz, groups, 1)
+        np.testing.assert_allclose(d['sillM'], [-2, 0, .3])
+        np.testing.assert_allclose(d['hingeFootM'], [-2, 0, 1.])
+        with self.assertRaisesRegex(ValueError, 'ambiguous'):
+            resolve(dict(body, b99r=body['b48r']), stations['sill'], 'sill')
+        body.pop('b48l')
+        with self.assertRaisesRegex(ValueError, 'Absent'):
+            resolve(body, stations['sill'], 'sill')
+
     def test_rear_cover_removes_cabin_motion_and_detects_multiplied_clip_capacity(self):
         ids = ['a','b','b17l','b17r','bpr1l','bpr1r','bprs5c']
         ref = np.array([[0.,0,0],[1,0,0],[0,1,0],[0,0,1],[1,0,-1],[-1,0,-1],[0,0,-2]])

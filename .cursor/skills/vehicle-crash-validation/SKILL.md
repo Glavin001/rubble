@@ -588,8 +588,9 @@ Side image tilt also includes yaw, perspective and local bending.
 For the lower cabin, run
 `python3 -I "$detail/offset_cabin.py" "$rig" "$short" "$work/cabin.json" --trial`
 with the generation audit in the rig. Add `--compact` for the fitted car.
-On midsize, historical `sillM` uses the lower hinge pillar (b48). Compare
-`sillForward` (b66) and `sillInboard` (b65) against the roof fit at each
+On midsize, check `proxies.sill` and `groups.sill` before using `sillM`.
+Older budgets used the lower hinge pillars (now `hingeFootM`).
+Compare `sillForward` and `sillInboard` against the roof fit at each
 point. Check both sides' direct chord changes, roof fit error and anchor
 omission sensitivity. A large residual alone cannot identify which end
 bent. The actual test's sill sensor coordinates remain unknown.

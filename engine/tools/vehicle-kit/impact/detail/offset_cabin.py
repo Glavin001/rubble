@@ -21,13 +21,13 @@ LOADS = runpy.run_path(str(HERE / 'offset_loads.py'))
 # The kit seeds one side and mirrors the other. Verify both, including the
 # nearest owner and an independent position fingerprint in the axle frame.
 MIDSIZE = {
-    'hingeFoot': ('b48', 'declared_hinge_pillar_l_2_0', (.797, .365, -.603)),
-    'sillForward': ('b66', 'declared_sill_l_1', (.814, .254, -1.123)),
-    'sillInboard': ('b65', 'declared_sill_l_0', (.703, .215, -1.276)),
+    'hingeFoot': ('b48', 'declared_hinge_pillar_l_2_0', LOADS['MIDSIZE_LOWER']['hingeFoot']),
+    'sillForward': ('b66', 'declared_sill_l_1', LOADS['MIDSIZE_LOWER']['sill']),
+    'sillInboard': ('b65', 'declared_sill_l_0', (.7026, .2152, -1.2756)),
 }
 COMPACT = {
-    'sillForward': ('b46', 'declared_sill_l_1', (.674, .325, -.774)),
-    'sillInboard': ('b45', 'declared_sill_l_0', (.663, .319, -1.154)),
+    'sillForward': ('b46', 'declared_sill_l_1', LOADS['COMPACT_ANCHORS']['sill']['b46']),
+    'sillInboard': ('b45', 'declared_sill_l_0', (.6629, .3188, -1.1541)),
 }
 
 
@@ -35,21 +35,16 @@ def gauges(body, hard_points, spec):
     if not hard_points:
         raise ValueError('No declared hard points')
     result = {}
-    for key, (prefix, expected, rest) in spec.items():
-        nodes, distances, positions = [], [], []
-        for side, sign in [('l', 1.), ('r', -1.)]:
-            name = prefix + side
-            if name not in body:
-                raise ValueError(f'Missing body node {name}')
+    for key, (_, expected, rest) in spec.items():
+        nodes = LOADS['position_pair'](body, rest, key)
+        distances, positions = [], []
+        for name, sign in zip(nodes, (1., -1.)):
             point = np.asarray(body[name]) * [sign, 1., 1.]
-            if not np.all(np.isfinite(point)) or np.linalg.norm(point - rest) > .002:
-                raise ValueError(f'Reassigned body node {name}')
             nearest = sorted((np.linalg.norm(point - h['pos_m']), h['name']) for h in hard_points)
             gap, owner = nearest[0]
             if (owner != expected or gap > .020 or not np.isfinite(gap)
                     or (len(nearest) > 1 and nearest[1][0] <= gap + 1.e-6)):
                 raise ValueError(f'Check {name} against {expected}')
-            nodes.append(name)
             positions.append((np.asarray(body[name]) * 1000).round(1).tolist())
             distances.append(round(float(gap * 1000), 1))
         result[key] = dict(nodes=nodes, mirroredSource=expected, gapMm=distances, restMm=positions)
@@ -130,10 +125,13 @@ def audit(rig, folder, *, trial=False, compact=False):
         xyz = np.array([row['cars'][j]['after'] for row in rec['frames']]).reshape(len(time), len(ids), 3)
         series = budget['cars'][j]['series']
         result = measure(rest, xyz, roof, pairs, time.index(0))
-        legacy = 'sillForward' if compact else 'hingeFoot'
-        if not np.allclose(result['gauges'][legacy]['mean']['travelMm'],
-                           np.array(series['sillM']) * 1000, atol=.011, rtol=0):
-            raise ValueError('Lower gauge disagrees with historical sillM')
+        for gauge, field in [('sillForward', 'sill'), ('hingeFoot', 'hingeFoot')]:
+            if gauge not in landmarks:
+                continue
+            if (landmarks[gauge]['nodes'] != budget['groups'][field]
+                    or not np.allclose(result['gauges'][gauge]['mean']['travelMm'],
+                                       np.array(series[field + 'M']) * 1000, atol=.011, rtol=0)):
+                raise ValueError(f'Lower gauge disagrees with {field}M')
         cars[key] = result
     return dict(rigDigest=rec['rigDigest'], nodesHash=rec['nodesHash'], kickStep=budget['kickStep'],
                 assembly='subcompact' if compact else 'midsize', sinceKickMs=time,

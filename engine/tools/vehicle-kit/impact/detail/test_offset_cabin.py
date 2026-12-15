@@ -57,7 +57,7 @@ class CabinTests(unittest.TestCase):
         hard = [dict(name=name, pos_m=point) for _, name, point in spec.values()]
         gauges = probe['gauges'](body, hard, spec)
         self.assertEqual(gauges['hingeFoot']['nodes'], ['b48l', 'b48r'])
-        with self.assertRaisesRegex(ValueError, 'Reassigned'):
+        with self.assertRaisesRegex(ValueError, 'body station'):
             probe['gauges']({**body, 'b66r': body['b48r']}, hard, spec)
         hard[0]['name'] = 'declared_sill_l_0'
         with self.assertRaisesRegex(ValueError, 'hinge_pillar'):

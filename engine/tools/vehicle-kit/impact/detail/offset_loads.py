@@ -209,6 +209,29 @@ def snapshot(c):
     return nodes[:, :3]+n[-4:-1], nodes[:, 3]
 
 
+# Rest positions in metres from the front axle. The reduction can reuse a
+# body node name at a different location. The former midsize sillM gauge
+# was the lower hinge pillar. Keep its own track for historical comparisons.
+MIDSIZE_LOWER = dict(sill=(.8135, .2538, -1.1228), hingeFoot=(.7969, .365, -.6026))
+
+
+def position_pair(body, station, label):
+    x, y, z = station
+    pair = []
+    for sign, side in [(1., 'l'), (-1., 'r')]:
+        matches = [name for name, point in body.items()
+                   if np.linalg.norm(np.subtract(point, (sign*x, y, z))) < .0002]
+        if len(matches) != 1 or not matches[0].endswith(side):
+            raise ValueError(f'Absent, ambiguous or reversed {label} body station on {side}')
+        pair.append(matches[0])
+    return pair
+
+
+def lower_tracks(xyz, groups, zero):
+    return {name + 'M': (xyz[:, pair, 2] - xyz[zero, pair, 2]).mean(1)
+            for name, pair in groups.items() if name in MIDSIZE_LOWER}
+
+
 # Approximate rest positions in metres on the 2539 mm assembly. Both
 # sides are mirrored. Match the cabin to roof panel/rail samples, the
 # web to the front longitudinal and the sill to its forward sample.
@@ -219,7 +242,7 @@ COMPACT_ANCHORS = {
     # b21 sits on different sections left and right. Use b39 at this station.
     'web': {'b11': (.463, .491, .429),
             'b39': (.446, .412, .259), 'b20': (.437, .497, .134), 'b17': (.419, .466, .007)},
-    'sill': {'b46': (.674, .325, -.774)},
+    'sill': {'b46': (.6742, .3251, -.774)},
 }
 
 
@@ -236,6 +259,9 @@ def compact_groups(parts, cars, check_rest):
     groups = dict(cover=names('bumper_F'), bar=[n for n in names('bumper_beam_F') if 'rg' not in n])
     body = set(names('body'))
     for group, points in COMPACT_ANCHORS.items():
+        if group == 'sill':
+            groups[group] = position_pair({k: rest[k] for k in body}, points['b46'], group)
+            continue
         groups[group] = []
         for key, (x, y, z) in points.items():
             for side, lateral in [('l', x), ('r', -x)]:
@@ -358,10 +384,9 @@ def audit(rig, folder, trial=False, *, compact=False):
                       bar=[i for i in ids if i.startswith('bpbeam_f') and 'rg' not in i],
                       web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
                       cabin=roof['from_rows'](parts['body']['nodes'][1:]))
+        body = {n: (x, z, -y) for n, x, y, z, *_ in parts['body']['nodes'][1:]}
+        groups.update({key: position_pair(body, xyz, key) for key, xyz in MIDSIZE_LOWER.items()})
     group = {k: [ids.index(i) for i in ns] for k, ns in groups.items()}
-    # Nearest bilateral proxy to the midsize front sill, exact sensor
-    # mounting position was not identified in the two reference cars.
-    sill = group['sill'] if compact else [ids.index('b48'+side) for side in 'lr']
     cover = p[base][:, group['cover'], 0]
     lo, hi = cover.min(1), cover.max(1)
     if not np.all(np.isfinite(p)) or not np.all(np.isfinite(v)):
@@ -415,7 +440,7 @@ def audit(rig, folder, trial=False, *, compact=False):
         series = dict(clockMs=ms, sinceKickMs=dt, vz=com[:, k, 2], ccNs=cc[:, k, :, 2].sum(1),
                       cabinCcNs=cc[:, k, group['cabin'], 2].sum(1), workKj=change(work),
                       kineticKj=change(kinetic), elasticKj=change(elastic), gravityKj=change(gravity),
-                      sillM=(p[:,k,sill,2]-p[j,k,sill,2]).mean(1),
+                      **lower_tracks(p[:, k], group, j),
                       barMm=registered[:-1].max(1), **signals,
                       **motion(reference, mass, p[:, k], anchors, j))
         if all(extended):
@@ -499,10 +524,14 @@ def audit(rig, folder, trial=False, *, compact=False):
             result['cars'][-1]['pivots'] = pivots['audit'](
                 ids, sites, events, p[:, k], dt, reference, parts['hood']['beams'][1:])
             result['cars'][-1]['frontPath'] = front_path(reference, p[:, k], anchors, ids)
+    result['proxies'] = dict(cabin='roof panel and rails',
+                             sill=f"Forward sill pair ({', '.join(groups['sill'])}). "
+                                  "Exact NHTSA sensor positions unknown.")
     if compact:
-        result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']),
-                      proxies=dict(cabin='roof panel and rails', web='front longitudinal',
-                                   sill='forward floor pair inboard of sills, not a matched sensor'))
+        result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']))
+        result['proxies']['web'] = 'front longitudinal'
+    else:
+        result['proxies']['hingeFoot'] = f"Lower hinge pillars ({', '.join(groups['hingeFoot'])}), formerly sillM."
     return result
 
 
