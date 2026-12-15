@@ -1,0 +1,188 @@
+// The panel-local graph is at most 32 nodes. Static topology and weights
+// come from sheetGraph and sheetBinds. No GPU counts control these loops.
+export const FRAGMENT_WGSL = /* wgsl */ `
+struct Panel {
+  p: array<vec4f,32>, labels: array<u32,32>, org: vec3f, split: u32,
+  reset: u32, previous: u32
+}
+@group(0) @binding(0) var<storage, read_write> sheet: Panel;
+@group(0) @binding(1) var<storage, read> structure: array<u32>;
+@group(0) @binding(2) var<storage, read> nodes: array<vec4f>;
+@group(0) @binding(3) var<storage, read> beams: array<vec4f>;
+@group(0) @binding(4) var<storage, read> misc: array<vec4f>;
+@group(0) @binding(5) var<uniform> params: array<vec4u,2>;
+@group(0) @binding(6) var<uniform> fx: array<vec4f,2>;
+
+fn broken(id:u32) -> bool {
+  if(id == 0xffffffffu){return false;}
+  return beams[(params[1].z+id)*2u+1u].z!=0.0;
+}
+
+// Rows of a boolean adjacency matrix. Warshall closure unions all rows
+// containing a path to k with row k. Never use compact debris IDs here.
+var<private> reach:array<u32,32>;
+fn closeGraph(n:u32) {
+  for(var k=0u;k<n;k++){
+    for(var i=0u;i<n;i++){
+      if((reach[i]&(1u<<k))!=0u){reach[i]|=reach[k];}
+    }
+  }
+}
+@compute @workgroup_size(1)
+fn patches(){
+  let n=structure[0]; let edges=structure[1];let faces=structure[2];
+  let start=4u+2u*n;
+  sheet.org=misc[params[0].w].xyz;
+  for(var i=0u;i<n;i++){
+    let k=(structure[4u+i]+params[0].y)*3u;
+    sheet.p[i]=vec4f(nodes[k].xyz+nodes[k+1u].xyz*fx[1].x,0);
+    reach[i]=1u<<i;
+  }
+  var failures=0u;
+  for(var e=0u;e<edges;e++){
+    let j=start+3u*e;
+    if(broken(structure[j+2u])){failures++;continue;}
+    let a=structure[j];let b=structure[j+1u];
+    reach[a]|=1u<<b; reach[b]|=1u<<a;
+  }
+  sheet.reset=select(0u,1u,failures<sheet.previous);
+  sheet.previous=failures;
+  sheet.split=0u;
+  if(failures==0u){return;}
+  closeGraph(n);
+  var body:array<u32,32>;
+  for(var i=0u;i<n;i++){body[i]=reach[i];reach[i]=1u<<i;}
+  for(var t=0u;t<faces;t++){
+    let j=start+edges*3u+6u*t;
+    if(broken(structure[j+3u])||broken(structure[j+4u])||broken(structure[j+5u])){continue;}
+    let a=structure[j];let b=structure[j+1u];let c=structure[j+2u];
+    if(body[a]!=body[b]||body[b]!=body[c]){continue;}
+    let bits=(1u<<a)|(1u<<b)|(1u<<c);
+    reach[a]|=bits;reach[b]|=bits;reach[c]|=bits;
+  }
+  closeGraph(n);
+  for(var i=0u;i<n;i++){
+    let a=structure[4u+n+i];
+    sheet.labels[i]=firstTrailingBit(select(reach[i],reach[a],body[i]==body[a]));
+    if(sheet.labels[i]!=sheet.labels[0]){sheet.split=1u;}
+  }
+}
+
+struct Vertex { pos:vec3f, tear:u32, normal:vec3f, wear:u32 }
+struct Release {
+  mask:u32, owner:u32, norm:f32, unused:u32,
+  ids:vec4u, x:vec4f, z:vec4f, offset:vec4f, normal:vec4f
+}
+@group(0) @binding(7) var<storage, read> bind:array<u32>;
+@group(0) @binding(8) var<storage, read_write> history:array<Release>;
+@group(0) @binding(9) var<storage, read_write> live:array<Vertex>;
+@group(0) @binding(10) var<storage, read_write> triangles:array<u32>;
+@group(0) @binding(11) var<storage, read_write> floorList:array<u32>;
+
+fn unit(d:vec3f)->vec3f{return d*inverseSqrt(max(dot(d,d),1e-30));}
+fn point(i:u32)->vec3f{return sheet.p[i].xyz;}
+fn basis(ids:vec3u)->mat3x3f{
+  let x=unit(point(ids.y)-point(ids.x));
+  let z=cross(x,unit(point(ids.z)-point(ids.x)));
+  if(dot(z,z)<=1e-8){return mat3x3f(x,vec3f(0),vec3f(0));}
+  let w=unit(z);
+  return mat3x3f(x,cross(w,x),w);
+}
+fn rotate(r:Release,v:vec3f)->vec3f{
+  let now=basis(r.ids.xyz);
+  let x=r.x.xyz; let z=r.z.xyz;
+  if(dot(z,z)>0.5 && dot(now[2],now[2])>0.5){
+    return now*(transpose(mat3x3f(x,cross(z,x),z))*v);
+  }
+  if(dot(x,x)<0.5||dot(now[0],now[0])<0.5){return v;}
+  let c=dot(x,now[0]);let a=cross(x,now[0]);
+  if(c < -0.999999){
+    let axis=unit(cross(x,select(vec3f(1,0,0),vec3f(0,1,0),abs(x.x)>0.8)));
+    return 2.0*dot(axis,v)*axis-v;
+  }
+  return v+cross(a,v)+cross(a,cross(a,v))/(1.0+c);
+}
+fn weight(j:u32)->f32{return max(bitcast<f32>(bind[j+1u]),0.0);}
+fn center(at:u32,end:u32,r:Release)->vec3f{
+  let p=point(r.ids.x);var d=vec3f(0);
+  for(var j=at;j<end;j+=2u){
+    let k=bind[j];
+    if((r.mask&(1u<<k))!=0u){d+=(point(k)-p)*(weight(j)/r.norm);}
+  }
+  return p+d;
+}
+fn anchors(at:u32,end:u32,mask:u32,first:u32)->vec3u{
+  var ids=vec3u(first);
+  for(var k=0u;k<3u;k++){
+    var best=-1.0;
+    let axis=point(ids.y)-point(ids.x);
+    let p=point(select(ids.x,first,k==0u));
+    for(var j=at;j<end;j+=2u){
+      let i=bind[j];if((mask&(1u<<i))==0u){continue;}
+      let delta=point(i)-p;
+      let v=select(delta,cross(axis,delta),k==2u);
+      let m=dot(v,v);
+      if(m>=best){ids[k]=i;best=m;}
+    }
+  }
+  return ids;
+}
+
+@compute @workgroup_size(64)
+fn carry(@builtin(global_invocation_id) id:vec3u){
+  let i=id.x;
+  if(i>=bind[0]){return;}
+  if(sheet.reset!=0u){history[i].mask=0u;}
+  if(sheet.split==0u){return;}
+  let j=4u+4u*i;let vi=bind[j];let at=bind[j+1u];let end=at+2u*bind[j+2u];
+  var r=history[i];
+  let activeMask=select(r.mask,0xffffffffu,r.mask==0u);
+  var first=0xffffffffu;var mixed=false;
+  for(var t=at;t<end;t+=2u){
+    let k=bind[t];if((activeMask&(1u<<k))==0u){continue;}
+    if(first==0xffffffffu){first=sheet.labels[k];}
+    mixed=mixed||sheet.labels[k]!=first;
+  }
+  var p=live[vi].pos-sheet.org;var normal=live[vi].normal;
+  if(r.mask!=0u){
+    p=center(at,end,r)+rotate(r,r.offset.xyz);
+    normal=rotate(r,r.normal.xyz);
+    live[vi].pos=p+sheet.org; live[vi].normal=normal;
+  }
+  if(!mixed){history[i].owner=first;return;}
+  // The order is the source binding's order. Only positive position
+  // weights vote. Resolve equal sums by the lowest vehicle node index.
+  var votes:array<f32,32>;var best=0.0;
+  for(var t=at;t<end;t+=2u){
+    let k=bind[t];if((activeMask&(1u<<k))==0u){continue;}
+    let label=sheet.labels[k]; votes[label]+=weight(t); best=max(best,votes[label]);
+  }
+  var winner=0xffffffffu;
+  for(var t=at;t<end;t+=2u){
+    let k=bind[t];if((activeMask&(1u<<k))==0u||weight(t)==0.0){continue;}
+    if(votes[sheet.labels[k]]==best && structure[4u+k]<winner){winner=structure[4u+k];r.owner=sheet.labels[k];}
+  }
+  r.mask=0u;var start=0u;
+  for(var t=at;t<end;t+=2u){
+    let k=bind[t];if((activeMask&(1u<<k))==0u||sheet.labels[k]!=r.owner){continue;}
+    if(r.mask==0u){start=k;}r.mask|=1u<<k;
+  }
+  r.norm=best;r.ids=vec4u(anchors(at,end,r.mask,start),0u);
+  let frame=basis(r.ids.xyz);
+  r.x=vec4f(frame[0],0);r.z=vec4f(frame[2],0);
+  r.offset=vec4f(p-center(at,end,r),0);r.normal=vec4f(normal,0);
+  history[i]=r;
+}
+
+@compute @workgroup_size(64)
+fn cut(@builtin(global_invocation_id) id:vec3u){
+  let i=id.x;
+  if(i>=bind[2]||(sheet.split==0u && sheet.reset==0u)){return;}
+  let j=bind[3]+i*4u;
+  let dst=bind[j];let ia=bind[j+1u];let ib=bind[j+2u];let ic=bind[j+3u];
+  let hide=sheet.split!=0u && (history[ia].owner!=history[ib].owner||history[ia].owner!=history[ic].owner);
+  let a=bind[4u+ia*4u];let b=select(bind[4u+ib*4u],a,hide);let c=select(bind[4u+ic*4u],a,hide);
+  if(i<bind[1]){triangles[dst]=a;triangles[dst+1u]=b;triangles[dst+2u]=c;}
+  else{floorList[dst]=a;floorList[dst+1u]=b;floorList[dst+2u]=c;}
+}
+`;

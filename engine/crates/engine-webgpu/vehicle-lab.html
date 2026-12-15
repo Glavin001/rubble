@@ -356,6 +356,7 @@
     // Only ?record=1 (the frame-locked recorder's harness, vehicle-lab-record.mjs) has no
     // control: it is not an option of the lab.
     import { createVehicleLab, loadWasm, showcaseCar, pollFrame, stepFrames, errorText, FramePacer, DrawPacer, setStepsInFlight } from './rubble-world.mjs';
+    import { loadSheet } from './fragment-skin.mjs';
     import { sheetPositions, locateSheet } from './panel-detail.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
     import { createCrashLabRenderer } from './crash-lab-render.mjs';
@@ -650,7 +651,10 @@
           const detail = qs.get('panelDetail');
           const sheet = kind === 'kit_midsize' && (detail === 'normals' || detail === 'folds')
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
+          const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
+            ? loadSheet(mod, 'kit_midsize_hood') : null;
           const bind = (r) => {
+            if (fracture) r.visual.sheetFracture = fracture;
             if (sheet) r.visual.panelDetail = { sheet, wrinkles: detail === 'folds' };
             return r;
           };

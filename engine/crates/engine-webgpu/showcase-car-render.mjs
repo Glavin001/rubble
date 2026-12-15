@@ -75,6 +75,7 @@
 // param), baked ambient occlusion in `visual.ao`. Reflections come from a
 // procedural studio (cyclorama, overhead softbox, side strips, a key box).
 
+import { fragmentPass, sheetBinds, sheetGraph } from './fragment-skin.mjs';
 import { panelPass, sheetTable } from './panel-detail.mjs';
 import { FX_STRUCT_WGSL, FX_COMPUTE_WGSL, FX_DRAW_WGSL, FX_BLEND, fxBufferSize } from './fx-particles.mjs';
 
@@ -2277,7 +2278,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   // The lists are cut again at the next update whatever the labels (after a change of
   // what the labels mean for the car: its first node). No label is 15, so no word matches.
   const cutAgain = (car) => { if (car.cutSeen) device.queue.writeBuffer(car.cutSeen, 0, new Uint32Array(car.cutSeen.size / 4).fill(0xffffffff)); };
-  let makePanel;
+  let makePanel, makeFragments;
   const upload = (label, data, usage = GPUBufferUsage.STORAGE) => {
     const b = device.createBuffer({ label, size: Math.max(16, Math.ceil(data.byteLength / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(b, 0, data);
@@ -2708,7 +2709,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         // With piece labels the drawn lists are cutTris's output from these sources.
         const detail = v.panelDetail;
         if (detail && extra.length) throw Error('Panel detail needs a single visual level');
-        const cutUse = labelAt || detail ? GPUBufferUsage.STORAGE : 0;
+        const cutUse = labelAt || detail || v.sheetFracture ? GPUBufferUsage.STORAGE : 0;
         const index = device.createBuffer({ label: 'showcase-index', size: ordered.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | cutUse });
         device.queue.writeBuffer(index, 0, ordered);
         const floorIndex = device.createBuffer({ label: 'showcase-floor-index', size: floorList.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | cutUse });
@@ -2716,12 +2717,19 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         const cut = labelAt ? [[upload('showcase-index-src', ordered), index, ordered.length / 3], [upload('showcase-floor-index-src', floorList), floorIndex, floorList.length / 3]] : null;
         const params = device.createBuffer({ label: 'showcase-params', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         const pw = () => new Uint32Array([n, car.nodeOffset, nodeCount, vehicle, listAt, trisAt, car.beamOffset, lvIndex, restNAt, nodeBeamAt, rest0At, unitAt, units, nodeMatAt, paint, stateAt, deathAt, wheelAt, frameAt, tbAt, brkAt, retireAt, labelAt]);
-        let panel;
+        let panel, fragments;
+        if (v.sheetFracture) {
+          if (extra.length) throw Error('Sheet fracture needs a single visual level');
+          const graph = sheetGraph(v, v.sheetFracture.part);
+          const table = sheetBinds(v, v.sheetFracture.meshes, graph.ids, ordered, floorList);
+          makeFragments ??= fragmentPass(device, upload, rng);
+          fragments = makeFragments(graph, table, index, floorIndex);
+        }
         if (detail) {
           makePanel ??= panelPass(device, upload, rng);
           panel = makePanel(sheetTable(v, ordered, detail.sheet, detail.wrinkles), index);
         }
-        return { n, binds, out, attrs, index, floorIndex, cut, params, pw, panel, edge: v.edgeLength ?? 0, opaqueCount: no, glassCount: tri.length - no, lowCount: nl, midCount: nm };
+        return { n, binds, out, attrs, index, floorIndex, cut, params, pw, panel, fragments, edge: v.edgeLength ?? 0, opaqueCount: no, glassCount: tri.length - no, lowCount: nl, midCount: nm };
       };
       const car = { nodeOffset, beamOffset, levelOf: (index) => car.levels.find((lv) => lv.index === index || lv.floorIndex === index) };
       const extra = (Array.isArray(lod) ? lod : [lod]).filter(Boolean).slice(0, 2);
@@ -2781,6 +2789,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         // (A pool's range is the pool's: freed with the pool, at the next update.)
         for (const b of [lv.out, lv.attrs, lv.index, lv.floorIndex, lv.params]) if (!b.buffer) b.destroy();
         lv.panel?.dispose();
+        lv.fragments?.dispose();
         const users = (bindUsers.get(lv.binds) ?? 1) - 1;
         if (users > 0) bindUsers.set(lv.binds, users); else { bindUsers.delete(lv.binds); lv.binds.destroy(); }
       }
@@ -2960,6 +2969,11 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
       // The sheet reads the final skin (including pooled cars) and the live
       // cut index list. Each dispatch writes only its own vertex range.
+      if (makeFragments && !usePos && !skip.has('skin')) {
+        for (const car of cars.values()) for (const lv of car.levels) {
+          lv.fragments?.encode(pass, lv.out, nodesBuf, beamsBuf, miscBuf, lv.params, fxuBuf);
+        }
+      }
       if (makePanel && !skip.has('skin')) {
         for (const car of cars.values()) for (const lv of car.levels) lv.panel?.encode(pass, lv.out);
       }

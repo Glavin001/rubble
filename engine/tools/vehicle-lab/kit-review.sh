@@ -43,6 +43,7 @@ case ${KIT_PANEL_DETAIL:-off} in
   normals|folds) query+="&panelDetail=$KIT_PANEL_DETAIL" ;;
   *) echo "Expected KIT_PANEL_DETAIL=off, normals or folds" >&2; exit 2 ;;
 esac
+if [[ ${KIT_SHEET_FRACTURE:-0} == 1 ]]; then query+='&sheetFracture=1'; fi
 if [[ ${KIT_NODE_TRACE:-0} == 1 ]]; then query+='&nodeTrace=1'; fi
 bash "$(dirname "$0")/run.sh" --kitRig "$rig" --out "$out" --secs 0.8 --stills '0.017,0.133,0.2,0.4,0.65' \
   --query "$query" "${runs[@]}"

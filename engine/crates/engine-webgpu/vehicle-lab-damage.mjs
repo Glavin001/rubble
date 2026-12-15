@@ -1,5 +1,6 @@
 // Recording diagnostics for the kit. Inspect the buffers the last draw actually
 // used after __rec.frame. No extra draw, physics step, or readback at play time.
+import { sheetGraph } from './fragment-skin.mjs';
 const kinds = ['tempered', 'laminated', 'lamp', 'mirror'];
 
 // Same material IDs and f16 packing as showcase-car-render.mjs. Vertices marked
@@ -56,7 +57,23 @@ export function inspectDamage(visual, state, words, beams) {
     if (u.dark !== (failed ? count(m => m === 18 || m === 21) : 0)) issues.push(u.name + ' has inconsistent lighting');
     if (!u.broken && u.threshold !== null && u.cracked) issues.push(u.name + ' cracked before its frame trigger');
   }
-  return { vertices: v.vertexCount, units, issues };
+  const result = { vertices: v.vertexCount, units, issues };
+  if (v.sheetFracture) {
+    const { part } = v.sheetFracture;
+    const { links, faces } = sheetGraph(v, part);
+    if (beams.length !== v.beamRest0.length * 8) throw Error('Incomplete sheet beam snapshot');
+    const names = part.nodes.slice(1).map(([name]) => name);
+    const failed = links.filter(([, , j]) => beams[8 * j + 6] !== 0);
+    // Project the break flags onto the same triangle sides used by the
+    // renderer. The collision solver may consume those flags one step later.
+    const unsupported = faces.filter(t => failed.some(([a,b]) => t.includes(a) && t.includes(b)));
+    result.sheet = {
+      links: links.length, faces: faces.length,
+      broken: failed.map(([a,b,j]) => [names[a], names[b], j]),
+      unsupported: unsupported.map(t => t.map(i => names[i])),
+    };
+  }
+  return result;
 }
 
 export async function takeDamageSnapshot(w, index = 0) {
