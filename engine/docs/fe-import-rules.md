@@ -2564,3 +2564,20 @@ FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test ki
 FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_designs
 FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
 ```
+
+### Sharing front reinforcement brace strength
+
+During generation, `FE_BUMPER_BRACE=1` limits the combined yield of links
+from a physical face node to the upper and lower virtual points at one
+station. Both links represent the same section. Count only the links
+actually present and divide the Y3 brace allowance between them. Retain
+any lower yield already set by Y4. This leaves material chords, contact
+nodes and the drawn reinforcement unchanged. The allowance is an estimate.
+
+Run `FE_BUMPER_BRACE=1 cargo test --profile fast -p engine-softbody-authoring
+--test kit_bumper -- --nocapture` from `engine/` to check S01 variation 5
+in continuous and edge modes and the 108 km/h half-wall regression.
+The S01 check includes virtual points. Check the other variations with
+`tools/vehicle-kit/front_check.py` on the exported rig. A passing
+reinforcement check does not establish clearance of other assemblies
+across speeds or approach angles.

@@ -3,6 +3,7 @@
 //! No GPU, film files or local reference assets required.
 //! Run from engine with cargo test --profile fast -p engine-softbody-authoring
 //! --test kit_bumper -- --nocapture.
+//! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
 use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin, glb};
 use glam::Vec3;
@@ -45,6 +46,39 @@ fn skin_stretch(
         "{}: V9 stretch {ratio} at {ms} ms on {a}-{b}",
         mesh.name
     );
+}
+
+// S01 variation 5 swings the unmodified upper depth point into the barrier
+// while the outer surface stays clear. Count every node, including points
+// without contact. Reuse the generated template from the half-wall check.
+fn check_offset_brace(templates: &cr::Templates, name: &str) {
+    let scenario = cr::get("S01").unwrap();
+    let (family, base) = scenario.family().unwrap();
+    let values = family
+        .parse_onto(base, &[("car".into(), name.into())])
+        .unwrap();
+    let scenario = scenario.with_values(&values).unwrap();
+    for contact in [Contact::Continuous, Contact::Edge] {
+        let mut built = scenario.build(templates, Jitter::run(5), contact).unwrap();
+        built.fleet[0].series_bar = true;
+        let (centre, half) = built.layout.boxes[0];
+        let mut runner = CpuRunner::new(&built);
+        let mut peak = 0.0_f32;
+        // The baseline excursion peaks at 144 ms from launch.
+        for _ in 0..100 {
+            runner.frame(cr::SAMPLE_STEPS).unwrap();
+            let sample = runner.sample().unwrap();
+            for p in &sample.pos[0] {
+                assert!(p.is_finite());
+                peak = peak.max((half - (*p - centre).abs()).min_element());
+            }
+        }
+        println!(
+            "S01 run 5 {contact:?} peak {peak} m, contact work {:?} J",
+            runner.contact_removed()
+        );
+        assert!(peak <= 0.05, "S01 run 5 {contact:?} node depth {peak} m");
+    }
 }
 
 #[test]
@@ -133,6 +167,9 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
         .unwrap();
     let s = s.with_values(&values).unwrap();
     let templates = cr::Templates::from([(name.to_string(), template)]);
+    if std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1") {
+        check_offset_brace(&templates, name);
+    }
     let mut built = s.build(&templates, Jitter::run(0), Contact::Edge).unwrap();
     built.fleet[0].series_bar = true;
     let (centre, half) = built.layout.boxes[0];
