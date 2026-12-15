@@ -2,10 +2,13 @@
 //! mirrored ones, share that rating. This assumes one effective clip per
 //! clustered site. Neither the actual clip count nor a measured release
 //! envelope is available in the source model.
+//! An opted-in hood striker uses the same projection bound with its
+//! own P5 rating. Its compression stops stay outside the latch group.
 use super::super::{
     coarse::{BeamKind, BeamRole, CoarseCar},
     draft::{dir_tensor, eig3, Draft},
     fit,
+    hardware::Site,
 };
 use glam::DVec3;
 use std::collections::BTreeMap;
@@ -22,21 +25,37 @@ fn divisors(dirs: &[DVec3]) -> (f64, f64) {
     ((dirs.len() as f64 * spring).sqrt().max(1.0), spring)
 }
 
-pub(in super::super) fn share(car: &mut CoarseCar, d: &Draft, covers: bool) {
+pub(in super::super) fn share(
+    car: &mut CoarseCar,
+    d: &Draft,
+    covers: bool,
+    latches: &[&Site],
+) -> Result<(), String> {
     let mut sites = BTreeMap::<_, Vec<usize>>::new();
     for (i, b) in d.beams.iter().enumerate() {
         let g = &d.groups[b.group];
-        if b.role == BeamRole::Mount
-            && b.kind == BeamKind::Normal
-            && ((covers && super::is_cover(g.kind, &g.name)) || g.kind == super::Kind::Panel)
-        {
+        let clip = b.role == BeamRole::Mount
+            && ((covers && super::is_cover(g.kind, &g.name)) || g.kind == super::Kind::Panel);
+        let latch = b.role == BeamRole::Latch
+            && latches
+                .iter()
+                .any(|s| s.g == b.group && b.break_group.as_ref() == Some(&s.name));
+        if (clip || latch) && b.kind == BeamKind::Normal {
             if let Some(name) = &b.break_group {
                 sites.entry((b.group, name)).or_default().push(i);
             }
         }
     }
+    for s in latches {
+        if !sites.contains_key(&(s.g, &s.name)) {
+            return Err(format!(
+                "{}: no local latch links, check the striker and carrier placement",
+                s.name
+            ));
+        }
+    }
     if sites.is_empty() {
-        return;
+        return Ok(());
     }
     // The existing fit sets a numerical upper bound for a spring, not a
     // measured clip stiffness. Preserve that ceiling for a whole joint and
@@ -58,6 +77,7 @@ pub(in super::super) fn share(car: &mut CoarseCar, d: &Draft, covers: bool) {
             b.k = Some(f64::from(fit.rig.car.beams[i].k) / spring);
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]

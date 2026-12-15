@@ -271,7 +271,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             let (v, used) = fascia::bind(section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
             Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
         } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
-            let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn)?;
+            let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn, pool.iter().all(|&i| cc.nodes[i as usize].contact))?;
             Some((v, Method::Volume, s, "convex lamp housing".into(), pool.len()))
         } else {
             super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)

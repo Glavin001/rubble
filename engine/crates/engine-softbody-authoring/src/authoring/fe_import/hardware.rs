@@ -21,6 +21,7 @@
 //! 58 J (0.21 % of the start); plain mounts broke nothing and created none. SUPPORT stops: each
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
 
+pub(super) mod latch;
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, Draft, MIN_BEAM};
@@ -442,13 +443,20 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
 
 pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
     let start = d.beams.len();
+    let local_latch = latch::enabled();
     for site in sites {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
             lump_mount(d, site, nf, nt, y, br, kind, role);
             continue;
         }
-        let from = nearest_nodes(d, site.g, DVec3::from_array(site.at), nf);
+        let at = DVec3::from_array(site.at);
+        let mut from = nearest_nodes(d, site.g, at, nf);
+        // The second support can be a full row behind the striker. Clamping
+        // that row to the radiator support prevents the first fold rotating.
+        if local_latch && latch::applies(d, site) {
+            latch::select(d, site, &mut from);
+        }
         let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let near_to = DVec3::from_array(site.to_at);
         // the carrier's nodes near its own side of the site first

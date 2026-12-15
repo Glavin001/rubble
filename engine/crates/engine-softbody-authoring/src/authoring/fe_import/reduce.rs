@@ -438,8 +438,13 @@ fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[
     let mut car = d.to_coarse(&name, &source, refs, gauges);
     car.validate()?;
     let covers = switch("FE_COVER_SITE", false) && switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
-    if covers || !o.hints.front_panels.is_empty() {
-        super::bumper::clips::share(&mut car, d, covers);
+    let latches = if hardware::latch::enabled() {
+        sites.iter().filter(|s| hardware::latch::applies(d, s)).collect()
+    } else {
+        Vec::new()
+    };
+    if covers || !o.hints.front_panels.is_empty() || !latches.is_empty() {
+        super::bumper::clips::share(&mut car, d, covers, &latches)?;
         car.validate()?;
     }
     Ok(car)

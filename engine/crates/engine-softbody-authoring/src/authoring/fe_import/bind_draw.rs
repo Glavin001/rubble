@@ -43,6 +43,7 @@ pub(super) fn housing_field(
     rest: &[Vec3],
     vp: &[Vec3],
     vn: &[Vec3],
+    surface_only: bool,
 ) -> Result<(Vec<crate::flexskin::Vert>, f64), String> {
     use crate::flexskin;
     let pts: Vec<_> = ids.iter().map(|&i| rest[i as usize]).collect();
@@ -53,10 +54,14 @@ pub(super) fn housing_field(
     // The slim bezel crosses a ridge of the nodes' hull. Blend the two
     // supports over a wider region there. The packed local offset still
     // reproduces the exact rest shape. See kit_bumper's stretch guard.
-    const HOUSING_EPS: f64 = 0.01;
+    // With the rear constraints on the housing surface, the same change
+    // in position can switch support across the thin section. Double the
+    // regularisation length (epsilon scales as its square) to smooth the
+    // transition across the two walls without rigidifying the lens.
+    let eps = if surface_only { 0.04 } else { 0.01 };
     let mut verts = Vec::with_capacity(vp.len());
     for (k, frame) in frames.iter().enumerate() {
-        let (a, _) = super::bind::regularized_lme(ids, &pos, vp[k].as_dvec3(), HOUSING_EPS);
+        let (a, _) = super::bind::regularized_lme(ids, &pos, vp[k].as_dvec3(), eps);
         let v = super::bind::mix(&a, &[(frame, 1.)], rest, vp[k], vn[k])
             .ok_or_else(|| format!("lamp vertex {k}: degenerate housing frame"))?;
         verts.push(v);
@@ -193,11 +198,13 @@ fn housing_offsets_and_normals_follow_a_detached_light_on_either_side() {
         ];
         let tip = point(0.33, -0.79, 0.77);
         let normal = Vec3::Z;
-        let (v, _) = housing_field(&[0, 1, 2, 3, 4, 5], &rest, &[tip], &[normal]).unwrap();
-        let t = &v[0];
-        assert_eq!(crate::flexskin::amplification(t), 1.);
-        let (p, n) = crate::flexskin::eval(&t.w, t.off, t.nrm, &rest.map(moved));
-        assert!(p.distance(moved(tip)) < 1e-5);
-        assert!(n.distance(turn * normal) < 1e-5);
+        for surface_only in [false, true] {
+            let (v, _) = housing_field(&[0, 1, 2, 3, 4, 5], &rest, &[tip], &[normal], surface_only).unwrap();
+            let t = &v[0];
+            assert_eq!(crate::flexskin::amplification(t), 1.);
+            let (p, n) = crate::flexskin::eval(&t.w, t.off, t.nrm, &rest.map(moved));
+            assert!(p.distance(moved(tip)) < 1e-5);
+            assert!(n.distance(turn * normal) < 1e-5);
+        }
     }
 }

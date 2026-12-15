@@ -133,6 +133,94 @@ fn separate(
     Ok(pi)
 }
 
+// A closed housing has a back wall to brace the lens. Use the two depth
+// budgets on the source surface, where contact can act on them. A plain
+// farthest-point sample can leave the end nodes nearly coplanar. Improve
+// the worst B3 direction spread, moving each sample at most half a node
+// spacing so it keeps its patch. Visit the widest-spaced seeds last.
+fn housing_points(c: &nodes::Cands) -> Result<Vec<DVec3>, String> {
+    use super::draft::{dir_tensor, spread};
+    let mut points = nodes::fps(c, &[], 9, false);
+    if points.len() != 9 {
+        return Err("insufficient separated housing samples".into());
+    }
+    let score = |pts: &[DVec3]| {
+        pts.iter()
+            .map(|p| spread(dir_tensor(pts.iter().filter(|q| *q != p).map(|q| *q - *p))).0)
+            .fold(1., f64::min)
+    };
+    let mut best = score(&points);
+    for k in (0..points.len()).rev() {
+        let seed = points[k];
+        let mut pick = seed;
+        for &p in &c.grid.pts {
+            if p.distance(seed) > nodes::MIN_SEP / 2.
+                || p.y < nodes::GROUND_CLEAR
+                || points
+                    .iter()
+                    .enumerate()
+                    .any(|(i, q)| i != k && p.distance(*q) < nodes::MIN_SEP)
+            {
+                continue;
+            }
+            points[k] = p;
+            let next = score(&points);
+            if next > best {
+                best = next;
+                pick = p;
+            }
+        }
+        points[k] = pick;
+    }
+    if best < connect::SPREAD_MIN {
+        return Err(format!(
+            "insufficient housing depth, direction spread {best:.4}"
+        ));
+    }
+    Ok(points)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::summary::Grid;
+    use super::*;
+
+    fn wall() -> Vec<DVec3> {
+        (0..9)
+            .map(|i| DVec3::new((i % 3) as f64, 1. + (i / 3) as f64, 0.) * 0.16)
+            .collect()
+    }
+
+    fn candidates(pts: Vec<DVec3>) -> nodes::Cands {
+        nodes::Cands {
+            w: vec![1.; pts.len()],
+            grid: Grid::new(pts, 0.05),
+        }
+    }
+
+    #[test]
+    fn housing_spans_both_walls_with_separated_source_samples() {
+        let mut pts = wall();
+        pts.extend(wall().into_iter().map(|p| p + DVec3::Z * 0.2));
+        let c = candidates(pts);
+        let fit = housing_points(&c).unwrap();
+        assert_eq!(fit.len(), 9);
+        assert_eq!(fit, housing_points(&c).unwrap());
+        assert!(fit.iter().any(|p| p.z == 0.));
+        assert!(fit.iter().any(|p| p.z == 0.2));
+        for (i, p) in fit.iter().enumerate() {
+            assert!(c.grid.pts.contains(p));
+            assert!(fit[..i].iter().all(|q| p.distance(*q) >= nodes::MIN_SEP));
+        }
+    }
+
+    #[test]
+    fn flat_sheet_cannot_supply_housing_depth() {
+        let e = housing_points(&candidates(wall())).unwrap_err();
+        assert!(e.contains("insufficient housing depth"));
+    }
+}
+
 fn place(
     d: &mut Draft,
     cls: &Classification,
@@ -163,6 +251,13 @@ fn place(
     let count = if fender { 10 } else { 7 };
     let pts = if fender {
         nodes::panel_fps(c, &[], count, false, &masks, 0.12)
+    } else if std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1") {
+        let pts = housing_points(c).map_err(|e| format!("{}: {e}", gr.name))?;
+        let pre = d.groups[g].prefix.clone();
+        for (k, p) in pts.into_iter().enumerate() {
+            d.node(g, format!("{pre}{k}"), p, true);
+        }
+        return Ok(());
     } else {
         nodes::fps(c, &[], count, false)
     };

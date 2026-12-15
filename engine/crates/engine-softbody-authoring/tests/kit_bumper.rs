@@ -81,21 +81,12 @@ fn check_offset_brace(templates: &cr::Templates, name: &str) {
     }
 }
 
-#[test]
-fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
-    let name = "kit_midsize";
-    let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
-    let car = kit_car::build(name, "{}", &work);
-    let _ = std::fs::remove_dir_all(&work);
-    let car = car.unwrap();
-    let template = crash_templates::template_from_files(name, &car.files).unwrap();
-    let bytes = &car
-        .files
-        .iter()
-        .find(|(p, _)| p.ends_with(".rskin"))
-        .unwrap()
-        .1;
-    let skin = flexskin::SkinBytes::parse(bytes).unwrap();
+fn check_ownership(
+    template: &cr::Template,
+    skin: &flexskin::SkinBytes<'_>,
+    name: &str,
+    housing_depth: bool,
+) {
     // A pull on the plastic cover must leave the brackets on the rails.
     let body = template.desc.part("kit_midsize_body").unwrap();
     let body_nodes: std::collections::HashSet<_> = body
@@ -120,8 +111,16 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     // travel with its own part, without extrapolating across a fold.
     for lamp in ["headlamp_l", "headlamp_r"] {
         let Some(part) = template.desc.part(&format!("{name}_{lamp}")) else {
+            assert!(!housing_depth, "missing independent {lamp}");
             continue;
         };
+        if housing_depth {
+            assert_eq!(part.nodes.len(), 9);
+            for &i in &part.nodes {
+                let node = &template.desc.nodes[i as usize];
+                assert!(node.collision, "{} has no contact", node.name);
+            }
+        }
         let members: std::collections::HashSet<_> = part
             .nodes
             .iter()
@@ -141,6 +140,25 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
             }
         }
     }
+}
+
+#[test]
+fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
+    let name = "kit_midsize";
+    let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
+    let car = kit_car::build(name, "{}", &work);
+    let _ = std::fs::remove_dir_all(&work);
+    let car = car.unwrap();
+    let template = crash_templates::template_from_files(name, &car.files).unwrap();
+    let bytes = &car
+        .files
+        .iter()
+        .find(|(p, _)| p.ends_with(".rskin"))
+        .unwrap()
+        .1;
+    let skin = flexskin::SkinBytes::parse(bytes).unwrap();
+    let housing_depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
+    check_ownership(&template, &skin, name, housing_depth);
     let ids: Vec<_> = skin
         .nodes
         .iter()
@@ -169,6 +187,34 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     let templates = cr::Templates::from([(name.to_string(), template)]);
     if std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1") {
         check_offset_brace(&templates, name);
+        if housing_depth && std::env::var("FE_LOCAL_HOOD_LATCH").as_deref() == Ok("1") {
+            // Run 1 used to bury an internal lamp brace. Check every node,
+            // including noncontact supports, not just the painted surface.
+            for seed in 1..8 {
+                let mut built = s
+                    .build(&templates, Jitter::run(seed), Contact::Edge)
+                    .unwrap();
+                built.fleet[0].series_bar = true;
+                let (centre, half) = built.layout.boxes[0];
+                let mut runner = CpuRunner::new(&built);
+                let mut peak = f32::NEG_INFINITY;
+                for _ in 0..125 {
+                    runner.frame(cr::SAMPLE_STEPS).unwrap();
+                    for &p in &runner.sample().unwrap().pos[0] {
+                        assert!(p.is_finite());
+                        peak = peak.max((half - (p - centre).abs()).min_element());
+                    }
+                }
+                println!(
+                    "half wall run {seed} peak {peak} m, contact work {:?} J",
+                    runner.contact_removed()
+                );
+                assert!(
+                    (-0.01..0.001).contains(&peak),
+                    "half wall run {seed} depth {peak} m"
+                );
+            }
+        }
     }
     let mut built = s.build(&templates, Jitter::run(0), Contact::Edge).unwrap();
     built.fleet[0].series_bar = true;

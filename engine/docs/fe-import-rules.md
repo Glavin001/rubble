@@ -2581,3 +2581,51 @@ The S01 check includes virtual points. Check the other variations with
 `tools/vehicle-kit/front_check.py` on the exported rig. A passing
 reinforcement check does not establish clearance of other assemblies
 across speeds or approach angles.
+
+### Experimental hood striker and lamp housing
+
+The front corner has two separate load paths to check after changing the
+reinforcement. A closure must rotate about its hardware. A detached lamp
+must still have a physical back wall. These generator switches default
+off and require a fresh export.
+
+* `FE_LOCAL_HOOD_LATCH=1` limits tensile attachment on the hood side of a
+  source latch to the existing 150 mm hardware reach. A more distant row
+  may rest on the local receiver in compression. Holding that row in
+  tension too clamps a long strip of sheet to the carrier. The remaining
+  links share one site's force and stiffness allowances, including their
+  mirrors. Generation fails if no retaining link survives.
+* `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
+  housing together with the seven existing surface samples. All nine
+  participate in contact. The search keeps the minimum node spacing and
+  rejects a housing with insufficient depth for B3. On this surface-only
+  layout the optical layers blend over twice the regularisation length
+  to avoid a sharp weight transition between walls. They stay bound to
+  their own housing through separation.
+
+Run the combined regression from `engine/` with
+
+```sh
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- \
+  kit_midsize --out "$PWD/out/front-trial" --audit
+```
+
+The test checks lamp ownership and clearance at 108 km/h with eight
+approaches to the half wall. It evaluates the full drawing on approach
+zero. Look for buried noncontact points separately from contact-node
+depth. A change to the hood alone can bury an internal lamp brace.
+Also check full frontal rebound, cabin loads and continuous contact work
+on the exported rig before promoting a combination. The site ratings
+are estimates. A passing clearance test does not calibrate them.
+
+Use `tools/vehicle-lab/kit-hood.py RIG TRACE` on matched recordings.
+Compare the three physical segment lengths, overall chord and crest
+relative to the rear edge with the bow of the same tracked paint
+vertices. A shorter chord with preserved segments suggests a fold.
+A short first segment can instead mean the first bay collapsed axially.
+The bow is measured relative to the moving chord. It can increase with
+little change to the height of the crest above the cowl.
