@@ -813,16 +813,13 @@ impl Bench {
     }
 
     fn with_debris_check(mut self, car: &ExplicitBeams) -> Self {
-        if let (Some(_), Err(e)) = (self.opts.debris_ttl, DebrisTtl::check(car)) {
+        if self.opts.continuous && self.opts.debris_ttl.is_some() {
+            self.set_debris_ttl(None);
+            self.notes.push("continuous contact keeps detached pieces active".into());
+        } else if let (Some(_), Err(e)) = (self.opts.debris_ttl, DebrisTtl::check(car)) {
             self.notes.push(format!("debris time to live off: {e}"));
         }
         self
-    }
-
-    /// The debris time to live from now on (retired pieces stay retired).
-    pub fn set_debris_ttl(&mut self, ttl: Option<DebrisTtl>) {
-        self.opts.debris_ttl = ttl;
-        self.debris.ttl = ttl;
     }
 
     /// The debris time to live failed in the solver (`reason`): off from now on.
@@ -3008,6 +3005,7 @@ impl Lab {
         // (LabOptions::debris_ttl), now and after a restart.
         if let Some(d) = cmd.get("debris") {
             let ttl = debris_ttl_from(d);
+            anyhow::ensure!(!self.bench.opts.continuous || ttl.is_none(), "continuous contact keeps detached pieces active");
             self.bench.set_debris_ttl(ttl);
             return Ok(json!({ "debris": debris_json(ttl) }));
         }
@@ -3038,13 +3036,8 @@ impl Lab {
             self.bench.opts.wheels_hit_bodies = on;
             return Ok(json!({ "wheelsHitBodies": on }));
         }
-        // { continuous: bool }: continuous contact (LabOptions::continuous).
         if let Some(on) = cmd.get("continuous").and_then(Value::as_bool) {
-            self.bench.opts.continuous = on;
-            if let Some(x) = world.explicit_vehicles_mut() {
-                continuous_on(x, on)?;
-            }
-            return Ok(json!({ "continuous": on }));
+            return self.continuous_command(world, on);
         }
         // { groupSplit: bool }: contact groups across workgroups (LabOptions::group_split).
         if let Some(on) = cmd.get("groupSplit").and_then(Value::as_bool) {

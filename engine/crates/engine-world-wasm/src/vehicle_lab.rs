@@ -86,8 +86,8 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         let fleet: Vec<ExplicitBeams> = (0..opts.cars as usize + usize::from(opts.parked))
             .map(|k| lab_car(&templates[if k < opts.cars as usize { k % templates.len() } else { 0 }], &opts, None))
             .collect();
-        let mut specs = engine_webgpu::ExplicitBeamsGpu::compute_specs_for(&fleet, Some(opts.capacity), opts.bit_exact);
-        if opts.self_split {
+        let mut specs = engine_webgpu::ExplicitBeamsGpu::compute_specs_for_contact(&fleet, Some(opts.capacity), opts.bit_exact, opts.continuous);
+        if opts.self_split && !opts.continuous {
             engine_webgpu::ExplicitBeamsGpu::prefer_self_split(&mut specs);
         }
         if warmup {

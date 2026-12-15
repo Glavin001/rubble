@@ -1911,6 +1911,9 @@ impl ExplicitBeamsGpu {
         let upload = ExplicitUpload::with_sleep(vehicles, coupling, sleep);
         let new = &upload.layout;
         let old = &self.layout;
+        if let (true, Some(err)) = (self.planner.continuous.on, &new.cc_refused) {
+            return Err(err.clone());
+        }
         let key = |l: &ExplicitLayout| -> Vec<[u32; 8]> { l.spans.iter().map(|s| [s.node_off, s.nodes, s.beam_off, s.beams, s.slide_off, s.slides, s.seg_off, s.tris]).collect() };
         let same = key(new) == key(old)
             && new.rest0.len() == old.rest0.len()

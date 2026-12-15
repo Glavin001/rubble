@@ -203,7 +203,7 @@
         <label title="Self-collision's reused pair list told which nodes are off the main body, so a piece torn off no longer invalidates it (the same results either way). Applies as it runs."><input type="checkbox" id="pieceLabels" data-opt="live" checked /> torn pieces apart in the pair list</label>
         <label title="With the torn pieces labelled, the rigid bodies in the car's window are those near some piece, not everything between the car and a piece far away (the same contacts). Applies as it runs."><input type="checkbox" id="pieceWindows" data-opt="live" checked /> a coupling window per piece</label>
         <label title="Self-collision's contact tests run one GPU thread per candidate pair across the whole GPU, a pass every 2 kHz step, instead of inside the car's one thread group (the same results bit for bit). Used on frames without surface contact. Applies as it runs."><input type="checkbox" id="selfSplit" data-opt="live" checked /> self-collision across the GPU</label>
-        <label title="Experimental continuous collision checks for vehicles in contact groups. Requires at least two vehicles. Enables edge contact and split groups. Changes the self-collision schedule and disables wide passes. Rebuilds the cars."><input type="checkbox" id="continuous" data-opt="build" /> continuous contact (slow)</label>
+        <label title="Experimental continuous checks between panels of a single vehicle and between vehicles. Keeps detached parts active. Enables edge contact and split groups. Changes the self-collision schedule and disables wide passes. Rebuilds the cars."><input type="checkbox" id="continuous" data-opt="build" /> continuous contact (slow)</label>
         <label title="Cars touching each other are stepped each in its own GPU thread group, with their contact tests across the whole GPU, instead of every touching group on one thread group (the same results bit for bit). Applies as it runs."><input type="checkbox" id="groupSplit" data-opt="live" checked /> touching cars across the GPU</label>
         <label title="Self-collision's hit forces: each hit's four node beam forces are summed once on idle GPU threads instead of three times in a row (the same results bit for bit). Applies as it runs."><input type="checkbox" id="hitCache" data-opt="live" checked /> hit forces summed once</label>
         <label title="Self-collision's hits applied with each hit's four nodes on GPU threads of their own (the adds, the nodes' accelerations and the residual pass's shares), instead of one thread a hit doing its four nodes in a row (the same results bit for bit). Needs hit forces summed once. Applies as it runs."><input type="checkbox" id="hitRoles" data-opt="live" checked /> hits a node a thread</label>
@@ -750,7 +750,9 @@
         const timing = get('timing');
         // (Continuous contact: edge contact and touching cars across the GPU on, self-collision
         // across the GPU and the wide passes off; the World applies the same.)
+        for (const el of document.querySelectorAll('[id^="debris"][data-opt]')) el.disabled = get('continuous');
         if (get('continuous')) {
+          put('debris', false);
           for (const [id, on] of [['edge', true], ['groupSplit', true], ['selfSplit', false], ['wide', false]]) {
             const el = document.getElementById(id);
             if (el) el.checked = on;
@@ -1703,8 +1705,8 @@
       if (!note.hidden) {
         const missing = cc.requestedSteps > cc.scheduledSteps;
         const solo = cc.requested && cc.vehicles === 1;
-        note.style.color = solo || missing ? '#ffc56b' : '';
-        note.textContent = (solo ? 'Single vehicle · continuous passes unavailable. ' : '')
+        note.style.color = missing ? '#ffc56b' : '';
+        note.textContent = (solo ? 'Single vehicle · ' : '')
           + `Continuous contact scheduled for ${cc.scheduledSteps} of ${cc.requestedSteps} requested substeps.`;
       }
       const c = s.car, p = c.penetration, g = gpuSplit(), RATE = W.RATE;

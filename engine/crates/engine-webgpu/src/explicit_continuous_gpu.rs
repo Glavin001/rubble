@@ -60,6 +60,16 @@ impl ExplicitBeamsGpu {
         if let (true, Some(e)) = (on, &self.layout.cc_refused) {
             return Err(e.clone());
         }
+        if on && self.retired_bits.iter().any(|&bits| bits != 0) {
+            return Err("restart before enabling continuous contact after debris retirement".into());
+        }
+        if on && crate::pipeline_gated() {
+            let (aero, _, lanes) = self.module_kind;
+            let ready = |m| crate::pipeline_ready(super::split_module(m, aero, lanes));
+            if !["edges", "member", "tests", "group"].into_iter().all(ready) {
+                return Err("rebuild with continuous contact enabled to compile the required pipelines".into());
+            }
+        }
         self.planner.set_continuous(on)?;
         if on && self.contact.pipes.is_none() {
             self.build_contact_pipes();
