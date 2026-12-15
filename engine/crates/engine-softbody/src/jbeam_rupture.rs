@@ -1,7 +1,21 @@
-//! Opt-in JBeam spelling for the native plastic expansion tear law.
+//! Opt-in JBeam keys for tensile yield and plastic expansion tears.
 //! The plain deformation limits retain their existing meanings.
 use crate::desc::JbeamBeam;
 use serde_json::{Map, Value};
+
+/// Validate before dispatch, including rows like LBEAM that bypass beam spawn.
+pub(super) fn tension_only(fields: &Map<String, Value>, ty: &str) -> Result<bool, String> {
+    let normal = matches!(ty, "NORMAL" | "");
+    let tie = match fields.get("rubbleTensionOnly") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) if normal => true,
+        _ => return Err("rubbleTensionOnly needs a boolean on a NORMAL beam".into()),
+    };
+    if (tie || !normal) && fields.contains_key("rubbleTensionYield") {
+        return Err("rubbleTensionYield requires a two-way NORMAL beam".into());
+    }
+    Ok(tie)
+}
 
 pub(super) fn read_keys(
     jb: &mut JbeamBeam,
@@ -11,6 +25,22 @@ pub(super) fn read_keys(
     rest: f32,
 ) -> Result<(), String> {
     crate::explicit_crush::read_keys(jb, fields);
+    // The crush law has its own conventions (including zero for symmetric
+    // yield). A standalone threshold uses ordinary JBeam plasticity.
+    if jb.crush.is_none() {
+        if let Some(value) = fields.get("rubbleTensionYield") {
+            let tt = value.as_f64().map(|n| n as f32).unwrap_or(f32::NAN);
+            if !tt.is_finite() || tt <= 0.0 || !spring.is_finite() || spring <= 0.0
+                || fields.contains_key("rubbleCrushPlateau")
+            {
+                return Err(format!(
+                    "standalone rubbleTensionYield on {:?}–{:?} needs positive finite N and beamSpring, without a crush law",
+                    fields.get("id1"), fields.get("id2")
+                ));
+            }
+            jb.tension_yield = Some(tt);
+        }
+    }
     let Some(value) = fields.get("rubbleBreakAtExpansion") else {
         return Ok(());
     };

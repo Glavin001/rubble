@@ -1477,11 +1477,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
         // Rubble's generated slack tie uses the existing JBeam rope law.
         // A rope retains 10% of damping in compression. Require zero so
         // neither motion nor a shrinking chord can load a loose sheet.
-        let tension = match f.get("rubbleTensionOnly") {
-            None | Some(Value::Bool(false)) => false,
-            Some(Value::Bool(true)) if matches!(ty.as_str(), "NORMAL" | "") => true,
-            _ => return Err("rubbleTensionOnly needs a boolean on a NORMAL beam".into()),
-        };
+        let tension = crate::jbeam_rupture::tension_only(&f, &ty)?;
         if ty == "LBEAM" {
             // Three nodes; the angle at the middle one (the plan's reading: BeamNG's
             // documentation does not name the vertex). A row without a third node

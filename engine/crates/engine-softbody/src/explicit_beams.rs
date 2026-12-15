@@ -3079,8 +3079,10 @@ impl ExplicitBeams {
                 beam.tt = jb.damp_fast;
             }
             _ => {
-                // The yield and break tests start at the lower of deform and strength.
-                beam.gate = jb.deform.min(b.strength);
+                // A sheet can buckle below its tensile proof load. Both
+                // thresholds and strength must be able to open the gate.
+                beam.tt = jb.tension_yield.unwrap_or(beam.tc);
+                beam.gate = beam.tc.min(beam.tt).min(beam.strength);
                 beam.limit_k = b.deform_limit_stress;
                 // Rest-length limits and the support's break length, in metres.
                 beam.short_bound = if jb.deform_limit.is_finite() {

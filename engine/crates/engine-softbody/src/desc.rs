@@ -163,6 +163,10 @@ pub struct JbeamBeam {
     /// BOUNDED and HYDRO beams).
     #[serde(with = "inf_f32")]
     pub deform: f32,
+    /// Optional NORMAL `rubbleTensionYield` (N). Compression keeps
+    /// `beamDeform`. The CPU crush law stores its own tensile threshold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tension_yield: Option<f32>,
     /// `beamPrecompression` as a rest-length factor (after `precompressionRange`).
     pub precompression: f32,
     /// SUPPORT: `beamLongBound` (break past (1 + bound) × spawn length).
@@ -260,6 +264,7 @@ impl Default for JbeamBeam {
     fn default() -> Self {
         Self {
             deform: 220_000.0,
+            tension_yield: None,
             precompression: 1.0,
             long_bound: 1.0,
             short_bound: 1.0,
