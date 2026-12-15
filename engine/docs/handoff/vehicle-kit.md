@@ -7632,3 +7632,28 @@ The supports cannot provide finite-width tire contact for loose material.
 Keep the full two-sided corner50 sequence as a regression case. Run
 `tools/vehicle-kit/impact/detail/arch_review.py` on both exports as described
 in the contact debugging workflow. The collision face test alone misses this.
+
+### Front reinforcement support trial
+
+Set `FE_RAIL_CRUSH=1` on the front assembly trial with `FE_COVER_SITE=front`.
+Inspect the front bolt groups after import with both switches set and
+`KIT_CORNER_RIG` pointing at the export. Run `kit_bumper_sites` with
+`--ignored`. The old spread pick could tie both ends to the radiator centre
+post, with one link nearly 0.6 m long. Such a tie bypasses the short rail
+supports in tension. The trial limits the candidate carrier points to one
+cluster diameter around each joint before picking directions. This is a
+reduction assumption. It retains the old search on sparse layouts without
+enough legal pairs. The midsize must preserve all nine normal links per
+side, the projected proof and ultimate ratings, and the separate compression
+stops.
+
+Keep this opt-in. More steel setback at 300 ms in a moving pair is neither
+settled crush nor evidence of greater beam dissipation. Check `rail_setback`
+and the eight-run wall controls after every attachment change. In particular,
+compare `all.dat_wall_limit` to `all.ccd_unresolved` in the same run. The
+local attachment trial exhausted the CPU wall recheck budget in frontal
+controls despite zero box depth and passing solver assertions. Restricting
+the carrier to one cluster radius in the transverse plane avoided that
+failure in the full wall but made it worse in the offset wall. Do not use
+that tighter variant. Confirm powered withdrawal and WebGPU contact
+independently before any promotion.

@@ -22,6 +22,7 @@
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
 
 pub(super) mod latch;
+mod rail;
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, Draft, MIN_BEAM};
@@ -467,6 +468,11 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, loca
         let mut ts = targets.clone();
         ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
         ts.truncate(12);
+        if site.from_fe && d.groups[site.g].name == "bumper_beam_F"
+            && std::env::var("FE_RAIL_CRUSH").as_deref() == Ok("1")
+        {
+            rail::select(d, near_to, &from, &mut ts, nt);
+        }
         if local_cover {
             super::bumper::release::select(d, site, &mut from, &mut ts);
         }

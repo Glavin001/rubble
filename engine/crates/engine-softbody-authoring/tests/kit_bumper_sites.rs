@@ -89,6 +89,17 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
             );
             let name = &car.break_groups[b.break_group as usize - 1];
             assert!(name.starts_with(&format!("{part}_bolt_")), "{part}: {name}");
+            if steel && std::env::var("FE_RAIL_CRUSH").as_deref() == Ok("1") {
+                // An anchor on the radiator centre post bypasses both
+                // crash cans even with the intended group proof load.
+                assert!(
+                    point(p).x * point(q).x > 0.,
+                    "{name}: front reinforcement crosses the centreline"
+                );
+                let rail = if point(p).x > 0. { "b10l" } else { "b10r" };
+                let tip = point(car.node_index()[rail]);
+                assert!(tip.distance(point(q)) <= 0.4, "{name}: remote rail anchor");
+            }
             let unit = (point(p) - point(q)).normalize();
             sites.entry(name).or_default().push((
                 unit,
@@ -109,6 +120,9 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
             sides[0] |= left;
             sides[1] |= right;
             let (y, br) = if steel {
+                if std::env::var("FE_RAIL_CRUSH").as_deref() == Ok("1") {
+                    assert_eq!(fan.len(), 9, "{name}: expected the complete 3 by 3 fan");
+                }
                 // The bolt group is rated in the car's longitudinal direction.
                 let y: f64 = fan.iter().map(|r| r.1 * r.0.z.abs()).sum();
                 let br: f64 = fan.iter().map(|r| r.2 * r.0.z.abs()).sum();
