@@ -5,6 +5,8 @@
 //! --test kit_bumper -- --nocapture.
 //! FE_COVER_FIT=1 includes the front cover in the V9 edge stretch guard.
 //! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
+//! Pass KIT_CORNER_RIG to replay the full half-wall check on the exact
+//! export, including all optical layers and the raw paint before tears.
 //! FE_LINER_RETURN=1 checks both front returns on the exported bumper tray.
 mod kit_corner_fixture;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
@@ -242,18 +244,20 @@ fn loaded_return_seams() {
 
 #[test]
 fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
+    if std::env::var_os("KIT_CORNER_RIG").is_some() {
+        return check_half_wall(&kit_corner_fixture::files(), true);
+    }
     let name = "kit_midsize";
     let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
     let car = kit_car::build(name, "{}", &work);
     let _ = std::fs::remove_dir_all(&work);
-    let car = car.unwrap();
-    let template = crash_templates::template_from_files(name, &car.files).unwrap();
-    let bytes = &car
-        .files
-        .iter()
-        .find(|(p, _)| p.ends_with(".rskin"))
-        .unwrap()
-        .1;
+    check_half_wall(&car.unwrap().files, false);
+}
+
+fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
+    let name = "kit_midsize";
+    let template = crash_templates::template_from_files(name, files).unwrap();
+    let bytes = &files.iter().find(|(p, _)| p.ends_with(".rskin")).unwrap().1;
     let skin = flexskin::SkinBytes::parse(bytes).unwrap();
     let housing_depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
     check_ownership(&template, &skin, name, housing_depth);
@@ -359,15 +363,8 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     // Apply the whole-drawing limits in tools/vehicle-kit/impact/structure.py.
     // Count each time interval once even if several parts cross at the same time.
     let mut over_limit = vec![false; samples.len()];
-    let drawing = glb::read(
-        &car.files
-            .iter()
-            .find(|(p, _)| p.ends_with(".glb"))
-            .unwrap()
-            .1,
-    )
-    .unwrap();
-    let cover_fit = std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
+    let drawing = glb::read(&files.iter().find(|(p, _)| p.ends_with(".glb")).unwrap().1).unwrap();
+    let cover_fit = loaded || std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
     if std::env::var("FE_LINER_RETURN").as_deref() == Ok("1") {
         check_return_seams(&templates[name], &skin, &drawing);
     }
@@ -439,19 +436,25 @@ fn cover_stretch_matrix() {
     let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
     let drawing = glb::read(file(".glb")).unwrap();
     let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
-    let skins = [
+    let mut parts = vec![
         "bumper_cover_front_c",
         "bumper_cover_front_c_grille",
         "bumper_cover_front_c_grille_louvres",
         "bumper_beam_front_c",
-    ]
-    .map(|part| {
-        let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
-        let mesh = flexskin::glb_mesh(&drawing, model);
-        let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
-        assert!(!mesh.tris.is_empty() && !verts.is_empty());
-        (mesh, verts)
-    });
+    ];
+    if std::env::var("FE_HOOD_TRIBUTARY").as_deref() == Ok("layers") {
+        parts.extend(["hood_inner_c", "hood_outer_c"]);
+    }
+    let skins: Vec<_> = parts
+        .into_iter()
+        .map(|part| {
+            let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+            let mesh = flexskin::glb_mesh(&drawing, model);
+            let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+            assert!(!mesh.tris.is_empty() && !verts.is_empty());
+            (mesh, verts)
+        })
+        .collect();
     let name = "kit_midsize";
     let car = crash_templates::template_from_files(name, &files).unwrap();
     let ids: Vec<_> = skin

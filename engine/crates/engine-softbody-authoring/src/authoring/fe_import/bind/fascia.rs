@@ -15,6 +15,7 @@ pub(super) enum Section {
     Reinforcement,
     Radiator,
     Hood,
+    LayeredHood,
 }
 
 pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> {
@@ -27,7 +28,13 @@ pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> 
             if matches!(name, "hood_inner_c" | "hood_outer_c")
                 && std::env::var("KIT_HOOD_FIELD").as_deref() != Ok("0") =>
         {
-            Some(Section::Hood)
+            let layered = std::env::var("FE_HOOD_TRIBUTARY").as_deref() == Ok("layers")
+                && std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1");
+            Some(if layered {
+                Section::LayeredHood
+            } else {
+                Section::Hood
+            })
         }
         "bumper_F" if carrier == "bumper_cover_front_c" => {
             let tear = std::env::var("FE_COVER_TEAR").as_deref() == Ok("1")
@@ -73,7 +80,7 @@ impl Section {
     // plane. The support is a vertical hoop at the front of the rails.
     fn plane(self, q: DVec3) -> DVec2 {
         match self {
-            Self::Cover | Self::Hood => q.truncate(),
+            Self::Cover | Self::Hood | Self::LayeredHood => q.truncate(),
             // The grille rises while wrapping back from the front lip.
             // Carry the return around that diagonal instead of deriving
             // a rotation from the narrow fore-aft span alone.
@@ -92,7 +99,7 @@ pub(super) fn bind(
     normals: &[Vec3],
 ) -> Result<(Vec<Vert>, usize), String> {
     let local_fit = match section {
-        Section::Hood => std::env::var("FE_HOOD_FIT").as_deref() == Ok("1"),
+        Section::Hood | Section::LayeredHood => std::env::var("FE_HOOD_FIT").as_deref() == Ok("1"),
         Section::Cover => std::env::var("FE_COVER_FIT").as_deref() == Ok("1"),
         _ => false,
     };
@@ -140,6 +147,12 @@ fn bind_section(
     // uprights span both rail heights. Fit their fore-aft crush closely
     // but limit extrapolation across the gap between the two rails.
     let (width, spread) = match section {
+        // A layered pressing can form folds in either in-plane direction.
+        // A 15 mm regularizer extrapolated the centre strip across the
+        // gap between the 160 mm and 280 mm transverse support rows.
+        // Use the same regularizer as through thickness. The local kernel
+        // still resolves individual crests and the denser leading lip.
+        Section::LayeredHood => (DVec3::splat(0.22), DVec3::splat(0.10)),
         Section::Hood => (DVec3::splat(0.22), DVec3::new(0.015, 0.015, 0.10)),
         Section::TearCover => (DVec3::splat(0.25), DVec3::splat(0.22)),
         Section::Cover => (DVec3::splat(0.25), DVec3::new(0.05, 0.08, 0.11)),
@@ -160,7 +173,7 @@ fn bind_section(
         .copied()
         .filter(|&id| match section {
             Section::Cover | Section::TearCover | Section::Reinforcement => true,
-            Section::Hood => on_skin[id as usize],
+            Section::Hood | Section::LayeredHood => on_skin[id as usize],
             Section::Radiator => rest[id as usize].y <= front + 1.0,
         })
         .collect();
@@ -174,7 +187,7 @@ fn bind_section(
     // returns. Leave internal depth braces out of the surface fit. A single
     // narrow kernel near a free edge extrapolates across a missing neighbour.
     // Widen it smoothly from the middle of the sheet to its perimeter.
-    let footprint = if matches!(section, Section::Hood) {
+    let footprint = if matches!(section, Section::Hood | Section::LayeredHood) {
         let mut lo = DVec2::splat(f64::INFINITY);
         let mut hi = -lo;
         for &id in &ids {
@@ -247,7 +260,7 @@ fn bind_section(
                 // the wrap. Position weights still vary at every point.
                 Section::TearCover => (q.x * q.x, 0.65_f64),
                 Section::Cover => (d.x * d.x, 0.65_f64),
-                Section::Hood => (d.length_squared(), 0.20),
+                Section::Hood | Section::LayeredHood => (d.length_squared(), 0.20),
                 Section::Reinforcement => (d.x * d.x, 0.18),
                 Section::Radiator => (d.truncate().length_squared(), 0.65),
             };
@@ -320,6 +333,7 @@ mod tests {
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
+            Section::LayeredHood,
         ] {
             let (verts, _) =
                 bind(section, &[0, 1, 2, 3], &[true; 4], &rest, &[x, x], &normals).unwrap();
@@ -520,6 +534,7 @@ mod tests {
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
+            Section::LayeredHood,
         ] {
             let result = bind(
                 section,
