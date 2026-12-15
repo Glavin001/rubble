@@ -275,6 +275,39 @@ mod tests {
     }
 
     #[test]
+    fn steering_brackets_span_both_sides_with_the_same_six_ties() {
+        use super::super::super::super::coarse::BeamRole;
+        let mut d = Draft::default();
+        for x in [-0.5, 0.5] {
+            for y in [-0.02, 0.02] {
+                for z in [-0.055, 0.055] {
+                    d.node(0, format!("corner{x}-{y}-{z}"), DVec3::new(x, y, z), true);
+                }
+            }
+        }
+        for p in [
+            DVec3::Y * 0.02,
+            -DVec3::Y * 0.02,
+            DVec3::Z * 0.055,
+            -DVec3::Z * 0.055,
+        ] {
+            d.node(0, format!("axis{p}"), p, true);
+        }
+        let mount = d.node(1, "carrier".into(), DVec3::Y * 0.3, true);
+        let at = DVec3::new(-0.22, 0.01, -0.05);
+        let left = bracket(&d, 0, 1, at).unwrap();
+        assert_eq!(left.len(), 6);
+        for &i in &left {
+            assert!(d.p(i).x <= 0.);
+            assert!(d.plain(i, mount, 0, BeamRole::Mount, None));
+        }
+        let right = bracket(&d, 0, 1, at + DVec3::X * 0.44).unwrap();
+        assert_eq!(right.len(), 6);
+        assert!(right.iter().all(|&i| d.p(i).x >= 0. && !left.contains(&i)));
+        assert!(bracket(&d, 0, 1, at + DVec3::Y * 0.4).is_none());
+    }
+
+    #[test]
     fn rear_ridge_stays_on_its_own_side_of_the_measured_skin() {
         let anchor = DVec3::new(0.31, 0.33, -3.27);
         let fascia = DVec3::new(0.30, 0.40, -3.44);
@@ -284,4 +317,66 @@ mod tests {
         assert_eq!(ridge(anchor, points.into_iter()), Some(fascia));
         assert!(ridge(anchor, [far_side, boot].into_iter()).is_none());
     }
+}
+
+// Two nearest points on a slender shaft can lie on the same middle section for
+// *both* brackets, leaving both ends unsupported. Keep the six site links and
+// centre tie, spreading them across the two sections straddling each bracket.
+// Prefer as-yet unsupported middle points, so the second bracket supports the
+// opposite side of that section. A column attachment above the shaft keeps
+// the conventional three-direction fan.
+pub(crate) fn rack(
+    d: &Draft,
+    site: &super::super::super::hardware::Site,
+    count: usize,
+) -> Option<Vec<usize>> {
+    if d.groups[site.g].name != "lump_steering"
+        || !site.from_fe
+        || count != 6
+        || std::env::var("FE_FITTED_CONTACT").as_deref() != Ok("1")
+    {
+        return None;
+    }
+    bracket(d, site.g, site.to, DVec3::from_array(site.at))
+}
+
+fn bracket(d: &Draft, g: usize, to: usize, at: DVec3) -> Option<Vec<usize>> {
+    let nodes: Vec<_> = d
+        .of(g)
+        .into_iter()
+        .filter(|&i| d.nodes[i].contact && !d.rigid.contains(&i))
+        .collect();
+    let (lo, hi) = nodes.iter().fold(
+        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+        |(lo, hi), &i| (lo.min(d.p(i)), hi.max(d.p(i))),
+    );
+    if !thin_rack(hi - lo)
+        || (hi - lo).x < (hi - lo).z
+        || at.y < lo.y
+        || at.y > hi.y
+        || at.x < lo.x
+        || at.x > hi.x
+    {
+        return None;
+    }
+    let mid = (lo.x + hi.x) * 0.5;
+    let end = if at.x > mid { hi.x } else { lo.x };
+    let mut outer: Vec<_> = nodes.iter().copied().filter(|&i| d.p(i).x == end).collect();
+    let mut inner: Vec<_> = nodes
+        .iter()
+        .copied()
+        .filter(|&i| (d.p(i).x - mid).abs() < 1e-4)
+        .collect();
+    if outer.len() != 4 || inner.len() != 4 {
+        return None;
+    }
+    let used = |i| d.beams.iter().any(|b| b.a == i && d.nodes[b.b].group == to);
+    inner.sort_by(|&a, &b| {
+        used(a)
+            .cmp(&used(b))
+            .then(d.p(a).distance(at).total_cmp(&d.p(b).distance(at)))
+            .then(a.cmp(&b))
+    });
+    outer.extend_from_slice(&inner[..2]);
+    Some(outer)
 }

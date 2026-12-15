@@ -540,8 +540,10 @@ fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64,
     let mut ts: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
     ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
     ts.truncate(12);
+    let rack = super::kit_car::contact_skin::fit::rack(d, site, nf * nt);
+    let (from, nt, first_dir) = rack.map_or((from, nt, None), |nodes| (nodes, 1, Some(DVec3::Y)));
     for f in from {
-        for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+        for t in spread_pick_from(d, f, &ts, nt, 0.6, MIN_BEAM, first_dir) {
             d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
         }
     }
