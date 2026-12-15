@@ -38,7 +38,31 @@ def verify(folder):
     return trial, b
 
 
-def score(folder, shots, compare):
+def marker(rgb, seed, locate):
+    """Fit the rendered disk independently in each image. The matched
+    full film supplies only a search neighbourhood and camera scale."""
+    import numpy as np
+    if not seed:
+        return None
+    gray = np.frombuffer(rgb, dtype=np.uint8).reshape(768,1152,3) @ [.299,.587,.114]
+    best = None
+    for radius in (0,1,2,3):
+        for dy in range(-radius,radius+1):
+            for dx in range(-radius,radius+1):
+                if max(abs(dx),abs(dy)) != radius:
+                    continue
+                hit = locate(gray, (seed['x']+12*dx,seed['y']+12*dy),seed['angle'],-1)
+                if hit and (not best or hit[2] > best[2]):
+                    best = hit
+        if best and best[2]>=45:
+            pt,angle,contrast = best
+            return dict(x=round(float(pt[0]),2),y=round(float(pt[1]),2),
+                        angle=angle,contrast=contrast)
+    return None
+
+
+def score(folder, shots, compare, marks, shift):
+    locate = runpy.run_path(str(HERE/'offset_motion.py'))['locate']
     result = []
     for k, role in enumerate(ROLES):
         trace = read(HERE/f'7371-{role}.json')
@@ -51,7 +75,14 @@ def score(folder, shots, compare):
             rgb = subprocess.check_output(['ffmpeg','-v','error','-i',str(image),
                 '-vf','scale=1152:768','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
             lines = tracks['sections'](sample, refs['009'], rgb, k)
-            samples.append(dict(ms=ms, section=lines, views={cam:dict(ref=refs[cam],
+            disk = marker(rgb,marks['sim']['cars'][k][20+ms+shift],locate)
+            if ms==0 and not disk:
+                raise ValueError('Could not locate roof disk at impact')
+            if disk:
+                start = samples[0]['disk'] if samples else disk
+                disk['m'] = round((disk['x']-start['x'])/marks['sim']['pxPerM'],4)
+            samples.append(dict(ms=ms, section=lines, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
+                                views={cam:dict(ref=refs[cam],
                 outline=sample['views'][cam]['outline']) for cam in CAMS}))
         tracks['measure'](samples, compare, 170)
         result.append(samples)
@@ -83,23 +114,68 @@ def stats(b, times):
                         and v['released'] is not None and v['released'] <= t]
             cars.append(dict(bar=round(c['series']['barMm'][j]), vz=round(c['series']['vz'][j],2),
                 clips=released('bumper_F_'), hood=released('hood_'),
+                bolts=released('headlamp_l_bolt_'), seams=released('headlamp_l_bond_'),
+                lampBolts=sum(n.startswith('headlamp_l_bolt_') for n in c['sites']),
+                lampSeams=sum(n.startswith('headlamp_l_bond_') for n in c['sites']),
                 strips=sum(a.startswith('bpf') and z.startswith('bpf') and when <= t
                            for a,z,when in c['breaks'])))
         result.append(dict(cars=cars,**summed))
     return result
 
 
-def build(study, dest, runs):
+def paired_poses(short, long):
+    # The full drive also records optical lamp state on A. Compare every
+    # physical state and driver input, independent of that extra readout.
+    def physical(row):
+        return [{k:v for k,v in c.items() if k!='lamps'} for c in row['cars']]
+    if not short or len(short)>len(long) or any(
+            a['t'] != b['t'] or len(a['cars']) != 2 or physical(a) != physical(b)
+            for a,b in zip(short,long)):
+        raise ValueError('Withdrawal changed crash poses')
+
+
+def inspect_after(dest, short, folder):
+    """Only use the isolated follow-up if both cars match through the zoomed trial."""
+    evidence = read(folder/'inspect/after.json')
+    raw = (folder/'offset.nodes.json').read_bytes()
+    trace = json.loads(raw)
+    drive = read(folder/'drive.json')
+    trial = read(short/'offset.nodes.json')
+    if (evidence['nodesHash'] != hashlib.sha256(raw).hexdigest()
+            or not evidence['isolated'] or evidence['t'] != trace['data'][-1]['t'] or abs(evidence['t']-5.5)>.001
+            or drive['samples'] != len(trace['data'])
+            or trace['rigDigest'] != trial['rigDigest'] or drive['rigDigest'] != trace['rigDigest']):
+        raise ValueError('Stale withdrawal or inspection')
+    paired_poses(trial['data'],trace['data'])
+    images = {view['image']:view['hash'] for view in evidence['views']}
+    for role in ROLES:
+        for angle in ('front','left','right','side'):
+            name = f'{role}-{angle}.jpg'
+            src = folder/'inspect'/name
+            if hashlib.sha256(src.read_bytes()).hexdigest() != images[name]:
+                raise ValueError('Stale inspection camera')
+            shutil.copyfile(src,dest/name)
+    return dict(power=drive['powered_pass'],clear=drive['crossings_pass'],
+                start=drive['gap_before_power_m'],end=drive['gap_after_power_m'],
+                t=evidence['t'])
+
+
+def build(study, dest, runs, withdrawal=None):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
+    marks = read(study/'fast/motion.json')
+    film = read(study/'fast/film.json')
+    if (marks['movie'] != film['movies']['009']['hash'] or marks['zero'] != film['zero']
+            or marks['nodesHash'] != film['nodesHash']):
+        raise ValueError('Mismatched roof calibration')
     data = {}
     for index, (label, folder) in enumerate(runs):
         trial, b = verify(folder)
         times = [s['ms'] for s in trial['shots']]
         if index == 0:
             query = trial['query']
-            if b['launchKmh'] != 115 or times[0] != 0 or times[-1] != 300:
+            if b['launchKmh'] != 115 or trial['cameras'] != film['cameras'] or b['rigDigest'] != film['rigDigest']:
                 raise ValueError('Expected 115 km/h and the full review interval')
             data.update(times=times, cameras=trial['cameras'], runs=[])
             for cam in CAMS:
@@ -121,7 +197,9 @@ def build(study, dest, runs):
                     shutil.copyfile(src, out)
         data['runs'].append(dict(label=label, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
             kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
-            tracks=score(folder, trial['shots'], True)))
+            tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
+    if withdrawal:
+        data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
     (dest/'results.json').write_text(json.dumps(data,allow_nan=False))
     shutil.copyfile(HERE/'offset_trials.html',dest/'index.html')
 
@@ -130,6 +208,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('study', type=Path)
     ap.add_argument('dest', type=Path)
+    ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)])
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal)

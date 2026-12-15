@@ -16,6 +16,16 @@ figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-betwee
 img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
 path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
 #times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
+#timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px}
+#timing article{background:#111c29;border:1px solid #25384b;padding:14px;border-radius:12px}
+#timing h3{margin:0 0 8px;font-size:16px}
+#after section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#after img{position:static;aspect-ratio:3/2;height:auto;object-fit:contain;background:#131e2b;border-radius:8px}
+@media(max-width:850px){#after section{grid-template-columns:1fr}}
+.scale{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.scale span{width:75px;overflow:hidden;text-overflow:ellipsis}.scale b{width:64px;text-align:right}
+.scale i{background:#27394a;height:7px;flex:1;border-radius:4px;overflow:hidden}
+.scale em{display:block;height:100%;background:#8ce6d8}.scale:first-of-type em{background:#ffb360}
 table{width:100%;border-collapse:collapse;background:#111c29;text-align:right;font-size:15px}td,th{padding:10px 14px;white-space:nowrap}
 th{font-weight:500;color:#b6c8da}td:first-child,th:first-child{text-align:left}tr+tr{border-top:1px solid #23334a}
 tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
@@ -29,16 +39,26 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 <section id="views"></section>
 <nav id="times"></nav>
 <p id="detail"></p>
+<div id="timing"></div>
+<p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
 <h2>Both hoods and front structures</h2>
 <div id="metrics"></div>
+<p id="mounts"></p>
 <p id="ledger"></p>
 <small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
 <p id="setup"></p><p id="error"></p>
+<div id="after" hidden>
+<h2>After powered withdrawal</h2>
+<p id="gap"></p>
+<nav><select id="angle" aria-label="Inspection angle"><option value="front">Front</option><option value="left">Left</option><option value="right">Right</option><option value="side">Side</option></select></nav>
+<div id="photos"></div>
+<small>The available test photos show the closest views. The cameras and vehicles differ. Select any photo to enlarge it.</small>
+</div>
 <script type="module">
 const $ = id=>document.getElementById(id);
 const cams=['009','004','010'];
 const titles=['Overhead','Side','Contact close-up'];
-let cam='004', i=5, zoom=true, outlines=false;
+let cam='009', i=4, zoom=true, outlines=true;
 const pair=xs=>xs.map(n=>n??'—').join(' / ');
 function path(pts,color,close,dashed) {
   if(!pts?.length)return '';
@@ -48,6 +68,30 @@ function button(id,title,action) {
   const b=document.createElement('button');b.textContent=title;b.onclick=()=>{action();draw()};$(id).append(b);return b;
 }
 let data;
+function aftermath(){
+  const a=data.after, latest=data.runs.at(-1);
+  if(!a)return;
+  $('after').hidden=false;
+  $('gap').textContent=latest.label+' vs original · isolated at '+a.t.toFixed(1)+' s. Powered withdrawal '+(a.power?'passed':'failed')+
+    '. Sampled crossing check '+(a.clear?'passed':'failed')+'. Gap at throttle start and end '+a.start.toFixed(2)+' → '+a.end.toFixed(2)+' m.';
+  $('photos').replaceChildren();
+  const angle=$('angle').value;
+  ['striker','target'].forEach((role,j)=>{
+    const photo=[{front:25,left:45,right:25,side:45},{front:27,left:29,right:27,side:32}][j][angle];
+    const name=role+'-'+angle+'.jpg';
+    const row=document.createElement('section');
+    ['../damage/v07371P0'+photo+'.jpg','../damage/'+name,name].forEach((src,n)=>{
+      const fig=document.createElement('figure');
+      fig.innerHTML='<figcaption></figcaption><a target="_blank" rel="noopener"><img></a>';
+      const label=(j?'B · Target':'A · Striker')+' / '+['NHTSA P0'+photo,data.runs[0].label,latest.label][n];
+      fig.firstChild.textContent=label;
+      fig.querySelector('a').href=src;
+      const img=fig.querySelector('img');img.alt=label;img.src=src;
+      row.append(fig);
+    });
+    $('photos').append(row);
+  });
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, ms=times[i];
   const s=runs[k].stats[i];
@@ -62,7 +106,9 @@ function draw(){
     const origin=cam==='004'?'32% 62%':cam==='009'?'58% 50%':'50% 50%';
     const lines=run.tracks.map((tr,j)=>{
       const v=tr[i].views[cam];
-      return path(ref?v.ref?.pts:v.outline,j?'#5cf4e4':'#ffb360',!ref||cam!=='004',ref&&!v.ref?.key);
+      const dot=ref?tr[i].filmDisk:tr[i].disk, color=j?'#5cf4e4':'#ffb360';
+      const ring=cam==='009'&&dot?'<circle cx="'+dot.x+'" cy="'+dot.y+'" r="29" fill="none" stroke="'+color+'" stroke-width="2"/>':'';
+      return ring+path(ref?v.ref?.pts:v.outline,color,!ref||cam!=='004',ref&&!v.ref?.key);
     }).join('');
     fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
     const title=ref?'NHTSA 7371':run.label;
@@ -72,6 +118,24 @@ function draw(){
   }
   $('detail').textContent='A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
     'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
+  $('timing').replaceChildren();
+  runs[k].tracks.forEach((tr,j)=>{
+    const card=document.createElement('article'), title=document.createElement('h3');
+    const diff=tr[i].disk&&tr[i].filmDisk?Math.round((tr[i].disk.m-tr[i].filmDisk.m)*100):null;
+    title.textContent=(j?'B · Target':'A · Striker')+' roof travel'+(diff==null?'':'  ·  '+(diff>0?'+':'')+diff+' cm vs film');
+    card.append(title);
+    const values=[tr[i].filmDisk?.m,runs[0].tracks[j][i].disk?.m,tr[i].disk?.m];
+    const scale=Math.max(.1,...values.filter(Number.isFinite));
+    values.forEach((v,n)=>{
+      const row=document.createElement('div');row.className='scale';
+      row.innerHTML='<span></span><i><em></em></i><b></b>';
+      row.firstChild.textContent=['NHTSA',runs[0].label,runs[k].label][n];
+      row.querySelector('em').style.width=Math.max(0,(v??0)/scale*100)+'%';
+      row.lastChild.textContent=v==null?'—':Math.round(v*100)+' cm';
+      card.append(row);
+    });
+    $('timing').append(card);
+  });
   const table=document.createElement('table');
   table.innerHTML='<tr><th>Trial</th><th>Hood span %</th><th>Live faces %</th><th>Bar travel mm</th><th>Clips released</th><th>Cover links lost</th><th>Speed along track m/s</th></tr>';
   runs.forEach((run,index)=>{
@@ -86,6 +150,9 @@ function draw(){
     for(const f of [c=>c.bar,c=>c.clips.length,c=>c.strips,c=>c.vz])row.insertCell().textContent=pair(cars.map(f));
   });
   $('metrics').replaceChildren(table);
+  $('mounts').textContent=runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
+    s.cars.map((c,j)=>(j?'B':'A')+' has '+(c.lampBolts-c.bolts.length)+' of '+c.lampBolts+
+      ' body mounts and '+(c.lampSeams-c.seams.length)+' of '+c.lampSeams+' ties to the cover.').join(' ');
   $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';
   if(s.positionKj!=null)$('ledger').textContent+=' Of that balance, displacement beyond velocity integration accounts for '+s.positionKj+' kJ of potential change, including ground lift. Other terms total '+s.otherKj+' kJ.';
   const t=runs[k];
@@ -93,10 +160,11 @@ function draw(){
 }
 try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
+  $('angle').onchange=aftermath;aftermath();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
   $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;
   cams.forEach((id,j)=>button('cams',titles[j],()=>cam=id).active=()=>cam===id);
-  button('cams','Hood outlines',()=>outlines=!outlines).active=()=>outlines;
+  button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
   button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
   data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
   draw();

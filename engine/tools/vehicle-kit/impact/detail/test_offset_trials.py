@@ -9,18 +9,43 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_after_ignores_only_the_extra_lamp_readout(self):
+        a = dict(t=.5, cars=[dict(n=[0]),dict(n=[1])])
+        b = dict(t=.5, cars=[dict(n=[0],lamps={}),dict(n=[1])])
+        trials['paired_poses']([a],[b])
+        b['cars'][1]['n'][0]=2
+        with self.assertRaisesRegex(ValueError,'crash poses'):
+            trials['paired_poses']([a],[b])
+
+    def test_disk_requires_an_independent_fit(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest('Needs NumPy')
+        locate = runpy.run_path(str(Path(__file__).with_name("offset_motion.py")))['locate']
+        seed=dict(x=513,y=403,angle=0)
+        image=np.zeros((768,1152,3),dtype=np.uint8)
+        self.assertIsNone(trials['marker'](image.tobytes(),seed,locate))
+        v,u=np.mgrid[-20:21,-20:21]
+        image[380:421,480:521][(u*v<0)&(u*u+v*v<20**2)]=230
+        p=trials['marker'](image.tobytes(),seed,locate)
+        self.assertAlmostEqual(p['x'],500,delta=.5)
+        self.assertAlmostEqual(p['y'],400,delta=.5)
+
     def test_both_cars_and_time_cut(self):
         series = {k: [v]*61 for k,v in dict(sinceKickMs=0, contactKj=-3, pairWorkKj=-2,
             workKj=-1, restReleaseKj=1, breakReleaseKj=.5, totalChangeKj=-5,
             positionKj=1,otherKj=-1.5,residualKj=-.5, pairNs=0, barMm=12, vz=2).items()}
         car = dict(series=series, sites={"bumper_F_bolt_1":dict(released=0),
-            "hood_latch":dict(released=.5)}, breaks=[["bpf1","bpf2",0],["bpf2","bpf3",1]])
+            "hood_latch":dict(released=.5), "headlamp_l_bolt_0":dict(released=0),
+            "headlamp_l_bond_1":dict(released=None)}, breaks=[["bpf1","bpf2",0],["bpf2","bpf3",1]])
         budget = dict(cars=[car,car])
         row, = trials['stats'](budget,[0])
         self.assertEqual(row['contactKj'], -6)
         for c in row['cars']:
             self.assertEqual(c['clips'], ["bumper_F_bolt_1"])
             self.assertEqual((c['hood'], c['strips']), ([],1))
+            self.assertEqual((c['lampBolts'], c['lampSeams'], len(c['bolts']),len(c['seams'])),(1,1,1,0))
         for k in ['sinceKickMs','residualKj','pairNs','pairWorkKj','positionKj']:
             series[k][60] += 1
             with self.assertRaises(ValueError):

@@ -461,3 +461,54 @@ in C016 at approach. The staged alignment images show exposed reinforcement.
   A full dissipation split requires separate ordinary-contact and beam work probes.
 - Run unittest discovery in both tools/vehicle-kit and tools/vehicle-kit/impact/detail.
   The first directory alone skips the nested tests.
+
+### Screen a new two-car assembly against the same 7371 cameras
+
+Use an existing 115 km/h paired launch with node and continuous traces and
+the study above (including `fast/motion.json` and the rebased `damage/` films).
+From `engine/`, use the pinned Node, the current web build and a Python with
+NumPy. Keep all trial destinations new, including their resolved paths.
+An existing export directory may contain links to a different baseline.
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+record_trial() {
+  local input=$1 car=$2 output=$3
+  [[ ! -e "$output" && ! -L "$output" ]] || return 2
+  LIMIT=295 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$car" && pwd)" \
+    --size 1536x1024 --offsetTrial "$(cd "$input" && pwd)" --out "$PWD/$output" || return
+  "$PY" -I "$detail/offset_loads.py" "$car" "$output" --trial
+}
+record_trial "$launch115" "$original" out/t1/original115
+record_trial "$launch115" "$candidate" out/t1/new115
+record_trial "$launch50" "$candidate" out/t1/new50
+"$PY" -I "$detail/offset_trials.py" "$study" "$study/trials" \
+  Original=out/t1/original115 Candidate=out/t1/new115
+```
+
+Only the launch is reused. The sparse run records ten stills from each
+camera and 661 half-millisecond samples per car from −30 to +300 ms on the
+opposed impulse clock. Review the real footage against the matching launch.
+The lower speed is a mechanical control. Check the coverage, pull and
+powered-drive tests separately. For a full 115 run captured with `--aftermath`
+above, add `--withdrawal "$dir"` to offset_trials.py. It checks the last
+trial's physical poses and inputs through the short run, despite extra
+lamp telemetry on the drive. Check initial clearance before claiming the
+driver pulled the cars free. The long run can already have rebounded apart.
+
+- The roof disk is measured anew on each overhead image. The original
+  film supplies scale and a limited search window. A blank means no
+  trustworthy detection. Disable zoom to verify the marker centres.
+  Displacement along the track includes yaw and pitch. Compare the
+  mass-weighted velocity independently. The disk is not a mass sensor.
+- C010 uses the centre square. Full-width C010 stills plotted with movie
+  coordinates will place the hood incorrectly. Use the cropped comparison.
+- Report signed ordinary pair and continuous impulse work separately.
+  The latter includes self-contact. The accumulated displacement term
+  compares recorded potential with potential at x_start + h v_end at the
+  same material state, including gravity. Ground lift and all position
+  terms contribute. Do not assign the entire difference to one contact
+  or call the remainder dissipated metal work.
+- A lamp can lose both body mounts and hang from ties to the cover.
+  Count the surviving interfaces, direct cover clips and internal edges
+  separately. Failed follower braces do not each represent a new tear.
