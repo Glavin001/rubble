@@ -22,6 +22,21 @@ pub struct DrawOpts {
 }
 
 impl DrawOpts {
+    /// Extrapolating the last support in a fold amplifies its motion. Carry
+    /// a projecting lamp tip on the whole housing (including its back), not
+    /// just the outer sheet. Give its bezel, projector and lens the same
+    /// convex field. A light still sharing a bumper has no such housing.
+    pub(super) fn bounded_tip(&self, mesh: &str, part: &str, method: super::bind::Method) -> Option<&'static str> {
+        use super::bind::Method;
+        if self.convex_reinforcement && mesh.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume {
+            return Some("reinforcement");
+        }
+        if self.front_fascia && part.starts_with("headlamp_") && mesh.starts_with(part) && matches!(method, Method::Sheet | Method::Volume) {
+            return Some("lamp housing");
+        }
+        None
+    }
+
     pub fn of(h: &super::classify::Hints) -> DrawOpts {
         DrawOpts {
             bind_nearest: h.bind_nearest,

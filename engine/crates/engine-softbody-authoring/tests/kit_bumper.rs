@@ -42,6 +42,31 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
             );
         }
     }
+    // On a car with independent lamp housings every optical layer must
+    // travel with its own part, without extrapolating across a fold.
+    for lamp in ["headlamp_l", "headlamp_r"] {
+        let Some(part) = template.desc.part(&format!("{name}_{lamp}")) else {
+            continue;
+        };
+        let members: std::collections::HashSet<_> = part
+            .nodes
+            .iter()
+            .map(|&i| &template.desc.nodes[i as usize].name)
+            .collect();
+        for suffix in ["", "_bezel", "_projector", "_lens"] {
+            let mesh = skin.mesh(&format!("{lamp}{suffix}")).unwrap();
+            assert!(!mesh.is_empty());
+            for v in mesh.verts() {
+                assert!(
+                    !v.w.is_empty()
+                        && v.w
+                            .iter()
+                            .all(|w| w.1 >= 0.0 && members.contains(&skin.nodes[w.0 as usize])),
+                    "{lamp}{suffix} must follow its housing with convex weights"
+                );
+            }
+        }
+    }
     let ids: Vec<_> = skin
         .nodes
         .iter()

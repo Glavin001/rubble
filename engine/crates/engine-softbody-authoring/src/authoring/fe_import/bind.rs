@@ -283,11 +283,10 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };
-        // The end of the reinforcement overhangs the last support in all
-        // three axes. Extrapolating its affine position weights amplifies
-        // a fold. Keep the offset in the moving local frame on the beam.
-        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
-            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
+        // Projecting tips keep the offset in the moving local frame.
+        let bounded = draw.bounded_tip(&m.name, part, method);
+        let (verts, note) = if let Some(kind) = bounded.filter(|_| !convex()) {
+            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex {kind} {note}"))
         } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
