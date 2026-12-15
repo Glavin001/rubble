@@ -145,6 +145,17 @@ main-body gap. Zero gap is inconclusive. Use the recorded cameras to compare
 the same paused step and the same vehicle. The live replay link assumes
 the matched export at localhost port 8787.
 
+Keep the matching `NAME.trace.json` with the nodes file. A side strike
+can plastically deform hundreds of beams while all the monitored joints
+survive. `pair_drive.py` verifies the monitor's query, rig, sample times and
+retention history. Without new broken links, require car A's count of
+intact beams with more than 0.1% rest-length change to rise within the
+transfer window and stay above twice the pre-contact maximum afterward.
+This conservative check identifies sustained excess counts, not individual
+beam IDs. Proximity, opposing velocity changes and both powered travel
+checks still apply. Missing monitor data leaves only the broken-link path.
+Do not weaken a joint to get a collision counted.
+
 Read stack.json separately. It tracks the same centre vertices in the cabin
 frame and projects the bar onto the first car's front view. Check roof fit,
 support groups, failed mounts and strict drawing hits. The 60 Hz face check

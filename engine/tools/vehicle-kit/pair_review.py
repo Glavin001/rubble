@@ -120,8 +120,10 @@ function show(run){
  el('travel').innerHTML='<table><tr><th>Vehicle</th><th>Before power</th><th>Travel along command</th></tr>'+r.cars.map((c,i)=>
  '<tr><td>Car '+(i+1)+'</td><td>'+fmt(c.pre_power_mps)+' m/s</td><td>'+fmt(c.aligned_travel_m)+' m</td></tr>').join('')+'</table>';
  el('summary').textContent=(r.final_gap_m>0?'Final clearance ≥ '+fmt(r.final_gap_m)+' m. ':'No positive clearance established. ')+r.samples_with_hits+' of '+r.samples+' poses with intersecting live collision faces.';
+ if(r.new_broken_links)el('summary').textContent+=' New broken attachment links A / B · '+r.new_broken_links.join(' / ')+'.';
+ if(r.plastic_damage_confirmed_a)el('summary').textContent+=' Car A sustained at least '+r.sustained_yield_excess_a+' more yielded beams than before impact.';
  el('photo').setAttribute('href',file+'-car1-front.jpg'); el('bar').setAttribute('points',s.front_hull.join(' '));crop();
- el('motion').innerHTML='<table><tr><th>Time</th><th>Cover</th><th>Grille</th><th>Steel</th><th>Overlap</th></tr>'+s.frames.filter(f=>[0,21,24,42,132,330].includes(f.frame)).map(f=>{
+ el('motion').innerHTML='<table><tr><th>Time</th><th>Cover</th><th>Grille</th><th>Steel</th><th>Overlap</th></tr>'+s.frames.filter(f=>[0,21,24,28,42,132,330].includes(f.frame)).map(f=>{
  const hit=f.steel_hits.cover||f.steel_hits.grille;
  return '<tr><td>'+fmt(f.t)+' s</td>'+['cover','grille','steel'].map(k=>'<td>'+Math.round(f.rearward_mm[k])+'</td>').join('')+'<td class="'+(hit?'bad':'')+'">'+(hit?'Yes':'—')+'</td></tr>'}).join('')+'</table>';
  el('detail').textContent='Tracked central patches relative to the cabin. Overlap means steel intersected the packed cover or grille. At most '+s.max_bar_nodes_on_live_faces+' of '+s.bar_nodes+' steel nodes belonged to live collision faces. '+s.candidate_side_changes.length+' possible point crossings in the sampled poses.';

@@ -103,6 +103,42 @@ class PairDrive(unittest.TestCase):
             with patch.dict(row, updates), self.assertRaises(ValueError):
                 tool["validate"](trace, run, "rig", 8)
 
+    def test_permanent_set_without_separation(self):
+        self.a["damage"] = self.b["damage"] = [0]*73
+        for s, g in zip(self.data[10:25], self.geometry["frames"][10:25]):
+            s["phase"] = "brake"
+            g["gap_m"] = 0
+        for car in (self.a, self.b):
+            car["controls"][7:25] = [0, 1]
+            car["v"][7:25] = 0
+            car["pos"] = np.cumsum(car["v"]/60, axis=0)
+
+        def check(counts):
+            return tool["evaluate"]("side", self.data, [self.a, self.b], self.geometry, counts)
+
+        permanent = [0, 4, 4, 4] + [20]*69
+        result = check(permanent)
+        self.assertTrue(result["powered_pass"], result)
+        self.assertEqual(result["new_broken_links"], [0, 0])
+        self.assertEqual(result["sustained_yield_excess_a"], 16)
+        for counts in ([4]*73, permanent[:18]+[4]*55, [4]*18+[20]*55, [4]*4+[7]*69):
+            self.assertFalse(check(counts)["contact_inferred"])
+        self.b["v"][4:7, 1] = 0
+        self.assertFalse(check(permanent)["contact_inferred"])
+
+    def test_monitor_matches_pose_and_beam_counts(self):
+        pose = dict(t=.1, cars=[dict(retention={})])
+        frame = dict(frame=0, t=.1, retention={}, beams=dict(total=30, yielded=4, broken=1))
+        trace = dict(rigDigest="abc", query="test", data=[{}, pose])
+        monitor = dict(rigDigest="abc", query="test", frames=[frame])
+        self.assertEqual(tool["yield_history"](trace, monitor), [0, 4])
+        for row, change in [(monitor, dict(rigDigest="def")), (monitor, dict(query="other")),
+                            (monitor, dict(frames=[])), (frame, dict(t=.2)), (frame, dict(frame=1)),
+                            (frame, dict(retention={"released": 1})), (frame["beams"], dict(yielded=-1)),
+                            (frame["beams"], dict(yielded=30))]:
+            with patch.dict(row, change), self.assertRaises(ValueError):
+                tool["yield_history"](trace, monitor)
+
     def test_roof_yaw_world_origin_and_velocity(self):
         rest = {n: [i % 2, 1, i//2] for i, n in enumerate(tool["ROOF"])}
         # +90 degree yaw of a +Z-facing vehicle.

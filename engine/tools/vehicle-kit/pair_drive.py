@@ -5,7 +5,8 @@ From engine/, with NumPy and a matching NAME.stats.json:
 
 Reports separate verdicts for the powered manoeuvre and all sampled live
 collision faces (including loose fragments). Contact is inferred from
-proximity, opposing changes in longitudinal velocity and new damage.
+proximity, opposing changes in longitudinal velocity and new damage. With
+NAME.trace.json we can also verify plastic deformation without a broken joint.
 This does not measure wheel torque, GPU contact work or between-frame
 crossings. Exit 1 on either failed check, 2 on unusable evidence.
 """
@@ -113,7 +114,26 @@ def motion(car, times, brake, power, stop, sign, start_direction):
                 failures=failures)
 
 
-def evaluate(scene, data, cars, geometry):
+def yield_history(trace, monitor):
+    """Car A's intact beams with >0.1% permanent rest-length change."""
+    frames, data = monitor["frames"], trace["data"]
+    if (monitor["rigDigest"] != trace["rigDigest"] or monitor["query"] != trace["query"]
+            or not frames or len(frames) != len(data)-1):
+        raise ValueError("Mismatched beam monitor")
+    total = frames[0]["beams"]["total"]
+    counts = [0]  # reset pose precedes the first monitor sample
+    for i, (frame, pose) in enumerate(zip(frames, data[1:])):
+        b = frame["beams"]
+        if (frame["frame"] != i or frame["t"] != pose["t"]
+                or frame["retention"] != pose["cars"][0]["retention"]
+                or any(type(b[k]) is not int or b[k] < 0 for k in ("total", "yielded", "broken"))
+                or not total or b["total"] != total or b["yielded"] + b["broken"] > total):
+            raise ValueError(f"Inconsistent beam monitor at frame {i}")
+        counts.append(b["yielded"])
+    return counts
+
+
+def evaluate(scene, data, cars, geometry, yielded=None):
     times = np.array([s["t"] for s in data])
     brake, power, stop = [next(i for i, s in enumerate(data) if s["phase"] == p)
                           for p in ("brake", "power", "stop")]
@@ -130,7 +150,16 @@ def evaluate(scene, data, cars, geometry):
     damage = [max(car["damage"][first:power])-car["damage"][lo] for car in cars]
     if transfer < .5:
         failures.append("no opposing cabin velocity change near contact")
-    if max(damage) <= 0:
+    # A collision need not tear off a part. Require a rise during the
+    # transfer window that persists through braking and withdrawal, larger
+    # than the entire pre-contact settling count. Counts do not identify IDs.
+    excess = None
+    plastic = False
+    if yielded is not None and first > 1 and hi < power:
+        baseline = max(yielded[:first])
+        excess = min(max(yielded[first:hi]), min(yielded[hi:])) - baseline
+        plastic = excess > baseline
+    if max(damage) <= 0 and not plastic:
         failures.append("no new damage during collision")
     touched = not failures
     yaw, sign = SECOND[scene]
@@ -153,18 +182,20 @@ def evaluate(scene, data, cars, geometry):
                 last_crossing_s=geometry["last_crossing_s"], contact_inferred=touched,
                 first_close_s=float(times[first]) if len(near) else None,
                 opposing_delta_v_mps=transfer, new_broken_links=damage,
+                sustained_yield_excess_a=excess, plastic_damage_confirmed_a=plastic,
                 power_start_s=float(times[power-1]), gap_before_power_m=float(gap[power-1]),
                 gap_after_power_m=float(gap[stop-1]), final_gap_m=float(gap[-1]),
                 final_all_gap_m=geometry["final_all_gap_m"], gap_scope=geometry["gap_scope"], cars=reports)
 
 
-def inspect(rig, trace, run):
+def inspect(rig, trace, run, monitor=None):
     rest, _ = pair["load_rig"](rig)
     digest = prepare["rig_digest"](rig, json.loads((rig / "files.json").read_text()))
     scene = validate(trace, run, digest, len(rest))
     geometry = pair["inspect"](rig, trace)
     cars = [cabin(trace["data"], i, rest) for i in range(2)]
-    report = evaluate(scene, trace["data"], cars, geometry)
+    counts = yield_history(trace, monitor) if monitor is not None else None
+    report = evaluate(scene, trace["data"], cars, geometry, counts)
     requested = float(parse_qs(trace["query"]).get("startKmh", [50])[0]) or 50.
     for i, car in enumerate(report["cars"]):
         target = 0. if i == 1 and scene != "head" else requested
@@ -185,7 +216,9 @@ if __name__ == "__main__":
         ap.error("Expected NAME.nodes.json alongside NAME.stats.json")
     stats = args.trace.with_name(args.trace.name.removesuffix(".nodes.json") + ".stats.json")
     try:
-        result = inspect(args.rig, json.loads(args.trace.read_text()), json.loads(stats.read_text()))
+        monitor = stats.with_name(args.trace.name.removesuffix(".nodes.json") + ".trace.json")
+        result = inspect(args.rig, json.loads(args.trace.read_text()), json.loads(stats.read_text()),
+                         json.loads(monitor.read_text()) if monitor.exists() else None)
     except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
         ap.error(str(exc))
     if args.json:
