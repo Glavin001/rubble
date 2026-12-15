@@ -17,6 +17,15 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def matched_movie(study,expected):
+    for name in ('brace','road'):
+        folder = study/name
+        match = folder/'match.json'
+        if (folder/'index.html').is_file() and match.is_file() and read(match)==expected:
+            return name
+    return None
+
+
 def verify(folder):
     trial = read(folder/'film/trial.json')
     b = read(folder/'film/budget.json')
@@ -323,11 +332,9 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
         raise ValueError('Stations require the full withdrawal run')
     if withdrawal:
         data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
-        match = study/'road/match.json'
-        if match.is_file() and (study/'road/index.html').is_file():
-            data['replay'] = read(match) == dict(
-                nodesHash=read(withdrawal/'inspect/after.json')['nodesHash'],
-                zero=trial['zero'], rigDigest=b['rigDigest'], clock=trial['clock'])
+        expected = dict(nodesHash=read(withdrawal/'inspect/after.json')['nodesHash'],
+                        zero=trial['zero'], rigDigest=b['rigDigest'], clock=trial['clock'])
+        data['replay'] = matched_movie(study,expected)
         if stations:
             result = runpy.run_path(str(HERE/'offset_stations.py'))['build'](withdrawal,*stations)
             data['after']['stations'] = result

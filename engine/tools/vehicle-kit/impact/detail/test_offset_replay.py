@@ -13,6 +13,19 @@ marker = runpy.run_path(str(HERE/'offset_motion.py'))['initial_marker']
 
 
 class Replay(unittest.TestCase):
+    def test_only_link_matching_rolling_movie(self):
+        select = runpy.run_path(str(HERE/'offset_trials.py'))['matched_movie']
+        with tempfile.TemporaryDirectory() as name:
+            study = Path(name)
+            for folder in ('road','brace'):
+                out = study/folder
+                out.mkdir()
+                (out/'match.json').write_text(json.dumps(dict(rigDigest=folder,zero=718)))
+                self.assertIsNone(select(study,dict(rigDigest=folder,zero=718)))
+                (out/'index.html').touch()
+                self.assertEqual(select(study,dict(rigDigest=folder,zero=718)),folder)
+                self.assertIsNone(select(study,dict(rigDigest=folder,zero=719)))
+
     def test_shifted_and_ambiguous_symbols(self):
         im = np.zeros((768,1152))
         y,x = np.mgrid[-16:17,-16:17]

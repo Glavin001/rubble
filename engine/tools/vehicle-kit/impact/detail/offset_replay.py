@@ -42,7 +42,9 @@ def verify(run, folder):
     return dict(film=film,motion=motion)
 
 
-def build(run, out, *, side=False):
+def build(run, out, *, side=False, trials='trials'):
+    if trials not in ('trials','supports'):
+        raise ValueError('Unknown trial page')
     folder = out/'fast'
     data = verify(run, folder)
     tracks = runpy.run_path(str(HERE/'offset_tracks.py'))
@@ -67,6 +69,7 @@ def build(run, out, *, side=False):
 Choose Hood points overhead to follow the same two positions from impact in white.
 The coloured bars sample a changing section. All spans are projected image widths.</p>
 """
+    page = page.replace('../trials/', '../'+trials+'/')
     if side:
         page = page.replace('</header>', '<a href="side.html">Side markers ↗</a></header>')
     player = (HERE/'offset_player.html').read_text()
@@ -84,5 +87,6 @@ if __name__ == '__main__':
     p.add_argument('run',type=Path)
     p.add_argument('out',type=Path)
     p.add_argument('--side', action='store_true', help='Verify and display both C004 target disks')
+    p.add_argument('--trials', choices=['trials','supports'],default='trials')
     args = p.parse_args()
-    build(args.run,args.out,side=args.side)
+    build(args.run,args.out,side=args.side,trials=args.trials)

@@ -496,7 +496,10 @@ function draw(){
 try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
   for(const id of ['grille','wheels','replay'])$(id).hidden=!data[id];
-  if(data.replay)$('replay').textContent=data.runs.at(-1).label+' replay ↗';
+  if(data.replay){
+    $('replay').textContent=data.runs.at(-1).label+' replay ↗';
+    $('replay').href='../'+(data.replay==='brace'?'brace':'road')+'/#both-94';
+  }
   $('axis').onchange=draw;
   $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
   data.runs.forEach((r,j)=>{$('base').add(new Option(r.label,j));if(j)$('trial').add(new Option(r.label,j))});
