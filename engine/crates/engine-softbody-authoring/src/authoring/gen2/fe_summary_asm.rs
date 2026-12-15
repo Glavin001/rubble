@@ -10,6 +10,13 @@ use engine_vehiclegen::kit::wholes::Whole;
 use engine_vehiclegen::kit::{JoinKind, Material};
 use serde_json::{json, Value};
 
+/// Only the unchanged fit has been checked with these stampings and mount locations.
+pub(crate) fn stock_midsize(name: &str, params: &str) -> bool {
+    name == "kit_midsize"
+        && (params.trim().is_empty()
+            || matches!(serde_json::from_str::<Value>(params), Ok(Value::Object(o)) if o.is_empty()))
+}
+
 fn as_part(p: &Piece) -> Part {
     let (mut v, t) = p.mesh.clone();
     if p.role == Role::Block {
@@ -27,7 +34,7 @@ fn as_part(p: &Piece) -> Part {
     Part { name: p.name.clone(), kind: "shell", material, thickness: Some(p.gauge), mass, added: p.mass, v, t }
 }
 
-pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Vec<String>, String> {
+pub(crate) fn write_assembly(w: &Whole, params: &str, dir: &std::path::Path) -> Result<(Vec<String>, Option<crate::glb::Glb>), String> {
     let a = (w.build)(params)?;
     let r = a.resolve().map_err(|e| format!("{}: {e}", w.name))?;
     if a.axles.len() < 2 {
@@ -56,11 +63,14 @@ pub(super) fn write(w: &Whole, params: &str, dir: &std::path::Path) -> Result<Ve
     for (f, bytes) in files(w.name, &parts, &joins, &a.points, &wheels, &a.riding_at)? {
         std::fs::write(dir.join(f), bytes).map_err(|e| format!("{}: {e}", dir.join(f).display()))?;
     }
-    write_visual(w.name, &a, &gear, dir)?;
+    // The section coordinates belong to the frozen shape. A replacement fit
+    // can have different stations, so leave its supplied drawing intact.
+    let frozen = stock_midsize(w.name, params);
+    let openings = write_visual(w.name, &a, &gear, dir, frozen)?;
     let mass: Vec<String> = r.mass.iter().filter(|m| m.1 > 0).map(|(role, n, kg)| format!("{n} {role:?} {kg:.1} kg")).collect();
     let mut notes = a.notes.clone();
     notes.insert(0, format!("{} pieces ({}), {} joins with {} fasteners", parts.len(), mass.join(", "), joins.len(), r.joins.iter().map(|j| j.points.len()).sum::<usize>()));
-    Ok(notes)
+    Ok((notes, openings))
 }
 
 /// The middle of the assembly's box: a painted panel's outside faces away from it.
@@ -154,7 +164,7 @@ fn wheel_of(w: &Tri) -> Option<(engine_vehiclegen::mesh::Mesh, engine_vehiclegen
 /// The assembly's own drawing (every piece, the running gear's too) as `visual/<name>.glb`,
 /// and `visual/looks.json`: how each is drawn (outer surface painted, panes glass, the
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
-fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path) -> Result<(), String> {
+fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path, frozen: bool) -> Result<Option<crate::glb::Glb>, String> {
     use engine_vehiclegen::mesh::{Mat, Mesh};
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();
@@ -242,12 +252,49 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
             parts.push((format!("{}_grille", p.name), g));
         }
     }
+    let detail = std::env::var("KIT_DRAW_DETAIL");
+    let finished = frozen && std::env::var("KIT_COACHWORK").as_deref() != Ok("0") && detail.as_deref() != Ok("0");
+    if finished || detail.as_deref() == Ok("1") {
+        for (n, m) in engine_vehiclegen::kit::detail::trim(a) {
+            let mut look = if n == "fuel_flap" || n.starts_with("handle_") { "paint" } else { "trim" };
+            if n.starts_with("headlamp_") {
+                look = "paint";
+                if let Some(host) = n.strip_suffix("_projector") {
+                    if let Some((_, lamp)) = parts.iter_mut().find(|(name, _)| name == host) {
+                        lamp.set_mat(Mat::TrimBlack);
+                    }
+                }
+            }
+            looks.insert(n.clone(), json!(look));
+            parts.push((n, m));
+        }
+    }
+    // V5 assigns trigger beams by their distance to the fitted opening.
+    // Preserve those samples before drawing a new pane, so a change to glass
+    // tessellation cannot reroute a deform group. No extra mesh in the car.
+    let openings = if finished {
+        let panes = parts.iter().filter(|(n, _)| looks[n] == "glass").cloned().collect();
+        let rp = engine_vehiclegen::export::render_parts(&engine_vehiclegen::uvpack::Parts(panes));
+        let model = engine_vehiclegen::export::glb(&rp, &[], [0.0; 3], 0.0, 0.0);
+        Some(crate::glb::read(&model)?)
+    } else {
+        None
+    };
+    if finished {
+        engine_vehiclegen::kit::coachwork::finish(&mut parts);
+        for (key, _) in &parts {
+            let belt = key.starts_with("door_trim_bezel_") || key.starts_with("door_trim_seal_");
+            looks.entry(key.clone()).or_insert(json!(if belt { "paint" } else { "trim" }));
+        }
+    }
     let rp = engine_vehiclegen::export::render_parts(&engine_vehiclegen::uvpack::Parts(parts));
-    let glb = engine_vehiclegen::export::glb(&rp, &[], [0.55, 0.57, 0.60], 0.6, 0.35);
+    let (paint, roughness) = if finished { ([0.067, 0.19, 0.35], 0.27) } else { ([0.55, 0.57, 0.60], 0.35) };
+    let glb = engine_vehiclegen::export::glb(&rp, &[], paint, 0.6, roughness);
     let vis = dir.join("visual");
     std::fs::create_dir_all(&vis).map_err(|e| e.to_string())?;
     std::fs::write(vis.join(format!("{name}.glb")), glb).map_err(|e| e.to_string())?;
-    std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(openings)
 }
 
 #[cfg(test)]

@@ -67,6 +67,12 @@ pub fn precomp(d: &mut Draft) -> usize {
 
 /// A beam with a yield and its mirror image take the mean of their yields. Returns the pairs.
 pub fn yields(d: &mut Draft) -> usize {
+    yields_where(d, |_, _| true)
+}
+
+/// A late local change must leave all other panels and hardware intact. Both
+/// beams of the mirrored pair must belong to the selected set.
+pub(super) fn yields_where(d: &mut Draft, selected: impl Fn(&Draft, &super::draft::DBeam) -> bool) -> usize {
     let im = images(d);
     let key = |a: usize, b: usize| (a.min(b), a.max(b));
     let by: HashMap<(usize, usize), usize> = d.beams.iter().enumerate().map(|(k, b)| (key(b.a, b.b), k)).collect();
@@ -75,7 +81,7 @@ pub fn yields(d: &mut Draft) -> usize {
         let (a, b) = (d.beams[k].a, d.beams[k].b);
         let (Some(ma), Some(mb)) = (im[a], im[b]) else { continue };
         let Some(&m) = by.get(&key(ma, mb)) else { continue };
-        if m <= k {
+        if m <= k || !selected(d, &d.beams[k]) || !selected(d, &d.beams[m]) {
             continue;
         }
         if let (Some(x), Some(y)) = (d.beams[k].yield_n, d.beams[m].yield_n) {

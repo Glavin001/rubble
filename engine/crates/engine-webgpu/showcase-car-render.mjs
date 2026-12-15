@@ -75,6 +75,9 @@
 // param), baked ambient occlusion in `visual.ao`. Reflections come from a
 // procedural studio (cyclorama, overhead softbox, side strips, a key box).
 
+import { HALL_WGSL } from './crash-facility.mjs';
+import { fragmentPass, sheetBinds, sheetGraph } from './fragment-skin.mjs';
+import { panelPass, sheetTable } from './panel-detail.mjs';
 import { FX_STRUCT_WGSL, FX_COMPUTE_WGSL, FX_DRAW_WGSL, FX_BLEND, fxBufferSize } from './fx-particles.mjs';
 
 const WG = 64;
@@ -91,6 +94,8 @@ const FX_BOXES = 16;
 // Annealed glass's strain at which the windscreen cracks (skin.rs
 // LAMINATED_CRACK_STRAIN: 45 MPa over 70 GPa).
 const LAMINATED_CRACK_STRAIN = 45e6 / 70e9;
+const LAMINATED = 1; // skin::unit_kind::LAMINATED
+const SCREEN_EDGE = 0x80000000;
 // Crease sharpness (skin.rs CREASE_SHARP): the envelope's temperature over
 // the binding triangle's size. A fold whose planes differ by θ switches
 // planes over about CREASE_SHARP · L / sin θ.
@@ -127,7 +132,7 @@ struct Bind { n0: u32, n1: u32, n2: u32, vehicle: u32, a: f32, b: f32, h: f32, r
 // triangle range (nodeCount + 1 starts), the triangle list (listAt), the
 // triangles' nodes and rest perimeter (4 words each, trisAt), rest normals and
 // positions (8 words a node, restNAt), per node its beams (nodeCount + 1 starts then the
-// list, nodeBeamAt), every beam's spawn rest length (rest0At), the damage
+// list, nodeBeamAt, high bit for a laminated frame), every beam's spawn rest length (rest0At), the damage
 // units (4 words each: beam list start and end in topo, kind, strain trigger;
 // then the lists, unitAt) and per node its surface material (nodeMatAt).
 // Shut-line fallbacks: a Bind's word 3 (\`vehicle\`, unused here) is 0 or
@@ -145,6 +150,8 @@ struct Params { count: u32, nodeOffset: u32, nodeCount: u32, vehicle: u32, listA
 // (centre, kind; half extents) the sparks and scrapes test.
 // lead.x: seconds the shown state is carried past the solver's (node velocity ×
 // lead; FramePacer.lead: smooth motion between fixed steps in slow motion).
+// lead.y: displayed simulation step + 1 (1 for forward-only viewers).
+// lead.z: replaying a saved frame instead of advancing the live run.
 struct Fx { dt: f32, seed: u32, floorY: f32, boxes: u32, lead: vec4f, box: array<vec4f, ${2 * FX_BOXES}> };
 @group(0) @binding(0) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(1) var<storage, read> misc: array<vec4u>;
@@ -155,9 +162,9 @@ struct Fx { dt: f32, seed: u32, floorY: f32, boxes: u32, lead: vec4f, box: array
 @group(0) @binding(4) var<uniform> params: Params;
 @group(0) @binding(5) var<storage, read> topo: array<u32>;
 @group(0) @binding(6) var<storage, read> beams: array<vec4f>;
-// Per node NS (6) vec4: (plane a, tear), (last world position, valid), (plastic
-// strain, broken beams, paint worn (µm), 0); then per damage unit
-// (broken, strain, shards due, broken as of the last moving update) at
+// Per node NS vec4 including (plastic strain, screen strain, paint worn (µm),
+// peak live screen strain). Then per damage unit
+// (broken, current strain, shards due, first observed break) at
 // stateAt; then the level of detail state (picked, picked last update) at
 // stateAt + unitCount.
 @group(0) @binding(7) var<storage, read_write> nodeN: array<vec4f>;
@@ -177,12 +184,13 @@ struct Lod { n: vec4u, opq: vec4u, gl: vec4u, low: vec4u, mid: vec4u, edge: vec4
 @group(1) @binding(1) var<storage, read_write> args: array<u32>;
 @group(1) @binding(2) var<uniform> view: vec4f;
 
-const LAMINATED = 1u;
+const LAMINATED = ${LAMINATED}u;
+const SCREEN_EDGE = ${SCREEN_EDGE}u;
 const CREASE_SHARP = ${CREASE_SHARP};
 const ENVELOPE_MAX = ${ENVELOPE_MAX};
 const SPLIT_COS = ${SPLIT_COS};
 // Per node: (plane a now, tear), (last world position, valid), (plastic
-// strain, broken beams, scrape, 0), (plane b now, two planes), plane a at
+// strain, screen strain, scrape, peak screen strain), (plane b now, two planes), plane a at
 // rest (and two), plane b at rest; then the node frame (skin.rs
 // node_frames::node_frame): (P, valid), M's three columns; its reach (two
 // vec4: 16 bits a float); its component (x).
@@ -390,10 +398,17 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
     }
     broken = broken || strain > bitcast<f32>(topo[rec + 3u]);
     let old = nodeN[params.stateAt + u];
-    var st = vec4f(select(0.0, 1.0, broken), strain, 0.0, old.w);
-    // Shards are thrown once, on the first moving update after it broke.
-    if (fxu.dt > 0.0) { st.z = select(0.0, 1.0, broken && old.w < 0.5); st.w = st.x; }
-    nodeN[params.stateAt + u] = st;
+    // A reverse yield can bring a beam back below threshold. The fractured
+    // pane or lamp stays broken. Keep the first observed step so scrubbing
+    // to an earlier frame still shows it intact. Zero means never broken,
+    // negative means the first moving update still owes it shards.
+    let now = fxu.lead.y;
+    var first = abs(old.w);
+    if (broken && (first == 0.0 || now < first)) { first = now; }
+    let failed = first > 0.0 && now >= first;
+    let due = failed && old.w <= 0.0 && fxu.dt > 0.0;
+    let stamp = select(-first, first, old.w > 0.0 || due);
+    nodeN[params.stateAt + u] = vec4f(select(0.0, 1.0, failed), strain, select(0.0, 1.0, due), stamp);
     return;
   }
   var stretch = 0.0;
@@ -438,16 +453,23 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
   nodeN[NS * i + 3u] = pn[1];
   nodeN[NS * i + 4u] = pr[0];
   nodeN[NS * i + 5u] = pr[1];
-  // Plastic strain: the node's beams' largest permanent length change, and
-  // its broken beams.
+  // The paint sees all incident beams. Only the laminated frame's own
+  // members may crack the glass, even where a mount shares the same node.
   var plastic = 0.0;
-  var nb = 0.0;
+  var screen = 0.0;
   let bl = params.nodeBeamAt + params.nodeCount + 1u;
   for (var k = topo[params.nodeBeamAt + i]; k < topo[params.nodeBeamAt + i + 1u]; k++) {
-    let j = topo[bl + k];
-    if (beamBroken(j)) { nb += 1.0; continue; }
+    let entry = topo[bl + k];
+    let j = entry & ~SCREEN_EDGE;
+    let onScreen = (entry & SCREEN_EDGE) != 0u;
+    if (beamBroken(j)) {
+      if (onScreen) { screen = 1.0; }
+      continue;
+    }
     let r0 = bitcast<f32>(topo[params.rest0At + j]);
-    plastic = max(plastic, abs(beamRest(j) - r0) / max(abs(r0), 1e-6));
+    let strain = abs(beamRest(j) - r0) / max(abs(r0), 1e-6);
+    plastic = max(plastic, strain);
+    if (onScreen) { screen = max(screen, strain); }
   }
   let was = nodeN[NS * i + 2u];
   var scrape = was.z;
@@ -486,7 +508,10 @@ fn nodeNormals(@builtin(global_invocation_id) gid: vec3u) {
     }
     nodeN[NS * i + 1u] = vec4f(p, 1.0);
   }
-  nodeN[NS * i + 2u] = vec4f(plastic, nb, scrape, 0.0);
+  // Replay snapshots have no per-node history. Keep the live peak without
+  // projecting a later crack into an earlier replay frame.
+  let peak = select(max(screen, was.w), was.w, fxu.lead.z > 0.0);
+  nodeN[NS * i + 2u] = vec4f(plastic, select(peak, screen, fxu.lead.z > 0.0), scrape, peak);
 }
 
 
@@ -1117,22 +1142,28 @@ fn skin(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   }
-  // The binding nodes' plastic strain, broken beams and scrape.
+  // The binding nodes' plastic strain, screen strain and scrape.
   let q0 = nodeN[NS * bd.n0 + 2u]; let q1 = nodeN[NS * bd.n1 + 2u]; let q2 = nodeN[NS * bd.n2 + 2u];
   let plastic = w.x * q0.x + w.y * q1.x + w.z * q2.x;
   let scrape = w.x * q0.z + w.y * q1.z + w.z * q2.z;
   // Damage: −1 on a broken unit (its glass, lenses and mirror glass are
   // dropped, its lamps dark); on the laminated windscreen its cracks (0..1)
-  // where its beams yielded past annealed glass's strain or broke.
+  // where its frame yielded past the authored threshold or broke.
   let unit = (bd.flags >> 2u) & 0x3fffu;
   let mat = (bd.flags >> 17u) & 63u;
   var dmg = 0.0;
   var due = false;
   if (unit != 0u) {
     let st = nodeN[params.stateAt + unit - 1u];
-    if (topo[params.unitAt + 4u * (unit - 1u) + 2u] == LAMINATED) {
-      let broke = select(0.0, 1.0, q0.y + q1.y + q2.y > 0.0);
-      dmg = max(smoothstep(ANNEALED_CRACK, 20.0 * ANNEALED_CRACK, plastic), broke);
+    let record = params.unitAt + 4u * (unit - 1u);
+    if (topo[record + 2u] == LAMINATED) {
+      // A generated shell measures steel at the opening, not glass strain.
+      // Use its authored onset. Direct glass units have no finite frame
+      // threshold and still crack at the annealed material's strain.
+      let trigger = bitcast<f32>(topo[record + 3u]);
+      let onset = select(ANNEALED_CRACK, trigger, trigger > 0.0 && trigger < 1.0);
+      let amounts = smoothstep(vec3f(onset), vec3f(onset + 19.0 * ANNEALED_CRACK), vec3f(q0.y, q1.y, q2.y));
+      dmg = clamp(dot(w, amounts), 0.0, 1.0);
     } else {
       dmg = select(0.0, -1.0, st.x > 0.5);
       due = st.z > 0.5 && ((bd.flags >> 16u) & 1u) != 0u;
@@ -1271,7 +1302,31 @@ fn fxChip(kind: u32, h: f32) -> vec3f {
 @fragment fn fsFx(i: FxOut) -> @location(0) vec4f { return fxFragment(i); }
 `;
 
+// The opaque pass casts onto the same map as the rigid scenery. The key
+// uses four bilinear depth comparisons, with a 1 mm tolerance in world
+// space. The two labs have different orthographic near and far planes.
+const CAR_SHADOW_WGSL = /* wgsl */ `
+@group(0) @binding(5) var<uniform> keyVP: mat4x4f;
+@group(0) @binding(6) var keyMap: texture_depth_2d;
+@group(0) @binding(7) var keySampler: sampler_comparison;
+fn keyVisibility(world: vec3f) -> f32 {
+  let q = keyVP * vec4f(world, 1.0);
+  let edge = max(abs(q.x), abs(q.y));
+  if (edge >= 1.0 || q.z <= 0.0 || q.z >= 1.0) { return 1.0; }
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  let d = 0.55 / f32(textureDimensions(keyMap, 0).x);
+  let z = q.z - 0.001 * length(vec3f(keyVP[0].z, keyVP[1].z, keyVP[2].z));
+  let visibility = 0.25 * (
+      textureSampleCompareLevel(keyMap, keySampler, uv + vec2f( d,  d), z)
+    + textureSampleCompareLevel(keyMap, keySampler, uv + vec2f(-d,  d), z)
+    + textureSampleCompareLevel(keyMap, keySampler, uv + vec2f( d, -d), z)
+    + textureSampleCompareLevel(keyMap, keySampler, uv + vec2f(-d, -d), z));
+  return mix(visibility, 1.0, smoothstep(0.92, 1.0, edge));
+}
+`;
+
 const DRAW_WGSL = /* wgsl */ `
+${HALL_WGSL}
 struct Frame { viewProj: mat4x4f, eye: vec4f, light: vec4f };
 @group(0) @binding(0) var<uniform> frame: Frame;
 // Imported vehicles' colour maps (setTextures): one array, a layer each.
@@ -1298,8 +1353,8 @@ struct VOut {
   @location(9) wear: vec2f,
   // Texture set + 1 (0 none): an imported vehicle's maps.
   @location(10) @interpolate(flat) tex: u32,
-  // 1 on the paint of a car whose panels are closed solids (visual.closedPanels).
-  @location(11) @interpolate(flat) closed: u32,
+  // Bit 0: a closed solid's paint. Bit 1: a pane's cabin-facing surface.
+  @location(11) @interpolate(flat) surfaceFlags: u32,
 };
 
 @vertex
@@ -1316,7 +1371,7 @@ fn vs(@location(0) p3: vec3f, @location(8) tw: u32, @location(1) n3: vec3f, @loc
   // The attribute's low byte is the material, bit 8 a closed solid's paint, its
   // high half the texture.
   o.mat = mat & 0xffu;
-  o.closed = (mat >> 8u) & 1u;
+  o.surfaceFlags = (mat >> 8u) & 3u;
   o.tex = mat >> 16u;
   o.torn = pt.w;
   o.ao = ao;
@@ -1345,6 +1400,12 @@ fn softbox(d: vec3f, c: vec3f, r: vec3f, u: vec3f, ha: f32, hb: f32, w: f32) -> 
 const HORIZON = vec3f(0.5, 0.52, 0.56);
 const CEILING = vec3f(0.045, 0.05, 0.06);
 const FLOOR_NEAR = vec3f(0.13, 0.135, 0.145);
+const OUTDOOR: bool = false;
+const FACILITY: bool = false;
+// The labs switch environments without rebuilding the simulation. Negative
+// light.w in the vehicle pass selects the indoor environment. The separate
+// floor and contact passes use non-negative light.w for blend opacity.
+fn facilityActive() -> bool { return FACILITY && frame.light.w < 0.0; }
 // The studio's light frames (centre, right, up).
 const SC0 = vec3f(-0.4819187, 0.8762159, 0.0000000);
 const SR0 = vec3f(0.8762159, 0.4819187, 0.0000000);
@@ -1366,6 +1427,14 @@ var<private> gP: vec3f;
 fn sky(d: vec3f, rough: f32) -> vec3f {
   let w = 0.012 + rough * 1.1;
   let up = max(d.y, 0.0);
+  let s = max(dot(d, normalize(frame.light.xyz)), 0.0);
+  if (OUTDOOR) {
+    // On the road the glazing catches daylight. The studio's reflected
+    // overhead strips otherwise look like opaque white bands across it.
+    let daylight = mix(vec3f(0.88, 0.96, 1.05), vec3f(0.2, 0.36, 0.62), smoothstep(0.0, 0.9, up));
+    let sun = 0.85 * pow(s, 12.0) + 8.0 * pow(s, 450.0 / (1.0 + rough * 300.0)) / (1.0 + rough * 30.0);
+    return daylight + vec3f(1.0, 0.95, 0.85) * sun;
+  }
   var c = mix(HORIZON, CEILING, smoothstep(0.0, 0.75, up));
   c = c + vec3f(0.4) * exp(-up * (22.0 / (1.0 + rough * 6.0)));   // horizon glow
   // Three long strips overhead, along the car (frames are module constants:
@@ -1380,11 +1449,11 @@ fn sky(d: vec3f, rough: f32) -> vec3f {
   // Key box in front, high.
   c += vec3f(2.6, 2.5, 2.35) * softbox(d, KB, KB_R, KB_U, 0.30, 0.20, w);
   // Sun (the scene's light) as a small hot disc.
-  let s = max(dot(d, normalize(frame.light.xyz)), 0.0);
   c += vec3f(1.0, 0.95, 0.85) * pow(s, 400.0 / (1.0 + rough * 300.0)) * (6.0 / (1.0 + rough * 30.0));
   return c;
 }
 fn env(d: vec3f, rough: f32) -> vec3f {
+  if (facilityActive()) { return hallReflection(gP, d, rough); }
   let up = sky(d, rough);
   // Below the horizon: the floor, reflected from the shaded point. Short rays
   // land in the car's own shadow (under the sills, the bumpers, the arches);
@@ -1423,6 +1492,7 @@ fn glyph(g: u32, p: vec2f) -> f32 {
 // Analytic (the studio blurred to a cosine lobe, fitted to env(n, 1)): the
 // bright cyclorama, the sun, and the floor in the car's shadow below.
 fn irradiance(n: vec3f) -> vec3f {
+  if (facilityActive()) { return hallDiffuse(gP, n); }
   let up = n.y;
   let skyc = mix(vec3f(1.2, 1.22, 1.26), vec3f(1.0, 1.0, 1.02), smoothstep(0.0, 0.9, up))
     + vec3f(0.19, 0.18, 0.16) * max(dot(n, normalize(frame.light.xyz)), 0.0);
@@ -1495,25 +1565,75 @@ fn tonemap(c: vec3f) -> vec3f {
   return pow(m, vec3f(1.0 / 2.2));
 }
 
-// Glass cracks: a Voronoi web in rest space (cells ~6 cm) plus rays from the
-// nearest impact-like centre; 1 on a crack line, 0 off it.
+const OPTICS_DEBUG: u32 = 0u;
+const LAB_OPTICS: bool = true;
+const LAMP_SWITCH: i32 = -1;
+fn lampLit(damage: f32, inLab: bool) -> bool {
+  return damage >= 0.0 && select(!inLab, LAMP_SWITCH == 1, LAMP_SWITCH >= 0);
+}
+
+// A drawing of cracks in the laminated layer. Frame strain controls where
+// they appear. Individual fissures are procedural, fixed to the rest sheet.
 fn hash2(p: vec2f) -> vec2f {
   return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453);
 }
-fn cracks(q: vec2f) -> f32 {
+fn glassWeb(q: vec2f) -> vec3f {
   let g = floor(q);
   let f = fract(q);
   var d1 = 8.0; var d2 = 8.0;
+  var r1 = vec2f(0.0); var r2 = vec2f(0.0);
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let o = vec2f(f32(x), f32(y));
       let r = o + hash2(g + o) - f;
       let d = dot(r, r);
-      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+      if (d < d1) { d2 = d1; r2 = r1; d1 = d; r1 = r; }
+      else if (d < d2) { d2 = d; r2 = r; }
     }
   }
-  let edge = sqrt(d2) - sqrt(d1);
-  return 1.0 - smoothstep(0.015, 0.05, edge);
+  // Distance to the bisector and offset from the nearest seed.
+  let edge = (d2 - d1) * 0.5 / max(distance(r1, r2), 1e-4);
+  return vec3f(edge, r1);
+}
+fn glassLine(d: f32, width: f32, pixel: f32) -> f32 {
+  // Keep subpixel lines continuous as the camera recedes, fading their
+  // coverage instead of leaving a dotted line or an opaque band.
+  let radius = max(width, 0.6 * pixel);
+  return (1.0 - smoothstep(0.0, 1.6 * radius, d)) * width / radius;
+}
+fn cracks(uv: vec2f, pixel: f32, amount: f32, lab: bool) -> f32 {
+  let p = uv + 0.009 * sin(uv.yx * 32.0 + uv * 12.0)
+             + 0.002 * sin(uv.yx * 124.0 - uv * 27.0) + 0.0005 * sin(uv.yx * 492.0);
+  let primary = glassWeb(p / 0.76) * 0.76;
+  let secondary = glassWeb(p / 0.063) * 0.063;
+  // Branching rays fan out from each seed to the surrounding cracks.
+  let d = length(primary.yz);
+  let angle = atan2(primary.z, primary.y + 1e-7);
+  if (lab) {
+    // One family of long splits per damaged region. The seed position
+    // (p + offset) stays fixed in the material. Taper the secondary network
+    // away from the splits to avoid drawing a grid over an entire pane.
+    let seed = p + primary.yz;
+    let axis = 6.28 * seed.x + 12.3 * seed.y;
+    let phi = angle * 5.0 + axis + 0.65 * sin(angle * 3.0 + axis + d * 21.0);
+    let rayD = abs(sin(phi)) * d * 0.2;
+    let width = 0.00125 + 0.00043 * sin(dot(p, vec2f(51.0, 19.0)));
+    let path = min(primary.x, rayD);
+    let split = glassLine(primary.x, width, pixel) * smoothstep(0.03, 0.65, amount);
+    let reach = smoothstep(0.19, 0.86, amount);
+    let ray = glassLine(rayD, width * 0.73, pixel) * reach * (1.0 - smoothstep(0.14, 0.44, d));
+    let cluster = (1.0 - smoothstep(0.0, 0.043, path)) * smoothstep(0.53, 1.0, amount);
+    let branch = glassLine(secondary.x, width * 0.46, pixel) * cluster;
+    let bloom = 0.11 * cluster + 0.18 * reach * (1.0 - smoothstep(0.0, 0.072, d));
+    return mix(0.69 * max(max(split, ray), branch), 1.0, bloom);
+  }
+  let phase = angle * 8.0 + 0.82 * sin(angle * 3.0) + 0.49 * cos(angle * 7.0 + d * 9.0);
+  let ray = abs(sin(phase)) * d / 8.0;
+  let main = glassLine(primary.x, 0.0015, pixel) * smoothstep(0.1, 0.65, amount);
+  let fork = glassLine(ray, 0.00125, pixel) * smoothstep(0.42, 0.78, amount);
+  let fine = glassLine(secondary.x, 0.00087, pixel) * smoothstep(0.55, 0.95, amount);
+  let haze = smoothstep(0.62, 1.0, amount) * 0.14;
+  return mix(max(main, max(fork, fine)), 1.0, haze);
 }
 
 @fragment
@@ -1527,6 +1647,12 @@ fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 // contact.
 @fragment
 fn fsDepth() -> @location(0) vec4f { return vec4f(0.0); }
+
+// Keep the shadow edge on the same interpolated cut as the drawing.
+// Moving a single torn corner outside clip space casts a long false wedge.
+@fragment fn fsShadow(i: VOut) {
+  if (i.torn > 0.5 || shattered(i.mat, i.strain)) { discard; }
+}
 
 // Contact shadows: whatever is within 7 cm of the floor (the tyres' contact
 // patches, a scraping sill) flattened onto it and darkened by its height, so
@@ -1573,7 +1699,10 @@ fn fsMirror(i: VOut) -> @location(0) vec4f {
   gP = i.world - vec3f(0.0, frame.eye.w, 0.0);
   let n = normalize(i.normal);
   var c = i.color * irradiance(n) * (0.35 + 0.65 * clamp(i.ao, 0.0, 1.0));
-  if (i.mat == 18u || i.mat == 21u) { c = i.color * 3.0; }
+  if (i.mat == 18u || i.mat == 21u) {
+    c *= select(0.14, 0.03, i.strain < 0.0);
+    if (lampLit(i.strain, FACILITY && LAB_OPTICS)) { c = i.color * 3.0; }
+  }
   if (i.mat == 0u) { c += vec3f(0.06) * smoothstep(-0.2, 0.6, n.y); }
   return vec4f(tonemap(c), a);
 }
@@ -1602,20 +1731,52 @@ fn shade(i: VOut, front: bool) -> vec4f {
   // The surface's footprint (a normal map's tangent frame).
   let pdx = dpdx(i.world);
   let pdy = dpdy(i.world);
+  // X spans the car. Up the windscreen Y rises while Z recedes, so adding
+  // Z to Y would collapse cracks into streaks on a raked screen.
+  let sheet = vec2f(i.rest.x, dot(i.rest.yz, vec2f(0.6, -0.8)));
+  let sheetPixel = max(length(dpdx(sheet)), length(dpdy(sheet)));
+  let paintPixel = max(length(dpdx(i.rest)), length(dpdy(i.rest)));
+  let lab = LAB_OPTICS && facilityActive();
+  // A one-pixel turn of the normal through theta sweeps the reflection
+  // through about 2 theta. The room filter uses a half-width of rough²
+  // radians. Resolve narrow light strips across the pixel on curved panels.
+  let turn = max(length(dpdx(i.normal)), length(dpdy(i.normal)));
+  let angularWidth = select(0.0, min(0.26, turn * 1.3), lab);
   var zc = 0.0;
   var zw = 1.0;
   if (ZEBRA > 0.0) {
     zc = zebraCoord(normalize(i.normal), i.world);
     zw = fwidth(zc);
   }
+  // Both sides of the far window must blend before both sides of the
+  // near window. The inner surface has opposite winding. Classify from
+  // the projected triangle so turning the camera or car reverses the order.
+  // eye.w is -1/1 for far/near and zero for a single pass. Lenses draw once.
+  let glassy = i.mat == 1u || i.mat == 25u || i.mat == 27u;
+  if (frame.eye.w != 0.0) {
+    let nearPane = !glassy || (front != ((i.surfaceFlags & 2u) != 0u));
+    if (nearPane != (frame.eye.w > 0.0)) { discard; }
+  }
+  // Diagnose black areas on the laminated sheet. Test before discard so
+  // uncovered pixels are distinguishable from a deliberate material cut.
+  if (i.mat == 25u) {
+    if (OPTICS_DEBUG == 1u) {
+      return vec4f(select(0.0, 1.0, i.torn > 0.5), i.strain, 0.7, 1.0);
+    }
+    if (OPTICS_DEBUG == 2u || OPTICS_DEBUG == 4u) { discard; }
+  }
   // Tears: the far half of a torn triangle is cut away (through the triangle,
   // not along the grid); a band at the cut shows the bare metal edge.
   if (i.torn > 0.5) { discard; }
   gP = i.world;
-  let glassy = i.mat == 1u || i.mat == 25u || i.mat == 27u;
   // Tempered glass, lenses and mirror glass are gone once their physics unit
   // has broken (skin.rs damage units).
   if (shattered(i.mat, i.strain)) { discard; }
+  if (OPTICS_DEBUG == 3u || OPTICS_DEBUG == 4u) {
+    // Red byte = material ID x 7. Contrasting G/B distinguish adjacent IDs.
+    return vec4f(f32(i.mat * 7u) / 255.0, fract(f32(i.mat) * vec2f(0.618, 0.382) + vec2f(0.2)), 1.0);
+  }
+  let visibility = keyVisibility(i.world);
   // A thin lip (the field's last 6 %: a few millimetres), not a dark band.
   if (i.torn > 0.47 && !glassy && i.mat != 6u && i.wear.x > 0.02) {
     // Torn sheet steel: a bright, rough-polished lip (paint and e-coat
@@ -1623,7 +1784,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     var nn = normalize(i.normal);
     let vv = normalize(frame.eye.xyz - i.world);
     if (dot(nn, vv) < 0.0) { nn = -nn; }
-    let lit = 0.45 + 0.55 * max(dot(nn, normalize(frame.light.xyz)), 0.0);
+    let lit = 0.45 + 0.55 * visibility * max(dot(nn, normalize(frame.light.xyz)), 0.0);
     let steel = vec3f(0.62, 0.62, 0.64);
     // (The analytic diffuse lobe, not env(): a second inlined environment
     // lookup costs the whole shader occupancy.)
@@ -1644,14 +1805,16 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // out past its skin, a few millimetres apart at rest), which drew as dark
     // patches and dots in the paint. Not drawn: the skin behind it shows. Round a
     // tear the cavity is open and its inside is drawn.
-    if (i.closed != 0u && i.torn < CLOSED_TEAR) { discard; }
+    if ((i.surfaceFlags & 1u) != 0u && i.torn < CLOSED_TEAR) { discard; }
     let d = vec3f(0.055, 0.056, 0.06) * (0.4 + 0.6 * clamp(i.ao, 0.0, 1.0));
     return vec4f(tonemap(d * (irradiance(-n) + vec3f(0.2))), 1.0);
   }
   // Two-sided: light the side facing the camera.
   if (dot(n, v) < 0.0) { n = -n; }
   let l = normalize(frame.light.xyz);
-  var ao = clamp(i.ao, 0.0, 1.0);
+  // Only the directional key is blocked fully. A small fraction of the
+  // broad fill comes from that same side of the room.
+  var ao = clamp(i.ao, 0.0, 1.0) * mix(0.82, 1.0, visibility);
   // An imported material's data maps: its normal map tilts n, its roughness
   // map replaces the material's, its AO map darkens.
   var roughMap = -1.0;
@@ -1680,7 +1843,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
   let h = normalize(v + l);
   let ndh = max(dot(n, h), 0.0);
   let r = reflect(-v, n);
-  let sun = vec3f(1.0, 0.96, 0.9) * 1.6;
+  let sun = vec3f(1.0, 0.96, 0.9) * (1.6 * visibility);
   let fres = pow(1.0 - ndv, 5.0);
   // Wear (P11): where the panel yielded the clearcoat crazes and dulls in
   // proportion to its plastic strain; where it slid along the ground or a
@@ -1713,10 +1876,17 @@ fn shade(i: VOut, front: bool) -> vec4f {
   // Emissive lamps (dark once their lamp has broken: its lens gone, the
   // reflector and light guides behind it unlit).
   let dead = i.strain < 0.0;
-  if (m == 18u && !dead) { return vec4f(tonemap(albedo * 6.0 + env(r, 0.05) * 0.04), 1.0); }
-  if (m == 21u && !dead) { return vec4f(tonemap(albedo * vec3f(2.6, 0.5, 0.5)), 1.0); }
-  if ((m == 18u || m == 21u) && dead) {
+  let powered = lampLit(i.strain, lab);
+  if (m == 18u && powered) { return vec4f(tonemap(albedo * 6.0 + env(r, 0.05) * 0.04), 1.0); }
+  if (m == 21u && powered) { return vec4f(tonemap(albedo * vec3f(2.6, 0.5, 0.5)), 1.0); }
+  if (m == 18u || m == 21u) {
     let f = 0.04 + 0.96 * fres;
+    if (!dead) {
+      // Recessed projector glass and frosted light guides share the
+      // emissive class. Keep the authored tint and polished highlights.
+      let lens = select(0.13, 0.2, m == 21u);
+      return vec4f(tonemap((albedo * lens * irradiance(n) + env(r, 0.047) * f) * ao), 1.0);
+    }
     let c0 = select(vec3f(0.05), vec3f(0.08, 0.01, 0.01), m == 21u);
     return vec4f(tonemap(c0 * irradiance(n) * ao + irradiance(r) * f * 0.5), 1.0);
   }
@@ -1729,17 +1899,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
   // Transparent: glass, clear lens, red lens (blended pass).
   if (m == 1u || m == 17u || m == 20u || m == 25u || m == 27u) {
     let f = 0.04 + 0.96 * fres;
-    if (m == 25u && i.strain > 0.02) {
-      // Laminated windscreen: spider cracks where its beams yielded past
-      // annealed glass's break strain (or broke): i.strain the crack amount.
-      let amt = i.strain;
-      let q = i.rest.xy * 18.0 + i.rest.z * 7.0;
-      let c = max(cracks(q), cracks(q * 2.7) * step(0.5, amt)) * amt;
-      if (c > 0.02) {
-        return vec4f(tonemap(vec3f(0.55, 0.57, 0.6) * (0.4 + env(r, 0.3) * 0.25)), clamp(0.5 + c * 0.5, 0.0, 1.0));
-      }
-    }
-    let refl = env(r, 0.0) * (0.05 + 0.95 * fres) * select(1.0, 0.16, m == 20u);
+    let refl = env(r, sqrt(angularWidth)) * select(0.05 + 0.95 * fres, f, lab) * select(1.0, 0.16, m == 20u);
     var tint = vec3f(0.008, 0.01, 0.012);
     var a = 0.6;
     if (m == 17u) { tint = vec3f(0.0); a = 0.08; }
@@ -1747,8 +1907,24 @@ fn shade(i: VOut, front: bool) -> vec4f {
     if (m == 27u) { tint = vec3f(0.002, 0.0025, 0.003); a = 0.88; }
     // Ruby lens: deep red, thin enough for the LEDs behind it to glow through.
     if (m == 20u) { tint = vec3f(0.11, 0.0, 0.001); a = 0.6; }
+    if (lab) {
+      // The kit draws both faces of its closed glass panel, each with
+      // Fresnel reflection. 0.10 absorption on each face transmits about
+      // 75% at normal incidence, vs 15% with 0.60 on each face.
+      if (m == 1u || m == 25u) {
+        tint = vec3f(0.002, 0.019, 0.021);
+        a = select(0.14, 0.10, m == 25u);
+      }
+      if (m == 17u) { a = 0.025; }
+      if (m == 27u) { a = 0.48; }
+    }
     let alpha = clamp(a + f * (1.0 - a), 0.0, 1.0);
-    return vec4f(tonemap((tint * a + refl) / alpha), alpha);
+    let glass = vec4f(tonemap((tint * a + refl) / alpha), alpha);
+    if (m == 25u && i.strain > 0.02) {
+      let coverage = cracks(sheet, sheetPixel, i.strain, lab);
+      return mix(glass, vec4f(0.86, 0.91, 0.94, 1.0), coverage);
+    }
+    return glass;
   }
   if (m == 26u) {
     // A lit display: the instrument cluster (u 0..1: two dials and a centre
@@ -1799,6 +1975,14 @@ fn shade(i: VOut, front: bool) -> vec4f {
     return vec4f(vec3f(mix(0.04, 0.92, band) * mix(0.6, 1.0, ao)), 1.0);
   }
   var pr = props(m);
+  // A cut through e-coat has a different response from primer, a bare
+  // casting or machined trim, even with the same incoming light.
+  if (lab) {
+    if (m == 254u) { pr.x = 0.69; }
+    if (m == 31u) { pr.x = 0.41; }
+    if (m == 3u) { pr.x = 0.28; }
+    if (m == 6u) { pr.x = 0.73; }
+  }
   if (roughMap >= 0.0) { pr.x = roughMap; }
   var albedo2 = albedo;
   var ao2 = ao;
@@ -1855,7 +2039,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
     pr = vec3f(mix(0.18, 0.9, hole), 0.0, 0.0);
     albedo2 = albedo * mix(1.0, 0.3, hole);
   }
-  let rough = pr.x; let metal = pr.y; let coat = pr.z;
+  let rough = max(pr.x, sqrt(angularWidth)); let metal = pr.y; let coat = pr.z;
   let a = max(rough * rough, 0.0015);
   let k = a * 0.5;
   let g = ndl / (ndl * (1.0 - k) + k) * ndv / (ndv * (1.0 - k) + k);
@@ -1863,31 +2047,34 @@ fn shade(i: VOut, front: bool) -> vec4f {
   if (m == 0u) {
     // Car paint: a tinted metallic-flake base under a clearcoat.
     let gloss = 1.0 - smoothstep(0.004, 0.06, plastic);
-    let cf = (0.04 + 0.96 * fres) * mix(0.35, 1.0, gloss);
+    let cf = (0.04 + 0.96 * fres) * mix(select(0.35, 0.50, lab), 1.0, gloss);
     // Flop: the colour deepens toward grazing (the flakes face away).
-    let flop = mix(1.0, 0.45, pow(1.0 - ndv, 1.5));
+    let flop = mix(1.0, select(0.45, 0.27, lab), pow(1.0 - ndv, 1.5));
     let diffuse = albedo * flop * (irradiance(n) * ao + sun * ndl / 3.14159);
-    let flakeF0 = albedo * 0.55 + vec3f(0.03);
+    let flakeF0 = albedo * 0.55 + vec3f(select(0.03, 0.012, lab));
     // The flakes' rough reflection: the blurred studio (the analytic lobe, not
     // a second environment lookup).
     let flake = flakeF0 * (irradiance(r) * 1.7 * ao * 0.9 + sun * ggx(ndh, 0.17) * g / max(4.0 * ndv, 1e-3));
     // Sparkle: flakes fixed in the paint (rest space, so they never swim as
     // the body moves or deforms), glinting near the sun's highlight; faded
     // to nothing where a flake is under a pixel (no shimmer at a distance).
-    let fpx = distance(frame.eye.xyz, i.world) * 6.3e-1;
+    // Use the actual projected footprint in the lab. This follows zoom
+    // and oblique viewing angles, even from a fixed camera position.
+    let fpx = select(distance(frame.eye.xyz, i.world) * 6.3e-1, 1800.0 * paintPixel, lab);
     let hx = hash3(floor(i.rest * 900.0));
     let sp = step(0.988, hx) * pow(ndh, 60.0) * ndl * 1.6 * (1.0 - smoothstep(0.6, 2.0, fpx));
-    let base = diffuse * 0.75 + flake + (albedo * 0.6 + vec3f(0.4)) * sp;
+    let base = diffuse * select(0.75, 0.61, lab) + flake + (albedo * 0.6 + vec3f(0.4)) * sp * visibility;
     // Clearcoat: a mirror-sharp sun glint over a broader sheen, and the
     // studio reflected crisply (horizon, softboxes, the floor).
-    let coatSpec = sun * (ggx(ndh, 0.0016) * 0.22 * gloss + ggx(ndh, 0.02) * 0.06) * cf / max(4.0 * ndv, 1e-3) * ndl;
+    let coatSpec = sun * (ggx(ndh, max(0.0016, angularWidth)) * 0.22 * gloss + ggx(ndh, max(0.02, angularWidth)) * 0.06) * cf / max(4.0 * ndv, 1e-3) * ndl;
     // The coat's sky term eased at grazing (cf rises to 1 there; a real
     // coat with a rough base reads milky long before that).
     let cfe = cf * mix(1.0, 0.8, smoothstep(0.5, 0.95, 1.0 - ndv));
-    // A crazed coat reflects the studio blurred (the analytic lobe: a
-    // roughness-dependent env() would not fold to the sharp coat's constants).
-    var refl = env(r, 0.003);
-    if (gloss < 0.999) { refl = mix(irradiance(r) * 1.6, refl, gloss); }
+    // Broaden and dim the reflected fixtures with permanent strain. Keep
+    // their shape readable across a dent even when the gloss drops to zero.
+    let coatBlur = mix(0.28, 0.048, gloss);
+    var refl = env(r, select(0.003, sqrt(coatBlur * coatBlur + angularWidth), lab));
+    if (!lab && gloss < 0.999) { refl = mix(irradiance(r) * 1.6, refl, gloss); }
     c = base * (1.0 - cfe) + refl * cfe * mix(0.45, 1.0, ao) + coatSpec;
   } else if (metal > 0.5) {
     let f0 = albedo;
@@ -1908,11 +2095,36 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
 /**
  * A renderer for showcase cars on `device`. See the file header for the interface.
- * `opts`: `{ format, depthFormat = 'depth24plus', sampleCount = 1, cullMode = 'none', zebra = 0 }`
+ * `opts`: `{ format, depthFormat = 'depth24plus', sampleCount = 1, cullMode = 'none', zebra = 0, outdoor = false }`
+ * Supply `shadow: { view, sampler }` (comparison sampler) to receive the
+ * orthographic map populated by drawDepth. Both use its last light matrix.
  * (`zebra` 1–3 draws the paint as reflected stripes: the highlight check).
  */
 // The most 64-byte bind records addCar stages on the CPU at once (8 MB).
 const BIND_PIECE = 1 << 17;
+
+// The window set bounds a roughly convex cabin at rest. Its centre
+// distinguishes the two faces of thick glazing without relying on the
+// vehicle's axes, mesh names or a particular exporter's primitive order.
+function innerGlazing(v) {
+  const pane = (m) => m === 1 || m === 25 || m === 27;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < v.vertexCount; i++) {
+    if (!pane(v.material[i])) continue;
+    for (let j = 0; j < 3; j++) {
+      const x = v.positions[3 * i + j];
+      lo[j] = Math.min(lo[j], x);
+      hi[j] = Math.max(hi[j], x);
+    }
+  }
+  const centre = lo.map((x, j) => 0.5 * (x + hi[j]));
+  return (i) => {
+    if (!pane(v.material[i])) return false;
+    let d = 0;
+    for (let j = 0; j < 3; j++) d += (v.positions[3 * i + j] - centre[j]) * v.normals[3 * i + j];
+    return d < 0;
+  };
+}
 
 export function createShowcaseCarRenderer(device, opts = {}) {
   const { format, depthFormat = 'depth24plus', sampleCount = 1, cullMode = 'none', zebra = 0 } = opts;
@@ -1921,6 +2133,19 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     .replace(`const SPLIT_COS = ${SPLIT_COS};`, `const SPLIT_COS = ${opts.splitDeg ? Math.cos(opts.splitDeg * Math.PI / 180) : SPLIT_COS};`);
   const skinModule = device.createShaderModule({ label: 'showcase-skin', code: crease(SKIN_WGSL) });
   let drawCode = zebra ? DRAW_WGSL.replace('const ZEBRA: f32 = 0.0;', `const ZEBRA: f32 = ${Number(zebra).toFixed(1)};`) : DRAW_WGSL;
+  if (opts.facility) drawCode = drawCode.replace('const FACILITY: bool = false;', 'const FACILITY: bool = true;');
+  if (opts.outdoor) drawCode = drawCode.replace('const OUTDOOR: bool = false;', 'const OUTDOOR: bool = true;');
+  const optics = new URLSearchParams(globalThis.location?.search);
+  if (optics.get('optics') === '0') drawCode = drawCode.replace('const LAB_OPTICS: bool = true;', 'const LAB_OPTICS: bool = false;');
+  const orderGlass = opts.facility && optics.get('glassOrder') !== '0' && !opts.perfFlat && !opts.debugWear;
+  const lamps = optics.get('lamps');
+  if (lamps === '0' || lamps === '1') drawCode = drawCode.replace('const LAMP_SWITCH: i32 = -1;', `const LAMP_SWITCH: i32 = ${lamps};`);
+  // Linear test finishes. Keep the asset colour by default, and give
+  // every drawing level, debris and the floor reflection the same finish.
+  const finish = new Map([['silver', [0.39, 0.43, 0.48]], ['deep-blue', [0.011, 0.051, 0.168]],
+    ['pearl', [0.77, 0.74, 0.68]]]).get(optics.get('finish'));
+  const debug = optics.get('opticsDebug');
+  if (/^[1-4]$/.test(debug)) drawCode = drawCode.replace('const OPTICS_DEBUG: u32 = 0u;', `const OPTICS_DEBUG: u32 = ${debug}u;`);
   // Profiling (showcase-car.html ?perfFlat=1, ?perfSkip=opaque,glass,reflect,contact):
   // a flat fragment shader (vertex and raster cost alone), or parts left out.
   if (opts.perfFlat) drawCode = drawCode.replace('  return shade(i, front);\n}', '  return vec4f(i.color, 1.0);\n}');
@@ -1928,6 +2153,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   if (opts.debugWear) drawCode = drawCode.replace('  return shade(i, front);\n}', '  return vec4f(i.torn, min(i.wear.x * 10.0, 1.0), min(i.wear.y * 10.0, 1.0), 1.0);\n}');
   // ?perfNoDiscard=1: the fragment discards (tears, shattered glass) left out (measures HSR).
   if (opts.perfNoDiscard) drawCode = drawCode.replace('if (i.torn > 0.5) { discard; }', '').replace('if (shattered(i.mat, i.strain)) { discard; }', '');
+  const shadow = opts.shadow && !opts.perfFlat && !opts.debugWear;
+  drawCode = (shadow ? CAR_SHADOW_WGSL : 'fn keyVisibility(world: vec3f) -> f32 { return 1.0; }') + drawCode;
   const skip = new Set(opts.perfSkip ?? []);
   const drawModule = device.createShaderModule({ label: 'showcase-draw', code: drawCode });
   // 0 nodes, 1 misc, 2 binds, 3 out (rw), 4 params, 5 topo, 6 beams, 7 node
@@ -1951,6 +2178,9 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   const fxuBuf = device.createBuffer({ label: 'showcase-fx-frame', size: 32 + 32 * FX_BOXES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const fxu = new ArrayBuffer(32 + 32 * FX_BOXES);
   let fxSeed = 0, fxLive = false;
+  // Share the caster's light matrix with the receiver even when the map
+  // is reused for another view of the paused car.
+  const keyBuf = device.createBuffer({ label: 'showcase-depth-vp', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   // drawDepth's pipeline (made on first use, per depth format).
   let depthOnly = null;
   const fxModule = device.createShaderModule({ label: 'showcase-fx-draw', code: FX_DRAW_MODULE });
@@ -1972,17 +2202,18 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   const pickPipe = device.createComputePipeline({ label: 'showcase-lod-pick', layout: pickPipeLayout, compute: { module: skinModule, entryPoint: 'pick' } });
   // The eye of the last draw and its pixel scale (w, 0 before the first draw): picks levels of detail.
   const viewBuf = device.createBuffer({ label: 'showcase-view', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const bodyVertex = {
+    module: drawModule,
+    entryPoint: 'vs',
+    buffers: [
+      OUT_LAYOUT,
+      { arrayStride: 40, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x3' }, { shaderLocation: 4, offset: 12, format: 'float32' }, { shaderLocation: 3, offset: 16, format: 'uint32' }, { shaderLocation: 5, offset: 20, format: 'float32x3' }, { shaderLocation: 6, offset: 32, format: 'float32x2' }] },
+    ],
+  };
   const drawPipe = device.createRenderPipeline({
     label: 'showcase-draw',
     layout: 'auto',
-    vertex: {
-      module: drawModule,
-      entryPoint: 'vs',
-      buffers: [
-        OUT_LAYOUT,
-        { arrayStride: 40, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x3' }, { shaderLocation: 4, offset: 12, format: 'float32' }, { shaderLocation: 3, offset: 16, format: 'uint32' }, { shaderLocation: 5, offset: 20, format: 'float32x3' }, { shaderLocation: 6, offset: 32, format: 'float32x2' }] },
-      ],
-    },
+    vertex: bodyVertex,
     fragment: { module: drawModule, entryPoint: 'fs', targets: [{ format }] },
     primitive: { topology: 'triangle-list', cullMode },
     depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
@@ -2054,7 +2285,9 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     // Multiplies what is under it (the floor and its reflection) by 1 − a.
     fragment: { module: drawModule, entryPoint: 'fsContact', targets: [{ format, blend: { color: { srcFactor: 'zero', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
+    // The Vehicle Lab draws after obstacles. Never stamp the tyres
+    // onto an intervening test barrier or a foreground piece of debris.
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: opts.contactDepth ? 'less-equal' : 'always' },
     multisample: { count: sampleCount },
   });
   const contactBuf = device.createBuffer({ label: 'showcase-contact-frame', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -2062,6 +2295,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   const mirrorBuf = device.createBuffer({ label: 'showcase-mirror-frame', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const mirrorBind = device.createBindGroup({ layout: mirrorPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: mirrorBuf } }] });
   const mirrorDepthBind = device.createBindGroup({ layout: mirrorDepthPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: mirrorBuf } }] });
+  const farFrame = orderGlass && device.createBuffer({ label: 'showcase-far-glass', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const frameBuf = device.createBuffer({ label: 'showcase-frame', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   // Colour maps: one texture array shared by every car (setTextures), a
   // white layer until then.
@@ -2082,8 +2316,13 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   };
   const texEntries = () => [{ binding: 1, resource: texArr.createView({ dimension: '2d-array' }) }, { binding: 2, resource: texSamp },
     { binding: 3, resource: texData.createView({ dimension: '2d-array' }) }, { binding: 4, resource: { buffer: setsBuf } }];
-  const makeDrawBinds = () => [drawPipe, glassPipe].map((p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: frameBuf } }, ...texEntries()] }));
-  let drawBind = null, glassBind = null;
+  const shadowEntries = shadow ? [{ binding: 5, resource: { buffer: keyBuf } },
+    { binding: 6, resource: opts.shadow.view }, { binding: 7, resource: opts.shadow.sampler }] : [];
+  const drawBindFor = (pipe, buffer) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer } }, ...texEntries(), ...shadowEntries] });
+  const makeDrawBinds = () => [drawBindFor(drawPipe, frameBuf), drawBindFor(glassPipe, frameBuf),
+    farFrame && drawBindFor(glassPipe, farFrame)];
+  let drawBind = null, glassBind = null, farGlassBind = null;
   const fxBind = device.createBindGroup({ layout: fxPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: frameBuf } }, { binding: 1, resource: { buffer: fxBuf } }] });
   const cars = new Map();
   let nextId = 1;
@@ -2215,13 +2454,14 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   // The lists are cut again at the next update whatever the labels (after a change of
   // what the labels mean for the car: its first node). No label is 15, so no word matches.
   const cutAgain = (car) => { if (car.cutSeen) device.queue.writeBuffer(car.cutSeen, 0, new Uint32Array(car.cutSeen.size / 4).fill(0xffffffff)); };
+  let makePanel, makeFragments;
   const upload = (label, data, usage = GPUBufferUsage.STORAGE) => {
     const b = device.createBuffer({ label, size: Math.max(16, Math.ceil(data.byteLength / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(b, 0, data);
     return b;
   };
   syncSets();
-  [drawBind, glassBind] = makeDrawBinds();
+  [drawBind, glassBind, farGlassBind] = makeDrawBinds();
   // Upload `layers` (decodeTexture's mipped RGBA8, null: `fill`) as a new
   // `format` array of `size` × `size`.
   const layerArray = (layers, size, format, fill) => {
@@ -2253,7 +2493,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       texArr.destroy();
       texArr = layerArray(layers, size, 'rgba8unorm-srgb', [255, 255, 255, 255]);
       texLayers = layers.length;
-      [drawBind, glassBind] = makeDrawBinds();
+      [drawBind, glassBind, farGlassBind] = makeDrawBinds();
       return 0;
     },
     /**
@@ -2264,7 +2504,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     setDataTextures(layers, size) {
       texData.destroy();
       texData = layerArray(layers, size, 'rgba8unorm', [128, 128, 255, 255]);
-      [drawBind, glassBind] = makeDrawBinds();
+      [drawBind, glassBind, farGlassBind] = makeDrawBinds();
       return 0;
     },
     /**
@@ -2396,6 +2636,18 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
       topo.set(nbs, nodeBeamAt);
       topo.set(nbl, nodeBeamAt + nbs.length);
+      // Mark the renderer's copy alone. One beam in a storage buffer takes
+      // more than a byte, so its index always fits in the remaining 31 bits.
+      if (visual.unitKind?.includes(LAMINATED)) {
+        const screen = new Set();
+        for (let u = 0; u < units; u++) {
+          if (visual.unitKind[u] !== LAMINATED) continue;
+          for (let j = visual.unitStart[u]; j < visual.unitStart[u + 1]; j++) screen.add(visual.unitBeams[j]);
+        }
+        for (let k = 0; k < nbl.length; k++) {
+          if (screen.has(nbl[k])) topo[nodeBeamAt + nbs.length + k] |= SCREEN_EDGE;
+        }
+      }
       tf.set(r0, rest0At);
       for (let u = 0; u < units; u++) {
         topo[unitAt + 4 * u] = unitListAt + visual.unitStart[u];
@@ -2409,7 +2661,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       let paint = 0x808080;
       for (let i = 0; i < visual.vertexCount; i++) {
         if (visual.material[i] === 0) {
-          const c = [0, 1, 2].map((k) => Math.max(0, Math.min(255, Math.round(visual.colors[3 * i + k] * 255))));
+          const c = [0, 1, 2].map((k) => Math.max(0, Math.min(255, Math.round((finish?.[k] ?? visual.colors[3 * i + k]) * 255))));
           paint = c[0] | (c[1] << 8) | (c[2] << 16);
           break;
         }
@@ -2575,16 +2827,18 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         for (let k = 0; k < vs.length; k += 4) {
           setWords.push(vs[k] ? vs[k] + texBase : 0, vs[k + 1] ? vs[k + 1] + dataBase : 0, vs[k + 2] ? vs[k + 2] + dataBase : 0, vs[k + 3] ? vs[k + 3] + dataBase : 0);
         }
+        const inward = orderGlass && innerGlazing(v);
         const attr = new ArrayBuffer(n * 40);
         const af = new Float32Array(attr);
         const au = new Uint32Array(attr);
         for (let i = 0; i < n; i++) {
-          af.set(v.colors.subarray(3 * i, 3 * i + 3), 10 * i);
+          af.set(finish && v.material[i] === 0 ? finish : v.colors.subarray(3 * i, 3 * i + 3), 10 * i);
           af[10 * i + 3] = v.ao ? v.ao[i] : 1;
           // Material (low byte), a closed solid's paint (bit 8), texture set + 1
           // (high half; 0 none).
           const t = v.tex ? v.tex[i] : 0;
-          au[10 * i + 4] = v.material[i] | (closedPanels && v.material[i] === 0 ? 1 << 8 : 0) | (t ? (t + setBase) << 16 : 0);
+          au[10 * i + 4] = v.material[i] | (closedPanels && v.material[i] === 0 ? 1 << 8 : 0)
+            | (inward && inward(i) ? 1 << 9 : 0) | (t ? (t + setBase) << 16 : 0);
           af.set(v.positions.subarray(3 * i, 3 * i + 3), 10 * i + 5);
           if (v.uvs) af.set(v.uvs.subarray(2 * i, 2 * i + 2), 10 * i + 8);
         }
@@ -2631,7 +2885,9 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         const attrs = device.createBuffer({ label: 'showcase-attrs', size: attr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
         device.queue.writeBuffer(attrs, 0, attr);
         // With piece labels the drawn lists are cutTris's output from these sources.
-        const cutUse = labelAt ? GPUBufferUsage.STORAGE : 0;
+        const detail = v.panelDetail;
+        if (detail && extra.length) throw Error('Panel detail needs a single visual level');
+        const cutUse = labelAt || detail || v.sheetFracture ? GPUBufferUsage.STORAGE : 0;
         const index = device.createBuffer({ label: 'showcase-index', size: ordered.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | cutUse });
         device.queue.writeBuffer(index, 0, ordered);
         const floorIndex = device.createBuffer({ label: 'showcase-floor-index', size: floorList.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | cutUse });
@@ -2639,14 +2895,26 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         const cut = labelAt ? [[upload('showcase-index-src', ordered), index, ordered.length / 3], [upload('showcase-floor-index-src', floorList), floorIndex, floorList.length / 3]] : null;
         const params = device.createBuffer({ label: 'showcase-params', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         const pw = () => new Uint32Array([n, car.nodeOffset, nodeCount, vehicle, listAt, trisAt, car.beamOffset, lvIndex, restNAt, nodeBeamAt, rest0At, unitAt, units, nodeMatAt, paint, stateAt, deathAt, wheelAt, frameAt, tbAt, brkAt, retireAt, labelAt]);
-        return { n, binds, out, attrs, index, floorIndex, cut, params, pw, edge: v.edgeLength ?? 0, opaqueCount: no, glassCount: tri.length - no, lowCount: nl, midCount: nm };
+        let panel, fragments;
+        if (v.sheetFracture) {
+          if (extra.length) throw Error('Sheet fracture needs a single visual level');
+          const graph = sheetGraph(v, v.sheetFracture.part);
+          const table = sheetBinds(v, v.sheetFracture.meshes, graph.ids, ordered, floorList);
+          makeFragments ??= fragmentPass(device, upload, rng);
+          fragments = makeFragments(graph, table, index, floorIndex);
+        }
+        if (detail) {
+          makePanel ??= panelPass(device, upload, rng);
+          panel = makePanel(sheetTable(v, ordered, detail.sheet, detail.wrinkles), index);
+        }
+        return { n, binds, out, attrs, index, floorIndex, cut, params, pw, panel, fragments, edge: v.edgeLength ?? 0, opaqueCount: no, glassCount: tri.length - no, lowCount: nl, midCount: nm };
       };
       const car = { nodeOffset, beamOffset, levelOf: (index) => car.levels.find((lv) => lv.index === index || lv.floorIndex === index) };
       const extra = (Array.isArray(lod) ? lod : [lod]).filter(Boolean).slice(0, 2);
       const sameAs = bindsLike != null && cars.get(bindsLike)?.levels.length === 1 + extra.length ? cars.get(bindsLike) : null;
       const levels = [visual, ...extra].map((v, k) => level(v, k));
       syncSets();
-      [drawBind, glassBind] = makeDrawBinds();
+      [drawBind, glassBind, farGlassBind] = makeDrawBinds();
       for (const lv of levels) device.queue.writeBuffer(lv.params, 0, lv.pw());
       // SKIN_WGSL's Lod: per level n, opaque, glass, low, mid counts, edge.
       const lodData = new ArrayBuffer(112);
@@ -2698,6 +2966,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       for (const lv of car.levels) {
         // (A pool's range is the pool's: freed with the pool, at the next update.)
         for (const b of [lv.out, lv.attrs, lv.index, lv.floorIndex, lv.params]) if (!b.buffer) b.destroy();
+        lv.panel?.dispose();
+        lv.fragments?.dispose();
         const users = (bindUsers.get(lv.binds) ?? 1) - 1;
         if (users > 0) bindUsers.set(lv.binds, users); else { bindUsers.delete(lv.binds); lv.binds.destroy(); }
       }
@@ -2733,10 +3003,22 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       if (data.byteLength !== s.size) throw new Error(`showcase writeNodeState: ${data.byteLength} bytes for a ${s.size}-byte state`);
       device.queue.writeBuffer(s.buffer, s.offset, data);
     },
+    /** In-place simulation restart. Drop damage, debris and previous positions
+     * while preserving the immutable skin and its bindings. */
+    resetDamage() {
+      const enc = device.createCommandEncoder({ label: 'showcase-reset-damage' });
+      for (const car of cars.values()) {
+        const s = rng(car.nodeN);
+        enc.clearBuffer(s.buffer, s.offset, s.size);
+      }
+      enc.clearBuffer(fxBuf);
+      device.queue.submit([enc.finish()]);
+      fxLive = false;
+    },
     /**
      * The damage units' state as the renderer holds it (for checks): per car id
      * `{ names, state: Float32Array(4 per unit: broken, strain, shards due,
-     * broken as of the last moving update) }`, copied in `encoder` (after
+     * first break step + 1, negative until shards emitted or zero if intact) }`, copied in `encoder` (after
      * update) and resolved once mapped.
      */
     readUnits(encoder) {
@@ -2764,7 +3046,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * buffer given to setPositions): node normals, the level-of-detail pick (by
      * the last draw's eye), then the picked level's skin.
      */
-    update(encoder, { dt = 0, floorY = 0, boxes = null, lead = 0, timestampWrites = undefined } = {}) {
+    update(encoder, { dt = 0, floorY = 0, boxes = null, lead = 0, step = 0, replay = false, timestampWrites = undefined } = {}) {
       const usePos = !!posBuf;
       if (!usePos && !nodesBuf) return;
       // Effects: dt the simulated seconds since the last update (0: nothing
@@ -2775,6 +3057,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       uw[1] = ++fxSeed;
       uf[2] = floorY;
       uf[4] = lead;
+      uf[5] = step + 1;
+      uf[6] = replay ? 1 : 0;
       const nb = boxes ? Math.min(boxes.length, FX_BOXES) : 0;
       uw[3] = nb;
       for (let k = 0; k < nb; k++) {
@@ -2861,6 +3145,16 @@ export function createShowcaseCarRenderer(device, opts = {}) {
           if (batchMode === 'wide') pass.dispatchWorkgroups(p.cars.length, blocks); else pass.dispatchWorkgroups(blocks);
         }
       }
+      // The sheet reads the final skin (including pooled cars) and the live
+      // cut index list. Each dispatch writes only its own vertex range.
+      if (makeFragments && !usePos && !skip.has('skin')) {
+        for (const car of cars.values()) for (const lv of car.levels) {
+          lv.fragments?.encode(pass, lv.out, nodesBuf, beamsBuf, miscBuf, lv.params, fxuBuf);
+        }
+      }
+      if (makePanel && !skip.has('skin')) {
+        for (const car of cars.values()) for (const lv of car.levels) lv.panel?.encode(pass, lv.out);
+      }
       if (live && anyGroup && !skip.has('fxStep')) {
         pass.setPipeline(fxStepPipe);
         pass.setBindGroup(0, anyGroup);
@@ -2884,7 +3178,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       fr.set([eye[0], 2 * floorY - eye[1], eye[2], floorY], 16);
       fr.set([light[0], light[1], light[2], strength], 20);
       device.queue.writeBuffer(mirrorBuf, 0, fr);
-      for (const [pipe, bind] of skip.has('reflect') ? [] : [[mirrorDepthPipe, mirrorDepthBind], [mirrorPipe, mirrorBind]]) {
+      for (const [pipe, bind] of strength <= 0 || skip.has('reflect') ? [] : [[mirrorDepthPipe, mirrorDepthBind], [mirrorPipe, mirrorBind]]) {
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
         for (const car of cars.values()) {
@@ -2915,17 +3209,26 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
     },
     /** Draw every car into `pass` (a render pass with a colour target of `format` and depth). */
-    draw(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080 }) {
+    draw(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080, facility = opts.facility }) {
       const fr = new Float32Array(24);
       fr.set(viewProj, 0);
-      fr.set([eye[0], eye[1], eye[2], 1], 16);
-      fr.set([light[0], light[1], light[2], 0], 20);
+      const splitGlass = orderGlass && facility && !skip.has('glass');
+      fr.set([eye[0], eye[1], eye[2], splitGlass ? 1 : 0], 16);
+      fr.set([light[0], light[1], light[2], facility ? -1 : 0], 20);
       device.queue.writeBuffer(frameBuf, 0, fr);
+      if (splitGlass) {
+        fr[19] = -1;
+        device.queue.writeBuffer(farFrame, 0, fr);
+      }
       // The pick's pixel scale: viewport height / 2 × the projection's y scale
       // (the length of viewProj's second row; a rotation keeps it).
       const py = Math.hypot(viewProj[1], viewProj[5], viewProj[9]);
       device.queue.writeBuffer(viewBuf, 0, new Float32Array([eye[0], eye[1], eye[2], 0.5 * height * py]));
-      for (const [pipe, bind, at] of [[drawPipe, drawBind, 12, 'opaque'], [glassPipe, glassBind, 32, 'glass']].filter((d) => !skip.has(d[3]))) {
+      const passes = [[drawPipe, drawBind, 12, 'opaque']];
+      if (splitGlass) passes.push([glassPipe, farGlassBind, 32, 'glass']);
+      passes.push([glassPipe, glassBind, 32, 'glass']);
+      for (const [pipe, bind, at, kind] of passes) {
+        if (skip.has(kind)) continue;
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
         for (const car of cars.values()) {
@@ -2950,26 +3253,23 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      */
     drawDepth(pass, { viewProj, format: depthFmt = 'depth32float' }) {
       if (!depthOnly || depthOnly.format !== depthFmt) {
-        const module = device.createShaderModule({
-          label: 'showcase-depth',
-          code: '@group(0) @binding(0) var<uniform> vp: mat4x4f;\n@vertex fn vs(@location(0) p: vec3f, @location(8) tw: u32) -> @builtin(position) vec4f {\n  // A torn vertex (its triangles discarded in the colour pass) collapses outside.\n  if (unpack2x16float(tw).x > 0.5) { return vec4f(2.0, 2.0, 2.0, 1.0); }\n  return vp * vec4f(p, 1.0);\n}',
-        });
         const pipe = device.createRenderPipeline({
           label: 'showcase-depth', layout: 'auto',
-          vertex: { module, entryPoint: 'vs', buffers: [{ arrayStride: OUT_STRIDE, attributes: OUT_LAYOUT.attributes.slice(0, 2) }] },
+          vertex: bodyVertex,
+          fragment: { module: drawModule, entryPoint: 'fsShadow', targets: [] },
           primitive: { topology: 'triangle-list', cullMode: 'none' },
           depthStencil: { format: depthFmt, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.5 },
         });
-        const buf = device.createBuffer({ label: 'showcase-depth-vp', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-        depthOnly = { format: depthFmt, pipe, buf, bind: device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf } }] }) };
+        depthOnly = { format: depthFmt, pipe, bind: device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: keyBuf } }] }) };
       }
-      device.queue.writeBuffer(depthOnly.buf, 0, Float32Array.from(viewProj));
+      device.queue.writeBuffer(keyBuf, 0, Float32Array.from(viewProj));
       if (skip.has('depth')) return;
       pass.setPipeline(depthOnly.pipe);
       pass.setBindGroup(0, depthOnly.bind);
       for (const car of cars.values()) {
         car.levels.forEach((lv, k) => {
           { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
+          pass.setVertexBuffer(1, lv.attrs);
           pass.setIndexBuffer(lv.index, 'uint32');
           pass.drawIndexedIndirect(car.args, k * 92 + 12);
         });
@@ -3014,6 +3314,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       for (const b of retired) b.destroy();
       retired = [];
       frameBuf.destroy();
+      if (farFrame) farFrame.destroy();
+      keyBuf.destroy();
       mirrorBuf.destroy();
       viewBuf.destroy();
       fxBuf.destroy();

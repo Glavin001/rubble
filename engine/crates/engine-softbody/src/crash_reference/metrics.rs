@@ -45,6 +45,7 @@
 //! | `all.energy_gain_j` | largest rise of kinetic + gravitational + beam-stored + wheel-spin energy above its running minimum (J; created energy). beam-stored includes raycast wheels' suspension springs ([`wheels`]); spin is ½ I ω² of each raycast wheel (`Sample::wheel_spin`, none when the executor leaves it empty) |
 //! | `all.com_speed_end` | \|Σ m v\| / Σ m over every node of every body at the end (m/s) |
 //! | `all.box_depth_m` | deepest any node centre gets inside a static box of the layout (m; 0 when none) |
+//! | `all.box_collidable_depth_m`, `all.box_noncollidable_depth_m` | same maximum split by static contact eligibility (e.g. a rigidifier can lack collision). Both still count toward the all-node invariant |
 //! | `all.plastic_work_j` | every body's `plastic_work_j` |
 //! | `pair.<a>_<b>.com_gap_min` | smallest distance between their COMs (m) |
 //! | `pair.<a>_<b>.reach_max`, `.skin_reach_max` | furthest any node of a (any node of a's collision triangles) gets past b's COM at that sample along a's first heading (m; negative: none reached it; no skin reach for a body without collision triangles). Both orders |
@@ -77,7 +78,7 @@
 
 pub mod beams;
 mod fit;
-mod graph;
+pub mod graph;
 mod seams;
 pub mod series;
 pub mod signal;
@@ -230,7 +231,8 @@ pub struct Recorder {
     finite: bool,
     e_min: f64,
     e_gain: f64,
-    box_depth: f64,
+    box_collidable_depth: f64,
+    box_noncollidable_depth: f64,
     pairs: BTreeMap<(usize, usize), PairRec>,
     /// The scene's time histories ([`series`]) and the layout's first contact (s).
     scene: series::SceneTrack,
@@ -586,7 +588,8 @@ impl Recorder {
             finite: true,
             e_min: f64::INFINITY,
             e_gain: 0.0,
-            box_depth: 0.0,
+            box_collidable_depth: 0.0,
+            box_noncollidable_depth: 0.0,
             pairs,
             scene: series::SceneTrack::default(),
             impact_s: f64::from(built.layout.impact_s),
@@ -626,11 +629,13 @@ impl Recorder {
                 energy += 0.5 * m * f64::from(v.length_squared()) + m * G * f64::from(p.y);
                 for &(c, h) in &self.boxes {
                     let d = f64::from((h - (*p - c).abs()).min_element());
-                    // (CRASH_BOX_WHO=1, off by default: name the node each time the deepest grows past 1 cm)
-                    if d > self.box_depth && d > 0.01 && std::env::var_os("CRASH_BOX_WHO").is_some() {
-                        eprintln!("box depth {d:.3} m at {t:.4} s: body {k} node {i} at {p:?} (box centre {c:?}, half {h:?})");
+                    let collidable = !b.fleet.nodes[i].has(crate::explicit_beams::NODE_NO_GROUND);
+                    let depth = if collidable { &mut self.box_collidable_depth } else { &mut self.box_noncollidable_depth };
+                    if d > *depth && d > 0.01 && std::env::var_os("CRASH_BOX_WHO").is_some() {
+                        let name = b.names.get(i).map_or("-", String::as_str);
+                        eprintln!("box depth {d:.3} m at {t:.4} s: body {k} node {i} ({name}, collidable={collidable}) at {p:?} (box centre {c:?}, half {h:?})");
                     }
-                    self.box_depth = self.box_depth.max(d);
+                    *depth = depth.max(d);
                 }
             }
         }
@@ -728,7 +733,9 @@ impl Recorder {
             ("momentum_x_end", p1.x),
             ("momentum_z_end", p1.z),
             ("energy_gain_j", self.e_gain),
-            ("box_depth_m", self.box_depth),
+            ("box_depth_m", self.box_collidable_depth.max(self.box_noncollidable_depth)),
+            ("box_collidable_depth_m", self.box_collidable_depth),
+            ("box_noncollidable_depth_m", self.box_noncollidable_depth),
             ("plastic_work_j", total_work),
             ("com_speed_end", if mass > 0.0 { p1.length() / mass } else { 0.0 }),
             ("momentum_along_start", DVec3::new(p0.x, 0.0, p0.z).length()),
@@ -870,7 +877,7 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     // Fastenings: the break groups (hinges, latches, bolts, mounts), and those with a broken beam.
     let mut groups = std::collections::BTreeMap::<i32, bool>::new();
     for (beam, s) in b.fleet.beams.iter().zip(st) {
-        if beam.group != 0 {
+        if beams::is_fastening(beam) {
             *groups.entry(beam.group.abs()).or_default() |= s.broken;
         }
     }

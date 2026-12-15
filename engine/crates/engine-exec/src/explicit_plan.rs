@@ -2977,7 +2977,7 @@ impl FramePlanner {
 
     /// Vehicle–vehicle contact between every vehicle of the fleet
     /// (`engine/docs/explicit-beams-vehicle-contact-spec.md`): on by default; it runs
-    /// when the fleet has more than one vehicle.
+    /// for multiple vehicles and for single-vehicle continuous contact.
     pub fn set_vehicle_contact(&mut self, on: bool) {
         if on && !self.contact.on {
             self.contact.fresh = true;
@@ -2990,9 +2990,9 @@ impl FramePlanner {
         self.contact.on
     }
 
-    /// Whether frames run the vehicle contact passes (on, more than one vehicle).
+    /// A continuous self-contact pass needs a group even for one vehicle.
     pub fn contact_active(&self) -> bool {
-        self.contact.on && self.nv > 1
+        self.contact.on && (self.nv > 1 || (self.nv == 1 && self.continuous.on))
     }
 
     /// The frame bounds margin (m, default [`DEFAULT_CONTACT_MARGIN`]).

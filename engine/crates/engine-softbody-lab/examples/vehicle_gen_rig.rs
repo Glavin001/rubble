@@ -8,6 +8,8 @@
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
+//! For kit designs, `--audit` also saves the source summary and reduction report
+//! beside the mod directory for `tools/vehicle-kit/audit.py`. Use a local --out.
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
 //! `.lite.rskin`: its body meshed at edge `--lite` metres, default
 //! `vg_input::LITE_EDGE`, bound to the same lattice; `--lite 0` for none), which the
@@ -48,12 +50,16 @@ fn main() -> Result<(), String> {
             .cloned()
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let audit = a.iter().any(|x| x == "--audit");
+    if audit && (!kit.contains(&design.as_str()) || opt("--out").is_none()) {
+        return Err("--audit needs a shipped kit design and an explicit --out directory".into());
+    }
     let out: PathBuf = opt("--out")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("crates/engine-webgpu/__mods").join(&design));
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
     if kit.contains(&design.as_str()) {
-        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out);
+        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out, audit);
     }
     let input_dir = opt("--in").map(PathBuf::from);
     let t0 = std::time::Instant::now();
@@ -249,10 +255,20 @@ fn list(a: &[String]) -> bool {
 
 /// A vehicle-kit design: built from its committed source into a car (`fe_import::kit_car`),
 /// written as a mod folder and linted as the generated designs are.
-fn kit_design(design: &str, params: &str, out: &Path) -> Result<(), String> {
+fn kit_design(design: &str, params: &str, out: &Path, audit: bool) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     let work = std::env::temp_dir().join(format!("rubble-kit-{design}-{}", std::process::id()));
-    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build(design, params, &work);
+    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build_with_report(design, params, &work)
+        .and_then(|(car, report)| {
+            if audit {
+                let dir = out.join("audit");
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                std::fs::copy(work.join("summary/model.json"), dir.join("model.json")).map_err(|e| e.to_string())?;
+                let data = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join("reduce_report.json"), data).map_err(|e| e.to_string())?;
+            }
+            Ok(car)
+        });
     let _ = std::fs::remove_dir_all(&work);
     let car = car?;
     let mut bytes = 0usize;

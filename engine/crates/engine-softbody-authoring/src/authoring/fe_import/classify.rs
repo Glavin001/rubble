@@ -49,6 +49,8 @@ pub enum Kind {
     Hood,
     Trunk,
     Bumper,
+    /// An individually fastened exterior shell (fender or lamp housing).
+    Panel,
     Subframe,
     Lump,
     /// The hub of wheel n.
@@ -62,13 +64,14 @@ impl Kind {
             Kind::Frame => Class::Frame,
             Kind::Door | Kind::Hood | Kind::Trunk => Class::Closure,
             Kind::Bumper => Class::Bumper,
+            Kind::Panel => Class::Trim,
             Kind::Subframe | Kind::Lump => Class::Lump,
             Kind::Hub(_) => Class::RunningGear,
         }
     }
     /// A sheet group: nodes placed on its FE surface, beams where its steel runs.
     pub fn sheet(self) -> bool {
-        matches!(self, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper)
+        matches!(self, Kind::Body | Kind::Frame | Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper | Kind::Panel)
     }
 }
 
@@ -225,6 +228,9 @@ pub struct Hints {
     /// dropped).
     #[serde(default)]
     pub body_host: bool,
+    /// Named front panels to carry on their own fasteners after placing the frame.
+    #[serde(default)]
+    pub front_panels: Vec<String>,
     /// With `body_host`, the hosted parts are the body's joined parts (off by default): bolted
     /// on, as the classifier reads a reference's fender (a welded group joined to the body by
     /// bolts), so they carry the body's mass, skin and nodes but not its strength
@@ -236,6 +242,10 @@ pub struct Hints {
     /// built with it carries it here, so its conversion does not depend on the environment.
     #[serde(default)]
     pub tyre_stops: bool,
+    /// Each reflected bumper fastening releases with its own side. Enabled for
+    /// kit assemblies, overridable for comparisons with FE_LOCAL_BUMPER_GROUPS.
+    #[serde(default)]
+    pub local_bumper_groups: bool,
     /// Draw a far body piece on a bumper group's nodes when they are nearer than this share of
     /// the body's (`bind::nearest_bumper`; off by default, as `FE_BIND_NEAREST`, which overrides
     /// it): drawing only, the car's physics is the same.

@@ -43,7 +43,7 @@ Build the World wasm (CONTRIBUTING.md), serve `engine/crates/engine-webgpu` (or 
 | restart | Restarts the test in place: the car back to its rest shape at the new start, the scene laid out again. No device, pipeline, download or page load | Mode, scenario, crash sliders, mountain settings, start speed |
 | build | Rebuilds the simulation in place, with progress shown; parsed cars are kept in memory | Car, surface contact, second car, air drag, centred damping, rigid sleep, GPU timing, the coupling's room |
 
-The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. `?record=1` is the one query key without a control: it is the recorder's frame-locked harness, not an option of the lab.
+The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. The recorder uses `?record=1` for frame-locked playback.
 
 ## What is shown
 
@@ -57,6 +57,46 @@ All numbers come from Rust (`Bench::stats`), read from the car's node, beam and 
 - **Crash:** the stated speed and the speed at first contact.
 - **Run:** World steps per second and the share of real time, FPS with frame p50/p95, GPU ms per step and its rigid/vehicle split (GPU timing on), the coupling's use against its room, the share of steps read back, and the last restart's time.
 - **Energy ledger:** not exposed by the GPU World. The CPU reference has it (`tests/energy_ledger.rs`); the page says so.
+
+### Compare automotive rendering
+
+Vehicle Lab uses the indoor facility in crash mode. Crash Lab uses it in the
+studio view. Open `vehicle-lab.html?mode=crash&car=kit_midsize&visual=full`
+and append one setting at a time. Match the recorded node and damage states,
+camera, viewport and sample time before judging a difference.
+
+| URL setting | What to check |
+| --- | --- |
+| `facility=0` | Compare against the outdoor Vehicle Lab or the original Crash Lab studio. This also turns off the hall's material defaults and glass ordering. |
+| `carShadow=0` | Disable shadow reception by vehicle materials. Check folded edges and overlapping parts. Ground shadows remain. |
+| `optics=0` | Compare the earlier material response and lamp defaults under the same lights. Glass ordering is independent. |
+| `finish=silver`, `deep-blue` or `pearl` | Check the same crease under different paint colours. Omit this option to keep the asset colour. |
+| `lamps=1` or `lamps=0` | Power intact light guides on or off. The hall defaults to off. Broken units remain dark. |
+| `glassOrder=0` | Restore mesh-order blending to isolate transparency errors. Compare through the cabin from both ends. |
+| `labReflect=0.16` | In Crash Lab only, add a floor reflection. The matte hall floor defaults to zero. |
+
+The kit draws both faces of each pane. At normal incidence a windshield face
+transmits about `(1 − 0.10) × (1 − 0.04)` of the incoming background. Two faces
+leave roughly 75% before cracks. These are blend weights. The shader does
+not simulate light transport through laminated glass. The visible fissures
+follow the pane in rest coordinates and respond to local frame damage.
+
+To diagnose a dark patch, set `opticsDebug=1`. A blue windshield marks
+coverage, green adds the local damage amount and red marks the tear cutoff.
+Mode 2 hides the windshield. Modes 3 and 4 display flat material IDs with
+and without the windshield. Sample a pixel away from edges in a lossless
+capture. Its red byte is seven times the ID. Windshield 25 gives 175 and
+privacy glass 27 gives 189. If the distant pane draws over the near one,
+an intact windshield can look torn.
+
+In the hall, the renderer draws far glazing first and near glazing second.
+Rest normals relative to the window bounds distinguish the inner surface
+from the outer one. Projected winding chooses the pass as the camera or
+vehicle turns. Each fragment shades once. This assumes a roughly convex
+cabin. Detached or folded panes and overlapping cars can still require
+finer depth sorting. Run `node --test tests/showcase_car_memory.test.mjs`
+from `engine/crates/engine-webgpu` to check the draw passes, scene switch
+and unchanged skin uploads.
 
 ## Scenarios and the recorder
 
@@ -81,6 +121,153 @@ cargo run --release -p engine-world-lab --example vehicle_lab -- --mode gpu --cr
 ```
 
 The CPU reference is the explicit solver with `explicit_rigid`'s proxies and **no rigid solver**: between their contacts with the car, bodies fly free, fall and stop on the flat ground. That is the coupling exactly for one projectile, one plate or static rock. It is not the World for piles: a brick stack does not stack there.
+
+### Inspect a generated midsize front corner
+
+In **Kit midsize crash test**, select **Corner** to launch at 50 km/h. The
+speed choices change to 50, 90 and 130. **Full wall** offers 40, 56 and 80.
+**Half wall** keeps the current speed on selection, then offers 72, 108 and
+144. Use **Inspect** after a part releases to orbit the heaviest separated
+piece. **Back to car** restores the view. Restart clears the selection.
+
+**Which contact passes ran?** `continuous=1` requests the experimental
+split-group solver. With one vehicle the GPU makes a group of one and
+checks its moving surfaces against one another. The separate ground and
+rigid obstacle paths still apply. Continuous contact requires the edge
+tables, clearance at spawn and the split pipelines. Use a rebuild to enable
+it on the page. Detached components keep simulating because contact groups
+cannot retire individual nodes. Read `window.__stats().continuousSchedule`
+after stepping. The counters compare requested and scheduled physics substeps
+since restart. Zero scheduled steps means the continuous passes were never
+in the plan. Even full coverage cannot prove that a particular pair made
+contact or that a crossing was prevented. The kit review packer rejects
+continuous recordings with absent or incomplete scheduling evidence.
+Pass `KIT_CONTINUOUS=1 KIT_NODE_TRACE=1` to `tools/vehicle-lab/kit-review.sh`
+and [check all recorded surfaces](../tools/vehicle-kit/impact/README.md#check-every-live-collision-face).
+
+**Rigid obstacle overlaps.** The original all-node peak remains visible,
+including nodes authored with collision disabled. In
+`window.__stats().car.penetration`, `nodeDepthWitness` gives the zero-based
+node index, sample time and authored collision flag at the largest overlap.
+It is null if no overlap was seen. `collisionNodeDepthPeak` tracks the
+largest sampled depth for collision-enabled nodes separately. For example,
+a raycast wheel's axle can enter a rigid post even when this second peak
+is zero. That exposes missing side contact on the wheel. Neither reading
+checks the swept volume of the tire or the space between samples.
+
+Starting a midsize crash with `play=1` or a diagnostic review keeps loose
+parts active past the lab's small-debris timeout. Set `debris=1` to restore
+retirement. Inspecting a part reads beam state with each monitored sample,
+so measure GPU performance separately.
+
+From `engine/`, with the web lab built and Chrome and ffmpeg installed, export the
+stock kit and record it under the GPU lock. Use a fresh output directory per run.
+The export includes the source part map used by the audit.
+
+```sh
+cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/rig" --audit
+python3 -I tools/vehicle-kit/audit.py out/rig
+cargo build --profile fast -p engine-softbody-lab --example kit_pull --example crash_ref
+python3 -I tools/vehicle-kit/pull_check.py out/rig --panels --out out/pulls
+tools/vehicle-lab/kit-review.sh out/rig out/review all
+python3 -I tools/vehicle-kit/front_check.py out/rig --out out/controls
+```
+
+Open `out/controls/index.html` for the CPU results. The command keeps the raw
+JSONL files, logs, `summary.json` and measured overlays even when an invariant
+fails, and exits nonzero on failure. It runs eight initial-condition variations
+in continuous and edge contact for full frontal, 40% offset and side pole.
+`--runs 1` is a smoke test. The curves show run 0. Compare test masses and
+sensor locations before interpreting differences. The 40% CPU offset and the
+faster 50% WebGPU strike are different tests.
+
+Open `out/review/index.html` locally. The HTML contains all movies and traces.
+Click a released group to seek its first observed release, then step forward to
+see whether the other mounts hold. Each frame is one 60 Hz World step from
+launch. The solver can break multiple links between frames. Time comparisons
+between speeds must account for the approach to first contact.
+
+| Selection | Runs |
+| --- | --- |
+| `controls` (default) | 50 km/h glancing post, 56 km/h full wall, 108 km/h half wall |
+| `post` | 50, 90 and 130 km/h at the same 0.82 m lateral offset |
+| `all` | All five runs |
+| `angles` | All five runs with matching front-quarter, side and high cameras for each post speed, plus a wide view at 130 km/h and a second camera for each wall strike |
+| One case | `corner50`, `corner90`, `corner130`, `frontal56` or `half108` |
+
+The Vehicle Lab post has a 127 mm radius and a 1 m starting gap. Check the
+obstacle, offset and approach before comparing to other labs. The camera widens
+for the fastest post strike to keep the post and the departing car visible.
+The recorder supplies the requested export without overwriting the installed
+vehicle. It fingerprints the served kit files, requires both physics and skin,
+and rejects a mixed set. Extra views must match every recorded physics and
+damage sample before they can share a timeline. The angle selector keeps
+the same frame while switching cameras. With `angles` and an ffmpeg build
+that includes `drawtext`, run `python3 -I tools/vehicle-lab/kit-film.py out/review`
+to make `three-speeds.mp4`. Each row lines up the first observed contacts.
+The mass in its caption includes every piece outside the main body. Rebuild the page from existing recordings with
+`python3 tools/vehicle-lab/kit-review.py out/review`.
+
+**Checking a hood fold.** Save the physical node positions alongside the
+review, then replay the exported skin offline against those positions.
+
+```sh
+KIT_NODE_TRACE=1 bash tools/vehicle-lab/kit-review.sh out/rig out/hood-review frontal56
+python3 -I tools/vehicle-lab/kit-hood.py out/rig out/hood-review/frontal56.nodes.json --frames 0,6,8,16,48
+```
+
+The separate `.nodes.json` includes the query, export digest and node buffer
+with its origin at every sample. Frame 0 is the initial pose. Frame 1 is
+the first recorded image. Use the same export or verify byte-identical
+physics before comparing two skins. The tool checks the rest pose, which
+alone cannot catch changes to mass or strength.
+
+To see all three layers in the same pose, build the standalone hood viewer.
+The second case is optional. Drag any panel to rotate all views together,
+then try Side with the collision edges overlaid. Set the nominal time of
+contact in ms if known. The default clock starts at launch.
+
+```sh
+python3 -I tools/vehicle-lab/kit-hood-view.py out/hood.html \
+  --case Trial out/rig out/hood-review/frontal56.nodes.json \
+  --case Previous out/old out/before/frontal56.nodes.json
+```
+
+The viewer draws the exported internal network, collision topology and
+outer skin on the recorded nodes. Live failure masks and external mounts
+are absent. It tracks the same strip of material along the centre of the
+outer sheet. This lets you distinguish a physical change in direction
+from smoothing in the binding. The section uses equal horizontal and
+vertical scales. Its lip gap is the 3D distance between corresponding
+edge samples, independent of the gauge at the latch. Overlap against
+another car or barrier needs its own contact measurements.
+
+The four gauges run along the hood centreline. Compare each node's distance
+to the closest outer vertex with its distance to the vertex closest at rest.
+A growing difference can reveal paint sliding across the structure. Bow
+measures the higher of the middle two points above the line between the
+ends in side view. Compare node bow with tracked paint bow. Both meshes
+can have a small offset at rest. Use `--json` for automated comparisons.
+
+**Reading the evidence.** A release group is open when all its tracked links
+break. The heaviest connected piece defines the main body. Compression stops
+can still transmit force but cannot retain a loose panel in tension. The trace
+tracks each separated piece by lowest node index, mass, centre, velocity,
+lowest point and lowest ground-contact point. An internal brace can sit below
+the road. Use `minContactY` for physical contact on the flat road and inspect
+paint separately. Surviving triangle counts follow break dependencies. A live
+triangle spanning disconnected pieces fails review. Actual contact impulses
+and tunnelling need independent checks.
+
+The recorder samples rendered glass and lamp geometry on the first frame,
+every sixth frame and the last frame. Compare those samples with the
+attachment timeline. A cracked lens can remain mounted. The pull probes
+check intact, partial and full release at prescribed displacements. They
+exercise connectivity only and cannot establish real fastener ratings.
+
+Recordings include explicit surface and edge contact. The readbacks and
+frame locking preclude performance claims. Use the CPU reference ledger for
+contact work until the GPU reports it, and the Chrome peak gate for timing.
 
 ## The in-place restart
 
@@ -279,3 +466,155 @@ Not yet verified (held while the machine was in use): click aim in Chrome (verif
 ## Verified
 
 See the report in the pull request or commit log for the clips and the per-mode real-time numbers; they are kept in `~/Development/rubble-artifacts/vehicle-lab/` (`*.mp4`, `*.stats.json`, `stills/`).
+
+## Inspect the experimental midsize hood
+
+Run the following commands from `engine/`. Choose a fresh output directory.
+The first command builds the generated midsize, audits the hood, runs the
+isolated tensile pull, replays the paint at each failure and runs eight
+seeds each for the full wall, offset and side pole in both CPU contact modes.
+Inspect `hood.json`, `pull.json`, `paint.json` and `controls/index.html`
+in that directory. A second argument to
+`hood-trial.sh` selects an existing export for verification instead of building
+another vehicle. The pull requires a rupture-enabled export.
+
+```sh
+bash tools/vehicle-kit/hood-trial.sh out/hood
+# With the web lab built from this revision, including the World wasm
+KIT_NODE_TRACE=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds bash tools/vehicle-lab/kit-review.sh \
+    out/hood/rig out/hood/review frontal56
+python3 -I tools/vehicle-lab/kit-hood-view.py out/hood/layers.html \
+    --case Trial out/hood/rig out/hood/review/frontal56.nodes.json --impact-ms 64.3
+```
+
+The build combines the existing bumper, striker and lamp housing trial with
+the switches below. To isolate a change use the export command in the
+script and keep the other settings fixed.
+
+* `FE_HOOD_BUCKLE=1` transfers some yield capacity of the long ties across
+  the hood crown to neighboring sheet edges. It preserves the sum of yield
+  force times rest length before rounding. Check the resulting motion, work
+  and contact losses independently. This sum cannot predict absorbed energy.
+* `FE_HOOD_FIT=1` localizes the paint binding near the hood lip. Compare
+  the painted and physical turns, plus the distance from the leading seam
+  vertex to the midpoint of the two front collision nodes.
+* `FE_HOOD_FRACTURE=1` enables the provisional tensile failure rule in
+  [FE import rules](fe-import-rules.md#experimental-tensile-failure-of-a-closure).
+  The component pull applies much higher tension than an ordinary frontal
+  crash. Check the number and coverage of surviving collision faces on each
+  fragment, even if every cross-fragment link has broken.
+* `FE_HOOD_PATCHES=1` gives virtual hood ties local sheet supports.
+  It requires the tensile rule. The pull checks surviving collision area
+  and the lag between surface failure and the last internal connection.
+  See [local support](fe-import-rules.md#experimental-local-support-for-virtual-sheet-ties)
+  and [tensile calibration](hood-calibration.md).
+* `FE_COVER_FIT=1` changes the front cover skin weights around the wrap
+  and lower return. `FE_LAMP_APERTURES=1` cuts through the bumper drawing
+  around the headlamps. Compare the JBeam files byte for byte with these
+  two switches off, then check the lamp view and bumper stretch separately.
+
+For a matched rendering comparison keep the same export and use separate
+review folders with `KIT_PANEL_DETAIL=off` (default), `normals` and `folds`.
+The corresponding Vehicle Lab query parameter is `panelDetail`. For the
+full-resolution generated midsize, `normals` rebuilds area-weighted normals
+from surviving triangles on the outer hood where the surface has strained.
+`folds` estimates local relief from the change in surface curvature,
+plastic strain and compressive shortening. It moves paired faces together
+by at most 5 mm and fades displacement at the edges. Both modes affect
+only appearance. Compare them on the same recorded node poses.
+
+### Inspect failure at the surface
+
+`KIT_SHEET_FRACTURE=1` adds `sheetFracture=1` to the lab URL. This
+requires a full-resolution generated midsize with tensile hood links.
+Fracture physics comes from the export and works independently of this
+display switch. Use `KIT_NODE_TRACE=1` too for synchronized evidence.
+
+The optional WebGPU pass reads the live beam failures directly. It finds
+connected regions of surviving sheet triangles, assigns each paint vertex
+to a region by the sum of positive position weights and cuts triangles
+spanning regions. A release preserves the current pose. Surviving weights
+carry translation and a common frame on the region carries rotation. A
+later loss of an axis also refreshes that frame. The CPU reference is
+`engine_softbody_authoring::fragment_skin`. The live pass handles one
+panel with up to 32 nodes and 256 collision faces. Unsupported assets
+fail at setup. Releases are sampled at draw time, so several physical
+breaks may appear together. The pass does not create sidewalls on the new
+edges. Local stretch can persist where nodes still connect around a tear.
+
+The CPU paint test checks for nonfinite vertices, position jumps at
+reassignment and surviving triangles with mixed owners. In `paint.json`,
+`events` records new cuts and remaining triangle counts at each break.
+`over_1_6` and `over_3` count surviving triangles whose longest edge
+exceeds 1.6 or 3 times the original longest edge one free step after
+separation. They measure visible distortion. They do not drive failure.
+
+The recording includes a `sheet` object per sample when beam data is
+present. It lists broken internal links by node names and solver index,
+and faces with at least one broken side. Collision may retire those faces
+one substep later. The layer viewer maps the names back to the export and
+shows the initial topology when the trace lacks failure data. Its paint
+view reconstructs the original binding before fragment reassignment and
+fine detail. Compare it with the rendered frames to isolate those passes.
+A crack or an open contact face alone does not prove full separation.
+
+### Check front cover alignment
+
+Run these diagnostics against the same trial export. The first samples
+the cover over eight variations of each impact. The second follows the
+loaded bumper and fender edges through the offset crash. Look at both
+surface distance and stretch. A smooth fit alone can hide a large gap.
+
+```sh
+export KIT_CORNER_RIG="$PWD/out/hood/rig" DAT_ENERGY=1
+cargo test --profile fast -p engine-softbody-authoring --test kit_bumper \
+    cover_stretch_matrix -- --ignored --nocapture
+KIT_CORNER_LOG="$PWD/out/hood/corner.json" cargo test --profile fast \
+    -p engine-softbody-authoring --test kit_corner_contact -- --include-ignored --nocapture
+```
+
+Each run in `corner.json` includes a `fender_profile`. Compare `rest_mm`
+and `closest_mm` at eleven equally spaced points from `fender_L_1` to
+`fender_L_7`. These are distances to the fender's own paint, measured at
+rest and when the two live collision edges are closest. The largest loss
+of contact energy can occur at a different time. Check `peak_step` separately.
+This test says how well this edge follows the drawing. It cannot establish
+coverage of the whole panel or separation between the two painted parts.
+
+For a straight front axle, `tools/vehicle-kit/audit.py RIG --part fender_l`
+reports `wheel_envelope` on the physical host when the panel spans the tire.
+The audit clips each face to the exported tread width and checks the whole
+triangle against the nominal tire radius. A negative radial margin flags
+possible interference at rest. Check the rounded shoulder and suspension
+travel separately. This diagnostic does not add contact or move geometry.
+
+The corner trace reports `deepest_sample` at the reference recording cadence
+and `deepest_substep` at the physics cadence. Both include noncolliding
+braces and name the deepest node inside the offset block. A null event means
+no node centre was inside at that cadence. Times count from launch.
+
+### Compare a fold independently of body motion
+
+Add `--cabin` to `kit-hood-view.py` for frontal comparisons on the same
+generated midsize layout. Use the same speed, frame times and camera
+for both captures. For example, from `engine/` run
+
+```sh
+python3 -I tools/vehicle-lab/kit-hood-view.py out/fold.html --cabin \
+    --case Earlier out/old/rig out/old/review/frontal56.nodes.json \
+    --case Trial out/new/rig out/new/review/frontal56.nodes.json \
+    --frames 0,4,6,8,10,12,16,21,48 --impact-ms 64.3
+```
+
+Switch cases at a fixed frame. The violet profile keeps the first run's
+physical centreline in the same cabin frame. With one case, it shows the
+rest geometry. A moving rear hood node changes the reported crest, so
+also check its position relative to the violet rear point.
+
+Four left/right pairs on the upper cabin determine the pose. The front
+and rear pair centres give the longitudinal axis. Their average lateral
+direction fixes roll. Registration removes the rigid transform relative
+to rest, including the original roof slope. The displayed roof RMS is
+the remaining root mean square distance of those points to rest. A large
+residual means that the reference itself is deforming. Avoid using this
+alignment for roof strikes. The unregistered mode retains world axes.

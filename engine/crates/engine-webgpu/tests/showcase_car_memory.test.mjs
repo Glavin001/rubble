@@ -25,6 +25,7 @@ function fakeDevice() {
   const buffers = [];
   const any = () => new Proxy(function () {}, { get: (_, k) => (k === 'then' ? undefined : any()), apply: () => any() });
   const writes = [];
+  const clears = [];
   const queue = {
     writeBuffer(buffer, offset, data, dataOffset = 0, size) {
       const src = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
@@ -38,6 +39,14 @@ function fakeDevice() {
   const device = new Proxy({}, {
     get: (_, k) => {
       if (k === 'queue') return queue;
+      if (k === 'createCommandEncoder') return () => ({
+        clearBuffer(buffer, offset = 0, size = buffer.size - offset) {
+          assert.ok(buffer.usage & GPUBufferUsage.COPY_DST);
+          clears.push([buffer.label, offset, size]);
+          buffer.image.fill(0, offset, offset + size);
+        },
+        finish() {},
+      });
       if (k === 'createBuffer') return (d) => { const b = { label: d.label, size: d.size, usage: d.usage, image: new Uint8Array(d.size), destroy() {} }; buffers.push(b); return b; };
       if (k === 'then') return undefined;
       return any();
@@ -45,7 +54,7 @@ function fakeDevice() {
   });
   // A buffer's contents once every write has landed (the first with that label).
   const image = (label) => buffers.find((b) => b.label === label).image;
-  return { device, writes, image };
+  return { device, writes, image, clears };
 }
 
 // A small weighted-skin visual in the wasm's format (showcase.rs visual_js): three nodes,
@@ -70,6 +79,86 @@ function skinnedVisual() {
 }
 
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+
+test('sorting the two window surfaces leaves skin and damage data unchanged', () => {
+  const visual = skinnedVisual();
+  visual.material.set([25, 25, 27]);
+  // Front pane exterior and interior, then the back pane exterior.
+  visual.positions.set([1, 2, 6, 1, 2, 5.996, 1, 2, 3]);
+  visual.normals.set([0, 0, 1, 0, 0, -1, 0, 0, -1]);
+  const build = (facility) => {
+    const { device, image } = fakeDevice();
+    const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm', facility });
+    r.addCar(visual);
+    return { r, image };
+  };
+  const { image, r } = build(true);
+  const control = build(false).image;
+  for (const label of ['showcase-binds', 'showcase-out', 'showcase-index', 'showcase-topology']) {
+    assert.deepEqual(image(label), control(label));
+  }
+  const attrs = (read) => [4, 14, 24].map(k => new Uint32Array(read('showcase-attrs').buffer)[k]);
+  assert.deepEqual(attrs(control), [25, 25, 27]);
+  assert.deepEqual(attrs(image), [25, 25 | (1 << 9), 27]);
+  const draw = (facility) => {
+    const offsets = [];
+    const pass = {
+      setPipeline() {}, setBindGroup() {}, setVertexBuffer() {}, setIndexBuffer() {},
+      drawIndexedIndirect(_, offset) { offsets.push(offset); },
+    };
+    r.draw(pass, { facility, viewProj: new Float32Array(16), eye: [0, 1, 8] });
+    return offsets;
+  };
+  const side = name => new Float32Array(image(name).buffer)[19];
+  assert.deepEqual(draw(true), [12, 32, 32]);
+  assert.equal(side('showcase-far-glass'), -1);
+  assert.equal(side('showcase-frame'), 1);
+  assert.deepEqual(draw(false), [12, 32]);
+  assert.equal(side('showcase-frame'), 0);
+  r.setPerfSkip(['glass']);
+  assert.deepEqual(draw(true), [12]);
+});
+
+test('the windshield uses its own frame beams even at a shared node', () => {
+  const { device, image } = fakeDevice();
+  const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
+  const visual = {
+    ...skinnedVisual(),
+    nodeBeamStart: new Uint32Array([0, 2, 3, 4]),
+    nodeBeamList: new Uint32Array([0, 1, 0, 1]),
+    beamRest0: new Float32Array([1, 1]),
+    unitKind: new Uint8Array([0, 1]),
+    unitStart: new Uint32Array([0, 1, 2]),
+    unitBeams: new Uint32Array([0, 1]),
+    unitStrain: new Float32Array([0.02, 0.02]),
+  };
+  r.addCar(visual);
+  const tagged = [];
+  const topo = new Uint32Array(image('showcase-topology').buffer);
+  const offset = visual.nodeTriStart.length + visual.nodeTriList.length
+    + visual.normalTris.length / 3 * 4 + 8 * visual.nodeCount + visual.nodeBeamStart.length;
+  for (const j of topo.subarray(offset, offset + 4)) tagged.push(j);
+  assert.deepEqual(tagged, [0, 0x80000001, 0, 0x80000001]);
+  assert.deepEqual([...visual.nodeBeamList], [0, 1, 0, 1]);
+});
+
+test('restart clears the previous damage and debris but keeps the uploaded skin', () => {
+  const { device, image, clears } = fakeDevice();
+  const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
+  r.addCar(skinnedVisual());
+  r.addCar(skinnedVisual());
+  const state = image('showcase-node-state');
+  const fx = image('showcase-fx');
+  state.fill(255);
+  fx.fill(255);
+  r.resetDamage();
+  assert.deepEqual(clears, [
+    ['showcase-node-state', 0, state.length],
+    ['showcase-node-state', 0, state.length],
+    ['showcase-fx', 0, fx.length],
+  ]);
+  assert.ok(!state.some(Boolean) && !fx.some(Boolean));
+});
 
 // Pinned from the renderer before the memory work (5b5a527f): what it uploads must not change.
 test('a skinned car\'s uploads are the same bytes (binds, rest pose, attributes, indices)', () => {

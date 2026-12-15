@@ -27,11 +27,17 @@ export function crashRefParamsUrl(qs, values, base) {
 
 // This server's local imported vehicles (community_cache writes __mods/index.json; absent on
 // the site: converted mods are never shipped): [{ folder, label, configs: [{ pc, nodes }] }].
-const localCars = await fetch("/__mods/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+let localCars = [];
 // The project's vehicles, its one list (`engine_vehiclegen::vehicles`, written by the web build
 // as __mods/designs.json; the vehicle lab lists the same): [{ name, title, folder, pc, kit }].
 // A design parameter offers these, then the crash rigs that are not vehicles (its `rigs`).
-const vehicles = await fetch("/__mods/designs.json").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+let vehicles = [];
+
+// The loading shell imports this module too. Fetch both menus together and
+// wait for them only when configuring the live scene, never at module scope.
+const menu = (file) => fetch('/__mods/' + file).then(r => r.ok ? r.json() : []).catch(() => []);
+export const vehicleMenusReady = Promise.all([menu('index.json'), menu('designs.json')])
+  .then(([local, designs]) => { localCars = local; vehicles = designs; });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** A design parameter's options: every vehicle (its title shown, its name the value), then the

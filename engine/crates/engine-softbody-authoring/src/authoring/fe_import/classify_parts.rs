@@ -659,7 +659,7 @@ impl<'a> Sorter<'a> {
         let prio = |k: Kind| match k {
             Kind::Lump => 0,
             Kind::Door | Kind::Hood | Kind::Trunk => 1,
-            Kind::Bumper => 2,
+            Kind::Bumper | Kind::Panel => 2,
             Kind::Subframe => 3,
             Kind::Frame => 4,
             Kind::Body => 5,

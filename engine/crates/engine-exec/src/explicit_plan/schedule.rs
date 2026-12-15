@@ -708,7 +708,6 @@ fn group_ready(planner: &FramePlanner, sw: &Switches, vv: bool) -> bool {
 }
 
 /// Whether this frame runs the split group path.
-
 pub fn group_split_on(planner: &FramePlanner, sw: &Switches, steps: u32) -> bool {
     // (Edge vehicle contact runs only on this path: its pass, edge_pass_on.)
     (sw.group_split || planner.words[super::W_EDGE] != 0)
@@ -747,7 +746,7 @@ pub use host_setting::{surface_fast_contact_default, surface_fast_default};
 
 /// Whether this frame (its commands) runs self-collision split with vehicle contact.
 fn self_split_vv_on(planner: &FramePlanner, sw: &Switches, steps: u32, cmds: &[Cmd]) -> bool {
-    sw.self_split
+    sw.self_split && !planner.continuous.on
         && planner.contact_active()
         // (Surface contact: only with its pass as pipelines between the dispatches, and
         // those modules compiled.)
@@ -869,7 +868,10 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
         } else {
             super::continuous::member_ops(planner, sw, kind, steps, s, &mut out);
         }
-        if sw.group_split_tests && fleet & PERF_FLEET_FRONT != 0 {
+        if planner.vehicles() == 1 {
+            // No inter-vehicle pairs or vvScratch. Keep the edge pass for group end.
+            assert!(edges && super::continuous::on(planner, kind));
+        } else if sw.group_split_tests && fleet & PERF_FLEET_FRONT != 0 {
             // The front and the tests as fleet-wide dispatches (explicit_beams_fleet.slang),
             // then the groups' levels. The step's three copies are the phases.
             let (c0, ct, cl) = (s, 2 * steps + 2 + s, steps + 2 + s);
@@ -955,19 +957,17 @@ pub fn group_split_ops(planner: &FramePlanner, sw: &Switches, kind: &FrameKind, 
 /// ([`FramePlanner::write_params`], [`FramePlanner::commands`]), the split paths this
 /// frame runs, the parameter copies they read, and every launch in order.
 pub fn frame(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
-    // Edge vehicle contact runs as the split group path's pass, which also takes the
-    // groups' frame end (the kernel's splitGroupEnd leaves it to the pass with edgeBase
-    // set). Until its module is compiled (a browser host's async compiles) a frame runs
-    // with edge contact off in its parameters, never a group frame without its end.
+    // Edge contact owns group end. Ordinary groups use their own end while the
+    // pipeline compiles. Continuous contact requires the edge pipeline up front.
     let edge_word = planner.words[super::W_EDGE];
     if edge_word != 0 && !super::edge::edge_module_ready(sw) {
+        assert!(!planner.continuous.on || !planner.contact_active(), "continuous contact requires the edge pipeline before stepping");
         planner.words[super::W_EDGE] = 0;
     }
     let out = frame_with(planner, sw, steps);
     planner.words[super::W_EDGE] = edge_word;
     out
 }
-
 
 fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     let mut bytes = planner.write_params(steps);
@@ -979,7 +979,7 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
     kind.self_split_vv = vv;
     let group = vv || group_split_on(planner, sw, steps);
     super::edge::edge_frame_check(planner, sw, group, steps);
-    kind.vv_wide = group && super::vv_wide::on(planner, sw, steps, vv);
+    kind.vv_wide = group && !planner.continuous.on && super::vv_wide::on(planner, sw, steps, vv);
     // Vehicle sleep's awake-indexed dispatch on a split path (a step a dispatch): the
     // kernel's sleepPad0 = 2 in every copy. The awake list's kernel then also wakes
     // the sleeping members of a group with an awake member and writes the split
@@ -1171,10 +1171,10 @@ fn frame_with(planner: &mut FramePlanner, sw: &Switches, steps: u32) -> Frame {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn surface_cars(n: usize) -> Vec<engine_softbody::explicit_beams::ExplicitBeams> {
+    pub(crate) fn surface_cars(n: usize) -> Vec<engine_softbody::explicit_beams::ExplicitBeams> {
         use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
         let text = "nodes\n0, 0.0, 0.0, 0.0\n1, 0.3, 0.0, 0.0\n2, 0.0, 0.3, 0.0\nbeams\n0, 1\n1, 2\n2, 0\nend\n";
         (0..n)
@@ -1187,7 +1187,7 @@ mod tests {
             .collect()
     }
 
-    fn switches(ready: &dyn Fn(&str) -> bool, vehicles: usize, lanes: u32) -> Switches<'_> {
+    pub(crate) fn switches(ready: &dyn Fn(&str) -> bool, vehicles: usize, lanes: u32) -> Switches<'_> {
         Switches {
             group_split: true,
             group_split_tests: true,

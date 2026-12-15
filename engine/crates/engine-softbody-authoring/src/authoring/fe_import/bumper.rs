@@ -24,6 +24,10 @@
 //! at three M10 10.9 bolts' proof load (144 kN, rulebook §4 "Hardware strengths") along the
 //! car per site, breaking at their ultimate (1.25 × proof).
 
+mod brace;
+pub(super) mod clips;
+pub(super) mod web;
+
 use super::budget::Budget;
 use super::classify::{Classification, Kind};
 use super::coarse::{BeamKind, BeamRole};
@@ -411,6 +415,9 @@ fn beam_strength(d: &mut Draft, cls: &Classification, index: &CutIndex, g: usize
         let f = BRACE_SHARE * if at > 0.0 { at } else { chord_p50 };
         d.beams[j].yield_n = Some(f);
         braces.push(f);
+    }
+    if cls.groups[g].name == "bumper_beam_F" && std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1") {
+        braces = brace::share(d, &js);
     }
     rep.part = "beam".into();
     rep.beams = js.len();

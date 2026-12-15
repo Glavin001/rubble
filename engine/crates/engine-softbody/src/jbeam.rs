@@ -1618,7 +1618,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
                         .or_default() += 1;
                 }
             }
-            crate::explicit_crush::read_keys(jb, &f); // disableTriangleBreaking, Rubble's crush law
+            crate::jbeam_rupture::read_keys(jb, &f, &ty, beam.spring, rest)?;
             let deform_names: Vec<String> = match f.get("deformGroup") {
                 Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
                 Some(Value::Array(a)) => a

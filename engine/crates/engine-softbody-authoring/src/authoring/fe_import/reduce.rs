@@ -19,6 +19,8 @@ use super::{connect, draft, mass, report, skin, skin_nodes, skin_surface, wheels
 use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
+mod hood;
+
 /// What to make.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -59,6 +61,9 @@ impl Default for Options {
 pub struct Reduced {
     pub car: CoarseCar,
     pub report: report::Report,
+    /// Section coordinates before aligning the hood web. Fracture paths
+    /// follow the sheet that supplied the tie forces.
+    pub(super) hood_material: Vec<(String, [f64; 3])>,
 }
 
 /// The car's name from a free one: lowercase letters, digits and `_`, a letter first.
@@ -79,7 +84,7 @@ fn zone_of(k: Kind, name: &str) -> Zone {
     match k {
         Kind::Body | Kind::Frame => Zone::Cabin,
         Kind::Door => Zone::Door,
-        Kind::Hood => Zone::FrontUpper,
+        Kind::Hood | Kind::Panel => Zone::FrontUpper,
         Kind::Trunk => Zone::Rear,
         Kind::Bumper | Kind::Subframe => {
             if name.ends_with('F') {
@@ -101,9 +106,17 @@ pub const RIGID_LEAN: f64 = 0.58;
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
 /// right for the rest); a mirrored door's are its twin's mirrored.
-fn rigidifiers(cls: &Classification, d: &mut Draft) {
+fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
+    let web = switch("FE_BUMPER_WEB", false);
+    if web && !cls.groups.iter().any(|gr| gr.kind == Kind::Bumper && gr.name == "bumper_beam_F") {
+        return Err("FE_BUMPER_WEB requires a separate front bumper reinforcement".into());
+    }
     for (g, gr) in cls.groups.iter().enumerate() {
         if !matches!(gr.kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Bumper) || super::bumper::is_cover(gr.kind, &gr.name) {
+            continue;
+        }
+        if web && gr.name == "bumper_beam_F" {
+            super::bumper::web::place(s, cls, g, d)?;
             continue;
         }
         let pre = d.groups[g].prefix.clone();
@@ -169,6 +182,7 @@ fn rigidifiers(cls: &Classification, d: &mut Draft) {
             }
         }
     }
+    Ok(())
 }
 
 /// Glass and the closures' surfaces: what a body beam must not pass through.
@@ -421,8 +435,43 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
 }
 
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
+
+fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[Site]) -> Result<CoarseCar, String> {
+    let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
+    let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
+    let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
+    let mut car = d.to_coarse(&name, &source, refs, gauges);
+    car.validate()?;
+    let covers = switch("FE_COVER_SITE", false) && switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
+    let latches = if hardware::latch::enabled() {
+        sites.iter().filter(|s| hardware::latch::applies(d, s)).collect()
+    } else {
+        Vec::new()
+    };
+    if covers || !o.hints.front_panels.is_empty() || !latches.is_empty() {
+        super::bumper::clips::share(&mut car, d, covers, &latches)?;
+        car.validate()?;
+    }
+    Ok(car)
+}
+
+fn outer_positions(surface: &skin_surface::Outer) -> Vec<Vec<DVec3>> {
+    surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect()
+}
+
+fn frame_zones(cls: &Classification, d: &mut Draft) {
+    for n in &mut d.nodes {
+        if matches!(d.groups[n.group].kind, Kind::Body | Kind::Frame) {
+            let z = connect::zone_at(cls, n.pos);
+            if z != Zone::Cabin {
+                n.zone = Some(z);
+            }
+        }
+    }
+}
+
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    let cls = classify::classify(s, &o.hints)?;
+    let mut cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
     let mut d = Draft::default();
     for gr in &cls.groups {
@@ -456,13 +505,13 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         }
     }
     let index = CutIndex::new(s.cut_mesh());
-    let surface = skin_surface::outer_samples(s, &cls);
+    let mut surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
     super::bumper::budget(&cls, &mut budget);
     budget.body_extra(&cls, o.body_skin_extra);
     o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
-    let outer: Vec<Vec<DVec3>> = surface.0.iter().map(|v| v.iter().filter(|x| x.kind != skin_surface::GLASS).map(|x| x.p).collect()).collect();
+    let mut outer = outer_positions(&surface);
     let side = structure_seeds(&cls, &index, &outer, &budget, o.side_frame, &mut seeds, &mut tags);
     super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, true);
     share_bolts(&cls, &mut seeds, &tags, o.bolt_share);
@@ -486,9 +535,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         pts.iter().map(|p| if sym && p.x != 0.0 { 2 } else { 1 }).sum()
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
-    let cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
-    rigidifiers(&cls, &mut d);
+    rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);
     let mut mrep = mass::assign(s, &cls, &mut d)?;
     let fb = foreign(s, &cls, &cands, true);
@@ -512,7 +561,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    hardware::build(&mut d, &sites);
+    let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
+    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups));
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
@@ -569,21 +619,18 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::symmetry::precomp(&mut d);
     srep.member_chords = member_chords;
     drop(index);
+    if !o.hints.front_panels.is_empty() {
+        surface = super::panels::build(s, &o.hints.front_panels, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
+        outer = outer_positions(&surface);
+        mrep = mass::assign(s, &cls, &mut d)?;
+    }
     budget.whole(d.nodes.len());
     let skin_rep = skin::build(&mut d, &sites, s, surface);
-    for i in 0..d.nodes.len() {
-        if matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame) {
-            let z = connect::zone_at(&cls, d.p(i));
-            if z != Zone::Cabin {
-                d.nodes[i].zone = Some(z);
-            }
-        }
-    }
-    let (refs, gauges) = refs_and_gauges(&cls, &d, &sites)?;
-    let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
-    let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
-    let car = d.to_coarse(&name, &source, refs, gauges);
-    car.validate()?;
+    super::panels::validate(&cls, &d)?;
+    frame_zones(&cls, &mut d);
+    let mut hood_material = Vec::new();
+    let hood_rule = hood::apply(&mut d, &mut hood_material);
+    let car = make_car(s, o, &cls, &d, &sites)?;
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
     let members: Vec<Option<nodes::Cands>> = cands
@@ -592,6 +639,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .map(|(c, o)| c.as_ref().map(|c| nodes::Cands { grid: summary::Grid::new(c.grid.pts.iter().chain(o.iter()).copied().collect(), 0.05), w: Vec::new() }))
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
+    rep.substitutions.extend(hood_rule);
     rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
@@ -619,5 +667,5 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
     rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();
-    Ok(Reduced { car, report: rep })
+    Ok(Reduced { car, report: rep, hood_material })
 }

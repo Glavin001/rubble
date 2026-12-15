@@ -1,0 +1,255 @@
+//! The guarded node pass runs before the moving contact constraints. A
+//! contact impulse can give an outside node a new path into the wall. Test
+//! that proposal against the original start, before DAT commits anything.
+//! The stationary wall receives the opposite impulse. Moving contacts must
+//! see the resulting path again, even when the pair count did not change.
+
+use super::{DatStats, STEP};
+use crate::explicit_beams::{ExplicitBeams, NODE_IMMOVABLE, NODE_NO_GROUND};
+use glam::Vec3;
+
+pub(super) struct Walls<'a> {
+    pub(super) vehicles: &'a [ExplicitBeams],
+    pub(super) offsets: &'a [Vec<Vec3>],
+}
+
+impl Walls<'_> {
+    pub(super) fn active(&self) -> bool {
+        self.vehicles
+            .iter()
+            .any(|v| v.static_guard && v.surface_contact && !v.boxes.is_empty())
+    }
+
+    /// Project the proposed velocity and any closing part of its integration
+    /// residual together. Never infer a side for a node already inside.
+    pub(super) fn constrain(
+        &self,
+        x0: &[Vec<Vec3>],
+        x1: &mut [Vec<Vec3>],
+        vel: &mut [Vec<Vec3>],
+        st: &mut DatStats,
+    ) -> bool {
+        let mut changed = false;
+        for (v, vehicle) in self.vehicles.iter().enumerate() {
+            if !vehicle.static_guard || !vehicle.surface_contact || vehicle.boxes.is_empty() {
+                continue;
+            }
+            for (i, node) in vehicle.nodes.iter().enumerate() {
+                if node.has(NODE_NO_GROUND | NODE_IMMOVABLE) || vehicle.is_retired(i) {
+                    continue;
+                }
+                // Paint offsets are frozen for the full step. Use the node
+                // centre for the same wall constraint as the node pass.
+                let start = x0[v][i] - self.offsets[v][i];
+                let end = x1[v][i] - self.offsets[v][i];
+                let old = vel[v][i];
+                let residual = end - (start + old * STEP);
+                let (next, remaining) = crate::explicit_guard::guard(
+                    &vehicle.boxes,
+                    &[],
+                    &[],
+                    start,
+                    old,
+                    residual,
+                    STEP,
+                );
+                if next == old && remaining == residual {
+                    continue;
+                }
+                let dv = next - old;
+                vel[v][i] = next;
+                // Re-form only constrained axes from the *start*. Adding
+                // h·dv to the proposal alone leaves a few microns of inward
+                // drift from the solver's position/velocity arithmetic, enough
+                // to start the next step on the wrong side of the face.
+                for axis in 0..3 {
+                    if next[axis] != old[axis] || remaining[axis] != residual[axis] {
+                        x1[v][i][axis] = x0[v][i][axis] + STEP * next[axis] + remaining[axis];
+                    }
+                }
+                let impulse = dv.as_dvec3() * f64::from(node.mass);
+                let work = 0.5 * impulse.dot(next.as_dvec3() + old.as_dvec3());
+                st.ccd.ke += work;
+                st.wall_ke += work;
+                st.wall_impulse -= impulse;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::explicit_beams::{Node, StaticBox};
+
+    fn fixture() -> ExplicitBeams {
+        let mut v = ExplicitBeams::empty(Default::default());
+        v.static_guard = true;
+        v.surface_contact = true;
+        v.nodes.push(Node {
+            pos: Vec3::ZERO,
+            vel: Vec3::ZERO,
+            force: Vec3::ZERO,
+            mass: 2.0,
+            friction: 0.0,
+            flags: 0,
+        });
+        v.boxes.push(StaticBox::centered(Vec3::Z, Vec3::ONE));
+        v
+    }
+
+    #[test]
+    fn impact_can_press_a_second_sheet_into_a_static_box_in_one_step() {
+        use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
+        use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
+        // The small triangle's free path stops short of the wall at z=0.
+        // Its impulse on the stationary sheet can press that sheet through.
+        let sheet = |z: f32, size: f32, mass: f32, speed: f32, guard: bool| {
+            let d = SoftVehicleDesc {
+                nodes: [[-size, -size, z], [size, -size, z], [0.0, size, z]]
+                    .into_iter()
+                    .map(|position| SoftNode {
+                        position,
+                        mass,
+                        collision: true,
+                        contacter: true,
+                        ..Default::default()
+                    })
+                    .collect(),
+                triangles: vec![SoftTriangle {
+                    nodes: [0, 1, 2],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let mut vehicle = ExplicitBeams::new(&d, Vec3::Y, Vec3::Z * speed, Default::default());
+            vehicle
+                .boxes
+                .push(StaticBox::centered(Vec3::Y + Vec3::Z, Vec3::ONE));
+            vehicle.static_guard = guard;
+            vehicle.surface_contact = true;
+            vehicle
+        };
+        let impact = |guard, relist, velocity, iters| {
+            let mut w = ExplicitBeamsWorld::new(vec![
+                sheet(-0.0051, 0.1, 3.0, 10.0, guard),
+                sheet(-0.001, 0.3, 1.0, 0.0, guard),
+            ]);
+            let mut dat = Dat::new(0.08, 0.85);
+            dat.velocity = velocity;
+            dat.iters = iters;
+            dat.restitution = 0.0;
+            dat.relist = relist;
+            dat.velocity_restitution = 0.0;
+            w.continuous = Some(dat);
+            let start = w.dat_start();
+            for n in &mut w.vehicles[0].nodes {
+                n.pos += STEP * n.vel;
+            }
+            w.dat_truncate(start);
+            let max_z = w.vehicles[1]
+                .positions()
+                .into_iter()
+                .map(|p| p.z)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let momentum = w
+                .vehicles
+                .iter()
+                .flat_map(|v| &v.nodes)
+                .map(|n| f64::from(n.mass * n.vel.z))
+                .sum::<f64>();
+            let stats = w.continuous.unwrap().total;
+            (max_z, momentum, stats)
+        };
+        // A secondary impact can be introduced either by speculative
+        // velocities, by CCD alone, or by the velocity-only response.
+        for (velocity, iters) in [(true, 0), (false, 0), (false, 8)] {
+            let (free, _, _) = impact(false, true, velocity, iters);
+            let (held, p, st) = impact(true, true, velocity, iters);
+            assert!(
+                free > 0.0,
+                "control must exercise the secondary contact: {free}"
+            );
+            assert!(held <= 0.0, "wall crossing {held} ({velocity}, {iters})");
+            assert!(st.wall_ke < 0.0 && st.ccd.ke <= st.wall_ke);
+            assert_eq!(st.ccd.unresolved, 0);
+            assert_eq!(st.wall_limit, 0);
+            assert!(
+                (p + st.wall_impulse.z - 90.0).abs() < 1e-4,
+                "wall reaction changed momentum"
+            );
+            let (_, _, unchecked) = impact(true, false, velocity, iters);
+            assert_eq!(unchecked.wall_limit, 1);
+            assert!(unchecked.ccd.unresolved > 0);
+        }
+    }
+
+    #[test]
+    fn velocity_contact_cannot_press_a_guarded_node_past_the_barrier() {
+        // A moving contact changed the node's velocity toward the wall after
+        // its own unconstrained step stayed out. A 2 kg node, 1 mm clear.
+        let v = fixture();
+        let start = -0.001 * Vec3::Z;
+        let velocity = Vec3::new(3.0, 0.0, 5.0);
+        let mut end = [vec![start + STEP * velocity]];
+        let mut vel = [vec![velocity]];
+        let mut st = DatStats::default();
+        let walls = Walls {
+            vehicles: &[v],
+            offsets: &[vec![Vec3::ZERO]],
+        };
+        assert!(walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
+        assert!(end[0][0].z <= 0.0);
+        assert_eq!(vel[0][0], 3.0 * Vec3::X);
+        assert_eq!(end[0][0].x, STEP * velocity.x);
+        assert_eq!(st.wall_impulse, 10.0 * glam::DVec3::Z);
+        assert_eq!(st.wall_ke, -25.0);
+        assert_eq!(st.ccd.ke, st.wall_ke);
+        assert!(!walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
+        assert_eq!(st.wall_ke, -25.0);
+    }
+
+    #[test]
+    fn closing_roundoff_cannot_move_an_outside_start_through_a_face() {
+        let v = fixture();
+        let walls = Walls {
+            vehicles: &[v],
+            offsets: &[vec![Vec3::ZERO]],
+        };
+        let start = -0.7e-6 * Vec3::Z;
+        let mut velocity = [vec![Vec3::Z]];
+        let mut end = [vec![start + STEP * Vec3::Z + 3.3e-6 * Vec3::Z]];
+        let mut st = DatStats::default();
+        assert!(walls.constrain(&[vec![start]], &mut end, &mut velocity, &mut st));
+        assert_eq!(end[0][0], start);
+        assert_eq!(velocity[0][0], Vec3::ZERO);
+    }
+
+    #[test]
+    fn velocity_wall_guard_respects_opt_out_and_never_repairs_a_crossing() {
+        for (guard, flags, start) in [
+            (false, 0, -0.001),
+            (true, NODE_NO_GROUND, -0.001),
+            (true, 0, 0.001),
+        ] {
+            let mut v = fixture();
+            v.static_guard = guard;
+            v.nodes[0].flags = flags;
+            let start = start * Vec3::Z;
+            let velocity = 5.0 * Vec3::Z;
+            let mut end = [vec![start + STEP * velocity]];
+            let mut vel = [vec![velocity]];
+            let mut st = DatStats::default();
+            let walls = Walls {
+                vehicles: &[v],
+                offsets: &[vec![Vec3::ZERO]],
+            };
+            assert!(!walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
+            assert_eq!(vel[0][0], velocity);
+            assert_eq!(end[0][0], start + STEP * velocity);
+            assert_eq!(st.ccd.ke, 0.0);
+        }
+    }
+}

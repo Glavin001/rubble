@@ -26,6 +26,8 @@ pub mod asm;
 pub mod cabin;
 pub mod cabin_floor;
 pub mod cabin_side;
+pub mod coachwork;
+pub mod detail;
 pub mod drawn;
 pub mod drawn_insert;
 pub mod drawn_stitch;

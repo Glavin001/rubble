@@ -1,5 +1,15 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-14 · [Inspect a generated assembly](../vehicle-kit.md#inspect-a-generated-assembly).**
+The optional audit retains the actual reduction decisions from the same build as
+the exported car. Use it to trace ownership, mirrored mounts and visual carrier
+disagreements before opening a crash film. A fresh audited midsize export and the
+existing local build matched byte for byte across the vehicle manifest. The review
+found shared release signals at both ends of the vehicle. Test one-sided loading
+and whether the surviving hardware retains the cover, with a frontal control.
+No solver, rig or rendering defaults changed. BeamNG sets a baseline for feasible
+real-time behaviour. Physical tests guide where to go beyond it.
+
 For the next worker on the vehicle kit. Read this, then `docs/vehicle-kit.md` (what a kit car
 models), `docs/vehicle-part-table.md` (the reference ranges) and
 `docs/generated-vehicles-lessons.md` section 30.13 (the measurements behind every statement
@@ -7192,3 +7202,375 @@ without moving the car's other nodes; on the adopted design, local `out/kit/diag
 - Card: 111 of 121 against 113 (118 both counting the meshes' spread), no energy created. Not
   adopted: a node at the tip carries the crushing fender's load into the hood line and the roof
   takes it. The tip stays drawn by the surface reach.
+
+### Optional fitted visual details (2026-12-14)
+
+`KIT_DRAW_DETAIL=1` on `gen_summary kit_midsize` or `vehicle_gen_rig kit_midsize`
+draws additional closed meshes. The stock mid-size drawing now includes trim by default. `kit::detail::trim` locates
+the finger recesses for the handles, the front window corners for mirrors, the rear
+quarter opening for the fuel flap, and the fitted bumper and light surfaces for louvres
+and projector assemblies. The front seats, bench, dash and steering wheel use the
+windshield, floor, roof and door positions. The trim uses the existing host bindings.
+These are visual approximations. They add no mass, independent material failure,
+contact or mechanical constraints. In particular a seat follows the body and cannot
+detach independently. If promoting a piece to an assembly, reconcile its mass with the
+existing riding mass and provide the connections, material and contact geometry.
+
+- `cargo test --release -p engine-vehiclegen --test kit_detail` checks the fitted car,
+  a translated assembly, a pre-existing dashboard and the frame with no passenger trim.
+  Each added solid must have paired, oppositely wound edges before the exporter splits
+  vertices for shading.
+- Compared the option off and on with the grille binding experiment disabled. The
+  summary's `model.json`, `nodes.f32` and `tris.u32` and all 23 JBeam files excluding
+  their flexbody lists were byte-identical. Meshes 273 → 294, vertices 446,610 → 483,831,
+  triangles 669,842 → 702,714. The loader reported zero unbound or unweighted vertices,
+  zero weights outside the host and a maximum rest error of 0.0015 mm.
+- The side-pole and wall films showed local stretch in the front seat meshes.
+  Inspect their weights and compare the seat to the floor and door at impact before
+  inferring cabin intrusion from the upholstery. Grille motion also depends on the
+  insert's host binding. Check the louvres and insert together against the bumper cover.
+
+### Studying the fitted kit in motion (2026-12-14)
+
+Use the [impact workflow](../../tools/vehicle-kit/impact/README.md) to capture
+`kit_midsize`, with an offline overlay, a 3D cutaway, and a per-assembly audit.
+This is an authoring experiment on the 2 kHz CPU reference. Retain the separate
+Chrome WebGPU peak gate for real-time claims.
+
+- `KIT_IMPACT_BIND=1` makes the front grille and its louvres share the bumper cover's
+  binding field. The option defaults off. With the visual detail option on for both
+  variants, 20 paired crashes returned identical solver metrics. At +400 ms in the
+  nominal 72 km/h full-width wall impact, the 95th percentile distance of 2,755
+  grille vertices to their original nearest cover vertices fell from 304.20 to
+  16.19 mm (19.46 mm at rest). The deepest remaining drawn overlap was the front
+  steel beam at +52 ms, 74.86 mm, above the 70 mm guard. No solver node entered
+  the wall. Contact removed 29.140 J. Synchronized energy rise measured 0 J.
+- At 32 km/h in the S13 post impact the greatest drawn overlap was 22.37 mm.
+  Contact removed 0.619 J. The recorder's 4 ms energy samples missed an 80.37 J
+  rise at +85.5 ms on the synchronized per-step diagnostic. Inspect the incident
+  beams of b66l before changing any contact setting.
+- Each test bent hundreds of length beams. Neither detached a part or broke a beam.
+  The generated JBeam contains 2,280 within-group beams without finite break force,
+  525 finite-strength links between groups and 282 inter-group supports. Four more
+  hub length records appear in the solver. A support can have a separate travel
+  limit. Audit joint groups and the load paths they represent before adjusting
+  any strength. Visual separation and glass triggers alone cannot establish failure.
+
+
+### Mid-size exterior and cabin (2026-12-14)
+
+The stock `kit_midsize` now draws panels in `kit::coachwork`. Measurements for this
+frozen fit are in mm from the front axle, positive aft. The profile function uses
+slope-limited Hermite sections. Adjacent panels evaluate the same stations, arch
+radii, roof rails and glass edges. A new panel has a continuous outer skin, an
+offset inner skin and returned edges. Tests check index topology, nonzero triangle
+area, winding, and the front-to-rear shut line on both sides. These checks apply to
+the newly generated shells. Existing structural pressings have their original
+topology. The subframe, fuel tank and drivetrain drawings still ride the same lump
+groups. Their visual detail does not imply independently simulated parts.
+
+The new drawing is specific to the stock frozen fit. With parameter overrides
+the generator uses the supplied drawing instead. `KIT_COACHWORK=0 KIT_DRAW_DETAIL=1`
+replays the earlier trimmed drawing. `KIT_DRAW_DETAIL=0` draws the underlying fit.
+Stock coachwork attaches grille trim to the bumper cover by default. Use
+`KIT_IMPACT_BIND=0` for a comparison, or `KIT_IMPACT_BIND=1` to opt in on other
+fits. See `tools/vehicle-kit/impact/README.md` for the studio cameras.
+
+Preserve glass triggers when changing a drawing. The binder assigns trigger beams
+from sampled pane coordinates. Even a change in tessellation can move a trigger to
+another beam. In the rig path, `write_assembly` passes the original fitted pane
+samples separately to `convert_over_openings` so the new pane binds over the same
+frame. Compare JBeam content including deform groups, excluding only flexbody rows.
+Check the solver streams again after a drawing change. Keep lower window seals
+on the doors that carry them, and measure the exposed rocker against the sill.
+A single lower strip stretched across two doors followed the body during side crush.
+
+The GLB parser expands a shared position accessor for each material. Packing only
+the referenced vertices in each primitive before binding avoids weighting the other
+materials' copies of those vertices. The packing test checks every indexed corner
+including normals, UVs and colours.
+
+Check both attachment and spin on a wheel. A tyre carried by the body can rotate
+correctly around the wrong centre during crush. The stock drawing carries each tyre
+and rim on the same hub. Run `tools/vehicle-kit/impact/attachments.py` on both
+recordings to measure every vertex relative to its moving axle. This measures
+binding errors on the raycast wheels. It cannot validate tyre deformation.
+
+Use `tools/vehicle-kit/impact/sweep.py` to exercise the eight standard variations
+of each impact after changing a binding. The front reinforcement now uses local
+convex weights with its moving frame. Inspect the steel beam as well as the
+bumper cover against the wall. A visual vertex can cross the wall with all
+sampled physical nodes outside. Also check the step-level energy probe on the
+side strike, where the 4 ms samples can miss a rise. Check finite break forces
+separately for internal links and joints before interpreting visible gaps as
+fracture. Glass damage triggers can fire with all structural links intact.
+
+### Independent front-corner parts on the stock midsize
+
+The shipped midsize keeps a physical owner for each front fender and headlamp.
+Use `KIT_FENDERS=0 KIT_HEADLAMPS=0` for the earlier grouped vehicle. Set either
+switch to `1` to try that pair on another layout with the same component names.
+`FE_LOCAL_BUMPER_GROUPS=0` separately restores the older shared left/right
+release signal for comparison. Leave it on for normal use. The optional
+`FE_COVER_SITE=1` experiment changes bumper clip capacity and is independent.
+
+From `engine/`, build and inspect the actual exported car with these commands.
+
+```sh
+cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/corner" --audit
+python3 -I tools/vehicle-kit/audit.py out/corner
+cargo build --profile fast -p engine-softbody-lab --example kit_pull
+python3 -I tools/vehicle-kit/pull_check.py out/corner --out out/corner-pulls --panels
+cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_designs -- --nocapture
+```
+
+Fit the original carrier first. Reuse its fitted node counts so adding a lamp
+cannot cancel a skin refinement on an unrelated door. Then resolve the carriers
+of the panels' source joins, transfer their mass, fit their own contact faces
+and run the normal rule gate. A lamp's bolt on the radiator support must not
+also create a direct bolt from the bumper cover to that support. The lamp has
+a closed contact hull including its rear faces. Only the lens-facing side
+takes air load. A fender is a sheet with depth bracing and an open lower edge.
+
+Inspect `fender_L`, `fender_R`, `headlamp_l` and `headlamp_r` in the audit. Each
+should have its own nodes, yielding beams, contact triangles and several
+separate release groups with no permanent path into the body. Source samples
+are clustered by mechanism and carrier within 120 mm. Each panel site's
+triangulated links share a directional strength and stiffness budget. The
+12 kN bolt and 6 kN tied-interface ratings are provisional. A source tied
+contact can stand for clips or glue. The input does not identify which.
+Connections can release progressively while the component itself remains
+internally connected. Local tearing needs separate material failure work.
+
+Check the low-speed control, frontal, offset and glancing pole runs together.
+Compare cabin and front plastic work, physical penetration, energy lost to
+contact, opening order and detached mass. Check peak and late flexbody
+penetration separately. On this fit the custom inner lens extends past the
+underlying housing. Moving a housing node straight to the visible tip failed
+the N6 source-surface rule. Change the housing section itself if revisiting
+that corner, then repeat the mass, initial equilibrium and crash checks.
+
+### Diagnosing a broken lamp or window
+
+Read the mount state, damage group and drawing separately. A bolt can release
+with the lamp still lit. A lens can break with every bolt still holding. A
+failed mount changes structural connectivity. The optical trigger only changes
+what is drawn. The lamp housing stays on its own nodes when its lens is gone.
+
+* `fe_import/optics.rs` assigns each lens and its emitters to yielding or
+  breakable members near that lens on the same carrier. A broken member or
+  a permanent rest length change above 3% triggers the lamp. Glazing uses
+  2% on its opening's frame. These are visual proxies. A physical test is
+  still needed to calibrate either threshold against measured lens or pane
+  failure. The rear lamps still share the main structure.
+* Check the export log for excluded remote beams and short V5 rings. The
+  two rear door panes and two quarter lights on this fit have six local
+  members each against a target of twelve. Recruiting distant braces can
+  make unrelated panes shatter in the same frame. Review the opening's
+  supports before changing the threshold.
+* In a recorded Vehicle Lab session, call `await window.__damageSnapshot()`
+  after `await window.__rec.frame(60)`. Compare current `active` triggers
+  with latched `broken` state, then check `discarded` and `dark` vertex counts.
+  A trigger can unload. The damage persists until restart. An event occurring
+  and unloading entirely between samples can be missed. The windscreen
+  remains attached and its crack pattern is procedural, weighted by local
+  frame strain. The counter measures vertices eligible for shading.
+* The housing, bezel, projector and lens use one outward frame direction
+  with smooth local volume weights. Their rest offsets still follow the
+  changing orientation of each local patch. A switch of tangent at a
+  collision triangle boundary once put a spike through the narrow bezel
+  despite passing the wall-depth check. `kit_bumper` now checks every lamp
+  edge against V9 at 4 ms intervals as well as checking node ownership,
+  amplification and depth. Recheck the physical files byte for byte after
+  a binding edit. Only the `.rskin` should change.
+
+### Spikes on a released or crushed headlamp
+
+The local frames above can still flip when a thin housing folds. In the
+90 km/h glancing post recording at 400 ms, adjacent bezel vertices had
+oppositely directed normals after their two frame tangents nearly aligned.
+An edge measuring 6.42 mm at rest grew to 113.72 mm. The projector had a
+different edge stretching by a factor of 24.9. Inspect these separately
+from the failed lens, which the renderer can already have discarded.
+
+`front-trial.sh` enables `FE_LAMP_FRAME=1` when generating its rig. The
+position weights still follow local housing deformation. Only the orientation
+of the small offsets and shading basis is shared, fitted by least squares
+across the width and height of each housing. Set `FE_LAMP_FRAME=0` for the
+previous trial. Ordinary builds keep the previous binding. An existing rig
+passed to the script retains the binding it was built with.
+
+Replaying the same poses, that edge measured 7.65 mm. All 26,790 front
+lamp vertices kept their convex position weights. Only the `.rskin`
+changed among the exported vehicle files. Across the five standard runs,
+the worst sampled length ratio was 1.295 in the 108 km/h half wall.
+Some smaller distortions increased. For example, the 50 km/h post's peak
+left projector extension for edges over 2 mm rose from 14.5% to 17.2%.
+These measurements test drawing stability. Lamp strength needs separate calibration.
+
+From `engine/`, use the V9 limit of 1.6 times rest for edges at least
+0.1 mm long. The command checks both lamps before visual discard, including
+every material of the housing and bezel. It covers the recorded poses only.
+The physical files and pose order must match when comparing two bindings.
+
+```sh
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/review/corner90.nodes.json --v9
+```
+
+### Hood rupture sensitivity
+
+[Hood calibration](../hood-calibration.md) compares the experimental
+export, thickness-specific elongation minima and a gauge-length sensitivity
+on the same isolated tensile pull. It can fit two measured series and
+produce separate CPU-control rigs. The first study found substantial changes
+in separation time without improving collision coverage on the smaller
+piece. No generator default changed. Next measure the two physical sheets
+at more than one gauge length, then check the result on independent layouts.
+
+### Rear hood hem experiment
+
+From `engine/`, compare two fresh runs of `bash tools/vehicle-kit/hood-trial.sh out/hood`
+and `FE_HOOD_HEM=1 bash tools/vehicle-kit/hood-trial.sh out/hem`. The trial
+already sets `FE_HOOD_BUCKLE=1`, which enables the underlying load transfer.
+Both generator switches default off.
+
+A transverse tie from the centre to a rear corner can bypass the hinge-side
+node. Find chords that span two consecutive boundary edges on the rear
+half of the hood and run farther across the car than along it in plan
+view. Assume that the folded return carries
+half the load directly and the face carries half. Keep the usual brace share
+of the face on the chord. Each end passes its remaining share to adjacent
+triangle edges pointing toward the opposite end of the chord. This
+conserves summed yield force times rest length before export rounding.
+Unequal strains during a crash can still change the work done.
+
+Review the rear arch as well as the peak. In the upper cabin frame, measure
+the centre of the rear edge against both hinge-side nodes, then measure the
+crown against that rear edge and against its own rest position. The fold
+can steepen because the rear centre moves down. The equal split is an
+assumption pending section and load measurements. Check the surviving
+collision faces on both fragments in the pull test before adopting a change.
+In the first hem trial the [gauge-length sensitivity](../hood-calibration.md)
+halved the smaller fragment’s surviving interior face count compared to the
+export and minimum cases. The coverage is sensitive to the rupture law.
+
+### Fender fit and wheel clearance
+
+From `engine/`, compare `bash tools/vehicle-kit/hood-trial.sh out/original`
+with `FE_FENDER_FIT=1 bash tools/vehicle-kit/hood-trial.sh out/arch`.
+Keep `FE_HOOD_HEM` identical for both. The fender change defaults off
+and requires the stock midsize with its finished coachwork.
+
+The original leading node lies about 77 mm from the finished fender.
+Its chord to the wheel arch cuts inside the panel where the bumper
+loads it. Moving the binding alone would pull paint toward that chord.
+The experimental fit changes the collision geometry before binding.
+
+* Move the leading node to the closest sample of the finished pressing
+  that preserves minimum beam spans, including the body mounts. Split
+  the upper triangle through the existing shoulder node. This adds one
+  face per fender. Keep the node count, mass, fasteners and beam properties.
+  Beam lengths, directions and load transfer can change.
+* The original lower leg ended well above the sill. Extend it toward the
+  pressed hem. Moving only the leading node shortened the perimeter
+  around each wing to 2.47 m and failed the collision skin check.
+* Check the whole chord across the rear of the front wheel opening.
+  Extending the leg alone put the chord 14 mm inside the nominal tyre
+  cylinder at rest, even with both endpoints clear. Move the existing
+  unbolted arch node to the nearest compatible panel sample preserving
+  the original clearances at both adjacent edges. Check the rounded
+  coordinates and reject inverted faces. This test looks down the axle
+  at rest. Steering and suspension travel still need checking.
+
+`audit/reduce_report.json` keeps the original reduction and its rule
+rows. Its substitutions list the moves, radial clearances and collision
+face count after fitting. Check the actual emitted files and the separate
+assembly audit for the final layout. Compare `kit_corner_contact` profiles
+against both wall cases and the side pole in the trial. A closer edge
+can still leave paint unsupported elsewhere. Check the entire contact
+pass and penetration as well as CCD energy loss before considering a
+change of default.
+
+### One export for the front assembly trial
+
+From `engine/`, the following commands build the opt-in midsize, check
+the ordinary and guarded contact settings, and record an offline replay
+from the current web build. Supply an existing matching export as the
+second argument of `front-trial.sh` to repeat the checks without generation.
+Use fresh output directories. The shell and browser runs are separate.
+
+```sh
+bash tools/vehicle-kit/front-trial.sh out/front
+KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds \
+  LIMIT=250 bash tools/vehicle-lab/kit-review.sh out/front/rig out/front/review angles
+python3 -I tools/vehicle-lab/kit-review.py out/front/review --rig out/front/rig --pair fender_L door_FL
+python3 -I tools/vehicle-kit/panel_crossings.py out/front/rig out/front/review/corner130.nodes.json \
+  --pair fender_L door_FL --pair fender_L body --json
+python3 -I tools/vehicle-kit/lamp_strain.py out/front/rig out/front/review/frontal56.nodes.json
+python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
+```
+
+* **Hood.** The optional transverse web aligns a free center sample with
+  the shoulders on the sheet. A support from below changes length and
+  leverage as well. Recomputing shortest paths in these new coordinates
+  switched which sheet edges released ten long braces and left only one
+  of eight faces on the smaller piece in the pull test. Use the material
+  coordinates from the section fit for routing, then check every site
+  against the final surface. The revised pull retained four of eight
+  faces, about 59% of that side's original area. The previous hood kept
+  six of eight and about 85%. Keep this experimental. Measure support
+  placement, retained area and hinge motion as well as peak lift.
+* **Fender and cover.** Fit the heel at the trailing corner of the painted
+  sill. Count close pairs after fitting and check clearance during travel.
+  The vertical rubber return meets the bumper tray at twelve points and
+  moves with the cover. `loaded_return_seams` checks packed support at
+  every pair. A perfect seam can still pass through the wheel. Check the
+  cover and liner against the deformed wheel region separately.
+* **Wall contact.** Both sets of CPU controls use the same exported car.
+  Inspect `controls/index.html`, `guarded/index.html` and `corner.json`.
+  The latter checks the guarded continuous offset test at every 0.5 ms
+  step. Contact between moving panels can redirect a node into a box
+  after its node pass. Both CPU CCD responses now check that path from
+  the original start and revisit moving constraints after a reaction.
+  An already inside node gets no guessed side. A budget exhaustion
+  counts as unresolved. This change applies to guarded boxes in CPU
+  continuous contact. The browser command above uses the ordinary
+  self-collision and rigid surface contact paths. For a matched run add
+  `KIT_CONTINUOUS=1`, use another folder and allow enough time for cold
+  shader compilation. This schedules continuous moving-panel contact in
+  a group of one. Check `continuousSchedule` and run the
+  [whole-surface inspection](../../tools/vehicle-kit/impact/README.md#check-every-live-collision-face).
+  The GPU does not yet repeat the CPU's guarded-box check after the moving
+  response. The raycast wheels still need side contact against the post.
+* **Energy.** Wall loss inside CCD is included in CCD loss, which is part
+  of the continuous pass. Earlier static forces and position shifts are
+  outside these readings. The edge path has no equivalent energy counter.
+  Inspect the signed mechanical change and the separate whole-run energy
+  check. A positive pass change can include elastic energy held by loaded
+  beams. Passing controls alone cannot establish physical calibration.
+* **Separation.** In the offline review choose a run with detached mass
+  and select First separation. The highlighted nodes come directly from
+  the tensile connectivity graph. The two views use the same pose and
+  scale, with a millimetre display copy. A detached component can remain
+  in contact. A projected overlap needs a further 3D contact check.
+* **Panel crossings.** The recorder saves surviving triangle node IDs.
+  The monitor follows the shader's break and pending words. Only sides
+  of surviving faces are candidates. Inspect `First crossing` in the
+  offline review, orbit the physical panels, then compare to the video
+  and the release times. A dot marks an edge piercing the interior of
+  a triangle in 3D. The check excludes coplanar and boundary touches.
+  It does not establish a cause, report solver contact pairs or detect
+  events that resolve between samples. `--export-only` in the command
+  line tool is for older traces and includes faces that may be gone.
+  The command counts rest as sample zero, while the video starts one
+  World step later.
+* **Lamps.** Compare measured rest-length changes to instantaneous
+  extension and packed lens stretch. The renderer watches the first of
+  these and beam failures. A broken mount alone leaves the optics intact.
+  Bezels can remain bright after the lens is gone. Review the housing,
+  attachment loads and finish before changing a material threshold.
+
+These options do not change the vehicle supplied by the ordinary web
+build. The Chrome recorder uses frame-locked simulation for inspection.
+Use a separate real-time run to evaluate the GPU budget.
