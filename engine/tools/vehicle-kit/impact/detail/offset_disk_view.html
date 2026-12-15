@@ -6,7 +6,7 @@
 main{max-width:1450px;margin:auto;padding:26px 3vw}header,nav,.cap,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.cap,footer{justify-content:space-between}section{display:grid;grid-template-columns:1fr 1fr;gap:16px}article{min-width:0}
 h1{font-size:clamp(24px,3vw,37px);margin:5px 0 8px;letter-spacing:-.035em}small{font-weight:700;color:#91acc8;letter-spacing:.15em}
-p{margin:0 0 16px;color:#bed0e3}button{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid #3a5068;background:#162435;color:#d6e6f6;cursor:pointer}
+p{margin:0 0 16px;color:#bed0e3}button,select{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid #3a5068;background:#162435;color:#d6e6f6;cursor:pointer}
 button[aria-pressed=true]{background:#95e5dc;border-color:#95e5dc;color:#002824}
 a{color:#95e5dc}canvas{width:100%;display:block;border-radius:10px;background:#152230}
 .cap{margin:16px 0 8px;font-weight:650}.cap strong{font-size:21px}article:first-child strong,.film{color:#ffc573}article:nth-child(2) strong,.sim{color:#88e9dc}
@@ -18,18 +18,19 @@ td:last-child,th:last-child{text-align:left;width:43%;color:#aac1db}aside{backgr
 <header><small>NHTSA 7371　/　C009 OVERHEAD　/　TARGET B</small><a href="markers.json" download>Download measurements ↓</a></header>
 <h1>How far does the hood move toward the roof?</h1>
 <p>Follow the small disk nearest the windshield. The dotted circle marks its starting position. Purple shows the optional shoulder slice. Each roof stays fixed on the right.</p>
-<header><nav id="keys"></nav><nav><button id="guide" aria-pressed="true">Show markers</button><button id="edge" aria-pressed="false">Shoulder slice</button></nav></header>
+<header><nav id="keys"></nav><nav><select aria-label="Simulation" id="trial"><option value="">Paired movie</option></select><button id="guide" aria-pressed="true">Show markers</button><button id="edge" aria-pressed="false">Shoulder slice</button></nav></header>
 <section><article><div class="cap">NHTSA · 112.7 km/h<strong></strong></div><canvas width="1360" height="660"></canvas></article>
 <article><div class="cap"><span id="label"></span><strong></strong></div><canvas width="1360" height="660"></canvas></article></section>
 <aside id="status" aria-live="polite"></aside>
 <table><thead><tr><th>Projected distance</th><th class="film">NHTSA</th><th class="sim">Rubble</th><th>What it tells us</th></tr></thead><tbody id="data"></tbody></table>
 <footer>Roof angle corrected in the image plane. Scale fixed at impact for each car. Height, lens effects and sticker placement still matter.
-<a id="movie">Open paired slow motion ↗</a></footer>
+<a id="movie">Open original paired slow motion ↗</a></footer>
 </main>
 <script>
-const report=/*REPORT*/, $=id=>document.getElementById(id), rows=report.rows, colors=['#ffc573','#88e9dc'];
-let at=rows.findIndex(r=>r.ms===Number(new URLSearchParams(location.search).get('ms')??94));
+const report=/*REPORT*/, $=id=>document.getElementById(id), colors=['#ffc573','#88e9dc'];
+let at=report.rows.findIndex(r=>r.ms===Number(new URLSearchParams(location.search).get('ms')??94));
 if(at<0) at=0;
+let rows=report.rows, trial=report, sparse=false, alternate=[];
 const images=rows.map(({ms},i)=>{const im=new Image();im.onload=()=>{if(i===at)render()};im.src=ms+'.png';return im});
 const enabled=id=>$(id).getAttribute('aria-pressed')==='true';
 function coords(r,p){
@@ -40,14 +41,19 @@ function paint(canvas,i,role){
  const ctx=canvas.getContext('2d'),r=rows[at][role],base=rows[0][role],color=colors[i];
  const scale=-710/coords(base,base.rear)[0],point=(row,p)=>{let [x,y]=coords(row,p);return [1120+x*scale,330+y*scale]};
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,1360,660);
- if(!images[at].naturalWidth)return;
+ const im=i&&sparse?alternate[at]:images[at];
+ if(!im?.naturalWidth)return;
  ctx.save();ctx.translate(1120,330);ctx.scale(scale,scale);ctx.rotate(-r.angleDeg*Math.PI/180);
- const [w,h]=report.size;ctx.drawImage(images[at],i*w,0,w,h,-r.roof[0],-r.roof[1],w,h);ctx.restore();
+ const [w,h]=report.size;ctx.drawImage(im,sparse&&i?0:i*w,0,w,h,-r.roof[0],-r.roof[1],w,h);ctx.restore();
  const ring=(p,radius)=>{ctx.beginPath();ctx.arc(...p,radius,0,Math.PI*2)};
  const line=(a,b)=>{ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b)};
  function stroke(c,width=5){ctx.lineWidth=width+5;ctx.strokeStyle='#07131f';ctx.stroke();ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke()}
  const start=point(base,base.rear),rear=point(r,r.rear),roof=point(r,r.roof);
  if(enabled('guide')){
+  if(r.roofCheck){
+   const [x,y]=point(r,r.roofCheck.upper);
+   line([x,y-44],[x,y+44]);stroke('#fff',4);
+  }
   ring(roof,99);stroke(color);ring(point(r,r.front),31);stroke('#eef5fc',3);
   ctx.setLineDash([13,9]);ring(start,47);stroke('#fff');ctx.setLineDash([]);
   ring(rear,34);stroke(color);
@@ -68,7 +74,8 @@ function render(){
  });
  const [lo,hi]=a.rearRangePct,[l,h]=b.rearRangePct;
  const jump=lo>h||l>hi;
- $('status').textContent=(row.ms?('+'+row.ms+' ms · '+(jump?'The ranges separate. ':'The ranges still overlap. ')):'Impact · ')+row.occlusion+'. A shorter outline can also mean another panel is in front.';
+ const verdict=row.review?('Review · '+row.review+'. '):jump?'The ranges separate. ':'The ranges still overlap. ';
+ $('status').textContent=(row.ms?('+'+row.ms+' ms · '+verdict):'Impact · ')+row.occlusion+'. A shorter outline can also mean another panel is in front.';
  const fmt=v=>v.toFixed(1)+'%', range=r=>r.map(fmt).join(' to ');
  $('data').replaceChildren();
  function metric(label,key,note,f=fmt){
@@ -80,11 +87,25 @@ function render(){
  metric('Disk spacing left','markerSpanPct','Separation of the two small hood disks.');
  metric('Centre strip left','tapeSpanPct','Full traced strip along the hood centre.');
  metric('Shoulder left','shoulderPct','Exposed film outline versus simulated faces, including hidden ones.');
- document.body.dataset.ready=images[at].naturalWidth?'yes':'no';
+ if(a.roofCheck&&b.roofCheck){
+  metric('Gap to roof edge closed','roofCheck','The white tick marks the upper windshield edge.',r=>fmt(r.upperToRearRetreatPct));
+  metric('After roof scale correction','roofCheck','Compensate for projected roof length changes.',r=>fmt(r.scaledRetreatPct));
+ }
+ document.body.dataset.ready=images[at].naturalWidth&&(!sparse||alternate[at]?.naturalWidth)?'yes':'no';
 }
 rows.forEach(({ms},i)=>{const b=document.createElement('button');b.textContent=ms?'+'+ms+' ms':'Impact';b.onclick=()=>{at=i;render()};$('keys').append(b)});
 for(const id of ['guide','edge'])$(id).onclick=()=>{$(id).setAttribute('aria-pressed',!enabled(id));render()};
-$('label').textContent='Rubble · '+report.approachKmh.toFixed(1)+' km/h approach';
+for(const name of Object.keys(report.trials))$('trial').add(new Option(name,name));
+function selectTrial(){
+ const name=$('trial').value;
+ sparse=!!name;trial=sparse?report.trials[name]:report;rows=trial.rows;
+ alternate=sparse?rows.map((r,i)=>{const im=new Image();im.onload=()=>{if(i===at)render()};im.src=r.image;return im}):[];
+ $('label').textContent='Rubble · '+trial.approachKmh.toFixed(1)+' km/h approach';
+ render();
+}
+$('trial').onchange=selectTrial;
+const request=new URLSearchParams(location.search).get('trial');
+if(request&&Object.hasOwn(report.trials,request))$('trial').value=request;
 $('movie').href='film-009.mp4';
-render();
+selectTrial();
 </script></html>

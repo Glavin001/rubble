@@ -374,3 +374,17 @@ match the rebind test byte for byte. Only .rskin changes versus Micro.
 Both Chrome runs have identical recorded trajectories (115 launch,
 ordinary −44.56 kJ, continuous including self −23.29 kJ over +300 ms).
 This is a drawing correction and cannot fix an incorrect cabin pulse.
+
+Use `offset_disk_view.py PAIRED REVIEW --trial "Label=SHORT"` with a
+verified 115 launch paired movie folder. Repeat --trial for each sparse
+recording. The same four keys are mandatory. Each trial supplies its
+own marker observations, tape endpoints and film hashes. The movie
+only seeds the roof search. A missing disk fails the build. The JSON
+review flags disjoint yaw and location ranges for individual keys.
+These are image discrepancies. Use a pair of matched vehicle
+configurations before drawing conclusions about material behaviour.
+
+At +94 ms the initial proportions explain a small part of the marker
+difference. With Brace's initial proportions the film would read 19.7%
+rather than 22.9%. A separate correction for roof scale gives 21.9%.
+Neither calculation reveals the concealed metal cowl.
