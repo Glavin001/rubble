@@ -59,6 +59,31 @@ class ArchReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool["front_faces"](shared, np.array([[0, 1, 3]]), front, rear, False)
 
+    def test_both_captures_must_use_matching_settings_and_poses(self):
+        frames = [dict(frame=i) for i in range(4)]
+        a = dict(scene="corner50", settings={"view": "corner"},
+                 sides={s: dict(frames=frames) for s in "lr"})
+        tool["compare"](a, a, list(range(4)))
+        with self.assertRaises(ValueError):
+            tool["compare"](a, dict(a, settings={"view": "high"}), list(range(4)))
+        with self.assertRaises(ValueError):
+            tool["compare"](a, a, list(range(5)))
+
+    def test_drawing_tracks_the_roof_and_only_shows_surviving_owned_faces(self):
+        labels = [n+s for n in ("bs10", "b63", "bs19", "bs20") for s in "lr"]
+        labels.extend(["hub_fl_ai", "hub_fl_ao", "w0", "w1", "w2"])
+        index = {n: i for i, n in enumerate(labels)}
+        rest = np.random.default_rng(12).normal(size=(len(index), 3))
+        poses = np.stack([rest, rest+[3, 2, 5]])
+        rows = [dict(collisionFaces=[0, 1, 2, 10, 11, 12]), dict(collisionFaces=[0, 1, 2])]
+        parts = {"kit_midsize_wheel_liner_FL": {"nodes": [[], ["w0"], ["w1"], ["w2"]]}}
+        layers = [dict(liner=p[10:]) for p in poses]
+        data = tool["geometry"](rows, poses, index, parts, "l", "wheel_liner_FL", layers)
+        start, moved = data["geometry"]
+        self.assertEqual(start["liner"], moved["liner"])
+        self.assertEqual(start["linerFaces"], start["liner"])
+        self.assertEqual(moved["linerFaces"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
