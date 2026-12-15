@@ -46,6 +46,19 @@ fn compact_hood() {
             .sum::<f64>()
     };
     let history = env::var("KIT_PAIR_HISTORY").as_deref() == Ok("1");
+    // Every component of the node mass stays in this measurement, even
+    // after release. A roof marker or a loose hood is not the mass centre.
+    let centre = |s: &ExplicitBeams| {
+        let mass = s.nodes.iter().map(|n| f64::from(n.mass)).sum::<f64>();
+        s.nodes
+            .iter()
+            .map(|n| f64::from(n.pos.z) * f64::from(n.mass))
+            .sum::<f64>()
+            / mass
+            + f64::from(s.origin.z)
+    };
+    let initial_ke = world.ledger.as_ref().unwrap().kinetic;
+    let mut kick_centre = [0.; 2];
     let mut kick = None;
     let mut steps = 0;
     let mut crossings = 0;
@@ -90,6 +103,7 @@ fn compact_hood() {
                 && momentum(&world.vehicles[1]) - before[1] > 5.
             {
                 kick = Some(steps);
+                kick_centre = [0, 1].map(|i| centre(&world.vehicles[i]));
             }
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
@@ -103,6 +117,9 @@ fn compact_hood() {
                 let fit = rigid_fit(&rest, &xyz, &cabin);
                 let mut row = release_counts(car, s, &bar);
                 row["car"] = json!(i);
+                row["total_mass_travel_mm"] = json!(1000. * (centre(s) - kick_centre[i]));
+                row["track_momentum_ns"] = json!(momentum(s));
+                record_breaks(&mut row, car, s);
                 row["half_steps"] = json!(elapsed);
                 row["ms"] = json!(elapsed as f64 / 2.);
                 for name in [
@@ -146,9 +163,32 @@ fn compact_hood() {
                 }
                 println!(
                     "{}",
-                    json!({"peak_mechanical_gain_j":peak_gain,"beam_dissipation_j":energy.beam_dissipation()})
+                    json!({
+                        "peak_mechanical_gain_j":peak_gain,
+                        "beam_dissipation_j":energy.beam_dissipation(),
+                        "net_mechanical_change_j": energy.mechanical() - energy.start,
+                        "continuous_pass_change_j":world.continuous.as_ref().unwrap().total.contact_de,
+                        "work_j": {
+                            "continuous":energy.w_continuous,
+                            "pair_normal":energy.w_contact_normal,
+                            "pair_friction":energy.w_contact_friction,
+                            "self":energy.w_self_contact,
+                            "ground_vertical":energy.w_ground_vertical,
+                            "ground_horizontal":energy.w_ground_horizontal,
+                            "air":energy.w_air, "gravity":energy.w_gravity,
+                            "slides":energy.w_slides, "beams":energy.w_beams,
+                            "unassigned":energy.kinetic - initial_ke - energy.kinetic_change()
+                        },
+                        "recorded_baseline_only": candidate.is_none(),
+                        "trial":env::var_os("KIT_PAIR_TRIAL").map(|s|s.to_string_lossy().into_owned()),
+                    })
                 );
-                assert_eq!(world.continuous.unwrap().total.ccd.unresolved, 0);
+                let dat = world.continuous.as_ref().unwrap();
+                assert!(
+                    (energy.w_continuous - dat.total.contact_work).abs() < 0.01,
+                    "node impulse work diverges from continuous pass ledger"
+                );
+                assert_eq!(dat.total.ccd.unresolved, 0);
                 assert_eq!(crossings, 0);
                 assert!(
                     peak_gain <= 0.001 * energy.start,
@@ -159,4 +199,19 @@ fn compact_hood() {
         }
     }
     panic!("trace did not reach a paired impact");
+}
+
+fn record_breaks(row: &mut Value, car: &SoftVehicleDesc, s: &ExplicitBeams) {
+    // Count physical links, including ungrouped ones. One broken
+    // link does not prove an opening or an independent fragment.
+    for (key, prefix) in [("hood", "hd"), ("cover", "bpf")] {
+        let within = |id: u32| car.nodes[id as usize].name.starts_with(prefix);
+        let mut hits = Vec::new();
+        for b in &s.beams {
+            if b.broken && within(b.a) && within(b.b) {
+                hits.push([&car.nodes[b.a as usize].name, &car.nodes[b.b as usize].name]);
+            }
+        }
+        row["broken_internal"][key] = json!(hits);
+    }
 }
