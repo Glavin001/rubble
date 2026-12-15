@@ -142,3 +142,37 @@ class KitAudit(unittest.TestCase):
             write("demo.jbeam", self.rig)
             run("--baseline", str(Path(tmp) / "prior.json"), expected=1)
             run("--part", "unknown", expected=2)
+
+
+class TireEnvelope(unittest.TestCase):
+    def gap(self, *face):
+        return audit.radial_gap(face, (0, 0, 0), 2, 1)
+
+    def test_chord_and_projected_interior(self):
+        # All vertices are outside but a long diagonal clips the tire.
+        self.assertAlmostEqual(self.gap((0, -1, .75), (0, 1, .75), (0, 0, 2)), -.25)
+        a, b, c = (0, -3, -2), (0, 3, -2), (0, 0, 4)
+        self.assertEqual(self.gap(a, b, c), -1)
+        self.assertEqual(self.gap(b, a, c), -1)
+
+    def test_clip_before_projection(self):
+        self.assertIsNone(self.gap((2, 0, 0), (3, 0, 1), (3, 1, 0)))
+        self.assertAlmostEqual(self.gap((2, 0, 0), (0, 3, 0), (0, 3, 1)), .5)
+        self.assertAlmostEqual(self.gap((1, 2, 0), (2, 0, 0), (3, 1, 1)), 1.)
+        self.assertAlmostEqual(self.gap((0, 2, 0), (1, 2, 0), (0, 3, 0)), 1.)
+
+    def test_wheel_defaults_and_axle(self):
+        rig = dict(body=dict(pressureWheels=[
+            [], dict(radius=.1, tireWidth=2), dict(radius=1),
+            ["FR", "", "", "a", "b"]]))
+        nodes = {k: dict(xyz=p) for k, p in zip("abijk", [
+            (-3, 1, 2), (-1, 1, 2), (-2, 0, 2.75), (-2, 2, 2.75), (-2, 1, 4)])}
+        hosts, faces, issues = dict(fender_R={}), dict(fender_R=[("i", "j", "k")]), []
+        def review(*args):
+            issues.append(args)
+        audit.inspect_arch(rig, nodes, hosts, faces, review)
+        self.assertEqual(issues[0][:2], ("wheel_envelope", "fender_R"))
+        self.assertEqual(hosts["fender_R"]["wheel_envelope"]["radial_margin_mm"], -250)
+        nodes["a"]["xyz"] = (-3, 1, 3)
+        audit.inspect_arch(rig, nodes, hosts, faces, review)
+        self.assertEqual(issues[-1][0], "wheel_axis")

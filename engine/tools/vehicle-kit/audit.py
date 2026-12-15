@@ -31,6 +31,71 @@ def rig_files(root):
     return rig
 
 
+def radial_gap(face, centre, width, radius):
+    """Minimum radial margin inside a straight wheel's axial span, in metres.
+
+    Clip in 3D before projecting. Checking vertices alone misses a chord across
+    the arch, and even checking all edges can miss a face covering the wheel.
+    None means the face lies wholly outside the width of the tire.
+    """
+    points = [tuple(p - c for p, c in zip(xyz, centre)) for xyz in face]
+    for sign in (-1, 1):
+        clipped = []
+        for a, b in zip(points, points[1:] + points[:1]):
+            da, db = sign * a[0] - width / 2, sign * b[0] - width / 2
+            if da <= 0:
+                clipped.append(a)
+            if (da < 0 < db) or (db < 0 < da):
+                clipped.append(tuple(x + (y - x) * da / (da - db) for x, y in zip(a, b)))
+        points = clipped
+    if not points:
+        return None
+    best = math.inf
+    crosses = []
+    for (_, y, z), (_, u, v) in zip(points, points[1:] + points[:1]):
+        dy, dz = u - y, v - z
+        length_sq = dy * dy + dz * dz
+        t = min(1, max(0, -(y * dy + z * dz) / length_sq)) if length_sq else 0
+        best = min(best, math.hypot(y + t * dy, z + t * dz))
+        crosses.append(y * v - z * u)
+    if (min(crosses) >= 0 or max(crosses) <= 0) and any(crosses):
+        best = 0  # The projected polygon encloses the axis.
+    return best - radius
+
+
+def inspect_arch(rig, nodes, hosts, faces, review):
+    for part in rig.values():
+        props = {}
+        for row in part.get("pressureWheels", [])[1:]:
+            if isinstance(row, dict):
+                props.update(row)
+                continue
+            wheel, _, _, ai, ao, *_ = row
+            if wheel not in ("FL", "FR") or not props.get("hasTire", True):
+                continue
+            host = "fender_" + wheel[1]
+            if not faces[host]:
+                continue
+            a, b = (nodes[n]["xyz"] for n in (ai, ao))
+            if a[1:] != b[1:] or a[0] == b[0]:
+                review("wheel_axis", host, "skin", f"Cannot check {wheel} with a non-transverse axle.")
+                continue
+            centre = [(x + y) / 2 for x, y in zip(a, b)]
+            margins = []
+            for face in faces[host]:
+                gap = radial_gap([nodes[n]["xyz"] for n in face], centre,
+                                 props["tireWidth"], props["radius"])
+                if gap is not None:
+                    margins.append((gap * 1000, face))
+            if margins:
+                mm, face = min(margins)
+                hosts[host]["wheel_envelope"] = dict(wheel=wheel, radial_margin_mm=mm, face=face)
+                if mm < 0:
+                    review("wheel_envelope", host, "skin",
+                           f"{'/'.join(face)} extends {-mm:.2f} mm into the {wheel} tire cylinder at rest. "
+                           "Inspect the actual tread and shoulder before changing the arch.")
+
+
 def inspect(model, report, rig):
     car = report["car"]
     if model["name"] != car or car not in rig:
@@ -76,14 +141,19 @@ def inspect(model, report, rig):
         raise ValueError("Empty physical rig")
     for _, (name, groups, *_) in rows("flexbodies"):
         meshes.setdefault(name, set()).update(g.removeprefix(prefix) for g in groups)
+    faces = defaultdict(list)
     for _, ((a, b, c, *_), airless) in rows("triangles"):
         groups = {nodes[n]["host"] for n in (a, b, c)}
         if len(groups) == 1:
-            host = hosts[groups.pop()]
+            group = groups.pop()
+            faces[group].append((a, b, c))
+            host = hosts[group]
             host["triangles"] += 1
             host["airless_triangles"] += int(airless)
         else:
             review("shared_triangle", f"{a}/{b}/{c}", "skin", f"Spans {sorted(groups)}. Check retirement on release.")
+
+    inspect_arch(rig, nodes, hosts, faces, review)
 
     # Track source mounting sites separately since some beam groups (e.g. hubs)
     # are created by the running gear after the hardware pass.
