@@ -2053,6 +2053,13 @@
       };
       window.__rec = {
         get rate() { return W.RATE; },
+        async hood(views, step) {
+          if (!survey || !ccTrace || !W.skinKey.startsWith(step + '|')) throw Error('Draw this survey step first');
+          const { captureHood } = await import('./vehicle-lab-hood.mjs');
+          const matrices = Object.fromEntries(Object.entries(views).map(([id,v]) =>
+            [id, viewProj(v.eye,v.at,1.5,.1,2500,v.up,v.fov)]));
+          return captureHood(W, matrices, window.__contactSteps.find(s => s.step === step));
+        },
         // Draw every reference camera from the same completed physics step.
         async redraw(view) {
           if (!REVIEW) throw Error('Fixed views require a locked review');

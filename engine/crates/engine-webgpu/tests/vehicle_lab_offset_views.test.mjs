@@ -46,3 +46,20 @@ test('film samples both origins into render-only nodes with masses and velocitie
   step.cars[1].after.pop();
   assert.throws(() => filmNodes(sample, step));
 });
+
+import { envelope, projection } from '../vehicle-lab-hood.mjs';
+
+test('tracked projections divide by w, flip y and apply the C010 centre crop only to x', () => {
+  const vp = [1,0,0,0, 0,1,0,0, 0,0,1,1, 0,0,0,0];
+  assert.deepEqual(projection(vp, false)(1,1,2), [.75,.25]);
+  assert.deepEqual(projection(vp, true)(1,1,2), [.875,.25]);
+  assert.deepEqual(projection(vp, true)(-1,0,1), [-.25,.5]);
+  assert.throws(() => projection(vp, false)(1,1,-1));
+});
+
+test('projected envelope preserves a folded edge and skips empty strips', () => {
+  const points = [[0,0],[1,0],[.4,.5],[.6,.5],[0,1],[1,1]];
+  assert.deepEqual(envelope(points, true), [[points[0],points[2],points[4]],[points[5],points[3],points[1]]]);
+  assert.deepEqual(envelope(points, false)[0][0], points[0]);
+  assert.throws(() => envelope([[1,2],[1,3]], false));
+});

@@ -64,7 +64,7 @@ export const filmCameras = {
   '010': { eye: [.65, 8, -1.98], at: [.65, 0, -1.98], up: [1, 0, 0], fov: .34 },
 };
 
-export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last) {
+export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last, hoodTrack = false) {
   if (!Number.isInteger(zero) || zero < 41 || !Number.isInteger(last) || last < 0 || last > 400)
     throw Error('Provide --impactStep from the contact ledger and an integer --lastMs');
   const bytes = readFileSync(join(folder, 'offset.nodes.json'));
@@ -75,6 +75,9 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
   const query = trace.query + '&record=1&clean=1&survey=1';
   await open(query);
   if (rigDigest() !== trace.rigDigest) throw Error('Film car differs from recording');
+  const film = hoodTrack && JSON.parse(readFileSync(join(out, 'film.json')));
+  if (film && (film.nodesHash !== sha(bytes) || film.zero !== zero || film.query !== query ||
+      JSON.stringify(film.cameras) !== JSON.stringify(filmCameras))) throw Error('Mismatched film');
   for (const id of Object.keys(filmCameras)) mkdirSync(join(out, id), { recursive: true });
   const frames = [], poses = [];
   let first, prev = 0;
@@ -92,6 +95,16 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
       const ms = (step - zero) / 2;
       if (ms < -20 || ms > last || !Number.isInteger(ms)) continue;
       const views = {};
+      if (film) {
+        const frame = film.frames[ms+20];
+        if (film.poses[i-1] !== pose || frame?.step !== step || frame.sample !== i)
+          throw Error('Stale film frame at ' + ms);
+        await evaluate('window.__rec.redraw(' + JSON.stringify({ ...filmCameras['009'], filmStep: step }) + ')');
+        const track = await evaluate('window.__rec.hood(' + JSON.stringify(filmCameras) + ',' + step + ')');
+        if (track.step !== step) throw Error('Stale hood');
+        frames.push({ ms, ...track });
+        continue;
+      }
       for (const [id, view] of Object.entries(filmCameras)) {
         const draw = await evaluate('window.__rec.redraw(' + JSON.stringify({ ...view, filmStep: step }) + ')');
         if (draw.t !== st.t || draw.width * 2 !== draw.height * 3) throw Error('Expected locked 3:2 view');
@@ -105,6 +118,12 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     console.log('Matched', i, prev, frames.length, first);
   }
   if (first !== zero) throw Error('Expected first impulse over 1 N s at ' + first + ', got ' + zero);
+  if (film) {
+    if (film.frames.length !== frames.length) throw Error('Incomplete hood recording');
+    return writeFileSync(join(out, 'hood.json'), JSON.stringify({
+      nodesHash: film.nodesHash, rigDigest: film.rigDigest, zero, cameras: filmCameras, frames,
+    }));
+  }
   writeFileSync(join(out, 'film.json'), JSON.stringify({
     rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero,
   }));
