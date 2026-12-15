@@ -157,7 +157,7 @@ fn height(d: f64) -> f64 {
     336. + (380. * 380. - q * q).max(0.).sqrt()
 }
 
-pub(super) fn draw(parts: &mut Parts, side: &str, s: f64) {
+pub(super) fn draw(parts: &mut Parts, side: &str, s: f64, front_returns: Option<&mut Mesh>) {
     let p = |d, h| point(s * width(d, h), h, d);
     let normal = V::X * s;
     let paint = |n, m, f: &dyn Fn(f64, f64) -> V| panel(n, m, Mat::Paint, 1.2, normal, f);
@@ -286,8 +286,8 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64) {
             point(s * mix(width(d, h), 699., v), h, d)
         }));
     }
-    for (d, y) in [(-380., 190.), (380., 205.), (2410., 205.), (3170., 211.)] {
-        wells.add(&panel(
+    let leg = |d: f64, y: f64| {
+        panel(
             5,
             6,
             Mat::Rubber,
@@ -301,7 +301,15 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64) {
                 let h = mix(y, 336., v);
                 point(s * mix(width(d, h), 694., u), h, d)
             },
-        ));
+        )
+    };
+    // The front closing panel follows the cover edge down to its tray.
+    // All six bottom stations coincide with the tray's last column. Carry
+    // the entire panel on one side of the joint so a departing cover takes
+    // its return without pulling the curved liner off the body.
+    front_returns.unwrap_or(&mut wells).add(&leg(-380., 190.));
+    for (d, y) in [(380., 205.), (2410., 205.), (3170., 211.)] {
+        wells.add(&leg(d, y));
     }
     put(parts, &format!("wheel_well_{side}"), wells);
     if s > 0. {

@@ -119,8 +119,16 @@ fn put(parts: &mut Parts, name: &str, mesh: Mesh) {
 }
 
 pub fn finish(parts: &mut Parts) {
+    finish_with_returns(
+        parts,
+        std::env::var("FE_LINER_RETURN").as_deref() == Ok("1"),
+    );
+}
+
+fn finish_with_returns(parts: &mut Parts, on_cover: bool) {
+    let mut returns = on_cover.then(Mesh::new);
     for (side, s) in [("l", 1.), ("r", -1.)] {
-        sides::draw(parts, side, s);
+        sides::draw(parts, side, s, returns.as_mut());
         canopy::side(parts, side, s);
         put(
             parts,
@@ -130,6 +138,13 @@ pub fn finish(parts: &mut Parts) {
     }
     canopy::draw(parts);
     ends::draw(parts);
+    if let Some(returns) = returns {
+        let (_, cover) = parts
+            .iter_mut()
+            .find(|(key, _)| key == "bumper_cover_front_c")
+            .expect("front returns need their cover");
+        cover.add(&returns);
+    }
     interior::draw(parts);
     underside::draw(parts);
     for corner in ["FL", "FR", "RL", "RR"] {
@@ -210,6 +225,57 @@ mod tests {
                 "open or reversed edge in {key}"
             );
             assert!(volume > 0., "inverted {key}");
+        }
+    }
+
+    #[test]
+    fn front_returns_move_intact_to_their_tray() {
+        let build = |on_cover| {
+            let mut parts = Vec::new();
+            finish_with_returns(&mut parts, on_cover);
+            parts.into_iter().collect::<BTreeMap<_, _>>()
+        };
+        let before = build(false);
+        let after = build(true);
+        let key = "bumper_cover_front_c";
+        let cover = &after[key];
+        // Compare actual corners (including gauge and winding) rather
+        // than just counts. No material should go missing or be doubled.
+        let rubber = |parts: &BTreeMap<String, Mesh>| {
+            let mut faces = Vec::new();
+            for name in [key, "wheel_well_l", "wheel_well_r"] {
+                let mesh = &parts[name];
+                for (face, &mat) in mesh.q.iter().zip(&mesh.qm) {
+                    if mat == Mat::Rubber {
+                        faces.push(face.map(|i| mesh.v[i as usize].to_array().map(f64::to_bits)));
+                    }
+                }
+            }
+            faces.sort_unstable();
+            faces
+        };
+        assert!(rubber(&before) == rubber(&after));
+        for (side, s) in [("l", 1.), ("r", -1.)] {
+            let well = &after[&format!("wheel_well_{side}")];
+            for column in 0..=5 {
+                let x = mix(sides::width(-380., 190.), 694., column as f64 / 5.);
+                let p = point(s * x, 190., -380.);
+                let here = |q: &V| q.distance(p) < 1e-9;
+                assert!(!well.v.iter().any(here));
+                for mat in [Mat::TrimBlack, Mat::Rubber] {
+                    assert!(
+                        cover.q.iter().zip(&cover.qm).any(|(q, &m)| {
+                            m == mat && q.iter().any(|&i| here(&cover.v[i as usize]))
+                        }),
+                        "{side} station {column} {mat:?}"
+                    );
+                }
+            }
+            // The arch itself stays on the shell.
+            assert!(well
+                .v
+                .iter()
+                .any(|q| q.distance(point(s * 699., 716., 0.)) < 1e-9));
         }
     }
 
