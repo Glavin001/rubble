@@ -29,8 +29,9 @@ class Lab(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/", "/drive"):
             mode = "drive" if path == "/drive" else "crash"
+            trial = "&wallContact=1&panelDetail=folds&sheetFracture=1" if self.server.front_trial else ""
             self.send_response(302)
-            self.send_header("Location", f"/vehicle-lab.html?mode={mode}&{QUERY}")
+            self.send_header("Location", f"/vehicle-lab.html?mode={mode}&{QUERY}{trial}")
             self.end_headers()
             return None
         if path in ("/__mods/designs.json", "/__mods/index.json"):
@@ -47,6 +48,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rig", type=Path)
     parser.add_argument("--port", type=int, default=8774)
+    parser.add_argument("--front-trial", action="store_true",
+                        help="use the wall, panel and fracture options for the front trial export")
     args = parser.parse_args()
     for file in (args.rig / "files.json", args.rig / DESIGN["pc"],
                  WEB / "generated/world-wasm/engine_world_wasm.js"):
@@ -54,5 +57,6 @@ if __name__ == "__main__":
             parser.error(f"Missing {file}")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Lab) as server:
         server.rig = args.rig.resolve()
+        server.front_trial = args.front_trial
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()
