@@ -1750,6 +1750,10 @@
         ...(c.nonFinite ? [['state', 'NON-FINITE (NaN)', true]] : []),
       ]);
       grid($('pen'), [
+        ...(p.nodeDepthWitness ? [
+          ['peak overlap node', `#${p.nodeDepthWitness.index} · collision ${p.nodeDepthWitness.collision ? 'on' : 'off'} · ${nf(p.nodeDepthWitness.timeS * 1000)} ms`],
+          ['collision-enabled nodes · peak', `${nf(1000 * p.collisionNodeDepthPeak)} mm`, p.collisionNodeDepthPeak > 0.05],
+        ] : []),
         ['deepest node in a rigid body', `${nf(1000 * p.nodeDepth)} mm (peak ${nf(1000 * p.nodeDepthPeak)} mm)`, p.nodeDepthPeak > 0.05],
         ['nodes inside rigid bodies', nf(p.nodesInside), p.nodesInside > 0],
         ['body points in the car\'s hull', `${nf(p.bodyPointsInside)} · ${nf(1000 * p.bodyDepth)} mm (peak ${nf(1000 * p.bodyDepthPeak)} mm)`, p.bodyDepthPeak > 0.05],
