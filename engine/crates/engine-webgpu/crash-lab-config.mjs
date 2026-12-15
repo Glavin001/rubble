@@ -8,7 +8,7 @@
 
 import { crashReferenceRegistry, crashReferenceScenario, crashLabCatalog } from './rubble-world.mjs';
 import { crashRefFolders } from './crash-ref.mjs';
-import { labTables, crashRefParams } from './crash-lab-scene.mjs';
+import { labTables, crashRefParams, vehicleMenusReady } from './crash-lab-scene.mjs';
 
 // What a scene or preset change keeps: the vehicle (built-in car, .truck, imported mod and
 // configuration, wheels, JBeam mode) and the view and contact options.
@@ -40,7 +40,7 @@ export async function readConfig(page) {
   // The lab's panels from the first paint (built by crash-lab.html's first module).
   page.shell = window.__labShell ?? null;
   // The lab's own scenes and presets: Rust's catalogue (engine-world-wasm lab_scenes.rs).
-  const catalog = await crashLabCatalog();
+  const [catalog] = await Promise.all([crashLabCatalog(), vehicleMenusReady]);
   if (refId || family) {
     qs.set('wheels', 'raycast'); qs.set('xscene', 'idle');
     for (const k of ['preset', 'truck', 'mod', 'pc', 'car']) qs.delete(k);
