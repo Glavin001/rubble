@@ -112,6 +112,15 @@ fn convert_over_openings(
         optics::assign(&mut car, g, info)?;
     }
     let fitted = fit::fit(&car);
+    // The kit's fitted panel landmarks and damage groups are already in the
+    // rig. Reject a bad physical export before binding the full drawing.
+    // Keep the final gate on the actual emitted files as well.
+    if openings.is_some() {
+        let check = gate::gate(&car, &emit::files(&car, &fitted))?;
+        if check.hard > 0 {
+            return Err(format!("{} failed before skin binding\n{}", car.name, check.failure_detail()));
+        }
+    }
     let bound = match visual {
         Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings, draw)?),
         None => None,
