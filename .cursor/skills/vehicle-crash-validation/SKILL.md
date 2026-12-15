@@ -373,6 +373,21 @@ permanent connection. The longer probe never replaces the 0.5 m acceptance
 test. The import check bounds the resultant over all axial force signs at
 each site. It cannot establish the real pull-through strength of a tab.
 
+### Check a missing front cover face against its actual break step
+
+Run `python3 -I tools/vehicle-kit/impact/detail/cover_faces.py "$rig" "$trial"`
+on a midsize offset survey with independent cover tears. Check
+`rideHeight` before comparing films. The audit rejects missing or
+ambiguous side beams at rest, premature retirement and stale live
+faces. A break may still be pending on its own step. Each event lists
+the number of remaining sides, length ratios bracketing the break and
+the first confirming mask. Two sides surviving merits review of lost
+contact area. It does not justify filling the opening with a triangle.
+`onlyAfterPriorSideFailureMs` lists times of geometric pierces seen only when
+an older mask still includes a face with a previously failed side.
+The paths are strict-majority witnesses in the rest mesh, before GPU
+cuts. No path is inconclusive. Use the matching isolated image.
+
 ### Why a grille can look intact after a rupture
 
 On a full paired run with `sheetFracture=1`, `monitor=1` and `nodeTrace=1`,
