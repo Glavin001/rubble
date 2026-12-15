@@ -66,3 +66,28 @@ class TestReview(unittest.TestCase):
         self.write()
         with self.assertRaisesRegex(ValueError, "vertices"):
             build(self.folder, "", "")
+
+    def test_film_contact_alignment(self):
+        film = runpy.run_path(str(Path(__file__).with_name("kit-film.py")))
+        for speed in film["SPEEDS"]:
+            for view, _ in film["ANGLES"]:
+                name = f"{view}{speed}"
+                self.write(name)
+                path = self.folder / (name+".trace.json")
+                trace = json.loads(path.read_text())
+                trace["query"] = f"crashKind=pole&kmh={speed}&offset=0.82&view={view}"
+                trace["frames"] = [dict(self.frame, frame=i, t=(i+1)/60,
+                                        retention=dict(self.retention, sampledAtS=(i+1)/60)) for i in range(7)]
+                path.write_text(json.dumps(trace))
+                stats = self.folder / (name+".stats.json")
+                info = json.loads(stats.read_text())
+                info["stats"].update(t=7/60, events=[dict(text="first contact at speed", t=(5 if speed == 50 else 3)/60)])
+                stats.write_text(json.dumps(info))
+        _, starts, count = film["collect"](self.folder)
+        self.assertEqual(count, 5)
+        self.assertEqual(starts["side", 50], 2)
+        self.assertEqual(starts["high", 130], 0)
+        info["stats"]["events"][0]["t"] = 2/60
+        stats.write_text(json.dumps(info))
+        with self.assertRaisesRegex(ValueError, "First contact differs"):
+            film["collect"](self.folder)

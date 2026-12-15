@@ -137,7 +137,10 @@ The recorder supplies the requested export without overwriting the installed
 vehicle. It fingerprints the served kit files, requires both physics and skin,
 and rejects a mixed set. Extra views must match every recorded physics and
 damage sample before they can share a timeline. The angle selector keeps
-the same frame while switching cameras. Rebuild the page from existing recordings with
+the same frame while switching cameras. With `angles` and an ffmpeg build
+that includes `drawtext`, run `python3 -I tools/vehicle-lab/kit-film.py out/review`
+to make `three-speeds.mp4`. Each row lines up the first observed contacts.
+The mass in its caption includes every piece outside the main body. Rebuild the page from existing recordings with
 `python3 tools/vehicle-lab/kit-review.py out/review`.
 
 **Reading the evidence.** A release group is open when all its tracked links
