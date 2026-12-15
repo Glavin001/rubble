@@ -624,6 +624,15 @@ one-radius screen. Fitted corner samples are estimates. A site that
 projects near the correct sheet can still move onto a remote spring end.
 Always follow with the paired one- and two-point pulls.
 
+For `FE_LAMP_SEATS=paired` run the same audit with `--paired`. It checks
+four independent anchors on each part, source spacing above the clustering
+radius, one-patch reach and positive plastic travel. Read `axisMissMm` as
+the rest distance from the source grip to the spring segment. The sampled
+seam is an estimate. Use the indexed assembly surfaces to reproduce it.
+The neutral summary may have subdivision vertices that did not exist
+when the lamp was attached. Recheck the generated rig in motion. Sampling
+alternative links on another recording ignores the changed load path.
+
 For the S11 half-wall painted cover, repeat the exported raw and
 post-release V9 checks using this command from engine/. Keep the full
 16-case `cover_stretch_matrix` with FE_HOOD_TRIBUTARY=layers as well.

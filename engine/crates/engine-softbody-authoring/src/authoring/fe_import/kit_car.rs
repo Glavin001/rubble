@@ -10,6 +10,7 @@
 pub(crate) mod contact_skin;
 mod fender;
 mod fracture;
+mod grips;
 mod hood_seals;
 mod lamp;
 mod liners;
@@ -347,6 +348,13 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
         lamp::apply(&mut r.car, &glb, &s, &mut r.report.substitutions)?;
+    }
+    if std::env::var("FE_LAMP_SEATS").as_deref() == Ok("paired") {
+        if !o.hints.front_cover_sites || std::env::var("FE_LAMP_TAB").as_deref() != Ok("1") {
+            return Err("paired lamp seats require a front cover and FE_LAMP_TAB=1".into());
+        }
+        grips::apply(&mut r.car, &mut r.report)?;
+        r.car.validate()?;
     }
     let mut groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
     if std::env::var("FE_MIRRORS").as_deref() == Ok("1")

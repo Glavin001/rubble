@@ -3,6 +3,8 @@
 use super::super::shape::Tri;
 use super::{prim, DVec3};
 
+pub(super) mod paired;
+
 // Keep the original four independent seats. Seek the closest interface
 // with at most a 30 mm air gap, one kit mount half-width. This is
 // an experimental reach, not a measured adhesive thickness. Separate
