@@ -147,6 +147,19 @@ def inspect_after(dest, short, folder):
             or trace['rigDigest'] != trial['rigDigest'] or drive['rigDigest'] != trace['rigDigest']):
         raise ValueError('Stale withdrawal or inspection')
     paired_poses(trial['data'],trace['data'])
+    measurements = read(short/'film/budget.json')
+    if measurements['nodesHash'] != hashlib.sha256((short/'offset.nodes.json').read_bytes()).hexdigest():
+        raise ValueError('Missing matching bar trace')
+    loads = runpy.run_path(str(HERE/'offset_loads.py'))
+    groups = measurements['indices']
+    reference = loads['snapshot'](trace['data'][0]['cars'][0])[0]
+    bars = []
+    for k,c in enumerate(measurements['cars']):
+        poses = loads['np'].stack([loads['snapshot'](row['cars'][k])[0] for row in trace['data']])
+        values = loads['setback'](reference,poses,groups['cabin'],groups['bar']).max(axis=1)
+        if abs(values[len(trial['data'])-1]-max(c['finalBarMm'])) > .01:
+            raise ValueError('Reinforcement registration disagrees at end of trial')
+        bars.append(dict(peak=round(max(c['series']['barMm'])),final=round(float(values[-1]))))
     images = {view['image']:view['hash'] for view in evidence['views']}
     for role in ROLES:
         for angle in ('front','left','right','side'):
@@ -155,7 +168,7 @@ def inspect_after(dest, short, folder):
             if hashlib.sha256(src.read_bytes()).hexdigest() != images[name]:
                 raise ValueError('Stale inspection camera')
             shutil.copyfile(src,dest/name)
-    return dict(power=drive['powered_pass'],clear=drive['crossings_pass'],
+    return dict(power=drive['powered_pass'],clear=drive['crossings_pass'], bars=bars,
                 start=drive['gap_before_power_m'],end=drive['gap_after_power_m'],
                 t=evidence['t'])
 
@@ -200,6 +213,9 @@ def build(study, dest, runs, withdrawal=None):
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
     if withdrawal:
         data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
+        audit = read(study/'damage/audit.json')
+        data['after']['original'] = [round(max(c['finalBarMm'])) for c in audit['fast']['cars']]
+        data['after']['measured'] = [t['maximumCrushDistance'] for t in audit['tests']]
     (dest/'results.json').write_text(json.dumps(data,allow_nan=False))
     shutil.copyfile(HERE/'offset_trials.html',dest/'index.html')
 

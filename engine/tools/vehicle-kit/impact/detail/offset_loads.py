@@ -114,7 +114,7 @@ def audit(rig, folder, trial=False):
     if any(position) and (not all(position) or not all(extended)):
         raise ValueError("Incomplete displacement trace")
     result = dict(firstNodes=[ids[h] for h in hot], nodesHash=rec['nodesHash'], rigDigest=rec['rigDigest'], zero=rec['zero'],
-                  kickStep=rec['frames'][j]['step'], kickMs=ms[j], groups=groups,
+                  kickStep=rec['frames'][j]['step'], kickMs=ms[j], groups=groups, indices=group,
                   launchKmh=float(parse_qs(trace['query'])['startKmh'][0]),
                   kg=mass.sum(), approachKmh=3.6*com[base, 0, 2],
                   coverOverlap=(hi.min()-lo.max())/(hi[0]-lo[0]), cars=[])

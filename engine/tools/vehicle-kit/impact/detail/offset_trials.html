@@ -50,6 +50,7 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 <div id="after" hidden>
 <h2>After powered withdrawal</h2>
 <p id="gap"></p>
+<p id="bars"></p>
 <nav><select id="angle" aria-label="Inspection angle"><option value="front">Front</option><option value="left">Left</option><option value="right">Right</option><option value="side">Side</option></select></nav>
 <div id="photos"></div>
 <small>The available test photos show the closest views. The cameras and vehicles differ. Select any photo to enlarge it.</small>
@@ -74,6 +75,10 @@ function aftermath(){
   $('after').hidden=false;
   $('gap').textContent=latest.label+' vs original · isolated at '+a.t.toFixed(1)+' s. Powered withdrawal '+(a.power?'passed':'failed')+
     '. Sampled crossing check '+(a.clear?'passed':'failed')+'. Gap at throttle start and end '+a.start.toFixed(2)+' → '+a.end.toFixed(2)+' m.';
+  $('bars').textContent='Maximum reinforcement setback in mm, A / B. NHTSA post-test '+pair(a.measured)+
+    '. Original at inspection '+pair(a.original)+'. '+latest.label+' peaked at '+pair(a.bars.map(b=>b.peak))+
+    ' during the first 300 ms and retained '+pair(a.bars.map(b=>b.final))+
+    ' at inspection. Different cars and measurement stations limit this comparison.';
   $('photos').replaceChildren();
   const angle=$('angle').value;
   ['striker','target'].forEach((role,j)=>{
