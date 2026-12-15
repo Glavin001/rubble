@@ -69,6 +69,9 @@ import { lateralLaunch, pairedKick, trialQuery, times } from '../vehicle-lab-off
 test('sparse trials require both cars, retain launch settings and cover both review instants', () => {
   const launch = 'pairTest=offset&mode=drive&car=kit_midsize&cars=2&surface=1&review=1&ccTrace=1&continuous=1&nodeTrace=1&startKmh=115';
   assert.equal(lateralLaunch(launch, null), launch);
+  assert.equal(lateralLaunch(launch, null, true), launch+'&rideHeight=tyres');
+  assert.equal(lateralLaunch(launch, '.16', true), launch+'&rideHeight=tyres&pairX=0.16');
+  assert.throws(() => lateralLaunch(launch+'&rideHeight=nodes', null, true));
   assert.equal(lateralLaunch(launch, '.16'), launch+'&pairX=0.16');
   assert.throws(() => lateralLaunch(launch+'&pairX=0', '.16'));
   assert.throws(() => lateralLaunch(launch, '.16&cars=1'));

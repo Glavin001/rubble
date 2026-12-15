@@ -330,6 +330,29 @@ mod ride_height_tests {
                 assert!((bottom - GROUND - extra).abs() < 1e-5);
             }
         }
+        // Offset pair. Each template has its own tread overhang. The
+        // target is stationary and yawed, with an explicit extra lift.
+        let mut other = template.clone();
+        for w in &mut other.drive.as_mut().unwrap().config.wheels {
+            w.radius += 0.04;
+        }
+        let opts = LabOptions::from_json(&serde_json::json!({
+            "cars": 2, "others": [{"angle":165, "lift":0.01}]
+        }));
+        let templates = [template.clone(), other];
+        let start = Some(Start { speed: 15., ..Start::default() });
+        for rolling in [true, false, true] {
+            let cars = Lab::cars(&templates, &opts, start, rolling).unwrap();
+            assert_eq!(cars.len(), 2);
+            for (i, car) in cars.iter().enumerate() {
+                let expected = if rolling { [0., 0.01] } else { [-0.13, -0.16] };
+                for w in &car.drive.as_ref().unwrap().config.wheels {
+                    let hub = |j: u32| car.nodes[j as usize].pos.y;
+                    let tread = 0.5 * (hub(w.node1) + hub(w.node2)) - w.radius;
+                    assert!((tread - GROUND - expected[i]).abs() < 1e-5);
+                }
+            }
+        }
         template.rest_pose = Some(0.003);
         assert_eq!(rolling_lift(&template), 0.0);
         template.rest_pose = None;

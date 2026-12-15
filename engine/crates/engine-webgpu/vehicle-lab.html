@@ -994,6 +994,10 @@
           rollingHeight: get('rideHeight') === 'tyres' || (get('rideHeight') === 'auto' && get('car') === 'kit_midsize'),
           // The kit offset film starts a tenth of a second before nominal impact.
           ...((PLAY || REVIEW) && k === 'offset' && get('car') === 'kit_midsize' ? { gap: get('kmh') / 36 } : {}) } : null,
+        // Archived paired films used node clearance. Preserve their replay unless
+        // the new ride height is explicitly part of the recorded launch.
+        pairRolling: !!W.pairKind && (get('rideHeight') === 'tyres' ||
+          (!REVIEW && get('rideHeight') === 'auto' && get('car') === 'kit_midsize')),
         start: W.pairKind ? pairStart(W.pairKind, pairSpeed()).first : mode === 'drive' && get('startKmh') > 0 && !script ? { kmh: get('startKmh') } : null,
         ...(mode === 'derby' ? { derby: derbySpec() } : {}) };
       try {

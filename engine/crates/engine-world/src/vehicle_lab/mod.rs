@@ -2375,6 +2375,7 @@ impl Lab {
         templates: &[ExplicitBeams],
         opts: &LabOptions,
         start: Option<Start>,
+        pair_rolling: bool,
     ) -> anyhow::Result<Vec<ExplicitBeams>> {
         if opts.scene == Scene::Derby {
             // Round the arena's edge facing the middle (derby::starts); no parked car.
@@ -2391,7 +2392,18 @@ impl Lab {
             return Ok(cars);
         }
         let template = &templates[0];
-        let car = lab_car(template, opts, start);
+        // Each car has its own tread overhang. Apply it once to a copy of
+        // the requested pose so repeated restarts cannot accumulate lift.
+        let place = |t: &ExplicitBeams, s: Option<Start>| {
+            if pair_rolling && opts.scene == Scene::Flat {
+                let mut pose = s.unwrap_or_default();
+                pose.lift += setup::rolling_lift(t);
+                lab_car(t, opts, Some(pose))
+            } else {
+                lab_car(t, opts, s)
+            }
+        };
+        let car = place(template, start);
         let mut cars = vec![car];
         // The other cars of the multi-car benchmark (`LabOptions::cars`).
         let mountain = opts.scene == Scene::Mountain;
@@ -2442,9 +2454,8 @@ impl Lab {
             } else {
                 // Standing in a row to the first car's right, clear of the arena's lanes
                 // (or where `others` starts it).
-                lab_car(
+                place(
                     template,
-                    opts,
                     Some(opts.others.get(k - 1).copied().unwrap_or(Start {
                         at: [first.at[0] - 12.0 - 3.0 * k as f32, first.at[1] - 12.0],
                         ..Start::default()
@@ -2519,7 +2530,7 @@ impl Lab {
         tweak(&mut def);
         let mut world = World::new(gpu, &def)?;
         let scene_bodies = Self::scene_bodies(&mut world, &opts)?;
-        let cars = Self::cars(templates, &opts, None)?;
+        let cars = Self::cars(templates, &opts, None, false)?;
         let types: Vec<TypeInfo> = templates
             .iter()
             .map(|t| {
@@ -2760,7 +2771,8 @@ impl Lab {
             let rolling = c.get("rollingHeight").and_then(Value::as_bool) == Some(true);
             start = Some(setup::crash_start(&self.templates[0], kind, speed, rolling)?);
         }
-        let cars = Self::cars(&self.templates, &opts, start)?;
+        let pair_rolling = crash.is_none() && v.get("pairRolling").and_then(Value::as_bool) == Some(true);
+        let cars = Self::cars(&self.templates, &opts, start, pair_rolling)?;
         // The car first: a fleet the World was not built for is refused before anything
         // else changes.
         world.reset_explicit_vehicles(&cars)?;

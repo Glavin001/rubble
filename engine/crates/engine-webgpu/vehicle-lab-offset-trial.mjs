@@ -10,7 +10,11 @@ import { offsetPosition } from './vehicle-lab-pair.mjs';
 
 // Save the altered launch in every hash and manifest. Do not let a lateral
 // sensitivity control pass verification as a matched vehicle-only trial.
-export function lateralLaunch(launch, x) {
+export function lateralLaunch(launch, x, rolling=false) {
+  if (rolling) {
+    if (new URLSearchParams(launch).has('rideHeight')) throw Error('Already a height trial');
+    launch += '&rideHeight=tyres';
+  }
   const params = new URLSearchParams(launch);
   if (x === null) return launch;
   if (params.has('pairX')) throw Error('Already a lateral trial');
@@ -62,9 +66,9 @@ export function noseViews(ms) {
   ];
 }
 
-export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, intact=false, pairX=null }) {
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, intact=false, pairX=null, rolling=false }) {
   const { query: input } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
-  const launch = lateralLaunch(intact ? intactLaunch(input) : input, pairX);
+  const launch = lateralLaunch(intact ? intactLaunch(input) : input, pairX, rolling);
   const query = trialQuery(launch);
   const opts = new URLSearchParams(query);
   if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');
