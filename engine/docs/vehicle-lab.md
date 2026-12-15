@@ -401,3 +401,57 @@ Not yet verified (held while the machine was in use): click aim in Chrome (verif
 ## Verified
 
 See the report in the pull request or commit log for the clips and the per-mode real-time numbers; they are kept in `~/Development/rubble-artifacts/vehicle-lab/` (`*.mp4`, `*.stats.json`, `stills/`).
+
+## Inspect the experimental midsize hood
+
+Run the following commands from `engine/`. Choose a fresh output directory.
+The first command builds the generated midsize, audits the hood, runs the
+isolated tensile pull and runs eight seeds each for the full wall, offset
+and side pole in both CPU contact modes. Inspect `hood.json`, `pull.json`
+and `controls/index.html` in that directory. A second argument to
+`hood-trial.sh` selects an existing export for verification instead of building
+another vehicle. The pull requires a rupture-enabled export.
+
+```sh
+bash tools/vehicle-kit/hood-trial.sh out/hood
+# With the web lab built from this revision, including the World wasm
+KIT_NODE_TRACE=1 KIT_PANEL_DETAIL=folds bash tools/vehicle-lab/kit-review.sh \
+    out/hood/rig out/hood/review frontal56
+python3 -I tools/vehicle-lab/kit-hood-view.py out/hood/layers.html \
+    --case Trial out/hood/rig out/hood/review/frontal56.nodes.json --impact-ms 64.3
+```
+
+The build combines the existing bumper, striker and lamp housing trial with
+three independent switches. To isolate one, use the export command in the
+script and omit the other switches.
+
+* `FE_HOOD_BUCKLE=1` transfers some yield capacity of the long ties across
+  the hood crown to neighboring sheet edges. It preserves the sum of yield
+  force times rest length before rounding. Check the resulting motion, work
+  and contact losses independently. This sum cannot predict absorbed energy.
+* `FE_HOOD_FIT=1` localizes the paint binding near the hood lip. Compare
+  the painted and physical turns, plus the distance from the leading seam
+  vertex to the midpoint of the two front collision nodes.
+* `FE_HOOD_FRACTURE=1` enables the provisional tensile failure rule in
+  [FE import rules](fe-import-rules.md#experimental-tensile-failure-of-a-closure).
+  The component pull applies much higher tension than an ordinary frontal
+  crash. Check the number and coverage of surviving collision faces on each
+  fragment, even if every cross-fragment link has broken.
+
+For a matched rendering comparison keep the same export and use separate
+review folders with `KIT_PANEL_DETAIL=off` (default), `normals` and `folds`.
+The corresponding Vehicle Lab query parameter is `panelDetail`. For the
+full-resolution generated midsize, `normals` rebuilds area-weighted normals
+from surviving triangles on the outer hood where the surface has strained.
+`folds` also estimates small wrinkles from plastic strain and projected
+shortening. It moves paired faces together up to 5 mm with a 140 mm
+reference wavelength and fades displacement at the edges. These are
+experimental appearance parameters. Neither mode writes to physics.
+The layer viewer reconstructs the exported binding before this display
+pass. Its triangles show the initial topology over the recorded nodes.
+Use the pull history to inspect which collision faces actually failed.
+
+The CPU `fragment_skin` module is a separate experiment for keeping paint
+on disconnected fragments. The live WebGPU renderer still uses its
+conservative split mask. A render of an ordinary crash cannot establish
+that a particular hood link failed or validate the tensile threshold.
