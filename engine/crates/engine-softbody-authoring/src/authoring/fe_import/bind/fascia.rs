@@ -154,7 +154,10 @@ fn bind_section(
         // still resolves individual crests and the denser leading lip.
         Section::LayeredHood => (DVec3::splat(0.22), DVec3::splat(0.10)),
         Section::Hood => (DVec3::splat(0.22), DVec3::new(0.015, 0.015, 0.10)),
-        Section::TearCover => (DVec3::splat(0.25), DVec3::splat(0.22)),
+        // Span two minimum members at the lamp end. The packed weights
+        // of the 0.12 mm lip edges are sensitive to the fit width here.
+        // Check both the original lamp and the fitted lens on S11.
+        Section::TearCover => (DVec3::splat(0.24), DVec3::splat(0.22)),
         Section::Cover => (DVec3::splat(0.25), DVec3::new(0.05, 0.08, 0.11)),
         // Across the reinforcement the web has staggered rows about
         // 100 mm apart. The fit spans adjacent supports and carries the
