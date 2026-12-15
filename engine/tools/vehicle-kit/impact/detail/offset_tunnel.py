@@ -77,7 +77,7 @@ def section(part, triangles, rest):
                 chainMm=(1000*path).round(4).tolist(), reachMm=round(reach, 4))
 
 
-def measure(points, times, limit, ms, check):
+def measure(points, times, limit, ms, check, *, series=False):
     """Roof-frame left-minus-right vectors. Only the norm enters the length check."""
     if (points.shape != (len(times), 2, 3) or not np.isfinite(points).all()
             or not np.isfinite(limit) or limit <= 0 or times != (np.arange(601)/2).tolist()
@@ -96,12 +96,15 @@ def measure(points, times, limit, ms, check):
     over = np.flatnonzero(span > limit)
     fields = dict(spanMm=span, lateralMm=vector[:, 0], verticalMm=vector[:, 1],
                   longitudinalMm=vector[:, 2], excessMm=span-limit)
-    return dict(samples={k: v[samples].round(3).tolist() for k, v in fields.items()},
-                peak=dict(ms=times[peak], **{k: round(float(v[peak]), 3) for k, v in fields.items()}),
-                firstAboveMs=times[int(over[0])] if len(over) else None, samplesAbove=len(over))
+    result = dict(samples={k: v[samples].round(3).tolist() for k, v in fields.items()},
+                  peak=dict(ms=times[peak], **{k: round(float(v[peak]), 3) for k, v in fields.items()}),
+                  firstAboveMs=times[int(over[0])] if len(over) else None, samplesAbove=len(over))
+    if series:
+        result['series'] = {k: v.round(3).tolist() for k, v in fields.items()}
+    return result
 
 
-def audit(rig, folder, trial=False):
+def audit(rig, folder, trial=False, *, series=False):
     floor = FLOOR['audit'](rig, folder, trial)
     gauge = floor['gauges'].get('weldFront')
     if not gauge:
@@ -135,7 +138,7 @@ def audit(rig, folder, trial=False):
         xyz = np.array([r['cars'][j]['after'] for r in frames]).reshape(len(times), len(ids), 3)
         points = FLOOR['LOADS']['register'](rest, xyz, roof, pair)
         check = floor['cars'][role]['widths']['weldFront']
-        cars[role] = measure(points, times, geometry['reachMm'], floor['sinceKickMs'], check)
+        cars[role] = measure(points, times, geometry['reachMm'], floor['sinceKickMs'], check, series=series)
     keys = ('rigDigest', 'nodesHash', 'modelHash', 'kickStep', 'sinceKickMs',
             'approachKmh', 'coverOverlap', 'signedPairWorkKj')
     return dict(**{k: floor[k] for k in keys}, section=geometry, gauge=gauge, cars=cars,
