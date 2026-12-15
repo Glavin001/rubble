@@ -6,6 +6,7 @@ use crate::authoring::material::Grades;
 use std::collections::{HashMap, HashSet};
 
 mod patches;
+mod tributary;
 
 pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
     let grades = Grades::default();
@@ -19,6 +20,9 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
     let skin = f64::from(grades.panel.elong);
     let frame = f64::from(grades.frame.elong);
     sheet(car, "hood", skin, frame)?;
+    if std::env::var("FE_HOOD_TRIBUTARY").as_deref() == Ok("1") {
+        tributary::apply(car)?;
+    }
     if std::env::var("FE_HOOD_PATCHES").as_deref() == Ok("1") {
         patches::apply(car, "hood", material)?;
     }
