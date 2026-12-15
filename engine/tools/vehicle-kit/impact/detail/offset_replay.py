@@ -42,7 +42,7 @@ def verify(run, folder):
     return dict(film=film,motion=motion)
 
 
-def build(run, out):
+def build(run, out, *, side=False):
     folder = out/'fast'
     data = verify(run, folder)
     tracks = runpy.run_path(str(HERE/'offset_tracks.py'))
@@ -53,6 +53,11 @@ def build(run, out):
         data[stem] = read(target)
     landmarks = runpy.run_path(str(HERE/'hood_landmarks.py'))
     data['corners'] = landmarks['rows'](data['hood'],data['motion'])['009']
+    if side:
+        tracker = runpy.run_path(str(HERE/'offset_side.py'))
+        data['side'] = tracker['build'](folder)
+        (out/'side.html').write_text(tracker['sheet'](folder, data['side']))
+        (folder/'side.json').write_text(json.dumps(data['side'], allow_nan=False))
     template = (HERE/'offset_reference.html').read_text()
     page = template.split('</style>',1)[0] + """</style>
 <main><header><strong class="meta">Rubble &nbsp; / &nbsp; NHTSA 7371</strong>
@@ -62,6 +67,8 @@ def build(run, out):
 Choose Hood points overhead to follow the same two positions from impact in white.
 The coloured bars sample a changing section. All spans are projected image widths.</p>
 """
+    if side:
+        page = page.replace('</header>', '<a href="side.html">Side markers ↗</a></header>')
     player = (HERE/'offset_player.html').read_text()
     page += player.replace('/* OVERLAY */',(HERE/'offset_overlay.js').read_text())
     payload = json.dumps(dict(fast=data,new={}),separators=(',',':'),allow_nan=False)
@@ -76,5 +83,6 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('run',type=Path)
     p.add_argument('out',type=Path)
+    p.add_argument('--side', action='store_true', help='Verify and display both C004 target disks')
     args = p.parse_args()
-    build(args.run,args.out)
+    build(args.run,args.out,side=args.side)

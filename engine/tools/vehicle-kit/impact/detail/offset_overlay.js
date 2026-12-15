@@ -3,6 +3,7 @@
 function hoodInspector(el, runs, paint, jump) {
   const colors={real:'#ffbb69',visible:'#6affdd',live:'#c9a2ff'};
   const box=el('hoodInspector'),tools=el('hoodTools');
+  const cornerLegend=el('cornerReport').querySelector('div').textContent;
   let corners=!!runs.fast.corners && location.hash==='#corner-94';
   let physics=false,points=false,markers=true,speed=false;
   const roles=[
@@ -29,6 +30,18 @@ function hoodInspector(el, runs, paint, jump) {
     }
     for(const role of roles)if(role.active&&run[role.stem])
       hood(ctx,run[role.stem],role.id,camera,ms,side,w,h,zoom,paired);
+    if(markers&&camera==='004'&&run.side&&ms>=0&&ms<=94){
+      const track=run.side[side?'simulation':'reference'], frame=track[ms], start=track[0];
+      const slope=(start.forward.y-start.door.y)/(start.forward.x-start.door.x);
+      const pt=p=>[p.x-w/2,p.y-h/2];
+      const a=pt(frame.door),b=pt(frame.forward),color=side?colors.visible:colors.real;
+      line(ctx,[a,[b[0],a[1]+slope*(b[0]-a[0])]],'#fff',3/zoom,true);
+      line(ctx,[a,b],color,3/zoom);
+      for(const p of [a,b]){
+        ctx.save();ctx.beginPath();ctx.arc(...p,14,0,2*Math.PI);
+        ctx.strokeStyle=color;ctx.lineWidth=3/zoom;ctx.stroke();ctx.restore();
+      }
+    }
     if(markers&&camera==='009'&&run.motion)drawMarkers(ctx,run.motion,side,ms,zoom);
   }
   function compareCorners(ctx,run,ms,side,w,h,z){
@@ -264,6 +277,18 @@ function hoodInspector(el, runs, paint, jump) {
     const shown=roles.some(r=>r.active&&run[r.stem]);
     el('spanBox').hidden=!shown;
     box.hidden=!shown&&!(markers&&motion);
+    el('showMotion').textContent=camera==='004'&&run.side?'Side markers':'Roof markers';
+    if(markers&&camera==='004'&&run.side&&ms>=0&&ms<=94){
+      el('cornerReport').hidden=false;
+      el('cornerReport').querySelector('b').textContent='B · forward disk';
+      const a=run.side.reference[ms].forward,b=run.side.simulation[ms].forward;
+      const movement=p=>p.leftPx+' px left · '+Math.abs(p.downPx)+' px '+(p.downPx<0?'up':'down');
+      el('cornerNumbers').textContent='Film '+movement(a)+' / Rubble '+movement(b);
+      el('cornerReport').querySelector('div').textContent='White dashes keep the initial slope at the moving door marker. Coloured lines track both markers through +94 ms. Perspective, rotation and local damage all affect this view.';
+    }else if(cornerMode){
+      el('cornerReport').querySelector('b').textContent='Target B · roof-aligned hood';
+      el('cornerReport').querySelector('div').textContent=cornerLegend;
+    }
     el('showMotion').hidden=cornerMode||!motion;
     el('showPoints').hidden=cornerMode||camera!=='009'||!run.hood?.frames[20].fixed;
     el('roofBox').hidden=!markers||!motion;
