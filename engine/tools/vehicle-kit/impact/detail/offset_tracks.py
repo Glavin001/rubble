@@ -4,6 +4,7 @@ Only hand keys can raise a review flag. Movie time is in milliseconds.
 """
 import json
 import math
+import runpy
 from pathlib import Path
 import subprocess
 
@@ -132,7 +133,12 @@ def build(path, film, movie, speed, target, car=1):
         if pipe.stdout.read(1) or pipe.wait():
             raise ValueError("Expected one hood pose per video frame")
     flags = measure(frames, speed == 115, 550-film["zero"]/2)
-    track.update(car=car, role=role, source=traces, movies=film["movies"], speed=speed, flags=flags,
+    if film.get('clock') == 'opposed-5Ns':
+        trace = runpy.run_path(str(Path(__file__).with_name('offset_hood.py')))['image_trace']
+        shots = [dict(ms=f["ms"],tracks={car:f}) for f in frames]
+        for f, points in zip(frames, trace(shots,car), strict=True):
+            f['fixed'] = points
+    track.update(car=car, role=role, approachKmh=film.get("approachKmh"), source=traces, movies=film["movies"], speed=speed, flags=flags,
                  metric="Projected horizontal span halfway from centre cowl to near rear hood corner in image Y. Each span is a percentage of its value at first contact. Includes perspective and occlusion.",
                  rule="115 only. Three successive hand keys before braking, visible simulation at least 20 percentage points different in the same direction after normalization, still longer with manual endpoints perturbed by 5 pixels each.")
     target.write_text(json.dumps(track, separators=(",", ":"), allow_nan=False))
@@ -155,10 +161,12 @@ def review(track):
         values = [f["percent"][k] for k in ("real", "visible", "skin", "live")]
         cells = " | ".join("—" if v is None else f"{v:.1f}%" for v in values)
         rows.append(f'| {f["ms"]:+} | {cells} | {"Review" if f["ms"] in flags else ""} |')
+    approach = (f" Measured approach was {track['approachKmh']:.2f} km/h."
+                if track.get('approachKmh') else "")
     return f"""# NHTSA 7371 · {role} hood · {status}
 
 **Scope** — 15° offset, {track["source"]["subject"]}.
-Compare the 112.7 km/h reference with the 115 km/h generated midsize.
+Compare the 112.7 km/h reference with the generated midsize at the 115 km/h setting.{approach}
 The expected behavior is a comparable progression of the struck corner's fold
 when the initial geometry and loading are comparable.
 

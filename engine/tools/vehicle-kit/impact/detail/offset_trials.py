@@ -70,11 +70,12 @@ def review(samples, compare):
 
 def score(folder, shots, compare, marks, shift):
     locate = runpy.run_path(str(HERE/'offset_motion.py'))['locate']
+    trace_points = runpy.run_path(str(HERE/'offset_hood.py'))['image_trace']
     result = []
     for k, role in enumerate(ROLES):
         trace = read(HERE/f'7371-{role}.json')
         samples = []
-        for shot in shots:
+        for shot, fixed in zip(shots,trace_points(shots,k),strict=True):
             ms = shot['ms']
             sample = shot['tracks'][k]
             refs = {cam: tracks['reference'](trace[cam], ms) for cam in CAMS}
@@ -92,7 +93,7 @@ def score(folder, shots, compare, marks, shift):
             if disk:
                 start = samples[0]['disk'] if samples else disk
                 disk['m'] = round((disk['x']-start['x'])/marks['sim']['pxPerM'],4)
-            samples.append(dict(ms=ms, section=lines, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
+            samples.append(dict(ms=ms, section=lines, fixed=fixed, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
                                 views={cam:dict(ref=refs[cam],
                 outline=sample['views'][cam]['outline']) for cam in CAMS}))
         review(samples, compare)
@@ -320,6 +321,11 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
         raise ValueError('Stations require the full withdrawal run')
     if withdrawal:
         data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
+        match = study/'road/match.json'
+        if match.is_file() and (study/'road/index.html').is_file():
+            data['replay'] = read(match) == dict(
+                nodesHash=read(withdrawal/'inspect/after.json')['nodesHash'],
+                zero=trial['zero'], rigDigest=b['rigDigest'], clock=trial['clock'])
         if stations:
             result = runpy.run_path(str(HERE/'offset_stations.py'))['build'](withdrawal,*stations)
             data['after']['stations'] = result

@@ -30,6 +30,15 @@ class HoodTests(unittest.TestCase):
             self.assertEqual(after['cuts'][0], ['hd7l', 'hd3l', .75])
             self.assertEqual(after['outer']['riseMm'], 0.)
 
+    def test_camera_lines_stop_when_the_first_edge_is_lost(self):
+        for car in [0,1]:
+            frames = [shot(0,0.),shot(42,.5),shot(64,0.,[]),shot(94,0.)]
+            base, moved, gone, after = mod['image_trace'](frames, car)
+            self.assertEqual(base, moved)
+            self.assertEqual(moved['pct'], 100.)
+            self.assertIsNone(gone)
+            self.assertIsNone(after)
+
     def test_measure_relative_motion_and_signed_fold(self):
         moved = XYZ.copy()
         moved[:, 2] -= .1

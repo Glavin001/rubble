@@ -46,6 +46,27 @@ def live(ends, edges):
     return all((i, j) in edges for i, j, _ in ends)
 
 
+def image_trace(shots, car):
+    """Project the initial edge pair until it loses a supporting triangle."""
+    ends = None
+    for shot in shots:
+        frame = shot['tracks'][car]
+        moving, edges = cuts(frame, car)
+        if shot['ms'] == 0:
+            ends = moving
+        if ends is None or not live(ends, edges):
+            ends = None
+            yield None
+            continue
+        pts = sample(np.asarray(frame['views']['009']['nodes']), ends)
+        dx = float(pts[0, 0]-pts[1, 0])
+        if shot['ms'] == 0:
+            if not abs(dx) > 1e-8:
+                raise ValueError('Missing initial projected length')
+            start = dx
+        yield dict(line=pts.round(6).tolist(), pct=round(100*abs(dx/start),1))
+
+
 def bend(points):
     """Rise normal to the chord measured along cabin Y, plus both limb lengths."""
     a, b, c = points

@@ -59,13 +59,15 @@ header nav{gap:16px}
 .event.later{color:#a9b8c8}.event.later em{background:#111c29;border:2px solid currentColor;box-sizing:border-box}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
-<nav><a href="../damage/">Full film and aftermath ↗</a>
+<nav><a hidden id="replay" href="../road/#both-94">Matched replay ↗</a>
+<a href="../damage/">Original film and aftermath ↗</a>
 <a id="grille" hidden href="../grille/">Grille tear ↗</a>
 <a id="wheels" hidden href="../wheels.html">Wheel angle ↗</a></nav></header>
 <p>15° offset · A strikes a stationary B. Red is A and blue is B in Rubble. Both real cars are red. The side camera reverses their order.</p>
 <nav id="cams"><select aria-label="Candidate" id="trial"></select></nav>
 <section id="views"></section>
 <nav id="times"></nav>
+<p id="spanDetail" hidden></p>
 <div id="review" hidden></div>
 <p id="detail"></p>
 <div id="timing"></div>
@@ -120,7 +122,7 @@ header nav{gap:16px}
 const $ = id=>document.getElementById(id);
 const cams=['009','004','010'];
 const titles=['Overhead','Side','Contact close-up'];
-let cam='009', i=4, zoom=true, outlines=true;
+let cam='009', i=4, zoom=true, outlines=true, follow=true;
 const pair=xs=>xs.map(n=>n??'—').join(' / ');
 function path(pts,color,close,dashed) {
   if(!pts?.length)return '';
@@ -349,6 +351,12 @@ function draw(){
   $('review').hidden=!issues.length;
   $('review').textContent=issues.join(' ')+' Review triggered by a gap of at least 20 percentage points at three or more hand-traced checkpoints before braking.';
   $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
+  const trace=cam==='009'&&follow&&outlines;
+  $('spanDetail').hidden=!trace;
+  const pct=n=>n==null?'—':Math.round(n)+'%';
+  $('spanDetail').textContent='White lines follow the same two points on each simulated hood. Dashes measure the changing horizontal section. '+
+    runs[k].tracks.map((tr,j)=>(j?'B':'A')+' points '+pct(tr[i].fixed?.pct)+' · section '+pct(tr[i].percent.live)).join('   /   ')+
+    '. Both use overhead image width. The film has section measurements only.';
   $('views').innerHTML='';
   for(const id of ['real',0,k]){
     const ref=id==='real',run=runs[ref?0:id];
@@ -358,7 +366,15 @@ function draw(){
       const v=tr[i].views[cam];
       const dot=ref?tr[i].filmDisk:tr[i].disk, color=j?'#5cf4e4':'#ffb360';
       const ring=cam==='009'&&dot?'<circle cx="'+dot.x+'" cy="'+dot.y+'" r="29" fill="none" stroke="'+color+'" stroke-width="2"/>':'';
-      return ring+path(ref?v.ref?.pts:v.outline,color,!ref||cam!=='004',ref&&!v.ref?.key);
+      let chord='';
+      if(trace){
+        const line=ref?tr[i].section.real:tr[i].section.live;
+        if(line)chord=path(line,color,false,true);
+        const points=tr[i].fixed?.line;
+        if(!ref&&points)chord+=path(points,'white',false,false)+points.map(([x,y])=>
+          '<circle cx="'+1152*x+'" cy="'+768*y+'" r="4" stroke="#051824" stroke-width="2" fill="#fff"/>').join('');
+      }
+      return ring+chord+path(ref?v.ref?.pts:v.outline,color,!ref||cam!=='004',ref&&!v.ref?.key);
     }).join('');
     fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
     const title=ref?'NHTSA 7371':run.label;
@@ -424,7 +440,7 @@ function draw(){
 }
 try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
-  for(const id of ['grille','wheels'])$(id).hidden=!data[id];
+  for(const id of ['grille','wheels','replay'])$(id).hidden=!data[id];
   $('axis').onchange=draw;
   $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
@@ -434,6 +450,7 @@ try{
   $('trial').onchange=draw;
   cams.forEach((id,j)=>button('cams',titles[j],()=>cam=id).active=()=>cam===id);
   button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
+  button('cams','Hood points',()=>{follow=!(follow&&outlines&&cam==='009');cam='009';outlines=true}).active=()=>follow&&outlines&&cam==='009';
   button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
   data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
   draw();

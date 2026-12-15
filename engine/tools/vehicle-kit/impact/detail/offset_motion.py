@@ -41,6 +41,21 @@ def locate(img, guess, angle, polarity):
     return np.array([float(x+k-8+dx),float(y+j-8+dy)]), float(angles[i]), round(float(score[i,j,k]),1)
 
 
+def initial_marker(img, guess, angle, polarity):
+    """Search along the approach axis only on frame zero. The onset
+    clock and nose length change where the striker meets the target.
+    Keep the full contrast requirement and refuse ambiguous markers.
+    """
+    hits = []
+    for dx in (0, -12, 12, -24, 24, -36, 36, -48, 48, -60, 60):
+        hit = locate(img, [guess[0]+dx,guess[1]], angle, polarity)
+        if hit:
+            hits.append(hit)
+    if hits and any(np.linalg.norm(p-hits[0][0])>2 for p,_,_ in hits):
+        raise ValueError("Ambiguous roof marker")
+    return max(hits, key=lambda x:x[2], default=None)
+
+
 def follow(images):
     """Seed at zero and track in both directions. Keep only the pre-roll."""
     motion = [[[] for _ in pair] for pair in SEEDS]
@@ -66,7 +81,8 @@ def follow(images):
                         angle = last["angle"]
                         if len(samples)>1:
                             guess = [2*last[k]-samples[-2][k] for k in ("x", "y")]
-                    hit = locate(img[:,side*W:(side+1)*W], guess, angle, 1 if not side else -1)
+                    find = initial_marker if not samples and side == 1 and car == 0 else locate
+                    hit = find(img[:,side*W:(side+1)*W], guess, angle, 1 if not side else -1)
                     if hit:
                         pt, rotation, confidence = hit
                         samples.append(dict(x=round(pt[0],2), y=round(pt[1],2),

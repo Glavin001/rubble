@@ -50,13 +50,14 @@
 <div class="pair">
 <div class="controls group" id="filmAngles"><button data-camera="009">Overhead</button><button data-camera="004">Side</button><button data-camera="010">Contact close-up</button></div>
 <div class="controls"><label>Rubble <select id="filmSpeed"><option value="fast">115 km/h</option><option value="new">50 km/h</option></select></label>
-<div class="group" id="displayMode"><button>Side by side</button><button>Overlay</button><button>Wipe</button></div><button id="magnify">Zoom</button></div>
+<div class="group" id="displayMode"><button>Side by side</button><button>Overlay</button><button>Wipe</button></div><button id="magnify">Zoom</button><button id="centreFilm" hidden>Recenter</button></div>
 </div>
 <div id="hoodTools" class="pair" hidden>
 <div class="group">
 <button id="showStriker" aria-pressed="true">A · Striker</button>
 <button id="showHood" aria-pressed="true">B · Target</button>
 <button id="showMotion" aria-pressed="true">Roof markers</button>
+<button id="showPoints" hidden aria-pressed="false">Hood points</button>
 <button id="showFaces" aria-pressed="false">Collision faces</button>
 </div>
 <div class="group"><button class="reviewHood" id="reviewStriker" hidden></button><button class="reviewHood" id="reviewHood" hidden></button></div>
@@ -115,7 +116,7 @@
 <p class="help" id="filmHelp"></p>
 <p class="help">A millisecond per frame. Red strikes blue in Rubble. The film shows two red cars. Use the black and yellow targets to follow the hood and roof. Space plays or pauses, ← and → step through the impact.</p>
 <details><summary>How the films are synchronized</summary>
-<p>Both halves share one encoded frame. The nearest printed zero in each 1,000 fps film is paired with the first continuous-contact step where the striking car’s net impulse exceeds 1 N·s. That gives a repeatable start, with some uncertainty about the first touch. Positions come from every other 2,000 Hz solver step. Wheel rotation, break flags and material damage update at 60 Hz. Use the measurements below to investigate contact.</p>
+<p>Both halves share one encoded frame. <span id="filmClock">The nearest printed zero in each 1,000 fps film is paired with the first continuous-contact step where the striking car’s net impulse exceeds 1 N·s.</span> That gives a repeatable start, with some uncertainty about the first touch. Positions come from every other 2,000 Hz solver step. Wheel rotation, break flags and material damage update at 60 Hz. Use the measurements below to investigate contact.</p>
 <p>The cameras approximate the first frame from fixed positions. Differences in lenses, car dimensions and initial placement can shift contours even before the crash. No motion or deformation is fitted to the film.</p></details>
 </div>
 <script>
@@ -123,9 +124,33 @@
 function mountFilm(runs) {
  const el=id=>document.getElementById(id), canvas=el('picture'), ctx=canvas.getContext('2d');
  let camera='009', key='fast', layout=0, zoomed=false, ms=0, movie, wanted=false;
+ let pan, drag;
+ function viewport(){
+   const z=zoomed?(camera==='009'&&inspector.roofs()?1.42:1.85):1;
+   const x=camera==='009'?(inspector.roofs()?-.03:-.13):camera==='004'?.19:0;
+   const y=camera==='009'?.03:0, limit=(1-1/z)/2;
+   const clip=v=>Math.max(-limit,Math.min(limit,v));
+   return {z,x:clip(pan?.x??x),y:clip(pan?.y??y)};
+ }
+ canvas.onpointerdown=e=>{
+   if(!zoomed||drag||e.button!==0)return;
+   canvas.setPointerCapture(e.pointerId);
+   drag={...viewport(),left:e.clientX,top:e.clientY,id:e.pointerId};
+   canvas.style.cursor='grabbing';
+ };
+ canvas.onpointermove=e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const box=canvas.getBoundingClientRect();
+   pan={x:drag.x+(layout?1:2)*(e.clientX-drag.left)/box.width/drag.z,
+        y:drag.y+(e.clientY-drag.top)/box.height/drag.z};
+   paint();
+ };
+ canvas.onlostpointercapture=()=>{drag=null;canvas.style.cursor=zoomed?'grab':''};
+ el('centreFilm').onclick=()=>{pan=null;paint()};
  const inspector=hoodInspector(el,runs,paint,(t,focus)=>{
    pause();
    if(focus){
+     pan=null;
      const changed=camera!=='009'||key!=='fast';
      camera='009';key=el('filmSpeed').value='fast';layout=0;zoomed=true;ms=t;
      if(changed){reset();load();return}
@@ -154,9 +179,8 @@ function mountFilm(runs) {
      const x=layout?0:side*w;
      ctx.beginPath();ctx.rect(x,0,layout===2&&side?w*mix:w,h);ctx.clip();
      ctx.translate(x+w/2,h/2);
-     const z=zoomed?(camera==='009'&&inspector.roofs()?1.42:1.85):1;ctx.scale(z,z);
-     if(zoomed&&camera==='009')ctx.translate(-w*(inspector.roofs() ? .03 : .13),h*.03);
-     if(zoomed&&camera==='004')ctx.translate(w*.19,0);
+     const {z,x:tx,y:ty}=viewport();
+     ctx.scale(z,z);ctx.translate(w*tx,h*ty);
      if(side&&layout){
        if(layout===1)ctx.globalAlpha=mix;
        ctx.translate(w*el('dx').value/1000,h*el('dy').value/1000);
@@ -172,6 +196,10 @@ function mountFilm(runs) {
    for(const b of el('filmAngles').children)pressed(b,b.dataset.camera===camera);
    [...el('displayMode').children].forEach((b,i)=>pressed(b,i===layout));
    pressed(el('magnify'),zoomed);
+   el('centreFilm').hidden=!zoomed;
+   canvas.style.touchAction=zoomed?'none':'auto';
+   canvas.style.cursor=zoomed?'grab':'';
+   canvas.title=zoomed?'Drag to pan both views':'Zoom to pan both views';
    el('mixBox').hidden=el('alignment').hidden=!layout;
    el('monitor').style.maxWidth=layout?(camera==='010'?'min(72vh, 100%)':'min(105vh, 100%)'):(camera==='010'?'min(128vh, 100%)':'100%');
    el('playFilm').textContent=wanted?'Ⅱ Pause':'▶ Play';
@@ -210,14 +238,15 @@ function mountFilm(runs) {
      old.pause();old.removeAttribute('src');old.load();
    }
    const run=runs[key].film;
+   if(run.clock==='opposed-5Ns')el('filmClock').textContent='Each printed film zero is paired with the first step where both cars exchange more than 5 N·s of opposing longitudinal momentum.';
    const speed=key==='fast'?115:50, end=run.count-21;
    if(el('clockNote'))el('clockNote').textContent='Original clock · bumper response begins '+(-runs[key].kickMs)+' ms before zero. Motion leads here include that offset.';
    el('clock').max=end;el('endMs').textContent='+'+end+' ms';
-   el('filmTitle').textContent=speed+' km/h';
+   el('filmTitle').textContent=run.approachKmh?run.approachKmh.toFixed(2)+' km/h at contact':speed+' km/h';
    el('filmHelp').textContent=(speed===115?'Compare the leading edges and wheel paths.':'The film is over twice as fast at impact. Compare the order of deformation only.')+' Rubble starts braking at +'+(550-run.zero/2)+' ms.';
    el('jumps').replaceChildren();
    for(const t of [0,33,42,50,83,94,100,150,200,250,300].filter(t=>t<=end)){
-     const b=document.createElement('button');b.textContent=t?'+'+t+' ms':'CC zero';b.dataset.ms=t;
+     const b=document.createElement('button');b.textContent=t?'+'+t+' ms':(run.clock==='opposed-5Ns'?'Impact':'CC zero');b.dataset.ms=t;
      b.onclick=()=>{pause();seek(t)};el('jumps').append(b);
    }
    stamp(Math.min(ms,end));controls();
@@ -245,9 +274,9 @@ function mountFilm(runs) {
  el('rate').onchange=e=>{if(movie)movie.playbackRate=+e.target.value};
  el('repeat').onchange=e=>{if(movie)movie.loop=e.target.checked};
  el('filmSpeed').onchange=e=>{key=e.target.value;load()};
- for(const b of el('filmAngles').children)b.onclick=()=>{if(camera===b.dataset.camera)return;camera=b.dataset.camera;reset();load()};
+ for(const b of el('filmAngles').children)b.onclick=()=>{if(camera===b.dataset.camera)return;camera=b.dataset.camera;pan=null;if(camera==='010')zoomed=false;reset();load()};
  [...el('displayMode').children].forEach((b,i)=>b.onclick=()=>{layout=i;controls()});
- el('magnify').onclick=()=>{zoomed=!zoomed;controls()};
+ el('magnify').onclick=()=>{pan=null;zoomed=!zoomed;controls()};
  for(const k of ['dx','dy','scale','mixRange'])el(k).oninput=paint;
  el('resetFit').onclick=reset;
  document.addEventListener('keydown',e=>{
@@ -256,7 +285,7 @@ function mountFilm(runs) {
    const action={Space:'playFilm',ArrowRight:'next',ArrowLeft:'prior'}[e.code];
    if(action){e.preventDefault();el(action).click()}
  });
- if(!runs.new.film)el('filmSpeed').lastElementChild.disabled=true;
+ if(!runs.new.film)el('filmSpeed').parentElement.hidden=true;
  const linkedTime=()=>({'#target-94':94,'#both-42':42,'#both-94':94})[location.hash];
  window.addEventListener('hashchange',()=>{
    if(linkedTime()!=null)inspector.focus(linkedTime());

@@ -3,7 +3,7 @@
 function hoodInspector(el, runs, paint, jump) {
   const colors={real:'#ffbb69',visible:'#6affdd',live:'#c9a2ff'};
   const box=el('hoodInspector'),tools=el('hoodTools');
-  let physics=false,markers=true,speed=false;
+  let physics=false,points=false,markers=true,speed=false;
   const roles=[
     {id:'A',name:'Striker',stem:'striker',toggle:'showStriker',review:'reviewStriker',preferred:42},
     {id:'B',name:'Target',stem:'hood',toggle:'showHood',review:'reviewHood',preferred:94}
@@ -53,6 +53,7 @@ function hoodInspector(el, runs, paint, jump) {
     };
     const field=side?'visible':'real', bar=frame.section[field];
     meter(bar,color,0);
+    if(side&&points&&frame.fixed)meter(frame.fixed.line,'#fff',0);
     if(paired&&bar){
       const sign=id==='A'?-1:1;
       const [ax,ay]=scale(bar[sign===1?1:0]);
@@ -143,6 +144,7 @@ function hoodInspector(el, runs, paint, jump) {
     get('flag').textContent=flagged?'⚑ Review +'+ms+' ms':
       track.flags.length?'⚑ '+track.flags.length+' keys':key==='new'?'Control':'';
     for(const field of fields)get(field).textContent=pct(frame.percent[field]);
+    if(points&&camera==='009'&&ms>=0)get('visible').textContent+=' · fixed '+pct(frame.fixed?.pct);
     get('proxy').hidden=!physics;
     get('trace').textContent=ref?(ref.key?'Hand trace':'Interpolated'):'Beyond trace';
     const {visible,real}=frame.percent;
@@ -219,6 +221,7 @@ function hoodInspector(el, runs, paint, jump) {
     el('spanBox').hidden=!shown;
     box.hidden=!shown&&!(markers&&motion);
     el('showMotion').hidden=!motion;
+    el('showPoints').hidden=camera!=='009'||!run.hood?.frames[20].fixed;
     el('roofBox').hidden=!markers||!motion;
     el('hoodHint').textContent=camera==='009'?'A strikes B · each hood starts at 100%':
       camera==='004'?'B is on the left · dots mark apparent peaks · plots stay overhead':
@@ -231,7 +234,7 @@ function hoodInspector(el, runs, paint, jump) {
   }
   function toggle(){
     for(const r of roles)el(r.toggle).setAttribute('aria-pressed',r.active);
-    for(const [id,on] of [['showFaces',physics],['showMotion',markers],['velocity',speed],['travel',!speed]])
+    for(const [id,on] of [['showFaces',physics],['showPoints',points],['showMotion',markers],['velocity',speed],['travel',!speed]])
       el(id).setAttribute('aria-pressed',on);
     paint();
   }
@@ -271,6 +274,7 @@ function hoodInspector(el, runs, paint, jump) {
       button.onclick=()=>focus(t);
     }
   }
+  el('showPoints').onclick=()=>{points=!points;toggle()};
   el('showMotion').onclick=()=>{markers=!markers;toggle()};
   el('velocity').onclick=()=>{speed=true;toggle()};
   el('travel').onclick=()=>{speed=false;toggle()};

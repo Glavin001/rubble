@@ -1,0 +1,78 @@
+"""Build a self-contained local player for a single verified 7371 rolling trial.
+
+Run after offset_film.py RUN REFERENCE OUTPUT/fast, offset_motion.py and
+offset_loads.py, with both --hoodTrack and --loadTrack present in RUN/film.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import runpy
+
+HERE = Path(__file__).parent
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify(run, folder):
+    raw = read(run/'film/film.json')
+    budget = read(run/'film/budget.json')
+    film = read(folder/'film.json')
+    motion = read(folder/'motion.json')
+    if (raw.get('clock') != 'opposed-5Ns' or raw['zero'] != budget['kickStep']
+            or raw['zero'] != motion['zero'] or budget['launchKmh'] != 115
+            or raw['nodesHash'] != digest(run/'offset.nodes.json')
+            or raw['nodesHash'] != motion['nodesHash']
+            or any(raw[k] != rec[k] for k in ('zero','rigDigest','nodesHash') for rec in (film,budget))
+            or film['cameras'] != raw['cameras'] or film['count'] != 321
+            or motion['movie'] != film['movies']['009']['hash']
+            or any(film['movies'][cam]['hash'] != digest(folder/f'film-{cam}.mp4')
+                   for cam in ('004','009','010'))):
+        raise ValueError('Mismatched 7371 movie, load trace or roof tracks')
+    if len(budget['cars']) != 2 or any(len(c['spawnRims']) != 4 or
+            any(not (r['firstTreadMm'] >= 0) for r in c['spawnRims'].values()) for c in budget['cars']):
+        raise ValueError('Unverified wheel height')
+    film.update(clock=raw['clock'],approachKmh=budget['approachKmh'])
+    return dict(film=film,motion=motion)
+
+
+def build(run, out):
+    folder = out/'fast'
+    data = verify(run, folder)
+    tracks = runpy.run_path(str(HERE/'offset_tracks.py'))
+    (folder/'motion-review.md').write_text(tracks['motion_review'](data['motion']))
+    for car, stem in enumerate(('striker','hood')):
+        target = folder/(stem+'.json')
+        tracks['build'](run/'film'/target.name, data['film'], folder/'film-009.mp4', 115, target, car)
+        data[stem] = read(target)
+    template = (HERE/'offset_reference.html').read_text()
+    page = template.split('</style>',1)[0] + """</style>
+<main><header><strong class="meta">Rubble &nbsp; / &nbsp; NHTSA 7371</strong>
+<a href="../trials/">Measurements and aftermath ↗</a></header>
+<h1>Two cars at 15°</h1>
+<p>Red strikes blue. Both test cars are red. The side view reverses their order.
+Choose Hood points overhead to follow the same two positions from impact in white.
+The coloured bars sample a changing section. All spans are projected image widths.</p>
+"""
+    player = (HERE/'offset_player.html').read_text()
+    page += player.replace('/* OVERLAY */',(HERE/'offset_overlay.js').read_text())
+    payload = json.dumps(dict(fast=data,new={}),separators=(',',':'),allow_nan=False)
+    page += '<script>mountFilm('+payload.replace('<',r'\u003c')+')</script></main></html>'
+    (out/'index.html').write_text(page)
+    (out/'match.json').write_text(json.dumps({
+        key: data['film'][key] for key in ('nodesHash','zero','rigDigest','clock')
+    }, allow_nan=False))
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('run',type=Path)
+    p.add_argument('out',type=Path)
+    args = p.parse_args()
+    build(args.run,args.out)
