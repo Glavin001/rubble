@@ -3,7 +3,8 @@
 Run on an audited midsize with independent lamp tabs. Distances are to
 exported spring ends, not an estimate of gap after impact. The coarse
 two-radius allowance for a support can still put the grip a full patch
-away. Use --local for a one-radius screen on each end.
+away. Use --local for a one-radius screen on each end. For paired
+grips use --paired to require distinct anchors, pitch and finite travel.
 """
 import argparse
 import json
@@ -13,7 +14,7 @@ from pathlib import Path
 REACH = 0.15  # lint::HARDWARE_REACH
 
 
-def trace(points, sites, links, lamp, cover):
+def trace(points, sites, links, lamp, cover, *, paired=False):
     if len(points) != 4 or len(sites) != len(points) or len(links) != len(points):
         raise ValueError("Need four independent source and physical sites per fitted lamp")
     report = []
@@ -38,17 +39,29 @@ def trace(points, sites, links, lamp, cover):
         for prior in report:
             if (a, b) == tuple(prior['anchors']):
                 raise ValueError(f"{key} duplicates an occupied pair")
+            if paired and (a in prior['anchors'] or b in prior['anchors']):
+                raise ValueError(f"{key} shares an anchor with {prior['site']}")
+            if paired and math.dist(prior['seatM'], point) <= .120:
+                raise ValueError(f"{key} inside the 120 mm site clustering radius")
         da, db = math.dist(lamp[a], point), math.dist(cover[b], point)
         length = math.dist(lamp[a], cover[b])
         if not (da <= 2 * REACH and db <= 2 * REACH and .120 <= length <= 2 * REACH):
             raise ValueError(f"{key} outside the physical attachment envelope")
+        travel = length * float(spec.get('deformLimitExpansion', 0))
+        if paired and not (max(da, db) <= REACH and 0 < travel < math.inf):
+            raise ValueError(f"{key} requires local grips and finite plastic travel")
+        # Rest distance from the joint to the segment actually carrying its load.
+        along = min(length, max(0., (da*da + length*length - db*db) / (2*length)))
+        closest = [x + (y-x)*along/length for x, y in zip(lamp[a], cover[b])]
         report.append(dict(site=key, anchors=[a,b], seatM=point,
                            lampMm=round(1000*da, 2), coverMm=round(1000*db, 2),
+                           armMm=round(1000*length, 2), travelMm=round(1000*travel, 3),
+                           axisMissMm=round(1000*math.dist(point, closest), 2),
                            local=max(da, db) <= REACH))
     return report
 
 
-def audit(rig):
+def audit(rig, *, paired=False):
     read = lambda p: json.loads((rig / p).read_bytes())
     source = read('audit/model.json')
     parts = {p['id']:p['name'] for p in source['parts']}
@@ -69,7 +82,7 @@ def audit(rig):
                  and groups[s['to']]=='bumper_F']
         links = [row for row in doc['kit_midsize_'+owner]['beams'][1:]
                  if row[1] in cover and row[2]['beamType']=='|NORMAL']
-        rows.extend(trace(joins[0]['points_m'], sites, links, nodes(owner), cover))
+        rows.extend(trace(joins[0]['points_m'], sites, links, nodes(owner), cover, paired=paired))
     return rows
 
 
@@ -78,8 +91,9 @@ if __name__ == '__main__':
     parser.add_argument('rig', type=Path)
     parser.add_argument('--out', type=Path)
     parser.add_argument('--local', action='store_true')
+    parser.add_argument('--paired', action='store_true')
     args = parser.parse_args()
-    rows = audit(args.rig)
+    rows = audit(args.rig, paired=args.paired)
     if args.out:
         args.out.write_text(json.dumps(rows, indent=2, allow_nan=False)+'\n')
     for row in rows:

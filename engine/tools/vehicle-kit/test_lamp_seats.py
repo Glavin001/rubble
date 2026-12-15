@@ -15,8 +15,30 @@ class LampSeats(unittest.TestCase):
         self.lamp = {f'l{i}':[x, -.07, z] for i, (x, _, z) in enumerate(self.points)}
         self.cover = {f'c{i}':[x, .07, z] for i, (x, _, z) in enumerate(self.points)}
 
-    def sample(self):
-        return trace(self.points, self.sites[::-1], self.links, self.lamp, self.cover)
+    def sample(self, paired=False):
+        return trace(self.points, self.sites[::-1], self.links, self.lamp, self.cover, paired=paired)
+
+    def test_paired_travel_and_axis(self):
+        with self.assertRaisesRegex(ValueError, 'travel'):
+            self.sample(True)
+        for _, _, spec in self.links:
+            spec['deformLimitExpansion'] = .1
+        self.points[0][0] += .03
+        row = self.sample(True)[0]
+        self.assertEqual((row['armMm'], row['travelMm'], row['axisMissMm']), (140, 14, 30))
+        self.points[0][0] += .06
+        with self.assertRaisesRegex(ValueError, 'clustering'):
+            self.sample(True)
+
+    def test_paired_rejects_shared_anchors_and_remote_ends(self):
+        for _, _, spec in self.links:
+            spec['deformLimitExpansion'] = .1
+        self.links[1] = ('l0', *self.links[1][1:])
+        with self.assertRaisesRegex(ValueError, 'shares an anchor'):
+            self.sample(True)
+        self.cover['c0'][1] = .19
+        with self.assertRaisesRegex(ValueError, 'local grips'):
+            self.sample(True)
 
     def test_patch_and_outer_envelope(self):
         self.assertTrue(all(r['local'] for r in self.sample()))
