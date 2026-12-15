@@ -299,17 +299,23 @@ const OrbitRenderer = (() => {
       gl.uniform1i(u.pass,0);
       car.bind();
       function part(p) {
+        const dark = p.lamp && opts.time >= p.damaged;
         if (p.spans && !opts.clay && !opts.cutaway) {
           let start = p.offset;
           for (const [size,r,g,b,rough,metal,coat,light,alpha] of p.spans) {
-            gl.uniform4f(u.base,r,g,b,rough);
-            gl.uniform4f(u.quality,metal,coat,light,alpha);
+            // Older finish tables did not label emitters. A separate
+            // projector is all emitter, a mixed housing also has chrome.
+            const off = dark && (light > 0 || p.mat === 'Projector');
+            if (off) gl.uniform4f(u.base,.013,.017,.022,.38);
+            else gl.uniform4f(u.base,r,g,b,rough);
+            gl.uniform4f(u.quality,metal,coat,off ? 0 : light,alpha);
             car.draw(size,start);
             start += size;
           }
           return;
         }
-        const mode = p.mat === 'Glass' && opts.time >= p.damaged ? 'Damaged' : p.mat;
+        const mode = p.mat === 'Glass' && opts.time >= p.damaged ? 'Damaged' :
+          dark && (p.mat === 'Projector' || p.mat === 'Rear') ? 'Black' : p.mat;
         const f = finishes[opts.clay ? 'Clay' : opts.cutaway ? section(p) : mode];
         gl.uniform4f(u.base,f[0],f[1],f[2],f[3]);
         gl.uniform4f(u.quality,f[4],f[5],f[6],f[7]);

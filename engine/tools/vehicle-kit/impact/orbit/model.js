@@ -31,7 +31,7 @@ const OrbitModel = (() => {
       times.every((t, i) => Number.isFinite(t) && (!i || t > times[i - 1])),
       'Choose a dense film recorded with --every-ms and ascending timestamps.');
     check(Array.isArray(scene.pieces), 'No flexbody list in scene.json');
-    const glass = new Map((scene.units || []).map(u => [u.name, u]));
+    const units = new Map((scene.units || []).map(u => [u.name, u]));
     // The exporter writes consecutive, per-part runs of vertices and triangle indices.
     let first = 0, next = 0;
     const parts = scene.pieces.map(([label, start, count], id) => {
@@ -58,10 +58,15 @@ const OrbitModel = (() => {
         }
         check(size === first-offset, 'Mismatched material range on ' + name);
       }
-      const pane = glass.get(name);
-      const damaged = pane?.broken_ms ?? Infinity;
+      // A lamp's housing, emitter and lens share one trigger. Chrome and
+      // bezel details survive it. Never infer a failure from the host alone.
+      const group = units.get(name.replace(/_(lens|projector)$/, ''));
+      const lamp = group?.kind === 'lamp';
+      const unit = lamp ? group : units.get(name);
+      const damaged = unit?.broken_ms ?? Infinity;
+      const shatters = unit?.kind === 'tempered' || (lamp && name.endsWith('_lens'));
       return {id, label, name, host, mat, spans, start, count, offset, length: first - offset,
-              removed: pane?.kind === 'tempered' ? damaged : Infinity, damaged};
+              removed: shatters ? damaged : Infinity, damaged, lamp};
     });
     check(first === indices.length && next === vertices, 'Mesh data and piece list disagree');
     const boxes = (scene.obstacles || []).map(o => {

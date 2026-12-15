@@ -19,7 +19,7 @@ PUBLIC = {
     'renderer.js': 'text/javascript; charset=utf-8',
     'viewer.js': 'text/javascript; charset=utf-8',
 }
-TITLE = {'S13': 'Side pole', 'S11': 'Full-width wall', 'S01': 'Offset barrier'}
+TITLE = {'S13': 'Side pole', 'S11': 'Rigid wall', 'S01': 'Offset barrier'}
 
 
 def recordings(args):

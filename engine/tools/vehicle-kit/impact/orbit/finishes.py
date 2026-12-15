@@ -61,7 +61,9 @@ def finishes(path, scene, mesh):
             for a, b in zip(runs, runs[1:]):
                 color = rgb if colors is None else rgb * colors[a]
                 alpha = pbr['baseColorFactor'][3] if mat.get('alphaMode') == 'BLEND' else 1.
-                values = [*color, rough, metal, coat, 0, alpha]
+                # Keep emitters identifiable within a mixed-material housing.
+                light = .42 if mat['name'] == 'lamp_emissive' else 0
+                values = [*color, rough, metal, coat, light, alpha]
                 spans.append([b-a, *[round(float(x), 5) for x in values]])
         if offset != start + count:
             raise ValueError(f"{name} does not match the recorded flexbody")

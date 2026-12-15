@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const canvas = $('viewport');
   const params = new URLSearchParams(location.search);
-  const labels = {S13:'Side pole', S11:'Full-width wall', S01:'Offset barrier'};
+  const labels = {S13:'Side pole', S11:'Rigid wall', S01:'Offset barrier'};
   const options = {ground:true, barrier:true, clay:false, time:0};
   const camera = {azimuth:1, elevation:.35, range:8, focal:3.1, target:[0,0,0]};
   let renderer, run, renderRequest, timer;
@@ -136,7 +136,10 @@
     return a.reduce((k, x, i) => Math.abs(x-t) < Math.abs(a[k]-t) ? i : k, 0);
   }
   function setup({scene,times,parts}) {
-    const title = (labels[scene.scenario] || pretty(scene.scene))+' · '+scene.speed_kmh+' km/h';
+    const overlap = scene.parameters?.overlap;
+    const width = scene.scenario === 'S11' && Number.isFinite(overlap) ?
+      ' · '+Math.round(overlap * 100)+'% overlap' : '';
+    const title = (labels[scene.scenario] || pretty(scene.scene))+width+' · '+scene.speed_kmh+' km/h';
     const picker = $('part');
     picker.replaceChildren(new Option('Whole vehicle','all'),new Option('Cutaway','cutaway'),new Option('Cabin trim','cabin'),
                            new Option('Bare structure','structure'),new Option('Exterior paint','paint'));
@@ -193,9 +196,13 @@
     const count = visible.reduce((n,p) => n+p.length/3,0);
     $('counts').textContent = visible.length+' / '+model.parts.length+' flexbodies · '+count.toLocaleString()+' triangles';
     const units = model.scene.units || [];
-    const broken = units.filter(u => u.broken_ms!=null && u.broken_ms<=time).length;
-    $('pane').hidden = !broken || !all;
-    $('pane').textContent = 'Glass triggers '+broken+' / '+units.length;
+    const triggered = units.filter(u => u.broken_ms!=null && u.broken_ms<=time);
+    $('pane').hidden = !triggered.length || !all;
+    $('pane').textContent = [['Glass', ['tempered','laminated']], ['Lamps', ['lamp']], ['Mirrors', ['mirror']]]
+      .map(([name,kinds]) => {
+        const match = u => kinds.includes(u.kind), total = units.filter(match).length;
+        return total ? name+' '+triggered.filter(match).length+' / '+total : '';
+      }).filter(Boolean).join(' · ');
     status(visible.length ? '' : 'No visible geometry in this selection at the current frame.');
     if (reframe) fit(); else center();
   }

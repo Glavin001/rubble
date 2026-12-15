@@ -47,12 +47,17 @@ renderer, wheel spin comes from integrated angular velocities about the recorded
 axes. The material palette follows `../render.py`. Reflections and floor shadows are
 approximate. The barrier uses the recorded box extents and yaw. Tempered panes
 disappear at their recorded trigger times. A cloudy finish marks damaged laminated
-glass. Visual trim uses its host's binding and has no independent failure law.
+glass. A recorded lamp trigger hides its lens and darkens the projector, leaving
+the bezel and housing attached to their own nodes. Freshly generated material
+tables distinguish emitters from chrome inside the housing. Old films without
+these tables can show only the separate projector and lens changes precisely.
+Visual trim uses its host's binding and has no independent failure law.
 
 Run this optional CPU-only integrity check with the repository's pinned Node version.
 
 ```sh
 nvm use
+node --test engine/tools/vehicle-kit/impact/orbit/damage.test.cjs
 node engine/tools/vehicle-kit/impact/orbit/check.cjs engine/out/cine/{polesync,frontal}/film
 ```
 
