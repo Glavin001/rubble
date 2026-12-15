@@ -4,6 +4,8 @@ use super::sides::{belt, edge, width};
 use super::*;
 use crate::mesh::closed_lathe;
 
+mod aperture;
+
 #[derive(Clone, Copy)]
 struct End {
     rear: bool,
@@ -169,14 +171,15 @@ impl End {
         }
         point(t.signum() * (w + k * relief), h, d) + self.dir() * (relief * (1. - 0.7 * k) * 0.001)
     }
-    fn cover(self, parts: &mut Parts) {
+    fn cover(self, parts: &mut Parts, lamp_apertures: bool) {
         let name = if self.rear {
             "bumper_cover_rear_c"
         } else {
             "bumper_cover_front_c"
         };
         let division = |t: f64| 646. + 66. * ease((t.abs() - 0.36) / 0.29);
-        let mut m = panel(208, 76, Mat::Paint, 2., self.dir(), |u, v| {
+        const COLUMNS: usize = 208;
+        let mut m = panel(COLUMNS, 76, Mat::Paint, 2., self.dir(), |u, v| {
             let t = u * 2. - 1.;
             let y = if self.rear {
                 division(t) - 2.
@@ -190,6 +193,9 @@ impl End {
             };
             self.skin(t, mix(bottom, y, v), 0.)
         });
+        if !self.rear && lamp_apertures {
+            m = aperture::cut(m, COLUMNS, self);
+        }
         // Return under the bottom edge instead of ending in a wafer at the arch.
         m.add(&panel(170, 5, Mat::TrimBlack, 2., V::NEG_Y, |u, v| {
             let t = 2. * u - 1.;
@@ -270,43 +276,47 @@ impl End {
             put(parts, "hood_outer_c", hood);
         }
     }
+    fn lamp_profile(self, u: f64, v: f64) -> (f64, f64) {
+        let t = if self.rear {
+            mix(0.386 + 0.038 * (1. - v), 0.886 - 0.062 * (1. - v), u)
+        } else {
+            mix(0.355 + 0.071 * v, 0.935 - 0.123 * (1. - v), u)
+        };
+        let top = if self.rear {
+            944. + 19. * u
+        } else {
+            self.crown(t).1 - 13. - 14. * u
+        };
+        let lower = if self.rear {
+            profile(
+                u,
+                &[
+                    (0., 823.),
+                    (0.41, 800.),
+                    (0.61, 756.),
+                    (0.82, 785.),
+                    (1., 912.),
+                ],
+            )
+        } else {
+            profile(
+                u,
+                &[
+                    (0., 614.),
+                    (0.32, 625.),
+                    (0.64, 654.),
+                    (0.86, 712.),
+                    (1., top - 24.),
+                ],
+            )
+        };
+        (t, mix(lower, top, v))
+    }
     fn lamp(self, parts: &mut Parts, side: &str, s: f64) {
         let name = if self.rear { "tail_lamp" } else { "headlamp" };
         let at = |u: f64, v: f64, depth: f64| {
-            let t = if self.rear {
-                mix(0.386 + 0.038 * (1. - v), 0.886 - 0.062 * (1. - v), u)
-            } else {
-                mix(0.355 + 0.071 * v, 0.935 - 0.123 * (1. - v), u)
-            };
-            let top = if self.rear {
-                944. + 19. * u
-            } else {
-                self.crown(t).1 - 13. - 14. * u
-            };
-            let lower = if self.rear {
-                profile(
-                    u,
-                    &[
-                        (0., 823.),
-                        (0.41, 800.),
-                        (0.61, 756.),
-                        (0.82, 785.),
-                        (1., 912.),
-                    ],
-                )
-            } else {
-                profile(
-                    u,
-                    &[
-                        (0., 614.),
-                        (0.32, 625.),
-                        (0.64, 654.),
-                        (0.86, 712.),
-                        (1., top - 24.),
-                    ],
-                )
-            };
-            self.skin(s * t, mix(lower, top, v), depth)
+            let (t, h) = self.lamp_profile(u, v);
+            self.skin(s * t, h, depth)
         };
         let normal = self.dir() + s * V::X;
         let mut base = panel(72, 18, Mat::TrimBlack, 4., normal, |u, v| at(u, v, 4.));
@@ -461,7 +471,10 @@ impl End {
 pub(super) fn draw(parts: &mut Parts) {
     for rear in [true, false] {
         let end = End { rear };
-        end.cover(parts);
+        end.cover(
+            parts,
+            std::env::var("FE_LAMP_APERTURES").as_deref() == Ok("1"),
+        );
         end.trim(parts);
         for (side, s) in [("l", 1.), ("r", -1.)] {
             end.lamp(parts, side, s)
