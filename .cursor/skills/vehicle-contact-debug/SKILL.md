@@ -79,7 +79,7 @@ check_mirror_response corner50 corner90 corner130 --intact R --require-release -
 check_mirror_response clip50 --intact R --require-fold --fail-on-overlap
 check_mirror_response clipR50 --intact L --require-fold --fail-on-overlap
 check_mirror_response frontal56 miss50 --intact both
-check_mirror_response half108 --json > "$after/offset-mirrors.json"
+check_mirror_response half108 --require-fold --json > "$after/offset-mirrors.json"
 "$PY" -I "$detail/mirror_review.py" "$control" "$before" "$rig" "$after" "$after/mirrors.html"
 ```
 
@@ -99,3 +99,21 @@ previous section. Check how far apart the intersecting material points were
 at rest. A rolled seam can already intersect before impact. Hit counts depend
 on tessellation. A hub stop against a body node cannot by itself prevent a
 drawn liner from crossing a separately moving fender.
+
+Check the whole arch sequence on both sides before accepting a fix at one
+frame. From engine/ use two matching corner50 captures with node traces and
+their original exports. The optional trial is built with
+`FE_LINERS=1 FE_TYRE_CARRIER_STOPS=1 bash tools/vehicle-kit/front-trial.sh out/arch`.
+For attribution, also run each switch alone.
+
+```bash
+"$PY" -I "$detail/arch_review.py" "$control" "$before" corner50 \
+  --against "$rig" "$after" --html "$after/arch.html" --json "$after/arch.json"
+KIT_CORNER_RIG="$(cd "$rig" && pwd)" cargo test --profile fast \
+  -p engine-softbody-authoring --lib tread_contact_on_post -- --ignored --nocapture
+```
+
+The CPU test needs the carrier stops. Check loads outside tread width and
+energy alongside radial inclusion. In the viewer, max_rest_mm measures how
+far apart intersecting points started, not penetration depth. A detached
+liner loses its clip stop. Check its later path through the wheel separately.

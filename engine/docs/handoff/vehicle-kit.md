@@ -7588,7 +7588,8 @@ as well as the original source report.
 
 Each end of the vertical pivot has its own break group. The off-axis catch
 resists opening. A yielding link attached to the lower pin resists further
-rotation after the catch releases and fails with that pin. Without this
+rotation after the catch releases. A compression stop limits forward
+travel. Both release with the lower pin. Without this
 link the mirror can swing through the door after a clean clip. Losing
 both pins and the catch removes every pulling connection to the door.
 Only mount failure is represented. There is no independent fracture of the
@@ -7613,3 +7614,21 @@ suspension placement unchanged. Compare hub files, contact energy and
 the packed liner check separately. The liner still rides the body and
 can pass through the painted fender even when every surviving collision
 face passes the crossing check. Keep the extra links opt-in.
+
+### Front arch experiments
+
+Keep the corrected mirrors in the front trial. Leave both arch switches off
+for the comparison car. `FE_TYRE_CARRIER_STOPS=1` adds compressive supports
+from the wheel house and bumper to the axle. `FE_LINERS=1` splits each
+front liner from the rear well, transfers mass from the adjacent body and
+attaches it at the tray, fender lip and wheel house. Each liner tread support
+releases with its local clip. The front trial checks that a lateral pull
+releases those connections progressively and leaves the opposite side intact.
+Mass, stiffness and clip ratings are trial values.
+
+The combination cleared the selected near-side view but still let the
+drawn liner cross the fender at other times and worsened the opposite arch.
+The supports cannot provide finite-width tire contact for loose material.
+Keep the full two-sided corner50 sequence as a regression case. Run
+`tools/vehicle-kit/impact/detail/arch_review.py` on both exports as described
+in the contact debugging workflow. The collision face test alone misses this.
