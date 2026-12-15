@@ -759,3 +759,40 @@ The hollow point follows the roof rigidly, so it can move away from the
 original dashed circle as the car pitches. The mint point includes physical
 deformation. A close match rules out a large screen-space binding error
 there only. Never infer real hinge travel from a single overhead view.
+
+### Is a lamp tab releasing, or did its supporting panel disconnect?
+
+Run from engine/ on a generated midsize with independent outer grips.
+Use the original audited rig and its sparse 115 launch. The two CPU tests
+start from the saved launch only. Each uses its own first opposing 5 N·s
+step. They do not change the recorded WebGPU frames.
+
+```bash
+export KIT_PEEL_RIG="$PWD/out/upper/pairedCheck2/rig"
+export KIT_PAIR_TRACE="$PWD/out/p0/paired_115/offset.nodes.json"
+export PY="$PWD/out/cine/venv/bin/python"  # any Python with numpy
+export RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1
+export RUBBLE_SERIES_BAR=1 RUBBLE_RIM_GROUND=1 DAT_ENERGY=1
+report="$PWD/out/checked-tabs"
+mkdir -p "$report"
+cargo run --profile fast -p engine-softbody-lab --example kit_pull -- \
+  "$KIT_PEEL_RIG" --peel r 0.1 --tabs > "$report/pull.json"
+for response in standard vel; do
+  DAT_RESPONSE="$response" cargo test --profile fast -p engine-softbody-lab \
+    --example kit_pull -- --include-ignored --nocapture > "$report/$response.log" 2>&1 || exit 1
+done
+"$PY" -I tools/vehicle-kit/impact/detail/offset_tabs.py "$KIT_PEEL_RIG" \
+  "$(dirname "$KIT_PAIR_TRACE")" out/ccfix/release/offset-study/fast \
+  "$report/standard.log" "$report/index.html" --velocity "$report/vel.log"
+```
+
+Check both sides. C004 sees B right. The impact-side release can be
+hidden. In pulls, `peel.history` tracks the original triangle witness.
+`tabs.sites` uses separate affine attachments, which can stay defined
+through a fold. Check the support radii and negative weights. Treat
+`failedSupport` as lost local connectivity, never as tab rupture.
+Compare `energyJ.lawResidual` with `impulseResidual` and `contactShift`.
+A near-zero `accountingError` checks the sum only. A large shift can
+still change the failure time. A changed clock or a change in the
+contact solve needs its own motion and energy comparison. Never select
+a response solely by which one releases a part sooner.

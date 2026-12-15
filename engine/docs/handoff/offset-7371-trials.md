@@ -497,3 +497,50 @@ damping and before the next beam force evaluation on every schedule.
 Verify shared-node ordering, energy, rebasing and CPU/GPU agreement
 before enabling a default. A drawing-only correction cannot supply a
 missing wall reaction.
+
+### Tab opening versus apparent edge travel
+
+The opt-in Retainer build (`FRONT_TRIAL=retainer`, 47b9ae9277e6) shares
+each outer lamp grip's stiffness and proof and ultimate ratings across
+two arms. It keeps one plastic travel per grip. The paired pulls, the
+48 ordinary and 48 guarded CPU controls and the loaded corner pass.
+In the right 100 mm pull, the original triangle witness at grip 3
+opens 19.9 mm versus 63.7 mm on Lip. Both anchors still fail the more
+local one-radius screen on some grips.
+
+At the 115 launch in Chrome, Retainer has A visible / live 42 / 41%
+and B 75 / 77% at +94 ms. The right cover edge relative to the lamp
+moves −4 px at +134 ms. Seven right attachment groups retain links.
+Ordinary and continuous work through +300 ms is −43.34 and −19.24 kJ
+including self-contact in the second. Keep as a component control.
+
+[Compare the CPU tab experiments](../../../.cursor/skills/vehicle-crash-validation/SKILL.md#is-a-lamp-tab-releasing-or-did-its-supporting-panel-disconnect)
+using Grips (e6d050238235). All four 115 launches retain self-contact.
+Work in kJ for both cars through 300 ms from each run's own first kick.
+The position column is the ordinary ledger's first-order potential
+estimate, separate from kinetic work and the experimental tab budget.
+
+| CPU | Links | Ordinary pair | Ordinary self | Continuous | Position |
+|---|---|---:|---:|---:|---:|
+| Standard | Axial | −37.29 | −19.01 | −27.83 | +15.71 |
+| Standard | Tabs | −42.77 | −19.32 | −27.06 | +22.54 |
+| Velocity only | Axial | 0 | 0 | −46.71 | 0 |
+| Velocity only | Tabs | 0 | 0 | −47.95 | 0 |
+
+The two tab runs release both left lamp grips on A and the left grip 5
+on B. B right stays attached. At B left grip 5 the standard run reports
++804.06 J of kinetic work plus material costs. Force integrated along
+actual point travel plus material costs gives only +1.42 J. The remaining
++802.64 J includes +1413.05 J from the contact shift term and −610.42 J
+from other differences between velocity and displacement. With velocity
+only, the kinetic residual is −4.94 J. Release moves from +165 to +11 ms.
+This changes the entire contact response. It cannot isolate how much
+of the timing change comes from that one adjustment. Do not promote
+either configuration on that result alone.
+
+The tab fixture keeps connection ownership, passive followers and the
+collision topology of the original links. Each end uses a rest-space
+weighted point, fixed through deformation. Opening and slip share one
+stroke. Negative weights reveal extrapolation. A disconnected support
+cloud ends the experiment for that site and releases the original group.
+This is a separate failure mode from consuming the plastic stroke.
