@@ -3,6 +3,7 @@
 //! KIT_PAIR_TRIAL optionally supplies a second export with identical nodes.
 //! The +300 ms reading measures early recovery, not residual damage at rest.
 mod cover;
+mod hinge;
 mod lower;
 use super::*;
 use engine_softbody::{desc::SoftVehicleDesc, explicit_contact::elastic_terms};
@@ -103,25 +104,14 @@ fn hood_stops(
     hood_stops
 }
 
-#[test]
-#[ignore = "requires a matched offset recording, kit export and NumPy"]
-fn rail_setback() {
-    let trace = recording();
-    assert!(trace["query"]
-        .as_str()
-        .unwrap()
-        .split('&')
-        .any(|p| p == "pairTest=offset"));
-    let baseline = desc(&kit_corner_fixture::files());
-    let candidate = env::var_os("KIT_PAIR_TRIAL").map(|p| trial(Path::new(&p)));
-    let car = candidate.as_ref().unwrap_or(&baseline);
+fn same_launch(car: &SoftVehicleDesc, baseline: &SoftVehicleDesc, trial: bool) {
     assert_eq!(
         car.nodes, baseline.nodes,
         "node order, mass or launch geometry changed"
     );
     // A tear trial can reindex break groups, never move the launch skin.
     let mut extra = BTreeSet::new();
-    if env::var("FE_GRILLE_CONTACT").as_deref() == Ok("1") && candidate.is_some() {
+    if env::var("FE_GRILLE_CONTACT").as_deref() == Ok("1") && trial {
         // Allow only the upper centre grille addition, on the original
         // cover nodes. Keep ordering and all checks on the rest of the skin.
         for mut face in [
@@ -151,8 +141,28 @@ fn rail_setback() {
     }
     assert!(extra.is_empty() && original.next().is_none());
     assert_eq!(car.wheels, baseline.wheels, "drivetrain changed");
+}
+
+#[test]
+#[ignore = "requires a matched offset recording, kit export and NumPy"]
+fn rail_setback() {
+    let trace = recording();
+    assert!(trace["query"]
+        .as_str()
+        .unwrap()
+        .split('&')
+        .any(|p| p == "pairTest=offset"));
+    let baseline = desc(&kit_corner_fixture::files());
+    let candidate = env::var_os("KIT_PAIR_TRIAL").map(|p| trial(Path::new(&p)));
+    let car = candidate.as_ref().unwrap_or(&baseline);
+    same_launch(car, &baseline, candidate.is_some());
     let frames = trace["data"].as_array().unwrap();
     let mut world = spawn(frames[0]["cars"].as_array().unwrap(), car);
+    let strict = env::var("KIT_HINGE_STRICT").as_deref() == Ok("1");
+    let mut hinges = (strict || env::var("KIT_HINGE_AUDIT").as_deref() == Ok("1")).then(|| {
+        hinge::rolling_launch(&mut world);
+        [0, 1].map(|i| ["l", "r"].map(|side| hinge::Audit::new(car, &world.vehicles[i], side)))
+    });
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
     let cabin = ["bs10", "b63", "bs19", "bs20"]
@@ -225,6 +235,11 @@ fn rail_setback() {
             let elapsed = steps - start;
             let sample = matches!(elapsed, 0 | 84 | 128 | 136 | 188 | 300 | 600);
             for (i, s) in world.vehicles.iter().enumerate() {
+                if let Some(audit) = &mut hinges {
+                    for h in &mut audit[i] {
+                        h.step(s, elapsed);
+                    }
+                }
                 let xyz = s.nodes.iter().map(|n| n.pos).collect::<Vec<_>>();
                 for (j, a, z, impulse) in &mut hood_stops {
                     let b = &s.beams[*j];
@@ -254,6 +269,9 @@ fn rail_setback() {
                     }
                     if let Some(links) = &clips[i] {
                         row["cover_clips"] = links.report(car, s, &rest);
+                    }
+                    if let Some(audit) = &hinges {
+                        row["hinge_lr"] = json!(audit[i].each_ref().map(hinge::Audit::report));
                     }
                     row["car"] = json!(i);
                     row["ms"] = json!(elapsed / 2);
@@ -299,6 +317,11 @@ fn rail_setback() {
                     peak_gain <= 0.001 * energy.start,
                     "whole-car mechanical energy rose by {peak_gain} J"
                 );
+                if strict {
+                    for h in hinges.unwrap().iter().flatten() {
+                        h.check();
+                    }
+                }
                 return;
             }
         }
