@@ -118,6 +118,14 @@ class TrialTests(unittest.TestCase):
 
 
 class SurveyTests(unittest.TestCase):
+    def test_lateral_placement_requires_opt_in_and_preserves_all_other_flags(self):
+        f=trials['placement']
+        q='mode=drive&pairX=0.43735&continuous=1'
+        self.assertEqual(f(q,True),('mode=drive&continuous=1',.43735))
+        for flags,allowed in [(q,False),(q+'&pairX=0',True),(q.replace('0.43735','NaN'),True)]:
+            with self.assertRaises(ValueError):
+                f(flags,allowed)
+
     def test_identify_intact_comparison_without_masking_other_differences(self):
         normalize = trials['comparison_query']
         original = 'speed=115&sheetFracture=1&continuous=1'

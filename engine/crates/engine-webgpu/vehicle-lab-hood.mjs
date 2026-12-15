@@ -32,9 +32,17 @@ function selectHood(v) {
     if (Math.abs(outer[3*i]) <= .016) centre.push(i);
   }
   centre.sort((a,b) => outer[3*a+2] - outer[3*b+2]);
-  if (centre.length < 2 || outer[3*centre.at(-1)+2] - outer[3*centre[0]+2] < .6)
-    throw Error('Hood centreline not resolved');
+  checkCentreline(outer[3*centre[0]+2],outer[3*centre.at(-1)+2],v.intactSurvey?.part);
   return { base, count, ids, centre };
+}
+
+export function checkCentreline(a,b,fitted) {
+  // The shorter fitted hood must span both actual centre supports. Do not
+  // apply a midsize absolute length to a different vehicle class.
+  const supports = fitted?.nodes.slice(1).filter(n=>/^hd\d+c$/.test(n[0])).map(n=>-n[2]);
+  if (!(b>a) || (supports ? !(supports.length >= 2 && Math.min(...supports)>=a &&
+      Math.max(...supports)<=b && Math.max(...supports)>Math.min(...supports)) : b-a<.6))
+    throw Error('Hood centreline not resolved');
 }
 
 export function projection(matrix, square) {

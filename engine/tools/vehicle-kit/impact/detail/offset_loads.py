@@ -169,10 +169,10 @@ def snapshot(c):
 COMPACT_ANCHORS = {
     'cabin': {'bs19': (.433, 1.406, -1.084), 'bs16': (.503, 1.426, -1.441),
               'bs6': (.498, 1.426, -1.949), 'bs15': (.376, 1.430, -2.069)},
-    # b21 sits on different sections left and right. Use b53 at this station.
+    # b21 sits on different sections left and right. Use b39 at this station.
     'web': {'b11': (.463, .491, .429),
-            'b53': (.446, .412, .259), 'b20': (.437, .497, .134), 'b17': (.419, .466, .007)},
-    'sill': {'b50': (.783, .228, -.977)},
+            'b39': (.446, .412, .259), 'b20': (.437, .497, .134), 'b17': (.419, .466, .007)},
+    'sill': {'b46': (.674, .325, -.774)},
 }
 
 
@@ -389,7 +389,7 @@ def audit(rig, folder, trial=False, *, compact=False):
     if compact:
         result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']),
                       proxies=dict(cabin='roof panel and rails', web='front longitudinal',
-                                   sill='forward sill pair, not a matched sensor'))
+                                   sill='forward floor pair inboard of sills, not a matched sensor'))
     return result
 
 

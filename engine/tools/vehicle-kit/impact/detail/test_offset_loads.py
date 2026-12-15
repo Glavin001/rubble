@@ -32,7 +32,7 @@ class OffsetTests(unittest.TestCase):
         def groups(target):
             return loads['compact_groups'](parts, [car(rest), car(target)], check)
         result = groups(rest@turn + 10)
-        self.assertEqual(result['sill'], ['b50l','b50r'])
+        self.assertEqual(result['sill'], ['b46l','b46r'])
         self.assertEqual(result['bar'], ['bar'])
         self.assertEqual(result['cover'], ['cover'])
         self.assertIn('bs19r', result['cabin'])

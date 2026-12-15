@@ -235,7 +235,20 @@ def comparison_query(query, assembly):
     return query
 
 
-def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
+def placement(query, allowed):
+    """An explicit lateral control may vary only the named X coordinate."""
+    import re
+    flags = query.split('&')
+    values = [f[6:] for f in flags if f.startswith('pairX=')]
+    if not values:
+        return query, None
+    if not allowed or len(values)!=1 or not re.fullmatch(r'[+-]?\d+(?:\.\d+)?', values[0]):
+        raise ValueError('Expected one explicitly permitted lateral control')
+    flags.remove('pairX='+values[0])
+    return '&'.join(flags), float(values[0])
+
+
+def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
@@ -261,7 +274,8 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
                     'select='+select+',crop=iw/2:ih:0:0','-fps_mode','passthrough','-q:v','2',
                     '-start_number','0',str(dest/f'real-{cam}-%d.jpg')],check=True)
         compact = b.get('assembly') == 'subcompact'
-        if comparison_query(trial['query'],b.get('assembly')) != query or trial['cameras'] != data['cameras'] or times != data['times']:
+        launch, x = placement(trial['query'], lateral and index>0)
+        if comparison_query(launch,b.get('assembly')) != query or trial['cameras'] != data['cameras'] or times != data['times']:
             raise ValueError('Mismatched launch, cameras or sampling')
         for i,t in enumerate(times):
             for cam in CAMS:
@@ -272,7 +286,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
                                     'crop=ih:ih','-q:v','2',str(out)],check=True)
                 else:
                     shutil.copyfile(src, out)
-        data['runs'].append(dict(label=label, compact=compact, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+        data['runs'].append(dict(label=label, compact=compact, targetX=x, rig=b['rigDigest'], approach=round(b['approachKmh'],2),
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
@@ -304,8 +318,9 @@ if __name__ == '__main__':
     ap.add_argument('dest', type=Path)
     ap.add_argument('--instruments', type=Path, help='Directory of original 7371 UDS and metadata files')
     ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
+    ap.add_argument('--lateral', action='store_true', help='Allow and label changed target X controls')
     ap.add_argument('--stations', nargs=2, type=Path, metavar=('RIG','API'),
                     help='Compare physical points to the two 7371 vehicle-detail-info files')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral)

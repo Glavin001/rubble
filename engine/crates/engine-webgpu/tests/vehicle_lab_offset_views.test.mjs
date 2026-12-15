@@ -138,3 +138,13 @@ test('fitted control records its own query and refuses a rupturing hood', () => 
   assert.throws(()=>intactSurvey(files({beamStrength:9000}),outer), /breakable/);
   assert.throws(()=>intactSurvey(files({rubbleBreakAtExpansion:true}),outer), /breakable/);
 });
+
+import { checkCentreline } from '../vehicle-lab-hood.mjs';
+test('short fitted hood tape covers both physical centre supports',()=>{
+  const hood={nodes:[[],['hd1c',0,-.6068],['hd2c',0,-.0848]]};
+  checkCentreline(.07,.63,hood);
+  assert.throws(()=>checkCentreline(.09,.63,hood));
+  assert.throws(()=>checkCentreline(.07,.59,hood));
+  assert.throws(()=>checkCentreline(.07,.63));
+  assert.throws(()=>checkCentreline(undefined,.63,hood));
+});

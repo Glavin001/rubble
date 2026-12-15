@@ -72,9 +72,9 @@ header nav{gap:16px}
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
 <div id="sensors" hidden>
 <h2>When does each cabin start moving?</h2>
-<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble sills</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
+<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble floor or sills</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
 <div id="pulses"></div>
-<p><small>Travel along the track since contact. Sills use the mean of both sides. Rubble uses two front sill nodes and a virtual point fixed to the cabin at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
+<p><small>Travel along the track since contact. Sills use the mean of both sides. Rubble uses two front sill nodes (inboard floor points on the fitted compact) and a virtual point fixed to the cabin at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
 </div>
 <div id="structure" hidden>
 <h2>How the front moves relative to the cabin</h2>
@@ -228,7 +228,7 @@ function sensors(run,ms) {
       '<text x="280" y="188" text-anchor="middle">'+end/2+' ms</text><text x="518" y="188" text-anchor="end">'+end+' ms</text></g>'+
       '<path stroke="#ced7e1" opacity=".65" d="M'+x(ms)+' 15v152"/>'+curves+'</svg>');
     const row=document.createElement('div');
-    row.textContent='Sills · test '+cm(measured[index])+' · Rubble '+cm(car.sillM[index]);
+    row.textContent=(run.compact?'Inboard floor vs sills · test ':'Sills · test ')+cm(measured[index])+' · Rubble '+cm(car.sillM[index]);
     const small=document.createElement('small');
     small.textContent=(source.cg?'CG sensor '+cm(source.cg.m[index])+' · mounted '+cm(car.mountedM[index])+' · ':'')+
       'Rubble mass centre '+cm(car.massM[index]);
@@ -366,7 +366,10 @@ function draw(){
     const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';img.src=id+'-'+cam+'-'+i+'.jpg';
     $('views').append(fig);
   }
-  $('detail').textContent='A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
+  const cfg=runs[k];
+  $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
+    (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
+    (cfg.compact?' · Fitted compact, non-rupturing hood':'')+'. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
     'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
   $('timing').replaceChildren();
   runs[k].tracks.forEach((tr,j)=>{
@@ -401,7 +404,7 @@ function draw(){
   });
   $('metrics').replaceChildren(table);
   $('mounts').textContent=runs[k].compact?
-    'Geometry control only. The fitted subcompact has a shorter, non-rupturing hood and no separate lamp or fender joints. The same two-car contact and camera settings apply.':
+    'Geometry control only. The fitted subcompact has a shorter, non-rupturing hood and no separate lamp or fender joints. Camera and contact settings match. Check the target position and overlap above.':
     runs[k].label+' · Struck-side lamp connections still holding at +'+ms+' ms. '+
     s.cars.map((c,j)=>(j?'B':'A')+' has '+(c.lampBolts-c.bolts.length)+' of '+c.lampBolts+
       ' body mounts and '+(c.lampSeams-c.seams.length)+' of '+c.lampSeams+' ties to the cover.').join(' ');
@@ -416,7 +419,10 @@ try{
   $('axis').onchange=draw;
   $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
-  $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;
+  const requested=new URLSearchParams(location.search).get('run');
+  const selected=data.runs.findIndex(r=>r.label===requested);
+  $('trial').value=selected>0?selected:data.runs.length-1;
+  $('trial').onchange=draw;
   cams.forEach((id,j)=>button('cams',titles[j],()=>cam=id).active=()=>cam===id);
   button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
   button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
