@@ -512,3 +512,44 @@ driver pulled the cars free. The long run can already have rebounded apart.
 - A lamp can lose both body mounts and hang from ties to the cover.
   Count the surviving interfaces, direct cover clips and internal edges
   separately. Failed follower braces do not each represent a new tear.
+
+### Check whether a 7371 mismatch comes from the setup, structure or drawing
+
+From `engine/`, use the same `PY`, `study`, `launch115` and `detail` as above.
+Run `FRONT_TRIAL=fender bash tools/vehicle-kit/front-trial.sh NEW_OUTPUT [RIG]`
+with the NumPy environment on PATH. Without RIG it makes NEW_OUTPUT/rig.
+Add `FE_COVER_PATCH_RELEASE=1` on generation and test to include the rim
+brace dependencies. Check the exit status. A completed pull suite does
+not cover the later raw wall stretch or guarded contact tests.
+
+- To measure initial alignment sensitivity add `--pairX 0.38` to the recorder
+  for a separate trial. This sets the target origin in metres. Read the actual
+  pre-impact cover overlap in budget.json. Do not mix this launch with a
+  vehicle-only trial. Both the full launch and the camera hashes must match.
+- For an independent motion check fetch the channels listed at the top of
+  `offset_instruments.py` into a local directory and run
+  `"$PY" -I "$detail/offset_instruments.py" "$uds"`. Add `--instruments "$uds"`
+  to the study build. Compare sills with sills. Channel 149 failed. The
+  target CG accelerometers measure a mounted point with changing orientation,
+  the roof disk is another point, and the mass average includes debris.
+- Re-run offset_loads on the exact rig and short recording for the part
+  impulse table. Ordinary impulses apply one step after queuing. Continuous
+  includes self-contact. Do not add the instantaneous contact values to
+  stored beam energy. To check springback run
+  `"$PY" -I "$detail/offset_rebound.py" "$candidate" "$short" "$short/rebound.json"`.
+  Check reconstruction error first. Compare setback in cabin axes at peak,
+  +300 ms and after withdrawal. Lost elastic energy can also pay for damage.
+- For a drawing-only comparison repeat the 115 launch with `--noseViews`,
+  then `--noseViews --rimTear` into two fresh directories. Run
+  `"$PY" -I "$detail/offset_noses.py" "$left" "$right" "$study/grille"`
+  after both offset_loads passes. Rebuild the trials page for its link.
+  A joint can retain a path around a crack while both lips move independently.
+  Check the actual torn edge and surviving faces. Verify the full 2 kHz
+  recording, including the first pose, even if the stills look identical.
+  Keep readback chunked. An oversized browser transfer can stall silently.
+- For bent hub orientation, compare fixed steering at zero with and without
+  `HUB_AXLES=1` on separate runs of
+  `WITHDRAW=pose CC_TRACE=1 bash tools/vehicle-lab/kit-pair.sh "$candidate" "$out" offset 115`.
+  Run `"$PY" -I "$detail/offset_wheels.py" "$candidate" "$out/offset115" "$out/angles.json"`.
+  Check drift independently. The wheel plane reconstructed from the arm and
+  upright cannot prove contact on the tyre sidewall.
