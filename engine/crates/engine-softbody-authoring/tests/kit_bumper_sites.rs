@@ -68,7 +68,13 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
     let car = &template.desc;
     let body = car.part("kit_midsize_body").unwrap();
     let point = |i: u32| Vec3::from_array(car.nodes[i as usize].position).as_dvec3();
-    for (part, steel) in [("bumper_F", false), ("bumper_beam_F", true)] {
+    // The all-cover trial must also share a single rating across each rear
+    // fan. FE_COVER_TAB and its local pull-through limit apply only in front.
+    let mut mounts = vec![("bumper_F", false), ("bumper_beam_F", true)];
+    if std::env::var("FE_COVER_SITE").as_deref() == Ok("1") {
+        mounts.push(("bumper_R", false));
+    }
+    for (part, steel) in mounts {
         let mounted = car.part(&format!("kit_midsize_{part}")).unwrap();
         let mut sites = BTreeMap::<&str, Vec<(DVec3, f64, f64, f64)>>::new();
         for b in &car.beams {
@@ -136,7 +142,7 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
                 let y = (lambda * fan.iter().map(|r| r.1 * r.1).sum::<f64>()).sqrt();
                 let br = (lambda * fan.iter().map(|r| r.2 * r.2).sum::<f64>()).sqrt();
                 let proof = match std::env::var("FE_COVER_TAB").as_deref() {
-                    Ok(mode @ ("1" | "patch" | "grip")) => {
+                    Ok(mode @ ("1" | "patch" | "grip")) if part == "bumper_F" => {
                         let path =
                             std::path::PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
                         let audit: serde_json::Value = serde_json::from_slice(
