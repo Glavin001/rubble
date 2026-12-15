@@ -408,23 +408,27 @@ Collision-mesh crossings at any sample (the repo's hard rule is 0), nominal run:
 | S03 car and barrier | 94 | 315 | 0 |
 | S08 two sedans | 154 | 31 | 0 |
 
-On CUDA, continuous contact does not engage for one vehicle against static boxes: it runs
-only on the split group path, which needs vehicle contact between two vehicles or more
-(`FramePlanner::contact_active`). The executor now says so: `all.continuous_engaged` (0/1,
-`Runner::continuous_engaged`, from `CudaExplicitBeams::continuous_ran`) and the report's note
-"continuous contact did not engage on this executor for this scene". Measured on a T4
-(`engine-cuda/tests/crash_reference.rs`, `continuous_engagement`, S11 run 0): S11 with the
-continuous setting has `continuous_engaged` 0 and is the edge run with the same passes, all
-198 metrics bit for bit; S08 (two cars) has 1. The CUDA runner takes the lab's continuous
-setting (`vehicle_lab::options::continuous_on`: group split on, self split and the wide passes
-off); **with the wide passes off a one-car CUDA run is not the edge run**: S11 run 0's
-rebound ratio 0.235 and end speed 3.67 m/s against 0.323 and 5.05 with them on (152 of 198
-metrics differ), and the CPU reference gives 0.323 and 5.05. The wide passes are meant to
-give the same results either way, so this is an open finding: the CPU reference matches
-the run with them on, so the path without them is the suspect for one vehicle with surface
-contact (not established). With two vehicles (S08, in
-Chrome) continuous contact engages and diverged from the CPU reference (momentum along the
-road -1,024 kg m/s against -13).
+**Reading the CUDA results.** A vehicle can now form a group of one for continuous
+self-contact, including when the obstacle is a static box. Its moving panels can contact
+each other. The static obstacle itself still uses the separate wall path. Selecting
+continuous contact requires edge tables and sufficient clearance at spawn.
+`CudaExplicitBeams::continuous_schedule` reports the current request and the cumulative
+requested and scheduled substeps. The report's `all.continuous_engaged` is 1 if the
+executor scheduled the passes at least once, even if the setting was later disabled.
+A value of 1 alone says nothing about the number of impacts, energy loss or remaining
+crossings. `engine-cuda/tests/crash_reference.rs` checks the schedule for S11 and S08
+against an edge-only control. `engine-cuda/tests/continuous.rs` checks actual pair listing
+and a moving panel against the CPU reference.
+
+**Historical comparison.** The T4 sweep below predates this change. Its one-vehicle
+continuous runs used the edge path with wide passes off. S11 run 0 matched that control
+on all 198 metrics, with `all.continuous_engaged` 0. S08 (two vehicles) reported 1.
+The old edge-only S11 control also exposed a separate open question about the wide
+passes. With them disabled, rebound ratio was 0.235 and end speed 3.67 m/s. With them
+enabled, the values were 0.323 and 5.05 m/s, matching the CPU reference. In Chrome the
+two-vehicle S08 continuous result for momentum along the road was −1,024 kg m/s against
+−13 on the CPU. Those observations need fresh runs before drawing conclusions about
+the current implementation.
 
 ## Reported outside its band
 
@@ -944,9 +948,9 @@ passes:
   −638), and "turns the same sense as the other" in run 5 (−7.5°).
 - S06 continuous: momentum along the road 16,545 kg m/s in run 4, below the band's 18,000.
 
-These are findings, not known failures: they are not recorded as such. One-car "continuous"
-rows on CUDA are edge runs with the wide passes off (`all.continuous_engaged` 0; "Currently
-failing").
+These findings were outside the recorded known failures. In this historical sweep the
+one-car "continuous" rows on CUDA used the edge path with wide passes off
+(`all.continuous_engaged` 0). Rerun those rows to evaluate continuous self-contact.
 
 ### CPU: every scenario x contact setting, 8 jittered runs
 
