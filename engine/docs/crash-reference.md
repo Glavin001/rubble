@@ -62,6 +62,102 @@ failures fail the run unless recorded as known failures ("Currently failing"). T
 are host code (`crash_reference/metrics.rs`), so CPU, CUDA and WebGPU are measured by the
 same code.
 
+### Trace springback in the kit midsize
+
+`rebound_probe` runs the CPU S11 full-width rigid wall through the crash recorder.
+Compare the car with localized bumper groups alone (`local`) against the same kit
+with independent front fenders and lamps (`fitted`). Run from `engine/` in a clean
+shell. The two exports include their render meshes, so keep them outside git.
+
+```bash
+set -eu
+export RUBBLE_LOCAL_MODS="$PWD/out/rebound" RUBBLE_SERIES_BAR=1
+export FE_LOCAL_BUMPER_GROUPS=1 FE_COVER_SITE=0
+mkdir -p "$RUBBLE_LOCAL_MODS"
+cargo build --profile fast -p engine-softbody-lab --example vehicle_gen_rig --example rebound_probe
+for variant in local fitted
+do
+    panels=0
+    if [ "$variant" = fitted ]; then panels=1; fi
+    KIT_FENDERS=$panels KIT_HEADLAMPS=$panels target/fast/examples/vehicle_gen_rig \
+        kit_midsize --out "$RUBBLE_LOCAL_MODS/$variant" --audit
+    for speed in 40 56 80
+    do
+        target/fast/examples/rebound_probe "local:$variant/kit_midsize/kit_midsize.pc" \
+            "$speed" edge 8 -20 > "$RUBBLE_LOCAL_MODS/$variant-$speed.jsonl"
+    done
+done
+```
+
+The last two arguments select eight matched runs and a height adjustment in mm.
+`-20` puts this car's lowest tyre tread at road level. Omit it for the standard
+S11 launch height. Check `result.spawn_lowest_tread_m` before comparing other cars.
+Each JSON line describes one run. Compare the same run indices, keep extrema
+for failures and use medians for typical behaviour.
+
+```bash
+python3 - "$RUBBLE_LOCAL_MODS" <<'PY'
+from pathlib import Path
+from statistics import median
+import json, sys
+for path in sorted(Path(sys.argv[1]).glob("*.jsonl")):
+    rows = [json.loads(line)["result"] for line in path.read_text().splitlines()]
+    assert [r["run"] for r in rows] == list(range(8)), path
+    print(path.stem, "restitution", median(r["metrics"]["car.ref.restitution"] for r in rows),
+          "largest self/surface loss (J)", max(-r["end"]["ledger"]["self_surface_work_j"] for r in rows),
+          "runs losing support", sum(bool(r["joints"]["newly_outside_main_without_stops_kg"]) for r in rows))
+PY
+```
+
+| CPU, edge contact, 56 km/h, eight runs | Local | Fitted |
+|---|---:|---:|
+| Rear reference restitution / centre-of-mass restitution | 0.284 / 0.212 | 0.284 / 0.202 |
+| Rear reference CFC 60 peak deceleration (g) | 59.85 | 54.06 |
+| Permanent whole-car shortening (mm) | 298 | 322 |
+| Larger left/right door-opening excursion, peak / absolute residual (mm) | 74 / 27 | 70 / 24 |
+| Front / cabin plastic work (kJ) | 66.31 / 15.37 | 63.14 / 13.11 |
+| Elastic energy at centre-of-mass stop / peak rebound (kJ) | 30.60 / 8.80 | 29.89 / 8.20 |
+| Final self/surface contact work / estimated position-shift work (kJ) | −14.65 / +0.59 | −15.98 / +0.48 |
+
+The fitted car still rebounds at 4.41 m/s at the rear reference. The Camry tests
+8545 and 7520 measured 1.50 and 0.89 m/s (section 4). Treat these as comparison
+points. The kit weighs 1,457 kg and the test cars weighed 1,664 and 1,662 kg.
+Use `car.ref.restitution` for that comparison. `car.com.restitution` measures
+whole-car motion. Use `car.crush_residual` for permanent shortening because
+`ref_dx_m` also includes the car moving away from the wall.
+
+Read `result.com_stop.ledger` and `result.com_rebound.ledger` at the 4 ms samples
+nearest the stop and at peak reverse centre-of-mass speed through 200 ms.
+`stop_to_rebound.largest_surviving_drops` identifies individual springs unloading.
+Some of that energy goes into damping and further plastic work. The ledger is
+cumulative from launch. Keep the node pass (wall, ground, drive and integration
+residual) separate. `ccd_removed_j` is absent or null for edge contact. For
+continuous contact it overlaps the contact work already counted.
+
+For a contact control, change `edge` to `continuous` and save separate logs.
+At 56 km/h on the fitted car, default continuous contact gave 0.283 rear
+restitution and −15.83 kJ median self/surface work. The narrower CCD counter
+alone reported less than 0.001 J removed in every run. Keep both measurements.
+
+When a node enters the wall, rerun with `CRASH_BOX_WHO=1` to identify it.
+At 80 km/h on the fitted car with edge contact, maximum sampled depth was
+42.7 mm at `headlamp_r_7`, whose collision flag was off. Across the eight runs
+`all.box_collidable_depth_m` peaked at 4.15 mm. Inspect the lamp's physical
+coverage and visual binding separately. Keep the all-node gate intact.
+
+**Check the load path before promoting a lower rebound.** Repeat the fitted
+export in a separate folder with `FE_MOUNT_SHARED=force` on the generator.
+This shares each bracket's force rating across its beams while keeping
+stiffness fixed. Median rear restitution at 56 km/h fell to 0.231, but at
+80 km/h all eight runs lost every front cradle mount. Check `result.joints.opened`
+and `result.joints.newly_outside_main_without_stops_kg`. Compression-only stops
+can conceal the loss of tensile support for the 296 kg engine and cradle.
+Adding `FE_SUBFRAME_LUMP_MOUNTS=1` retained that support but raised 56 km/h cabin
+work to 20.98 kJ and left restitution at 0.284. Both experiments released
+`engine_mount_1` in every 40 km/h run. Keep both switches off pending mount
+calibration. See [beam yield and rail folding](beam-yield-law.md) for separate
+component tests.
+
 ## Reference frames
 
 Third-party footage is not committed. The reference frames live in the **Reference Studio**
