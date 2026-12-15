@@ -61,6 +61,8 @@ fn physical_pull_breaks_progressively_and_opens_only_crossing_faces() {
     for _ in 0..80 {
         s.step();
         let now = s.beams.iter().filter(|b| b.broken).count();
+        let px = s.nodes.iter().map(|n| n.mass * n.vel.x).sum::<f32>();
+        assert!(px.abs() < 1e-4, "lateral impulse during rupture {px}");
         if now > broken {
             times += 1;
             broken = now;
@@ -128,6 +130,16 @@ fn rupture_requires_explicit_positive_extension_and_yield() {
 #[test]
 #[ignore = "set HOOD_JBEAM to the stock kit hood exported with FE_HOOD_FRACTURE=1"]
 fn generated_hood_pull() {
+    pull(1., "HOOD_PULL_JSON");
+}
+
+#[test]
+#[ignore = "set HOOD_JBEAM to the same generated hood for the opposite shoulder"]
+fn generated_hood_pull_mirrored() {
+    pull(-1., "HOOD_MIRROR_PULL_JSON");
+}
+
+fn pull(sign: f32, output_var: &str) {
     use engine_softbody::explicit_beams::STEP;
     let file = std::env::var("HOOD_JBEAM").unwrap();
     let mut car: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
@@ -148,7 +160,7 @@ fn generated_hood_pull() {
     assert!(s.beams.iter().all(|b| b.long_bound < 0.0));
     // Distributed tensile load, balanced for asymmetry in the node masses.
     // This is a destructive coupon test, not the accelerations in a crash.
-    let side: Vec<_> = s.nodes.iter().map(|n| n.pos.x > 0.08).collect();
+    let side: Vec<_> = s.nodes.iter().map(|n| sign * n.pos.x > 0.08).collect();
     let crossing = |a: u32, b: u32| side[a as usize] != side[b as usize];
     let mass: f32 = s.nodes.iter().map(|n| n.mass).sum();
     let right_mass: f32 = s
@@ -182,7 +194,7 @@ fn generated_hood_pull() {
     let mut broken = 0;
     for step in 1..=500 {
         for (n, right) in s.nodes.iter_mut().zip(&side) {
-            n.vel.x += STEP * 8000. * (f32::from(*right) - right_mass / mass);
+            n.vel.x += sign * STEP * 8000. * (f32::from(*right) - right_mass / mass);
         }
         s.step();
         let now = s.beams.iter().filter(|b| b.broken).count();
@@ -222,6 +234,23 @@ fn generated_hood_pull() {
         }
     }
     s.step(); // Consume the last break on the collision path.
+              // The free coupon has only a balanced lateral load. Check the sum
+              // over both fragments, including the final collision update.
+    assert_eq!(mass, s.nodes.iter().map(|n| n.mass).sum::<f32>());
+    let px = s
+        .nodes
+        .iter()
+        .map(|n| f64::from(n.mass) * f64::from(n.vel.x))
+        .sum::<f64>();
+    let absolute = s
+        .nodes
+        .iter()
+        .map(|n| f64::from(n.mass) * f64::from(n.vel.x.abs()))
+        .sum::<f64>();
+    assert!(
+        px.abs() <= 1e-5 * absolute,
+        "unbalanced x momentum {px} of {absolute} kg m/s"
+    );
     let instants = failures.len();
     assert!(instants > 1 && broken < s.beams.len());
     assert!(s.beams.iter().all(|b| b.broken || !crossing(b.a, b.b)));
@@ -280,10 +309,10 @@ fn generated_hood_pull() {
         coverage.push(json!({"right":right, "live":live, "total":total,
             "retained_m2":covered, "original_m2":area}));
     }
-    if let Some(output) = std::env::var_os("HOOD_PULL_JSON") {
+    if let Some(output) = std::env::var_os(output_var) {
         let faces: Vec<_> = s.triangles.iter().map(|t| t.nodes).collect();
         let report = json!({
-            "nodes":names,"broken":edges(&s,true),"live":edges(&s,false),
+            "sign":sign, "px":px, "nodes":names,"broken":edges(&s,true),"live":edges(&s,false),
             "before":before,"first":first,"release":release,"after":coords(&s),
             "side":side,"faces":faces,"dead":s.tri_dead,"history":states,
             "unsupported_steps":unsupported_steps,"coverage":coverage,"dt":STEP,"mass":mass,"right":right_mass,"instants":instants, "failures":failures
