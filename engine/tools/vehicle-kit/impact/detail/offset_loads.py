@@ -397,6 +397,8 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    sites=events, internal=internal, retention=end['retention'],
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
         if not compact:
+            pivots = runpy.run_path(str(Path(__file__).with_name('offset_pivots.py')))
+            result['cars'][-1]['pivots'] = pivots['audit'](ids, sites, events, p[:, k], dt)
             result['cars'][-1]['frontPath'] = front_path(reference, p[:, k], anchors, ids)
     if compact:
         result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']),
@@ -411,8 +413,18 @@ if __name__ == '__main__':
     cli.add_argument('folder', type=Path)
     cli.add_argument('--trial', action='store_true', help='Sparse trial, endpoint is still moving')
     cli.add_argument('--compact', action='store_true', help='Use the independent 2539 mm subcompact assembly')
+    cli.add_argument('--require-pivots', action='store_true', help='Reject absent or inverted midsize hinge witnesses')
     args = cli.parse_args()
     data = audit(args.rig, args.folder, args.trial, compact=args.compact)
     data["trial"] = args.trial
     (args.folder/'film/budget.json').write_text(json.dumps(data, allow_nan=False))
     print({k:v for k,v in data.items() if k not in ('cars','groups')})
+
+    if args.require_pivots:
+        for role, car in zip('AB',data['cars'], strict=True):
+            pivots = car.get('pivots', {})
+            if set(pivots) != {'l','r'}:
+                raise SystemExit(f'{role}: cannot verify both hood hinge receivers')
+            for side, witness in pivots.items():
+                if witness['count']:
+                    raise SystemExit(f"{role} {side}: attached hood pivot crossed at {witness['firstMs']} ms")

@@ -95,7 +95,7 @@ def score(folder, shots, compare, marks, shift):
                 disk['m'] = round((disk['x']-start['x'])/marks['sim']['pxPerM'],4)
             samples.append(dict(ms=ms, section=lines, fixed=fixed, disk=disk, filmDisk=marks['real']['cars'][k][20+ms],
                                 views={cam:dict(ref=refs[cam],
-                outline=sample['views'][cam]['outline']) for cam in CAMS}))
+                pivot=sample['views'][cam]['nodes'][0],outline=sample['views'][cam]['outline']) for cam in CAMS}))
         review(samples, compare)
         result.append(samples)
     return result
@@ -307,6 +307,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                        low=min(v['minimumMm'] for v in car['rims'].values()))
                   if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
             rig=b['rigDigest'], approach=round(b['approachKmh'],2),
+            pivots=[c.get('pivots',{}).get('l') for c in b['cars']],
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
