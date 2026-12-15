@@ -42,6 +42,19 @@ class NoseClearance(unittest.TestCase):
         src[:,0] += 1.
         self.assertIsNone(check(1.)['restLeadMm'])
 
+    def test_rest_gap_and_drawing_lead_are_independent_on_tilted_sheets(self):
+        def sheet(z):
+            return (np.array([[-1.,0.,z], [1.,0.,z+.5], [0.,1.,z+.25]]), np.array([[0,1,2]]))
+        r = nose['rest_grid']([sheet(.82),sheet(.88)], [sheet(.84),sheet(.87)])
+        self.assertEqual(r['drawingLeadMm']['bumper_beam_F']['min'], 20.)
+        self.assertEqual(r['drawingLeadMm']['bumper_F']['max'], -10.)
+        self.assertEqual(r['physicalGapMm']['median'], 60.)
+        self.assertEqual(r['drawingGapMm']['p95'], 30.)
+        off = sheet(.82)
+        off[0][:,0] += 2.
+        with self.assertRaises(ValueError):
+            nose['rest_grid']([off,sheet(.88)], [sheet(.84),sheet(.87)])
+
     def test_face_loss_between_snapshots_is_bracketed(self):
         live = {0: {1,2}, 33: {2}}
         self.assertEqual(nose['bounds'](live,15), ({2},{1,2}))

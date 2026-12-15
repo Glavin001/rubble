@@ -139,6 +139,18 @@ manifest files. Recheck the stretch matrix and full half-wall with
 `KIT_CORNER_RIG` pointing to the result. Reduced stretch can coincide
 with a larger transient wall excursion. Keep both measurements.
 
+Before recording, compare the midsize bar and cover to their actual
+collision faces at rest. Run
+`python3 -I tools/vehicle-kit/impact/detail/nose_clearance.py "$rig"`.
+It samples 384 × 256 parallel front rays over a 1.2 × 0.8 m window
+centred at 475 mm height. Positive drawing lead means the drawn layer
+lies forward of its own web. Positive gap means space between web and
+cover. Each statistic counts only rays hitting both compared surfaces.
+Compare sample counts and both tails before interpreting the median.
+`FE_STEEL_FACE=1` trials fit the front contour of the single steel
+pressing. The outboard hard points remain at the rear bolt flange.
+A closer rest fit alone cannot prove a crash improvement.
+
 When steel shows through a cover in an isolated nose shot, compare the
 frontmost physical and drawn layers on one ray. The arguments identify
 car (0 striker or 1 target), ms and x/y on a 1536 × 1024 image.

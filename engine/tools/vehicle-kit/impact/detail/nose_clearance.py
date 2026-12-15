@@ -91,12 +91,17 @@ def depth(view, points, faces):
     width, height = 384, 256
     focal = .5*height/np.tan(view['fov']/2)
     uv = (offsets@np.stack((right,down)).T)*focal/z[:,None] + [.5*width-.5, .5*height-.5]
+    return raster(uv, faces, z, perspective=True)
+
+
+def raster(uv, faces, z, *, perspective):
+    width, height = 384, 256
     lo = np.clip(np.ceil(uv[faces].min(1)).astype(int), [0,0], [width,height])
     hi = np.clip(np.floor(uv[faces].max(1)).astype(int)+1, [0,0], [width,height])
     size = (hi-lo).clip(0)
     i,j = paint['arch']['repeat_ids'](size[:,0]*size[:,1])
     # Sample the projected bounding box of each triangle, then reject
-    # misses. Both windings participate. Interpolate reciprocal depth.
+    # misses. Both windings participate. Perspective needs reciprocal depth.
     x, y = lo[i,0]+j%size[i,0], lo[i,1]+j//size[i,0]
     a,b,c = uv[faces[i]].transpose(1,0,2)
     u,v,w = b-a, c-a, np.stack([x,y],1)-a
@@ -107,8 +112,43 @@ def depth(view, points, faces):
         weights = np.stack((1-alpha-beta,alpha,beta),1)
     ok = weights.min(1) >= 0
     buffer = np.full((height,width), np.inf)
-    np.minimum.at(buffer, (y[ok],x[ok]), 1/(weights[ok]/z[faces[i[ok]]]).sum(1))
+    z_face = z[faces[i[ok]]]
+    samples = 1/(weights[ok]/z_face).sum(1) if perspective else (weights[ok]*z_face).sum(1)
+    np.minimum.at(buffer, (y[ok],x[ok]), samples)
     return buffer
+
+
+def rest_grid(physical, drawing):
+    """Parallel rays along -z across a fixed 1.2 × 0.8 m midsize bar window."""
+    def plane(points, faces):
+        uv = (points[:,:2]-[0.,.475])*320 + [191.5,127.5]
+        return raster(uv, faces, -points[:,2], perspective=False)
+    def stats(a, b):
+        valid = np.isfinite(a) & np.isfinite(b)
+        if not valid.any():
+            raise ValueError("No shared rays through the undeformed bar window")
+        mm = np.quantile((a[valid]-b[valid])*1000,[0,.5,.95,1]).round(3)
+        return dict(samples=int(valid.sum()), **dict(zip(('min','median','p95','max'), mm.tolist())))
+    web = [plane(*mesh) for mesh in physical]
+    packed = [plane(*mesh) for mesh in drawing]
+    lead = {part:stats(w,p) for part,w,p in zip(PARTS,web,packed)}
+    return dict(drawingLeadMm=lead, physicalGapMm=stats(*web), drawingGapMm=stats(*packed))
+
+
+def rest_audit(rig):
+    rest, owners = pair['load_rig'](rig)
+    nodes = np.array(list(rest.values()))
+    index = {name:i for i,name in enumerate(rest)}
+    physical, drawing = [], []
+    for part, k in zip(PARTS,(2,0)):
+        faces = [[index[j] for j in tri] for tri, owner in owners.items() if owner == part]
+        if not faces:
+            raise ValueError(f'Missing {part} faces')
+        physical.append((nodes,np.array(faces)))
+        points, draw, _ = paint['arch']['arch']['mesh'](
+            rig/'kit_midsize/kit_midsize', *paint['FRONT'][k], index, nodes[None])
+        drawing.append((points[0],draw))
+    return rest_grid(physical,drawing)
 
 
 def projection(camera, meshes):
@@ -241,9 +281,15 @@ def inspect(rig, folder, rays, against=None):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('rig', type=Path)
-    cli.add_argument('folder', type=Path)
+    cli.add_argument('folder', type=Path, nargs='?', help='Omit for an undeformed geometry check')
     cli.add_argument('--against', type=Path, help='Evaluate a replacement skin on the same physical states')
     cli.add_argument('--ray', action='append', nargs=4, type=int, default=[],
                      metavar=('CAR','MS','X','Y'), help='0 striker, 1 target, virtual 1536 x 1024')
     args = cli.parse_args()
-    print(json.dumps(inspect(args.rig,args.folder,list(map(tuple,args.ray)),args.against), allow_nan=False))
+    if args.folder is None:
+        if args.against or args.ray:
+            cli.error('--against and --ray require a recorded trial folder')
+        report = rest_audit(args.rig)
+    else:
+        report = inspect(args.rig,args.folder,list(map(tuple,args.ray)),args.against)
+    print(json.dumps(report, allow_nan=False))
