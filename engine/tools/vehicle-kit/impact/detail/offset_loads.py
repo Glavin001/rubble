@@ -289,9 +289,16 @@ def hood_rim(part, ids, xyz, dt, broken):
     # substitute another nearby point when the sampling order changes.
     pair = ('hd5l','hds1l')
     by_name = {r[0]: r[1:4] for r in part['nodes'][1:]}
-    ref = [[.4133,-.7252,.7728],[.6294,-.6082,.7933]]
+    # The fitted corner follows the finished outer skin. Require the
+    # matching neighbour too, so mixed or resampled rigs stay unscored.
+    outer = [.6294,-.6082,.7933]
+    matched = 'hd2l' in by_name and np.allclose(by_name['hd2l'], [.733,-.47,.8294], atol=.0002, rtol=0)
+    if 'hd2l' in by_name and np.allclose(by_name['hd2l'], [.733,-.4276,.8426], atol=.0002, rtol=0):
+        outer = [.6294,-.5411,.8194]
+        matched = True
+    ref = [[.4133,-.7252,.7728],outer]
     shoulder = None
-    if pair in rim and np.allclose([by_name[k] for k in pair], ref, atol=.0002, rtol=0):
+    if matched and pair in rim and np.allclose([by_name[k] for k in pair], ref, atol=.0002, rtol=0):
         a,b = (ids.index(k) for k in pair)
         lost = broken.get(tuple(sorted((a,b))))
         gap = np.linalg.norm(xyz[:,a]-xyz[:,b],axis=1)*1000

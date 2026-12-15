@@ -15,6 +15,12 @@ class Corner(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'does not reach'):
             corner['lip'](triangle, 1.1)
 
+    def test_fit_checks_recessed_and_low_points_together(self):
+        for x, y in [(31, 0), (-28, 15), (0, -31), (np.nan, 0)]:
+            with self.assertRaisesRegex(ValueError, 'hd2r'):
+                corner['require_fit']({'hd2r': dict(forwardMm=x, upMm=y)})
+        corner['require_fit']({'hd2l': dict(forwardMm=18, upMm=-24)})
+
     def test_one_edge_does_not_extend_past_its_end(self):
         a, b = np.zeros(3), np.array([1., 0, 0])
         self.assertEqual(corner['witness'](b*1.2, a, b), dict(gapMm=200., fraction=1.))

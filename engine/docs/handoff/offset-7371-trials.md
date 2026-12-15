@@ -229,3 +229,23 @@ the release mechanism.
 KIT_PULL_GAPS=bpf3r:b13r,bpf3l:b13l "$PY" -I tools/vehicle-kit/pull_check.py \
   "$candidate" --paired --out "$candidate-seat-pulls"
 ```
+
+### Fit the finished hood corners
+
+Use `FRONT_TRIAL=lip` with a NumPy-enabled `PY`. This adds the
+finished outer panel section to FullCut and checks both ends of the
+export against its GLB. The old shoulder protrudes 67 mm and sits
+26 mm low. The four corrected stations land within 0.03 mm.
+Repeat `offset_corner.py RIG RECORDING --require-fit` on each trial.
+
+| Chrome midsize, 115 launch, through +300 ms | Ordinary kJ | Continuous kJ | A visible at +94 | B visible / live at +94 |
+|---|---:|---:|---:|---:|
+| Lip, 53.5% | −44.56 | −23.29 | 46% | 77% / 76% |
+| HalfLip, 50% | −47.59 | −20.15 | 52% | 80% / 84% |
+
+Work includes both cars and self-contact. All 34 component pulls pass.
+On Lip the loaded outer station on B reaches 1 Ns at +35 ms, 22 ms
+earlier than Cut. Central setback falls from 163 to 115 mm by +94 ms.
+The drawing and contact fit improved while the fold discrepancy persists.
+C004 shows B's other flank. Read T on the film as target (our B) and
+B as bullet (our A). Never match the two cameras by screen order.

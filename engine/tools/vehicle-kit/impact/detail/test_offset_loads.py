@@ -43,7 +43,7 @@ class OffsetTests(unittest.TestCase):
 
     def test_rim_excludes_diagonals_and_reports_post_break_separation(self):
         ids=['hd5l','hds1l','c','d']
-        part=dict(nodes=[[],[ids[0],.4133,-.7252,.7728],[ids[1],.6294,-.6082,.7933],['c'],['d']],
+        part=dict(nodes=[[],[ids[0],.4133,-.7252,.7728],[ids[1],.6294,-.6082,.7933],['c'],['d'],['hd2l',.733,-.47,.8294]],
                   beams=[[]], triangles=[[],ids[:3],['c','d','hd5l']])
         xyz=np.zeros((3,4,3))
         xyz[:,1,0]=[.2,.25,.3]
@@ -56,6 +56,10 @@ class OffsetTests(unittest.TestCase):
         self.assertEqual(len(rim['unsupported']),3)
         self.assertEqual(rim['shoulder'],dict(nodes=('hd5l','hds1l'),supported=True,
                                               lostMs=.5,chordMm=[250.,300.]))
+        part['nodes'][2][1:] = [.6294,-.5411,.8194]
+        self.assertIsNone(loads['hood_rim'](*args,{})['shoulder'])
+        part['nodes'][-1][1:] = [.733,-.4276,.8426]
+        self.assertTrue(loads['hood_rim'](*args,{})['shoulder']['supported'])
         part['nodes'][1][1]+=.05
         self.assertIsNone(loads['hood_rim'](*args,{})['shoulder'])
 

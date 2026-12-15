@@ -138,14 +138,20 @@ def audit(rig, folder):
     return result
 
 
+def require_fit(gaps):
+    for name, gap in gaps.items():
+        if not np.hypot(gap['forwardMm'], gap['upMm']) <= 30:
+            raise ValueError(f'{name} outside 30 mm of the drawn lip')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rig', type=Path)
     parser.add_argument('recording', type=Path, nargs='?')
     parser.add_argument('--require-fit', action='store_true',
-                        help='Fail if either corner is >30 mm ahead of the hood at rest')
+                        help='Fail if either corner is >30 mm from the hood at rest')
     args = parser.parse_args()
     result = audit(args.rig, args.recording)
     print(json.dumps(result, indent=2, allow_nan=False))
-    if args.require_fit and any(r['forwardMm'] > 30 for r in result['restGap'].values()):
-        raise SystemExit('Physical corner ahead of the drawn lip')
+    if args.require_fit:
+        require_fit(result['restGap'])
