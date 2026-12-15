@@ -60,6 +60,25 @@ class OffsetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             damage['travel'](track, -3)
 
+    def test_latch_and_shoulder_are_not_also_counted_in_sheet(self):
+        parts = dict(hood=dict(nodes=[[], ['hd1c'], ['hd5l'], ['hd0l']]),
+                     engine=dict(nodes=[[], ['eng1']]))
+        regions = loads['contact_regions'](parts)
+        self.assertEqual(regions, dict(latch=[0], shoulder=[1], hood=[2], engine=[3]))
+        ordinary = np.zeros((3,4,3))
+        ordinary[0,0,2] = 100
+        ordinary[1,0,2] = 12
+        ordinary[2,1,1] = -20
+        continuous = np.zeros_like(ordinary)
+        continuous[1:,2,0] = 3
+        d = loads['regional_impulses'](ordinary,continuous,regions,0)
+        self.assertEqual(d['latch']['pair'][-1],[0,0,12])
+        self.assertEqual(d['shoulder']['pair'][-1],[0,-20,0])
+        self.assertEqual(d['hood']['continuous'][-1],[3,0,0])
+        self.assertEqual(d['hood']['pair'][-1],[0,0,0])
+        with self.assertRaises(ValueError):
+            loads['regional_impulses'](ordinary,continuous,dict(regions,extra=[2]),0)
+
     def test_ordinary_contact_consumed_on_next_update(self):
         v = np.zeros((3, 2, 1, 3))
         v[:, :, 0, 2] = [[8, 0], [4, 4], [13, -19]]

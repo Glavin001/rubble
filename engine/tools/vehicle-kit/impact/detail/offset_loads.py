@@ -68,10 +68,39 @@ def front_path(reference, xyz, cabin, ids):
                 gauge=mm(span(pts)), restGauge=mm(span(rest)))
 
 
-def pair_work(cars, v):
+def contact_regions(parts):
+    """Disjoint, complete partition in the loaded slot/node order."""
+    regions = {}
+    i = 0
+    for part, spec in parts.items():
+        for name, *_ in spec['nodes'][1:]:
+            region = part
+            if part == 'hood':
+                region = {'hd1c':'latch','hd5l':'shoulder'}.get(name,'hood')
+            regions.setdefault(region, []).append(i)
+            i += 1
+    return regions
+
+
+def regional_impulses(ordinary, continuous, regions, base):
+    """Separate contact stages, in world axes. Opposing impulses can cancel."""
+    if (ordinary.shape != continuous.shape or ordinary.shape[-1] != 3
+            or sorted(i for region in regions.values() for i in region) != list(range(ordinary.shape[1]))):
+        raise ValueError('Incomplete or overlapping impulse regions')
+    pair = ordinary.cumsum(0)
+    pair -= pair[base].copy()
+    # The continuous ledger is already accumulated from the same base.
+    return {key: dict(pair=np.round(pair[:,g].sum(1), 4).tolist(),
+                      continuous=np.round(continuous[:,g].sum(1), 4).tolist())
+            for key,g in regions.items() if key in (
+                'latch','shoulder','hood','bumper_F','bumper_beam_F','headlamp_l',
+                'engine','fender_L','body','lump_subframe')}
+
+
+def pair_work(cars, v, *, by_node=False):
     """Ordinary inter-car forces are queued one substep before integration."""
     work = np.zeros(v.shape[:2])
-    impulse = np.zeros((*v.shape[:2], 3))
+    impulse = np.zeros_like(v, dtype=float)
     for i, row in enumerate(cars[:-1]):
         for k, c in enumerate(row):
             seen = set()
@@ -79,9 +108,9 @@ def pair_work(cars, v):
                 if n in seen or not 0 <= n < v.shape[2] or len(dp) != 3 or not np.isfinite(dp).all():
                     raise ValueError("Bad ordinary contact contribution")
                 seen.add(n)
-                impulse[i+1,k] += dp
+                impulse[i+1,k,n] = dp
                 work[i+1,k] += .5*np.dot(dp, v[i,k,n]+v[i+1,k,n])
-    return work, impulse
+    return work, impulse if by_node else impulse.sum(2)
 
 
 def snapshot(c):
@@ -152,7 +181,9 @@ def audit(rig, folder, trial=False):
     if any(extended) and not all(extended):
         raise ValueError("Partial material or ordinary pair trace")
     if all(extended):
-        ordinary, pair = pair_work(cars, v)
+        ordinary, pair_nodes = pair_work(cars, v, by_node=True)
+        pair = pair_nodes.sum(2)
+        regions = contact_regions(parts)
     position = ["positionJ" in c["budget"] for row in cars for c in row]
     if any(position) and (not all(position) or not all(extended)):
         raise ValueError("Incomplete displacement trace")
@@ -249,6 +280,7 @@ def audit(rig, folder, trial=False):
         if any(v['lost'] > observed.get(n, 0) for n,v in events.items()):
             raise ValueError('Ambiguous site break, inspect beam indices')
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
+                                   impulses=regional_impulses(pair_nodes[:,k], cc[:,k], regions, base) if all(extended) else None,
                                    frontPath=front_path(reference, p[:, k], anchors, ids),
                                    finalBarMm=rounded(registered[-1]),
                                    leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],

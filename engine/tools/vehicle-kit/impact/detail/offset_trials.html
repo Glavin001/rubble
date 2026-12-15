@@ -37,6 +37,8 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 #review{color:#ffd4aa;background:#30231f;padding:10px 16px;border-radius:9px;border-left:3px solid #ffb360}
 #times [data-flag]{border-color:#ffb360}
 header nav{gap:16px}
+#loads table{min-width:680px}#loads{overflow-x:auto}#loads td{padding-block:5px}
+#loads td[data-val]{background:linear-gradient(to right,var(--ink) var(--fill),transparent var(--fill))}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
 <nav><a href="../damage/">Full film and aftermath ↗</a>
@@ -61,6 +63,13 @@ header nav{gap:16px}
 <p><span style="color:#6be8cd">● Hood centre</span> &nbsp; <span style="color:#feb866">● Struck shoulder</span> &nbsp; <span style="color:#bdabff">● Rail and bumper</span> &nbsp; <span style="color:#ff809a">● Latch receiver</span></p>
 <div id="paths"></div>
 <small>Both cars face right here. Dashed lines show the starting shape. Solid lines join the same landmarks in side projection, even after a break. They do not represent surviving beams. The latch distance includes sideways motion. Fit error is the RMS movement of eight cabin landmarks after alignment.</small>
+</div>
+<div id="regional" hidden>
+<h2>Where does each car take the hit?</h2>
+<nav><select id="axis" aria-label="Impulse direction"><option value="2">Along track</option><option value="1">Vertical</option><option value="0">Across track</option></select>
+<span id="phase"></span></nav>
+<div id="loads"></div>
+<small>Net impulse in N·s since impact, on selected parts. Positive is along the approach, up or across the track toward A’s left. Ordinary contact is between cars. Continuous response includes self-contact. Shading shows magnitude on one scale. Opposing contributions can cancel. Beam loads are separate.</small>
 </div>
 <h2>Both hoods and front structures</h2>
 <div id="metrics"></div>
@@ -186,11 +195,38 @@ function structure(run,stats) {
     $('paths').append(card);
   });
 }
+function impulses(stats,ms){
+  const regions=stats.cars.map(c=>c.impulses);
+  const show=regions.every(r=>r?.latch);
+  $('regional').hidden=!show;
+  if(!show)return;
+  $('phase').textContent='Through +'+ms+' ms';
+  const names={bumper_F:'Bumper cover',bumper_beam_F:'Steel reinforcement',headlamp_l:'Left lamp',
+    fender_L:'Left fender',latch:'Hood · latch node',shoulder:'Hood · shoulder node',hood:'Hood · other nodes',
+    body:'Body',engine:'Engine',lump_subframe:'Front cradle'};
+  const axis=+$('axis').value;
+  const rows=Object.entries(names).filter(([key])=>regions.every(r=>r[key])).map(([key,name])=>
+    [name,regions.flatMap(r=>[r[key].pair[axis],r[key].continuous[axis]])]);
+  const max=Math.max(1,...rows.flatMap(([,v])=>v.map(Math.abs)));
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Part</th><th>A · Ordinary</th><th>A · Continuous</th><th>B · Ordinary</th><th>B · Continuous</th></tr>';
+  for(const [name,values] of rows){
+    const row=table.insertRow();row.insertCell().textContent=name;
+    values.forEach((v,n)=>{
+      const c=row.insertCell();c.dataset.val=v;
+      c.style.setProperty('--fill',100*Math.abs(v)/max+'%');
+      c.style.setProperty('--ink',n<2?'#6b472c':'#175955');
+      c.textContent=(v>=.5?'+':'')+Math.round(v);
+    });
+  }
+  $('loads').replaceChildren(table);
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, ms=times[i];
   const s=runs[k].stats[i];
   structure(runs[k],s);
   sensors(runs[k],ms);
+  impulses(s,ms);
   const real=runs[0].tracks.map(tr=>tr[i].percent.real);
   const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));
@@ -271,6 +307,7 @@ function draw(){
 try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
   for(const id of ['grille','wheels'])$(id).hidden=!data[id];
+  $('axis').onchange=draw;
   $('angle').onchange=aftermath;aftermath();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
   $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;

@@ -123,7 +123,9 @@ def stats(b, times):
             profile = None if path is None else dict(names=path['names'], rest=path['rest'],
                 points=path['points'][j], gauge=path['gauge'][j], fitRms=path['fitRms'][j],
                 restGauge=path['restGauge'])
-            cars.append(dict(profile=profile, bar=round(c['series']['barMm'][j]), vz=round(c['series']['vz'][j],2),
+            impulses = {part:{stage:xyz[j] for stage,xyz in terms.items()}
+                        for part,terms in (c.get('impulses') or {}).items()}
+            cars.append(dict(impulses=impulses, profile=profile, bar=round(c['series']['barMm'][j]), vz=round(c['series']['vz'][j],2),
                 clips=released('bumper_F_'), hood=released('hood_'),
                 bolts=released('headlamp_l_bolt_'), seams=released('headlamp_l_bond_'),
                 lampBolts=sum(n.startswith('headlamp_l_bolt_') for n in c['sites']),
