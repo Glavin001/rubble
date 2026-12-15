@@ -327,6 +327,10 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     }
     if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1") && o.hints.front_cover_sites {
         fracture::cover(&mut r.car)?;
+        if std::env::var("FE_COVER_TENSION").as_deref() == Ok("1") {
+            let front = r.report.front.as_ref().ok_or("missing front material survey")?;
+            fracture::tension::apply(&mut r.car, &front.bumpers)?;
+        }
         r.car.validate()?;
     }
 

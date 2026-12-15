@@ -114,7 +114,7 @@ fn cradle_car(mounts: &[(f64, f64)]) -> (CoarseCar, Vec<f64>) {
         car.nodes.push(CoarseNode { name, part: part.into(), pos: p, mass: m, contact: false, zone: None });
     }
     fn beam(car: &mut CoarseCar, ks: &mut Vec<f64>, a: &str, b: &str, part: &str, k: f64) {
-        car.beams.push(CoarseBeam { a: a.into(), b: b.into(), part: part.into(), kind: BeamKind::Normal, role: BeamRole::Structure, yield_n: None, break_n: None, k: Some(k), deform_limit: None, deform_limit_expansion: None, break_at_expansion: false, sheet_sites: None, break_group: None, deform_group: None, precompression: None });
+        car.beams.push(CoarseBeam { a: a.into(), b: b.into(), part: part.into(), kind: BeamKind::Normal, role: BeamRole::Structure, yield_n: None, break_n: None, k: Some(k), deform_limit: None, deform_limit_expansion: None, break_at_expansion: false, tension_yield_n: None, sheet_sites: None, break_group: None, deform_group: None, precompression: None });
         ks.push(k);
     }
     let mut corners = Vec::new();

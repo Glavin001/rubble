@@ -115,6 +115,7 @@ fn close_rim(car: &mut CoarseCar, skin: f64) -> Result<(), String> {
             deform_limit: None,
             deform_limit_expansion: Some(skin),
             break_at_expansion: true,
+            tension_yield_n: None,
             sheet_sites: None,
             break_group: None,
             deform_group: None,

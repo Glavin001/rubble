@@ -63,7 +63,7 @@ def section_force(spec, spawn, length, rate):
     """
     required = {'beamSpring', 'beamDamp', 'beamDeform', 'beamStrength', 'beamType',
                 'breakGroup', 'deformLimitExpansion', 'rubbleBreakAtExpansion'}
-    if (set(spec)-{'breakGroupType'} != required or spec['beamType'] != '|NORMAL'
+    if (set(spec)-{'breakGroupType','rubbleTensionYield'} != required or spec['beamType'] != '|NORMAL'
             or (spec['beamStrength'] != 'FLT_MAX' and not 0 < spec['beamStrength'] < np.inf)):
         raise ValueError('Unsupported cover beam law')
     k, c, y, expansion = (spec[s] for s in ('beamSpring', 'beamDamp', 'beamDeform',
@@ -71,7 +71,10 @@ def section_force(spec, spawn, length, rate):
     if not (np.isfinite([k, c, y, expansion, spawn]).all() and min(k,y,spawn,expansion)>0 and c>=0):
         raise ValueError('Invalid cover law')
     rest = spawn
-    tensile = compressive = y
+    compressive = y
+    tensile = spec.get('rubbleTensionYield', y)
+    if type(tensile) not in (float, int) or not 0 < tensile < np.inf:
+        raise ValueError('Invalid tensile yield')
     limit = spawn*(1+expansion)
     out = []
     for span, speed in zip(length, rate, strict=True):

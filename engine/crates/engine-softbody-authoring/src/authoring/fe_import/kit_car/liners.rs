@@ -23,6 +23,7 @@ fn link(part: &str, a: String, b: String, k: f64, role: BeamRole) -> CoarseBeam 
         deform_limit: None,
         deform_limit_expansion: None,
         break_at_expansion: false,
+        tension_yield_n: None,
         sheet_sites: None,
         precompression: None,
     }

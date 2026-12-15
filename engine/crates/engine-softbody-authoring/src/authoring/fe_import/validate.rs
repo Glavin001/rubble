@@ -182,6 +182,12 @@ impl CoarseCar {
             if let Some(k) = pairs.insert((a.min(c), a.max(c)), j) {
                 return Err(format!("{what}: the same pair as beam {k}"));
             }
+            if let Some(t) = b.tension_yield_n {
+                positive(&format!("{what} tension_yield_n"), t)?;
+                if b.kind != BeamKind::Normal || b.yield_n.is_none() {
+                    return Err(format!("{what}: tension yield needs a rated normal beam"));
+                }
+            }
             for (key, v) in [("yield_n", b.yield_n), ("break_n", b.break_n), ("k", b.k)] {
                 if let Some(x) = v {
                     positive(&format!("{what} {key}"), x)?;

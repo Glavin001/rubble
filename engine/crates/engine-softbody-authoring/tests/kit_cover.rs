@@ -394,3 +394,55 @@ fn grille_meets_the_hood_lip_on_live_cover_faces() {
         assert!(hit, "uncovered upper grille at {p:?}");
     }
 }
+
+#[test]
+#[ignore = "requires a front assembly export in KIT_CORNER_RIG"]
+fn cover_strip_yields_survive_import() {
+    if std::env::var("FE_COVER_TENSION").as_deref() != Ok("1") {
+        return;
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("audit/reduce_report.json")).unwrap())
+            .unwrap();
+    let sheet = report["front"]["bumpers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["group"] == "bumper_F")
+        .unwrap();
+    let tensile = ["yield_pa", "t_m", "strip_m"]
+        .map(|k| sheet[k].as_f64().unwrap())
+        .iter()
+        .product::<f64>();
+    let compression = tensile * sheet["rho"].as_f64().unwrap();
+    assert!(tensile > compression && compression > 0.);
+    let t =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let d = &t.desc;
+    let cover = d.part("kit_midsize_bumper_F").unwrap();
+    let mut count = 0;
+    for b in &d.beams {
+        let Some(j) = &b.jbeam else { continue };
+        if cover.nodes.contains(&b.a) && cover.nodes.contains(&b.b) {
+            assert!(j.break_at_expansion);
+            assert!((f64::from(j.deform) / compression - 1.).abs() < 0.001);
+            assert!(
+                (f64::from(
+                    j.tension_yield
+                        .expect("missing tensile rating on front cover strip")
+                ) / tensile
+                    - 1.)
+                    .abs()
+                    < 1.0e-6
+            );
+            count += 1;
+        } else {
+            assert!(
+                j.tension_yield.is_none(),
+                "cover law leaked outside the cover"
+            );
+        }
+    }
+    assert_eq!(count, sheet["beams"].as_u64().unwrap());
+}

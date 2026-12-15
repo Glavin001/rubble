@@ -51,6 +51,7 @@ fn link(
         deform_limit: None,
         deform_limit_expansion: None,
         break_at_expansion: false,
+        tension_yield_n: None,
         sheet_sites: None,
         precompression: None,
     }

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 mod patches;
 mod tributary;
+pub(super) mod tension;
 
 pub(super) fn apply(
     car: &mut CoarseCar,

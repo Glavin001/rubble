@@ -183,6 +183,10 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
                     .map(|d| (d.name.clone(), d.trigger_ratio as f32)),
             },
         );
+        if let Some(t) = b.tension_yield_n {
+            r.car.crush_keys.entry(j).or_default()
+                .insert("rubbleTensionYield".into(), serde_json::json!(t));
+        }
         if b.break_at_expansion {
             r.car.crush_keys.entry(j).or_default()
                 .insert("rubbleBreakAtExpansion".into(), serde_json::Value::Bool(true));

@@ -66,6 +66,15 @@ class Transfer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Unsupported'):
             force(dict(PLAIN,beamPrecompression=.9),1.,[1.],[.2])
 
+    def test_buckling_does_not_limit_tension(self):
+        force = transfer['section_force']
+        sheet = dict(PLAIN, rubbleTensionYield=30.)
+        np.testing.assert_allclose(force(sheet, 1., [1.02, 1., .98], [0]*3), [20., 0., -15.])
+        np.testing.assert_allclose(force(sheet, 1., [1.04, 1.01], [0]*2), [35., 0.], atol=1e-10)
+        for t in (False, 0., -1., float('inf'), float('nan'), '30'):
+            with self.assertRaisesRegex(ValueError, 'tensile'):
+                force(dict(sheet, rubbleTensionYield=t), 1., [1.], [0])
+
     def test_section_uses_incoming_state_and_omits_loss_step(self):
         # The right node is at x=0, the centre at +x. 5 N in tension
         # at -0.5 ms acts once at zero. At +0.5 the link is gone.
