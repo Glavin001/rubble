@@ -27,11 +27,8 @@ fn wheel_support_uses_radius_and_axial_extent() {
     assert!((p.z - (0.8 * 0.3 + 0.6 * 0.1)).abs() < 1e-6);
 }
 
-#[test]
-#[ignore = "requires exported midsize and upright obstacle contact for raycast tyres"]
-fn half_wall_tyre_envelope() {
+fn half_wall(templates: &cr::Templates, run: usize) -> cr::Built {
     let name = "kit_midsize";
-    let car = crash_templates::template_from_files(name, &kit_corner_fixture::files()).unwrap();
     let s = cr::get("S11").unwrap();
     let (family, base) = s.family().unwrap();
     let v = family
@@ -44,13 +41,22 @@ fn half_wall_tyre_envelope() {
             ],
         )
         .unwrap();
-    let templates = cr::Templates::from([(name.to_string(), car)]);
     let mut built = s
         .with_values(&v)
         .unwrap()
-        .build(&templates, Jitter::run(0), Contact::Edge)
+        .build(templates, Jitter::run(run), Contact::Edge)
         .unwrap();
     built.fleet[0].series_bar = true;
+    built
+}
+
+#[test]
+#[ignore = "requires exported midsize and upright obstacle contact for raycast tyres"]
+fn half_wall_tyre_envelope() {
+    let name = "kit_midsize";
+    let car = crash_templates::template_from_files(name, &kit_corner_fixture::files()).unwrap();
+    let templates = cr::Templates::from([(name.to_string(), car)]);
+    let built = half_wall(&templates, 0);
     let (centre, half) = built.layout.boxes[0];
     let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
     let body = &built.fleet[0];
@@ -102,5 +108,74 @@ fn half_wall_tyre_envelope() {
     assert!(
         peak.iter().flatten().all(|p| p.0 <= 0.07),
         "wheel envelope entered the half-wall by more than 70 mm"
+    );
+}
+
+/// Compare the two real support radii independently, at every 0.5 ms step.
+/// RUBBLE_RIM_WALL=1 tests only the metal stop. This cannot clear the
+/// separate whole-tyre test, which includes the entire rubber envelope.
+#[test]
+#[ignore = "requires exported midsize with physical wheel dimensions"]
+fn half_wall_rim_sweep() {
+    let name = "kit_midsize";
+    let car = crash_templates::template_from_files(name, &kit_corner_fixture::files()).unwrap();
+    let templates = cr::Templates::from([(name.to_string(), car)]);
+    let mut failures = vec![];
+    for run in 0..8 {
+        let built = half_wall(&templates, run);
+        let (centre, half) = built.layout.boxes[0];
+        let wheels = &built.fleet[0].drive.as_ref().unwrap().config.wheels;
+        assert_eq!(wheels.len(), 4);
+        let mut runner = CpuRunner::new(&built);
+        assert!(runner.0.sleep.is_none());
+        let mut peak = [f32::NEG_INFINITY; 2];
+        for step in 0..=1000 {
+            if step > 0 {
+                // Keep the original sample cadence for wing updates and rebasing.
+                if (step - 1) % cr::SAMPLE_STEPS == 0 {
+                    runner.frame(0).unwrap();
+                }
+                runner.0.step();
+            }
+            let vehicle = &runner.0.vehicles[0];
+            for wheel in wheels {
+                let rim = wheel.rim.expect("need authored hub radius and width");
+                let [a, b] = [wheel.node1, wheel.node2].map(|k| vehicle.nodes[k as usize].pos);
+                let axis = (b - a).normalize();
+                let hub = vehicle.origin + (a + b) * 0.5;
+                for (best, (r, w)) in peak
+                    .iter_mut()
+                    .zip([(rim.radius, 2. * rim.half), (wheel.radius, wheel.width)])
+                {
+                    let point = hub + support(axis, r, w);
+                    assert!(point.is_finite());
+                    *best = best.max((half - (point - centre).abs()).min_element());
+                }
+            }
+        }
+        let total = runner.contact_removed();
+        let drive = runner.0.vehicles[0].drive.as_ref().unwrap();
+        let rim = drive.rim_wall.as_ref();
+        let tyre = drive.tyre_wall.as_ref();
+        println!(
+            "run {run} rim {:.4} mm tread {:.4} mm rim work {:?} J tyre work {:?} J total {:?} J",
+            peak[0] * 1000.,
+            peak[1] * 1000.,
+            rim.map(|w| w.removed_j),
+            tyre.map(|w| w.removed_j),
+            total
+        );
+        for wall in [rim, tyre].into_iter().flatten() {
+            assert!(wall.removed_j.is_finite() && wall.removed_j >= 0.);
+        }
+        // Allow only float rounding in world-space support and box coordinates.
+        let precision = 8. * f32::EPSILON * (centre.abs() + half).max_element();
+        if peak[0] > precision {
+            failures.push((run, peak[0]));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "rim penetrated half wall (run, m): {failures:?}"
     );
 }

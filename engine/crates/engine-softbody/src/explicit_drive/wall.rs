@@ -1,4 +1,7 @@
 //! RUBBLE_RIM_GROUND=1 independently guards a rigid metal rim against the flat ground.
+//! RUBBLE_RIM_WALL=1 isolates just the metal stop at upright box faces.
+//! This lower bound gives no wall reaction from rubber or air. Use the
+//! rigid tyre separately as an upper geometric bound on contact onset.
 //! CPU experiment (`RUBBLE_TYRE_WALL=1`). The suspension ray cannot see an
 //! upright wall. Guard the two shoulders of a *rigid* cylindrical tyre on
 //! a two-node axle against crossing the upright faces of static boxes.
@@ -32,7 +35,8 @@ impl TyreWall {
 pub(crate) fn start(s: &ExplicitBeams) -> Option<Vec<Row>> {
     let drive = s.drive.as_ref()?;
     if !s.surface_contact
-        || (drive.rim_ground.is_none() && (drive.tyre_wall.is_none() || s.boxes.is_empty()))
+        || (drive.rim_ground.is_none()
+            && (s.boxes.is_empty() || (drive.tyre_wall.is_none() && drive.rim_wall.is_none())))
     {
         return None;
     }
@@ -91,28 +95,34 @@ pub(crate) fn guard(s: &mut ExplicitBeams, start: Option<Vec<Row>>) {
                 }
             }
         };
-        if let (Some(rim), Some(ledger)) = (wheel.rim, drive.rim_ground.as_mut()) {
-            let metal = Tyre {
-                x,
-                mass,
-                radius: rim.radius,
-                half: rim.half,
-            };
+        let metal = wheel.rim.map(|rim| Tyre {
+            x,
+            mass,
+            radius: rim.radius,
+            half: rim.half,
+        });
+        if let (Some(rim), Some(ledger)) = (&metal, drive.rim_ground.as_mut()) {
             let h = s.ground - s.origin.y;
             if h.is_finite() {
-                apply(&metal, Vec3::NEG_Y, ground(h), ledger);
+                apply(rim, Vec3::NEG_Y, ground(h), ledger);
             }
         }
-        let Some(ledger) = drive.tyre_wall.as_mut() else {
+        let mut rim_wall = metal.as_ref().zip(drive.rim_wall.as_mut());
+        if drive.tyre_wall.is_none() && rim_wall.is_none() {
             continue;
-        };
+        }
         for b in &s.boxes {
             let wall = StaticBox {
                 lo: b.lo - s.origin,
                 hi: b.hi - s.origin,
             };
             for d in [Vec3::Z, Vec3::NEG_Z, Vec3::X, Vec3::NEG_X] {
-                apply(&tyre, d, wall, ledger);
+                if let Some(ledger) = drive.tyre_wall.as_mut() {
+                    apply(&tyre, d, wall, ledger);
+                }
+                if let Some((rim, ledger)) = &mut rim_wall {
+                    apply(rim, d, wall, ledger);
+                }
             }
         }
     }

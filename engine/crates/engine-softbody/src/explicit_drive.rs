@@ -206,16 +206,15 @@ pub struct Drive {
     pub wheels: Vec<WheelState>,
     /// The vehicle's forward speed at the last step (m/s).
     pub speed: f32,
-    /// [`DriveConfig::see_bodies`] in a world of vehicles
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]): the other vehicles' collision
-    /// triangles as they stand at this step's start, and this vehicle's index among them
-    /// (the world sets them before each step; None: none).
+    /// With [`DriveConfig::see_bodies`], the world sets the other vehicles'
+    /// collision triangles and this vehicle's index before each step.
     pub partners: Option<std::sync::Arc<PartnerScene>>,
     pub owner: u32,
     /// The reactions of this step's wheels on other vehicles' triangles, for the world to
     /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
     pub reactions: Vec<WheelReaction>,
     pub tyre_wall: Option<wall::TyreWall>,
+    pub rim_wall: Option<wall::TyreWall>,
     pub rim_ground: Option<wall::TyreWall>,
 }
 
@@ -1218,6 +1217,7 @@ impl Drive {
             owner: 0,
             reactions: Vec::new(),
             tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
+            rim_wall: wall::TyreWall::enabled("RUBBLE_RIM_WALL"),
             rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }

@@ -121,3 +121,29 @@ fn ground_allows_tyre_travel_then_stops_the_metal_rim() {
     }
     assert!(rim.contact(v.map(|u| -u), Vec3::NEG_Y, ground(h)).is_none());
 }
+
+#[test]
+fn upright_rim_is_a_late_stop_and_preserves_tangential_motion() {
+    // The face lies between the metal and the outer radius. With no
+    // pneumatic model the rim alone can spend no energy at this depth.
+    let tyre = tyre(Vec3::X);
+    let rim = Tyre {
+        radius: 0.20,
+        half: 0.10,
+        ..tyre
+    };
+    let v = [Vec3::new(18., -3., 23.); 2];
+    let obstacle = wall(0.27);
+    assert!(rim.contact(v, Vec3::Z, obstacle).is_none());
+    let plane = rim.radius + STEP * 5.;
+    let dp = rim.contact(v, Vec3::Z, wall(plane)).unwrap();
+    let mut loss = 0.;
+    for i in 0..2 {
+        let after = v[i] + dp[i] / rim.mass[i];
+        assert!((after - Vec3::new(18., -3., 5.)).length() < 1e-4);
+        assert!(rim.radius + STEP * after.z <= plane + f32::EPSILON);
+        loss += 0.5 * rim.mass[i] * (v[i].length_squared() - after.length_squared());
+    }
+    let target = 0.5 * (rim.mass[0] + rim.mass[1]) * (23. * 23. - 5. * 5.);
+    assert!((loss - target).abs() < 0.01);
+}
