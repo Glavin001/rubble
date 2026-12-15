@@ -38,6 +38,15 @@ fn closest_sample(
         .ok_or_else(|| "no nearby fender sample preserves all beam spans".into())
 }
 
+// The rear leg ends at the lower trailing corner of the pressing. Projecting
+// straight down from the reduced leg stops short of the hem and brings
+// the collision face too close to a body node. Use the side-view corner as a
+// target only. The actual node must still be on the pressing.
+fn sill_corner(lateral: f64, samples: impl Iterator<Item = DVec3>) -> DVec3 {
+    let bounds = samples.fold(DVec3::splat(f64::INFINITY), DVec3::min);
+    DVec3::new(lateral, bounds.y, bounds.z)
+}
+
 fn insert_shoulder(face: &CoarseTri, tip: &str, back: &str, shoulder: &str) -> [CoarseTri; 2] {
     [back, tip].map(|end| {
         let mut child = face.clone();
@@ -237,16 +246,12 @@ pub(super) fn apply(
         )?);
         moved.insert(tip.name.clone(), q);
         // The bottom edge of the rear leg stops short of the painted sill.
-        // Project down to the finished hem at the same station. This also
-        // preserves the full perimeter of the wheel opening as the front
-        // moves back. The lower tip has no external mount.
         let leg = *nodes
             .iter()
             .min_by(|a, b| a.pos[1].total_cmp(&b.pos[1]))
             .unwrap();
         let foot = DVec3::from_array(leg.pos);
-        let bottom = samples().map(|p| p.y).fold(f64::INFINITY, f64::min);
-        let target = DVec3::new(foot.x, bottom, foot.z);
+        let target = sill_corner(foot.x, samples());
         if leg.name == tip.name
             || car
                 .nodes
@@ -313,6 +318,20 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heel_follows_the_trailing_hem_on_both_sides() {
+        for side in [-1., 1.] {
+            let foot = DVec3::new(side * 0.89, 0.43, -0.45);
+            let hem = DVec3::new(side * 0.88, 0.27, -0.47);
+            let lip = DVec3::new(foot.x, 0.27, foot.z);
+            let back = DVec3::new(side * 0.86, 0.65, -0.475);
+            let panel = [lip, hem, back];
+            let target = sill_corner(foot.x, panel.into_iter());
+            assert_eq!(target, DVec3::new(foot.x, lip.y, back.z));
+            assert_eq!(closest_sample(target, &[], panel.into_iter()).unwrap(), hem);
+        }
+    }
 
     #[test]
     fn arch_clearance_uses_the_chord_in_the_wheel_plane() {
