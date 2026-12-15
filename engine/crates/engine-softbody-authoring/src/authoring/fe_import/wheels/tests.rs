@@ -106,3 +106,52 @@ fn wheel_house_and_bumper_meet_tread_without_moving_suspension() {
 }
 
 mod impact;
+
+#[test]
+fn station_trial_keeps_each_pickup_and_refuses_incomplete_fans() {
+    let (mut d, wheel, inner, _) = fixture();
+    let c = wheel.centre;
+    d.node(1, "up".into(), d.p(inner) + DVec3::Y * 0.15, false);
+    d.node(
+        1,
+        "lo".into(),
+        d.p(inner) + DVec3::new(0., -0.08, 0.14),
+        false,
+    );
+    let hub = d.of(1);
+    let fixed = [
+        c + DVec3::new(-0.15, 0.45, 0.),
+        c + DVec3::new(-0.4, -0.05, 0.25),
+        c + DVec3::new(-0.4, -0.05, -0.25),
+    ];
+    let tower = d.node(0, "tower".into(), DVec3::new(0.5293, 0.7934, 0.044), false);
+    let fore = d.node(0, "fore".into(), DVec3::new(0.4967, 0.467, 0.2178), false);
+    let aft = d.node(0, "aft".into(), DVec3::new(0.4059, 0.3573, -0.2647), false);
+    d.node(0, "rail".into(), DVec3::new(0.4951, 0.3144, 0.436), false);
+    let rigid = d.node(0, "rigid".into(), fixed[1], false);
+    d.rigid.insert(rigid);
+    let ids = tripod::pickups(&d, 0, &hub, c, &fixed).unwrap();
+    assert_eq!(ids, [tower, fore, aft]);
+    for &h in &hub {
+        let picks = spread_pick_from(&d, h, &ids, LINKS, 0.9, 0.15, Some(DVec3::Y));
+        assert!(ids.iter().all(|id| picks.contains(id)));
+    }
+    let rear = d.p(aft);
+    d.move_node(aft, c + DVec3::new(-0.4, -0.05, 0.10));
+    assert_eq!(tripod::pickups(&d, 0, &hub, c, &fixed), None);
+    d.move_node(aft, rear);
+    d.move_node(tower, fixed[0]); // outboard of the existing 50 mm margin
+    assert_eq!(tripod::pickups(&d, 0, &hub, c, &fixed), None);
+    // Keep three distinct stations inside reach, but align their plane
+    // with the inner hub. The three links then span only two axes.
+    d.move_node(tower, DVec3::new(0.4298, 0.8362, 0.));
+    d.move_node(fore, DVec3::new(0.5478, 0.6002, 0.25));
+    d.move_node(aft, DVec3::new(0.5478, 0.6002, -0.25));
+    let plane = [d.p(tower), d.p(fore), d.p(aft)];
+    assert_eq!(tripod::pickups(&d, 0, &hub, c, &plane), None);
+    d.move_node(tower, plane[0] + DVec3::X * 0.1);
+    assert_eq!(
+        tripod::pickups(&d, 0, &hub, c, &plane),
+        Some([tower, fore, aft])
+    );
+}

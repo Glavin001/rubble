@@ -18,6 +18,8 @@ use super::hardware::spread_pick_from;
 use super::summary::Summary;
 use glam::DVec3;
 
+mod tripod;
+
 /// Links per hub node.
 pub const LINKS: usize = 3;
 /// A carrier's nodes nearest each of a hub's FE joins that its links may land on.
@@ -262,6 +264,16 @@ fn tie_partner(d: &Draft, h: usize, pool: &[usize], picks: &[usize], reach: f64,
 pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64]) -> String {
     let cs = centres(cls);
     let (rear, why) = rear_driven(s, cls);
+    let seed_links = std::env::var("FE_HUB_SEED_LINKS");
+    let stations = if seed_links.as_deref() == Ok("tripod") {
+        let pair = tripod::front(s, cls, d, &cs);
+        if pair.is_none() {
+            eprintln!("FE_HUB_SEED_LINKS=tripod inapplicable: retaining the original front axle");
+        }
+        pair
+    } else {
+        None
+    };
     let carriers: Vec<usize> = (0..d.nodes.len())
         // (a pickup's bed is bolted on the frame and carries no suspension)
         .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe) && !cls.groups[d.nodes[i].group].is_bed() && !d.rigid.contains(&i))
@@ -275,7 +287,7 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
     // them), not on whichever carrier nodes are nearest the hub: a node 8 cm behind the axle
     // took the links meant for the lower arm's rear pickup 26 cm behind, and the wheel driven
     // back in a crash pushed on nothing
-    if std::env::var("FE_HUB_SEED_LINKS").is_ok_and(|v| v == "1") {
+    if seed_links.as_deref() == Ok("1") {
         let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
         let fixed = seeds(cls);
         for (w, js) in joins.iter_mut().enumerate() {
@@ -316,7 +328,13 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             }
         }
         at_joins.sort_unstable();
-        let (pool, reach) = if at_joins.is_empty() { (&carriers, 0.9) } else { (&at_joins, HUB_JOIN_REACH) };
+        let (pool, reach) = if let Some(ids) = stations.as_ref().and_then(|pair| pair[w].as_ref()) {
+            (ids.as_slice(), 0.9)
+        } else if at_joins.is_empty() {
+            (carriers.as_slice(), 0.9)
+        } else {
+            (at_joins.as_slice(), HUB_JOIN_REACH)
+        };
         for &h in &hub {
             let ph = d.p(h);
             let inboard: Vec<usize> = pool.iter().copied().filter(|&t| d.p(t).x * s < ph.x * s - 0.05).collect();
