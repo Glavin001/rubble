@@ -260,6 +260,8 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
             let lamp = d.part(&format!("kit_midsize_headlamp_{side}")).unwrap();
             let mut ties = BTreeSet::new();
             let mut bolts = BTreeSet::new();
+            let retainer = std::env::var("FE_COVER_RETAINER").as_deref() == Ok("1");
+            let mut pairs = BTreeSet::new();
             for b in &d.beams {
                 let other = if lamp.nodes.contains(&b.a) {
                     b.b
@@ -284,7 +286,21 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
                     );
                     if let Some(report) = &audit {
                         let name = &d.break_groups[b.break_group as usize - 1];
-                        assert!(!ties.contains(&b.break_group), "{name}: duplicate tab");
+                        let arms = d
+                            .beams
+                            .iter()
+                            .filter(|m| {
+                                m.kind == BeamKind::Normal && m.break_group == b.break_group
+                            })
+                            .count();
+                        if retainer && arms == 2 {
+                            pairs.insert(b.break_group);
+                        } else {
+                            assert!(
+                                arms == 1 && !ties.contains(&b.break_group),
+                                "{name}: duplicate tab"
+                            );
+                        }
                         assert!(!b.break_group_passive);
                         let site = report["sites"]
                             .as_array()
@@ -319,7 +335,8 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
                         let limit = (width
                             * sheet["t_m"].as_f64().unwrap()
                             * sheet["yield_pa"].as_f64().unwrap())
-                        .min(4800.);
+                        .min(4800.)
+                            / arms as f64;
                         assert!(
                             (b.deform as f64 / limit - 1.).abs() < 0.005,
                             "{name}: yield {} vs {limit} N",
@@ -335,6 +352,7 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
                     ties.insert(b.break_group);
                 }
             }
+            assert_eq!(pairs.len(), if retainer { 2 } else { 0 });
             assert_eq!((ties.len(), bolts.len()), (4, 2));
             assert!(ties.is_disjoint(&bolts));
         }

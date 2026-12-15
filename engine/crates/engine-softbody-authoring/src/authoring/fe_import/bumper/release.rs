@@ -15,6 +15,7 @@ use crate::authoring::lint::HARDWARE_REACH;
 use glam::DVec3;
 
 mod backing;
+mod retainer;
 
 const COVER: &str = "bumper_F";
 const REACH: f64 = HARDWARE_REACH as f64;
@@ -140,8 +141,9 @@ fn local_pair(d: &Draft, at: DVec3, to: DVec3, pairs: &[(usize, usize)]) -> Opti
 /// solver before this limit is tested. Never attach a tear event to a stop.
 pub(in super::super) fn apply(
     car: &mut CoarseCar,
-    d: &Draft,
+    d: &mut Draft,
     front: &FrontReport,
+    sites: &[Site],
 ) -> Result<(), String> {
     let sheet = front
         .bumpers
@@ -246,6 +248,12 @@ pub(in super::super) fn apply(
     }
     if seams && ties == 0 {
         return Err("FE_COVER_SEAMS needs mounted panels tied to the front cover".into());
+    }
+    if std::env::var("FE_COVER_RETAINER").as_deref() == Ok("1") {
+        if !(seams && lamp_tab) {
+            return Err("FE_COVER_RETAINER needs FE_COVER_SEAMS and FE_LAMP_TAB".into());
+        }
+        retainer::apply(d, car, sites)?;
     }
     Ok(())
 }
