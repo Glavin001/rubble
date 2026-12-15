@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble • Hood geometry</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1800px;padding:1.55vw;background:#0b121c;color:#f0f5fb;font:clamp(13px,1.04vw,19px) system-ui;font-variant-numeric:tabular-nums}
+header,nav,.line,.legend{display:flex;align-items:center;gap:.6em;flex-wrap:wrap}
+header,.line{justify-content:space-between}h1{margin:.22em 0;font-weight:550;font-size:1.95em;letter-spacing:-.04em}
+small{color:#90a8c4;font:600 .8em ui-monospace,monospace;letter-spacing:.09em}
+button{font:inherit;font-size:.93em;border:1px solid #30445a;background:#182839;color:inherit;border-radius:.42em;padding:.42em .85em;cursor:pointer}
+button[aria-pressed=true]{background:#c4f8ec;color:#0d2632}
+nav{padding:.72em 0 1em}input{accent-color:#6fe6d5;flex:1;min-width:110px}
+#time{min-width:6em;text-align:right;color:#94efde;font-size:1.25em}
+main,.lower{display:grid;grid-template-columns:repeat(3,1fr);gap:.8em}
+article{background:#141f2d;min-width:0;border-radius:.65em;overflow:hidden;border:1px solid #253547}
+canvas{width:100%;display:block;touch-action:none}main canvas{cursor:grab}main canvas:active{cursor:grabbing}
+h2{font-size:1.15em;font-weight:560;margin:.8em .92em .2em}h2 span{color:#83adcb;font:normal .85em ui-monospace,monospace;padding-right:.52em}
+p{margin:.4em 1.13em .7em;color:#acc0d6;font-size:.92em}
+.legend{justify-content:space-between;margin:.7em .3em;color:#afc1d5;font-size:.9em}
+.amber{color:#ffb857}.cyan{color:#65ebdb}.muted{color:#92a8bf}.lower{grid-template-columns:2.02fr 1fr}
+#profile{width:100%;height:auto}#photo{width:100%;display:block;object-fit:cover;object-position:5% 41%;height:19vw;max-height:340px}
+footer{font-size:.86em;line-height:1.55;color:#a6bad1;padding:.85em .2em}
+#readout{display:flex;justify-content:space-around;font-size:1.03em;padding:.55em .1em;gap:.3em;flex-wrap:wrap;border-top:1px solid #344457}
+#readout span{font-weight:580}label{cursor:pointer}#cases{display:flex;gap:.45em}
+@media(max-width:840px){main,.lower{grid-template-columns:1fr}#photo{height:54vw}header{gap:1em}main canvas{max-height:58vw;object-fit:contain}}
+</style>
+<header><div><small>RUBBLE &nbsp; / &nbsp; VEHICLE KIT &nbsp; / &nbsp; RECORDED NODES</small>
+<h1>How the hood folds</h1></div>
+<div id="cases"></div><div id="views"><button>Oblique</button> <button>Side</button> <button>Top</button></div></header>
+<nav><button id="rest">Rest</button><button id="prev" aria-label="Previous sample">←</button>
+<input type="range" aria-label="Recorded sample" id="seek" min="0" value="0">
+<button id="next" aria-label="Next sample">→</button><button id="last">Last sample</button>
+<span id="frame" class="muted"></span><b id="time"></b></nav>
+<main>
+<article><h2><span>01</span>Structure</h2><p id="lattice"></p><canvas width="800" height="440"></canvas></article>
+<article><h2><span>02</span>Collision surface</h2><p id="contact"></p><canvas width="800" height="440"></canvas></article>
+<article><h2><span>03</span>Outer skin</h2><p id="paint"></p><canvas width="800" height="440"></canvas></article>
+</main>
+<div class="legend"><div><span class="amber">● &nbsp;Physical centreline</span> &nbsp; · &nbsp; <span class="cyan">━ &nbsp;Painted centreline</span> &nbsp; · &nbsp; ◇ &nbsp;Internal brace</div>
+<label><input type="checkbox" id="overlay"> Show collision edges on skin</label> Drag any hood to rotate all three</div>
+<div class="lower">
+<article><h2>Centre profile &nbsp; <span>Front at left · equal scales</span></h2><canvas id="profile" width="1450" height="455"></canvas>
+<div id="readout"></div></article>
+<article id="camera"><h2>In the vehicle</h2><p>Matched frame from Chrome</p><img id="photo" alt="Recorded vehicle from the side"></article>
+</div>
+<footer>All views follow the same sample. The diagrams show exported internal beams and collision faces at recorded positions. They omit mounts, live failure masks and shading from the game.
+The paint line follows the original centre seam. Bend is the change in direction across hd1c, hd8c and hd9c or corresponding paint samples, chosen by longitudinal position at rest.
+Crest measures the higher of hd8c and hd9c above hd3c. The dashed chord joins hd1c to hd3c. Lip gap compares the midpoint of the leading collision edge with the tip of the paint seam in 3D. Times use 60 Hz and the supplied nominal impact time, if present.</footer>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), canvases=[...document.querySelectorAll('main canvas')];
+const amber='#ffb857', cyan='#65ebdb';
+const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0)).buffer;
+const views=[[.84,.46],[0,0],[Math.PI/2,Math.PI/2]];
+let current=0, rot=views[0], drag=null;
+function line(ctx,points,color,width=2,loop=false){
+  ctx.beginPath();for(const p of points)ctx.lineTo(p[0],p[1]);if(loop)ctx.closePath();
+  ctx.lineWidth=width;ctx.strokeStyle=color;ctx.lineJoin='round';ctx.stroke();
+}
+function dot(ctx,[x,y],r,fill,stroke='#0c1724'){
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
+  ctx.lineWidth=2.5;ctx.strokeStyle=stroke;ctx.stroke();
+}
+function basis([yaw,pitch]){
+  const a=Math.cos(yaw), b=Math.sin(yaw), c=Math.cos(pitch), d=Math.sin(pitch);
+  return ([x,y,z])=>[b*x-a*z,d*(a*x+b*z)-c*y,c*(a*x+b*z)+d*y];
+}
+function fit(points,w,h,margin){
+  const range=k=>[Math.min(...points.map(p=>p[k])),Math.max(...points.map(p=>p[k]))];
+  const [l,r]=range(0),[t,b]=range(1);
+  const s=Math.min((w-2*margin)/(r-l),(h-2*margin)/(b-t));
+  return ([x,y,z])=>[w/2+s*(x-(l+r)/2),h/2+s*(y-(t+b)/2),s*z];
+}
+// Orthographic depth buffer for the full mesh. Facet lighting shows the actual
+// geometry without relying on artist normals or material highlights.
+function surface(ctx,pos,index){
+  const {width:w,height:h}=ctx.canvas;
+  const img=ctx.createImageData(w,h), pixels=img.data;
+  const depth=new Float32Array(w*h).fill(-Infinity);
+  for(let i=0;i<index.length;i+=3){
+    const [x,y,z]=pos[index[i]],[a,b,c]=pos[index[i+1]],[d,e,f]=pos[index[i+2]];
+    const ux=a-x,uy=b-y,uz=c-z,vx=d-x,vy=e-y,vz=f-z;
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    if(Math.abs(nz)<1e-8)continue;
+    const light=Math.abs((nx*-.32-ny*.73+nz*.6)/Math.hypot(nx,ny,nz));
+    const shine=light**10;
+    const xa=Math.max(0,Math.ceil(Math.min(x,a,d))),xb=Math.min(w-1,Math.floor(Math.max(x,a,d)));
+    const ya=Math.max(0,Math.ceil(Math.min(y,b,e))),yb=Math.min(h-1,Math.floor(Math.max(y,b,e)));
+    for(let j=ya;j<=yb;j++)for(let k=xa;k<=xb;k++){
+      const u=((k-x)*vy-(j-y)*vx)/nz,v=((j-y)*ux-(k-x)*uy)/nz;
+      if(u<0||v<0||u+v>1)continue;
+      const zz=z+u*uz+v*vz, p=j*w+k;
+      if(zz<=depth[p])continue;
+      depth[p]=zz;
+      pixels[4*p]=27+80*light+70*shine;pixels[4*p+1]=55+99*light+56*shine;
+      pixels[4*p+2]=91+111*light+40*shine;pixels[4*p+3]=255;
+    }
+  }
+  ctx.putImageData(img,0,0);
+}
+function center(ctx,nodes,color){
+  line(ctx,nodes,'#101625',9);line(ctx,nodes,color,5);
+  for(const p of nodes)dot(ctx,p,8,color);
+}
+function diagrams(c,f,skin){
+  const rotator=basis(rot), pp=f.points.map(rotator);
+  const fitTo=fit(pp.concat(c.strip.map(i=>rotator(skin[i]))),800,440,40);
+  const nodes=pp.map(fitTo), verts=skin.map(p=>fitTo(rotator(p)));
+  const spine=c.gauges.map(i=>nodes[i]);
+  const ctx=canvases.map(x=>x.getContext('2d'));
+  for(const x of ctx)x.clearRect(0,0,800,440);
+  for(const [a,b] of c.beams)line(ctx[0],[nodes[a],nodes[b]],'#8fb4d571',1.9);
+  nodes.forEach(([x,y],i)=>{
+    if(c.contact[i])dot(ctx[0],[x,y],7,'#d2eaff');
+    else line(ctx[0],[[x,y-10],[x+10,y],[x,y+10],[x-10,y]],'#ecf2fa',4,true);
+  });
+  center(ctx[0],spine,amber);
+  const faces=c.faces.map(t=>t.map(i=>nodes[i]));
+  const depth=t=>t.reduce((s,p)=>s+p[2],0);
+  faces.sort((a,b)=>depth(a)-depth(b)).forEach(t=>{
+    const [a,b,d]=t;
+    const shade=Math.abs((a[0]-d[0])*(b[1]-d[1])-(a[1]-d[1])*(b[0]-d[0]));
+    line(ctx[1],t,'#bfd6ea',2,true);
+    ctx[1].fillStyle='hsl(210 45% '+(25+Math.min(27,shade/840))+'%)';ctx[1].fill();ctx[1].stroke();
+  });
+  center(ctx[1],[fitTo(rotator(f.edge)),...spine],amber);
+  surface(ctx[2],verts,c.index);
+  if($('overlay').checked)for(const t of faces)line(ctx[2],t,'#f8ead5b0',2,true);
+  const seam=c.strip.map(i=>verts[i]);
+  line(ctx[2],seam,'#142637',8);line(ctx[2],seam,cyan,4);
+}
+function profile(c,f,skin){
+  const ctx=$('profile').getContext('2d'), w=1450,h=455;
+  ctx.clearRect(0,0,w,h);
+  const g=c.gauges.map(i=>f.points[i]), strip=c.strip.map(i=>skin[i]);
+  const project=([,y,z])=>[-z,-y,0];
+  const fitTo=fit([f.edge,...g,...strip].map(project),w,h,52);
+  const at=p=>fitTo(project(p));
+  const [a,b,d,e]=g.map(at);
+  const scale=at([0,0,0])[0]-at([0,0,100])[0];
+  for(let i=-16;i<=12;i++){
+    const x=e[0]+i*scale,y=e[1]+i*scale;
+    line(ctx,[[x,15],[x,h-15]],'#203146',1.5);
+    line(ctx,[[25,y],[w-25,y]],i?'#203146':'#47617a',1.5);
+  }
+  ctx.font='23px system-ui';ctx.fillStyle='#adc3d9';
+  ctx.fillText('100 mm grid',28,38);
+  ctx.setLineDash([10,8]);line(ctx,[a,e],'#92a8bf',2.8);ctx.setLineDash([]);
+  line(ctx,[f.edge,...g].map(at),amber,5);line(ctx,strip.map(at),cyan,5);
+  dot(ctx,at(f.edge),8,amber);
+  dot(ctx,at(strip[0]),6,cyan);
+  for(const i of c.anchors)dot(ctx,at(skin[i]),6,cyan);
+  ctx.font='600 23px system-ui';
+  g.map(at).forEach(([x,y],i)=>{
+    dot(ctx,[x,y],9,amber);
+    const dx=[-77,-74,12,12][i], dy=[-9,-15,-14,30][i];
+    const name=c.names[c.gauges[i]];
+    ctx.lineWidth=6;ctx.strokeStyle='#141f2d';ctx.strokeText(name,x+dx,y+dy);
+    ctx.fillStyle=amber;ctx.fillText(name,x+dx,y+dy);
+  });
+  const num=x=>x.toFixed(1);
+  $('readout').innerHTML='<span class="amber">Node bend '+num(f.nodeTurn)+'°</span><span class="cyan">Skin bend '+num(f.paintTurn)+'°</span><span>Crest '+(f.crest>0?'+':'')+num(f.crest)+' mm</span><span>Lip gap '+num(f.gap)+' mm</span>';
+}
+function draw(){
+  const c=data.cases[current], f=c.frames[+$('seek').value];
+  if(!c.index)c.index=new Uint16Array(decode(c.triangles));
+  const raw=new Int16Array(decode(f.paint));
+  const skin=Array.from({length:c.count},(_,i)=>[raw[3*i]/10,raw[3*i+1]/10,raw[3*i+2]/10]);
+  $('frame').textContent='Frame '+f.i;
+  const t=Math.round(f.i*1000/60-(data.impact??0));
+  $('time').textContent=(t>0?'+':'')+t+' ms';
+  $('lattice').textContent=c.names.length+' nodes · '+c.beams.length+' internal beams';
+  $('contact').textContent=c.contact.filter(Boolean).length+' contact nodes · '+c.faces.length+' triangles';
+  $('paint').textContent=c.count.toLocaleString('en-US')+' vertices · '+(c.index.length/3).toLocaleString('en-US')+' triangles';
+  if(f.photo){
+    if($('photo').dataset.id!==current+'-'+f.i){
+      $('photo').src='data:image/jpeg;base64,'+f.photo;$('photo').dataset.id=current+'-'+f.i;
+    }
+  }else{
+    $('camera').hidden=true;document.querySelector('.lower').style.gridTemplateColumns='1fr';
+  }
+  [...$('cases').children].forEach((x,i)=>x.setAttribute('aria-pressed',i===current));
+  [...$('views').children].forEach((x,i)=>x.setAttribute('aria-pressed',views[i]===rot));
+  diagrams(c,f,skin);profile(c,f,skin);
+}
+data.cases.forEach((c,i)=>{
+  const b=document.createElement('button');b.textContent=c.label;b.onclick=()=>{current=i;draw()};$('cases').append(b);
+});
+[...$('views').children].forEach((b,i)=>b.onclick=()=>{rot=views[i];draw()});
+for(const canvas of canvases){
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...rot]};
+  canvas.onlostpointercapture=()=>{drag=null};
+  canvas.onpointermove=e=>{
+    if(drag){rot=[drag[2]+(e.clientX-drag[0])*.009,drag[3]+(e.clientY-drag[1])*.009];draw()}
+  };
+}
+const seek=$('seek');
+seek.max=data.cases[0].frames.length-1;
+function go(i){seek.value=Math.max(0,Math.min(+seek.max,i));draw()}
+seek.oninput=draw;$('overlay').onchange=draw;
+$('rest').onclick=()=>go(0);$('last').onclick=()=>go(+seek.max);
+$('prev').onclick=()=>go(+seek.value-1);$('next').onclick=()=>go(+seek.value+1);
+go(data.cases[0].frames.findIndex(f=>f.i===8));
+</script></html>

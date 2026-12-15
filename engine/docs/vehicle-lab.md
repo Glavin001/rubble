@@ -157,6 +157,26 @@ the first recorded image. Use the same export or verify byte-identical
 physics before comparing two skins. The tool checks the rest pose, which
 alone cannot catch changes to mass or strength.
 
+To see all three layers in the same pose, build the standalone hood viewer.
+The second case is optional. Drag any panel to rotate all views together,
+then try Side with the collision edges overlaid. Set the nominal time of
+contact in ms if known. The default clock starts at launch.
+
+```sh
+python3 -I tools/vehicle-lab/kit-hood-view.py out/hood.html \
+  --case Trial out/rig out/hood-review/frontal56.nodes.json \
+  --case Previous out/old out/before/frontal56.nodes.json
+```
+
+The viewer draws the exported internal network, collision topology and
+outer skin on the recorded nodes. Live failure masks and external mounts
+are absent. It tracks the same strip of material along the centre of the
+outer sheet. This lets you distinguish a physical change in direction
+from smoothing in the binding. The section uses equal horizontal and
+vertical scales. Its lip gap is the 3D distance between corresponding
+edge samples, independent of the gauge at the latch. Overlap against
+another car or barrier needs its own contact measurements.
+
 The four gauges run along the hood centreline. Compare each node's distance
 to the closest outer vertex with its distance to the vertex closest at rest.
 A growing difference can reveal paint sliding across the structure. Bow
