@@ -112,8 +112,8 @@ def table(x0, y0, w, rows):
 
 
 def svg(w, h, title, body):
-    return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" font-family="Helvetica,Arial,sans-serif">'
-            '<rect width="100%%" height="100%%" fill="#f9fafb"/><text x="20" y="28" font-size="18" font-weight="bold">%s</text>%s</svg>') % (w, h, esc(title), body)
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" font-family="Helvetica,Arial,sans-serif">'
+            '<rect width="100%%" height="100%%" fill="#f9fafb"/><text x="20" y="28" font-size="18" font-weight="bold">%s</text>%s</svg>') % (w, h, w, h, esc(title), body)
 
 
 def fmt(x, d=2):
@@ -245,8 +245,10 @@ def side(rep, refs, pole, vehicle="generated sedan"):
     return panels, rows
 
 
-def render(path_svg, title, panels, rows):
-    W, H = 1500, 1420
+W, H = 1500, 1420
+
+
+def chart(title, panels, rows):
     pw, ph = W // 2, 440
     body = []
     for k, p in enumerate(panels):
@@ -254,7 +256,11 @@ def render(path_svg, title, panels, rows):
         body.append(panel(x0 + 5, y0, pw - 10, ph - 10, p[0], p[1], p[2], p[3], p[4]))
     k = len(panels)
     body.append(table((k % 2) * pw + 5, 40 + (k // 2) * ph, pw - 10, rows))
-    open(path_svg, "w").write(svg(W, H, title, "\n".join(body)))
+    return svg(W, H, title, "\n".join(body))
+
+
+def render(path_svg, title, panels, rows):
+    open(path_svg, "w").write(chart(title, panels, rows))
     png = path_svg[:-4] + ".png"
     if os.path.exists(CHROME):
         try:

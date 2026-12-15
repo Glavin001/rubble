@@ -91,10 +91,19 @@ The export includes the source part map used by the audit.
 ```sh
 cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/rig" --audit
 python3 -I tools/vehicle-kit/audit.py out/rig
-cargo build --profile fast -p engine-softbody-lab --example kit_pull
+cargo build --profile fast -p engine-softbody-lab --example kit_pull --example crash_ref
 python3 -I tools/vehicle-kit/pull_check.py out/rig --panels --out out/pulls
 tools/vehicle-lab/kit-review.sh out/rig out/review all
+python3 -I tools/vehicle-kit/front_check.py out/rig --out out/controls
 ```
+
+Open `out/controls/index.html` for the CPU results. The command keeps the raw
+JSONL files, logs, `summary.json` and measured overlays even when an invariant
+fails, and exits nonzero on failure. It runs eight initial-condition variations
+in continuous and edge contact for full frontal, 40% offset and side pole.
+`--runs 1` is a smoke test. The curves show run 0. Compare test masses and
+sensor locations before interpreting differences. The 40% CPU offset and the
+faster 50% WebGPU strike are different tests.
 
 Open `out/review/index.html` locally. The HTML contains all movies and traces.
 Click a released group to seek its first observed release, then step forward to
