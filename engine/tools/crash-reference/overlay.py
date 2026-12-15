@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Overlay Rubble's crash time histories on the NHTSA tests' (the crash reference suite).
 
-    python3 -I engine/tools/crash-reference/overlay.py REF_DIR OUT_DIR RUN.jsonl [RUN.jsonl ...]
+    python3 -I engine/tools/crash-reference/overlay.py REF_DIR OUT_DIR RUN.jsonl [RUN.jsonl ...] [--vehicle NAME]
 
+Use --vehicle to label non-default rigs, e.g. --vehicle kit_midsize.
 REF_DIR: the committed reference numbers, engine/docs/crash-reference/nhtsa/<test>.json
 (engine/tools/crash-reference/nhtsa_reference.py). RUN.jsonl: `crash_ref -- S11 --json` output
 (one CrashReport a line, with its `series`); the first report of each scenario id is drawn (run
@@ -16,12 +17,12 @@ reference), the 2 kHz trace through CFC 60. Frontal: the rear-seat crossmember (
 place, the cabin floor behind the B-pillar), X; side: the struck car's CG, Y (+ right).
 Standard library only.
 """
+import argparse
 import json
 import math
 import os
 import shutil
 import subprocess
-import sys
 
 PAL = dict(t1="#2563eb", t2="#0891b2", rub="#dc2626", rub2="#f97316", com="#7c3aed", grid="#e5e7eb")
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -59,7 +60,8 @@ def panel(x0, y0, w, h, title, xl, yl, series, xr=None):
     ylo, yhi = ylo - pad, yhi + pad
     xt, yt = nice(xlo, xhi), nice(ylo, yhi)
     xlo, xhi, ylo, yhi = min(xt[0], xlo), max(xt[-1], xhi), min(yt[0], ylo), max(yt[-1], yhi)
-    L, R, T, B = 70, 15, 30, 45
+    # Keep the keys outside the axes. A peak can sit behind an inset key.
+    L, R, T, B = 70, 15, 36 + 15 * len(series), 45
     pw, ph = w - L - R, h - T - B
     X = lambda x: x0 + L + (x - xlo) / (xhi - xlo) * pw
     Y = lambda y: y0 + T + (yhi - y) / (yhi - ylo) * ph
@@ -77,25 +79,35 @@ def panel(x0, y0, w, h, title, xl, yl, series, xr=None):
         o.append('<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="#6b7280"/>' % (x0 + L, x0 + L + pw, Y(0), Y(0)))
     o.append('<text x="%g" y="%g" font-size="12" text-anchor="middle">%s</text>' % (x0 + L + pw / 2, y0 + h - 8, esc(xl)))
     o.append('<text transform="translate(%g,%g) rotate(-90)" font-size="12" text-anchor="middle">%s</text>' % (x0 + 16, y0 + T + ph / 2, esc(yl)))
-    ly = y0 + T + 14
-    o.append('<rect x="%g" y="%g" width="%g" height="%g" fill="white" fill-opacity="0.85" stroke="#d1d5db"/>' % (x0 + L + pw - 305, ly - 13, 300, 15 * len(series) + 4))
+    ly = y0 + 40
     for (label, xs, ys, col, dash, wid) in series:
         p = " ".join("%.1f,%.1f" % (X(a), Y(b)) for a, b in zip(xs, ys) if b is not None and inside(a))
         d = 'stroke-dasharray="6,4"' if dash else ""
         o.append('<polyline fill="none" stroke="%s" stroke-width="%g" %s points="%s"/>' % (col, wid, d, p))
-        o.append('<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="2" %s/>' % (x0 + L + pw - 300, x0 + L + pw - 275, ly - 4, ly - 4, col, d))
-        o.append('<text x="%g" y="%g" font-size="11">%s</text>' % (x0 + L + pw - 270, ly, esc(label)))
+        o.append('<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="2" %s/>' % (x0 + L, x0 + L + 25, ly - 4, ly - 4, col, d))
+        o.append('<text x="%g" y="%g" font-size="11">%s</text>' % (x0 + L + 32, ly, esc(label)))
         ly += 15
     return "\n".join(o)
 
 
 def table(x0, y0, w, rows):
-    o = ['<text x="%g" y="%g" font-size="15" font-weight="bold">Beside the real tests</text>' % (x0 + 70, y0 + 20)]
-    y = y0 + 42
-    for r in rows:
-        cells = [esc(str(c)) for c in r]
-        o.append('<text x="%g" y="%g" font-size="11" font-family="Menlo,monospace">%s</text>' % (x0 + 70, y, " | ".join(cells)))
-        y += 15
+    o = ['<text x="%g" y="%g" font-size="15" font-weight="bold">Measurements</text>' % (x0 + 34, y0 + 20)]
+    # Split wide cells (length loss and local maximum) over two lines.
+    x = x0 + 34
+    step = (w - 300) / (len(rows[0]) - 1)
+    y = y0 + 30
+    for i, r in enumerate(rows):
+        cells = [str(c).split(", ") if "(length)" in str(c) else [str(c)] for c in r]
+        height = 22 + 15 * (max(map(len, cells)) - 1)
+        color = "#dae6f3" if i == 0 else ("#edf2f7" if i % 2 == 0 else "#ffffff")
+        o.append(f'<rect x="{x}" y="{y}" width="{w-48}" height="{height}" fill="{color}"/>')
+        for col, cell in enumerate(cells):
+            anchor, cx = ("start", x + 7) if not col else ("end", x + 240 + col * step)
+            weight = 600 if i == 0 or col == 1 else 400
+            for j, line in enumerate(cell):
+                o.append(f'<text x="{cx}" y="{y+15+j*15}" text-anchor="{anchor}" font-size="12" '
+                         f'font-weight="{weight}" fill="#19283c">{esc(line)}</text>')
+        y += height
     return "\n".join(o)
 
 
@@ -112,11 +124,11 @@ def kn(xs):
     return [None if x is None else x / 1000 for x in xs]
 
 
-def frontal(rep, refs):
+def frontal(rep, refs, vehicle="generated sedan"):
     s, m = rep["series"], rep["metrics"]
     b = s["bodies"][0]
     t = s["t_ms"]
-    who = "generated sedan, %.0f kg (Rubble, %s)" % (b["mass_kg"], rep["contact"])
+    who = "%s, %.0f kg (Rubble, %s)" % (vehicle, b["mass_kg"], rep["contact"])
     cols = [PAL["t1"], PAL["t2"]]
     tests = [(r, cols[k % 2], "%s test %d, %.0f kg" % (r["vehicle"]["make_model"].title(), r["test"], r["vehicle"]["test_mass_kg"])) for k, r in enumerate(refs)]
     fine = s.get("fine")
@@ -165,11 +177,11 @@ def frontal(rep, refs):
     return panels, rows
 
 
-def side(rep, refs, pole):
+def side(rep, refs, pole, vehicle="generated sedan"):
     s, m = rep["series"], rep["metrics"]
     car = next(x for x in s["bodies"] if x["name"] == "car")
     t = s["t_ms"]
-    who = "generated sedan, %.0f kg (Rubble, %s)" % (car["mass_kg"], rep["contact"])
+    who = "%s, %.0f kg (Rubble, %s)" % (vehicle, car["mass_kg"], rep["contact"])
     cols = [PAL["t1"], PAL["t2"]]
     tests = [(r, cols[k % 2], "%s test %d, %.0f kg" % (r["vehicle"]["make_model"].title(), r["test"], r["vehicle"]["test_mass_kg"])) for k, r in enumerate(refs)]
     c = lambda r, k: r["curves"][k]
@@ -254,12 +266,16 @@ def render(path_svg, title, panels, rows):
 
 
 def main():
-    if len(sys.argv) < 4:
-        sys.exit(__doc__)
-    ref_dir, out = sys.argv[1], sys.argv[2]
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("ref_dir")
+    ap.add_argument("out")
+    ap.add_argument("reports", nargs="+")
+    ap.add_argument("--vehicle", default="generated sedan")
+    args = ap.parse_args()
+    ref_dir, out = args.ref_dir, args.out
     os.makedirs(out, exist_ok=True)
     refs = [json.load(open(os.path.join(ref_dir, f))) for f in sorted(os.listdir(ref_dir)) if f.endswith(".json")]
-    for run in sys.argv[3:]:
+    for run in args.reports:
         seen = set()
         for line in open(run):
             line = line.strip()
@@ -274,10 +290,10 @@ def main():
                 continue
             cfg = mine[0]["configuration"]
             if cfg == "VEHICLE INTO BARRIER":
-                panels, rows = frontal(rep, mine)
+                panels, rows = frontal(rep, mine, args.vehicle)
             else:
-                panels, rows = side(rep, mine, cfg == "VEHICLE INTO POLE")
-            title = "%s (%s, run %d): Rubble's generated sedan against NHTSA tests %s" % (rep["id"], rep["contact"], rep["run"], ", ".join(str(r["test"]) for r in mine))
+                panels, rows = side(rep, mine, cfg == "VEHICLE INTO POLE", args.vehicle)
+            title = "%s · %s · Run %d · Rubble %s and NHTSA tests %s" % (rep["id"], rep["contact"], rep["run"], args.vehicle, ", ".join(str(r["test"]) for r in mine))
             p = render(os.path.join(out, "%s-%s.svg" % (rep["id"], rep["contact"])), title, panels, rows)
             print("## %s, %s contact, run %d\n" % (rep["id"], rep["contact"], rep["run"]))
             print("| " + " | ".join(rows[0]) + " |")
