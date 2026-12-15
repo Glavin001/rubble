@@ -11,6 +11,7 @@ use glam::{DMat2, DMat3, DVec2, DVec3, Vec3};
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Section {
     Cover,
+    TearCover,
     Reinforcement,
     Radiator,
     Hood,
@@ -28,7 +29,15 @@ pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> 
         {
             Some(Section::Hood)
         }
-        "bumper_F" if carrier == "bumper_cover_front_c" => Some(Section::Cover),
+        "bumper_F" if carrier == "bumper_cover_front_c" => {
+            let tear = std::env::var("FE_COVER_TEAR").as_deref() == Ok("1")
+                && std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
+            Some(if tear {
+                Section::TearCover
+            } else {
+                Section::Cover
+            })
+        }
         "bumper_beam_F" if name == "bumper_beam_front_c" => Some(Section::Reinforcement),
         // The kit welds the upright and lower cross member to the rails
         // (front/cross.rs). Never transfer a piece to a detachable bumper
@@ -65,6 +74,10 @@ impl Section {
     fn plane(self, q: DVec3) -> DVec2 {
         match self {
             Self::Cover | Self::Hood => q.truncate(),
+            // The grille rises while wrapping back from the front lip.
+            // Carry the return around that diagonal instead of deriving
+            // a rotation from the narrow fore-aft span alone.
+            Self::TearCover => DVec2::new(q.x, q.y + q.z),
             Self::Reinforcement | Self::Radiator => DVec2::new(q.x, q.z),
         }
     }
@@ -108,7 +121,10 @@ fn cover_fit(x: DVec3, width: DVec3, spread: DVec3) -> (DVec3, DVec3) {
     let grille = (1. - smooth((x.x.abs() - 0.12) / 0.44)) * smooth((-x.y - 0.68) / 0.20);
     let wrap = width.lerp(DVec3::splat(0.27), side * top);
     let upper = DVec3::new(spread.x, spread.y, 0.07);
-    (wrap.lerp(DVec3::splat(0.175), grille), tray.lerp(upper, top))
+    (
+        wrap.lerp(DVec3::splat(0.175), grille),
+        tray.lerp(upper, top),
+    )
 }
 
 fn bind_section(
@@ -125,6 +141,7 @@ fn bind_section(
     // but limit extrapolation across the gap between the two rails.
     let (width, spread) = match section {
         Section::Hood => (DVec3::splat(0.22), DVec3::new(0.015, 0.015, 0.10)),
+        Section::TearCover => (DVec3::splat(0.25), DVec3::splat(0.22)),
         Section::Cover => (DVec3::splat(0.25), DVec3::new(0.05, 0.08, 0.11)),
         // Across the reinforcement the web has staggered rows about
         // 100 mm apart. The fit spans adjacent supports and carries the
@@ -142,7 +159,7 @@ fn bind_section(
         .iter()
         .copied()
         .filter(|&id| match section {
-            Section::Cover | Section::Reinforcement => true,
+            Section::Cover | Section::TearCover | Section::Reinforcement => true,
             Section::Hood => on_skin[id as usize],
             Section::Radiator => rest[id as usize].y <= front + 1.0,
         })
@@ -197,6 +214,16 @@ fn bind_section(
         };
         let (width, spread) = if local_fit && matches!(section, Section::Cover) {
             cover_fit(x, width, spread)
+        } else if matches!(section, Section::TearCover) {
+            // The grille, ribs and return can sit 100–240 mm beyond
+            // their supports. A tight affine fit extrapolates opposing
+            // sides of an open crack. Regularize over one attachment
+            // spacing with a smooth transition to the denser centre row.
+            let grille = (1. - (x.x / 0.30).powi(2)).max(0.).powi(2);
+            (
+                width.lerp(DVec3::splat(0.17), grille),
+                spread.lerp(DVec3::splat(0.16), grille),
+            )
         } else {
             (width, spread)
         };
@@ -214,6 +241,11 @@ fn bind_section(
                 // A local frame there can twist the unsupported tray as
                 // the hit side folds, stretching even its thickness edges.
                 Section::Cover if local_fit => (d.x * d.x, 0.95_f64),
+                // One rotating basis for all residual offsets, centred
+                // on the grille. Independent quantised axes can shear
+                // adjacent 2 mm returns even under a common motion of
+                // the wrap. Position weights still vary at every point.
+                Section::TearCover => (q.x * q.x, 0.65_f64),
                 Section::Cover => (d.x * d.x, 0.65_f64),
                 Section::Hood => (d.length_squared(), 0.20),
                 Section::Reinforcement => (d.x * d.x, 0.18),
@@ -284,6 +316,7 @@ mod tests {
         let deformed = rest.map(transform);
         for section in [
             Section::Cover,
+            Section::TearCover,
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
@@ -347,6 +380,52 @@ mod tests {
         let (w, s) = cover_fit(DVec3::new(0.8, -0.45, 0.2), width, spread);
         assert_eq!(w, width);
         assert!(s.cmpgt(spread).all());
+    }
+
+    #[test]
+    fn torn_cover_shares_rotation_across_the_lip_without_rigidifying_the_wrap() {
+        let mut rest = vec![];
+        for z in [0.43, 0.72] {
+            for x in [-0.9_f32, -0.6, -0.3, 0., 0.3, 0.6, 0.9] {
+                rest.push(Vec3::new(x, -0.95 + 0.4 * x * x + 0.15 * (z - 0.43), z));
+            }
+        }
+        let ids: Vec<_> = (0..rest.len() as u32).collect();
+        let lip = rest[0] - Vec3::Z * 0.24;
+        let points = [lip, lip + Vec3::X * 0.002, rest[6], rest[0]];
+        let (v, _) = bind_section(
+            Section::TearCover,
+            &ids,
+            &[],
+            &rest,
+            &points,
+            &[Vec3::NEG_Y; 4],
+            false,
+        )
+        .unwrap();
+        // The frame is independent of the query position, even after
+        // gradient quantisation. Only position weights follow the fold.
+        let gradients = |x: &Vert| {
+            x.w.iter()
+                .filter(|e| e.2 != 0. || e.3 != 0.)
+                .map(|e| (e.0, e.2, e.3))
+                .collect::<Vec<_>>()
+        };
+        assert!(v.iter().all(|x| gradients(x) == gradients(&v[0])));
+        let mut folded = rest.clone();
+        for p in &mut folded {
+            if p.x < -0.4 {
+                p.y += 0.4;
+                p.x += 0.2;
+            }
+        }
+        let paint: Vec<_> = v
+            .iter()
+            .map(|x| eval(&x.w, x.off, x.nrm, &folded).0)
+            .collect();
+        assert!(paint[0].distance(paint[1]) <= 1.6 * points[0].distance(points[1]));
+        assert!(paint[3].y - points[3].y > 0.3);
+        assert!(paint[2].distance(points[2]) < 0.05);
     }
 
     #[test]
@@ -437,6 +516,7 @@ mod tests {
         let line = [Vec3::NEG_X, Vec3::ZERO, Vec3::X];
         for section in [
             Section::Cover,
+            Section::TearCover,
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
