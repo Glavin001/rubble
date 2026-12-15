@@ -46,6 +46,15 @@ class TunnelViewTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, key):
                 render([report, report | {'nodesHash': 'second', key: None}])
 
+    def test_strip_requires_matching_control_and_speed(self):
+        a = self.report() | dict(approachKmh=112., coverOverlap=.5)
+        b = a | dict(rigDigest='changed', nodesHash='changed')
+        proof = dict(baseDigest='y', trialDigest='changed', modelHash='z')
+        self.assertIn('Welds + strip', viewer['render']([a, b], strip=proof))
+        for wrong in [dict(rigDigest='unknown'), dict(approachKmh=110.), dict(coverOverlap=.54)]:
+            with self.assertRaisesRegex(ValueError, 'strip controls'):
+                viewer['render']([a, b | wrong], strip=proof)
+
     def test_reject_missing_step_or_shifted_peak(self):
         record = self.report()
         record['cars']['A']['series']['verticalMm'].pop()

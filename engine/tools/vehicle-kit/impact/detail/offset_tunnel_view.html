@@ -97,12 +97,19 @@ function gauge(role){
   for(const p of [l,r])plot+=line(p,[498,p[1]],gray,1.6,'5 5');
   plot+=line([498,l[1]],[498,r[1]],color,3);
   plot+=line(l,r,color,5)+dot(l,'L',color)+dot(r,'R',color);
+  let compare='';
+  if(report.variant){
+    const other=reports.find(r=>r!==report), o=other.cars[role].series;
+    const dx=o.lateralMm[tick]/2, dy=(overhead?o.longitudinalMm:o.verticalMm)[tick]/2;
+    plot=line([274-dx,215-dy],[274+dx,215+dy],amber,4,'5 6')+plot;
+    compare='<p class="warn">Dashed · '+other.variant+' · '+mm(o.spanMm[tick])+'</p>';
+  }
   const diff=excess>0?mm(excess)+' beyond':mm(-excess)+' left';
   const alt=mm(span)+' apart in 3D, '+mm(Math.abs(h))+' height difference';
   get(role).innerHTML=`<header><h2 class="${role}">${role==='A'?'A · Striker':'B · Target'}</h2><small>${overhead?'Overhead':'End view'}</small></header>
     ${diagram(plot,alt)}
     <div class="readout"><div class="flex"><strong>${mm(span)}</strong><b class="${excess>0?'warn':'teal'}">${diff}</b></div>
-    ${bar(span,color)}<div class="values">${[['Across',x],['Height',h],['Fore / aft',z]].map(([name,v])=>`<div><span>${name}</span>${mm(Math.abs(v))}</div>`).join('')}</div></div>`;
+    ${bar(span,color)}${compare}<div class="values">${[['Across',x],['Height',h],['Fore / aft',z]].map(([name,v])=>`<div><span>${name}</span>${mm(Math.abs(v))}</div>`).join('')}</div></div>`;
 }
 function render(){
   get('scrub').value=tick;
@@ -112,7 +119,7 @@ function render(){
   gauge('A');gauge('B');
   const v=report.cars.B.series.verticalMm[tick], diff=report.cars.B.series.excessMm[tick];
   get('summary').textContent='On B, the '+(v<0?'right':'left')+' point is '+mm(Math.abs(v))+' higher. The 3D distance is '+mm(Math.abs(diff))+(diff>0?' beyond':' within')+' the estimated reach.';
-  get('guide').textContent='Each grid square is 50 mm. The dashed line is the starting span. Both views hold the midpoint still. '+(overhead?'Up points forward. ':'Up follows the roof. ')+'The bars show full 3D distances. The teal tick marks the estimate.';
+  if(!report.variant)get('guide').textContent='Each grid square is 50 mm. The dashed line is the starting span. Both views hold the midpoint still. '+(overhead?'Up points forward. ':'Up follows the roof. ')+'The bars show full 3D distances. The teal tick marks the estimate.';
 }
 function stop(){cancelAnimationFrame(frame);frame=null;get('play').textContent='▶ Play'}
 function seek(i){stop();tick=i;render()}
@@ -128,6 +135,9 @@ function select(index){
   }
   get('speed').textContent=fmt(report.approachKmh)+' km/h · '+fmt(report.coverOverlap*100)+'% bumper overlap';
   const w=report.signedPairWorkKj;
+  if(report.variant){
+    get('guide').textContent='Gold shows the other run at the same time. Each grid square is 50 mm. The model assumes the sheet stays attached and carries tension only after unfolding.';
+  }
   get('work').textContent='Signed contact work for both cars · ordinary '+fmt(w.ordinary)+' kJ · continuous '+fmt(w.continuous)+' kJ · total '+fmt(w.total)+' kJ';
   seek(tick);
 }
@@ -148,10 +158,13 @@ get('scrub').oninput=e=>seek(Number(e.target.value));
   render();
 });
 reports.forEach((r,i)=>{
-  const b=document.createElement('button');b.textContent=fmt(r.coverOverlap*100)+'% overlap';
+  const b=document.createElement('button');b.textContent=r.variant||fmt(r.coverOverlap*100)+'% overlap';
   b.onclick=()=>select(i);get('runs').append(b);
 });
 get('save').href=URL.createObjectURL(new Blob([JSON.stringify(reports)],{type:'application/json'}));
-reference();select(0);
+const query=new URLSearchParams(location.search);
+const requested=2*Number(query.get('ms'));
+if(query.has('ms')&&Number.isInteger(requested)&&requested>=0&&requested<=600)tick=requested;
+reference();select(reports[0].variant?1:0);
 </script>
 </html>
