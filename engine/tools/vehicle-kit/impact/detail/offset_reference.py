@@ -83,7 +83,23 @@ def simulation(folder, target, speed):
     movie = folder / "vehicle-lab-offset.mp4"
     stills(movie, [n-1 for n in rows], target)
     shutil.copyfile(movie, target / "crash.mp4")
-    return dict(rows=rows, close=close, digest=report["rigDigest"],
+    checks = {}
+    if (folder / "contact.json").exists():
+        contact = read(folder / "contact.json")
+        if contact["rigDigest"] != report["rigDigest"] or contact["query"] != report["query"]:
+            raise ValueError("Different contact run")
+        checks.update(work=contact["net_impulse_work_removed_j"], remaining=contact["remaining"])
+    if (folder / "severity.json").exists():
+        cuts = read(folder / "severity.json")
+        if (cuts["rigDigest"] != report["rigDigest"] or cuts["query"] != report["query"]
+                or cuts["samples"] != result["samples"]):
+            raise ValueError("Different visual run")
+        loose = {hit["sample"] for hit in cuts["hits"] if any(
+            owner.startswith("fragment-") for owner in hit["owners"])}
+        attached = {hit["sample"] for hit in cuts["hits"] if hit["owners"] == ["main", "main"]}
+        checks.update(loose=len(loose), attached=len(attached), pairs=len(cuts["pairs"]))
+    return dict(rows=rows, close=close, digest=report["rigDigest"], checks=checks,
+                final=result["final_gap_m"], speeds=[c["pre_power_mps"] for c in result["cars"]],
                 gap=result["gap_before_power_m"], powered=result["powered_pass"])
 
 
@@ -100,6 +116,36 @@ def build(old, new, fast, reference, out):
         stills(reference / f"v07371C{camera}.mp4",
                [23 + round(dt*1000/60) for dt in OFFSETS], out/camera)
     page = Path(__file__).with_suffix(".html").read_text()
+    player = ""
+    for key, folder in [("fast", fast), ("new", new)]:
+        movie = out / key / "film.json"
+        if not movie.exists():
+            continue
+        film = read(movie)
+        if (film["rigDigest"] != data[key]["digest"] or set(film["movies"]) != set(CAMERAS)
+                or film["nodesHash"] != hashlib.sha256((folder / "offset.nodes.json").read_bytes()).hexdigest()):
+            raise ValueError("Mismatched motion comparison")
+        for camera, record in film["movies"].items():
+            if (record["hash"] != hashlib.sha256((movie.parent / f"film-{camera}.mp4").read_bytes()).hexdigest()
+                    or record["source"] != hashlib.sha256((reference / f"v07371C{camera}.mp4").read_bytes()).hexdigest()):
+                raise ValueError(f"Stale movie for {camera}")
+        data[key]["film"] = film
+    if ("film" in data["fast"] and "film" in data["new"]
+            and data["fast"]["film"]["cameras"] != data["new"]["film"]["cameras"]):
+        raise ValueError("Use identical film cameras at both speeds")
+    if "film" in data["fast"]:
+        player = Path(__file__).with_name("offset_player.html").read_text()
+    page = page.replace("<!--PLAYER-->", player)
+    escape = out.parent / "escape" / "offset115" / "drive.json"
+    extra = ""
+    if escape.exists():
+        result = read(escape)
+        if result["rigDigest"] == data["fast"]["digest"] and result.get("withdrawal") == "pose":
+            extra = (f'<p><a href="../escape/">Separate driver test ↗</a> · At 115 km/h the pose-aware drivers '
+                     f'{"passed" if result["powered_pass"] else "failed"} the powered separation check. '
+                     f'Final main-body clearance {result["final_gap_m"]:.2f} m. '
+                     f'Including loose parts {result["final_all_gap_m"]:.2f} m. The films above keep the original controls.</p>')
+    page = page.replace("<!--ESCAPE-->", extra)
     (out / "index.html").write_text(page.replace("__DATA__", json.dumps(data, allow_nan=False).replace("<", r"\u003c")))
 
 

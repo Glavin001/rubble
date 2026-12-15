@@ -27,20 +27,24 @@ footer{margin-top:22px;padding:16px 0;border-top:1px solid #29384a}#legend{font-
 </style>
 <main>
 <header><span class="meta">Rubble &nbsp; / &nbsp; Vehicle Lab &nbsp; / &nbsp; Two-car impact</span><a href="../">Seven tests &amp; inspection views ↗</a></header>
-<h1>Where did the front ends go?</h1>
-<p>15° offset into a stationary car. Compare the same instant in two Rubble builds, then use high-speed film to check how the struck corners fold and the cars rotate.</p>
+<h1>15° offset <span style="color:#89ded1">/</span> First contact</h1>
+<p>15° offset into a stationary car. Follow the front corners as the hoods fold and the cars turn.</p>
+<!--PLAYER-->
+<h2>Inspect the recorded checkpoints</h2>
+<p>These stills use the original blue paint and outdoor lighting. The mesh checks use the 60 Hz recordings, so their zero can differ from the high-speed film by up to one frame.</p>
 <nav><div class="row" id="modes"><button>Before &amp; after · 50</button><button>Film vs 50</button><button>Film vs 115</button></div>
 <div class="row"><label id="pairView">Both cameras <select id="angle"><option value="009">Overhead</option><option value="004">Side</option><option value="010">Contact close-up</option></select></label><button id="zoom">Zoom</button></div></nav>
 <div id="steps"></div>
 <section id="views"></section>
 <p id="legend"></p><p id="note"></p>
-<footer><h2>How to read this comparison</h2>
-<p>Rubble’s two drivers brake from 0.55 s. Both reverse at 2.2 s. At 3 s you’re watching withdrawal. At 0.47 s and 2.20 s the readings follow the same central 300 mm of the steel and cover relative to the cabin. These include mount travel and flex. Look at +83 to +150 ms for the actual crush. Rubble zero is the first sampled near-contact, accurate to about one 60 Hz frame. Camera stamps differ by up to 1.4 ms.</p>
+<!--ESCAPE--><footer><h2>How to read this comparison</h2>
+<p>Rubble’s two drivers brake from 0.55 s. Both reverse at 2.2 s. At 3 s you’re watching withdrawal. At 0.47 s and 2.20 s the readings follow the same central 300 mm of the steel and cover relative to the cabin. These include mount travel and flex. Look at +83 to +150 ms for the actual crush. The stills use the first sampled near-contact as zero, accurate to about one 60 Hz frame. Camera stamps differ by up to 1.4 ms.</p>
 <p>The <a href="https://www.nhtsa.gov/sites/nhtsa.gov/files/smalloverlapobliquetestmatrix9-10-13.pdf">NHTSA test matrix, table 1</a> lists test 7371 at 15°, 50% overlap and 70 mph (112.7 km/h). Rubble uses two generated midsize cars and approximately half-width engagement. The vehicle structures, mass and speed differ. Only compare the early motion and damage pattern.</p>
 <p>Official film &nbsp; <a id="side">Side</a> · <a id="above">Overhead</a> · <a id="tight">Close-up</a> &nbsp; / &nbsp; Rubble film &nbsp; <a href="old/crash.mp4">Original</a> · <a href="new/crash.mp4">Revised</a> · <a href="fast/crash.mp4">115 km/h</a></p>
 </footer></main>
 <script>
 const runs=__DATA__, $=id=>document.getElementById(id);
+if(runs.fast.film)mountFilm(runs);
 const source=c=>'https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v07300/transcoded/v07371C'+c+'.mp4';
 for(const [id,c] of [['side','004'],['above','009'],['tight','010']])$(id).href=source(c);
 const titles={old:'Original · 50 km/h',new:'Revised · 50 km/h',fast:'Revised · 115 km/h'};
@@ -70,12 +74,16 @@ function simulation(key,i,camera){
  const row=runs[key].rows[i], n=row.hits.length, m=row.motion;
  const tracking=m?'<p>Car 1 · rearward relative to cabin<br>Steel <b>'+Math.round(m.steel)+' mm</b> &nbsp; Cover <b>'+Math.round(m.cover)+' mm</b><br>Steel intersects its own '+(row.own.length?'<strong>'+row.own.join(' and ')+'</strong>':'cover or grille · no')+'</p>':'';
  const engines=row.hits.filter(([a,b])=>[a,b].includes('lump_powertrain')).length;
- const drive='<p>'+(runs[key].gap>0?'Clearance before reverse ≥ '+runs[key].gap.toFixed(2)+' m':'No clearance confirmed before reverse')+' · '+(runs[key].powered?'Both drove apart':'<strong>Withdrawal check failed</strong>')+'</p>';
+ const {checks, powered, final, speeds}=runs[key];
+ const contact=checks.work===undefined?'':'<p>After contact response · '+checks.remaining+' remaining crossings in the selected 2 kHz checks. Contact removed '+(checks.work/1000).toFixed(2)+' kJ over the full run, including self-contact.</p>';
+ const parts=checks.pairs===undefined?'':'<p>Over the full run, '+checks.pairs+' pairs were tracked. Visual intersections occurred in '+checks.attached+' frames with both parts attached and '+checks.loose+' frames involving detached parts. A given frame can contain both.</p>';
+ const outcome=powered?'':'<p>At the fixed reverse command, speeds were '+speeds.map(x=>x.toFixed(2)).join(' and ')+' m/s. Final main-body clearance was '+final.toFixed(2)+' m.</p>';
+ const drive='<p>'+(runs[key].gap>0?'Clearance before reverse ≥ '+runs[key].gap.toFixed(2)+' m':'No clearance confirmed before reverse')+' · '+(runs[key].powered?'Both drove apart':'<strong>Fixed withdrawal failed</strong>')+'</p>';
  const path=camera?camera+'/'+i:i-1;
  const label=camera?$('angle').selectedOptions[0].text+' · +'+Math.round(tick*1000/60)+' ms':(i/60).toFixed(3)+' s';
  return '<article><div class="row"><h2>'+titles[key]+'</h2><small>'+label+'</small></div><div class="frame"><img alt="'+titles[key]+' · '+label+'" src="'+key+'/'+path+'.jpg"></div>'+
- (mode?'':topView(row))+'<details><summary>'+(n?'<strong>'+n+' intersecting mesh pairs between cars</strong> · '+engines+' involving a powertrain':'No intersections between cars in the sampled parts')+'</summary>'+
- row.hits.map(([a,b])=>a+' × '+b).join('<br>')+'</details>'+tracking+drive+'</article>';
+ (mode?'':topView(row))+'<details><summary>'+(n?'<strong>'+n+' visual mesh pairs intersect at this checkpoint</strong> · '+engines+' involving a powertrain':'No intersections between cars in the sampled parts')+'</summary>'+
+ row.hits.map(([a,b])=>a+' × '+b).join('<br>')+'</details>'+tracking+drive+outcome+contact+parts+'</article>';
 }
 function draw(){
  [...$('modes').children].forEach((b,i)=>active(b,i===mode));

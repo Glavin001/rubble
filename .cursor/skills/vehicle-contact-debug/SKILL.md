@@ -338,6 +338,48 @@ C004 sees the striking car moving right to left. C009 and the central square
 of C010 look down with travel to the right. These views approximate framing,
 not optical calibration. Keep both speeds on the same camera definitions.
 
+### Matched slow motion at 1,000 frames per simulated second
+
+For two offset runs recorded with `CC_TRACE=1`, run this from engine/ after
+the still pass above. Use the exact original export for both runs. Keep the
+film outside git. The examples use the first 2 kHz substep with more than
+1 N·s net continuous impulse on car A. The recorder verifies that index
+from the replay and prints the measured step if different. Check the
+initial impulse against vehicle approach before choosing it as a time origin.
+A net impulse threshold is an alignment convention, not exact first touch.
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+for speed in 115 50; do
+  if [ "$speed" = 115 ]; then run="$extra/offset115"; key=fast; zero=740
+  else run="$new/offset50"; key=new; zero=778; fi
+  dir=$(cd "$run" && pwd) || exit 1
+  LIMIT=400 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024     --offsetFilm "$dir" --impactStep "$zero" --out "$dir/film" || exit 1
+  "$PY" -I "$detail/offset_film.py" "$dir" "$refs/nhtsa-7371/media/videos" "$new/offset-study/$key" || exit 1
+  "$PY" -I "$detail/pair_severity.py" "$rig" "$dir/offset.nodes.json" --json "$dir/severity.json" || exit 1
+done
+"$PY" -I "$detail/offset_reference.py" "$old/offset50" "$new/offset50" "$extra/offset115"   "$refs/nhtsa-7371/media/videos" "$new/offset-study"
+"$PY" -I tools/vehicle-kit/impact/serve_study.py "$new" --port 8793
+```
+
+Open `/offset-study/`. Use the range server above for exact seeking. A server
+returning 200 for MP4 byte ranges can play smoothly but jump to the start
+when paused. Check +101 ms on C010 and switch to the side camera while
+paused. Check both cars are in the same video frame and that overlay,
+wipe and single-frame stepping work. Keep ~1 GiB spare for two captures.
+
+The recorder checks each World sample against the archived nodes and live
+faces and draws every second post-response node set in a private rendering
+buffer. Wheel rotation, fracture flags and damage are World-rate samples.
+Survey marks use the panel’s original coordinates. Use fixed framing and
+a uniform first-frame alignment only. Never warp a damaged outline to fit.
+C004/C009/C010 have nearest zero at **zero-based indices 22/22/23** (−0.10,
++0.38 and 0 ms), regardless of container rate. These indices apply to
+the local NHTSA transcodes of test 7371 only. The older still grid retains
+its original frame 23 alignment. Check stamps again for another source.
+The scripted brakes start at 550 ms from launch, so limit unbraked
+comparisons to the first 180 ms for the 115 km/h recording.
+
 Serve the same export with `python3 -I tools/vehicle-kit/impact/play.py "$rig" --front-trial --port 8791`.
 The study needs the official C004, C009 and C010 MP4s (see
 `tools/crash-reference/nhtsa_media.py`). Frame 23 is approximately zero on
