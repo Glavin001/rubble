@@ -24,6 +24,19 @@ one-edge cuts only. Replacing existing triggers in a broader trial caused
 a distributed pull to release the opposite clip and was rejected. Run
 `kit_cover` with the same switches to check both lamp shoulders after import.
 
+The opt-in `FE_COVER_BACKING=1` experiment requires `FE_COVER_RELEASE=1`.
+The nearest carrier at the inner grip sits just 80 mm away. B10 excludes
+that span and the one remaining link initially compresses when the grip
+pulls away from its seat. The experiment restores tension along that axis
+by sharing the same site with a second station of the existing carrier
+triangle. At this station, projecting the spring onto the grip-to-seat
+axis with the carrier held fixed gives 0.68 kN/m on the original export
+and 58 kN/m on the two-link trial. The stiffest direction remains capped
+at 100 kN/m. This is a model of local restraint. It does not establish
+the real release load or prove which clip failed in the reference film.
+Check both sides with `kit_cover` and `kit_bumper_sites` on the final
+export, since moving the carrier can change the selected supports.
+
 Check `hood-stops.json` from `hood_hardware.py` against the matching
 `KIT_HOOD_LOADS=1` output from `rail_setback`. On the struck car the
 compression stops `hds0l-b7c` and `hds2l-b7c` run nearly horizontally

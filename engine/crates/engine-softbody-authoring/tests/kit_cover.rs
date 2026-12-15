@@ -114,6 +114,48 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
         links += 1;
     }
     assert!(sites.len() >= 4, "a factory mounting site was lost");
+    if std::env::var("FE_COVER_BACKING").as_deref() == Ok("1") {
+        // The inner clip's seat lies inside B10's minimum link length.
+        // Its lower support alone moves toward the grip on a pull. The
+        // second support must provide axial tension on the very same tab.
+        let index = d.node_index();
+        let mut groups = BTreeSet::new();
+        for side in ["l", "r"] {
+            let [grip, seat, lower, back] =
+                ["bpf1", "b11", "b10", "b22"].map(|n| index[&format!("{n}{side}")]);
+            let beam = |a, b| {
+                d.beams
+                    .iter()
+                    .find(|j| {
+                        j.kind == BeamKind::Normal
+                            && ((j.a == a && j.b == b) || (j.a == b && j.b == a))
+                    })
+                    .unwrap_or_else(|| panic!("missing {side} support {a}–{b}"))
+            };
+            let [lo, hi] = [lower, back].map(|j| beam(grip, j));
+            assert_eq!(lo.break_group, hi.break_group);
+            assert!(groups.insert(lo.break_group));
+            assert!(sites.contains(&lo.break_group));
+            assert_eq!(
+                d.beams
+                    .iter()
+                    .filter(|b| b.break_group == lo.break_group)
+                    .count(),
+                2
+            );
+            for (a, b) in [(lower, seat), (seat, back), (back, lower)] {
+                beam(a, b);
+            }
+            let axis = |j| (pos(grip) - pos(j)).normalize();
+            assert!(axis(lower).dot(axis(seat)) <= 0.);
+            assert!(axis(back).dot(axis(seat)) > std::f32::consts::FRAC_1_SQRT_2);
+            // Check the largest principal stiffness of the two-link fan,
+            // allowing for rounding on export. Stock ceiling is 100 kN/m.
+            let cross = 2. * (lo.spring * hi.spring).sqrt() * axis(lower).dot(axis(back));
+            let k = 0.5 * (lo.spring + hi.spring + (lo.spring - hi.spring).hypot(cross));
+            assert!(k > 0. && k <= 100_500., "{side} site spring {k} N/m");
+        }
+    }
     assert!(
         min > 0. && max - min < 0.0001,
         "different tab strokes {min}–{max} m"

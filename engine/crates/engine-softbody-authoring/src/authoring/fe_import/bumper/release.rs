@@ -14,6 +14,8 @@ use super::super::{
 use crate::authoring::lint::HARDWARE_REACH;
 use glam::DVec3;
 
+mod backing;
+
 const COVER: &str = "bumper_F";
 const REACH: f64 = HARDWARE_REACH as f64;
 
@@ -33,7 +35,12 @@ pub(in super::super) fn select(
     let at = DVec3::from_array(site.at);
     from.retain(|&i| d.p(i).distance(at) <= REACH);
     let to = DVec3::from_array(site.to_at);
-    targets.retain(|&i| d.p(i).distance(to) <= 2. * REACH);
+    let support = if site.from_fe && std::env::var("FE_COVER_BACKING").as_deref() == Ok("1") {
+        backing::support(d, to, from, targets)
+    } else {
+        None
+    };
+    targets.retain(|&i| Some(i) == support || d.p(i).distance(to) <= 2. * REACH);
 }
 
 /// Each sampled seam attachment is a local tie, not a structural bracket.

@@ -196,6 +196,14 @@ with little extension can be a swinging link. Its three axis peaks need
 not coincide. Divide `release_step_from_kick` by two for ms and check
 the group siblings before attributing release to a particular link.
 
+Test `FE_COVER_BACKING=1` with `FE_COVER_RELEASE=1` on the export and
+on the checks above. Confirm a single release group per grip, both
+carrier triangles, principal spring stiffness and total tab rating.
+If the first spoke rotates without loading, check the projection of
+each spoke onto the grip-to-seat axis. A negative dot product means
+an outward pull initially shortens that spoke. Run both distributed
+pulls and both speeds, retaining CPU and browser results separately.
+
 For a cover that stays tied across missing faces, add
 `FE_COVER_PATCH_RELEASE=1` to both the tearing export and the
 `kit_cover` check above. A passive link can follow up to three groups.
