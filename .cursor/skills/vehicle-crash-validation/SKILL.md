@@ -317,6 +317,24 @@ fender events are unavailable on this assembly. `signedWorkKj` adds
 both cars' ordinary and continuous contact work through survey end,
 including the energy transferred to the target.
 
+For compact sparse trials run
+`python3 -I tools/vehicle-kit/impact/detail/offset_hood.py "$rig" "$trial"`.
+Compare `scanPct` with `fixedImagePct` and `fixedForeAftPct` before blaming
+the folding stiffness. The overhead row can move to a different edge as
+the cars turn. The latter two follow the initial edge fractions in the
+image and in cabin coordinates. They stop on lost faces. Fractions are
+approximate in perspective, and the real film has no equivalent material
+track. Check both endpoint setbacks. A moving cowl can leave a wide
+apparent hood. Compare inner (hd7l–hd4l–hd5l) and outer (hd3l–hd6l–hd0l)
+rise relative to their chords. Limb shortening and upward bending give
+different signatures. `signedWorkKj` covers both vehicles together.
+For a fitted hood with a separate radiator module, screen the authored
+join using `FE_FITTED_CONTACT=1 FE_LOCAL_HOOD_LATCH=1 FE_FITTED_LATCH=1`.
+Add `FE_HOOD_LATCH_TRAVEL=1` to use the local bracket for pull-through
+and `FE_HOOD_LOCAL_FOLD=1` to limit the hinge grip to the plate. Inspect
+the emitted links on both cars. A correct carrier alone does not prove
+a better fold.
+
 Test `FE_COVER_BACKING=1` with `FE_COVER_RELEASE=1` on the export and
 on the checks above. Confirm a single release group per grip, both
 carrier triangles, principal spring stiffness and total tab rating.
