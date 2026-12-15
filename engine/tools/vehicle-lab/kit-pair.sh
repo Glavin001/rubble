@@ -43,6 +43,9 @@ for row in "${cases[@]}"; do
   if [[ ${CC_TRACE:-0} == 1 ]] || grep -q 'ccTrace=1' "$target/$scene.stats.json"; then
     "$py" -I "$kit/contact_steps.py" "$rig" --trace "$target/$scene.contact.json" >"$target/contact.json" || exit 2
   fi
+  if [[ $scene == offset ]]; then
+    "$py" -I "$kit/impact/detail/pair_noses.py" "$rig" "$trace" --json "$target/noses.json" >"$target/noses.log" || exit 2
+  fi
   if [[ $scene == side ]]; then
     "$py" -I "$kit/impact/detail/pair_paint.py" "$rig" "$trace" --frames 0,20,21,22,23,24,25,30,60,132,140,146,330 \
       --json "$target/doors.json" >"$target/doors.log" || exit 2

@@ -1,5 +1,6 @@
 """Build a local, portable pair inspection page from kit-pair.sh evidence."""
 import json
+import os
 from pathlib import Path
 import sys
 from urllib.parse import parse_qs
@@ -27,8 +28,14 @@ def load(root, case):
         if doors["rigDigest"] != result["rigDigest"]:
             raise ValueError("Mismatched door evidence")
         door_hits = [f["t"] for f in doors["frames"] if f["intersections"]]
-    ledger = None
     recorded = parse_qs(json.loads((folder / f"{name}.stats.json").read_text())["query"])
+    nose = None
+    if name == "offset" and (folder / "noses.json").is_file():
+        evidence = json.loads((folder / "noses.json").read_text())
+        if evidence["rigDigest"] != result["rigDigest"] or parse_qs(evidence["query"]) != recorded:
+            raise ValueError("Mismatched cross-car drawing evidence")
+        nose = [[f["t"], len(f["hits"])] for f in evidence["frames"] if f["sample"] in (27, 42, 180, 330)]
+    ledger = None
     if recorded.get("ccTrace") == ["1"]:
         contact = json.loads((folder / "contact.json").read_text())
         query = parse_qs(contact["query"])
@@ -37,10 +44,10 @@ def load(root, case):
                 or contact["steps"] != result["continuousSchedule"]["scheduledSteps"]):
             raise ValueError("Mismatched substep evidence")
         ledger = {k: contact[k] for k in ("steps", "raw_mechanical_delta_j", "net_impulse_work_removed_j",
-                                          "peak_positive_work_j", "remaining")}
+                                          "peak_positive_work_j", "remaining", "removed_percent_of_launch")}
         ledger["across"] = sum(h["stage"] == "after" and h["point_car"] != h["face_car"]
                                for h in contact["witnesses"])
-    return dict(label=label, folder=folder.name, result=result, stack=stack, door_hits=door_hits, ledger=ledger)
+    return dict(label=label, folder=folder.name, result=result, stack=stack, door_hits=door_hits, ledger=ledger, nose=nose)
 
 
 PAGE = """<!doctype html>
@@ -63,6 +70,7 @@ td,th{padding:7px;border-bottom:1px solid #283746}th:first-child,td:first-child{
 <h1>Can both cars pull away?</h1>
 <p>Choose a launch speed in km/h. Only the head-on starts with both cars moving.</p>
 <nav></nav>
+__STUDY__
 <section class=grid><div><video controls muted playsinline></video>
 <div class=line style="margin-top:10px"><button data-t=".4">Impact</button><button data-t="2.2">Before power</button>
 <button data-t="4.1">End of power</button><button id=slow>¼ speed</button></div></div>
@@ -105,7 +113,7 @@ function show(run){
  for(const b of document.querySelector('nav').children)press(b,b.textContent===run.label);
  video.src=folder+'/vehicle-lab-'+r.scene+'.mp4';video.poster=file+'-car1-front.jpg';video.playbackRate=1;
  el('slow').textContent='¼ speed';
- el('play').href='http://127.0.0.1:8787/vehicle-lab.html?mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest='+r.scene+'&startKmh='+Math.round(r.cars[0].launch_kmh)+'&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&play=1';
+ el('play').href='http://127.0.0.1:__PORT__/vehicle-lab.html?mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest='+r.scene+'&startKmh='+Math.round(r.cars[0].launch_kmh)+'&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&play=1';
  el('data').href=folder+'/drive.json';el('raw').href=folder+'/stack.json';
  el('verdict').textContent=r.powered_pass?'Both drove apart':'Powered separation failed';
  el('verdict').className=r.powered_pass?'good':'bad';
@@ -119,14 +127,16 @@ function show(run){
  el('detail').textContent='Tracked central patches relative to the cabin. Overlap means steel intersected the packed cover or grille. At most '+s.max_bar_nodes_on_live_faces+' of '+s.bar_nodes+' steel nodes belonged to live collision faces. '+s.candidate_side_changes.length+' possible point crossings in the sampled poses.';
  el('doors').hidden=run.door_hits===null;el('doors').href=folder+'/doors.json';
  if(run.door_hits?.length)el('summary').textContent+=' Packed nose and door meshes intersect in '+run.door_hits.length+' of 13 selected poses, including '+fmt(run.door_hits[0])+' s.';
+ if(run.nose?.length)el('summary').textContent+=' Intersecting nose mesh pairs before final GPU effects · '+run.nose.map(([t,n])=>fmt(t)+' s → '+n).join(' · ')+'.';
  const c=run.ledger;
  el('ledger').innerHTML=c?
   '<b>Continuous contact · '+c.steps+' substeps</b><br>Net impulse work removed '+fmt(c.net_impulse_work_removed_j)+
-  ' J · peak positive work '+fmt(c.peak_positive_work_j)+' J · raw mechanical change '+fmt(c.raw_mechanical_delta_j)+
+  ' J ('+fmt(c.removed_percent_of_launch)+'% of launch energy) · peak positive work '+fmt(c.peak_positive_work_j)+' J · raw mechanical change '+fmt(c.raw_mechanical_delta_j)+
   ' J. The raw sum includes stored spring energy on held nodes. Covers both cars and self-contact. '+
   'Excludes road, beam damping and discrete force passes.<br>Selected point crossings after response · '+
   c.across+' between cars · '+(c.remaining-c.across)+' within a car. <a href="'+folder+'/contact.json">Substep report</a>':
   'Contact energy removal unavailable for this recording.';
+ if(c?.removed_percent_of_launch>=100)el('ledger').innerHTML+='<p class="bad">Energy review required. Accumulated impulse work reaches launch energy. This includes ongoing loading and powered withdrawal, so it cannot be attributed to initial impact alone.</p>';
  inspect('front')
 }
 for(const k of ['front','left','right']){const b=document.createElement('button');b.textContent=k;b.onclick=()=>inspect(k);el('angles').append(b)}
@@ -146,4 +156,9 @@ if __name__ == "__main__":
     for run in runs:
         r = run["result"]
         print(run["label"], "powered", r["powered_pass"], "crossing samples", r["samples_with_hits"])
-    (root / "index.html").write_text(PAGE.replace("__RUNS__", json.dumps(runs, allow_nan=False).replace("<", r"\u003c")))
+    port = int(os.environ.get("KIT_LAB_PORT", "8787"))
+    if not 0 < port < 65536:
+        raise ValueError("Invalid KIT_LAB_PORT")
+    study = '<p><a href="offset-study/">Compare the original offset, revised crash and NHTSA footage ↗</a></p>'
+    page = PAGE.replace("__PORT__", str(port)).replace("__STUDY__", study if (root/"offset-study/index.html").is_file() else "")
+    (root / "index.html").write_text(page.replace("__RUNS__", json.dumps(runs, allow_nan=False).replace("<", r"\u003c")))

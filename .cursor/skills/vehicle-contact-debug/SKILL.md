@@ -243,3 +243,35 @@ raycast model independently. Compare phase-end wheel loads, speed, signed
 impulse work and raw mechanical change. Negative work removes energy. Centre
 distance can grow through rebound or fragments. Keep the two powered
 travel measurements and the main-body clearance from Chrome as acceptance.
+
+### Offset video and packed front assemblies
+
+The kit export now rejects a physical group with no usable local collision
+face or working wheel axle. The offline audit also checks saved exports.
+Neither check guarantees a closed surface. Look at exposed returns and
+panel boundaries, then check that the packed drawing follows the contacts.
+The stock bumper reinforcement has four non-contact rigidifiers. Count the
+other eleven points against the curved web. A convex hull across that bow
+or the entire subframe inertia box can span empty space and cause large
+contact work. Always run the wall and corner controls after a skin edit.
+
+The pair script produces `noses.json` for offset runs. A pose at 3 seconds is
+already under power. Compare 0.47 s (crush) and 2.20 s (before power) too.
+To add the drawing report to an old matched recording and build the study
+from engine/ with FFmpeg and NumPy:
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+"$PY" -I "$detail/pair_noses.py" "$oldrig" "$old/offset50/offset.nodes.json" --json "$old/offset50/noses.json"
+"$PY" -I "$detail/offset_reference.py" "$old/offset50" "$new/offset50" "$extra/offset115" \
+  "$refs/nhtsa-7371/media/videos" "$new/offset-study"
+KIT_LAB_PORT=8791 "$PY" -I tools/vehicle-kit/pair_review.py "$new" offset:50 offset:65 head:25 head:50 side:35 side:50 oblique:50
+```
+
+Serve the same export with `python3 -I tools/vehicle-kit/impact/play.py "$rig" --front-trial --port 8791`.
+The study needs the official C004, C009 and C010 MP4s (see
+`tools/crash-reference/nhtsa_media.py`). Frame 23 is approximately zero on
+their burned-in clocks. The test uses 70 mph, 15° and 50% overlap. Use it
+for the deformation sequence. The 115 km/h case is a separate severity
+control, with different cars and only approximate overlap. Never infer
+penetration depth from a silhouette, hit count or initial-point separation.
