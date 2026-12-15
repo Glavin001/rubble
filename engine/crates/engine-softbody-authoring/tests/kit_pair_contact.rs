@@ -4,6 +4,7 @@
 //! cargo test --profile fast -p engine-softbody-authoring --test kit_pair_contact -- --ignored --nocapture
 //! Set DAT_RESPONSE=vel on a separate run to compare the CPU's velocity response.
 //!
+//! KIT_HUB_AXLES=1 exercises the same wheel-plane option as Vehicle Lab.
 //! Initial positions, velocities and driver commands only. CPU comparison
 //! settings, raycast wheels and continuous contact run forward independently.
 //! Centre-of-mass distance includes fragments. A growing distance can reflect
@@ -73,6 +74,9 @@ fn spawn(cars: &[Value], desc: &engine_softbody::desc::SoftVehicleDesc) -> Expli
                     node.pos = origin + Vec3::from_slice(data);
                     node.vel = Vec3::from_slice(&data[4..]);
                 }
+                if env::var("KIT_HUB_AXLES").as_deref() == Ok("1") {
+                    s.drive.as_mut().expect("raycast drive").config.hub_axles = true;
+                }
                 s.surface_contact = true;
                 s.edge_contact = true;
                 s
@@ -99,7 +103,26 @@ fn report(world: &ExplicitBeamsWorld, peak: usize, phase: &Value) {
         .map(|s| {
             let d = s.drive.as_ref().unwrap();
             let load = d.wheels.iter().map(|w| w.load).sum::<f32>();
-            json!({"throttle": d.smoothed[0], "forward_mps": d.speed, "load_n": load})
+            let wheel_axis_error: Vec<_> = d
+                .wheels
+                .iter()
+                .zip(&d.config.wheels)
+                .map(|(state, cfg)| {
+                    // This zero-steering replay checks the final drive record against
+                    // the current line between hub samples. The drive ran one tick
+                    // earlier. The two may also differ by the static alignment.
+                    let axis = s.nodes[cfg.node1 as usize].pos - s.nodes[cfg.node2 as usize].pos;
+                    assert!(axis.is_finite() && state.axle.is_normalized());
+                    axis.normalize_or_zero()
+                        .dot(state.axle)
+                        .abs()
+                        .min(1.)
+                        .acos()
+                        .to_degrees()
+                })
+                .collect();
+            json!({"throttle": d.smoothed[0], "forward_mps": d.speed, "load_n": load,
+                   "hub_axles": d.config.hub_axles, "wheel_axis_error_deg": wheel_axis_error})
         })
         .collect();
     println!(
@@ -156,3 +179,6 @@ fn compare_pair_response() {
 // verified launch and driver commands, including when changing the rig.
 #[path = "kit_pair_contact/setback.rs"]
 mod setback;
+
+#[path = "kit_pair_contact/hub_drive.rs"]
+mod hub_drive;
