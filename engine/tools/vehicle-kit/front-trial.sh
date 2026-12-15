@@ -23,7 +23,19 @@ if [[ ${FE_COVER_SITE:-0} == front || ${FE_COVER_SITE:-0} == 1 ]]; then
   cargo test --profile fast -p engine-softbody-authoring --test kit_bumper_sites -- --ignored --nocapture \
     2>&1 | tee "$root/bumper-sites.log"
   cargo build --profile fast -p engine-softbody-lab --example kit_pull
-  python3 -I tools/vehicle-kit/pull_check.py "$rig" --front-sites --out "$root/bumper-pulls" \
+  pull=--front-sites
+  if [[ ${FE_COVER_TEAR:-0} == 1 ]]; then
+    pull=--front-peel
+  fi
+  if [[ ${FE_COVER_TEAR:-0} == 1 && ${FE_COVER_RELEASE:-0} == 1 ]]; then
+    cargo test --profile fast -p engine-softbody-authoring --test kit_cover -- --ignored --skip grille_meets \
+      2>&1 | tee "$root/cover.log"
+    if [[ ${FE_GRILLE_CONTACT:-0} == 1 ]]; then
+      cargo test --profile fast -p engine-softbody-authoring --test kit_cover grille_meets -- --ignored \
+        2>&1 | tee "$root/grille.log"
+    fi
+  fi
+  python3 -I tools/vehicle-kit/pull_check.py "$rig" "$pull" --out "$root/bumper-pulls" \
     --binary "${CARGO_TARGET_DIR:-target}/fast/examples/kit_pull" | tee "$root/bumper-pulls.log"
 fi
 # Older exports may still have the door-bound drawing. Inspect the actual

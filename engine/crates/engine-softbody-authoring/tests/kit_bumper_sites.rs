@@ -135,8 +135,59 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
                 let lambda = draft::eig3(draft::dir_tensor(fan.iter().map(|r| r.0))).0[2];
                 let y = (lambda * fan.iter().map(|r| r.1 * r.1).sum::<f64>()).sqrt();
                 let br = (lambda * fan.iter().map(|r| r.2 * r.2).sum::<f64>()).sqrt();
-                rating(name, y, bumper::COVER_CLIP[0]);
-                rating(name, br, bumper::COVER_CLIP[1]);
+                let proof = match std::env::var("FE_COVER_TAB").as_deref() {
+                    Ok(mode @ ("1" | "patch")) => {
+                        let path =
+                            std::path::PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
+                        let audit: serde_json::Value = serde_json::from_slice(
+                            &std::fs::read(path.join("audit/reduce_report.json")).unwrap(),
+                        )
+                        .unwrap();
+                        let cover = audit["front"]["bumpers"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|r| r["group"] == "bumper_F")
+                            .unwrap();
+                        let strip = cover["strip_m"].as_f64().unwrap();
+                        let ends: Vec<_> = car
+                            .beams
+                            .iter()
+                            .filter(|b| {
+                                b.break_group != 0
+                                    && car.break_groups[b.break_group as usize - 1] == name
+                                    && b.kind == BeamKind::Normal
+                            })
+                            .map(|b| {
+                                point(if mounted.nodes.contains(&b.a) {
+                                    b.a
+                                } else {
+                                    b.b
+                                })
+                            })
+                            .collect();
+                        let span = ends
+                            .iter()
+                            .flat_map(|a| ends.iter().map(move |b| a.distance(*b)))
+                            .fold(0., f64::max);
+                        let width = if mode == "1" {
+                            strip
+                        } else {
+                            strip + span.min(strip)
+                        };
+                        (width
+                            * cover["t_m"].as_f64().unwrap()
+                            * cover["yield_pa"].as_f64().unwrap())
+                        .min(bumper::COVER_CLIP[0])
+                    }
+                    _ => bumper::COVER_CLIP[0],
+                };
+                rating(name, y, proof);
+                rating(
+                    name,
+                    br,
+                    proof * bumper::COVER_CLIP[1] / bumper::COVER_CLIP[0],
+                );
                 (y, br)
             };
             println!(
