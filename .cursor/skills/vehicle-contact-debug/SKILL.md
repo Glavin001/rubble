@@ -755,3 +755,24 @@ node pairs to check the nearest physical receivers every 0.5 ms in kit_pull.
 Rebuild kit_pull and repeat all paired controls on the same binary before
 comparing exports. A distance between two samples is not the plastic stroke
 of a real clip.
+
+To distinguish an arch bolt from the two outer lamp ties, record the original
+and three **diagnostic only** variants on the same rolling 115 launch with
+identical fracture drawing controls. Use `offset_wing.py`'s `expected_links`
+for the exact bilateral omissions. Run `offset_loads.py --trial` on each and
+paired pulls on at least the original and both-removed exports with the same
+binary. From `engine/`, each option below names an export then its sparse run.
+
+```bash
+"$PY" -I tools/vehicle-kit/impact/detail/offset_wing.py "$movie/fast" "$study/wing-test" \
+  --base "$original" "$baseRun" --body "$noBolts" "$bodyRun" \
+  --lamp "$noTies" "$lampRun" --both "$neither" "$bothRun" \
+  --pulls "$basePulls/pulls.json" --pulls "$bothPulls/pulls.json"
+```
+
+The check compares the entire exported file list, including unchanged skin
+and geometry, and permits only the named deletions. Open `index.html?ms=64`
+then `?ms=134` at 1920 × 1080. If both omissions together expose the lamp
+but either alone retains paint, inspect both load paths. Check timing, pull
+failures and both cars’ hood pivots. Pre-removal cannot establish a release
+threshold or show which real fastener failed.

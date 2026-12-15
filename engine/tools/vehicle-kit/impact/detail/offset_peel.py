@@ -145,7 +145,7 @@ def paired_frames(folder,run,sparse):
     return np.frombuffer(raw,np.uint8).reshape(len(SEEDS),H,2*W,3)
 
 
-def build(rig,run,folder,*,trial=False):
+def analyse(rig,run,folder,*,trial=False):
     read = REPLAY['read']
     if trial:
         film,_ = TRIALS['verify'](run)
@@ -209,7 +209,11 @@ def build(rig,run,folder,*,trial=False):
                 rigDigest=film['rigDigest'],nodesHash=film['nodesHash'],
                 lamp=lamp[0],grip='bpf3r',fender=fender,initialSeparationMm=round(float(separation[zero]),1),
                 peakChangeMm=round(float(gap[peak]),1),peakMs=float(times[peak]),
-                rightTies=events,lampMotion=motion,rows=rows),images
+                rightTies=events,lampMotion=motion,rows=rows),images,budget
+
+
+def build(rig,run,folder,*,trial=False):
+    return analyse(rig,run,folder,trial=trial)[:2]
 
 
 def edge_guide(data):
@@ -225,6 +229,40 @@ def edge_guide(data):
     guide = (f'<path d="M{start} {y-7}v14 M{start} {y}H{end}" stroke="white"/>'
              f'<path d="M{end} {y-10}v20" stroke-width="3"/>')
     return guide, f'Edge {shift:+d} px · range {edge["lowPx"]:+d} to {edge["highPx"]:+d}'
+
+
+def article(row,image,k,title):
+    """One camera crop, with marks anchored in the half-frame pixel system."""
+    out = []
+    ms = row['ms']
+    name,colour = ('simulation','#5bf2d1') if k else ('reference','#ffbf53')
+    data = row[name]
+    x,y = data['lamp']
+    a,b,w,h = data['box']
+    left,top = max(0,x-190),350
+    crop = image[top:top+260,k*W+left:k*W+left+352]
+    frame = subprocess.check_output(['ffmpeg','-v','error','-f','rawvideo','-pix_fmt','rgb24',
+        '-s','352x260','-i','pipe:0','-frames:v','1','-c:v','png','-f','image2pipe','pipe:1'],
+        input=crop.tobytes())
+    uri = base64.b64encode(frame).decode()
+    out.append(f'''<article style="color:{colour}"><header><b>{title}</b>+{ms} ms</header>
+<svg viewBox="{left} {top} 352 260" role="img" aria-label="{title} lamp and bumper">
+<image x="{left}" y="{top}" width="352" height="260" href="data:image/png;base64,{uri}"/>
+<g><circle cx="{x}" cy="{y}" r="3"/><path d="M{x} {y+3} V{b}" stroke-dasharray="2 2"/>
+<rect x="{a}" y="{b}" width="{w}" height="{h}"/>''')
+    guide, caption = edge_guide(data)
+    out.append(guide)
+    if 'disk' in data:
+        u,v = data['disk']
+        out.append(f'<circle cx="{u}" cy="{v}" r="13" stroke="white"/>')
+    if k:
+        (u,v),(s,t) = row['gripFenderPx']
+        out.append(f'''<path d="M{u} {v} L{s} {t}" stroke="#ff93c4"/>
+<circle cx="{u}" cy="{v}" r="3" stroke="#ff93c4" fill="#ff93c4"/>
+<circle cx="{s}" cy="{t}" r="3" stroke="#ff93c4"/>''')
+    out.append(f'''</g></svg><footer><b>{data['pct']:g}% {'blue' if k else 'red'} in box</b>
+<span>{caption}</span></footer></article>''')
+    return ''.join(out)
 
 
 def sheet(result,images):
@@ -262,34 +300,8 @@ The attachment history uses the full 2 kHz survey.</p>''')
     for row,image in zip(result['rows'],images,strict=True):
         ms = row['ms']
         out.append(f'<section id="t{ms}"{"" if ms==start else " hidden"}><aside>')
-        for k,(name,title,colour) in enumerate((('reference','NHTSA 7371','#ffbf53'),
-                                                 ('simulation','Rubble','#5bf2d1'))):
-            data = row[name]
-            x,y = data['lamp']
-            a,b,w,h = data['box']
-            left,top = max(0,x-190),350
-            crop = image[top:top+260,k*W+left:k*W+left+352]
-            frame = subprocess.check_output(['ffmpeg','-v','error','-f','rawvideo','-pix_fmt','rgb24',
-                '-s','352x260','-i','pipe:0','-frames:v','1','-c:v','png','-f','image2pipe','pipe:1'],
-                input=crop.tobytes())
-            uri = base64.b64encode(frame).decode()
-            out.append(f'''<article style="color:{colour}"><header><b>{title}</b>+{ms} ms</header>
-<svg viewBox="{left} {top} 352 260" role="img" aria-label="{title} lamp and bumper">
-<image x="{left}" y="{top}" width="352" height="260" href="data:image/png;base64,{uri}"/>
-<g><circle cx="{x}" cy="{y}" r="3"/><path d="M{x} {y+3} V{b}" stroke-dasharray="2 2"/>
-<rect x="{a}" y="{b}" width="{w}" height="{h}"/>''')
-            guide, caption = edge_guide(data)
-            out.append(guide)
-            if 'disk' in data:
-                u,v = data['disk']
-                out.append(f'<circle cx="{u}" cy="{v}" r="13" stroke="white"/>')
-            if k:
-                (u,v),(s,t) = row['gripFenderPx']
-                out.append(f'''<path d="M{u} {v} L{s} {t}" stroke="#ff93c4"/>
-<circle cx="{u}" cy="{v}" r="3" stroke="#ff93c4" fill="#ff93c4"/>
-<circle cx="{s}" cy="{t}" r="3" stroke="#ff93c4"/>''')
-            out.append(f'''</g></svg><footer><b>{data['pct']:g}% {'blue' if k else 'red'} in box</b>
-<span>{caption}</span></footer></article>''')
+        for k,title in enumerate(('NHTSA 7371','Rubble')):
+            out.append(article(row,image,k,title))
         out.append('</aside><p>')
         if row['review']:
             out.append('<strong>Review the cover · </strong>')
