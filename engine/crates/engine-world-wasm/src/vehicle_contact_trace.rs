@@ -151,11 +151,43 @@ fn observe(
         })
         .flat_map(|(_, tri)| tri.nodes)
         .collect::<Vec<_>>();
-    Ok(
-        json!({"deltaJ":de, "kineticJ":dk, "gravityJ":dg, "storedJ":du, "workJ":work,
+    let mut result = json!({"deltaJ":de, "kineticJ":dk, "gravityJ":dg, "storedJ":du, "workJ":work,
               "changed":changed, "impulseNs":impulse.to_array(), "start":xyz(start),
-              "before":xyz(before), "after":xyz(after), "faces":faces}),
-    )
+              "before":xyz(before), "after":xyz(after), "faces":faces});
+    // Full survey only. Keep the ordinary selected-node recorder small.
+    // The snapshot is after response. Its stored energy is an absolute
+    // state, distinct from du (the change relative to the free predictor).
+    if selected.iter().copied().eq(0..sim.nodes.len() as u32) {
+        let stored = elastic_energy(sim);
+        if !stored.is_finite() {
+            return Err("invalid stored energy");
+        }
+        let velocity = after
+            .chunks_exact(12)
+            .flat_map(|r| r[4..7].iter().copied())
+            .collect::<Vec<_>>();
+        let hits = before
+            .chunks_exact(12)
+            .zip(after.chunks_exact(12))
+            .enumerate()
+            .filter(|(_, (a, b))| a[4..7] != b[4..7])
+            .map(|(j, (a, b))| {
+                (
+                    j,
+                    (vector(&b[4..]).as_dvec3() - vector(&a[4..]).as_dvec3()).to_array(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let broken = sim
+            .beams
+            .iter()
+            .filter(|b| b.broken)
+            .map(|b| [b.a, b.b])
+            .collect::<Vec<_>>();
+        result["budget"] =
+            json!({"elasticJ":stored, "velocity":velocity, "ccDv":hits, "broken":broken});
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -236,6 +268,10 @@ mod tests {
         assert_eq!(a["workJ"], -8.);
         assert_eq!(a["kineticJ"], -4.);
         assert_eq!(a["deltaJ"], k * 0.125 - 4.);
+        assert_eq!(a["budget"]["elasticJ"], k * 0.125);
+        assert_eq!(a["budget"]["ccDv"][0], json!([0, [-2., 0., 0.]]));
+        assert_eq!(a["budget"]["velocity"][0], 0.);
+        assert_eq!(a["budget"]["broken"], json!([]));
         assert_eq!(rows[0]["cars"][1]["after"][0], 10.);
         data[150] = 1.;
         assert_eq!(

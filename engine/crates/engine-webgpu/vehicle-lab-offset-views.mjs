@@ -3,6 +3,7 @@
 // The overhead cameras use +X as image up. C010 uses the central square.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
 export const cameras = {
@@ -64,7 +65,7 @@ export const filmCameras = {
   '010': { eye: [.65, 8, -1.98], at: [.65, 0, -1.98], up: [1, 0, 0], fov: .34 },
 };
 
-export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last, hoodTrack = false) {
+export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last, hoodTrack = false, loadTrack = false) {
   if (!Number.isInteger(zero) || zero < 41 || !Number.isInteger(last) || last < 0 || last > 400)
     throw Error('Provide --impactStep from the contact ledger and an integer --lastMs');
   const bytes = readFileSync(join(folder, 'offset.nodes.json'));
@@ -75,7 +76,8 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
   const query = trace.query + '&record=1&clean=1&survey=1';
   await open(query);
   if (rigDigest() !== trace.rigDigest) throw Error('Film car differs from recording');
-  const film = hoodTrack && JSON.parse(readFileSync(join(out, 'film.json')));
+  if (loadTrack && hoodTrack) throw Error("Select one recording mode");
+  const film = (hoodTrack || loadTrack) && JSON.parse(readFileSync(join(out, 'film.json')));
   if (film && (film.nodesHash !== sha(bytes) || film.zero !== zero || film.query !== query ||
       JSON.stringify(film.cameras) !== JSON.stringify(filmCameras))) throw Error('Mismatched film');
   for (const id of Object.keys(filmCameras)) mkdirSync(join(out, id), { recursive: true });
@@ -89,11 +91,20 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     poses.push(pose);
     const slice = await evaluate('window.__contactSteps.map(s => [s.step, Math.hypot(...s.cars[0].impulseNs)])');
     if (!slice.length) throw Error('Missing continuous trace');
+    if (loadTrack && slice.at(-1)[0] >= zero - 60) {
+      const rows = await evaluate('window.__contactSteps.map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))');
+      for (const row of rows) {
+        if (row.step < zero - 60 || row.step > zero + last * 2) continue;
+        if (row.step !== zero - 60 + frames.length || row.cars.some(c => c.budget?.velocity?.length !== c.after.length))
+          throw Error('Missing 2 kHz load data. Check world wasm.');
+        frames.push(row);
+      }
+    }
     for (const [step, impulse] of slice) {
       if (step !== ++prev) throw Error('Missing contact step ' + prev);
       if (!first && impulse > 1) first = step;
       const ms = (step - zero) / 2;
-      if (ms < -20 || ms > last || !Number.isInteger(ms)) continue;
+      if (loadTrack || ms < -20 || ms > last || !Number.isInteger(ms)) continue;
       const views = {};
       if (film) {
         const frame = film.frames[ms+20];
@@ -119,6 +130,13 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     console.log('Matched', i, prev, frames.length, first);
   }
   if (first !== zero) throw Error('Expected first impulse over 1 N s at ' + first + ', got ' + zero);
+  if (loadTrack) {
+    if (frames.length !== 61 + last * 2) throw Error('Incomplete load recording');
+    writeFileSync(join(out, 'loads.json.gz'), gzipSync(JSON.stringify({
+      nodesHash: film.nodesHash, rigDigest: trace.rigDigest, zero, query, poses, frames,
+    }), { level: 1 }));
+    return;
+  }
   if (film) {
     if (film.frames.length !== frames.length) throw Error('Incomplete hood recording');
     const common = { nodesHash: film.nodesHash, rigDigest: film.rigDigest, zero, cameras: filmCameras };
