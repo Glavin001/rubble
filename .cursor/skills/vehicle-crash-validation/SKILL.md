@@ -16,6 +16,15 @@ From `engine/`, keep each variant under a fresh `out/` directory. Record Git rev
 - **Experimental front assembly** — `bash tools/vehicle-kit/front-trial.sh out/front` builds `out/front/rig` and runs pull, release and CPU crash controls. With a second argument pointing to an existing audited trial, it reuses that export. Inspect `pull.json`, `paint.json`, `controls/index.html`, `guarded/index.html` and `corner.json` as available. A failed stage can leave useful logs. A trial changes no web defaults.
 - **Existing capture** — start with its actual export. The browser's served-file digest includes visual data. The CPU control's `physicsSha256` covers physical files. Compare like digests. For read-only worktrees, inspect existing reports or copy the needed inputs under local `out/` before running a tool that writes beside them.
 
+Before a two-car offset capture, run the lab placement on the exported rig without a GPU.
+
+```bash
+KIT_CORNER_RIG="$PWD/out/front/rig" cargo test --profile fast -p engine-world \
+  --test kit_spawn_clearance -- --ignored --nocapture
+```
+
+This checks the initial placement, both 50 and 115 km/h striker launches and the 165° target. A fitted engine bay can pass local lint yet fail the production 2 mm self-clearance after rotation. Check the exported face coordinates and reserve enough space at authoring for both independent grid rounding and single-precision placement. Keep the contact threshold fixed. This check covers spawn only.
+
 ## Freeze fidelity before optimizing
 
 Follow the [eight-scene baseline recipe](../../../engine/tools/vehicle-kit/impact/README.md#freeze-the-front-assembly-baseline).

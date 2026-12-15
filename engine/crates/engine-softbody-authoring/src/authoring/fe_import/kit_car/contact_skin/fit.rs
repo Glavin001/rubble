@@ -10,6 +10,12 @@ use super::super::super::{
 };
 use glam::DVec3;
 
+// Two fitted faces can each round inward by half of draft::round's
+// 0.1 mm grid spacing. Keep one more grid interval after that for the
+// f32 rotation and translation at spawn. Equality in the local frame
+// alone can put the spawned pair below the solver's clearance.
+const FIT_GAP: f64 = super::SKIN_CLEARANCE as f64 + 2. / 1e4;
+
 // Intended for fits with a structural front subframe and separate rack.
 // A bundled subframe block needs a different treatment.
 pub(crate) fn enabled(s: &Summary) -> bool {
@@ -87,7 +93,7 @@ pub(crate) fn runner_limit(s: &Summary, group: &Group, c: DVec3, a: [f64; 3], si
         .filter(|p| p.name.starts_with("declared_floor_cross_member_"))
         .map(|p| DVec3::from_array(p.pos_m))
         .filter(|p| (p.x.abs() - c.x.abs()).abs() < a[0] && (p.y - c.y).abs() < a[1])
-        .map(|p| (p.z - c.z).abs() - super::SKIN_CLEARANCE as f64)
+        .map(|p| (p.z - c.z).abs() - FIT_GAP)
         .filter(|free| *free >= sigma.max(LUMP_HALF))
         .fold(f64::INFINITY, f64::min)
 }
@@ -127,7 +133,7 @@ fn bay_width(a: &[f64; 3], c: DVec3, sigma: f64, b: [f64; 3], bc: DVec3) -> f64 
     if sep.y >= a[1] + b[1] || sep.z >= a[2] + b[2] {
         return a[0];
     }
-    let free = sep.x - b[0] - super::SKIN_CLEARANCE as f64;
+    let free = sep.x - b[0] - FIT_GAP;
     if free >= sigma.max(LUMP_HALF) && free < a[0] {
         free
     } else {
@@ -243,10 +249,7 @@ mod tests {
         }
         let engine = &frames["engine"];
         let battery = &frames["lump_battery"];
-        assert!(
-            (engine.c[0] - battery.c[0]).abs()
-                >= engine.a[0] + battery.a[0] + super::super::SKIN_CLEARANCE as f64 - 1e-8
-        );
+        assert!((engine.c[0] - battery.c[0]).abs() >= engine.a[0] + battery.a[0] + FIT_GAP - 1e-8);
         assert!(frames["lump_steering"].a[1] < LUMP_HALF);
     }
 
@@ -265,9 +268,14 @@ mod tests {
         let try_fit = |p| bay_width(&a, DVec3::ZERO, 0.27, b, p);
         let side = DVec3::X * 0.42;
         assert_eq!(try_fit(side), try_fit(-side));
-        assert!(
-            (try_fit(side) + b[0] + super::super::SKIN_CLEARANCE as f64 - side.x).abs() < 1e-10
-        );
+        assert!((try_fit(side) + b[0] + FIT_GAP - side.x).abs() < 1e-10);
+        // Rounding the two faces and then translating in single precision
+        // must still leave the solver's full gap (even at an arena edge).
+        let placed = |x: f64| {
+            let q = super::super::super::super::draft::round(x * DVec3::X);
+            q.x as f32 + 16.
+        };
+        assert!(placed(side.x - b[0]) - placed(try_fit(side)) > super::super::SKIN_CLEARANCE);
         // No interference, or too little space to carry the source inertia.
         for p in [DVec3::X, side + DVec3::Y, side + DVec3::Z, side * 0.8] {
             assert_eq!(try_fit(p), a[0]);
