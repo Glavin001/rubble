@@ -163,7 +163,12 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64) {
     let paint = |n, m, f: &dyn Fn(f64, f64) -> V| panel(n, m, Mat::Paint, 1.2, normal, f);
     // One continuous stamping, from the leading arch, around the
     // vertical leg, to the door. Fan the columns out above the opening.
-    let wing = paint(144, 64, &|u, v| {
+    // Keep the arch return and hood-side flange in this pressing so both
+    // leave with the wing. Preserve the original 64 shoulder rows. These
+    // drawing dimensions are estimates, independent of the load-bearing rig.
+    let mut wing = paint(144, 72, &|u, row| {
+        let j = (row * 72.).round() as usize;
+        let v = (j.clamp(4, 68) - 4) as f64 / 64.;
         let mut end = front(270.) - 2.;
         for _ in 0..5 {
             end = front(section(end, 270., v)) - 2.;
@@ -178,8 +183,29 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64) {
             (mix(380., end, (t - 132.) / 12.), 270.)
         };
         let d = mix(z, mix(-380., end, u), ease(v * 64. / 33.));
-        p(d, section(d, foot, v))
+        let (inset, rise) = match j {
+            // The hem rolls back above the separate wheel-well liner.
+            0 => (15., 4.5),
+            1 => (8., 3.5),
+            2 => (3., 2.5),
+            3 => (0.9, 1.4),
+            // Stepped upper flange drops beneath the adjacent hood.
+            69 => (3., -1.),
+            70 => (6., -9.),
+            71 => (10., -12.),
+            72 => (26., -12.),
+            _ => (0., 0.),
+        };
+        p(d, section(d, foot, v)) + point(-s * inset, rise, 0.)
     });
+    // The inner face has a dull protective finish. Keep the thickness
+    // walls painted. Both faces still use the same physical panel.
+    let outer_vertices = 145 * 73;
+    for (face, material) in wing.q.iter().zip(&mut wing.qm) {
+        if face.iter().all(|i| *i >= outer_vertices) {
+            *material = Mat::TrimBlack;
+        }
+    }
     put(parts, &format!("fender_{side}"), wing);
     for rear in [false, true] {
         let row = if rear { "rear" } else { "front" };

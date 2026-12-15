@@ -214,6 +214,33 @@ mod tests {
     }
 
     #[test]
+    fn front_wings_carry_their_own_returns_and_coated_inside() {
+        let mut parts = Vec::new();
+        finish(&mut parts);
+        for (side, sign) in [("l", 1.), ("r", -1.)] {
+            let key = format!("fender_{side}");
+            let wing = &parts.iter().find(|(name, _)| name == &key).unwrap().1;
+            let rows = 73;
+            let columns = 145;
+            let count = rows * columns;
+            assert_eq!(wing.v.len(), 2 * count);
+            // Both sides must keep the sheet gauge, even along the roll.
+            for i in 0..count {
+                assert!(((wing.v[i] - wing.v[i + count]).length() - 0.0012).abs() < 1e-9);
+            }
+            let at = |row: usize, col: usize| wing.v[row * columns + col];
+            for col in 0..columns {
+                let lip = at(0, col) - at(4, col);
+                let upper = at(72, col) - at(68, col);
+                assert!(lip.x * sign < -0.014 && lip.y > 0.);
+                assert!(upper.x * sign < -0.025 && upper.y < -0.011);
+            }
+            let coated = wing.qm.iter().filter(|&&m| m == Mat::TrimBlack).count();
+            assert_eq!(coated, (rows - 1) * (columns - 1));
+        }
+    }
+
+    #[test]
     fn paired_doors_share_a_four_mm_gap_at_every_height() {
         let mut parts = Vec::new();
         finish(&mut parts);
