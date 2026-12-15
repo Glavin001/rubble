@@ -84,7 +84,12 @@ bundle, set `KIT_PAIR_FILM=1` too. Continue to match the original export
 to the trace, especially when the frame layout changes node masses.
 The `hinge_lr` readings follow each rear pin and the nearest cowl point every
 0.5 ms. `KIT_HINGE_STRICT=1` also fails if a pin crosses the original three
-anchors’ plane while the receiver stays put and the hardware is intact.
+anchors’ plane while the receiver stays on its initial side and the hardware
+is intact. With four anchors, inspect `alternate_planes` too. A crossing
+of another plane triggers strict review if the omitted link simultaneously
+extends past its initial tensile yield stroke (yield force divided by spring
+rate). A transient crossing alone can reflect normal flexibility. The stroke
+is a geometric check, independent of plastic history and damper force.
 Check peak gap too. A pin can drift substantially without crossing.
 Export and repeat `hood_hardware.py` with `FE_HOOD_HINGE_BRACE=1` to test a
 fourth support sharing the original budget. Confirm using a fresh WebGPU
