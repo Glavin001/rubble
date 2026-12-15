@@ -32,6 +32,34 @@ GAUGES = {
 }
 
 
+# Snap locations on the validated floor weld export. The placement routine
+# chooses the left member and mirrors its node, not the right-side welds.
+WELDS = {
+    'floor_cross_member_l': ('panRear', 'weldRear', (.1365, .2310, -1.5520)),
+    'floor_cross_member_l_2': ('panInner', 'weldFront', (.1298, .2811, -1.0954)),
+}
+
+
+def floor_gauges(body, hard_points, members, node_use):
+    """Change a measurement station only on explicit two-node replacement."""
+    row, = [r for r in node_use if r['group'] == 'body']
+    tags = dict(row['by'])
+    if len(tags) != len(row['by']):
+        raise ValueError('Duplicate body node-use tag')
+    spec, sources = dict(GAUGES), list(hard_points)
+    for member, (old, new, rest) in WELDS.items():
+        tag = 'tunnel welds of ' + member
+        if tag not in tags:
+            continue
+        if tags[tag] != 2 or 'hard point ' + spec[old][1] in tags:
+            raise ValueError(f'Expected a mirrored replacement of {old} by {tag}')
+        spec.pop(old)
+        centre = np.asarray(members[member]['tunnelCentroid']['pointMm'])/1000
+        sources.append(dict(name=tag, pos_m=centre))
+        spec[new] = ('', tag, rest)
+    return CABIN['gauges'](body, sources, spec)
+
+
 def source_members(model, body):
     """Locate actual spot welds, independently of the beam discretization."""
     parts = {p['id']: p['name'] for p in model['parts']}
@@ -144,7 +172,9 @@ def audit(rig, folder, trial=False):
     body = {r[0]: coords[r[0]] for r in body_part['nodes'][1:]}
     raw = (rig/'audit/model.json').read_bytes()
     model = json.loads(raw)
-    widths = CABIN['gauges'](body, model['hard_points'], GAUGES)
+    members = source_members(model, body)
+    report = json.loads((rig/'audit/reduce_report.json').read_bytes())
+    widths = floor_gauges(body, model['hard_points'], members, report['node_use'])
     if widths['sillForward']['nodes'] != budget['groups']['sill']:
         raise ValueError('Different forward sill in survey')
     beams = transverse(body, body_part['beams'][1:])
@@ -168,7 +198,7 @@ def audit(rig, folder, trial=False):
                 sinceKickMs=MS, modelHash=hashlib.sha256(raw).hexdigest(),
                 approachKmh=budget['approachKmh'], coverOverlap=budget['coverOverlap'],
                 signedPairWorkKj=LOADS['signed_work'](budget['cars']), cars=cars,
-                sourceMembers=source_members(model, body), gauges=widths, beams=beams,
+                sourceMembers=members, gauges=widths, beams=beams,
                 scope='Positive change is 3D extension since first opposed kick. Lateral change is '
                       'signed width in the moving roof frame. Peaks use greatest absolute change at 2 kHz. '
                       'Links are body beams at y 0.10–0.42 m, z −1.83 to −0.68 m with >=40% transverse '

@@ -64,6 +64,54 @@ class FloorTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'torque_box'):
             gauges(body, hard, spec)
 
+    def weld_fixture(self):
+        spec = dict(probe['GAUGES'])
+        hard = [dict(name=n, pos_m=p) for _, n, p in spec.values()]
+        by, members = [], {}
+        centroids = {'weldRear': [141.69, 240.52, -1544.51], 'weldFront': [120.93, 281.13, -1091.49]}
+        for member, (original, new, point) in probe['WELDS'].items():
+            spec.pop(original)
+            tag = 'tunnel welds of ' + member
+            by.append([tag, 2])
+            spec[new] = ('', tag, point)
+            members[member] = dict(tunnelCentroid=dict(pointMm=centroids[new]))
+        body = {str(i)+s: (sign*x, y, z) for i, (_, _, (x, y, z)) in enumerate(spec.values())
+                for s, sign in [('l', 1), ('r', -1)]}
+        return body, hard, members, [dict(group='body', by=by)]
+
+    def test_declared_welds_replace_only_their_gauges(self):
+        result = probe['floor_gauges'](*self.weld_fixture())
+        self.assertEqual(set(result), set(probe['GAUGES']) - {'panRear', 'panInner'}
+                         | {'weldFront', 'weldRear'})
+        for key, gap in [('weldFront', 9.7), ('weldRear', 13.2)]:
+            self.assertEqual(result[key]['gapMm'], [gap, gap])
+            self.assertEqual(result[key]['restMm'][0][0], -result[key]['restMm'][1][0])
+
+    def test_unannounced_or_ambiguous_move_fails(self):
+        body, hard, members, usage = self.weld_fixture()
+        gauges = probe['floor_gauges']
+        with self.assertRaises(ValueError):
+            gauges(body, hard, members, [dict(group='body', by=[])])
+        usage[0]['by'].append(['hard point declared_floor_pan_c_0', 2])
+        with self.assertRaises(ValueError):
+            gauges(body, hard, members, usage)
+        usage[0]['by'].pop()
+        usage[0]['by'][0][1] = 1
+        with self.assertRaises(ValueError):
+            gauges(body, hard, members, usage)
+
+    def test_bad_mirror_or_weld_source_fails(self):
+        body, hard, members, usage = self.weld_fixture()
+        gauges = probe['floor_gauges']
+        name = gauges(body, hard, members, usage)['weldFront']['nodes'][1]
+        moved = dict(body)
+        moved[name] = np.asarray(body[name]) + [0, 0, .001]
+        with self.assertRaisesRegex(ValueError, 'weldFront'):
+            gauges(moved, hard, members, usage)
+        members['floor_cross_member_l']['tunnelCentroid']['pointMm'][0] += 100
+        with self.assertRaisesRegex(ValueError, 'tunnel welds'):
+            gauges(body, hard, members, usage)
+
     def test_filter_transverse_members_and_reject_duplicates(self):
         body = dict(zip(self.names, self.rest))
         body['aft'] = [.4, .2, -1.4]
