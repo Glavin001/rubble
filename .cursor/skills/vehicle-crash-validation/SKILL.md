@@ -633,6 +633,19 @@ The neutral summary may have subdivision vertices that did not exist
 when the lamp was attached. Recheck the generated rig in motion. Sampling
 alternative links on another recording ignores the changed load path.
 
+For a C004 target arch that stays attached, run
+`python3 -I "$detail/offset_transfer.py" "$rig" "$short" --trial > "$work/transfer.json"`.
+Omit `--trial` for a complete recording. Distinguish the first active tear
+from its passive followers. Zero direct bridges across the car can still
+leave a connected path through the two central nodes. Compare signed
+impulses in cabin axes through +134 ms and inspect the arch momentum
+residual before interpreting the inferred spring loads. The survey begins
+after launch and cannot recover prior plastic rest changes or self-contact.
+Use `--no-slit-base "$baseRig"` to verify the diagnostic export differs
+only by switching off rupture on bpfs1–bpfs2 on both sides. These links
+become elastic past the plastic limit. This control tests a proposed cause
+of lost load transfer and does not establish a calibrated material law.
+
 For the S11 half-wall painted cover, repeat the exported raw and
 post-release V9 checks using this command from engine/. Keep the full
 16-case `cover_stretch_matrix` with FE_HOOD_TRIBUTARY=layers as well.
