@@ -34,7 +34,7 @@ def project(points, camera):
     return drive["pair"]["hull"]([(x, 0, y) for x, y in uv.round(2)])
 
 
-def inspect(rig, path, frames):
+def inspect(rig, path, frames, compare_rig=None):
     trace = json.loads(path.read_text())
     stats = json.loads(path.with_name(path.name.removesuffix(".nodes.json") + ".stats.json").read_text())
     digest = prep["rig_digest"](rig, paint["read"](rig / "files.json"))
@@ -71,12 +71,39 @@ def inspect(rig, path, frames):
                 switches.append(dict(sample=i, point=names[node], face=[names[j] for j in tri],
                                      plane_mm=distances, weights=weights))
         previous = current
+    report = dict(rigDigest=digest, samples=len(cars), bar_nodes=int(bar.sum()),
+                  max_bar_nodes_on_live_faces=max(counts), candidate_side_changes=switches)
+    drawings = [(base, report)]
+    if compare_rig is not None:
+        files = paint["read"](rig / "files.json")
+        other = prep["rig_digest"](compare_rig, files)
+        for name in ["files.json", *files]:
+            if not name.endswith(".rskin") and (rig / name).read_bytes() != (compare_rig / name).read_bytes():
+                raise ValueError(f"Frozen replay requires identical geometry and physics, changed {name}")
+        report["comparison"] = dict(rigDigest=other)
+        drawings.append((compare_rig / "kit_midsize/kit_midsize", report["comparison"]))
     rows = [dict(frame=i, t=trace["data"][i]["t"], roof_fit_mm=anchors[i]["rms_m"]*1000,
-                 rearward_mm={}, steel_hits={}, damaged=car["retention"]["damaged"],
+                 damaged=car["retention"]["damaged"],
                  detached_kg=car["retention"]["outsideMainKg"]) for i in frames for car in [cars[i]]]
+    camera = None
+    inspection = path.with_name(path.name.removesuffix(".nodes.json") + ".inspection.json")
+    if inspection.exists() and frames[-1] == len(cars)-1:
+        camera = json.loads(inspection.read_text())[0]
+        if camera["index"] != 0 or not camera["ready"] or not camera["paused"] or camera["t"] != rows[-1]["t"]:
+            raise ValueError("Mismatched inspection camera")
+    for model, target in drawings:
+        metrics, steel = drawing(model, index, owners, local[frames], rows)
+        target.update(metrics)
+        target["front_hull"] = project(steel @ r[-1] + t[-1], camera) if camera else []
+    return report
+
+
+def drawing(base, index, owners, poses, samples):
+    names = list(index)
+    rows = [dict(sample, rearward_mm={}, steel_hits={}) for sample in samples]
     mesh, bindings = {}, {}
     for key, (part, mat) in zip(("cover", "grille", "steel"), paint["FRONT"]):
-        v, f, b = paint["arch"]["arch"]["mesh"](base, part, mat, index, local[frames])
+        v, f, b = paint["arch"]["arch"]["mesh"](base, part, mat, index, poses)
         mesh[key] = v, f
         bindings[key] = sorted({owners[names[j]] for weights, _ in b for j, *w in weights if any(w)})
         # Same 300 mm central swath of each part, first 30 mm from its leading edge.
@@ -91,16 +118,7 @@ def inspect(rig, path, frames):
         for k, row in enumerate(rows):
             result = paint["overlap"]((a[k], v[k]), (af, f), (a[0], v[0]))
             row["steel_hits"][key] = result["hits"] if result else 0
-    projection = []
-    inspection = path.with_name(path.name.removesuffix(".nodes.json") + ".inspection.json")
-    if inspection.exists() and frames[-1] == len(cars)-1:
-        camera = json.loads(inspection.read_text())[0]
-        if camera["index"] != 0 or not camera["ready"] or not camera["paused"] or camera["t"] != rows[-1]["t"]:
-            raise ValueError("Mismatched inspection camera")
-        projection = project(a[-1] @ r[-1] + t[-1], camera)
-    return dict(rigDigest=digest, front_hull=projection, samples=len(cars), bar_nodes=int(bar.sum()),
-                max_bar_nodes_on_live_faces=max(counts), bindings=bindings, frames=rows,
-                candidate_side_changes=switches)
+    return dict(bindings=bindings, frames=rows), a[-1]
 
 
 if __name__ == "__main__":
@@ -108,5 +126,6 @@ if __name__ == "__main__":
     parser.add_argument("rig", type=Path)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--frames", default="0,19,21,24,28,42,132,148,330")
+    parser.add_argument("--compare-rig", type=Path, help="Replay a second packed skin on the same poses")
     args = parser.parse_args()
-    print(json.dumps(inspect(args.rig, args.trace, list(map(int, args.frames.split(",")))), allow_nan=False))
+    print(json.dumps(inspect(args.rig, args.trace, list(map(int, args.frames.split(","))), args.compare_rig), allow_nan=False))
