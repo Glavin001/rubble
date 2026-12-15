@@ -289,13 +289,15 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
             }
         }
     }
-    let info = if openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0") {
+    let stock_inserts = openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0");
+    let info = if stock_inserts {
         visual_meshes_with_inserts(&names, &groups, &host, &looks, true)
     } else {
         visual_meshes(&names, &groups, &host, &looks)
     };
     let mut drawing = super::bind::DrawOpts::of(&o.hints);
     drawing.convex_reinforcement = openings.is_some();
+    drawing.front_fascia = stock_inserts;
     let c = super::convert_over_openings(
         &coarse,
         Some((&glb, &info[..])),

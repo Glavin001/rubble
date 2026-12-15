@@ -13,6 +13,8 @@ pub struct DrawOpts {
     pub bind_nearest: Option<f64>,
     /// `Hints::screen_sheet`.
     pub screen_sheet: bool,
+    /// Bind the stock front cover and the radiator support on their own sections.
+    pub front_fascia: bool,
     /// Draw the projecting tips of a kit bumper beam with convex position weights.
     pub convex_reinforcement: bool,
     /// `Hints::reach_surface` (or `FE_BIND_REACH_SURFACE=1`).
@@ -25,6 +27,7 @@ impl DrawOpts {
             bind_nearest: h.bind_nearest,
             screen_sheet: h.screen_sheet,
             convex_reinforcement: false,
+            front_fascia: false,
             reach_surface: h.reach_surface || std::env::var("FE_BIND_REACH_SURFACE").as_deref() == Ok("1"),
         }
     }

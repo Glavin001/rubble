@@ -31,6 +31,8 @@
 //! weights) and any rigid motion of its nodes; [`BindReport`] says how exactly, how far each
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
+mod fascia;
+
 use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
 pub use super::bind_draw::DrawOpts;
 use super::coarse::{CoarseCar, PartClass};
@@ -241,7 +243,10 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             vp.extend(p.pos.iter().map(|q| to_jbeam(Vec3::from_array(*q))));
             vn.extend(p.nrm.iter().map(|q| to_jbeam(Vec3::from_array(*q)) - to_jbeam(Vec3::ZERO)));
         }
-        let part = nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest);
+        let section = fascia::section(draw.front_fascia, &m.name, part);
+        let part = if section.is_some() { part } else {
+            nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest)
+        };
         let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
@@ -261,8 +266,13 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             let (v, s) = super::glass::bind_pane(r, &rest, &vp, &vn)?;
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
-        let on_carrier = super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)
-            .map(|(v, s)| (v, Method::Volume, s, "cover field".into(), pool.len()));
+        let on_carrier = if let Some(section) = section {
+            let (v, used) = fascia::bind(section, &pool, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
+        } else {
+            super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)
+                .map(|(v, s)| (v, Method::Volume, s, "cover field".into(), pool.len()))
+        };
         let (verts, method, scale, note, used) = match on_ring.or(on_carrier) {
             Some(f) => f,
             None => {
@@ -497,6 +507,11 @@ fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3)
             }
         }
     }
+    pack(&acc, rest, x, n)
+}
+
+/// Quantise before measuring the offset and normal so they follow the exported frame.
+fn pack(acc: &[(u32, f64, f64, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
     let qa = flexskin::quantise(&acc.iter().map(|e| e.1).collect::<Vec<_>>(), flexskin::Q_A, 1.0)?;
     let qt = flexskin::quantise(&acc.iter().map(|e| e.2).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;
     let qb = flexskin::quantise(&acc.iter().map(|e| e.3).collect::<Vec<_>>(), flexskin::Q_D, 0.0)?;

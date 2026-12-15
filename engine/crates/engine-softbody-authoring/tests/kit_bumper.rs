@@ -1,0 +1,140 @@
+//! Reproduce the offset crash that drove the lower return of the painted bumper
+//! through the block. Test exported weights on the deformed car, including trim.
+//! No GPU, film files or local reference assets required.
+//! Run from engine with cargo test --profile fast -p engine-softbody-authoring
+//! --test kit_bumper -- --nocapture.
+use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
+use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin};
+use glam::Vec3;
+
+#[test]
+fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
+    let name = "kit_midsize";
+    let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
+    let car = kit_car::build(name, "{}", &work);
+    let _ = std::fs::remove_dir_all(&work);
+    let car = car.unwrap();
+    let template = crash_templates::template_from_files(name, &car.files).unwrap();
+    let bytes = &car
+        .files
+        .iter()
+        .find(|(p, _)| p.ends_with(".rskin"))
+        .unwrap()
+        .1;
+    let skin = flexskin::SkinBytes::parse(bytes).unwrap();
+    let ids: Vec<_> = skin
+        .nodes
+        .iter()
+        .map(|n| {
+            template
+                .desc
+                .nodes
+                .iter()
+                .position(|node| &node.name == n)
+                .unwrap()
+        })
+        .collect();
+    let s = cr::get("S11").unwrap();
+    let (family, base) = s.family().unwrap();
+    let values = family
+        .parse_onto(
+            base,
+            &[
+                ("car".into(), name.into()),
+                ("speed".into(), "108".into()),
+                ("overlap".into(), "0.5".into()),
+            ],
+        )
+        .unwrap();
+    let s = s.with_values(&values).unwrap();
+    let templates = cr::Templates::from([(name.to_string(), template)]);
+    let mut built = s.build(&templates, Jitter::run(0), Contact::Edge).unwrap();
+    built.fleet[0].series_bar = true;
+    let (centre, half) = built.layout.boxes[0];
+    assert_eq!(built.layout.yaw_of(0), 0.);
+    assert_eq!(built.layout.bodies[0].speed, 30.);
+    assert_eq!(built.layout.impact_s, 0.1);
+    assert_eq!(cr::SAMPLE_STEPS as f32 * cr::DT, 0.004);
+    let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
+    let mut runner = CpuRunner::new(&built);
+    let mut samples = Vec::new();
+    // Same 4 ms readback and 0.5 ms integration as the single-car GPU recorder.
+    for ms in (-100..=400).step_by(4) {
+        let frame = runner.sample().unwrap();
+        let nodes: Vec<_> = ids.iter().map(|&j| frame.pos[0][j]).collect();
+        samples.push((ms, nodes));
+        if ms < 400 {
+            runner.frame(cr::SAMPLE_STEPS).unwrap();
+        }
+    }
+    match runner.contact_removed() {
+        Some(joules) => println!("contact removed {joules} J"),
+        None => println!("contact work unavailable for this contact mode"),
+    }
+    let node_peak = samples
+        .iter()
+        .flat_map(|(_, p)| p.iter())
+        .map(|&p| depth(p))
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        (-0.01..0.001).contains(&node_peak),
+        "expected contact with negligible node penetration, signed depth {node_peak} m"
+    );
+    let mut failures = Vec::new();
+    const COVER: &str = "bumper_cover_front_c";
+    for name in [
+        COVER,
+        "bumper_cover_front_c_grille",
+        "bumper_cover_front_c_grille_louvres",
+        "radiator_support_c",
+    ] {
+        assert!(!skin.mesh(name).unwrap().is_empty(), "empty mesh {name}");
+    }
+    // Apply the whole-drawing limits in tools/vehicle-kit/impact/structure.py.
+    // Count each time interval once even if several parts cross at the same time.
+    let mut over_limit = vec![false; samples.len()];
+    for mesh in &skin.meshes {
+        let verts: Vec<_> = mesh.verts().collect();
+        let amp = verts.iter().map(flexskin::amplification).fold(0., f64::max);
+        let mut peak = (0., 0, 0);
+        let mut late = 0.0_f32;
+        let mut over = 0;
+        for (k, (ms, nodes)) in samples.iter().enumerate() {
+            let mut worst = 0.0_f32;
+            for (i, v) in verts.iter().enumerate() {
+                let (p, _) = flexskin::eval(&v.w, v.off, v.nrm, nodes);
+                assert!(p.is_finite());
+                let d = depth(p);
+                worst = worst.max(d);
+                if d > peak.0 {
+                    peak = (d, *ms, i);
+                }
+            }
+            if *ms >= 300 {
+                late = late.max(worst);
+            }
+            if worst > 0.01 && *ms < 400 {
+                over += 4;
+                over_limit[k] = true;
+            }
+        }
+        let row = format!(
+            "{}: peak {:.1} mm at {} ms, vertex {}, late {:.1} mm, above 10 mm for {over} ms, max amplification {amp:.2}",
+            mesh.name, peak.0 * 1000., peak.1, peak.2, late * 1000.
+        );
+        let front = mesh.name.starts_with(COVER) || mesh.name.starts_with("radiator_support_");
+        if front || peak.0 > 0.01 {
+            println!("{row}");
+        }
+        if peak.0 > 0.07 || late > 0.03 || over > 200 || (front && amp > 3.0) {
+            failures.push(row);
+        }
+    }
+    let duration = 4 * over_limit.iter().filter(|&&over| over).count();
+    println!("whole skin above 10 mm for {duration} ms");
+    assert!(
+        failures.is_empty() && duration <= 200,
+        "peak limit 70 mm, late limit 30 mm, front amplification limit 3, wall time {duration}/200 ms\n{}",
+        failures.join("\n")
+    );
+}
