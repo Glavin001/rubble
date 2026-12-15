@@ -184,3 +184,23 @@ separately in `rail_setback`. The `lamp_cover_extension_mm` witnesses
 follow fixed node pairs on every export. A large separation can be a
 loose housing moving away from a still-attached bumper. Check both
 groups before calling it a peeled cover.
+
+For the stock steel fender hypothesis, generate an additional export with
+`FE_FENDER_TAB=1`. Check the emitted assembly after the wheel-arch fit, then
+repeat the unchanged full `--front-peel --panels` controls above.
+
+```bash
+KIT_CORNER_RIG="$PWD/$rig" cargo test --profile fast -p engine-softbody-authoring \
+  --test kit_fender_tab -- --ignored --nocapture
+target/fast/examples/kit_pull "$rig" fender_L_7 0.5 0.1
+target/fast/examples/kit_pull "$rig" fender_L_7 0.6 0.12
+target/fast/examples/kit_pull "$rig" fender_L_4 0.4 0.1
+```
+
+Repeat on the right. The first two strokes have equal tool speed. Check the
+actual `outwardM`, event order and `selfSurfaceWorkJ`. If only the rear
+`bolt_0` survives the front pull at 0.5 m but releases in the longer stroke
+or under direct rear loading, inspect force distribution before diagnosing a
+permanent connection. The longer probe never replaces the 0.5 m acceptance
+test. The import check bounds the resultant over all axial force signs at
+each site. It cannot establish the real pull-through strength of a tab.

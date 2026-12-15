@@ -242,7 +242,7 @@ pub(in super::super) fn apply(
     Ok(())
 }
 
-fn patch_width(strip: f64, points: &[DVec3]) -> f64 {
+pub(in super::super) fn patch_width(strip: f64, points: &[DVec3]) -> f64 {
     let span = points
         .iter()
         .flat_map(|a| points.iter().map(move |b| a.distance(*b)))

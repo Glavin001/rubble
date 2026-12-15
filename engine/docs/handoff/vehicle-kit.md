@@ -7384,6 +7384,17 @@ Use `pull_check.py` with `--front-peel --panels` on both exports. Review
 cover release, housing bolts and lamp-to-cover ties separately. A free
 housing can move far from the cover even if its direct clips still hold.
 
+The optional `FE_FENDER_TAB=1` treats the bolt and the fender's mounting
+flange as parts in series. The proof load is capped by the tensile section of
+one or two Y13 strips according to the spacing between sheet pickups. The
+number of carrier links does not add load paths through the sheet. Keep the
+P3 proof-to-break ratio. This estimates pull-through on the reduced steel
+panel. It does not model fracture around a resolved bolt hole. Run the
+`kit_fender_tab` import test with `KIT_CORNER_RIG` and `--ignored` on the
+stock trial, then `pull_check.py --front-peel --panels` on both exports.
+Retain both small-pull and progressive-release controls. The rear site
+may survive a pull on the front edge even if it releases under direct load.
+
 Check the low-speed control, frontal, offset and glancing pole runs together.
 Compare cabin and front plastic work, physical penetration, energy lost to
 contact, opening order and detached mass. Check peak and late flexbody

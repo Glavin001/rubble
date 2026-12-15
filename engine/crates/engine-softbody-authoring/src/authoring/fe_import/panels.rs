@@ -1,4 +1,7 @@
 //! Separate thin front components after the frame's load paths have been placed.
+mod bolt;
+
+use self::bolt::{bolt_limit, Sheet};
 use super::classify::{Classification, Group, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, DGroup, Draft};
@@ -303,7 +306,7 @@ fn place(
 
 /// Follow Y13, distributing sheet area over the actual truss length.
 /// Give bracing half the width of a face strip (B15).
-fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(), String> {
+fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<Sheet, String> {
     let p = &s.model.parts[pi];
     let mat = p.mat();
     let (Some(t), Some(y), Some(e), Some(area)) = (
@@ -327,7 +330,10 @@ fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(
     for b in &mut d.beams[first..] {
         b.yield_n = Some(force * weight(b));
     }
-    Ok(())
+    Ok(Sheet {
+        strip_m: width,
+        yield_n_per_m: y * t,
+    })
 }
 
 /// P3 supplies an initial rating per site. A tied contact in the kit can
@@ -335,7 +341,7 @@ fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(
 /// tied sample until the source gives the actual mechanism and rating.
 /// The fit shares both strength and stiffness across the site's links
 /// in `bumper::clips::share` after these candidate beams are assembled.
-fn mount(d: &mut Draft, site: &Site) -> Result<(), String> {
+fn mount(d: &mut Draft, site: &Site, sheet: &Sheet) -> Result<(), String> {
     let at = DVec3::from_array(site.at);
     let mut panel = d.of(site.g);
     panel.retain(|i| !d.rigid.contains(i));
@@ -357,6 +363,12 @@ fn mount(d: &mut Draft, site: &Site) -> Result<(), String> {
     }
     let br = if site.kind == SiteKind::Bond {
         6000.
+    } else if site.kind == SiteKind::Bolt
+        && d.groups[site.g].name.starts_with("fender_")
+        && std::env::var("FE_FENDER_TAB").as_deref() == Ok("1")
+    {
+        let ends: Vec<_> = pairs.iter().map(|&(a, _)| d.p(a)).collect();
+        bolt_limit(sheet, &ends)
     } else {
         12000.
     };
@@ -410,9 +422,9 @@ pub fn build(
         place(d, cls, g, &c, &surface.0[g])?;
         let begin = d.beams.len();
         topo.push(connect::sheet(d, cls, g, &c, None));
-        yield_strips(d, s, pi, begin)?;
+        let sheet = yield_strips(d, s, pi, begin)?;
         for site in hardware_sites(s, cls, g, pi)? {
-            mount(d, &site)?;
+            mount(d, &site, &sheet)?;
             sites.push(site);
         }
         cands.push(Some(c));
@@ -437,7 +449,10 @@ pub(super) fn validate(cls: &Classification, d: &Draft) -> Result<(), String> {
             ));
         }
         let local = |i: usize| d.nodes[i].group == g;
-        if d.tris.iter().any(|t| t.n.iter().any(|&i| (t.group == g) != local(i))) {
+        if d.tris
+            .iter()
+            .any(|t| t.n.iter().any(|&i| (t.group == g) != local(i)))
+        {
             return Err(format!("{}: collision face bridges another owner", gr.name));
         }
         let faces: Vec<_> = d.tris.iter().filter(|t| t.group == g).collect();
