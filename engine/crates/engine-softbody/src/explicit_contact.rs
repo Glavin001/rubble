@@ -1589,21 +1589,26 @@ impl EnergyLedger {
 /// spawn volume (isothermal, capped as the force is). With every stored term in, a
 /// rise of kinetic + gravitational + this is energy the step created.
 pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
-    let mut u = 0.0f64;
-    for (j, b) in v.beams.iter().enumerate() {
+    elastic_terms(v).fold(0.0, |sum, u| sum + u)
+}
+
+/// The energy ledger's stored joules per live beam record, in beam order.
+/// Broken and non-storing records contribute zero and retain their index.
+/// Inspect these terms in a probe to locate elastic unloading without a
+/// second estimate from sampled world positions and spawn stiffnesses.
+pub fn elastic_terms(v: &ExplicitBeams) -> impl Iterator<Item = f64> + '_ {
+    v.beams.iter().enumerate().map(move |(j, b)| {
         if b.broken {
-            continue;
+            return 0.0;
         }
         if b.kind == ExplicitKind::JbeamTorsion {
             let (c, d) = (v.beams[j + 1].a, v.beams[j + 1].b);
             let x = [b.a, b.b, c, d].map(|i| v.nodes[i as usize].pos);
             let dphi = crate::explicit_beams::wrap_angle(crate::explicit_beams::dihedral(x) - b.rest);
-            u += 0.5 * f64::from(b.k) * f64::from(dphi) * f64::from(dphi);
-            continue;
+            return 0.5 * f64::from(b.k) * f64::from(dphi) * f64::from(dphi);
         }
         if b.kind == ExplicitKind::JbeamPressureGroup {
-            u += gas_energy(v, j);
-            continue;
+            return gas_energy(v, j);
         }
         let (pa, pb) = (v.nodes[b.a as usize].pos, v.nodes[b.b as usize].pos);
         let len = pa.distance(pb);
@@ -1614,10 +1619,7 @@ pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
             | ExplicitKind::JbeamPlain
             | ExplicitKind::JbeamCoupler
             | ExplicitKind::JbeamAniso => len - b.rest,
-            ExplicitKind::JbeamBounded => {
-                u += bounded_energy(b, len - b.rest);
-                continue;
-            }
+            ExplicitKind::JbeamBounded => return bounded_energy(b, len - b.rest),
             ExplicitKind::Support | ExplicitKind::JbeamSupport => (len - b.rest).min(0.0),
             ExplicitKind::Rope | ExplicitKind::JbeamRope => (len - b.rest).max(0.0),
             ExplicitKind::JbeamLbeam => {
@@ -1627,9 +1629,8 @@ pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
             }
             _ => 0.0,
         };
-        u += 0.5 * f64::from(b.k) * f64::from(e) * f64::from(e);
-    }
-    u
+        0.5 * f64::from(b.k) * f64::from(e) * f64::from(e)
+    })
 }
 
 /// A bounded beam's spring energy at extension `e`: ∫₀ᵉ k(x)·x dx with the rate
