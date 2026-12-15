@@ -9,7 +9,7 @@ use glam::Vec3;
 
 // V9 in fe_bind_check compares every triangle edge at least 0.1 mm long
 // against its own rest length. A single spike can hide in an assembly's p99.
-fn lamp_stretch(
+fn skin_stretch(
     mesh: &engine_softbody_authoring::flexmesh::DaeMesh,
     verts: &[flexskin::Vert],
     samples: &[(i32, Vec<Vec3>)],
@@ -188,9 +188,11 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     .unwrap();
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
-        if mesh.name.starts_with("headlamp_") {
+        if mesh.name.starts_with("headlamp_")
+            || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
+        {
             let model = drawing.meshes.iter().find(|m| m.name == mesh.name).unwrap();
-            lamp_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples);
+            skin_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples);
         }
         let amp = verts.iter().map(flexskin::amplification).fold(0., f64::max);
         let mut peak = (0., 0, 0);
@@ -219,7 +221,9 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
             "{}: peak {:.1} mm at {} ms, vertex {}, late {:.1} mm, above 10 mm for {over} ms, max amplification {amp:.2}",
             mesh.name, peak.0 * 1000., peak.1, peak.2, late * 1000.
         );
-        let front = mesh.name.starts_with(COVER) || mesh.name.starts_with("radiator_support_");
+        let front = mesh.name.starts_with("hood_")
+            || mesh.name.starts_with(COVER)
+            || mesh.name.starts_with("radiator_support_");
         if front || peak.0 > 0.01 {
             println!("{row}");
         }
