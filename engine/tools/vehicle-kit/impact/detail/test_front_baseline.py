@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import runpy
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -50,6 +51,20 @@ class FrontBaseline(unittest.TestCase):
                          ("clip50", query.replace("folds", "off")), ("clip50", query.split("&sheet")[0])]:
             with self.assertRaises(ValueError):
                 check(scene, q, stats)
+
+    def test_recording_groups_match_checks_and_support_partial_recapture(self):
+        def listing(group):
+            cmd = ["bash", str(tool["KIT"].parent / "vehicle-lab/kit-review.sh"), "--list", group]
+            return subprocess.check_output(cmd, text=True).splitlines()
+
+        all_cases = listing("mirrors")
+        self.assertEqual(all_cases, listing("all") + listing("clips"))
+        self.assertEqual(len(all_cases), len(tool["SCENES"]))
+        for item in all_cases:
+            scene, query = item.split(":", 1)
+            self.assertEqual(listing(scene), [item])
+            query += "&mode=crash&panelDetail=folds&sheetFracture=1"
+            tool["check_case"](scene, query, dict(targetKmh=tool["SCENES"][scene][1]))
 
     def test_ambiguous_and_missing_recordings(self):
         with TemporaryDirectory() as tmp:
