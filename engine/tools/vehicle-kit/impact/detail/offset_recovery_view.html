@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Steel bumper motion</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#0a1019;--card:#101d2b;--ink:#eaf3fc;--dim:#aec1d5;--line:#2a4158;--sea:#75efda;--sun:#ffc175;--cool:#b39aff}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.43 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1260px,96%);margin:20px auto}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,36px);letter-spacing:-.04em;margin:4px 0}
+h2{font-size:17px;letter-spacing:-.02em}
+p,footer,small{color:var(--dim)}header,small{text-transform:uppercase;letter-spacing:.1em;font-size:12px;font-weight:700}
+a,.sea{color:var(--sea)}header{color:var(--dim)}
+.flex,.buttons{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.flex{justify-content:space-between}
+nav{margin:14px 0}
+button{border:1px solid #395068;border-radius:8px;background:#172638;color:var(--ink);padding:8px 12px;font:650 14px system-ui;cursor:pointer}
+button:hover{border-color:var(--sea)}button[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:#10212b}
+button:disabled{opacity:.52;cursor:default}
+.grid{display:grid;grid-template-columns:1.12fr 1fr;gap:12px}
+article,section{background:var(--card);border:1px solid #243950;border-radius:13px;overflow:hidden;min-width:0}
+article{display:flex;flex-direction:column}
+.pad{padding:12px 16px}
+article .pad:first-child{min-height:50px}
+article .pad:last-child{margin-top:auto;font-size:14px}
+svg{width:100%;height:auto;display:block}
+.schematic{background:#0b1724;flex:1;display:grid;place-items:center}
+.sun{color:var(--sun)}.cool{color:var(--cool)}
+section .pad{padding:14px 18px}
+#result{font-size:31px;font-weight:700;letter-spacing:-.04em}
+.row{display:grid;grid-template-columns:135px minmax(20px,1fr) 72px;align-items:center;gap:10px;margin-top:7px;font-size:14px}
+.row b{text-align:right}.track{height:8px;background:#22384d;border-radius:2px;position:relative}
+.track i,.track span{position:absolute;top:0;bottom:0;border-radius:2px}.track i{width:1px;background:#aebdd1;top:-3px;bottom:-3px}
+#math,#detail{margin-top:11px;font-size:14px}
+footer{font-size:13px;margin:12px 0}
+@media(max-width:860px){.grid{grid-template-columns:1fr}button{padding:7px 10px}.row{grid-template-columns:115px minmax(12px,1fr) 70px}main{margin-top:10px}}
+</style>
+<main>
+<header class="flex"><span>Rubble · Lip trial / 15° offset / <span id="speed"></span></span><a download href="measurements.json">Download both paths</a></header>
+<h1>Why does the bumper move forward again?</h1>
+<p>Watch the left end of the steel bar beneath the paint. The second view holds the roof still so you can see how the structure moves.</p>
+<nav class="flex">
+<div class="buttons" id="roles" aria-label="Vehicle"></div>
+<div class="buttons" id="times" aria-label="Time since first contact"></div>
+<div class="buttons" id="views" aria-label="Camera"></div>
+</nav>
+<div class="grid">
+<article>
+<div class="flex pad"><h2 id="which"></h2><button id="toggle" type="button">Hide structure</button></div>
+<svg id="photo" role="img" aria-label="Recorded vehicle with its left tower, rail and steel end projected through the bodywork">
+<image id="frame"/><g id="marks"></g>
+</svg>
+<div class="flex pad"><span>● Strut tower</span><span class="sea">◆ Lower rail</span><span class="sun">◉ Steel end</span><small id="camera"></small></div>
+</article>
+<article>
+<div class="flex pad"><h2>Side view anchored to the roof</h2><small>Front →</small></div>
+<div class="schematic">
+<svg id="side" viewBox="0 0 520 298" role="img" aria-label="Roof frame with the baseline and current positions of the steel end"></svg>
+</div>
+<div class="flex pad"><span style="color:#9db1c7">┄┄ At +64 ms</span><span id="current" class="sea"></span><span id="remaining" class="sun"></span></div>
+</article>
+<section><div class="pad">
+<div class="flex"><h2>Steel travel since +64 ms</h2><span class="sun" id="result"></span></div>
+<div id="bars"></div>
+<p id="math"></p>
+</div></section>
+<section><div class="pad">
+<div class="flex"><h2>Setback from the undamaged position</h2><small>Both cars · mm</small></div>
+<svg viewBox="0 0 520 142" id="plot" role="img" aria-label="Setback of both left steel ends, measured every half millisecond"></svg>
+<div class="flex"><b id="a" style="color:#ff9991"></b><b id="b" style="color:#80c4ff"></b></div>
+<p id="detail"></p>
+</div></section>
+</div>
+<footer id="scope"></footer>
+</main>
+<script>
+const {size,frames,report}=__RECOVERY__;
+const $=id=>document.getElementById(id), text=(id,s)=>$(id).textContent=s;
+const white='#ecf4fd',mint='#75efda',gold='#ffc175',dim='#95aac0',dark='#091420',line='#2a4158';
+let key='B',shot=frames.length-1,cam='009',overlay=true;
+const baseline=frames[0].index;
+const role={A:'A · Striker',B:'B · Target'},cams={'009':'Overhead','004':'Side'};
+const signed=(v,d=0)=>(v>=.5*10**(-d)?'+':v<=-.5*10**(-d)?'−':'')+Math.abs(v).toFixed(d);
+function stroke(a,b,c,w,dash=''){
+ return '<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="'+c+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'" stroke-linecap="round"/>';
+}
+function label([x,y],s,c=white,anchor='start',font=13){
+ return '<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="'+c+'" font-size="'+font+'" font-weight="650">'+s+'</text>';
+}
+function chain(p,r,ghost=false){
+ let out='';
+ for(let i=0;i<2;i++){
+  if(!ghost)out+=stroke(p[i],p[i+1],dark,r*1.14);
+  out+=stroke(p[i],p[i+1],ghost?dim:[mint,gold][i],r*.54,ghost?'5 5':'');
+ }
+ for(let i=0;i<3;i++){
+  const c=ghost?dim:[white,mint,gold][i],fill=ghost?dark:c;
+  out+='<g transform="translate('+p[i]+')" stroke="'+dark+'" stroke-width="'+r*.64+'" fill="'+fill+'">';
+  if(i===1)out+='<rect x="'+(-r)+'" y="'+(-r)+'" width="'+(2*r)+'" height="'+(2*r)+'" transform="rotate(45)"/>';
+  else out+='<circle r="'+(i===2?r*1.35:r)+'"/>';
+  if(i===2)out+='<circle stroke="none" r="'+r*.45+'" fill="'+(ghost?dim:dark)+'"/>';
+  out+='</g>';
+ }
+ return out;
+}
+function photo(f){
+ const v=f.views[cam],points=v[key].points;
+ const all=v.A.points.concat(v.B.points),mean=k=>all.reduce((s,p)=>s+p[k],0)/all.length;
+ const w=336,h=194,x=Math.max(0,Math.min(size[0]-w,mean(0)-w/2)),y=Math.max(0,Math.min(size[1]-h,mean(1)-h/2-7));
+ $('photo').setAttribute('viewBox',[x,y,w,h].join(' '));
+ $('frame').setAttribute('width',size[0]);$('frame').setAttribute('height',size[1]);
+ $('frame').setAttribute('href',v.image);
+ const end=points[2],dir=end[0]>x+w/2?-1:1,bx=end[0]+dir*67,by=end[1]-47;
+ $('marks').innerHTML=overlay?chain(points,3)+stroke(end,[bx,by],dark,2)+stroke(end,[bx,by],gold,.85)+
+ '<rect x="'+(bx-31)+'" y="'+(by-8)+'" width="62" height="16" rx="4" fill="'+dark+'"/>'+label([bx,by+2.9],key+' · Steel end',gold,'middle',8.3):'';
+ text('camera','C'+cam+' · +'+f.ms+' ms');
+ text('which',role[key]+(key==='B'?' · Blue':' · Red'));
+ text('toggle',overlay?'Hide structure':'Show structure');
+}
+function schematic(d,i,ms){
+ const p=j=>d.localMm[j].map(q=>[199+q[2]*.252,223-q[1]*.252]);
+ const old=p(baseline),now=p(i),a=old[2],b=now[2];
+ let g='';
+ for(let u=-3;u<=7;u++)g+=stroke([199+u*50.4,0],[199+u*50.4,298],line,.6);
+ for(let v=-1;v<=4;v++)g+=stroke([0,223-v*50.4],[520,223-v*50.4],line,.6);
+ g+=stroke([22,24],[72.4,24],dim,2)+label([47,41],'200 mm',dim,'middle',11);
+ if(i!==baseline)g+=chain(old,4,true);
+ g+=chain(now,5);
+ for(let j=0;j<3;j++){
+  const q=now[j],x=j===2?415:98,y=q[1]+(j===2?-12:0);
+  g+=stroke([q[0]+(j===2?10:-10),q[1]],[x,y],dim,1)+label([x+(j===2?5:-5),y+4],['Tower','Rail','Steel end'][j],[white,mint,gold][j],j===2?'start':'end');
+ }
+ for(const q of [a,b])g+=stroke([q[0],q[1]+9],[q[0],257],dim,1,'3 3');
+ g+=stroke([a[0],251],[b[0],251],gold,2)+label([(a[0]+b[0])/2,277],signed(d.returnMm[i])+' mm',gold,'middle',16);
+ const s=d.segments[0];
+ g+=label([495,29],'Tower to rail',mint,'end')+label([495,50],s.lengthMm[i].toFixed(1)+' mm',white,'end',17)+label([495,69],s.angleDeg[i].toFixed(1)+'° from forward',dim,'end',12);
+ $('side').innerHTML=g;
+ text('current','━━ At +'+ms+' ms');text('remaining',Math.round(d.setbackMm[i][2])+' mm setback');
+}
+function breakdown(d,i){
+ const [s,t]=d.segments;
+ const entries=[['Tower travel',d.towerMm[i],white],['Diagonal turn',s.turnMm[i],mint],['Diagonal stretch',s.stretchMm[i],mint],['Support turn',t.turnMm[i],gold],['Support stretch',t.stretchMm[i],gold]];
+ const max=Math.max(20,...entries.map(e=>e[1])),min=Math.min(-5,...entries.map(e=>e[1]));
+ const x=v=>100*(v-min)/(max-min);
+ $('bars').innerHTML=entries.map(([name,v,c])=>'<div class="row"><span>'+name+'</span><div class="track"><i style="left:'+x(0)+'%"></i><span style="left:'+x(Math.min(0,v))+'%;width:'+Math.abs(x(v)-x(0))+'%;background:'+c+'"></span></div><b style="color:'+c+'">'+signed(v,1)+'</b></div>').join('');
+ text('result',signed(d.returnMm[i])+' mm');
+ text('math','The tower-to-rail diagonal changed length by '+signed(s.lengthMm[i]-s.lengthMm[baseline],1)+' mm. Its rotation alone contributed '+signed(s.turnMm[i],1)+' mm of forward travel. The support joins the rail to the steel end.');
+}
+function chart(i){
+ const x=t=>36+1.54*t,y=v=>116-v*.13;
+ let g='';
+ for(const v of [0,200,400,600,800])g+=stroke([36,y(v)],[498,y(v)],line,1)+label([28,y(v)+4],v,dim,'end',11);
+ for(const t of [0,64,134,200,300])g+=label([x(t),135],t+' ms',dim,'middle',11);
+ g+=stroke([x(64),6],[x(64),116],dim,1,'3 3')+stroke([x(report.sinceKickMs[i]),6],[x(report.sinceKickMs[i]),116],white,1.5);
+ for(const k of ['A','B']){
+  const vals=report.cars[k].left.setbackMm,c=k==='A'?'#ff9991':'#80c4ff';
+  const pts=report.sinceKickMs.map((t,j)=>t<0?'':x(t)+','+y(vals[j][2])).join(' ');
+  g+='<polyline points="'+pts+'" fill="none" stroke="'+c+'" stroke-width="'+(k===key?2.6:1.5)+'"/>';
+  g+='<circle cx="'+x(report.sinceKickMs[i])+'" cy="'+y(vals[i][2])+'" r="4" fill="'+c+'" stroke="'+dark+'"/>';
+  text(k.toLowerCase(),role[k]+'   '+Math.round(vals[i][2])+' mm');
+ }
+ $('plot').innerHTML=g;
+ text('detail','The dashed line marks the shared +64 ms baseline. The cars reach their deepest crush at different times.');
+}
+function buttons(id,items,selected,fn){
+ $(id).replaceChildren(...items.map(([value,name,disabled])=>{
+ const b=document.createElement('button');b.textContent=name;b.disabled=!!disabled;
+ b.setAttribute('aria-pressed',String(selected===value));b.onclick=()=>{fn(value);render();$(id).children[items.findIndex(a=>a[0]===value)].focus({preventScroll:true})};return b;
+ }));
+}
+function render(){
+ const f=frames[shot],d=report.cars[key].left;
+ if(!f.views[cam])cam='009';
+ buttons('roles',Object.entries(role),key,k=>key=k);
+ buttons('times',frames.map((s,j)=>[j,'+'+s.ms+' ms']),shot,j=>shot=j);
+ buttons('views',['009','004'].map(k=>[k,cams[k],!f.views[k]]),cam,k=>cam=k);
+ photo(f);schematic(d,f.index,f.ms);breakdown(d,f.index);chart(f.index);
+ text('scope',(f.views['004']?'':'The target has left the side camera at +300 ms. ')+'X-ray points show the selected car through its bodywork. The view on the right removes overall car motion. Distances and angles use all three dimensions. These measurements describe motion while the cars are moving. They do not establish the force responsible or permanent damage. Signed pair contact work '+signed(report.signedPairWorkKj.total,1)+' kJ.');
+}
+$('toggle').onclick=()=>{overlay=!overlay;photo(frames[shot])};
+text('speed',report.approachKmh.toFixed(1)+' km/h approach');
+render();
+</script>
+</html>
