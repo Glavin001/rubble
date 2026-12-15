@@ -34,7 +34,7 @@ import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, extname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +61,9 @@ const PROFILE_AB = opt('--abProfile', null);
 // A/B, the samples only: two page runs' states compared natively, fast-check.sh's --compare.)
 const SAVE_ALL = args.includes('--abSaveAll'), TAG = SAVE_ALL ? opt('--abSaveAll', '') : '';
 const AB_OUT = opt('--abOut', join(ROOT, '..', '..', 'out', 'chrome-ab'));
+// Review a fresh export without replacing the lab's installed car.
+const kitRoot = opt('--kitRig', null);
+const kitPrefix = /^\/__mods\/kit_midsize(?:_new)?\//;
 const server = createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   // (--ab: the page's saved state, POSTed to /__ab/<name>.fx.)
@@ -70,8 +73,10 @@ const server = createServer((req, res) => {
     req.on('end', () => { mkdirSync(AB_OUT, { recursive: true }); writeFileSync(join(AB_OUT, p.slice(5)), Buffer.concat(parts)); res.writeHead(200).end(); });
     return;
   }
-  const path = normalize(join(ROOT, p));
-  if (!path.startsWith(ROOT) || !existsSync(path) || statSync(path).isDirectory()) { res.writeHead(404).end(); return; }
+  const override = kitRoot && kitPrefix.test(p);
+  const root = override ? resolve(kitRoot) : ROOT;
+  const path = normalize(join(root, override ? p.replace(kitPrefix, '') : p));
+  if (!path.startsWith(root + sep) || !existsSync(path) || statSync(path).isDirectory()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' });
   if (req.method === 'HEAD') { res.end(); return; }
   res.end(readFileSync(realpathSync(path)));
@@ -310,17 +315,39 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   await open(`${query}&record=1&clean=1`);
   if (opt('--eval', null)) await evaluate(readFileSync(opt('--eval'), 'utf8'));
   const secs = Number(opt('--secs', '0'));
+  const trace = [], failedUnits = new Set();
+  const review = new URLSearchParams(`${query}&${EXTRA}`).get('review') === '1';
   // Stills: a few video times through the clip (--stills '1.2,2.5,…' video seconds).
   const stillAt = (opt('--stills', '') || '').split(',').filter(Boolean).map(Number);
   let st = null, still = 0;
   const maxFrames = Number(opt('--maxSecs', '150')) * FPS;
   while (frameNo < maxFrames) {
-    st = await rec('R.frame(60)');
+    st = await rec(review ? 'R.frame(R.rate)' : 'R.frame(60)');
     if (st.failed) throw new Error(`${name}: ${st.failed}`);
+    if (review) {
+      const car = await evaluate('window.__stats().car');
+      if (car.nonFinite) throw new Error(`${name}: non-finite vehicle at ${st.t}`);
+      const row = { frame: frameNo, t: st.t, kmh: car.kmh, velocity: car.velocity, beams: car.beams, retention: car.retention };
+      if (kitRoot && (frameNo === 0 || frameNo % 6 === 5 || (secs && st.t >= secs))) {
+        const damage = await evaluate('window.__damageSnapshot()');
+        for (const unit of damage.units) {
+          if (unit.broken) failedUnits.add(unit.name);
+          else if (failedUnits.has(unit.name)) damage.issues.push(unit.name + ' healed');
+        }
+        row.damage = damage;
+      }
+      trace.push(row);
+    }
     await grabTo(join(frameDir, `f${String(frameNo++).padStart(6, '0')}.jpg`));
     const video = frameNo / FPS;
     if (stillAt.length ? (still < stillAt.length && video >= stillAt[still]) : frameNo % (3 * FPS) === 0) { await grabTo(join(OUT, 'stills', `${name}-${String(still++).padStart(2, '0')}.jpg`), 85); }
     if (secs ? st.t >= secs : scripted && st.done) break;
+  }
+  if (review) {
+    if (!trace.length || trace.some(row => !row.beams || !Number.isFinite(row.t))) throw new Error(`${name}: incomplete trace`);
+    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ query: [query, EXTRA].filter(Boolean).join('&'), frames: trace }));
+    const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);
+    if (issues.length) throw new Error(`${name}: ${issues.join(', ')}`);
   }
   await grabTo(join(OUT, 'stills', `${name}-end.jpg`), 85);
   const stats = await evaluate('window.__stats()');
