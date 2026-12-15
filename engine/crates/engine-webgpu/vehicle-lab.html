@@ -106,6 +106,7 @@
       <button id="playCorner" title="Strike the left front corner against a post at 50 km/h">Corner</button>
       <button id="playFull" title="Launch at 56 km/h into a full-width wall">Full wall</button>
       <button id="playHalf" title="Half-width wall at the selected speed">Half wall</button>
+      <button id="playPiece" hidden title="Orbit the heaviest separated part"></button>
       <button id="playTime" title="Change time scale (T)">1×</button>
       <button id="playReset">Restart</button>
       <button id="playMode">Drive</button>
@@ -945,6 +946,10 @@
       } catch (e) { warn(errorText(e)); return; }
       watch();
       W.skinGen = (W.skinGen ?? 0) + 1;
+      if (PLAY) {
+        leavePiece();
+        loosePart = null;
+      }
       cam.post = null;
       simSteps = 0; pageAt = 0; lastDrive = ''; paused = PLAY && first && mode === 'crash'; $('pause').classList.toggle('on', paused); cam.init = false; window.__done = false;
       if (PLAY) updatePlayBar();
@@ -1062,9 +1067,19 @@
 
     // ?play=1 keeps the full lab available but lets the driver launch the first hit.
     // Forward inputs to the normal lab controls so the URL and solver stay in sync.
+    let loosePart = null, pieceView = null;
+    function leavePiece() {
+      if (!pieceView) return;
+      Object.assign(orbit, pieceView.orbit);
+      if (get('cam') === 'orbit') put('cam', pieceView.camera);
+      pieceView = null;
+      cam.init = false;
+    }
     function updatePlayBar() {
       $('playBar').hidden = false;
       const crash = mode === 'crash';
+      $('playPiece').hidden = !crash || !loosePart;
+      $('playPiece').textContent = pieceView ? 'Back to car' : loosePart ? 'Inspect ' + loosePart.kg.toFixed(2) + ' kg' : '';
       $('playCorner').hidden = $('playHalf').hidden = $('playFull').hidden = !crash;
       const post = get('crashKind') === 'pole' && get('offset') === 0.82;
       const full = get('crashKind') === 'wall';
@@ -1086,6 +1101,15 @@
       $('playHint').textContent = crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
     }
     if (PLAY) {
+      $('playPiece').onclick = () => {
+        if (pieceView) leavePiece();
+        else if (loosePart) {
+          pieceView = { orbit: { ...orbit }, camera: get('cam'), node: loosePart.firstNode };
+          put('cam', 'orbit');
+          Object.assign(orbit, { pitch: 0.86, dist: 2.5, auto: 0 });
+          cam.init = false;
+        }
+      };
       $('playGo').onclick = () => $('pause').click();
       function impact(kind, settings) {
         clearTimeout(restartTimer);
@@ -1263,7 +1287,15 @@
       const rawAge = W.lab.time() - (pose.t ?? W.lab.time());
       camAges.push(rawAge); if (camAges.length > 600) camAges.shift();
       const age = Math.max(0, Math.min(0.5, rawAge)) + lead;
-      const c = add3(pose.c, mul3(pose.v, age));
+      let c = add3(pose.c, mul3(pose.v, age));
+      if (pieceView) {
+        const r = W.lab.stats().car.retention;
+        const part = r?.fragments?.find(p => p.firstNode === pieceView.node);
+        if (part && get('cam') === 'orbit') {
+          const dt = Math.max(0, Math.min(0.1, W.lab.time() - r.sampledAtS)) + lead;
+          c = add3(part.centre, mul3(part.velocity, dt));
+        } else leavePiece();
+      }
       // The target follows the car with no lag at any speed: it is moved by the car's own
       // movement since the last frame first, and only what is left (a new reading's
       // correction) is eased in. Easing the position itself left the camera v x 0.12 s
@@ -1445,7 +1477,7 @@
       const every = RECORD ? 1 : get('monitor') === 'auto' ? (w.lab.busy() ? 1 : 4) : Number(get('monitor'));
       if (read && every > 0 && (simSteps % every === 0 || simDt === 0)) {
         const now = performance.now();
-        const wantBeams = RECORD ? simSteps % 6 === 0 : now - lastBeamRead > 250;
+        const wantBeams = RECORD ? simSteps % 6 === 0 : !!pieceView || now - lastBeamRead > 250;
         finish = readback(w, enc, wantBeams);
         if (finish && wantBeams) lastBeamRead = now;
       }
@@ -1622,6 +1654,12 @@
       const c = s.car, p = c.penetration, g = gpuSplit(), RATE = W.RATE;
       const rt = simRate / RATE / (slow() || 1);
       const retention = c.retention;
+      if (PLAY) {
+        loosePart = mode === 'crash' && !s.retired.pieces
+          ? retention?.fragments?.reduce((heaviest, part) => !heaviest || part.kg > heaviest.kg ? part : heaviest, null)
+          : null;
+        if (!loosePart) leavePiece();
+      }
       $('retention').hidden = !retention?.damaged.length;
       if (retention?.damaged.length) {
         const rows = [...retention.damaged].sort((a, b) => (a.firstReleasedS ?? Infinity) - (b.firstReleasedS ?? Infinity));

@@ -84,6 +84,17 @@ The CPU reference is the explicit solver with `explicit_rigid`'s proxies and **n
 
 ### Inspect a generated midsize front corner
 
+In **Kit midsize crash test**, select **Corner** to launch at 50 km/h. The
+speed choices change to 50, 90 and 130. **Full wall** offers 40, 56 and 80.
+**Half wall** keeps the current speed on selection, then offers 72, 108 and
+144. Use **Inspect** after a part releases to orbit the heaviest separated
+piece. **Back to car** restores the view. Restart clears the selection.
+
+Starting a midsize crash with `play=1` or a diagnostic review keeps loose
+parts active past the lab's small-debris timeout. Set `debris=1` to restore
+retirement. Inspecting a part reads beam state with each monitored sample,
+so measure GPU performance separately.
+
 From `engine/`, with the web lab built and Chrome and ffmpeg installed, export the
 stock kit and record it under the GPU lock. Use a fresh output directory per run.
 The export includes the source part map used by the audit.
