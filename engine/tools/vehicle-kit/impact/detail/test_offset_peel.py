@@ -10,6 +10,14 @@ peel = runpy.run_path(str(Path(__file__).with_name('offset_peel.py')))
 
 
 class Peel(unittest.TestCase):
+    def test_lamp_relative_edge_guide(self):
+        data = dict(lamp=(246,100), edge=dict(fromLampPx=69,shiftPx=114,lowPx=108,highPx=120))
+        lines, caption = peel['edge_guide'](data)
+        self.assertIn('M201 137H315', lines)
+        self.assertIn('+114 px', caption)
+        data['edge']['shiftPx'] = None
+        self.assertEqual(peel['edge_guide'](data), ('', 'No clear edge'))
+
     def test_c004_projection_and_target_side(self):
         camera = dict(eye=[10.,1.,0.],at=[0.,1.,0.],up=[0,1,0],fov=np.pi/2)
         xyz = np.array([[[1.,1.,0.],[-1.,1.,0.],[1.,10.,9.]]])

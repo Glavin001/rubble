@@ -212,6 +212,21 @@ def build(rig,run,folder,*,trial=False):
                 rightTies=events,lampMotion=motion,rows=rows),images
 
 
+def edge_guide(data):
+    """Hold the initial paint tick fixed relative to the lamp in this frame."""
+    x,y = data['lamp']
+    edge = data['edge']
+    shift = edge['shiftPx']
+    if shift is None:
+        return '', 'No clear edge'
+    y += 37
+    end = x+edge['fromLampPx']
+    start = end-shift
+    guide = (f'<path d="M{start} {y-7}v14 M{start} {y}H{end}" stroke="white"/>'
+             f'<path d="M{end} {y-10}v20" stroke-width="3"/>')
+    return guide, f'Edge {shift:+d} px · range {edge["lowPx"]:+d} to {edge["highPx"]:+d}'
+
+
 def sheet(result,images):
     """Use one exact decoded picture per key, with optional projected landmarks."""
     out = ['''<!doctype html><html lang="en"><meta charset="utf-8">
@@ -234,7 +249,7 @@ section p{padding:10px 14px;background:#152538;border-radius:8px}
 @media(max-width:700px){aside{grid-template-columns:1fr}}
 </style><h1>Does the bumper pull away below the lamp?</h1>
 <p>Target B · right front corner · C004. Follow the box as red paint gives way to exposed structure in the film.
-The two pink points follow Rubble’s cover and fender. The white ring tracks the forward disk through +94 ms.</p>''']
+White tick = initial paint edge relative to the lamp. Coloured tick = current edge. Pink points = cover and fender.</p>''']
     if result['mode']=='sparse':
         out.append(f'''<p><strong>Sparse trial · {result['rigDigest'][:12]}</strong> · Seven captured frames aligned
 to this trial’s first opposed impulse. Only the reference has disk guides.
@@ -263,6 +278,8 @@ The attachment history uses the full 2 kHz survey.</p>''')
 <image x="{left}" y="{top}" width="352" height="260" href="data:image/png;base64,{uri}"/>
 <g><circle cx="{x}" cy="{y}" r="3"/><path d="M{x} {y+3} V{b}" stroke-dasharray="2 2"/>
 <rect x="{a}" y="{b}" width="{w}" height="{h}"/>''')
+            guide, caption = edge_guide(data)
+            out.append(guide)
             if 'disk' in data:
                 u,v = data['disk']
                 out.append(f'<circle cx="{u}" cy="{v}" r="13" stroke="white"/>')
@@ -272,12 +289,26 @@ The attachment history uses the full 2 kHz survey.</p>''')
 <circle cx="{u}" cy="{v}" r="3" stroke="#ff93c4" fill="#ff93c4"/>
 <circle cx="{s}" cy="{t}" r="3" stroke="#ff93c4"/>''')
             out.append(f'''</g></svg><footer><b>{data['pct']:g}% {'blue' if k else 'red'} in box</b>
-<small>Range {data['low']:g}–{data['high']:g}%</small></footer></article>''')
+<span>{caption}</span></footer></article>''')
         out.append('</aside><p>')
         if row['review']:
             out.append('<strong>Review the cover · </strong>')
         out.append(f'''Rubble has {len(row['active'])} of {len(result['rightTies'])} attachment groups
 with a surviving right cover link here. Grip to fender distance changed by {row['separationChangeMm']:+.1f} mm.</p></section>''')
+    ties = [t for t in result['lampMotion']['ties'] if t['liveSamples']]
+    if ties:
+        tie = max(ties,key=lambda t:t['peakVectorChangeMm'])
+        from html import escape
+        out.append(f'''<p><b>What held the cover?</b> Through +{result['lampMotion']['throughMs']} ms,
+the largest sideways or length change at a live lamp tie occurred on
+<code>{escape(tie['cover'])}</code> at +{tie['peakMs']:g} ms.
+The endpoint vector changed by {tie['peakVectorChangeMm']} mm relative to the lamp.
+Peak axial extension was {tie['maxExtensionMm']} mm.
+This includes rotation of the link. The lamp fit has up to {result['lampMotion']['maxHousingRmsMm']} mm RMS error.</p>''')
+    out.append('''<p>Edge shift follows the first continuous paint strip 37 pixels below the lamp.
+The range varies the row by ±5 pixels and the colour threshold from 12 to 24.
+A positive value means the edge moved towards the nose. The edge can change with visibility.
+These are image pixels, not physical clip travel.</p>''')
     out.append(f'''<p>Camera depth at contact is {result['rows'][0]['rightLeftDepthM'][0]:.2f} m on the right and
 {result['rows'][0]['rightLeftDepthM'][1]:.2f} m on the left. We track the right grip (filled)
 and the nearest fender node at contact (hollow). Their initial 3D distance is {result['initialSeparationMm']} mm.
@@ -288,12 +319,15 @@ within a hand-selected search area in the film and a projected lamp node in Rubb
 The range shifts the box by ±6 px on each axis and varies colour dominance from
 12 to 24 levels around 18 on the 255 scale. Review flags require at least 50 percentage
 points more blue than red across those variations. Lighting, pose, occlusion and shape can change the score.
-A gap can open behind the lamp while the box still shows paint. The film alone cannot identify which fastener released.</p>
+The white ring follows the forward disk through +94 ms. A gap can open behind the lamp while the box still shows paint. The film alone cannot identify which fastener released.</p>
 <a download="peel-{result['rigDigest'][:12]}.json" href="data:application/json;base64,{data_url}" style="color:#87ecdc">Measurements and attachment histories ↓</a>
 <script>for (const button of document.querySelectorAll('button')) button.onclick=()=>{{
 for (const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',b===button);
 for (const s of document.querySelectorAll('section')) s.hidden=s.id!=='t'+button.dataset.ms;
-}}</script></html>''')
+}}
+const key=new URLSearchParams(location.search).get('ms');
+if(key)Array.from(document.querySelectorAll('button')).find(b=>b.dataset.ms===key)?.click();
+</script></html>''')
     return ''.join(out)
 
 

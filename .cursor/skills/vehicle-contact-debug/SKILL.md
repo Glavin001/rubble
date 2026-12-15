@@ -724,3 +724,15 @@ Use the same inspected 5.5 s drive as the last trial. Add
 - Cross-check the physical point with the isolated photographs. These
   length measurements belong to the target only. Neither a lack of a
   striker measurement nor a missing landmark means zero damage.
+
+### A lamp stays put when its cover should peel
+
+Run the [clip and lamp checks](../../../engine/docs/handoff/offset-7371-trials.md#separate-clip-opening-tie-rotation-and-visible-peeling).
+In `offset_peel.py` compare the attachment count, the lamp-relative paint
+edge and `lampMotion.ties`. A large local vector change with little axial
+extension flags a link swinging like a pivot. The visible edge can move
+with yaw or exposure. Use `KIT_PULL_GAPS=node:seat,node:seat` with distinct
+node pairs to check the nearest physical receivers every 0.5 ms in kit_pull.
+Rebuild kit_pull and repeat all paired controls on the same binary before
+comparing exports. A distance between two samples is not the plastic stroke
+of a real clip.

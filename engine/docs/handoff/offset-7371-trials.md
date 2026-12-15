@@ -197,3 +197,35 @@ section retains 28%. All three exports (Rim, Cut and Direct) pass the
 same 34 component pulls. The right cover remains under B's headlamp
 at +134 ms on Cut. Internal release alone does not explain the peel.
 Use the [brace comparison procedure](../../../.cursor/skills/vehicle-contact-debug/SKILL.md#check-for-virtual-supports-across-a-torn-front-cover).
+
+### Separate clip opening, tie rotation and visible peeling
+
+Hold the lamp in view with `offset_peel.py RIG RUN STUDY/brace/fast --trial
+--html peel.html` and open `peel.html?ms=134`. Use the marker-relative
+paint edge as well as the fixed paint fraction. At +134 ms the film
+moves 114 px (108–120 over the search variations), Rim 6 px and Cut
+11 px. On Cut the lower link to the right lamp changes its vector by up to
+181 mm in lamp coordinates but only gains 5.8 mm in length through +170 ms.
+The lamp housing fit has 9.7 mm maximum RMS residual. This long diagonal
+cannot measure a small tab opening directly.
+
+Two rejected diagnostic copies of Cut checked whether this alone explained
+the discrepancy. Removing just the lamp-to-cover ties gives 18 px. Adding
+a second lamp direction per grip with shared strength gives 15 px.
+Both retain paint below the lamp, and both fail component controls.
+Their signed ordinary / continuous work on both cars with self-contact
+through +300 ms is −44.00 / −21.15 and −46.34 / −27.61 kJ respectively.
+Do not infer a calibrated joint strength from either screen.
+
+For the local seat at the outer corner, record both sides including the
+unloaded tail. The distance in metres starts at index zero in `gapM`.
+These are two distinct material points even where they have no direct beam.
+The 14 mm initial separation is below the hardware minimum. A small pull
+can rotate a mount and open these points by several centimetres without
+losing a link. Check both the local and opposite grips before changing
+the release mechanism.
+
+```bash
+KIT_PULL_GAPS=bpf3r:b13r,bpf3l:b13l "$PY" -I tools/vehicle-kit/pull_check.py \
+  "$candidate" --paired --out "$candidate-seat-pulls"
+```

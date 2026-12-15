@@ -2,6 +2,7 @@
 //! Uses an exported kit folder so a force sweep need not regenerate the car.
 //! cargo run --profile fast -p engine-softbody-lab --example kit_pull -- out/rig bpf3l 0.5
 //! Joining two nodes as bpf3l+bpf1l spreads the same spring budget over a yoke.
+//! KIT_PULL_GAPS=a:b,c:d logs node distances at every solver step, including the free tail.
 //! Distance in metres, optional duration in seconds (default 0.1). Zero is an
 //! unforced control. Test fixture parameters are not physical fastener ratings.
 use engine_softbody::{
@@ -66,6 +67,23 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
     car.edge_contact = true;
     car.series_bar = true;
     car.finish();
+    let mut gaps = std::collections::BTreeMap::new();
+    let requested = std::env::var("KIT_PULL_GAPS").unwrap_or_default();
+    let find = |s: &str| {
+        d.nodes
+            .iter()
+            .position(|n| n.name == s)
+            .ok_or_else(|| format!("unknown gap endpoint {s}"))
+    };
+    for key in requested.split(',').filter(|k| !k.is_empty()) {
+        let (a, b) = key.split_once(':').ok_or("expected node:node")?;
+        let (i, j) = (find(a)?, find(b)?);
+        if i == j || gaps.contains_key(key) {
+            return Err(format!("invalid or repeated gap {key}"));
+        }
+        let initial = car.nodes[i].pos.distance(car.nodes[j].pos);
+        gaps.insert(key, (i, j, vec![initial]));
+    }
     let member = |i: u32| d.nodes[i as usize].self_group == owner;
     let mut links = Vec::new();
     for (i, b) in car.beams.iter().enumerate() {
@@ -122,6 +140,9 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
         {
             return Err(format!("non-finite state on step {i}"));
         }
+        for (a, b, values) in gaps.values_mut() {
+            values.push(c.nodes[*a].pos.distance(c.nodes[*b].pos));
+        }
         let now = position(c);
         work += applied.as_dvec3().dot((now - before).as_dvec3());
         work += other_applied
@@ -165,10 +186,12 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
             c.nodes[j].force += other_applied;
         }
     }
+    let gap_m: std::collections::BTreeMap<_, _> =
+        gaps.into_iter().map(|(k, (_, _, v))| (k, v)).collect();
     let l = world.ledger.as_ref().unwrap();
     Ok(
         json!({"node":node, "owner":d.node_groups[(owner-1) as usize],
-        "strokeM":stroke, "steps":steps,"dt":STEP, "directionX":side,
+        "gapM":gap_m,"strokeM":stroke, "steps":steps,"dt":STEP, "directionX":side,
         "initialLinks":links.len(),"remainingLinks":links.len()-events.len(),
         "peakPullN":peak,"pullWorkJ":work, "selfSurfaceWorkJ":l.w_self_contact,
         "contactShiftEstimateJ":l.w_contact_shift,"events":events,"trace":trace}),
