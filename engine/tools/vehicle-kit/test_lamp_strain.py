@@ -10,6 +10,32 @@ probe = runpy.run_path(str(Path(__file__).with_name("lamp_strain.py")))
 
 
 class LampStrain(unittest.TestCase):
+    def test_recording_pairs_mounts_and_optics_by_run_and_time(self):
+        run = dict(query="crashKind=pole", rigDigest="asset")
+        mount = dict(name="headlamp_l_bolt_1", broken=2, total=6)
+        lamp = dict(kind="lamp", name="headlamp_l", broken=False)
+        capture = dict(frame=0, t=1/60, retention=dict(damaged=[mount]),
+                       damage=dict(units=[lamp, dict(kind="tempered")]))
+        poses = [dict(t=0), dict(t=1/60, lamps=[lamp])]
+        read = probe["recording"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "car.nodes.json"
+            path.write_text(json.dumps(dict(run, data=poses)))
+            self.assertEqual(read(path)["data"], poses)
+            video = path.with_name("car.trace.json")
+            valid = dict(run, frames=[capture])
+            video.write_text(json.dumps(valid))
+            rest, hit = read(path)["data"]
+            self.assertEqual(rest, poses[0])
+            self.assertEqual(hit["s"]["retention"]["damaged"], [mount])
+            self.assertEqual(hit["s"]["parts"], [lamp])
+            for bad in (dict(query="other"), dict(rigDigest="stale"), dict(frames=[]),
+                        dict(frames=[dict(capture, t=2/60)]),
+                        dict(frames=[dict(capture, damage=dict(units=[dict(lamp, broken=True)]))])):
+                video.write_text(json.dumps(dict(valid, **bad)))
+                with self.assertRaisesRegex(ValueError, "lamp"):
+                    read(path)
+
     def test_peaks_across_frames_count_an_edge_once_and_separate_compression(self):
         rest = [(0, 0), (1, 0), (0, 1)]
         hit = [(2, 0), (2, 1.1), (1.2, 0)]

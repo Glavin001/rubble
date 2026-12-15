@@ -2,8 +2,9 @@
 
 python3 -I tools/vehicle-kit/lamp_strain.py out/rig out/review/frontal56.nodes.json --json
 
-Use a Vehicle Lab recording with nodeTrace=1. In a recorded row with the
-same step's nodes, optionally save row.lamps = (await __damageSnapshot()).units.
+Use a Vehicle Lab recording with nodeTrace=1. Keep its matching .trace.json
+beside the .nodes.json for mount failures. Without it, standalone node traces
+may still supply row.lamps = (await __damageSnapshot()).units and row.s.
 Absent snapshots mean unknown optical state. The renderer tests permanent
 beam rest-length changes and failures. Neither instantaneous beam length nor
 packed lens stretch measures that state. Lens edges are evaluated before
@@ -18,6 +19,30 @@ import struct
 
 view = runpy.run_path(str(Path(__file__).resolve().parents[1] / "vehicle-lab/kit-hood-view.py"))
 skin = view["hood"]
+
+
+def recording(path):
+    """kit-review records mounts in the video trace, which omits the rest pose."""
+    trace = json.loads(path.read_text())
+    suffix = ".nodes.json"
+    sibling = path.with_name(path.name.removesuffix(suffix) + ".trace.json")
+    if not path.name.endswith(suffix) or not sibling.is_file():
+        return trace
+    video = json.loads(sibling.read_text())
+    poses, frames = trace["data"], video["frames"]
+    if (not frames or len(poses) != len(frames) + 1 or poses[0]["t"] != 0
+            or any(not trace.get(k) or trace[k] != video.get(k) for k in ("query", "rigDigest"))):
+        raise ValueError("Mismatched lamp recording and node trace")
+    for i, (pose, frame) in enumerate(zip(poses[1:], frames)):
+        if frame["frame"] != i or not math.isclose(pose["t"], frame["t"], abs_tol=1e-6):
+            raise ValueError(f"Mismatched lamp sample at video frame {i}")
+        damage = frame.get("damage")
+        if damage:
+            lamps = [u for u in damage["units"] if u["kind"] == "lamp"]
+            if damage.get("issues") or lamps != pose.setdefault("lamps", lamps):
+                raise ValueError(f"Inconsistent lamp snapshot at video frame {i}")
+        pose["s"] = dict(retention=frame["retention"], parts=pose.get("lamps", []))
+    return trace
 
 
 def peaks(edges, rest, frames, threshold):
@@ -128,7 +153,9 @@ def summary(result):
         peak = f" on {h['peak_edge']} at sample {h['peak_sample']}" if h["peak_edge"] else ""
         print(lamp["name"], f"peak live housing extension {h['peak_tension']:.2%}{peak}")
         mounts = lamp["failed_mount_links"]
-        if mounts is not None:
+        if mounts is None:
+            print("  Mount state unknown. No matched retention data.")
+        else:
             failed = [f"{m['name']} ({m['broken']}/{m['total']})" for m in mounts]
             print("  Failed mount links", ", ".join(failed) or "none")
         print(f"  Peak lens extension p95 {l['p95_tension']:.2%}, "
@@ -149,7 +176,7 @@ if __name__ == "__main__":
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        data = report(args.rig, json.loads(args.trace.read_text()), args.min_mm)
+        data = report(args.rig, recording(args.trace), args.min_mm)
         if args.json:
             print(json.dumps(data, allow_nan=False, indent=2))
         else:
