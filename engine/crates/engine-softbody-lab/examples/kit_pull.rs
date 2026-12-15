@@ -9,8 +9,15 @@
 //! bolt and two lamp seats during a transverse pull on the lower return.
 //! Needs the matching audit/reduce_report.json. The tool moment is not
 //! the torque reacted by an individual fastener.
+//! Append --tabs to replace the three arch attachments on BOTH sides
+//! with point-to-point laws in this CPU experiment. Never a lab default.
+#[cfg(test)]
+#[path = "kit_pull/offset.rs"]
+mod offset;
 #[path = "kit_pull/peel.rs"]
 mod peel;
+#[path = "kit_pull/tabs.rs"]
+mod tabs;
 use engine_softbody::{
     crash_reference::Extent,
     explicit_beams::{ExplicitBeams, ExplicitKind, Grab, STEP},
@@ -38,12 +45,24 @@ fn read_export(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(files)
 }
 
+#[cfg(test)]
 fn run(
     dir: &Path,
     node: &str,
     stroke: f32,
     seconds: f32,
     peel_side: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    experiment(dir, node, stroke, seconds, peel_side, false)
+}
+
+fn experiment(
+    dir: &Path,
+    node: &str,
+    stroke: f32,
+    seconds: f32,
+    peel_side: Option<&str>,
+    virtual_tabs: bool,
 ) -> Result<serde_json::Value, String> {
     if !(0.0..=5.0).contains(&stroke) || !(0.01..=2.0).contains(&seconds) {
         return Err("expected 0–5 m and 0.01–2 s".into());
@@ -84,6 +103,11 @@ fn run(
     car.edge_contact = true;
     car.series_bar = true;
     car.finish();
+    let mut attachment = if virtual_tabs {
+        Some(tabs::Fixture::install(dir, &mut car, d)?)
+    } else {
+        None
+    };
     let mut gaps = std::collections::BTreeMap::new();
     let requested = std::env::var("KIT_PULL_GAPS").unwrap_or_default();
     let find = |s: &str| {
@@ -152,6 +176,9 @@ fn run(
             c: 100.0 * share,
         });
         c.grab = tool.filter(|_| other_index.is_none());
+        if let Some(t) = &mut attachment {
+            t.stage(c, i)?;
+        }
         world.step();
         let c = &mut world.vehicles[0];
         if c.nodes
@@ -162,6 +189,9 @@ fn run(
         }
         for (a, b, values) in gaps.values_mut() {
             values.push(c.nodes[*a].pos.distance(c.nodes[*b].pos));
+        }
+        if let Some(t) = &mut attachment {
+            t.observe(c)?;
         }
         let now = position(c);
         work += applied.as_dvec3().dot((now - before).as_dvec3());
@@ -220,15 +250,24 @@ fn run(
     if let Some(p) = probe {
         result["peel"] = p.report();
     }
+    if let Some(t) = attachment {
+        result["tabs"] = t.report(steps + (0.1 / STEP).round() as usize);
+    }
     Ok(result)
 }
 
 fn main() -> Result<(), String> {
-    let args: Vec<_> = std::env::args().collect();
+    let mut args: Vec<_> = std::env::args().collect();
+    let tabs = args.last().is_some_and(|a| a == "--tabs");
+    if tabs {
+        args.pop();
+    }
     let peel = args.get(2).is_some_and(|arg| arg == "--peel");
     let i = 3 + usize::from(peel);
     if !(i + 1..=i + 2).contains(&args.len()) {
-        return Err("kit_pull EXPORT_DIR (NODE[+NODE] | --peel l|r) STROKE_M [SECONDS]".into());
+        return Err(
+            "kit_pull EXPORT_DIR (NODE[+NODE] | --peel l|r) STROKE_M [SECONDS] [--tabs]".into(),
+        );
     }
     let label = peel.then(|| args[3].as_str());
     let node = match label {
@@ -243,7 +282,7 @@ fn main() -> Result<(), String> {
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| "invalid duration"))?;
     println!(
         "{}",
-        run(Path::new(&args[1]), node, stroke, seconds, label)?
+        experiment(Path::new(&args[1]), node, stroke, seconds, label, tabs)?
     );
     Ok(())
 }
