@@ -130,11 +130,15 @@ fn finish_with_returns(parts: &mut Parts, on_cover: bool) {
     for (side, s) in [("l", 1.), ("r", -1.)] {
         sides::draw(parts, side, s, returns.as_mut());
         canopy::side(parts, side, s);
-        put(
-            parts,
-            &format!("mirror_{}", side.to_ascii_uppercase()),
-            brightwork::mirror(s),
-        );
+        let (mut base, housing) = brightwork::mirror(s);
+        let suffix = side.to_ascii_uppercase();
+        if std::env::var("FE_MIRRORS").as_deref() == Ok("1") {
+            put(parts, &format!("mirror_base_F{suffix}"), base);
+            put(parts, &format!("mirror_{suffix}"), housing);
+        } else {
+            base.add(&housing);
+            put(parts, &format!("mirror_{suffix}"), base);
+        }
     }
     canopy::draw(parts);
     ends::draw(parts);

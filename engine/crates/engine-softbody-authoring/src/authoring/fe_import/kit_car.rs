@@ -9,6 +9,7 @@
 
 mod fender;
 mod fracture;
+mod mirrors;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
 use super::reduce;
@@ -150,14 +151,20 @@ fn visual_meshes_with_inserts(
             _ => "body".to_string(), // trim and light parts ride the body
         };
         let door = match &c {
-            Some(c) if starts(name, &["glass_door", "door_trim_", "handle_"]) => {
+            Some(c) if starts(name, &["glass_door", "door_trim_", "handle_", "mirror_base_"]) => {
                 Some(format!("door_{c}"))
             }
             _ if name.len() == 8
                 && name.starts_with("mirror_")
                 && matches!(&name[7..], "L" | "R") =>
             {
-                Some(format!("door_F{}", &name[7..]))
+                let mirror = name.to_ascii_lowercase();
+                if has(&mirror) {
+                    part = mirror;
+                    None
+                } else {
+                    Some(format!("door_F{}", &name[7..]))
+                }
             }
             _ => None,
         };
@@ -277,7 +284,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         fracture::apply(&mut r.car, &r.hood_material)?;
         r.car.validate()?;
     }
-    let groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
+
     let host = r
         .report
         .decisions
@@ -296,6 +303,24 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
             return Err("FE_FENDER_FIT requires finished midsize coachwork".into());
         }
         fender::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
+    }
+    let mut groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
+    if std::env::var("FE_MIRRORS").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        if openings.is_none() {
+            return Err("FE_MIRRORS requires finished midsize coachwork".into());
+        }
+        for side in ["L", "R"] {
+            for name in [format!("mirror_{side}"), format!("mirror_base_F{side}")] {
+                if !glb.meshes.iter().any(|m| m.name == name) {
+                    return Err(format!("FE_MIRRORS requires separate {name} geometry"));
+                }
+            }
+        }
+        let before = r.car.parts.len();
+        mirrors::apply(&mut r.car, &mut r.report.substitutions)?;
+        groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
@@ -397,6 +422,24 @@ mod tests {
         super::pack_primitive(&mut p);
         assert_eq!(p.pos.len(), 4);
         assert_eq!(corners(&p), before);
+    }
+
+    #[test]
+    fn mirror_pad_stays_on_the_door_when_the_housing_has_its_own_group() {
+        for side in ["L", "R"] {
+            let names = [format!("mirror_{side}"), format!("mirror_base_F{side}")];
+            let door = format!("door_F{side}");
+            let mut groups = vec!["body".into(), door.clone()];
+            let bind = |groups: &[String]| {
+                visual_meshes(&names, groups, &Default::default(), &serde_json::json!({}))
+            };
+            assert_eq!(bind(&groups)[0].part, door);
+            let housing = names[0].to_ascii_lowercase();
+            groups.push(housing.clone());
+            let bound = bind(&groups);
+            assert_eq!(bound[0].part, housing);
+            assert_eq!(bound[1].part, door);
+        }
     }
 
     #[test]

@@ -7,6 +7,8 @@ rig=${2:-$root/rig}
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 # The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.
 export FE_LAMP_FRAME=${FE_LAMP_FRAME:-1}
+# Physical mirrors belong to the front assembly trial. Use 0 for the door-bound control.
+export FE_MIRRORS=${FE_MIRRORS:-1}
 export HOOD_REQUIRE_PATCHES=1
 # Always establish a control even from a shell configured for the trial.
 export RUBBLE_STATIC_GUARD=0 RUBBLE_WEIGHTED_SPLIT=0 RUBBLE_BUDGETED_SHIFT=0
@@ -14,6 +16,13 @@ bash tools/vehicle-kit/hood-trial.sh "$@"
 root=$(cd "$root" && pwd)
 export KIT_CORNER_RIG
 KIT_CORNER_RIG=$(cd "$rig" && pwd)
+# Older exports may still have the door-bound drawing. Inspect the actual
+# export when replaying one, and require both mirrors on a fresh trial.
+if [[ -f "$rig/kit_midsize/kit_midsize_mirror_l.jbeam" || -f "$rig/kit_midsize/kit_midsize_mirror_r.jbeam" ||
+      ( $# == 1 && $FE_MIRRORS == 1 ) ]]; then
+  cargo test --profile fast -p engine-softbody-authoring --test kit_mirror -- --ignored --nocapture \
+    2>&1 | tee "$root/mirror.log"
+fi
 export KIT_CORNER_LOG="$root/corner.json"
 export RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1
 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_corner_contact \
