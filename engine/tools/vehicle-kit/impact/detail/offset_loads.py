@@ -110,6 +110,9 @@ def audit(rig, folder, trial=False):
         raise ValueError("Partial material or ordinary pair trace")
     if all(extended):
         ordinary, pair = pair_work(cars, v)
+    position = ["positionJ" in c["budget"] for row in cars for c in row]
+    if any(position) and (not all(position) or not all(extended)):
+        raise ValueError("Incomplete displacement trace")
     result = dict(firstNodes=[ids[h] for h in hot], nodesHash=rec['nodesHash'], rigDigest=rec['rigDigest'], zero=rec['zero'],
                   kickStep=rec['frames'][j]['step'], kickMs=ms[j], groups=groups,
                   launchKmh=float(parse_qs(trace['query'])['startKmh'][0]),
@@ -155,6 +158,11 @@ def audit(rig, folder, trial=False):
                           restReleaseKj=change(rest.cumsum()), breakReleaseKj=change(fracture.cumsum()),
                           postElasticKj=change(post), totalChangeKj=energy,
                           contactKj=contact, residualKj=energy-contact+release)
+            if all(position):
+                offsets = np.array([row[k]['budget']['maxOffsetM'] for row in cars])
+                displacement = change(np.cumsum([row[k]['budget']['positionJ'] for row in cars]))
+                series.update(positionKj=displacement, maxOffsetMm=1000*offsets,
+                              otherKj=energy-contact+release-displacement)
         def edge(a, b):
             return tuple(sorted((ids.index(a), ids.index(b))))
         sites = {}

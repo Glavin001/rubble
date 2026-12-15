@@ -87,6 +87,7 @@ function draw(){
   });
   $('metrics').replaceChildren(table);
   $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';
+  if(s.positionKj!=null)$('ledger').textContent+=' Of that balance, displacement beyond velocity integration accounts for '+s.positionKj+' kJ of potential change, including ground lift. Other terms total '+s.otherKj+' kJ.';
   const t=runs[k];
   $('setup').textContent='Chrome WebGPU · '+t.approach+' km/h measured approach · '+t.kg+' kg each · '+t.overlap+'% projected cover overlap · '+t.rig.slice(0,12)+'. NHTSA measured 112.7 km/h with different cars. Rubble starts the clock at the first opposed longitudinal impulse over 5 N·s. Braking can affect late frames.';
 }

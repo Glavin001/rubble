@@ -12,7 +12,7 @@ class TrialTests(unittest.TestCase):
     def test_both_cars_and_time_cut(self):
         series = {k: [v]*61 for k,v in dict(sinceKickMs=0, contactKj=-3, pairWorkKj=-2,
             workKj=-1, restReleaseKj=1, breakReleaseKj=.5, totalChangeKj=-5,
-            residualKj=-.5, pairNs=0, barMm=12, vz=2).items()}
+            positionKj=1,otherKj=-1.5,residualKj=-.5, pairNs=0, barMm=12, vz=2).items()}
         car = dict(series=series, sites={"bumper_F_bolt_1":dict(released=0),
             "hood_latch":dict(released=.5)}, breaks=[["bpf1","bpf2",0],["bpf2","bpf3",1]])
         budget = dict(cars=[car,car])
@@ -21,7 +21,7 @@ class TrialTests(unittest.TestCase):
         for c in row['cars']:
             self.assertEqual(c['clips'], ["bumper_F_bolt_1"])
             self.assertEqual((c['hood'], c['strips']), ([],1))
-        for k in ['sinceKickMs','residualKj','pairNs','pairWorkKj']:
+        for k in ['sinceKickMs','residualKj','pairNs','pairWorkKj','positionKj']:
             series[k][60] += 1
             with self.assertRaises(ValueError):
                 trials['stats'](budget,[0])

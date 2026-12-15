@@ -71,6 +71,11 @@ def stats(b, times):
         error = summed['totalChangeKj']-summed['contactKj']+summed['restReleaseKj']+summed['breakReleaseKj']-summed['residualKj']
         if abs(error) > .03 or abs(summed["contactKj"]-summed["pairWorkKj"]-summed["workKj"]) > .02 or abs(summed['pairNs']) > .1:
             raise ValueError('Check energy ledger or unmatched pair momentum')
+        if any('positionKj' in s for s in series):
+            for key in ('positionKj','otherKj'):
+                summed[key] = round(sum(s[key][j] for s in series), 2)
+            if abs(summed['positionKj'] + summed['otherKj'] - summed['residualKj']) > .02:
+                raise ValueError('Displacement does not reconcile')
         cars = []
         for c in b['cars']:
             def released(prefix):

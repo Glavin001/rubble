@@ -241,8 +241,33 @@ fn observe(
             .filter(|b| b.broken)
             .map(|b| [b.a, b.b])
             .collect::<Vec<_>>();
-        result["budget"] =
-            json!({"elasticJ":stored, "velocity":velocity, "ccDv":hits, "broken":broken});
+        // Node integration also applies a displacement (including ground lift).
+        // Compare potential at the recorded pose against x_start + h*v_end
+        // with identical material state. This includes *all* position terms
+        // and roundoff. It cannot be charged to inter-car contact alone.
+        let mut gravity = 0.;
+        let mut max_offset = 0_f32;
+        for ((n, a), b) in sim
+            .nodes
+            .iter_mut()
+            .zip(start.chunks_exact(12))
+            .zip(after.chunks_exact(12))
+        {
+            let drift = vector(a) + vector(&b[4..]) * engine_softbody::explicit_beams::STEP;
+            let offset = n.pos - drift;
+            max_offset = max_offset.max(offset.length());
+            gravity -= f64::from(b[3]) * f64::from(GRAVITY) * f64::from(offset.y);
+            n.pos = drift;
+        }
+        let position_j = stored - elastic_energy(sim) + gravity;
+        for (n, b) in sim.nodes.iter_mut().zip(after.chunks_exact(12)) {
+            n.pos = vector(b);
+        }
+        if !position_j.is_finite() {
+            return Err("invalid displacement potential");
+        }
+        result["budget"] = json!({"elasticJ":stored, "velocity":velocity, "ccDv":hits,
+            "broken":broken, "positionJ":position_j, "maxOffsetM":max_offset});
     }
     Ok(result)
 }
@@ -268,6 +293,27 @@ mod tests {
         data[168] = 1.;
         data[176] = 1.;
         (sim, data)
+    }
+
+    #[test]
+    fn substep_trace_displacement_distinct_from_velocity_and_release() {
+        let (mut sim, mut data) = pair();
+        let k = f64::from(sim.beams[0].k);
+        // A position change only on car 0. Car 1 travels with the
+        // same final extension entirely by velocity integration.
+        for i in [48, 72, 96, 120] {
+            data[i + 12] = 1.125;
+        }
+        for i in [72, 120] {
+            data[i + 16] = 0.125 / engine_softbody::explicit_beams::STEP;
+        }
+        data[168] = 1.125;
+        let rows = decode(&mut sim, &[0, 1], &data, 1, 34).unwrap();
+        let a = &rows[0]["cars"][0]["budget"];
+        assert_eq!(a["positionJ"], k / 128.);
+        assert_eq!(a["maxOffsetM"], 0.125);
+        assert_eq!(a["restReleaseJ"], k / 128.);
+        assert_eq!(rows[0]["cars"][1]["budget"]["positionJ"], 0.);
     }
 
     #[test]
