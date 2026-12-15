@@ -77,7 +77,7 @@
 
 pub mod beams;
 mod fit;
-mod graph;
+pub mod graph;
 mod seams;
 pub mod series;
 pub mod signal;

@@ -1594,8 +1594,7 @@ pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
 
 /// The energy ledger's stored joules per live beam record, in beam order.
 /// Broken and non-storing records contribute zero and retain their index.
-/// Inspect these terms in a probe to locate elastic unloading without a
-/// second estimate from sampled world positions and spawn stiffnesses.
+/// Probes can locate unloading directly without estimating it from samples.
 pub fn elastic_terms(v: &ExplicitBeams) -> impl Iterator<Item = f64> + '_ {
     v.beams.iter().enumerate().map(move |(j, b)| {
         if b.broken {
