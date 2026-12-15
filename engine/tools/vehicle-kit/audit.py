@@ -9,6 +9,7 @@ assembly and release paths. Runtime constraints and crash outcomes need tests.
 import argparse
 from collections import Counter, defaultdict
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -68,7 +69,7 @@ def inspect(model, report, rig):
         nodes[name] = dict(host=host, xyz=[x, y, z])
         part = hosts.setdefault(host, dict(
             nodes=0, collidable=0, triangles=0, airless_triangles=0, internal=0, internal_breakable=0,
-            mounts=[], supports=0, fixed_links=[]))
+            internal_expansion_breaks=0, expansion_limits=[], mounts=[], supports=0, fixed_links=[]))
         part["nodes"] += 1
         part["collidable"] += int(props["collision"])
     if not nodes:
@@ -93,7 +94,13 @@ def inspect(model, report, rig):
         beams += 1
         ha, hb = nodes[a]["host"], nodes[b]["host"]
         group = props.get("breakGroup")
-        finite = props["beamStrength"] != "FLT_MAX"
+        ruptures = props.get("rubbleBreakAtExpansion", False)
+        if ruptures is not False:
+            limit = props.get("deformLimitExpansion")
+            if (ruptures is not True or props["beamType"] != "|NORMAL"
+                    or type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0):
+                raise ValueError(f"Invalid expansion failure rule on {a}/{b}")
+        finite = props["beamStrength"] != "FLT_MAX" or ruptures
         if props.get("deformGroup"):
             damage[props["deformGroup"]] += 1
         if group:
@@ -102,6 +109,9 @@ def inspect(model, report, rig):
         if ha == hb:
             hosts[ha]["internal"] += 1
             hosts[ha]["internal_breakable"] += int(finite)
+            if ruptures:
+                hosts[ha]["internal_expansion_breaks"] += 1
+                hosts[ha]["expansion_limits"].append(limit)
             if isinstance(props.get("beamDeform"), (int, float)):
                 yields[ha].add(props["beamDeform"])
             continue
@@ -114,6 +124,7 @@ def inspect(model, report, rig):
             elif not finite:
                 h["fixed_links"].append([a, b])
     for name, h in hosts.items():
+        h["expansion_limits"] = sorted(set(h["expansion_limits"]))
         h["internal_yield_n"] = sorted(yields[name])
         if h["mounts"] and h["fixed_links"]:
             review("fixed_link", name, "hardware", "Ungrouped unbreakable links remain across a mounted boundary.")

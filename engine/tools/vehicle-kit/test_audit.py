@@ -41,6 +41,22 @@ class KitAudit(unittest.TestCase):
     def codes(self):
         return {r["code"] for r in self.inspect()["findings"]}
 
+    def test_expansion_is_an_independent_failure_mode(self):
+        link = self.rig["demo_shell"]["beams"][1][2]
+        link.update(deformLimitExpansion=0.32)
+        self.assertEqual(self.inspect()["hosts"]["shell"]["internal_breakable"], 0)
+        link.update(rubbleBreakAtExpansion=True)
+        for strength in ("FLT_MAX", 100):
+            link.update(beamStrength=strength)
+            h = self.inspect()["hosts"]["shell"]
+            self.assertEqual(h["internal_breakable"], 1)
+            self.assertEqual(h["internal_expansion_breaks"], 1)
+            self.assertEqual(h["expansion_limits"], [0.32])
+        for invalid in (0, -1, True, "0.32", float("inf")):
+            link.update(deformLimitExpansion=invalid)
+            with self.assertRaisesRegex(ValueError, "expansion failure"):
+                self.inspect()
+
     def test_mount_locality(self):
         self.assertEqual(self.codes(), {"shared_host", "node_contact", "opposite_sides"})
         self.rig["demo_cap"]["beams"][1][2]["breakGroup"] = "other"
