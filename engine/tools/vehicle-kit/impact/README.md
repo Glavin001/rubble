@@ -364,6 +364,14 @@ endpoints are excluded. Check continuous scheduling and energy separately.
 
 ## Inspect the actual paint and collision geometry together
 
+To find existing pairs first, run `python3 -I tools/vehicle-kit/impact/detail/find_pairs.py out/front/rig out --scene corner50`
+from `engine/` with NumPy. Supply more local search directories after `out` if needed.
+Use an ordinary and a continuous capture from the same numbered group. The search
+compares the export digest, settings, scheduling, rest pose and timestamps. It does
+not verify the engine revision or decode the movies. Run the preparation and camera
+checks below before relying on a pair. Use `--json` for an inventory with rejection
+reasons. No compatible pair returns exit status 1.
+
 The `detail` tools compare two single-car Chrome recordings of the same
 midsize export. Use a NumPy-enabled Python, FFmpeg with libx264, Chrome,
 the web project's Playwright and a built lab. Follow the GPU lock and time

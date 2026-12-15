@@ -67,3 +67,36 @@ class Recording(unittest.TestCase):
             with patch.dict(record.__globals__, inspect=lambda *args: {"samples_with_hits": 1}):
                 with self.assertRaisesRegex(ValueError, "crossings"):
                     record(folder, folder, "corner50", "rig", 3, True)
+
+    def test_find_pairs_requires_the_same_rig_schedule_controls_and_rest(self):
+        find = runpy.run_path(str(Path(__file__).with_name("find_pairs.py")))["discover"]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def save(name):
+                folder = root / name
+                folder.mkdir()
+                for key, data in (("nodes", self.nodes), ("trace", self.trace), ("stats", self.run)):
+                    (folder / f"corner50.{key}.json").write_text(json.dumps(data))
+                (folder / "vehicle-lab-corner50.mp4").write_bytes(b"placeholder")
+
+            for row in self.nodes["data"]:
+                row.update(collisionFaces=[0, 1, 2], n=[0] * 40)
+            save("continuous")
+            schedule = self.run["stats"]["continuousSchedule"]
+            with patch.dict(schedule, scheduledSteps=1599):
+                save("partial")
+            with patch.dict(self.trace, rigDigest="other"):
+                save("stale")
+            self.trace["query"] = self.nodes["query"] = self.nodes["query"].replace("continuous=1", "continuous=0")
+            schedule.update(requested=False, requestedSteps=0, scheduledSteps=0, vehicleContactActive=False)
+            with patch.dict(self.run["stats"], bitExact=True):
+                save("different-default")
+            with patch.dict(self.nodes["data"][0], n=[1] * 40):
+                save("different-pose")
+            save("ordinary")
+            report = find([root, root], "corner50", "rig", 3)
+            self.assertEqual(len(report["rejected"]), 2)
+            self.assertEqual(len(report["unpaired"]), 2)
+            self.assertEqual(report["candidates"], [
+                {mode: [str((root / mode).resolve())] for mode in ("ordinary", "continuous")}])

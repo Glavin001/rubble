@@ -1,0 +1,63 @@
+---
+name: vehicle-contact-debug
+description: Investigate apparent penetration, missing contact, impossible attachment or separation in Rubble Vehicle Lab. Find matching crash captures, verify ordinary versus continuous GPU scheduling, locate surviving collision-face crossings, and show the painted surface beside physical evidence.
+---
+
+# Trace the reported contact
+
+Identify the two features, the obstacle, the frame and the intended behaviour. Example questions include whether a door actually crosses a fender, whether paint extends beyond its collider or whether the mirror has a load path that could tear away. A 2D overlap is a lead. Treat independent motion, contact, connection failure and the visible result as separate claims.
+
+## Reuse matching evidence first
+
+Work in `engine/` with a NumPy Python (`PY`), and the exact audited export containing `files.json`. See [building and checking an export](../vehicle-crash-validation/SKILL.md). Search local recording directories, including read-only ones, before recapturing.
+
+```bash
+rig=out/front/rig
+detail=tools/vehicle-kit/impact/detail
+"$PY" -I "$detail/find_pairs.py" "$rig" out --scene corner50
+```
+
+Use one **ordinary** and one **continuous** folder from the same numbered candidate group. The search reads the actual export digest, run settings, schedule, rest pose and time grid, and requires node samples, face data and a nonempty movie. `--json` includes skipped and unpaired folders. Exit 1 means no pair. A pair is a candidate for inspection. Old captures cannot establish current solver behaviour or matching engine revisions. Check provenance or record fresh controls for a change.
+
+## Record only what's missing
+
+Use the [capture prerequisites and five-scene recipe](../../../engine/tools/vehicle-kit/impact/README.md#inspect-the-actual-paint-and-collision-geometry-together). Choose fresh output paths. The shell wrapper already takes the GPU lock. Run local GPU jobs sequentially with bounds in the background. Use `nvm use` from the repository root before Node commands.
+
+```bash
+ordinary=out/front/ordinary
+continuous=out/front/continuous
+export KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds
+KIT_CONTINUOUS=0 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$ordinary" corner50
+KIT_CONTINUOUS=1 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$continuous" corner50
+```
+
+Use `controls` to include frontal56 and half108, `post` for the three post speeds, or `all` for five scenes. Read the effective settings in the trace and stats. In this 0.8 s, single-vehicle review at 2 kHz, continuousSchedule should report one vehicle, an active pass and 1600 requested and scheduled steps. Check both counts are zero in the ordinary control. A scheduled pass does not prove a particular contact was detected. A single car still needs self-collision. Keep setup and cold shader compilation separate from step timing.
+
+## Find a witness before changing physics
+
+```bash
+python3 -I tools/vehicle-kit/panel_crossings.py "$rig" "$ordinary/corner50.nodes.json" --pair fender_L door_FL
+python3 -I tools/vehicle-kit/panel_crossings.py "$rig" "$continuous/corner50.nodes.json" --all-faces --fail-on-crossing
+```
+
+- Use `--json` for the node IDs and events. Sample zero is rest, video frame zero is sample one. Times start at launch. Count distinct poses, since multiple pairs may cross together. The check uses surviving triangles, including same-part folds. `--export-only` can count retired geometry.
+- Exit 1 on a strict crossing with the flag, 2 on invalid data. A clean sample excludes strict piercings at that instant. Coplanar contact, endpoint touches, the intervals between samples, rigid obstacles and paint outside the collision skin remain separate questions. For suspected tunnelling, save a substep witness, check initial clearance and whether the objects separate later. Inspect the solver's candidate, response and remaining budget before assigning blame.
+- For an obstacle, compare collision-enabled node depth, all-node depth, the reported offending node and actual painted points. See [contact and separation limits](../../../engine/docs/handoff/vehicle-kit.md#one-export-for-the-front-assembly-trial). Test raycast wheels separately. For an attachment, query the source part and its physical owner, then follow surviving tensile paths, fragment membership and relative motion. A cosmetic mesh cannot release independently just because it has its own name.
+- If the physical samples look correct, inspect binding weights, rotating offsets, unsupported sheets and live draw order via [render debugging](../vehicle-render-debug/SKILL.md). For a solver change reproduce on a minimal physical fixture, verify energy and momentum, then repeat the full control set. Follow the repository's CPU, CUDA and Chrome verification rules.
+
+## Make the difference legible
+
+Run the following for a compatible pair. `prepare.py` checks the live geometry and rejects crossings in the continuous case. For a failing case use the raw witness or `kit-review.py --pair` instead of weakening the check.
+
+```bash
+work=out/front/detail
+"$PY" -I "$detail/prepare.py" "$rig" "$ordinary" "$continuous" "$work" corner50
+python3 scripts/with-gpu-lock.py --limit 500 -- node "$detail/capture.cjs" \
+  "$rig" "$ordinary" "$continuous" "$work" corner50
+"$PY" -I "$detail/mirror.py" "$rig" "$continuous" "$work" corner50
+"$PY" -I "$detail/build.py" "$rig" "$ordinary" "$continuous" "$work" corner50
+```
+
+The second pass verifies the pose before drawing. Open `$work/index.html`. Share a context view, tight synchronized wipe, X-ray witness, second angle and clean view. Check depth occlusion and roof-anchor fit error. Plot the same surviving features in both runs. A different time can pick a different pair.
+
+The optional mirror step applies only to the stock post scenes and left housing's first painted primitive with intact bindings. It tests the finite post at all video samples. Add `--fail-on-overlap` to flag positive depth after saving the report. A paint hit establishes visual overlap, not a load on a mirror fastener. Omit for walls. Rerun after changing any camera or pose.
