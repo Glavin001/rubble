@@ -24,10 +24,18 @@ pub(super) fn apply(
     let skin = f64::from(grades.panel.elong);
     let frame = f64::from(grades.frame.elong);
     sheet(car, "hood", skin, frame)?;
+    let rim = match std::env::var("FE_HOOD_RIM").as_deref() {
+        Err(_) | Ok("0") => None,
+        Ok("1") => Some(skin),
+        Ok(_) => return Err("FE_HOOD_RIM expects 0 or 1".into()),
+    };
     match std::env::var("FE_HOOD_TRIBUTARY").as_deref() {
+        Err(_) | Ok("0") if rim.is_some() => {
+            return Err("FE_HOOD_RIM needs FE_HOOD_TRIBUTARY".into())
+        }
         Err(_) | Ok("0") => {}
-        Ok("1") => tributary::apply(car, 1.)?,
-        Ok("layers") => tributary::apply(car, tributary::skin_share(parts)?)?,
+        Ok("1") => tributary::apply(car, 1., rim)?,
+        Ok("layers") => tributary::apply(car, tributary::skin_share(parts)?, rim)?,
         Ok(_) => return Err("FE_HOOD_TRIBUTARY expects 0, 1 or layers".into()),
     }
     if std::env::var("FE_HOOD_PATCHES").as_deref() == Ok("1") {

@@ -7,9 +7,13 @@
 //! An absent edge is not a beam. Do not redirect its entire share into
 //! the other two edges, which may already carry a neighbouring patch.
 use super::CoarseCar;
-use crate::authoring::fe_import::summary::FePart;
+use crate::authoring::fe_import::{
+    coarse::{BeamKind, BeamRole, CoarseBeam},
+    draft::MIN_BEAM,
+    summary::FePart,
+};
 use glam::DVec3;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn edge(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
@@ -68,7 +72,62 @@ pub(super) fn skin_share(parts: &[FePart]) -> Result<f64, String> {
     Ok(share)
 }
 
-pub(super) fn apply(car: &mut CoarseCar, share: f64) -> Result<(), String> {
+/// A collision triangle can be supported by two edges and still fold its
+/// free lip with no direct material path. Complete the single-face rim
+/// before choosing tear sites. Charge these strips to the continuous outer
+/// skin only, with no assumed extra return flange or inner reinforcement.
+/// Spring and damping are fitted later, including the change in valence.
+fn close_rim(car: &mut CoarseCar, skin: f64) -> Result<(), String> {
+    let ids: HashMap<_, _> = car
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.name.as_str(), i))
+        .collect();
+    let mut count = BTreeMap::new();
+    for t in car.triangles.iter().filter(|t| t.part == "hood") {
+        let [i, j, k] = t.nodes.each_ref().map(|n| ids[n.as_str()]);
+        for e in [edge(i, j), edge(j, k), edge(k, i)] {
+            *count.entry(e).or_insert(0) += 1;
+        }
+    }
+    for b in &car.beams {
+        count.remove(&edge(ids[b.a.as_str()], ids[b.b.as_str()]));
+    }
+    for ((i, j), faces) in count {
+        if faces != 1 {
+            continue;
+        }
+        let (a, b) = (&car.nodes[i], &car.nodes[j]);
+        let length = DVec3::from_array(a.pos).distance(DVec3::from_array(b.pos));
+        if !a.contact || !b.contact || length < MIN_BEAM {
+            return Err(format!("invalid hood rim {}–{}", a.name, b.name));
+        }
+        car.beams.push(CoarseBeam {
+            a: a.name.clone(),
+            b: b.name.clone(),
+            part: "hood".into(),
+            kind: BeamKind::Normal,
+            role: BeamRole::Panel,
+            yield_n: Some(0.), // zero prior work in the section fit, refitted below
+            break_n: None,
+            k: None,
+            deform_limit: None,
+            deform_limit_expansion: Some(skin),
+            break_at_expansion: true,
+            sheet_sites: None,
+            break_group: None,
+            deform_group: None,
+            precompression: None,
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn apply(car: &mut CoarseCar, share: f64, rim: Option<f64>) -> Result<(), String> {
+    if let Some(skin) = rim {
+        close_rim(car, skin)?;
+    }
     let ids: HashMap<_, _> = car
         .nodes
         .iter()
@@ -155,7 +214,7 @@ mod tests {
                 .map(|(b, l)| b.yield_n.unwrap() * l)
                 .sum::<f64>()
         };
-        apply(&mut car, 1.).unwrap();
+        apply(&mut car, 1., None).unwrap();
         assert!((work(&before) - work(&car)).abs() < 1e-10);
         assert_eq!(car.beams[5], before.beams[5]);
         // The same width for A-C and A-D. A-B carries both contributions.
@@ -163,7 +222,7 @@ mod tests {
         assert!((y(0) / y(1) - 1.5).abs() < 1e-12);
         assert_eq!(y(1), y(3));
         let mut layered = before.clone();
-        apply(&mut layered, 0.6).unwrap();
+        apply(&mut layered, 0.6, None).unwrap();
         assert!((work(&before) - work(&layered)).abs() < 1e-10);
         for (k, b) in layered.beams.iter().enumerate() {
             assert!((b.yield_n.unwrap() - (0.4 * 200. + 0.6 * y(k))).abs() < 1e-10);
@@ -172,6 +231,17 @@ mod tests {
             b.yield_n = orig.yield_n;
         }
         assert_eq!(car, before);
+
+        let mut open = before.clone();
+        open.beams.remove(1); // A-C is now a free lip, C-D is a virtual brace.
+        apply(&mut open, 0.6, Some(0.32)).unwrap();
+        let added = open.beams.pop().unwrap();
+        assert_eq!((&*added.a, &*added.b), ("A", "C"));
+        assert!(added.break_at_expansion && added.yield_n.unwrap() > 0.);
+        assert_eq!(added.deform_limit_expansion, Some(0.32));
+        open.beams.insert(1, added);
+        assert_eq!(open.beams[5], before.beams[5]);
+        assert!((work(&open) - (work(&before) - 200.)).abs() < 1e-10);
     }
 
     #[test]

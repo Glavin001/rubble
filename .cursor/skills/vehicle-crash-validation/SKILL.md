@@ -77,6 +77,16 @@ Pair this with receiver motion and an isolated geometry change. A downward
 force can follow a fold as well as contribute to it. These loads exclude
 latch, hinge and contact impulses and cannot replace the energy ledger.
 
+On the road midsize, `hood_rim_length_mm` follows the chord from `hd5l` to
+`hds1l` even when the overhead scan switches edges. Compare it to its own
+initial length. A long chord across a triangle with only two linked edges
+can stretch without a direct failure site. A short chord can reflect folding.
+To test direct support, add `FE_HOOD_RIM=1` to the stock midsize fender trial
+with `FE_HOOD_FRACTURE=1 FE_HOOD_PATCHES=1 FE_HOOD_TRIBUTARY=layers`.
+This redistributes existing outer sheet capacity across all rim edges.
+Repeat both overlap settings, mirrored pull, paint release and pivot checks.
+An improved chord alone does not validate projected hood shortening.
+
 For the road midsize, use `KIT_HINGE_AUDIT=1` on **both** paired
 `rail_setback` runs below. This fixture initializes rolling wheel speed.
 For short `offset.nodes.json` traces with a verified 2 kHz `film/trial.json`
