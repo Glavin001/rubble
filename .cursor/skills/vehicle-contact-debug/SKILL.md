@@ -150,9 +150,14 @@ frame and projects the bar onto the first car's front view. Check roof fit,
 support groups, failed mounts and strict drawing hits. The 60 Hz face check
 misses faceless points and motion between samples. Compare incident live
 faces to `ccMarkSurface` and `ccList` in `explicit_beams_split_cc.slang`.
-A collision-enabled node need not enter that pass. A plane side change is
-a candidate until checked at solver cadence. A short reverse ray is an
-obstruction to one translation, not proof that contact caused a stall.
+Intervehicle contact includes non-retired explicit contact points even
+without incident faces. Own-panel contact still needs the surface. A
+point can enter around an open edge and then catch under power without
+ever piercing the panel. Check `pair_interlock.py` for recurring sub-mm
+obstructions. It translates attached nodes along the current horizontal
+cabin heading with the sign of each driver's withdrawal command. A ray
+hit identifies an obstacle to that translation. It cannot prove a stall.
+A plane side change is a candidate until checked at solver cadence.
 Check wheel loads, drivetrain, loose fragments and contact work independently.
 
 For the continuous solver's actual 2 kHz steps, rebuild the world WASM and
@@ -178,3 +183,22 @@ missing edge hits, coplanar paths and same-side double crossings. A clean
 subset cannot establish clearance. Extend
 `pick` and `changes` in `tools/vehicle-kit/contact_steps.py` before recording
 new witnesses. Select points by name against the exact export.
+
+For a CPU response control, use the matched rig and a complete Chrome
+recording, including its stats file. Use absolute paths because Cargo runs
+the test from its crate. From `engine/` with NumPy installed in `$PY`:
+
+```bash
+PY="$(cd "$(dirname "$PY")" && pwd)/$(basename "$PY")" \
+KIT_CORNER_RIG="$(cd "$rig" && pwd)" \
+KIT_PAIR_TRACE="$PWD/out/pair/head25/head.nodes.json" \
+cargo test --profile fast -p engine-softbody-authoring --test kit_pair_contact -- --ignored --nocapture
+```
+
+Repeat with `DAT_RESPONSE=vel` prefixed to compare the experimental CPU
+velocity response. Keep both self-contact and intervehicle contact active.
+The check imports spawn nodes and driver inputs, then advances the CPU
+raycast model independently. Compare phase-end wheel loads, speed, signed
+impulse work and raw mechanical change. Negative work removes energy. Centre
+distance can grow through rebound or fragments. Keep the two powered
+travel measurements and the main-body clearance from Chrome as acceptance.
