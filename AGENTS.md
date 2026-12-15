@@ -205,6 +205,18 @@
   `vehicle-kit-twin` skill (the build/score loop over several layouts, diagnosing a crash
   difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
   `engine/docs/handoff/vehicle-kit.md`.
+- For vehicle investigations, use the workflow that fits the question. The
+  repository shares these skills through `.cursor/skills/`, `.agents/skills/`
+  and `.claude/skills/`.
+  - [vehicle-crash-validation](.cursor/skills/vehicle-crash-validation/SKILL.md) covers part
+    ownership, mechanical controls, real footage, time alignment and assigning the cause.
+  - [vehicle-contact-debug](.cursor/skills/vehicle-contact-debug/SKILL.md) finds matching
+    recordings and separates live panel crossings, obstacle contact and painted overlap.
+  - [vehicle-render-debug](.cursor/skills/vehicle-render-debug/SKILL.md) reproduces artifacts
+    with frozen cameras, shader controls and a zoomable comparison.
+  When an investigation reveals a reusable diagnostic, update the relevant skill
+  with the shortest verified procedure, what it proves and where it can mislead.
+  Keep reusable checks in versioned tools and local captures under `engine/out/`.
 - Deformable vehicles: `engine/docs/deformable-vehicles.md` explains the model (keep it
   current when the model changes). Soft-body vehicles in the World: start with `engine/docs/handoff/soft-rigid-world.md`
   (what exists, lessons, how to run and measure) and `engine/docs/handoff/known-bugs.md`.

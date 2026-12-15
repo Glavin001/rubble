@@ -60,6 +60,13 @@ All numbers come from Rust (`Bench::stats`), read from the car's node, beam and 
 
 ### Compare automotive rendering
 
+For black paint speckles or suspected holes, use the
+[frozen-frame workflow](../../.cursor/skills/vehicle-render-debug/SKILL.md).
+`vehicle-lab-speckle.mjs --locked` records absolute orbit views, first-car
+sample hashes and PNG hashes. `tools/vehicle-lab/paint_review.py` checks those
+records and generates a local side-by-side viewer. These are diagnostic runs.
+Measure performance with the normal lab.
+
 Vehicle Lab uses the indoor facility in crash mode. Crash Lab uses it in the
 studio view. Open `vehicle-lab.html?mode=crash&car=kit_midsize&visual=full`
 and append one setting at a time. Match the recorded node and damage states,

@@ -1,0 +1,53 @@
+---
+name: vehicle-crash-validation
+description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes against physical measurements and reference footage. Use for crumple zones, cabin strength, folding, fastener release, tearing, part ownership, front assembly trials and deciding whether a defect belongs to authoring, simulation or the visible flexbody.
+---
+
+# Establish what failed and where
+
+Use the kit twin guidance for fitting and layout variation. This workflow starts with a generated design or export. Read the relevant [front assembly notes](../../../engine/docs/handoff/vehicle-kit.md#one-export-for-the-front-assembly-trial), [physical constraints](../deciding-tradeoffs/SKILL.md) and [physics evidence workflow](../physics-evidence-first/SKILL.md) before changing the model.
+
+## Establish the exact vehicle
+
+From `engine/`, keep each variant under a fresh `out/` directory. Record Git revision and local changes, generator switches, rig path, contact settings, backend and actual lab URL. Select the matching route.
+
+- **Stock kit** — `python3 -I tools/vehicle-kit/audit.py out/stock --build kit_midsize` builds a normal audited export at `out/stock`.
+- **Experimental front assembly** — `bash tools/vehicle-kit/front-trial.sh out/front` builds `out/front/rig` and runs pull, release and CPU crash controls. With a second argument pointing to an existing audited trial, it reuses that export. Inspect `pull.json`, `paint.json`, `controls/index.html`, `guarded/index.html` and `corner.json` as available. A failed stage can leave useful logs. A trial changes no web defaults.
+- **Existing capture** — start with its actual export. The browser's served-file digest includes visual data. The CPU control's `physicsSha256` covers physical files. Compare like digests. For read-only worktrees, inspect existing reports or copy the needed inputs under local `out/` before running a tool that writes beside them.
+
+## Find the first layer with a measurable error
+
+| Question | Check | Interpretation |
+| --- | --- | --- |
+| What was designed? | `python3 -I tools/vehicle-kit/audit.py out/front/rig --part fender_l` | Source material, gauge, attachment sites, host and reduction reason. The audit rewrites its own reports. Use the source name here and the exact host name in collision tools. |
+| What survived conversion? | [Audit flags and explicit separation checks](../../../engine/docs/vehicle-kit.md#inspect-a-generated-assembly) | Count nodes, triangles, yield and finite failure paths, releases and residual ties. A shared host may be intentional. Distinguish a compression stop from a tensile tie. A mesh label alone does not create physics. |
+| What carried load? | Pull one site, unload, then stress the full assembly. Trace rest lengths, forces, surviving links, detached mass and subsequent interaction. | Separate plastic folding, fastener release, material rupture and optical triggers. Check subdivision has not multiplied joint capacity. Avoid choosing a failure load from a desired spectacle. |
+| What moved? | [Matched GPU contact inspection](../vehicle-contact-debug/SKILL.md) and CPU controls on the same export | Check the actual contact passes, node paths, retained collision area and energy removed. Identify the first divergent step. Prove engine faults on a small mechanical fixture. |
+| What appeared to move? | Compare the structural profile with the bound mesh and [frozen shader controls](../vehicle-render-debug/SKILL.md). | Whole-section motion already wrong at the nodes points upstream of rendering. A spike confined to trim suggests owner, binding offset or topology. A change on an identical pose with just shading switched isolates visibility. |
+
+For an existing front review with node traces, inspect the hood in a frame following the cabin and the lamps with their own material and mount history.
+
+```bash
+rig=out/front/rig
+trace=out/front/continuous/frontal56.nodes.json
+python3 -I tools/vehicle-lab/kit-hood-view.py out/front/fold.html --cabin \
+  --case Trial "$rig" "$trace" --frames 0,4,6,8,10,12,16,21,48
+python3 -I tools/vehicle-kit/lamp_strain.py "$rig" "$trace" --json > out/front/lamps.json
+```
+
+Add another `--case LABEL RIG TRACE` for a baseline. Compare world axes too. Inspect roof landmark fit error before relying on a cabin transform. Record where the fold starts, its direction, peak height, permanent set and relation to cowl, hinge and latch. Check the [failure assumptions](../../../engine/docs/hood-calibration.md) before assigning rupture thresholds from yield or an elongation specification.
+
+## Anchor the claim in evidence
+
+- Start at [reference scenarios and measurements](../../../engine/docs/crash-reference.md) and [indexed footage](../../../engine/docs/crash-reference/nhtsa/media/). Match test ID, model generation, test mass, impact speed, overlap, struck side, obstacle compliance and camera. A 40% offset control and a 50% half-wall run are different loads. Label mismatches and use unmatched footage only for qualitative observations. A finite-element run is a model. A real-time game is evidence of feasibility. Neither is a measured test.
+- Check each camera's `note`, caption, first contact and acquisition rate. File playback FPS may be unrelated. If zero is a **file index**, use `file0 + round(ms * fps_film / 1000) * repeats`. If zero is a **one-based camera frame**, convert to a zero-based index before applying repeats and check against the burned-in time. Example from test 7520, first file index 150 and three repeats at 1000 Hz give file index 240 at +30 ms. Never reuse one camera's offset blindly.
+- For local media use the documented interfaces in `tools/crash-reference/nhtsa_media.py` and `nhtsa_footage.py`. The latter can rewrite the tracked index. Keep raw assets, derived images and per-car results local. Preserve source URLs, camera IDs and frame numbers. Mark any unavailable evidence.
+- Align simulation to observed first contact, then compare early loading, peak crush, rebound and residual deformation. Use the same camera side and comparable scale. Compare rail shortening against cabin-relative intrusion, wheel setback, hinge travel, roof drop, pulse duration and rebound. Keep dynamic crush separate from residual crush and velocity change separate from peak acceleration. A late still cannot establish the impact sequence.
+
+## Decide whether to keep a change
+
+Start with one focused case and an unchanged control. For front changes, [front_check.py and panel pulls](../../../engine/docs/vehicle-lab.md#inspect-a-generated-midsize-front-corner) cover frontal, offset and side loading. One run is a smoke check. Use the full eight-run controls and, for reduction changes, the layout spread from the kit twin workflow. Inspect failures even if the page renders. Preserve contact work, total energy and momentum checks. Report missing GPU ledgers explicitly. CPU measurements cannot fill them in.
+
+For drawing-only generator changes, `python3 -I tools/vehicle-kit/impact/verify_drawing.py BEFORE AFTER --runs post wall` compares summary, rig and matching CPU films when those directories exist. For a renderer fix use locked evidence. For physics optimization start with [the scaling analysis](../analyzing-performance-scaling/SKILL.md), then follow the project's measured CUDA and Chrome gates with self-collision. A recorded film is unsuitable for timing.
+
+Show the user one annotated observation per issue. Pair it with the measurable witness, strongest disconfirming control, suspected owner, confidence, severity relative to other issues and next test. Prioritize a reproducible failure of conservation or contact, then wrong load paths and cabin response. A misleading visual defect can be urgent when it obscures those judgments. Report what remains unverified.
