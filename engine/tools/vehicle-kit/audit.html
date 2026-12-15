@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vehicle Kit · Assembly audit</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1160px;padding:4vw 3vw;background:#f5f6f4;color:#172833;font:15px/1.45 system-ui}
+h1,h2,h3,p{margin:.35em 0 .8em}h1{letter-spacing:-.04em;font-size:clamp(26px,4vw,42px);margin:.15em 0}
+small{color:#246557;letter-spacing:.12em;font-weight:700}h3{font-size:15px;margin-top:1.4em}header{margin-bottom:25px}
+article,aside{background:white;border:1px solid #dce1e0;border-radius:12px;padding:20px;min-width:0}
+main{display:grid;grid-template-columns:35% 1fr;gap:16px}aside{padding:12px}
+input,select,button{background:#fff;color:inherit;font:inherit;padding:9px;border:1px solid #cdd9d7;border-radius:6px;max-width:100%}
+input,select{width:100%;margin-bottom:8px}button{cursor:pointer;text-align:left;overflow-wrap:anywhere}
+button:hover,button[aria-pressed=true]{background:#e0f4ed;color:#095846}#items{max-height:66vh;overflow:auto}
+#items button{display:block;border:0;width:100%;font-size:14px}article{overflow-wrap:anywhere}code{font-size:13px}
+svg{width:100%;background:#112536;border-radius:8px}#detail button{padding:4px 7px;margin:2px;font-size:14px}
+footer{margin:1em 0;color:#53616a;font-size:13px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+@media(max-width:740px){main{grid-template-columns:1fr}#items{max-height:24vh}}
+</style>
+<header><small>RUBBLE &nbsp; / &nbsp; VEHICLE KIT &nbsp; / &nbsp; STATIC AUDIT</small><h1 id="title"></h1><div id="stats"></div></header>
+<main>
+<aside>
+<select id="mode" aria-label="Browse"></select>
+<input type="search" placeholder="Find a part, group or issue" aria-label="Filter results" id="filter">
+<div id="items"></div>
+</aside>
+<article id="detail" aria-live="polite"></article>
+</main>
+<footer>Static export only. Source assignments, JBeam links and mesh groups describe the model before impact.
+They cannot establish release under load, visual fidelity, contact accuracy or real-time performance.
+Coordinates in diagrams use the exported JBeam axes. Hover over a link to inspect its endpoints.</footer>
+<script>
+const data = /*REPORT*/;
+const byId = id => document.getElementById(id);
+const mode = byId('mode'), filter = byId('filter'), items = byId('items'), detail = byId('detail');
+const n = x => Object.keys(x).length;
+byId('title').textContent = data.car;
+byId('stats').textContent = [n(data.parts)+' source parts', data.source_joins+' source joins', n(data.hosts)+' populated groups',
+  n(data.nodes)+' nodes', data.beams+' beams', n(data.mounts)+' release groups',
+  data.mass.coarse_kg.toFixed(1)+' kg'].join('   ·   ');
+const views = {'Review':data.findings, 'Source parts':data.parts, 'Physical groups':data.hosts,
+               'Release groups':data.mounts, 'Visual meshes':data.mesh_groups, 'Damage groups':data.damage_groups,
+               'Mass and inertia':{Conversion:data.mass}};
+for (const [key, records] of Object.entries(views)) mode.add(new Option(key+' ('+n(records)+')',key));
+function add(tag, text, parent=detail) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+function related(view, names) {
+  for (const name of new Set(names)) {
+    if (!Object.hasOwn(views[view], name)) continue;
+    add('button',name).onclick = () => { mode.value=view; filter.value=''; list(name); };
+  }
+}
+function plot(mount) {
+  const endpoints = mount.links.flatMap(e=>[e.a,e.b]);
+  const points = endpoints.map(id=>data.nodes[id].xyz);
+  const xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
+  const mid = arr => (Math.min(...arr)+Math.max(...arr))/2;
+  const span = arr => Math.max(...arr)-Math.min(...arr);
+  const scale = Math.min(570/Math.max(.01, span(xs)), 210/Math.max(.01, span(ys)));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 610 250'); detail.append(svg);
+  function draw(tag, attrs, title) {
+    const e = document.createElementNS(svg.namespaceURI,tag);
+    for (const [k,v] of Object.entries(attrs)) e.setAttribute(k,v);
+    const t=document.createElementNS(svg.namespaceURI,'title'); t.textContent=title;
+    e.append(t);svg.append(e);
+  }
+  const xy=id=>{const [x,y]=data.nodes[id].xyz;return [305+(x-mid(xs))*scale,125+(y-mid(ys))*scale]};
+  const centre=305-mid(xs)*scale;
+  draw('line',{x1:centre,x2:centre,y1:0,y2:250,stroke:'#73929e','stroke-dasharray':'5 4'},'Vehicle centre');
+  for (const {a,b} of mount.links) {
+    const [x1,y1]=xy(a), [x2,y2]=xy(b);
+    draw('line',{x1,y1,x2,y2,stroke:'#fb9c58','stroke-width':3},a+' → '+b);
+  }
+  for (const id of new Set(endpoints)) {
+    const [cx,cy]=xy(id);
+    draw('circle',{cx,cy,r:5,fill:'#87eacb'},data.nodes[id].host+' / '+id);
+  }
+  add('p','Plan view · '+mount.links.length+' links · '+Math.round(span(xs)*1000)+' mm across all endpoints');
+  related('Physical groups',endpoints.map(id=>data.nodes[id].host));
+}
+function show(view, key) {
+  const r=views[view][key];
+  detail.replaceChildren();
+  add('small',r.code?.replaceAll('_',' ').toUpperCase() || view.toUpperCase());
+  add('h2',r.subject || key);
+  if (view==='Review') {
+    add('p',r.detail);
+    add('p','Inspect fe_import/'+r.owner+'.rs in engine-softbody-authoring.');
+    related('Source parts',r.subject.split(' / '));
+    related('Physical groups',[r.subject]);
+    if (Object.hasOwn(data.mounts,r.subject)) {
+      plot(data.mounts[r.subject]); related('Release groups',[r.subject]);
+    }
+  } else if (view==='Source parts') {
+    add('p',r.material.model+' · '+r.kg.toFixed(3)+' kg'+(r.thickness_m?' · '+(r.thickness_m*1000).toFixed(2)+' mm':''));
+    add('h3','Physical host · '+r.host);add('p',r.reason);
+    related('Physical groups',[r.host]);
+    add('p','Visual groups · '+(r.visual_groups.join(', ') || 'No exact mesh name match'));
+    add('h3','Authored attachments');
+    for (const j of r.joins) {
+      add('span',j.kind+' × '+j.count+' ');related('Source parts',[j.other]);add('br','');
+    }
+  } else if (view==='Physical groups') {
+    add('p',r.nodes+' nodes · '+r.collidable+' collision enabled · '+r.triangles+' owned triangles');
+    add('p',r.internal_breakable+' of '+r.internal+' internal beams have finite strength. '+r.supports+' cross-group compression supports.');
+    const values=r.internal_yield_n;
+    add('p',values.length+' distinct finite internal yield settings'+(values.length?' · '+values[0]+' to '+values.at(-1)+' N':''));
+    add('h3','Release groups');related('Release groups',r.mounts);
+    add('h3','Source parts');related('Source parts',Object.keys(data.parts).filter(k=>data.parts[k].host===key));
+  } else if (view==='Visual meshes') {
+    add('h3','Declared mesh groups');related('Physical groups',r);
+    related('Source parts',[key]);
+  } else if (view==='Damage groups') {
+    add('p',r+' beams carry this deformation trigger.');
+    related('Source parts',[key]);
+  } else if (view==='Release groups') plot(r);
+  const raw=add('details','');raw.open=view==='Mass and inertia';add('summary','Inspect data',raw);add('pre',JSON.stringify(r,null,2),raw);
+}
+function list(selected) {
+  items.replaceChildren();detail.replaceChildren();
+  for (const [key,r] of Object.entries(views[mode.value])) {
+    const label=r.code ? r.code.replaceAll('_',' ')+' · '+r.subject : key;
+    if (!label.toLowerCase().includes(filter.value.toLowerCase())) continue;
+    const button=add('button',label,items);
+    button.onclick=()=>{items.querySelector('[aria-pressed]')?.removeAttribute('aria-pressed');
+      button.setAttribute('aria-pressed','true');show(mode.value,key);};
+    if (key===selected || (!selected && items.children.length===1)) button.click();
+  }
+  if (!items.children.length) add('p','No matching items.',items);
+  else items.querySelector('[aria-pressed]')?.scrollIntoView({block:'nearest'});
+}
+mode.onchange=()=>{filter.value='';list()};filter.oninput=()=>list();list();
+</script>
+</html>

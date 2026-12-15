@@ -230,6 +230,11 @@ fn pack_primitive(p: &mut crate::glb::Prim) {
 /// Build the design `name` (a kit whole, e.g. `kit_midsize`) with `params` (JSON, `{}` for
 /// its own) into a car. `work` holds the summary while it is built.
 pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
+    build_with_report(name, params, work).map(|(car, _)| car)
+}
+
+/// Keep the actual reduction decisions for offline audits of the emitted car.
+pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCar, super::report::Report), String> {
     let sdir = work.join("summary");
     let openings = if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
         super::super::gen2::fe_summary::write_assembly(w, params, &sdir)?.1
@@ -312,11 +317,12 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
             .as_ref()
             .map_or(String::new(), |b| format!("\n{}", b.text()))
     );
-    Ok(KitCar {
+    let car = KitCar {
         pc: super::emit::pc_path(&c.car),
         files: c.files,
         log,
-    })
+    };
+    Ok((car, r.report))
 }
 
 #[cfg(test)]

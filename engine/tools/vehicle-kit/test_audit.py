@@ -1,0 +1,92 @@
+"""Synthetic Vehicle Kit exports. Run from engine/ with python3 -m unittest tools/vehicle-kit/test_audit.py"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import audit
+
+
+def node(name, x):
+    return [name, x, 0, 0, {"collision": True}]
+
+
+def beam(a, b, group="", strength="FLT_MAX", kind="|NORMAL"):
+    return [a, b, {"breakGroup": group, "beamStrength": strength, "beamType": kind}]
+
+
+class KitAudit(unittest.TestCase):
+    def setUp(self):
+        self.model = dict(name="demo", parts=[
+            dict(id=i, name=name, material={"model": "test"}, thickness_m=0.001)
+            for i, name in enumerate(["plate", "bracket", "clip"])],
+            joins=[dict(a=0, b=1, count=2, kind="rigid_body")])
+        self.report = dict(car="demo", mass={}, sites=[dict(name="clips")], decisions=[
+            dict(id=p["id"], name=p["name"], host=host, reason="test", kg=1, **{"class": "trim"})
+            for p, host in zip(self.model["parts"], ["shell", "shell", "cap"])])
+        self.rig = {"demo": {}, "demo_shell": {
+            "nodes": [[], node("L", .8), node("R", -.8), node("C", 0)],
+            "beams": [[], beam("L", "R")],
+            "triangles": [[], ["L", "R", "C"]],
+            "flexbodies": [[], ["plate", ["demo_shell"]]]},
+            "demo_cap": {"nodes": [[], node("l", .9), node("r", -.9)],
+                         "beams": [[], beam("l", "L", "clips", 40), beam("r", "R", "clips", 40),
+                                   beam("l", "r", strength=7), beam("l", "C", kind="|SUPPORT")]}}
+    def inspect(self):
+        return audit.inspect(self.model, self.report, self.rig)
+
+    def codes(self):
+        return {r["code"] for r in self.inspect()["findings"]}
+
+    def test_mount_locality(self):
+        self.assertEqual(self.codes(), {"shared_host", "node_contact", "opposite_sides"})
+        self.rig["demo_cap"]["beams"][1][2]["breakGroup"] = "other"
+        self.assertNotIn("opposite_sides", self.codes())
+
+    def test_support_is_not_a_tether(self):
+        data = self.inspect()
+        self.assertEqual(data["hosts"]["cap"]["supports"], 1)
+        self.assertEqual(data["hosts"]["cap"]["internal_breakable"], 1)
+        self.assertFalse(data["hosts"]["cap"]["fixed_links"])
+        self.rig["demo_cap"]["beams"].append(beam("r", "C"))
+        self.assertIn("fixed_link", self.codes())
+
+    def test_visual_and_collision_checks(self):
+        self.rig["demo_shell"]["flexbodies"][1][1] = ["demo_cap"]
+        self.rig["demo_shell"]["triangles"].append(["L", "C", "l"])
+        self.report["sites"].append(dict(name="missing"))
+        self.assertTrue({"visual_owner", "shared_triangle", "missing_site"} <= self.codes())
+
+    def test_reject_inconsistent_input(self):
+        self.report["decisions"][0]["name"] = "other"
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            self.inspect()
+
+    def test_cli_contracts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "audit"
+            folder.mkdir()
+            def write(name, value):
+                (Path(tmp) / name).write_text(json.dumps(value))
+            def run(*args, expected=0):
+                result = subprocess.run([sys.executable, "-I", audit.__file__, tmp, *args],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                return result.stdout
+            write("files.json", ["demo.jbeam"])
+            write("demo.jbeam", self.rig)
+            write("audit/model.json", self.model)
+            write("audit/reduce_report.json", self.report)
+            result = run("--part", "plate", "--separate", "plate", "clip")
+            self.assertEqual(json.loads(result)["source"]["host"], "shell")
+            self.assertTrue((folder / "index.html").is_file())
+            run("--separate", "plate", "bracket", expected=1)
+            write("prior.json", audit.read(folder / "audit.json"))
+            run("--baseline", str(Path(tmp) / "prior.json"))
+            self.rig["demo_cap"]["beams"].append(beam("r", "C"))
+            write("demo.jbeam", self.rig)
+            run("--baseline", str(Path(tmp) / "prior.json"), expected=1)
+            run("--part", "unknown", expected=2)

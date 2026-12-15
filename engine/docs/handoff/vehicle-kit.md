@@ -1,5 +1,15 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-14 · [Inspect a generated assembly](../vehicle-kit.md#inspect-a-generated-assembly).**
+The optional audit retains the actual reduction decisions from the same build as
+the exported car. Use it to trace ownership, mirrored mounts and visual carrier
+disagreements before opening a crash film. A fresh audited midsize export and the
+existing local build matched byte for byte across the vehicle manifest. The review
+found shared release signals at both ends of the vehicle. Test one-sided loading
+and whether the surviving hardware retains the cover, with a frontal control.
+No solver, rig or rendering defaults changed. BeamNG sets a baseline for feasible
+real-time behaviour. Physical tests guide where to go beyond it.
+
 For the next worker on the vehicle kit. Read this, then `docs/vehicle-kit.md` (what a kit car
 models), `docs/vehicle-part-table.md` (the reference ranges) and
 `docs/generated-vehicles-lessons.md` section 30.13 (the measurements behind every statement
