@@ -36,6 +36,22 @@ fn compact_hood() {
         .filter_map(|(j, n)| n.name.starts_with("bpbeam_f").then_some(j))
         .collect::<Vec<_>>();
     let mut world = spawn(frames[0]["cars"].as_array().unwrap(), car);
+    // The film records node velocities but no wheel angular speeds.
+    // Match vehicle_lab::setup for a straight +Z striker and parked target.
+    // Both old and tyre-height offset launches start free rolling.
+    assert_eq!(world.vehicles.len(), 2);
+    for (i, vehicle) in world.vehicles.iter_mut().enumerate() {
+        let speed = vehicle.nodes[0].vel.z;
+        assert!(if i == 0 { speed > 0. } else { speed == 0. });
+        assert!(vehicle.nodes.iter().all(|n| n.vel == Vec3::Z * speed));
+        let drive = vehicle.drive.as_mut().expect("compact drive");
+        if speed != 0. {
+            drive.roll(speed);
+        }
+        for (state, w) in drive.wheels.iter().zip(&drive.config.wheels) {
+            assert!((state.omega * w.radius - speed).abs() < 1e-5);
+        }
+    }
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
     let cabin = ["bs19", "bs16", "bs6", "bs15"]
