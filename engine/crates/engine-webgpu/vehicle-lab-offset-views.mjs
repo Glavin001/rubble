@@ -65,7 +65,37 @@ export const filmCameras = {
   '010': { eye: [.65, 8, -1.98], at: [.65, 0, -1.98], up: [1, 0, 0], fov: .34 },
 };
 
-export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last, hoodTrack = false, loadTrack = false) {
+// Ordinary surface contact can transfer momentum before continuous
+// contact. Use the same opposed impulse witness as offset_loads.onset.
+export function pairedKick(previous, row, masses) {
+  const delta = row.cars.map(({budget}, k) => {
+    const before = previous.cars[k].budget.velocity;
+    if (before.length !== masses[k].length * 3 || budget.velocity.length !== before.length)
+      throw Error('Inconsistent paired velocity sample');
+    return masses[k].reduce((dp, m, j) => dp + m * (budget.velocity[j*3+2] - before[j*3+2]), 0);
+  });
+  return delta[0] < -5 && delta[1] > 5;
+}
+
+// Preserve the preceding row across 60 Hz readback boundaries. A camera
+// sample covers 33 or 34 physical steps and the onset can span two reads.
+export function opposedClock(cars) {
+  const masses = cars.map(({n}) => n.slice(0,-4).filter((_,i) => i % 12 === 3));
+  if (masses.length !== 2 || masses.some(m => !m.length || m.some(x => !(x>0))))
+    throw Error('Invalid paired masses');
+  let previous, zero;
+  return rows => {
+    for (const row of rows) {
+      if (row.step !== (previous?.step ?? 0)+1 || row.cars.length !== 2)
+        throw Error('Incomplete opposed impulse clock');
+      if (previous && !zero && pairedKick(previous,row,masses)) zero = row.step;
+      previous = row;
+    }
+    return zero;
+  };
+}
+
+export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last, hoodTrack = false, loadTrack = false, opposed = false) {
   if (!Number.isInteger(zero) || zero < 41 || !Number.isInteger(last) || last < 0 || last > 400)
     throw Error('Provide --impactStep from the contact ledger and an integer --lastMs');
   const bytes = readFileSync(join(folder, 'offset.nodes.json'));
@@ -78,6 +108,9 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
   if (rigDigest() !== trace.rigDigest) throw Error('Film car differs from recording');
   if (loadTrack && hoodTrack) throw Error("Select one recording mode");
   const film = (hoodTrack || loadTrack) && JSON.parse(readFileSync(join(out, 'film.json')));
+  const clock = opposed ? 'opposed-5Ns' : 'continuous-1Ns';
+  const onset = opposed && opposedClock(trace.data[0].cars);
+  if (film && (film.clock ?? 'continuous-1Ns') !== clock) throw Error('Film clock mismatch');
   if (film && (film.nodesHash !== sha(bytes) || film.zero !== zero || film.query !== query ||
       JSON.stringify(film.cameras) !== JSON.stringify(filmCameras))) throw Error('Mismatched film');
   for (const id of Object.keys(filmCameras)) mkdirSync(join(out, id), { recursive: true });
@@ -91,8 +124,14 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     poses.push(pose);
     const slice = await evaluate('window.__contactSteps.map(s => [s.step, Math.hypot(...s.cars[0].impulseNs)])');
     if (!slice.length) throw Error('Missing continuous trace');
-    if (loadTrack && slice.at(-1)[0] >= zero - 60) {
-      const rows = await readContactSteps(evaluate);
+    const recording = loadTrack && slice.at(-1)[0] >= zero - 60;
+    const rows = recording || (opposed && !first) ? await readContactSteps(evaluate) : null;
+    if (opposed && !first) {
+      first = onset(rows);
+      if ((first && zero !== first) || (!first && slice.at(-1)[0] >= zero))
+        throw Error('Expected opposed impulse at ' + zero + ', got ' + (first ?? 'no onset'));
+    }
+    if (recording) {
       for (const row of rows) {
         if (row.step < zero - 60 || row.step > zero + last * 2) continue;
         if (row.step !== zero - 60 + frames.length || row.cars.some(c => c.budget?.velocity?.length !== c.after.length))
@@ -102,7 +141,7 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     }
     for (const [step, impulse] of slice) {
       if (step !== ++prev) throw Error('Missing contact step ' + prev);
-      if (!first && impulse > 1) first = step;
+      if (!opposed && !first && impulse > 1) first = step;
       const ms = (step - zero) / 2;
       if (loadTrack || ms < -20 || ms > last || !Number.isInteger(ms)) continue;
       const views = {};
@@ -145,7 +184,7 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     return;
   }
   writeFileSync(join(out, 'film.json'), JSON.stringify({
-    rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero,
+    rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero, clock,
   }));
 }
 

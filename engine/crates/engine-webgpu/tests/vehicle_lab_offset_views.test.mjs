@@ -151,3 +151,14 @@ test('short fitted hood tape covers both physical centre supports',()=>{
   assert.throws(()=>checkCentreline(.07,.63));
   assert.throws(()=>checkCentreline(undefined,.63,hood));
 });
+
+import { opposedClock } from '../vehicle-lab-offset-views.mjs';
+
+test('opposed clock records the first paired transfer even at a readback boundary', () => {
+  const car = {n:[0,0,0,2,...Array(12).fill(0)]};
+  const clock = opposedClock([car,car]);
+  const at = (step,a,b) => ({step,cars:[a,b].map(z=>({budget:{velocity:[0,0,z]}}))});
+  assert.equal(clock([at(1,10,0), at(2,7,0)]),undefined);
+  assert.equal(clock([at(3,4,3), at(4,1,6)]),3);
+  assert.throws(()=>clock([at(6,0,6)]),/Incomplete/);
+});

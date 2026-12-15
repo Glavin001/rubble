@@ -42,17 +42,8 @@ export function trialQuery(query) {
   return query + '&record=1&clean=1&survey=1';
 }
 
-// Ordinary surface contact can transfer momentum before continuous
-// contact. Use the same opposed impulse witness as offset_loads.onset.
-export function pairedKick(previous, row, masses) {
-  const delta = row.cars.map(({budget}, k) => {
-    const before = previous.cars[k].budget.velocity;
-    if (before.length !== masses[k].length * 3 || budget.velocity.length !== before.length)
-      throw Error('Inconsistent paired velocity sample');
-    return masses[k].reduce((dp, m, j) => dp + m * (budget.velocity[j*3+2] - before[j*3+2]), 0);
-  });
-  return delta[0] < -5 && delta[1] > 5;
-}
+import { pairedKick } from './vehicle-lab-offset-views.mjs';
+export { pairedKick };
 
 // Fixed studio viewpoints for the 115 launch. Isolate only the drawing.
 // Use the same 2 kHz pose as the three film cameras and record the actual
