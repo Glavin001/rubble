@@ -55,6 +55,15 @@ def build(run, out, *, side=False, trials='trials', peel_rig=None):
         data[stem] = read(target)
     landmarks = runpy.run_path(str(HERE/'hood_landmarks.py'))
     data['corners'] = landmarks['rows'](data['hood'],data['motion'])['009']
+    section = runpy.run_path(str(HERE/'offset_section.py'))
+    # Only traceable manual keys. Never carry a measurement into a neighbouring frame.
+    data['sections'] = {str(row['ms']): section['measure'](data['hood'], data['motion'], row['ms'])
+                        for row in data['corners'] if 0 <= row['ms'] <= 170}
+    if '94' not in data['sections']:
+        raise ValueError('Missing 94 ms target measurement')
+    (folder/'section.json').write_text(json.dumps(dict(nodesHash=data['film']['nodesHash'],
+        movie=data['motion']['movie'], zero=data['film']['zero'], sections=data['sections']),
+        allow_nan=False,indent=2))
     if side:
         tracker = runpy.run_path(str(HERE/'offset_side.py'))
         data['side'] = tracker['build'](folder)

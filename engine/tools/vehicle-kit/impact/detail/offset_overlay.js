@@ -63,6 +63,12 @@ function hoodInspector(el, runs, paint, jump) {
     line(ctx,outline(view).map(px),side?colors.visible:colors.real,4*k,!side&&!view.ref.key,true);
     line(ctx,tape.map(px),'#fff',4*k);
     for(const p of tape)dot(ctx,px(p),5*k,'#fff');
+    const section=run.sections?.[ms];
+    if(section){
+      const pts=(side?section.liveLine:section.realLine).map(px);
+      line(ctx,pts,'#ffe561',5*k);
+      for(const p of pts)dot(ctx,p,5*k,'#ffe561');
+    }
     edge(view).forEach((p,i)=>{
       const a=moved(edge(original)[i]),b=px(p);
       line(ctx,[a,b],'#ff8db6',5*k);
@@ -265,12 +271,19 @@ function hoodInspector(el, runs, paint, jump) {
     el('cornerCheck').hidden=!run.corners||camera!=='009';
     el('cornerCheck').setAttribute('aria-pressed',String(corners));
     el('cornerReport').hidden=!cornerMode;
+    el('sectionCheck').hidden=!cornerMode||!run.sections;
+    if(cornerMode&&run.sections){
+      el('sectionJump').hidden=ms===94;
+      el('sectionJump').onclick=()=>focus(94);
+    }
     if(cornerMode){
       const row=run.corners.find(v=>v.ms===ms);
       const pair=key=>[row.real,row.sim].map(c=>Math.round(c[key])+'%').join(' / ');
       el('cornerNumbers').textContent=row?
         'Film / Rubble · centre remaining '+pair('centreRemainingPct')+
-        ' · struck section '+pair('scanRemainingPct')+' (live faces)':
+        (run.sections?.[ms]?
+            ' · struck side along heading '+Math.round(run.sections[ms].realPct)+'% / '+Math.round(run.sections[ms].livePct)+'% (live faces)':
+            ' · horizontal section '+pair('scanRemainingPct')+' (live faces)'):
         'Between traced frames · projected guide only';
     }
     tools.hidden=!run.hood&&!run.striker&&!motion;
@@ -342,6 +355,26 @@ function hoodInspector(el, runs, paint, jump) {
       button.hidden=false;button.textContent='⚑ '+role.id+' · +'+t+' ms';
       button.onclick=()=>focus(t);
     }
+  }
+  const section=runs.fast.sections?.[94];
+  if(section){
+    const tape=runs.fast.corners.find(row=>row.ms===section.ms);
+    const row=(label,a,b,rangeA,rangeB)=>{
+      const card=document.createElement('div');
+      card.style.cssText='display:grid;gap:10px;grid-template-columns:minmax(80px,1fr) 2fr 2fr;align-items:center';
+      const heading=document.createElement('b');heading.textContent=label;card.append(heading);
+      for(const [name,n,range,color] of [['Film',a,rangeA,colors.real],['Rubble',b,rangeB,colors.visible]]){
+        const cell=document.createElement('div');
+        cell.style.color=color;
+        cell.textContent=name+' '+Math.round(n)+'%'+(range?'  ('+range.map(Math.round).join('–')+'%)':'');
+        const bar=document.createElement('div');
+        bar.style.cssText='height:6px;border-radius:3px;margin-top:4px;background:linear-gradient(to right,currentColor '+n+'%,#283e55 '+n+'%)';
+        cell.append(bar);card.append(cell);
+      }
+      el('sectionRows').append(card);
+    };
+    row('Centre tape',tape.real.centreRemainingPct,tape.sim.centreRemainingPct);
+    row('Struck side',section.realPct,section.livePct,section.realRangePct,section.liveRangePct);
   }
   el('cornerCheck').onclick=()=>{
     corners=!corners;
