@@ -55,9 +55,38 @@ pub(super) fn bind(
     points: &[Vec3],
     normals: &[Vec3],
 ) -> Result<(Vec<Vert>, usize), String> {
-    let local_lip =
-        matches!(section, Section::Hood) && std::env::var("FE_HOOD_FIT").as_deref() == Ok("1");
-    bind_section(section, ids, on_skin, rest, points, normals, local_lip)
+    let local_fit = match section {
+        Section::Hood => std::env::var("FE_HOOD_FIT").as_deref() == Ok("1"),
+        Section::Cover => std::env::var("FE_COVER_FIT").as_deref() == Ok("1"),
+        _ => false,
+    };
+    bind_section(section, ids, on_skin, rest, points, normals, local_fit)
+}
+
+// Generated midsize footprint in JBeam coordinates (across, aft, up).
+// The outer corners have closer supports than the grille. Follow them
+// more locally, keeping a single field across the seams and both faces.
+fn cover_fit(x: DVec3, width: DVec3, spread: DVec3) -> (DVec3, DVec3) {
+    let smooth = |u: f64| {
+        let a = u.clamp(0., 1.);
+        a * a * (3. - 2. * a)
+    };
+    let side = smooth((x.x.abs() - 0.4) / 0.4);
+    let top = smooth((x.z - 0.3) / 0.4);
+    // The wrap and tray reach behind and below the front row. Taper
+    // smoothly into stronger regularization there to limit extrapolation,
+    // preserving the central grille fit where supports are present.
+    let aft = smooth((x.y + 0.96) / 0.48);
+    let edge = smooth((x.x.abs() - 0.2) / 0.6);
+    let tray = spread.lerp(DVec3::splat(0.15), 1. - (1. - edge) * (1. - aft));
+    // Above the tray a second row directly supports the wrap. Fit height
+    // as closely as lateral motion there. Regularizing the whole section
+    // like the tray lets the paint slide off its edge during a fold.
+    let upper = DVec3::new(spread.x, spread.y, spread.x);
+    (
+        width.lerp(DVec3::splat(0.22), side * top),
+        tray.lerp(upper, top),
+    )
 }
 
 fn bind_section(
@@ -67,7 +96,7 @@ fn bind_section(
     rest: &[Vec3],
     points: &[Vec3],
     normals: &[Vec3],
-    local_lip: bool,
+    local_fit: bool,
 ) -> Result<(Vec<Vert>, usize), String> {
     // Gaussian widths in metres, about one support spacing. The hoop's
     // uprights span both rail heights. Fit their fore-aft crush closely
@@ -130,7 +159,7 @@ fn bind_section(
             // fold. A centre width all the way out overstretches the return.
             // Keep the broad frame for the offset and the full taper at
             // the sides and unsupported rear corners of both pressings.
-            if local_lip && uv.y < 0. {
+            if local_fit && uv.y < 0. {
                 uv.y *= 0.5;
             }
             let t = uv.length().min(1.);
@@ -139,6 +168,11 @@ fn bind_section(
             DVec3::splat(0.08).lerp(width, t * t * (3. - 2. * t))
         } else {
             width
+        };
+        let (width, spread) = if local_fit && matches!(section, Section::Cover) {
+            cover_fit(x, width, spread)
+        } else {
+            (width, spread)
         };
         support.clear();
         let (mut centre, mut sum) = (DVec3::ZERO, 0.);
@@ -150,6 +184,10 @@ fn bind_section(
             // Derive the rotation over a wider strip to keep a single
             // node's kink from swinging the whole unsupported return.
             let (strip, frame_width) = match section {
+                // Use the full half-width for orientation on the wrap.
+                // A local frame there can twist the unsupported tray as
+                // the hit side folds, stretching even its thickness edges.
+                Section::Cover if local_fit => (d.x * d.x, 0.95_f64),
                 Section::Cover => (d.x * d.x, 0.65_f64),
                 Section::Hood => (d.length_squared(), 0.20),
                 Section::Radiator => (d.truncate().length_squared(), 0.65),
@@ -230,6 +268,50 @@ mod tests {
             let position = |v: &Vert| eval(&v.w, v.off, v.nrm, &folded).0;
             assert_eq!(position(&verts[0]), position(&verts[1]));
         }
+    }
+
+    #[test]
+    fn cover_fit_reduces_return_extrapolation_without_splitting_edges() {
+        let mut rest = vec![];
+        for z in [0.32, 0.52, 0.72] {
+            for x in [-0.8_f32, -0.65, -0.5, -0.25, 0., 0.25, 0.5, 0.65, 0.8] {
+                rest.push(Vec3::new(x, -1.00 + 0.5 * x * x, z));
+            }
+        }
+        let ids: Vec<_> = (0..rest.len() as u32).collect();
+        let mut folded = rest.clone();
+        for i in [18, 26] {
+            folded[i].y += 0.12;
+        }
+        let pose = |v: &Vert, nodes: &[Vec3]| eval(&v.w, v.off, v.nrm, nodes);
+        for i in [18, 26] {
+            let tray = Vec3::new(rest[i].x, -0.45, 0.2);
+            let points = [rest[i], rest[i], Vec3::new(0., -1., 0.25), tray];
+            let normals = [Vec3::NEG_Y, Vec3::Y, Vec3::NEG_Y, Vec3::NEG_Z];
+            let bind = |local| {
+                bind_section(Section::Cover, &ids, &[], &rest, &points, &normals, local)
+                    .unwrap()
+                    .0
+            };
+            let old = bind(false);
+            let new = bind(true);
+            assert!(amplification(&new[3]) < amplification(&old[3]));
+            assert!(pose(&new[0], &folded).0.y > points[0].y);
+            // The grille's centre must use the same translation weights.
+            let weights = |v: &Vert| v.w.iter().map(|w| (w.0, w.1)).collect::<Vec<_>>();
+            assert_eq!(weights(&new[2]), weights(&old[2]));
+            assert_eq!(pose(&new[0], &folded).0, pose(&new[1], &folded).0);
+            for ((v, p), n) in new.iter().zip(points).zip(normals) {
+                let (x, dir) = pose(v, &rest);
+                assert!(x.distance(p) < 1e-5);
+                assert!(dir.distance(n) < 1e-5);
+            }
+        }
+        let width = DVec3::splat(0.25);
+        let spread = DVec3::new(0.05, 0.08, 0.11);
+        let (w, s) = cover_fit(DVec3::new(0.8, -0.45, 0.2), width, spread);
+        assert_eq!(w, width);
+        assert!(s.cmpgt(spread).all());
     }
 
     #[test]

@@ -3,7 +3,9 @@
 //! No GPU, film files or local reference assets required.
 //! Run from engine with cargo test --profile fast -p engine-softbody-authoring
 //! --test kit_bumper -- --nocapture.
+//! FE_COVER_FIT=1 includes the front cover in the V9 edge stretch guard.
 //! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
+mod kit_corner_fixture;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
 use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin, glb};
 use glam::Vec3;
@@ -21,6 +23,7 @@ fn skin_stretch(
     for (ms, nodes) in samples {
         for (p, v) in pos.iter_mut().zip(verts) {
             *p = flexskin::eval(&v.w, v.off, v.nrm, nodes).0;
+            assert!(p.is_finite(), "{}: non-finite vertex at {ms} ms", mesh.name);
         }
         for t in &mesh.tris {
             for k in 0..3 {
@@ -37,6 +40,7 @@ fn skin_stretch(
         }
     }
     let (ratio, ms, a, b) = worst;
+    assert!(ratio > 0., "{}: no measurable edges", mesh.name);
     println!(
         "{}: max stretch {ratio:.3} at {ms} ms, edge {a}-{b}",
         mesh.name
@@ -269,9 +273,11 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
             .1,
     )
     .unwrap();
+    let cover_fit = std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
-        if mesh.name.starts_with("headlamp_")
+        if (cover_fit && mesh.name == COVER)
+            || mesh.name.starts_with("headlamp_")
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
         {
             let model = drawing.meshes.iter().find(|m| m.name == mesh.name).unwrap();
@@ -321,4 +327,66 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
         "peak limit 70 mm, late limit 30 mm, front amplification limit 3, wall time {duration}/200 ms\n{}",
         failures.join("\n")
     );
+}
+
+/// Repeat V9 against an existing export, including both the moderate offset and
+/// the faster half wall. This avoids a full regeneration during binding trials.
+/// Run from engine with KIT_CORNER_RIG=$PWD/out/hood/rig DAT_ENERGY=1 cargo test
+/// --profile fast -p engine-softbody-authoring --test kit_bumper cover_stretch_matrix
+/// -- --ignored --nocapture
+#[test]
+#[ignore = "requires generated midsize export with independent front panels"]
+fn cover_stretch_matrix() {
+    let files = kit_corner_fixture::files();
+    let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
+    let drawing = glb::read(file(".glb")).unwrap();
+    let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let part = "bumper_cover_front_c";
+    let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+    let mesh = flexskin::glb_mesh(&drawing, model);
+    let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+    assert!(!mesh.tris.is_empty() && !verts.is_empty());
+    let name = "kit_midsize";
+    let car = crash_templates::template_from_files(name, &files).unwrap();
+    let ids: Vec<_> = skin
+        .nodes
+        .iter()
+        .map(|n| car.desc.nodes.iter().position(|q| q.name == *n).unwrap())
+        .collect();
+    let templates = cr::Templates::from([(name.to_string(), car)]);
+    for (id, contact) in [("S01", Contact::Continuous), ("S11", Contact::Edge)] {
+        let scenario = cr::get(id).unwrap();
+        let (family, base) = scenario.family().unwrap();
+        let mut params = vec![("car".into(), name.into())];
+        if id == "S11" {
+            params.extend([
+                ("speed".into(), "108".into()),
+                ("overlap".into(), "0.5".into()),
+            ]);
+        }
+        let values = family.parse_onto(base, &params).unwrap();
+        let scenario = scenario.with_values(&values).unwrap();
+        for run in 0..8 {
+            let mut built = scenario
+                .build(&templates, Jitter::run(run), contact)
+                .unwrap();
+            built.fleet[0].series_bar = true;
+            let mut runner = CpuRunner::new(&built);
+            let mut samples = Vec::new();
+            // Sample the first half-second on the recorder's 4 ms grid.
+            for ms in (0..=500).step_by(4) {
+                let frame = runner.sample().unwrap();
+                let nodes = ids.iter().map(|&i| frame.pos[0][i]).collect();
+                samples.push((ms, nodes));
+                if ms < 500 {
+                    runner.frame(cr::SAMPLE_STEPS).unwrap();
+                }
+            }
+            println!(
+                "{id} run {run} {contact:?}, ms from launch, contact work {:?} J",
+                runner.contact_removed()
+            );
+            skin_stretch(&mesh, &verts, &samples);
+        }
+    }
 }

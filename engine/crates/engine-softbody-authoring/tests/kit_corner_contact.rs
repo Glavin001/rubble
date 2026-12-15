@@ -7,6 +7,7 @@
 //! pair. Relative normal speeds sample both ends of a step at the same two
 //! material coordinates. That distinguishes repeated pressure on a loaded
 //! seam from two panels bouncing apart and striking each other again.
+mod kit_corner_fixture;
 use engine_softbody::{
     crash_reference::{self as cr, Contact, CpuRunner, Jitter},
     explicit_beams::{ExplicitBeams, STEP},
@@ -15,7 +16,6 @@ use engine_softbody::{
 use engine_softbody_authoring::{crash_templates, flexmesh::DaeMesh, flexskin, glb};
 use glam::Vec3;
 use serde_json::json;
-use std::path::PathBuf;
 
 const EDGES: [&str; 4] = ["fender_L_1", "fender_L_7", "bpf2l", "bpfs3l"];
 
@@ -47,6 +47,12 @@ impl Pair {
                 .map(|(v, w)| self.normal.dot(v) * w)
                 .sum()
         })
+    }
+
+    /// Follow these exact material coordinates back to the initial pose.
+    /// Recomputing closest points at rest would sample different locations.
+    fn points_on(&self, [a, b, c, d]: [Vec3; 4]) -> [Vec3; 2] {
+        [a.lerp(b, -self.weights[1]), c.lerp(d, self.weights[3])]
     }
 
     fn gap(&self) -> f32 {
@@ -83,6 +89,10 @@ fn paint_distance(mesh: &DaeMesh, verts: &[flexskin::Vert], nodes: &[Vec3], p: V
 fn sampled_velocity_follows_the_contact_points() {
     let p = Pair::at([-Vec3::X, 3. * Vec3::X, Vec3::Y - Vec3::Z, Vec3::Y + Vec3::Z]);
     assert_eq!(p.gap(), 1.);
+    assert_eq!(
+        p.points_on([Vec3::ZERO, Vec3::X * 4., Vec3::ZERO, Vec3::Y * 4.]),
+        [Vec3::X, Vec3::Y * 2.]
+    );
     assert_eq!(p.speed([Vec3::Y; 4]), Some(0.));
     assert_eq!(
         p.speed([Vec3::ZERO, Vec3::Y * 4., Vec3::ZERO, Vec3::ZERO]),
@@ -99,16 +109,7 @@ fn sampled_velocity_follows_the_contact_points() {
 #[test]
 #[ignore = "requires the generated midsize export with independent front panels"]
 fn loaded_corner() {
-    let dir = PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
-    let list: Vec<String> =
-        serde_json::from_slice(&std::fs::read(dir.join("files.json")).unwrap()).unwrap();
-    let files: Vec<_> = list
-        .into_iter()
-        .map(|n| {
-            let bytes = std::fs::read(dir.join(&n)).unwrap();
-            (n, bytes)
-        })
-        .collect();
+    let files = kit_corner_fixture::files();
     let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
     let drawing = glb::read(file(".glb")).unwrap();
     let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
@@ -140,10 +141,13 @@ fn loaded_corner() {
         let mut w = CpuRunner::new(&built).0;
         let [a, b, c, d] = indices;
         let faces = [face(&w.vehicles[0], a, b), face(&w.vehicles[0], c, d)];
+        let initial = &w.vehicles[0];
+        let skin_rest: Vec<_> = ids.iter().map(|&i| initial.nodes[i].pos).collect();
+        let surface = contact_surface_positions(initial);
+        let edges = indices.map(|n| surface[n]);
         let mut peak = f64::NEG_INFINITY;
         let mut events = Vec::new();
         let mut peak_pose = None;
-        let mut peak_gap = f32::INFINITY;
         let mut min_gap = f32::INFINITY;
         let mut supported_steps = 0;
         for k in 0..s.samples(&built.layout) {
@@ -186,8 +190,7 @@ fn loaded_corner() {
                 }));
                 if loss > peak {
                     peak = loss;
-                    peak_pose = Some((step, coords, pair.points));
-                    peak_gap = pair.gap();
+                    peak_pose = Some((step, coords, pair));
                 }
             }
         }
@@ -195,16 +198,23 @@ fn loaded_corner() {
         assert!(dat.self_contact);
         assert_eq!(dat.total.ccd.unresolved, 0);
         assert!(supported_steps > 0);
-        let at_peak = peak_pose.map(|(step, coords, points)| {
+        let at_peak = peak_pose.map(|(step, coords, pair)| {
+            let points = pair.points_on(edges);
+            let rest = [0, 1].map(|i| {
+                let (mesh, verts) = &panels[i];
+                1000. * paint_distance(mesh, verts, &skin_rest, points[i])
+            });
             let gaps = [0, 1].map(|i| {
                 let (mesh, verts) = &panels[i];
-                1000. * paint_distance(mesh, verts, &coords, points[i])
+                1000. * paint_distance(mesh, verts, &coords, pair.points[i])
             });
-            assert!(gaps.iter().all(|x| x.is_finite()));
+            assert!(gaps.iter().chain(&rest).all(|x| x.is_finite()));
             json!({
                 "step": step,
                 "all_ccd_loss_j": peak,
-                "pair_gap_mm": peak_gap * 1000.,
+                "pair_gap_mm": pair.gap() * 1000.,
+                "edge_fractions": [-pair.weights[1], pair.weights[3]],
+                "rest_distance_to_own_paint_mm": rest,
                 "distance_to_own_paint_mm": gaps
             })
         });
