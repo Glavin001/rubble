@@ -44,6 +44,9 @@ class HoodTest(unittest.TestCase):
         trace = {"data": [frame(self.rest), frame(moved)]}
         row, = hood["report"](self.root, trace, [1])
         self.assertEqual(row["bow_mm"], 100)
+        self.assertEqual(row["chord_mm"], 3000)
+        self.assertEqual(row["segments_mm"], [1902.63, 141.42, 1000])
+        self.assertEqual(row["crest_above_rear_mm"], 100)
         self.assertEqual(row["paint_bow_mm"], 0)
         self.assertEqual(row["nearest_mm"]["hd8c"], 141.42)
         self.assertEqual(row["tracked_mm"]["hd8c"], 905.54)
@@ -53,6 +56,13 @@ class HoodTest(unittest.TestCase):
         cpu = {"node_names": [list(reversed(GAUGES))],
                "moments": [{"positions": [rotated]}, {"positions": [rotated]}]}
         self.assertEqual(hood["report"](self.root, cpu, [1]), [row])
+
+    def test_raised_rear_is_not_a_middle_crest(self):
+        tilted = [(0, y, z) for y, z in zip([0, 1, 2, 3], [3, 2, 1, 0])]
+        row, = hood["report"](self.root, {"data": [frame(self.rest), frame(tilted)]}, [1])
+        self.assertAlmostEqual(row["bow_mm"], 0)
+        self.assertEqual(row["crest_above_rear_mm"], -1000)
+        self.assertEqual(row["segments_mm"], [1414.21] * 3)
 
     def test_signed_weights_rotate_detail_offset(self):
         nodes = [(4, 5, 6), (4, 7, 6), (4, 5, 9)]

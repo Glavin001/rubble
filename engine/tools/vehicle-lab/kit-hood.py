@@ -21,6 +21,9 @@ nearest the node. Tracking the latter catches a patch sliding away even
 when a different patch takes its place. Neither is triangle distance or
 evidence that the node must lie on the paint. Bow is the greater signed
 height of the two middle samples above the end chord in side profile.
+Segment lengths and end chord are 3D node distances. Crest is signed
+vertical height above the rear node in world space, so it includes pitch.
+Read it with bow to distinguish a local fold from a raised rear edge.
 Positions use the exported weights in double precision. This is a binding
 diagnostic, not an independent check of the GPU renderer or material law.
 """
@@ -146,7 +149,13 @@ def measure(skin, ids, rest, frames):
     rows = []
     for i, nodes in frames:
         points, paint, closest = sample(nodes)
-        row = {"frame": i, "bow_mm": round(1000 * bow(points), 2)}
+        a, b, c, d = points
+        row = {
+            "frame": i, "bow_mm": round(1000 * bow(points), 2),
+            "segments_mm": [round(1000 * math.dist(p, q), 2) for p, q in zip(points, points[1:])],
+            "chord_mm": round(1000 * math.dist(a, d), 2),
+            "crest_above_rear_mm": round(1000 * (max(b[1], c[1]) - d[1]), 2),
+        }
         for key, indices in (("nearest", closest), ("tracked", original)):
             drawn = [paint[j] for j in indices]
             row[key + "_mm"] = {name: round(1000 * math.dist(p, q), 2)
@@ -197,7 +206,9 @@ if __name__ == "__main__":
         print(json.dumps(rows, allow_nan=False))
     else:
         print("Gaps in mm, each group in order", *GAUGES)
-        print(" frame | nodes  paint |         nearest vertex       |         tracked vertex")
+        print(" frame | nodes  paint |         nearest vertex       |         tracked vertex       |    segment lengths    | chord  crest")
         for r in rows:
             print(f"{r['frame']:6} |{r['bow_mm']:6.1f} {r['paint_bow_mm']:6.1f} |"
-                  + " |".join("".join(f"{x:7.1f}" for x in r[k].values()) for k in ("nearest_mm", "tracked_mm")))
+                  + " |".join("".join(f"{x:7.1f}" for x in r[k].values()) for k in ("nearest_mm", "tracked_mm"))
+                  + " |" + "".join(f"{x:7.1f}" for x in r["segments_mm"])
+                  + f" |{r['chord_mm']:6.1f} {r['crest_above_rear_mm']:6.1f}")
