@@ -187,6 +187,15 @@ follow fixed node pairs on every export. A large separation can be a
 loose housing moving away from a still-attached bumper. Check both
 groups before calling it a peeled cover.
 
+When fitting a lamp endpoint after reduction, check each tab's final
+length times `deformLimitExpansion`. A fixed travel needs a recomputed
+fraction, while a material strain stays unchanged. If a pull reports
+all failures in one step, inspect each event's `group` and `partNode`.
+On the same export, repeat `target/fast/examples/kit_pull "$rig" bpf1l
+2 0.2` and its right-side counterpart. Compare the 200 ms pull with the
+original 100 ms fixture and both two-point pulls. Two distinct sites on
+the same node can coincide in time. Keep the original result and gates.
+
 Set `KIT_COVER_LOADS=1` on the CPU `rail_setback` replay to inspect each
 direct clip in `cover_clips`. The 2 kHz peaks start at the opposed kick.
 `extension_mm` measures length change while attached, `plastic_mm` measures

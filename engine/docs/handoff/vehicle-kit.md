@@ -36,11 +36,25 @@ limit stiffness. The regenerated trial with the lamp tip fit gave 54.8
 kN/m along this axis, 94.4 kN/m in the stiffest direction. In a matched
 2 kHz Chrome budget, inspect `cars[1].coverClips` from `offset_loads.py`
 and compare rotation and extension before the first recorded link failure
-against `KIT_COVER_LOADS=1` on the paired CPU launch. This is a model of
-local restraint. It does not establish
-the real release load or prove which clip failed in the reference film.
+against `KIT_COVER_LOADS=1` on the paired CPU launch. This models local
+restraint. It does not establish the real release load or prove which
+clip failed in the reference film.
 Check both sides with `kit_cover` and `kit_bumper_sites` on the final
 export, since moving the carrier can change the selected supports.
+
+With `FE_LAMP_TIP=1`, fitting the lamp after assigning cover tab strokes
+changed the two inner ties from the intended 20.46 mm to 15.86 and 24.27 mm.
+The fit now rescales each affected tensile mount's fractional extension
+to preserve its travel in metres. Discard earlier combined captures for
+calibration. In a corrected trial using the layered hood, patch release
+and backed grips, both single inner pulls at 2 m in 100 ms released the
+clip and neighbouring lamp tie at the same 0.5 ms step (14 ms). This
+failed two of 34 controls. Both distributed pulls passed. Increasing
+duration to 200 ms resolved the two events nine steps apart on each side.
+The same 100 ms pull with the original lamp geometry and the backed grips
+resolved the tie at 13.5 ms and the clip at 14.5 ms. Keep the two options
+separate pending calibration. Changing a strength to force a visible delay
+would mask the sensitivity to fixture speed and grip placement.
 
 Check `hood-stops.json` from `hood_hardware.py` against the matching
 `KIT_HOOD_LOADS=1` output from `rail_setback`. On the struck car the

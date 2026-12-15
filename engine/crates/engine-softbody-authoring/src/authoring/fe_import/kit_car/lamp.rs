@@ -1,7 +1,7 @@
 //! Fit the two inboard supports of a wraparound lamp to the finished
 //! lens and the source housing. Keep the original mounts and truss, and
 //! leave every triangle vertex where the collision hull put it.
-use super::super::coarse::CoarseCar;
+use super::super::coarse::{BeamRole, CoarseCar};
 use super::super::connect::SPREAD_MIN;
 use super::super::draft::{dir_tensor, round, spread, MIN_BEAM};
 use super::super::summary::Summary;
@@ -24,6 +24,49 @@ fn depth(points: &[DVec3]) -> f64 {
 // clearance at both ends before emission rounds the neighbours.
 fn fits(x: DVec3, adjacent: &[DVec3]) -> bool {
     adjacent.iter().all(|p| p.distance(x) >= MIN_BEAM + 0.0002)
+}
+
+/// The cover tab's pull-through travel was converted to a fraction of
+/// the original link in bumper::release. Preserve that distance when
+/// fitting its lamp end. Material strain limits and bolts stay unchanged.
+fn move_support(car: &mut CoarseCar, i: usize, p: DVec3) -> Result<(), String> {
+    let node = &car.nodes[i];
+    for b in &mut car.beams {
+        if b.role != BeamRole::Mount || !b.break_at_expansion {
+            continue;
+        }
+        let other = if b.a == node.name {
+            &b.b
+        } else if b.b == node.name {
+            &b.a
+        } else {
+            continue;
+        };
+        let end = car
+            .nodes
+            .iter()
+            .find(|n| &n.name == other)
+            .ok_or("unknown lamp tab endpoint")?;
+        if end.part != "bumper_F" {
+            continue;
+        }
+        let q = DVec3::from_array(end.pos);
+        let len = p.distance(q);
+        let limit = b
+            .deform_limit_expansion
+            .as_mut()
+            .ok_or("missing lamp tab extension")?;
+        let travel = *limit * DVec3::from_array(node.pos).distance(q);
+        if !(len >= MIN_BEAM && len.is_finite() && travel > 0. && travel.is_finite()) {
+            return Err(format!(
+                "{}–{other}: invalid lamp tab travel or span",
+                node.name
+            ));
+        }
+        *limit = travel / len;
+    }
+    car.nodes[i].pos = p.to_array();
+    Ok(())
 }
 
 fn fit(
@@ -197,14 +240,14 @@ pub(super) fn apply(
         }
         notes.push(format!("{name} after lens fit N6 {near}/{} within 20 mm, maximum {:.1} mm. Original reduction metrics precede this fit.",pos.len(),far*1000.));
         for (k, p) in fitted.into_iter().enumerate() {
-            let n = &mut car.nodes[ids[k]];
+            let n = &car.nodes[ids[k]];
             notes.push(format!(
                 "{} fitted to lamp assembly from {:?} to {:?} m.",
                 n.name,
                 n.pos,
                 p.to_array()
             ));
-            n.pos = p.to_array();
+            move_support(car, ids[k], p)?;
         }
     }
     car.validate()
@@ -213,6 +256,32 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fitting_a_lamp_keeps_both_tab_strokes_in_metres() {
+        use serde_json::json;
+        let node = |name: &str, part: &str, x: f64| json!({"name":name, "part":part, "pos":[x,0.,0.], "mass":1, "contact":true});
+        let tab = |a: &str, b: &str, role: &str| {
+            json!({"a":a, "b":b, "part":"headlamp_l", "kind":"normal", "role":role,
+                   "break_at_expansion":true, "deform_limit_expansion":0.1})
+        };
+        let mut car: CoarseCar = serde_json::from_value(json!({
+            "name":"lamp","format":1,"parts":[],"triangles":[],"wheels":[],
+            "refs":{"ref":"A","left":"B","up":"C","back":"D"},"expect":{"total_mass":4.},
+            "nodes":[node("A","headlamp_l",0.), node("B","bumper_F",0.2),
+                     node("C","bumper_F",-0.2),node("D","headlamp_l",0.4)],
+            "beams":[tab("A","B","mount"),tab("C","A","mount"),tab("A","D","panel")]
+        }))
+        .unwrap();
+        let original = car.beams[2].clone();
+        move_support(&mut car, 0, DVec3::X * 0.05).unwrap();
+        for (i, length) in [0.15, 0.25].into_iter().enumerate() {
+            let travel = car.beams[i].deform_limit_expansion.unwrap() * length;
+            assert!((travel - 0.02).abs() < 1e-12);
+        }
+        assert_eq!(car.beams[2], original);
+        assert!(move_support(&mut car, 0, DVec3::X * 0.2).is_err());
+    }
 
     #[test]
     fn lens_tip_fit_uses_real_samples_and_respects_mounts() {
