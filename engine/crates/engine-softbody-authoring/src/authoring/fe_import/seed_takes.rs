@@ -6,6 +6,7 @@ use super::nodes::{Cands, GROUND_CLEAR, MIN_SEP, SNAP};
 use glam::DVec3;
 
 mod longitudinal;
+mod transverse;
 
 /// Which of `seeds` [`fps_in`] takes for a structure of `budget` units (`mirror` as there):
 /// per seed the units it took (0: skipped, within [`MIN_SEP`] of a node taken or past the
@@ -70,6 +71,9 @@ pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec
             seeds[g].push(DVec3::from_array(h.pos_m));
             tags[g].push(format!("hard point {}", h.name));
         }
+    }
+    if std::env::var("FE_FLOOR_WELDS").is_ok_and(|v| v == "1") {
+        transverse::seed(s, cls, seeds, tags);
     }
 }
 

@@ -280,13 +280,31 @@ def audit(rig):
                 members=members, passed=not any(z['issues'] for z in members))
 
 
+def require_midsize_paths(report):
+    """All four stamped members must carry a local path between actual welds."""
+    members = report['members']
+    names = {f"floor_cross_member_{side}{suffix}" for side in "lr" for suffix in ("", "_2")}
+    if len(members) != len(names) or {m["name"] for m in members} != names:
+        raise ValueError("Expected both pairs of midsize floor crossmembers")
+    for member in members:
+        if not member["spotConnected"] or not member["tunnel"]["spotCount"] or (
+            member["tunnel"]["spotsInReach"] != member["tunnel"]["spotCount"]
+        ):
+            raise ValueError(f"Missing tunnel weld support or path to sill on {member['name']}")
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('rig', type=Path, nargs='+')
     cli.add_argument('--strict', action='store_true', help='exit 1 on any review item')
     cli.add_argument('--json', action='store_true', help='include all cut and beam details')
+    cli.add_argument('--require-midsize-paths', action='store_true',
+                     help='require both pairs, complete tunnel support and a path to a sill weld')
     args = cli.parse_args(argv)
     reports = [audit(rig) for rig in args.rig]
+    if args.require_midsize_paths:
+        for report in reports:
+            require_midsize_paths(report)
     if args.json:
         print(json.dumps(reports, allow_nan=False))
     else:

@@ -15,6 +15,16 @@ tool = runpy.run_path(str(Path(__file__).with_name("floor_sections.py")))
 
 
 class FloorSections(unittest.TestCase):
+    def test_weld_trial_requires_both_sides_and_every_tunnel_site(self):
+        rows = [dict(name="floor_cross_member_" + n, spotConnected=True,
+                     tunnel=dict(spotCount=2, spotsInReach=2)) for n in ("l", "r", "l_2", "r_2")]
+        check = tool["require_midsize_paths"]
+        check(dict(members=rows))
+        for last in [[], [rows[0]], [dict(rows[3], spotConnected=False)],
+                     [dict(rows[3], tunnel=dict(spotCount=2, spotsInReach=1))]]:
+            with self.assertRaises(ValueError):
+                check(dict(members=rows[:3] + last))
+
     def test_strip_capacity_and_bends(self):
         # Geometry and gauge comparable to an open stamped channel.
         lengths = [.087, .0664, .0625, .0172]

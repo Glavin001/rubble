@@ -6,6 +6,10 @@ root=${1:?usage: bash tools/vehicle-kit/front-trial.sh OUT [EXISTING_RIG]}
 rig=${2:-$root/rig}
 # Opt-in integrated experiment. Keep this separate from the standard car.
 # Use the same FRONT_TRIAL on generation and replay of an export.
+export FE_FLOOR_WELDS=0
+if [[ ${FRONT_TRIAL:-base} == floor ]]; then
+  export FE_FLOOR_WELDS=1 FRONT_TRIAL=retainer
+fi
 case ${FRONT_TRIAL:-base} in
   base) ;;
   fender|brace|rim|both-covers|full-cut|lip|micro|pitch|grips|retainer|tripod|seals|seam|receiver)
@@ -35,7 +39,7 @@ case ${FRONT_TRIAL:-base} in
       if [[ $FRONT_TRIAL == both-covers ]]; then export FE_COVER_SITE=1; fi
     fi
     ;;
-  *) echo "FRONT_TRIAL must be base, fender, brace, rim, both-covers, full-cut, lip, micro, pitch, grips, retainer, tripod, seals, seam or receiver" >&2; exit 2 ;;
+  *) echo "FRONT_TRIAL must be base, fender, brace, rim, both-covers, full-cut, lip, micro, pitch, grips, retainer, floor, tripod, seals, seam or receiver" >&2; exit 2 ;;
 esac
 export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 # The trial lamp layers turn with the whole housing. Set to 0 for the local frame control.
@@ -50,6 +54,9 @@ export HOOD_REQUIRE_PATCHES=1
 export RUBBLE_STATIC_GUARD=0 RUBBLE_WEIGHTED_SPLIT=0 RUBBLE_BUDGETED_SHIFT=0
 bash tools/vehicle-kit/hood-trial.sh "$@"
 root=$(cd "$root" && pwd)
+if [[ $FE_FLOOR_WELDS == 1 ]]; then
+  "${PY:-python3}" -I tools/vehicle-kit/floor_sections.py "$rig" --json --require-midsize-paths > "$root/floor.json"
+fi
 if [[ ${FE_HOOD_CORNER:-0} == 1 ]]; then
   "${PY:-python3}" -I tools/vehicle-kit/impact/detail/offset_corner.py "$rig" --require-fit > "$root/corner-fit.json"
 fi
