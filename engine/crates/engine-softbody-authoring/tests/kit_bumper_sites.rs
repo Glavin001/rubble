@@ -10,6 +10,46 @@ use engine_softbody_authoring::crash_templates;
 use glam::{DVec3, Vec3};
 use std::collections::BTreeMap;
 
+#[test]
+#[ignore = "requires the stock generated midsize export"]
+fn exposed_members_keep_their_local_faces_after_import() {
+    let template =
+        crash_templates::template_from_files("kit_midsize", &kit_corner_fixture::files()).unwrap();
+    let car = &template.desc;
+    let steel = car.part("kit_midsize_bumper_beam_F").unwrap();
+    let mut surface = std::collections::BTreeSet::new();
+    let mut edges = std::collections::BTreeSet::new();
+    for tri in car.triangles.iter().filter(|t| t.collision) {
+        if tri.nodes.iter().all(|i| steel.nodes.contains(i)) {
+            surface.extend(tri.nodes);
+        }
+        for i in 0..3 {
+            let name = |j: usize| car.nodes[tri.nodes[j % 3] as usize].name.as_str();
+            edges.insert((name(i), name(i + 1)));
+            edges.insert((name(i + 1), name(i)));
+        }
+    }
+    // A single face on the bar or floor would satisfy the group check.
+    // Guard the outer ends and both previously open paths individually.
+    for &i in &steel.nodes {
+        let node = &car.nodes[i as usize];
+        if node.contacter {
+            assert!(surface.contains(&i), "uncovered steel point {}", node.name);
+        }
+    }
+    for side in ["l", "r"] {
+        for (a, b) in [("b11", "b7c"), ("b50", "b7c"), ("b4", "b36"), ("b4", "b66")] {
+            let a = format!("{a}{side}");
+            let b = if b == "b7c" {
+                b.to_owned()
+            } else {
+                format!("{b}{side}")
+            };
+            assert!(edges.contains(&(a.as_str(), b.as_str())), "missing {a}-{b}");
+        }
+    }
+}
+
 // The file rounds node positions to 0.1 mm and spring/force ratings to four
 // significant figures. 0.12 m minimum link length gives a direction error
 // under 0.002 rad. Allow these round trips, never a second copy of a joint.

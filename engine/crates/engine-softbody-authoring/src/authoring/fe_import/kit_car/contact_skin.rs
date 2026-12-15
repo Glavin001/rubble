@@ -82,9 +82,15 @@ pub(crate) fn nose_patches() -> Vec<(&'static str, Vec<[String; 3]>)> {
         }
         // The crash can and the forward rail are welded into the body.
         // Do not bridge their bolted interface to the reinforcement.
-        let web =
-            [[10, 50, 22], [50, 20, 22]].map(|ids| oriented(ids).map(|i| format!("b{i}{side}")));
-        patches.push(("body", web.to_vec()));
+        let mut web = [[10, 50, 22], [50, 20, 22]]
+            .map(|ids| oriented(ids).map(|i| format!("b{i}{side}")))
+            .to_vec();
+        // The radiator support reaches the centre post. Do not span the
+        // bottom opening, or tie these faces to the adjacent battery.
+        for ids in [[10, 11, 7], [50, 10, 7]] {
+            web.push(oriented(ids).map(|i| format!("b{i}{}", if i == 7 { "c" } else { side })));
+        }
+        patches.push(("body", web));
     }
     bar.push(["bpbeam_f5l", "bpbeam_f5r", "bpbeam_f1c"].map(String::from));
     patches.push(("bumper_beam_F", bar));
@@ -93,7 +99,20 @@ pub(crate) fn nose_patches() -> Vec<(&'static str, Vec<[String; 3]>)> {
 
 pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
     if stock {
-        for (owner, faces) in nose_patches() {
+        let mut patches = nose_patches();
+        // Inner sill and lower pillar flanges behind the doors. Use the
+        // existing floor edge and lower pillars. The doors stay independent.
+        for side in ["l", "r"] {
+            let mut faces = Vec::new();
+            for mut ids in [[48, 66, 4], [4, 66, 36], [4, 36, 28]] {
+                if side == "r" {
+                    ids.reverse();
+                }
+                faces.push(ids.map(|i| format!("b{i}{side}")));
+            }
+            patches.push(("body", faces));
+        }
+        for (owner, faces) in patches {
             for nodes in faces {
                 for name in &nodes {
                     if !c
@@ -102,7 +121,7 @@ pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
                         .any(|n| n.name == *name && n.part == owner && n.contact)
                     {
                         return Err(format!(
-                            "missing {owner} contact landmark {name}; refit the forward web"
+                            "missing {owner} contact landmark {name}; refit the contact web"
                         ));
                     }
                 }
