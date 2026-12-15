@@ -12,6 +12,50 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_subcompact_uses_its_own_proxies_and_checks_both_spawn_orders(self):
+        parts = dict(hood=dict(nodes=[[], ['hd1c', 0, -.65, .81], ['hd5l', .48, -.5, .8]]),
+                     bumper_F=dict(nodes=[[], ['cover', 0, -.8, .5]]),
+                     bumper_beam_F=dict(nodes=[[], ['bar', 0, -.7, .4], ['bpbeam_frg1l', .3, -.4, .4]]),
+                     body=dict(nodes=[[]]))
+        for side, sign in [('l', 1), ('r', -1)]:
+            for points in loads['COMPACT_ANCHORS'].values():
+                for name, (x, y, z) in points.items():
+                    parts['body']['nodes'].append([name+side, sign*x, -z, y])
+            for end, y in [('f', 0), ('r', 2.539)]:
+                hub = 'hub_'+end+side
+                parts[hub] = dict(nodes=[[], [hub+'_ai', sign*.6, y, .3]])
+        rest = np.array([(x,z,-y) for p in parts.values() for _,x,y,z in p['nodes'][1:]])
+        def car(pts):
+            return dict(n=np.r_[np.pad(pts, ((0,0),(0,9))).ravel(), [0.,0.,0.,0.]])
+        turn = np.array([[0.,0,1], [0,1,0], [-1,0,0]])
+        check = runpy.run_path(str(Path(__file__).with_name('prepare.py')))['skin']['check_rest']
+        def groups(target):
+            return loads['compact_groups'](parts, [car(rest), car(target)], check)
+        result = groups(rest@turn + 10)
+        self.assertEqual(result['sill'], ['b50l','b50r'])
+        self.assertEqual(result['bar'], ['bar'])
+        self.assertEqual(result['cover'], ['cover'])
+        self.assertIn('bs19r', result['cabin'])
+        self.assertIn('b11l', result['web'])
+        self.assertEqual(loads['contact_regions'](parts,compact=True)['hood'], [0,1])
+        with self.assertRaisesRegex(ValueError, 'node order'):
+            groups(rest[::-1])
+        parts['hub_rr']['nodes'][1][2] = 2.75
+        with self.assertRaisesRegex(ValueError, 'wheelbase'):
+            groups(rest)
+        parts['hub_rr']['nodes'][1][2] = 2.539
+        parts['body']['nodes'][1][2] += .1
+        with self.assertRaisesRegex(ValueError, 'proxy'):
+            groups(rest)
+
+    def test_system_work_counts_target_gain_and_preserves_sign(self):
+        cars = [dict(series=dict(pairWorkKj=[0., -10.], workKj=[0., -2.], contactKj=[0., -12.])),
+                dict(series=dict(pairWorkKj=[0., 4.], workKj=[0., 3.], contactKj=[0., 7.]))]
+        self.assertEqual(loads['signed_work'](cars), dict(ordinary=-6., continuous=1., total=-5.))
+        cars[1]['series']['contactKj'][-1] = -7.
+        with self.assertRaisesRegex(ValueError, 'Signed'):
+            loads['signed_work'](cars)
+
     def test_cover_clip_rotation_excludes_body_motion_and_free_flight(self):
         ids = ['c0', 'c1', 'c2', 'c3', 'receiver', 'grip']
         ref = np.array([[0.,0,0], [1,0,0], [0,1,0], [0,0,1], [1,0,0], [1,1,0]])

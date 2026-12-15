@@ -111,14 +111,14 @@ def front_path(reference, xyz, cabin, ids):
                 gauge=mm(span(pts)), restGauge=mm(span(rest)))
 
 
-def contact_regions(parts):
+def contact_regions(parts, *, compact=False):
     """Disjoint, complete partition in the loaded slot/node order."""
     regions = {}
     i = 0
     for part, spec in parts.items():
         for name, *_ in spec['nodes'][1:]:
             region = part
-            if part == 'hood':
+            if part == 'hood' and not compact:
                 region = {'hd1c':'latch','hd5l':'shoulder'}.get(name,'hood')
             regions.setdefault(region, []).append(i)
             i += 1
@@ -162,7 +162,56 @@ def snapshot(c):
     return nodes[:, :3]+n[-4:-1], nodes[:, 3]
 
 
-def audit(rig, folder, trial=False):
+# Approximate rest positions in metres on the 2539 mm assembly. Both
+# sides are mirrored. Match the cabin to roof panel/rail samples, the
+# web to the front longitudinal and the sill to its forward sample.
+# The same generated IDs on another assembly can mean different things.
+COMPACT_ANCHORS = {
+    'cabin': {'bs19': (.433, 1.406, -1.084), 'bs16': (.503, 1.426, -1.441),
+              'bs6': (.498, 1.426, -1.949), 'bs15': (.376, 1.430, -2.069)},
+    # b21 sits on different sections left and right. Use b53 at this station.
+    'web': {'b11': (.463, .491, .429),
+            'b53': (.446, .412, .259), 'b20': (.437, .497, .134), 'b17': (.419, .466, .007)},
+    'sill': {'b50': (.783, .228, -.977)},
+}
+
+
+def compact_groups(parts, cars, check_rest):
+    """Only issue measurements on a verified compact rig in its actual slot order."""
+    rest = {name: (x, z, -y) for part in parts.values() for name, x, y, z, *_ in part['nodes'][1:]}
+    def names(part):
+        return [row[0] for row in parts[part]['nodes'][1:]]
+    for side in 'lr':
+        hubs = [f'hub_{end}{side}_ai' for end in 'fr']
+        if not all(h in rest for h in hubs) or not np.isclose(
+                rest[hubs[0]][2]-rest[hubs[1]][2], 2.539, rtol=0, atol=.001):
+            raise ValueError('Expected a 2539 mm subcompact wheelbase')
+    groups = dict(cover=names('bumper_F'), bar=[n for n in names('bumper_beam_F') if 'rg' not in n])
+    body = set(names('body'))
+    for group, points in COMPACT_ANCHORS.items():
+        groups[group] = []
+        for key, (x, y, z) in points.items():
+            for side, lateral in [('l', x), ('r', -x)]:
+                name = key + side
+                if name not in body or not np.linalg.norm(np.subtract(rest[name], (lateral, y, z))) < .02:
+                    raise ValueError(f'Check subcompact {group} proxy at {name}')
+                groups[group].append(name)
+    for car in cars:
+        check_rest(list(rest.values()), snapshot(car)[0])
+    return groups
+
+
+def signed_work(cars):
+    """System work, not striker loss. Include work transferred to the target."""
+    totals = {stage: sum(car['series'][key][-1] for car in cars)
+              for stage, key in [('ordinary', 'pairWorkKj'), ('continuous', 'workKj'), ('total', 'contactKj')]}
+    # Each stage, total and car series is independently rounded to 1e-5 kJ.
+    if not np.isclose(totals['ordinary']+totals['continuous'], totals['total'], rtol=0, atol=.000031):
+        raise ValueError('Signed pair work does not close')
+    return {k: round(v, 5) for k,v in totals.items()}
+
+
+def audit(rig, folder, trial=False, *, compact=False):
     raw = (folder/'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
     film = json.loads((folder/'film'/('trial.json' if trial else 'film.json')).read_bytes())
@@ -204,14 +253,17 @@ def audit(rig, folder, trial=False):
         raise ValueError("Node impulse sum differs from contact ledger")
     cc = cc.cumsum(0)
     cc -= cc[base].copy()
-    groups = dict(cover=[i for i in ids if i.startswith('bpf')],
-                  bar=[i for i in ids if i.startswith('bpbeam_f') and 'rg' not in i],
-                  web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
-                  cabin=[f'{i}{s}' for i in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'])
+    if compact:
+        groups = compact_groups(parts, trace['data'][0]['cars'], prep['skin']['check_rest'])
+    else:
+        groups = dict(cover=[i for i in ids if i.startswith('bpf')],
+                      bar=[i for i in ids if i.startswith('bpbeam_f') and 'rg' not in i],
+                      web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
+                      cabin=[f'{i}{s}' for i in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'])
     group = {k: [ids.index(i) for i in ns] for k, ns in groups.items()}
     # Nearest bilateral proxy to the midsize front sill, exact sensor
     # mounting position was not identified in the two reference cars.
-    sill = [ids.index('b48'+side) for side in 'lr']
+    sill = group['sill'] if compact else [ids.index('b48'+side) for side in 'lr']
     cover = p[base][:, group['cover'], 0]
     lo, hi = cover.min(1), cover.max(1)
     if not np.all(np.isfinite(p)) or not np.all(np.isfinite(v)):
@@ -221,12 +273,12 @@ def audit(rig, folder, trial=False):
     if not all(h in group['cover'] for h in hot):
         raise ValueError("First kick away from bumper. Inspect the timing manually")
     extended = ["nextPairNs" in c["budget"] for row in cars for c in row]
-    if any(extended) and not all(extended):
+    if (compact or any(extended)) and not all(extended):
         raise ValueError("Partial material or ordinary pair trace")
     if all(extended):
         ordinary, pair_nodes = pair_work(cars, v, by_node=True)
         pair = pair_nodes.sum(2)
-        regions = contact_regions(parts)
+        regions = contact_regions(parts, compact=compact)
     position = ["positionJ" in c["budget"] for row in cars for c in row]
     if any(position) and (not all(position) or not all(extended)):
         raise ValueError("Incomplete displacement trace")
@@ -286,7 +338,8 @@ def audit(rig, folder, trial=False):
             return tuple(sorted((ids.index(a), ids.index(b))))
         sites = {}
         internal = {}
-        for key in ('bumper_F', 'bumper_beam_F', 'hood', 'fender_L', 'headlamp_l'):
+        tracked = ('bumper_F', 'bumper_beam_F', 'hood')
+        for key in tracked if compact else (*tracked, 'fender_L', 'headlamp_l'):
             own = {n[0] for n in parts[key]['nodes'][1:]}
             links = []
             for a, b, spec in parts[key]['beams'][1:]:
@@ -327,11 +380,16 @@ def audit(rig, folder, trial=False):
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
                                    coverClips=clips,
                                    impulses=regional_impulses(pair_nodes[:,k], cc[:,k], regions, base) if all(extended) else None,
-                                   frontPath=front_path(reference, p[:, k], anchors, ids),
                                    finalBarMm=rounded(registered[-1]),
                                    leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],
                                    sites=events, internal=internal, retention=end['retention'],
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
+        if not compact:
+            result['cars'][-1]['frontPath'] = front_path(reference, p[:, k], anchors, ids)
+    if compact:
+        result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']),
+                      proxies=dict(cabin='roof panel and rails', web='front longitudinal',
+                                   sill='forward sill pair, not a matched sensor'))
     return result
 
 
@@ -340,8 +398,9 @@ if __name__ == '__main__':
     cli.add_argument('rig', type=Path)
     cli.add_argument('folder', type=Path)
     cli.add_argument('--trial', action='store_true', help='Sparse trial, endpoint is still moving')
+    cli.add_argument('--compact', action='store_true', help='Use the independent 2539 mm subcompact assembly')
     args = cli.parse_args()
-    data = audit(args.rig, args.folder, args.trial)
+    data = audit(args.rig, args.folder, args.trial, compact=args.compact)
     data["trial"] = args.trial
     (args.folder/'film/budget.json').write_text(json.dumps(data, allow_nan=False))
     print({k:v for k,v in data.items() if k not in ('cars','groups')})

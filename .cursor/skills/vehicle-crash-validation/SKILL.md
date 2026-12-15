@@ -221,6 +221,16 @@ null `releaseMs` only means no release during the survey. Use the 2 kHz
 letting go together. The GPU lengths include both elastic and permanent
 travel. Only the CPU trace above separates plastic travel.
 
+For the independent 2539 mm subcompact add `--compact` to the same
+command. Verify `assembly=subcompact` and the emitted `groups` before
+comparing motion. The slot prefix alone does not identify the rig.
+Both spawn poses must match the export. Roof, forward sill and rail
+points are proxies. The two b21 supports are asymmetric, so the rail
+group uses b53 there. The midsize latch gauge and separate lamp and
+fender events are unavailable on this assembly. `signedWorkKj` adds
+both cars' ordinary and continuous contact work through survey end,
+including the energy transferred to the target.
+
 Test `FE_COVER_BACKING=1` with `FE_COVER_RELEASE=1` on the export and
 on the checks above. Confirm a single release group per grip, both
 carrier triangles, principal spring stiffness and total tab rating.
