@@ -616,3 +616,10 @@ This projects midsize steel ends on paired Chrome 7371 frames, with the
 Check `roofRmsMm` and use `offset_recovery.py` for both sides at 2 kHz
 or to specify a different time interval. A fixed checkpoint can miss peak
 crush. The path split is kinematic, so do not assign forces from it.
+
+On an audited independent-tab midsize, check both ends of every
+lamp-to-cover transfer with `python3 -I tools/vehicle-kit/lamp_seats.py
+"$rig" --out "$work/lamp-seats.json"`. Use `--local` for the tighter
+one-radius screen. Fitted corner samples are estimates. A site that
+projects near the correct sheet can still move onto a remote spring end.
+Always follow with the paired one- and two-point pulls.

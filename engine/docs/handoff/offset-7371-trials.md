@@ -298,3 +298,29 @@ At 500 ms the raw front cover edge 17917–17495 reaches 1.668 times
 its initial length. This scan precedes visual tear processing. The
 Edge control returned no contact work reading. Keep this as a failed
 control even if the released surface later hides the offending triangle.
+
+### Check the actual plastic grip on each side of a lamp
+
+The fitted parts carry four sampled contacts from a box. These are
+estimates. Do not call them measured fastener locations. Run
+`python3 -I tools/vehicle-kit/lamp_seats.py RIG --out seats.json`
+on the audited independent-tab export. The outer limit is two patch
+radii (300 mm). Use `--local` to reject any endpoint more than one
+radius (150 mm) away. A valid reduction can fail this tighter check.
+
+`FRONT_TRIAL=seam` is an experimental alternative to Lip. It samples
+actual lamp and cover triangles at their interface using a 30 mm maximum
+gap and preserves four independent sites per side, separated by at least
+120 mm. Treat these distances as authoring assumptions. Source sampling
+cannot guarantee a nearby physical grip. On the first trial, six of
+eight sites put both spring ends within 150 mm, up from two. But the
+right lower grip still ends 223 mm away. Both 2 m cover yokes release
+far-side links, and the 0.5 m left lamp pull fails to release any.
+Do not adopt it or reduce the material ratings to force a release.
+
+A separate diagnostic used a shared-capacity torsion spring on each lower
+grip. All 34 pulls passed. At +134 ms the right cover edge moved just 14
+pixels (−10 to 14 across probes), with all seven restraints intact.
+Chrome 115 launch, both midsize cars with self-contact through +300 ms,
+signed work −45.00 kJ ordinary and −27.72 kJ continuous. This experiment
+does not justify adding angular constraints to the production assembly.
