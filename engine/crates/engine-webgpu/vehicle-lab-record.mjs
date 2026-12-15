@@ -333,6 +333,11 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const review = options.get('review') === '1';
   const nodeTrace = review && options.get('nodeTrace') === '1' ? [] : null;
   const paired = options.get('mode') === 'drive' && !options.get('script') && pairNames.has(options.get('pairTest'));
+  const contact = options.get('ccTrace') === '1' ? [] : null;
+  const selected = (options.get('ccNodes') || '').split(',').filter(Boolean).map(Number);
+  if (contact && (!nodeTrace || !paired || options.get('continuous') !== '1' ||
+      selected.some(n => !Number.isSafeInteger(n) || n < 0 || n >= 2**32) ||
+      new Set(selected).size !== selected.length)) throw Error('ccTrace requires continuous paired nodeTrace and valid ccNodes');
   async function sampleNodes(t) {
     const sample = await evaluate(paired ? 'window.__pairSample' : 'window.__nodeSample');
     const cars = paired ? sample?.cars : [sample];
@@ -352,6 +357,16 @@ for (const run of runs.length ? runs : ['shoot-box']) {
     if (st.failed) throw new Error(`${name}: ${st.failed}`);
     if (review) {
       if (nodeTrace) await sampleNodes(st.t);
+      if (contact) {
+        const steps = await evaluate('window.__contactSteps');
+        if (!steps?.length) throw Error('Missing CC substeps. Rebuild the World WASM.');
+        for (const s of steps) {
+          if (s.step !== contact.length+1 || s.cars?.length !== 2 ||
+              s.cars.some(c => !Number.isFinite(c.deltaJ) || c.after?.length !== selected.length*3))
+            throw Error('Invalid CC substep ' + (contact.length+1));
+          contact.push(s);
+        }
+      }
       const car = await evaluate('window.__stats().car');
       if (car.nonFinite) throw new Error(`${name}: non-finite vehicle at ${st.t}`);
       const row = { frame: frameNo, t: st.t, kmh: car.kmh, velocity: car.velocity, beams: car.beams, retention: car.retention };
@@ -377,6 +392,16 @@ for (const run of runs.length ? runs : ['shoot-box']) {
     if (!trace.length || trace.some(row => !row.beams || !Number.isFinite(row.t))) throw new Error(`${name}: incomplete trace`);
     const meta = { query: [query, EXTRA].filter(Boolean).join('&'), rigDigest: kitRoot ? rigDigest() : undefined };
     writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ ...meta, frames: trace }));
+    if (contact) {
+      const schedule = await evaluate('window.__stats().continuousSchedule');
+      if (!contact.length || contact.length !== schedule.scheduledSteps || contact.length !== schedule.requestedSteps)
+        throw Error('Incomplete continuous-response ledger');
+      const sum = key => contact.reduce((total, s) => total+s.cars[0][key]+s.cars[1][key], 0);
+      const ledger = { scope: 'continuous response only (both cars, self and inter-car)', hz: 2000,
+        deltaJ: sum('deltaJ'), workJ: sum('workJ'), kineticJ: sum('kineticJ'), gravityJ: sum('gravityJ'), storedJ: sum('storedJ') };
+      writeFileSync(join(OUT, name + '.contact.json'), JSON.stringify({ ...meta, selected, ledger, steps: contact }));
+      console.log(name, contact.length, 'continuous steps, net mechanical energy removed (J)', -ledger.deltaJ, 'work (J)', ledger.workJ);
+    }
     if (nodeTrace) writeFileSync(join(OUT, `${name}.nodes.json`), JSON.stringify({ ...meta, data: nodeTrace }));
     const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);
     if (issues.length) throw new Error(`${name}: ${issues.join(', ')}`);

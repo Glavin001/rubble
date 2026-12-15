@@ -1,0 +1,199 @@
+//! Frame-locked readback around each continuous contact response. Use the
+//! reference potential (including the current broken flags and plastic rest
+//! lengths), never a difference between adjacent rendered frames.
+use super::{err, js, ExplicitBeams, WebVehicleLab, WebWorld};
+use engine_softbody::{explicit_beams::GRAVITY, explicit_contact::elastic_energy};
+use glam::Vec3;
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+impl WebVehicleLab {
+    /// Resolve after the same submission as this frame's node sample.
+    #[wasm_bindgen(js_name = contactTrace)]
+    pub fn contact_trace(
+        &self,
+        world: &WebWorld,
+        nodes: Vec<u32>,
+    ) -> Result<js_sys::Promise, JsValue> {
+        let mut sim = self
+            .contact_template
+            .clone()
+            .ok_or_else(|| err("ccTrace disabled"))?;
+        if nodes.iter().any(|&n| n as usize >= sim.nodes.len()) {
+            return Err(err("unknown ccNodes index"));
+        }
+        let gpu = world
+            .world
+            .explicit_vehicles()
+            .ok_or_else(|| err("no vehicles"))?;
+        let (buffer, count) = gpu.take_contact_trace().map_err(err)?;
+        let end = gpu.continuous_schedule().1[1];
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            crate::read::map_read(&buffer).await?;
+            let result = {
+                let data = buffer.slice(..).get_mapped_range().map_err(err)?;
+                decode(&mut sim, &nodes, bytemuck::cast_slice(&data), count, end)
+            };
+            buffer.unmap();
+            Ok(js(&result.map_err(err)?))
+        }))
+    }
+}
+
+fn vector(p: &[f32]) -> Vec3 {
+    Vec3::new(p[0], p[1], p[2])
+}
+
+/// A paired trace reads one unmodified template in the exact GPU beam order.
+/// The two origin records apply throughout the continuous response.
+fn decode(
+    sim: &mut ExplicitBeams,
+    selected: &[u32],
+    data: &[f32],
+    count: u32,
+    end: u64,
+) -> Result<Value, &'static str> {
+    let nw = sim.nodes.len() * 12;
+    let bw = sim.beams.len() * 8;
+    let stride = 6 * nw + 2 * bw + 8;
+    if count == 0 || end < u64::from(count) || data.len() < count as usize * stride {
+        return Err("incomplete CC readback");
+    }
+    let mut frames = Vec::new();
+    for (index, row) in data.chunks_exact(stride).take(count as usize).enumerate() {
+        let mut cars = Vec::new();
+        for i in 0..2 {
+            let states = [0, 1, 2].map(|k| &row[(2 * k + i) * nw..][..nw]);
+            let beams = &row[6 * nw + i * bw..][..bw];
+            let origin = vector(&row[6 * nw + 2 * bw + 4 * i..]);
+            cars.push(observe(sim, states, beams, origin, selected)?);
+        }
+        let step = end - u64::from(count) + 1 + index as u64;
+        frames.push(json!({"step": step, "cars": cars}));
+    }
+    Ok(Value::Array(frames))
+}
+
+fn observe(
+    sim: &mut ExplicitBeams,
+    [start, before, after]: [&[f32]; 3],
+    beams: &[f32],
+    origin: Vec3,
+    selected: &[u32],
+) -> Result<Value, &'static str> {
+    for (b, row) in sim.beams.iter_mut().zip(beams.chunks_exact(8)) {
+        b.rest = row[0];
+        b.broken = row[6] != 0.;
+    }
+    let mut dk = 0.;
+    let mut dg = 0.;
+    let mut work = 0.;
+    let mut changed = 0;
+    let mut impulse = glam::DVec3::ZERO;
+    for (i, n) in sim.nodes.iter_mut().enumerate() {
+        let a = &before[i * 12..];
+        let b = &after[i * 12..];
+        n.pos = vector(a);
+        if !a[..7].iter().chain(&b[..7]).all(|q| q.is_finite()) || a[3] != b[3] || a[3] <= 0. {
+            return Err("invalid CC node state or mass");
+        }
+        if a[..7] == b[..7] {
+            continue;
+        }
+        changed += 1;
+        let m = f64::from(a[3]);
+        let v0 = vector(&start[i * 12 + 4..]).as_dvec3();
+        let v1 = vector(&a[4..]).as_dvec3();
+        let v2 = vector(&b[4..]).as_dvec3();
+        let dp = m * (v2 - v1);
+        impulse += dp;
+        dk += 0.5 * dp.dot(v1 + v2);
+        dg -= m * f64::from(GRAVITY) * (f64::from(b[1]) - f64::from(a[1]));
+        // The integrator work uses the velocity at substep start, matching
+        // dat_truncate_measured, distinct from the kinetic energy change.
+        work += 0.5 * dp.dot(v0 + v2);
+    }
+    let du = if changed == 0 {
+        0.
+    } else {
+        let u0 = elastic_energy(sim);
+        for (n, p) in sim.nodes.iter_mut().zip(after.chunks_exact(12)) {
+            n.pos = vector(p);
+        }
+        elastic_energy(sim) - u0
+    };
+    let de = dk + dg + du;
+    if !de.is_finite() || !work.is_finite() || !origin.is_finite() {
+        return Err("non-finite CC measurement");
+    }
+    let xyz = |state: &[f32]| {
+        selected
+            .iter()
+            .flat_map(|&j| (vector(&state[12 * j as usize..]) + origin).to_array())
+            .collect::<Vec<_>>()
+    };
+    // Only selected faces are needed for testing point-vs-triangle witnesses.
+    let faces = sim
+        .triangles
+        .iter()
+        .enumerate()
+        .filter(|(i, tri)| {
+            !sim.tri_anti_only(*i)
+                && tri.nodes.iter().all(|k| selected.contains(k))
+                && sim.tri_breaks.get(*i).is_none_or(|deps| {
+                    deps.iter().all(|&j| {
+                        j as usize >= sim.beams.len()
+                            || !sim.beams[j as usize].broken
+                            || beams[j as usize * 8 + 7] == 1.
+                    })
+                })
+        })
+        .flat_map(|(_, tri)| tri.nodes)
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"deltaJ":de, "kineticJ":dk, "gravityJ":dg, "storedJ":du, "workJ":work,
+              "changed":changed, "impulseNs":impulse.to_array(), "start":xyz(start),
+              "before":xyz(before), "after":xyz(after), "faces":faces}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn substep_trace_resolves_energy_and_uses_both_origins() {
+        let panel = r#"{"panel":{"slotType":"main",
+        "nodes":[["id","posX","posY","posZ"],["a",0,0,0,{"nodeWeight":2}],["b",1,0,0,{"nodeWeight":2}]],
+        "beams":[["id1:","id2:"],["a","b",{"beamSpring":100}]]}}"#;
+        let desc = engine_softbody::jbeam::load_jbeam(&[("panel.jbeam", panel)], None).unwrap();
+        let mut sim = ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
+        let mut data = [0f32; 168];
+        for car in data[..144].chunks_exact_mut(24) {
+            car[3] = 2.;
+            car[12] = 1.;
+            car[15] = 2.;
+        }
+        data[4] = 4.;
+        data[48 + 4] = 2.;
+        data[96 + 12] = 1.5;
+        data[144] = 1.;
+        data[152] = 1.;
+        data[164] = 10.;
+        let k = sim.beams[0].k as f64;
+        let rows = decode(&mut sim, &[0, 1], &data, 1, 33).unwrap();
+        let a = &rows[0]["cars"][0];
+        assert_eq!(rows[0]["step"], 33);
+        assert_eq!(a["workJ"], -8.);
+        assert_eq!(a["kineticJ"], -4.);
+        assert_eq!(a["deltaJ"], k * 0.125 - 4.);
+        assert_eq!(rows[0]["cars"][1]["after"][0], 10.);
+        data[150] = 1.;
+        assert_eq!(
+            decode(&mut sim, &[], &data, 1, 34).unwrap()[0]["cars"][0]["deltaJ"],
+            -4.
+        );
+        assert!(decode(&mut sim, &[], &data, 2, 34).is_err());
+    }
+}

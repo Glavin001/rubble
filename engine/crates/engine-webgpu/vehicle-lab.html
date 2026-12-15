@@ -385,6 +385,8 @@
     // the same World step. No effect on live play or performance probes.
     const REVIEW = RECORD && qs.get('review') === '1';
     const traceNodes = REVIEW && qs.get('nodeTrace') === '1';
+    const ccTrace = traceNodes && qs.get('ccTrace') === '1';
+    const ccNodes = ccTrace ? (qs.get('ccNodes') || '').split(',').filter(Boolean).map(Number) : [];
     if (REVIEW) document.body.classList.add('review');
     const PLAY = !RECORD && qs.get('play') === '1';
     const $ = (id) => document.getElementById(id);
@@ -779,7 +781,7 @@
           }
         }
         const spec = {
-          ...(pair ? { others: [pairStart(pair, pairSpeed()).second], pairTrace: traceNodes } : {}),
+          ...(pair ? { others: [pairStart(pair, pairSpeed()).second], pairTrace: traceNodes, ccTrace } : {}),
           ...(used > 1 ? { vehicles: entries.slice(0, used).map((e) => e.vehicle) } : { vehicle: car.vehicle }), drag: get('drag'), centredDamping: get('centred'), sleep: get('sleep'), scene: scene(), surface: get('surface'), wallContact: get('wallContact'), seriesBar: get('seriesBar'), edge: get('edge'), vvBandMm: get('vvBandMm') === 25 ? 0 : get('vvBandMm'), ownTravel: get('ownTravel'), wheelsHitBodies: get('wheelsHitBodies'), pieceLabels: get('pieceLabels'), pieceWindows: get('pieceWindows'), selfSplit: get('selfSplit'), groupSplit: get('groupSplit'), surfaceFast: get('surfaceFast'), vvWide: get('vvWide'), continuous: get('continuous'), wide: get('wide'), wideList: get('wideList'), wideFused: get('wideFused'), debris: debrisSpec(), vehicleSleep: sleepSpec(), bitExact: get('bitExact'), warmup: get('warmup'), parked: get('parked') && !derby, cars: nCars, mountain: mountainSpec(), shapes: get('shapes'), derby: derbySpec(),
           // The car's named parts: the renderer's damage units (beam lists), when it has them.
           ...(vis0.unitNames?.length ? { parts: { names: [...vis0.unitNames], start: [...vis0.unitStart], beams: [...vis0.unitBeams] } } : {}),
@@ -2051,6 +2053,7 @@
             const fin = readback(w, enc, REVIEW || simSteps % 6 === 0);
             w.device.queue.submit([enc.finish()]);
             await fin?.();
+            if (ccTrace) window.__contactSteps = await w.lab.contactTrace(w.world, new Uint32Array(ccNodes));
           }
           await draw(acc / w.RATE, k / w.RATE, 1 / fpsV, false);
           await w.device.queue.onSubmittedWorkDone();

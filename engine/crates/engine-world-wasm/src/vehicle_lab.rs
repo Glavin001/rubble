@@ -11,6 +11,9 @@ use rubble::vehicle_lab::{lab_car, Lab, LabOptions, MATERIALS};
 use rubble::GpuContext;
 use wasm_bindgen::prelude::*;
 
+#[path = "vehicle_contact_trace.rs"]
+mod contact_trace;
+
 fn js(v: &serde_json::Value) -> JsValue {
     use serde::Serialize;
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
@@ -23,6 +26,7 @@ pub struct WebVehicleLab {
     lab: Lab,
     releases: Option<ReleaseMonitor>,
     second: Option<SecondTrace>,
+    contact_template: Option<ExplicitBeams>,
 }
 
 /// Only for two copies of the same kit. ReadPlan holds both beam spans,
@@ -143,6 +147,14 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         }
         crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
     }
+    let contact_template = if spec["ccTrace"].as_bool() == Some(true) {
+        if !pair || !opts.continuous || timing.is_some() {
+            return Err(err("ccTrace requires pairTrace, continuous contact and no GPU timing"));
+        }
+        Some(lab_car(&templates[0], &opts, None))
+    } else {
+        None
+    };
     let (world, lab) = res(Lab::build_mixed(
         GpuContext::Shared {
             info,
@@ -163,7 +175,7 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
     crate::creation_check(&world).await?;
     Ok(js_sys::Array::of2(
         &JsValue::from(WebWorld::of(world)),
-        &JsValue::from(WebVehicleLab { lab, releases, second }),
+        &JsValue::from(WebVehicleLab { lab, releases, second, contact_template }),
     ))
 }
 
@@ -276,6 +288,9 @@ impl WebVehicleLab {
         res(self.lab.restart(&mut world.world, &spec))?;
         if let Some(gpu) = world.world.explicit_vehicles_mut() {
             gpu.reset_continuous_schedule();
+            if self.contact_template.is_some() {
+                gpu.enable_contact_trace().map_err(err)?;
+            }
         }
         if let Some(r) = &mut self.releases {
             r.reset();

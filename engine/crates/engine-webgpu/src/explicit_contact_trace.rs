@@ -1,0 +1,183 @@
+//! Optional readback for one frame-locked paired recording. Preserve all launches
+//! in order, splitting compute passes only to copy their inputs and outputs.
+//! Disabled in ordinary play, benchmarks and profiles.
+use super::{AltPipes, ExplicitBeamsGpu, GroupOp, Launch, Op, PARAM_STRIDE};
+use engine_exec::explicit_plan::continuous::{SPLIT_CC_NODES, SPLIT_CC_PART_SHIFT, SPLIT_CC_REST};
+use std::cell::Cell;
+
+// Room for one 60 Hz World frame (33/34 substeps). Refuse overflow at readback.
+const LIMIT: u32 = 34;
+
+pub(super) struct Trace {
+    staging: wgpu::Buffer,
+    steps: Cell<u32>,
+    nodes: u64,
+    beams: u64,
+    stride: u64,
+}
+
+impl ExplicitBeamsGpu {
+    /// Record two matching vehicles' continuous response only. Read once per
+    /// frame and finish mapping before submitting the next one.
+    pub fn enable_contact_trace(&mut self) -> Result<(), String> {
+        let spans = &self.layout.spans;
+        if spans.len() != 2
+            || spans[0].nodes != spans[1].nodes
+            || spans[0].beams != spans[1].beams
+            || !self.planner.continuous.on
+            || self.timing.is_some()
+            || self.marks.is_some()
+        {
+            return Err("continuous trace requires a matching car pair without profiling".into());
+        }
+        let nodes = u64::from(self.layout.total[0]) * 48;
+        let beams = u64::from(self.layout.total[1]) * 32;
+        let stride = 3 * nodes + beams + 32;
+        let size = stride * u64::from(LIMIT);
+        if size > self.device.limits().max_buffer_size {
+            return Err("continuous trace exceeds device buffer limit".into());
+        }
+        self.contact_trace = Some(Trace {
+            staging: self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("continuous contact substeps"),
+                size,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            steps: Cell::new(0),
+            nodes,
+            beams,
+            stride,
+        });
+        Ok(())
+    }
+
+    /// Packed per substep in fleet order: nodes before integration, before
+    /// continuous response and after it, then beam states and both origins.
+    pub fn take_contact_trace(&self) -> Result<(wgpu::Buffer, u32), String> {
+        let trace = self
+            .contact_trace
+            .as_ref()
+            .ok_or("contact trace not enabled")?;
+        let count = trace.steps.replace(0);
+        if count == 0 || count > LIMIT {
+            return Err(format!(
+                "expected 1..={LIMIT} continuous steps, got {count}"
+            ));
+        }
+        Ok((trace.staging.clone(), count))
+    }
+}
+
+#[derive(PartialEq, Debug)]
+enum Stage {
+    Start,
+    Respond,
+}
+
+fn stage(op: Op, params: &[u8]) -> Option<Stage> {
+    let copy = match op {
+        Op::Group(GroupOp::Member(c) | GroupOp::Edge { copy: c, .. }) => c,
+        _ => return None,
+    };
+    // Match explicit_plan::continuous::copies and explicit_beams_split_edges.
+    let at = (u64::from(copy) * PARAM_STRIDE) as usize + 11 * 4;
+    let flags = u32::from_le_bytes(params[at..at + 4].try_into().unwrap());
+    match (op, flags & (SPLIT_CC_NODES | SPLIT_CC_REST)) {
+        (Op::Group(GroupOp::Member(_)), SPLIT_CC_NODES) => Some(Stage::Start),
+        (Op::Group(GroupOp::Edge { .. }), bits)
+            if bits == SPLIT_CC_NODES | SPLIT_CC_REST && flags >> SPLIT_CC_PART_SHIFT & 15 == 0 =>
+        {
+            Some(Stage::Respond)
+        }
+        _ => None,
+    }
+}
+
+impl Trace {
+    pub(super) fn capture(
+        &self,
+        gpu: &ExplicitBeamsGpu,
+        enc: &mut wgpu::CommandEncoder,
+        params: &[u8],
+        run: &[Launch],
+        alt: Option<&AltPipes>,
+    ) {
+        let mut first = 0;
+        let mut pending = false;
+        let dispatch = |enc: &mut wgpu::CommandEncoder, launches: &[Launch]| {
+            if launches.is_empty() {
+                return;
+            }
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            for launch in launches {
+                gpu.launch(&mut pass, launch.op, alt);
+            }
+        };
+        for (j, launch) in run.iter().enumerate() {
+            let Some(step) = stage(launch.op, params) else {
+                continue;
+            };
+            dispatch(enc, &run[first..j]);
+            first = j;
+            let index = self.steps.get();
+            if index >= LIMIT || pending != (step == Stage::Respond) {
+                self.steps.set(LIMIT + 1);
+                continue;
+            }
+            let offset = u64::from(index) * self.stride;
+            let copy = |enc: &mut wgpu::CommandEncoder, at: u64| {
+                enc.copy_buffer_to_buffer(
+                    &gpu.nodes,
+                    0,
+                    &self.staging,
+                    offset + at * self.nodes,
+                    self.nodes,
+                );
+            };
+            if step == Stage::Start {
+                copy(enc, 0);
+                pending = true;
+            } else {
+                copy(enc, 1);
+                dispatch(enc, &run[j..=j]);
+                first += 1;
+                copy(enc, 2);
+                let dst = offset + 3 * self.nodes;
+                enc.copy_buffer_to_buffer(&gpu.beams, 0, &self.staging, dst, self.beams);
+                enc.copy_buffer_to_buffer(&gpu.misc, 0, &self.staging, dst + self.beams, 32);
+                self.steps.set(index + 1);
+                pending = false;
+            }
+        }
+        if pending {
+            self.steps.set(LIMIT + 1);
+        }
+        dispatch(enc, &run[first..]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn select_only_continuous_nodes_and_response() {
+        let mut params = vec![0; 2 * PARAM_STRIDE as usize];
+        let at = PARAM_STRIDE as usize + 44;
+        let edge = Op::Group(GroupOp::Edge {
+            copy: 1,
+            wide: 0,
+            vel: false,
+        });
+        let member = Op::Group(GroupOp::Member(1));
+        assert_eq!(stage(edge, &params), None);
+        params[at..at + 4].copy_from_slice(&SPLIT_CC_NODES.to_le_bytes());
+        assert_eq!(stage(member, &params), Some(Stage::Start));
+        for part in 0..=5 {
+            let bits = SPLIT_CC_NODES | SPLIT_CC_REST | (part << SPLIT_CC_PART_SHIFT);
+            params[at..at + 4].copy_from_slice(&bits.to_le_bytes());
+            assert_eq!(stage(edge, &params), (part == 0).then_some(Stage::Respond));
+            assert_eq!(stage(member, &params), None);
+        }
+    }
+}

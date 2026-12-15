@@ -50,6 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
+#[path = "explicit_contact_trace.rs"] mod contact_trace;
 #[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
 pub use profile::ProfileStaged;
 
@@ -156,6 +157,7 @@ pub struct ExplicitBeamsGpu {
     /// when they are written: the dispatches follow them, whatever a report read since).
     level_slots: std::cell::Cell<u32>,
     continuous_steps: [u64; 2],
+    contact_trace: Option<contact_trace::Trace>,
     split_last: std::cell::Cell<bool>,
     /// Measurement only (time; results meaningless): self split dispatches not encoded
     /// (bit 0 the walks, bit 1 the pairs; [`ExplicitBeamsGpu::set_self_split_skip`]).
@@ -1859,6 +1861,7 @@ impl ExplicitBeamsGpu {
             level_slots: std::cell::Cell::new(0),
             split_last: Default::default(),
             continuous_steps: [0; 2],
+            contact_trace: None,
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
@@ -3473,6 +3476,10 @@ impl ExplicitBeamsGpu {
                 self.copy(enc, copies[i - 1]);
             }
             let last = i + 1 == runs.len();
+            if let Some(trace) = &self.contact_trace {
+                trace.capture(self, enc, &frame.params, run, alt);
+                continue;
+            }
             if let Some((q, first, cap)) = per {
                 // Each unit its own timed pass (past `cap`, untimed), labelled.
                 let mut timed_pass = |enc: &mut wgpu::CommandEncoder, label: &'static str, f: &mut dyn FnMut(&mut wgpu::ComputePass)| {
