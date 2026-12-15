@@ -82,3 +82,25 @@ test('align trial cameras on the first opposed impulse, even before continuous r
   assert.equal(pairedKick(row(10,0), row(7,0), mass), false);
   assert.equal(pairedKick(row(10,0), row(7,1), mass), false);
 });
+
+import { readContactSteps } from '../vehicle-lab-offset-views.mjs';
+
+test('offset survey preserves every step across bounded reads and rejects missing samples', async () => {
+  for (const count of [33, 34]) {
+    const rows = Array.from({length: count}, (_, i) => ({step: 767+i, cars: [
+      {after:[i], budget:{broken:[[2,3]]}, impulseNs:[2,3,1], workJ:-5},
+    ]}));
+    const read = expression => {
+      if (expression.endsWith('.length')) return count;
+      const [,a,b] = expression.match(/slice\((\d+),(\d+)\)/);
+      assert.ok(b-a <= 8);
+      return rows.slice(+a,+b);
+    };
+    assert.deepEqual(await readContactSteps(read), rows);
+    rows[8].step++;
+    await assert.rejects(readContactSteps(read), /Discontinuous/);
+    rows[8].step--;
+    rows.pop();
+    await assert.rejects(readContactSteps(read), /Incomplete/);
+  }
+});

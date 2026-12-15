@@ -92,7 +92,7 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     const slice = await evaluate('window.__contactSteps.map(s => [s.step, Math.hypot(...s.cars[0].impulseNs)])');
     if (!slice.length) throw Error('Missing continuous trace');
     if (loadTrack && slice.at(-1)[0] >= zero - 60) {
-      const rows = await evaluate('window.__contactSteps.map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))');
+      const rows = await readContactSteps(evaluate);
       for (const row of rows) {
         if (row.step < zero - 60 || row.step > zero + last * 2) continue;
         if (row.step !== zero - 60 + frames.length || row.cars.some(c => c.budget?.velocity?.length !== c.after.length))
@@ -184,4 +184,24 @@ export async function captureAftermath(folder, out, { open, evaluate, rigDigest,
     }
   }
   writeFileSync(join(out, 'after.json'), JSON.stringify({ nodesHash: sha(bytes), t: end.t, isolated: true, views }));
+}
+
+// A 34-step offset frame exceeded 4 MiB at first crush and stalled the
+// recorder socket. Read the frozen frame in chunks without advancing time.
+// Keep every sample, including the short tail of a 33- or 34-step frame.
+export async function readContactSteps(evaluate) {
+  const count = await evaluate('window.__contactSteps.length');
+  if (!Number.isSafeInteger(count) || count <= 0) throw Error('Missing contact steps');
+  const rows = [];
+  for (let i = 0; i < count; i += 8) {
+    const end = Math.min(count, i + 8);
+    const chunk = await evaluate(`window.__contactSteps.slice(${i},${end}).map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))`);
+    if (chunk?.length !== end-i) throw Error('Incomplete contact transfer');
+    for (const row of chunk) {
+      if (!Number.isSafeInteger(row.step) || (rows.length && row.step !== rows.at(-1).step + 1))
+        throw Error('Discontinuous contact transfer');
+      rows.push(row);
+    }
+  }
+  return rows;
 }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
-import { filmCameras, poseHash } from './vehicle-lab-offset-views.mjs';
+import { filmCameras, poseHash, readContactSteps } from './vehicle-lab-offset-views.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const times = [0, 20, 42, 64, 94, 134, 145, 170, 250, 300];
@@ -49,7 +49,7 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
     if (st.failed || sample.t !== st.t || sample.t <= data.at(-1).t) throw Error(st.failed || 'Stale paired pose');
     poses.push(poseHash(sample));
     data.push(sample);
-    const rows = await evaluate('window.__contactSteps.map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))');
+    const rows = await readContactSteps(evaluate);
     if (!rows.length) throw Error('Missing load data');
     for (const row of rows) {
       if (row.step !== ++prev || row.cars.length !== 2 || row.cars.some(c => !c.after.length || c.budget?.velocity?.length !== c.after.length))
