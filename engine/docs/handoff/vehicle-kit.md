@@ -7304,3 +7304,49 @@ sampled physical nodes outside. Also check the step-level energy probe on the
 side strike, where the 4 ms samples can miss a rise. Check finite break forces
 separately for internal links and joints before interpreting visible gaps as
 fracture. Glass damage triggers can fire with all structural links intact.
+
+### Independent front-corner parts on the stock midsize
+
+The shipped midsize keeps a physical owner for each front fender and headlamp.
+Use `KIT_FENDERS=0 KIT_HEADLAMPS=0` for the earlier grouped vehicle. Set either
+switch to `1` to try that pair on another layout with the same component names.
+`FE_LOCAL_BUMPER_GROUPS=0` separately restores the older shared left/right
+release signal for comparison. Leave it on for normal use. The optional
+`FE_COVER_SITE=1` experiment changes bumper clip capacity and is independent.
+
+From `engine/`, build and inspect the actual exported car with these commands.
+
+```sh
+cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/corner" --audit
+python3 -I tools/vehicle-kit/audit.py out/corner
+cargo build --profile fast -p engine-softbody-lab --example kit_pull
+python3 -I tools/vehicle-kit/pull_check.py out/corner --out out/corner-pulls --panels
+cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+cargo test --profile fast -p engine-softbody-authoring --test kit_bumper --test kit_designs -- --nocapture
+```
+
+Fit the original carrier first. Reuse its fitted node counts so adding a lamp
+cannot cancel a skin refinement on an unrelated door. Then resolve the carriers
+of the panels' source joins, transfer their mass, fit their own contact faces
+and run the normal rule gate. A lamp's bolt on the radiator support must not
+also create a direct bolt from the bumper cover to that support. The lamp has
+a closed contact hull including its rear faces. Only the lens-facing side
+takes air load. A fender is a sheet with depth bracing and an open lower edge.
+
+Inspect `fender_L`, `fender_R`, `headlamp_l` and `headlamp_r` in the audit. Each
+should have its own nodes, yielding beams, contact triangles and several
+separate release groups with no permanent path into the body. Source samples
+are clustered by mechanism and carrier within 120 mm. Each panel site's
+triangulated links share a directional strength and stiffness budget. The
+12 kN bolt and 6 kN tied-interface ratings are provisional. A source tied
+contact can stand for clips or glue. The input does not identify which.
+Connections can release progressively while the component itself remains
+internally connected. Local tearing needs separate material failure work.
+
+Check the low-speed control, frontal, offset and glancing pole runs together.
+Compare cabin and front plastic work, physical penetration, energy lost to
+contact, opening order and detached mass. Check peak and late flexbody
+penetration separately. On this fit the custom inner lens extends past the
+underlying housing. Moving a housing node straight to the visible tip failed
+the N6 source-surface rule. Change the housing section itself if revisiting
+that corner, then repeat the mass, initial equilibrium and crash checks.

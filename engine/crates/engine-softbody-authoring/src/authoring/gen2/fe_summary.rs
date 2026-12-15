@@ -24,7 +24,7 @@
 
 #[path = "fe_summary_asm.rs"]
 mod asm_stage;
-pub(crate) use asm_stage::write_assembly;
+pub(crate) use asm_stage::{stock_midsize, write_assembly};
 #[path = "fe_summary_kit.rs"]
 mod kit_stage;
 #[path = "fe_summary_measured.rs"]

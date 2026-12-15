@@ -37,8 +37,9 @@ def main():
     # a panel corner far from its part's skin drawn on its part's nodes (`Hints::reach_surface`):
     # drawing only
     out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True, "local_bumper_groups": True}
-    fenders = os.environ.get("KIT_FENDERS") == "1"
-    lamps = os.environ.get("KIT_HEADLAMPS") == "1"
+    stock = "1" if BODY_HOST and m.get("name") == "kit_midsize" else "0"
+    fenders = os.environ.get("KIT_FENDERS", stock) == "1"
+    lamps = os.environ.get("KIT_HEADLAMPS", stock) == "1"
     panels = [p["name"] for p in m["parts"]
               if (fenders and p["name"] in ("fender_l", "fender_r"))
               or (lamps and p["name"] in ("headlamp_l", "headlamp_r"))]

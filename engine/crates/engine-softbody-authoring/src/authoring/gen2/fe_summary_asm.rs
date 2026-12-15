@@ -10,6 +10,13 @@ use engine_vehiclegen::kit::wholes::Whole;
 use engine_vehiclegen::kit::{JoinKind, Material};
 use serde_json::{json, Value};
 
+/// Only the unchanged fit has been checked with these stampings and mount locations.
+pub(crate) fn stock_midsize(name: &str, params: &str) -> bool {
+    name == "kit_midsize"
+        && (params.trim().is_empty()
+            || matches!(serde_json::from_str::<Value>(params), Ok(Value::Object(o)) if o.is_empty()))
+}
+
 fn as_part(p: &Piece) -> Part {
     let (mut v, t) = p.mesh.clone();
     if p.role == Role::Block {
@@ -58,8 +65,7 @@ pub(crate) fn write_assembly(w: &Whole, params: &str, dir: &std::path::Path) -> 
     }
     // The section coordinates belong to the frozen shape. A replacement fit
     // can have different stations, so leave its supplied drawing intact.
-    let frozen = w.name == "kit_midsize" && (params.trim().is_empty()
-        || serde_json::from_str::<Value>(params).ok().and_then(|v| v.as_object().map(|o| o.is_empty())).unwrap_or(false));
+    let frozen = stock_midsize(w.name, params);
     let openings = write_visual(w.name, &a, &gear, dir, frozen)?;
     let mass: Vec<String> = r.mass.iter().filter(|m| m.1 > 0).map(|(role, n, kg)| format!("{n} {role:?} {kg:.1} kg")).collect();
     let mut notes = a.notes.clone();

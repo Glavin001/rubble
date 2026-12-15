@@ -23,9 +23,14 @@ pub struct KitCar {
 
 /// The kit's class hints (`tools/vehicle-kit/kit_hints.py`): a fender is a panel of the body
 /// (on a short-nosed car the classifier read it as a door by its place), hosted in the body's
-/// group; a closure may weigh 0.2 of the welded steel (it carries its own trim, glass and
+/// group while placing the frame. The stock midsize then gives the fenders and headlamps
+/// their own nodes and fasteners. A closure may weigh 0.2 of the welded steel (it carries its own trim, glass and
 /// mirror); the tyre is a solid the crushed structure meets (`wheels::tyre_stops`).
 pub fn hints(s: &Summary) -> Hints {
+    hints_for(s, s.model.name == "kit_midsize")
+}
+
+fn hints_for(s: &Summary, stock: bool) -> Hints {
     let mut h = Hints {
         closure_share: Some(0.2),
         body_host: true,
@@ -36,8 +41,10 @@ pub fn hints(s: &Summary) -> Hints {
         reach_surface: true,
         ..Hints::default()
     };
-    let fenders = std::env::var("KIT_FENDERS").as_deref() == Ok("1");
-    let lamps = std::env::var("KIT_HEADLAMPS").as_deref() == Ok("1");
+    // Other kit layouts can opt in once their mounting and skin checks pass.
+    let enabled = |key| std::env::var(key).map_or(stock, |v| v == "1");
+    let fenders = enabled("KIT_FENDERS");
+    let lamps = enabled("KIT_HEADLAMPS");
     for p in &s.model.parts {
         let fender = fenders && matches!(p.name.as_str(), "fender_l" | "fender_r");
         if fender || (lamps && matches!(p.name.as_str(), "headlamp_l" | "headlamp_r")) {
@@ -255,7 +262,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     let s = Summary::load(&sdir)?;
     let o = reduce::Options {
         name: Some(name.to_string()),
-        hints: hints(&s),
+        hints: hints_for(&s, super::super::gen2::fe_summary::stock_midsize(name, params)),
         skin_fit: true,
         body_skin_extra: 0,
         part_skin_extra: Vec::new(),
@@ -340,6 +347,16 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
 #[cfg(test)]
 mod tests {
     use super::visual_meshes;
+
+    #[test]
+    fn replacement_fits_do_not_inherit_stock_panel_defaults() {
+        use crate::authoring::gen2::fe_summary::stock_midsize;
+        assert!(stock_midsize("kit_midsize", ""));
+        assert!(stock_midsize("kit_midsize", "{ }"));
+        assert!(!stock_midsize("kit_midsize", r#"{"fit":{}}"#));
+        assert!(!stock_midsize("kit_midsize", "null"));
+        assert!(!stock_midsize("kit_compact", "{}"));
+    }
 
     #[test]
     fn binding_only_indexed_vertices_preserves_all_corners() {
