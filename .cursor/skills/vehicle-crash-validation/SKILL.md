@@ -584,3 +584,12 @@ second command needs the directory containing the paired midsize C004
 movie and `film.json`. Compare the two side disks with the C009 roof and
 UDS instruments before assigning a lead to the suspension or rails.
 Side image tilt also includes yaw, perspective and local bending.
+
+For the lower cabin, run
+`python3 -I "$detail/offset_cabin.py" "$rig" "$short" "$work/cabin.json" --trial`
+with the generation audit in the rig. Add `--compact` for the fitted car.
+On midsize, historical `sillM` uses the lower hinge pillar (b48). Compare
+`sillForward` (b66) and `sillInboard` (b65) against the roof fit at each
+point. Check both sides' direct chord changes, roof fit error and anchor
+omission sensitivity. A large residual alone cannot identify which end
+bent. The actual test's sill sensor coordinates remain unknown.
