@@ -78,6 +78,26 @@ def mark_fragments(points, ids, mass, retention, roof=CABIN):
     return fragments
 
 
+def reinforcement(ids, template, final, roof, fragments, row):
+    """Signed extrema over sampled material points. No assumed correspondence."""
+    if row['vehicleCommentary'].strip() != 'DPD1-6=CMM OF BUMPER REINFORCEMENT':
+        raise ValueError('Unverified reinforcement survey')
+    survey = [float(row['damageProfileDistances'+key])
+              for key in ('One','Two','Three','Four','Five','Six')]
+    if not np.isfinite(survey).all() or max(survey) != float(row['maximumCrushDistance']):
+        raise ValueError('Bad reinforcement survey')
+    released = {name for group in fragments for name in group['nodes']}
+    indices = [i for i,n in enumerate(ids) if n.startswith('bpbeam_f') and 'rg' not in n]
+    if not indices:
+        raise ValueError('Missing reinforcement nodes')
+    shifts = LOADS['setback'](template, final[None], [ids.index(n) for n in roof], indices)[0]
+    points = [dict(node=ids[i], setback_mm=round(float(delta)) if ids[i] not in released else None)
+              for i,delta in zip(indices,shifts)]
+    attached = [p['setback_mm'] for p in points if p['setback_mm'] is not None]
+    return dict(survey_mm=survey, nodes=points, survey_range_mm=max(survey)-min(survey),
+                attached_range_mm=max(attached)-min(attached) if len(attached)>1 else None)
+
+
 def build(folder, rig, api):
     raw = (folder/'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
@@ -103,7 +123,9 @@ def build(folder, rig, api):
             raise ValueError('Mass or node order changed')
         points = measure(ids,template,np.stack([p for p,_ in snaps]),roof)
         fragments = mark_fragments(points, ids, mass, last['cars'][i]['retention'],roof)
-        results[role] = dict(points=points,fragments=fragments,
+        row, = json.loads((api/f'vehicle-detail-info-{i+1}.json').read_bytes())['results']
+        steel = reinforcement(ids,template,snaps[1][0],roof,fragments,row)
+        results[role] = dict(points=points,fragments=fragments,steel=steel,
                              test=reference(api,i+1))
     return dict(cars=results,rig=digest,rear=REAR,cabin=roof,
                 nodesHash=hashlib.sha256(raw).hexdigest(),time=last['t'])

@@ -53,6 +53,11 @@ header nav{gap:16px}
 #stations .lane b{position:absolute;white-space:nowrap;font-size:14px;top:0}
 #stations .film{color:#ffc079}#stations .skin{color:#8ce6d8}#stations .steel{color:#c6abff}
 #stations small{display:block}
+#spread{margin:.9em 0 1.6em}
+#spread .lane{margin:.7em 0;height:26px;background-color:#0e1721;border-radius:5px}
+#spread .lane i{height:3px;top:12px}
+#spread .lane span{position:absolute;top:7px;width:12px;height:12px;transform:translateX(-50%);border-radius:50%;background:currentColor;border:1px solid #0e1721}
+#spread .lane b{top:3px}
 #connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:14px}
 #connections article{padding:16px;border-radius:12px;background:#111c29}
 #connections strong{display:block;margin-bottom:12px}
@@ -129,6 +134,10 @@ header nav{gap:16px}
 </div>
 <div id="stations" hidden>
 <header><h2>Which parts moved back?</h2><nav><select id="stationRole" aria-label="Vehicle for station comparison"><option value="B">B · Target</option><option value="A">A · Striker</option></select><a href="stations.json" download>Save measurements ↓</a></nav></header>
+<h3 id="steelTitle"></h3>
+<div id="spread"></div>
+<small>All values in mm. Positive means rearward. Each dot is one reading. The line spans the smallest to largest reading. Rubble uses attached steel nodes relative to the cabin. The six NHTSA survey locations have no verified point matches on the midsize. The spread cancels a common shift in the length datum.</small>
+<h3>Distances from the rear of the car</h3>
 <p id="stationNote"></p>
 <nav><span class="film">● NHTSA post-test</span> · <span class="skin" id="stationKey"></span> · <span class="steel">● Reinforcement</span></nav>
 <div id="stationRows"></div>
@@ -149,11 +158,51 @@ function button(id,title,action) {
   const b=document.createElement('button');b.textContent=title;b.onclick=()=>{action();draw()};$(id).append(b);return b;
 }
 let data;
+function spread(steel){
+  const panel=$('spread');
+  panel.replaceChildren();
+  $('steelTitle').textContent='How unevenly did the steel reinforcement crush?';
+  const live=steel.nodes.filter(p=>p.setback_mm!=null);
+  const min=Math.min(-100,...steel.survey_mm,...live.map(p=>p.setback_mm));
+  const max=Math.max(700,...steel.survey_mm,...live.map(p=>p.setback_mm));
+  const place=n=>12+76*(n-min)/(max-min);
+  panel.style.setProperty('--zero',place(0)+'%');
+  function strip(title,klass,points,width){
+    const row=document.createElement('div');
+    row.className='row '+klass;
+    row.innerHTML='<div><b></b><small></small></div><div class="lane"></div>';
+    row.querySelector('b').textContent=title;
+    row.querySelector('small').textContent=width==null?'Too few attached nodes':width+' mm spread';
+    panel.append(row);
+    if(!points.length)return;
+    const lane=row.lastChild, values=points.map(p=>p.setback_mm);
+    const lo=Math.min(...values), hi=Math.max(...values);
+    const line=document.createElement('i');
+    line.style.left=place(lo)+'%';
+    line.style.width=place(hi)-place(lo)+'%';
+    lane.append(line);
+    for(const {node,setback_mm:v} of points){
+      const dot=document.createElement('span');
+      dot.title=node+' · '+v+' mm';
+      dot.style.left=place(v)+'%';
+      lane.append(dot);
+    }
+    for(const [side,pos,v] of [['right',100-place(lo),lo],['left',place(hi),hi]]){
+      const label=document.createElement('b');
+      label.style[side]='calc('+pos+'% + 9px)';
+      label.textContent=v;
+      lane.append(label);
+    }
+  }
+  strip('NHTSA · post-test','film',steel.survey_mm.map((v,i)=>({node:'DPD '+(i+1),setback_mm:v})),steel.survey_range_mm);
+  strip(data.runs.at(-1).label+' · '+live.length+'/'+steel.nodes.length+' attached','steel',live,steel.attached_range_mm);
+}
 function stations(){
   const study=data.after?.stations;
   if(!study)return;
   $('stations').hidden=false;
   const role=$('stationRole').value, c=study.cars[role], rows=$('stationRows');
+  spread(c.steel);
   const names={bumper_left:'Left shoulder',bumper_right:'Right shoulder',centerline:'Centreline',engine:'Engine front',apost_left:'Left sill',apost_right:'Right sill'};
   $('stationKey').textContent='● '+data.runs.at(-1).label+' cover, engine or sill · '+study.time.toFixed(1)+' s';
   $('stationNote').textContent=role==='A'?'NHTSA has no paired lengths for these striker stations. Only Rubble is shown.':'Left and right follow the seated driver. Comparisons use the target’s own measurements.';

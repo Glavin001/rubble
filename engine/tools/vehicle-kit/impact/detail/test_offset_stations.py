@@ -56,3 +56,26 @@ class StationTests(unittest.TestCase):
         retention['fragments'].append(dict(nodeIds=[0],kg=1.))
         with self.assertRaisesRegex(ValueError, 'datum'):
             stations['mark_fragments'](points,self.ids,mass,retention)
+
+    def test_signed_steel_range_ignores_flying_steel_and_rejects_other_surveys(self):
+        row = dict(vehicleCommentary='DPD1-6=CMM OF BUMPER REINFORCEMENT', maximumCrushDistance='500')
+        for k,v in zip('One Two Three Four Five Six'.split(), [-30,90,110,380,500,460]):
+            row['damageProfileDistances'+k] = str(v)
+        post = self.ref.copy()
+        post[self.ids.index('bpbeam_f0l'),2] -= 12
+        post[self.ids.index('bpbeam_f0r'),2] += .07
+        post[self.ids.index('bpbeam_f1c'),2] -= .25
+        fragments = [dict(nodes=['bpbeam_f0l'])]
+        def run():
+            return stations['reinforcement'](self.ids,self.ref,post,stations['CABIN'],fragments,row)
+        self.assertEqual(run()['survey_range_mm'],530)
+        self.assertEqual(run()['attached_range_mm'],320)
+        self.assertEqual([r['setback_mm'] for r in run()['nodes']],[None,-70,250])
+        fragments[0]['nodes'].append('bpbeam_f0r')
+        self.assertIsNone(run()['attached_range_mm'])
+        row['maximumCrushDistance'] = '600'
+        with self.assertRaisesRegex(ValueError,'Bad reinforcement'):
+            run()
+        row['vehicleCommentary'] = 'cover'
+        with self.assertRaisesRegex(ValueError,'Unverified'):
+            run()
