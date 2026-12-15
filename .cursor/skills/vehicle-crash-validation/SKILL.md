@@ -317,6 +317,17 @@ fender events are unavailable on this assembly. `signedWorkKj` adds
 both cars' ordinary and continuous contact work through survey end,
 including the energy transferred to the target.
 
+To diagnose the struck hood on a matched 7371 replay and sparse trial, run
+`python3 -I tools/vehicle-kit/impact/detail/hood_landmarks.py "$replay/fast" "$trial"`.
+The script checks projected hood nodes and outlines on every common shot.
+C009 compares each front and rear edge to its own roof disk. `approachPct`
+divides that projected retreat by the distance the striker would travel at
+its own initial approach speed. Check centre tape separately from the scan.
+C004 sees the opposite side. A positive rear dip marks a local notch on the
+visible lip. C010 compares leading boundaries in the same two image rows.
+Changing visibility and camera angles preclude inferring absolute depth or
+a broken hinge from these contours alone.
+
 For compact sparse trials run
 `python3 -I tools/vehicle-kit/impact/detail/offset_hood.py "$rig" "$trial"`.
 Compare `scanPct` with `fixedImagePct` and `fixedForeAftPct` before blaming
