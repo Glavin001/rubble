@@ -2,6 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -9,6 +11,28 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'requires video tools')
+    def test_reference_includes_last_decoded_frame(self):
+        realign = runpy.run_path(str(Path(__file__).with_name('offset_damage.py')))['realign']
+        with tempfile.TemporaryDirectory() as name:
+            dest = Path(name)
+            film = dest/'paired.mp4'
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=black:s=64x32:r=30',
+                            '-vf',"drawbox=w=32:h=32:color=white:t=fill:enable='eq(n,320)'",
+                            '-frames:v','321','-c:v','libx264','-bf','0',str(film)],check=True)
+            realign(film,dest/'shifted.mp4',-10)
+            digest = hashlib.sha256(film.read_bytes()).hexdigest()
+            frames = trials['reference_frames']
+            frames(film,digest,dest,'009',[0,300])
+            for i,bright in enumerate([False,True]):
+                rgb = subprocess.check_output(['ffmpeg','-v','error','-i',str(dest/f'real-009-{i}.jpg'),
+                                               '-f','rawvideo','-pix_fmt','gray','-'])
+                self.assertEqual(rgb[0]>128,bright)
+            with self.assertRaisesRegex(ValueError,'Incomplete'):
+                frames(film,digest,dest,'009',[0,301])
+            with self.assertRaisesRegex(ValueError,'Stale'):
+                frames(film,'other',dest,'009',[0,300])
+
     def test_pulls_must_cover_both_sides_on_one_solver(self):
         cases = runpy.run_path(str(Path(__file__).resolve().parents[2]/'pull_check.py'))['cases']
         doc = dict(complete=True, binaryHash='solver', rigDigest='car', progressive=True,

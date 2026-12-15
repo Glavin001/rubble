@@ -25,10 +25,10 @@ def realign(src, dst, shift):
             "[a][b]hstack=inputs=2:shortest=1")
     subprocess.run(['ffmpeg','-v','error','-y','-i',str(src),'-filter_complex',filt,'-an',
                     '-c:v','libx264','-threads','4','-crf','16','-preset','veryfast','-g','10',
-                    '-bf','0','-movflags','+faststart',str(dst)], check=True)
+                    '-bf','0','-r','30','-fps_mode','cfr','-movflags','+faststart',str(dst)], check=True)
     info = json.loads(subprocess.check_output(['ffprobe','-v','error','-of','json',
-        '-show_entries','stream=nb_frames,r_frame_rate',str(dst)]))['streams'][0]
-    if info['r_frame_rate'] != '30/1' or int(info['nb_frames']) != 301:
+        '-show_entries','stream=nb_frames,nb_read_frames,r_frame_rate','-count_frames',str(dst)]))['streams'][0]
+    if info['r_frame_rate'] != '30/1' or info.get('nb_frames') != '301' or info.get('nb_read_frames') != '301':
         raise ValueError('Rebased clip missing frames')
 
 

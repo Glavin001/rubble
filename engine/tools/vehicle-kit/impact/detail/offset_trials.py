@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).parent
 tracks = runpy.run_path(str(HERE/'offset_tracks.py'))
@@ -15,6 +16,23 @@ CAMS = tracks['CAMS']
 
 def read(path):
     return json.loads(path.read_bytes())
+
+
+def reference_frames(path, digest, dest, cam, times):
+    """Use the original film half with its 20 ms lead-in, before re-encoding."""
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError(f'Stale paired film {cam}')
+    select = '+'.join(f'eq(n\\,{n+20})' for n in times)
+    # Never let an earlier run's JPEG fill a hole left by a truncated decode.
+    with TemporaryDirectory(dir=dest) as tmp:
+        subprocess.run(['ffmpeg','-v','error','-i',str(path),'-vf',
+                        'select='+select+',crop=iw/2:ih:0:0','-fps_mode','passthrough','-q:v','2',
+                        '-start_number','0',str(Path(tmp)/'%d.jpg')],check=True)
+        frames = [Path(tmp)/f'{i}.jpg' for i in range(len(times))]
+        if not all(f.is_file() and f.stat().st_size for f in frames):
+            raise ValueError(f'Incomplete reference frames for {cam}')
+        for i, frame in enumerate(frames):
+            frame.replace(dest/f'real-{cam}-{i}.jpg')
 
 
 def matched_movie(study,expected):
@@ -317,11 +335,8 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                 raise ValueError('Expected 115 km/h and the full review interval')
             data.update(times=times, cameras=trial['cameras'], runs=[])
             for cam in CAMS:
-                path = study/'damage'/f'{cam}.mp4'
-                select = '+'.join(f'eq(n\\,{n})' for n in times)
-                subprocess.run(['ffmpeg','-v','error','-y','-i',str(path),'-vf',
-                    'select='+select+',crop=iw/2:ih:0:0','-fps_mode','passthrough','-q:v','2',
-                    '-start_number','0',str(dest/f'real-{cam}-%d.jpg')],check=True)
+                reference_frames(study/'fast'/f'film-{cam}.mp4', film['movies'][cam]['hash'],
+                                 dest, cam, times)
         compact = b.get('assembly') == 'subcompact'
         launch, x = placement(trial['query'], lateral and index>0)
         launch, tyres = height_control(launch, rolling and index>0, b['cars'])
