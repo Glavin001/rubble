@@ -196,6 +196,35 @@ and check the same node and face at 2 kHz before alleging penetration.
 The aggregate reaction includes all pieces. It cannot identify one contact
 as the source, measure available tyre force or rule out physical snagging.
 
+### Did a point go through a panel or around its open edge?
+
+From `engine/`, reproduce the 115 km/h offset stress witness on the
+recorded `skin2` export. For a fresh recording set `rig` to the matching
+kit export and use a new output path. The 2 kHz sample selection must
+include all four node IDs. Older captures without them cannot answer this.
+
+```bash
+rig=out/mirror-dev/skin2
+case_dir=out/ccfix/witness/offset115
+# Only if recording afresh, with the lab built and the GPU lock available:
+# CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$rig" out/ccfix/witness offset 115
+"$PY" -I tools/vehicle-kit/pair_interlock.py "$rig" "$case_dir/offset.nodes.json"
+"$PY" -I tools/vehicle-kit/contact_steps.py "$rig" --trace "$case_dir/offset.contact.json" \
+  --source 0 --plane b11l lbattery1 lbattery5 lbattery7
+```
+
+With the `4527f81180ae` rig digest prefix, `b11l` met the opposing battery
+face along its withdrawal ray within 1 mm in all 114 power samples. At
+60 Hz its side appeared to change inside this triangle. At 2 kHz the
+only post-response change occurred at step 773, 386.07 ms from launch,
+5.699 mm outside the `lbattery5` to `lbattery7` edge. The negative first
+barycentric weight identifies the exterior side of that edge. Check the
+adjacent faces in the export before calling an edge open. A point can
+round the edge and later be blocked by a legitimate contact. Count
+`tentative_interior` as predicted events before response only. The probe
+checks sign changes on a single live triangle, so a clean result cannot
+exclude other crossings, tangencies or multiple roots within a kick.
+
 For a CPU response control, use the matched rig and a complete Chrome
 recording, including its stats file. Use absolute paths because Cargo runs
 the test from its crate. From `engine/` with NumPy installed in `$PY`:

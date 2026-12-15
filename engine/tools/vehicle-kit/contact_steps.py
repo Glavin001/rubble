@@ -26,12 +26,13 @@ def pick(names):
             or name in witnesses]
 
 
-def piercing(a, b):
+def piercing(a, b, include_outside=False):
     """Strict interior sign-changing crossings on the linear substep path.
 
     For each [step, point + triangle, xyz], bracket a moving-plane root
     on one substep, bisect it and require interior barycentric coordinates.
-    A positive hit is a geometric witness. Excludes coplanar paths and
+    With include_outside, also label plane roots outside the triangle.
+    Only an interior hit indicates a piercing. Excludes coplanar paths and
     same-side double roots, so zero is inconclusive.
     """
     def plane(q):
@@ -57,10 +58,60 @@ def piercing(a, b):
         normal /= (normal*normal).sum(1, keepdims=True)
     r = (np.cross(p-x, z-x)*normal).sum(1)
     s = (np.cross(y-x, p-x)*normal).sum(1)
-    for k in np.flatnonzero(np.minimum(np.minimum(r, s), 1-r-s) > 1e-5):
+    inside = np.minimum(np.minimum(r, s), 1-r-s) > 1e-5
+    for k in np.flatnonzero(inside | include_outside):
         i = int(ids[k])
-        yield i, dict(fraction=float(mid[k]), signed_mm=[1000*u[i]/n[i], 1000*v[i]/m[i]],
-                      weights=[1-r[k]-s[k], r[k], s[k]])
+        hit = dict(fraction=float(mid[k]), signed_mm=[1000*u[i]/n[i], 1000*v[i]/m[i]],
+                   weights=[1-r[k]-s[k], r[k], s[k]])
+        if include_outside:
+            verts = np.array([x[k], y[k], z[k]])
+            edges = np.roll(verts, -1, axis=0)-verts
+            along = ((p[k]-verts)*edges).sum(1)/(edges*edges).sum(1)
+            nearest = verts + np.clip(along, 0, 1)[:, None]*edges
+            distances = np.linalg.norm(p[k]-nearest, axis=1)
+            j = int(distances.argmin())
+            hit.update(side="interior" if inside[k] else
+                       "outside" if min(hit["weights"]) < -1e-5 else "boundary",
+                       nearest_edge=[j, (j+1) % 3], edge_distance_mm=1000*distances[j])
+        yield i, hit
+
+
+def plane_probe(steps, selected, names, source, point, face):
+    """Check a 60 Hz side-change candidate on the opposing live face at 2 kHz.
+
+    Bisection finds a sign-changing root of the swept plane per kick. Its
+    position relative to the triangle distinguishes going around an edge
+    from going through. Coplanar paths and same-side double roots are unseen.
+    """
+    ids = [names.index(n) for n in [point, *face]]
+    if len(set(ids[1:])) != 3 or not set(ids).issubset(selected):
+        raise ValueError("need the recorded point and three distinct recorded face nodes")
+    target = 1-source
+    slots = [selected.index(i) for i in ids]
+    tri = set(ids[1:])
+    rows = []
+    for i, step in enumerate(steps):
+        live = step["cars"][target]["faces"]
+        if any(set(live[j:j+3]) == tri for j in range(0, len(live), 3)):
+            rows.append(i)
+    if not rows:
+        raise ValueError("target face was never live in the recording")
+
+    def pose(state):
+        xyz = np.asarray([[car[state] for car in steps[i]["cars"]] for i in rows])
+        if not np.isfinite(xyz).all():
+            raise ValueError("invalid positions")
+        return xyz.reshape(len(rows), 2, len(selected), 3)[:, [source, target, target, target], slots]
+
+    start = pose("start")
+    tentative = sum(1 for _ in piercing(start, pose("before")))
+    after = []
+    for i, hit in piercing(start, pose("after"), include_outside=True):
+        hit["nearest_edge"] = [face[j] for j in hit["nearest_edge"]]
+        hit.update(step=rows[i]+1, time_ms=(rows[i]+hit["fraction"])*.5)
+        after.append(hit)
+    return dict(point_car=source, point=point, face_car=target, face=face,
+                live_steps=len(rows), tentative_interior=tentative, plane_changes_after=after)
 
 
 def changes(steps, selected, names):
@@ -150,7 +201,7 @@ def powered_reaction(impulse, power, cars):
     return dict(first_step=int(edges[0]+1), last_step=int(edges[-1]), cars=results)
 
 
-def inspect(rig, path):
+def inspect(rig, path, plane=None, source=0):
     capture = json.loads(path.read_text())
     rest, _ = drive["pair"]["load_rig"](rig)
     names = list(rest)
@@ -169,6 +220,8 @@ def inspect(rig, path):
             or any(row["step"] != i+1 or len(row["cars"]) != 2 for i, row in enumerate(steps))
             or len(selected) != len(set(selected)) or any(n < 0 or n >= len(names) for n in selected)):
         raise ValueError("missing, stale or incomplete substep trace")
+    if plane:
+        return plane_probe(steps, selected, names, source, plane[0], plane[1:])
     terms = ("deltaJ", "workJ", "kineticJ", "gravityJ", "storedJ")
     series = np.array([[[c[k] for k in terms] for c in row["cars"]] for row in steps])
     totals = series.sum(axis=1)
@@ -226,9 +279,14 @@ if __name__ == "__main__":
     parser.add_argument("rig", type=Path)
     parser.add_argument("--nodes", help="comma-separated override by name")
     parser.add_argument("--trace", type=Path, help="inspect NAME.contact.json instead of listing indices")
+    parser.add_argument("--plane", nargs=4, metavar=("POINT", "A", "B", "C"),
+                        help="inspect one point against an opposing triangle, including outside roots")
+    parser.add_argument("--source", type=int, choices=(0, 1), default=0, help="point's car index")
     args = parser.parse_args()
+    if args.plane and not args.trace:
+        parser.error("--plane requires --trace")
     if args.trace:
-        print(json.dumps(inspect(args.rig, args.trace), allow_nan=False))
+        print(json.dumps(inspect(args.rig, args.trace, args.plane, args.source), allow_nan=False))
         raise SystemExit
     names = list(drive["pair"]["load_rig"](args.rig)[0])
     ids = [names.index(n) for n in args.nodes.split(",")] if args.nodes else pick(names)
