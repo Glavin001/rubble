@@ -22,21 +22,6 @@ pub struct DrawOpts {
 }
 
 impl DrawOpts {
-    /// Extrapolating the last support in a fold amplifies its motion. Carry
-    /// a projecting lamp tip on the whole housing (including its back), not
-    /// just the outer sheet. Give its bezel, projector and lens the same
-    /// convex field. A light still sharing a bumper has no such housing.
-    pub(super) fn bounded_tip(&self, mesh: &str, part: &str, method: super::bind::Method) -> Option<&'static str> {
-        use super::bind::Method;
-        if self.convex_reinforcement && mesh.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume {
-            return Some("reinforcement");
-        }
-        if self.front_fascia && part.starts_with("headlamp_") && mesh.starts_with(part) && matches!(method, Method::Sheet | Method::Volume) {
-            return Some("lamp housing");
-        }
-        None
-    }
-
     pub fn of(h: &super::classify::Hints) -> DrawOpts {
         DrawOpts {
             bind_nearest: h.bind_nearest,
@@ -46,6 +31,37 @@ impl DrawOpts {
             reach_surface: h.reach_surface || std::env::var("FE_BIND_REACH_SURFACE").as_deref() == Ok("1"),
         }
     }
+}
+
+/// The kit's wraparound light faces diagonally out and forward. Use that
+/// direction for the *frame* everywhere, preserving each actual shading
+/// normal in the frame. Choosing the nearest collision triangle's tangent
+/// can send two sides of a 6 mm strip in different directions in a fold.
+/// Position weights remain local and convex over the complete housing.
+pub(super) fn housing_field(
+    ids: &[u32],
+    rest: &[Vec3],
+    vp: &[Vec3],
+    vn: &[Vec3],
+) -> Result<(Vec<crate::flexskin::Vert>, f64), String> {
+    use crate::flexskin;
+    let pts: Vec<_> = ids.iter().map(|&i| rest[i as usize]).collect();
+    let pos: Vec<_> = pts.iter().map(|p| p.as_dvec3()).collect();
+    let side = pts.iter().map(|p| p.x).sum::<f32>().signum();
+    let outward = Vec3::new(side, -1., 0.); // JBeam coordinates
+    let (frames, scale) = flexskin::bind(ids, &pts, vp, &vec![outward; vp.len()])?;
+    // The slim bezel crosses a ridge of the nodes' hull. Blend the two
+    // supports over a wider region there. The packed local offset still
+    // reproduces the exact rest shape. See kit_bumper's stretch guard.
+    const HOUSING_EPS: f64 = 0.01;
+    let mut verts = Vec::with_capacity(vp.len());
+    for (k, frame) in frames.iter().enumerate() {
+        let (a, _) = super::bind::regularized_lme(ids, &pos, vp[k].as_dvec3(), HOUSING_EPS);
+        let v = super::bind::mix(&a, &[(frame, 1.)], rest, vp[k], vn[k])
+            .ok_or_else(|| format!("lamp vertex {k}: degenerate housing frame"))?;
+        verts.push(v);
+    }
+    Ok((verts, scale))
 }
 
 /// The median over a mesh's vertices of its third-nearest node among `ids` (m).
@@ -161,4 +177,27 @@ pub(super) fn insert_field(
         verts.push(v);
     }
     Some((verts, fit.scale))
+}
+
+#[test]
+fn housing_offsets_and_normals_follow_a_detached_light_on_either_side() {
+    use glam::Quat;
+    let turn = Quat::from_rotation_x(0.4) * Quat::from_rotation_y(1.3);
+    let moved = |p: Vec3| turn * p + Vec3::new(2., -4., 1.);
+    for side in [-1., 1.] {
+        let point = |x: f32, y, z| Vec3::new(side * x, y, z);
+        let rest = [
+            point(0.45, -0.8, 0.6), point(0.75, -0.6, 0.6),
+            point(0.45, -0.8, 0.8), point(0.75, -0.6, 0.8),
+            point(0.40, -0.5, 0.7), point(0.70, -0.3, 0.7),
+        ];
+        let tip = point(0.33, -0.79, 0.77);
+        let normal = Vec3::Z;
+        let (v, _) = housing_field(&[0, 1, 2, 3, 4, 5], &rest, &[tip], &[normal]).unwrap();
+        let t = &v[0];
+        assert_eq!(crate::flexskin::amplification(t), 1.);
+        let (p, n) = crate::flexskin::eval(&t.w, t.off, t.nrm, &rest.map(moved));
+        assert!(p.distance(moved(tip)) < 1e-5);
+        assert!(n.distance(turn * normal) < 1e-5);
+    }
 }

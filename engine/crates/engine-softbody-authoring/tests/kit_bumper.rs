@@ -4,8 +4,48 @@
 //! Run from engine with cargo test --profile fast -p engine-softbody-authoring
 //! --test kit_bumper -- --nocapture.
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
-use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin};
+use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin, glb};
 use glam::Vec3;
+
+// V9 in fe_bind_check compares every triangle edge at least 0.1 mm long
+// against its own rest length. A single spike can hide in an assembly's p99.
+fn lamp_stretch(
+    mesh: &engine_softbody_authoring::flexmesh::DaeMesh,
+    verts: &[flexskin::Vert],
+    samples: &[(i32, Vec<Vec3>)],
+) {
+    assert_eq!(mesh.pos.len(), verts.len());
+    let mut worst = (0., 0, 0, 0);
+    let mut pos = vec![Vec3::ZERO; verts.len()];
+    for (ms, nodes) in samples {
+        for (p, v) in pos.iter_mut().zip(verts) {
+            *p = flexskin::eval(&v.w, v.off, v.nrm, nodes).0;
+        }
+        for t in &mesh.tris {
+            for k in 0..3 {
+                let a = t[k] as usize;
+                let b = t[(k + 1) % 3] as usize;
+                let rest = mesh.pos[a].distance(mesh.pos[b]);
+                if rest >= 1e-4 {
+                    let ratio = pos[a].distance(pos[b]) / rest;
+                    if ratio > worst.0 {
+                        worst = (ratio, *ms, a, b);
+                    }
+                }
+            }
+        }
+    }
+    let (ratio, ms, a, b) = worst;
+    println!(
+        "{}: max stretch {ratio:.3} at {ms} ms, edge {a}-{b}",
+        mesh.name
+    );
+    assert!(
+        ratio <= 1.6,
+        "{}: V9 stretch {ratio} at {ms} ms on {a}-{b}",
+        mesh.name
+    );
+}
 
 #[test]
 fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
@@ -138,8 +178,20 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     // Apply the whole-drawing limits in tools/vehicle-kit/impact/structure.py.
     // Count each time interval once even if several parts cross at the same time.
     let mut over_limit = vec![false; samples.len()];
+    let drawing = glb::read(
+        &car.files
+            .iter()
+            .find(|(p, _)| p.ends_with(".glb"))
+            .unwrap()
+            .1,
+    )
+    .unwrap();
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
+        if mesh.name.starts_with("headlamp_") {
+            let model = drawing.meshes.iter().find(|m| m.name == mesh.name).unwrap();
+            lamp_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples);
+        }
         let amp = verts.iter().map(flexskin::amplification).fold(0., f64::max);
         let mut peak = (0., 0, 0);
         let mut late = 0.0_f32;

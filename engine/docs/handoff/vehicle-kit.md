@@ -7350,3 +7350,37 @@ penetration separately. On this fit the custom inner lens extends past the
 underlying housing. Moving a housing node straight to the visible tip failed
 the N6 source-surface rule. Change the housing section itself if revisiting
 that corner, then repeat the mass, initial equilibrium and crash checks.
+
+### Diagnosing a broken lamp or window
+
+Read the mount state, damage group and drawing separately. A bolt can release
+with the lamp still lit. A lens can break with every bolt still holding. A
+failed mount changes structural connectivity. The optical trigger only changes
+what is drawn. The lamp housing stays on its own nodes when its lens is gone.
+
+* `fe_import/optics.rs` assigns each lens and its emitters to yielding or
+  breakable members near that lens on the same carrier. A broken member or
+  a permanent rest length change above 3% triggers the lamp. Glazing uses
+  2% on its opening's frame. These are visual proxies. A physical test is
+  still needed to calibrate either threshold against measured lens or pane
+  failure. The rear lamps still share the main structure.
+* Check the export log for excluded remote beams and short V5 rings. The
+  two rear door panes and two quarter lights on this fit have six local
+  members each against a target of twelve. Recruiting distant braces can
+  make unrelated panes shatter in the same frame. Review the opening's
+  supports before changing the threshold.
+* In a recorded Vehicle Lab session, call `await window.__damageSnapshot()`
+  after `await window.__rec.frame(60)`. Compare current `active` triggers
+  with latched `broken` state, then check `discarded` and `dark` vertex counts.
+  A trigger can unload. The damage persists until restart. An event occurring
+  and unloading entirely between samples can be missed. The windscreen
+  remains attached and its crack pattern is procedural, weighted by local
+  frame strain. The counter measures vertices eligible for shading.
+* The housing, bezel, projector and lens use one outward frame direction
+  with smooth local volume weights. Their rest offsets still follow the
+  changing orientation of each local patch. A switch of tangent at a
+  collision triangle boundary once put a spike through the narrow bezel
+  despite passing the wall-depth check. `kit_bumper` now checks every lamp
+  edge against V9 at 4 ms intervals as well as checking node ownership,
+  amplification and depth. Recheck the physical files byte for byte after
+  a binding edit. Only the `.rskin` should change.

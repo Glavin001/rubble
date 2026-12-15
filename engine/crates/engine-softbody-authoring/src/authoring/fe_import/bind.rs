@@ -270,6 +270,9 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let on_carrier = if let Some(section) = section {
             let (v, used) = fascia::bind(section, &pool, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
             Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
+        } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
+            let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn)?;
+            Some((v, Method::Volume, s, "convex lamp housing".into(), pool.len()))
         } else {
             super::bind_draw::insert_field(&m.name, part, &rep.meshes, &pool, &rest, &vp, &vn)
                 .map(|(v, s)| (v, Method::Volume, s, "cover field".into(), pool.len()))
@@ -284,9 +287,8 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             }
         };
         // Projecting tips keep the offset in the moving local frame.
-        let bounded = draw.bounded_tip(&m.name, part, method);
-        let (verts, note) = if let Some(kind) = bounded.filter(|_| !convex()) {
-            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex {kind} {note}"))
+        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
+            (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
         } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
             return Err(format!("{}: vertex {k}'s skin is not finite ({:?} binding)", m.name, method));
@@ -410,12 +412,15 @@ pub const LME_EPS: f64 = 1e-4;
 /// affine field there; outside, it is the hull's nearest point (about). Smooth in x. Returns
 /// (node id, weight), the largest first, and Σ Aₐpₐ.
 pub fn lme(ids: &[u32], pos: &[DVec3], x: DVec3) -> (Vec<(u32, f64)>, DVec3) {
+    regularized_lme(ids, pos, x, LME_EPS)
+}
+pub(super) fn regularized_lme(ids: &[u32], pos: &[DVec3], x: DVec3, regularization: f64) -> (Vec<(u32, f64)>, DVec3) {
     let mut d: Vec<(f64, usize)> = pos.iter().enumerate().map(|(i, p)| (p.distance(x), i)).collect();
     d.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let k = LME_NEAR.min(d.len());
     let h = (d[..k].iter().map(|e| e.0).sum::<f64>() / k as f64).max(0.02);
     let beta = LME_GAMMA / (h * h);
-    let eps = LME_EPS * h * h;
+    let eps = regularization * h * h;
     let near: Vec<usize> = d.iter().take_while(|e| e.0 <= LME_CUT * h).map(|e| e.1).collect();
     let near = if near.len() < 4 { d.iter().take(4.min(d.len())).map(|e| e.1).collect() } else { near };
     let dx: Vec<DVec3> = near.iter().map(|&i| x - pos[i]).collect();
@@ -466,7 +471,7 @@ pub fn lme(ids: &[u32], pos: &[DVec3], x: DVec3) -> (Vec<(u32, f64)>, DVec3) {
 /// offset and the normal (`n`) measured from the quantised values (rest exact). The vertex is
 /// its offset from a point in the convex hull of its nodes, so past any plane its nodes stay
 /// behind it is never further than the offset's length. None where the frame is degenerate.
-fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
+pub(super) fn mix(a: &[(u32, f64)], fits: &[(&Vert, f64)], rest: &[Vec3], x: Vec3, n: Vec3) -> Option<Vert> {
     let mut acc: Vec<(u32, f64, f64, f64)> = a.iter().map(|&(j, w)| (j, w, 0.0, 0.0)).collect();
     for &(v, share) in fits {
         if share <= 0.0 {
