@@ -421,6 +421,20 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
 }
 
 pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
+
+fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[Site]) -> Result<CoarseCar, String> {
+    let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
+    let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
+    let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
+    let mut car = d.to_coarse(&name, &source, refs, gauges);
+    car.validate()?;
+    if switch("FE_COVER_SITE", false) && switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups) {
+        super::bumper::clips::share(&mut car, d);
+        car.validate()?;
+    }
+    Ok(car)
+}
+
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -579,11 +593,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             }
         }
     }
-    let (refs, gauges) = refs_and_gauges(&cls, &d, &sites)?;
-    let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
-    let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
-    let car = d.to_coarse(&name, &source, refs, gauges);
-    car.validate()?;
+    let car = make_car(s, o, &cls, &d, &sites)?;
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
     let members: Vec<Option<nodes::Cands>> = cands

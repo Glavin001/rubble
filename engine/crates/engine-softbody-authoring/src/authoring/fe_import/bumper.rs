@@ -24,6 +24,8 @@
 //! at three M10 10.9 bolts' proof load (144 kN, rulebook §4 "Hardware strengths") along the
 //! car per site, breaking at their ultimate (1.25 × proof).
 
+pub(super) mod clips;
+
 use super::budget::Budget;
 use super::classify::{Classification, Kind};
 use super::coarse::{BeamKind, BeamRole};
