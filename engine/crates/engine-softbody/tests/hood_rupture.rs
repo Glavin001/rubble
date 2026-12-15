@@ -332,3 +332,33 @@ fn independent_anchor_and_span_releases() {
         }
     }
 }
+
+/// Adding passive supports must not change the independent material test.
+/// In particular FLT_MAX disables the force limit, not plastic rupture.
+#[test]
+fn passive_multi_site_ties_tear_at_the_same_step_as_plain_links() {
+    let car = coupon();
+    let (mut plain, _) = spawn(&car);
+    let mut multi = car;
+    multi["coupon"]["beams"][1]["breakGroup"] = json!(["near", "span", "far"]);
+    multi["coupon"]["beams"][1]["breakGroupType"] = json!(1);
+    let (mut tied, _) = spawn(&multi);
+    assert!(tied
+        .beams
+        .iter()
+        .all(|b| b.group < 0 && b.strength.is_infinite()));
+    for s in [&mut plain, &mut tied] {
+        for n in &mut s.nodes {
+            n.vel.x = if n.pos.x > 0. { 5. } else { -5. };
+        }
+    }
+    for step in 1..=80 {
+        plain.step();
+        tied.step();
+        for (i, (a, b)) in plain.beams.iter().zip(&tied.beams).enumerate() {
+            assert_eq!(a.broken, b.broken, "step {step}, link {i}");
+        }
+        assert_eq!(plain.tri_dead, tied.tri_dead);
+    }
+    assert_eq!(tied.beams.iter().filter(|b| b.broken).count(), 3);
+}

@@ -44,7 +44,7 @@ fn bits(u: u32) -> f32 {
 
 /// The JBeam yield rule (spec §3) shared with `jbeam_force_filtered`; `keep`: no
 /// strength drop with plastic stretch (the BeamNG profile, §36).
-fn jbeam_yield(beam: &mut Beam, len: f32, e: f32, k: f32, damp: f32, mut f: f32, keep: bool) -> (f32, f32) {
+fn jbeam_yield(beam: &mut Beam, len: f32, e: f32, k: f32, damp: f32, mut f: f32, keep: bool) -> (f32, f32, bool) {
     let mut tau = f.abs();
     let mut tear = false;
     if tau > beam.gate && beam.ty == ExplicitType::Deformable && k != 0.0 {
@@ -79,7 +79,7 @@ fn jbeam_yield(beam: &mut Beam, len: f32, e: f32, k: f32, damp: f32, mut f: f32,
                 beam.rest = free;
                 f -= (f + beam.tt) / 2.0;
             }
-            tau = if tear { f32::INFINITY } else { f.abs() };
+            tau = f.abs();
             if beam.rest > old {
                 beam.tt = (beam.tt * beam.rest / old).min(beam.limit_k.max(beam.tt));
                 beam.gate = beam.tc.min(beam.tt).min(beam.strength);
@@ -89,7 +89,7 @@ fn jbeam_yield(beam: &mut Beam, len: f32, e: f32, k: f32, damp: f32, mut f: f32,
             }
         }
     }
-    (f, tau)
+    (f, tau, tear)
 }
 
 /// The force of a JBeam beam with an extension record (kinds `JbeamPlain`,
@@ -237,15 +237,13 @@ pub fn jbeam_ext_force_with(
     }
     let f = -k * e - damp;
     beam.force = f;
-    let (f, tau) = crate::explicit_crush::crush_yield(beam, ext, len, e, k, damp, f).unwrap_or_else(|| jbeam_yield(beam, len, e, k, damp, f, keep));
-    BeamOut {
-        d,
-        inv,
-        e,
-        force: f,
-        check_break: tau > beam.strength,
-        slope: slope * gain,
-    }
+    let (f, tau, tear) = match crate::explicit_crush::crush_yield(beam, ext, len, e, k, damp, f) {
+        Some((f, tau)) => (f, tau, false),
+        None => jbeam_yield(beam, len, e, k, damp, f, keep),
+    };
+    // Keep rupture independent of force, as on GPU. A sentinel of infinity
+    // never exceeds FLT_MAX, which the loader also represents as infinity.
+    BeamOut { d, inv, e, force: f, check_break: tear || tau > beam.strength, slope: slope * gain }
 }
 
 /// An LBEAM's force (spec §24): the beam id1–id2 whose rest length L follows the
