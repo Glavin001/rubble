@@ -470,28 +470,25 @@ fn frame_zones(cls: &Classification, d: &mut Draft) {
     }
 }
 
-pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    let mut cls = classify::classify(s, &o.hints)?;
-    let sites = hardware::sites(s, &cls);
-    let mut d = Draft::default();
-    for gr in &cls.groups {
-        d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
-    }
-    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]); // each group's seeds, and what each stands for (the node-use table, [`node_use`])
-    super::seed_takes::declared_seeds(s, &cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
-    for st in &sites {
+/// Group seed positions and their matching labels for the node-use table.
+/// Preserve priority order for reductions that place declared points first.
+fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site]) -> (Vec<Vec<DVec3>>, Vec<Vec<String>>) {
+    let mut seeds = vec![Vec::new(); cls.groups.len()];
+    let mut tags = vec![Vec::new(); cls.groups.len()];
+    super::seed_takes::declared_seeds(s, cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
+    for st in sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));
         seeds[st.to].push(DVec3::from_array(st.to_at));
-        tags[st.to].push(site_tag(&cls, st));
+        tags[st.to].push(site_tag(cls, st));
     }
-    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, false);
+    super::seed_takes::hard_point_seeds(s, cls, &mut seeds, &mut tags, false);
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
     // keeps the fixed layout's seeds on the body or frame
-    let hub_joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { wheels::fe_mounts(s, &cls) };
-    let fixed = wheels::seeds(&cls);
+    let hub_joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { wheels::fe_mounts(s, cls) };
+    let fixed = wheels::seeds(cls);
     for (w, js) in hub_joins.iter().enumerate() {
         if js.is_empty() {
             seeds[carrier].extend(fixed[3 * w..3 * w + 3].iter().copied());
@@ -504,6 +501,17 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             }
         }
     }
+    (seeds, tags)
+}
+
+pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    let mut cls = classify::classify(s, &o.hints)?;
+    let sites = hardware::sites(s, &cls);
+    let mut d = Draft::default();
+    for gr in &cls.groups {
+        d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
+    }
+    let (mut seeds, mut tags) = initial_seeds(s, &cls, &sites);
     let index = CutIndex::new(s.cut_mesh());
     let mut surface = skin_surface::outer_samples(s, &cls);
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
