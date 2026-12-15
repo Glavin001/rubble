@@ -548,7 +548,7 @@ fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64,
     if let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) {
         centre_beam(d, site, centre, &ts, (y, br, k), kind, role);
     }
-    if super::mount_share::on() {
+    if super::mount_share::on(&d.groups[g].name) {
         super::mount_share::share(d, first);
     }
 }

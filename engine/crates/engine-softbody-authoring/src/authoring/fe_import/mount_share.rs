@@ -15,9 +15,14 @@
 //! failures, contact work and cabin shape across ordinary and severe impacts.
 use super::draft::Draft;
 
-/// Whether mounts share their rating among their beams.
-pub fn on() -> bool {
-    std::env::var("FE_MOUNT_SHARED").is_ok_and(|v| matches!(v.as_str(), "1" | "force"))
+/// Isolate the block bracket from the cradle, suspension and seat mounts.
+/// Keep P16 fitted stiffness in the engine-only strength experiment.
+fn applies(mode: &str, group: &str) -> bool {
+    matches!(mode, "1" | "force") || (mode == "engine" && group == "engine")
+}
+
+pub fn on(group: &str) -> bool {
+    std::env::var("FE_MOUNT_SHARED").is_ok_and(|v| applies(&v, group))
 }
 
 /// Use the largest projection on a vehicle axis. This controls the three
@@ -38,10 +43,12 @@ pub fn share(d: &mut Draft, first: usize) {
         .iter()
         .map(|b| (d.p(b.b) - d.p(b.a)).normalize_or_zero().to_array())
         .collect();
-    let (force, spring) = divisors(
-        &dirs,
-        std::env::var("FE_MOUNT_SHARED").as_deref() == Ok("1"),
-    );
+    let mode = std::env::var("FE_MOUNT_SHARED").unwrap_or_default();
+    let (force, spring) = if mode == "engine" {
+        (bracket_divisor(&dirs), 1.)
+    } else {
+        divisors(&dirs, mode == "1")
+    };
     for b in &mut d.beams[first..] {
         b.yield_n = b.yield_n.map(|y| y / force);
         b.break_n = b.break_n.map(|y| y / force);
@@ -65,4 +72,50 @@ fn force_sharing_preserves_vertical_stiffness_and_bounds_bracket_load() {
         assert_eq!(vertical_k, both_spring);
     }
     assert_eq!(divisors(&[], false), (1.0, 1.0));
+}
+
+/// The largest sum of absolute direction cosines for any pull axis equals
+/// max |sum(sign_i * dir_i)|. A direction parallel to that signed sum
+/// achieves the bound. Fix one sign by symmetry. P16 block brackets have
+/// up to 2x3 links and one center tie. For unusually large brackets use
+/// the conservative spectral bound instead of exponential enumeration.
+fn bracket_divisor(dirs: &[[f64; 3]]) -> f64 {
+    use glam::DVec3;
+    let v: Vec<_> = dirs.iter().copied().map(DVec3::from_array).collect();
+    if v.len() > 12 {
+        return super::bumper::clips::divisors(&v).0;
+    }
+    let Some((&start, rest)) = v.split_first() else {
+        return 1.;
+    };
+    (0..1usize << rest.len())
+        .map(|mask| {
+            rest.iter()
+                .enumerate()
+                .fold(start, |sum, (i, x)| {
+                    if mask & (1 << i) == 0 {
+                        sum + *x
+                    } else {
+                        sum - *x
+                    }
+                })
+                .length()
+        })
+        .fold(1., f64::max)
+}
+
+#[test]
+fn engine_only_bound_includes_oblique_loads_without_softening_the_cradle() {
+    assert!(applies("engine", "engine"));
+    assert!(!applies("engine", "lump_subframe"));
+    assert!(!applies("engine", "seat"));
+    assert!(applies("force", "lump_subframe"));
+    assert!(!applies("0", "engine"));
+    for copies in [1, 2, 4, 8] {
+        let orthogonal = [[1., 0., 0.], [0., 1., 0.], [0., 0., -1.]].repeat(copies);
+        let expected = 3f64.sqrt() * copies as f64;
+        assert!((bracket_divisor(&orthogonal) - expected).abs() < 1e-8);
+        let opposing = [[0.6, 0.8, 0.], [-0.6, -0.8, 0.]].repeat(copies);
+        assert!((bracket_divisor(&opposing) - 2. * copies as f64).abs() < 1e-8);
+    }
 }
