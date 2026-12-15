@@ -2629,3 +2629,24 @@ vertices. A shorter chord with preserved segments suggests a fold.
 A short first segment can instead mean the first bay collapsed axially.
 The bow is measured relative to the moving chord. It can increase with
 little change to the height of the crest above the cowl.
+
+The ordinary recorder samples at 4 ms intervals. To identify a particular
+node and catch peaks between samples, run the CPU diagnostic from `engine/`
+on that same export. Keep the preset even when overriding speed and
+overlap. S01 uses a 2 m block and S11 uses a 4 m wall, with different
+recording durations.
+
+```sh
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S01 local:front-trial/kit_midsize/kit_midsize.pc 64 0.4 continuous 8
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S11 local:front-trial/kit_midsize/kit_midsize.pc 108 0.5 edge 8
+```
+
+Each JSON line lists nodes with positive centre depth, deepest first.
+Compare `peak_mm` at every step with `recorder_peak_mm` on the usual
+cadence. `longest_inside_ms` counts consecutive inside samples times the
+step length. `collision` distinguishes contact nodes from virtual supports.
+The CCD counter excludes static wall work. A null counter is unavailable.
