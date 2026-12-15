@@ -19,6 +19,20 @@ export function intactSurvey(files, outer) {
   return { part, meshes };
 }
 
+// Identify the short fitted rig by its physical hub stations. The intact
+// survey and the fracturing trial must measure the same visible section.
+export function fittedAxles(files) {
+  const station = key => {
+    const name = 'kit_midsize_hub_' + key;
+    const file = files.find(([path])=>path.endsWith('/'+name+'.jbeam'));
+    if (!file) return NaN;
+    const nodes = JSON.parse(file[1])[name]?.nodes?.slice(1);
+    const hubs = nodes?.filter(([id])=>id==='hub_'+key+'_ai');
+    return hubs?.length===1 && Number.isFinite(hubs[0][2]) ? hubs[0][2] : NaN;
+  };
+  return ['l','r'].every(side=>Math.abs(station('r'+side)-station('f'+side)-2.539)<.001);
+}
+
 function selectHood(v) {
   const { part, meshes } = v.sheetFracture ?? v.intactSurvey;
   const outer = meshes[part.flexbodies.slice(1).findIndex(row => row[0] === 'hood_outer_c')];
@@ -32,7 +46,7 @@ function selectHood(v) {
     if (Math.abs(outer[3*i]) <= .016) centre.push(i);
   }
   centre.sort((a,b) => outer[3*a+2] - outer[3*b+2]);
-  checkCentreline(outer[3*centre[0]+2],outer[3*centre.at(-1)+2],v.intactSurvey?.part);
+  checkCentreline(outer[3*centre[0]+2],outer[3*centre.at(-1)+2],v.sheetFracture?.fittedAxles ? part : v.intactSurvey?.part);
   return { base, count, ids, centre };
 }
 

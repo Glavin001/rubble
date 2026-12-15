@@ -261,5 +261,9 @@ class SurveyTests(unittest.TestCase):
         self.assertNotEqual(normalize(compact.replace('115','90'),'subcompact'),original)
         with self.assertRaises(ValueError):
             normalize(compact,None)
-        with self.assertRaises(ValueError):
-            normalize(original,'subcompact')
+        self.assertEqual(normalize(original,'subcompact'),original)
+        for bad in (original+'&intactSurvey=1', original+'&sheetFracture=0',
+                    compact+'&sheetFracture=1', compact+'&intactSurvey=0',
+                    compact.replace('&intactSurvey=1','')):
+            with self.assertRaises(ValueError):
+                normalize(bad,'subcompact')

@@ -336,7 +336,12 @@ def comparison_query(query, assembly):
     """Undo only the explicit non-rupturing hood survey for launch matching."""
     flags = query.split('&')
     if assembly == 'subcompact':
-        if (flags.count('intactSurvey=1') != 1 or flags.count('sheetFracture=0') != 1
+        # New fitted rigs can carry real sheet failure. Never relabel a
+        # disabled or ambiguous launch as a fracturing trial.
+        settings = [f for f in flags if f.partition('=')[0] in ('sheetFracture','intactSurvey')]
+        if settings == ['sheetFracture=1']:
+            return query
+        if (settings != ['sheetFracture=0','intactSurvey=1']
                 or 'sheetFracture=0&intactSurvey=1' not in query):
             raise ValueError('Identify the intact fitted control explicitly')
         return query.replace('sheetFracture=0&intactSurvey=1','sheetFracture=1')

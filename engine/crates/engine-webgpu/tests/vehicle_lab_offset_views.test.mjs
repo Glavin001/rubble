@@ -193,3 +193,16 @@ test('opposed clock records the first paired transfer even at a readback boundar
   assert.equal(clock([at(3,4,3), at(4,1,6)]),3);
   assert.throws(()=>clock([at(6,0,6)]),/Incomplete/);
 });
+
+import { fittedAxles } from '../vehicle-lab-hood.mjs';
+
+test('a short fracturing hood needs the fitted wheelbase on both sides', () => {
+  const files = ['fl','rl','fr','rr'].map(key=>{
+    const name = 'kit_midsize_hub_'+key;
+    return ['rig/'+name+'.jbeam', JSON.stringify({[name]:{nodes:[[],['hub_'+key+'_ai',0,key[0]==='f'?0:2.539]]}})];
+  });
+  assert.ok(fittedAxles(files));
+  assert.ok(!fittedAxles(files.slice(1)));
+  files[1][1] = files[1][1].replace('2.539','2.77');
+  assert.ok(!fittedAxles(files));
+});

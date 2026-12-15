@@ -685,6 +685,7 @@
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
           const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
             ? loadKitSheets(mod, qs.get('rimTear') === '1') : null;
+          if (survey && fracture) fracture.fittedAxles = (await import('./vehicle-lab-hood.mjs')).fittedAxles(mod.files);
           const intact = survey && !fracture && qs.get('intactSurvey') === '1'
             ? (await import('./vehicle-lab-hood.mjs')).intactSurvey(mod.files, sheet) : null;
           const bind = (r) => {
