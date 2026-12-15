@@ -1373,6 +1373,7 @@ fn softbox(d: vec3f, c: vec3f, r: vec3f, u: vec3f, ha: f32, hb: f32, w: f32) -> 
 const HORIZON = vec3f(0.5, 0.52, 0.56);
 const CEILING = vec3f(0.045, 0.05, 0.06);
 const FLOOR_NEAR = vec3f(0.13, 0.135, 0.145);
+const OUTDOOR: bool = false;
 // The studio's light frames (centre, right, up).
 const SC0 = vec3f(-0.4819187, 0.8762159, 0.0000000);
 const SR0 = vec3f(0.8762159, 0.4819187, 0.0000000);
@@ -1394,6 +1395,14 @@ var<private> gP: vec3f;
 fn sky(d: vec3f, rough: f32) -> vec3f {
   let w = 0.012 + rough * 1.1;
   let up = max(d.y, 0.0);
+  let s = max(dot(d, normalize(frame.light.xyz)), 0.0);
+  if (OUTDOOR) {
+    // On the road the glazing catches daylight. The studio's reflected
+    // overhead strips otherwise look like opaque white bands across it.
+    let daylight = mix(vec3f(0.88, 0.96, 1.05), vec3f(0.2, 0.36, 0.62), smoothstep(0.0, 0.9, up));
+    let sun = 0.85 * pow(s, 12.0) + 8.0 * pow(s, 450.0 / (1.0 + rough * 300.0)) / (1.0 + rough * 30.0);
+    return daylight + vec3f(1.0, 0.95, 0.85) * sun;
+  }
   var c = mix(HORIZON, CEILING, smoothstep(0.0, 0.75, up));
   c = c + vec3f(0.4) * exp(-up * (22.0 / (1.0 + rough * 6.0)));   // horizon glow
   // Three long strips overhead, along the car (frames are module constants:
@@ -1408,7 +1417,6 @@ fn sky(d: vec3f, rough: f32) -> vec3f {
   // Key box in front, high.
   c += vec3f(2.6, 2.5, 2.35) * softbox(d, KB, KB_R, KB_U, 0.30, 0.20, w);
   // Sun (the scene's light) as a small hot disc.
-  let s = max(dot(d, normalize(frame.light.xyz)), 0.0);
   c += vec3f(1.0, 0.95, 0.85) * pow(s, 400.0 / (1.0 + rough * 300.0)) * (6.0 / (1.0 + rough * 30.0));
   return c;
 }
@@ -1523,25 +1531,50 @@ fn tonemap(c: vec3f) -> vec3f {
   return pow(m, vec3f(1.0 / 2.2));
 }
 
-// Glass cracks: a Voronoi web in rest space (cells ~6 cm) plus rays from the
-// nearest impact-like centre; 1 on a crack line, 0 off it.
+// A drawing of cracks in the laminated layer. Frame strain controls where
+// they appear. Individual fissures are procedural, fixed to the rest sheet.
 fn hash2(p: vec2f) -> vec2f {
   return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453);
 }
-fn cracks(q: vec2f) -> f32 {
+fn glassWeb(q: vec2f) -> vec3f {
   let g = floor(q);
   let f = fract(q);
   var d1 = 8.0; var d2 = 8.0;
+  var r1 = vec2f(0.0); var r2 = vec2f(0.0);
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let o = vec2f(f32(x), f32(y));
       let r = o + hash2(g + o) - f;
       let d = dot(r, r);
-      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+      if (d < d1) { d2 = d1; r2 = r1; d1 = d; r1 = r; }
+      else if (d < d2) { d2 = d; r2 = r; }
     }
   }
-  let edge = sqrt(d2) - sqrt(d1);
-  return 1.0 - smoothstep(0.015, 0.05, edge);
+  // Distance to the bisector and offset from the nearest seed.
+  let edge = (d2 - d1) * 0.5 / max(distance(r1, r2), 1e-4);
+  return vec3f(edge, r1);
+}
+fn glassLine(d: f32, width: f32, pixel: f32) -> f32 {
+  // Keep subpixel lines continuous as the camera recedes, fading their
+  // coverage instead of leaving a dotted line or an opaque band.
+  let radius = max(width, 0.6 * pixel);
+  return (1.0 - smoothstep(0.0, 1.6 * radius, d)) * width / radius;
+}
+fn cracks(uv: vec2f, pixel: f32, amount: f32) -> f32 {
+  let p = uv + 0.009 * sin(uv.yx * 32.0 + uv * 12.0)
+             + 0.002 * sin(uv.yx * 124.0 - uv * 27.0) + 0.0005 * sin(uv.yx * 492.0);
+  let primary = glassWeb(p / 0.76) * 0.76;
+  let secondary = glassWeb(p / 0.063) * 0.063;
+  // Branching rays fan out from each seed to the surrounding cracks.
+  let d = length(primary.yz);
+  let angle = atan2(primary.z, primary.y + 1e-7);
+  let phase = angle * 8.0 + 0.82 * sin(angle * 3.0) + 0.49 * cos(angle * 7.0 + d * 9.0);
+  let ray = abs(sin(phase)) * d / 8.0;
+  let main = glassLine(primary.x, 0.0015, pixel) * smoothstep(0.1, 0.65, amount);
+  let fork = glassLine(ray, 0.00125, pixel) * smoothstep(0.42, 0.78, amount);
+  let fine = glassLine(secondary.x, 0.00087, pixel) * smoothstep(0.55, 0.95, amount);
+  let haze = smoothstep(0.62, 1.0, amount) * 0.14;
+  return mix(max(main, max(fork, fine)), 1.0, haze);
 }
 
 @fragment
@@ -1630,6 +1663,10 @@ fn shade(i: VOut, front: bool) -> vec4f {
   // The surface's footprint (a normal map's tangent frame).
   let pdx = dpdx(i.world);
   let pdy = dpdy(i.world);
+  // X spans the car. Up the windscreen Y rises while Z recedes, so adding
+  // Z to Y would collapse cracks into streaks on a raked screen.
+  let sheet = vec2f(i.rest.x, dot(i.rest.yz, vec2f(0.6, -0.8)));
+  let sheetPixel = max(length(dpdx(sheet)), length(dpdy(sheet)));
   var zc = 0.0;
   var zw = 1.0;
   if (ZEBRA > 0.0) {
@@ -1757,16 +1794,6 @@ fn shade(i: VOut, front: bool) -> vec4f {
   // Transparent: glass, clear lens, red lens (blended pass).
   if (m == 1u || m == 17u || m == 20u || m == 25u || m == 27u) {
     let f = 0.04 + 0.96 * fres;
-    if (m == 25u && i.strain > 0.02) {
-      // Laminated windscreen: spider cracks where its beams yielded past
-      // annealed glass's break strain (or broke): i.strain the crack amount.
-      let amt = i.strain;
-      let q = i.rest.xy * 18.0 + i.rest.z * 7.0;
-      let c = max(cracks(q), cracks(q * 2.7) * step(0.5, amt)) * amt;
-      if (c > 0.02) {
-        return vec4f(tonemap(vec3f(0.55, 0.57, 0.6) * (0.4 + env(r, 0.3) * 0.25)), clamp(0.5 + c * 0.5, 0.0, 1.0));
-      }
-    }
     let refl = env(r, 0.0) * (0.05 + 0.95 * fres) * select(1.0, 0.16, m == 20u);
     var tint = vec3f(0.008, 0.01, 0.012);
     var a = 0.6;
@@ -1776,7 +1803,12 @@ fn shade(i: VOut, front: bool) -> vec4f {
     // Ruby lens: deep red, thin enough for the LEDs behind it to glow through.
     if (m == 20u) { tint = vec3f(0.11, 0.0, 0.001); a = 0.6; }
     let alpha = clamp(a + f * (1.0 - a), 0.0, 1.0);
-    return vec4f(tonemap((tint * a + refl) / alpha), alpha);
+    let glass = vec4f(tonemap((tint * a + refl) / alpha), alpha);
+    if (m == 25u && i.strain > 0.02) {
+      let coverage = cracks(sheet, sheetPixel, i.strain);
+      return mix(glass, vec4f(0.86, 0.91, 0.94, 1.0), coverage);
+    }
+    return glass;
   }
   if (m == 26u) {
     // A lit display: the instrument cluster (u 0..1: two dials and a centre
@@ -1936,7 +1968,7 @@ fn shade(i: VOut, front: bool) -> vec4f {
 
 /**
  * A renderer for showcase cars on `device`. See the file header for the interface.
- * `opts`: `{ format, depthFormat = 'depth24plus', sampleCount = 1, cullMode = 'none', zebra = 0 }`
+ * `opts`: `{ format, depthFormat = 'depth24plus', sampleCount = 1, cullMode = 'none', zebra = 0, outdoor = false }`
  * (`zebra` 1–3 draws the paint as reflected stripes: the highlight check).
  */
 // The most 64-byte bind records addCar stages on the CPU at once (8 MB).
@@ -1949,6 +1981,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     .replace(`const SPLIT_COS = ${SPLIT_COS};`, `const SPLIT_COS = ${opts.splitDeg ? Math.cos(opts.splitDeg * Math.PI / 180) : SPLIT_COS};`);
   const skinModule = device.createShaderModule({ label: 'showcase-skin', code: crease(SKIN_WGSL) });
   let drawCode = zebra ? DRAW_WGSL.replace('const ZEBRA: f32 = 0.0;', `const ZEBRA: f32 = ${Number(zebra).toFixed(1)};`) : DRAW_WGSL;
+  if (opts.outdoor) drawCode = drawCode.replace('const OUTDOOR: bool = false;', 'const OUTDOOR: bool = true;');
   // Profiling (showcase-car.html ?perfFlat=1, ?perfSkip=opaque,glass,reflect,contact):
   // a flat fragment shader (vertex and raster cost alone), or parts left out.
   if (opts.perfFlat) drawCode = drawCode.replace('  return shade(i, front);\n}', '  return vec4f(i.color, 1.0);\n}');
