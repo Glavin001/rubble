@@ -30,6 +30,8 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
     let mut clips = BTreeSet::new();
     let mut bolts = BTreeSet::new();
     let mut hood = BTreeSet::new();
+    let mut lamp_ties = BTreeSet::new();
+    let mut lamp_bolts = BTreeSet::new();
     let mut mount_j = 0.;
     for (b, e) in s.beams.iter().zip(elastic_terms(s)) {
         if b.broken && b.group != 0 {
@@ -44,6 +46,10 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
                 clips.insert(g);
             } else if b.group > 0 && g.starts_with("bumper_beam_F_bolt_") {
                 bolts.insert(g);
+            } else if b.group > 0 && g.starts_with("headlamp_") && g.contains("_bond_") {
+                lamp_ties.insert(g);
+            } else if b.group > 0 && g.starts_with("headlamp_") && g.contains("_bolt_") {
+                lamp_bolts.insert(g);
             } else if b.group > 0 && (g == "hood_latch" || g.starts_with("hood_hinge_")) {
                 hood.insert(g);
             }
@@ -57,6 +63,7 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
 
     json!({
         "steel_elastic_j":bar_j, "links_elastic_j":mount_j,
+        "released_lamp_ties":lamp_ties, "released_lamp_bolts":lamp_bolts,
         "broken_cover_edges":sheet_edges,"broken_cover_followers":followers,
         "released_clips":clips,"released_bar_bolts":bolts,"released_hood_hardware":hood
     })
@@ -229,6 +236,17 @@ fn rail_setback() {
                     row["steel_mm"] = json!(mm);
                     row["peak_steel_mm"] = json!(peak[i]);
                     row["web_mm"] = json!(setback(&web));
+                    // Fixed witnesses, independent of which links a mounting trial
+                    // selected. This is a change in distance, not a contact gap.
+                    for side in ["l", "r"] {
+                        for (cover, lamp) in [("bpf3", 0), ("bpf1", 7)] {
+                            let key = format!("{cover}{side}");
+                            let a = ids(&key);
+                            let b = ids(&format!("headlamp_{side}_{lamp}"));
+                            let delta = xyz[a].distance(xyz[b]) - rest[a].distance(rest[b]);
+                            row["lamp_cover_extension_mm"][key] = json!(1000. * delta);
+                        }
+                    }
                     if !hood_stops.is_empty() {
                         for (_, a, z, impulse) in &hood_stops {
                             let name = format!("{}-{}", car.nodes[*a].name, car.nodes[*z].name);
