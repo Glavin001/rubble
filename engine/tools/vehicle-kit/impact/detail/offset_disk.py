@@ -136,7 +136,7 @@ def point(p):
     return p.round(2).tolist()
 
 
-def read(img, frame, disk, real):
+def read(img, frame, disk, real, *, search=12):
     # surveyPaint in vehicle-lab-film.mjs uses p.z=-.085 and +.36 in
     # undeformed coordinates. Track the actual rendered material marks.
     if not disk or disk['ms'] != frame['ms']:
@@ -154,7 +154,7 @@ def read(img, frame, disk, real):
     tape = (np.asarray(v['ref']['pts'])[[8,3]] if real else np.asarray(v['tape']))*SIZE
     cowl,lip = tape
     # Seeds only. The two independent fits can move relative to either end.
-    (rear,sr),(front,sf) = [locate(green,cowl+f*(lip-cowl),6 if real else 8,sign)
+    (rear,sr),(front,sf) = [locate(green,cowl+f*(lip-cowl),6 if real else 8,sign,search=search)
                             for f in (.07,.59 if real else .53)]
     axis = unit(angle)
     if not ((roof-rear) @ axis > (cowl-lip) @ axis > (rear-front) @ axis > 0):
@@ -196,15 +196,23 @@ def compare(folder):
     film, hood, motion = [json.loads((folder/(name+'.json')).read_bytes())
                           for name in ('film','hood','motion')]
     verify(folder, film, hood, motion)
+    roof = runpy.run_path(str(HERE / 'offset_disk_edges.py'))
+    initial = {}
     rows = []
     for ms,pair in zip(KEYS,decode(folder/'film-009.mp4'),strict=True):
         row = dict(ms=ms, occlusion=VISIBILITY[ms])
+        measured = {}
         for key,img in zip(('real','sim'),np.hsplit(pair,2)):
             item = read(img,hood['frames'][ms+20],motion[key]['cars'][1][ms+20],key=='real')
             item.update(metrics(item,rows[0][key] if rows else item))
+            measured[key] = roof['observe'](img, item, key == 'real')
+            if ms == 0:
+                initial[key] = measured[key]
+            item['roofCheck'] = roof['summarize'](measured[key], initial[key])
             row[key] = item
+        row['sameProportionRealPct'] = roof['reweight'](measured['real'], initial['real'], initial['sim'])
         rows.append(row)
-    return dict(method=__doc__, rigDigest=film['rigDigest'], nodesHash=film['nodesHash'],
+    return dict(method=__doc__, roofMethod=roof['__doc__'], rigDigest=film['rigDigest'], nodesHash=film['nodesHash'],
                 movie=film['movies']['009']['hash'], closeMovie=film['movies']['010']['hash'],
                 zero=film['zero'], size=SIZE, approachKmh=hood.get('approachKmh'),
                 source={k:film['movies'][k] for k in ('009','010')},
