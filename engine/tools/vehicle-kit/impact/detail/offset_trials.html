@@ -16,6 +16,9 @@ figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-betwee
 img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
 path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
 #times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
+#paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px}
+#paths svg{position:static;height:auto;background:#101d2a;border-radius:8px;margin:8px 0}
+#paths article{min-width:0}
 #timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px}
 #timing article{background:#111c29;border:1px solid #25384b;padding:14px;border-radius:12px}
 #timing h3{margin:0 0 8px;font-size:16px}
@@ -41,6 +44,12 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 <p id="detail"></p>
 <div id="timing"></div>
 <p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
+<div id="structure" hidden>
+<h2>How the front moves relative to the cabin</h2>
+<p><span style="color:#6be8cd">● Hood centre</span> &nbsp; <span style="color:#feb866">● Struck shoulder</span> &nbsp; <span style="color:#bdabff">● Rail and bumper</span> &nbsp; <span style="color:#ff809a">● Latch receiver</span></p>
+<div id="paths"></div>
+<small>Both cars face right here. Dashed lines show the starting shape. Solid lines join the same landmarks in side projection, even after a break. They do not represent surviving beams. The latch distance includes sideways motion. Fit error is the RMS movement of eight cabin landmarks after alignment.</small>
+</div>
 <h2>Both hoods and front structures</h2>
 <div id="metrics"></div>
 <p id="mounts"></p>
@@ -97,9 +106,43 @@ function aftermath(){
     $('photos').append(row);
   });
 }
+function structure(run,stats) {
+  const show=stats.cars.every(c=>c.profile);
+  $('structure').hidden=!show;
+  $('paths').replaceChildren();
+  if(!show)return;
+  const xy=([,up,z])=>[455+z*.37,126-up*.37];
+  const all=stats.cars.flatMap(({profile:p})=>[...p.rest,...p.points]).map(xy);
+  const x=Math.min(0,...all.map(([x])=>x-12)), y=Math.min(0,...all.map(([,y])=>y-12));
+  const w=Math.max(565,...all.map(([x])=>x+12))-x, h=Math.max(355,...all.map(([,y])=>y+12))-y;
+  stats.cars.forEach(({profile:p,hood},j)=>{
+    const card=document.createElement('article');
+    const get=(pts,n)=>pts[p.names.indexOf(n)];
+    const lines=[['#6be8cd','hd3c hd8c hd1c'],['#feb866','hd0l hd4l hd5l'],
+      ['#bdabff','b22l b10l bpbeam_f0l'],['#ff809a','b7c']];
+    const layer=(pts,start)=>lines.map(([color,names])=>{
+      const dots=names.split(' ').map(n=>xy(get(pts,n)));
+      const d=dots.length>1?'<path stroke="'+color+'" d="M'+dots.join(' L')+'" '+(start?'stroke-dasharray="6 5"':'')+'/>':'';
+      return d+dots.map(([cx,cy],idx)=>'<circle cx="'+cx+'" cy="'+cy+'" r="5" stroke="'+color+'" fill="'+(start?'#101d2a':color)+'"><title>'+names.split(' ')[idx]+'</title></circle>').join('');
+    }).join('');
+    const diff=n=>get(p.rest,n)[2]-get(p.points,n)[2];
+    const label=document.createElement('strong');
+    label.textContent=run.label+(j?' · B target':' · A striker');
+    card.append(label);
+    card.insertAdjacentHTML('beforeend','<svg role="img" aria-label="Side projection of physical nodes" viewBox="'+[x,y,w,h].join(' ')+'"><g opacity=".55">'+layer(p.rest,true)+'</g>'+layer(p.points,false)+
+      '<path stroke="#aac1d4" d="M385 26h74"/><text fill="#aac1d4" x="468" y="31">200 mm</text></svg>');
+    const row=document.createElement('div');
+    row.textContent='Setback · corner '+diff('hd5l')+' mm · latch '+diff('hd1c')+' mm · receiver '+diff('b7c')+' mm';
+    const small=document.createElement('small');
+    small.textContent='Latch '+(hood.includes('hood_latch')?'released':'retained')+' · '+p.restGauge+' → '+p.gauge+' mm between nodes · fit error '+p.fitRms+' mm';
+    card.append(row,small);
+    $('paths').append(card);
+  });
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, ms=times[i];
   const s=runs[k].stats[i];
+  structure(runs[k],s);
   const real=runs[0].tracks.map(tr=>tr[i].percent.real);
   const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));

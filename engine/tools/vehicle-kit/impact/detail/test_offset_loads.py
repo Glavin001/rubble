@@ -27,6 +27,21 @@ class OffsetTests(unittest.TestCase):
         result = loads["setback"](ref, samples, [0,1,2,3], [4,5])
         np.testing.assert_allclose(result, [[0,0],[450,0]], atol=1e-8)
 
+    def test_side_path_removes_pitch_but_preserves_latch_opening_in_3d(self):
+        ids = "hd3c hd8c hd1c hd0l hd4l hd5l b7c b11l b22l b10l bpbeam_f0l".split()
+        ref = np.zeros((len(ids)+4, 3))
+        ref[-3:] = np.eye(3)
+        ref[ids.index("b7c"), 1] = -.09
+        pose = ref.copy()
+        pose[ids.index("hd1c"), 0] = .12
+        pose[ids.index("hd5l")] = [0., -.1, -.4]
+        turn = np.array([[1,0,0], [0,0,1], [0,-1,0]])
+        result = loads["front_path"](ref, np.array([pose@turn+2]), [-4,-3,-2,-1], ids)
+        self.assertEqual(result["fitRms"], [0])
+        self.assertEqual(result["restGauge"], 90)
+        self.assertEqual(result["gauge"], [150])
+        self.assertEqual(result["points"][0][ids.index("hd5l")], [0,-100,-400])
+
     def test_shift_origin_before_testing_travel(self):
         track = [dict(ms=i, m=i*.04) for i in range(-2,5)] + [None]
         values = damage['travel'](track, -1.5)

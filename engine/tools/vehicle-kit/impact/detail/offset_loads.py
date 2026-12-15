@@ -19,13 +19,34 @@ def onset(v, mass):
     return int(candidates[0]+1)
 
 
-def setback(reference, xyz, cabin, bar):
-    """Rearward travel in each car's initial forward axis after cabin registration."""
+def register(reference, xyz, cabin, indices):
+    """Co-rotating coordinates, removing the best rigid motion of the cabin."""
     base = reference[cabin].mean(0)
     centre = xyz[:, cabin].mean(1, keepdims=True)
     u, _, vt = np.linalg.svd((xyz[:, cabin]-centre).transpose(0, 2, 1) @ (reference[cabin]-base))
     u[:, :, -1] *= np.sign(np.linalg.det(u @ vt))[:, None]
-    return 1000*(reference[bar, 2] - ((xyz[:, bar]-centre) @ u @ vt + base)[:, :, 2])
+    return (xyz[:, indices]-centre) @ u @ vt + base
+
+
+def setback(reference, xyz, cabin, bar):
+    """Rearward travel in each car's initial forward axis after cabin registration."""
+    return 1000*(reference[bar, 2] - register(reference, xyz, cabin, bar)[:, :, 2])
+
+
+def front_path(reference, xyz, cabin, ids):
+    """Coordinates in mm relative to the initial latch, independent of global yaw and pitch."""
+    names = "hd3c hd8c hd1c hd0l hd4l hd5l b7c b11l b22l b10l bpbeam_f0l".split()
+    indices = [ids.index(n) for n in names]
+    at = reference[ids.index("hd1c")]
+    local = register(reference, xyz, cabin, indices + cabin)
+    residual = np.linalg.norm(local[:, len(indices):]-reference[cabin], axis=-1)
+    pts = local[:, :len(indices)]
+    span = lambda a: np.linalg.norm(a[..., names.index("hd1c"), :]-a[..., names.index("b7c"), :], axis=-1)
+    rest = reference[indices]
+    mm = lambda a: np.rint(1000*a).astype(int).tolist()
+    return dict(names=names, rest=mm(rest-at), points=mm(pts-at),
+                fitRms=mm(np.sqrt(np.mean(residual**2, axis=1))),
+                gauge=mm(span(pts)), restGauge=mm(span(rest)))
 
 
 def pair_work(cars, v):
@@ -204,6 +225,7 @@ def audit(rig, folder, trial=False):
         if any(v['lost'] > observed.get(n, 0) for n,v in events.items()):
             raise ValueError('Ambiguous site break, inspect beam indices')
         result['cars'].append(dict(series={name: rounded(x) for name,x in series.items()},
+                                   frontPath=front_path(reference, p[:, k], anchors, ids),
                                    finalBarMm=rounded(registered[-1]),
                                    leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],
                                    sites=events, internal=internal, retention=end['retention'],
