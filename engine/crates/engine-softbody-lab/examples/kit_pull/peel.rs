@@ -3,7 +3,7 @@
 //! spring. Force acts at the start of a step, gap is sampled at its end.
 use engine_softbody::{
     desc::SoftVehicleDesc,
-    explicit_beams::{ExplicitBeams, ExplicitKind},
+    explicit_beams::{Beam, ExplicitBeams, ExplicitKind},
 };
 use glam::{Mat3, Vec3};
 use serde_json::{json, Value};
@@ -110,6 +110,28 @@ fn axes(frame: Mat3) -> Mat3 {
     Mat3::from_cols(x, frame.z_axis.cross(x), frame.z_axis)
 }
 
+// A ductile retainer adds a second direction at the same cover tab.
+// Both receivers must also pass Patch::fit on one intact lamp triangle.
+fn paired_grip(links: &[Link], beams: &[Beam]) -> bool {
+    let &[(a, tab, first), (b, other, second)] = links else {
+        return false;
+    };
+    let (x, y) = (&beams[a], &beams[b]);
+    tab == other
+        && first != second
+        && x.group > 0
+        && x.group == y.group
+        && x.long_bound < 0.
+        && y.long_bound < 0.
+        && x.kind == ExplicitKind::JbeamPlain
+        && y.kind == ExplicitKind::JbeamPlain
+        && x.tt > 0.
+        && x.tt == y.tt
+        && x.strength == y.strength
+        && x.strength.is_finite()
+        && x.strength > x.tt
+}
+
 struct Seat {
     links: Vec<(usize, Vec3)>,
     cover: Patch,
@@ -168,14 +190,15 @@ impl Probe {
                     g > 0 && d.break_groups[g as usize - 1] == name
                 })
                 .collect();
-            // Retainer trials add a parallel arm. Keep the original patch
-            // for comparison and measure both arms of the same fastener.
+            // Auxiliary brittle braces are measured but do not select
+            // the patch. Both ductile arms define a paired lamp seat.
             let primary: Vec<_> = attached
                 .iter()
                 .copied()
                 .filter(|&(bi, _, _)| car.beams[bi].long_bound < 0.)
                 .collect();
-            if primary.len() != count
+            let paired = name != bolt && paired_grip(&attached, &car.beams);
+            if (primary.len() != count && !paired)
                 || seat.x * side <= 0.
                 || attached.iter().any(|&(_, a, b)| {
                     !primary
@@ -283,6 +306,42 @@ impl Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ductile_pair_shares_tab_group_and_ratings() {
+        use engine_softbody::explicit_beams::ExplicitType;
+        let arm = |receiver| {
+            let mut b = Beam::new(
+                0,
+                receiver,
+                ExplicitKind::JbeamPlain,
+                ExplicitType::Deformable,
+                100000.,
+                20.,
+                0.15,
+                1000.,
+                1250.,
+                0.,
+            );
+            b.group = 1;
+            b.long_bound = -0.17;
+            b
+        };
+        let links = [(0, 0, 1), (1, 0, 2)];
+        let mut beams = [arm(1), arm(2)];
+        assert!(paired_grip(&links, &beams));
+        assert!(!paired_grip(&[(0, 0, 1), (1, 3, 2)], &beams));
+        assert!(!paired_grip(&[(0, 0, 1), (1, 0, 1)], &beams));
+        assert!(!paired_grip(&links[..1], &beams));
+        beams[1].strength = 1300.;
+        assert!(!paired_grip(&links, &beams));
+        beams[1] = arm(2);
+        beams[1].group = 2;
+        assert!(!paired_grip(&links, &beams));
+        beams[1] = arm(2);
+        beams[1].long_bound = 0.17;
+        assert!(!paired_grip(&links, &beams));
+    }
 
     #[test]
     fn off_plane_seat_follows_rigid_motion() {
