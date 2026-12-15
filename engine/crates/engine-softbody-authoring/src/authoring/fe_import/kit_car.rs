@@ -281,7 +281,23 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         None
     };
     let s = Summary::load(&sdir)?;
+    let vis = sdir.join("visual");
+    let glb_name = format!("{name}.glb");
+    let mut glb = crate::glb::read(
+        &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
+    )?;
+    let hood_corner = if std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
+        if openings.is_none() || !super::super::gen2::fe_summary::stock_midsize(name, params) {
+            return Err("FE_HOOD_CORNER requires finished midsize coachwork".into());
+        }
+        let hood = glb.meshes.iter().find(|m| m.name == "hood_outer_c")
+            .ok_or("missing outer hood in finished coachwork")?;
+        Some(std::sync::Arc::new(hood.clone()))
+    } else {
+        None
+    };
     let o = reduce::Options {
+        hood_corner,
         name: Some(name.to_string()),
         hints: hints_for(&s, super::super::gen2::fe_summary::stock_midsize(name, params)),
         skin_fit: true,
@@ -318,11 +334,6 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         .iter()
         .map(|d| (d.name.clone(), d.host.clone()))
         .collect();
-    let vis = sdir.join("visual");
-    let glb_name = format!("{name}.glb");
-    let mut glb = crate::glb::read(
-        &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
-    )?;
     if std::env::var("FE_FENDER_FIT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {

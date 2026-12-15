@@ -25,6 +25,8 @@ mod hood;
 pub struct Options {
     /// The whole car's node target.
     pub nodes: usize,
+    /// Optional finished hood for corner placement before fitting the assembly.
+    pub hood_corner: Option<std::sync::Arc<crate::glb::Mesh>>,
     pub hints: Hints,
     /// The car's name (else `fe_` and the summary's name).
     pub name: Option<String>,
@@ -53,7 +55,7 @@ fn switch(name: &str, default: bool) -> bool {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0), part_skin_extra: std::env::var("FE_SKIN_EXTRA").map_or(Vec::new(), |v| v.split(',').filter_map(|x| x.split_once(':').and_then(|(a, b)| Some((a.to_string(), b.parse().ok()?)))).collect()) }
+        Options { nodes: 550, hood_corner: None, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0), part_skin_extra: std::env::var("FE_SKIN_EXTRA").map_or(Vec::new(), |v| v.split(',').filter_map(|x| x.split_once(':').and_then(|(a, b)| Some((a.to_string(), b.parse().ok()?)))).collect()) }
     }
 }
 
@@ -573,7 +575,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
-    let frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
+    let mut frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);
@@ -624,10 +626,12 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // boundary explicitly so only newly allocated nodes get a second pass.
     let first_skin = d.nodes.len();
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
+    let corner = hood::corner::fit(o.hood_corner.as_deref(), &cls, &mut d)?;
     bpn(&d, "skin nodes");
-    if added > 0 {
+    if added > 0 || corner.is_some() {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
+    frame_notes.extend(corner);
     // the shell's beams per node (B4) with the skin's nodes in, then the SUPPORT share (B12)
     for (g, gr) in cls.groups.iter().enumerate() {
         if let (Some(c), Kind::Body | Kind::Frame) = (&cands[g], gr.kind) {

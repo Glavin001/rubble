@@ -592,6 +592,7 @@ and `study` to the local offset study. Use absolute paths and the pinned Node.
 ```bash
 detail=tools/vehicle-kit/impact/detail
 "$PY" -I "$detail/offset_loads.py" "$candidate" "$short" --trial --require-pivots
+"$PY" -I "$detail/offset_corner.py" "$candidate" "$short"
 # A rejected trial still writes its evidence. Continue for diagnosis only.
 WITHDRAW=pose CC_TRACE=1 PY="$PY" bash tools/vehicle-lab/kit-pair.sh "$candidate" "$long" offset 115
 dir="$long/offset115"
@@ -607,6 +608,14 @@ done
 "$PY" -I "$detail/offset_section.py" "$study/road/fast" --ms 94
 "$PY" -I "$detail/hood_landmarks.py" "$study/road/fast" "$short" > "$long/landmarks.json"
 ```
+
+For a hood that stays broad, run `offset_corner.py "$candidate" --require-fit`
+before recording. It rejects a physical lip more than 30 mm ahead of the
+finished hood at either corner. The source sheet may extend over the lamp
+aperture. Try `FE_HOOD_CORNER=1` during stock midsize generation and repeat.
+With the matching 2 kHz recording, compare shoulder and centre impulse onset
+and cabin-relative travel. An impulse can be shared across a triangle.
+Proximity to the opposing edge alone cannot identify which pair applied it.
 
 On C004 check the paint under the target’s right lamp and the attachment
 timeline in `road/peel.html`. Lost paint alone cannot identify a broken

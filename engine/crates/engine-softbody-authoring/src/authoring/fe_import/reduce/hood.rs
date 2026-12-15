@@ -10,6 +10,7 @@
 //! The tie transfer preserves the sum of yield times rest length. This
 //! does not imply unchanged work under arbitrary multiaxial deformation.
 //! The optional web placement then changes the affected rest lengths.
+pub(super) mod corner;
 mod web;
 
 use super::super::{
