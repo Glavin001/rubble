@@ -106,6 +106,8 @@
       <button id="playCorner" title="Strike the left front corner against a post at 50 km/h">Corner</button>
       <button id="playFull" title="Launch at 56 km/h into a full-width wall">Full wall</button>
       <button id="playHalf" title="Half-width wall at the selected speed">Half wall</button>
+      <button id="playCar1" hidden title="Orbit car 1 without restarting or changing the driver">Orbit car 1</button>
+      <button id="playCar2" hidden title="Orbit car 2 without restarting or changing the driver">Orbit car 2</button>
       <button id="playPiece" hidden title="Orbit the heaviest separated part"></button>
       <button id="playTime" title="Change time scale (T)">1×</button>
       <button id="playReset">Restart</button>
@@ -537,7 +539,10 @@
         if (c.id === 'script') { await loadScript(); restart(); return; }
         if (c.dataset.opt === 'build') { if (c.type === 'number') { clearTimeout(restartTimer); restartTimer = setTimeout(build, 400); } else build(); }
         else if (c.dataset.opt === 'restart') { clearTimeout(restartTimer); restartTimer = setTimeout(restart, c.type === 'range' || c.type === 'number' ? 120 : 0); }
-        else if (c.id === 'cam' || c.id === 'follow') cam.init = false;
+        else if (c.id === 'cam' || c.id === 'follow') {
+          if (c.id === 'follow' && pieceView) { leavePiece(); syncUrl(); }
+          cam.init = false;
+        }
         else if (c.id === 'derbyPlayer' || c.id === 'aggression') { cmd({ derby: derbySpec() }); if (c.id === 'derbyPlayer') { lastDrive = ''; canvas.focus(); } }
         else if (c.id === 'ownTravel') cmd({ ownTravel: get('ownTravel') });
         else if (c.id === 'bitExact') cmd({ bitExact: get('bitExact') });
@@ -1116,7 +1121,14 @@
     function updatePlayBar() {
       $('playBar').hidden = false;
       const crash = mode === 'crash';
-      $('playPiece').hidden = !crash || !loosePart;
+      const followed = Number(get('follow'));
+      for (const i of [0, 1]) {
+        const b = $('playCar' + (i + 1));
+        b.hidden = $('follow').options.length < 2;
+        b.setAttribute('aria-pressed', String(!pieceView && get('cam') === 'orbit' && followed === i));
+      }
+      // The fragment report always describes car 1.
+      $('playPiece').hidden = !crash || !loosePart || followed !== 0;
       $('playPiece').textContent = pieceView ? 'Back to car' : loosePart ? 'Inspect ' + loosePart.kg.toFixed(2) + ' kg' : '';
       $('playCorner').hidden = $('playHalf').hidden = $('playFull').hidden = !crash;
       const post = get('crashKind') === 'pole' && get('offset') === 0.82;
@@ -1139,6 +1151,8 @@
       $('playHint').textContent = crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
     }
     if (PLAY) {
+      $('playCar1').onclick = () => inspectCar(0);
+      $('playCar2').onclick = () => inspectCar(1);
       $('playPiece').onclick = () => {
         if (pieceView) leavePiece();
         else if (loosePart) {
@@ -1181,7 +1195,7 @@
       if (e.code === 'KeyP') $('pause').click();
       if (e.code === 'Period') $('step').click();
       if (e.code === 'KeyF' && (mode === 'shoot' || mode === 'mountain')) $('fire').click();
-      if (e.code === 'KeyV' && $('follow').options.length > 1) { put('follow', String((Number(get('follow')) + 1) % $('follow').options.length)); cam.init = false; syncUrl(); }
+      if (e.code === 'KeyV' && $('follow').options.length > 1) { leavePiece(); put('follow', String((Number(get('follow')) + 1) % $('follow').options.length)); cam.init = false; syncUrl(); }
       if (e.code === 'KeyC') { const ks = Object.keys(CAMS); put('cam', ks[(ks.indexOf(get('cam')) + 1) % ks.length]); cam.init = false; syncUrl(); }
     });
     addEventListener('keyup', (e) => keys.delete(e.code));
@@ -1239,7 +1253,7 @@
       // first reading, the first car from the measurements.
       let p = W.lab.followPose();
       if (!(p[11] > 0 && Number(p[12]) === Number(get('follow')))) p = Number(get('follow')) === 0 ? W.lab.pose() : null;
-      if (p && p[11] > 0 && p.slice(0, 12).every(Number.isFinite)) pose = { c: [p[0], p[1], p[2]], v: [p[3], p[4], p[5]], h: [p[6], p[7], p[8]], speed: p[9], t: p[10] };
+      if (p && p[11] > 0 && p.slice(0, 12).every(Number.isFinite)) pose = { index: Number(get('follow')), c: [p[0], p[1], p[2]], v: [p[3], p[4], p[5]], h: [p[6], p[7], p[8]], speed: p[9], t: p[10] };
     }
     // The camera's readback of the followed car (w.camPool), encoded with a frame.
     function camReadback(w, enc) {
@@ -1278,6 +1292,31 @@
     }
     const cam = { eye: [6, 3, -7], at: [0, 0.6, 0], init: false, target: [0, 0.6, 0] };
     const orbit = { yaw: PLAY ? 1.95 : 0.9, pitch: PLAY ? 0.61 : 0.3, dist: PLAY ? 7 : 8.5, auto: RECORD ? 0.35 : 0 };
+    // Only the view changes. A paused draw still requests the selected car's
+    // own node and origin buffers. In a locked recording, draw until ready
+    // before capturing the new angle (typically two paused frames).
+    function inspectCar(index, view = {}) {
+      if (!W || !Number.isInteger(index) || index < 0 || index >= W.lab.vehicleCount()) throw new RangeError('Unknown car');
+      const { yaw, pitch, dist } = view;
+      if (![yaw, pitch, dist].every(x => x === undefined || Number.isFinite(x)) ||
+          (pitch !== undefined && (pitch < -0.2 || pitch > 1.5)) ||
+          (dist !== undefined && (dist < 2.5 || dist > 120))) throw new RangeError('Invalid orbit');
+      leavePiece();
+      put('follow', String(index));
+      put('cam', 'orbit');
+      Object.assign(orbit, { yaw: yaw ?? orbit.yaw, pitch: pitch ?? orbit.pitch, dist: dist ?? orbit.dist, auto: 0 });
+      cam.init = false;
+      cam.post = null;
+      syncUrl();
+      if (PLAY) updatePlayBar();
+    }
+    window.__inspectCar = inspectCar;
+    window.__inspection = () => {
+      const index = Number(get('follow')), t = W?.lab.time();
+      const ready = cam.init && !pieceView && !cam.post && get('cam') === 'orbit' &&
+        pose.index === index && (!paused || pose.t === t);
+      return { index, ready, centre: ready ? [...pose.c] : null, eye: [...cam.eye], at: [...cam.at], paused, t };
+    };
     let chaseHead = [0, 0, 1];
     let drag = null;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1638,7 +1677,8 @@
       if (RECORD) { el.style.display = 'none'; return; }
       if (PLAY && (mode === 'crash' || mode === 'drive')) {
         const pace = paused ? 'Paused' : simRate ? Math.min(100, Math.round(100 * simRate / W.RATE)) + '% real time' : 'Starting…';
-        el.textContent = `WebGPU · ${lastStats.car.kmh.toFixed(1)} km/h · ${W.lab.time().toFixed(2)} s · ${pace}`;
+        const label = $('follow').options.length > 1 ? 'Car 1 · ' : '';
+        el.textContent = `WebGPU · ${label}${lastStats.car.kmh.toFixed(1)} km/h · ${W.lab.time().toFixed(2)} s · ${pace}`;
         return;
       }
       const n = Math.max(1, takenHist.length), worst = stepHist.length ? Math.max(...stepHist) : 0;
