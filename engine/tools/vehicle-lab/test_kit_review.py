@@ -39,6 +39,19 @@ class TestReview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different vehicle"):
             build(self.folder, "", "")
 
+    def test_same_frame_across_cameras(self):
+        self.write()
+        self.write("b")
+        path = self.folder / "b.trace.json"
+        data = json.loads(path.read_text())
+        data["query"] += "&view=side"
+        path.write_text(json.dumps(data))
+        build(self.folder, "", "")
+        data["frames"][0]["kmh"] = 25
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            build(self.folder, "", "")
+
     def test_bad_fragment_evidence(self):
         for key, value, message in [("outsideMainKg", 4, "mass"), ("sampledAtS", 0, "stale"),
                                     ("bridgingTriangles", 1, "bridging")]:

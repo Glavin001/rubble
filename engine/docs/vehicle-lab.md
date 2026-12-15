@@ -116,6 +116,7 @@ between speeds must account for the approach to first contact.
 | `controls` (default) | 50 km/h glancing post, 56 km/h full wall, 108 km/h half wall |
 | `post` | 50, 90 and 130 km/h at the same 0.82 m lateral offset |
 | `all` | All five runs |
+| `angles` | All five runs with matching front-quarter, side and high cameras for each post speed, plus a wide view at 130 km/h |
 | One case | `corner50`, `corner90`, `corner130`, `frontal56` or `half108` |
 
 The Vehicle Lab post has a 127 mm radius and a 1 m starting gap. Check the
@@ -123,7 +124,9 @@ obstacle, offset and approach before comparing to other labs. The camera widens
 for the fastest post strike to keep the post and the departing car visible.
 The recorder supplies the requested export without overwriting the installed
 vehicle. It fingerprints the served kit files, requires both physics and skin,
-and rejects a mixed set. Rebuild the page from existing recordings with
+and rejects a mixed set. Extra views must match every recorded physics and
+damage sample before they can share a timeline. The angle selector keeps
+the same frame while switching cameras. Rebuild the page from existing recordings with
 `python3 tools/vehicle-lab/kit-review.py out/review`.
 
 **Reading the evidence.** A release group is open when all its tracked links

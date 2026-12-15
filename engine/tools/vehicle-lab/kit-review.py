@@ -3,7 +3,7 @@ import argparse
 import base64
 import json
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl
 
 
 def pack(trace):
@@ -46,12 +46,32 @@ def pack(trace):
                 movie=base64.b64encode(movie.read_bytes()).decode("ascii"))
 
 
+def group_views(runs):
+    """Only share a timeline across cameras after comparing every frame."""
+    grouped = {}
+    for run in runs:
+        options = parse_qsl(run["query"], keep_blank_values=True)
+        view = dict(options).get("view", "corner")
+        if view not in {"corner", "high", "side", "wide"}:
+            raise ValueError(f"Unknown camera {view}")
+        key = tuple(sorted((k, v) for k, v in options if k != "view"))
+        main = grouped.setdefault(key, dict(run, views={}))
+        if main["frames"] != run["frames"]:
+            raise ValueError(f'{run["name"]} disagrees with {main["name"]} on the same timeline')
+        if view in main["views"]:
+            raise ValueError(f'Duplicate {view} view for {run["name"]}')
+        main["views"][view] = run["movie"]
+        main.pop("movie", None)
+    return list(grouped.values())
+
+
 def build(folder, title, note):
     runs = sorted((pack(p) for p in folder.glob("*.trace.json")), key=lambda r: float(r["speed"]))
     if not runs:
         raise ValueError("No *.trace.json recordings")
     if len({r["rigDigest"] for r in runs}) > 1:
         raise ValueError("Recordings used different vehicle files")
+    runs = group_views(sorted(runs, key=lambda r: (float(r["speed"]), r["name"])))
     payload = json.dumps(dict(title=title, note=note, runs=runs), separators=(",", ":"), allow_nan=False)
     template = Path(__file__).with_suffix(".html").read_text()
     (folder / "index.html").write_text(template.replace("/*RECORDINGS*/", payload.replace("<", r"\u003c")))

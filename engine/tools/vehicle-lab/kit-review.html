@@ -27,7 +27,7 @@ li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:
 <div class="layout">
 <div><video id="movie" playsinline muted preload="auto" aria-label="Chrome WebGPU recording"></video>
 <div class="controls"><button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
-<select id="speed" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25" selected>¼ speed</option><option value="0.5">½ speed</option><option value="1">Real time</option></select><time id="stamp"></time></div>
+<select id="speed" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25" selected>¼ speed</option><option value="0.5">½ speed</option><option value="1">Real time</option></select><select id="view" aria-label="Camera angle"></select><time id="stamp"></time></div>
 <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Simulation frame">
 <div class="between muted"><span id="config"></span><span id="frame"></span></div>
 <p id="arrival"></p></div>
@@ -75,11 +75,27 @@ function paint(i){
  el('sample').textContent=sample?'Last GPU sample at '+ms(sample.t):'';
 }
 function seek(i){video.pause();i=Math.max(0,Math.min(active.frames.length-1,i));video.currentTime=(i+0.5)/60;paint(i)}
+const angleNames={corner:'Front quarter',side:'Side',high:'Overhead',wide:'Wide'};
+function showAngle(view,i,resume){
+ video.pause();
+ video.onloadedmetadata=()=>{
+  video.playbackRate=+el('speed').value;
+  seek(i);
+  if(resume)video.play();
+ };
+ video.src='data:video/mp4;base64,'+active.views[view];
+}
+el('view').onchange=e=>showAngle(e.target.value,index,!video.paused);
 function choose(k){
  video.pause();active=data.runs[k];scrub.max=active.frames.length-1;
  [...el('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===k)));
- video.src='data:video/mp4;base64,'+active.movie;video.playbackRate=+el('speed').value;
- const {movie,...trace}=active;
+ const camera=el('view'),previous=camera.value;
+ camera.replaceChildren(...Object.keys(active.views).map(key=>new Option(angleNames[key],key)));
+ if(Object.hasOwn(active.views,previous))camera.value=previous;
+ camera.hidden=camera.options.length<2;
+ showAngle(camera.value,0,false);
+ const {views,...trace}=active;
+ trace.cameraViews=Object.keys(views);
  if(previousUrl)URL.revokeObjectURL(previousUrl);
  previousUrl=URL.createObjectURL(new Blob([JSON.stringify(trace)],{type:'application/json'}));
  el('download').href=previousUrl;el('download').download=active.name+'.trace.json';
