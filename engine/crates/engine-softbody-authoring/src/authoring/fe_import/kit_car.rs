@@ -12,6 +12,7 @@ mod fender;
 mod fracture;
 mod liners;
 mod mirrors;
+mod rail_stop;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
 use super::reduce;
@@ -284,6 +285,12 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         ..reduce::Options::default()
     };
     let mut r = reduce::reduce(&s, &o)?;
+    if std::env::var("FE_RAIL_FOOTPRINT").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        rail_stop::apply(&mut r.car, &s.model.parts, &mut r.report.substitutions)?;
+        r.car.validate()?;
+    }
     if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
