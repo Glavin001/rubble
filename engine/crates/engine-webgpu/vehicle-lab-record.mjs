@@ -317,6 +317,14 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--offsetFilm', null)) {
+  const { captureOffsetFilm } = await import('./vehicle-lab-offset-views.mjs');
+  await captureOffsetFilm(opt('--offsetFilm'), OUT, { open, evaluate, rigDigest, grabTo },
+    Number(opt('--impactStep', NaN)), Number(opt('--lastMs', 300)));
+  failOnErrors('offset film');
+  process.exit(0);
+}
+
 if (opt('--offsetViews', null)) {
   const { captureOffsetViews } = await import('./vehicle-lab-offset-views.mjs');
   await captureOffsetViews(opt('--offsetViews'), OUT, { open, evaluate, rigDigest, grabTo });

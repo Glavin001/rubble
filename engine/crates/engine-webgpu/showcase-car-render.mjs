@@ -75,6 +75,7 @@
 // param), baked ambient occlusion in `visual.ao`. Reflections come from a
 // procedural studio (cyclorama, overhead softbox, side strips, a key box).
 
+import { SURVEY_WGSL } from './vehicle-lab-film.mjs';
 import { HALL_WGSL } from './crash-facility.mjs';
 import { fragmentPass, sheetBinds, sheetGraph } from './fragment-skin.mjs';
 import { panelPass, sheetTable } from './panel-detail.mjs';
@@ -2133,6 +2134,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     .replace(`const SPLIT_COS = ${SPLIT_COS};`, `const SPLIT_COS = ${opts.splitDeg ? Math.cos(opts.splitDeg * Math.PI / 180) : SPLIT_COS};`);
   const skinModule = device.createShaderModule({ label: 'showcase-skin', code: crease(SKIN_WGSL) });
   let drawCode = zebra ? DRAW_WGSL.replace('const ZEBRA: f32 = 0.0;', `const ZEBRA: f32 = ${Number(zebra).toFixed(1)};`) : DRAW_WGSL;
+  if (opts.survey) drawCode = SURVEY_WGSL + drawCode.replace('var albedo = i.color;',
+    'var albedo = i.color; if (m == 0u) { albedo = surveyPaint(i.rest, albedo, paintPixel); }');
   if (opts.facility) drawCode = drawCode.replace('const FACILITY: bool = false;', 'const FACILITY: bool = true;');
   if (opts.outdoor) drawCode = drawCode.replace('const OUTDOOR: bool = false;', 'const OUTDOOR: bool = true;');
   const optics = new URLSearchParams(globalThis.location?.search);

@@ -376,6 +376,7 @@
     import { createSceneRenderer } from './one-world-render.mjs';
     import { createLoading } from './load-progress.mjs';
     import { attachProfiler } from './profiler.mjs';
+    import { filmNodes } from './vehicle-lab-film.mjs';
     import { PAIR_END, pairNames, pairStart, pairDrive, pairSample, poseWithdrawal } from './vehicle-lab-pair.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
 
@@ -384,6 +385,7 @@
     // Diagnostic recording. Keep the rendered pose and the joint log on
     // the same World step. No effect on live play or performance probes.
     const REVIEW = RECORD && qs.get('review') === '1';
+    const survey = REVIEW && qs.get('pairTest') === 'offset' && qs.get('survey') === '1';
     const traceNodes = REVIEW && qs.get('nodeTrace') === '1';
     const ccTrace = traceNodes && qs.get('ccTrace') === '1';
     const ccNodes = ccTrace ? (qs.get('ccNodes') || '').split(',').filter(Boolean).map(Number) : [];
@@ -672,7 +674,8 @@
         // the build grows (~530 MB for the generated sedan) goes with the worker.
         // (A design of the Design panel is painted its own colour, the first paint.)
         const make = async (paint) => {
-          if (m.paint && paint === PAINTS[0]) paint = m.paint;
+          if (survey && kind === 'kit_midsize') paint = paint === PAINTS[0] ? [.40,.023,.022] : [.017,.14,.36];
+          else if (m.paint && paint === PAINTS[0]) paint = m.paint;
           else if ((PLAY || REVIEW) && kind === 'kit_midsize' && paint === PAINTS[0]) paint = [0.025, 0.19, 0.43];
           await modModels(mod);
           const detail = qs.get('panelDetail');
@@ -810,8 +813,8 @@
         const blend = labRec ? createNodeBlend(device, { nodes: world.explicitNodesBuffer(), misc: world.explicitMiscBuffer(), nodeVehicles: labRec.nodeVehicles }) : null;
         const { env, cars, texBase, dataBase } = await gpuPhase(device, `building the ${car.name}'s renderers`, async () => {
           const env = createSceneRenderer(device, { format, depthFormat: DEPTH, sampleCount: SAMPLES, firstCollider: 1, sphereCols: 2048 });
-          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, facility: hallEnabled, contactDepth: true,
-            shadow: qs.get('carShadow') === '0' ? null : env.shadow, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: ['reflect'], skinBatch: get('skinBatch') });
+          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, survey, facility: hallEnabled, contactDepth: true,
+            shadow: qs.get('carShadow') === '0' ? null : env.shadow, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: survey ? [] : ['reflect'], skinBatch: get('skinBatch') });
           cars.setSolver(blend?.out ?? world.explicitNodesBuffer(), world.explicitMiscBuffer(), world.explicitBeamsBuffer());
           // The types' texture layers, one array each for the colour and the data maps (a
           // type's car draws from its own layers: addCar's texBase and dataBase).
@@ -1536,11 +1539,11 @@
       lastInv = invert(vp);
       // On one crash the shadow map resolves 6 mm per texel. Keep the wider
       // field for groups, and invalidate a cached map on a scene switch.
-      const shadowHalf = pieceView ? 5 : mode === 'crash' && w.n === 1 ? 6 : undefined;
+      const shadowHalf = pieceView ? 5 : survey ? 8 : mode === 'crash' && w.n === 1 ? 6 : undefined;
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
-      const facility = hallEnabled && mode === 'crash';
-      env.frame({ facility, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+      const facility = hallEnabled && (mode === 'crash' || survey);
+      env.frame({ facility, survey, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: survey ? [0, 0, -1.7] : [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
         roadDetail: (PLAY || REVIEW) && mode === 'crash',
         shadowHalf,
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
@@ -1555,13 +1558,18 @@
       // since the last, another lead, a restart or a car added (skinGen), or (the shadow)
       // another light focus. A level-of-detail pick follows the eye: cars with more than
       // one level are skinned every drawn frame. The same picture, without the work.
-      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
+      const skinKey = `${view?.filmStep ?? ''}|${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
       const skinSame = skinKey === w.skinKey && w.singleLevel && !forceSkin;
       const shadowSame = skinSame && focusKey === w.focusKey;
       w.skinKey = skinKey; w.focusKey = focusKey;
       // (The blend first: the skin and the structure view draw from its nodes; unchanged
       // with the skin.)
-      if (blend && !skinSame) blend.update(enc, alpha);
+      if (view?.filmStep && !skinSame) {
+        const step = window.__contactSteps.find(s => s.step === view.filmStep);
+        if (!survey || !step || !blend) throw Error('Missing film substep');
+        filmNodes(window.__pairSample, step).forEach((nodes, i) =>
+          device.queue.writeBuffer(blend.out, i ? w.plan.fOff : w.plan.nOff, nodes));
+      } else if (blend && !skinSame) blend.update(enc, alpha);
       if (skinSame) { if (dq) enc.beginComputePass(stamp(0)).end(); }
       else {
         // (The debris effects' time step: the simulated time since the cars were last
@@ -2068,7 +2076,7 @@
             const fin = readback(w, enc, REVIEW || simSteps % 6 === 0);
             w.device.queue.submit([enc.finish()]);
             await fin?.();
-            if (ccTrace) window.__contactSteps = await w.lab.contactTrace(w.world, new Uint32Array(ccNodes));
+            if (ccTrace) window.__contactSteps = await w.lab.contactTrace(w.world, survey ? Uint32Array.from({ length: w.plan.nSize / 48 }, (_, i) => i) : new Uint32Array(ccNodes));
           }
           await draw(acc / w.RATE, k / w.RATE, 1 / fpsV, false);
           await w.device.queue.onSubmittedWorkDone();

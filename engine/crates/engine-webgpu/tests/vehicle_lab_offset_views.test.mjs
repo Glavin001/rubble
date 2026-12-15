@@ -9,7 +9,7 @@ test('the fixed overhead cameras look down with travel to the right, side sees t
   const math = page.match(/const sub3 = [\s\S]*?function invert\(a\) [\s\S]*?\n    }/)[0];
   const project = runInNewContext(math + '\nviewProj');
   const matrices = {};
-  for (const [id, { eye, at, up, fov }] of Object.entries(cameras)) {
+  for (const set of [cameras, filmCameras]) for (const [id, { eye, at, up, fov }] of Object.entries(set)) {
     const vp = project(eye, at, 1.5, .1, 2500, up, fov);
     assert.ok(vp.every(Number.isFinite));
     assert.equal(Math.sign(vp[8]), id === '004' ? -1 : 1);
@@ -28,4 +28,21 @@ test('either car moving or losing a face invalidates a camera replay', () => {
     assert.notEqual(poseHash(changed), saved);
   }
   assert.throws(() => poseHash({ t: .5, cars: [sample.cars[0]] }));
+});
+
+import { filmNodes } from '../vehicle-lab-film.mjs';
+import { filmCameras } from '../vehicle-lab-offset-views.mjs';
+
+test('film samples both origins into render-only nodes with masses and velocities intact', () => {
+  const sample = { cars: [5, -12].map(x => ({ n: [1,2,3,4,5,6,7,8,9,10,11,12,x,3,1,0] })) };
+  const original = structuredClone(sample);
+  const step = { cars: [2,3].map(x => ({ after: [x,4,6] })) };
+  const draw = filmNodes(sample, step);
+  assert.deepEqual([...draw[0]], [-3,1,5,4,5,6,7,8,9,10,11,12]);
+  assert.deepEqual([...draw[1]], [15,1,5,4,5,6,7,8,9,10,11,12]);
+  assert.deepEqual(sample, original);
+  step.cars[1].after[0] = NaN;
+  assert.throws(() => filmNodes(sample, step));
+  step.cars[1].after.pop();
+  assert.throws(() => filmNodes(sample, step));
 });

@@ -55,3 +55,57 @@ export async function captureOffsetViews(folder, out, { open, evaluate, rigDiges
     rigDigest: trace.rigDigest, query: trace.query, nodesHash: sha(bytes), cameras, frames,
   }, null, 2));
 }
+
+// Aim from the fixed floor features and the two windscreens at first contact.
+// No per-frame registration or camera motion once deformation begins.
+export const filmCameras = {
+  '009': { eye: [.04, 9.65, -1.59], at: [.04, 0, -1.59], up: [1, 0, 0], fov: .64 },
+  '004': { eye: [10.7, 1.64, -1.87], at: [.4, 1.13, -1.87], up: [0, 1, 0], fov: .46 },
+  '010': { eye: [.65, 8, -1.98], at: [.65, 0, -1.98], up: [1, 0, 0], fov: .34 },
+};
+
+export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest, grabTo }, zero, last) {
+  if (!Number.isInteger(zero) || zero < 41 || !Number.isInteger(last) || last < 0 || last > 400)
+    throw Error('Provide --impactStep from the contact ledger and an integer --lastMs');
+  const bytes = readFileSync(join(folder, 'offset.nodes.json'));
+  const trace = JSON.parse(bytes);
+  const q = new URLSearchParams(trace.query);
+  if (q.get('pairTest') !== 'offset' || q.get('ccTrace') !== '1' || q.get('car') !== 'kit_midsize')
+    throw Error('Need continuous offset kit footage');
+  const query = trace.query + '&record=1&clean=1&survey=1';
+  await open(query);
+  if (rigDigest() !== trace.rigDigest) throw Error('Film car differs from recording');
+  for (const id of Object.keys(filmCameras)) mkdirSync(join(out, id), { recursive: true });
+  const frames = [], poses = [];
+  let first, prev = 0;
+  for (let i = 1; prev < zero + 2 * last; i++) {
+    const st = await evaluate('window.__rec.frame(window.__rec.rate)');
+    const pose = poseHash(trace.data[i]);
+    if (st.failed || st.t !== trace.data[i].t || poseHash(await evaluate('window.__pairSample')) !== pose)
+      throw Error(st.failed || 'Different paired geometry at step ' + i);
+    poses.push(pose);
+    const slice = await evaluate('window.__contactSteps.map(s => [s.step, Math.hypot(...s.cars[0].impulseNs)])');
+    if (!slice.length) throw Error('Missing continuous trace');
+    for (const [step, impulse] of slice) {
+      if (step !== ++prev) throw Error('Missing contact step ' + prev);
+      if (!first && impulse > 1) first = step;
+      const ms = (step - zero) / 2;
+      if (ms < -20 || ms > last || !Number.isInteger(ms)) continue;
+      const views = {};
+      for (const [id, view] of Object.entries(filmCameras)) {
+        const draw = await evaluate('window.__rec.redraw(' + JSON.stringify({ ...view, filmStep: step }) + ')');
+        if (draw.t !== st.t || draw.width * 2 !== draw.height * 3) throw Error('Expected locked 3:2 view');
+        const file = join(out, id, (ms + 20) + '.jpg');
+        await grabTo(file, 94);
+        views[id] = sha(readFileSync(file));
+      }
+      if (new Set(Object.values(views)).size !== 3) throw Error('Repeated film camera');
+      frames.push({ ms, step, sample: i, views });
+    }
+    console.log('Matched', i, prev, frames.length, first);
+  }
+  if (first !== zero) throw Error('Expected first impulse over 1 N s at ' + first + ', got ' + zero);
+  writeFileSync(join(out, 'film.json'), JSON.stringify({
+    rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero,
+  }));
+}
