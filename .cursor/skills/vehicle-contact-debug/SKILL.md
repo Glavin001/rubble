@@ -523,7 +523,7 @@ record_trial() {
   local input=$1 car=$2 output=$3
   [[ ! -e "$output" && ! -L "$output" ]] || return 2
   LIMIT=295 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$car" && pwd)" \
-    --size 1536x1024 --offsetTrial "$(cd "$input" && pwd)" --out "$PWD/$output" || return
+    --size 1536x1024 --offsetTrial "$(cd "$input" && pwd)" --noRimTear --out "$PWD/$output" || return
   "$PY" -I "$detail/offset_loads.py" "$car" "$output" --trial
 }
 record_trial "$launch115" "$original" out/t1/original115
@@ -532,6 +532,16 @@ record_trial "$launch50" "$candidate" out/t1/new50
 "$PY" -I "$detail/offset_trials.py" "$study" "$study/trials" \
   Original=out/t1/original115 Candidate=out/t1/new115
 ```
+
+Use the same drawing control on both exports. The example explicitly disables
+local cracks for compatibility with earlier covers. For two fracturing covers
+use `--rimTear` on both. Without either flag, the recorder inherits the source
+launch or verified trial's setting and stops if it was never recorded.
+`sheetFracture=1` draws separated patches. `rimTear=1` additionally opens a
+failed bumper edge even when a path around it survives. Neither changes the
+physical trace. `offset_trials.py --diagnostic-render` labels mismatched or
+unspecified controls, including fitted intact versus rupturing sheets.
+Use such comparisons for diagnosis only.
 
 Only the launch is reused. The sparse run records ten stills from each
 camera and 661 half-millisecond samples per car from −30 to +300 ms on the
@@ -697,7 +707,7 @@ not cover the later raw wall stretch or guarded contact tests.
   `"$PY" -I "$detail/offset_rebound.py" "$candidate" "$short" "$short/rebound.json"`.
   Check reconstruction error first. Compare setback in cabin axes at peak,
   +300 ms and after withdrawal. Lost elastic energy can also pay for damage.
-- For a drawing-only comparison repeat the 115 launch with `--noseViews`,
+- For a drawing-only comparison repeat the 115 launch with `--noseViews --noRimTear`,
   then `--noseViews --rimTear` into two fresh directories. Run
   `"$PY" -I "$detail/offset_noses.py" "$left" "$right" "$study/grille"`
   after both offset_loads passes. Rebuild the trials page for its link.

@@ -1,7 +1,7 @@
 // Sparse render pass over a *new* paired trajectory. The reference recording
 // supplies the launch conditions only. Never substitute these for film poses.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { filmCameras, poseHash, readContactSteps } from './vehicle-lab-offset-views.mjs';
@@ -57,15 +57,61 @@ export function noseViews(ms) {
   ];
 }
 
-export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false, intact=false, pairX=null, rolling=false }) {
-  const { query: input } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
-  const launch = lateralLaunch(intact ? intactLaunch(input) : input, pairX, rolling);
+export function rimOverride(args) {
+  const flags = args.filter(a => /^--(?:noRimTear|rimTear)(?:=|$)/.test(a));
+  if (!flags.length) return undefined;
+  if (flags.length !== 1 || !['--rimTear','--noRimTear'].includes(flags[0]))
+    throw Error('Specify only one of --rimTear or --noRimTear');
+  return flags[0] === '--rimTear';
+}
+
+// Local crack lips are a drawing control. Keep them out of the launch and
+// load hashes so a render-only A/B still proves identical physical states.
+export function trialSettings(bytes, base, {rimTear: override, intact=false, pairX=null, rolling=false} = {}) {
+  const { query: input } = JSON.parse(bytes);
+  const p = new URLSearchParams(input);
+  const bit = key => {
+    const values = p.getAll(key);
+    if (!values.length && key === 'rimTear') return undefined;
+    if (!/^[01]$/.test(values.join())) throw Error('Missing or ambiguous ' + key);
+    return values[0] === '1';
+  };
+  const sheets = bit('sheetFracture');
+  let inherited = bit('rimTear');
+  if (base !== undefined) {
+    if (base?.nodesHash !== hash(bytes) || base.query !== trialQuery(input))
+      throw Error('Stale base trial');
+    if ('rimTear' in base) {
+      if (typeof base.rimTear !== 'boolean' || (inherited !== undefined && inherited !== base.rimTear))
+        throw Error('Inconsistent base rimTear');
+      inherited = base.rimTear;
+    }
+    if ('renderQuery' in base && (inherited === undefined || base.renderQuery !== base.query + '&rimTear=' + Number(inherited)))
+      throw Error('Stale base render query');
+  }
+  const rimTear = override ?? (intact ? false : inherited);
+  if (typeof rimTear !== 'boolean')
+    throw Error('Base has no recorded rimTear. Specify --rimTear or --noRimTear');
+  if ((!sheets && inherited) || (rimTear && (!sheets || intact)))
+    throw Error('rimTear requires sheetFracture=1');
+  const source = input.split('&').filter(flag => !new URLSearchParams(flag).has('rimTear')).join('&');
+  const launch = lateralLaunch(intact ? intactLaunch(source) : source, pairX, rolling);
   const query = trialQuery(launch);
+  return { launch, query, rimTear, renderQuery: query + '&rimTear=' + Number(rimTear) };
+}
+
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, ...controls }) {
+  const manifest = join(folder, 'film', 'trial.json');
+  const base = existsSync(manifest) ? JSON.parse(readFileSync(manifest)) : undefined;
+  const { launch, query, rimTear, renderQuery } = trialSettings(
+    readFileSync(join(folder, 'offset.nodes.json')), base, controls);
   const opts = new URLSearchParams(query);
   if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');
-  if (opts.has('rimTear') || (rimTear && opts.get('sheetFracture') !== '1'))
-    throw Error('Use a recorded launch without rimTear and enable sheet fracture for the experiment');
-  await open(query + (rimTear ? '&rimTear=1' : ''));
+  await open(renderQuery);
+  const applied = new URLSearchParams(await evaluate('location.search'));
+  if (applied.getAll('rimTear').join() !== String(Number(rimTear)) ||
+      applied.getAll('sheetFracture').join() !== opts.get('sheetFracture'))
+    throw Error('Lab did not preserve trial fracture settings');
   const digest = rigDigest();
   const film = join(out, 'film');
   mkdirSync(film, { recursive: true });
@@ -120,5 +166,5 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
   const meta = { nodesHash: hash(bytes), rigDigest: digest, zero, query, poses };
   writeFileSync(join(out, 'offset.nodes.json'), bytes);
   writeFileSync(join(film, 'loads.json.gz'), gzipSync(JSON.stringify({ ...meta, frames }), { level: 1 }));
-  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, rimTear, shots }));
+  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, rimTear, renderQuery, shots }));
 }

@@ -1,7 +1,7 @@
 """Compare the isolated nose cameras with the same physical trace.
 
-Supply a pair of --offsetTrial --noseViews directories, the second
-recorded with --rimTear. Reuse only the launch, never substitute poses.
+Supply a pair of --offsetTrial --noseViews directories, recorded with
+--noRimTear then --rimTear. Reuse only the launch, never substitute poses.
 """
 import argparse
 import gzip

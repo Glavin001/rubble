@@ -7,6 +7,7 @@ import runpy
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs
 
 HERE = Path(__file__).parent
 tracks = runpy.run_path(str(HERE/'offset_tracks.py'))
@@ -44,14 +45,42 @@ def matched_movie(study,expected):
     return None
 
 
+def render_settings(trial):
+    """Legacy trials stored a bool, or nothing at all. Unknown never means off."""
+    flags = parse_qs(trial['query'], keep_blank_values=True)
+    sheets = flags.get('sheetFracture')
+    if sheets not in (None, ['0'], ['1']) or 'rimTear' in flags:
+        raise ValueError('Ambiguous trial render controls')
+    rim = trial.get('rimTear')
+    if 'rimTear' in trial and (type(rim) is not bool or (rim and sheets != ['1'])):
+        raise ValueError('Invalid rimTear or missing sheetFracture')
+    legacy = 'renderQuery' not in trial
+    if not legacy and (rim is None or sheets is None or
+                       trial['renderQuery'] != trial['query'] + '&rimTear=' + str(int(rim))):
+        raise ValueError('Inconsistent trial render query')
+    return dict(sheetFracture=None if sheets is None else sheets == ['1'], rimTear=rim, legacy=legacy)
+
+
+def check_render(settings, diagnostic):
+    pairs = {(s['sheetFracture'], s['rimTear']) for s in settings}
+    mismatch = len(pairs) != 1 or any(None in p for p in pairs)
+    if mismatch and not diagnostic:
+        raise ValueError('Different or unknown sheetFracture / rimTear settings. Use --diagnostic-render only for diagnosis')
+    return mismatch
+
+
 def verify(folder):
     trial = read(folder/'film/trial.json')
     b = read(folder/'film/budget.json')
     if not b.get('trial') or trial.get('clock') != 'opposed-5Ns' or b['kickStep'] != trial['zero']:
         raise ValueError('Trial must use the opposed impulse clock')
+    raw = (folder/'offset.nodes.json').read_bytes()
     if (any(trial[key] != b[key] for key in ['rigDigest', 'nodesHash', 'zero']) or
-            hashlib.sha256((folder/'offset.nodes.json').read_bytes()).hexdigest() != b['nodesHash']):
+            hashlib.sha256(raw).hexdigest() != b['nodesHash']):
         raise ValueError('Stale recording')
+    if trial['query'] != json.loads(raw)['query'] + '&record=1&clean=1&survey=1':
+        raise ValueError('Stale trial launch')
+    render_settings(trial)
     if [s['ms'] for s in trial['shots']] != [0,20,42,64,94,134,145,170,250,300]:
         raise ValueError('Missing or reordered trial checkpoints')
     for shot in trial['shots']:
@@ -330,21 +359,26 @@ def pull_reports(paths):
     return reports
 
 
-def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False, rolling=False, pulls=()):
+def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, lateral=False, rolling=False, pulls=(),
+          diagnostic_render=False):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
+    verified = [verify(folder) for _, folder in runs]
+    settings = [render_settings(trial) for trial, _ in verified]
+    mismatch = check_render(settings, diagnostic_render)
     dest.mkdir(parents=True, exist_ok=True)
     marks = read(study/'fast/motion.json')
     film = read(study/'fast/film.json')
     if (marks['movie'] != film['movies']['009']['hash'] or marks['zero'] != film['zero']
             or marks['nodesHash'] != film['nodesHash']):
         raise ValueError('Mismatched roof calibration')
-    data = dict(grille=all((study/'grille'/name).is_file() for name in ('proof.json','index.html')),
+    data = dict(renderMismatch=mismatch,
+                grille=all((study/'grille'/name).is_file() for name in ('proof.json','index.html')),
                 wheels=(study/'wheels.html').is_file())
     controls = pull_reports(pulls)
     loading = runpy.run_path(str(HERE/'offset_loading.py')) if stations else None
     for index, (label, folder) in enumerate(runs):
-        trial, b = verify(folder)
+        trial, b = verified[index]
         times = [s['ms'] for s in trial['shots']]
         if index == 0:
             query = trial['query']
@@ -368,7 +402,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                                     'crop=ih:ih','-q:v','2',str(out)],check=True)
                 else:
                     shutil.copyfile(src, out)
-        data['runs'].append(dict(label=label, compact=compact, targetX=x, rolling=tyres,
+        data['runs'].append(dict(label=label, render=settings[index], compact=compact, targetX=x, rolling=tyres,
             rims=[dict(spawn=min(v['firstTreadMm'] for v in car['spawnRims'].values()),
                        low=min(v['minimumMm'] for v in car['rims'].values()))
                   if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
@@ -415,10 +449,12 @@ if __name__ == '__main__':
     ap.add_argument('--instruments', type=Path, help='Directory of original 7371 UDS and metadata files')
     ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
     ap.add_argument('--rolling', action='store_true', help='Allow verified rolling starts as labelled controls')
+    ap.add_argument('--diagnostic-render', action='store_true', help='Label and allow unknown or different fracture drawing settings')
     ap.add_argument('--lateral', action='store_true', help='Allow and label changed target X controls')
     ap.add_argument('--stations', nargs=2, type=Path, metavar=('RIG','API'),
                     help='Compare physical points to the two 7371 vehicle-detail-info files')
     ap.add_argument('--pulls', action='append', type=Path, default=[], help='Repeat per export with pull_check.py --paired pulls.json')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations,args.lateral,args.rolling,args.pulls)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],
+          args.withdrawal,args.instruments,args.stations,args.lateral,args.rolling,args.pulls,args.diagnostic_render)

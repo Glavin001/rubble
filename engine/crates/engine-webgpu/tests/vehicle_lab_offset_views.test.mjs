@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -64,7 +65,37 @@ test('projected envelope preserves a folded edge and skips empty strips', () => 
   assert.throws(() => envelope([[1,2],[1,3]], false));
 });
 
-import { lateralLaunch, pairedKick, trialQuery, times } from '../vehicle-lab-offset-trial.mjs';
+import { lateralLaunch, pairedKick, trialQuery, trialSettings, rimOverride, times } from '../vehicle-lab-offset-trial.mjs';
+
+test('trial inherits a verified fracture drawing control without contaminating the paired physics hash', () => {
+  const launch = 'pairTest=offset&mode=drive&car=kit_midsize&cars=2&surface=1&review=1&ccTrace=1&continuous=1&nodeTrace=1&sheetFracture=1';
+  const raw = query => Buffer.from(JSON.stringify({query}));
+  const nodesHash = createHash('sha256').update(raw(launch)).digest('hex');
+  const query = trialQuery(launch);
+  assert.equal(rimOverride([]),undefined);
+  for (const flags of [['--noRimTear','--rimTear'],['--rimTear=0'],['--rimTear','--rimTear']])
+    assert.throws(()=>rimOverride(flags));
+  for (const rimTear of [true,false]) {
+    const settings = {launch, query, rimTear, renderQuery:query+'&rimTear='+Number(rimTear)};
+    const base = {nodesHash, query, rimTear};
+    const override = rimOverride([rimTear?'--rimTear':'--noRimTear']);
+    assert.deepEqual(trialSettings(raw(launch),base),settings);
+    assert.deepEqual(trialSettings(raw(launch),{...base, renderQuery:settings.renderQuery}),settings);
+    assert.deepEqual(trialSettings(raw(launch+'&rimTear='+Number(rimTear))),settings);
+    assert.deepEqual(trialSettings(raw(launch),undefined,{rimTear:override}),settings);
+    assert.deepEqual(trialSettings(raw(launch),{...base,rimTear:!rimTear},{rimTear:override}),settings);
+    assert.throws(()=>trialSettings(raw(launch),{...base,renderQuery:query}));
+    assert.throws(()=>trialSettings(raw(launch),{...base,nodesHash:'stale'}));
+    assert.throws(()=>trialSettings(raw(launch),{...base,query:'stale'}));
+  }
+  assert.throws(()=>trialSettings(raw(launch)),/no recorded/);
+  assert.throws(()=>trialSettings(raw(launch),{nodesHash,query}),/no recorded/);
+  assert.throws(()=>trialSettings(raw(launch),{nodesHash,query,rimTear:'0'}));
+  for (const suffix of ['&rimTear=1&rimTear=0','&rimTear=', '&sheetFracture=0&rimTear=1'])
+    assert.throws(()=>trialSettings(raw(launch+suffix)));
+  assert.throws(()=>trialSettings(raw(launch),undefined,{rimTear:true,intact:true}));
+  assert.equal(trialSettings(raw(launch+'&rimTear=1'),undefined,{intact:true}).rimTear,false);
+});
 
 test('sparse trials require both cars, retain launch settings and cover both review instants', () => {
   const launch = 'pairTest=offset&mode=drive&car=kit_midsize&cars=2&surface=1&review=1&ccTrace=1&continuous=1&nodeTrace=1&startKmh=115';

@@ -80,6 +80,8 @@ header nav{gap:16px}
 <p>15° offset · A strikes a stationary B. Red is A and blue is B in Rubble. Both real cars are red. The side camera reverses their order.</p>
 <nav id="cams"><label>Base <select id="base"></select></label>
 <label>Trial <select aria-label="Candidate" id="trial"></select></label></nav>
+<div id="renderControls" role="status"></div>
+<small>Sheet fracture draws separated patches. Rim tear also opens local cracks at failed bumper edges. Neither setting changes the physics.</small>
 <section id="views"></section>
 <nav id="times"></nav>
 <div id="fixtures"></div>
@@ -494,6 +496,12 @@ function fixtures(runs){
 }
 function draw(){
   const {runs,times}=data, k=+$('trial').value, base=+$('base').value, ms=times[i];
+  const flag=v=>v==null?'unknown':v?'on':'off';
+  const label=r=>'sheets '+flag(r?.sheetFracture)+' · rim tear '+flag(r?.rimTear)+(r?.legacy?' (legacy)':'');
+  const status=$('renderControls'), warn=data.renderMismatch!==false;
+  status.style.color=warn?'#feb866':'#aac2d8';
+  status.textContent=(warn?'Diagnostic only · This set includes different or unknown rendering settings. ':'')+
+    'Base · '+label(runs[base].render)+'   /   Trial · '+label(runs[k].render);
   const s=runs[k].stats[i];
   fixtures([runs[base],runs[k]]);
   pivots([runs[base],runs[k]],ms);

@@ -11,6 +11,29 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_mixed_or_unknown_render_controls_need_explicit_diagnosis(self):
+        query = 'sheetFracture=1'
+        settings = trials['render_settings']
+        check = trials['check_render']
+        current = settings(dict(query=query,rimTear=True,renderQuery=query+'&rimTear=1'))
+        old = settings(dict(query=query,rimTear=True))
+        self.assertFalse(current['legacy'])
+        self.assertTrue(old['legacy'])
+        self.assertFalse(check([current,old],False))
+        unknown = settings(dict(query=query))
+        self.assertIsNone(unknown['rimTear'])
+        for pair in ([current, settings(dict(query=query,rimTear=False))], [current,unknown],
+                     [unknown,unknown], [current,settings(dict(query='sheetFracture=0',rimTear=False))]):
+            with self.assertRaisesRegex(ValueError,'diagnostic-render'):
+                check(pair,False)
+            self.assertTrue(check(pair,True))
+        for bad in [dict(query=query,rimTear=True,renderQuery=query+'&rimTear=0'),
+                    dict(query=query,renderQuery=query+'&rimTear=1'),dict(query=query,rimTear='0'),
+                    dict(query='sheetFracture=0',rimTear=True),dict(query=query+'&rimTear=0'),
+                    dict(query=query+'&'+query)]:
+            with self.assertRaises(ValueError):
+                settings(bad)
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'requires video tools')
     def test_reference_includes_last_decoded_frame(self):
         realign = runpy.run_path(str(Path(__file__).with_name('offset_damage.py')))['realign']
@@ -158,10 +181,12 @@ class TrialTests(unittest.TestCase):
             root=Path(d)
             film=root/'film'
             film.mkdir()
-            (root/'offset.nodes.json').write_bytes(b'{}')
+            raw=b'{"query":"sheetFracture=1"}'
+            (root/'offset.nodes.json').write_bytes(raw)
             digest=hashlib.sha256(b'{}').hexdigest()
             info=dict(trial=True, clock='opposed-5Ns', zero=81, kickStep=81,
-                      rigDigest='test',nodesHash=digest)
+                      rigDigest='test',nodesHash=hashlib.sha256(raw).hexdigest(),
+                      query='sheetFracture=1&record=1&clean=1&survey=1')
             (film/'budget.json').write_text(json.dumps(info))
             shots=[]
             for ms in (0,20,42,64,94,134,145,170,250,300):
@@ -170,6 +195,9 @@ class TrialTests(unittest.TestCase):
                 for cam in views:
                     (film/f'{cam}-{ms}.jpg').write_bytes(b'{}')
                 shots.append(dict(ms=ms,step=step,tracks=[dict(step=step)]*2,views=views))
+            (film/'trial.json').write_text(json.dumps(dict(info,shots=shots,query='sheetFracture=0')))
+            with self.assertRaisesRegex(ValueError,'Stale trial launch'):
+                trials['verify'](root)
             (film/'trial.json').write_text(json.dumps(dict(info,shots=shots)))
             trials['verify'](root)
             (film/'010-145.jpg').write_bytes(b'wrong')
