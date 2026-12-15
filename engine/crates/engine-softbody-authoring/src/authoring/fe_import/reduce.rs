@@ -61,6 +61,9 @@ impl Default for Options {
 pub struct Reduced {
     pub car: CoarseCar,
     pub report: report::Report,
+    /// Section coordinates before aligning the hood web. Fracture paths
+    /// follow the sheet that supplied the tie forces.
+    pub(super) hood_material: Vec<(String, [f64; 3])>,
 }
 
 /// The car's name from a free one: lowercase letters, digits and `_`, a letter first.
@@ -625,7 +628,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let skin_rep = skin::build(&mut d, &sites, s, surface);
     super::panels::validate(&cls, &d)?;
     frame_zones(&cls, &mut d);
-    let hood_rule = hood::apply(&mut d);
+    let mut hood_material = Vec::new();
+    let hood_rule = hood::apply(&mut d, &mut hood_material);
     let car = make_car(s, o, &cls, &d, &sites)?;
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
@@ -663,5 +667,5 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
     rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();
-    Ok(Reduced { car, report: rep })
+    Ok(Reduced { car, report: rep, hood_material })
 }

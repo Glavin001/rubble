@@ -3,11 +3,15 @@
 //! together while holding the rear centre high, bypassing the sheet between
 //! them. Keep the ties for stability, but allow the local triangles to take
 //! the membrane load. Uses the existing section-derived yields and Y3's
-//! brace allowance. Only the hood's own in-plane network changes.
+//! brace allowance. The additional web trial aligns one
+//! centre sample on a transverse sheet row, keeping assigned yields.
 //!
 //! This is a reduction hypothesis, not a measured bending or failure law.
-//! The transfer preserves the sum of yield times rest length. This does not imply
-//! unchanged work under arbitrary multiaxial deformation.
+//! The tie transfer preserves the sum of yield times rest length. This
+//! does not imply unchanged work under arbitrary multiaxial deformation.
+//! The optional web placement then changes the affected rest lengths.
+mod web;
+
 use super::super::{
     classify::Kind,
     coarse::{BeamKind, BeamRole},
@@ -154,7 +158,7 @@ fn route(d: &mut Draft, hem: bool) -> usize {
     count
 }
 
-pub(super) fn apply(d: &mut Draft) -> Option<String> {
+pub(super) fn apply(d: &mut Draft, material: &mut Vec<(String, [f64; 3])>) -> Option<String> {
     if !super::switch("FE_HOOD_BUCKLE", false) {
         return None;
     }
@@ -164,9 +168,20 @@ pub(super) fn apply(d: &mut Draft) -> Option<String> {
         return None;
     }
     let paths = if hem { "crown and hem" } else { "cross-centre" };
-    Some(format!(
-        "hood: {count} {paths} ties share their yield with the local sheet edges"
-    ))
+    let mut note =
+        format!("hood: {count} {paths} ties share their yield with the local sheet edges");
+    if super::switch("FE_HOOD_WEB", false) {
+        for (i, before) in web::align(d) {
+            let name = &d.nodes[i].name;
+            material.push((name.clone(), before.to_array()));
+            note.push_str(&format!(
+                ", transverse web aligned {name} from {:?} to {:?} retaining material paths",
+                before.to_array(),
+                d.p(i).to_array()
+            ));
+        }
+    }
+    Some(note)
 }
 
 #[cfg(test)]

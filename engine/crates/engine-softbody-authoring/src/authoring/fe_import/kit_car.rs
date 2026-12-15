@@ -274,7 +274,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
-        fracture::apply(&mut r.car)?;
+        fracture::apply(&mut r.car, &r.hood_material)?;
         r.car.validate()?;
     }
     let groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();

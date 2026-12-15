@@ -22,6 +22,19 @@ impl Sheet {
         self.pos[i].distance(self.pos[j])
     }
 
+    // The section fit precedes the transverse alignment. Recomputing
+    // shortest paths in the adjusted coordinates can switch a diagonal
+    // to the other side of a crease. Keep the material coordinates for
+    // anchor projection and path lengths. The graph is always the final
+    // physical sheet.
+    fn use_material_sample(&mut self, i: usize, p: DVec3) -> Result<(), String> {
+        if self.adj[i].is_empty() || !p.is_finite() {
+            return Err(format!("invalid material sample at hood node {i}"));
+        }
+        self.pos[i] = p;
+        Ok(())
+    }
+
     // Project inner bracing only. Surface nodes use their own supports.
     fn anchor(&self, i: usize) -> Result<usize, String> {
         (0..self.adj.len())
@@ -72,7 +85,7 @@ impl Sheet {
     }
 }
 
-pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
+pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
     let idx: HashMap<_, _> = car
         .nodes
         .iter()
@@ -109,8 +122,20 @@ pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
             ties.push((k, i, j));
         }
     }
+    for (node, pos) in material {
+        let &i = idx
+            .get(node.as_str())
+            .ok_or_else(|| format!("missing hood sample {node}"))?;
+        sheet.use_material_sample(i, DVec3::from_array(*pos))?;
+    }
     for (k, i, j) in ties {
-        let mut sites: Vec<_> = sheet.sites(i, j)?.into_iter().map(name).collect();
+        let path = sheet.sites(i, j)?;
+        for &(a, b) in &path {
+            if !sheet.adj[a].contains(&b) || !surface.contains(&(a, b)) {
+                return Err(format!("tie {i}–{j} lost physical support {a}–{b}"));
+            }
+        }
+        let mut sites: Vec<_> = path.into_iter().map(name).collect();
         sites.sort();
         // A short through-thickness link can project to a single point.
         // Its own tensile limit remains active, as it does for every tie.
@@ -124,6 +149,32 @@ pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cross_web_keeps_the_material_route_on_the_final_sheet() {
+        // A tie can reach the rear via either shoulder (1 or 2). Moving
+        // the sample at 1 changes the shortest route in physical space.
+        let mut s = Sheet {
+            pos: vec![
+                DVec3::ZERO,
+                DVec3::new(0.5, 0.3, 0.),
+                DVec3::new(0.5, -0.2, 0.),
+                DVec3::X,
+                DVec3::Y,
+            ],
+            adj: vec![vec![1, 2], vec![0, 3], vec![0, 3], vec![1, 2], vec![]],
+        };
+        assert_eq!(s.sites(0, 3).unwrap(), vec![(2, 3), (0, 2)]);
+        s.use_material_sample(1, DVec3::new(0.5, 0.1, 0.)).unwrap();
+        assert_eq!(s.sites(0, 3).unwrap(), vec![(1, 3), (0, 1)]);
+
+        // An absent edge cannot be restored by changing its geometry.
+        s.adj[1].retain(|&j| j != 3);
+        s.adj[3].retain(|&j| j != 1);
+        assert_eq!(s.sites(0, 3).unwrap(), vec![(2, 3), (0, 2)]);
+        assert!(s.use_material_sample(4, DVec3::Y).is_err());
+        assert!(s.use_material_sample(1, DVec3::NAN).is_err());
+    }
 
     #[test]
     fn tie_sites_are_local_direction_independent_and_bounded() {

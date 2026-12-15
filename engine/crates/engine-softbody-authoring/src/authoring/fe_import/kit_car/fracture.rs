@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 mod patches;
 
-pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
+pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
     let grades = Grades::default();
     if !car
         .parts
@@ -73,7 +73,7 @@ pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
         return Err("hood fracture requires a collision skin".into());
     }
     if std::env::var("FE_HOOD_PATCHES").as_deref() == Ok("1") {
-        patches::apply(car)?;
+        patches::apply(car, material)?;
     }
     Ok(())
 }
