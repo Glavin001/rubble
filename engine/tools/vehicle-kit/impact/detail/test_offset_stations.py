@@ -1,0 +1,39 @@
+import runpy
+import unittest
+from pathlib import Path
+
+try:
+    import numpy as np
+except ImportError:
+    raise unittest.SkipTest('Station registration requires NumPy')
+
+stations = runpy.run_path(str(Path(__file__).with_name('offset_stations.py')))
+measure = stations['measure']
+
+
+class StationTests(unittest.TestCase):
+    def setUp(self):
+        self.ids = stations['CABIN'] + [stations['REAR']] + sum(stations['SITES'].values(), [])
+        self.ref = np.zeros((len(self.ids), 3))
+        self.ref[:8] = [(x, y, z) for y in (0, 1) for z in (1, 2) for x in (1, -1)]
+        self.ref[9:, 2] = 4
+
+    def test_opposing_target_turns_and_bumper_peels(self):
+        post = self.ref.copy()
+        post[self.ids.index('bpfs3l'), 2] -= .54
+        post[self.ids.index('bpfs3r'), 2] += .095
+        post[self.ids.index('bpbeam_f0r'), 2] -= .032
+        rotation = np.array([[0.,0,1],[0,1,0],[-1,0,0]])
+        samples = np.stack([self.ref @ rotation @ rotation, post @ rotation + [5,2,1]])
+        result = measure(self.ids,self.ref,samples)
+        self.assertEqual(result['bumper_left'][0]['setback_mm'],540)
+        self.assertEqual([p['setback_mm'] for p in result['bumper_right']],[-95,32])
+        self.assertEqual(result['engine'][0]['setback_mm'],0)
+
+    def test_rear_datum_and_reject_incompatible_template(self):
+        samples = np.stack([self.ref, self.ref])
+        samples[1,8,2] += .01
+        self.assertEqual(measure(self.ids,self.ref,samples)['engine'][0]['setback_mm'],10)
+        samples[0,-1,2] += .02
+        with self.assertRaisesRegex(ValueError, 'launch'):
+            measure(self.ids,self.ref,samples)

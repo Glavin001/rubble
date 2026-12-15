@@ -201,7 +201,7 @@ def cabin_motion(b):
     return [{k:s[k][20::2] for k in keys} for s in series]
 
 
-def build(study, dest, runs, withdrawal=None, instruments=None):
+def build(study, dest, runs, withdrawal=None, instruments=None, stations=None):
     if len(runs) < 2 or len(set(label for label, _ in runs)) != len(runs):
         raise ValueError('Need a baseline and distinctly labelled trials')
     dest.mkdir(parents=True, exist_ok=True)
@@ -247,8 +247,14 @@ def build(study, dest, runs, withdrawal=None, instruments=None):
             raise ValueError('Need 7371 sensors and matching candidate motion')
         data['pulse'] = pulse
         (dest/'instruments.json').write_text(json.dumps(pulse,allow_nan=False))
+    if stations and not withdrawal:
+        raise ValueError('Stations require the full withdrawal run')
     if withdrawal:
         data['after'] = inspect_after(dest,runs[-1][1],withdrawal)
+        if stations:
+            result = runpy.run_path(str(HERE/'offset_stations.py'))['build'](withdrawal,*stations)
+            data['after']['stations'] = result
+            (dest/'stations.json').write_text(json.dumps(result,allow_nan=False,indent=2))
         audit = read(study/'damage/audit.json')
         data['after']['original'] = [round(max(c['finalBarMm'])) for c in audit['fast']['cars']]
         data['after']['measured'] = [t['maximumCrushDistance'] for t in audit['tests']]
@@ -262,6 +268,8 @@ if __name__ == '__main__':
     ap.add_argument('dest', type=Path)
     ap.add_argument('--instruments', type=Path, help='Directory of original 7371 UDS and metadata files')
     ap.add_argument('--withdrawal', type=Path, help='Full inspected run for the last trial')
+    ap.add_argument('--stations', nargs=2, type=Path, metavar=('RIG','API'),
+                    help='Compare physical points to the two 7371 vehicle-detail-info files')
     ap.add_argument('runs', nargs='+', help='label=directory with baseline first')
     args = ap.parse_args()
-    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments)
+    build(args.study, args.dest, [(k,Path(v)) for k,v in (r.split('=',1) for r in args.runs)],args.withdrawal,args.instruments,args.stations)

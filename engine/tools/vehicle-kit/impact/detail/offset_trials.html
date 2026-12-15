@@ -39,6 +39,15 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 header nav{gap:16px}
 #loads table{min-width:680px}#loads{overflow-x:auto}#loads td{padding-block:5px}
 #loads td[data-val]{background:linear-gradient(to right,var(--ink) var(--fill),transparent var(--fill))}
+#stations{margin:1.5em 0;background:#131e2b;border-radius:14px;padding:1.1em}
+#stations h2{margin:.2em 0}
+#stations .row{display:grid;grid-template-columns:minmax(120px,1fr) 3fr;gap:12px;padding:.65em 0;border-bottom:1px solid #293848}
+#stations .chart{display:grid;gap:3px}
+#stations .lane{position:relative;height:21px;background:linear-gradient(to right,transparent calc(var(--zero) - 1px),#8096ac var(--zero),transparent calc(var(--zero) + 1px))}
+#stations .lane i{position:absolute;height:8px;top:7px;border-radius:2px;background:currentColor}
+#stations .lane b{position:absolute;white-space:nowrap;font-size:14px;top:0}
+#stations .film{color:#ffc079}#stations .skin{color:#8ce6d8}#stations .steel{color:#c6abff}
+#stations small{display:block}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
 <nav><a href="../damage/">Full film and aftermath ↗</a>
@@ -85,6 +94,14 @@ header nav{gap:16px}
 <div id="photos"></div>
 <small>The available test photos show the closest views. The cameras and vehicles differ. Select any photo to enlarge it.</small>
 </div>
+<div id="stations" hidden>
+<header><h2>Which parts moved back?</h2><nav><select id="stationRole" aria-label="Vehicle for station comparison"><option value="B">B · Target</option><option value="A">A · Striker</option></select><a href="stations.json" download>Save measurements ↓</a></nav></header>
+<p id="stationNote"></p>
+<nav><span class="film">● NHTSA post-test</span> · <span class="skin" id="stationKey"></span> · <span class="steel">● Reinforcement</span></nav>
+<div id="stationRows"></div>
+<p>Signed change in distance from the rear in mm. Negative means forward. The fit removes cabin travel and rotation.</p>
+<small>Different vehicle lengths and measurement locations. Rubble tracks fixed points through withdrawal, including any released parts. The front cover can move independently of the steel behind it. The sill approximates the A-post base. Hover a value for the original and final lengths.</small>
+</div>
 <script type="module">
 const $ = id=>document.getElementById(id);
 const cams=['009','004','010'];
@@ -99,6 +116,41 @@ function button(id,title,action) {
   const b=document.createElement('button');b.textContent=title;b.onclick=()=>{action();draw()};$(id).append(b);return b;
 }
 let data;
+function stations(){
+  const study=data.after?.stations;
+  if(!study)return;
+  $('stations').hidden=false;
+  const role=$('stationRole').value, c=study.cars[role], rows=$('stationRows');
+  const names={bumper_left:'Left shoulder',bumper_right:'Right shoulder',centerline:'Centreline',engine:'Engine front',apost_left:'Left sill',apost_right:'Right sill'};
+  $('stationKey').textContent='● '+data.runs.at(-1).label+' cover, engine or sill · '+study.time.toFixed(1)+' s';
+  $('stationNote').textContent=role==='A'?'NHTSA has no paired lengths for these striker stations. Only Rubble is shown.':'Left and right follow the seated driver. Comparisons use the target’s own measurements.';
+  const items=Object.entries(names).map(([key,title])=>[title,[c.test.landmarks[key],...c.points[key]]]);
+  const values=items.flatMap(([,points])=>points.map(p=>p?.setback_mm??0));
+  const lo=Math.min(-100,...values),hi=Math.max(100,...values);
+  const x=v=>12+76*(v-lo)/(hi-lo);
+  rows.style.setProperty('--zero',x(0)+'%');
+  rows.replaceChildren();
+  for(const [title,points] of items){
+    const row=document.createElement('div');
+    row.className='row';
+    row.innerHTML='<div></div><div class="chart"></div>';
+    row.firstChild.textContent=title;
+    points.forEach((p,i)=>{
+      if(p?.setback_mm==null)return;
+      const lane=document.createElement('div'),v=p.setback_mm;
+      lane.className='lane '+['film','skin','steel'][i];
+      lane.title=(p.node||'NHTSA')+' · '+p.pre_mm+' → '+p.post_mm+' mm';
+      const bar=document.createElement('i'),value=document.createElement('b');
+      bar.style.left=x(Math.min(0,v))+'%';
+      bar.style.width=Math.abs(x(v)-x(0))+'%';
+      value.style[v<0?'right':'left']='calc('+(v<0?100-x(v):x(v))+'% + 5px)';
+      value.textContent=v>0?'+'+v:v;
+      lane.append(bar,value);
+      row.lastChild.append(lane);
+    });
+    rows.append(row);
+  }
+}
 function aftermath(){
   const a=data.after, latest=data.runs.at(-1);
   if(!a)return;
@@ -308,7 +360,7 @@ try{
   data=await (await fetch('results.json',{cache:'no-store'})).json();
   for(const id of ['grille','wheels'])$(id).hidden=!data[id];
   $('axis').onchange=draw;
-  $('angle').onchange=aftermath;aftermath();
+  $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
   data.runs.forEach((r,j)=>{if(j)$('trial').add(new Option(r.label,j))});
   $('trial').selectedIndex=data.runs.length-2;$('trial').onchange=draw;
   cams.forEach((id,j)=>button('cams',titles[j],()=>cam=id).active=()=>cam===id);
@@ -316,6 +368,7 @@ try{
   button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
   data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
   draw();
+  if(location.hash==="#stations" && data.after?.stations)requestAnimationFrame(()=>$("stations").scrollIntoView());
 }catch(e){$('error').textContent=e.message;throw e}
 </script>
 </html>
