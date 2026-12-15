@@ -406,24 +406,25 @@ See the report in the pull request or commit log for the clips and the per-mode 
 
 Run the following commands from `engine/`. Choose a fresh output directory.
 The first command builds the generated midsize, audits the hood, runs the
-isolated tensile pull and runs eight seeds each for the full wall, offset
-and side pole in both CPU contact modes. Inspect `hood.json`, `pull.json`
-and `controls/index.html` in that directory. A second argument to
+isolated tensile pull, replays the paint at each failure and runs eight
+seeds each for the full wall, offset and side pole in both CPU contact modes.
+Inspect `hood.json`, `pull.json`, `paint.json` and `controls/index.html`
+in that directory. A second argument to
 `hood-trial.sh` selects an existing export for verification instead of building
 another vehicle. The pull requires a rupture-enabled export.
 
 ```sh
 bash tools/vehicle-kit/hood-trial.sh out/hood
 # With the web lab built from this revision, including the World wasm
-KIT_NODE_TRACE=1 KIT_PANEL_DETAIL=folds bash tools/vehicle-lab/kit-review.sh \
+KIT_NODE_TRACE=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds bash tools/vehicle-lab/kit-review.sh \
     out/hood/rig out/hood/review frontal56
 python3 -I tools/vehicle-lab/kit-hood-view.py out/hood/layers.html \
     --case Trial out/hood/rig out/hood/review/frontal56.nodes.json --impact-ms 64.3
 ```
 
 The build combines the existing bumper, striker and lamp housing trial with
-three independent switches. To isolate one, use the export command in the
-script and omit the other switches.
+the switches below. To isolate a change use the export command in the
+script and keep the other settings fixed.
 
 * `FE_HOOD_BUCKLE=1` transfers some yield capacity of the long ties across
   the hood crown to neighboring sheet edges. It preserves the sum of yield
@@ -437,21 +438,72 @@ script and omit the other switches.
   The component pull applies much higher tension than an ordinary frontal
   crash. Check the number and coverage of surviving collision faces on each
   fragment, even if every cross-fragment link has broken.
+* `FE_HOOD_PATCHES=1` gives virtual hood ties local sheet supports.
+  It requires the tensile rule. The pull checks surviving collision area
+  and the lag between surface failure and the last internal connection.
+  See [local support](fe-import-rules.md#experimental-local-support-for-virtual-sheet-ties)
+  and [tensile calibration](hood-calibration.md).
+* `FE_COVER_FIT=1` changes the front cover skin weights around the wrap
+  and lower return. `FE_LAMP_APERTURES=1` cuts through the bumper drawing
+  around the headlamps. Compare the JBeam files byte for byte with these
+  two switches off, then check the lamp view and bumper stretch separately.
 
 For a matched rendering comparison keep the same export and use separate
 review folders with `KIT_PANEL_DETAIL=off` (default), `normals` and `folds`.
 The corresponding Vehicle Lab query parameter is `panelDetail`. For the
 full-resolution generated midsize, `normals` rebuilds area-weighted normals
 from surviving triangles on the outer hood where the surface has strained.
-`folds` also estimates small wrinkles from plastic strain and projected
-shortening. It moves paired faces together up to 5 mm with a 140 mm
-reference wavelength and fades displacement at the edges. These are
-experimental appearance parameters. Neither mode writes to physics.
-The layer viewer reconstructs the exported binding before this display
-pass. Its triangles show the initial topology over the recorded nodes.
-Use the pull history to inspect which collision faces actually failed.
+`folds` estimates local relief from the change in surface curvature,
+plastic strain and compressive shortening. It moves paired faces together
+by at most 5 mm and fades displacement at the edges. Both modes affect
+only appearance. Compare them on the same recorded node poses.
 
-The CPU `fragment_skin` module is a separate experiment for keeping paint
-on disconnected fragments. The live WebGPU renderer still uses its
-conservative split mask. A render of an ordinary crash cannot establish
-that a particular hood link failed or validate the tensile threshold.
+### Inspect failure at the surface
+
+`KIT_SHEET_FRACTURE=1` adds `sheetFracture=1` to the lab URL. This
+requires a full-resolution generated midsize with tensile hood links.
+Fracture physics comes from the export and works independently of this
+display switch. Use `KIT_NODE_TRACE=1` too for synchronized evidence.
+
+The optional WebGPU pass reads the live beam failures directly. It finds
+connected regions of surviving sheet triangles, assigns each paint vertex
+to a region by the sum of positive position weights and cuts triangles
+spanning regions. A release preserves the current pose. Surviving weights
+carry translation and a common frame on the region carries rotation. A
+later loss of an axis also refreshes that frame. The CPU reference is
+`engine_softbody_authoring::fragment_skin`. The live pass handles one
+panel with up to 32 nodes and 256 collision faces. Unsupported assets
+fail at setup. Releases are sampled at draw time, so several physical
+breaks may appear together. The pass does not create sidewalls on the new
+edges. Local stretch can persist where nodes still connect around a tear.
+
+The CPU paint test checks for nonfinite vertices, position jumps at
+reassignment and surviving triangles with mixed owners. In `paint.json`,
+`events` records new cuts and remaining triangle counts at each break.
+`over_1_6` and `over_3` count surviving triangles whose longest edge
+exceeds 1.6 or 3 times the original longest edge one free step after
+separation. They measure visible distortion. They do not drive failure.
+
+The recording includes a `sheet` object per sample when beam data is
+present. It lists broken internal links by node names and solver index,
+and faces with at least one broken side. Collision may retire those faces
+one substep later. The layer viewer maps the names back to the export and
+shows the initial topology when the trace lacks failure data. Its paint
+view reconstructs the original binding before fragment reassignment and
+fine detail. Compare it with the rendered frames to isolate those passes.
+A crack or an open contact face alone does not prove full separation.
+
+### Check front cover alignment
+
+Run these diagnostics against the same trial export. The first samples
+the cover over eight variations of each impact. The second follows the
+loaded bumper and fender edges through the offset crash. Look at both
+surface distance and stretch. A smooth fit alone can hide a large gap.
+
+```sh
+export KIT_CORNER_RIG="$PWD/out/hood/rig" DAT_ENERGY=1
+cargo test --profile fast -p engine-softbody-authoring --test kit_bumper \
+    cover_stretch_matrix -- --ignored --nocapture
+KIT_CORNER_LOG="$PWD/out/hood/corner.json" cargo test --profile fast \
+    -p engine-softbody-authoring --test kit_corner_contact -- --include-ignored --nocapture
+```
