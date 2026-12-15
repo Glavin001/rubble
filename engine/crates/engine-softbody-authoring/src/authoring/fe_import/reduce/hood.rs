@@ -68,17 +68,47 @@ fn sheet(d: &Draft, b: &DBeam) -> bool {
             .all(|&n| d.nodes[n].group == b.group && d.nodes[n].contact)
 }
 
-fn route(d: &mut Draft) -> usize {
+// A tie across the rear hem can skip a node on the folded edge beside
+// the windshield. Only consider transverse chords with one end on the
+// centreline, across two successive boundary edges in the rear half.
+fn bypasses_hem(d: &Draft, b: &DBeam, rim: &BTreeSet<(usize, usize)>, mid_z: f64) -> bool {
+    let a = d.p(b.a);
+    let c = d.p(b.b);
+    (a.x == 0. || c.x == 0.)
+        && a.z.max(c.z) < mid_z
+        && (a.x - c.x).abs() > (a.z - c.z).abs()
+        && rim.iter().any(|&(i, j)| {
+            let m = if i == b.a {
+                j
+            } else if j == b.a {
+                i
+            } else {
+                return false;
+            };
+            d.p(m).z < mid_z && rim.contains(&pair(m, b.b))
+        })
+}
+
+fn route(d: &mut Draft, hem: bool) -> usize {
     let mut count = 0;
     for g in 0..d.groups.len() {
         if d.groups[g].kind != Kind::Hood {
             continue;
         }
         let mut surface = BTreeSet::new();
+        let mut shared = BTreeSet::new();
+        let (mut min_z, mut max_z) = (f64::INFINITY, f64::NEG_INFINITY);
         for t in d.tris.iter().filter(|t| t.group == g) {
             let [a, b, c] = t.n;
-            surface.extend([pair(a, b), pair(b, c), pair(c, a)]);
+            for e in [pair(a, b), pair(b, c), pair(c, a)] {
+                if !surface.insert(e) {
+                    shared.insert(e);
+                }
+                min_z = min_z.min(d.p(e.0).z).min(d.p(e.1).z);
+                max_z = max_z.max(d.p(e.0).z).max(d.p(e.1).z);
+            }
         }
+        let rim = surface.difference(&shared).copied().collect();
         let mut edges = Vec::new();
         let mut ties = Vec::new();
         for (i, b) in d.beams.iter().enumerate() {
@@ -90,10 +120,15 @@ fn route(d: &mut Draft) -> usize {
             } else if d.p(b.a).x * d.p(b.b).x < 0. {
                 // Strict crossing only. A link terminating on the crown
                 // already permits rotation about its centre node.
-                ties.push(i);
+                ties.push((i, 1.));
+            } else if hem && bypasses_hem(d, b, &rim, (min_z + max_z) * 0.5) {
+                // The folded return and the face sheet provide parallel paths.
+                // Retain the direct return and route the face share locally.
+                // Equal shares are a hypothesis pending section measurements.
+                ties.push((i, 0.5));
             }
         }
-        for i in ties {
+        for (i, share) in ties {
             let b = &d.beams[i];
             let Some(left) = fan(d, &edges, b.a, b.b) else {
                 continue;
@@ -102,9 +137,9 @@ fn route(d: &mut Draft) -> usize {
                 continue;
             };
             let y = b.yield_n.unwrap();
-            d.beams[i].yield_n = Some(y * BRACE_SHARE);
+            d.beams[i].yield_n = Some(y * ((1. - share) + share * BRACE_SHARE));
             for (j, w) in left.into_iter().chain(right) {
-                *d.beams[j].yield_n.as_mut().unwrap() += (1. - BRACE_SHARE) * y * w;
+                *d.beams[j].yield_n.as_mut().unwrap() += (1. - BRACE_SHARE) * y * w * share;
             }
             count += 1;
         }
@@ -123,12 +158,14 @@ pub(super) fn apply(d: &mut Draft) -> Option<String> {
     if !super::switch("FE_HOOD_BUCKLE", false) {
         return None;
     }
-    let count = route(d);
+    let hem = super::switch("FE_HOOD_HEM", false);
+    let count = route(d, hem);
     if count == 0 {
         return None;
     }
+    let paths = if hem { "crown and hem" } else { "cross-centre" };
     Some(format!(
-        "hood: {count} cross-centre ties share their yield with the local sheet edges"
+        "hood: {count} {paths} ties share their yield with the local sheet edges"
     ))
 }
 
@@ -175,7 +212,7 @@ mod tests {
                 .sum::<f64>()
         };
         let before = work(&d);
-        assert_eq!(route(&mut d), 1);
+        assert_eq!(route(&mut d, false), 1);
         assert_eq!(d.beams.len(), 6);
         assert_eq!(d.beams[5].yield_n, Some(100. * BRACE_SHARE));
         assert_eq!(d.beams[4].yield_n, Some(100.));
@@ -210,10 +247,72 @@ mod tests {
             assert!(d.plain(a, b, group, BeamRole::Panel, Some(y)));
         }
         d.beams[0].yield_n = Some(110.);
-        assert_eq!(route(&mut d), 1);
+        assert_eq!(route(&mut d, false), 1);
         assert_eq!(d.beams[0].yield_n, d.beams[2].yield_n);
         for (b, y) in d.beams[6..].iter().zip([20., 30., 40., 50.]) {
             assert_eq!(b.yield_n, Some(y));
+        }
+    }
+
+    fn hem_strip() -> Draft {
+        let mut d = Draft::default();
+        d.groups.push(DGroup {
+            name: "hood".into(),
+            kind: Kind::Hood,
+            zone: engine_vehiclegen::crash::Zone::FrontUpper,
+            mirror: None,
+            prefix: String::new(),
+        });
+        let a = d.node(0, "corner".into(), DVec3::new(0.6, 1., -0.4), true);
+        let b = d.node(0, "hinge".into(), DVec3::new(0.3, 1.1, -0.45), true);
+        let c = d.node(0, "centre".into(), DVec3::new(0., 1., -0.5), true);
+        let e = d.node(0, "front".into(), DVec3::new(0.3, 1., 0.5), true);
+        for n in [[a, b, e], [b, c, e]] {
+            d.tris.push(DTri {
+                n,
+                group: 0,
+                inner: false,
+                break_group: None,
+            });
+        }
+        for (i, j) in [(a, b), (b, c), (b, e), (a, e), (c, e), (a, c)] {
+            assert!(d.plain(i, j, 0, BeamRole::Panel, Some(100.)));
+        }
+        d
+    }
+
+    #[test]
+    fn rear_hem_keeps_one_direct_path_at_constant_equal_strain_work() {
+        let mut d = hem_strip();
+        let work = |d: &Draft| {
+            d.beams
+                .iter()
+                .map(|b| d.len(b.a, b.b) * b.yield_n.unwrap())
+                .sum::<f64>()
+        };
+        let before = work(&d);
+        assert_eq!(route(&mut d, false), 0);
+        assert_eq!(route(&mut d, true), 1);
+        assert_eq!(d.beams[5].yield_n, Some(50. * (1. + BRACE_SHARE)));
+        assert!(d.beams[..2].iter().all(|b| b.yield_n.unwrap() > 100.));
+        assert!((work(&d) - before).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hem_routing_requires_two_boundary_edges_at_the_rear() {
+        for change in [
+            |d: &mut Draft| d.move_node(1, DVec3::new(0.3, 1.1, 0.1)),
+            |d: &mut Draft| d.move_node(2, DVec3::new(0.1, 1., -0.5)),
+            |d: &mut Draft| d.move_node(0, DVec3::new(0.2, 1., -0.1)),
+            |d: &mut Draft| {
+                d.tris.pop();
+            },
+            |d: &mut Draft| d.beams[5].break_group = Some("latch".into()),
+        ] {
+            let mut d = hem_strip();
+            change(&mut d);
+            assert_eq!(route(&mut d, true), 0);
+            assert!(d.beams.iter().all(|b| b.yield_n == Some(100.)));
         }
     }
 
@@ -232,7 +331,7 @@ mod tests {
         for change in exceptions {
             let mut d = diamond();
             change(&mut d);
-            assert_eq!(route(&mut d), 0);
+            assert_eq!(route(&mut d, false), 0);
             assert!(d.beams.iter().all(|b| b.yield_n == Some(100.)));
         }
     }

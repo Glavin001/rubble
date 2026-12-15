@@ -7394,3 +7394,30 @@ produce separate CPU-control rigs. The first study found substantial changes
 in separation time without improving collision coverage on the smaller
 piece. No generator default changed. Next measure the two physical sheets
 at more than one gauge length, then check the result on independent layouts.
+
+### Rear hood hem experiment
+
+From `engine/`, compare two fresh runs of `bash tools/vehicle-kit/hood-trial.sh out/hood`
+and `FE_HOOD_HEM=1 bash tools/vehicle-kit/hood-trial.sh out/hem`. The trial
+already sets `FE_HOOD_BUCKLE=1`, which enables the underlying load transfer.
+Both generator switches default off.
+
+A transverse tie from the centre to a rear corner can bypass the hinge-side
+node. Find chords that span two consecutive boundary edges on the rear
+half of the hood and run farther across the car than along it in plan
+view. Assume that the folded return carries
+half the load directly and the face carries half. Keep the usual brace share
+of the face on the chord. Each end passes its remaining share to adjacent
+triangle edges pointing toward the opposite end of the chord. This
+conserves summed yield force times rest length before export rounding.
+Unequal strains during a crash can still change the work done.
+
+Review the rear arch as well as the peak. In the upper cabin frame, measure
+the centre of the rear edge against both hinge-side nodes, then measure the
+crown against that rear edge and against its own rest position. The fold
+can steepen because the rear centre moves down. The equal split is an
+assumption pending section and load measurements. Check the surviving
+collision faces on both fragments in the pull test before adopting a change.
+In the first hem trial the [gauge-length sensitivity](../hood-calibration.md)
+halved the smaller fragment’s surviving interior face count compared to the
+export and minimum cases. The coverage is sensitive to the rupture law.
