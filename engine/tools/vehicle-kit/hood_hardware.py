@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 
 
-def hardware(rig):
+def hardware(rig, bearings=None):
     base = rig / 'kit_midsize'
 
     def part(name):
@@ -24,10 +24,19 @@ def hardware(rig):
     nodes = {row[0]: row[1:4] for p in (hood, body) for row in p['nodes'][1:]}
     holds = {}
     for a, b, beam in hood['beams'][1:] + body['beams'][1:]:
-        if (a in points) == (b in points) or beam['beamType'] == '|SUPPORT':
+        if (a in points) == (b in points):
             continue
         if b in points:
             a, b = b, a
+        if beam['beamType'] == '|SUPPORT':
+            if bearings is not None:
+                # Exported JBeam is Z-up. Match the paired test's edge keys.
+                span = math.dist(nodes[a], nodes[b])
+                bearings[f'{a}-{b}'] = {
+                    'length_m': span,
+                    'vertical_cosine': (nodes[a][2] - nodes[b][2]) / span,
+                }
+            continue
         name = beam.get('breakGroup')
         if not isinstance(name, str) or not name:
             raise ValueError(f'unnamed retaining link {a}–{b}')
@@ -57,8 +66,10 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--binary', type=Path, default=Path('target/fast/examples/kit_pull'))
     args = parser.parse_args()
-    fan = hardware(args.rig)
+    bearings = {}
+    fan = hardware(args.rig, bearings)
     args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / 'hood-stops.json').write_text(json.dumps(bearings, indent=2, sort_keys=True) + '\n')
     for stroke, release in [('0', False), ('0.15', False), ('0.75', True)]:
         raw = subprocess.check_output([args.binary, args.rig, 'hd1c', stroke, '0.2'], timeout=60)
         (args.out / f'hd1c-{stroke}.json').write_bytes(raw)

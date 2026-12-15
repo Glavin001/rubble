@@ -1,5 +1,30 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-15 · Hood and grille controls for the midsize offset pair.**
+The optional `FE_HOOD_LOCAL_FOLD=1` keeps each resolved hinge on the plate
+nearest its authored point. `FE_HOOD_LATCH_TRAVEL=1` with
+`FE_LOCAL_HOOD_LATCH=1` limits the four striker links using one bracket
+length and a frame-grade elongation proxy. Neither is a measured release
+load. The lateral pull checks the retention topology. In the paired offset
+screen a hood can buckle while its latch and hinges remain connected.
+
+`FE_GRILLE_CONTACT=1` with `FE_COVER_SITE=front` fills the upper centre
+cover strip on existing edges before routing sheet failure. It leaves
+the shoulders by the lamps unresolved. Use the grille probe, tear-path
+test and paired controls in the crash validation skill. This addition
+changes contact and can change which links follow a tearing edge.
+
+Check `hood-stops.json` from `hood_hardware.py` against the matching
+`KIT_HOOD_LOADS=1` output from `rail_setback`. On the struck car the
+compression stops `hds0l-b7c` and `hds2l-b7c` run nearly horizontally
+at rest. When the lip folds below the post they push down. In a paired
+CPU trial, selecting more vertical hood supports eliminated those
+downward loads but did not consistently
+increase mid-hood lift on both cars. The rule was dropped. Compare
+the post, rail, and latch motion before changing material strength.
+Keep the current trials opt-in pending wall, powered withdrawal and
+matched WebGPU controls.
+
 **2026-12-14 · [Inspect a generated assembly](../vehicle-kit.md#inspect-a-generated-assembly).**
 The optional audit retains the actual reduction decisions from the same build as
 the exported car. Use it to trace ownership, mirrored mounts and visual carrier
