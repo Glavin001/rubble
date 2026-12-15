@@ -40,6 +40,34 @@ impl Torn {
 }
 
 impl ExplicitBeams {
+    /// Release a group from a material-point joint evaluated between steps.
+    /// Its original normal arms now carry topology only. Never let a test
+    /// replace or bypass a live axial spring, even in a mixed group.
+    pub fn release_tab_group(&mut self, group: i32) -> Result<(), String> {
+        let mut active = false;
+        if group <= 0 {
+            return Err("Expected a positive tab group".into());
+        }
+        // A positive secondary membership can also initiate a cascade.
+        // A tab must have exclusive control of its positive members.
+        // Negative memberships and arbitrary passive followers are valid.
+        if self.beam_ext.iter().any(|ext| ext.extra_groups.contains(&group)) {
+            return Err("Tab shares an active secondary group".into());
+        }
+        for b in self.beams.iter().filter(|b| b.group == group) {
+            if b.kind != super::ExplicitKind::JbeamPlain || b.k != 0. || b.c != 0. {
+                return Err("Only material-point arms can release this group".into());
+            }
+            active |= !b.broken;
+        }
+        if active {
+            self.cascade(group);
+            Ok(())
+        } else {
+            Err("Missing or previously released tab".into())
+        }
+    }
+
     /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
     pub(crate) fn cascade(&mut self, g: i32) {
         self.groups_now.push(g as u32);
