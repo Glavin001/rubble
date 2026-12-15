@@ -42,9 +42,12 @@ fn anchors(v: &Vert, nodes: &[Vec3]) -> [usize; 3] {
 /// A point support carries translation alone.
 fn frame(v: &Vert, nodes: &[Vec3], [a, b, c]: [usize; 3]) -> (Vec3, Mat3) {
     let origin = nodes[a];
+    // Normalize only when evaluating the frame. Repeated f32 division in
+    // split() used to turn exact equal votes into different winners.
+    let total: f64 = v.w.iter().map(|e| f64::from(e.1.max(0.))).sum();
     let mut delta = Vec3::ZERO;
     for &(i, weight, _, _) in &v.w {
-        delta += (nodes[i as usize] - origin) * weight;
+        delta += (nodes[i as usize] - origin) * (f64::from(weight.max(0.)) / total) as f32;
     }
     let p = origin + delta;
     let x = (nodes[b] - origin).normalize_or_zero();
@@ -81,7 +84,7 @@ fn evaluate(v: &Vert, release: Option<&Release>, nodes: &[Vec3]) -> (Vec3, Vec3)
 
 // Negative extrapolation and gradient-only entries have no ownership
 // vote. Ties follow the lowest participating node, independent of labels.
-fn owner(v: &Vert, pieces: &[u32]) -> (u32, f64) {
+fn owner(v: &Vert, pieces: &[u32]) -> u32 {
     let mut votes = Vec::<(u32, f64, u32)>::new();
     for &(i, a, _, _) in &v.w {
         if a <= 0.0 {
@@ -95,11 +98,11 @@ fn owner(v: &Vert, pieces: &[u32]) -> (u32, f64) {
             votes.push((id, f64::from(a), i));
         }
     }
-    let (id, total, _) = votes
+    let (id, _, _) = votes
         .into_iter()
         .max_by(|a, b| a.1.total_cmp(&b.1).then(b.2.cmp(&a.2)))
         .unwrap();
-    (id, total)
+    id
 }
 
 pub struct FragmentSkin {
@@ -167,12 +170,9 @@ impl FragmentSkin {
                 self.owners[j] = first;
                 continue;
             }
-            let (id, total) = owner(v, pieces);
+            let id = owner(v, pieces);
             let (x, normal) = evaluate(v, self.release[j].as_ref(), nodes);
             v.w.retain(|e| pieces[e.0 as usize] == id);
-            for e in &mut v.w {
-                e.1 = (f64::from(e.1.max(0.)) / total) as f32;
-            }
             let anchors = anchors(v, nodes);
             let (p, basis) = frame(v, nodes, anchors);
             self.release[j] = Some(Release {
@@ -340,6 +340,33 @@ mod tests {
         moved[1] = Vec3::splat(45.);
         moved[0] += Vec3::Y;
         assert!(skin.eval(0, &moved).0.distance(r + Vec3::Y) < 1e-5);
+    }
+
+    #[test]
+    fn successive_releases_preserve_exact_votes_on_the_packed_grid() {
+        let mut v = mixed();
+        // Positive supports on each final side total 4327 units. The first
+        // two separations remove small influences that would perturb a tie
+        // if weights were destructively renormalized after each separation.
+        let q = [300, 3369, 76, 3879, 958, 71, 2, 10, 1];
+        v.w = q
+            .iter()
+            .enumerate()
+            .map(|(i, &w)| {
+                (
+                    i as u32,
+                    w as f32 / 8192.,
+                    (i == 0) as u8 as f32,
+                    (i == 1) as u8 as f32,
+                )
+            })
+            .collect();
+        let nodes = std::array::from_fn::<_, 9, _>(|i| Vec3::new(1., i as f32, (i % 2) as f32));
+        let mut skin = FragmentSkin::new(vec![v], vec![], nodes.len()).unwrap();
+        skin.split(&nodes, &[0, 0, 0, 0, 0, 0, 1, 0, 0]).unwrap();
+        skin.split(&nodes, &[0, 0, 0, 0, 0, 0, 1, 2, 0]).unwrap();
+        skin.split(&nodes, &[4, 3, 4, 4, 3, 4, 1, 2, 4]).unwrap();
+        assert_eq!(skin.draw().1, [4]);
     }
 
     #[test]
