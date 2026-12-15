@@ -553,3 +553,25 @@ not cover the later raw wall stretch or guarded contact tests.
   Run `"$PY" -I "$detail/offset_wheels.py" "$candidate" "$out/offset115" "$out/angles.json"`.
   Check drift independently. The wheel plane reconstructed from the arm and
   upright cannot prove contact on the tyre sidewall.
+
+### Signed 7371 stations and detached material
+
+Use the same inspected 5.5 s drive as the last trial. Add
+`--stations "$rig" "$api"` alongside `--withdrawal "$dir"` on
+`offset_trials.py` above. The API directory holds the original
+`vehicle-detail-info-{1,2}.json` responses described by
+`tools/vehicle-kit/impact/detail/offset_profile.py`. Open the page at
+`#stations`. Use the physical IDs in `stations.json` to check assumptions.
+
+- The sign is pre-test minus post-test longitudinal length from the rear.
+  Positive means pushed back. Keep left and right in the driver's frame,
+  even on the opposing car. Compare the plastic and steel separately.
+- Registration removes cabin rotation and travel. A fixed node can still
+  slide off a survey line or follow a detached assembly. Reject a moving
+  datum. Check every fragment's node IDs against recorded mass before
+  interpreting any large value. A target cover corner went almost 20 m
+  forward relative to the cabin during withdrawal with a detached lamp.
+  Report its fragment mass, never plot its flight as permanent crush.
+- Cross-check the physical point with the isolated photographs. These
+  length measurements belong to the target only. Neither a lack of a
+  striker measurement nor a missing landmark means zero damage.

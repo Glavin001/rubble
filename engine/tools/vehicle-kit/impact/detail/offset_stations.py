@@ -52,6 +52,32 @@ def measure(ids, template, samples):
     return rows
 
 
+def mark_fragments(points, ids, mass, retention):
+    """A separated point is evidence of release. Never chart its flight as crush."""
+    membership = {}
+    fragments = []
+    for group in retention.get('fragments', []):
+        indices = group['nodeIds']
+        if (not indices or len(set(indices)) != len(indices) or
+                any(i in membership or i < 0 or i >= len(ids) for i in indices)
+                or abs(sum(mass[i] for i in indices)-group['kg']) > .001):
+            raise ValueError('Invalid fragment membership')
+        fragments.append(dict(nodes=[ids[i] for i in indices], kg=round(group['kg'],4)))
+        membership.update((i, fragments[-1]) for i in indices)
+    if abs(sum(mass[i] for i in membership)-retention['outsideMainKg']) > .001:
+        raise ValueError('Incomplete fragment data')
+    if any(ids.index(n) in membership for n in [REAR,*CABIN]):
+        raise ValueError('Lost registration datum')
+    for row in points.values():
+        for p in row:
+            group = membership.get(ids.index(p['node']))
+            if group:
+                p['detached_kg'] = group['kg']
+                p['travel_mm'] = p['setback_mm']
+                p['setback_mm'] = None
+    return fragments
+
+
 def build(folder, rig, api):
     raw = (folder/'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
@@ -74,7 +100,9 @@ def build(folder, rig, api):
         snaps = [LOADS['snapshot'](row['cars'][i]) for row in (first,last)]
         if any(not np.array_equal(mass,m) for _,m in snaps):
             raise ValueError('Mass or node order changed')
-        results[role] = dict(points=measure(ids,template,np.stack([p for p,_ in snaps])),
+        points = measure(ids,template,np.stack([p for p,_ in snaps]))
+        fragments = mark_fragments(points, ids, mass, last['cars'][i]['retention'])
+        results[role] = dict(points=points,fragments=fragments,
                              test=reference(api,i+1))
     return dict(cars=results,rig=digest,rear=REAR,cabin=CABIN,
                 nodesHash=hashlib.sha256(raw).hexdigest(),time=last['t'])

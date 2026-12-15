@@ -37,3 +37,22 @@ class StationTests(unittest.TestCase):
         samples[0,-1,2] += .02
         with self.assertRaisesRegex(ValueError, 'launch'):
             measure(self.ids,self.ref,samples)
+
+    def test_detached_cover_does_not_report_twenty_metres_of_crush(self):
+        samples = np.stack([self.ref,self.ref])
+        index = self.ids.index('bpfs3l')
+        samples[1,index,2] += 20
+        points = measure(self.ids,self.ref,samples)
+        retention = dict(fragments=[dict(nodeIds=[index], kg=1.)],outsideMainKg=1.)
+        mass = np.ones(len(self.ids))
+        stations['mark_fragments'](points,self.ids,mass,retention)
+        cover, steel = points['bumper_left']
+        self.assertIsNone(cover['setback_mm'])
+        self.assertEqual(cover['travel_mm'],-20000)
+        self.assertEqual(steel['setback_mm'],0)
+        retention['outsideMainKg'] = 2.
+        with self.assertRaisesRegex(ValueError, 'Incomplete'):
+            stations['mark_fragments'](points,self.ids,mass,retention)
+        retention['fragments'].append(dict(nodeIds=[0],kg=1.))
+        with self.assertRaisesRegex(ValueError, 'datum'):
+            stations['mark_fragments'](points,self.ids,mass,retention)
