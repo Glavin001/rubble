@@ -24,6 +24,16 @@ opt-in measured rack, seat, battery bay and rear ridge fits, separately run
 
 The first check covers the source moments before node mass floors and grid
 rounding. Require the complete export and final audit before physics trials.
+
+To include the loaded rig, fetch "$base/get-occupant-info/7371" and repeat
+offset_profile.py with --rig "$OUT/rig" --occupants "$OUT/occupants.json".
+Optionally pass --right-front-kg 75 ONLY after confirming that fitted source
+contains this much dummy ballast. For the detailed v2j wall configuration,
+combine.key sets DUM_1 and DUM_2. In set-yaris-detailed-v2j.key the dummy
+contribution per front seat is 35 kg + four 10 kg contributions. Rear payload
+is on the rear rails. Check the fitted source independently before applying
+this sensitivity calculation to another design. Source archive
+https://media.ccsa.gmu.edu/model/2010-toyota-yaris-detailed-v2j.zip
 """
 import argparse
 import hashlib
@@ -176,6 +186,95 @@ def payload(kit, ref):
             'status': status}
 
 
+def axle_loads(kg, aft_mm, wheelbase_mm):
+    """Level, static axle reactions in kg-equivalent. Unsprung masses included."""
+    if not 0 < aft_mm < wheelbase_mm or not kg > 0:
+        raise ValueError('expected a positive vehicle mass and CG between the axles')
+    rear = kg * aft_mm / wheelbase_mm
+    return dict(front_kg=round(kg - rear, 2), rear_kg=round(rear, 2), wheelbase_mm=wheelbase_mm)
+
+
+def seat_sensitivity(kit, target, rail_moment, passenger_mm, seat_kg):
+    """Best-case centroid bound. Remove rear loads, remove a front passenger,
+    then let every gram of replacement ballast sit as far back as the tail."""
+    tail = kit['wheelbase_mm'] + kit['tail_mm']
+    unload_kg = sum(kg for kg, _ in rail_moment)
+    available = target['test_mass_kg'] - kit['mass_kg'] + unload_kg
+    moment = (target['test_mass_kg'] * target['cg_aft_mm'] - kit['mass_kg'] * kit['cg_aft_mm']
+              + sum(kg * aft for kg, aft in rail_moment))
+    if not 0 < passenger_mm < tail or not available + seat_kg > 0:
+        raise ValueError('invalid passenger location or no replaceable mass')
+    required = (moment + seat_kg * passenger_mm) / (available + seat_kg)
+    return {
+        'rear_rail_release_kg': round(unload_kg, 3),
+        'right_front_release_kg': seat_kg,
+        'right_front_most_favorable_centroid_mm': round(passenger_mm, 1),
+        'replacement_kg': round(available + seat_kg, 3),
+        'minimum_replacement_cg_aft_mm': round(required, 1),
+        'tail_aft_mm': round(tail, 1),
+        'outside_body': required > tail,
+        'minimum_right_front_release_even_at_tail_kg': round(max(0, (moment - available * tail)
+                                                                  / (tail - passenger_mm)), 2),
+    }
+
+
+def occupants(path):
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    rows = data['results']
+    target = {1: {'LEFT FRONT SEAT', 'RIGHT FRONT SEAT', 'LEFT REAR SEAT'}, 2: {'LEFT FRONT SEAT'}}
+    if (len(rows) != 4 or data['meta']['pagination']['total'] != len(rows)
+            or any(r['testNo'] != 7371 or r['vehicleNo'] not in target for r in rows)
+            or any({r['occupantLocation'] for r in rows if r['vehicleNo'] == n} != seats
+                   for n, seats in target.items())):
+        raise ValueError('expected complete 7371 occupant locations by vehicle')
+    keys = ('occupantLocation', 'occupantType', 'dummySizePercentile', 'occupantSex')
+    return {'source': API + '/get-occupant-info/7371', 'sha256': hashlib.sha256(raw).hexdigest(),
+            **{key: [{k: r[k] for k in keys} for r in rows if r['vehicleNo'] == n]
+               for n, key in enumerate('AB', 1)}}
+
+
+def rig_loads(rig, compact, refs, occupants_file, right_front_kg):
+    folder = rig / 'audit'
+    source = (folder / 'model.json').read_bytes()
+    report = (folder / 'reduce_report.json').read_bytes()
+    row = json.loads(report)
+    if hashlib.sha256(source).hexdigest() != compact['sha256'] or row['failed'] or row['waived']:
+        raise ValueError('supply the corresponding rig with all reduction gates passed')
+    mass = row['mass']
+    if (not math.isclose(mass['summary_kg'], compact['mass_kg'], abs_tol=.0001)
+            or not math.isclose(mass['nodes_kg'] + mass['wheels_kg'], mass['coarse_kg'], abs_tol=.0001)):
+        raise ValueError('inconsistent source, node and wheel mass accounting')
+    model = json.loads(source)
+    axle = model['axles'][0]['z_m']
+    kit = dict(compact, mass_kg=mass['coarse_kg'], cg_aft_mm=(axle - mass['cg_coarse'][2]) * 1000)
+    result = {
+        'scope': 'Static total loads inferred from CG and wheelbase. Reference wheelbase is nominal. '
+                 'No scale readings, sprung split or payload map. No rig changes.',
+        'report_sha256': hashlib.sha256(report).hexdigest(),
+        'occupants': occupants(occupants_file),
+        'rig': dict(mass_kg=round(kit['mass_kg'], 3), cg_aft_mm=round(kit['cg_aft_mm'], 2),
+                    **axle_loads(kit['mass_kg'], kit['cg_aft_mm'], kit['wheelbase_mm'])),
+        'reference': {k: dict(**axle_loads(r['test_mass_kg'], r['cg_aft_mm'], NOMINAL['wheelbase_mm']),
+                              add_only=payload(kit, r)) for k, r in refs.items()},
+    }
+    if right_front_kg is not None:
+        # Sensitivity only. The reduction can redistribute added mass, so the
+        # source centroids describe an assumption, not exact rig point loads.
+        seats = [p for p in model['parts'] if p['name'].startswith('lump_seat_seatfront')
+                 and '_mount' not in p['name'] and p['centroid_m'][0] < 0]
+        rails = [(p['added_mass_kg'], 1000 * (axle - p['centroid_m'][2])) for p in model['parts']
+                 if p['name'].startswith('rear_rail_') and p.get('added_mass_kg', 0.) > 0]
+        if len(seats) != 3 or not rails or numeric(right_front_kg) > sum(p['mass_kg'] for p in seats):
+            raise ValueError('check seat and rail locations against the compact source')
+        result['B_sensitivity'] = dict(
+            interpretation='Assume full right-front release at the most forward seat-group centroid, '
+                           'all added rail mass removed at source centroids and driver proxy unchanged.',
+            **seat_sensitivity(kit, refs['B'], rails, min(1000 * (axle - p['centroid_m'][2]) for p in seats),
+                               right_front_kg))
+    return result
+
+
 def check_design(design, compact):
     data = json.loads(design.read_bytes())
     fields = {k: v for k, v in data.items() if k not in ('fit', 'lumps')}
@@ -221,9 +320,17 @@ if __name__ == '__main__':
     parser.add_argument('stock', type=Path)
     parser.add_argument('compact', type=Path, nargs='?')
     parser.add_argument('--design', type=Path)
+    parser.add_argument('--rig', type=Path)
+    parser.add_argument('--occupants', type=Path)
+    parser.add_argument('--right-front-kg', type=float)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if bool(args.design) != bool(args.compact):
         parser.error('supply both a compact summary and --design, or neither')
     body = profile(args.api, args.stock, args.compact, args.design)
+    if args.rig or args.occupants or args.right_front_kg is not None:
+        if not (args.compact and args.rig and args.occupants):
+            parser.error('load checks require the fitted compact summary, --rig and --occupants')
+        body['loads'] = rig_loads(args.rig, body['assemblies']['compact'], body['reference'],
+                                  args.occupants, args.right_front_kg)
     args.output.write_text(json.dumps(body, indent=2, allow_nan=False) + '\n')

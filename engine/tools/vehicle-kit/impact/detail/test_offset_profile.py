@@ -1,4 +1,5 @@
 """Synthetic checks for source proportions and signed 7371 station comparisons."""
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -69,6 +70,52 @@ class ProfileTests(unittest.TestCase):
         self.assertIn('impossible', payload(1300, 1350)['status'])
         self.assertIn('overweight', payload(1100, 1350)['status'])
         self.assertIn('redistribution', payload(1200, 1300)['status'])
+
+    def test_static_loads_and_replacement_sensitivity(self):
+        self.assertEqual(p['axle_loads'](1000, 1000, 2500),
+                         dict(front_kg=600, rear_kg=400, wheelbase_mm=2500))
+        for params in [(0, 1000, 2500), (1000, 2700, 2500), (1000, 0, 2500)]:
+            with self.assertRaises(ValueError):
+                p['axle_loads'](*params)
+        kit = p['assembly'](sedan())
+        target = dict(test_mass_kg=1300, cg_aft_mm=1400)
+        # Need 560 kg-m more. Removing 20 kg at 3 m and 50 at 1 m means
+        # adding 170 kg at 670/170 m, beyond the tail at 3.4 m.
+        row = p['seat_sensitivity'](kit, target, [(20, 3000)], 1000, 50)
+        self.assertEqual(row['replacement_kg'], 170)
+        self.assertEqual(row['minimum_replacement_cg_aft_mm'], 3941.2)
+        self.assertTrue(row['outside_body'])
+        self.assertFalse(p['seat_sensitivity'](kit, target, [(20, 3000)], 1000, 90)['outside_body'])
+
+    def test_rig_loads_reject_wrong_masses_waivers_and_missing_occupants(self):
+        source = json.dumps(sedan()).encode()
+        kit = dict(p['assembly'](sedan()), sha256=hashlib.sha256(source).hexdigest())
+        with tempfile.TemporaryDirectory() as temp:
+            rig = Path(temp)
+            d = rig / 'audit'
+            d.mkdir()
+            (d / 'model.json').write_bytes(source)
+            occ = rig / 'people.json'
+            people = [dict(testNo=7371, vehicleNo=n, occupantType='dummy', occupantLocation=seat + ' SEAT',
+                           dummySizePercentile='50', occupantSex='M') for n, seat in [
+                               (1, 'LEFT FRONT'), (1, 'RIGHT FRONT'), (1, 'LEFT REAR'), (2, 'LEFT FRONT')]]
+            data = dict(meta=dict(pagination=dict(total=4)), results=people)
+            occ.write_text(json.dumps(data))
+            mass = dict(summary_kg=1200, coarse_kg=1200, nodes_kg=1140, wheels_kg=60, cg_coarse=[0, .5, .9])
+            report = dict(mass=mass, failed=[], waived=[])
+
+            def read(**changes):
+                (d / 'reduce_report.json').write_text(json.dumps(dict(report, **changes)))
+                return p['rig_loads'](rig, kit, {}, occ, None)
+
+            self.assertEqual(read()['rig']['cg_aft_mm'], 1100)
+            for changes in [dict(mass=dict(mass, wheels_kg=50)), dict(waived=['Y1']), dict(failed=['P16'])]:
+                with self.assertRaises(ValueError):
+                    read(**changes)
+            people.pop()
+            occ.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                read()
 
     def test_design_reports_rear_track_loss_and_rejects_wrong_summary(self):
         layout = {name: {'value': value} for name, value in {
