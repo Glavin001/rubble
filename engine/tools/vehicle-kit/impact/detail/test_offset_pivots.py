@@ -35,3 +35,24 @@ class Hinge(unittest.TestCase):
         self.assertEqual(mod['audit'](ids,sites,events,self.p,self.t)['l']['count'],1)
         sites['hood_hinge_l'].pop()
         self.assertEqual(mod['audit'](ids,sites,events,self.p,self.t),{})
+
+    def test_alternate_plane_requires_concurrent_opposite_link_travel(self):
+        ids = ['hd0l','b6l','b0l','b26l','b47l','brace']
+        links = [(0,i) for i in range(2,6)]
+        sites = dict(hood_hinge_l=links)
+        beams = [(ids[b],ids[a],dict(breakGroup='hood_hinge_l',beamType='|NORMAL',
+                                    beamDeform=1,beamSpring=10)) for a,b in links]
+        points = np.concatenate((self.p,np.tile([[[0,-.3,.15]]],(4,1,1))),axis=1)
+        points[2,0] = [0,-.2,.05]  # original height positive, opposite b26 stretched
+        def check(first=None):
+            return mod['audit'](ids,sites,dict(hood_hinge_l=dict(first=first)),
+                                points,self.t,points[0],beams)['l']
+        self.assertEqual(check()['primary'],[])
+        self.assertEqual(check()['inverted'],[2])
+        self.assertEqual(check(0.)['count'],0)
+        points[2,0] = [0,-.1,.04]
+        self.assertEqual(check()['count'],0)
+        self.assertEqual(check()['alternate'][1]['count'],1)
+        beams.pop()
+        with self.assertRaisesRegex(ValueError,'Missing'):
+            check()

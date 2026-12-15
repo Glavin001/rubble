@@ -74,7 +74,7 @@ header nav{gap:16px}
 <nav id="times"></nav>
 <div id="pins" hidden>
 <div id="pivots"></div>
-<small>Left hood pin to nearby body point · 0 to +300 ms. Pink dots mark the pins. Pink shading marks an intact pin on the wrong side of its support plane. Lines end at the first broken support.</small>
+<small>Left hood pin to nearby body point · 0 to +300 ms. Pink dots mark the pins. Pink shading flags an intact pin crossing the original support plane, or crossing another plane while overstretching the opposite link. The status checks both sides. Lines end at the first broken support.</small>
 </div>
 <p id="spanDetail" hidden></p>
 <div id="review" hidden></div>
@@ -346,8 +346,12 @@ function pivots(runs,ms){
     const card=document.createElement('article'), title=document.createElement('b');
     title.textContent=run.label+' · hood pin gap at +'+ms+' ms';
     const status=document.createElement('strong');
-    const bad=run.pivots.filter(p=>p.count);
-    status.textContent=bad.length?'Flip from +'+Math.min(...bad.map(p=>p.firstMs))+' ms':'No flip';
+    const checks=run.pivots.concat(run.farPivots||[]);
+    const bad=checks.filter(p=>p?.count);
+    const complete=checks.length===4&&checks.every(p=>p&&(p.links===3||p.alternate?.length===3));
+    const released=checks.some(p=>p&&p.untilMs!=null);
+    status.textContent=bad.length?'Flag at +'+Math.min(...bad.map(p=>p.firstMs))+' ms':
+      !complete?'Partial check':released?'Support lost':'No inversion flagged';
     if(bad.length)status.style.color='#ff92b6';
     const parts=[],legend=[];
     run.pivots.forEach((p,n)=>{
@@ -362,6 +366,12 @@ function pivots(runs,ms){
     const t=x(2*ms);
     card.insertAdjacentHTML('beforeend','<svg viewBox="0 0 600 94" aria-hidden="true">'+parts.join('')+
       '<path stroke="white" d="M'+t+',0V88"/></svg>'+legend.join(' &nbsp; / &nbsp; '));
+    const brief=checks.reduce((sum,p)=>sum+(p?.alternate||[]).reduce((a,face)=>a+face.count-face.critical.length,0),0);
+    if(brief){
+      const note=document.createElement('small');
+      note.textContent='Other planes crossed below the link threshold in '+brief+' face samples.';
+      card.append(document.createElement('br'),note);
+    }
     panel.append(card);
   }
   $('pins').hidden=!panel.childElementCount;

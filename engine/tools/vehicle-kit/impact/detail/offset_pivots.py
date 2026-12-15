@@ -31,7 +31,34 @@ def measure(points, ms, until):
                 inverted=np.flatnonzero(inverted).tolist())
 
 
-def audit(ids, sites, events, points, ms):
+def check_brace(report, points, reference, ms, labels, strokes):
+    """Test the other three faces while the four links are all present.
+
+    A small sign change can be flex of a shallow support face. Flag the
+    alternate only when the fourth link simultaneously stretches past its
+    initial elastic stroke. This is a geometry warning, not a rupture law.
+    """
+    report['alternate'] = []
+    flags = set(report['inverted'])
+    for omitted in range(2,5):
+        plane = measure(np.delete(points, omitted, axis=1), ms, report['untilMs'])
+        indices = np.array(plane['inverted'], dtype=int)
+        length = np.linalg.norm(points[indices,0]-points[indices,omitted],axis=1)
+        extension = length - np.linalg.norm(reference[0]-reference[omitted])
+        limit = strokes[labels[omitted]]
+        if not np.isfinite(limit) or limit <= 0:
+            raise ValueError('Hinge requires positive elastic stroke')
+        critical = indices[extension > limit].tolist()
+        flags.update(critical)
+        report['alternate'].append(dict(
+            opposite=labels[omitted], count=len(indices), critical=critical,
+            firstMs=plane['firstMs'], strokeMm=round(1000*limit,2),
+            maxExtensionMm=round(float(extension.max()*1000),2) if indices.size else None))
+    report.update(primary=report['inverted'], inverted=sorted(flags),
+                  count=len(flags), firstMs=float(ms[min(flags)]) if flags else None)
+
+
+def audit(ids, sites, events, points, ms, reference=None, beams=()):
     out = {}
     for side in ('l','r'):
         name = 'hood_hinge_'+side
@@ -44,6 +71,18 @@ def audit(ids, sites, events, points, ms):
         supports = {i for link in links if pivot in link for i in link if i != pivot}
         if len(supports) != len(links) or not supports.issuperset(indices[2:]):
             continue  # other hinge topologies do not share this datum
-        out[side] = dict(links=len(links), points=labels,
-                         **measure(points[:,indices],ms,events[name]['first']))
+        if len(links) not in (3,4):
+            continue
+        report = measure(points[:,indices],ms,events[name]['first'])
+        if len(links) == 4:
+            extra, = supports.difference(indices[2:])
+            indices.append(extra)
+            labels.append(ids[extra])
+            strokes = {b if a == labels[0] else a: spec['beamDeform']/spec['beamSpring']
+                       for a,b,spec in beams if spec.get('breakGroup') == name
+                       and spec['beamType'] == '|NORMAL'}
+            if reference is None or set(strokes) != set(labels[2:]):
+                raise ValueError('Missing undeformed hinge or beam data')
+            check_brace(report, points[:,indices], reference[indices], ms, labels, strokes)
+        out[side] = dict(links=len(links), points=labels, **report)
     return out

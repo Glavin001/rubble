@@ -584,7 +584,14 @@ the centre tape with the engaged-side section before changing hood strength.
 Use `trials/?base=Road&run=Rail&view=004&ms=94` with your own run labels.
 The pink hinge interval marks the first three supports flipping the pin
 to the opposite side while the nearby seat stays on its original side.
-Check both sides in the JSON. The plot only shows the struck side.
+For four supports, test each other triangle too. A simultaneous inversion
+and opposing link extension past its original beamDeform/beamSpring stroke
+also turns the interval pink. Inspect both sides in budget.json under
+cars[].pivots. The gap plot shows only the struck side. Inspect alternate
+counts for shallow excursions. Repeat at both offsets (including --pairX
+0.383 for roughly half cover overlap on the midsize) in Chrome. A CPU
+pass missed an alternate inversion at +56.5 ms with both the frame
+and hinge options enabled. Check the recording again after an export.
 A support triangle is a geometric datum, not a collision face.
 A hinge can change sides with every beam intact. A zero count after
 premature release is not a successful hinge test. Check release times.

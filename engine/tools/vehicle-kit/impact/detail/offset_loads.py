@@ -398,7 +398,8 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
         if not compact:
             pivots = runpy.run_path(str(Path(__file__).with_name('offset_pivots.py')))
-            result['cars'][-1]['pivots'] = pivots['audit'](ids, sites, events, p[:, k], dt)
+            result['cars'][-1]['pivots'] = pivots['audit'](
+                ids, sites, events, p[:, k], dt, reference, parts['hood']['beams'][1:])
             result['cars'][-1]['frontPath'] = front_path(reference, p[:, k], anchors, ids)
     if compact:
         result.update(assembly='subcompact', signedWorkKj=signed_work(result['cars']),
