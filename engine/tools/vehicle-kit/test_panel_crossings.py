@@ -41,6 +41,23 @@ class TestPanelCrossings(unittest.TestCase):
         self.assertEqual(result["events"][0]["sample"], 0)
         self.assertEqual(result["plots"][3]["points"], {})
 
+    def test_headlamp_inner_walls_still_collide_after_aero_defaults(self):
+        parts = {"kit_midsize_headlamp_l": {"triangles": [
+            [], list("abd"), {"breakGroup": "", "dragCoef": 0, "liftCoef": 0}, list("abc")]},
+            "kit_midsize_fender_L": {"triangles": [[], list("pqr")]}}
+        points = dict(zip("abc", self.face), d=(0, -1, 0), p=(.2, .2, 1), q=(.2, .2, -1), r=(2, 0, 1))
+        live = {tuple("abd"), tuple("pqr")}
+        rows = [(0, points, live | {tuple("abc")}), (1, points, live)]
+        result = tool["inspect_pair"](parts, ["headlamp_l", "fender_L"], rows, draw=True)
+        self.assertEqual(result["plots"][0]["faces"][0], [list("abd"), list("abc")])
+        self.assertEqual(result["plots"][1]["faces"][0], [list("abd")])
+        self.assertEqual([e["sample"] for e in result["events"]], [0])
+
+    def test_unknown_defaults_and_malformed_triangles_are_rejected(self):
+        for row in [{}, {"collision": False}, "abc", list("ab"), list("aba"), ["a", "b", {}]]:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                tool["panel_faces"]({"kit_midsize_a": {"triangles": [[], row]}}, "a")
+
     def test_masks_require_complete_valid_triples(self):
         live = tool["surviving"]
         for sample in [{}, {"collisionFaces": [0, 2]}, {"collisionFaces": [-1, 0, 1]},

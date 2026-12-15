@@ -76,8 +76,24 @@ def surviving(sample, names):
     return {tuple(sorted(names[n] for n in mask[i:i+3])) for i in range(0, len(mask), 3)}
 
 
+def panel_faces(parts, name):
+    faces = []
+    for row in parts["kit_midsize_" + name]["triangles"][1:]:
+        # The kit switches off aerodynamic loads on inner housing walls.
+        # These defaults leave collision enabled. Retirement comes from the live mask.
+        if isinstance(row, dict):
+            if not row or row.keys() - {"dragCoef", "liftCoef", "breakGroup"}:
+                raise ValueError(f"Unexpected triangle defaults in {name}")
+            continue
+        if (not isinstance(row, list) or len(row) < 3
+                or not all(isinstance(n, str) and n for n in row[:3]) or len(set(row[:3])) != 3):
+            raise ValueError(f"Invalid triangle in {name}")
+        faces.append(row[:3])
+    return faces
+
+
 def inspect_pair(parts, pair, rows, draw=False):
-    groups = [[t[:3] for t in parts["kit_midsize_" + name]["triangles"][1:]] for name in pair]
+    groups = [panel_faces(parts, name) for name in pair]
     if pair[0] == pair[1] or not all(groups):
         raise ValueError("Expected two distinct parts with collision faces")
     events, plots = [], []
