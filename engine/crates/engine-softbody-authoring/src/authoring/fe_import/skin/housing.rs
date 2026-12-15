@@ -25,17 +25,25 @@ fn return_face(normal: DVec3, outward: DVec3, span: bool) -> bool {
 // housing nodes that clears the actual steel webs fitted later. The rear
 // lugs stay contact nodes and keep every beam, bolt and tab.
 fn lens_hull(pos: &[DVec3], steel: &[[glam::Vec3; 3]]) -> Vec<[usize; 3]> {
+    let Some(first) = pos.first() else {
+        return vec![];
+    };
+    let tips = super::super::panels::lens_tips(first.x.signum());
+    clear_hull(pos, steel, &tips)
+}
+
+fn clear_hull(pos: &[DVec3], steel: &[[glam::Vec3; 3]], tips: &[DVec3]) -> Vec<[usize; 3]> {
     use super::super::kit_car::contact_skin::clears;
     if !(4..=9).contains(&pos.len()) {
         return vec![];
     }
-    let tips = super::super::panels::lens_tips(pos[0].x.signum());
+
     let mut best = Vec::new();
     let mut volume = 0.;
     let free: Vec<_> = (0..pos.len())
         .filter(|&i| tips.iter().all(|p| p.distance(pos[i]) > 0.0001))
         .collect();
-    if pos.len() - free.len() != 3 {
+    if pos.len() - free.len() != tips.len() {
         return vec![];
     }
     for mask in 0..(1 << free.len()) {
@@ -96,16 +104,17 @@ fn front_webs(d: &Draft) -> Vec<[glam::Vec3; 3]> {
         .collect()
 }
 
-pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>) {
+pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>, fitted: bool) {
     patch_with(
         d,
         g,
         out,
         std::env::var("FE_LAMP_TIP").as_deref() == Ok("span"),
+        fitted,
     );
 }
 
-fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool) {
+fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool, fitted: bool) {
     let ids: Vec<_> = d
         .of(g)
         .into_iter()
@@ -116,6 +125,18 @@ fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool) {
     let outward = DVec3::new(corner.x.signum(), 0., 1.);
     let hull = if span {
         lens_hull(&pos, &front_webs(d))
+    } else if fitted {
+        // The compact lens has no stock corner anchors. Keep the front tip
+        // and all its contact nodes. Its rear lugs can tuck under a fender,
+        // but the closed housing cannot cut through the sheet.
+        let fender: Vec<_> = d
+            .tris
+            .iter()
+            .filter(|t| d.groups[t.group].name.starts_with("fender_"))
+            .map(|t| t.n.map(|i| d.p(i).as_vec3()))
+            .collect();
+        let tip = pos.iter().max_by(|a, b| a.z.total_cmp(&b.z)).unwrap();
+        clear_hull(&pos, &fender, &[*tip])
     } else {
         skin_hull::hull(&pos)
     };
@@ -137,7 +158,12 @@ fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool) {
 /// of the housing first, eventually leaving no triangles. Test each single
 /// omission, keeping the largest closed collision volume that passes the
 /// same checks as the whole skin. The nodes themselves remain contacters.
-pub(super) fn seam(d: &mut Draft, named: &[usize], out: &BTreeSet<usize>) -> Option<usize> {
+pub(super) fn seam(
+    d: &mut Draft,
+    named: &[usize],
+    out: &BTreeSet<usize>,
+    fitted: bool,
+) -> Option<usize> {
     let g = named
         .iter()
         .map(|&i| d.nodes[i].group)
@@ -164,7 +190,7 @@ pub(super) fn seam(d: &mut Draft, named: &[usize], out: &BTreeSet<usize>) -> Opt
         let mut omit = out.clone();
         omit.insert(i);
         d.tris.truncate(base);
-        patch(d, g, &omit);
+        patch(d, g, &omit, fitted);
         let patch = &d.tris[base..];
         if patch.len() < 4
             || patch.iter().any(|t| {
@@ -223,6 +249,29 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_housing_keeps_its_lens_and_clears_the_fender() {
+        let at = |z| DVec3::new(0.5, 0.5, z);
+        let points = [
+            at(0.3),
+            at(0.) + DVec3::X,
+            at(0.) - DVec3::X,
+            at(0.) + DVec3::Y,
+            at(-0.2),
+        ];
+        let fender = [
+            at(-0.1) + DVec3::X * 2.,
+            at(-0.1) - DVec3::X * 2.,
+            at(-0.1) + DVec3::Y * 2.,
+        ]
+        .map(|p| p.as_vec3());
+        let faces = clear_hull(&points, &[fender], &[points[0]]);
+        assert_eq!(faces.len(), 4);
+        assert!(faces.iter().any(|f| f.contains(&0)));
+        assert!(faces.iter().all(|f| !f.contains(&4)));
+        assert!(clear_hull(&points, &[fender], &[points[0], points[4]]).is_empty());
+    }
+
+    #[test]
     fn lower_return_tilts_forward_inside_the_aperture() {
         for sign in [1., -1.] {
             let outward = DVec3::new(sign, 0., 1.);
@@ -250,7 +299,7 @@ mod tests {
         {
             d.node(0, format!("lamp{i}"), DVec3::ONE + p * 0.2, true);
         }
-        patch_with(&mut d, 0, &BTreeSet::new(), false);
+        patch_with(&mut d, 0, &BTreeSet::new(), false, false);
         assert_eq!(d.tris.len(), 4);
         let desc = skin_checks::desc(&d);
         assert!(desc.triangles.iter().all(|t| t.collision));

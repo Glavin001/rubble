@@ -1,6 +1,7 @@
 //! Separate thin front components after the frame's load paths have been placed.
 mod bolt;
 pub(super) mod carrier;
+mod pickups;
 
 use self::bolt::{bolt_limit, Sheet};
 use super::classify::{Classification, Group, Host, Kind};
@@ -19,7 +20,7 @@ fn hardware_sites(
     cls: &Classification,
     g: usize,
     pi: usize,
-) -> Result<Vec<Site>, String> {
+) -> Result<Vec<(Site, f64)>, String> {
     use std::collections::BTreeMap;
     let id = s.model.parts[pi].id;
     let mut points: BTreeMap<(usize, bool), Vec<DVec3>> = BTreeMap::new();
@@ -45,19 +46,31 @@ fn hardware_sites(
             .extend(j.points_m.iter().copied().map(DVec3::from_array));
     }
     let mut out = Vec::new();
+    let fitted_lamp = cls.groups[g].name.starts_with("headlamp_")
+        && super::kit_car::contact_skin::fit::enabled(s)
+        && points.len() == 1;
     for ((to, bond), pts) in points {
         let mechanism = if bond { "bond" } else { "bolt" };
-        for p in hardware::cluster(&pts, 0.12) {
+        let sites = hardware::cluster(&pts, 0.12);
+        let (locations, share) = if fitted_lamp && !bond && sites.len() == 1 {
+            pickups::individual_bolts(&pts)?
+        } else {
+            (sites, 1.)
+        };
+        for p in locations {
             let name = format!("{}_{mechanism}_{}", cls.groups[g].name, out.len());
-            out.push(Site {
-                kind: if bond { SiteKind::Bond } else { SiteKind::Bolt },
-                g,
-                to,
-                at: p.to_array(),
-                to_at: p.to_array(),
-                name,
-                from_fe: true,
-            });
+            out.push((
+                Site {
+                    kind: if bond { SiteKind::Bond } else { SiteKind::Bolt },
+                    g,
+                    to,
+                    at: p.to_array(),
+                    to_at: p.to_array(),
+                    name,
+                    from_fe: true,
+                },
+                share,
+            ));
         }
     }
     if out.len() < 3 {
@@ -336,11 +349,15 @@ fn place(
     // B15: the sheet's depth is represented by non-contact bracing behind
     // the face, divided fore/aft on the long fender.
     let mid = pts.iter().copied().sum::<DVec3>() / pts.len() as f64;
-    for i in 0..2 {
+    // Respect N5 before allocating non-contact braces. Retain all the
+    // collision samples on a light fender. A single support spans both
+    // halves only if the usual sheet and mass checks still pass.
+    let shared = fender && gr.mass_kg < (pts.len() + 2) as f64 * super::mass::MIN_NODE_KG;
+    for i in 0..if shared { 1 } else { 2 } {
         let near: Vec<_> = pts
             .iter()
             .copied()
-            .filter(|p| (p.z >= mid.z) == (i == 0))
+            .filter(|p| shared || (p.z >= mid.z) == (i == 0))
             .collect();
         if near.is_empty() {
             return Err(format!("{}: no longitudinal extent", gr.name));
@@ -350,7 +367,7 @@ fn place(
         let i = d.node(
             g,
             format!("{pre}rg{i}"),
-            c + inward * super::reduce::RIGID_DEPTH[0]
+            c + inward * super::reduce::RIGID_DEPTH[usize::from(shared)]
                 + DVec3::Y
                     * if fender {
                         0.
@@ -403,7 +420,7 @@ fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<S
 /// tied sample until the source gives the actual mechanism and rating.
 /// The fit shares both strength and stiffness across the site's links
 /// in `bumper::clips::share` after these candidate beams are assembled.
-fn mount(d: &mut Draft, site: &Site, sheet: &Sheet) -> Result<(), String> {
+fn mount(d: &mut Draft, site: &Site, sheet: &Sheet, share: f64) -> Result<(), String> {
     let at = DVec3::from_array(site.at);
     let mut panel = d.of(site.g);
     panel.retain(|i| !d.rigid.contains(i));
@@ -421,6 +438,9 @@ fn mount(d: &mut Draft, site: &Site, sheet: &Sheet) -> Result<(), String> {
         }
     }
     if pairs.len() < 3 {
+        pickups::complete(d, at, &panel, &carrier, &mut pairs);
+    }
+    if pairs.len() < 3 {
         return Err(format!("{}: too few fastener directions", site.name));
     }
     let br = if site.kind == SiteKind::Bond {
@@ -432,7 +452,7 @@ fn mount(d: &mut Draft, site: &Site, sheet: &Sheet) -> Result<(), String> {
         let ends: Vec<_> = pairs.iter().map(|&(a, _)| d.p(a)).collect();
         bolt_limit(sheet, &ends)
     } else {
-        12000.
+        12000. * share
     };
 
     for (a, b) in pairs {
@@ -486,8 +506,8 @@ pub fn build(
         let begin = d.beams.len();
         topo.push(connect::sheet(d, cls, g, &c, None));
         let sheet = yield_strips(d, s, pi, begin)?;
-        for site in hardware_sites(s, cls, g, pi)? {
-            mount(d, &site, &sheet)?;
+        for (site, share) in hardware_sites(s, cls, g, pi)? {
+            mount(d, &site, &sheet, share)?;
             sites.push(site);
         }
         cands.push(Some(c));
