@@ -2,6 +2,7 @@
 //! KIT_CORNER_RIG and KIT_PAIR_TRACE always refer to the recorded baseline.
 //! KIT_PAIR_TRIAL optionally supplies a second export with identical nodes.
 //! The +300 ms reading measures early recovery, not residual damage at rest.
+mod lower;
 use super::*;
 use engine_softbody::{desc::SoftVehicleDesc, explicit_contact::elastic_terms};
 use engine_softbody_authoring::vehicle_compare::rigid_fit;
@@ -67,6 +68,34 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
         "broken_cover_edges":sheet_edges,"broken_cover_followers":followers,
         "released_clips":clips,"released_bar_bolts":bolts,"released_hood_hardware":hood
     })
+}
+
+fn hood_stops(
+    car: &SoftVehicleDesc,
+    vehicle: &ExplicitBeams,
+) -> Vec<(usize, usize, usize, [f32; 2])> {
+    // A tangential compression stop can push a curling lip *down* once
+    // it slides past its receiver. Record that contribution separately
+    // from contact and latch forces. Only unyielding hood stops qualify
+    // since Beam.force precedes the plasticity update.
+    let mut hood_stops = Vec::new();
+    if env::var("KIT_HOOD_LOADS").as_deref() == Ok("1") {
+        for (j, b) in vehicle.beams.iter().enumerate() {
+            if b.kind != engine_softbody::explicit_beams::ExplicitKind::JbeamSupport {
+                continue;
+            }
+            let (mut a, mut z) = (b.a as usize, b.b as usize);
+            if car.nodes[z].name.starts_with("hd") {
+                std::mem::swap(&mut a, &mut z);
+            }
+            if car.nodes[a].name.starts_with("hd") && car.nodes[z].name.starts_with('b') {
+                assert!(b.gate > 1e8, "expected a non-yielding hood support");
+                hood_stops.push((j, a, z, [0.0_f32; 2]));
+            }
+        }
+        assert!(!hood_stops.is_empty(), "missing hood supports");
+    }
+    hood_stops
 }
 
 #[test]
@@ -148,27 +177,8 @@ fn rail_setback() {
         .collect::<Vec<_>>();
     let dt = STEP * engine_softbody::STEP_DIV as f32;
     assert_eq!(dt, 0.0005, "measurements below require a 2 kHz step");
-    // A tangential compression stop can push a curling lip *down* once
-    // it slides past its receiver. Record that contribution separately
-    // from contact and latch forces. Only unyielding hood stops qualify
-    // since Beam.force precedes the plasticity update.
-    let mut hood_stops = Vec::new();
-    if env::var("KIT_HOOD_LOADS").as_deref() == Ok("1") {
-        for (j, b) in world.vehicles[0].beams.iter().enumerate() {
-            if b.kind != engine_softbody::explicit_beams::ExplicitKind::JbeamSupport {
-                continue;
-            }
-            let (mut a, mut z) = (b.a as usize, b.b as usize);
-            if car.nodes[z].name.starts_with("hd") {
-                std::mem::swap(&mut a, &mut z);
-            }
-            if car.nodes[a].name.starts_with("hd") && car.nodes[z].name.starts_with('b') {
-                assert!(b.gate > 1e8, "expected a non-yielding hood support");
-                hood_stops.push((j, a, z, [0.0_f32; 2]));
-            }
-        }
-        assert!(!hood_stops.is_empty(), "missing hood supports");
-    }
+    let mut hood_stops = hood_stops(car, &world.vehicles[0]);
+    let mut cabin_z = [None; 2];
     let momentum = |s: &ExplicitBeams| {
         s.nodes
             .iter()
@@ -207,7 +217,7 @@ fn rail_setback() {
             }
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
-            let sample = matches!(elapsed, 0 | 84 | 136 | 188 | 300 | 600);
+            let sample = matches!(elapsed, 0 | 84 | 128 | 136 | 188 | 300 | 600);
             for (i, s) in world.vehicles.iter().enumerate() {
                 let xyz = s.nodes.iter().map(|n| n.pos).collect::<Vec<_>>();
                 for (j, a, z, impulse) in &mut hood_stops {
@@ -230,6 +240,9 @@ fn rail_setback() {
                 peak[i] = peak[i].max(mm);
                 if sample {
                     let mut row = release_counts(car, s, &bar);
+                    if env::var("KIT_RAIL_LOADS").as_deref() == Ok("1") {
+                        row["lower"] = lower::sample(car, s, fit, &web, &mut cabin_z[i]);
+                    }
                     row["car"] = json!(i);
                     row["ms"] = json!(elapsed / 2);
                     row["kick_step"] = json!(start);
