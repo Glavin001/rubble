@@ -341,6 +341,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
                   if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
             rig=b['rigDigest'], pulls=controls.get(b['rigDigest']), approach=round(b['approachKmh'],2),
             pivots=[c.get('pivots',{}).get('l') for c in b['cars']],
+            hoodRim=[c.get('hoodRim') for c in b['cars']],
             farPivots=[c.get('pivots',{}).get('r') for c in b['cars']],
             fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),

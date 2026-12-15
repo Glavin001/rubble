@@ -217,6 +217,50 @@ def signed_work(cars):
     return {k: round(v, 5) for k,v in totals.items()}
 
 
+def link_limits(links):
+    # A force sentinel leaves the independent plastic stroke rule active.
+    force = [spec['beamStrength'] != 'FLT_MAX' for spec in links]
+    stroke = [spec.get('rubbleBreakAtExpansion') is True for spec in links]
+    for spec, enabled in zip(links, stroke):
+        if enabled:
+            limit = spec.get('deformLimitExpansion')
+            if type(limit) not in (int,float) or not np.isfinite(limit) or limit <= 0:
+                raise ValueError('Missing or invalid sheet rupture strain')
+    return dict(total=len(links), finite=sum(force), expansion=sum(stroke),
+                breakable=sum(a or b for a,b in zip(force,stroke)))
+
+
+def hood_rim(part, ids, xyz, dt, broken):
+    """Single-face boundary of the physical hood, including unsupported segments."""
+    from collections import Counter
+    own = {n[0] for n in part['nodes'][1:]}
+    edges = Counter()
+    for a,b,c,*_ in part['triangles'][1:]:
+        if not {a,b,c} <= own:
+            continue
+        for u,v in ((a,b),(b,c),(c,a)):
+            edges[tuple(sorted((u,v)))] += 1
+    beams = {tuple(sorted((a,b))) for a,b,s in part['beams'][1:] if s['beamType']=='|NORMAL'}
+    rim = sorted(e for e,n in edges.items() if n==1)
+    if not rim:
+        return None
+    # Keep the same material stations across reductions. Do not silently
+    # substitute another nearby point when the sampling order changes.
+    pair = ('hd5l','hds1l')
+    by_name = {r[0]: r[1:4] for r in part['nodes'][1:]}
+    ref = [[.4133,-.7252,.7728],[.6294,-.6082,.7933]]
+    shoulder = None
+    if pair in rim and np.allclose([by_name[k] for k in pair], ref, atol=.0002, rtol=0):
+        a,b = (ids.index(k) for k in pair)
+        lost = broken.get(tuple(sorted((a,b))))
+        gap = np.linalg.norm(xyz[:,a]-xyz[:,b],axis=1)*1000
+        # Separation remains measurable after fracture, but is no longer
+        # extension of a continuous material edge.
+        shoulder = dict(nodes=pair, supported=pair in beams, lostMs=lost,
+                        chordMm=[round(float(v),1) for v in gap[dt>=0]])
+    return dict(count=len(rim), unsupported=[e for e in rim if e not in beams], shoulder=shoulder)
+
+
 def audit(rig, folder, trial=False, *, compact=False):
     raw = (folder/'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
@@ -357,10 +401,10 @@ def audit(rig, folder, trial=False, *, compact=False):
                 if spec['beamType'] != '|NORMAL':
                     continue
                 if a in own and b in own:
-                    links.append(spec['beamStrength'])
+                    links.append(spec)
                 elif isinstance(spec.get('breakGroup'), str) and spec['breakGroup']:
                     sites.setdefault(spec['breakGroup'], []).append(edge(a,b))
-            internal[key] = dict(total=len(links), finite=sum(t != 'FLT_MAX' for t in links))
+            internal[key] = link_limits(links)
         broken = {}
         for i, row in enumerate(cars):
             for a, b in row[k]['budget']['broken']:
@@ -400,6 +444,7 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    sites=events, internal=internal, retention=end['retention'],
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
         if not compact:
+            result['cars'][-1]['hoodRim'] = hood_rim(parts['hood'], ids, p[:,k], dt, broken)
             pivots = runpy.run_path(str(Path(__file__).with_name('offset_pivots.py')))
             result['cars'][-1]['pivots'] = pivots['audit'](
                 ids, sites, events, p[:, k], dt, reference, parts['hood']['beams'][1:])
@@ -418,12 +463,18 @@ if __name__ == '__main__':
     cli.add_argument('--trial', action='store_true', help='Sparse trial, endpoint is still moving')
     cli.add_argument('--compact', action='store_true', help='Use the independent 2539 mm subcompact assembly')
     cli.add_argument('--require-pivots', action='store_true', help='Reject absent or inverted midsize hinge witnesses')
+    cli.add_argument('--require-rim', action='store_true', help='Require direct material paths around the midsize hood')
     args = cli.parse_args()
     data = audit(args.rig, args.folder, args.trial, compact=args.compact)
     data["trial"] = args.trial
     (args.folder/'film/budget.json').write_text(json.dumps(data, allow_nan=False))
     print({k:v for k,v in data.items() if k not in ('cars','groups')})
 
+    if args.require_rim:
+        for role, car in zip('AB',data['cars'], strict=True):
+            rim = car.get('hoodRim')
+            if not rim or not rim['shoulder'] or rim['unsupported']:
+                raise SystemExit(f"{role}: missing shoulder or unsupported hood boundary {rim and rim['unsupported']}")
     if args.require_pivots:
         for role, car in zip('AB',data['cars'], strict=True):
             pivots = car.get('pivots', {})

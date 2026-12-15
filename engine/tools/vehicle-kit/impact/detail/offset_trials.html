@@ -378,6 +378,24 @@ function pivots(runs,ms){
       note.textContent='Other planes crossed below the link threshold in '+brief+' face samples.';
       card.append(document.createElement('br'),note);
     }
+    if(run.hoodRim?.every(r=>r?.shoulder)){
+      const note=document.createElement('p');
+      note.style.marginBottom='0';
+      const rim=run.hoodRim[0];
+      const info=document.createElement('small');
+      info.textContent=(rim.count-rim.unsupported.length)+' of '+rim.count+
+        ' hood perimeter edges have direct beams at rest. Distance between two points on the left front edge in 3D.';
+      note.append(info,document.createElement('br'));
+      run.hoodRim.forEach(({shoulder:s},j)=>{
+        const label=document.createElement('span');
+        label.style.color=j?'#5cf4e4':'#ffb360';
+        const state=!s.supported?'unbraced':s.lostMs!=null&&s.lostMs<=ms?'broken':'linked';
+        label.textContent=(j?'B':'A')+' · '+Math.round(s.chordMm[0])+' → '+Math.round(s.chordMm[2*ms])+' mm · '+state;
+        if(j)note.append('  /  ');
+        note.append(label);
+      });
+      card.append(note);
+    }
     panel.append(card);
   }
   $('pins').hidden=!panel.childElementCount;

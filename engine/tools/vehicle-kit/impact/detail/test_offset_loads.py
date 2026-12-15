@@ -12,6 +12,33 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_rupture_by_strain_is_counted_once_even_with_a_force_limit(self):
+        force = dict(beamStrength=1000)
+        stroke = dict(beamStrength='FLT_MAX',rubbleBreakAtExpansion=True,deformLimitExpansion=.32)
+        self.assertEqual(loads['link_limits']([force,stroke,{**stroke,**force},dict(beamStrength='FLT_MAX')]),
+                         dict(total=4,finite=2,expansion=2,breakable=3))
+        for limit in (0,None,float('nan')):
+            with self.assertRaisesRegex(ValueError,'strain'):
+                loads['link_limits']([{**stroke,'deformLimitExpansion':limit}])
+
+    def test_rim_excludes_diagonals_and_reports_post_break_separation(self):
+        ids=['hd5l','hds1l','c','d']
+        part=dict(nodes=[[],[ids[0],.4133,-.7252,.7728],[ids[1],.6294,-.6082,.7933],['c'],['d']],
+                  beams=[[]], triangles=[[],ids[:3],['c','d','hd5l']])
+        xyz=np.zeros((3,4,3))
+        xyz[:,1,0]=[.2,.25,.3]
+        args=(part,ids,xyz,np.array([-.5,0,.5]))
+        rim=loads['hood_rim'](*args,{})
+        self.assertEqual((rim['count'],len(rim['unsupported'])),(4,4))
+        self.assertFalse(rim['shoulder']['supported'])
+        part['beams'].append(['hds1l','hd5l',dict(beamType='|NORMAL')])
+        rim=loads['hood_rim'](*args,{(0,1):.5})
+        self.assertEqual(len(rim['unsupported']),3)
+        self.assertEqual(rim['shoulder'],dict(nodes=('hd5l','hds1l'),supported=True,
+                                              lostMs=.5,chordMm=[250.,300.]))
+        part['nodes'][1][1]+=.05
+        self.assertIsNone(loads['hood_rim'](*args,{})['shoulder'])
+
     def test_subcompact_uses_its_own_proxies_and_checks_both_spawn_orders(self):
         parts = dict(hood=dict(nodes=[[], ['hd1c', 0, -.65, .81], ['hd5l', .48, -.5, .8]]),
                      bumper_F=dict(nodes=[[], ['cover', 0, -.8, .5]]),
