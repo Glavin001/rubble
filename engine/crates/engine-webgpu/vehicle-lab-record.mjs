@@ -326,6 +326,13 @@ if (opt('--offsetTrial', null)) {
   process.exit(0);
 }
 
+if (opt('--releaseViews', null)) {
+  const { captureRelease } = await import('./vehicle-lab-release.mjs');
+  await captureRelease(opt('--releaseViews'), OUT, Number(opt('--releaseCar', 1)), { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset release');
+  process.exit(0);
+}
+
 if (opt('--aftermath', null)) {
   const { captureAftermath } = await import('./vehicle-lab-offset-views.mjs');
   await captureAftermath(opt('--aftermath'), OUT, { open, evaluate, rigDigest, grabTo });

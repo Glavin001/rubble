@@ -436,6 +436,23 @@ LIMIT=290 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 15
 "$PY" -I "$detail/offset_damage.py" "$dir" "$new/offset50" "$refs/nhtsa-7371" "$new/offset-study"
 ```
 
+For a multi-node part that comes free, follow its actual material points
+through separation. Use an empty output directory. Pick 0 for A or 1 for B.
+
+```bash
+LIMIT=290 bash tools/vehicle-lab/run.sh --kitRig "$(cd "$rig" && pwd)" --size 1536x1024 \
+  --releaseViews "$dir" --releaseCar 1 --out "$dir/release" || exit 1
+ffmpeg -framerate 8 -i "$dir/release/part-%03d.jpg" -c:v libx264 -crf 17 \
+  -pix_fmt yuv420p -movflags +faststart "$dir/release/release.mp4"
+```
+
+Read `release.json` for the original sample times and the node set of the
+heaviest multi-node island. Each view isolates one car after matching both
+cars' recorded physics. The camera follows the same mass before and after
+release. The first independent frame bounds separation at 60 Hz. A broken
+clip in the 2 kHz survey is a different event. Check the path between the
+remaining nodes before diagnosing a visual gap as a second physical split.
+
 Use NHTSA's public [vehicle database](https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/swagger-ui/index.html).
 Under the local test folder keep the JSON responses to
 `get-vehicle-detail-info/{1,2}/7371` at `api/vehicle-detail-info-{1,2}.json`, the
