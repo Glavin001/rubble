@@ -37,6 +37,62 @@ class SpringbackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'ledger'):
             probe['reconstruct'](*args)
 
+    def test_projected_fold_separates_rotation_from_shortening(self):
+        rest = np.array([[0., 0., 1.], [0., 0., 0.]])
+        turn = np.array([[1., 0., 0.], [0., 0., 0.]])
+        result = probe['span'](np.stack([rest, .7*rest, turn]), rest)
+        np.testing.assert_allclose(result['projectedMm'], [0, 300, 1000])
+        np.testing.assert_allclose(result['axialMm'], [0, 300, 0])
+        np.testing.assert_allclose(result['orientationMm'], [0, 0, 1000])
+        with self.assertRaisesRegex(ValueError, 'Collapsed'):
+            probe['span'](turn[None], rest * 0)
+
+    def test_station_peak_keeps_same_corner_during_cabin_yaw(self):
+        ids = ['bpbeam_f0l', 'bpbeam_f0r', 'b11l', 'b17l', 'b46l', 'c1', 'c2', 'c3']
+        rest = np.array([[.5, .5, .7], [-.5, .5, .7], [.5, .5, .4], [.5, .5, 0],
+                         [.65, .35, -.8], [-.5, 1., -1.], [.5, 1., -1.], [.5, 1., -2.]])
+        tr = np.stack([rest.copy() for _ in range(3)])
+        tr[1, 0, 2] -= .5
+        tr[1, 2, 2] -= .2
+        tr[2, 1, 2] -= .7  # other corner overtakes the struck one
+        tr[2, 0, 2] -= .1
+        tr[2] = tr[2] @ np.array([[0., 0., 1.], [0., 1., 0.], [-1., 0., 0.]]) + 10
+        report = probe['station_report'](rest, tr, [5, 6, 7], ids, np.array([0,94,300]),
+                                         np.ones(3, dtype=bool))
+        self.assertEqual(report['peakMs'], 94.)
+        self.assertEqual(report['returnPeakTo300Mm'], 400.)
+        self.assertEqual(report['intervals']['bpbeam_f0l–b11l']['return94To300Mm'], 200.)
+
+    def test_joint_site_keeps_all_links_and_partial_release(self):
+        rest = np.array([[0., 0., 0.], [1., 0., 0.], [0., 0., 1.]])
+        spec = dict(beamType='|NORMAL', beamSpring=1000., beamDeform=2000., breakGroup='mount')
+        beams = [(0, i, 'engine.joints', spec) for i in (1, 2)]
+        samples = [dict(budget=dict(broken=[[2,0]])), dict(budget=dict(broken=[[2,0]]))]
+        result = probe['joint_report'](samples, ['block', 'a', 'b'], beams, [0., .5],
+                                       np.array([[5., 0.], [2., 0.]]), np.array([True, True]), rest)
+        self.assertEqual(result['mount'], dict(links=2, lost=1, firstMs=0., releasedMs=None, to=['a', 'b'],
+                                               elasticJ=[5., 2.], kZkNPerM=1., yieldBoundZkN=2.))
+
+    def test_compact_checks_rest_lengths_and_corner_identity(self):
+        parts = dict(body=dict(nodes=[[]]), bumper_F=dict(nodes=[[]]), bumper_beam_F=dict(nodes=[[]]))
+        for side, sign in [('l', 1), ('r', -1)]:
+            for group in probe['LOADS']['COMPACT_ANCHORS'].values():
+                for key, (x,y,z) in group.items():
+                    parts['body']['nodes'].append([key + side, x*sign, -z, y])
+            for axle, y in [('f', 0.), ('r', 2.539)]:
+                key = f'hub_{axle}{side}_ai'
+                parts[key] = dict(nodes=[[], [key, sign*.7, y, .3]])
+            parts['bumper_beam_F']['nodes'].append(['bpbeam_f0'+side, sign*.497, -.6645, .4735])
+        count = sum(len(p['nodes'])-1 for p in parts.values())
+        car = dict(n=np.zeros(12*count+4))
+        watch = lambda target: probe['compact_watch'](parts, [car,target], lambda r,p: None)
+        self.assertIn('bpbeam_f0l', watch(car)[1])
+        with self.assertRaisesRegex(ValueError, 'full slot'):
+            watch(dict(n=car['n'][:-12]))
+        parts['bumper_beam_F']['nodes'][1][2] += .1
+        with self.assertRaisesRegex(ValueError, 'corner'):
+            watch(car)
+
     def test_cannot_attribute_duplicate_edges(self):
         beam = (0, 1, 'body.nose', dict(beamType='|NORMAL'))
         with self.assertRaisesRegex(ValueError, 'Duplicate'):

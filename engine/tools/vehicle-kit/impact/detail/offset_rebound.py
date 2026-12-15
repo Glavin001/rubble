@@ -1,7 +1,8 @@
 """Which members unload as the two 7371 cars move apart?
 
-python3 -I offset_rebound.py RIG SHORT OUTPUT.json
+python3 -I offset_rebound.py RIG SHORT OUTPUT.json [--compact]
 
+With --compact check a 2539 mm fitted kit, otherwise use the midsize landmarks.
 Read only a matched kit_midsize offset movie with the 2 kHz loads survey.
 Estimate each beam's PRE-material elastic energy from the recorded geometry
 and the plain/support rest evolution (explicit_beams_jbeams.slang). Take
@@ -28,7 +29,7 @@ TIMES = (0, 42, 64, 94, 115, 145, 170, 250, 300)
 WATCH = 'bpbeam_f0l bpbeam_f3l b20l b22l b50l hub_fl_ai lsubframe4 b53l b48l'.split()
 
 
-def partition(part, settings, mid):
+def partition(part, settings, mid, *, compact=False):
     """Body bands are beam-midpoint bins in metres from the front axle, not FE ownership."""
     if part == 'body':
         if mid[2] > .22:
@@ -36,7 +37,7 @@ def partition(part, settings, mid):
         if mid[2] < -.65:
             return 'body.aft'
         return 'body.lower' if mid[1] < .65 else 'body.upper'
-    if part in ('bumper_beam_F', 'lump_subframe'):
+    if part in ('bumper_beam_F', 'lump_subframe') or (compact and part in ('engine', 'door_FL', 'lump_steering')):
         if settings['beamType'] == '|SUPPORT':
             return part + '.stops'
         return part + ('.joints' if settings['breakGroup'] else '.internal')
@@ -100,7 +101,118 @@ def reconstruct(samples, points, velocity, rest_nodes, beams):
     return values, error
 
 
-def describe(samples, points, velocity, rest, beams, ids, clock):
+def span(local, rest):
+    """Resolve projected shortening into change of length and orientation.
+
+    This is a geometric identity even for two separate or detached points.
+    Do not interpret a span as metal strain without an intact direct beam.
+    """
+    chord = rest[0] - rest[1]
+    length = np.linalg.norm(chord)
+    if not np.isfinite(length) or length < 1.e-6:
+        raise ValueError("Collapsed reference span")
+    v = local[:, 0] - local[:, 1]
+    measured = np.linalg.norm(v, axis=1)
+    axial = (length - measured) * chord[2] / length
+    shortening = chord[2] - v[:, 2]
+    return dict(lengthMm=measured * 1000, projectedMm=shortening * 1000,
+                axialMm=axial * 1000, orientationMm=(shortening - axial) * 1000)
+
+
+def station_report(rest, points, cabin, ids, clock, select):
+    """Follow the same left corner even when another point takes the maximum."""
+    local = LOADS['register'](rest, points, cabin, list(range(len(ids))))
+    corners = [ids.index('bpbeam_f0' + side) for side in 'lr']
+    d = local[:, corners[0]] - local[:, corners[1]]
+    angle = np.degrees(np.arctan2(-d[:, 2], d[:, 0]))
+    path = ['bpbeam_f0l', 'b11l', 'b17l', 'b46l']
+    setback = 1000 * (rest[corners[0], 2] - local[:, corners[0], 2])
+    peak, start, end = int(np.argmax(setback)), int(np.flatnonzero(clock == 94)[0]), len(clock)-1
+    sections = {}
+    for a, b in zip(path, path[1:]):
+        ab = [ids.index(a), ids.index(b)]
+        metrics = span(local[:, ab], rest[ab])
+        sections[a + '–' + b] = metrics
+    sill = ids.index(path[-1])
+    sections['sillToCabin'] = dict(projectedMm=1000 * (rest[sill, 2] - local[:, sill, 2]))
+    if not np.allclose(sum(m['projectedMm'] for m in sections.values()), setback, atol=1e-6):
+        raise ValueError('Projected setback does not close')
+    rows = {}
+    for name, metrics in sections.items():
+        disp = metrics['projectedMm']
+        rows[name] = dict(**{k: v[select].round(1).tolist() for k, v in metrics.items()},
+                          return94To300Mm=round(float(disp[start]-disp[end]), 1),
+                          returnPeakTo300Mm=round(float(disp[peak]-disp[end]), 1))
+    return dict(corner=path[0], peakMs=float(clock[peak]), peakMm=round(float(setback[peak]), 1),
+                return94To300Mm=round(float(setback[start]-setback[end]), 1),
+                returnPeakTo300Mm=round(float(setback[peak]-setback[end]), 1),
+                barAngleDeg=angle[select].round(2).tolist(),
+                barWidthMm=(1000*np.linalg.norm(d[select], axis=1)).round(1).tolist(),
+                intervals=rows)
+
+
+def compact_watch(parts, cars, check_rest):
+    """Reuse the compact membership, landmark and yaw-corrected rest checks."""
+    count = sum(len(p['nodes'])-1 for p in parts.values())
+    if len(cars) != 2 or any(len(c['n']) != 12 * count + 4 for c in cars):
+        raise ValueError('Expected both compact rest arrays in full slot order')
+    groups = LOADS['compact_groups'](parts, cars, check_rest)
+    corners = {n[0]: n[1:4] for n in parts['bumper_beam_F']['nodes'][1:]}
+    for side, x in [('l', .497), ('r', -.497)]:
+        name = 'bpbeam_f0' + side
+        if name not in corners or np.linalg.norm(np.subtract(corners[name], (x, -.6645, .4735))) > .02:
+            raise ValueError('Compact reference needs the two front bar corner landmarks')
+    return groups['cabin'], groups['bar'] + groups['web'] + groups['sill'] + ['hub_fl_ai', 'hub_fr_ai']
+
+
+def joint_limits(rest, site):
+    """Longitudinal stiffness and a bound on initial yield under pure translation.
+
+    Sum the force limits projected onto the vehicle axis, ignoring changes
+    in orientation, yielding, rate, group release and break order. This is
+    a diagnostic of how ratings are distributed, not a force prediction.
+    """
+    spring = limit = 0.
+    for a, b, _, spec in site:
+        v = rest[a] - rest[b]
+        length = float(np.linalg.norm(v))
+        if length <= 0 or spec['beamType'] != '|NORMAL':
+            raise ValueError('Joint limits need normal links with nonzero length')
+        cosine = abs(float(v[2])) / length
+        spring += spec['beamSpring'] * cosine**2
+        if spec['beamDeform'] == 'FLT_MAX':
+            limit = np.inf
+        else:
+            limit += spec['beamDeform'] * cosine
+    return dict(kZkNPerM=round(spring/1000, 2),
+                yieldBoundZkN=round(limit/1000, 2) if np.isfinite(limit) else None)
+
+
+def joint_report(samples, ids, beams, clock, energy, select, rest):
+    """Report by site, including mirrored links that share the same break group."""
+    by_name = {}
+    for index, (a, b, label, s) in enumerate(beams):
+        if label not in ('bumper_beam_F.joints', 'engine.joints'):
+            continue
+        by_name.setdefault(s['breakGroup'], []).append(index)
+    first_break = {}
+    for t, row in zip(clock, samples):
+        pairs = np.asarray(row['budget']['broken'], dtype=int).reshape(-1, 2)
+        for a, b in pairs:
+            first_break.setdefault(tuple(sorted((a, b))), float(t))
+    result = {}
+    for name, indices in sorted(by_name.items()):
+        lost = [first_break[pair] for i in indices if (pair := tuple(sorted(beams[i][:2]))) in first_break]
+        ends = sorted({ids[beams[i][1]] for i in indices})
+        result[name] = dict(**joint_limits(rest, [beams[i] for i in indices]),
+                            links=len(indices), lost=len(lost), to=ends,
+                            firstMs=min(lost, default=None),
+                            releasedMs=max(lost) if len(lost) == len(indices) else None,
+                            elasticJ=energy[select][:, indices].sum(1).round(1).tolist())
+    return result
+
+
+def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
     energy, error = reconstruct(samples, points, velocity, rest, beams)
     select = np.isin(clock, TIMES)
     if not np.array_equal(clock[select], TIMES):
@@ -112,8 +224,11 @@ def describe(samples, points, velocity, rest, beams, ids, clock):
     drops = energy[start] - energy[-1]
     top = [dict(pair=[ids[beams[i][0]], ids[beams[i][1]]], group=labels[i],
                 dropJ=round(float(drops[i]), 1)) for i in np.argsort(-drops)[:12] if drops[i] > 0]
-    cabin = [ids.index(n + side) for n in ('bs10', 'b63', 'bs19', 'bs20') for side in 'lr']
-    anchors = [ids.index(n) for n in WATCH]
+    names, watch = compact or ([n + s for n in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'], WATCH)
+    cabin = [ids.index(n) for n in names]
+    anchors = [ids.index(n) for n in watch]
+    detail = dict(stations=station_report(rest, points, cabin, ids, clock, select),
+                  sites=joint_report(samples, ids, beams, clock, energy, select, rest)) if compact else {}
     _, inv, _ = LOADS['cabin_fit'](rest, points, cabin)
     yaw = np.unwrap(np.arctan2(inv[:, 0, 2], inv[:, 2, 2]))
     travel = LOADS['setback'](rest, points, cabin, anchors)
@@ -124,15 +239,16 @@ def describe(samples, points, velocity, rest, beams, ids, clock):
                           for c, keep in zip(samples, select) if keep],
                 estimatedElasticJ=groups, largestDrops94To300=top,
                 yawChangeDeg=np.degrees(yaw[select] - yaw[clock == 0][0]).round(2).tolist(),
-                setbackMm=dict(zip(WATCH, travel[select].T.round(1).tolist())),
+                **detail, setbackMm=dict(zip(watch, travel[select].T.round(1).tolist())),
                 maxAnchorOmissionMm=round(float(abs(sensitivity-travel[select]).max()), 1))
 
 
-def audit(rig, folder):
+def audit(rig, folder, *, compact=False):
     raw = (folder / 'offset.nodes.json').read_bytes()
     trace = json.loads(raw)
     files = json.loads((rig / 'files.json').read_bytes())
-    digest = runpy.run_path(str(HERE / 'prepare.py'))['rig_digest'](rig, files)
+    prep = runpy.run_path(str(HERE / 'prepare.py'))
+    digest = prep['rig_digest'](rig, files)
     with gzip.open(folder / 'film/loads.json.gz') as f:
         rec = json.load(f)
     if (digest != rec['rigDigest'] or digest != trace['rigDigest']
@@ -150,11 +266,14 @@ def audit(rig, folder):
     rest = np.array([[x, z, -y] for _, x, y, z, *_ in nodes], dtype=float)
     if abs(rest[ids.index('hub_fl_ai'), 2]) > .001:
         raise ValueError('Expected front axle at the origin')
+    watch = compact_watch(parts, trace['data'][0]['cars'], prep['skin']['check_rest']) if compact else None
+    if not compact and 'lump_subframe' not in parts:
+        raise ValueError('Expected midsize subframe. Use --compact for a fitted 2539 mm car')
     beams = []
     for part, data in parts.items():
         for a, b, spec in data['beams'][1:]:
             i, j = ids.index(a), ids.index(b)
-            label = partition(part, spec, .5 * (rest[i] + rest[j]))
+            label = partition(part, spec, .5 * (rest[i] + rest[j]), compact=compact)
             beams.append((i, j, label, spec))
     clock = np.array([row['step'] - rec['zero'] for row in rec['frames']]) / 2
     rows = [row['cars'] for row in rec['frames']]
@@ -177,9 +296,20 @@ def audit(rig, folder):
                                    ordinaryWorkJ=round(float(ordinary[window].sum()), 1),
                                    worldZImpulseNs=(impulses + impulse)[window, :, 2].sum(0).round(1).tolist()),
                   cars={})
+    if compact:
+        report.update(assembly='subcompact', cabin=watch[0],
+                      pairWindowJ=dict(continuous=round(float(work.sum()), 1),
+                                       ordinary=round(float(ordinary.sum()), 1),
+                                       total=round(float((work + ordinary).sum()), 1)),
+                      siteNote='Initial longitudinal stiffness and sum of projected yield ratings at rest. '
+                               'These omit changing angles, rate and failure sequence. No dynamic load inferred.',
+                      spanNote='Left corner minus web, web minus axle section, axle section minus sill, '
+                               'and sill relative to cabin. Each span includes motion of both ends. '
+                               'After release these are gaps, not metal strains. Bar angle about cabin up. '
+                               'Peak follows the same left corner throughout, not a moving maximum.')
     for j, role in enumerate(('striker', 'target')):
         report['cars'][role] = describe([r[j] for r in rows], xyz[:, j], velocity[:, j],
-                                        rest, beams, ids, clock)
+                                        rest, beams, ids, clock, watch)
     return report
 
 
@@ -187,8 +317,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('rig', 'folder', 'output'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--compact', action='store_true', help='Use fitted 2539 mm station landmarks')
     args = parser.parse_args()
-    result = audit(args.rig, args.folder)
+    result = audit(args.rig, args.folder, compact=args.compact)
     args.output.write_text(json.dumps(result, allow_nan=False, indent=2) + '\n')
     print(result['pair94To300'])
     for role, car in result['cars'].items():
