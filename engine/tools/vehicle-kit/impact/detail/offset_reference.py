@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import runpy
 import subprocess
 from urllib.parse import parse_qs
 
@@ -130,11 +131,19 @@ def build(old, new, fast, reference, out):
                     or record["source"] != hashlib.sha256((reference / f"v07371C{camera}.mp4").read_bytes()).hexdigest()):
                 raise ValueError(f"Stale movie for {camera}")
         data[key]["film"] = film
+        path = folder / "film/hood.json"
+        if path.exists():
+            tracks = runpy.run_path(str(Path(__file__).with_name("offset_tracks.py")))
+            destination = movie.parent / "hood.json"
+            tracks["build"](path, film, movie.parent / "film-009.mp4",
+                            115 if key == "fast" else 50, destination)
+            data[key]["track"] = read(destination)
     if ("film" in data["fast"] and "film" in data["new"]
             and data["fast"]["film"]["cameras"] != data["new"]["film"]["cameras"]):
         raise ValueError("Use identical film cameras at both speeds")
     if "film" in data["fast"]:
         player = Path(__file__).with_name("offset_player.html").read_text()
+        player = player.replace("/* OVERLAY */", Path(__file__).with_name("offset_overlay.js").read_text())
     page = page.replace("<!--PLAYER-->", player)
     escape = out.parent / "escape" / "offset115" / "drive.json"
     extra = ""

@@ -25,12 +25,22 @@
 #film #alignment label{display:flex;gap:.4em}
 #film #alignment{padding:6px 0}
 #film #alignment input{width:120px}
+#film #reviewHood{background:#432b22;border-color:#8d5332;color:#ffc58b}
+#hoodInspector{margin:10px 0;background:#101c2a;border-radius:12px;padding:13px 16px;font-variant-numeric:tabular-nums}
+#hoodInspector .pair{gap:8px}#hoodInspector p{margin:6px 0}
+#hoodChart{width:100%;cursor:crosshair}
+#hoodInspector b{font-weight:680}
+#hoodTools .group{align-items:center}
 </style>
 <div id="film" hidden>
 <div class="pair">
 <div class="controls group" id="filmAngles"><button data-camera="009">Overhead</button><button data-camera="004">Side</button><button data-camera="010">Contact close-up</button></div>
 <div class="controls"><label>Rubble <select id="filmSpeed"><option value="fast">115 km/h</option><option value="new">50 km/h</option></select></label>
 <div class="group" id="displayMode"><button>Side by side</button><button>Overlay</button><button>Wipe</button></div><button id="magnify">Zoom</button></div>
+</div>
+<div id="hoodTools" class="pair" hidden>
+<div class="group"><button id="showHood" aria-pressed="true">Target hood</button><button id="showFaces" aria-pressed="false">Collision faces</button></div>
+<button id="reviewHood">⚑ Inspect mismatch · +94 ms</button>
 </div>
 <div class="labels"><span>NHTSA 7371 &nbsp;·&nbsp; 112.7 km/h</span><span>Rubble &nbsp;·&nbsp; <b id="filmTitle"></b></span></div>
 <div id="monitor"><canvas id="picture" width="2304" height="768" aria-label="Synchronized NHTSA and Rubble offset crash footage"></canvas><output id="loading" aria-live="polite"></output></div>
@@ -44,6 +54,18 @@
 <div class="read" id="elapsed"></div></div>
 <div class="ruler"><span>−20</span><input id="clock" aria-label="Time from impact in milliseconds" type="range" min="-20" max="300" value="-20"><span id="endMs"></span></div>
 <div class="pair"><div class="controls" id="jumps"></div><a id="saveFilm" download>Save paired MP4 ↓</a></div>
+<div id="hoodInspector" hidden>
+<div class="pair"><b>Overhead · projected span remaining</b><strong id="hoodFlag"></strong><a download id="hoodReview">Save review ↓</a><a download id="hoodData">Save tracks JSON ↓</a></div>
+<div class="pair" style="margin:10px 0">
+<span style="color:#ffbb69">NHTSA <b id="hood-real"></b> &nbsp; <small id="traceKind"></small></span>
+<span style="color:#6affdd">Rubble visible <b id="hood-visible"></b></span>
+<span id="hood-proxy" style="color:#c9a2ff">Live faces <b id="hood-live"></b></span></div>
+<canvas width="1200" height="175" id="hoodChart" aria-label="Projected span remaining by millisecond. Orange dots are hand-traced measurements."></canvas>
+<p class="help" id="hoodHint"></p>
+<details><summary>What triggers a review?</summary>
+<p>The section runs horizontally halfway between the hood’s centre at the windshield and its rear corner on the impact side. Each series starts at 100% at contact. Orange follows hand traces. Dashed contours interpolate between them. Teal outlines the GPU hood before occlusion and clipping. The teal bar measures blue pixels within that outline. Purple follows active collision triangles, including hidden faces. Its bar is shifted down for clarity.</p>
+<p>The shaded window marks successive flagged keys. The 115 km/h check requires three hand keys before braking with Rubble at least 20 percentage points longer and the same ordering after shifting each manual endpoint by 5 pixels in the adverse direction. The 50 km/h run is a control. Differences in perspective, panel overlap, car dimensions and paint visibility all affect the result. This flags a discrepancy for investigation. It cannot prove structural intrusion or identify a solver fault.</p>
+</details></div>
 <details id="alignment" hidden><summary>Fine-tune the overlay</summary><div class="controls">
 <label>Horizontal <input id="dx" aria-label="Horizontal offset" type="range" min="-150" max="150" value="0"></label>
 <label>Vertical <input id="dy" aria-label="Vertical offset" type="range" min="-150" max="150" value="0"></label>
@@ -56,9 +78,19 @@
 <p>The cameras approximate the first frame from fixed positions. Differences in lenses, car dimensions and initial placement can shift contours even before the crash. No motion or deformation is fitted to the film.</p></details>
 </div>
 <script>
+/* OVERLAY */
 function mountFilm(runs) {
  const el=id=>document.getElementById(id), canvas=el('picture'), ctx=canvas.getContext('2d');
  let camera='009', key='fast', layout=0, zoomed=false, ms=0, movie, wanted=false;
+ const inspector=hoodInspector(el,runs,paint,(t,focus)=>{
+   pause();
+   if(focus){
+     const changed=camera!=='009'||key!=='fast';
+     camera='009';key=el('filmSpeed').value='fast';layout=0;zoomed=true;ms=t;
+     if(changed){reset();load();return}
+   }
+   seek(t);controls();
+ });
  const pressed=(b,v)=>b.setAttribute('aria-pressed',String(v));
  const frame=()=>Math.min(+el('clock').max,Math.floor(movie.currentTime*30+.0001)-20);
  function stamp(v){
@@ -69,6 +101,8 @@ function mountFilm(runs) {
  }
  function paint(){
    if(!movie||movie.readyState<2)return;
+   if(movie.seeking)return;
+   inspector.update(key,camera,ms);
    const w=movie.videoWidth/2,h=movie.videoHeight;
    const px=layout?w:2*w;
    if(canvas.width!==px||canvas.height!==h){canvas.width=px;canvas.height=h}
@@ -79,13 +113,16 @@ function mountFilm(runs) {
      const x=layout?0:side*w;
      ctx.beginPath();ctx.rect(x,0,layout===2&&side?w*mix:w,h);ctx.clip();
      ctx.translate(x+w/2,h/2);
-     const z=zoomed?1.75:1;ctx.scale(z,z);
+     const z=zoomed?1.85:1;ctx.scale(z,z);
+     if(zoomed&&camera==='009')ctx.translate(-w*.13,h*.09);
+     if(zoomed&&camera==='004')ctx.translate(w*.19,0);
      if(side&&layout){
        if(layout===1)ctx.globalAlpha=mix;
        ctx.translate(w*el('dx').value/1000,h*el('dy').value/1000);
        const s=el('scale').value/100;ctx.scale(s,s);
      }
      ctx.drawImage(movie,side*w,0,w,h,-w/2,-h/2,w,h);
+     inspector.overlay(ctx,runs[key].track,camera,ms,side,w,h,z,layout===0);
      ctx.restore();
    }
    if(layout!==1){ctx.fillStyle=layout?'#8ce6d6':'#0b1119';ctx.fillRect((layout?w*mix:w)-2,0,4,h)}
@@ -115,15 +152,15 @@ function mountFilm(runs) {
  function redraw(video){
    // Use the presented frame's PTS. currentTime can lead the compositor.
    if(video.requestVideoFrameCallback){
-     video.requestVideoFrameCallback((_,info)=>{
+     video.pendingFrame=video.requestVideoFrameCallback((_,info)=>{
        if(movie!==video||video.paused)return;
-       if(!video.seeking){paint();stamp(Math.round(info.mediaTime*30)-20)}
+       if(!video.seeking){stamp(Math.round(info.mediaTime*30)-20);paint()}
        redraw(video);
      });
      return;
    }
    if(movie!==video)return;
-   if(!video.seeking&&!video.paused&&ms!==frame()){paint();stamp(frame())}
+   if(!video.seeking&&!video.paused&&ms!==frame()){stamp(frame());paint()}
    if(!video.paused)requestAnimationFrame(()=>redraw(video));
  }
  function load(){
@@ -137,7 +174,7 @@ function mountFilm(runs) {
    el('filmTitle').textContent=speed+' km/h';
    el('filmHelp').textContent=(speed===115?'Compare the leading edges and wheel paths.':'The film is over twice as fast at impact. Compare the order of deformation only.')+' Rubble starts braking at +'+(550-run.zero/2)+' ms.';
    el('jumps').replaceChildren();
-   for(const t of [0,33,50,83,100,150,200,250,300].filter(t=>t<=end)){
+   for(const t of [0,33,50,83,94,100,150,200,250,300].filter(t=>t<=end)){
      const b=document.createElement('button');b.textContent=t?'+'+t+' ms':'Impact';b.dataset.ms=t;
      b.onclick=()=>{pause();seek(t)};el('jumps').append(b);
    }
@@ -155,6 +192,7 @@ function mountFilm(runs) {
    };
    video.onseeked=()=>{if(movie===video&&!video.seeking){stamp(frame());paint()}};
    video.onplay=()=>redraw(video);
+   video.onpause=()=>{if(video.pendingFrame)video.cancelVideoFrameCallback(video.pendingFrame)};
    video.onended=()=>{if(movie===video){pause();stamp(end);paint()}};
    video.preload='auto';video.src=src;
  }
@@ -177,6 +215,10 @@ function mountFilm(runs) {
    if(action){e.preventDefault();el(action).click()}
  });
  if(!runs.new.film)el('filmSpeed').lastElementChild.disabled=true;
+ window.addEventListener('hashchange',()=>{
+   if(location.hash==='#target-94')inspector.focus94();
+ });
+ if(location.hash==='#target-94'){ms=94;zoomed=true}
  el('film').hidden=false;load();
 }
 </script>

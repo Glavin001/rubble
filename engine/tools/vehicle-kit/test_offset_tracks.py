@@ -1,0 +1,68 @@
+"""Compare hand keys and projected geometry without the local crash movies."""
+import json
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+import unittest
+
+detail = Path(__file__).with_name("impact") / "detail"
+tracks = runpy.run_path(str(detail / "offset_tracks.py"))
+traces = json.loads((detail / "7371-target.json").read_text())
+
+
+def sample(ms, real, visible, key=True):
+    def line(width):
+        return [[0, .5], [width/1152, .5]] if width else None
+    return dict(ms=ms, section=dict(real=line(real), visible=line(visible)),
+                views={"009": dict(ref=dict(key=key))})
+
+
+class HoodTrack(unittest.TestCase):
+    def test_trace_clock_and_crops(self):
+        for cam in tracks["CAMS"]:
+            view = traces[cam]
+            for ms in range(-20, 301):
+                ref = tracks["reference"](view, ms)
+                if ref:
+                    self.assertEqual(ref["key"], str(ms) in view["keys"])
+                    self.assertTrue(all(0 <= x <= 1 for p in ref["pts"] for x in p))
+        self.assertIsNone(tracks["reference"](traces["010"], 94))
+        key = tracks["reference"](traces["009"], 94)
+        self.assertTrue(key["key"])
+        self.assertEqual(key["pts"][0], [round(780/1152, 6), round(213/768, 6)])
+
+    def test_keep_visible_skin_and_contact_separate(self):
+        view = dict(nodes=[[.1,.6],[.1,.2],[.5,.4]], tape=[[.3,.2]],
+                    outline=[[.1,.2],[.6,.2],[.6,.6],[.1,.6]])
+        rgb = bytearray(1152*768*3)
+        row = int(.4*768)*1152
+        rgb[3*(row+200):3*(row+300)] = bytes([0, 50, 200])*100
+        results = tracks["sections"](dict(views={"009": view}, triangles=[[0,1,2]]), None, rgb)
+        self.assertIsNone(results["real"])
+        self.assertAlmostEqual(tracks["length"](results["visible"]), 100, places=2)
+        self.assertAlmostEqual(tracks["length"](results["live"]), .4*1152)
+        self.assertAlmostEqual(tracks["length"](results["skin"]), .5*1152)
+        self.assertIsNone(tracks["segment"]([.6,1.1], .3))
+
+    def test_persistence_braking_and_speed_controls(self):
+        frames = [sample(0, 100, 200), sample(20, 30, 180), sample(25, 30, 180, False),
+                  sample(30, 30, 180), sample(40, 30, 180)]
+        measure = tracks["measure"]
+        self.assertEqual(measure(frames, True, 180), [20, 30, 40])
+        self.assertEqual(measure(frames, False, 180), [])
+        self.assertEqual(measure(frames, True, 40), [])
+        self.assertEqual(measure(frames[:3], True, 180), [])
+        for value in [90, None, 73]:
+            frames[3] = sample(30, value, 180)
+            self.assertEqual(measure(frames, True, 180), [])
+
+    def test_small_manual_span_cannot_survive_endpoint_uncertainty(self):
+        frames = [sample(0, 35, 100)] + [sample(ms, 15, 80) for ms in (10,20,30)]
+        self.assertEqual(tracks["measure"](frames, True, 180), [])
+
+    def test_stale_recording_refused_before_decoding(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"track.json"
+            path.write_text(json.dumps(dict(zero=740, rigDigest="old")))
+            with self.assertRaisesRegex(ValueError, "Mismatched"):
+                tracks["build"](path, dict(zero=740, rigDigest="new"), None, 115, None)
