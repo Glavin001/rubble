@@ -28,6 +28,22 @@ def setback(reference, xyz, cabin, bar):
     return 1000*(reference[bar, 2] - ((xyz[:, bar]-centre) @ u @ vt + base)[:, :, 2])
 
 
+def pair_work(cars, v):
+    """Ordinary inter-car forces are queued one substep before integration."""
+    work = np.zeros(v.shape[:2])
+    impulse = np.zeros((*v.shape[:2], 3))
+    for i, row in enumerate(cars[:-1]):
+        for k, c in enumerate(row):
+            seen = set()
+            for n, dp in c["budget"]["nextPairNs"]:
+                if n in seen or not 0 <= n < v.shape[2] or len(dp) != 3 or not np.isfinite(dp).all():
+                    raise ValueError("Bad ordinary contact contribution")
+                seen.add(n)
+                impulse[i+1,k] += dp
+                work[i+1,k] += .5*np.dot(dp, v[i,k,n]+v[i+1,k,n])
+    return work, impulse
+
+
 def snapshot(c):
     n = np.array(c["n"])
     nodes = n[:-4].reshape(-1, 12)
@@ -89,6 +105,11 @@ def audit(rig, folder, trial=False):
     hot = np.abs(v[j, :, :, 2]-v[base, :, :, 2]).argmax(1)
     if not all(h in group['cover'] for h in hot):
         raise ValueError("First kick away from bumper. Inspect the timing manually")
+    extended = ["nextPairNs" in c["budget"] for row in cars for c in row]
+    if any(extended) and not all(extended):
+        raise ValueError("Partial material or ordinary pair trace")
+    if all(extended):
+        ordinary, pair = pair_work(cars, v)
     result = dict(firstNodes=[ids[h] for h in hot], nodesHash=rec['nodesHash'], rigDigest=rec['rigDigest'], zero=rec['zero'],
                   kickStep=rec['frames'][j]['step'], kickMs=ms[j], groups=groups,
                   launchKmh=float(parse_qs(trace['query'])['startKmh'][0]),
@@ -120,6 +141,20 @@ def audit(rig, folder, trial=False):
                       cabinCcNs=cc[:, k, group['cabin'], 2].sum(1), workKj=change(work),
                       kineticKj=change(kinetic), elasticKj=change(elastic), gravityKj=change(gravity),
                       barMm=registered[:-1].max(1), **signals)
+        if all(extended):
+            # Absolute stored energy is measured BEFORE the material update.
+            # Use post-update energy to close each interval at the same phase.
+            rest, fracture = (np.array([row[k]["budget"][key] for row in cars])
+                              for key in ("restReleaseJ", "breakReleaseJ"))
+            post = elastic - rest - fracture
+            contact = change(work + np.cumsum(ordinary[:, k]))
+            release = change(np.cumsum(rest + fracture))
+            energy = change(kinetic + gravity + post)
+            dp = pair[:,k,2].cumsum()
+            series.update(pairWorkKj=change(ordinary[:,k].cumsum()), pairNs=dp-dp[base],
+                          restReleaseKj=change(rest.cumsum()), breakReleaseKj=change(fracture.cumsum()),
+                          postElasticKj=change(post), totalChangeKj=energy,
+                          contactKj=contact, residualKj=energy-contact+release)
         def edge(a, b):
             return tuple(sorted((ids.index(a), ids.index(b))))
         sites = {}

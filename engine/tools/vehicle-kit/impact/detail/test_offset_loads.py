@@ -33,3 +33,15 @@ class OffsetTests(unittest.TestCase):
         self.assertEqual(values, [1.5, 2.5, None, None, None])
         with self.assertRaises(ValueError):
             damage['travel'](track, -3)
+
+    def test_ordinary_contact_consumed_on_next_update(self):
+        v = np.zeros((3, 2, 1, 3))
+        v[:, :, 0, 2] = [[8, 0], [4, 4], [13, -19]]
+        cars = [[{"budget": {"nextPairNs": [[0, [0, 0, j]]] if j else []}}
+                 for j in pair] for pair in [(-4, 4), (0, 0), (9, -9)]]
+        work, impulse = loads["pair_work"](cars, v)
+        np.testing.assert_allclose(work, [[0, 0], [-24, 8], [0, 0]])
+        np.testing.assert_allclose(impulse.sum(axis=1), 0.)
+        cars[0][0]["budget"]["nextPairNs"] *= 2
+        with self.assertRaises(ValueError):
+            loads["pair_work"](cars, v)

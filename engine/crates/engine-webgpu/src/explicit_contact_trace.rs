@@ -32,7 +32,9 @@ impl ExplicitBeamsGpu {
         }
         let nodes = u64::from(self.layout.total[0]) * 48;
         let beams = u64::from(self.layout.total[1]) * 32;
-        let stride = 3 * nodes + beams + 32;
+        // Include the material update and the two sides of ordinary pair
+        // contact. The force accumulator has three i32 words per node.
+        let stride = 3 * nodes + 2 * beams + 32 + nodes / 2;
         let size = stride * u64::from(LIMIT);
         if size > self.device.limits().max_buffer_size {
             return Err("continuous trace exceeds device buffer limit".into());
@@ -53,7 +55,8 @@ impl ExplicitBeamsGpu {
     }
 
     /// Packed per substep in fleet order: nodes before integration, before
-    /// continuous response and after it, then beam states and both origins.
+    /// continuous response and after it, then beam states and both origins,
+    /// updated beam states and the force accumulators around ordinary pair contact.
     pub fn take_contact_trace(&self) -> Result<(wgpu::Buffer, u32), String> {
         let trace = self
             .contact_trace
@@ -73,6 +76,8 @@ impl ExplicitBeamsGpu {
 enum Stage {
     Start,
     Respond,
+    Material,
+    Pair,
 }
 
 fn stage(op: Op, params: &[u8]) -> Option<Stage> {
@@ -90,6 +95,8 @@ fn stage(op: Op, params: &[u8]) -> Option<Stage> {
         {
             Some(Stage::Respond)
         }
+        (Op::Group(GroupOp::Member(_)), SPLIT_CC_REST) => Some(Stage::Material),
+        (Op::Group(GroupOp::Edge { .. }), 0) => Some(Stage::Pair),
         _ => None,
     }
 }
@@ -104,7 +111,7 @@ impl Trace {
         alt: Option<&AltPipes>,
     ) {
         let mut first = 0;
-        let mut pending = false;
+        let mut expected = Stage::Start;
         let dispatch = |enc: &mut wgpu::CommandEncoder, launches: &[Launch]| {
             if launches.is_empty() {
                 return;
@@ -121,7 +128,7 @@ impl Trace {
             dispatch(enc, &run[first..j]);
             first = j;
             let index = self.steps.get();
-            if index >= LIMIT || pending != (step == Stage::Respond) {
+            if index >= LIMIT || step != expected {
                 self.steps.set(LIMIT + 1);
                 continue;
             }
@@ -137,8 +144,8 @@ impl Trace {
             };
             if step == Stage::Start {
                 copy(enc, 0);
-                pending = true;
-            } else {
+                expected = Stage::Respond;
+            } else if step == Stage::Respond {
                 copy(enc, 1);
                 dispatch(enc, &run[j..=j]);
                 first += 1;
@@ -146,11 +153,25 @@ impl Trace {
                 let dst = offset + 3 * self.nodes;
                 enc.copy_buffer_to_buffer(&gpu.beams, 0, &self.staging, dst, self.beams);
                 enc.copy_buffer_to_buffer(&gpu.misc, 0, &self.staging, dst + self.beams, 32);
-                self.steps.set(index + 1);
-                pending = false;
+                expected = Stage::Material;
+            } else {
+                dispatch(enc, &run[j..=j]);
+                first += 1;
+                let end = offset + 3 * self.nodes + self.beams + 32;
+                let acc = end + self.beams;
+                let size = self.nodes / 4;
+                if step == Stage::Material {
+                    enc.copy_buffer_to_buffer(&gpu.beams, 0, &self.staging, end, self.beams);
+                    enc.copy_buffer_to_buffer(gpu.acc_buffer(), 0, &self.staging, acc, size);
+                    expected = Stage::Pair;
+                } else {
+                    enc.copy_buffer_to_buffer(gpu.acc_buffer(), 0, &self.staging, acc + size, size);
+                    self.steps.set(index + 1);
+                    expected = Stage::Start;
+                }
             }
         }
-        if pending {
+        if expected != Stage::Start {
             self.steps.set(LIMIT + 1);
         }
         dispatch(enc, &run[first..]);
@@ -161,7 +182,7 @@ impl Trace {
 mod tests {
     use super::*;
     #[test]
-    fn select_only_continuous_nodes_and_response() {
+    fn select_contact_and_material_boundaries() {
         let mut params = vec![0; 2 * PARAM_STRIDE as usize];
         let at = PARAM_STRIDE as usize + 44;
         let edge = Op::Group(GroupOp::Edge {
@@ -170,7 +191,9 @@ mod tests {
             vel: false,
         });
         let member = Op::Group(GroupOp::Member(1));
-        assert_eq!(stage(edge, &params), None);
+        assert_eq!(stage(edge, &params), Some(Stage::Pair));
+        params[at..at + 4].copy_from_slice(&SPLIT_CC_REST.to_le_bytes());
+        assert_eq!(stage(member, &params), Some(Stage::Material));
         params[at..at + 4].copy_from_slice(&SPLIT_CC_NODES.to_le_bytes());
         assert_eq!(stage(member, &params), Some(Stage::Start));
         for part in 0..=5 {

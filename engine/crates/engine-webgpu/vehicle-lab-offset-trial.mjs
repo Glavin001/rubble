@@ -19,6 +19,18 @@ export function trialQuery(query) {
   return query + '&record=1&clean=1&survey=1';
 }
 
+// Ordinary surface contact can transfer momentum before continuous
+// contact. Use the same opposed impulse witness as offset_loads.onset.
+export function pairedKick(previous, row, masses) {
+  const delta = row.cars.map(({budget}, k) => {
+    const before = previous.cars[k].budget.velocity;
+    if (before.length !== masses[k].length * 3 || budget.velocity.length !== before.length)
+      throw Error('Inconsistent paired velocity sample');
+    return masses[k].reduce((dp, m, j) => dp + m * (budget.velocity[j*3+2] - before[j*3+2]), 0);
+  });
+  return delta[0] < -5 && delta[1] > 5;
+}
+
 export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo }) {
   const { query: launch } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
   const query = trialQuery(launch);
@@ -28,6 +40,7 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
   mkdirSync(film, { recursive: true });
   const data = [await evaluate('window.__pairSample')];
   poseHash(data[0]);
+  const masses = data[0].cars.map(({n}) => n.slice(0,-4).filter((_,i) => i % 12 === 3));
   const poses = [], frames = [], shots = [];
   let zero, prev = 0;
   for (let i = 1; i <= 90; ++i) {
@@ -41,7 +54,7 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
     for (const row of rows) {
       if (row.step !== ++prev || row.cars.length !== 2 || row.cars.some(c => !c.after.length || c.budget?.velocity?.length !== c.after.length))
         throw Error('Incomplete 2 kHz paired survey at ' + prev);
-      if (!zero && Math.hypot(...row.cars[0].impulseNs) > 1) zero = prev;
+      if (!zero && frames.length && pairedKick(frames.at(-1), row, masses)) zero = prev;
       frames.push(row);
       if (!zero && frames.length > 60) frames.shift();
       const ms = (prev - zero) / 2;
@@ -68,5 +81,5 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
   const meta = { nodesHash: hash(bytes), rigDigest: digest, zero, query, poses };
   writeFileSync(join(out, 'offset.nodes.json'), bytes);
   writeFileSync(join(film, 'loads.json.gz'), gzipSync(JSON.stringify({ ...meta, frames }), { level: 1 }));
-  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, cameras: filmCameras, shots }));
+  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, shots }));
 }

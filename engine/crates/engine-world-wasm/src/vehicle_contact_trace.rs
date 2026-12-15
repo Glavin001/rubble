@@ -2,7 +2,10 @@
 //! reference potential (including the current broken flags and plastic rest
 //! lengths), never a difference between adjacent rendered frames.
 use super::{err, js, ExplicitBeams, WebVehicleLab, WebWorld};
-use engine_softbody::{explicit_beams::GRAVITY, explicit_contact::elastic_energy};
+use engine_softbody::{
+    explicit_beams::GRAVITY,
+    explicit_contact::{elastic_energy, elastic_terms},
+};
 use glam::Vec3;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -56,7 +59,9 @@ fn decode(
 ) -> Result<Value, &'static str> {
     let nw = sim.nodes.len() * 12;
     let bw = sim.beams.len() * 8;
-    let stride = 6 * nw + 2 * bw + 8;
+    let material = 6 * nw + 2 * bw + 8;
+    let acc = material + 2 * bw;
+    let stride = acc + nw;
     if count == 0 || end < u64::from(count) || data.len() < count as usize * stride {
         return Err("incomplete CC readback");
     }
@@ -67,12 +72,64 @@ fn decode(
             let states = [0, 1, 2].map(|k| &row[(2 * k + i) * nw..][..nw]);
             let beams = &row[6 * nw + i * bw..][..bw];
             let origin = vector(&row[6 * nw + 2 * bw + 4 * i..]);
-            cars.push(observe(sim, states, beams, origin, selected)?);
+            let mut car = observe(sim, states, beams, origin, selected)?;
+            if let Some(budget) = car.get_mut("budget") {
+                let next = &row[material + i * bw..][..bw];
+                let forces = [0, 1].map(|k| &row[acc + (2 * k + i) * nw / 4..][..nw / 4]);
+                record_material(sim, budget, next, forces)?;
+            }
+            cars.push(car);
         }
         let step = end - u64::from(count) + 1 + index as u64;
         frames.push(json!({"step": step, "cars": cars}));
     }
     Ok(Value::Array(frames))
+}
+
+// Member rest updates material state at the already integrated pose.
+// Measure release there, without charging rigid translation or the predictor.
+// The following ordinary pair passes add fixed-point forces for the NEXT
+// update, so preserve their indices for work against that update's velocities.
+fn record_material(
+    sim: &mut ExplicitBeams,
+    budget: &mut Value,
+    next: &[f32],
+    [pre, post]: [&[f32]; 2],
+) -> Result<(), &'static str> {
+    let initial: Vec<_> = elastic_terms(sim).collect();
+    for (b, row) in sim.beams.iter_mut().zip(next.chunks_exact(8)) {
+        if !row[0].is_finite() || (b.broken && row[6] == 0.) {
+            return Err("invalid material transition");
+        }
+        b.rest = row[0];
+        b.broken = row[6] != 0.;
+    }
+    let mut release = [0.; 2];
+    for ((b, old), new) in sim.beams.iter().zip(initial).zip(elastic_terms(sim)) {
+        release[usize::from(b.broken)] += old - new;
+    }
+    if !release.iter().all(|x| x.is_finite()) {
+        return Err("invalid material energy");
+    }
+    let mut impulses = Vec::new();
+    for (i, (a, b)) in pre.chunks_exact(3).zip(post.chunks_exact(3)).enumerate() {
+        let mut dp = [0.; 3];
+        for k in 0..3 {
+            // explicit_beams.slang FIXED. Read integer bits even for a
+            // negative accumulator whose float representation is NaN.
+            let df = (b[k].to_bits() as i32)
+                .checked_sub(a[k].to_bits() as i32)
+                .ok_or("pair accumulator overflow")?;
+            dp[k] = f64::from(df) * f64::from(engine_softbody::explicit_beams::STEP) / 32.;
+        }
+        if dp != [0.; 3] {
+            impulses.push((i, dp));
+        }
+    }
+    budget["nextPairNs"] = json!(impulses);
+    budget["restReleaseJ"] = json!(release[0]);
+    budget["breakReleaseJ"] = json!(release[1]);
+    Ok(())
 }
 
 fn observe(
@@ -194,13 +251,13 @@ fn observe(
 mod tests {
     use super::*;
 
-    fn pair() -> (ExplicitBeams, [f32; 168]) {
+    fn pair() -> (ExplicitBeams, [f32; 208]) {
         let panel = r#"{"panel":{"slotType":"main",
         "nodes":[["id","posX","posY","posZ"],["a",0,0,0,{"nodeWeight":2}],["b",1,0,0,{"nodeWeight":2}]],
         "beams":[["id1:","id2:"],["a","b",{"beamSpring":100}]]}}"#;
         let desc = engine_softbody::jbeam::load_jbeam(&[("panel.jbeam", panel)], None).unwrap();
         let sim = ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
-        let mut data = [0f32; 168];
+        let mut data = [0f32; 208];
         for car in data[..144].chunks_exact_mut(24) {
             car[3] = 2.;
             car[12] = 1.;
@@ -208,7 +265,30 @@ mod tests {
         }
         data[144] = 1.;
         data[152] = 1.;
+        data[168] = 1.;
+        data[176] = 1.;
         (sim, data)
+    }
+
+    #[test]
+    fn substep_trace_material_and_ordinary_pair_are_separate() {
+        let (mut sim, mut data) = pair();
+        let k = f64::from(sim.beams[0].k);
+        data[96 + 12] = 1.5;
+        data[120 + 12] = 1.5;
+        data[168] = 1.25;
+        data[176 + 6] = 1.;
+        data[184] = f32::from_bits((-128_i32) as u32);
+        data[196] = f32::from_bits((-64128_i32) as u32);
+        data[202] = f32::from_bits(64000);
+        let rows = decode(&mut sim, &[0, 1], &data, 1, 1).unwrap();
+        for (i, sign) in [-1., 1.].into_iter().enumerate() {
+            let a = &rows[0]["cars"][i]["budget"];
+            let dp = a["nextPairNs"][0][1][0].as_f64().unwrap();
+            assert!((dp - sign).abs() < 1e-6);
+            assert_eq!(a["restReleaseJ"], if i == 0 { k * 0.09375 } else { 0. });
+            assert_eq!(a["breakReleaseJ"], if i == 1 { k * 0.125 } else { 0. });
+        }
     }
 
     #[test]
