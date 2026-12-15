@@ -58,6 +58,47 @@ def setback(reference, xyz, cabin, bar):
     return 1000*(reference[bar, 2] - register(reference, xyz, cabin, bar)[:, :, 2])
 
 
+def rear_cover(reference, xyz, cabin, ids, part, zero):
+    """Compare both wheel-arch tips and the middle of the rear cover in cabin axes.
+
+    The local shift includes body flex. A large shift does not prove release.
+    Check the independent break events and each site's projected proof bound.
+    """
+    tips = ['bpr1l','bpr1r','bprs5c']
+    own = {row[0] for row in part['nodes'][1:]}
+    if not own.issuperset(tips):
+        raise ValueError('Review rear cover tip selection for this export')
+    points = register(reference, xyz, cabin, [ids.index(t) for t in tips])
+    shift = np.linalg.norm(points - points[zero],axis=2)*1000
+    # Simultaneous local spacing removes most of the motion from body flex.
+    # These are nearby body points, not a measurement of the painted seam.
+    body = ['b17l','b17r']
+    gap = np.linalg.norm(xyz[:,[ids.index(n) for n in tips[:2]]] -
+                         xyz[:,[ids.index(n) for n in body]],axis=2)*1000
+    fans = {}
+    for a,b,spec in part['beams'][1:]:
+        if spec['beamType'] != '|NORMAL' or (a in own) == (b in own):
+            continue
+        site = spec.get('breakGroup')
+        vec = reference[ids.index(a)]-reference[ids.index(b)]
+        norm = np.linalg.norm(vec)
+        rating = float(spec['beamDeform'])
+        if not (isinstance(site,str) and site and norm>0 and np.isfinite(rating) and rating>0):
+            raise ValueError('Missing rear attachment group, direction or proof load')
+        fans.setdefault(site,[]).append((vec/norm,rating))
+    if not fans:
+        raise ValueError('No rear cover attachment sites')
+    bounds = {}
+    for site, fan in fans.items():
+        directions, ratings = zip(*fan)
+        # Same directional upper bound as the authoring allocator. This
+        # is a design limit, never the force reached during the impact.
+        bounds[site] = round(float(np.linalg.norm(directions,ord=2)*np.linalg.norm(ratings)))
+    return dict(points=tips,travelMm=shift.round(2).tolist(), proofBoundN=bounds,
+                body=body, startMm=gap[zero].round(2).tolist(),
+                gapChangeMm=(gap-gap[zero]).round(2).tolist())
+
+
 def cover_clips(reference, xyz, cabin, ids, cover, sites, broken, dt):
     """From kick to the last intact 2 kHz sample. No post-release motion.
 
@@ -394,7 +435,7 @@ def audit(rig, folder, trial=False, *, compact=False):
         sites = {}
         internal = {}
         tracked = ('bumper_F', 'bumper_beam_F', 'hood')
-        for key in tracked if compact else (*tracked, 'fender_L', 'headlamp_l'):
+        for key in tracked if compact else (*tracked, 'fender_L', 'headlamp_l', 'fender_R', 'headlamp_r', 'bumper_R'):
             own = {n[0] for n in parts[key]['nodes'][1:]}
             links = []
             for a, b, spec in parts[key]['beams'][1:]:
@@ -444,6 +485,8 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    sites=events, internal=internal, retention=end['retention'],
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
         if not compact:
+            if rec['frames'][j]['step']==rec['zero']:
+                result['cars'][-1]['rearCover'] = rear_cover(reference,p[:,k],anchors,ids,parts['bumper_R'],j)
             result['cars'][-1]['hoodRim'] = hood_rim(parts['hood'], ids, p[:,k], dt, broken)
             pivots = runpy.run_path(str(Path(__file__).with_name('offset_pivots.py')))
             result['cars'][-1]['pivots'] = pivots['audit'](

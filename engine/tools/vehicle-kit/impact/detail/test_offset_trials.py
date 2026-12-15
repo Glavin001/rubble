@@ -59,6 +59,19 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Incomplete'):
                 trials['pull_reports']([two])
 
+    def test_rear_rejects_wrong_clock_or_missing_sites(self):
+        times = [(i-60)/2 for i in range(661)]
+        cover = dict(proofBoundN={'bumper_R_bolt_1':6000},gapChangeMm=[[0,0]]*661)
+        cover['gapChangeMm'][61]=[4,2]
+        car = dict(rearCover=cover,series=dict(sinceKickMs=times),sites={'bumper_R_bolt_1':{}})
+        self.assertEqual(trials['cover_report'](car)['peaks'],[4,2])
+        car['sites'].clear()
+        with self.assertRaisesRegex(ValueError,'ratings'):
+            trials['cover_report'](car)
+        times[60]=1
+        with self.assertRaisesRegex(ValueError,'Misaligned'):
+            trials['cover_report'](car)
+
     def test_partial_fastener_damage_is_not_release(self):
         links = dict(first=0, released=None, links=3, lost=1)
         car = dict(sites={'clip':links})

@@ -103,6 +103,7 @@ header nav{gap:16px}
 <div id="joints">
 <h2 id="jointTitle"></h2>
 <div id="connections"></div>
+<small>Counts cover the surveyed joints only. Earlier exports omit rear and right panel joints. Rear measurements compare each cover tip to a nearby body point. These distances differ from the painted gap. The rating is an upper bound across the links at one site.</small>
 <p><small>Each dot marks the loss of the last normal link at one simulated attachment. Open dots occur after the selected frame. The white line follows the frame. A damaged site with surviving links remains attached. A released site alone cannot establish that a part came free. Film does not resolve individual fasteners.</small></p>
 </div>
 <div id="regional" hidden>
@@ -325,6 +326,16 @@ function connections(run,ms) {
     title.textContent=(j?'B · Target':'A · Striker')+' at +'+ms+' ms · '+events.filter(v=>v.release<=ms).length+
       ' of '+sites.length+' released'+(partial?' · '+partial+' partial':'');
     card.append(title);
+    const rear=run.rear?.[j];
+    if(rear){
+      const note=document.createElement('p');
+      const lost=events.filter(v=>v.release<=ms&&v.site.startsWith('bumper_R_bolt_')).length;
+      const mm=a=>a.map(v=>v.toFixed(1)).join(' / ')+' mm';
+      note.textContent='Rear cover · '+lost+' of '+rear.sites+' sites released · left / right change '+
+        mm(rear.gaps[ms])+' · peak through +300 ms '+mm(rear.peaks)+
+        ' · site ratings '+(rear.low/1000).toFixed(2)+'–'+(rear.high/1000).toFixed(2)+' kN';
+      card.append(note);
+    }
     for(const e of events){
       const row=document.createElement('div');
       row.className='event'+(e.release>ms?' later':'');
@@ -332,7 +343,9 @@ function connections(run,ms) {
       row.title=e.site+' · First link lost at '+e.first+' ms';
       row.innerHTML='<span></span><i><em></em></i><b></b>';
       row.firstChild.textContent=e.site.replace('bumper_F_bolt_','Cover ').replace('bumper_beam_F_bolt_','Steel ')
-        .replace('headlamp_l_bolt_','Lamp bolt ').replace('headlamp_l_bond_','Lamp tie ').replace('fender_L_bolt_','Fender ')
+        .replace('bumper_R_bolt_','Rear ').replace('headlamp_l_bolt_','L lamp bolt ').replace('headlamp_l_bond_','L lamp tie ')
+        .replace('headlamp_r_bolt_','R lamp bolt ').replace('headlamp_r_bond_','R lamp tie ')
+        .replace('fender_L_bolt_','L fender ').replace('fender_R_bolt_','R fender ')
         .replace('_mirror',' R').replaceAll('_',' ');
       row.querySelector('em').style.left=Math.max(0,e.release)/3+'%';
       row.lastChild.textContent=(e.release>=0?'+':'')+e.release+' ms';

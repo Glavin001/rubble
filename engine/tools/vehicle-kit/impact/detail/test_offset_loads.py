@@ -12,6 +12,26 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_rear_cover_removes_cabin_motion_and_detects_multiplied_clip_capacity(self):
+        ids = ['a','b','b17l','b17r','bpr1l','bpr1r','bprs5c']
+        ref = np.array([[0.,0,0],[1,0,0],[0,1,0],[0,0,1],[1,0,-1],[-1,0,-1],[0,0,-2]])
+        posed = ref.copy()
+        posed[4,0] += .125
+        poses = np.stack([ref,posed @ np.diag([-1,1,-1])+5])
+        spec = dict(beamType='|NORMAL',beamDeform=6000,breakGroup='clip')
+        part = dict(nodes=[[],*[ [n] for n in ids[4:]]],
+                    beams=[[],['bpr1l','b',spec],['bprs5c','a',spec]])
+        check = lambda: loads['rear_cover'](ref,poses,[0,1,2,3],ids,part,0)
+        self.assertEqual(check()['travelMm'][1],[125,0,0])
+        self.assertEqual(check()['gapChangeMm'][1][1],0)
+        self.assertGreater(check()['gapChangeMm'][1][0],0)
+        self.assertEqual(check()['proofBoundN'],{'clip':12000})
+        spec['beamDeform'] = 3000
+        self.assertEqual(check()['proofBoundN'],{'clip':6000})
+        spec['breakGroup'] = ''
+        with self.assertRaisesRegex(ValueError,'attachment'):
+            check()
+
     def test_rupture_by_strain_is_counted_once_even_with_a_force_limit(self):
         force = dict(beamStrength=1000)
         stroke = dict(beamStrength='FLT_MAX',rubbleBreakAtExpansion=True,deformLimitExpansion=.32)

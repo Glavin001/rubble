@@ -128,6 +128,23 @@ def score(folder, shots, compare, marks, shift):
     return result
 
 
+def cover_report(car):
+    rear = car.get('rearCover')
+    if not rear:
+        return None
+    t = car['series']['sinceKickMs']
+    gaps = rear['gapChangeMm']
+    if t != [(i-60)/2 for i in range(661)] or len(gaps)!=len(t) or gaps[60] != [0,0]:
+        raise ValueError('Misaligned rear cover measurement')
+    loads = rear['proofBoundN']
+    sites = {k:v for k,v in car['sites'].items() if k.startswith('bumper_R_bolt_')}
+    if not sites or set(loads)!=set(sites) or min(loads.values())<=0:
+        raise ValueError('Rear cover ratings and connections disagree')
+    return dict(low=min(loads.values()), high=max(loads.values()),
+                peaks=[max(row) for row in zip(*gaps[60:],strict=True)],
+                gaps=gaps[60::2], sites=len(sites))
+
+
 def fasteners(car):
     """Collapse only parallel members of the same physical attachment."""
     rows = []
@@ -359,7 +376,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
             pivots=[c.get('pivots',{}).get('l') for c in b['cars']],
             hoodRim=[c.get('hoodRim') for c in b['cars']],
             farPivots=[c.get('pivots',{}).get('r') for c in b['cars']],
-            fasteners=[fasteners(c) for c in b['cars']],
+            rear=[cover_report(c) for c in b['cars']], fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
             tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
         if loading and all(c.get('launchLoads') and 'aftLever' in c['series'] for c in b['cars']):
