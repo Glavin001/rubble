@@ -7,6 +7,7 @@
 //! An absent edge is not a beam. Do not redirect its entire share into
 //! the other two edges, which may already carry a neighbouring patch.
 use super::CoarseCar;
+use crate::authoring::fe_import::summary::FePart;
 use glam::DVec3;
 use std::collections::HashMap;
 
@@ -34,7 +35,40 @@ fn weights(
     Ok(widths)
 }
 
-pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
+/// Two sheet sections in parallel at equal width. Preserve the formed
+/// inner panel's share of the section fit. Only the continuous outer sheet
+/// uses the uniform membrane distribution. No change to the rupture gauge.
+pub(super) fn skin_share(parts: &[FePart]) -> Result<f64, String> {
+    let capacity = |name: &str| -> Result<f64, String> {
+        let mut found = parts
+            .iter()
+            .filter(|p| p.name == name && p.excluded.is_none());
+        let sheet = found.next().ok_or_else(|| format!("missing {name}"))?;
+        if found.next().is_some() || sheet.kind != "shell" {
+            return Err(format!("expected one active {name} shell"));
+        }
+        let valid = |x: &f64| x.is_finite() && *x > 0.;
+        let t = sheet
+            .thickness_m
+            .filter(valid)
+            .ok_or_else(|| format!("invalid {name} thickness"))?;
+        let y = sheet
+            .mat()
+            .yield_pa
+            .filter(valid)
+            .ok_or_else(|| format!("invalid {name} yield stress"))?;
+        Ok(t * y)
+    };
+    let outer = capacity("hood_outer_c")?;
+    let inner = capacity("hood_inner_c")?;
+    let share = outer / (outer + inner);
+    if !(share > 0. && share < 1.) {
+        return Err("invalid hood layer capacity ratio".into());
+    }
+    Ok(share)
+}
+
+pub(super) fn apply(car: &mut CoarseCar, share: f64) -> Result<(), String> {
     let ids: HashMap<_, _> = car
         .nodes
         .iter()
@@ -69,7 +103,8 @@ pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
         return Err("invalid hood membrane capacity".into());
     }
     for (k, width) in changes {
-        car.beams[k].yield_n = Some(capacity * width);
+        let old = car.beams[k].yield_n.unwrap();
+        car.beams[k].yield_n = Some((1. - share) * old + share * capacity * width);
     }
     Ok(())
 }
@@ -120,13 +155,19 @@ mod tests {
                 .map(|(b, l)| b.yield_n.unwrap() * l)
                 .sum::<f64>()
         };
-        apply(&mut car).unwrap();
+        apply(&mut car, 1.).unwrap();
         assert!((work(&before) - work(&car)).abs() < 1e-10);
         assert_eq!(car.beams[5], before.beams[5]);
         // The same width for A-C and A-D. A-B carries both contributions.
         let y = |i: usize| car.beams[i].yield_n.unwrap();
         assert!((y(0) / y(1) - 1.5).abs() < 1e-12);
         assert_eq!(y(1), y(3));
+        let mut layered = before.clone();
+        apply(&mut layered, 0.6).unwrap();
+        assert!((work(&before) - work(&layered)).abs() < 1e-10);
+        for (k, b) in layered.beams.iter().enumerate() {
+            assert!((b.yield_n.unwrap() - (0.4 * 200. + 0.6 * y(k))).abs() < 1e-10);
+        }
         for (b, orig) in car.beams.iter_mut().zip(&before.beams) {
             b.yield_n = orig.yield_n;
         }
@@ -140,5 +181,23 @@ mod tests {
             [[0, 1, 2]].into_iter()
         )
         .is_err());
+    }
+
+    #[test]
+    fn both_authored_gauges_and_yield_stresses_determine_the_skin_share() {
+        let shell = |name: &str, t: f64, y: f64| -> FePart {
+            serde_json::from_value(json!({
+                "id":1, "kind":"shell", "name":name, "mass_kg":1.,
+                "node_start":0,"node_count":3,"tri_start":0,"tri_count":1,
+                "thickness_m":t,"material":{"yield_pa":y}
+            }))
+            .unwrap()
+        };
+        let outer = shell("hood_outer_c", 0.0009, 200e6);
+        let mut inner = shell("hood_inner_c", 0.0006, 300e6);
+        assert!((skin_share(&[outer.clone(), inner.clone()]).unwrap() - 0.5).abs() < 1e-10);
+        assert!(skin_share(std::slice::from_ref(&outer)).is_err());
+        inner.thickness_m = Some(0.);
+        assert!(skin_share(&[outer, inner]).is_err());
     }
 }

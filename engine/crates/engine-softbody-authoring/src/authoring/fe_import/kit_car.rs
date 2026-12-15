@@ -287,7 +287,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
-        fracture::apply(&mut r.car, &r.hood_material)?;
+        fracture::apply(&mut r.car, &r.hood_material, &s.model.parts)?;
         r.car.validate()?;
     }
 

@@ -8,7 +8,11 @@ use std::collections::{HashMap, HashSet};
 mod patches;
 mod tributary;
 
-pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
+pub(super) fn apply(
+    car: &mut CoarseCar,
+    material: &[(String, [f64; 3])],
+    parts: &[super::super::summary::FePart],
+) -> Result<(), String> {
     let grades = Grades::default();
     if !car
         .parts
@@ -20,8 +24,11 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
     let skin = f64::from(grades.panel.elong);
     let frame = f64::from(grades.frame.elong);
     sheet(car, "hood", skin, frame)?;
-    if std::env::var("FE_HOOD_TRIBUTARY").as_deref() == Ok("1") {
-        tributary::apply(car)?;
+    match std::env::var("FE_HOOD_TRIBUTARY").as_deref() {
+        Err(_) | Ok("0") => {}
+        Ok("1") => tributary::apply(car, 1.)?,
+        Ok("layers") => tributary::apply(car, tributary::skin_share(parts)?)?,
+        Ok(_) => return Err("FE_HOOD_TRIBUTARY expects 0, 1 or layers".into()),
     }
     if std::env::var("FE_HOOD_PATCHES").as_deref() == Ok("1") {
         patches::apply(car, "hood", material)?;
