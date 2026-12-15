@@ -358,3 +358,19 @@ a hinge break or an amount of permanent crush. Lens distortion, height
 and sticker location remain outside the pixel and yaw sensitivity check.
 Run offset_disk_view.py on the paired folder to see the registered
 images, toggle the shoulder slice and download the measurements.
+
+### Resolve the hood support spacing before adjusting steel
+
+Use `FRONT_TRIAL=pitch` to add FE_HOOD_PITCH_FIT to Micro. The gap
+between the foremost two centre samples spans 426 mm. Near the fold
+the original offset changes by 25 mm over a 13 mm paint edge. Use a
+smooth lower bound on the longitudinal binding width over the gap.
+The lateral and orientation kernels are unchanged. A hard minimum
+over half a pitch made an inner edge worse (1.712) and was rejected.
+
+All 16 S01 and S11 replays pass the raw stretch check. Peak inner and
+outer hood stretch are 1.442 and 1.447. The exported drawing weights
+match the rebind test byte for byte. Only .rskin changes versus Micro.
+Both Chrome runs have identical recorded trajectories (115 launch,
+ordinary −44.56 kJ, continuous including self −23.29 kJ over +300 ms).
+This is a drawing correction and cannot fix an incorrect cabin pulse.

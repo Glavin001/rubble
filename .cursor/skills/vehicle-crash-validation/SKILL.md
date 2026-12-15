@@ -654,3 +654,13 @@ disks. Read rearRangePct for the yaw and pixel sensitivity before
 classifying any motion mismatch. This registers an image axis, with
 no depth recovery. The roof marker is not a mass centre. Keep the
 underlying movie and track digests with the exported metrics.
+
+To isolate hood weights on an existing Micro export, set
+`FE_HOOD_PITCH_FIT=1 KIT_CORNER_RIG="$rig" KIT_HOOD_OUTPUT="$fresh"`
+on `cargo test --profile fast -p engine-softbody-authoring --lib rebind_layered_hood -- --ignored`.
+The source must already have the layered lip fit. The test refuses
+a mismatched source. For the complete export and controls run
+`FRONT_TRIAL=pitch PY="$PY" bash tools/vehicle-kit/front-trial.sh "$out"`.
+Compare both pressings, the peak edge and its neighbours. A narrow
+change can move the worst stretch onto the next row. The rebind
+alone is insufficient for physical acceptance.

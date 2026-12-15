@@ -16,7 +16,7 @@ pub(super) enum Section {
     Reinforcement,
     Radiator,
     Hood,
-    LayeredHood { lip_fit: bool },
+    LayeredHood { lip_fit: bool, pitch_fit: bool },
 }
 
 pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> {
@@ -33,6 +33,7 @@ pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> 
                 && std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1");
             Some(if layered {
                 Section::LayeredHood {
+                    pitch_fit: std::env::var("FE_HOOD_PITCH_FIT").as_deref() == Ok("1"),
                     lip_fit: std::env::var("FE_HOOD_LIP_FIT").as_deref() == Ok("1"),
                 }
             } else {
@@ -139,6 +140,36 @@ fn cover_fit(x: DVec3, width: DVec3, spread: DVec3) -> (DVec3, DVec3) {
     )
 }
 
+// Across the first two centre-line samples the sheet can span over
+// 400 mm without another support. A kernel designed for the denser
+// crease rows switches abruptly between the two, leaving neighbouring
+// vertices with very different offsets in the rotating frame.
+fn centre_pitch(ids: &[u32], rest: &[Vec3]) -> Option<(DVec2, f64)> {
+    let mut centre: Vec<_> = ids
+        .iter()
+        .map(|&i| rest[i as usize].as_dvec3())
+        .filter(|q| q.x.abs() < 1e-5)
+        .collect();
+    centre.sort_by(|p, q| p.y.total_cmp(&q.y));
+    let a = centre.first()?;
+    let b = centre.iter().find(|b| b.y - a.y > 1e-5)?;
+    Some(((*a + *b).truncate() * 0.5, b.y - a.y))
+}
+
+// Span the unsupported pitch within two standard deviations on each side. Fade
+// the floor to zero over one pitch. Preserve lateral crease
+// resolution, the rotation basis and the original fit elsewhere.
+fn support_width(width: f64, offset: DVec2, gap: f64) -> f64 {
+    let u = (1. - offset.length_squared() / (gap * gap)).max(0.);
+    let floor = gap / 4. * u * u * (3. - 2. * u);
+    if floor == 0. {
+        return width;
+    }
+    // A sixth-power smooth maximum has no slope jump at the crossover
+    // and widens an equal pair by less than 13%.
+    (width.powi(6) + floor.powi(6)).powf(1. / 6.)
+}
+
 fn bind_section(
     section: Section,
     ids: &[u32],
@@ -210,6 +241,17 @@ fn bind_section(
     } else {
         None
     };
+    let pitch = if matches!(
+        section,
+        Section::LayeredHood {
+            pitch_fit: true,
+            ..
+        }
+    ) {
+        centre_pitch(&ids, rest)
+    } else {
+        None
+    };
     let mut support = Vec::with_capacity(ids.len());
     let mut entries = Vec::with_capacity(ids.len());
     let mut out = Vec::with_capacity(points.len());
@@ -227,14 +269,18 @@ fn bind_section(
                 // Span one 160 mm support pitch at the layered centre lip,
                 // limiting extrapolation over its short folded returns.
                 uv.y *= match section {
-                    Section::LayeredHood { lip_fit: true } => 0.55,
+                    Section::LayeredHood { lip_fit: true, .. } => 0.55,
                     _ => 0.5,
                 };
             }
             let t = uv.length().min(1.);
             // 80 mm at the centre resolves a fold between adjacent rows
             // (~280 mm apart). The 220 mm rim spans a second row of nodes.
-            DVec3::splat(0.08).lerp(width, t * t * (3. - 2. * t))
+            let mut fit = DVec3::splat(0.08).lerp(width, t * t * (3. - 2. * t));
+            if let Some((centre, gap)) = pitch {
+                fit.y = support_width(fit.y, x.truncate() - centre, gap);
+            }
+            fit
         } else {
             width
         };
@@ -351,8 +397,18 @@ mod tests {
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
-            Section::LayeredHood { lip_fit: false },
-            Section::LayeredHood { lip_fit: true },
+            Section::LayeredHood {
+                lip_fit: false,
+                pitch_fit: false,
+            },
+            Section::LayeredHood {
+                lip_fit: true,
+                pitch_fit: false,
+            },
+            Section::LayeredHood {
+                lip_fit: true,
+                pitch_fit: true,
+            },
         ] {
             let (verts, _) =
                 bind(section, &[0, 1, 2, 3], &[true; 4], &rest, &[x, x], &normals).unwrap();
@@ -502,8 +558,18 @@ mod tests {
             Section::Reinforcement,
             Section::Radiator,
             Section::Hood,
-            Section::LayeredHood { lip_fit: false },
-            Section::LayeredHood { lip_fit: true },
+            Section::LayeredHood {
+                lip_fit: false,
+                pitch_fit: false,
+            },
+            Section::LayeredHood {
+                lip_fit: true,
+                pitch_fit: false,
+            },
+            Section::LayeredHood {
+                lip_fit: true,
+                pitch_fit: true,
+            },
         ] {
             let result = bind(
                 section,

@@ -46,8 +46,20 @@ fn dense_lip_follows_the_fold_without_moving_the_rear_or_rest_shape() {
     assert!(error(&new[0]) < error(&old[0]));
     assert_eq!(pose(&new[2], &folded), pose(&old[2], &folded));
     assert_eq!(pose(&new[0], &folded).0, pose(&new[1], &folded).0);
-    let layered = make(Section::LayeredHood { lip_fit: true }, true);
-    let narrow = make(Section::LayeredHood { lip_fit: false }, true);
+    let layered = make(
+        Section::LayeredHood {
+            lip_fit: true,
+            pitch_fit: false,
+        },
+        true,
+    );
+    let narrow = make(
+        Section::LayeredHood {
+            lip_fit: false,
+            pitch_fit: false,
+        },
+        true,
+    );
     // The leading supports spread under an oblique load. Check a 10 mm
     // edge on the centre return, where the local affine fit extrapolated.
     let mut spread = rest.clone();
@@ -116,9 +128,9 @@ fn rebind_layered_hood() {
             model.meshes.iter().find(|m| m.name == name).unwrap(),
         );
         let packed = skin.meshes.iter_mut().find(|m| m.name == name).unwrap();
-        let fit = |lip_fit| {
+        let fit = |lip_fit, pitch_fit| {
             bind_section(
-                Section::LayeredHood { lip_fit },
+                Section::LayeredHood { lip_fit, pitch_fit },
                 &ids,
                 &surface,
                 &rest,
@@ -132,8 +144,9 @@ fn rebind_layered_hood() {
         // GLB normals can differ by a final bit after export. The wider
         // position footprint keeps the orientation kernel unchanged, so
         // preserve the original packed normal on the same gradient basis.
-        let actual = fit(false);
-        let mut next = fit(true);
+        let pitch = std::env::var("FE_HOOD_PITCH_FIT").as_deref() == Ok("1");
+        let actual = fit(pitch, false);
+        let mut next = fit(true, pitch);
         assert_eq!(packed.verts.len(), actual.len());
         let gradients = |v: &Vert| {
             v.w.iter()
@@ -151,4 +164,29 @@ fn rebind_layered_hood() {
         packed.verts = next;
     }
     super::rebind::publish(&base, &target, &source, &skin);
+}
+
+#[test]
+fn front_pitch_uses_the_first_distinct_surface_rows_and_leaves_the_rim_alone() {
+    let nodes = [
+        Vec3::new(0., -0.3, 0.9),
+        Vec3::new(0.2, -0.8, 0.7),
+        Vec3::new(0., -0.7, 0.8),
+        Vec3::new(0., -0.7, 0.81),
+        Vec3::new(0., 0.2, 1.),
+    ];
+    assert_eq!(centre_pitch(&[1, 2, 3], &nodes), None);
+    let (centre, pitch) = centre_pitch(&[4, 1, 0, 2, 3], &nodes).unwrap();
+    assert!(centre.distance(DVec2::new(0., -0.5)) < 1e-6);
+    assert!((pitch - 0.4).abs() < 1e-6);
+    let width = |x| support_width(0.08, DVec2::new(x, 0.), pitch);
+    assert!(width(0.) >= pitch / 4.);
+    assert_eq!(width(0.1), width(-0.1));
+    assert_eq!(width(pitch), 0.08);
+    assert_eq!(width(2. * pitch), 0.08);
+    for i in 0..100 {
+        let x = pitch * f64::from(i) * 0.01;
+        let drop = width(x) - width(x + pitch * 0.01);
+        assert!((0.0..0.002).contains(&drop));
+    }
 }
