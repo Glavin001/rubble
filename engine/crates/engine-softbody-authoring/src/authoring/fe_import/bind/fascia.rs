@@ -55,6 +55,20 @@ pub(super) fn bind(
     points: &[Vec3],
     normals: &[Vec3],
 ) -> Result<(Vec<Vert>, usize), String> {
+    let local_lip =
+        matches!(section, Section::Hood) && std::env::var("FE_HOOD_FIT").as_deref() == Ok("1");
+    bind_section(section, ids, on_skin, rest, points, normals, local_lip)
+}
+
+fn bind_section(
+    section: Section,
+    ids: &[u32],
+    on_skin: &[bool],
+    rest: &[Vec3],
+    points: &[Vec3],
+    normals: &[Vec3],
+    local_lip: bool,
+) -> Result<(Vec<Vert>, usize), String> {
     // Gaussian widths in metres, about one support spacing. The hoop's
     // uprights span both rail heights. Fit their fore-aft crush closely
     // but limit extrapolation across the gap between the two rails.
@@ -109,7 +123,17 @@ pub(super) fn bind(
     for (i, (&point, &normal)) in points.iter().zip(normals).enumerate() {
         let x = point.as_dvec3();
         let width = if let Some((centre, radius)) = footprint {
-            let t = ((section.plane(x) - centre) / radius).length().min(1.);
+            let mut uv = (section.plane(x) - centre) / radius;
+            // The leading edge has a closer row of supports around the
+            // striker. Widen half as quickly towards that edge (150 mm at
+            // its midpoint). A full rim width blends the lip into the next
+            // fold. A centre width all the way out overstretches the return.
+            // Keep the broad frame for the offset and the full taper at
+            // the sides and unsupported rear corners of both pressings.
+            if local_lip && uv.y < 0. {
+                uv.y *= 0.5;
+            }
+            let t = uv.length().min(1.);
             // 80 mm at the centre resolves a fold between adjacent rows
             // (~280 mm apart). The 220 mm rim spans a second row of nodes.
             DVec3::splat(0.08).lerp(width, t * t * (3. - 2. * t))
@@ -237,6 +261,57 @@ mod tests {
             assert!((folded.z - height).abs() < 0.005, "{folded:?}");
             nodes[25] += Vec3::ONE;
             assert_eq!(pos(&nodes), folded);
+        }
+    }
+
+    #[test]
+    fn dense_lip_follows_the_fold_without_moving_the_rear_or_rest_shape() {
+        // Symmetric leading pair, striker and three coarser transverse rows.
+        // Fold all metal forward of the striker down by a right angle.
+        let mut rest = vec![
+            Vec3::new(-0.065, -0.6, 0.),
+            Vec3::new(0.065, -0.6, 0.),
+            Vec3::new(0., -0.48, 0.),
+        ];
+        for y in [-0.2, 0.1, 0.4] {
+            for x in [-0.6, -0.3, 0., 0.3, 0.6] {
+                rest.push(Vec3::new(x, y, 0.));
+            }
+        }
+        let ids: Vec<_> = (0..rest.len() as u32).collect();
+        let surface = vec![true; rest.len()];
+        let lip = rest[0].midpoint(rest[1]);
+        let corner = Vec3::new(0.58, 0.37, 0.);
+        let make = |local| {
+            bind_section(
+                Section::Hood,
+                &ids,
+                &surface,
+                &rest,
+                &[lip, lip, corner],
+                &[Vec3::Z, Vec3::NEG_Z, Vec3::Z],
+                local,
+            )
+            .unwrap()
+            .0
+        };
+        let old = make(false);
+        let new = make(true);
+        let mut folded = rest.clone();
+        for node in &mut folded[..2] {
+            node.y = -0.48;
+            node.z = -0.12;
+        }
+        let pose = |v: &Vert, nodes: &[Vec3]| eval(&v.w, v.off, v.nrm, nodes);
+        let target = folded[0].midpoint(folded[1]);
+        let error = |v: &Vert| pose(v, &folded).0.distance(target);
+        assert!(error(&new[0]) < error(&old[0]));
+        assert_eq!(pose(&new[2], &folded), pose(&old[2], &folded));
+        assert_eq!(pose(&new[0], &folded).0, pose(&new[1], &folded).0);
+        for (v, n) in new.iter().zip([Vec3::Z, Vec3::NEG_Z]) {
+            let (p, dir) = pose(v, &rest);
+            assert!(p.distance(lip) < 1e-5);
+            assert!(dir.distance(n) < 1e-5);
         }
     }
 
