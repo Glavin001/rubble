@@ -5,6 +5,8 @@ use super::super::coarse::{BeamKind, CoarseCar, PartClass};
 use crate::authoring::material::Grades;
 use std::collections::{HashMap, HashSet};
 
+mod patches;
+
 pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
     let grades = Grades::default();
     if !car
@@ -69,6 +71,9 @@ pub(super) fn apply(car: &mut CoarseCar) -> Result<(), String> {
     }
     if count == 0 {
         return Err("hood fracture requires a collision skin".into());
+    }
+    if std::env::var("FE_HOOD_PATCHES").as_deref() == Ok("1") {
+        patches::apply(car)?;
     }
     Ok(())
 }

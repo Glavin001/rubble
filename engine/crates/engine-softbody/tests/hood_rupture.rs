@@ -177,6 +177,8 @@ fn generated_hood_pull() {
     let mut release = vec![];
     let mut states = vec![];
     let mut failures = vec![];
+    let require_patches = std::env::var("HOOD_REQUIRE_PATCHES").as_deref() == Ok("1");
+    let mut unsupported_steps = 0;
     let mut broken = 0;
     for step in 1..=500 {
         for (n, right) in s.nodes.iter_mut().zip(&side) {
@@ -189,6 +191,17 @@ fn generated_hood_pull() {
             .iter()
             .filter(|b| !b.broken && crossing(b.a, b.b))
             .count();
+        // Once all actual crossing surface edges have gone, long virtual
+        // braces should not keep carrying load across this tear. A passive
+        // group can consume a break in the following beam phase.
+        let surface = s.tri_breaks.iter().flat_map(|t| &t[..3]).any(|&j| {
+            s.beams
+                .get(j as usize)
+                .is_some_and(|b| !b.broken && crossing(b.a, b.b))
+        });
+        if !surface && cross > 0 {
+            unsupported_steps += 1;
+        }
         if first.is_empty() && now > 0 {
             first = coords(&s);
         }
@@ -232,13 +245,48 @@ fn generated_hood_pull() {
         let [a, b, c] = face.nodes;
         assert!(*dead || (!crossing(a, b) && !crossing(b, c)));
     }
+    // Evaluate each loaded side independently. Count surviving area in
+    // the rest pose so an overstretched triangle cannot inflate coverage.
+    if require_patches {
+        assert!(
+            unsupported_steps <= 1,
+            "ties spanned torn sheet for {unsupported_steps} steps"
+        );
+        assert!(s.beams.iter().any(|b| b.group < 0));
+    }
+    let mut coverage = Vec::new();
+    for right in [false, true] {
+        let mut total = 0;
+        let mut live = 0;
+        let mut area = 0.;
+        let mut covered = 0.;
+        for (f, dead) in s.triangles.iter().zip(&s.tri_dead) {
+            if f.nodes.iter().any(|&j| side[j as usize] != right) {
+                continue;
+            }
+            let [a, b, c] = f.nodes.map(|i| Vec3::from_array(before[i as usize]));
+            let m2 = (b - a).cross(c - a).length() / 2.;
+            total += 1;
+            area += m2;
+            if !dead {
+                live += 1;
+                covered += m2;
+            }
+        }
+        println!("right={right} retained {live}/{total} faces, {covered:.4}/{area:.4} m²");
+        if require_patches {
+            assert!(covered > 0.5 * area, "lost most sheet coverage on one side");
+        }
+        coverage.push(json!({"right":right, "live":live, "total":total,
+            "retained_m2":covered, "original_m2":area}));
+    }
     if let Some(output) = std::env::var_os("HOOD_PULL_JSON") {
         let faces: Vec<_> = s.triangles.iter().map(|t| t.nodes).collect();
         let report = json!({
             "nodes":names,"broken":edges(&s,true),"live":edges(&s,false),
             "before":before,"first":first,"release":release,"after":coords(&s),
             "side":side,"faces":faces,"dead":s.tri_dead,"history":states,
-            "dt":STEP,"mass":mass,"right":right_mass,"instants":instants, "failures":failures
+            "unsupported_steps":unsupported_steps,"coverage":coverage,"dt":STEP,"mass":mass,"right":right_mass,"instants":instants, "failures":failures
         });
         std::fs::write(output, report.to_string()).unwrap();
     }
@@ -247,4 +295,40 @@ fn generated_hood_pull() {
         s.beams.len(),
         s.triangles.len()
     );
+}
+
+/// Each supported patch may release the tie. A broken tie never tears
+/// its own supports, or the other edges in a surviving patch.
+#[test]
+fn independent_anchor_and_span_releases() {
+    for failed in 0..4 {
+        let mut car = coupon();
+        let beams = &mut car["coupon"]["beams"];
+        for i in 2..=5 {
+            beams[i].as_array_mut().unwrap().push(json!({}));
+        }
+        for (i, name) in ["near", "span", "far"].iter().enumerate() {
+            beams[i + 2][2] = json!({"breakGroup":name});
+        }
+        beams[5][2] = json!({"breakGroup":["near","span","far"], "breakGroupType":1});
+        let (mut s, _) = spawn(&car);
+        // Trigger a force break on only the selected beam. Test group
+        // propagation separately from the extension failure test above.
+        let k = s.beams[failed].a as usize;
+        let n = s.beams[failed].b as usize;
+        let dir = (s.nodes[k].pos - s.nodes[n].pos).normalize();
+        s.beams[failed].strength = 1.;
+        s.beams[failed].gate = 1.;
+        s.nodes[k].pos += 0.001 * dir;
+        for _ in 0..4 {
+            s.step();
+        }
+        for (i, b) in s.beams.iter().enumerate() {
+            assert_eq!(
+                b.broken,
+                i == failed || i == 3,
+                "trigger {failed}, beam {i}"
+            );
+        }
+    }
 }

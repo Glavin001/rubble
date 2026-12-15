@@ -57,6 +57,24 @@ class KitAudit(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "expansion failure"):
                 self.inspect()
 
+    def test_sheet_supports_are_independent_of_mounts(self):
+        rows = self.rig["demo_shell"]["beams"]
+        rows[1:] = [beam("L", "C", "left"), beam("C", "R", "right"),
+                    beam("L", "R", ["left", "right"])]
+        for _, _, props in rows[1:]:
+            props.update(rubbleBreakAtExpansion=True, deformLimitExpansion=.3)
+        tie = rows[-1][2]
+        tie["breakGroupType"] = 1
+        data = self.inspect()
+        self.assertEqual(set(data["mounts"]), {"clips"})
+        host = data["hosts"]["shell"]
+        self.assertEqual(host["sheet_sites"]["left"], ["L", "C"])
+        self.assertEqual(host["sheet_ties"][0]["follows"], ["left", "right"])
+        for bad in (["left", "left"], ["left", "right", "a", "b"], ["clips"]):
+            tie["breakGroup"] = bad
+            with self.assertRaisesRegex(ValueError, "sheet site"):
+                self.inspect()
+
     def test_mount_locality(self):
         self.assertEqual(self.codes(), {"shared_host", "node_contact", "opposite_sides"})
         self.rig["demo_cap"]["beams"][1][2]["breakGroup"] = "other"

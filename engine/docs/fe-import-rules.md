@@ -2689,3 +2689,37 @@ two regions and disabled faces. Multiply step numbers by `dt` for seconds.
 Each entry in `failures` records the node positions, cumulative broken links and
 disabled faces at the end of a step in which links failed. Face invalidation
 takes effect on the next step. Use the final `dead` mask for the released part.
+
+### Experimental local support for virtual sheet ties
+
+The reduced hood has long stabilization ties as well as actual surface
+edges. In the isolated tensile pull some long ties kept loading the local
+edges after the surface had torn. Deleting fewer collision triangles would
+have spanned real openings with stretched faces.
+
+Run `FE_HOOD_PATCHES=1 HOOD_REQUIRE_PATCHES=1 bash tools/vehicle-kit/hood-trial.sh out/patches`
+from `engine/` to export and check this variant. The trial enables
+`FE_HOOD_FRACTURE=1`, a prerequisite. On an existing export rerun the
+generated hood pull with `HOOD_REQUIRE_PATCHES=1` to require passive
+supports and retention of a majority of the original collision area
+on each side. Faces crossing the split are excluded. The JSON
+`coverage` rows use areas at rest, independent of how far the surviving
+triangles stretch.
+
+Each supported triangle edge has an independent active break group.
+An embedded tie subscribes passively to the two end supports and the
+longest intervening span along the shortest path on the sheet. For a
+given strain this span opens the furthest. Inner reinforcement projects
+to the nearest supported node. A tie local to one node keeps its own
+rupture law alone. This is a three-site approximation. Longer paths
+can survive an unsampled intermediate break until a site or the tie
+itself fails. The audit lists the actual `sheet_sites` and `sheet_ties`
+separately from attachment hardware. Passive release uses the native
+JBeam `breakGroupType=1` mechanism, with up to three sites per tie.
+
+Coverage on an individual side is different from global connectivity.
+The severe tensile test can release one- and two-node pieces retaining
+point contact only. It stops applying load at separation, which occurs
+at different times for different configurations. Verify ordinary impacts
+separately. The rule does not calibrate fracture energy or resolve cracks
+inside a triangle.

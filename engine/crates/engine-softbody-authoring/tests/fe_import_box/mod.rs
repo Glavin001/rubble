@@ -96,6 +96,7 @@ impl B {
             deform_limit: None,
             deform_limit_expansion: None,
             break_at_expansion: false,
+            sheet_sites: None,
             break_group: group.map(str::to_string),
             deform_group: None,
             precompression: None,

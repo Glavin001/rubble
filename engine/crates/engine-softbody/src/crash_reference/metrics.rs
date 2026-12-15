@@ -877,7 +877,7 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     // Fastenings: the break groups (hinges, latches, bolts, mounts), and those with a broken beam.
     let mut groups = std::collections::BTreeMap::<i32, bool>::new();
     for (beam, s) in b.fleet.beams.iter().zip(st) {
-        if beam.group != 0 {
+        if beams::is_fastening(beam) {
             *groups.entry(beam.group.abs()).or_default() |= s.broken;
         }
     }

@@ -26,7 +26,7 @@ pub struct Seams {
 impl Seams {
     pub fn of(s: &ExplicitBeams, pos: &[Vec3], skin: &[bool]) -> Self {
         let n = pos.len();
-        let links = s.beams.iter().filter(|b| b.group == 0 && super::beams::is_link(b.kind) && !matches!(b.kind, ExplicitKind::Support | ExplicitKind::JbeamSupport)).map(|b| (b.a, b.b));
+        let links = s.beams.iter().filter(|b| !super::beams::is_fastening(b) && super::beams::is_link(b.kind) && !matches!(b.kind, ExplicitKind::Support | ExplicitKind::JbeamSupport)).map(|b| (b.a, b.b));
         let (label, count) = graph::components(n, links);
         let mut mass = vec![0.0f64; count];
         for (i, l) in label.iter().enumerate() {

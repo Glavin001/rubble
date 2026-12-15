@@ -89,6 +89,7 @@ def inspect(model, report, rig):
     # are created by the running gear after the hardware pass.
     sites = {s["name"]: s for s in report["sites"]}
     damage = defaultdict(int)
+    edges, followers = {}, []
     beams = 0
     for _, (a, b, props) in rows("beams"):
         beams += 1
@@ -103,7 +104,20 @@ def inspect(model, report, rig):
         finite = props["beamStrength"] != "FLT_MAX" or ruptures
         if props.get("deformGroup"):
             damage[props["deformGroup"]] += 1
-        if group:
+        if group and ruptures and ha == hb:
+            if props.get("breakGroupType", 0) == 1:
+                groups = [group] if isinstance(group, str) else group
+                if (not isinstance(groups, list) or not 1 <= len(groups) <= 3
+                        or any(not isinstance(g, str) or not g for g in groups)
+                        or len(set(groups)) != len(groups)):
+                    raise ValueError(f"Expected 1..3 distinct sheet sites on {a}/{b}")
+                followers.append((ha, a, b, groups))
+            else:
+                if not isinstance(group, str) or group in edges:
+                    raise ValueError(f"Invalid or duplicate sheet site on {a}/{b}")
+                edges[group] = ha
+                hosts[ha].setdefault("sheet_sites", {})[group] = [a, b]
+        elif group:
             mount = mounts.setdefault(group, dict(site=sites.get(group), links=[]))
             mount["links"].append(dict(a=a, b=b, break_n=props["beamStrength"]))
         if ha == hb:
@@ -123,6 +137,13 @@ def inspect(model, report, rig):
                     h["mounts"].append(group)
             elif not finite:
                 h["fixed_links"].append([a, b])
+    for ha, a, b, groups in followers:
+        for g in groups:
+            if edges.get(g) != ha:
+                raise ValueError(f"Missing local sheet site {g} on {a}/{b}")
+        hosts[ha].setdefault("sheet_ties", []).append(dict(a=a, b=b, follows=groups))
+    if edges.keys() & mounts.keys():
+        raise ValueError("Sheet sites and mounts must have distinct groups")
     for name, h in hosts.items():
         h["expansion_limits"] = sorted(set(h["expansion_limits"]))
         h["internal_yield_n"] = sorted(yields[name])
