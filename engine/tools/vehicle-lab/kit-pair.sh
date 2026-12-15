@@ -22,6 +22,12 @@ case ${WITHDRAW:-fixed} in
   pose) withdraw="&withdraw=pose" ;;
   *) echo 'WITHDRAW must be fixed or pose' >&2; exit 2 ;;
 esac
+axles=""
+case ${HUB_AXLES:-0} in
+  0) ;;
+  1) axles="&hubAxles=1" ;;
+  *) echo "HUB_AXLES must be 0 or 1" >&2; exit 2 ;;
+esac
 contact=""
 if [[ ${CC_TRACE:-0} == 1 ]]; then
   ids=$("$py" -I "$kit/contact_steps.py" "$rig")
@@ -37,8 +43,19 @@ for row in "${cases[@]}"; do
   if [[ ${REVIEW_ONLY:-0} != 1 ]]; then
     LIMIT=${LIMIT:-300} bash "$engine/tools/vehicle-lab/run.sh" --kitRig "$rig" --out "$target" \
       --secs 5.5 --stills '0.2,0.45,0.7,2.2,3.6,5.5' \
-      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact$withdraw" || exit 2
+      "$scene:mode=drive&car=kit_midsize&visual=full&cam=orbit&cars=2&pairTest=$scene&startKmh=$speed&surface=1&wallContact=1&seriesBar=1&edge=1&selfSplit=0&continuous=1&wide=0&debris=0&panelDetail=folds&sheetFracture=1&review=1&nodeTrace=1&slow=1&monitor=1&view=joint$contact$withdraw$axles" || exit 2
   fi
+  # Detect a stale world build or an inspection of the wrong trajectory.
+  "$py" -I - "$target/$scene.stats.json" "${HUB_AXLES:-0}" <<'PYAX' || exit 2
+import json, sys
+from urllib.parse import parse_qs
+with open(sys.argv[1]) as stream:
+    run = json.load(stream)
+expected = sys.argv[2]
+if (parse_qs(run["query"]).get("hubAxles", ["0"]) != [expected] or
+        run["stats"].get("hubAxles", False) is not (expected == "1")):
+    raise SystemExit("Wheel axis mismatch between request, launch and world readback")
+PYAX
   if [[ -n ${WITHDRAW:-} ]]; then
     actual=fixed
     if grep -q 'withdraw=pose' "$target/$scene.stats.json"; then actual=pose; fi
