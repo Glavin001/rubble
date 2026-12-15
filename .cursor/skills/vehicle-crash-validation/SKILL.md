@@ -66,6 +66,20 @@ After adding hidden collision panels, compare `front_check.py --wall-contact --r
 
 For axis-aligned internal plates, `"$PY" -I tools/vehicle-kit/lump_fit.py out/front/rig --out out/front/engine` compares the engine drawing with its own face depths at rest using NumPy and Pillow. Use `--part lump_subframe --mesh lump_subframe_front` for the front subframe. Check `depth.png` and `depth.json`. Empty rays, missing panels and depth errors on shared rays are separate findings. Other components may fill the space and mass-frame nodes can still collide.
 
+### Check the upper bumper wrap at 108 km/h
+
+The standard crash controls can pass while the drawing exceeds the V9 stretch limit. Keep this supplementary check separate from the two-car powered withdrawal test. From `engine/`, select an exported front trial with `FE_COVER_FIT=1` and `FE_LINER_RETURN=1` at generation time. Replaying an existing export does not change its bindings.
+
+```bash
+KIT_CORNER_RIG="$PWD/out/front/rig" RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 \
+  RUBBLE_BUDGETED_SHIFT=1 DAT_ENERGY=1 FE_LINER_RETURN=1 \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --ignored --nocapture
+```
+
+`loaded_return_seams` checks duplicate points on the tray. `cover_stretch_matrix` evaluates eight S01 continuous-contact runs followed by eight **S11 overrides** at 108 km/h, half wall, CPU Edge. It tests each cover edge at least 0.1 mm long against its rest length every 4 ms through 500 ms. Edge has no continuous impulse ledger. A failed check stops at the first stretch above 1.6×.
+
+On the front trial with physics SHA-256 `51786d14070d3fd0b56a36a9f19572871c4d0369963673e56384a2ac9a6f4779`, S11 variation 1 first failed at 1.615× on edge 25475–24961 at 300 ms. Replaying all 16 trajectories offline gave a worst half-wall stretch of 1.646×. To reproduce the **unshipped experiment**, use an isolated checkout. In `crates/engine-softbody-authoring/src/authoring/fe_import/bind/fascia.rs`, change only `cover_fit`'s upper height spread from `spread.x` to `0.07` and its upper wrap width from `0.22` to `0.27` metres. Regenerate the trial in a fresh directory with the same switches and rerun the command. Check every file other than the packed skin byte for byte against the control. The separately rebound cover, grille and louvres passed both tests, with half-wall maximum 1.546× but S01 maximum increasing from 1.350× to 1.383×. Packed steel and cover drawings still intersected in pair recordings. Verify those independently before considering the change.
+
 ## Anchor the claim in evidence
 
 - Start at [reference scenarios and measurements](../../../engine/docs/crash-reference.md) and [indexed footage](../../../engine/docs/crash-reference/nhtsa/media/). Match test ID, model generation, test mass, impact speed, overlap, struck side, obstacle compliance and camera. A 40% offset control and a 50% half-wall run are different loads. Label mismatches and use unmatched footage only for qualitative observations. A finite-element run is a model. A real-time game is evidence of feasibility. Neither is a measured test.
