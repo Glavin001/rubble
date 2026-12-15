@@ -112,6 +112,25 @@ fn check_ownership(
             );
         }
     }
+    let web = template.desc.part("kit_midsize_bumper_beam_F").unwrap();
+    let surface: std::collections::HashSet<_> = web
+        .nodes
+        .iter()
+        .map(|&i| &template.desc.nodes[i as usize])
+        .filter(|n| n.collision)
+        .map(|n| &n.name)
+        .collect();
+    let beam = skin.mesh("bumper_beam_front_c").unwrap();
+    assert!(!beam.is_empty());
+    for v in beam.verts() {
+        assert!(
+            !v.w.is_empty()
+                && v.w
+                    .iter()
+                    .all(|w| surface.contains(&skin.nodes[w.0 as usize])),
+            "reinforcement must ride its contact surface"
+        );
+    }
     // On a car with independent lamp housings every optical layer must
     // travel with its own part, without extrapolating across a fold.
     for lamp in ["headlamp_l", "headlamp_r"] {
@@ -355,6 +374,7 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
         if (cover_fit && mesh.name == COVER)
+            || mesh.name == "bumper_beam_front_c"
             || mesh.name.starts_with("headlamp_")
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
         {
@@ -419,11 +439,19 @@ fn cover_stretch_matrix() {
     let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
     let drawing = glb::read(file(".glb")).unwrap();
     let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
-    let part = "bumper_cover_front_c";
-    let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
-    let mesh = flexskin::glb_mesh(&drawing, model);
-    let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
-    assert!(!mesh.tris.is_empty() && !verts.is_empty());
+    let skins = [
+        "bumper_cover_front_c",
+        "bumper_cover_front_c_grille",
+        "bumper_cover_front_c_grille_louvres",
+        "bumper_beam_front_c",
+    ]
+    .map(|part| {
+        let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+        let mesh = flexskin::glb_mesh(&drawing, model);
+        let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+        assert!(!mesh.tris.is_empty() && !verts.is_empty());
+        (mesh, verts)
+    });
     let name = "kit_midsize";
     let car = crash_templates::template_from_files(name, &files).unwrap();
     let ids: Vec<_> = skin
@@ -464,7 +492,9 @@ fn cover_stretch_matrix() {
                 "{id} run {run} {contact:?}, ms from launch, contact work {:?} J",
                 runner.contact_removed()
             );
-            skin_stretch(&mesh, &verts, &samples);
+            for (mesh, verts) in &skins {
+                skin_stretch(mesh, verts, &samples);
+            }
         }
     }
 }

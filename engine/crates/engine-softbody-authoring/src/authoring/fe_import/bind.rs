@@ -248,7 +248,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let part = if section.is_some() || lamp.is_some() { part } else {
             nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest)
         };
-        let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
+        let pool = fascia::part_nodes(cc, part, section);
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
@@ -287,7 +287,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             }
         };
         // Projecting tips keep the offset in the moving local frame.
-        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
+        let (verts, note) = if section.is_none() && draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
             (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
         } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {

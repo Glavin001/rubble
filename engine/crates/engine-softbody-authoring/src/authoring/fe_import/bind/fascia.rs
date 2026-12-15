@@ -11,6 +11,7 @@ use glam::{DMat2, DMat3, DVec2, DVec3, Vec3};
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Section {
     Cover,
+    Reinforcement,
     Radiator,
     Hood,
 }
@@ -28,6 +29,7 @@ pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> 
             Some(Section::Hood)
         }
         "bumper_F" if carrier == "bumper_cover_front_c" => Some(Section::Cover),
+        "bumper_beam_F" if name == "bumper_beam_front_c" => Some(Section::Reinforcement),
         // The kit welds the upright and lower cross member to the rails
         // (front/cross.rs). Never transfer a piece to a detachable bumper
         // just because the beam's frame helpers happen to be nearer.
@@ -36,13 +38,34 @@ pub(super) fn section(enabled: bool, name: &str, part: &str) -> Option<Section> 
     }
 }
 
+pub(super) fn part_nodes(cc: &super::CoarseCar, part: &str, section: Option<Section>) -> Vec<u32> {
+    // The reinforcement is hidden under the cover, so its *inner* contact
+    // web drives the surface. Its virtual braces transmit force but can
+    // rotate differently and stretch the short edges of the drawn box.
+    let web = matches!(section, Some(Section::Reinforcement));
+    cc.nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| {
+            n.part == part
+                && (!web
+                    || (n.contact
+                        && cc
+                            .triangles
+                            .iter()
+                            .any(|t| t.part == part && t.nodes.contains(&n.name))))
+        })
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
 impl Section {
     // JBeam axes: across, aft, up. The cover wraps across the horizontal
     // plane. The support is a vertical hoop at the front of the rails.
     fn plane(self, q: DVec3) -> DVec2 {
         match self {
             Self::Cover | Self::Hood => q.truncate(),
-            Self::Radiator => DVec2::new(q.x, q.z),
+            Self::Reinforcement | Self::Radiator => DVec2::new(q.x, q.z),
         }
     }
 }
@@ -64,8 +87,8 @@ pub(super) fn bind(
 }
 
 // Generated midsize footprint in JBeam coordinates (across, aft, up).
-// The outer corners have closer supports than the grille. Follow them
-// more locally, keeping a single field across the seams and both faces.
+// The central grille sits on the foremost row. Widen towards the return
+// while keeping a single field across the seams and both painted faces.
 fn cover_fit(x: DVec3, width: DVec3, spread: DVec3) -> (DVec3, DVec3) {
     let smooth = |u: f64| {
         let a = u.clamp(0., 1.);
@@ -79,14 +102,13 @@ fn cover_fit(x: DVec3, width: DVec3, spread: DVec3) -> (DVec3, DVec3) {
     let aft = smooth((x.y + 0.96) / 0.48);
     let edge = smooth((x.x.abs() - 0.2) / 0.6);
     let tray = spread.lerp(DVec3::splat(0.15), 1. - (1. - edge) * (1. - aft));
-    // Above the tray a second row directly supports the wrap. Fit height
-    // as closely as lateral motion there. Regularizing the whole section
-    // like the tray lets the paint slide off its edge during a fold.
-    let upper = DVec3::new(spread.x, spread.y, spread.x);
-    (
-        width.lerp(DVec3::splat(0.22), side * top),
-        tray.lerp(upper, top),
-    )
+    // A narrow fit at the front follows the fold instead of blending
+    // into the tray. Across the curved upper corner include both rows
+    // and temper height extrapolation to keep short thickness edges intact.
+    let grille = (1. - smooth((x.x.abs() - 0.12) / 0.44)) * smooth((-x.y - 0.68) / 0.20);
+    let wrap = width.lerp(DVec3::splat(0.27), side * top);
+    let upper = DVec3::new(spread.x, spread.y, 0.07);
+    (wrap.lerp(DVec3::splat(0.175), grille), tray.lerp(upper, top))
 }
 
 fn bind_section(
@@ -104,6 +126,10 @@ fn bind_section(
     let (width, spread) = match section {
         Section::Hood => (DVec3::splat(0.22), DVec3::new(0.015, 0.015, 0.10)),
         Section::Cover => (DVec3::splat(0.25), DVec3::new(0.05, 0.08, 0.11)),
+        // Across the reinforcement the web has staggered rows about
+        // 100 mm apart. The fit spans adjacent supports and carries the
+        // residual box depth in a shared rotating frame.
+        Section::Reinforcement => (DVec3::splat(0.14), DVec3::splat(0.021)),
         Section::Radiator => (DVec3::new(0.2, 0.2, 0.4), DVec3::new(0.25, 0.04, 0.4)),
     };
     let front = ids
@@ -116,7 +142,7 @@ fn bind_section(
         .iter()
         .copied()
         .filter(|&id| match section {
-            Section::Cover => true,
+            Section::Cover | Section::Reinforcement => true,
             Section::Hood => on_skin[id as usize],
             Section::Radiator => rest[id as usize].y <= front + 1.0,
         })
@@ -190,6 +216,7 @@ fn bind_section(
                 Section::Cover if local_fit => (d.x * d.x, 0.95_f64),
                 Section::Cover => (d.x * d.x, 0.65_f64),
                 Section::Hood => (d.length_squared(), 0.20),
+                Section::Reinforcement => (d.x * d.x, 0.18),
                 Section::Radiator => (d.truncate().length_squared(), 0.65),
             };
             let b = (-0.5 * strip / frame_width.powi(2)).exp();
@@ -255,7 +282,12 @@ mod tests {
         let rotation = Quat::from_rotation_x(0.7) * Quat::from_rotation_z(-1.1);
         let transform = |q: Vec3| rotation * q + Vec3::new(2., 0.5, -1.);
         let deformed = rest.map(transform);
-        for section in [Section::Cover, Section::Radiator, Section::Hood] {
+        for section in [
+            Section::Cover,
+            Section::Reinforcement,
+            Section::Radiator,
+            Section::Hood,
+        ] {
             let (verts, _) =
                 bind(section, &[0, 1, 2, 3], &[true; 4], &rest, &[x, x], &normals).unwrap();
             for (v, n) in verts.iter().zip(normals) {
@@ -297,9 +329,12 @@ mod tests {
             let new = bind(true);
             assert!(amplification(&new[3]) < amplification(&old[3]));
             assert!(pose(&new[0], &folded).0.y > points[0].y);
-            // The grille's centre must use the same translation weights.
-            let weights = |v: &Vert| v.w.iter().map(|w| (w.0, w.1)).collect::<Vec<_>>();
-            assert_eq!(weights(&new[2]), weights(&old[2]));
+            // At the grille the front row must follow a local crush
+            // more closely without pulling in the folded outer corners.
+            let mut dent = rest.clone();
+            dent[4].y += 0.10;
+            assert!(pose(&new[2], &dent).0.y > pose(&old[2], &dent).0.y);
+            assert!(pose(&new[2], &folded).0.distance(points[2]) < 0.001);
             assert_eq!(pose(&new[0], &folded).0, pose(&new[1], &folded).0);
             for ((v, p), n) in new.iter().zip(points).zip(normals) {
                 let (x, dir) = pose(v, &rest);
@@ -400,7 +435,12 @@ mod tests {
     #[test]
     fn rejects_collapsed_supports_instead_of_exporting_a_singular_frame() {
         let line = [Vec3::NEG_X, Vec3::ZERO, Vec3::X];
-        for section in [Section::Cover, Section::Radiator, Section::Hood] {
+        for section in [
+            Section::Cover,
+            Section::Reinforcement,
+            Section::Radiator,
+            Section::Hood,
+        ] {
             let result = bind(
                 section,
                 &[0, 1, 2],
