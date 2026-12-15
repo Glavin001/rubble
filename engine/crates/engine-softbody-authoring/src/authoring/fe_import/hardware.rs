@@ -21,6 +21,7 @@
 //! 58 J (0.21 % of the start); plain mounts broke nothing and created none. SUPPORT stops: each
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
 pub(super) mod hinge;
+pub(super) mod hood_seals;
 pub(super) mod latch;
 pub(super) mod latch_receiver;
 mod rail;
@@ -628,6 +629,10 @@ pub fn subframe_lump_mounts() -> bool {
 
 pub fn seal_inward() -> bool {
     std::env::var("FE_SEAL_INWARD").is_ok_and(|v| v == "1")
+}
+/// Isolate hood bearing geometry without changing door or deck-lid seal policy.
+pub(super) fn hood_inward() -> bool {
+    std::env::var("FE_SEAL_INWARD").as_deref() == Ok("hood")
 }
 /// Least cosine between a seal and its closure's inward direction under `FE_SEAL_INWARD`.
 pub const SEAL_INWARD_COS: f64 = 0.5;

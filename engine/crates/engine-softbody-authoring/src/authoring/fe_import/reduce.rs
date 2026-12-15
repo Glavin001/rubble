@@ -535,6 +535,14 @@ fn refit_front(
     Ok(notes)
 }
 
+fn log_body_degree(d: &Draft, tag: &str) {
+    if std::env::var("FE_B4_DEBUG").is_ok() {
+        let n = d.of(0).len().max(1) as f64;
+        let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
+        eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
+    }
+}
+
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let mut cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -614,20 +622,13 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let bpn = |d: &Draft, tag: &str| {
-        if std::env::var("FE_B4_DEBUG").is_ok() {
-            let n = d.of(0).len().max(1) as f64;
-            let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
-            eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
-        }
-    };
-    bpn(&d, "sheet and hardware");
+    log_body_degree(&d, "sheet and hardware");
     // add() also counts existing nodes snapped to the surface. Record the
     // boundary explicitly so only newly allocated nodes get a second pass.
     let first_skin = d.nodes.len();
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
     let corner = hood::corner::fit(o.hood_corner.as_deref(), &cls, &mut d)?;
-    bpn(&d, "skin nodes");
+    log_body_degree(&d, "skin nodes");
     if added > 0 || corner.is_some() {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
@@ -638,14 +639,14 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
         }
     }
-    bpn(&d, "fill_degree");
+    log_body_degree(&d, "fill_degree");
     for (g, gr) in cls.groups.iter().enumerate() {
         if let Some(c) = &cands[g] {
             let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
             connect::hold_all(&mut d, &cls, g, c, Some(f));
         }
     }
-    bpn(&d, "hold_all");
+    log_body_degree(&d, "hold_all");
     hardware::support_share(&mut d, &sites, cls.riding.iter().any(|r| !r.on_lump));
     // Add only gapped push stops, after the suspension links and the B12
     // support selection so neither gets reassigned to lighter surface nodes.
@@ -661,16 +662,16 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     // every real member a chord along it (Y1), then the yields
-    bpn(&d, "mirror");
+    log_body_degree(&d, "mirror");
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
-    bpn(&d, "chord_members");
+    log_body_degree(&d, "chord_members");
     // B4's cap on the finished body (its floor is fill_degree's)
     for (g, gr) in cls.groups.iter().enumerate() {
         if gr.kind == Kind::Body && cands[g].is_some() {
             connect::trim_degree(&mut d, g);
         }
     }
-    bpn(&d, "trim_degree");
+    log_body_degree(&d, "trim_degree");
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
     let front = hardware::after_strength(&mut d, s, &cls, &index);
     // the bumpers' and stops' yields and the stops' gaps are set after the strength module's
@@ -690,6 +691,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     frame_zones(&cls, &mut d);
     let mut hood_material = Vec::new();
     let hood_rule = hood::apply(&mut d, &mut hood_material);
+    if !o.hints.front_panels.is_empty() && hardware::hood_inward() {
+        frame_notes.push(hardware::hood_seals::refit(&mut d)?);
+    }
     let mut car = make_car(s, o, &cls, &mut d, &sites)?;
     if local_cover {
         super::bumper::release::apply(&mut car, &d, &front)?;

@@ -7,6 +7,16 @@ check = hardware["check_brace"]
 
 
 class Receiver(unittest.TestCase):
+    def test_export_rejects_missing_or_flat_seats_after_web_alignment(self):
+        verify = hardware['check_seals']
+        stops = {str(i): dict(vertical_cosine=.78) for i in range(7)}
+        with self.assertRaisesRegex(ValueError, 'eight'):
+            verify(stops)
+        for slope in [.451, -.201, float('nan')]:
+            with self.assertRaisesRegex(ValueError, 'hd8c-b7c'):
+                verify({**stops, 'hd8c-b7c': dict(vertical_cosine=slope)})
+        verify({**stops, 'hd8c-b7c': dict(vertical_cosine=.5)})
+
     def test_local_link_requires_mirrored_braces_and_one_site_budget(self):
         check_receiver = hardware['check_receiver']
         nodes = dict(hd1c=(0, 0, 0), b7c=(0, -.10, -.08), b10l=(-.52, .08, -.34),

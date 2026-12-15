@@ -123,6 +123,15 @@ def hardware(rig, bearings=None, *, braced=False, receiver=False):
     return {b for _, b, _ in latch}
 
 
+def check_seals(bearings):
+    """Check the serialized, Z-up hardware again on replay of an existing export."""
+    if len(bearings) < 8:
+        raise ValueError('expected at least eight hood bearings')
+    for pair, seat in bearings.items():
+        if not 0.5 <= seat['vertical_cosine'] <= 1.0:
+            raise ValueError(f'{pair} too shallow or inverted for the inward hood trial')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rig', type=Path)
@@ -133,6 +142,8 @@ def main():
     braced = os.environ.get('FE_HOOD_HINGE_BRACE') == '1'
     receiver = os.environ.get('FE_HOOD_RECEIVER') == '1'
     fan = hardware(args.rig, bearings, braced=braced, receiver=receiver)
+    if os.environ.get('FE_SEAL_INWARD') == 'hood':
+        check_seals(bearings)
     initial = len(fan) + (8 if braced else 6)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'hood-stops.json').write_text(json.dumps(bearings, indent=2, sort_keys=True) + '\n')

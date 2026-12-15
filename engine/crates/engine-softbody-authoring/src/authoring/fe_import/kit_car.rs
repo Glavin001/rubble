@@ -10,6 +10,7 @@
 pub(crate) mod contact_skin;
 mod fender;
 mod fracture;
+mod hood_seals;
 mod lamp;
 mod liners;
 mod mirrors;
@@ -375,6 +376,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
     if lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
+    }
+    if super::hardware::hood_inward() {
+        hood_seals::verify(&r.car, &mut r.report.substitutions)?;
     }
     let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
