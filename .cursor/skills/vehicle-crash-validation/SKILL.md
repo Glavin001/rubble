@@ -324,6 +324,9 @@ source vertices. The join can lie on the plastic lip. A nearby body
 node can still be well off the actual rail. Compare `FE_FRAME_SUPPORT=1`
 if the body sample lies on a removable panel. A gap without a direct
 link measures relative motion, never a clip stroke or release threshold.
+Read each spoke's `lastExtensionMm` from authored rest at the last
+intact sample. The direct link can be compressed when another stretches.
+All links release together, so this does not identify a triggering link.
 Use matching tyre height and the same cover, latch and liner settings.
 
 For the independent 2539 mm subcompact add `--compact` to the same

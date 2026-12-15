@@ -40,6 +40,18 @@ class CoverReceivers(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool['movement'](times, grip, seat, 0.)
 
+    def test_direct_link_can_be_compressed_as_the_diagonal_stretches(self):
+        times = np.array([-.5, 0., .5, 1.])
+        rest = dict(grip=[0., 0., 0.], seat=[.14, 0., 0.], diagonal=[-.15, 0., 0.])
+        points = np.tile(list(rest.values()), (4, 1, 1))
+        points[:, 0, 0] = [.90, .001, .004, .70]
+        rows = tool['spokes'](times, 1., points, rest, dict(grip=0, seat=1, diagonal=2),
+                              [('grip','seat'), ('grip','diagonal')])
+        self.assertEqual([r['lastExtensionMm'] for r in rows], [-4., 4.])
+        self.assertEqual([r['maxExtensionMm'] for r in rows], [-1., 4.])
+        self.assertEqual([r['peakMs'] for r in rows], [0., .5])
+        self.assertEqual(rows[0]['lastMs'], .5)
+
     def test_audit_rig_may_not_change_a_link(self):
         with TemporaryDirectory() as folder:
             a, b = [Path(folder)/name for name in ('a','b')]

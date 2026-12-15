@@ -4,7 +4,9 @@ The FE join location can be on the plastic end of a bracket. A nearby body
 node is not proof of steel support. Compare both ends to their own source
 meshes. Measure separation of the nearest grip/receiver only while the
 whole site is intact. A missing direct link leaves a geometric witness,
-not a measured tab stroke or a prediction of its failure.
+not a measured tab stroke or a prediction of its failure. Each spoke's
+signed extension is relative to its original authored length, not its
+yielded rest length. It cannot identify a force or failure initiator.
 """
 import argparse
 import gzip
@@ -90,17 +92,40 @@ def receiver(rest, links, join, cover, rail):
                 supported=bool(direct and span >= MIN_BEAM and plastic <= NEAR and steel <= NEAR))
 
 
-def movement(times, grip, receiver, first):
+def intact_times(times, first):
     intact = times >= 0
     if first is not None:
         intact &= times < first
     if not intact.any():
         raise ValueError('Clip already released at impact')
+    return intact
+
+
+def movement(times, grip, receiver, first):
+    intact = intact_times(times, first)
     mm = np.linalg.norm(grip[intact]-receiver[intact], axis=1)*1000
     peak = np.argmax(mm)
     return dict(firstBreakMs=first, atKickMm=round(float(mm[0]), 2),
                 intactMaxMm=round(float(mm[peak]), 2), growthMm=round(float(mm[peak]-mm[0]), 2),
                 peakMs=float(times[intact][peak]))
+
+
+def spokes(times, first, points, rest, index, links):
+    # One side of a bracket can be in compression as another extends.
+    # An event retires the whole site, so never count the released step.
+    intact = intact_times(times, first)
+    rows = []
+    for a, b in links:
+        delta = points[intact, index[a]] - points[intact, index[b]]
+        span = np.linalg.norm(np.subtract(rest[a], rest[b]))
+        change = 1000 * (np.linalg.norm(delta, axis=1) - span)
+        peak = np.argmax(change)
+        rows.append(dict(edge=[a, b], restMm=round(float(span * 1000), 2),
+                         maxExtensionMm=round(float(change[peak]), 2),
+                         peakMs=float(times[intact][peak]),
+                         lastExtensionMm=round(float(change[-1]), 2),
+                         lastMs=float(times[intact][-1])))
+    return rows
 
 
 def check_rebind(rig, audit):
@@ -143,6 +168,7 @@ def inspect(rig, summary, audit, folder):
                 raise ValueError('Site count changed between rig and recording')
             grip, seat = [points[:, index[info[n]]] for n in ('grip', 'receiver')]
             rows[rail] = movement(times, grip, seat, site['first'])
+            rows[rail]['spokes'] = spokes(times, site['first'], points, rest, index, links[info['site']])
         cars.append(rows)
     report.update(rideHeight=parse_qs(recording['query']).get('rideHeight', [None])[0],
                   rigDigest=budget['rigDigest'], nodesHash=budget['nodesHash'], cars=cars,
