@@ -22,3 +22,14 @@ class CoverPull(unittest.TestCase):
     def test_lamp_release_and_duplicate_links_cannot_replace_a_clip(self):
         for second in ("headlamp_l_bond_5", "bumper_F_bolt_2"):
             self.assertFalse(progressive([pull(second)]))
+
+    def test_peel_extends_all_local_controls_and_requires_two_sites_per_side(self):
+        local = dict(tool["cases"](False, front_sites=True))
+        peel = dict(tool["cases"](False, front_peel=True))
+        self.assertTrue(local.items() <= peel.items())
+        self.assertEqual(peel.keys() - local.keys(), {"bpf3l+bpf1l", "bpf3r+bpf1r"})
+        for node in peel.keys() - local.keys():
+            self.assertEqual(peel[node], local["bpf1l"])
+            self.assertIsNone(tool["check"](dict(pull(), node=node), "partial"))
+            for row in (pull(step=3), pull(second="bumper_F_bolt_2")):
+                self.assertIn("two-point", tool["check"](dict(row, node=node), "partial"))

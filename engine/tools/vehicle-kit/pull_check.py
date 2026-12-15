@@ -3,6 +3,10 @@
 From engine, build the kit_pull example, then run
 python3 tools/vehicle-kit/pull_check.py out/gen/kit_midsize --out out/pull --panels
 
+For a tearing cover add --front-peel. Keep the individual point loads and add
+a two-point yoke. Tearing around one point can isolate a clip before load ever
+reaches its neighbor. The yoke tests both while sharing the same spring budget.
+
 The long stroke is a topology stress test. It is not a measured release load.
 A tensile link between a corner and the body must fail locally. The opposite
 corner may carry redistributed load, but should stay attached during this test.
@@ -26,6 +30,8 @@ def check(row, expected):
         return "unintended links survived complete pull"
     if expected == "free" and len({e["group"] for e in row["events"] if e["group"]}) < 2:
         return "expected multiple named sites"
+    if "+" in row["node"] and not progressive([row]):
+        return "two-point peel did not release distinct direct clips at different steps"
     return check_locality(row, expected == "free" or row["node"].startswith("bpf"))
 
 
@@ -55,12 +61,15 @@ def progressive(rows):
     return any(len(set(cover_steps(row).values())) >= 2 for row in rows)
 
 
-def cases(panels, front_sites=False):
+def cases(panels, front_sites=False, front_peel=False):
     for side in ("l", "r"):
-        if front_sites:
+        if front_sites or front_peel:
             # Compare the outer corner with a pull nearer the inboard mounts.
+            strokes = (("0", "intact"), ("0.1", "intact"), ("2", "partial"))
             for station in ("bpf3", "bpf1"):
-                yield f"{station}{side}", (("0", "intact"), ("0.1", "intact"), ("2", "partial"))
+                yield f"{station}{side}", strokes
+            if front_peel:
+                yield f"bpf3{side}+bpf1{side}", strokes
         else:
             yield f"bpf3{side}", (("0", "intact"), ("2", "partial"))
         if panels:
@@ -78,11 +87,13 @@ def main():
     ap.add_argument("--binary", type=Path, default=Path("target/fast/examples/kit_pull"))
     ap.add_argument("--panels", action="store_true", help="Also exercise the independent front fenders and lamps")
     ap.add_argument("--front-sites", action="store_true", help="Check progressive direct cover clips on FE_COVER_SITE=front")
+    ap.add_argument("--front-peel", action="store_true", help="Run --front-sites and a distributed peel on each side for tearing covers")
     args = ap.parse_args()
+    args.front_sites |= args.front_peel
     args.out.mkdir(parents=True, exist_ok=True)
     failed = False
     covers = []
-    for node, strokes in cases(args.panels, args.front_sites):
+    for node, strokes in cases(args.panels, args.front_sites, args.front_peel):
         for distance, expected in strokes:
             raw = subprocess.check_output([args.binary, args.export, node, distance], timeout=60)
             row = json.loads(raw)

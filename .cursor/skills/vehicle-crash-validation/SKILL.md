@@ -75,6 +75,11 @@ python3 -I tools/vehicle-kit/pull_check.py out/front/rig --front-sites --out out
 
 The first check bounds the exported link fans by their site ratings. The second pulls at four stations and checks retention, locality and progressive release at distinct **direct** sites. Lamp bonds and several links at one site do not establish progression. Grab-target stroke is not clip travel. The effective site ratings are model assumptions pending measured load data.
 
+For a cover with local sheet tearing, use `--front-peel` in place of `--front-sites`.
+It keeps all twelve single-point pulls and adds two grips on each side sharing the same spring budget.
+One point can rip free before the next clip feels load. The distributed pull must release distinct direct clips at different steps on each side, retain the opposite side and pass the unloaded and short-stroke controls.
+A successful peel proves the mechanism can release under load. Check the crash replay separately for actual release times.
+
 After adding hidden collision panels, compare `front_check.py --wall-contact --runs 8` on both exports even when every assertion passes. Inspect raw per-run DAT kinetic removal, mechanical change and CCD work alongside the cabin gauges. A loaded beam can press repeatedly against a contact. These counters overlap and cannot be summed as dissipated energy. To locate the cause, isolate one new panel at a time in disposable copies, verify that only the intended triangle rows changed, then repeat on the actual regenerated export. A whole inertia box can act as an artificial sheet across empty space.
 
 Check the raw `S*-continuous.jsonl` after rebuilding `crash_ref`. Within each run, `all.dat_wall_limit` counts final wall responses that exhausted the budget for checking moving contacts again. The difference `all.ccd_unresolved - all.dat_wall_limit` counts the remaining moving pairs reported by CCD. Never subtract independent maxima. A zero penetration gauge can coexist with an unchecked wall response. Treat any new unresolved count as a reason to investigate before promotion.
