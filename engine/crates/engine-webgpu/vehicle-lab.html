@@ -39,7 +39,8 @@
     #perf b { font-weight: 700; } #perf .bad { color: #ff8e8e; } #perf canvas { width: 180px; height: 28px; }
     #slowTag { left: 50%; transform: translateX(-50%); top: 18px; display: none; font-weight: 800; letter-spacing: 0.12em; color: #ffd166; font-size: 15px; }
     #playBar { bottom: 54px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; text-align: center; }
-    #playBar .row { justify-content: center; margin: 0 0 7px; }
+    #playBar .row { flex-wrap: wrap; justify-content: center; margin: 0 0 7px; }
+    #playSpeeds { white-space: nowrap; }
     #playBar button { font-weight: 650; padding: 6px 11px; }
     #playBar button:hover { border-color: #81cabb; }
     #playBar button[aria-pressed=true] { color: #97ead8; border-color: #65baa8; }
@@ -103,6 +104,7 @@
       <button id="playGo">Launch</button>
       <span id="playSpeeds"><button data-kmh="72">72</button> <button data-kmh="108">108</button> <button data-kmh="144">144</button> km/h</span>
       <button id="playCorner" title="Strike the left front corner against a post at 50 km/h">Corner</button>
+      <button id="playFull" title="Launch at 56 km/h into a full-width wall">Full wall</button>
       <button id="playHalf" title="Half-width wall at the selected speed">Half wall</button>
       <button id="playTime" title="Change time scale (T)">1×</button>
       <button id="playReset">Restart</button>
@@ -442,6 +444,9 @@
     for (const c of controls) if (qs.has(c.id)) put(c.id, qs.get(c.id));
     if (MODES[qs.get('mode')]) mode = qs.get('mode');
     if (!qs.has('car') || $('car').selectedOptions[0]?.disabled) put('car', have.gen ? 'gen' : 'sedan');
+    // Keep a released panel in the world after the small-debris timeout.
+    // Respect an explicit URL setting and the live lab control.
+    if ((PLAY || REVIEW) && mode === 'crash' && get('car') === 'kit_midsize' && !qs.has('debris')) put('debris', false);
     let surfaceChosen = qs.has('surface');
     // Surface contact (the skin's triangles against rigid shapes) by default for the
     // generated car, except on the mountain: there node contact keeps the steps in real
@@ -1060,11 +1065,22 @@
     function updatePlayBar() {
       $('playBar').hidden = false;
       const crash = mode === 'crash';
-      $('playCorner').hidden = $('playHalf').hidden = !crash;
+      $('playCorner').hidden = $('playHalf').hidden = $('playFull').hidden = !crash;
+      const post = get('crashKind') === 'pole' && get('offset') === 0.82;
+      const full = get('crashKind') === 'wall';
+      const half = get('crashKind') === 'offset' && get('overlap') === 0.5;
+      $('playCorner').setAttribute('aria-pressed', String(post));
+      $('playFull').setAttribute('aria-pressed', String(full));
+      $('playHalf').setAttribute('aria-pressed', String(half));
       $('playGo').textContent = paused ? (crash && !simSteps ? 'Launch' : 'Resume') : 'Pause';
       $('playMode').textContent = crash ? 'Drive' : 'Crash test';
       $('playTime').textContent = slow() === 1 ? '1×' : slow() === 0.25 ? '¼×' : '1/16×';
-      for (const b of $('playSpeeds').children) b.setAttribute('aria-pressed', String(Number(b.dataset.kmh) === get('kmh')));
+      const speeds = post ? [50, 90, 130] : full ? [40, 56, 80] : [72, 108, 144];
+      for (const [i, b] of [...$('playSpeeds').children].entries()) {
+        const value = String(speeds[i]);
+        if (b.dataset.kmh !== value) b.dataset.kmh = b.textContent = value;
+        b.setAttribute('aria-pressed', String(speeds[i] === get('kmh')));
+      }
       const kind = get('crashKind') === 'offset' ? outs.overlap(get('overlap')) + ' overlap'
         : get('crashKind') === 'pole' ? 'Post · ' + outs.offset(get('offset')) + ' offset' : $('crashKind').selectedOptions[0].text;
       $('playHint').textContent = crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
@@ -1078,6 +1094,7 @@
         showOuts(); shapeUi(); syncUrl(); restart();
       }
       $('playCorner').onclick = () => impact('pole', { kmh: 50, offset: 0.82, angle: 0 });
+      $('playFull').onclick = () => impact('wall', { kmh: 56, angle: 0 });
       $('playHalf').onclick = () => impact('offset', { overlap: 0.5, angle: 0 });
       $('playReset').onclick = () => $('restart').click();
       $('playMode').onclick = () => $('modes').querySelector(mode === 'crash' ? '[data-mode=drive]' : '[data-mode=crash]').click();
