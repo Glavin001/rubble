@@ -213,6 +213,22 @@ def inspect(root, folder, scene, continuous):
     return dict(rigDigest=digest, query=trace["query"], schedule=stats["stats"]["continuousSchedule"], sides=sides)
 
 
+def folded(side, result):
+    """Regression envelope for an isolated clip, not a calibrated hinge limit."""
+    stem = "mirror_" + side.lower() + "_"
+    links = result.get("mount_links", {})
+    pins = (stem + "lower", stem + "upper")
+    detent = stem + "detent"
+    history = result.get("samples", [])
+    return bool(history and links.get(detent) and not result["untracked_links"]
+                and all(links.get(pin) for pin in pins)
+                and all(sample["whole"] and not sample["detached_from_door"]
+                        and all(sample["remaining"][pin] == links[pin] for pin in pins)
+                        for sample in history)
+                and history[-1]["remaining"][detent] == 0
+                and 15 < (result.get("peak_attached_swing_deg") or 0) < 90)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rig", type=Path)
@@ -223,9 +239,13 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--require-physical", action="store_true", help="Both mirrors need independent collidable nodes")
     parser.add_argument("--require-release", action="store_true", help="Struck housing must disconnect from door (left unless clipR50)")
+    parser.add_argument("--require-fold", action="store_true",
+                        help="Isolated clip opens the detent, keeps both pins and swings 15–90 degrees")
     parser.add_argument("--intact", choices=["L", "R", "both"], help="Control side(s) must keep all mount links")
     parser.add_argument("--fail-on-overlap", action="store_true", help="Any sampled housing paint or node inside post")
     args = parser.parse_args()
+    if args.require_fold and (args.require_release or any(s not in ("clip50", "clipR50") for s in args.scenes)):
+        parser.error("Fold checks require isolated clip scenes and exclude release checks")
     if args.fail_on_overlap and any(s in ("frontal56", "half108") for s in args.scenes):
         parser.error("Post overlap requires post scenes")
     try:
@@ -244,7 +264,9 @@ def main():
                       "peak attached swing deg", r.get("peak_attached_swing_deg"),
                       "paint/node peak inside post mm", *(round(d["peak_mm"], 2) if d else None for d in (paint, nodes)))
             failed |= args.require_physical and not r["collidable"]
-            failed |= args.require_release and side == ("R" if scene == "clipR50" else "L") and r.get("first_separated_ms") is None
+            if side == ("R" if scene == "clipR50" else "L"):
+                failed |= args.require_release and r.get("first_separated_ms") is None
+                failed |= args.require_fold and not folded(side, r)
             if args.intact in (side, "both"):
                 failed |= (not r.get("mount_links") or bool(r["untracked_links"])
                            or r["first_mount_damage_ms"] is not None or r["first_separated_ms"] is not None)

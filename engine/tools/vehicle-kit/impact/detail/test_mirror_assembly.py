@@ -68,6 +68,18 @@ class MirrorAssembly(unittest.TestCase):
         self.assertEqual(result["samples"][1]["live_faces"], 1)
         self.assertEqual(result["samples"][1]["remaining"], dict(upper=0, lower=0))
 
+    def test_fold_requires_live_pins_release_and_limited_swing(self):
+        links = dict(mirror_r_lower=5, mirror_r_upper=4, mirror_r_detent=1)
+        sample = dict(whole=True, detached_from_door=False, remaining=links.copy())
+        result = dict(samples=[sample], peak_attached_swing_deg=60, untracked_links=0, mount_links=links)
+        self.assertFalse(tool["folded"]("R", result))
+        sample["remaining"]["mirror_r_detent"] = 0
+        self.assertTrue(tool["folded"]("R", result))
+        for angle in [0, 140]:
+            self.assertFalse(tool["folded"]("R", dict(result, peak_attached_swing_deg=angle)))
+        sample["remaining"]["mirror_r_upper"] = 0
+        self.assertFalse(tool["folded"]("R", result))
+
     def test_stale_overlapping_or_partial_fragments_are_rejected(self):
         stale = snapshot([1])
         stale["t"] = 1.

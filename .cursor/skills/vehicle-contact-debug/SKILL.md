@@ -61,3 +61,41 @@ python3 scripts/with-gpu-lock.py --limit 500 -- node "$detail/capture.cjs" \
 The second pass verifies the pose before drawing. Open `$work/index.html`. Share a context view, tight synchronized wipe, X-ray witness, second angle and clean view. Check depth occlusion and roof-anchor fit error. Plot the same surviving features in both runs. A different time can pick a different pair.
 
 The optional mirror step applies only to the stock post scenes and left housing's first painted primitive with intact bindings. It tests the finite post at all video samples. Add `--fail-on-overlap` to flag positive depth after saving the report. A paint hit establishes visual overlap, not a load on a mirror fastener. Omit for walls. Rerun after changing any camera or pose.
+
+## Prove a mirror is attached, folds or tears away
+
+Use a fresh front trial export (physical mirrors) and the same trial with
+`FE_MIRRORS=0` (door-bound control). From `engine/`, set `PY` to a NumPy
+Python and use the recording flags above. Run the two captures sequentially.
+For a comparison, keep the original videos alongside their traces.
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+export KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds KIT_CONTINUOUS=1
+LIMIT=380 bash tools/vehicle-lab/kit-review.sh "$rig" "$after" mirrors
+LIMIT=380 bash tools/vehicle-lab/kit-review.sh "$control" "$before" mirrors
+check_mirror_response() { "$PY" -I "$detail/mirror_assembly.py" "$rig" "$after" --require-physical "$@"; }
+check_mirror_response corner50 corner90 corner130 --intact R --require-release --fail-on-overlap
+check_mirror_response clip50 --intact R --require-fold --fail-on-overlap
+check_mirror_response clipR50 --intact L --require-fold --fail-on-overlap
+check_mirror_response frontal56 miss50 --intact both
+check_mirror_response half108 --json > "$after/offset-mirrors.json"
+"$PY" -I "$detail/mirror_review.py" "$control" "$before" "$rig" "$after" "$after/mirrors.html"
+```
+
+The viewer uses ffprobe and the two left-side cases. A clip can release
+the detent while retaining both pins. The fold test catches a free-spinning
+hinge as well as a frozen one. The limits are regression checks, pending
+hardware measurements. A door can also load its mounts before the post
+arrives. Compare the earliest failure to the recorded clearance history.
+With a broken pin or a distorted door, read the anchor fit and pivot travel
+before interpreting a large angle. Point samples cannot prove the time of
+first contact. Run the exported car's `kit_mirror` test for the isolated
+CPU cylinder at every 0.5 ms step.
+
+For the curved strip behind a wheel, run `wheel_arch.py "$rig" "$continuous"
+"$work" corner50 --sample 16` with the matching camera data from the
+previous section. Check how far apart the intersecting material points were
+at rest. A rolled seam can already intersect before impact. Hit counts depend
+on tessellation. A hub stop against a body node cannot by itself prevent a
+drawn liner from crossing a separately moving fender.

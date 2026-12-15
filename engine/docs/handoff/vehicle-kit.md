@@ -7574,3 +7574,42 @@ python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
 These options do not change the vehicle supplied by the ordinary web
 build. The Chrome recorder uses frame-locked simulation for inspection.
 Use a separate real-time run to evaluate the GPU budget.
+
+### Folding mirror trial and isolated impacts
+
+Fresh `front-trial.sh` builds include `FE_MIRRORS=1`. Use `FE_MIRRORS=0`
+for the previous door-bound drawing. Ordinary web exports remain unchanged.
+On existing exports the test driver looks for the generated mirror parts.
+The conversion keeps the base pad on the door, assigns the arm and housing
+to a closed six-point shell and transfers 1.2 kg from each door before
+serialization. Printed node weights can change total mass by a few grams.
+The new groups are added after reduction. Check emitted parts and bindings
+as well as the original source report.
+
+Each end of the vertical pivot has its own break group. The off-axis catch
+resists opening. A yielding link attached to the lower pin resists further
+rotation after the catch releases and fails with that pin. Without this
+link the mirror can swing through the door after a clean clip. Losing
+both pins and the catch removes every pulling connection to the door.
+Only mount failure is represented. There is no independent fracture of the
+mirror glass or cap. Mass, stiffness, yield and failure forces are provisional.
+Do not infer a measured torque from the force limit of one link.
+
+Use the `mirrors` selection in `tools/vehicle-lab/kit-review.sh` with
+continuous contact, node recording and the front trial flags above.
+The five standard crashes are accompanied by left and right clips clear
+of the body and a near miss. `tools/vehicle-kit/impact/detail/mirror_assembly.py`
+checks release, fold, retained mounts and sampled post clearance independently.
+Use `mirror_review.py` for the synchronized before and after comparison.
+Inspect the opposite side and the full wall control even when paint overlap
+is zero. An over-sensitive joint can fall off before the post arrives.
+The half wall is a severe load case. Report broken pins and local door fit
+alongside relative swing. Vehicle Lab uses a faceted post. The CPU isolated
+test uses a cylinder and the vehicle's existing surface contact range.
+
+The independent `FE_TYRE_SKIN_STOPS=1` experiment adds push-only links
+for late collision skin nodes within nominal tread width. It leaves
+suspension placement unchanged. Compare hub files, contact energy and
+the packed liner check separately. The liner still rides the body and
+can pass through the painted fender even when every surviving collision
+face passes the crossing check. Keep the extra links opt-in.
