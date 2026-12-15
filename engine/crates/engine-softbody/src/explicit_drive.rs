@@ -77,6 +77,7 @@ pub struct DriveWheel {
     pub node2: u32,
     pub radius: f32,
     pub width: f32,
+    pub rim: Option<wall::Rim>,
     /// Spin inertia (kg m²) and angular damping (1/s).
     pub inertia: f32,
     pub angular_damping: f32,
@@ -214,8 +215,8 @@ pub struct Drive {
     /// The reactions of this step's wheels on other vehicles' triangles, for the world to
     /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
     pub reactions: Vec<WheelReaction>,
-    /// CPU reference only. Upright static box faces for non-colliding two-node hubs.
     pub tyre_wall: Option<wall::TyreWall>,
+    pub rim_ground: Option<wall::TyreWall>,
 }
 
 /// Other vehicles' collision triangles a vehicle's raycast wheels may stand on: every
@@ -1206,18 +1207,18 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
 impl Drive {
     /// Raycast wheels at rest for `config`.
     pub fn new(config: DriveConfig) -> Self {
-        let n = config.wheels.len();
         Self {
+            wheels: vec![WheelState::default(); config.wheels.len()],
             config,
             input: DriveInput::default(),
             smoothed: [0.0; 4],
             tc_cut: 0.0,
-            wheels: vec![WheelState::default(); n],
             speed: 0.0,
             partners: None,
             owner: 0,
             reactions: Vec::new(),
-            tyre_wall: wall::TyreWall::from_env(),
+            tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
+            rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }
 
@@ -1319,6 +1320,7 @@ impl DriveConfig {
                 node2: sw.node2,
                 radius: w.radius,
                 width: w.width,
+                rim: wall::rim(desc, i, w.radius),
                 inertia: w
                     .inertia
                     .unwrap_or(0.5 * w.mass * w.radius * w.radius)

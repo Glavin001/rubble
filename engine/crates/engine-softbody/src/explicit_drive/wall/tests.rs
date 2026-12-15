@@ -99,3 +99,25 @@ fn rotating_axle_stays_in_contact_across_steps() {
     let next = Tyre { x, ..tyre };
     assert!(next.contact([Vec3::Z; 2], Vec3::Z, wall(plane)).is_some());
 }
+
+#[test]
+fn ground_allows_tyre_travel_then_stops_the_metal_rim() {
+    let mut rim = tyre(Vec3::X);
+    rim.radius = 0.2;
+    rim.half = 0.10;
+    let h = -3.125;
+    let v = [Vec3::new(16., -10., 2.); 2];
+    rim.x.iter_mut().for_each(|p| p.y = h + 0.25);
+    assert!(rim.contact(v, Vec3::NEG_Y, ground(h)).is_none());
+    rim.x
+        .iter_mut()
+        .for_each(|p| p.y = h + rim.radius + 3. * STEP);
+    let dp = rim.contact(v, Vec3::NEG_Y, ground(h)).unwrap();
+    for i in 0..2 {
+        let out = v[i] + dp[i] / rim.mass[i];
+        assert_eq!((out.x, out.z), (16., 2.));
+        assert!((out.y + 3.).abs() < 0.001);
+        assert!((rim.x[i].y + STEP * out.y - rim.radius - h).abs() < 1e-6);
+    }
+    assert!(rim.contact(v.map(|u| -u), Vec3::NEG_Y, ground(h)).is_none());
+}

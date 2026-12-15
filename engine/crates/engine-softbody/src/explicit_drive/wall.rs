@@ -1,3 +1,4 @@
+//! RUBBLE_RIM_GROUND=1 independently guards a rigid metal rim against the flat ground.
 //! CPU experiment (`RUBBLE_TYRE_WALL=1`). The suspension ray cannot see an
 //! upright wall. Guard the two shoulders of a *rigid* cylindrical tyre on
 //! a two-node axle against crossing the upright faces of static boxes.
@@ -19,8 +20,8 @@ pub struct TyreWall {
 }
 
 impl TyreWall {
-    pub(super) fn from_env() -> Option<Self> {
-        std::env::var("RUBBLE_TYRE_WALL")
+    pub(super) fn enabled(key: &str) -> Option<Self> {
+        std::env::var(key)
             .is_ok_and(|v| v == "1")
             .then(Self::default)
     }
@@ -30,8 +31,9 @@ impl TyreWall {
 /// Only raycast hubs participate. Pressure tyres use their own tread.
 pub(crate) fn start(s: &ExplicitBeams) -> Option<Vec<Row>> {
     let drive = s.drive.as_ref()?;
-    drive.tyre_wall.as_ref()?;
-    if !s.surface_contact || s.boxes.is_empty() {
+    if !s.surface_contact
+        || (drive.rim_ground.is_none() && (drive.tyre_wall.is_none() || s.boxes.is_empty()))
+    {
         return None;
     }
     Some(
@@ -50,7 +52,6 @@ pub(crate) fn start(s: &ExplicitBeams) -> Option<Vec<Row>> {
 pub(crate) fn guard(s: &mut ExplicitBeams, start: Option<Vec<Row>>) {
     let Some(start) = start else { return };
     let drive = s.drive.as_mut().unwrap();
-    let ledger = drive.tyre_wall.as_mut().unwrap();
     for (wheel, x) in drive.config.wheels.iter().zip(start) {
         let idx = [wheel.node1 as usize, wheel.node2 as usize];
         if idx[0] == idx[1]
@@ -69,34 +70,75 @@ pub(crate) fn guard(s: &mut ExplicitBeams, start: Option<Vec<Row>>) {
             radius: wheel.radius,
             half: 0.5 * wheel.width,
         };
+        let mut apply = |shape: &Tyre, d, wall, ledger: &mut TyreWall| {
+            let v = idx.map(|i| s.nodes[i].vel);
+            let Some(dp) = shape.contact(v, d, wall) else {
+                return;
+            };
+            ledger.contacts += 1;
+            for k in 0..2 {
+                let i = idx[k];
+                let n = &mut s.nodes[i];
+                n.vel += dp[k] / n.mass;
+                // Preserve any independent positional contribution.
+                let shift = s.shift_applied.get(i).copied().unwrap_or_default();
+                n.pos = x[k] + n.vel * STEP + shift;
+                let (u, w) = (v[k].as_dvec3(), n.vel.as_dvec3());
+                ledger.removed_j += 0.5 * n.mass as f64 * (u.length_squared() - w.length_squared());
+                ledger.impulse_ns += n.mass as f64 * (u - w);
+                if let Some(log) = s.contact_force.as_mut() {
+                    log.add(i, dp[k] / STEP);
+                }
+            }
+        };
+        if let (Some(rim), Some(ledger)) = (wheel.rim, drive.rim_ground.as_mut()) {
+            let metal = Tyre {
+                x,
+                mass,
+                radius: rim.radius,
+                half: rim.half,
+            };
+            let h = s.ground - s.origin.y;
+            if h.is_finite() {
+                apply(&metal, Vec3::NEG_Y, ground(h), ledger);
+            }
+        }
+        let Some(ledger) = drive.tyre_wall.as_mut() else {
+            continue;
+        };
         for b in &s.boxes {
             let wall = StaticBox {
                 lo: b.lo - s.origin,
                 hi: b.hi - s.origin,
             };
             for d in [Vec3::Z, Vec3::NEG_Z, Vec3::X, Vec3::NEG_X] {
-                let v = idx.map(|i| s.nodes[i].vel);
-                let Some(dp) = tyre.contact(v, d, wall) else {
-                    continue;
-                };
-                ledger.contacts += 1;
-                for k in 0..2 {
-                    let i = idx[k];
-                    let n = &mut s.nodes[i];
-                    n.vel += dp[k] / n.mass;
-                    // Preserve any independent positional contribution.
-                    let shift = s.shift_applied.get(i).copied().unwrap_or_default();
-                    n.pos = x[k] + n.vel * STEP + shift;
-                    let (u, w) = (v[k].as_dvec3(), n.vel.as_dvec3());
-                    ledger.removed_j +=
-                        0.5 * n.mass as f64 * (u.length_squared() - w.length_squared());
-                    ledger.impulse_ns += n.mass as f64 * (u - w);
-                    if let Some(log) = s.contact_force.as_mut() {
-                        log.add(i, dp[k] / STEP);
-                    }
-                }
+                apply(&tyre, d, wall, ledger);
             }
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rim {
+    pub radius: f32,
+    pub half: f32,
+}
+
+/// Read the authored rim. A tyre without hub dimensions has no measured stop.
+pub(super) fn rim(desc: &super::SoftVehicleDesc, index: usize, tyre: f32) -> Option<Rim> {
+    let w = desc
+        .pressure_wheels
+        .iter()
+        .find(|w| w.wheel as usize == index)?;
+    let radius = *w.values.get("hubRadius")?;
+    let half = 0.5 * w.values.get("hubWidth")?;
+    (radius > 0. && radius < tyre && half > 0. && half.is_finite()).then_some(Rim { radius, half })
+}
+
+fn ground(h: f32) -> StaticBox {
+    StaticBox {
+        lo: Vec3::splat(-f32::MAX),
+        hi: Vec3::new(f32::MAX, h, f32::MAX),
     }
 }
 

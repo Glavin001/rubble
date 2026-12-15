@@ -79,6 +79,7 @@ fn compact_hood() {
     let mut steps = 0;
     let mut crossings = 0;
     let mut peak_gain = 0.0_f64;
+    let mut clearance = [[f32::INFINITY; 4]; 2];
     for (i, frame) in frames.iter().enumerate().skip(1) {
         assert!((frame["t"].as_f64().unwrap() - i as f64 / 60.).abs() < 1e-5);
         for (k, v) in world.vehicles.iter_mut().enumerate() {
@@ -93,6 +94,20 @@ fn compact_hood() {
         while steps < end {
             let before = [0, 1].map(|i| momentum(&world.vehicles[i]));
             world.step();
+            for (vehicle, gaps) in world.vehicles.iter().zip(&mut clearance) {
+                let drive = vehicle.drive.as_ref().unwrap();
+                assert_eq!(drive.config.wheels.len(), 4);
+                for (w, gap) in drive.config.wheels.iter().zip(gaps) {
+                    let rim = w.rim.expect("compact rim geometry");
+                    let a = vehicle.nodes[w.node1 as usize].pos;
+                    let b = vehicle.nodes[w.node2 as usize].pos;
+                    let axis = (a - b).normalize();
+                    let reach = rim.radius * axis.x.hypot(axis.z) + rim.half * axis.y.abs();
+                    let bottom = (a.y + b.y) * 0.5 + vehicle.origin.y - vehicle.ground - reach;
+                    assert!(bottom.is_finite());
+                    *gap = gap.min(bottom);
+                }
+            }
             steps += 1;
             let energy = world.ledger.as_ref().unwrap();
             assert!(energy.mechanical().is_finite());
@@ -145,6 +160,19 @@ fn compact_hood() {
             if endpoint {
                 assert!(elapsed >= 300, "need the loading and peak crush interval");
                 report(&world, crossings, &frame["phase"]);
+                for (k, vehicle) in world.vehicles.iter().enumerate() {
+                    let ledger = vehicle.drive.as_ref().unwrap().rim_ground.as_ref();
+                    println!(
+                        "rim {k} mm {:?} ground {ledger:?}",
+                        clearance[k].map(|g| g * 1000.)
+                    );
+                }
+                if env::var("RUBBLE_RIM_GROUND").as_deref() == Ok("1") {
+                    assert!(
+                        clearance.into_iter().flatten().all(|g| g >= -1e-5),
+                        "rim crossed the ground"
+                    );
+                }
                 println!(
                     "{}",
                     json!({"peak_mechanical_gain_j":peak_gain,"beam_dissipation_j":energy.beam_dissipation()})
