@@ -148,3 +148,40 @@ export async function captureOffsetFilm(folder, out, { open, evaluate, rigDigest
     rigDigest: trace.rigDigest, query, nodesHash: sha(bytes), cameras: filmCameras, poses, frames, zero,
   }));
 }
+
+// Revisit the final physical state from bumper height, using the recorded
+// cabin heading. Isolate one drawing at a time after the final pose check.
+export async function captureAftermath(folder, out, { open, evaluate, rigDigest, grabTo }) {
+  const bytes = readFileSync(join(folder, 'offset.nodes.json'));
+  const trace = JSON.parse(bytes);
+  const cameras = JSON.parse(readFileSync(join(folder, 'offset.inspection.json')));
+  if (new URLSearchParams(trace.query).get('pairTest') !== 'offset') throw Error('Need offset trace');
+  await open(trace.query + '&record=1&clean=1&survey=1');
+  if (rigDigest() !== trace.rigDigest) throw Error('Aftermath rig differs from recording');
+  const end = trace.data.at(-1);
+  for (let i = 1; i < trace.data.length; i++) {
+    const st = await evaluate('window.__rec.frame(window.__rec.rate)');
+    if (st.failed || st.t !== trace.data[i].t ||
+        poseHash(await evaluate('window.__pairSample')) !== poseHash(trace.data[i]))
+      throw Error(st.failed || 'Different paired geometry at step ' + i);
+    if (!(i % 50)) console.log('Matched', i);
+  }
+  const views = [];
+  mkdirSync(out, { recursive: true });
+  for (const index of [0, 1]) {
+    const view = cameras.find(c => c.ready && c.index === index && c.t === end.t);
+    if (!view) throw Error('Missing inspection heading');
+    const [x,,z] = view.centre, [fx,,fz] = view.heading;
+    const at = [x + fx * 1.55, .62, z + fz * 1.55];
+    for (const [label, yaw] of [['front', 0], ['left', 1.02], ['right', -1.02], ['side', 1.55]]) {
+      const a = Math.atan2(fx, fz) + yaw;
+      const eye = [at[0] + 2.85*Math.sin(a), 1.24, at[2] + 2.85*Math.cos(a)];
+      const result = await evaluate('window.__rec.redraw(' + JSON.stringify({ isolate: index, eye, at, up: [0,1,0], fov: .69 }) + ')');
+      if (result.t !== end.t) throw Error('Moved during inspection');
+      const image = (index ? 'target-' : 'striker-') + label + '.jpg';
+      await grabTo(join(out, image), 95);
+      views.push({ index, image, eye, at, hash: sha(readFileSync(join(out, image))) });
+    }
+  }
+  writeFileSync(join(out, 'after.json'), JSON.stringify({ nodesHash: sha(bytes), t: end.t, isolated: true, views }));
+}

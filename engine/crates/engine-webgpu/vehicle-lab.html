@@ -1539,11 +1539,12 @@
       lastInv = invert(vp);
       // On one crash the shadow map resolves 6 mm per texel. Keep the wider
       // field for groups, and invalidate a cached map on a scene switch.
+      const onlyCar = survey && view?.isolate != null ? w.carIds[view.isolate] : null;
       const shadowHalf = pieceView ? 5 : survey ? 8 : mode === 'crash' && w.n === 1 ? 6 : undefined;
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
       const facility = hallEnabled && (mode === 'crash' || survey);
-      env.frame({ facility, survey, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: survey ? [0, 0, -1.7] : [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+      env.frame({ facility, survey, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: onlyCar != null ? view.at : survey ? [0, 0, -1.7] : [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
         roadDetail: (PLAY || REVIEW) && mode === 'crash',
         shadowHalf,
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
@@ -1558,7 +1559,7 @@
       // since the last, another lead, a restart or a car added (skinGen), or (the shadow)
       // another light focus. A level-of-detail pick follows the eye: cars with more than
       // one level are skinned every drawn frame. The same picture, without the work.
-      const skinKey = `${view?.filmStep ?? ''}|${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
+      const skinKey = `${view?.filmStep ?? ''}|${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${onlyCar}|${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
       const skinSame = skinKey === w.skinKey && w.singleLevel && !forceSkin;
       const shadowSame = skinSame && focusKey === w.focusKey;
       w.skinKey = skinKey; w.focusKey = focusKey;
@@ -1586,7 +1587,7 @@
         wire.r.gather(enc, blend ? 0 : lead);
       }
       if (shadowSame) { if (dq) enc.beginComputePass(stamp(1)).end(); }
-      else env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { viewProj: lvp, format: 'depth32float' }), { ...stamp(1), perfSkip: drawSkip });
+      else env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { onlyCar, viewProj: lvp, format: 'depth32float' }), { ...stamp(1), perfSkip: drawSkip });
       const tex = context.getCurrentTexture().createView();
       const pass = enc.beginRenderPass({
         colorAttachments: [{ view: w.msaaTex.createView(), resolveTarget: tex, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
@@ -1597,8 +1598,8 @@
       if (get('body')) {
         // Preserve the ground's depth. Only the near-floor contact pass
         // draws here (the mirror is disabled via perfSkip above).
-        if (facility) cars.drawReflection(pass, { viewProj: vp, eye, light: env.sun, contact: 0.18 });
-        cars.draw(pass, { viewProj: vp, eye, light: env.sun, height: canvas.height, facility });
+        if (facility) cars.drawReflection(pass, { onlyCar, viewProj: vp, eye, light: env.sun, contact: 0.18 });
+        cars.draw(pass, { onlyCar, viewProj: vp, eye, light: env.sun, height: canvas.height, facility });
       }
       wire?.r.drawOpaque(pass);
       env.drawGhosts(pass, world);

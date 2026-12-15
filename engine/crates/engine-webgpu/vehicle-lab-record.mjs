@@ -317,6 +317,13 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--aftermath', null)) {
+  const { captureAftermath } = await import('./vehicle-lab-offset-views.mjs');
+  await captureAftermath(opt('--aftermath'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset aftermath');
+  process.exit(0);
+}
+
 if (opt('--offsetFilm', null)) {
   const { captureOffsetFilm } = await import('./vehicle-lab-offset-views.mjs');
   await captureOffsetFilm(opt('--offsetFilm'), OUT, { open, evaluate, rigDigest, grabTo },

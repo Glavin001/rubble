@@ -2328,6 +2328,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   let drawBind = null, glassBind = null, farGlassBind = null;
   const fxBind = device.createBindGroup({ layout: fxPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: frameBuf } }, { binding: 1, resource: { buffer: fxBuf } }] });
   const cars = new Map();
+  // Inspection filters drawing only. Keep skinning and simulation of the fleet intact.
+  const visibleCars = id => id == null ? cars.values() : [cars.get(id)];
   let nextId = 1;
   // The cars using each bind buffer (addCar's bindsLike shares one between cars).
   const bindUsers = new Map();
@@ -3173,7 +3175,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * after the floor (which must not write depth) and before the cars. Uses
      * its own uniforms, so it can share a command encoder with `draw`.
      */
-    drawReflection(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], strength = 0.22, floorY = 0, contact = 0.3 }) {
+    drawReflection(pass, { onlyCar, viewProj, eye, light = [0.4, 0.8, 0.35], strength = 0.22, floorY = 0, contact = 0.3 }) {
       // viewProj · M, M the mirror in y = floorY: y → 2·floorY − y.
       const vp = Float32Array.from(viewProj);
       for (let k = 0; k < 4; k++) { vp[12 + k] += 2 * floorY * vp[4 + k]; vp[4 + k] = -vp[4 + k]; }
@@ -3185,7 +3187,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       for (const [pipe, bind] of strength <= 0 || skip.has('reflect') ? [] : [[mirrorDepthPipe, mirrorDepthBind], [mirrorPipe, mirrorBind]]) {
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3202,7 +3204,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         device.queue.writeBuffer(contactBuf, 0, cf);
         pass.setPipeline(contactPipe);
         pass.setBindGroup(0, contactBind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3213,7 +3215,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
     },
     /** Draw every car into `pass` (a render pass with a colour target of `format` and depth). */
-    draw(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080, facility = opts.facility }) {
+    draw(pass, { onlyCar, viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080, facility = opts.facility }) {
       const fr = new Float32Array(24);
       fr.set(viewProj, 0);
       const splitGlass = orderGlass && facility && !skip.has('glass');
@@ -3235,7 +3237,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         if (skip.has(kind)) continue;
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3255,7 +3257,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * Every car's opaque level into a depth-only pass (a shadow map): `viewProj`
      * the light's, `format` the pass's depth format. Uses its own uniform.
      */
-    drawDepth(pass, { viewProj, format: depthFmt = 'depth32float' }) {
+    drawDepth(pass, { onlyCar, viewProj, format: depthFmt = 'depth32float' }) {
       if (!depthOnly || depthOnly.format !== depthFmt) {
         const pipe = device.createRenderPipeline({
           label: 'showcase-depth', layout: 'auto',
@@ -3270,7 +3272,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       if (skip.has('depth')) return;
       pass.setPipeline(depthOnly.pipe);
       pass.setBindGroup(0, depthOnly.bind);
-      for (const car of cars.values()) {
+      for (const car of visibleCars(onlyCar)) {
         car.levels.forEach((lv, k) => {
           { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
           pass.setVertexBuffer(1, lv.attrs);
