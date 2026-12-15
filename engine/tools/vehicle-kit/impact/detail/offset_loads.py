@@ -10,6 +10,9 @@ from urllib.parse import parse_qs
 import numpy as np
 
 
+roof = runpy.run_path(str(Path(__file__).with_name("offset_roof.py")))
+
+
 def onset(v, mass):
     """First opposed longitudinal kick over 5 Ns in both cars (diagnostic only)."""
     kick = np.diff(v, axis=0) * mass
@@ -262,7 +265,7 @@ def audit(rig, folder, trial=False, *, compact=False):
         groups = dict(cover=[i for i in ids if i.startswith('bpf')],
                       bar=[i for i in ids if i.startswith('bpbeam_f') and 'rg' not in i],
                       web=[f'b{i}{s}' for i in (10, 50, 20, 22) for s in 'lr'],
-                      cabin=[f'{i}{s}' for i in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'])
+                      cabin=roof['from_rows'](parts['body']['nodes'][1:]))
     group = {k: [ids.index(i) for i in ns] for k, ns in groups.items()}
     # Nearest bilateral proxy to the midsize front sill, exact sensor
     # mounting position was not identified in the two reference cars.

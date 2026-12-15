@@ -224,7 +224,7 @@ def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
     drops = energy[start] - energy[-1]
     top = [dict(pair=[ids[beams[i][0]], ids[beams[i][1]]], group=labels[i],
                 dropJ=round(float(drops[i]), 1)) for i in np.argsort(-drops)[:12] if drops[i] > 0]
-    names, watch = compact or ([n + s for n in ('bs10', 'b63', 'bs19', 'bs20') for s in 'lr'], WATCH)
+    names, watch = compact or (LOADS['roof']['resolve'](ids,rest), WATCH)
     cabin = [ids.index(n) for n in names]
     anchors = [ids.index(n) for n in watch]
     detail = dict(stations=station_report(rest, points, cabin, ids, clock, select),

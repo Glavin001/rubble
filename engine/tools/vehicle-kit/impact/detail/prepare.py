@@ -188,7 +188,8 @@ def prepare(root, ordinary, continuous, work, scenes):
              for k, v in json.loads((root / f).read_text()).items()}
     names = [n for _, part, *_ in parts["kit_midsize"]["slots"][1:] for n, *_ in parts[part]["nodes"][1:]]
     index = {n: i for i, n in enumerate(names)}
-    roof = [index[k + side] for k in ("bs10", "b63", "bs19", "bs20") for side in "lr"]
+    stations = runpy.run_path(str(Path(__file__).with_name("offset_roof.py")))
+    roof = [index[n] for n in stations["from_rows"](parts["kit_midsize_body"]["nodes"][1:])]
     base = root / "kit_midsize/kit_midsize"
     meshes = {}
     for part in PARTS:

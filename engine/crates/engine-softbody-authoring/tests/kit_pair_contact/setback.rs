@@ -195,10 +195,26 @@ fn rail_setback() {
     });
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
-    let cabin = ["bs10", "b63", "bs19", "bs20"]
-        .into_iter()
-        .flat_map(|id| ["l", "r"].map(|s| ids(&format!("{id}{s}")) as u32))
-        .collect::<Vec<_>>();
+    // Same bilateral roof stations as offset_roof.py. Skin ids can
+    // change after a front panel refit even if the roof did not move.
+    let mut cabin = Vec::new();
+    for [x, y, z] in [
+        [0.6148, 1.3549, -1.2174],
+        [0.5242, 1.3925, -1.3051],
+        [0.5300, 1.4262, -1.9672],
+        [0.4836, 1.4112, -2.2376],
+    ] {
+        for (sign, side) in [(1., 'l'), (-1., 'r')] {
+            let wanted = Vec3::new(x * sign, y, z);
+            let mut matches = car.nodes.iter().enumerate().filter(|(_, n)| {
+                Vec3::from_array(n.position).distance(wanted) <= 0.0002
+            });
+            let (i, n) = matches.next().expect("missing midsize roof station");
+            assert!(matches.next().is_none(), "ambiguous midsize roof station");
+            assert!(n.name.starts_with('b') && n.name.ends_with(side));
+            cabin.push(i as u32);
+        }
+    }
     let bar = car
         .nodes
         .iter()

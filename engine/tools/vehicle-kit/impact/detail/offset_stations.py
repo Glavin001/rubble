@@ -24,11 +24,11 @@ SITES = {
 }
 
 
-def measure(ids, template, samples):
+def measure(ids, template, samples, roof=CABIN):
     """Return signed length changes along the starting vehicle's longitudinal axis."""
     if len(set(ids)) != len(ids) or samples.shape != (2,len(ids),3) or not np.isfinite(samples).all():
         raise ValueError('Need two finite poses with unique station names')
-    cabin = [ids.index(n) for n in CABIN]
+    cabin = [ids.index(n) for n in roof]
     if np.linalg.matrix_rank(template[cabin]-template[cabin].mean(0)) < 2:
         raise ValueError('Cabin cannot define a rotation')
     aligned = LOADS['register'](template, samples, cabin, slice(None))
@@ -52,7 +52,7 @@ def measure(ids, template, samples):
     return rows
 
 
-def mark_fragments(points, ids, mass, retention):
+def mark_fragments(points, ids, mass, retention, roof=CABIN):
     """A separated point is evidence of release. Never chart its flight as crush."""
     membership = {}
     fragments = []
@@ -66,7 +66,7 @@ def mark_fragments(points, ids, mass, retention):
         membership.update((i, fragments[-1]) for i in indices)
     if abs(sum(mass[i] for i in membership)-retention['outsideMainKg']) > .001:
         raise ValueError('Incomplete fragment data')
-    if any(ids.index(n) in membership for n in [REAR,*CABIN]):
+    if any(ids.index(n) in membership for n in [REAR,*roof]):
         raise ValueError('Lost registration datum')
     for row in points.values():
         for p in row:
@@ -93,6 +93,7 @@ def build(folder, rig, api):
     doc = {k:v for path in files if path.endswith('.jbeam')
            for k,v in json.loads((rig/path).read_bytes()).items()}
     ids = [r[0] for _,n,*_ in doc['kit_midsize']['slots'][1:] for r in doc[n]['nodes'][1:]]
+    roof = LOADS['roof']['from_rows'](doc['kit_midsize_body']['nodes'][1:])
     template, mass = LOADS['snapshot'](first['cars'][0])
     reference = runpy.run_path(str(HERE/'offset_profile.py'))['reference']
     results = {}
@@ -100,9 +101,9 @@ def build(folder, rig, api):
         snaps = [LOADS['snapshot'](row['cars'][i]) for row in (first,last)]
         if any(not np.array_equal(mass,m) for _,m in snaps):
             raise ValueError('Mass or node order changed')
-        points = measure(ids,template,np.stack([p for p,_ in snaps]))
-        fragments = mark_fragments(points, ids, mass, last['cars'][i]['retention'])
+        points = measure(ids,template,np.stack([p for p,_ in snaps]),roof)
+        fragments = mark_fragments(points, ids, mass, last['cars'][i]['retention'],roof)
         results[role] = dict(points=points,fragments=fragments,
                              test=reference(api,i+1))
-    return dict(cars=results,rig=digest,rear=REAR,cabin=CABIN,
+    return dict(cars=results,rig=digest,rear=REAR,cabin=roof,
                 nodesHash=hashlib.sha256(raw).hexdigest(),time=last['t'])

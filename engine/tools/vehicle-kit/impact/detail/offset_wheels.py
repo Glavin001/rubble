@@ -77,7 +77,7 @@ def read_rig(rig, digest):
     for name, pair in pairs.items():
         i, j = [ids.index(k) for k in pair]
         hubs[name] = sorted((i, j), key=lambda n: abs(rest[n, 0]))
-    cabin = [ids.index(base + side) for base in ('bs10', 'b63', 'bs19', 'bs20') for side in 'lr']
+    cabin = [ids.index(n) for n in LOADS['roof']['resolve'](ids,rest)]
     return rest, refs, hubs, cabin
 
 

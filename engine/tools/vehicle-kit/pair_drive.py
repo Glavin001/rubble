@@ -59,10 +59,10 @@ def validate(trace, run, digest, count):
     return query["pairTest"][0]
 
 
-def cabin(data, i, rest):
+def cabin(data, i, rest, stations=ROOF):
     """Horizontal vehicle frame. Measure cabin motion without detached panels or wheels."""
-    ids = [list(rest).index(n) for n in ROOF]
-    local = np.array([rest[n] for n in ROOF], dtype=float)[:, (0, 2)]
+    ids = [list(rest).index(n) for n in stations]
+    local = np.array([rest[n] for n in stations], dtype=float)[:, (0, 2)]
     local -= local.mean(axis=0)
     cars = [s["cars"][i] for s in data]
     words = np.asarray([c["n"] for c in cars], dtype=float)
@@ -241,7 +241,9 @@ def inspect(rig, trace, run, monitor=None):
             points = words[:-4].reshape(-1,12)[:, :3] + words[-4:-1]
             starts.append(check["launch"](points, wheels, True))
     geometry = pair["inspect"](rig, trace)
-    cars = [cabin(trace["data"], i, rest) for i in range(2)]
+    resolver = runpy.run_path(str(HERE / "impact/detail/offset_roof.py"))
+    roof = resolver["resolve"](list(rest), list(rest.values()))
+    cars = [cabin(trace["data"], i, rest, roof) for i in range(2)]
     counts = yield_history(trace, monitor) if monitor is not None else None
     policy = parse_qs(trace["query"]).get("withdraw", ["fixed"])[0]
     report = evaluate(scene, trace["data"], cars, geometry, counts, policy)
