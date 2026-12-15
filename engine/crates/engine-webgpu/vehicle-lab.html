@@ -356,6 +356,7 @@
     // Only ?record=1 (the frame-locked recorder's harness, vehicle-lab-record.mjs) has no
     // control: it is not an option of the lab.
     import { createVehicleLab, loadWasm, showcaseCar, pollFrame, stepFrames, errorText, FramePacer, DrawPacer, setStepsInFlight } from './rubble-world.mjs';
+    import { sheetPositions, locateSheet } from './panel-detail.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
     import { createCrashLabRenderer } from './crash-lab-render.mjs';
     import { createNodeBlend } from './node-blend.mjs';
@@ -646,8 +647,15 @@
           if (m.paint && paint === PAINTS[0]) paint = m.paint;
           else if ((PLAY || REVIEW) && kind === 'kit_midsize' && paint === PAINTS[0]) paint = [0.025, 0.19, 0.43];
           await modModels(mod);
-          try { return await modVisualApart(mod, { native: true, raycast: true, paint }); }
-          catch (e) { console.warn('the visual\'s worker failed; building it on the page', e); await modModels(mod); return modVisual(mod, { native: true, raycast: true, paint }); }
+          const detail = qs.get('panelDetail');
+          const sheet = kind === 'kit_midsize' && (detail === 'normals' || detail === 'folds')
+            ? sheetPositions(mod.glb, 'hood_outer_c') : null;
+          const bind = (r) => {
+            if (sheet) r.visual.panelDetail = { sheet, wrinkles: detail === 'folds' };
+            return r;
+          };
+          try { return bind(await modVisualApart(mod, { native: true, raycast: true, paint })); }
+          catch (e) { console.warn('the visual\'s worker failed; building it on the page', e); await modModels(mod); return bind(modVisual(mod, { native: true, raycast: true, paint })); }
           finally { releaseModels(mod); }
         };
         entry = { kind, name: m.name, visuals: [await make(PAINTS[paint])], paints: [paint], make, vehicle: { jbeam: mod.files, pc: mod.pc }, mod, textures: null, bytes: mod.modelBytes, detail: mod.detail };
@@ -903,7 +911,9 @@
       if (!w.hidden.size || !v?.material) return v;
       const idx = v.indices, keep = [];
       for (let k = 0; k < idx.length; k += 3) if (!w.hidden.has(v.material[idx[k]])) keep.push(idx[k], idx[k + 1], idx[k + 2]);
-      return { ...v, indices: new Uint32Array(keep) };
+      const panel = v.panelDetail;
+      const hidden = panel && w.hidden.has(v.material[locateSheet(v.positions, panel.sheet)]);
+      return { ...v, panelDetail: hidden ? undefined : panel, indices: new Uint32Array(keep) };
     };
     function addCar(w, i) {
       const t = w.typeOf(i), e = w.entries[t], cut = i === 0 && w.hidden.size > 0;
