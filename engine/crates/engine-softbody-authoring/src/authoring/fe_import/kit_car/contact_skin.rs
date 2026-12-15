@@ -55,7 +55,7 @@ pub(super) fn grille(c: &mut CoarseCar) -> Result<(), String> {
     Ok(())
 }
 
-fn clears(a: Face, b: Face) -> bool {
+pub(crate) fn clears(a: Face, b: Face) -> bool {
     use engine_softbody::explicit_contact::closest_segments;
     for (s, t) in [(a, b), (b, a)] {
         for i in 0..3 {

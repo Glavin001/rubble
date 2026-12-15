@@ -13,7 +13,99 @@ pub(super) fn housing(d: &Draft, g: usize) -> bool {
     d.groups[g].kind == Kind::Panel && d.groups[g].name.starts_with("headlamp_")
 }
 
+// The underside of the extended housing rests inside the bumper
+// aperture. A face aimed more at the floor than out of the lens
+// is a return, even if slightly tilted forward. It still collides.
+fn return_face(normal: DVec3, outward: DVec3, span: bool) -> bool {
+    normal.dot(outward) <= 0. || (span && -normal.y > normal.dot(outward.normalize()))
+}
+
+// A straight wrap from the front of the glass to the rear bolt bosses
+// can enclose the radiator support. Use the largest closed envelope of
+// housing nodes that clears the actual steel webs fitted later. The rear
+// lugs stay contact nodes and keep every beam, bolt and tab.
+fn lens_hull(pos: &[DVec3], steel: &[[glam::Vec3; 3]]) -> Vec<[usize; 3]> {
+    use super::super::kit_car::contact_skin::clears;
+    if !(4..=9).contains(&pos.len()) {
+        return vec![];
+    }
+    let tips = super::super::panels::lens_tips(pos[0].x.signum());
+    let mut best = Vec::new();
+    let mut volume = 0.;
+    let free: Vec<_> = (0..pos.len())
+        .filter(|&i| tips.iter().all(|p| p.distance(pos[i]) > 0.0001))
+        .collect();
+    if pos.len() - free.len() != 3 {
+        return vec![];
+    }
+    for mask in 0..(1 << free.len()) {
+        let ids: Vec<_> = (0..pos.len())
+            .filter(|k| {
+                !free
+                    .iter()
+                    .enumerate()
+                    .any(|(i, j)| k == j && mask & (1 << i) != 0)
+            })
+            .collect();
+        if ids.len() < 4 {
+            continue;
+        }
+        let points: Vec<_> = ids.iter().map(|&i| pos[i]).collect();
+        let hull = skin_hull::hull(&points);
+        let size: f64 = hull
+            .iter()
+            .map(|&[a, b, c]| points[a].dot(points[b].cross(points[c])))
+            .sum();
+        if size <= volume
+            || hull.iter().any(|&t| {
+                let [a, b, c] = t.map(|i| points[i]);
+                skin_mesh::sliver(a, b, c)
+                    || steel
+                        .iter()
+                        .any(|&f| !clears([a, b, c].map(|p| p.as_vec3()), f))
+            })
+        {
+            continue;
+        }
+        volume = size;
+        best = hull.iter().map(|t| t.map(|k| ids[k])).collect();
+        if mask == 0 {
+            break;
+        }
+    }
+    best
+}
+
+// The stock exporter subsequently requires every named node in the web
+// list. During draft assembly use all complete triangles available so far.
+fn front_webs(d: &Draft) -> Vec<[glam::Vec3; 3]> {
+    super::super::kit_car::contact_skin::nose_patches()
+        .into_iter()
+        .flat_map(|(_, tris)| tris)
+        .filter_map(|t| {
+            let [Some(a), Some(b), Some(c)] = t.map(|n| {
+                d.nodes
+                    .iter()
+                    .find(|v| v.name == n)
+                    .map(|v| v.pos.as_vec3())
+            }) else {
+                return None;
+            };
+            Some([a, b, c])
+        })
+        .collect()
+}
+
 pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>) {
+    patch_with(
+        d,
+        g,
+        out,
+        std::env::var("FE_LAMP_TIP").as_deref() == Ok("span"),
+    );
+}
+
+fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool) {
     let ids: Vec<_> = d
         .of(g)
         .into_iter()
@@ -22,9 +114,15 @@ pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>) {
     let pos: Vec<_> = ids.iter().map(|&i| d.p(i)).collect();
     let Some(corner) = pos.first() else { return };
     let outward = DVec3::new(corner.x.signum(), 0., 1.);
-    for t in skin_hull::hull(&pos) {
+    let hull = if span {
+        lens_hull(&pos, &front_webs(d))
+    } else {
+        skin_hull::hull(&pos)
+    };
+    for t in hull {
         let [a, b, c] = t.map(|k| pos[k]);
-        let inner = (b - a).cross(c - a).dot(outward) <= 0.;
+        let normal = (b - a).cross(c - a);
+        let inner = return_face(normal, outward, span);
         d.tris.push(DTri {
             inner,
             n: t.map(|k| ids[k]),
@@ -105,6 +203,38 @@ mod tests {
     use engine_vehiclegen::crash::Zone;
 
     #[test]
+    fn housing_envelope_clears_a_mount_without_losing_corner_contacts() {
+        use super::super::super::panels::lens_tips;
+        for sign in [1., -1.] {
+            let tips = lens_tips(sign);
+            let centre = (tips[0] + tips[1] + tips[2]) / 3.;
+            let axis = (tips[1] - tips[0]).cross(tips[2] - tips[0]).normalize();
+            let mut pts = tips.to_vec();
+            pts.extend([centre + axis * 0.12, centre - axis * 0.12]);
+            let web = tips.map(|p| (p + axis * 0.06).as_vec3());
+            let faces = lens_hull(&pts, &[web]);
+            assert_eq!(faces.len(), 4);
+            assert!(faces.iter().all(|t| !t.contains(&3)));
+            for k in [0, 1, 2, 4] {
+                assert!(faces.iter().any(|t| t.contains(&k)));
+            }
+            assert!(lens_hull(&pts[1..], &[web]).is_empty());
+        }
+    }
+
+    #[test]
+    fn lower_return_tilts_forward_inside_the_aperture() {
+        for sign in [1., -1.] {
+            let outward = DVec3::new(sign, 0., 1.);
+            let underside = outward * 0.25 - DVec3::Y;
+            assert!(!return_face(underside, outward, false));
+            assert!(return_face(underside, outward, true));
+            assert!(!return_face(outward - DVec3::Y * 0.25, outward, true));
+            assert!(return_face(-outward, outward, true));
+        }
+    }
+
+    #[test]
     fn housing_back_faces_collide_without_exterior_drag() {
         let mut d = Draft::default();
         d.groups.push(DGroup {
@@ -120,7 +250,7 @@ mod tests {
         {
             d.node(0, format!("lamp{i}"), DVec3::ONE + p * 0.2, true);
         }
-        patch(&mut d, 0, &BTreeSet::new());
+        patch_with(&mut d, 0, &BTreeSet::new(), false);
         assert_eq!(d.tris.len(), 4);
         let desc = skin_checks::desc(&d);
         assert!(desc.triangles.iter().all(|t| t.collision));

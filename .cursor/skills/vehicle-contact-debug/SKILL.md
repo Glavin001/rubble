@@ -115,6 +115,16 @@ between readbacks. Keep the whole-skin `kit_bumper` gate. For wheels repeat
 `kit_wheel_contact` separately with identical `RUBBLE_TYRE_WALL` settings.
 Edge contact work is unavailable in this replay.
 
+For a stock midsize trial set `FE_HOUSING_DEPTH=1 FE_LAMP_TIP=span` at
+generation with finished coachwork. This reserves three of the nine contacts
+for the actual lens corners and checks that each has a collision face on
+its own housing. Read both overhang notes in `audit/reduce_report.json`.
+A corner check cannot bound the gap along the curved middle or prove the
+hood still folds correctly. Run `kit_bumper` normally and with `--ignored`
+on each export. Keep the static guard, weighted split and budgeted shift
+settings identical across controls. Report ordinary and guarded runs separately.
+Check Continuous S01 contact work even if the raw wall drawing improves.
+
 ## Inspect both wheel arches
 
 For the curved strip behind a wheel, run `wheel_arch.py "$rig" "$continuous"

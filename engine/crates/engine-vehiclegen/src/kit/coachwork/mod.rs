@@ -8,6 +8,7 @@ use glam::DVec3 as V;
 mod brightwork;
 mod canopy;
 mod ends;
+pub use ends::headlamp_lens;
 mod interior;
 mod sides;
 mod underside;

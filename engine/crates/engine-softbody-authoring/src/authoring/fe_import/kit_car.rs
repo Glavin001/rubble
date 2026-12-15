@@ -269,6 +269,10 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
 
 /// Keep the actual reduction decisions for offline audits of the emitted car.
 pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCar, super::report::Report), String> {
+    let lens_span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
+    if lens_span && !super::super::gen2::fe_summary::stock_midsize(name, params) {
+        return Err("FE_LAMP_TIP=span requires the finished midsize".into());
+    }
     let sdir = work.join("summary");
     let openings = if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
         super::super::gen2::fe_summary::write_assembly(w, params, &sdir)?.1
@@ -358,6 +362,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
+    if lens_span {
+        lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
+    }
     let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
         .ok()

@@ -1,12 +1,99 @@
 //! Fit the two inboard supports of a wraparound lamp to the finished
 //! lens and the source housing. Keep the original mounts and truss, and
-//! leave every triangle vertex where the collision hull put it.
+//! leave every triangle vertex where the collision hull put it. The span
+//! trial fits before reduction in panels and checks the result here.
 use super::super::coarse::{BeamRole, CoarseCar};
 use super::super::connect::SPREAD_MIN;
 use super::super::draft::{dir_tensor, round, spread, MIN_BEAM};
 use super::super::summary::Summary;
 use crate::glb::Glb;
 use glam::DVec3;
+
+// Check the finished drawing, independently of the reduction's candidate
+// grid. A closed truss alone can sit well behind a wraparound lens.
+fn extremity_gap(lens: &[DVec3], contacts: &[DVec3], tips: &[DVec3; 3]) -> Result<f64, String> {
+    if lens.is_empty() || lens.iter().chain(contacts).any(|p| !p.is_finite()) {
+        return Err("missing or invalid headlamp geometry".into());
+    }
+    // Each prescribed corner must be present in the indexed glass and
+    // occupied by a physical node to within one export increment.
+    for tip in tips {
+        for points in [lens, contacts] {
+            if !points.iter().any(|q| q.distance(*tip) <= 0.0001) {
+                return Err(format!("unrepresented lens corner {tip:?}"));
+            }
+        }
+    }
+    // The rolled return can extend past the nominal corner. Check the
+    // wall-normal error along the front and both lateral directions.
+    let worst = [DVec3::Z, DVec3::X, -DVec3::X]
+        .into_iter()
+        .map(|axis| {
+            let extent = |points: &[DVec3]| {
+                points
+                    .iter()
+                    .map(|p| p.dot(axis))
+                    .fold(f64::NEG_INFINITY, f64::max)
+            };
+            extent(lens) - extent(contacts)
+        })
+        .fold(0., f64::max);
+    if worst > 0.002 {
+        return Err(format!(
+            "lens extends {:.1} mm beyond contact nodes",
+            1000. * worst
+        ));
+    }
+    Ok(worst)
+}
+
+pub(super) fn verify_span(
+    car: &CoarseCar,
+    drawing: &Glb,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    for side in ["l", "r"] {
+        let part = format!("headlamp_{side}");
+        let contacts: Vec<_> = car
+            .nodes
+            .iter()
+            .filter(|n| n.part == part && n.contact)
+            .map(|n| DVec3::from_array(n.pos))
+            .collect();
+        if contacts.len() != 9 {
+            return Err(format!("{part}: expected nine contact nodes"));
+        }
+        let lens: Vec<_> = drawing
+            .meshes
+            .iter()
+            .filter(|m| m.name == format!("{part}_lens"))
+            .flat_map(|m| &m.prims)
+            .flat_map(|p| {
+                p.idx
+                    .iter()
+                    .map(|&i| DVec3::from(p.pos[i as usize].map(f64::from)))
+            })
+            .collect();
+        let tips = super::super::panels::lens_tips(if side == "l" { 1. } else { -1. });
+        for tip in tips {
+            let on_hull = car.nodes.iter().any(|n| {
+                n.part == part
+                    && n.contact
+                    && DVec3::from_array(n.pos).distance(tip) <= 0.0001
+                    && car
+                        .triangles
+                        .iter()
+                        .any(|t| t.part == part && t.nodes.contains(&n.name))
+            });
+            if !on_hull {
+                return Err(format!("{part}: no collision face at lens corner {tip:?}"));
+            }
+        }
+        let gap = extremity_gap(&lens, &contacts, &tips).map_err(|e| format!("{part}: {e}"))?;
+        notes.push(format!("{part} housing includes three lens extremities. Maximum front or lateral overhang {:.1} mm.",1000.*gap));
+    }
+    Ok(())
+}
 
 fn depth(points: &[DVec3]) -> f64 {
     points
@@ -256,6 +343,20 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drawing_detects_unprotected_lens_tips_on_either_side() {
+        for sign in [1., -1.] {
+            let lens = [DVec3::X * sign, DVec3::Z, DVec3::X * sign * 0.5];
+            assert_eq!(extremity_gap(&lens, &lens, &lens).unwrap(), 0.);
+            assert!(extremity_gap(&lens, &lens[1..], &lens).is_err());
+            assert!(extremity_gap(&lens, &lens[..1], &lens).is_err());
+            assert!(extremity_gap(&[], &lens, &lens).is_err());
+            let mut bowed = lens.to_vec();
+            bowed.push(DVec3::Z * 1.02);
+            assert!(extremity_gap(&bowed, &lens, &lens).is_err());
+        }
+    }
 
     #[test]
     fn fitting_a_lamp_keeps_both_tab_strokes_in_metres() {

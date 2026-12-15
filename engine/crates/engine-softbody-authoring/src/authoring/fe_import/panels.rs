@@ -137,14 +137,51 @@ fn separate(
     Ok(pi)
 }
 
+pub(super) fn lens_tips(side: f64) -> [DVec3; 3] {
+    [(0., 0.), (0., 1.), (1., 1.)]
+        .map(|(u, v)| engine_vehiclegen::kit::coachwork::headlamp_lens(side, u, v))
+}
+
+// The front lens is part of the housing assembly. Include its actual
+// corners on the candidate surface, keeping the existing plastic section,
+// total mass and mount sites. Adding another sheet to the load-bearing
+// area here would inflate yield_strips and bolt strengths.
+fn lens_corners(s: &Summary, pi: usize, c: &mut nodes::Cands) -> Result<Vec<DVec3>, String> {
+    let part = &s.model.parts[pi].name;
+    if std::env::var("FE_LAMP_TIP").as_deref() != Ok("span") || !part.starts_with("headlamp_") {
+        return Ok(Vec::new());
+    }
+    if s.model.name != "kit_midsize" || std::env::var("FE_HOUSING_DEPTH").as_deref() != Ok("1") {
+        return Err("FE_LAMP_TIP=span requires the finished midsize and FE_HOUSING_DEPTH=1".into());
+    }
+    let side = match part.as_str() {
+        "headlamp_l" => 1.,
+        "headlamp_r" => -1.,
+        _ => return Err("unknown headlamp side".into()),
+    };
+    let corners = lens_tips(side);
+    let mut pts = std::mem::take(&mut c.grid.pts);
+    pts.extend(corners);
+    c.grid = super::summary::Grid::new(pts, 0.025);
+    c.w.extend([1.; 3]);
+    Ok(corners.to_vec())
+}
+
 // A closed housing has a back wall to brace the lens. Use the two depth
 // budgets on the source surface, where contact can act on them. A plain
 // farthest-point sample can leave the end nodes nearly coplanar. Improve
-// the worst B3 direction spread, moving each sample at most half a node
-// spacing so it keeps its patch. Visit the widest-spaced seeds last.
-fn housing_points(c: &nodes::Cands) -> Result<Vec<DVec3>, String> {
+// the worst B3 direction spread. Fixed supports keep their corners. For
+// the original fit keep each sample within half a spacing of its seed.
+fn housing_points(c: &nodes::Cands, anchors: &[DVec3]) -> Result<Vec<DVec3>, String> {
     use super::draft::{dir_tensor, spread};
-    let mut points = nodes::fps(c, &[], 9, false);
+    let mut points = nodes::fps(c, anchors, 9, false);
+    if anchors
+        .iter()
+        .zip(&points)
+        .any(|(tip, node)| tip.distance(*node) > 0.025)
+    {
+        return Err("missing lens extremity in housing surface".into());
+    }
     if points.len() != 9 {
         return Err("insufficient separated housing samples".into());
     }
@@ -154,27 +191,37 @@ fn housing_points(c: &nodes::Cands) -> Result<Vec<DVec3>, String> {
             .fold(1., f64::min)
     };
     let mut best = score(&points);
-    for k in (0..points.len()).rev() {
-        let seed = points[k];
-        let mut pick = seed;
-        for &p in &c.grid.pts {
-            if p.distance(seed) > nodes::MIN_SEP / 2.
-                || p.y < nodes::GROUND_CLEAR
-                || points
-                    .iter()
-                    .enumerate()
-                    .any(|(i, q)| i != k && p.distance(*q) < nodes::MIN_SEP)
-            {
-                continue;
+    // With the three lens corners fixed, the remaining six samples are
+    // free to triangulate depth anywhere on the shell, before bolts and
+    // panel members are assigned. Keep only strict improvements on the
+    // finite grid. Unseeded housing placement keeps its single local pass.
+    loop {
+        let previous = best;
+        for k in (anchors.len()..points.len()).rev() {
+            let seed = points[k];
+            let mut pick = seed;
+            for &p in &c.grid.pts {
+                if (anchors.is_empty() && p.distance(seed) > nodes::MIN_SEP / 2.)
+                    || p.y < nodes::GROUND_CLEAR
+                    || points
+                        .iter()
+                        .enumerate()
+                        .any(|(i, q)| i != k && p.distance(*q) < nodes::MIN_SEP)
+                {
+                    continue;
+                }
+                points[k] = p;
+                let next = score(&points);
+                if next > best {
+                    best = next;
+                    pick = p;
+                }
             }
-            points[k] = p;
-            let next = score(&points);
-            if next > best {
-                best = next;
-                pick = p;
-            }
+            points[k] = pick;
         }
-        points[k] = pick;
+        if anchors.is_empty() || previous == best {
+            break;
+        }
     }
     if best < connect::SPREAD_MIN {
         return Err(format!(
@@ -207,9 +254,9 @@ mod tests {
         let mut pts = wall();
         pts.extend(wall().into_iter().map(|p| p + DVec3::Z * 0.2));
         let c = candidates(pts);
-        let fit = housing_points(&c).unwrap();
+        let fit = housing_points(&c, &[]).unwrap();
         assert_eq!(fit.len(), 9);
-        assert_eq!(fit, housing_points(&c).unwrap());
+        assert_eq!(fit, housing_points(&c, &[]).unwrap());
         assert!(fit.iter().any(|p| p.z == 0.));
         assert!(fit.iter().any(|p| p.z == 0.2));
         for (i, p) in fit.iter().enumerate() {
@@ -219,8 +266,21 @@ mod tests {
     }
 
     #[test]
+    fn lens_corners_occupy_existing_contact_slots_or_fail() {
+        let mut pts = wall();
+        pts.extend(wall().into_iter().map(|p| p + DVec3::Z * 0.2));
+        let c = candidates(pts);
+        let anchors = [0, 6, 8].map(|i| c.grid.pts[i]);
+        let fit = housing_points(&c, &anchors).unwrap();
+        assert_eq!(fit.len(), 9);
+        assert_eq!(&fit[..3], &anchors);
+        let err = housing_points(&c, &[anchors[0] - DVec3::Z * 0.1]).unwrap_err();
+        assert!(err.contains("missing lens extremity"));
+    }
+
+    #[test]
     fn flat_sheet_cannot_supply_housing_depth() {
-        let e = housing_points(&candidates(wall())).unwrap_err();
+        let e = housing_points(&candidates(wall()), &[]).unwrap_err();
         assert!(e.contains("insufficient housing depth"));
     }
 }
@@ -231,6 +291,7 @@ fn place(
     g: usize,
     c: &nodes::Cands,
     samples: &[skin_surface::Sample],
+    anchors: &[DVec3],
 ) -> Result<(), String> {
     let gr = &cls.groups[g];
     let fender = gr.name.starts_with("fender");
@@ -256,7 +317,7 @@ fn place(
     let pts = if fender {
         nodes::panel_fps(c, &[], count, false, &masks, 0.12)
     } else if std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1") {
-        let pts = housing_points(c).map_err(|e| format!("{}: {e}", gr.name))?;
+        let pts = housing_points(c, anchors).map_err(|e| format!("{}: {e}", gr.name))?;
         let pre = d.groups[g].prefix.clone();
         for (k, p) in pts.into_iter().enumerate() {
             d.node(g, format!("{pre}{k}"), p, true);
@@ -419,8 +480,9 @@ pub fn build(
     let surface = skin_surface::outer_samples(s, cls);
     for g in first..cls.groups.len() {
         let pi = cls.groups[g].parts[0];
-        let c = nodes::candidates(s, &[pi], 0.025);
-        place(d, cls, g, &c, &surface.0[g])?;
+        let mut c = nodes::candidates(s, &[pi], 0.025);
+        let anchors = lens_corners(s, pi, &mut c)?;
+        place(d, cls, g, &c, &surface.0[g], &anchors)?;
         let begin = d.beams.len();
         topo.push(connect::sheet(d, cls, g, &c, None));
         let sheet = yield_strips(d, s, pi, begin)?;
