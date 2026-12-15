@@ -31,6 +31,7 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
     let mut followers = 0;
     let mut clips = BTreeSet::new();
     let mut bolts = BTreeSet::new();
+    let mut engine = BTreeSet::new();
     let mut hood = BTreeSet::new();
     let mut lamp_ties = BTreeSet::new();
     let mut lamp_bolts = BTreeSet::new();
@@ -48,6 +49,8 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
                 clips.insert(g);
             } else if b.group > 0 && g.starts_with("bumper_beam_F_bolt_") {
                 bolts.insert(g);
+            } else if b.group > 0 && g.starts_with("engine_mount_") {
+                engine.insert(g);
             } else if b.group > 0 && g.starts_with("headlamp_") && g.contains("_bond_") {
                 lamp_ties.insert(g);
             } else if b.group > 0 && g.starts_with("headlamp_") && g.contains("_bolt_") {
@@ -67,6 +70,7 @@ fn release_counts(car: &SoftVehicleDesc, s: &ExplicitBeams, bar: &[usize]) -> Va
         "steel_elastic_j":bar_j, "links_elastic_j":mount_j,
         "released_lamp_ties":lamp_ties, "released_lamp_bolts":lamp_bolts,
         "broken_cover_edges":sheet_edges,"broken_cover_followers":followers,
+        "released_engine_mounts":engine,
         "released_clips":clips,"released_bar_bolts":bolts,"released_hood_hardware":hood
     })
 }

@@ -1,5 +1,7 @@
 //! Use the recorded compact launch and verified node order to screen
-//! hood hardware. Require unchanged physical masses and collision skin.
+//! hood hardware and front load paths. Require unchanged physical masses
+//! and collision skin. KIT_PAIR_HISTORY=1 logs each 0.5 ms step from first
+//! opposed kick for peak timing and early recovery of the same steel corner.
 use super::*;
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
@@ -72,6 +74,7 @@ fn compact_hood() {
             .map(|n| f64::from(n.vel.z) * f64::from(n.mass))
             .sum::<f64>()
     };
+    let history = env::var("KIT_PAIR_HISTORY").as_deref() == Ok("1");
     let mut kick = None;
     let mut steps = 0;
     let mut crossings = 0;
@@ -105,20 +108,33 @@ fn compact_hood() {
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
             let endpoint = i + 1 == frames.len() && steps == end;
-            let sample = endpoint || matches!(elapsed, 0 | 84 | 128 | 136 | 188 | 300);
+            let sample = history || endpoint || matches!(elapsed, 0 | 84 | 128 | 136 | 188 | 300);
+            if !sample {
+                continue;
+            }
             for (i, s) in world.vehicles.iter().enumerate() {
                 let xyz = s.nodes.iter().map(|n| n.pos).collect::<Vec<_>>();
-                if !sample {
-                    continue;
-                }
                 let fit = rigid_fit(&rest, &xyz, &cabin);
                 let mut row = release_counts(car, s, &bar);
                 row["car"] = json!(i);
                 row["half_steps"] = json!(elapsed);
                 row["ms"] = json!(elapsed as f64 / 2.);
                 for name in [
-                    "hd0l", "hd1c", "hd2c", "hd3l", "hd4l", "hd5l", "hd6l", "hd7l", "b7l", "b18l",
+                    "hd0l",
+                    "hd1c",
+                    "hd2c",
+                    "hd3l",
+                    "hd4l",
+                    "hd5l",
+                    "hd6l",
+                    "hd7l",
+                    "b7l",
+                    "b18l",
+                    "bpbeam_f0l",
+                    "bpbeam_f0r",
                     "b11l",
+                    "b17l",
+                    "b46l",
                 ] {
                     let n = ids(name);
                     let d = (fit.to_rest(xyz[n]) - rest[n]) * 1000.;
