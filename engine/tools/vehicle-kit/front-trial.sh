@@ -9,6 +9,9 @@ export FE_HOOD_HEM=1 FE_HOOD_WEB=1 FE_FENDER_FIT=1 FE_LINER_RETURN=1
 export FE_LAMP_FRAME=${FE_LAMP_FRAME:-1}
 # Physical mirrors belong to the front assembly trial. Use 0 for the door-bound control.
 export FE_MIRRORS=${FE_MIRRORS:-1}
+# One effective rating per front cover site on new trials. Leave an existing
+# export unclassified unless the caller explicitly selects its site policy.
+if [[ $# == 1 ]]; then export FE_COVER_SITE=${FE_COVER_SITE:-front}; fi
 export HOOD_REQUIRE_PATCHES=1
 # Always establish a control even from a shell configured for the trial.
 export RUBBLE_STATIC_GUARD=0 RUBBLE_WEIGHTED_SPLIT=0 RUBBLE_BUDGETED_SHIFT=0
@@ -16,6 +19,13 @@ bash tools/vehicle-kit/hood-trial.sh "$@"
 root=$(cd "$root" && pwd)
 export KIT_CORNER_RIG
 KIT_CORNER_RIG=$(cd "$rig" && pwd)
+if [[ ${FE_COVER_SITE:-0} == front || ${FE_COVER_SITE:-0} == 1 ]]; then
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper_sites -- --ignored --nocapture \
+    2>&1 | tee "$root/bumper-sites.log"
+  cargo build --profile fast -p engine-softbody-lab --example kit_pull
+  python3 -I tools/vehicle-kit/pull_check.py "$rig" --front-sites --out "$root/bumper-pulls" \
+    --binary "${CARGO_TARGET_DIR:-target}/fast/examples/kit_pull" | tee "$root/bumper-pulls.log"
+fi
 # Older exports may still have the door-bound drawing. Inspect the actual
 # export when replaying one, and require both mirrors on a fresh trial.
 if [[ -f "$rig/kit_midsize/kit_midsize_mirror_l.jbeam" || -f "$rig/kit_midsize/kit_midsize_mirror_r.jbeam" ||

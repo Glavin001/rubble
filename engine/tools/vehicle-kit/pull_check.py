@@ -39,9 +39,30 @@ def check_locality(row, progressive):
         return "all failures occurred on one step"
 
 
-def cases(panels):
+def cover_steps(row):
+    """First observed release of each clip, excluding lamp-to-cover bonds."""
+    by_site = {}
+    for event in row["events"]:
+        group = event["group"] or ""
+        if group.startswith("bumper_F_bolt_"):
+            by_site.setdefault(group, event["step"])
+    return by_site
+
+
+def progressive(rows):
+    # Each corner need not have the same fasteners. At least one sustained
+    # pull must release two independent clips at distinct steps.
+    return any(len(set(cover_steps(row).values())) >= 2 for row in rows)
+
+
+def cases(panels, front_sites=False):
     for side in ("l", "r"):
-        yield f"bpf3{side}", (("0", "intact"), ("2", "partial"))
+        if front_sites:
+            # Compare the outer corner with a pull nearer the inboard mounts.
+            for station in ("bpf3", "bpf1"):
+                yield f"{station}{side}", (("0", "intact"), ("0.1", "intact"), ("2", "partial"))
+        else:
+            yield f"bpf3{side}", (("0", "intact"), ("2", "partial"))
         if panels:
             # Exercise three outcomes on each side. Distances are diagnostic
             # fixture strokes at 100 ms, not a calibration of joint capacity.
@@ -56,21 +77,30 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--binary", type=Path, default=Path("target/fast/examples/kit_pull"))
     ap.add_argument("--panels", action="store_true", help="Also exercise the independent front fenders and lamps")
+    ap.add_argument("--front-sites", action="store_true", help="Check progressive direct cover clips on FE_COVER_SITE=front")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     failed = False
-    for node, strokes in cases(args.panels):
+    covers = []
+    for node, strokes in cases(args.panels, args.front_sites):
         for distance, expected in strokes:
             raw = subprocess.check_output([args.binary, args.export, node, distance], timeout=60)
             row = json.loads(raw)
             (args.out / f"{node}-{distance}.json").write_bytes(raw)
             error = check(row, expected)
+            if args.front_sites and node.startswith("bpf") and expected == "partial":
+                covers.append(row)
+                if not cover_steps(row):
+                    error = error or "only secondary attachments released"
             failed |= bool(error)
             print(node, distance, "m", len(row["events"]), "links released,",
                   row["remainingLinks"], "retained,",
                   round(row["peakPullN"]), "N peak,",
                   round(row["selfSurfaceWorkJ"], 2), "J self/surface work,",
                   error or "pass")
+    if args.front_sites and not progressive(covers):
+        print("No pull released multiple direct cover clips at different steps")
+        failed = True
     raise SystemExit(int(failed))
 
 
