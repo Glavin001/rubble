@@ -554,6 +554,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    super::kit_car::contact_skin::fit::cover(s, &mut d)?;
     let frame_notes = if switch("FE_FRAME_SUPPORT", false) {
         super::panels::carrier::refit(s, &cls, &o.hints.front_panels, &mut d)?
     } else { Vec::new() };

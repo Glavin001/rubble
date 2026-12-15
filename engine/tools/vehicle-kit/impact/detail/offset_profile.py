@@ -13,9 +13,17 @@ through the same generic entry point. Never apply midsize-only edits to it.
         "$OUT/small/model.json" --design "$OUT/fit/design.json" --output "$OUT/profile.json"
 
 This checks source proportions and payload feasibility. It never adjusts
-materials, mounts or inertia, and cannot certify a driveable rig. Separately
-require vehicle_gen_rig kit_midsize --params "$OUT/fit/design.json" --audit
---out "$OUT/rig" and the ordinary conversion checks before physics trials.
+materials, mounts or inertia, and cannot certify a driveable rig. For the
+opt-in measured rack, seat, battery bay and rear ridge fits, separately run
+
+    FE_FITTED_CONTACT=1 KIT_FIT_SUMMARY="$(cd "$OUT/small" && pwd)" cargo test --profile fast \
+        -p engine-softbody-authoring --lib kit_car::contact_skin -- --include-ignored
+    FE_FITTED_CONTACT=1 target/fast/examples/vehicle_gen_rig kit_midsize \
+        --params "$OUT/fit/design.json" --audit --out "$OUT/rig"
+    python3 -I tools/vehicle-kit/audit.py "$OUT/rig"
+
+The first check covers the source moments before node mass floors and grid
+rounding. Require the complete export and final audit before physics trials.
 """
 import argparse
 import hashlib

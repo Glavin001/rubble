@@ -10,6 +10,7 @@ use crate::authoring::lint::{skin_rules::seg_through, tri_dist_pub, SKIN_CLEARAN
 use glam::{DVec3, Vec3};
 use std::collections::HashMap;
 
+pub(crate) mod fit;
 type Face = [Vec3; 3];
 
 /// The upper grille follows the plastic cover to the two points just
