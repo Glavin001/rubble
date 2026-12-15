@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { locateSheet, sheetTable, sheetPositions } from '../panel-detail.mjs';
+import { locateSheet, sheetTable, sheetPositions, sheetPrimitives } from '../panel-detail.mjs';
 
 function sheetFixture() {
   // One unrelated triangle precedes two 7x7 grids with opposite winding.
@@ -72,4 +72,19 @@ test('panel identity is independent of source model buffer lifetime', () => {
   assert.throws(() => sheetPositions(glb.slice(0, -1), 'panel'), /buffer/);
   structuredClone(glb, { transfer: [glb.buffer] });
   assert.deepEqual([...panel], [1, 2, 3]);
+});
+
+test('distinct painted inserts are kept once per position buffer across materials', () => {
+  const data = new TextEncoder().encode(JSON.stringify({
+    meshes: [{ name: 'cover', primitives: [0, 1, 0].map(POSITION => ({ attributes: { POSITION } })) }],
+    accessors: [0, 12].map(byteOffset => ({ byteOffset, componentType: 5126, type: 'VEC3', count: 1, bufferView: 0 })),
+    bufferViews: [{ buffer: 0 }],
+  }));
+  const size = (data.length + 3) & ~3;
+  const glb = new Uint8Array(size + 52);
+  new DataView(glb.buffer).setUint32(12, size, true);
+  glb.fill(32, 20, size + 20);
+  glb.set(data, 20);
+  new Float32Array(glb.buffer, size + 28).set([1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(sheetPrimitives(glb, ['cover']).map(p => [...p]), [[1, 2, 3], [4, 5, 6]]);
 });

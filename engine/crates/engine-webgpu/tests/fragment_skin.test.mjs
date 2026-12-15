@@ -1,7 +1,7 @@
 import { inspectDamage } from '../vehicle-lab-damage.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSheet, sheetGraph, sheetBinds } from '../fragment-skin.mjs';
+import { fractureTables, loadSheet, sheetGraph, sheetBinds } from '../fragment-skin.mjs';
 
 function fixture() {
   const v = {
@@ -88,4 +88,49 @@ test('recorded damage uses the exact sheet links, including single-sided local f
   beams.fill(0);
   beams[8 * 3 + 6] = 1;
   assert.deepEqual(read().unsupported, []);
+});
+
+test('a breakable clip alone does not make a cover a fracturing sheet', () => {
+  const { part } = fixture();
+  part.beams.at(-1).push({ rubbleBreakAtExpansion: true });
+  const mod = { files: [['kit/cover.jbeam', JSON.stringify({ cover: part })]] };
+  assert.equal(loadSheet(mod, 'cover', true), null);
+  assert.throws(() => loadSheet(mod, 'cover'), /rupture/);
+});
+
+test('two panels address their own beam, vertex and draw ranges', () => {
+  const { v, part } = fixture();
+  // Add a three-node second sheet, far from the first. Both orderings
+  // deliberately disagree so an absolute index cannot be reused.
+  const panel = {
+    nodes: [[], ['x', 2, 0, 0], ['y', 3, 0, 0], ['z', 2, 0, 1]],
+    beams: [[], ['x', 'y'], ['x', 'z'], ['y', 'z']],
+    triangles: [[], ['x', 'y', 'z']],
+  };
+  const second = Float32Array.of(2, 0, 0, 3, 0, 0, 2, 1, 0);
+  v.nodeCount += 3;
+  v.nodeRest.push(...second);
+  v.nodeBeamStart.push(12, 14, 16);
+  v.nodeBeamList = Uint32Array.of(...v.nodeBeamList, 5, 6, 5, 7, 6, 7);
+  v.beamRest0.push(1, 1, Math.SQRT2);
+  v.vertexCount += 3;
+  v.positions = Float32Array.of(...v.positions, ...second);
+  v.wtStart.push(5, 6, 7);
+  v.wtNode16.push(4, 5, 6);
+  v.wtQ.push(8192, 0, 0, 8192, 0, 0, 8192, 0, 0);
+  v.sheetFracture = { part, meshes: [v.positions.slice(0, 9)], additional: { cover: { part: panel, meshes: [second] } } };
+  const ordered = [1, 2, 0, 4, 5, 6], floor = [6, 5, 4, 2, 0, 1];
+  const [hood, cover] = fractureTables(v, ordered, floor);
+  assert.deepEqual(cover.graph.ids, [4, 5, 6]);
+  assert.deepEqual([...hood.table.slice(-8)], [0, 1, 2, 0, 3, 2, 0, 1]);
+  assert.deepEqual([...cover.table.slice(-8)], [3, 0, 1, 2, 0, 2, 1, 0]);
+  const beams = new Float32Array(8 * 8);
+  beams[8 * 6 + 6] = 1;
+  v.unitKind = [];
+  v.unit = Array(v.vertexCount).fill(0xffffffff);
+  const damage = inspectDamage(v, [], new Uint32Array(v.vertexCount * 8), beams).sheet;
+  assert.deepEqual(damage.broken, []);
+  assert.deepEqual(damage.additional.cover.broken, [['x', 'z', 6]]);
+  v.sheetFracture.additional.cover.part = part;
+  assert.throws(() => fractureTables(v, ordered, floor), /Multiple sheets/);
 });
