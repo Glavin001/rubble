@@ -649,13 +649,36 @@ Cars coast after launch, brake from 0.55 s, use their own drive inputs from
 switches the keyboard driver. The script leaves damage and all contacts intact.
 A severe crash can genuinely disable a car. A failed withdrawal needs investigation.
 
-The suite requires a measured impact, low speed before throttle, acceleration
+The suite requires evidence of impact, low speed before throttle, acceleration
 and over a metre of directed travel for each car, increasing separation and
-over a metre of final clearance. It checks sampled live collision faces as
+over a metre of final clearance. Check the pre-power gap first. Cars may
+already have rebounded apart. The outcome tests mobility even in that case.
+To count an impact, require proximity, opposing velocity changes and either
+new broken attachment links or sustained plastic deformation. The latter
+uses car A's matched beam monitor. Its yielded count must exceed twice
+the pre-contact maximum during the velocity transfer window and remain
+above that threshold afterward. A missing beam monitor leaves only the
+broken-link check.
+
+The suite checks sampled live collision faces as
 a separate condition. Failure returns 1. Incomplete recordings return 2.
 Packed bumper intersections and side changes remain independent diagnostics.
 An empty face report cannot establish that all moving components had contact
 coverage. See [the diagnostic steps](../../.cursor/skills/vehicle-contact-debug/SKILL.md).
+
+For substep diagnostics add `CC_TRACE=1` to the recording command. Each
+case produces `contact.json` with signed work, the reaction during withdrawal
+and selected point crossings before and after continuous response. Include
+the scope of the energy measurement when reporting it. The net impulse work
+includes both cars and self-contact through the final braking phase. It
+excludes tyres, beam damping and discrete force passes. Do not use a traced
+recording for performance claims.
+
+For the 15° case, inspect `noses.json` for intersections between the two
+cars' drawings and `stack.json` for steel against the same car's cover.
+Compare 0.47 s during loading, 2.20 s before throttle and 3.00 s during
+withdrawal. A central patch moving rearward includes both bending and
+motion of its mounts. These measurements alone cannot identify rail crush.
 
 These are regression tests. For external validation, reproduce actual masses,
 geometry, speeds and measurement locations from the [NHTSA vehicle-to-vehicle
