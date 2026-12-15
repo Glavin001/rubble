@@ -659,6 +659,20 @@ The neutral summary may have subdivision vertices that did not exist
 when the lamp was attached. Recheck the generated rig in motion. Sampling
 alternative links on another recording ignores the changed load path.
 
+For a transverse return pull use
+`target/fast/examples/kit_pull "$rig" --peel r 0.1 > "$work/right.json"`
+from engine/. Repeat with `l` and a zero stroke. With the export's matching
+seat audit, `KIT_PEEL_RIG="$(cd "$rig" && pwd)" cargo test --profile fast
+-p engine-softbody-lab --example kit_pull -- --include-ignored` compares
+both sides at three strokes against plain pulls. Read `peel.sites` in
+history order. Inspect distances and tool lever arms before assuming
+symmetry. At 2 kHz compare live link lengths to starting lengths and
+`endShiftM` in the receiver frame. Large shifts can accompany little
+extension. Seat gap uses independent local triangles, with potentially
+large height offsets and extrapolating weights. A null gap loses support
+and cannot certify separation. The moment comes from the tool force and
+lever at the start of the step. Only the geometry samples use its end.
+
 For a C004 target arch that stays attached, run
 `python3 -I "$detail/offset_transfer.py" "$rig" "$short" --trial > "$work/transfer.json"`.
 Omit `--trial` for a complete recording. Distinguish the first active tear

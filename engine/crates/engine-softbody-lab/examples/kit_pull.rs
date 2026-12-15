@@ -5,6 +5,12 @@
 //! KIT_PULL_GAPS=a:b,c:d logs node distances at every solver step, including the free tail.
 //! Distance in metres, optional duration in seconds (default 0.1). Zero is an
 //! unforced control. Test fixture parameters are not physical fastener ratings.
+//! Use EXPORT_DIR --peel l|r STROKE_M [SECONDS] to measure the outer arch
+//! bolt and two lamp seats during a transverse pull on the lower return.
+//! Needs the matching audit/reduce_report.json. The tool moment is not
+//! the torque reacted by an individual fastener.
+#[path = "kit_pull/peel.rs"]
+mod peel;
 use engine_softbody::{
     crash_reference::Extent,
     explicit_beams::{ExplicitBeams, ExplicitKind, Grab, STEP},
@@ -15,10 +21,7 @@ use glam::Vec3;
 use serde_json::json;
 use std::{fs, path::Path};
 
-fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::Value, String> {
-    if !(0.0..=5.0).contains(&stroke) || !(0.01..=2.0).contains(&seconds) {
-        return Err("expected 0–5 m and 0.01–2 s".into());
-    }
+fn read_export(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let read = |name: &str| fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
     let list: Vec<String> =
         serde_json::from_slice(&read("files.json")?).map_err(|e| e.to_string())?;
@@ -32,6 +35,20 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
     if files.iter().filter(|(p, _)| p.ends_with(".pc")).count() != 1 {
         return Err("expected one kit configuration".into());
     }
+    Ok(files)
+}
+
+fn run(
+    dir: &Path,
+    node: &str,
+    stroke: f32,
+    seconds: f32,
+    peel_side: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    if !(0.0..=5.0).contains(&stroke) || !(0.01..=2.0).contains(&seconds) {
+        return Err("expected 0–5 m and 0.01–2 s".into());
+    }
+    let files = read_export(dir)?;
     let t = template_from_files("pull", &files)?;
     let d = &t.desc;
     let (first, second) = node
@@ -102,13 +119,16 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
     let start = position(&world.vehicles[0]);
     let centre = (ext.lo.x + ext.hi.x) * 0.5;
     let side = (start.x - centre).signum();
-    let dir = Vec3::X * side;
+    let direction = Vec3::X * side;
     let other =
         |car: &ExplicitBeams| other_index.map_or(Vec3::ZERO, |j| car.origin + car.nodes[j].pos);
     let other_start = other(&world.vehicles[0]);
     if other_index.is_some() && (start.x - centre) * (other_start.x - centre) <= 0. {
         return Err("yoke nodes must be on the same side".into());
     }
+    let mut probe = peel_side
+        .map(|label| peel::Probe::new(dir, label, &world.vehicles[0], d, &links, side, start))
+        .transpose()?;
     let share = if other_index.is_some() { 0.5 } else { 1. };
     let steps = (seconds / STEP).round() as usize;
     let mut alive = vec![true; links.len()];
@@ -127,7 +147,7 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
         let fraction = (i as f32 / steps as f32).min(1.0);
         let tool = (stroke > 0.0 && i <= steps).then_some(Grab {
             node: index as u32,
-            target: start + dir * (stroke * fraction),
+            target: start + direction * (stroke * fraction),
             k: 100_000.0 * share,
             c: 100.0 * share,
         });
@@ -148,6 +168,9 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
         work += other_applied
             .as_dvec3()
             .dot((other(c) - other_before).as_dvec3());
+        if let Some(p) = &mut probe {
+            p.sample(i, c, before, applied);
+        }
         let force = (applied + other_applied).length();
         peak = peak.max(force);
         let ms = i as f32 * STEP * 1000.0;
@@ -168,7 +191,7 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
         }
         if i % 10 == 0 || i == steps {
             let displacement = ((now - start) + (other(c) - other_start)) * share;
-            trace.push(json!({"ms":ms,"outwardM":dir.dot(displacement),
+            trace.push(json!({"ms":ms,"outwardM":direction.dot(displacement),
                 "forceN":force,"remaining":links.len()-events.len()}));
         }
         // The ordinary grab stages itself in the node pass. A two-point
@@ -178,7 +201,7 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
         if let (Some(j), Some(main)) = (other_index, tool) {
             let g = Grab {
                 node: j as u32,
-                target: other_start + dir * (stroke * fraction),
+                target: other_start + direction * (stroke * fraction),
                 ..main
             };
             other_applied = g.force(other(c), c.nodes[j].vel);
@@ -189,24 +212,38 @@ fn run(dir: &Path, node: &str, stroke: f32, seconds: f32) -> Result<serde_json::
     let gap_m: std::collections::BTreeMap<_, _> =
         gaps.into_iter().map(|(k, (_, _, v))| (k, v)).collect();
     let l = world.ledger.as_ref().unwrap();
-    Ok(
-        json!({"node":node, "owner":d.node_groups[(owner-1) as usize],
+    let mut result = json!({"node":node, "owner":d.node_groups[(owner-1) as usize],
         "gapM":gap_m,"strokeM":stroke, "steps":steps,"dt":STEP, "directionX":side,
         "initialLinks":links.len(),"remainingLinks":links.len()-events.len(),
         "peakPullN":peak,"pullWorkJ":work, "selfSurfaceWorkJ":l.w_self_contact,
-        "contactShiftEstimateJ":l.w_contact_shift,"events":events,"trace":trace}),
-    )
+        "contactShiftEstimateJ":l.w_contact_shift,"events":events,"trace":trace});
+    if let Some(p) = probe {
+        result["peel"] = p.report();
+    }
+    Ok(result)
 }
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().collect();
-    if !(4..=5).contains(&args.len()) {
-        return Err("kit_pull EXPORT_DIR NODE[+NODE] STROKE_M [SECONDS]".into());
+    let peel = args.get(2).is_some_and(|arg| arg == "--peel");
+    let i = 3 + usize::from(peel);
+    if !(i + 1..=i + 2).contains(&args.len()) {
+        return Err("kit_pull EXPORT_DIR (NODE[+NODE] | --peel l|r) STROKE_M [SECONDS]".into());
     }
-    let stroke = args[3].parse().map_err(|_| "invalid stroke")?;
+    let label = peel.then(|| args[3].as_str());
+    let node = match label {
+        None => &args[2],
+        Some("l") => "bpfs4l",
+        Some("r") => "bpfs4r",
+        _ => return Err("expected --peel l or --peel r".into()),
+    };
+    let stroke = args[i].parse().map_err(|_| "invalid stroke")?;
     let seconds = args
-        .get(4)
+        .get(i + 1)
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| "invalid duration"))?;
-    println!("{}", run(Path::new(&args[1]), &args[2], stroke, seconds)?);
+    println!(
+        "{}",
+        run(Path::new(&args[1]), node, stroke, seconds, label)?
+    );
     Ok(())
 }
