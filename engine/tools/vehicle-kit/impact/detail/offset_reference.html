@@ -64,10 +64,12 @@ function topView(row){
 }
 function simulation(key,i){
  const row=runs[key].rows[i], n=row.hits.length, m=row.motion;
- const tracking=m?'<p>Car 1 · rearward relative to cabin<br>Steel <b>'+Math.round(m.steel)+' mm</b> &nbsp; Cover <b>'+Math.round(m.cover)+' mm</b></p>':'';
+ const tracking=m?'<p>Car 1 · rearward relative to cabin<br>Steel <b>'+Math.round(m.steel)+' mm</b> &nbsp; Cover <b>'+Math.round(m.cover)+' mm</b><br>Steel intersects its own '+(row.own.length?'<strong>'+row.own.join(' and ')+'</strong>':'cover or grille · no')+'</p>':'';
+ const engines=row.hits.filter(([a,b])=>[a,b].includes('lump_powertrain')).length;
+ const drive='<p>'+(runs[key].gap>0?'Clearance before reverse ≥ '+runs[key].gap.toFixed(2)+' m':'No clearance confirmed before reverse')+' · '+(runs[key].powered?'Both drove apart':'<strong>Withdrawal check failed</strong>')+'</p>';
  return '<article><div class="row"><h2>'+titles[key]+'</h2><small>'+(i/60).toFixed(3)+' s</small></div><div class="frame"><img alt="'+titles[key]+'" src="'+key+'/'+(i-1)+'.jpg"></div>'+
- (mode?'':topView(row))+'<details><summary>'+(n?'<strong>'+n+' intersecting mesh pairs</strong>':'No intersections in the sampled parts')+'</summary>'+
- row.hits.map(([a,b])=>a+' × '+b).join('<br>')+'</details>'+tracking+'</article>';
+ (mode?'':topView(row))+'<details><summary>'+(n?'<strong>'+n+' intersecting mesh pairs between cars</strong> · '+engines+' involving a powertrain':'No intersections between cars in the sampled parts')+'</summary>'+
+ row.hits.map(([a,b])=>a+' × '+b).join('<br>')+'</details>'+tracking+drive+'</article>';
 }
 function draw(){
  [...$('modes').children].forEach((b,i)=>active(b,i===mode));

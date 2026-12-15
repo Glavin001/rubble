@@ -31,7 +31,7 @@ def simulation(folder, target, speed):
         raise ValueError("Expected matching offset evidence with a stationary target")
     # Movie starts at the first completed frame. Nodes include the reset state.
     trace = read(folder / "offset.trace.json")
-    if trace["rigDigest"] != report["rigDigest"]:
+    if trace["rigDigest"] != report["rigDigest"] or parse_qs(trace["query"]) != query:
         raise ValueError("Recording mismatch")
     rows = {}
     for frame in report["frames"]:
@@ -48,10 +48,15 @@ def simulation(folder, target, speed):
     for sample in stack["frames"]:
         if sample["frame"] in rows:
             rows[sample["frame"]]["motion"] = sample["rearward_mm"]
+            rows[sample["frame"]]["own"] = [part for part, n in sample["steel_hits"].items() if n]
+    close = round(60*result["first_close_s"])
+    if not all(close + dt in rows for dt in (0, 2, 3, 5, 6, 9, 11, 12)):
+        raise ValueError(f"Missing impact-aligned nose samples for {folder}")
     movie = folder / "vehicle-lab-offset.mp4"
     stills(movie, [n-1 for n in rows], target)
     shutil.copyfile(movie, target / "crash.mp4")
-    return dict(rows=rows, close=round(60*result["first_close_s"]), digest=report["rigDigest"])
+    return dict(rows=rows, close=close, digest=report["rigDigest"],
+                gap=result["gap_before_power_m"], powered=result["powered_pass"])
 
 
 def build(old, new, fast, reference, out):
