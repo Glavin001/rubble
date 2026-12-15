@@ -222,11 +222,17 @@ fn one_stroke_per_tab_without_a_cross_car_brace() {
                             .iter()
                             .find(|v| v["group"] == "bumper_F")
                             .unwrap();
-                        let limit = ["strip_m", "t_m", "yield_pa"]
-                            .map(|k| sheet[k].as_f64().unwrap())
-                            .into_iter()
-                            .product::<f64>()
-                            .min(4800.);
+                        let strip = sheet["strip_m"].as_f64().unwrap();
+                        let width = if std::env::var("FE_COVER_TAB").as_deref() == Ok("grip") {
+                            assert!((stroke - 0.039 * 0.25).abs() < 0.0001);
+                            strip.min(0.032)
+                        } else {
+                            strip
+                        };
+                        let limit = (width
+                            * sheet["t_m"].as_f64().unwrap()
+                            * sheet["yield_pa"].as_f64().unwrap())
+                        .min(4800.);
                         assert!(
                             (b.deform as f64 / limit - 1.).abs() < 0.005,
                             "{name}: yield {} vs {limit} N",

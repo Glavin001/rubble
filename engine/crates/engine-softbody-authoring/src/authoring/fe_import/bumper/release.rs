@@ -148,7 +148,12 @@ pub(in super::super) fn apply(
         .iter()
         .find(|b| b.group == COVER)
         .ok_or("missing front cover for FE_COVER_RELEASE")?;
-    let stroke = sheet.strip_m * super::clips::plastic_strain();
+    let mode = std::env::var("FE_COVER_TAB").unwrap_or_else(|_| "0".into());
+    if !matches!(mode.as_str(), "0" | "1" | "patch" | "grip") {
+        return Err("FE_COVER_TAB expects 0, 1, patch or grip".into());
+    }
+    let (strip, length) = tab_dimensions(&mode, sheet.strip_m);
+    let stroke = length * super::clips::plastic_strain();
     if !stroke.is_finite() || stroke <= 0. {
         return Err("missing front cover strip or plastic strain".into());
     }
@@ -157,10 +162,6 @@ pub(in super::super) fn apply(
     // One strip per site or up to two ligaments on opposite edges of
     // the patch. Bound the width by physical span, never link count.
     // This tests a tensile upper bound, not measured pull-through loads.
-    let mode = std::env::var("FE_COVER_TAB").unwrap_or_else(|_| "0".into());
-    if !matches!(mode.as_str(), "0" | "1" | "patch") {
-        return Err("FE_COVER_TAB expects 0, 1 or patch".into());
-    }
     let mut ends = std::collections::BTreeMap::new();
     for (b, src) in car.beams.iter().zip(&d.beams) {
         if b.part == COVER && b.kind == BeamKind::Normal && b.role == BeamRole::Mount {
@@ -205,7 +206,7 @@ pub(in super::super) fn apply(
                 // A single grip can pull through one tensile strip of the cover.
                 // Preserve the bond's proof/ultimate ratio below that limit.
                 let y = b.yield_n.unwrap();
-                let limit = sheet.t_m * sheet.strip_m * sheet.yield_pa;
+                let limit = sheet.t_m * strip * sheet.yield_pa;
                 if !(y > 0. && y.is_finite() && limit > 0. && limit.is_finite()) {
                     return Err(format!("{}: invalid lamp tab capacity", b.part));
                 }
@@ -230,7 +231,7 @@ pub(in super::super) fn apply(
             let width = if mode == "patch" {
                 patch_width(sheet.strip_m, pts)
             } else {
-                sheet.strip_m
+                strip
             };
             tab_fraction(sheet.t_m, width, sheet.yield_pa)?
         };
@@ -247,6 +248,25 @@ pub(in super::super) fn apply(
         return Err("FE_COVER_SEAMS needs mounted panels tied to the front cover".into());
     }
     Ok(())
+}
+
+// Sensitivity trial only. S&R Fastener 2019, 26-3, item 416226
+// lists a 32 x 39 mm bumper clip. Use its footprint as an estimate
+// of the engaged polymer strip, not a measured rupture force. One
+// grip per sampled site regardless of how far apart the nodes are.
+fn tab_dimensions(mode: &str, strip: f64) -> (f64, f64) {
+    if mode == "grip" {
+        (strip.min(0.032), strip.min(0.039))
+    } else {
+        (strip, strip)
+    }
+}
+
+#[test]
+fn grip_uses_local_dimensions_without_enlarging_a_narrow_tab() {
+    assert_eq!(tab_dimensions("grip", 0.082), (0.032, 0.039));
+    assert_eq!(tab_dimensions("grip", 0.015), (0.015, 0.015));
+    assert_eq!(tab_dimensions("patch", 0.082), (0.082, 0.082));
 }
 
 pub(in super::super) fn patch_width(strip: f64, points: &[DVec3]) -> f64 {

@@ -136,7 +136,7 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
                 let y = (lambda * fan.iter().map(|r| r.1 * r.1).sum::<f64>()).sqrt();
                 let br = (lambda * fan.iter().map(|r| r.2 * r.2).sum::<f64>()).sqrt();
                 let proof = match std::env::var("FE_COVER_TAB").as_deref() {
-                    Ok(mode @ ("1" | "patch")) => {
+                    Ok(mode @ ("1" | "patch" | "grip")) => {
                         let path =
                             std::path::PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
                         let audit: serde_json::Value = serde_json::from_slice(
@@ -170,7 +170,9 @@ fn released_sites_are_local_and_link_count_does_not_multiply_capacity() {
                             .iter()
                             .flat_map(|a| ends.iter().map(move |b| a.distance(*b)))
                             .fold(0., f64::max);
-                        let width = if mode == "1" {
+                        let width = if mode == "grip" {
+                            strip.min(0.032)
+                        } else if mode == "1" {
                             strip
                         } else {
                             strip + span.min(strip)
