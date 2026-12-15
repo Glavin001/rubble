@@ -12,6 +12,27 @@ tool = runpy.run_path(str(Path(__file__).with_name("pair_interlock.py")))
 
 
 class Interlock(unittest.TestCase):
+    def test_angled_withdrawal_uses_each_current_heading_and_power_direction(self):
+        rest = {n: (i % 2, 1, i // 2) for i, n in enumerate(tool["drive"]["ROOF"])}
+
+        def car(yaw, throttle):
+            c, s = np.cos(yaw), np.sin(yaw)
+            nodes = np.zeros((8, 12))
+            nodes[:, :3] = [[c*x+s*z, y, c*z-s*x] for x, y, z in rest.values()]
+            return dict(n=[*nodes.ravel(), 3., 2., 1., 0.], forward=throttle, brake=0.,
+                        retention={"damaged": []})
+
+        data = [dict(cars=[car(0, 0), car(np.pi, 0)]),
+                dict(cars=[car(-np.pi/2, -1), car(np.pi/4, -1)])]
+        a, b = tool["withdrawal_axes"]("offset", data, rest, [1])
+        np.testing.assert_allclose(a, [[0, 0, -1], [1, 0, 0]], atol=1e-10)
+        np.testing.assert_allclose(b[1], np.array([-1, 0, -1])/np.sqrt(2), atol=1e-10)
+        with self.assertRaises(ValueError):
+            tool["withdrawal_axes"]("side", data, rest, [1])
+        data[1]["cars"][1]["forward"] = 1
+        _, forward = tool["withdrawal_axes"]("side", data, rest, [1])
+        np.testing.assert_allclose(forward, -b)
+
     def test_strict_segments_match_scalar_check_both_directions(self):
         rng = np.random.default_rng(0)
         p, q = rng.normal(size=(2, 60, 3))
@@ -55,14 +76,16 @@ class Interlock(unittest.TestCase):
         beam = np.array([[0, 3]])
         first = a, keep, faces
         second = b, keep[:3], faces
-        paths, crossings, stats = tool["sample"](first, second, beam, collide, -1, True)
+        reverse = np.array([0., 0., -1.])
+        paths, crossings, stats = tool["sample"](first, second, beam, collide, reverse, True)
         self.assertEqual(crossings, 0)
         self.assertEqual(stats["unbreakable_beam_hits"], 1)
         self.assertEqual(stats["faceless_hits"], 1)
         self.assertAlmostEqual(paths[(3, (0, 1, 2))], 20.)
-        self.assertFalse(tool["sample"](first, second, beam, collide, 1, True)[0])
+        self.assertFalse(tool["sample"](first, second, beam, collide, -reverse, True)[0])
+        self.assertFalse(tool["sample"](first, second, beam, collide, np.array([1., 0., 0.]), True)[0])
         keep[3] = False
-        paths, _, stats = tool["sample"](first, second, beam, collide, -1, True)
+        paths, _, stats = tool["sample"](first, second, beam, collide, reverse, True)
         self.assertFalse(paths)
         self.assertEqual(stats["unbreakable_beam_hits"], 0)
 

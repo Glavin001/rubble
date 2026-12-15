@@ -1,9 +1,10 @@
-"""Diagnose stalled head-on withdrawal in matched kit pair_drive recordings.
+"""Diagnose stalled withdrawal in matched kit pair_drive recordings.
 
-python3 -I tools/vehicle-kit/pair_interlock.py RIG HEAD.nodes.json [--json]
+python3 -I tools/vehicle-kit/pair_interlock.py RIG TRACE.nodes.json [--json]
 
-For each car translate its attached collision nodes along the original
-withdrawal axis (±world Z) against frozen opposing main-body faces. A
+For each car translate its attached collision nodes along its current
+horizontal cabin heading with the recorded power-phase throttle sign,
+against frozen opposing main-body faces. A
 short ray hit shows an obstruction to that translation, not a force or an
 inside/outside classification. Beam segments are secondary witnesses only.
 They need not be collision geometry. Hub measurements are geometric, not
@@ -101,7 +102,19 @@ def geometry(car, names, t):
     return pos, keep, faces
 
 
-def sample(first, second, edges, collide, sign, detailed):
+def withdrawal_axes(scene, data, rest, power):
+    """Each car's hypothetical powered direction at every pose, including yaw after impact."""
+    axes = []
+    for k, sign in enumerate((-1, drive["SECOND"][scene][1])):
+        cabin = drive["cabin"](data, k, rest)
+        if not np.all(cabin["controls"][power, 0] * sign > 0):
+            raise ValueError("Unexpected withdrawal throttle direction")
+        x, z = cabin["heading"].T
+        axes.append(sign * np.column_stack((x, np.zeros_like(x), z)))
+    return axes
+
+
+def sample(first, second, edges, collide, axis, detailed):
     pos, keep, faces = first
     opp, main, other = second
     live = np.unique(np.sort(faces[:, [[0, 1], [0, 2], [1, 2]]], axis=2).reshape(-1, 2), axis=0)
@@ -111,19 +124,18 @@ def sample(first, second, edges, collide, sign, detailed):
     ids = np.flatnonzero(keep & collide)
     supported = set(faces.ravel())
     rays = {(int(ids[i]), tuple(targets[j])): 500*t for i, j, t in
-            through(pos[ids], pos[ids]+[0, 0, .5*sign], tris)}
+            through(pos[ids], pos[ids]+.5*axis, tris)}
     if not detailed:
         return rays, count, None
     links = edges[keep[edges].all(1)]
     beam_hits = list(through(pos[links[:, 0]], pos[links[:, 1]], tris))
-    return rays, count, dict(faceless_nodes=len(set(ids)-supported), withdrawal_hits=len(rays),
+    return rays, count, dict(withdrawal_axis=axis.tolist(), faceless_nodes=len(set(ids)-supported), withdrawal_hits=len(rays),
                              faceless_hits=sum(i not in supported for i, _ in rays),
                              unbreakable_beam_hits=len(beam_hits))
 
 
 def inspect(rig, trace):
-    if parse_qs(trace["query"])["pairTest"] != ["head"]:
-        raise ValueError("Only the symmetric head-on uses this withdrawal axis")
+    scene, = parse_qs(trace["query"])["pairTest"]
     rest, owners = pair["load_rig"](rig)
     names, index = list(rest), {n: i for i, n in enumerate(rest)}
     manifest = json.loads((rig / "files.json").read_text())
@@ -141,6 +153,7 @@ def inspect(rig, trace):
     power = [i for i, s in enumerate(data) if s["phase"] == "power"]
     if not power:
         raise ValueError("Missing power phase")
+    axes = withdrawal_axes(scene, data, rest, power)
     snapshots = {0, power[0]-1, power[-1], len(data)-1}
     frames, paths, crossings, changes = [], {}, [], []
     previous = None
@@ -153,14 +166,14 @@ def inspect(rig, trace):
             for pos, _, _ in cars:
                 pair["reader"]["check_rest"](list(rest.values()), pos)
         details = []
-        for k, sign in enumerate((-1, 1)):
+        for k in range(2):
             if previous is not None:
                 for node, tri, distances, weights in side_changes(previous, cars, k, collide):
                     face = [names[j] for j in tri]
                     changes.append(dict(samples=[i-1, i], car=k, node=names[node], face=face,
                                         target=owners[tuple(sorted(face))], signed_mm=distances,
                                         node_faces=s["cars"][k]["collisionFaces"].count(node), weights=weights))
-            rays, count, detail = sample(cars[k], cars[1-k], edges, collide, sign, i in snapshots)
+            rays, count, detail = sample(cars[k], cars[1-k], edges, collide, axes[k][i], i in snapshots)
             if count:
                 crossings.append(dict(sample=i, edge_car=k, intersections=count))
             for (node, face), distance in rays.items():
@@ -188,7 +201,7 @@ def inspect(rig, trace):
                               power_samples_below_1mm=len(close), first_close_s=data[close[0]]["t"],
                               clearance_mm=hits))
     locks.sort(key=lambda h: -h["power_samples_below_1mm"])
-    return dict(samples=len(data), power_samples=len(power), strict_live_crossings=crossings,
+    return dict(scene=scene, samples=len(data), power_samples=len(power), strict_live_crossings=crossings,
                 snapshots=frames, reverse_obstructions=locks, interior_side_changes=changes)
 
 
@@ -211,7 +224,7 @@ if __name__ == "__main__":
             print("Sample", row["sample"], "at", round(row["time_s"], 3), "s")
             for i, car in enumerate(row["cars"]):
                 print(" ", i, car["faceless_nodes"], "faceless colliders,", car["unbreakable_beam_hits"],
-                      "beam hits,", car["withdrawal_hits"], "reverse obstructions")
+                      "beam hits,", car["withdrawal_hits"], "withdrawal obstructions")
         for h in report["reverse_obstructions"][:10]:
             print(h["car"], h["node"], "on", h["node_faces_at_first_close"], "faces vs", h["target"], h["face"],
                   h["power_samples_below_1mm"], "power samples within 1 mm of obstruction")
