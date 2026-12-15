@@ -22,7 +22,7 @@ prep = assembly["prep"]
 read = assembly["read"]
 
 
-def movie(path):
+def check_movie(path):
     info = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                                     "-show_entries", "stream=width,height,codec_name:frame=best_effort_timestamp_time",
                                     "-of", "json", str(path)])
@@ -33,6 +33,11 @@ def movie(path):
             or len(times) != prep["FRAMES"]
             or not np.allclose(times, np.arange(prep["FRAMES"]) / prep["FPS"], atol=.00001)):
         raise ValueError(f"Unexpected video timing or format at {path}")
+    return stream["width"], stream["height"]
+
+
+def movie(path):
+    check_movie(path)
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 

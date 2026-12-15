@@ -232,6 +232,24 @@ def folded(side, result):
                         for sample in history))
 
 
+def issues(scene, side, result, *, require_physical=False, require_release=False,
+           require_fold=False, intact=None, fail_on_overlap=False):
+    """Share the same per-side acceptance checks between CLI and baseline reports."""
+    struck = side == ("R" if scene == "clipR50" else "L")
+    if require_physical and not result["collidable"]:
+        yield "no independent collider"
+    if require_release and struck and result.get("first_separated_ms") is None:
+        yield "housing never released"
+    if require_fold and (struck or scene == "half108") and not folded(side, result):
+        yield "expected retained fold"
+    if intact in (side, "both") and (
+            not result.get("mount_links") or result["untracked_links"]
+            or result["first_mount_damage_ms"] is not None or result["first_separated_ms"] is not None):
+        yield "control mounts missing or damaged"
+    if fail_on_overlap and any(d and d["samples"] for d in (result["paint_post"], result["node_post"])):
+        yield "sampled housing overlap with post"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rig", type=Path)
@@ -266,14 +284,12 @@ def main():
                       "release ms", r.get("first_separated_ms"),
                       "peak attached swing deg", r.get("peak_attached_swing_deg"),
                       "paint/node peak inside post mm", *(round(d["peak_mm"], 2) if d else None for d in (paint, nodes)))
-            failed |= args.require_physical and not r["collidable"]
-            struck = side == ("R" if scene == "clipR50" else "L")
-            failed |= args.require_release and struck and r.get("first_separated_ms") is None
-            failed |= args.require_fold and (struck or scene == "half108") and not folded(side, r)
-            if args.intact in (side, "both"):
-                failed |= (not r.get("mount_links") or bool(r["untracked_links"])
-                           or r["first_mount_damage_ms"] is not None or r["first_separated_ms"] is not None)
-            failed |= args.fail_on_overlap and any(d and d["samples"] for d in (paint, nodes))
+            for reason in issues(scene, side, r, require_physical=args.require_physical,
+                                 require_release=args.require_release, require_fold=args.require_fold,
+                                 intact=args.intact, fail_on_overlap=args.fail_on_overlap):
+                failed = True
+                if not args.json:
+                    print(scene, side, reason)
     return int(failed)
 
 
