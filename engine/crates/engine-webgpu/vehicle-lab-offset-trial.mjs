@@ -31,10 +31,26 @@ export function pairedKick(previous, row, masses) {
   return delta[0] < -5 && delta[1] > 5;
 }
 
-export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo }) {
+// Fixed studio viewpoints for the 115 launch. Isolate only the drawing.
+// Use the same 2 kHz pose as the three film cameras and record the actual
+// camera with every image so these cannot be mistaken for a reference view.
+export function noseViews(ms) {
+  const z = new Map([[0,-2.36],[42,-1.76],[94,-1.01],[134,-.4],[170,.17]]).get(ms);
+  if (z === undefined) return [];
+  return [
+    { isolate: 0, eye: [.58,.71,z+1.6], at: [.12,.58,z], up:[0,1,0], fov:.52 },
+    { isolate: 1, eye: [1.12,.71,z-1.65], at: [.94,.58,z], up:[0,1,0], fov:.52 },
+  ];
+}
+
+export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, rimTear=false }) {
   const { query: launch } = JSON.parse(readFileSync(join(folder, 'offset.nodes.json')));
   const query = trialQuery(launch);
-  await open(query);
+  const opts = new URLSearchParams(query);
+  if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');
+  if (opts.has('rimTear') || (rimTear && opts.get('sheetFracture') !== '1'))
+    throw Error('Use a recorded launch without rimTear and enable sheet fracture for the experiment');
+  await open(query + (rimTear ? '&rimTear=1' : ''));
   const digest = rigDigest();
   const film = join(out, 'film');
   mkdirSync(film, { recursive: true });
@@ -70,7 +86,15 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
       if (new Set(Object.values(views)).size !== 3) throw Error('Repeated camera');
       const tracks = await evaluate('window.__rec.hood(' + JSON.stringify(filmCameras) + ',' + prev + ')');
       if (tracks.length !== 2 || tracks.some(t => t.step !== prev)) throw Error('Stale hood');
-      shots.push({ ms, step: prev, sample: i, views, tracks });
+      const isolated = [];
+      for (const view of noses ? noseViews(ms) : []) {
+        const draw = await evaluate('window.__rec.redraw(' + JSON.stringify({ ...view, filmStep: prev }) + ')');
+        if (draw.t !== st.t) throw Error('Moved during isolated view');
+        const image = 'nose-' + view.isolate + '-' + ms + '.jpg';
+        await grabTo(join(film, image), 95);
+        isolated.push({ ...view, image, hash: hash(readFileSync(join(film, image))) });
+      }
+      shots.push({ ms, step: prev, sample: i, views, tracks, isolated });
       console.log('Trial', prev, ms, digest.slice(0, 12));
       if (ms === 300) break;
     }
@@ -81,5 +105,5 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
   const meta = { nodesHash: hash(bytes), rigDigest: digest, zero, query, poses };
   writeFileSync(join(out, 'offset.nodes.json'), bytes);
   writeFileSync(join(film, 'loads.json.gz'), gzipSync(JSON.stringify({ ...meta, frames }), { level: 1 }));
-  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, shots }));
+  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, rimTear, shots }));
 }

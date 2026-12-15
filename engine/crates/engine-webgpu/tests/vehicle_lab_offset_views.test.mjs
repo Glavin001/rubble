@@ -104,3 +104,17 @@ test('offset survey preserves every step across bounded reads and rejects missin
     await assert.rejects(readContactSteps(read), /Incomplete/);
   }
 });
+
+import { noseViews } from '../vehicle-lab-offset-trial.mjs';
+
+test('diagnostic nose views isolate each vehicle without changing the film cameras', () => {
+  for (const ms of times) {
+    const views = noseViews(ms);
+    if (![0,42,94,134,170].includes(ms)) assert.deepEqual(views, []);
+    else {
+      assert.deepEqual(views.map(v=>v.isolate), [0,1]);
+      for (const {eye,at,isolate} of views)
+        assert.equal(Math.sign(eye[2]-at[2]), isolate ? -1 : 1);
+    }
+  }
+});
