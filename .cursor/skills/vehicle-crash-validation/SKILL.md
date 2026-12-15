@@ -514,3 +514,24 @@ rates. A site can include six links and a centre tie, all representing
 one attachment. Check the carrier before counting engine supports.
 Report continuous work and rim loss separately. Confirm in Chrome with
 the corresponding wheel settings before treating CPU screening as a fix.
+
+### Check apparent target motion in 7371
+
+From `engine/`, use the rig and trace directories above with the two
+vehicle detail API files from `offset_profile.py`. Drop `--trial` for full
+movies. Add `--compact` for the fitted car.
+
+```bash
+detail=tools/vehicle-kit/impact/detail
+python3 -I "$detail/offset_loading.py" "$rig" "$short" "$api" --trial > "$work/loading.json"
+python3 -I "$detail/offset_side.py" "$movie" --html "$work/side.html" > "$work/side.json"
+```
+
+Use `--require-load-match` on the first command when claiming a matched
+test mass and CG. The launch check includes tyre masses on hub nodes and
+uses each vehicle's own axle axis. Moving the virtual measurement station
+only tests rotation sensitivity. It cannot correct a CG mismatch. The
+second command needs the directory containing the paired midsize C004
+movie and `film.json`. Compare the two side disks with the C009 roof and
+UDS instruments before assigning a lead to the suspension or rails.
+Side image tilt also includes yaw, perspective and local bending.
