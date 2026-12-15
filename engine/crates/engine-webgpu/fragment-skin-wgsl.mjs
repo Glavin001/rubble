@@ -3,7 +3,7 @@
 export const FRAGMENT_WGSL = /* wgsl */ `
 struct Panel {
   p: array<vec4f,32>, labels: array<u32,32>, org: vec3f, split: u32,
-  reset: u32, previous: u32
+  reset: u32, previous: u32, axes:array<vec4u,32>
 }
 @group(0) @binding(0) var<storage, read_write> sheet: Panel;
 @group(0) @binding(1) var<storage, read> structure: array<u32>;
@@ -66,6 +66,27 @@ fn patches(){
     sheet.labels[i]=firstTrailingBit(select(reach[i],reach[a],body[i]==body[a]));
     if(sheet.labels[i]!=sheet.labels[0]){sheet.split=1u;}
   }
+  // One frame per patch. Neighbours can have very different support
+  // lists, even when their surviving position weights agree.
+  if(sheet.split==0u){return;}
+  for(var label=0u;label<n;label++){
+    if(sheet.labels[label]!=label){continue;}
+    var ids=vec3u(label);
+    for(var k=0u;k<3u;k++){
+      var best=-1.0;
+      let axis=point(ids.y)-point(ids.x);
+      for(var i=0u;i<n;i++){
+        if(sheet.labels[i]!=label){continue;}
+        let d=point(i)-point(ids.x);
+        let v=select(d,cross(axis,d),k==2u);
+        let m=select(dot(v,v),0.0,k==0u);
+        if(m>best||(m==best && structure[4u+i]<structure[4u+ids[k]])){
+          ids[k]=i;best=m;
+        }
+      }
+    }
+    sheet.axes[label]=vec4u(ids,0u);
+  }
 }
 
 struct Vertex { pos:vec3f, tear:u32, normal:vec3f, wear:u32 }
@@ -111,23 +132,6 @@ fn center(at:u32,end:u32,r:Release)->vec3f{
   }
   return p+d;
 }
-fn anchors(at:u32,end:u32,mask:u32,first:u32)->vec3u{
-  var ids=vec3u(first);
-  for(var k=0u;k<3u;k++){
-    var best=-1.0;
-    let axis=point(ids.y)-point(ids.x);
-    let p=point(select(ids.x,first,k==0u));
-    for(var j=at;j<end;j+=2u){
-      let i=bind[j];if((mask&(1u<<i))==0u){continue;}
-      let delta=point(i)-p;
-      let v=select(delta,cross(axis,delta),k==2u);
-      let m=dot(v,v);
-      if(m>=best){ids[k]=i;best=m;}
-    }
-  }
-  return ids;
-}
-
 @compute @workgroup_size(64)
 fn carry(@builtin(global_invocation_id) id:vec3u){
   let i=id.x;
@@ -145,6 +149,7 @@ fn carry(@builtin(global_invocation_id) id:vec3u){
   }
   var p=live[vi].pos-sheet.org;var normal=live[vi].normal;
   if(r.mask!=0u){
+    mixed=mixed||sheet.labels[r.ids.x]!=first||sheet.labels[r.ids.y]!=first||sheet.labels[r.ids.z]!=first;
     p=center(at,end,r)+rotate(r,r.offset.xyz);
     normal=rotate(r,r.normal.xyz);
     live[vi].pos=p+sheet.org; live[vi].normal=normal;
@@ -162,12 +167,12 @@ fn carry(@builtin(global_invocation_id) id:vec3u){
     let k=bind[t];if((activeMask&(1u<<k))==0u||weight(t)==0.0){continue;}
     if(votes[sheet.labels[k]]==best && structure[4u+k]<winner){winner=structure[4u+k];r.owner=sheet.labels[k];}
   }
-  r.mask=0u;var start=0u;
+  r.mask=0u;
   for(var t=at;t<end;t+=2u){
     let k=bind[t];if((activeMask&(1u<<k))==0u||sheet.labels[k]!=r.owner){continue;}
-    if(r.mask==0u){start=k;}r.mask|=1u<<k;
+    r.mask|=1u<<k;
   }
-  r.norm=best;r.ids=vec4u(anchors(at,end,r.mask,start),0u);
+  r.norm=best;r.ids=sheet.axes[r.owner];
   let frame=basis(r.ids.xyz);
   r.x=vec4f(frame[0],0);r.z=vec4f(frame[2],0);
   r.offset=vec4f(p-center(at,end,r),0);r.normal=vec4f(normal,0);

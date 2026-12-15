@@ -176,7 +176,7 @@ export function fragmentPass(device, upload, rng) {
   return (graph, table, index, floorIndex) => {
     const storage = (label, size) =>
       device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const sheet = storage('sheet-graph', 32 * 20 + 32),
+    const sheet = storage('sheet-graph', 32 * (16 + 4 + 16) + 32),
       history = storage('sheet-release', 96 * table[0]);
     const links = upload('sheet-links', graph.words, GPUBufferUsage.STORAGE);
     const supports = upload('sheet-supports', table, GPUBufferUsage.STORAGE);

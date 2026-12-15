@@ -21,17 +21,19 @@ struct Release {
     anchors: [usize; 3],
 }
 
-// Choose a frame once, from the widest spanning supports still on the
-// island. Restricting a pre-split gradient to a line of two nodes instead
-// can amplify rounding into arbitrary twist.
-fn anchors(v: &Vert, nodes: &[Vec3]) -> [usize; 3] {
+// Use one rotation frame per island at release. The closest supports
+// differ between neighbours in the paint, so choosing axes per vertex
+// can swing adjacent offsets apart. Origins still deform independently.
+fn anchors(nodes: &[Vec3], pieces: &[u32], id: u32) -> [usize; 3] {
+    let members = (0..nodes.len()).filter(|&i| pieces[i] == id);
+    let a = members.clone().next().unwrap();
     let farthest = |metric: &dyn Fn(Vec3) -> f32| {
-        v.w.iter()
-            .map(|e| e.0 as usize)
+        members
+            .clone()
+            .rev()
             .max_by(|&i, &j| metric(nodes[i]).total_cmp(&metric(nodes[j])))
             .unwrap()
     };
-    let a = farthest(&|p| p.distance_squared(nodes[v.w[0].0 as usize]));
     let b = farthest(&|p| p.distance_squared(nodes[a]));
     let axis = nodes[b] - nodes[a];
     let c = farthest(&|p| axis.cross(p - nodes[a]).length_squared());
@@ -155,7 +157,9 @@ impl FragmentSkin {
         (&self.triangles, &self.owners)
     }
 
-    /// Rebind only vertices spanning newly disconnected islands. Return
+    /// Rebind vertices losing a position or rotation support. Each label
+    /// must identify a single island, including its orientation supports.
+    /// Give unrelated nodes outside this sheet distinct labels. Return
     /// the number of additional triangles cut. Removed faces never regrow.
     pub fn split(&mut self, nodes: &[Vec3], pieces: &[u32]) -> Result<usize, String> {
         if nodes.len() != self.num_nodes
@@ -164,16 +168,22 @@ impl FragmentSkin {
         {
             return Err("expected a complete, finite split pose and per-node component IDs".into());
         }
+        let mut frames = std::collections::BTreeMap::new();
         for (j, v) in self.verts.iter_mut().enumerate() {
             let first = pieces[v.w[0].0 as usize];
-            if v.w.iter().all(|e| pieces[e.0 as usize] == first) {
+            let loses_axis = self.release[j]
+                .as_ref()
+                .is_some_and(|r| r.anchors.iter().any(|&i| pieces[i] != first));
+            if !loses_axis && v.w.iter().all(|e| pieces[e.0 as usize] == first) {
                 self.owners[j] = first;
                 continue;
             }
             let id = owner(v, pieces);
             let (x, normal) = evaluate(v, self.release[j].as_ref(), nodes);
             v.w.retain(|e| pieces[e.0 as usize] == id);
-            let anchors = anchors(v, nodes);
+            let anchors = *frames
+                .entry(id)
+                .or_insert_with(|| anchors(nodes, pieces, id));
             let (p, basis) = frame(v, nodes, anchors);
             self.release[j] = Some(Release {
                 offset: x - p,
@@ -367,6 +377,20 @@ mod tests {
         skin.split(&nodes, &[0, 0, 0, 0, 0, 0, 1, 2, 0]).unwrap();
         skin.split(&nodes, &[4, 3, 4, 4, 3, 4, 1, 2, 4]).unwrap();
         assert_eq!(skin.draw().1, [4]);
+    }
+
+    #[test]
+    fn losing_an_axis_alone_releases_it_without_a_jump() {
+        let mut points = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ONE, 2. * Vec3::Y];
+        let mut skin = FragmentSkin::new(vec![mixed()], vec![], 5).unwrap();
+        skin.split(&points, &[0, 0, 0, 1, 0]).unwrap();
+        assert_eq!(skin.release[0].as_ref().unwrap().anchors, [0, 4, 1]);
+        points[4].z += 0.25;
+        let (p, n) = skin.eval(0, &points);
+        skin.split(&points, &[0, 0, 0, 1, 2]).unwrap();
+        points[4] = Vec3::splat(500.);
+        let (q, m) = skin.eval(0, &points);
+        assert!(q.distance(p) < 1e-6 && m.distance(n) < 1e-6);
     }
 
     #[test]
