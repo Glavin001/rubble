@@ -58,6 +58,7 @@
 <button id="showHood" aria-pressed="true">B · Target</button>
 <button id="showMotion" aria-pressed="true">Roof markers</button>
 <button id="showPoints" hidden aria-pressed="false">Hood points</button>
+<button id="cornerCheck" hidden aria-pressed="false">B · corner vs centre</button>
 <button id="showFaces" aria-pressed="false">Collision faces</button>
 </div>
 <div class="group"><button class="reviewHood" id="reviewStriker" hidden></button><button class="reviewHood" id="reviewHood" hidden></button></div>
@@ -74,6 +75,10 @@
 <div class="read" id="elapsed"></div></div>
 <div class="ruler"><span>−20</span><input id="clock" aria-label="Time from impact in milliseconds" type="range" min="-20" max="300" value="-20"><span id="endMs"></span></div>
 <div class="pair"><div class="controls" id="jumps"></div><a id="saveFilm" download>Save paired MP4 ↓</a></div>
+<div id="cornerReport" hidden style="background:#122435;padding:12px 16px;border-radius:10px;line-height:1.55">
+<b>Target B · roof-aligned hood</b> &nbsp; <span id="cornerNumbers"></span>
+<div style="color:#bccedd;font-size:.91em">The dashed outline carries the original hood with the roof. Pink joins the expected and observed rear corners. The white line follows the centre tape. Tilt and occlusion affect these projections.</div>
+</div>
 <div id="hoodInspector" hidden>
 <div id="spanBox">
 <div class="pair"><b>Overhead · projected hood span remaining</b><span id="hoodHint" class="help"></span></div>
@@ -286,8 +291,9 @@ function mountFilm(runs) {
    if(action){e.preventDefault();el(action).click()}
  });
  if(!runs.new.film)el('filmSpeed').parentElement.hidden=true;
- const linkedTime=()=>({'#target-94':94,'#both-42':42,'#both-94':94})[location.hash];
+ const linkedTime=()=>({'#target-94':94,'#both-42':42,'#both-94':94,'#corner-94':94})[location.hash];
  window.addEventListener('hashchange',()=>{
+   inspector.useCorners(location.hash==='#corner-94');
    if(linkedTime()!=null)inspector.focus(linkedTime());
  });
  if(linkedTime()!=null){ms=linkedTime();zoomed=true}

@@ -51,6 +51,8 @@ def build(run, out):
         target = folder/(stem+'.json')
         tracks['build'](run/'film'/target.name, data['film'], folder/'film-009.mp4', 115, target, car)
         data[stem] = read(target)
+    landmarks = runpy.run_path(str(HERE/'hood_landmarks.py'))
+    data['corners'] = landmarks['rows'](data['hood'],data['motion'])['009']
     template = (HERE/'offset_reference.html').read_text()
     page = template.split('</style>',1)[0] + """</style>
 <main><header><strong class="meta">Rubble &nbsp; / &nbsp; NHTSA 7371</strong>

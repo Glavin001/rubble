@@ -3,6 +3,7 @@
 function hoodInspector(el, runs, paint, jump) {
   const colors={real:'#ffbb69',visible:'#6affdd',live:'#c9a2ff'};
   const box=el('hoodInspector'),tools=el('hoodTools');
+  let corners=!!runs.fast.corners && location.hash==='#corner-94';
   let physics=false,points=false,markers=true,speed=false;
   const roles=[
     {id:'A',name:'Striker',stem:'striker',toggle:'showStriker',review:'reviewStriker',preferred:42},
@@ -22,9 +23,38 @@ function hoodInspector(el, runs, paint, jump) {
     ctx.strokeStyle='#07121b';ctx.lineWidth=r*.35;ctx.stroke();
   }
   function overlay(ctx,run,camera,ms,side,w,h,zoom,paired){
+    if(corners&&run.corners&&camera==='009'&&ms>=0&&ms<=170){
+      compareCorners(ctx,run,ms,side,w,h,zoom);
+      return;
+    }
     for(const role of roles)if(role.active&&run[role.stem])
       hood(ctx,run[role.stem],role.id,camera,ms,side,w,h,zoom,paired);
     if(markers&&camera==='009'&&run.motion)drawMarkers(ctx,run.motion,side,ms,zoom);
+  }
+  function compareCorners(ctx,run,ms,side,w,h,z){
+    const source=side?'sim':'real', disks=run.motion[source].cars[1];
+    const start=disks[20], now=disks[ms+20], k=1/z;
+    const frame=run.hood.frames[ms+20], view=frame.views['009'];
+    const original=run.hood.frames[20].views['009'];
+    if(!start||!now||(!side&&!view.ref))return;
+    const px=([x,y])=>[w*(x-.5),h*(y-.5)];
+    const angle=(now.angle-start.angle)*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    const moved=([x,y])=>{
+      const dx=x*w-start.x,dy=y*h-start.y;
+      return [now.x+c*dx-s*dy-w/2,now.y+s*dx+c*dy-h/2];
+    };
+    const outline=v=>side?v.outline:v.ref.pts;
+    const edge=v=>side?v.nodes.slice(0,2):[v.ref.pts[6],v.ref.pts[0]];
+    const tape=side?view.tape:[view.ref.pts[8],view.ref.pts[3]];
+    line(ctx,outline(original).map(moved),'#c2c9df',3*k,true,true);
+    line(ctx,outline(view).map(px),side?colors.visible:colors.real,4*k,!side&&!view.ref.key,true);
+    line(ctx,tape.map(px),'#fff',4*k);
+    for(const p of tape)dot(ctx,px(p),5*k,'#fff');
+    edge(view).forEach((p,i)=>{
+      const a=moved(edge(original)[i]),b=px(p);
+      line(ctx,[a,b],'#ff8db6',5*k);
+      dot(ctx,a,7*k,'#162633');dot(ctx,b,7*k,'#ff8db6');
+    });
   }
   function hood(ctx,track,id,camera,ms,side,w,h,zoom,paired){
     const frame=track.frames[ms+20], view=frame.views[camera], ref=view.ref;
@@ -216,12 +246,26 @@ function hoodInspector(el, runs, paint, jump) {
   let lastMotion;
   function update(key,camera,ms){
     const run=runs[key], motion=run.motion;
+    const cornerMode=!!(corners&&run.corners&&camera==='009'&&ms>=0&&ms<=170);
+    for(const control of ['showStriker','showHood','showMotion','showPoints','showFaces'])
+      el(control).hidden=cornerMode;
+    el('cornerCheck').hidden=!run.corners||camera!=='009';
+    el('cornerCheck').setAttribute('aria-pressed',String(corners));
+    el('cornerReport').hidden=!cornerMode;
+    if(cornerMode){
+      const row=run.corners.find(v=>v.ms===ms);
+      const pair=key=>[row.real,row.sim].map(c=>Math.round(c[key])+'%').join(' / ');
+      el('cornerNumbers').textContent=row?
+        'Film / Rubble · centre remaining '+pair('centreRemainingPct')+
+        ' · struck section '+pair('scanRemainingPct')+' (live faces)':
+        'Between traced frames · projected guide only';
+    }
     tools.hidden=!run.hood&&!run.striker&&!motion;
     const shown=roles.some(r=>r.active&&run[r.stem]);
     el('spanBox').hidden=!shown;
     box.hidden=!shown&&!(markers&&motion);
-    el('showMotion').hidden=!motion;
-    el('showPoints').hidden=camera!=='009'||!run.hood?.frames[20].fixed;
+    el('showMotion').hidden=cornerMode||!motion;
+    el('showPoints').hidden=cornerMode||camera!=='009'||!run.hood?.frames[20].fixed;
     el('roofBox').hidden=!markers||!motion;
     el('hoodHint').textContent=camera==='009'?'A strikes B · each hood starts at 100%':
       camera==='004'?'B is on the left · dots mark apparent peaks · plots stay overhead':
@@ -274,6 +318,16 @@ function hoodInspector(el, runs, paint, jump) {
       button.onclick=()=>focus(t);
     }
   }
+  el('cornerCheck').onclick=()=>{
+    corners=!corners;
+    if(corners){
+      if(+el('clock').value<0||+el('clock').value>170)focus(94);
+      else toggle();
+    }else toggle();
+  };
+  for(const id of ['showStriker','showHood','showMotion','showPoints','showFaces']){
+    el(id).addEventListener('click',()=>{corners=false},{capture:true});
+  }
   el('showPoints').onclick=()=>{points=!points;toggle()};
   el('showMotion').onclick=()=>{markers=!markers;toggle()};
   el('velocity').onclick=()=>{speed=true;toggle()};
@@ -283,5 +337,6 @@ function hoodInspector(el, runs, paint, jump) {
     if(physics&&!roles.some(r=>r.active))for(const r of roles)r.active=true;
     toggle();
   };
-  return {overlay,update,focus,roofs:()=>markers};
+  return {overlay,update,focus,roofs:()=>markers,
+    useCorners:on=>{corners=on&&!!runs.fast.corners}};
 }
