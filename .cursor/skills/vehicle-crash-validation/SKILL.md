@@ -1090,3 +1090,21 @@ for both cars. The sum is independently verified, individual connector
 shares are reconstructed. Measure each receiver from its own to_at in
 audit/reduce_report.json. A large impulse through a remote receiver is a
 reason to examine authoring. Continuous contact includes self-contact.
+
+To isolate bracket placement, use an unchanged fitted control, then
+`FE_ENGINE_FOOTPRINT=engine_mount_7` for that named join or
+`FE_ENGINE_FOOTPRINT=1` for all authored engine mounts. Confirm which
+endpoint pairs changed, engine links, sag and stop clearance in the
+export. A lower speed error at one proxy can coincide with more contact
+work loss. See the receiver table in docs/handoff/offset-7371-trials.md.
+
+To check a failed hood edge, repeat offsetTrial with `--noRimTear`
+and then `--noRimTear --hoodRim` on the same rupturing hood. Compare
+offset.nodes.json and film/loads.json.gz byte for byte, then compare
+the three views with offset_trials.py --diagnostic-render. Keep the
+original full reference run first. Look at the overhead free edge with
+outlines off. Click in a Rubble image for linked 3× detail. Append
+`&detail=0.58,0.26&clean=1` to a +94 ms overhead review link to center
+on B's edge in the Face/Open trial. Use filmDetail separately. Coordinates
+refer to the displayed frame after any centre crop. The reported span
+uses the original camera. Check clip timing against offset_tears.py.

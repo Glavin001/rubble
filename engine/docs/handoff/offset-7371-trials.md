@@ -844,3 +844,72 @@ from +20 to +42 ms even with ±1 ms reference shifts. These are track
 velocities over windows. Sensor points are approximate. Do not infer a
 material law from this. Check the load reaching the sill during those
 22 ms before drawing conclusions from the +94 ms disk.
+
+### Grip coverage, hood opening and the engine receiver
+
+Keep Pin (a4fb71412b34) as the comparison control. None of the following
+trials supersedes it. The fitted subcompact has 478 nodes and 3,524 beams
+per car. The Chrome WebGPU pair used self-contact, rolling tyres, 2 kHz,
+50% projected overlap and a 115 km/h launch. Approach was 112.48 km/h
+except Wrap at 112.36 km/h. The film is 112.7 km/h. Geometry, payload
+and instrument locations differ. Percentages refer to a visible strip in
+the overhead view, ordered A striker then B target. They cannot measure
+material shortening or prove that two panels crossed.
+
+| Trial | +42 ms | +94 ms | +134 ms | Ordinary / continuous signed work through +300 ms (kJ) |
+|---|---|---|---|---|
+| Film | 69 / 28 | 51 / 28 | 57 / 32 | — |
+| Pin | 37 / 45 | 55 / 43 | 49 / 45 | −22.55 / −14.36 |
+| Wrap (1e3a92c9abda) | 42 / 54 | 59 / 49 | 62 / 77 | −18.73 / −26.54 |
+| Face (bb3bd72d2de3) | 28 / 55 | 44 / 48 | 44 / 65 | −18.50 / −15.42 |
+| Open (Face with hood rim drawing) | 28 / 55 | 46 / 48 | 44 / 65 | −18.50 / −15.42 |
+| Footprint (bf9f82a47513) | 46 / 43 | 48 / 57 | 62 / 60 | −42.18 / −16.33 |
+| Single (78052a4f62b1) | 37 / 48 | 32 / 48 | 38 / 49 | −39.54 / −20.72 |
+
+**Wrap** moves one mirrored pair of surface samples to the painted
+return and restores the lower and central grille on existing loaded
+edges. The first attempt joined one wing through a point. Check both
+grips and shared edges on the imported surface before fracture. The
+accepted topology in this experiment has 15 cover faces, up from 12.
+The 95th percentile distance of outer paint vertices to cover contact
+drops from 467 to 149 mm on the right and 330 to 150 mm on the left.
+This still leaves substantial uncovered paint. B's right grip lets go
+at +12.5 ms. Its separation grows 496 mm by +134 ms against 301 mm for
+Pin. All 15 faces remain on both cars throughout. That is a release
+at a fitting. No internal polymer rupture was recorded. B reopens too
+far and the work loss grows, so keep this change experimental.
+
+**Open** runs the same physical rig as Face. Both offset.nodes.json and
+film/loads.json.gz matched byte for byte. The first failed hood edges
+are at +24.5 ms on A and +31.5 ms on B. At +94 ms the overhead image
+shows a split from the exposed blue hood edge. The side view largely
+hides the split. The film cannot establish that exact fracture. A shared
+triangle graph may still span an opening at a failed boundary. Only use
+the two supported adjacent faces while their edges survive. Check the
+image and the physical events separately. Projected outlines can include
+vertices whose triangles were clipped. Samples near a break can also
+use the render frame's beam state with a substep's sampled positions.
+
+**Footprint** ranks receiver nodes by proximity to each engine mount as
+well as directional support. **Single** changes only the seventh mount's
+receiver selection. Compare both against Pin. The farthest link endpoint
+at this site lies 606 mm from its source receiver in Pin, 409 mm in
+Footprint and 438 mm in Single. All retain 74 engine links. Static sag
+was 0.414, 0.410 and 0.405 mm respectively.
+
+| Trial | B mount 7 to carrier +20 to +42 ms (N s) | B sill speed error +35 to +42 ms (m/s) | B mounted proxy error (m/s) |
+|---|---|---|---|
+| Pin | 1,233 | +1.344 | +0.888 |
+| Footprint | 578 | +1.143 | +0.361 |
+| Single | 698 | +0.910 | +0.055 |
+
+These are signed track-axis impulses and speed errors relative to the
+test. The sum of all engine link impulses is independently checked per
+step. Individual shares are reconstructed. Mount 7 contributes to the
+lead. It does not explain the whole trajectory. At +94 ms Single's
+visible A strip is 32% while the live section spans 56%. B still spans
+50% on live faces. The larger contact losses in both mount trials and
+the rim passing below the road remain open. Check the wheel and ground
+work and the timing of the initial front rail load before changing any
+more stiffness. Use the parked control, ordinary impacts and powered
+withdrawal again before any change of defaults.
