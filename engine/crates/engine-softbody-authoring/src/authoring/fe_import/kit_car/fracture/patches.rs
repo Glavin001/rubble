@@ -8,6 +8,7 @@ use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
 
 mod cover;
+mod terminal;
 
 type Edge = (usize, usize);
 fn pair(a: usize, b: usize) -> Edge {
@@ -140,21 +141,31 @@ pub(super) fn apply(
             Ok("1") => true,
             Ok(_) => return Err("FE_COVER_FULL_CUT expects 0 or 1".into()),
         };
-    let cuts = if full
-        || (part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1"))
-    {
-        let faces: Vec<_> = car
-            .triangles
+    let terminal = part == "hood"
+        && match std::env::var("FE_HOOD_TERMINAL").as_deref() {
+            Err(_) | Ok("0") => false,
+            Ok("1") => true,
+            Ok(_) => return Err("FE_HOOD_TERMINAL expects 0 or 1".into()),
+        };
+    let faces = || {
+        car.triangles
             .iter()
             .filter(|t| t.part == part)
             .map(|t| t.nodes.each_ref().map(|n| idx[n.as_str()]))
-            .collect();
-        cover::cuts(&faces, &sheet.adj, full)?
+    };
+    let backing = terminal.then(|| terminal::Backing::new(faces()));
+    let cuts = if full
+        || (part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1"))
+    {
+        cover::cuts(&faces().collect::<Vec<_>>(), &sheet.adj, full)?
     } else {
         Vec::new()
     };
     for (k, i, j) in ties {
         let mut path = sheet.sites(i, j)?;
+        if let Some(backing) = &backing {
+            backing.support(&mut path, &sheet.adj);
+        }
         if !cuts.is_empty() && !path.is_empty() {
             if full {
                 cover::complete(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
