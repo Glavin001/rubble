@@ -993,3 +993,32 @@ separately. Record signed ordinary and continuous work for each launch.
 The far-side rim can be projected through the visible tyre. A displaced
 roof marker also includes parallax. Use offset_parallax.py with short,
 paired film, instrument files and test API record to bound that effect.
+
+### Separate within-step crossing from early folding
+
+Use the paired CPU recipe above with KIT_PAIR_HISTORY=1 DAT_ENERGY=1
+and fresh output names. Unset DAT_SLIDE, DAT_TURN, DAT_SOFT and
+DAT_RESPONSE for the control. For the same coupled road and rim inputs,
+run a second control with DAT_SLIDE=2 and a third with DAT_SLIDE=2
+DAT_TURN=1. Enable DAT_ZONE_WHY=1 KIT_PAIR_WITNESS=1 on all three.
+Keep the failed log. The pose exporter deliberately omits failed runs.
+The turn check alone should preserve the reference poses on the original
+fitted control. These are CPU experiments. Do not infer Chrome parity.
+
+```sh
+"$PY" -I "$D/offset_convergence.py" "$control" "$failed" "$guarded" --json > "$out/sweeps.json"
+"$PY" -I "$D/offset_convergence.py" "$control" "$guarded" --strict
+"$PY" -I "$D/offset_crossing_path.py" "$failed" "$out/path/index.html"
+"$PY" -I "$D/offset_pose_compare.py" "$study" "$rig" "$out" base joint edge2
+"$PY" -I "$D/offset_attitude.py" "$rig" "$study/fast/film.json" "$short" > "$out/attitude.json"
+"$PY" -I "$D/offset_stack.py" "$rig" "$study/fast/film.json" "$out/pose-joint.json" "$short" --attitude "$out/attitude.json" > "$out/stack.json"
+```
+
+Use pose-TAG.json and draw-TAG from the replay above. edge2 denotes
+both switches. The path tool requires reciprocal witnesses with a single
+interior reversal. Only its endpoints were recorded. A small signed
+gap can change sides after initially opening. Check before and after
+velocity, total signed contact work and rig identity. A rigid-zone loss
+is local and may be counted more than once during relisting. Never add it
+to the whole-step work. Use live overlap in both cabin frames to check
+which hood sits on top. A near-side tip in C004 can suggest the opposite.

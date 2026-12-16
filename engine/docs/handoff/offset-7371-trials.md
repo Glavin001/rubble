@@ -771,3 +771,40 @@ instead of 243 mm setback at +300 ms. Estimated B diagonal rest length
 went from 825 to 708 to 758 mm, consistent with reverse yielding.
 The generator also refitted 44 existing springs and dampers. Signed
 ordinary and continuous work was −23.83 / −13.61 kJ. Keep both opt-in.
+
+### Isolate an edge crossing before blaming the hood shape
+
+CPU reference, same fitted control a4fb71412b34, coupled road and rim,
+surface and self-contact, 2 kHz, 1,367 steps including approach. A and B
+in our plots mean striker and target throughout, independent of the
+letters on the test cars. The two additional sweeps attempt residual
+normal impulses before the rigid fallback. The separate reversal check
+looks for edges that start inside their gap, move apart then cross.
+Neither is enabled by default.
+
+| 115 launch | Peak monitored crossings | Steps with rigid zones | Signed ordinary / continuous kJ |
+|---|---:|---:|---:|
+| Coupled | 0 | 353 | −32.69 / −17.63 |
+| Reversal check | 0 | 353 | −32.69 / −17.63 |
+| Two sweeps | 3 | 323 | −28.89 / −23.35 |
+| Two sweeps and check | 0 | 300 | −28.72 / −23.30 |
+
+The three witnesses share one A hood and B lamp edge event at +162 ms.
+The reversal check alone leaves all saved coupled poses identical.
+With both controls at 50 the test passed with −9.36 / −1.14 kJ. At
+115 the combined change takes +94 ms B travel from 810 to 813 mm and
+total signed ordinary and continuous work from −31.02 to −42.09 kJ.
+The projected physical sections retain 44 / 48% against traced 51 / 28%.
+Reject the extra sweeps for production. This is not a general CCD proof.
+The supplemental edge test brackets opposite signed endpoint volumes.
+It does not certify tangencies, parallel motion or multiple roots.
+
+Across the WebGPU 50.01% and 53.95% overlap surveys, B sits above A
+in every sampled shared footprint through +42 ms. At +20 ms a side
+view can put B's projected tip lower while the surface is above A.
+Camera evidence alone cannot identify a reversal of the physical order.
+Check the packed paint separately. At +18.5 ms the opposing candidate
+edges are still 5.23 mm apart and the packed outer surfaces already
+intersect. A pointwise check on hd3l misses the shape error between
+hd3l and hd6l. Use offset_lip.py and offset_stack.py before changing
+the approach heights or retuning the latch.

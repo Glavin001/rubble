@@ -46,7 +46,7 @@ p{margin:6px 0 10px}footer{font-size:14px;color:#a9bed2;margin-top:14px}li{margi
 const $=id=>document.getElementById(id);
 const data=JSON.parse($('data').textContent),{times,runs}=data;
 const roles=['striker','target'],colours=['#ffbd75','#6bede0'],names=['A · Striker','B · Target'];
-const tags=runs.map(r=>({base:'Original',joint:'Coupled',round16:'Round 16',round32:'Round 32'})[r.tag]||r.tag);
+const tags=runs.map(r=>({base:'Original',joint:'Coupled',round16:'Round 16',round32:'Round 32',edge2:'Two sweeps + reversal check'})[r.tag]||r.tag);
 const views={'009':['topSpanPct'],'004':['sideCrestRisePx','sideNearSpanPct','sideSpanPct'],'010':['closeLipTravelPx']};
 const descriptions={
  topSpanPct:['Hood span remaining','The white bar crosses the struck half. A shorter bar means less projected width. Each view starts at 100% of its own initial width.'],
