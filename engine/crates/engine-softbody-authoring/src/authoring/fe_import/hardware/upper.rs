@@ -8,6 +8,7 @@ use super::{Classification, Draft, Host, Kind, Site, SiteKind, Summary, MIN_BEAM
 use glam::DVec3;
 
 mod flanges;
+pub(in super::super) mod rear;
 
 pub(in super::super) struct Fan {
     site: usize,

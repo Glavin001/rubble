@@ -722,6 +722,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // symmetry pass: their mirror images again (rulebook N13)
     super::symmetry::yields(&mut d);
     super::symmetry::precomp(&mut d);
+    if switch("FE_LOCAL_REAR_FLANGES", false) {
+        frame_notes.push(hardware::upper::rear::apply(&mut d, s, &sites, &upper)?);
+    }
     srep.member_chords = member_chords;
     let bend = switch("FE_RAIL_BEND", false).then(|| rail_bend::apply(&mut d, s, &index)).transpose()?;
     drop(index);

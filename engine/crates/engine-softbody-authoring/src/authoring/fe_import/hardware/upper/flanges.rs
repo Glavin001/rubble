@@ -27,8 +27,6 @@ pub(super) fn append(
     sites: &[Site],
     fans: &mut Vec<Fan>,
 ) -> Result<(), String> {
-    let group = sites[fans[0].site].g;
-    let carrier = sites[fans[0].site].to;
     let rails: Vec<_> = s
         .model
         .parts
@@ -37,24 +35,8 @@ pub(super) fn append(
         .map(|p| (p.lo(), p.hi()))
         .collect();
     let mut lower = Vec::new();
-    for (i, site) in sites.iter().enumerate() {
-        if site.g != group || site.to != carrier || fans.iter().any(|f| f.site == i) {
-            continue;
-        }
-        let at = DVec3::from_array(site.at);
-        if !site.from_fe
-            || site.kind != SiteKind::Bolt
-            || site.to_at != site.at
-            || !s.model.parts.iter().any(|p| {
-                p.name.starts_with("crash_box_")
-                    && at.distance(at.clamp(p.lo(), p.hi())) < MIN_BEAM * 0.5
-            })
-        {
-            return Err(format!(
-                "Expected a fitted crash-box fixing at {}",
-                site.name
-            ));
-        }
+    for i in lower_sites(s, sites, fans)? {
+        let site = &sites[i];
         let fan = plan(d, site, i, &rails)?;
         if fans.iter().chain(&lower).any(|f| f.source == fan.source) {
             return Err(format!("{} aliases another fixing", site.name));
@@ -78,7 +60,37 @@ pub(super) fn append(
     Ok(())
 }
 
-fn plan(d: &Draft, site: &Site, index: usize, rails: &[(DVec3, DVec3)]) -> Result<Fan, String> {
+pub(super) fn lower_sites(s: &Summary, sites: &[Site], fans: &[Fan]) -> Result<Vec<usize>, String> {
+    if fans.len() != 2 {
+        return Err("Expected the two local upper radiator fixings".into());
+    }
+    let group = sites[fans[0].site].g;
+    let carrier = sites[fans[0].site].to;
+    let mut lower = Vec::new();
+    for (i, site) in sites.iter().enumerate() {
+        if site.g != group || site.to != carrier || fans.iter().any(|f| f.site == i) {
+            continue;
+        }
+        let at = DVec3::from_array(site.at);
+        if !site.from_fe
+            || site.kind != SiteKind::Bolt
+            || site.to_at != site.at
+            || !s.model.parts.iter().any(|p| {
+                p.name.starts_with("crash_box_")
+                    && at.distance(at.clamp(p.lo(), p.hi())) < MIN_BEAM * 0.5
+            })
+        {
+            return Err(format!(
+                "Expected a fitted crash-box fixing at {}",
+                site.name
+            ));
+        }
+        lower.push(i);
+    }
+    Ok(lower)
+}
+
+pub(super) fn pickups(d: &Draft, site: &Site) -> Result<(usize, usize), String> {
     let at = DVec3::from_array(site.at);
     // Each joint lies within half the minimum resolved chord of a
     // unique pickup. Fail closed when the fit cannot resolve that end.
@@ -99,6 +111,11 @@ fn plan(d: &Draft, site: &Site, index: usize, rails: &[(DVec3, DVec3)]) -> Resul
                 && d.mirror(j) == Some(source)
         })
         .ok_or_else(|| format!("{} needs a mirrored flange pickup", site.name))?;
+    Ok((source, other))
+}
+
+fn plan(d: &Draft, site: &Site, index: usize, rails: &[(DVec3, DVec3)]) -> Result<Fan, String> {
+    let (source, other) = pickups(d, site)?;
     // Choose on the same side for both fans. A local candidate can be
     // asymmetric even on a mirrored module. Require both ends of each
     // reflection to be real rail samples before scoring directions.
