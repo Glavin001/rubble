@@ -368,6 +368,12 @@ pub fn spread_pick(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64,
 /// [`spread_pick`] whose first pick is the one most along `first` per unit length (when
 /// given) rather than the nearest.
 pub fn spread_pick_from(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64, first: Option<DVec3>) -> Vec<usize> {
+    spread_around(d, f, targets, n, reach, min_len, first, None)
+}
+
+// Measure the reach of a bracket from its receiver, independently of
+// the free length of each connector. Preserve directional support.
+fn spread_around(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64, first: Option<DVec3>, receiver: Option<DVec3>) -> Vec<usize> {
     let pf = d.p(f);
     let mut reach = reach;
     loop {
@@ -392,7 +398,7 @@ pub fn spread_pick_from(d: &Draft, f: usize, targets: &[usize], n: usize, reach:
                             u.dot(nrm).abs()
                         }
                     };
-                    s / (0.2 + l)
+                    s / (0.2 + l) * receiver.map_or(1., |q| footprint(d.p(t).distance(q)))
                 };
                 let best = cand
                     .iter()
@@ -555,25 +561,41 @@ fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64,
     ts.truncate(12);
     let rack = super::kit_car::contact_skin::fit::rack(d, site, nf * nt);
     let (from, nt, first_dir) = rack.map_or((from, nt, None), |nodes| (nodes, 1, Some(DVec3::Y)));
+    let local = local_receiver(site, &d.groups[g].name, std::env::var("FE_ENGINE_FOOTPRINT").as_deref().unwrap_or(""));
     for f in from {
-        for t in spread_pick_from(d, f, &ts, nt, 0.6, MIN_BEAM, first_dir) {
+        for t in spread_around(d, f, &ts, nt, 0.6, MIN_BEAM, first_dir, local.then_some(near_to)) {
             d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
         }
     }
     if let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) {
-        centre_beam(d, site, centre, &ts, (y, br, k), kind, role);
+        centre_beam(d, site, centre, &ts, (y, br, k), kind, role, local);
     }
     if super::mount_share::on(&d.groups[g].name) {
         super::mount_share::share(d, first);
     }
 }
 
+// Opt-in by source join for one-at-a-time checks, or "1" for all
+// authored engine sites. Unlocated fallback mounts have no receiver.
+fn local_receiver(site: &Site, part: &str, control: &str) -> bool {
+    site.from_fe && part == "engine" && !control.is_empty() && (control == "1" || control == site.name)
+}
+
+// Use the default spatial scale of the hardware cluster. This is an
+// authoring preference only. Never scale a spring, force or break limit.
+fn footprint(distance: f64) -> f64 {
+    1. / (1. + (distance / 0.15).powi(2))
+}
+
 /// [`lump_mount`]'s beam from the lump's centre node to the carrier node near the mount that
 /// lies most above or below it.
-fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole) {
+fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole, local: bool) {
     let (g, near_to) = (site.g, DVec3::from_array(site.to_at));
     let pc = d.p(centre);
-    let vert = |c: usize| (pc - d.p(c)).normalize_or_zero().y.abs();
+    let vert = |c: usize| {
+        let weight = if local { footprint(d.p(c).distance(near_to)) } else { 1. };
+        (pc - d.p(c)).normalize_or_zero().y.abs() * weight
+    };
     let best = ts
         .iter()
         .copied()

@@ -79,3 +79,18 @@ fn clip_excludes_unrelated_rows_before_spreading_supports() {
     assert_eq!(held, [tab]);
     assert_eq!(spread_pick(&d, tab, &targets, 3, 0.6, MIN_BEAM), [post]);
 }
+
+#[test]
+fn receiver_experiment_is_local_to_the_authored_mount() {
+    let mut s = site("rear", 0.);
+    s.kind = SiteKind::Mount;
+    assert!(!local_receiver(&s, "engine", ""));
+    assert!(!local_receiver(&s, "engine", "front"));
+    assert!(!local_receiver(&s, "other", "1"));
+    assert!(local_receiver(&s, "engine", "rear"));
+    assert!(local_receiver(&s, "engine", "1"));
+    s.from_fe = false;
+    assert!(!local_receiver(&s, "engine", "1"));
+    assert_eq!(footprint(0.), 1.);
+    assert!(footprint(0.15) > footprint(0.60));
+}
