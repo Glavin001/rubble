@@ -275,7 +275,10 @@ def stats(b, times):
                 restGauge=path['restGauge'])
             impulses = {part:{stage:xyz[j] for stage,xyz in terms.items()}
                         for part,terms in (c.get('impulses') or {}).items()}
-            cars.append(dict(impulses=impulses, profile=profile, bar=round(c['series']['barMm'][j]), vz=round(c['series']['vz'][j],2),
+            wing = c.get('wingTrack')
+            marker = None if not wing else dict(points=wing['points'][j], change=wing['changeMm'][j],
+                start=wing['startMm'], names=wing['names'], release=wing['release'])
+            cars.append(dict(wing=marker, impulses=impulses, profile=profile, bar=round(c['series']['barMm'][j]), vz=round(c['series']['vz'][j],2),
                 clips=released('bumper_F_'), hood=released('hood_'),
                 bolts=released('headlamp_l_bolt_'), seams=released('headlamp_l_bond_'),
                 lampBolts=sum(n.startswith('headlamp_l_bolt_') for n in c['sites']),

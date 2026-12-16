@@ -12,6 +12,21 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_right_tab_tracks_the_same_receiver_after_release(self):
+        xyz = np.array([[[0., 0., -3.], [.12, 0., -3.], [.25, 0., -3.]],
+                        [[.24, 0., -3.], [-.08, 0., -3.], [.25, 0., -3.]]])
+        camera = dict(eye=[0,0,0], at=[0,0,-1], up=[0,1,0], fov=1.)
+        def sample(cover):
+            return loads['wing_track']({'tab':'fender_R'}, {'tab':[(0,2),(1,0)]},
+                {'tab':dict(released=.5)}, ['p','f','g'], cover, xyz, 0, camera)
+        row = sample({'p'})
+        self.assertEqual(row['names'], ['p','f'])
+        self.assertEqual(row['changeMm'], [0.,200.])
+        self.assertEqual(row['points'][0][0], [576.,384.])
+        self.assertEqual(row['release'], .5)
+        with self.assertRaises(ValueError):
+            sample({'f','g'})
+
     def test_cover_tabs_follow_both_ends_even_when_declared_on_the_fender(self):
         classify = loads['cover_carriers']
         ids = ['p', 'l', 'r', 'b']

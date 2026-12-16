@@ -266,6 +266,32 @@ def cover_carriers(parts, ids, sites):
     return result
 
 
+def wing_track(owners, sites, events, ids, cover, xyz, zero, camera):
+    """C004 sees B's right side. Follow one cover tab through release.
+
+    Pick its nearest physical receiver once, at first kick. Project both
+    even behind other parts. The change in 3D distance includes flex.
+    """
+    names = [k for k, owner in owners.items() if owner == 'fender_R']
+    if not names:
+        return None
+    links = [(a,b) if ids[a] in cover else (b,a) for k in names for a,b in sites[k]]
+    if len(names) != 1 or len({a for a,b in links}) != 1:
+        raise ValueError("Ambiguous right tab, review the tracked endpoints")
+    def distance(pair):
+        a, b = pair
+        return np.linalg.norm(xyz[zero,a]-xyz[zero,b])
+    a, b = min(links, key=distance)
+    if ids[a] not in cover or ids[b] in cover or not distance((a,b)) > 0:
+        raise ValueError("Expected distinct cover and fender grip endpoints")
+    gap = np.linalg.norm(xyz[:,a]-xyz[:,b], axis=1)
+    project = runpy.run_path(str(Path(__file__).with_name('offset_peel.py')))['project']
+    uv, _ = project(xyz[:,[a,b]],camera)
+    return dict(site=names[0], names=[ids[a],ids[b]], release=events[names[0]]['released'],
+                startMm=round(float(gap[zero])*1000,1), points=uv.round(2).tolist(),
+                changeMm=((gap-gap[zero])*1000).round(1).tolist())
+
+
 def tracked_parts(parts, compact):
     """Include the paired fitted parts only when they have their own physics."""
     tracked = ['bumper_F', 'bumper_beam_F', 'hood']
@@ -544,6 +570,10 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
         if compact:
             result['cars'][-1]['coverCarriers'] = cover_carriers(parts, ids, sites)
+            if k == 1 and trial and "bumper_beam_F" in result['cars'][-1]["coverCarriers"].values():
+                car = result['cars'][-1]
+                car['wingTrack'] = wing_track(car['coverCarriers'], sites, events, ids,
+                    {r[0] for r in parts['bumper_F']['nodes'][1:]}, p[:,k], j, film['cameras']['004'])
         if not compact:
             if rec['frames'][j]['step']==rec['zero']:
                 result['cars'][-1]['rearCover'] = rear_cover(reference,p[:,k],anchors,ids,parts['bumper_R'],j)

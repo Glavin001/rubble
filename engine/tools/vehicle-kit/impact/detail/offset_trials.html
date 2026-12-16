@@ -9,7 +9,7 @@ header,nav,section{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}head
 h1{font-size:clamp(23px,2.5vw,45px);letter-spacing:-.04em;margin:.2em 0}a,strong{color:#8ce6d8}
 nav{margin:12px 0}button,select{font:inherit;font-weight:600;padding:.5em .8em;color:#dae8f9;background:#152231;border:1px solid #33465b;border-radius:9px;cursor:pointer}
 button[aria-pressed=true]{background:#8ce6d8;color:#0f2231;border-color:#8ce6d8}
-p{margin:.5em 0;color:#b6c8da}#views{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
+p{margin:.5em 0;color:#b6c8da}#views{display:grid;align-items:start;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
 figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:650}
 .frame{position:relative;overflow:hidden;border-radius:10px;background:#202c3e;aspect-ratio:1.5}
 .square .frame{aspect-ratio:1}
@@ -572,8 +572,9 @@ function draw(){
   for(const id of ['real',base,k]){
     const ref=id==='real',run=runs[ref?0:id];
     const fig=document.createElement('figure');
-    const origin=cam==='004'?'32% 62%':cam==='009'?'58% 50%':'50% 50%';
-    const lines=run.tracks.map((tr,j)=>{
+    const origin=cam==='004'?(ms>=134?'14% 62%':'32% 62%'):cam==='009'?'58% 50%':'50% 50%';
+    const marker=cam==='004'&&outlines&&!ref&&run.stats[i].cars[1].wing;
+    let lines=run.tracks.map((tr,j)=>{
       const v=tr[i].views[cam];
       const dot=ref?tr[i].filmDisk:tr[i].disk, color=j?'#5cf4e4':'#ffb360';
       const ring=cam==='009'&&dot?'<circle cx="'+dot.x+'" cy="'+dot.y+'" r="29" fill="none" stroke="'+color+'" stroke-width="2"/>':'';
@@ -599,7 +600,34 @@ function draw(){
       }
       return ring+chord+path(ref?v.ref?.pts:v.outline,color,!ref||cam!=='004',ref&&!v.ref?.key);
     }).join('');
+    let wingReadout;
+    if(marker){
+      const [a,b]=marker.points, lost=marker.release!=null&&marker.release<=ms;
+      const color=lost?'#ffac6a':'#90f8e9';
+      const outside=([x,y])=>x<0||x>=1152||y<0||y>=768;
+      if(!marker.points.some(outside)){
+        lines+='<path stroke="'+color+'" stroke-width="3" '+(lost?'stroke-dasharray="5 4"':'')+' d="M'+a.join(' ')+' L'+b.join(' ')+'"/>'+
+          '<circle cx="'+a[0]+'" cy="'+a[1]+'" r="6" stroke="#071325" stroke-width="2" fill="'+color+'"/>'+
+          '<rect x="'+(b[0]-5)+'" y="'+(b[1]-5)+'" width="10" height="10" fill="white" stroke="#071325" stroke-width="2"/>';
+      }
+      const box=document.createElement('div');
+      box.className='readings';
+      box.title=marker.names.join(' to ')+' · '+marker.start+' mm at impact';
+      const status=lost?'Released at +'+marker.release+' ms':'Attached';
+      box.innerHTML='<div><strong style="color:'+color+'">B · Right tab · '+status+'</strong>'+
+        '<span>'+(marker.change>0?'+':'')+marker.change+' mm</span></div>'+
+        '<small>● Cover to ■ fender · 3D distance change since impact. '+
+        (marker.points.some(outside)?'Outside frame.':'X-ray through bodywork.')+'</small>';
+      wingReadout=box;
+    }
     fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
+    if(wingReadout)fig.append(wingReadout);
+    if(ref&&cam==='004'&&outlines&&[base,k].some(idx=>runs[idx].stats[i].cars[1].wing)){
+      const tip=document.createElement('div');
+      tip.className='readings';
+      tip.innerHTML='<strong>B · Watch below the headlamp on the left</strong><br><small>The film shows the cover edge. Individual clips are hidden.</small>';
+      fig.append(tip);
+    }
     const title=ref?'NHTSA 7371':run.label;
     fig.querySelector('span').textContent=title;
     const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';img.src=id+'-'+cam+'-'+i+'.jpg';
