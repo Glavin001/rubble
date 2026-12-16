@@ -124,6 +124,8 @@ class OffsetTests(unittest.TestCase):
         self.assertEqual(result['bar'], ['bar'])
         self.assertEqual(result['cover'], ['cover'])
         self.assertIn('bs19r', result['cabin'])
+        parts['body']['nodes'][1][0] = 'bs18l'
+        self.assertIn('bs18l', groups(rest)['cabin'])
         self.assertIn('b11l', result['web'])
         self.assertEqual(loads['contact_regions'](parts,compact=True)['hood'], [0,1])
         with self.assertRaisesRegex(ValueError, 'node order'):

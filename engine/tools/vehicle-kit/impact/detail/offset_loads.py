@@ -232,16 +232,16 @@ def lower_tracks(xyz, groups, zero):
             for name, pair in groups.items() if name in MIDSIZE_LOWER}
 
 
-# Approximate rest positions in metres on the 2539 mm assembly. Both
+# Exported rest positions in metres on the 2539 mm assembly. Both
 # sides are mirrored. Match the cabin to roof panel/rail samples, the
 # web to the front longitudinal and the sill to its forward sample.
 # The same generated IDs on another assembly can mean different things.
 COMPACT_ANCHORS = {
-    'cabin': {'bs19': (.433, 1.406, -1.084), 'bs16': (.503, 1.426, -1.441),
-              'bs6': (.498, 1.426, -1.949), 'bs15': (.376, 1.430, -2.069)},
+    'cabin': {'bs19': (.4326, 1.4063, -1.0844), 'bs16': (.5034, 1.4264, -1.4406),
+              'bs6': (.4979, 1.4262, -1.9494), 'bs15': (.3761, 1.4296, -2.0691)},
     # b21 sits on different sections left and right. Use b39 at this station.
-    'web': {'b11': (.463, .491, .429),
-            'b39': (.446, .412, .259), 'b20': (.437, .497, .134), 'b17': (.419, .466, .007)},
+    'web': {'b11': (.463, .4909, .4289),
+            'b39': (.4455, .4122, .2585), 'b20': (.4365, .4967, .1338), 'b17': (.4191, .4656, .0065)},
     'sill': {'b46': (.6742, .3251, -.774)},
 }
 
@@ -270,18 +270,12 @@ def compact_groups(parts, cars, check_rest):
                 rest[hubs[0]][2]-rest[hubs[1]][2], 2.539, rtol=0, atol=.001):
             raise ValueError('Expected a 2539 mm subcompact wheelbase')
     groups = dict(cover=names('bumper_F'), bar=[n for n in names('bumper_beam_F') if 'rg' not in n])
-    body = set(names('body'))
+    # Removing lamp samples from the frame renumbers unrelated roof
+    # samples. Match unique mirrored coordinates before using either pose.
+    body = {n: rest[n] for n in names('body')}
     for group, points in COMPACT_ANCHORS.items():
-        if group == 'sill':
-            groups[group] = position_pair({k: rest[k] for k in body}, points['b46'], group)
-            continue
-        groups[group] = []
-        for key, (x, y, z) in points.items():
-            for side, lateral in [('l', x), ('r', -x)]:
-                name = key + side
-                if name not in body or not np.linalg.norm(np.subtract(rest[name], (lateral, y, z))) < .02:
-                    raise ValueError(f'Check subcompact {group} proxy at {name}')
-                groups[group].append(name)
+        groups[group] = [n for station in points.values()
+                         for n in position_pair(body, station, f'subcompact {group} proxy')]
     for car in cars:
         check_rest(list(rest.values()), snapshot(car)[0])
     return groups
