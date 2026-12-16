@@ -526,14 +526,31 @@ function coveredSpan(tr,i){
   if(!row.occupied || !first || !row.section.live)return null;
   return 100*row.occupied.reduce((n,[a,b])=>n+b[0]-a[0],0)/(first[1][0]-first[0][0]);
 }
+// The publication gate covers the entire archive. Only the two visible
+// recordings matter here, even when an unrelated legacy trial lacks a flag.
+function renderStatus(base,trial){
+  const flag=v=>v===true?'on':v===false?'off':'unknown';
+  const same=[],changed=[],missing=[];
+  for(const [key,name] of [['sheetFracture','Sheet fracture'],['rimTear','Rim tear']]){
+    const a=flag(base?.[key]),b=flag(trial?.[key]);
+    const pair=name+' · base '+a+' → trial '+b;
+    if(a==='unknown'||b==='unknown')missing.push(pair);
+    else if(a!==b)changed.push(pair);
+    else same.push(name+' '+a);
+  }
+  const warn=!!(changed.length||missing.length);
+  const heading=changed.length?'Diagnostic only · Drawing settings differ':
+    missing.length?'Diagnostic only · Drawing settings unverified':'Drawing settings match';
+  const legacy=[base?.legacy&&'base',trial?.legacy&&'trial'].filter(Boolean);
+  const text=[heading,...changed,...missing,...same].join('   /   ')+
+    (legacy.length?'   /   Legacy recording · '+legacy.join(' and '):'');
+  return {warn,text};
+}
 function draw(){
   const {runs,times}=data, k=+$('trial').value, base=+$('base').value, ms=times[i];
-  const flag=v=>v==null?'unknown':v?'on':'off';
-  const label=r=>'sheets '+flag(r?.sheetFracture)+' · rim tear '+flag(r?.rimTear)+(r?.legacy?' (legacy)':'');
-  const status=$('renderControls'), warn=data.renderMismatch!==false;
+  const status=$('renderControls'), {warn,text}=renderStatus(runs[base].render,runs[k].render);
   status.style.color=warn?'#feb866':'#aac2d8';
-  status.textContent=(warn?'Diagnostic only · This set includes different or unknown rendering settings. ':'')+
-    'Base · '+label(runs[base].render)+'   /   Trial · '+label(runs[k].render);
+  status.textContent=text;
   const s=runs[k].stats[i];
   fixtures([runs[base],runs[k]]);
   pivots([runs[base],runs[k]],ms);
@@ -677,7 +694,9 @@ function draw(){
   $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
     (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
     (cfg.rolling?' · Tyres on road':' · Node clearance')+
-    (cfg.compact?' · Fitted compact, '+(cfg.render.sheetFracture?'fracturing hood':'intact hood control'):'')+'. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
+    (cfg.compact?' · Fitted compact, '+(cfg.render?.sheetFracture===true?'fracturing hood':
+      cfg.render?.sheetFracture===false?'intact hood control':'hood drawing setting unknown'):'')+
+    '. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
     'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
   if(cfg.rims?.every(Boolean)) {
     const warning=cfg.rims.some(r=>r.spawn<0||r.low<0);

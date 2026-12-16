@@ -5,6 +5,35 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { cameras, poseHash } from '../vehicle-lab-offset-views.mjs';
 
+test('rendering warnings follow only the selected base and trial', () => {
+  const page = readFileSync(new URL('../../../tools/vehicle-kit/impact/detail/offset_trials.html', import.meta.url), 'utf8');
+  // Exercise the actual status update on successive selections. Stop before
+  // the unrelated mechanical panels need fixture data or a browser.
+  const source = page.match(/function renderStatus\([\s\S]*?function draw\(\)\{[\s\S]*?\n\}/)[0];
+  const on = {sheetFracture:true, rimTear:true};
+  const runs = [undefined,on,{...on,legacy:true},{...on,rimTear:false},
+    {sheetFracture:false,rimTear:false},{sheetFracture:true,rimTear:null}]
+    .map(render=>({render,stats:[]}));
+  const ui = {base:{},trial:{},renderControls:{style:{}}};
+  const data = {runs,times:[0],renderMismatch:true};
+  const done = new Error('status updated');
+  const draw = runInNewContext(source+'\ndraw', {data,i:0,$:id=>ui[id],fixtures(){throw done;}});
+  function select(base,trial){
+    ui.base.value=base;
+    ui.trial.value=trial;
+    assert.throws(draw,e=>e===done);
+    return ui.renderControls.textContent;
+  }
+  assert.match(select(1,2),/^Drawing settings match.*Legacy recording/);
+  assert.match(select(1,3),/Diagnostic only.*Rim tear · base on → trial off/);
+  assert.match(select(4,1),/Sheet fracture · base off → trial on.*Rim tear · base off → trial on/);
+  assert.match(select(2,1),/^Drawing settings match/);
+  data.renderMismatch=false;
+  assert.match(select(0,5),/unverified.*Sheet fracture · base unknown → trial on.*Rim tear · base unknown → trial unknown/);
+  assert.match(select(5,3),/unverified.*Rim tear · base unknown → trial off/);
+  assert.match(select(4,5),/differ.*Sheet fracture · base off → trial on.*Rim tear · base off → trial unknown/);
+});
+
 test('the fixed overhead cameras look down with travel to the right, side sees travel to the left', () => {
   const page = readFileSync(new URL('../vehicle-lab.html', import.meta.url), 'utf8');
   const math = page.match(/const sub3 = [\s\S]*?function invert\(a\) [\s\S]*?\n    }/)[0];
