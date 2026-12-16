@@ -1074,3 +1074,19 @@ Compare each car separately. Counts use unique triangle edges at selected
 times through +300 ms before GPU clipping or rupture. An edge longer than
 twice rest length is a drawing review trigger. Check whether it crosses
 a real tear before diagnosing a material or rendering problem.
+
+For the fitted compact, add `FE_COVER_WRAP=1` to the fitted cover
+experiment. Verify with `offset_capabilities.py "$rig" --fitted-cover`
+before capture. A point join can satisfy two independent face counts.
+The sheet must also be connected across shared edges at rest. After
+impact use offset_tears.py to separate clip release from polymer failure.
+
+To trace an early cabin lead, use a rolling 115 launch with the full
+beam impulse ledger. Run
+`"$PY" -I "$D/offset_mount_path.py" "$rig" "$short" > "$out/mounts.json"`.
+Compare the signed engine-to-carrier impulses to engine contact, with
+particular attention to +20 through +42 ms. Check the maximum residual
+for both cars. The sum is independently verified, individual connector
+shares are reconstructed. Measure each receiver from its own to_at in
+audit/reduce_report.json. A large impulse through a remote receiver is a
+reason to examine authoring. Continuous contact includes self-contact.
