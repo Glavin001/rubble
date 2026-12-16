@@ -52,7 +52,14 @@ fn spawn(source: &serde_json::Value) -> ExplicitBeams {
 // can physically withdraw even with perfectly inelastic point contact.
 fn probe(p: Vec3) -> ExplicitBeams {
     let span = 0.05;
-    let mut nodes = vec![node(p, 0.01, NODE_CONTACTER)];
+    // For tip stops at v and 2v, the inelastic share of initial energy
+    // scales as (1 + 4) m_tip / M. Resolve the contact mass to 1% of M.
+    let tip_mass = std::env::var("RUBBLE_LAB_PROBE_TIP_G")
+        .map(|g| g.parse::<f32>().expect("probe tip mass in grams"))
+        .unwrap_or(5.)
+        / 1000.;
+    assert!((5e-3..=1e-2).contains(&tip_mass));
+    let mut nodes = vec![node(p, tip_mass, NODE_CONTACTER)];
     let mut links = vec![];
     for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
         let pos = p + Vec3::new(x * span, y * span, 0.1);
@@ -68,7 +75,7 @@ fn probe(p: Vec3) -> ExplicitBeams {
                 INF,
             ));
         }
-        nodes.push(node(pos, 0.49 / 4., NODE_CONTACTER));
+        nodes.push(node(pos, (0.5 - tip_mass) / 4., NODE_CONTACTER));
     }
     let mut s = system(nodes, links);
     for n in &mut s.nodes {
@@ -188,6 +195,13 @@ fn check_contact(r: &mut Run, w: &ExplicitBeamsWorld, open: bool) {
         + ledger.w_contact_friction
         + ledger.w_contact_shift
         + ledger.w_self_contact;
+    r.band(
+        "Tip mass",
+        w.vehicles[1].nodes[0].mass * 1000.,
+        5.,
+        10.,
+        "g",
+    );
     let allowance = if open { 0.0001 } else { 0.05 * 6.25 };
     r.band("Total contact work", work as f32, -allowance, 0.0001, "J");
     r.band(
@@ -256,7 +270,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     let mut left_impulse = 0_f32;
     let mut spin = 0_f32;
     sample(&mut r, &w, 0, false);
-    for tick in 1..=140 {
+    for tick in 1..=180 {
         w.step();
         let s = &w.vehicles[0];
         let tip = &w.vehicles[1].nodes[0];
@@ -298,7 +312,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
                 .sum::<Vec3>();
             spin = spin.max(momentum.truncate().length());
         }
-        sample(&mut r, &w, tick, tick == 140);
+        sample(&mut r, &w, tick, tick == 180);
     }
     let s = &w.vehicles[0];
     let ledger = w.ledger.as_ref().unwrap();
@@ -343,7 +357,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
         );
         r.band(
             "Ballistic error",
-            1000. * (point.pos.z - tip.z + 140. * STEP * 5.).abs(),
+            1000. * (point.pos.z - tip.z + 180. * STEP * 5.).abs(),
             0.,
             0.01,
             "mm",
@@ -372,6 +386,7 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
     [Shot::Intact, Shot::Opening, Shot::Survivor]
         .into_iter()
         .map(|shot| tear(record, shot, 0., 0., 5.))
+        .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
         .collect()
 }
 
@@ -380,6 +395,194 @@ fn tear_rotated_and_between_steps() {
     for shot in [Shot::Intact, Shot::Opening, Shot::Survivor] {
         for (angle, phase, pull) in [(0.73, 0.25, 4.5), (-1.3, 0.75, 5.5)] {
             let r = tear(false, shot, angle, phase, pull);
+            for c in r.checks {
+                assert!(
+                    c.pass,
+                    "{} at {angle} rad +{phase} step: {} {}",
+                    r.scene.name, c.label, c.value
+                );
+            }
+        }
+    }
+}
+
+// A finite central glass fragment on six brittle edge links. Film retains
+// that fragment with three separate elastic ties after the glass cracks.
+fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
+    let mut nodes = vec![json!(["id", "posX", "posY", "posZ"])];
+    let mut beams = vec![json!(["id1:", "id2:"])];
+    let mut triangles = vec![json!(["id1:", "id2:", "id3:"]), json!(["g0", "g1", "g2"])];
+    let mut roles = vec![];
+    for (layer, (prefix, radius, offset)) in [("g", 0.12, 0.), ("a", 0.3, 0.5), ("f", 0.24, 0.)]
+        .into_iter()
+        .enumerate()
+    {
+        if !film && layer == 2 {
+            continue;
+        }
+        for i in 0..3 {
+            let a = std::f32::consts::TAU * (i as f32 + offset) / 3.;
+            nodes.push(json!([format!("{prefix}{i}"),radius*a.cos(),0,radius*a.sin(),{"nodeWeight":0.1,"fixed":layer!=0,"selfCollision":true}]));
+        }
+    }
+    beams.push(
+        json!({"beamSpring":200000,"beamDamp":0,"beamDeform":"FLT_MAX","beamStrength":"FLT_MAX"}),
+    );
+    for i in 0..3 {
+        beams.push(json!([format!("g{i}"), format!("g{}", (i + 1) % 3)]));
+        roles.push("Shard");
+    }
+    beams.push(json!({"beamStrength":300}));
+    for i in 0..3 {
+        let g = format!("g{i}");
+        let a = format!("a{i}");
+        let b = format!("a{}", (i + 2) % 3);
+        beams.extend([json!([g, a]), json!([g, b])]);
+        triangles.extend([json!([g, b, a]), json!([g, a, format!("g{}", (i + 1) % 3)])]);
+        roles.extend(["Glass", "Glass"]);
+    }
+    if film {
+        beams.push(json!({"beamSpring":5000,"beamStrength":250}));
+        for i in 0..3 {
+            beams.push(json!([format!("g{i}"), format!("f{i}")]));
+            roles.push("Film");
+        }
+    }
+    let s = spawn(
+        &json!({"pane":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":triangles}}),
+    );
+    let mut w = world(
+        s,
+        probe(Vec3::new(0., 0., 0.05 + phase * STEP * 5.)),
+        Quat::from_rotation_z(angle),
+    );
+    let mut r = recorder(
+        &w,
+        Scene {
+            group: "Interactions",
+            name: if film {
+                "Glazing · retained"
+            } else {
+                "Glazing · bare"
+            },
+            description: if film {
+                "After the glass ties break three film straps must retain the central fragment."
+            } else {
+                "A spring probe strikes a mounted pane. Six brittle ties let the central fragment escape."
+            },
+            method: "Mounted · impact",
+            signal: "Probe tip Z",
+            unit: "mm",
+        },
+        roles,
+        record,
+    );
+    let mut min_gap = INF;
+    let mut release = None;
+    let mut drift = 0_f32;
+    let mut film_load = 0_f32;
+    let mut centre = 0_f32;
+    let mut exit_gap = 0_f32;
+    let mut separated = false;
+    let mut recontact = false;
+    let mut first_failure = 0_f32;
+    let mut expected_broken = [false; 6];
+    let mut mismatches = 0;
+    let original = w.vehicles[0].nodes.clone();
+    sample(&mut r, &w, 0, false);
+    for tick in 1..=180 {
+        w.step();
+        let s = &w.vehicles[0];
+        // After the first tie opens the fragment can rotate, so hub
+        // displacement no longer determines the load on a surviving tie.
+        for (broken, b) in expected_broken.iter_mut().zip(&s.beams[3..9]) {
+            let extension = s.nodes[b.a as usize]
+                .pos
+                .distance(s.nodes[b.b as usize].pos)
+                - b.rest0;
+            *broken |= extension.abs() > 300. / 200000.;
+            mismatches += usize::from(*broken != b.broken);
+        }
+        let gap = z_gap(&w);
+        min_gap = min_gap.min(gap);
+        let travel = -s.nodes[..3].iter().map(|n| n.pos.z).sum::<f32>() / 3.;
+        if first_failure == 0. && s.beams[3..9].iter().any(|b| b.broken) {
+            first_failure = travel;
+        }
+        for (a, b) in original.iter().zip(&s.nodes).skip(3) {
+            drift = drift.max(a.pos.distance(b.pos));
+        }
+        if s.beams[3..9].iter().all(|b| b.broken) {
+            release.get_or_insert(tick);
+            if gap.is_finite() {
+                exit_gap = exit_gap.max(gap);
+            }
+            if exit_gap > 0.003 {
+                separated = true;
+            }
+            if separated && gap < 0.001 && w.continuous.as_ref().unwrap().last.ccd.hits > 0 {
+                recontact = true;
+            }
+            for b in &s.beams[9..] {
+                film_load = film_load.max(b.force.abs());
+            }
+        }
+        centre = centre.max(travel);
+        sample(&mut r, &w, tick, tick == 180);
+    }
+    let s = &w.vehicles[0];
+    let point = w.vehicles[1].nodes[0].pos.z;
+    r.band("Frame drift", drift, 0., 0.000001, "m");
+    r.band("Release", release.unwrap_or(0) as f32, 20., 180., "steps");
+    r.count(
+        "Broken ties",
+        s.beams.iter().filter(|b| b.broken).count(),
+        6,
+    );
+    let rest = (0.12_f32.powi(2) + 0.3_f32.powi(2) - 0.12 * 0.3).sqrt();
+    let axial = 300. / 200000.;
+    let expected = (2. * rest * axial + axial * axial).sqrt();
+    r.band(
+        "Crack onset",
+        first_failure * 1000.,
+        (expected - 0.006) * 1000.,
+        (expected + 0.006) * 1000.,
+        "mm",
+    );
+    r.count("Incorrect tie states", mismatches, 0);
+    r.band(
+        "Peak travel",
+        centre * 1000.,
+        expected * 1000.,
+        if film { 121. } else { 550. },
+        "mm",
+    );
+    r.band("Live face clearance", min_gap * 1000., 0., 3., "mm");
+    r.count(
+        "Surviving faces",
+        (0..7).filter(|&i| !s.tri_torn(i)).count(),
+        1,
+    );
+    r.count("Central fragment collidable", (!s.tri_torn(0)) as usize, 1);
+    r.band("Release gap", exit_gap * 1000., 3., 550., "mm");
+    if film {
+        r.count("Strike on return", recontact as usize, 1);
+        r.band("Film load", film_load, 1., 250., "N");
+        r.band("Rebound", point * 1000., 1., 450., "mm");
+    } else {
+        r.band("Passage", -point * 1000., 10., 450., "mm");
+    }
+    check_contact(&mut r, &w, false);
+    r.report
+}
+
+#[test]
+fn glazing_rotated_and_between_steps() {
+    for film in [false, true] {
+        for i in 0..8 {
+            let angle = 0.73 * i as f32;
+            let phase = i as f32 / 8.;
+            let r = glazing(false, film, angle, phase);
             for c in r.checks {
                 assert!(
                     c.pass,
