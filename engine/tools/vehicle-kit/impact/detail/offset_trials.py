@@ -80,23 +80,32 @@ def render_settings(trial):
     """Legacy trials stored a bool, or nothing at all. Unknown never means off."""
     flags = parse_qs(trial['query'], keep_blank_values=True)
     sheets = flags.get('sheetFracture')
-    if sheets not in (None, ['0'], ['1']) or 'rimTear' in flags:
+    if sheets not in (None, ['0'], ['1']) or {'rimTear','hoodRim'}.intersection(flags):
         raise ValueError('Ambiguous trial render controls')
     rim = trial.get('rimTear')
     if 'rimTear' in trial and (type(rim) is not bool or (rim and sheets != ['1'])):
         raise ValueError('Invalid rimTear or missing sheetFracture')
     legacy = 'renderQuery' not in trial
+    # Older recordings predate the optional hood path. Unlike the legacy
+    # bumper flag, the hood path can only be enabled by an explicit record.
+    hood = trial.get('hoodRim', False)
+    suffix = ''
+    if 'hoodRim' in trial:
+        if legacy or type(hood) is not bool or (hood and sheets != ['1']):
+            raise ValueError('Invalid hoodRim or missing render controls')
+        suffix = '&hoodRim=' + str(int(hood))
     if not legacy and (rim is None or sheets is None or
-                       trial['renderQuery'] != trial['query'] + '&rimTear=' + str(int(rim))):
+                       trial['renderQuery'] != trial['query'] + '&rimTear=' + str(int(rim)) + suffix):
         raise ValueError('Inconsistent trial render query')
-    return dict(sheetFracture=None if sheets is None else sheets == ['1'], rimTear=rim, legacy=legacy)
+    return dict(sheetFracture=None if sheets is None else sheets == ['1'], rimTear=rim,
+                hoodRim=hood, legacy=legacy)
 
 
 def check_render(settings, diagnostic):
-    pairs = {(s['sheetFracture'], s['rimTear']) for s in settings}
+    pairs = {(s['sheetFracture'], s['rimTear'], s.get('hoodRim',False)) for s in settings}
     mismatch = len(pairs) != 1 or any(None in p for p in pairs)
     if mismatch and not diagnostic:
-        raise ValueError('Different or unknown sheetFracture / rimTear settings. Use --diagnostic-render only for diagnosis')
+        raise ValueError('Different or unknown sheetFracture / rimTear / hoodRim settings. Use --diagnostic-render only for diagnosis')
     return mismatch
 
 

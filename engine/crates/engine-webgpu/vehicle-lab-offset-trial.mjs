@@ -27,7 +27,7 @@ export const times = [0, 20, 42, 64, 94, 134, 145, 170, 250, 300];
 
 export function intactLaunch(query) {
   const p = new URLSearchParams(query);
-  if (p.has('intactSurvey') || p.has('rimTear') || p.getAll('sheetFracture').join() !== '1')
+  if (p.has('intactSurvey') || p.has('rimTear') || p.has('hoodRim') || p.getAll('sheetFracture').join() !== '1')
     throw Error('Need a recorded fracture launch for the fitted control');
   return query.replace(/(^|&)sheetFracture=1(?=&|$)/, '$1sheetFracture=0&intactSurvey=1');
 }
@@ -57,27 +57,31 @@ export function noseViews(ms) {
   ];
 }
 
-export function rimOverride(args) {
-  const flags = args.filter(a => /^--(?:noRimTear|rimTear)(?:=|$)/.test(a));
+export function rimOverride(args, key='rimTear') {
+  const on = '--'+key, off = '--no'+key[0].toUpperCase()+key.slice(1);
+  const flags = args.filter(a => [on,off].includes(a.split('=')[0]));
   if (!flags.length) return undefined;
-  if (flags.length !== 1 || !['--rimTear','--noRimTear'].includes(flags[0]))
-    throw Error('Specify only one of --rimTear or --noRimTear');
-  return flags[0] === '--rimTear';
+  if (flags.length !== 1 || ![on,off].includes(flags[0]))
+    throw Error('Specify only one of '+on+' or '+off);
+  return flags[0] === on;
 }
+
+const drawing = (query, rim, hood) => query + '&rimTear=' + Number(rim) +
+  (hood === undefined ? '' : '&hoodRim=' + Number(hood));
 
 // Local crack lips are a drawing control. Keep them out of the launch and
 // load hashes so a render-only A/B still proves identical physical states.
-export function trialSettings(bytes, base, {rimTear: override, intact=false, pairX=null, rolling=false} = {}) {
+export function trialSettings(bytes, base, {rimTear: override, hoodRim: hoodOverride, intact=false, pairX=null, rolling=false} = {}) {
   const { query: input } = JSON.parse(bytes);
   const p = new URLSearchParams(input);
   const bit = key => {
     const values = p.getAll(key);
-    if (!values.length && key === 'rimTear') return undefined;
+    if (!values.length && key !== 'sheetFracture') return undefined;
     if (!/^[01]$/.test(values.join())) throw Error('Missing or ambiguous ' + key);
     return values[0] === '1';
   };
   const sheets = bit('sheetFracture');
-  let inherited = bit('rimTear');
+  let inherited = bit('rimTear'), inheritedHood = bit('hoodRim');
   if (base !== undefined) {
     if (base?.nodesHash !== hash(bytes) || base.query !== trialQuery(input))
       throw Error('Stale base trial');
@@ -86,30 +90,44 @@ export function trialSettings(bytes, base, {rimTear: override, intact=false, pai
         throw Error('Inconsistent base rimTear');
       inherited = base.rimTear;
     }
-    if ('renderQuery' in base && (inherited === undefined || base.renderQuery !== base.query + '&rimTear=' + Number(inherited)))
+    if ('hoodRim' in base) {
+      if (!('renderQuery' in base) || typeof base.hoodRim !== 'boolean' ||
+          (inheritedHood !== undefined && inheritedHood !== base.hoodRim))
+        throw Error('Inconsistent base hoodRim');
+      inheritedHood = base.hoodRim;
+    }
+    if ('renderQuery' in base && (inherited === undefined || base.renderQuery !== drawing(base.query, inherited, inheritedHood)))
       throw Error('Stale base render query');
   }
   const rimTear = override ?? (intact ? false : inherited);
+  const hoodRim = hoodOverride ?? (intact ? undefined : inheritedHood);
   if (typeof rimTear !== 'boolean')
     throw Error('Base has no recorded rimTear. Specify --rimTear or --noRimTear');
   if ((!sheets && inherited) || (rimTear && (!sheets || intact)))
     throw Error('rimTear requires sheetFracture=1');
-  const source = input.split('&').filter(flag => !new URLSearchParams(flag).has('rimTear')).join('&');
+  if ((hoodRim !== undefined && typeof hoodRim !== 'boolean') ||
+      (!sheets && inheritedHood) || (hoodRim && (!sheets || intact)))
+    throw Error('hoodRim requires sheetFracture=1');
+  const source = input.split('&').filter(flag => {
+    const param = new URLSearchParams(flag);
+    return !param.has('rimTear') && !param.has('hoodRim');
+  }).join('&');
   const launch = lateralLaunch(intact ? intactLaunch(source) : source, pairX, rolling);
   const query = trialQuery(launch);
-  return { launch, query, rimTear, renderQuery: query + '&rimTear=' + Number(rimTear) };
+  return { launch, query, rimTear, ...(hoodRim === undefined ? {} : {hoodRim}), renderQuery: drawing(query,rimTear,hoodRim) };
 }
 
 export async function captureTrial(folder, out, { open, evaluate, rigDigest, grabTo, noses=false, ...controls }) {
   const manifest = join(folder, 'film', 'trial.json');
   const base = existsSync(manifest) ? JSON.parse(readFileSync(manifest)) : undefined;
-  const { launch, query, rimTear, renderQuery } = trialSettings(
+  const { launch, query, rimTear, hoodRim, renderQuery } = trialSettings(
     readFileSync(join(folder, 'offset.nodes.json')), base, controls);
   const opts = new URLSearchParams(query);
   if (noses && opts.get('startKmh') !== '115') throw Error('Nose cameras require the 115 launch');
   await open(renderQuery);
   const applied = new URLSearchParams(await evaluate('location.search'));
   if (applied.getAll('rimTear').join() !== String(Number(rimTear)) ||
+      applied.getAll('hoodRim').join() !== (hoodRim === undefined ? '' : String(Number(hoodRim))) ||
       applied.getAll('sheetFracture').join() !== opts.get('sheetFracture'))
     throw Error('Lab did not preserve trial fracture settings');
   const digest = rigDigest();
@@ -166,5 +184,5 @@ export async function captureTrial(folder, out, { open, evaluate, rigDigest, gra
   const meta = { nodesHash: hash(bytes), rigDigest: digest, zero, query, poses };
   writeFileSync(join(out, 'offset.nodes.json'), bytes);
   writeFileSync(join(film, 'loads.json.gz'), gzipSync(JSON.stringify({ ...meta, frames }), { level: 1 }));
-  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, rimTear, renderQuery, shots }));
+  writeFileSync(join(film, 'trial.json'), JSON.stringify({ ...meta, clock: "opposed-5Ns", cameras: filmCameras, rimTear, hoodRim, renderQuery, shots }));
 }

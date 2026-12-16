@@ -59,12 +59,57 @@ export function rimEdges(part, graph, nodeRest) {
   return edges;
 }
 
-// Table header word 7 holds a pointer only on opt-in covers. A vertex
+// Locate the closest point on a finite triangle. The free hem can run just
+// past its edge. Keep that overhang as a material offset, never extrapolate
+// the motion of the opposite lip. Other faces also compete for ownership.
+function faceProjector(o, x, y) {
+  const u = sub(x,o), v = sub(y,o);
+  const n = cross(u,v), area2 = dot(n,n);
+  if (area2 < 1e-18) throw Error('Degenerate hood face');
+  const du = cross(v,n), dv = cross(n,u);
+  const edge = sub(v,u);
+  const clamp = t => Math.min(1,Math.max(0,t));
+  return p => {
+    const r = sub(p,o);
+    const a = dot(r,du)/area2, b = dot(r,dv)/area2;
+    function candidate(i,j) {
+      const d = r.map((val,k) => val-i*u[k]-j*v[k]);
+      return {a:i,b:j,r,d2:dot(d,d)};
+    }
+    if (a >= 0 && b >= 0 && a+b <= 1) return candidate(a,b);
+    const t = clamp(dot(sub(r,u),edge)/dot(edge,edge));
+    const left = candidate(clamp(dot(r,u)/dot(u,u)),0);
+    const right = candidate(0,clamp(dot(r,v)/dot(v,v)));
+    const lip = candidate(1-t,t);
+    const side = left.d2 <= right.d2 ? left : right;
+    return lip.d2 < side.d2 ? lip : side;
+  };
+}
+
+function hoodProjector(edges, graph, nodeRest) {
+  const points = graph.ids.map(i => at(nodeRest,i));
+  const faces = graph.faces.map(face => {
+    const e = edges.find(({left,right}) => [left.ids[0],left.ids[1],right.ids[1]].every(i => face.includes(i)));
+    const ids = e ? [e.left.ids[0],e.left.ids[1],e.right.ids[1]] : face;
+    return {e, project:faceProjector(...ids.map(i => points[i]))};
+  });
+  return p => {
+    let hit;
+    for (const {e,project} of faces) {
+      const q = project(p);
+      if (!hit || q.d2 < hit.d2) hit = {...q,e};
+    }
+    return hit?.e && hit.a > 0 && hit.b > 0 && hit.d2 <= hit.e.length**2 ? hit : null;
+  };
+}
+
+// Table header word 7 holds a pointer only on opt-in sheets. A vertex
 // belongs to at most one projected face. Offsets retain material thickness,
 // and all position anchors lie on the adjacent physical edge. No widening.
-export function rimTable(table, part, graph, v) {
+export function rimTable(table, part, graph, v, hoodRim = false) {
   const edges = rimEdges(part, graph, v.nodeRest);
   if (!edges.length) throw Error('No supported tensile rim');
+  const project = hoodRim ? hoodProjector(edges,graph,v.nodeRest) : null;
   const pointers = new Uint32Array(table[0]);
   const extra = [];
   const start = table.length + pointers.length;
@@ -72,8 +117,8 @@ export function rimTable(table, part, graph, v) {
   const bits = x => { f[0] = x; if (!Number.isFinite(f[0])) throw Error('Invalid rim binding'); return u[0]; };
   for (let i = 0; i < table[0]; i++) {
     const vi = table[4+4*i], p = at(v.positions, vi);
-    let hit;
-    for (const e of edges) {
+    let hit = project?.(p);
+    if (!project) for (const e of edges) {
       const r = sub(p,e.o), depth = Math.abs(dot(r,e.n));
       if (depth > e.length || (hit && depth >= hit.depth)) continue;
       const a = dot(r,e.dual[0]), b = dot(r,e.dual[1]);

@@ -10,9 +10,10 @@ test('rendering warnings follow only the selected base and trial', () => {
   // Exercise the actual status update on successive selections. Stop before
   // the unrelated mechanical panels need fixture data or a browser.
   const source = page.match(/function renderStatus\([\s\S]*?function draw\(\)\{[\s\S]*?\n\}/)[0];
-  const on = {sheetFracture:true, rimTear:true};
+  const on = {sheetFracture:true, rimTear:true, hoodRim:false};
   const runs = [undefined,on,{...on,legacy:true},{...on,rimTear:false},
-    {sheetFracture:false,rimTear:false},{sheetFracture:true,rimTear:null}]
+    {sheetFracture:false,rimTear:false,hoodRim:false},{sheetFracture:true,rimTear:null,hoodRim:false},
+    {...on,hoodRim:true}]
     .map(render=>({render,stats:[]}));
   const ui = {base:{},trial:{},renderControls:{style:{}}};
   const data = {runs,times:[0],renderMismatch:true};
@@ -26,6 +27,7 @@ test('rendering warnings follow only the selected base and trial', () => {
   }
   assert.match(select(1,2),/^Drawing settings match.*Legacy recording/);
   assert.match(select(1,3),/Diagnostic only.*Rim tear · base on → trial off/);
+  assert.match(select(1,6),/Diagnostic only.*Hood tear · base off → trial on/);
   assert.match(select(4,1),/Sheet fracture · base off → trial on.*Rim tear · base off → trial on/);
   assert.match(select(2,1),/^Drawing settings match/);
   data.renderMismatch=false;
@@ -124,6 +126,29 @@ test('trial inherits a verified fracture drawing control without contaminating t
     assert.throws(()=>trialSettings(raw(launch+suffix)));
   assert.throws(()=>trialSettings(raw(launch),undefined,{rimTear:true,intact:true}));
   assert.equal(trialSettings(raw(launch+'&rimTear=1'),undefined,{intact:true}).rimTear,false);
+});
+
+test('optional hood crack lips have independent provenance and identical physical launch', () => {
+  const launch = 'pairTest=offset&mode=drive&car=kit_midsize&cars=2&surface=1&review=1&ccTrace=1&continuous=1&nodeTrace=1&sheetFracture=1';
+  const bytes = Buffer.from(JSON.stringify({query:launch}));
+  const nodesHash = createHash('sha256').update(bytes).digest('hex');
+  const query = trialQuery(launch);
+  const flags = a => rimOverride(a,'hoodRim');
+  assert.equal(flags(['--noRimTear','--hoodRim']),true);
+  assert.equal(flags(['--noHoodRim','--rimTear']),false);
+  assert.throws(()=>flags(['--noHoodRim','--hoodRim']));
+  assert.throws(()=>flags(['--hoodRim=0']));
+  for (const hoodRim of [false,true]) {
+    const settings = {launch,query,rimTear:false,hoodRim,renderQuery:query+'&rimTear=0&hoodRim='+Number(hoodRim)};
+    const base = {...settings,nodesHash};
+    assert.deepEqual(trialSettings(bytes,undefined,{rimTear:false,hoodRim}),settings);
+    assert.deepEqual(trialSettings(bytes,base),settings);
+    assert.equal(trialSettings(bytes,base,{hoodRim:!hoodRim}).hoodRim,!hoodRim);
+    assert.throws(()=>trialSettings(bytes,{...base,hoodRim:!hoodRim}));
+    assert.throws(()=>trialSettings(bytes,{...base,hoodRim:1}));
+    assert.throws(()=>trialSettings(bytes,{query,nodesHash,rimTear:false,hoodRim}));
+  }
+  assert.throws(()=>trialSettings(bytes,undefined,{rimTear:false,hoodRim:true,intact:true}));
 });
 
 test('sparse trials require both cars, retain launch settings and cover both review instants', () => {

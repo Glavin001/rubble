@@ -26,8 +26,9 @@ export function loadSheet(mod, name, optional = false) {
 
 // Keep the primary hood for measurement scripts. New exports add a separate
 // graph and release history for each independently fracturing assembly.
-export function loadKitSheets(mod, rimTear = false) {
+export function loadKitSheets(mod, rimTear = false, hoodRim = false) {
   const hood = loadSheet(mod, 'kit_midsize_hood');
+  if (hoodRim) hood.hoodRim = true;
   const cover = loadSheet(mod, 'kit_midsize_bumper_F', true);
   if (rimTear && !cover) throw Error('rimTear requires a fracturing cover');
   if (rimTear) cover.rimTear = true;
@@ -38,7 +39,7 @@ export function loadKitSheets(mod, rimTear = false) {
 export function fractureTables(v, ordered, floor) {
   const seen = new Set();
   const sheets = [v.sheetFracture, ...Object.values(v.sheetFracture.additional ?? {})];
-  return sheets.map(({part, meshes, rimTear}) => {
+  return sheets.map(({part, meshes, rimTear, hoodRim}) => {
     const graph = sheetGraph(v, part);
     for (const id of graph.ids) {
       if (seen.has(id)) throw Error('Multiple sheets claim the same support');
@@ -47,7 +48,7 @@ export function fractureTables(v, ordered, floor) {
     // sheetBinds rejects foreign support nodes, so these disjoint graphs
     // cannot write the same vertex or a triangle in either draw list.
     const table = sheetBinds(v, meshes, graph.ids, ordered, floor);
-    return { graph, table: rimTear ? rimTable(table, part, graph, v) : table };
+    return { graph, table: rimTear || hoodRim ? rimTable(table, part, graph, v, hoodRim) : table };
   });
 }
 

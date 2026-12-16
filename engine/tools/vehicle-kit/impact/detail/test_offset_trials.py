@@ -59,6 +59,20 @@ class TrialTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings(bad)
 
+    def test_compare_local_hood_rim_only_when_declared(self):
+        settings = trials['render_settings']
+        old = dict(query='sheetFracture=1', rimTear=False, renderQuery='sheetFracture=1&rimTear=0')
+        explicit = dict(old, hoodRim=True, renderQuery=old['renderQuery']+'&hoodRim=1')
+        pair = [settings(old),settings(explicit)]
+        self.assertTrue(trials['check_render'](pair,True))
+        with self.assertRaises(ValueError):
+            trials['check_render'](pair,False)
+        for bad in (dict(old, hoodRim=True), dict(explicit, hoodRim=1),
+                    dict(old, renderQuery=explicit['renderQuery']),
+                    dict(query='sheetFracture=1&hoodRim=1',rimTear=False)):
+            with self.assertRaises(ValueError):
+                settings(bad)
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'requires video tools')
     def test_reference_includes_last_decoded_frame(self):
         realign = runpy.run_path(str(Path(__file__).with_name('offset_damage.py')))['realign']

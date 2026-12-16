@@ -516,7 +516,7 @@
       if (RECORD) q.set('record', '1');
       if (qs.has('pairX')) q.set('pairX', offsetPosition(qs));
       // Preserve the renderer comparison settings on rebuild and reload.
-      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture', 'rimTear']) {
+      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture', 'rimTear', 'hoodRim']) {
         if (qs.has(key)) q.set(key, qs.get(key));
       }
       if (PLAY) q.set('play', '1');
@@ -701,8 +701,10 @@
           const detail = qs.get('panelDetail');
           const sheet = kind === 'kit_midsize' && (detail === 'normals' || detail === 'folds')
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
+          if (qs.get('hoodRim') === '1' && (kind !== 'kit_midsize' || qs.get('sheetFracture') !== '1'))
+            throw Error('hoodRim requires the fracturing kit hood');
           const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
-            ? loadKitSheets(mod, qs.get('rimTear') === '1') : null;
+            ? loadKitSheets(mod, qs.get('rimTear') === '1', qs.get('hoodRim') === '1') : null;
           if (survey && fracture) fracture.fittedAxles = (await import('./vehicle-lab-hood.mjs')).fittedAxles(mod.files);
           const intact = survey && !fracture && qs.get('intactSurvey') === '1'
             ? (await import('./vehicle-lab-hood.mjs')).intactSurvey(mod.files, sheet) : null;

@@ -86,3 +86,40 @@ test('lip samples reconstruct original thickness and move only with their own in
     }
   }
 });
+
+test('hood hem beyond the free edge stays on its own lip with its rest offset', () => {
+  const {v,part,graph} = fixture();
+  v.positions[1] = 1.01;
+  v.positions[4] = 1.01;
+  // The optional bumper path keeps its original projection.
+  const table = () => fractureTables(v,[0,1,2],[2,0,1])[0].table;
+  v.sheetFracture.rimTear = true;
+  const control = table();
+  assert.equal(control[control[7]],0);
+  delete v.sheetFracture.rimTear;
+  v.sheetFracture.hoodRim = true;
+  const t = table(), f = new Float32Array(t.buffer);
+  const [left,right,tip,far] = t.slice(t[7],t[7]+4);
+  assert.equal(t[left]^t[right],1);
+  assert.equal(tip,0);
+  assert.equal(far,0);
+  const [edge] = rimEdges(part,graph,v.nodeRest);
+  for (const [i,p,side] of [[0,left,edge.left],[1,right,edge.right]]) {
+    assert.equal(f[p+10],1);
+    assert.ok(f[p+11] > .99 && f[p+11] <= 1);
+    for (let k=0;k<3;k++) {
+      const x = v.nodeRest[3*side.ids[1]+k]+side.axes.reduce((sum,axis,j)=>sum+axis[k]*f[p+12+j],0);
+      assert.ok(Math.abs(x-v.positions[3*i+k])<1e-6);
+    }
+  }
+});
+
+test('a nearer intact hood face keeps its paint beside a folded rest surface', () => {
+  const {v,part,graph} = fixture();
+  // Put d over the projected rim, on the other side of the sheet.
+  v.nodeRest.splice(9,3, 0,2,.1);
+  const table = new Uint32Array(8);
+  table[0] = 1;
+  const t = rimTable(table,part,graph,v,true);
+  assert.equal(t[t[7]],0);
+});

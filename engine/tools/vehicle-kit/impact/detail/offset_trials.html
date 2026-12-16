@@ -96,7 +96,7 @@ header nav{gap:16px}
 <nav id="cams"><label>Base <select id="base"></select></label>
 <label>Trial <select aria-label="Candidate" id="trial"></select></label></nav>
 <div id="renderControls" role="status"></div>
-<small>Sheet fracture draws separated patches. Rim tear also opens local cracks at failed bumper edges. Neither setting changes the physics.</small>
+<small>Sheet fracture draws separated patches. Rim tear and Hood tear open local cracks at failed bumper and hood edges. These drawing settings leave the physics unchanged.</small>
 <section id="views"></section>
 <p id="sectionHint" hidden></p>
 <nav id="times"></nav>
@@ -531,7 +531,7 @@ function coveredSpan(tr,i){
 function renderStatus(base,trial){
   const flag=v=>v===true?'on':v===false?'off':'unknown';
   const same=[],changed=[],missing=[];
-  for(const [key,name] of [['sheetFracture','Sheet fracture'],['rimTear','Rim tear']]){
+  for(const [key,name] of [['sheetFracture','Sheet fracture'],['rimTear','Rim tear'],['hoodRim','Hood tear']]){
     const a=flag(base?.[key]),b=flag(trial?.[key]);
     const pair=name+' · base '+a+' → trial '+b;
     if(a==='unknown'||b==='unknown')missing.push(pair);
