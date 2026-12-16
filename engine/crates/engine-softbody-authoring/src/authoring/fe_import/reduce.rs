@@ -661,7 +661,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     if !switch("FE_COVER_RELEASE", false) && (std::env::var("FE_COVER_TAB").is_ok_and(|v| v != "0") || switch("FE_COVER_SEAMS",false) || switch("FE_COVER_RETAINER",false)) {
         return Err("FE_COVER_TAB, FE_COVER_SEAMS and FE_COVER_RETAINER require FE_COVER_RELEASE=1".into());
     }
-    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups), local_cover);
+    let upper = hardware::upper::resolve(s, &cls, &d, &sites)?;
+    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups), local_cover, &upper);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to

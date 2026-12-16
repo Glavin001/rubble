@@ -26,6 +26,7 @@ pub(super) mod hood_seals;
 pub(super) mod latch;
 pub(super) mod latch_receiver;
 mod rail;
+pub(super) mod upper;
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, Draft, MIN_BEAM};
@@ -442,14 +443,14 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
-    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"), false);
+    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"), false, &[]);
 }
 
-pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, local_cover: bool) {
+pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, local_cover: bool, upper: &[upper::Fan]) {
     let start = d.beams.len();
     let local_latch = latch::enabled();
     let local_hinge = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
-    for site in sites {
+    for (site, fan) in upper::order(sites, upper) {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
             lump_mount(d, site, nf, nt, y, br, kind, role);
@@ -478,6 +479,10 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, loca
         }
         if local_cover {
             super::bumper::release::select(d, site, &mut from, &mut ts);
+        }
+        if let Some(fan) = fan {
+            from = vec![fan.source];
+            ts = fan.targets.to_vec();
         }
         let first = d.beams.len();
         for f in from {
