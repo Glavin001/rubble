@@ -1,7 +1,7 @@
 //! The sampling pass still includes removable panels when placing the
 //! permanent frame. A point carried only by such a panel must not remain
 //! welded to the car after the panel acquires its own independent support.
-use super::{Classification, DVec3, Draft, Kind, Summary};
+use super::{Classification, DVec3, Draft, Group, Kind, Summary};
 use crate::authoring::fe_import::{
     draft::{round, MIN_BEAM},
     summary::Grid,
@@ -14,6 +14,67 @@ use crate::authoring::{
 use std::collections::BTreeMap;
 
 const NEAR: f64 = 0.02; // N6
+
+/// In a fitted car the decorative skin may be farther than the hardware
+/// reach from the nearest steel. Choose frame samples from the steel in
+/// the first place. Keep the full source, masses, hosts and join locations
+/// for assembly. Only the geometry presented to placement changes.
+pub(crate) fn frame_groups(groups: &[Group], detached: impl Fn(usize) -> bool) -> Vec<Group> {
+    let mut frame = groups.to_vec();
+    for group in frame.iter_mut().filter(|g| g.kind == Kind::Body) {
+        group.parts.retain(|&pi| !detached(pi));
+        group.joined.retain(|&pi| !detached(pi));
+    }
+    frame
+}
+
+fn outboard_bolt(
+    lamp: i64,
+    joins: &[super::super::summary::Join],
+    on_frame: impl Fn(i64) -> bool,
+) -> Option<DVec3> {
+    joins
+        .iter()
+        .filter(|j| {
+            j.kind == "rigid_body"
+                && ((j.a == lamp && on_frame(j.b)) || (j.b == lamp && on_frame(j.a)))
+        })
+        .flat_map(|j| j.points_m.iter().copied().map(DVec3::from_array))
+        .max_by(|a, b| a.x.abs().total_cmp(&b.x.abs()))
+}
+
+/// A housing extends along its rail. Preserve its real outboard bolt
+/// position in the first draw of the frame, before a fender receiver
+/// (which no longer belongs to the frame) can take a nearby sample.
+pub(crate) fn lamp_seeds(
+    s: &Summary,
+    cls: &Classification,
+    names: &[String],
+    seeds: &mut [Vec<DVec3>],
+    tags: &mut [Vec<String>],
+) {
+    for (g, group) in cls
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.kind == Kind::Body)
+    {
+        for p in &s.model.parts {
+            if !p.name.starts_with("headlamp_") || !names.contains(&p.name) {
+                continue;
+            }
+            let on_frame = |id| {
+                s.part_index
+                    .get(&id)
+                    .is_some_and(|pi| group.parts.contains(pi) && !group.joined.contains(pi))
+            };
+            if let Some(bolt) = outboard_bolt(p.id, &s.model.joins, on_frame) {
+                seeds[g].insert(0, bolt);
+                tags[g].insert(0, format!("mount {}", p.name));
+            }
+        }
+    }
+}
 
 pub(crate) fn refit(
     s: &Summary,
@@ -218,6 +279,63 @@ pub(crate) fn reshare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_placement_excludes_only_the_detachable_panels_from_the_body() {
+        let body = Group {
+            name: "body".into(),
+            kind: Kind::Body,
+            parts: vec![0, 1, 2, 3],
+            joined: vec![1, 3],
+            mass_kg: 36.,
+            cg: DVec3::ZERO,
+            lo: -DVec3::ONE,
+            hi: DVec3::ONE,
+            mirror: None,
+        };
+        let cover = Group {
+            name: "bumper_F".into(),
+            kind: Kind::Bumper,
+            parts: vec![4],
+            joined: Vec::new(),
+            ..body.clone()
+        };
+        let original = [body, cover];
+        let placed = frame_groups(&original, |p| matches!(p, 1 | 4));
+        assert_eq!(placed[0].parts, [0, 2, 3]);
+        assert_eq!(placed[0].joined, [3]);
+        assert_eq!(placed[0].mass_kg, original[0].mass_kg);
+        assert_eq!(placed[1].parts, original[1].parts);
+        assert_eq!(original[0].parts, [0, 1, 2, 3]);
+        assert_eq!(original[0].joined, [1, 3]);
+    }
+
+    #[test]
+    fn lamp_pickup_is_the_outermost_real_bolt_into_permanent_structure() {
+        use super::super::super::summary::Join;
+        let bolt = |a, b, x| Join {
+            a,
+            b,
+            kind: "rigid_body".into(),
+            count: 1,
+            points_m: vec![[x, 0., 0.]],
+            joint: None,
+        };
+        let joins = [
+            bolt(0, 1, -0.55),
+            bolt(1, 0, -0.63),
+            bolt(0, 2, -0.92),
+            Join {
+                kind: "tied_contact".into(),
+                ..bolt(0, 1, -0.95)
+            },
+        ];
+        assert_eq!(
+            outboard_bolt(0, &joins, |id| id == 1),
+            Some(-0.63 * DVec3::X)
+        );
+        assert_eq!(outboard_bolt(0, &joins, |_| false), None);
+    }
 
     fn pair() -> (Draft, Grid) {
         let mut d = Draft::default();

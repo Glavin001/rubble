@@ -484,13 +484,20 @@ fn frame_zones(cls: &Classification, d: &mut Draft) {
 
 /// Group seed positions and their matching labels for the node-use table.
 /// Preserve priority order for reductions that place declared points first.
-fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site]) -> (Vec<Vec<DVec3>>, Vec<Vec<String>>) {
+fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site], separate: &[String]) -> (Vec<Vec<DVec3>>, Vec<Vec<String>>) {
     let mut seeds = vec![Vec::new(); cls.groups.len()];
     let mut tags = vec![Vec::new(); cls.groups.len()];
     super::seed_takes::declared_seeds(s, cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
+    let frame = (!separate.is_empty()).then(|| hardware::frame_sites(s, cls, separate));
     for st in sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));
+        // The cover still needs its own fender clip position, but when
+        // this is not a join into steel it cannot seed a frame support.
+        if st.from_fe && cls.groups[st.to].kind == Kind::Body && cls.groups[st.g].name == "bumper_F"
+            && frame.as_ref().is_some_and(|v| !v.iter().any(|q| q.g == st.g && q.to == st.to && q.from_fe)) {
+            continue;
+        }
         seeds[st.to].push(DVec3::from_array(st.to_at));
         tags[st.to].push(site_tag(cls, st));
     }
@@ -512,6 +519,9 @@ fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site]) -> (Vec<Vec<
                 tags[t].push("hub links".into());
             }
         }
+    }
+    if !separate.is_empty() {
+        super::panels::carrier::lamp_seeds(s, cls, separate, &mut seeds, &mut tags);
     }
     (seeds, tags)
 }
@@ -543,20 +553,45 @@ fn log_body_degree(d: &Draft, tag: &str) {
     }
 }
 
-pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    let mut cls = classify::classify(s, &o.hints)?;
-    let sites = hardware::sites(s, &cls);
+fn use_frame_support(s: &Summary, o: &Options) -> bool {
+    super::kit_car::contact_skin::fit::enabled(s) && !o.hints.front_panels.is_empty()
+        && switch("FE_FRAME_SUPPORT", false) && !switch("FE_FRAME_COVER_ONLY", false)
+}
+
+/// Keep original groups for the final assembly and for the independent
+/// support check once the permanent frame samples have been chosen.
+fn frame_surface(s: &Summary, o: &Options, cls: &mut Classification) -> (skin_surface::Outer, Option<Vec<classify::Group>>) {
+    let fitted = super::kit_car::contact_skin::fit::enabled(s);
+    let assembly = use_frame_support(s, o).then(|| {
+        let frame = super::panels::carrier::frame_groups(&cls.groups, |pi| {
+            o.hints.front_panels.contains(&s.model.parts[pi].name)
+        });
+        std::mem::replace(&mut cls.groups, frame)
+    });
+    let surface = if fitted {
+        skin_surface::carrier_samples(s, cls, &o.hints.front_panels)
+    } else {
+        skin_surface::outer_samples(s, cls)
+    };
+    (surface, assembly)
+}
+
+fn frame_draft(cls: &Classification) -> Draft {
     let mut d = Draft::default();
     for gr in &cls.groups {
         d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
     }
-    let (mut seeds, mut tags) = initial_seeds(s, &cls, &sites);
+    d
+}
+
+pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    let mut cls = classify::classify(s, &o.hints)?;
+    let sites = hardware::sites(s, &cls);
+    let mut d = frame_draft(&cls);
+    let panels = if use_frame_support(s, o) { &o.hints.front_panels[..] } else { &[] };
+    let (mut seeds, mut tags) = initial_seeds(s, &cls, &sites, panels);
     let index = CutIndex::new(s.cut_mesh());
-    let mut surface = if super::kit_car::contact_skin::fit::enabled(s) {
-        skin_surface::carrier_samples(s, &cls, &o.hints.front_panels)
-    } else {
-        skin_surface::outer_samples(s, &cls)
-    };
+    let (mut surface, assembly) = frame_surface(s, o, &mut cls);
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
     super::bumper::budget(&cls, &mut budget);
@@ -587,6 +622,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    if let Some(groups) = assembly {
+        cls.groups = groups;
+    }
     let mut frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
