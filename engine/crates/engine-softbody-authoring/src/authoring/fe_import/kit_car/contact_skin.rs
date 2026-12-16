@@ -314,7 +314,17 @@ fn surface_nodes(
     loaded: &engine_softbody::desc::SoftVehicleDesc,
     groups: &[Option<&str>],
 ) -> std::collections::BTreeSet<u32> {
-    let mut nodes = std::collections::BTreeSet::new();
+    surface_faces(loaded, groups)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+fn surface_faces(
+    loaded: &engine_softbody::desc::SoftVehicleDesc,
+    groups: &[Option<&str>],
+) -> Vec<[u32; 3]> {
+    let mut faces = Vec::new();
     for t in &loaded.triangles {
         if !t.collision {
             continue;
@@ -333,10 +343,10 @@ fn surface_nodes(
             .nodes
             .map(|i| glam::Vec3::from_array(loaded.nodes[i as usize].position));
         if (b - a).cross(c - a).length_squared() > 0. {
-            nodes.extend(t.nodes);
+            faces.push(t.nodes);
         }
     }
-    nodes
+    faces
 }
 
 // A cover can have many front-facing triangles and still leave a whole
@@ -356,7 +366,15 @@ pub(super) fn verify_grips(
         .iter()
         .map(|n| owners.get(n.name.as_str()).copied())
         .collect();
-    let surface = surface_nodes(loaded, &groups);
+    // Use the same usable faces for both incidence and connectivity.
+    // A disabled or collapsed triangle cannot bridge two spans.
+    let faces: Vec<_> = surface_faces(loaded, &groups)
+        .into_iter()
+        .filter(|t| {
+            groups[t[0] as usize] == Some("bumper_F")
+                && t.iter().all(|&i| loaded.nodes[i as usize].contacter)
+        })
+        .collect();
     for side in ["fender_L", "fender_R"] {
         let mut found = false;
         for b in car
@@ -371,10 +389,11 @@ pub(super) fn verify_grips(
                     continue;
                 }
                 found = true;
-                if !surface.iter().any(|&i| {
-                    let n = &loaded.nodes[i as usize];
-                    n.contacter && n.name == *grip
-                }) {
+                if !faces
+                    .iter()
+                    .flatten()
+                    .any(|&i| loaded.nodes[i as usize].name == *grip)
+                {
                     return Err(format!("{side} grip {grip} needs a live bumper cover face"));
                 }
             }
@@ -383,17 +402,6 @@ pub(super) fn verify_grips(
             return Err(format!("missing cover grip on {side}"));
         }
     }
-    let faces: Vec<_> = loaded
-        .triangles
-        .iter()
-        .filter(|t| {
-            t.collision
-                && t.nodes
-                    .iter()
-                    .all(|&i| groups.get(i as usize) == Some(&Some("bumper_F")))
-        })
-        .map(|t| t.nodes)
-        .collect();
     if !returns::connected(&faces) {
         return Err("bumper cover needs a continuous sheet across both grips".into());
     }
@@ -526,6 +534,9 @@ mod tests {
             ..Default::default()
         });
         verify_grips(&c, &d).unwrap();
+        d.nodes[1].contacter = false;
+        assert!(verify_grips(&c, &d).is_err());
+        d.nodes[1].contacter = true;
         d.nodes[3].contacter = false;
         assert!(verify_grips(&c, &d).is_err());
     }
