@@ -11,6 +11,8 @@
 
 #[path = "ccd_road.rs"]
 pub(super) mod road;
+#[path = "ccd_slide.rs"]
+mod slide;
 use glam::{DVec3, Vec3};
 
 use crate::explicit_beams::{to_fixed_shift, SHIFT_FIXED};
@@ -384,31 +386,13 @@ pub(super) fn resolve(
     let (p0, l0) = mom(x1, vel);
     let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
     // The pairs that collide over the current paths, with their time of impact.
+    let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
+    let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
+        let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
+        slide::detect(pr, a, b, vel_only, turn)
+    };
     let collide = |x1: &[Vec<Vec3>]| -> Vec<(usize, f32)> {
-        pairs
-            .iter()
-            .enumerate()
-            .filter_map(|(q, pr)| {
-                let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-                let dp = [0, 1, 2, 3].map(|j| b[j] - a[j]);
-                // An impact only while the pair still closes there (one inside its gap and
-                // parting is not).
-                let closing = |t: &f32| {
-                    let at = [0, 1, 2, 3].map(|j| a[j] + dp[j] * *t);
-                    let (w, gv) = closest(pr.nn, at);
-                    let n = gv.normalize_or_zero();
-                    (0..4).map(|j| w[j] * dp[j].dot(n)).sum::<f32>() < 0.0
-                };
-                accd(pr.nn, a, dp, pr.xi).filter(closing).or_else(|| {
-                    // Velocity contact: a pair that starts inside its gap and parts there can
-                    // still turn and pass through later in the step; it is an impact when it
-                    // comes within half its start distance (head 100: a node 0.05 mm from its
-                    // own triangle ended 0.1 mm through it, 2026-11-27).
-                    let d0 = closest(pr.nn, a).1.length();
-                    (vel_only && d0 <= pr.xi && d0 > 0.0).then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing)).flatten()
-                }).map(|t| (q, t))
-            })
-            .collect()
+        pairs.iter().enumerate().filter_map(|(q, pr)| impact(x1, pr).map(|t| (q, t))).collect()
     };
     let finish = |st: &mut CcdStats, x1: &[Vec<Vec3>], vel: &[Vec<Vec3>]| {
         st.ke += ke(vel) - ke0;
@@ -460,9 +444,7 @@ pub(super) fn resolve(
             .filter_map(|&(q, t)| {
                 let pr = &pairs[q];
                 let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-                let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
-                let (w, gv) = closest(pr.nn, at);
-                let n = gv.normalize_or_zero();
+                let (w, n) = slide::frame(pr, a, b, t, turn);
                 // Relative normal closing over the path (Δx / h) and of the velocities: the
                 // velocities' closing is cancelled by an impulse; the rest (the contact's
                 // position shifts) by a position change alone: no speed added.
@@ -500,6 +482,11 @@ pub(super) fn resolve(
             c.iter_mut().for_each(|c| *c = 0);
         }
     }
+    }
+    if !vel_only {
+        if let Ok(raw) = std::env::var("DAT_SLIDE") {
+            slide::refine(pairs, x0, x1, vel, im, h, raw.parse().expect("integer DAT_SLIDE sweeps"), turn, impact);
+        }
     }
     // Non-rigid impact zones first (`soft` rounds, [`soft_rounds`]), then the rigid ones.
     if soft > 0 && !vel_only && soft_rounds(pairs, x0, x1, vel, im, soft, st, &collide) {

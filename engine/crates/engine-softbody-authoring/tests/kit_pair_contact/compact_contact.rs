@@ -9,6 +9,8 @@ pub(super) fn config(d: &Dat) -> Value {
         "DAT_RESPONSE",
         "DAT_CCD",
         "DAT_SOFT",
+        "DAT_SLIDE",
+        "DAT_TURN",
         "DAT_ZONES",
         "DAT_ROW_ITERS",
         "DAT_SOFT_SWEEPS",
