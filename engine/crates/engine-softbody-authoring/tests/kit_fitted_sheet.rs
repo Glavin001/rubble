@@ -201,9 +201,51 @@ fn fitted_sheets_rupture_after_import_without_remounting() {
 #[test]
 #[ignore = "requires KIT_PAIR_TRIAL fitted compact with local reinforcement clips"]
 fn fitted_cover_grips_release_independently() {
+    check_grips(import("KIT_PAIR_TRIAL"), None);
+}
+
+/// Compare two FE_COVER_TAB=grip exports differing only by FE_COVER_WING_TAB=1.
+/// A side tab joins a plastic grip to its fender. The fender-to-body bolts
+/// must retain their original ratings.
+#[test]
+#[ignore = "requires KIT_CORNER_RIG grip control and KIT_PAIR_TRIAL with fitted fender tabs"]
+fn fitted_fender_tabs_limit_only_the_plastic_grips() {
+    check_grips(import("KIT_PAIR_TRIAL"), Some(import("KIT_CORNER_RIG")));
+}
+
+fn check_tab_rating(sim: &ExplicitBeams, name: &str, fan: &[(usize, u32, u32)]) {
+    let position = |n: u32| sim.nodes[n as usize].pos;
+    assert_eq!(fan.len(), 3);
+    // This compact's 2.41 mm cover has 32 mm grips and 25 MPa yield.
+    // The maximum resultant over the three signed proof intervals
+    // occurs at a corner. Check all eight with the imported axes.
+    let capacity = 0.00241 * 0.032 * 25e6;
+    let proof = sim.beams[fan[0].0].tt;
+    let mut peak = 0_f32;
+    for mask in 0..8 {
+        let mut force = Vec3::ZERO;
+        for (j, &(idx, grip, carrier)) in fan.iter().enumerate() {
+            let axis = (position(grip) - position(carrier)).normalize();
+            assert_eq!(sim.beams[idx].tt, proof);
+            force += axis * if mask & (1 << j) == 0 { proof } else { -proof };
+        }
+        peak = peak.max(force.length());
+    }
+    assert!(peak > 0. && peak <= capacity, "{name} at {peak} N");
+    println!("{name} proof per link {proof} N, peak resultant {peak} N");
+}
+
+fn extend(sim: &ExplicitBeams, grip: u32, offset: Vec3) -> ExplicitBeams {
+    let mut trial = sim.clone();
+    trial.nodes[grip as usize].pos += offset;
+    trial.step_rest();
+    trial.step_rest();
+    trial
+}
+
+fn check_grips(d: SoftVehicleDesc, mut control: Option<SoftVehicleDesc>) {
     use engine_softbody::desc::BeamKind;
     use std::collections::BTreeMap;
-    let d = import("KIT_PAIR_TRIAL");
     let part = |p: &str| &d.part(&format!("kit_midsize_{p}")).unwrap().nodes;
     let cover = part("bumper_F");
     let module = part("bumper_beam_F");
@@ -211,7 +253,13 @@ fn fitted_cover_grips_release_independently() {
     let sim = ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::ZERO, Vec3::ZERO, settings())
         .unwrap()
         .0;
-    let mut sides = [false; 2];
+    let before = control.as_ref().map(|c| {
+        ExplicitBeams::from_desc_jbeam_raycast(c, Vec3::ZERO, Vec3::ZERO, settings())
+            .unwrap()
+            .0
+    });
+    let mut body_bolts = Vec::new();
+    let mut sides = [BTreeSet::new(), BTreeSet::new()];
     let mut clips = BTreeMap::new();
     for (i, b) in d.beams.iter().enumerate() {
         if b.kind == BeamKind::Support {
@@ -220,20 +268,40 @@ fn fitted_cover_grips_release_independently() {
         let (grip, carrier) = match (cover.contains(&b.a), cover.contains(&b.b)) {
             (true, false) => (b.a, b.b),
             (false, true) => (b.b, b.a),
+            (false, false) if b.break_group > 0 => {
+                let name = &d.break_groups[b.break_group as usize - 1];
+                if name.starts_with("fender_") && name.contains("_bolt_") {
+                    body_bolts.push(i);
+                }
+                continue;
+            }
             _ => continue,
         };
         assert_eq!(b.kind, BeamKind::Normal);
         assert!(b.strength.is_finite() && b.strength > 0. && b.break_group > 0);
-        if let Some(side) = fenders.iter().position(|nodes| nodes.contains(&carrier)) {
-            sides[side] = true;
-            continue;
-        }
-        assert!(
-            module.contains(&carrier),
-            "unexpected front cover carrier at {i}"
-        );
         let name = &d.break_groups[b.break_group as usize - 1];
-        assert!(name.starts_with("bumper_F_bolt_"));
+        if let Some(side) = fenders.iter().position(|nodes| nodes.contains(&carrier)) {
+            sides[side].insert((name, grip));
+            let Some(old) = &mut control else { continue };
+            let a = &mut old.beams[i];
+            assert!(
+                b.deform > 0. && b.deform < a.deform && b.strength < a.strength,
+                "expected lower proof and ultimate on {name} link {i}"
+            );
+            assert_eq!(b.jbeam.unwrap().deform, b.deform);
+            assert_eq!(a.jbeam.unwrap().deform, a.deform);
+            // Allow the file's force rounding when comparing ultimate / proof.
+            assert!((b.strength - b.deform * (a.strength / a.deform)).abs() < 2.);
+            a.deform = b.deform;
+            a.jbeam.as_mut().unwrap().deform = b.deform;
+            a.strength = b.strength;
+        } else {
+            assert!(
+                module.contains(&carrier),
+                "unexpected front cover carrier at {i}"
+            );
+            assert!(name.starts_with("bumper_F_bolt_"));
+        }
         let j = b.jbeam.unwrap();
         assert!(j.break_at_expansion && j.deform_limit_expansion > 0.);
         clips
@@ -241,9 +309,34 @@ fn fitted_cover_grips_release_independently() {
             .or_insert_with(Vec::new)
             .push((i, grip, carrier));
     }
-    assert_eq!(sides, [true, true]);
-    assert!(clips.len() >= 8, "missing original front clip sites");
+    assert!(sides.iter().all(|s| !s.is_empty()));
+    let main = clips
+        .keys()
+        .filter(|n| n.starts_with("bumper_F_bolt_"))
+        .count();
+    assert!(main >= 8, "missing original front clip sites");
     let position = |n: u32| sim.nodes[n as usize].pos;
+    if let Some(old) = control {
+        assert_eq!(main, 9);
+        assert!(!body_bolts.is_empty());
+        // Compare the full descriptor after substituting just six ratings.
+        // In particular FE_FENDER_TAB separately adjusts steel body mounts.
+        for (i, (a, b)) in old.beams.iter().zip(&d.beams).enumerate() {
+            assert_eq!(
+                a,
+                b,
+                "unrelated change to link {i} {:?}",
+                d.beam_group_names(i).1
+            );
+        }
+        assert!(old == d, "unexpected change outside the tab force ratings");
+        assert_eq!(clips.len(), main + 2);
+        for sites in sides {
+            assert_eq!(sites.len(), 1);
+            let &(name, _) = sites.first().unwrap();
+            check_tab_rating(&sim, name, &clips[name]);
+        }
+    }
     for (name, links) in &clips {
         for &(i, grip, carrier) in links {
             let live = &sim.beams[i];
@@ -258,10 +351,22 @@ fn fitted_cover_grips_release_independently() {
             let travel = (proof + stroke).min((2. * live.strength - live.tt) / live.k);
             assert!(travel.is_finite() && travel > 0.);
             for (dist, should_break) in [(0., false), (proof * 0.5, false), (travel * 1.01, true)] {
-                let mut trial = sim.clone();
-                trial.nodes[grip as usize].pos += axis * dist;
-                trial.step_rest();
-                trial.step_rest();
+                let trial = extend(&sim, grip, axis * dist);
+                if !should_break {
+                    assert_eq!(trial.beams[i].rest, live.rest, "premature yield at {name}");
+                }
+                for &bolt in &body_bolts {
+                    assert!(
+                        !trial.beams[bolt].broken,
+                        "pull {name} released body bolt {bolt}"
+                    );
+                }
+                if let Some(old) = &before {
+                    if should_break && fenders.iter().any(|nodes| nodes.contains(&carrier)) {
+                        let held = extend(old, grip, axis * dist);
+                        assert!(links.iter().all(|&(idx, _, _)| !held.beams[idx].broken));
+                    }
+                }
                 for (other, fan) in &clips {
                     for &(idx, _, _) in fan {
                         assert_eq!(
@@ -276,6 +381,6 @@ fn fitted_cover_grips_release_independently() {
     }
     println!(
         "{} independent steel receiver sites, both fender attachments present",
-        clips.len()
+        main
     );
 }
