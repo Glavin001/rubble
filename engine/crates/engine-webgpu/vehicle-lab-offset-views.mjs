@@ -234,7 +234,22 @@ export async function readContactSteps(evaluate) {
   const rows = [];
   for (let i = 0; i < count; i += 8) {
     const end = Math.min(count, i + 8);
-    const chunk = await evaluate(`window.__contactSteps.slice(${i},${end}).map(({step,cars}) => ({step,cars:cars.map(({after,budget,impulseNs,workJ})=>({after,budget,impulseNs,workJ}))}))`);
+    // CC can change position independently of velocity. Save pre-response
+    // world Y where it differs, including position-only changes. An empty
+    // list means unchanged. Older recordings have no such observation.
+    const chunk = await evaluate(`window.__contactSteps.slice(${i},${end}).map(({step,cars}) => ({
+      step, cars:cars.map(({before,after,budget,impulseNs,workJ})=>{
+        if (!before || before.length !== after.length || !after.length || after.length % 3)
+          throw Error('Missing pre-contact heights');
+        const ccBeforeY = [];
+        for (let p = 1; p < after.length; p += 3) {
+          if (!Number.isFinite(before[p]) || !Number.isFinite(after[p]))
+            throw Error('Invalid contact heights');
+          if (before[p] !== after[p]) ccBeforeY.push([(p-1)/3,before[p]]);
+        }
+        return {after,budget,impulseNs,workJ,ccBeforeY};
+      })
+    }))`);
     if (chunk?.length !== end-i) throw Error('Incomplete contact transfer');
     for (const row of chunk) {
       if (!Number.isSafeInteger(row.step) || (rows.length && row.step !== rows.at(-1).step + 1))

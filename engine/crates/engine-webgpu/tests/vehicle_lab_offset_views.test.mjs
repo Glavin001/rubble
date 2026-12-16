@@ -123,6 +123,20 @@ test('align trial cameras on the first opposed impulse, even before continuous r
 
 import { readContactSteps } from '../vehicle-lab-offset-views.mjs';
 
+test('offset survey separates vertical CC travel from velocity and horizontal changes', async () => {
+  const car = { before:[0,1,2, 0,0,0], after:[1,1,7, 0,-.0125,0], budget:{ccDv:[]} };
+  const window = { __contactSteps:[{step:17,cars:[car]}] };
+  const read = expression => JSON.parse(JSON.stringify(runInNewContext(expression,{window})));
+  const capture = async () => (await readContactSteps(read))[0].cars[0];
+  assert.deepEqual((await capture()).ccBeforeY, [[1,0]]);
+  car.before[4] = car.after[4];
+  assert.deepEqual((await capture()).ccBeforeY, []);
+  car.before[4] = NaN;
+  await assert.rejects(capture(), /Invalid contact heights/);
+  car.before.pop();
+  await assert.rejects(capture(), /Missing pre-contact heights/);
+});
+
 test('offset survey preserves every step across bounded reads and rejects missing samples', async () => {
   for (const count of [33, 34]) {
     const rows = Array.from({length: count}, (_, i) => ({step: 767+i, cars: [
