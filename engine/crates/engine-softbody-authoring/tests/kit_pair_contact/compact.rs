@@ -27,10 +27,17 @@ fn compact_hood() {
     hinge::rolling_launch(&mut world);
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
-    let cabin = ["bs19", "bs16", "bs6", "bs15"]
-        .into_iter()
-        .flat_map(|id| ["l", "r"].map(|s| ids(&format!("{id}{s}")) as u32))
-        .collect::<Vec<_>>();
+    // Match the eight compact stations in offset_loads.py. Reducing the
+    // lamps and fenders independently can renumber unchanged roof points.
+    let cabin = resolve_stations(
+        car,
+        [
+            [0.4326, 1.4063, -1.0844],
+            [0.5034, 1.4264, -1.4406],
+            [0.4979, 1.4262, -1.9494],
+            [0.3761, 1.4296, -2.0691],
+        ],
+    );
     let rest = car
         .nodes
         .iter()
