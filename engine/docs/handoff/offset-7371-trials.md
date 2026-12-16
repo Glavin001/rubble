@@ -713,3 +713,61 @@ higher speed. Both separate before power is applied. At 5.5 s the
 faster pair retains maximum reinforcement setback of 361 / 345 mm.
 Compare the survey range (maxima 554 / 648 mm) cautiously given different
 stations. None of the variants in this table meets physical acceptance.
+
+### Separate a floor crossing from a folding error
+
+A fresh 2 kHz height trace of the same compact control revealed that
+both lower front cover samples initially crossed the floor *before*
+continuous response. From that first crossing to each low point, the
+moving constraints then added 87 / 75 mm of downward displacement while
+other motion opposed it by 28 / 22 mm. Measuring only the velocity kick
+missed part of this displacement. Use the pre-response heights in
+offset_sink.py. A support reacting after a crossing cannot prevent it.
+
+The experimental CPU guard checks only clear starts. A road impulse
+alters the trajectory seen by the other car and can put the same corner
+back in contact. Repeating the individual projections alone exhausted
+20 rounds on 88 steps and 84 rounds on 90 steps. The joint solve applies
+the road reaction at the rotating impact zone's mean contact arm, then
+rechecks moving panels. Metal rim support is a separate control.
+
+CPU reference, 115 launch, 1,367 steps including approach, both cars,
+continuous response and self-contact. Compare only within this table.
+Clearance in mm, signed whole-step work in kJ. Continuous includes the
+road response where enabled. Never subtract local impulse work from it.
+
+| Body and rim controls | Body minimum A / B | Rim minimum A / B | Ordinary | Continuous |
+|---|---|---|---:|---:|
+| Both off | −32.34 / −39.09 | 28.25 / −43.03 | −27.97 | −16.27 |
+| Both on | 0 / 0 | 65.49 / −0.000030 | −32.69 | −17.63 |
+
+Both recorded zero unresolved continuous contacts and zero monitored
+crossings. The combined run's road impulses changed kinetic energy by
+−5.64 kJ locally. The summed change of mechanical energy across the
+continuous pass alone was +183.75 kJ including stored energy. Total
+mechanical change was −341.89 kJ. Node kinetic accounting closed to
+0.041 J. These checks do not establish absence of local numerical work,
+realistic road friction or parity with Chrome physics.
+
+Adding 86.51 kg on the rear floor of each car in a separate CPU trial
+matches total test mass only. B's travel of all mass fell by 61 mm at
++134 ms but rose by 133 mm at +300 ms. B lost ten internal hood links in
+the lighter control and none with the extra mass. Keep both. Camera
+perspective can also exaggerate motion. A floor seam sensitivity estimate
+in offset_parallax.py reduces the apparent compact WebGPU B roof lead at
++134 ms from 348 to 115 mm. Sill and mounted sensor proxies lead by
+73 and 22 mm. Neither a roof mark nor a fixed cargo load gives a measured
+mass centre or the crash pulse.
+
+### Rejected cover and rail changes
+
+Same compact WebGPU control as the local grip trial. The return fold
+delayed B's right grip release from +13.5 to +21.5 ms but B's lower
+cover reached 76 mm below the road. Signed ordinary and continuous work
+was −32.83 / −14.28 kJ. The rail diagonal trial retained 51 / 51% of
+visible hood width at +94 ms. B's struck rail reopened by 21.5° instead
+of 33.7° because it folded less initially. A's steel corner retained 202
+instead of 243 mm setback at +300 ms. Estimated B diagonal rest length
+went from 825 to 708 to 758 mm, consistent with reverse yielding.
+The generator also refitted 44 existing springs and dampers. Signed
+ordinary and continuous work was −23.83 / −13.61 kJ. Keep both opt-in.
