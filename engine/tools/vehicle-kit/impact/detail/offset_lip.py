@@ -19,6 +19,7 @@ ATT = runpy.run_path(str(HERE/'offset_attitude.py'))
 ARCH = runpy.run_path(str(HERE/'arch_review.py'))
 LIP = runpy.run_path(str(HERE/'offset_corner.py'))['lip']
 EDGES = [('hd3l','hd6l'), ('hd3l','hd7l')]
+PAIRS = {'outerInner': (0,1), 'innerInner': (1,1), 'innerOuter': (1,0)}
 
 
 def closest(a,b):
@@ -109,10 +110,48 @@ def contact(edges,paint,faces):
                 if len(hits) else None)
 
 
+def failure(triangle, breaks):
+    hits = [(t,sorted([a,b])) for a,b,t in breaks if {a,b}<=set(triangle)]
+    when = min((t for t,_ in hits),default=None)
+    return dict(triangle=triangle,failedMs=when,brokenEdges=[e for t,e in hits if t==when])
+
+
+def lifetimes(trace, frames, ids, hood, budget, adjacent):
+    # Cross-check the 2 kHz first break against the event list and sparse
+    # collision snapshots. An unrelated diagonal must not kill a face.
+    braces = runpy.run_path(str(HERE/'offset_braces.py'))
+    faces = [t[:3] for t in hood['triangles'][1:] if isinstance(t,list)]
+    histories = [braces['timeline'](c,faces,{},[]) for c in budget['cars']]
+    zero = budget['kickStep']
+    checks = braces['verify_faces'](trace,{r['step']:r for r in frames},ids,
+                                    set().union(*faces),histories,zero)
+    times = []
+    for k,c in enumerate(budget['cars']):
+        rows = []
+        for tri in adjacent:
+            row = failure([ids[i] for i in tri],c['breaks'])
+            first = next(((f['step']-zero)/2 for f in frames
+                          if any(set(edge)<=set(tri) for edge in f['cars'][k]['budget']['broken'])),None)
+            if first != row['failedMs']:
+                raise ValueError('Hood face break disagrees with 2 kHz history')
+            rows.append(row)
+        times.append(rows)
+    return times,checks
+
+
+def until(times,pair):
+    bounds = [t[e]['failedMs'] for t,e in zip(times,pair)]
+    return min((ms for ms in bounds if ms is not None),default=None)
+
+
+def active(stop,ms):
+    return stop is None or ms<stop
+
+
 def audit(rig,folder):
     if folder is None:
         return static(rig)
-    _, budget, frames, doc, ids, report = ATT['WORK']['load'](rig,folder)
+    trace, budget, frames, doc, ids, report = ATT['WORK']['load'](rig,folder)
     if budget['assembly']!='subcompact' or budget['launchKmh']!=115:
         raise ValueError('Expected compact 115 launch')
     hood = doc['kit_midsize_hood']
@@ -123,14 +162,22 @@ def audit(rig,folder):
     for edge in EDGES:
         tri, = [t[:3] for t in hood['triangles'][1:] if isinstance(t,list) and set(edge)<=set(t[:3])]
         adjacent.append([ids.index(k) for k in tri])
+    lifetime,checks = lifetimes(trace,frames,ids,hood,budget,adjacent)
+    limits = {name:until(lifetime,pair) for name,pair in PAIRS.items()}
     selected = [ids.index(k) for k in ATT['SITES']]
     pair, cc = [np.stack(v,axis=1) for v in zip(*(ATT['impulses'](
         [f['cars'][k] for f in frames[:145]],ids,selected) for k in (0,1)))]
     events = ATT['events'](60,pair,cc)
-    times = {0,12,16,18,18.5,19,20}
+    times = {0,25,30,42,*(i/2 for i in range(20,41))}
+    for stop in limits.values():
+        if stop is not None and 0<stop<=42:
+            times.update([stop-.5,stop])
     for event in events.values():
+        event['liveCandidates'] = [k for k,t in limits.items() if active(t,event['ms'])]
         times.update([event['ms']-.5,event['ms']])
-    times = sorted(times)
+    times = sorted(ms for ms in times if any(active(stop,ms) for stop in limits.values()))
+    if not times:
+        raise ValueError('No selected lip pairs survived until the first opposed kick')
     samples = [frames[60+int(t*2)]['cars'] for t in times]
     p = np.array([[c['after'] for c in s] for s in samples]).reshape(-1,2,len(ids),3)
     base = rig/'kit_midsize/kit_midsize'
@@ -151,19 +198,24 @@ def audit(rig,folder):
         stops.append(dict(nodes=[a,b],restVerticalCos=round(arm[1]/np.linalg.norm(arm),4),
                           springVerticalN=force.round(1).tolist()))
     measurements = []
-    for ms,cars,xyz,v in zip(times,samples,p,paint[1:].reshape(len(times),2,-1,3)):
-        for c in cars:
-            if any(set(link)<=set(tri) for tri in adjacent for link in c['budget']['broken']):
-                raise ValueError(f'Broken lip face at {ms} ms')
-        measurements.append(dict(ms=ms,**contact([x[e] for x,e in zip(xyz,edge_ids)],v,faces),
-                                 adjacentNormals=[normal(x[t]) for x,t in zip(xyz,adjacent)],
-                                 innerEdges=contact([x[edge_ids[1]] for x in xyz],v,faces)))
+    for ms,xyz,v in zip(times,p,paint[1:].reshape(len(times),2,-1,3)):
+        row = dict(ms=ms,cornerHeightMm=(1000*xyz[:,ids.index('hd3l'),1]).round(2).tolist())
+        for name,pair in PAIRS.items():
+            if active(limits[name],ms):
+                edges = [x[edge_ids[e]] for x,e in zip(xyz,pair)]
+                row[name] = dict(**contact(edges,v,faces),
+                                 adjacentNormals=[normal(x[adjacent[e]]) for x,e in zip(xyz,pair)])
+            else:
+                row[name] = None
+        measurements.append(row)
     return dict(rig=report['rig'],nodesHash=report['nodesHash'],signedWorkKj=budget['signedWorkKj'],
+                faceHistory=lifetime,collisionSnapshotsChecked=checks,pairEndsExclusiveMs=limits,
                 edges=EDGES,rest=fit,timesMs=times,stops=stops,events=events,samples=measurements,notes=[
-                    'A hd3l–hd6l and B hd3l–hd7l. Nearest finite segments are a geometric candidate, not a solver pair ID.',
-                    'Inner edges compare hd3l–hd7l on both cars for the earlier ordinary impulse. Normals face up.',
+                    'Outer hd3l–hd6l, inner hd3l–hd7l. Face history lists A then B, each outer then inner. Pair names order A then B.',
+                    'Pair results stop before either face breaks. Null end means both survived through +300 ms. Normals face up.',
+                    'Corner heights follow hd3l. Nearest points can move along each edge. Node events and stop forces do not identify a face or solver pair.',
                     'Rest offsets are collision minus packed paint. Dynamic paint heights use identical X,Z midway between the nearest points. Null if absent or ambiguous.',
-                    'Strict paint pierce in a 60 mm box before GPU detail, clipping or tears. No inference of live collision crossings.',
+                    'Strict paint pierce in a 60 mm box before GPU detail, clipping or tears. Boxes may overlap. No inference of live collision crossings.',
                     'Stops show vertical spring terms by time then A,B. Excludes damping. CC vertical changes list hd7l, hd3l, hd6l in m/s and include self contact.'])
 
 
