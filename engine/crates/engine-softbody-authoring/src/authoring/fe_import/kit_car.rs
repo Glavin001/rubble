@@ -288,7 +288,11 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     let mut glb = crate::glb::read(
         &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
     )?;
-    let shoulder = std::env::var("FE_HOOD_SHOULDER").as_deref() == Ok("1");
+    let shoulder = match std::env::var("FE_HOOD_SHOULDER").as_deref() {
+        Ok("1" | "span") => true,
+        Ok("0") | Err(_) => false,
+        Ok(_) => return Err("FE_HOOD_SHOULDER expects 0, 1 or span".into()),
+    };
     let hood_corner = if shoulder {
         if !contact_skin::fit::enabled(&s) || std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
             return Err("FE_HOOD_SHOULDER requires fitted contact without FE_HOOD_CORNER".into());

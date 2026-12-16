@@ -1,7 +1,7 @@
 //! Fit the bend in the leading edge between the grille and the lamp.
 //! The existing station can lie on the paint while the chord cuts well
 //! inside the shoulder. Sample the finished lip on both sides. Move one
-//! mirrored station, without adding mass points, faces or connectivity.
+//! mirrored station or refit the endpoint heights and depths too, without adding mass points, faces or connectivity.
 use super::{commit, lip, DVec3, Draft, MIN_BEAM};
 
 fn miss(a: DVec3, knee: DVec3, b: DVec3, samples: &[DVec3]) -> f64 {
@@ -18,7 +18,12 @@ fn mirror(p: DVec3) -> DVec3 {
     DVec3::new(-p.x, p.y, p.z)
 }
 
-pub(super) fn fit(d: &mut Draft, g: usize, section: &[[DVec3; 3]]) -> Result<String, String> {
+pub(super) fn fit(
+    d: &mut Draft,
+    g: usize,
+    section: &[[DVec3; 3]],
+    span: bool,
+) -> Result<String, String> {
     let own = d.of(g);
     let mut rim: Vec<_> = own
         .iter()
@@ -53,8 +58,23 @@ pub(super) fn fit(d: &mut Draft, g: usize, section: &[[DVec3; 3]]) -> Result<Str
             lip(section, -x).ok_or("missing right hood section")?,
         ));
     }
+    let before = miss(a, old, b, &left).max(miss(a, old, b, &right));
+    let mut next: Vec<_> = d.nodes.iter().map(|n| n.pos).collect();
+    let mut changed = vec![*i, j];
+    if span {
+        for (idx, t) in [(*l, 0), (*r, left.len() - 1)] {
+            let opposite = d.mirror(idx).ok_or("missing opposite hood endpoint")?;
+            if !own.contains(&opposite) || !d.nodes[opposite].contact {
+                return Err("asymmetric hood endpoint".into());
+            }
+            next[idx] = super::round((left[t] + right[t]) * 0.5);
+            next[opposite] = mirror(next[idx]);
+            changed.extend([idx, opposite]);
+        }
+    }
+    let (a, b) = (next[*l], next[*r]);
     let error = |q| miss(a, q, b, &left).max(miss(a, q, b, &right));
-    let before = error(old);
+
     let mut best = (before, old);
     for (&u, &v) in left.iter().zip(&right) {
         let q = super::round((u + v) * 0.5);
@@ -73,10 +93,9 @@ pub(super) fn fit(d: &mut Draft, g: usize, section: &[[DVec3; 3]]) -> Result<Str
             before * 1000.
         ));
     }
-    let mut next: Vec<_> = d.nodes.iter().map(|n| n.pos).collect();
     next[*i] = best.1;
     next[j] = mirror(best.1);
-    let changes = commit(d, &own, &next, vec![*i, j])?;
+    let changes = commit(d, &own, &next, changed)?;
     Ok(format!(
         "hood shoulder fit, maximum sampled lip error {:.2} to {:.2} mm, {}",
         before * 1000.,
@@ -110,7 +129,7 @@ mod tests {
         let (mut d, section) = curved();
         assert_eq!(lip(&section, d.p(1).x), Some(d.p(1)));
         let before: Vec<_> = d.of(0).into_iter().map(|i| d.p(i)).collect();
-        fit(&mut d, 0, &section).unwrap();
+        fit(&mut d, 0, &section, false).unwrap();
         assert_eq!(d.p(1), section[0][1]);
         assert_eq!(d.mirror(1), Some(4));
         assert_eq!(d.nodes.len(), 6);
@@ -120,10 +139,23 @@ mod tests {
     }
 
     #[test]
+    fn matched_endpoints_retain_spacing_and_recover_depth() {
+        let (mut d, section) = curved();
+        for i in [0, 2, 3, 5] {
+            d.move_node(i, d.p(i) - DVec3::Z * 0.02);
+        }
+        fit(&mut d, 0, &section, true).unwrap();
+        for i in 0..3 {
+            assert_eq!(d.p(i), section[0][i]);
+            assert_eq!(d.mirror(i), Some(i + 3));
+        }
+    }
+
+    #[test]
     fn incomplete_lip_rejects_the_fit_before_mutating_either_side() {
         let (mut d, section) = curved();
         let before: Vec<_> = d.of(0).into_iter().map(|i| d.p(i)).collect();
-        assert!(fit(&mut d, 0, &section[..1]).is_err());
+        assert!(fit(&mut d, 0, &section[..1], true).is_err());
         for (i, p) in before.into_iter().enumerate() {
             assert_eq!(d.p(i), p);
         }

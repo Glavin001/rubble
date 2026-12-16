@@ -124,8 +124,8 @@ pub(in super::super) fn fit(
     if section.is_empty() {
         return Err("missing outer hood triangles".into());
     }
-    if std::env::var("FE_HOOD_SHOULDER").as_deref() == Ok("1") {
-        return shoulder::fit(d, g, &section).map(Some);
+    if let Ok(mode @ ("1" | "span")) = std::env::var("FE_HOOD_SHOULDER").as_deref() {
+        return shoulder::fit(d, g, &section, mode == "span").map(Some);
     }
     let moves = place(d, g, &section)?;
     Ok(Some(format!(
