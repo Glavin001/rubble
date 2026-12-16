@@ -566,22 +566,22 @@ void explicit_beams_wide_hits(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThread
 void explicit_beams_wide_end(uint3 id : SV_DispatchThreadID)
 {
     uint i = id.x;
-    if (gP.steps == 0u) return;
+    if (gP.steps == 0u) return ebLoopCapFlush();
     if (i < gP.totalTris)
     {
         uint v = gStatic[gP.triBase + i].w;
         if (gStatic[v * 4u + 2u].y > 0u && !sleepAsleep(v)) triangleFinish(i);
-        return;
     }
-    i -= gP.totalTris;
-    if (i < gP.totalBeams)
+    else if (i - gP.totalTris < gP.totalBeams)
     {
+        i -= gP.totalTris;
         uint v = gStatic[gP.beamBase + i * 3u].z >> 16;
         // (vehicleAt's beamOff, groupOff and groupCount: its records' words alone.)
         uint4 r0 = gVt.rec[v * 4u];
         uint4 r2 = gVt.rec[v * 4u + 2u];
         if (r2.w > 0u && !sleepAsleep(v)) groupDropsAtFrameEnd(i, r0.z, r2.z, (vehicleStep(v) - 1u) & 1u);
     }
+    ebLoopCapFlush();
 }
 
 [shader("compute")]
