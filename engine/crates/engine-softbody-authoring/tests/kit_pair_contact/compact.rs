@@ -67,6 +67,9 @@ fn compact_hood() {
     let initial_ke = world.ledger.as_ref().unwrap().kinetic;
     let mut kick_centre = [0.; 2];
     let mut kick = None;
+    let guard = env::var("KIT_PAIR_ROAD").as_deref() == Ok("1");
+    world.continuous.as_mut().unwrap().ground_guard = guard;
+    let mut depth = [0.0_f32; 2];
     let mut steps = 0;
     let mut crossings = 0;
     let mut peak_gain = 0.0_f64;
@@ -85,20 +88,8 @@ fn compact_hood() {
         while steps < end {
             let before = [0, 1].map(|i| momentum(&world.vehicles[i]));
             world.step();
-            for (vehicle, gaps) in world.vehicles.iter().zip(&mut clearance) {
-                let drive = vehicle.drive.as_ref().unwrap();
-                assert_eq!(drive.config.wheels.len(), 4);
-                for (w, gap) in drive.config.wheels.iter().zip(gaps) {
-                    let rim = w.rim.expect("compact rim geometry");
-                    let a = vehicle.nodes[w.node1 as usize].pos;
-                    let b = vehicle.nodes[w.node2 as usize].pos;
-                    let axis = (a - b).normalize();
-                    let reach = rim.radius * axis.x.hypot(axis.z) + rim.half * axis.y.abs();
-                    let bottom = (a.y + b.y) * 0.5 + vehicle.origin.y - vehicle.ground - reach;
-                    assert!(bottom.is_finite());
-                    *gap = gap.min(bottom);
-                }
-            }
+            let body = depth_check(&world, &mut depth);
+            let rim_min = rim_check(&world, &mut clearance);
             steps += 1;
             let energy = world.ledger.as_ref().unwrap();
             assert!(energy.mechanical().is_finite());
@@ -124,6 +115,10 @@ fn compact_hood() {
                 let fit = rigid_fit(&rest, &xyz, &cabin);
                 let mut row = release_counts(car, s, &bar);
                 row["car"] = json!(i);
+                row["body_clearance_mm"] = json!(body[i] * 1000.);
+                row["rim_clearance_mm"] = json!(rim_min[i] * 1000.);
+                row["front_grip_y_mm"] =
+                    json!((s.nodes[ids("bpf3l")].pos.y + s.origin.y - s.ground) * 1000.);
                 row["total_mass_travel_mm"] = json!(1000. * (centre(s) - kick_centre[i]));
                 row["track_momentum_ns"] = json!(momentum(s));
                 record_breaks(&mut row, car, s);
@@ -132,6 +127,7 @@ fn compact_hood() {
                 if i == 0 {
                     row["pair_ledger_j"] = json!({
                         "continuous": energy.w_continuous,
+                        "road_local_ke_j":world.continuous.as_ref().unwrap().total.road_ke,
                         "ordinary": energy.w_contact_normal + energy.w_contact_friction,
                         "self": energy.w_self_contact,
                         "beam_loss": energy.beam_dissipation(),
@@ -185,6 +181,7 @@ fn compact_hood() {
                     (energy.w_continuous - dat.total.contact_work).abs() < 0.01,
                     "node impulse work diverges from continuous pass ledger"
                 );
+                check_road(&world, depth, guard);
                 assert_eq!(dat.total.ccd.unresolved, 0);
                 assert_eq!(crossings, 0);
                 assert!(
@@ -241,4 +238,55 @@ fn print_energy(world: &ExplicitBeamsWorld, initial_ke: f64, peak_gain: f64, bas
         (energy.kinetic - initial_ke - energy.kinetic_change()).abs() < 0.1,
         "work does not account for the change of node kinetic energy"
     );
+}
+
+fn check_road(world: &ExplicitBeamsWorld, depth: [f32; 2], guard: bool) {
+    let dat = world.continuous.as_ref().unwrap();
+    println!(
+        "body depth mm {:?} road reaction {:?} Ns work {} J limit {}",
+        depth.map(|x| x * 1000.),
+        dat.total.road_impulse,
+        dat.total.road_ke,
+        dat.total.wall_limit
+    );
+    if guard {
+        assert!(depth.iter().all(|&p| p <= 1e-6));
+        assert!(dat.total.road_ke <= 0.);
+    }
+}
+
+fn depth_check(world: &ExplicitBeamsWorld, depth: &mut [f32; 2]) -> [f32; 2] {
+    let mut body = [f32::INFINITY; 2];
+    for (k, car) in world.vehicles.iter().enumerate() {
+        for (index, node) in car.nodes.iter().enumerate() {
+            use engine_softbody::explicit_beams::{NODE_IMMOVABLE, NODE_NO_GROUND, NODE_TREAD};
+            if !node.has(NODE_NO_GROUND | NODE_TREAD | NODE_IMMOVABLE) && !car.is_retired(index) {
+                let y = car.origin.y + node.pos.y - car.ground;
+                assert!(y.is_finite());
+                body[k] = body[k].min(y);
+                depth[k] = depth[k].max(-y);
+            }
+        }
+    }
+    body
+}
+
+fn rim_check(world: &ExplicitBeamsWorld, clearance: &mut [[f32; 4]; 2]) -> [f32; 2] {
+    let mut rim_min = [f32::INFINITY; 2];
+    for (car_id, (vehicle, gaps)) in world.vehicles.iter().zip(clearance).enumerate() {
+        let drive = vehicle.drive.as_ref().unwrap();
+        assert_eq!(drive.config.wheels.len(), 4);
+        for (w, gap) in drive.config.wheels.iter().zip(gaps) {
+            let rim = w.rim.expect("compact rim geometry");
+            let a = vehicle.nodes[w.node1 as usize].pos;
+            let b = vehicle.nodes[w.node2 as usize].pos;
+            let axis = (a - b).normalize();
+            let reach = rim.radius * axis.x.hypot(axis.z) + rim.half * axis.y.abs();
+            let bottom = (a.y + b.y) * 0.5 + vehicle.origin.y - vehicle.ground - reach;
+            assert!(bottom.is_finite());
+            *gap = gap.min(bottom);
+            rim_min[car_id] = rim_min[car_id].min(bottom);
+        }
+    }
+    rim_min
 }
