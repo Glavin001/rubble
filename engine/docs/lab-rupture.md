@@ -49,3 +49,21 @@ RUBBLE_LAB_PROBE_TIP_G=10 cargo test --locked --offline --profile fast -p engine
 ```
 
 A preliminary one-node pane with two immovable corners per triangle also exhibited excessive contact loss during rigid impact-zone formation. Its support was directly inside the collision stencil. The mounted specimens instead isolate a finite moving fragment with separate perimeter supports. The simpler stencil remains an engine investigation.
+
+The return test requires a fresh CCD hit and at least 0.001 N s of positive normal impulse on the whole probe, after over 3 mm of separation. Check the 1 mm proximity condition on both the incoming unconstrained path and the actual endpoint. An elastic response can already be beyond that gap at the end of one step. Nominal peak return impulse is 0.113 N s. This measurement does not replay a solver step.
+
+## Grazing and edge-only contact
+
+Aim the tensile control's probe 5 mm inboard of the two outer boundaries at free-flight intersection and add 5 m/s along the plate. The probe has to strike at 29 ms, retain nonnegative live-face clearance and pass the corner laterally. The 5% work bound still uses the normal incident energy alone. Measured work is −0.097 J and lateral clearance is 249 mm at 90 ms. A preliminary normal hit exactly at an outermost vertex slipped around the edge with excessive contact work (−1.248 J). That singular trajectory is outside the passing grazing case and merits a separate investigation.
+
+The three **Edges** scenes use two free 0.5 kg spring-backed triangles. Their 120 mm leading edges are perpendicular. Each endpoint is clear of the opposite triangle, so a node-only test cannot resolve the central impact. At 10 m/s closure over 100 mm the first hit is due at 10 ms. Require it within one step of the nominal or phase-shifted arrival. Bound minimum clearance by one step's relative travel plus the collision gap, zero triangle crossings at every step, net reversal impulse from 2.5 to 5 N s, at least 10 mm of final separation and contact loss under 5% of the pair's 12.5 J.
+
+| Ownership | Minimum clearance | Separation at 70 ms | Normal impulse | Contact work |
+|---|---:|---:|---:|---:|
+| Two bodies | 0.500 mm | 382 mm | 4.59 N s | −0.235 J |
+| Two pieces in one body's self-contact | 2.000 mm | 387 mm | 4.94 N s | −0.265 J |
+
+Slide one edge laterally past the other by 5 mm for the near-miss control. Both ownership modes must then report zero CCD hits, ballistic travel to 0.01 mm and zero work to 0.0001 J. Eight paired orientations and launch phases per ownership and path give 32 checks of the complete scenario. The same-body fixture represents disconnected pieces sharing a self-contact list. A still-connected sheet folding back on itself is a distinct test.
+
+- Check signed clearance where projected edges intersect. A tilted pair had 25.7 mm of overlap between its extreme Z coordinates, but the extremes were at different XY positions. Also check for actual segment/triangle crossings.
+- The wing springs ring after impact. Use the [elastic bar reference](../crates/engine-softbody-authoring/tests/contact_known_solutions.rs) energy convention, adding half a step of instantaneous power to kinetic plus potential energy to account for the staggered positions and velocities. At 5.11 radians and 0.875 step offset the raw final sum rose by 0.466 J, the half-step term was −0.801 J and the resulting energy change was −0.336 J. Gate this estimate separately from the contact work. This correction is exact for quadratic potentials, approximate for rotating springs.
