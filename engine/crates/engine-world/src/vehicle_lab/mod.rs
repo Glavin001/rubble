@@ -106,6 +106,8 @@ pub struct LabOptions {
     /// The anti-roll bars' series rule (`ExplicitBeams::series_bar`, `explicit_bar.rs`;
     /// `{ seriesBar }`, a build option, off by default).
     pub series_bar: bool,
+    /// Align raycast tyres to the deformed hub axes, with rest toe and camber removed.
+    pub hub_axles: bool,
     /// Edge vehicle contact (`ExplicitBeams::edge_contact`; `{ edge }`, a build option).
     pub edge_contact: bool,
     /// The car-to-car band (m; `ExplicitBeams::vehicle_contact_range`; `{ vvBandMm }`; None: each car's own).
@@ -286,18 +288,13 @@ impl LabOptions {
         }
         Self {
             scene: v.get("scene").and_then(Value::as_str).and_then(Scene::from_name).unwrap_or(Scene::Flat),
-            surface_contact: v
-                .get("surface")
-                .and_then(Value::as_bool)
-                .unwrap_or(d.surface_contact),
+            surface_contact: v.get("surface").and_then(Value::as_bool).unwrap_or(d.surface_contact),
             wall_contact: v.get("wallContact").and_then(Value::as_bool).unwrap_or(d.wall_contact),
             series_bar: v.get("seriesBar").and_then(Value::as_bool).unwrap_or(d.series_bar),
+            hub_axles: v.get("hubAxles").and_then(Value::as_bool).unwrap_or(d.hub_axles),
             edge_contact: v.get("edge").and_then(Value::as_bool).unwrap_or(d.edge_contact),
             vehicle_contact_range: v.get("vvBandMm").and_then(Value::as_f64).filter(|&x| x > 0.0).map(|x| x as f32 * 1e-3).or(d.vehicle_contact_range),
-            own_travel_reach: v
-                .get("ownTravel")
-                .and_then(Value::as_bool)
-                .unwrap_or(d.own_travel_reach),
+            own_travel_reach: v.get("ownTravel").and_then(Value::as_bool).unwrap_or(d.own_travel_reach),
             piece_labels: v
                 .get("pieceLabels")
                 .and_then(Value::as_bool)
@@ -1937,6 +1934,7 @@ impl Bench {
             "surfaceContact": self.opts.surface_contact,
             "wallContact": self.opts.wall_contact,
             "seriesBar": self.opts.series_bar,
+            "hubAxles": self.opts.hub_axles,
             "edgeContact": self.opts.edge_contact,
             "vvBandMm": self.opts.vehicle_contact_range.map(|r| r * 1e3),
             "ownTravel": self.opts.own_travel_reach,
@@ -2377,6 +2375,7 @@ impl Lab {
         templates: &[ExplicitBeams],
         opts: &LabOptions,
         start: Option<Start>,
+        pair_rolling: bool,
     ) -> anyhow::Result<Vec<ExplicitBeams>> {
         if opts.scene == Scene::Derby {
             // Round the arena's edge facing the middle (derby::starts); no parked car.
@@ -2393,7 +2392,18 @@ impl Lab {
             return Ok(cars);
         }
         let template = &templates[0];
-        let car = lab_car(template, opts, start);
+        // Each car has its own tread overhang. Apply it once to a copy of
+        // the requested pose so repeated restarts cannot accumulate lift.
+        let place = |t: &ExplicitBeams, s: Option<Start>| {
+            if pair_rolling && opts.scene == Scene::Flat {
+                let mut pose = s.unwrap_or_default();
+                pose.lift += setup::rolling_lift(t);
+                lab_car(t, opts, Some(pose))
+            } else {
+                lab_car(t, opts, s)
+            }
+        };
+        let car = place(template, start);
         let mut cars = vec![car];
         // The other cars of the multi-car benchmark (`LabOptions::cars`).
         let mountain = opts.scene == Scene::Mountain;
@@ -2444,9 +2454,8 @@ impl Lab {
             } else {
                 // Standing in a row to the first car's right, clear of the arena's lanes
                 // (or where `others` starts it).
-                lab_car(
+                place(
                     template,
-                    opts,
                     Some(opts.others.get(k - 1).copied().unwrap_or(Start {
                         at: [first.at[0] - 12.0 - 3.0 * k as f32, first.at[1] - 12.0],
                         ..Start::default()
@@ -2521,7 +2530,7 @@ impl Lab {
         tweak(&mut def);
         let mut world = World::new(gpu, &def)?;
         let scene_bodies = Self::scene_bodies(&mut world, &opts)?;
-        let cars = Self::cars(templates, &opts, None)?;
+        let cars = Self::cars(templates, &opts, None, false)?;
         let types: Vec<TypeInfo> = templates
             .iter()
             .map(|t| {
@@ -2762,7 +2771,8 @@ impl Lab {
             let rolling = c.get("rollingHeight").and_then(Value::as_bool) == Some(true);
             start = Some(setup::crash_start(&self.templates[0], kind, speed, rolling)?);
         }
-        let cars = Self::cars(&self.templates, &opts, start)?;
+        let pair_rolling = crash.is_none() && v.get("pairRolling").and_then(Value::as_bool) == Some(true);
+        let cars = Self::cars(&self.templates, &opts, start, pair_rolling)?;
         // The car first: a fleet the World was not built for is refused before anything
         // else changes.
         world.reset_explicit_vehicles(&cars)?;

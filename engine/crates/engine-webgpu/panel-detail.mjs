@@ -2,18 +2,32 @@
 // the actual flexbody. Its two faces share displacement, the returns stay put,
 // and no output goes back to the solver. The normal-only mode changes no xyz.
 export function sheetPositions(glb, name) {
+  return sheetPrimitives(glb, [name])?.[0] ?? null;
+}
+
+// A cover can have multiple materials in the same flexbody. Each packed
+// primitive may have its own POSITION accessor. Read them all before the
+// visual goes to a worker, and avoid voting twice for shared accessors.
+export function sheetPrimitives(glb, names) {
   if (!glb) return null;
   const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   const size = dv.getUint32(12, true);
   const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + size)));
-  const mesh = doc.meshes.find((m) => m.name === name);
-  if (!mesh) return null;
-  const a = doc.accessors[mesh.primitives[0].attributes.POSITION];
+  const ids = new Set();
+  for (const name of names) {
+    const mesh = doc.meshes.find((m) => m.name === name);
+    if (!mesh) return null;
+    for (const prim of mesh.primitives) ids.add(prim.attributes.POSITION);
+  }
+  return [...ids].map(id => positions(glb, doc, size, doc.accessors[id]));
+}
+
+function positions(glb, doc, size, a) {
   const b = doc.bufferViews[a.bufferView];
   if (a.componentType !== 5126 || a.type !== 'VEC3' || b.byteStride || a.sparse || b.buffer !== 0)
     throw Error('Panel detail requires contiguous float positions');
   const offset = 28 + size + (b.byteOffset ?? 0) + (a.byteOffset ?? 0);
-  if (offset + a.count * 12 > dv.byteLength) throw Error('Panel extends past the model buffer');
+  if (offset + a.count * 12 > glb.byteLength) throw Error('Panel extends past the model buffer');
   // The original GLB transfers to a worker.
   return new Float32Array(glb.buffer.slice(glb.byteOffset + offset, glb.byteOffset + offset + a.count * 12));
 }

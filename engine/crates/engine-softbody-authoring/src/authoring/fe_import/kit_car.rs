@@ -7,8 +7,15 @@
 //! Stock coachwork binds grille and louvres to the cover (other fits can opt in via `KIT_IMPACT_BIND=1`)
 //! without changing the structural summary, node layout, or beam properties.
 
+pub(crate) mod contact_skin;
 mod fender;
 mod fracture;
+mod grips;
+mod hood_seals;
+mod lamp;
+mod liners;
+mod mirrors;
+mod rail_stop;
 use super::bind::MeshInfo;
 use super::classify::{Class, Hints};
 use super::reduce;
@@ -38,6 +45,7 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         body_host: true,
         tyre_stops: true,
         local_bumper_groups: true,
+        front_cover_sites: stock,
         bind_nearest: Some(0.9),
         screen_sheet: true,
         reach_surface: true,
@@ -133,6 +141,8 @@ fn visual_meshes_with_inserts(
             && starts(name, &["arm_", "strut_", "toe_link_", "halfshaft_", "hub_"])
         {
             part = Some(format!("hub_{}", c.clone().unwrap().to_lowercase()));
+        } else if name.starts_with("wheel_liner_") && has(name) {
+            part = Some(name.clone());
         } else if name == "body_shell" || name.starts_with("structure_") {
             part = Some("body".into());
         } else if name == "steering_wheel" {
@@ -150,14 +160,20 @@ fn visual_meshes_with_inserts(
             _ => "body".to_string(), // trim and light parts ride the body
         };
         let door = match &c {
-            Some(c) if starts(name, &["glass_door", "door_trim_", "handle_"]) => {
+            Some(c) if starts(name, &["glass_door", "door_trim_", "handle_", "mirror_base_"]) => {
                 Some(format!("door_{c}"))
             }
             _ if name.len() == 8
                 && name.starts_with("mirror_")
                 && matches!(&name[7..], "L" | "R") =>
             {
-                Some(format!("door_F{}", &name[7..]))
+                let mirror = name.to_ascii_lowercase();
+                if has(&mirror) {
+                    part = mirror;
+                    None
+                } else {
+                    Some(format!("door_F{}", &name[7..]))
+                }
             }
             _ => None,
         };
@@ -186,6 +202,7 @@ fn visual_meshes_with_inserts(
                 "structure_",
                 "door_trim_",
                 "wheel_well_",
+                "wheel_liner_",
                 "subframe_",
                 "impact_beam_",
                 "exhaust",
@@ -246,6 +263,26 @@ fn pack_primitive(p: &mut crate::glb::Prim) {
     p.col.truncate(next);
 }
 
+fn prepare_coachwork(glb: &mut crate::glb::Glb) {
+    // Every material in the drawing shares its panel's position accessor.
+    // The importer expands it for each primitive. Bind just its indexed
+    // vertices, keeping triangle order, all material splits and attributes.
+    for mesh in &mut glb.meshes {
+        for prim in &mut mesh.prims {
+            pack_primitive(prim);
+        }
+    }
+    for m in &mut glb.materials {
+        if m.name == "paint" {
+            m.clearcoat = 0.58;
+            m.clearcoat_roughness = 0.12;
+        } else if m.name == "lamp_lens" {
+            m.base = [0.17, 0.20, 0.23, 0.085];
+            m.roughness = 0.085;
+        }
+    }
+}
+
 /// Build the design `name` (a kit whole, e.g. `kit_midsize`) with `params` (JSON, `{}` for
 /// its own) into a car. `work` holds the summary while it is built.
 pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
@@ -254,6 +291,10 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
 
 /// Keep the actual reduction decisions for offline audits of the emitted car.
 pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCar, super::report::Report), String> {
+    let lens_span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
+    if lens_span && !super::super::gen2::fe_summary::stock_midsize(name, params) {
+        return Err("FE_LAMP_TIP=span requires the finished midsize".into());
+    }
     let sdir = work.join("summary");
     let openings = if let Some(w) = engine_vehiclegen::kit::wholes::whole(name) {
         super::super::gen2::fe_summary::write_assembly(w, params, &sdir)?.1
@@ -262,7 +303,34 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         None
     };
     let s = Summary::load(&sdir)?;
+    let vis = sdir.join("visual");
+    let glb_name = format!("{name}.glb");
+    let mut glb = crate::glb::read(
+        &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
+    )?;
+    let shoulder = match std::env::var("FE_HOOD_SHOULDER").as_deref() {
+        Ok("1" | "span") => true,
+        Ok("0") | Err(_) => false,
+        Ok(_) => return Err("FE_HOOD_SHOULDER expects 0, 1 or span".into()),
+    };
+    let hood_corner = if shoulder {
+        if !contact_skin::fit::enabled(&s) || std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
+            return Err("FE_HOOD_SHOULDER requires fitted contact without FE_HOOD_CORNER".into());
+        }
+        Some(std::sync::Arc::new(glb.meshes.iter().find(|m| m.name == "hood_outer_c")
+            .ok_or("missing outer hood in fitted coachwork")?.clone()))
+    } else if std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
+        if openings.is_none() || !super::super::gen2::fe_summary::stock_midsize(name, params) {
+            return Err("FE_HOOD_CORNER requires finished midsize coachwork".into());
+        }
+        let hood = glb.meshes.iter().find(|m| m.name == "hood_outer_c")
+            .ok_or("missing outer hood in finished coachwork")?;
+        Some(std::sync::Arc::new(hood.clone()))
+    } else {
+        None
+    };
     let o = reduce::Options {
+        hood_corner,
         name: Some(name.to_string()),
         hints: hints_for(&s, super::super::gen2::fe_summary::stock_midsize(name, params)),
         skin_fit: true,
@@ -270,25 +338,52 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         part_skin_extra: Vec::new(),
         ..reduce::Options::default()
     };
+    if std::env::var("FE_FITTED_COVER").as_deref() == Ok("1") && o.hints.front_panels.is_empty() {
+        return Err("FE_FITTED_COVER requires independently mounted fenders (KIT_FENDERS=1)".into());
+    }
     let mut r = reduce::reduce(&s, &o)?;
-    if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
+    if std::env::var("FE_RAIL_FOOTPRINT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
-        fracture::apply(&mut r.car, &r.hood_material)?;
+        rail_stop::apply(&mut r.car, &s.model.parts, &mut r.report.substitutions)?;
         r.car.validate()?;
     }
-    let groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
+    // Sheet failure uses the generated mesh and material, independent of the
+    // stock grille topology, lamp grips and cover fastener layout. Never
+    // opt a fitted design into those stock-specific mechanisms by accident.
+    let fitted_sheet = contact_skin::fit::enabled(&s);
+    if std::env::var("FE_HOOD_FRACTURE").as_deref() == Ok("1")
+        && (fitted_sheet || super::super::gen2::fe_summary::stock_midsize(name, params))
+    {
+        fracture::apply(&mut r.car, &r.hood_material, &s.model.parts)?;
+        r.car.validate()?;
+    }
+
+    if std::env::var("FE_GRILLE_CONTACT").as_deref() == Ok("1") && o.hints.front_cover_sites {
+        contact_skin::grille(&mut r.car)?;
+        r.car.validate()?;
+    }
+    if fitted_sheet && std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
+        contact_skin::returns::apply(&mut r.car)?;
+        r.car.validate()?;
+    }
+    if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1")
+        && (o.hints.front_cover_sites || fitted_sheet)
+    {
+        fracture::cover(&mut r.car)?;
+        if std::env::var("FE_COVER_TENSION").as_deref() == Ok("1") {
+            let front = r.report.front.as_ref().ok_or("missing front material survey")?;
+            fracture::tension::apply(&mut r.car, &front.bumpers)?;
+        }
+        r.car.validate()?;
+    }
+
     let host = r
         .report
         .decisions
         .iter()
         .map(|d| (d.name.clone(), d.host.clone()))
         .collect();
-    let vis = sdir.join("visual");
-    let glb_name = format!("{name}.glb");
-    let mut glb = crate::glb::read(
-        &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
-    )?;
     if std::env::var("FE_FENDER_FIT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
@@ -297,6 +392,50 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         }
         fender::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
     }
+    if std::env::var("FE_LAMP_TIP").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        lamp::apply(&mut r.car, &glb, &s, &mut r.report.substitutions)?;
+    }
+    if std::env::var("FE_LAMP_SEATS").as_deref() == Ok("paired") {
+        if !o.hints.front_cover_sites || std::env::var("FE_LAMP_TAB").as_deref() != Ok("1") {
+            return Err("paired lamp seats require a front cover and FE_LAMP_TAB=1".into());
+        }
+        grips::apply(&mut r.car, &mut r.report)?;
+        r.car.validate()?;
+    }
+    let mut groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
+    if std::env::var("FE_MIRRORS").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        if openings.is_none() {
+            return Err("FE_MIRRORS requires finished midsize coachwork".into());
+        }
+        for side in ["L", "R"] {
+            for name in [format!("mirror_{side}"), format!("mirror_base_F{side}")] {
+                if !glb.meshes.iter().any(|m| m.name == name) {
+                    return Err(format!("FE_MIRRORS requires separate {name} geometry"));
+                }
+            }
+        }
+        let before = r.car.parts.len();
+        mirrors::apply(&mut r.car, &mut r.report.substitutions)?;
+        groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
+    }
+    if std::env::var("FE_LINERS").as_deref() == Ok("1")
+        && super::super::gen2::fe_summary::stock_midsize(name, params)
+    {
+        let before = r.car.parts.len();
+        liners::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
+        groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
+    }
+    contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
+    if lens_span {
+        lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
+    }
+    if super::hardware::hood_inward() {
+        hood_seals::verify(&r.car, &mut r.report.substitutions)?;
+    }
     let coarse = r.car.to_json();
     let looks: serde_json::Value = std::fs::read_to_string(vis.join("looks.json"))
         .ok()
@@ -304,23 +443,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         .unwrap_or(serde_json::Value::Null);
     let names: Vec<String> = glb.meshes.iter().map(|m| m.name.clone()).collect();
     if openings.is_some() {
-        // Every material in the drawing shares its panel's position accessor.
-        // The importer expands it for each primitive. Bind just its indexed
-        // vertices, keeping triangle order, all material splits and attributes.
-        for mesh in &mut glb.meshes {
-            for prim in &mut mesh.prims {
-                pack_primitive(prim);
-            }
-        }
-        for m in &mut glb.materials {
-            if m.name == "paint" {
-                m.clearcoat = 0.58;
-                m.clearcoat_roughness = 0.12;
-            } else if m.name == "lamp_lens" {
-                m.base = [0.17, 0.20, 0.23, 0.085];
-                m.roughness = 0.085;
-            }
-        }
+        prepare_coachwork(&mut glb);
     }
     let stock_inserts = openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0");
     let info = if stock_inserts {
@@ -337,8 +460,12 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         &drawing,
         openings.as_ref(),
     )?;
+    contact_skin::verify(&c.car, &c.gate.desc)?;
+    if std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
+        contact_skin::verify_grips(&c.car, &c.gate.desc)?;
+    }
     if c.gate.hard > 0 {
-        return Err(format!("{name}: {} hard lint failures", c.gate.hard));
+        return Err(format!("{name}: {} hard lint failures\n{}", c.gate.hard, c.gate.failure_detail()));
     }
     super::rule_gate::gate(&r.report.rules, &o.hints.waive)?;
     let log = format!(
@@ -397,6 +524,24 @@ mod tests {
         super::pack_primitive(&mut p);
         assert_eq!(p.pos.len(), 4);
         assert_eq!(corners(&p), before);
+    }
+
+    #[test]
+    fn mirror_pad_stays_on_the_door_when_the_housing_has_its_own_group() {
+        for side in ["L", "R"] {
+            let names = [format!("mirror_{side}"), format!("mirror_base_F{side}")];
+            let door = format!("door_F{side}");
+            let mut groups = vec!["body".into(), door.clone()];
+            let bind = |groups: &[String]| {
+                visual_meshes(&names, groups, &Default::default(), &serde_json::json!({}))
+            };
+            assert_eq!(bind(&groups)[0].part, door);
+            let housing = names[0].to_ascii_lowercase();
+            groups.push(housing.clone());
+            let bound = bind(&groups);
+            assert_eq!(bound[0].part, housing);
+            assert_eq!(bound[1].part, door);
+        }
     }
 
     #[test]

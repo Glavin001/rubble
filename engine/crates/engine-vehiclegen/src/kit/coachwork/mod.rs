@@ -8,6 +8,7 @@ use glam::DVec3 as V;
 mod brightwork;
 mod canopy;
 mod ends;
+pub use ends::headlamp_lens;
 mod interior;
 mod sides;
 mod underside;
@@ -130,11 +131,15 @@ fn finish_with_returns(parts: &mut Parts, on_cover: bool) {
     for (side, s) in [("l", 1.), ("r", -1.)] {
         sides::draw(parts, side, s, returns.as_mut());
         canopy::side(parts, side, s);
-        put(
-            parts,
-            &format!("mirror_{}", side.to_ascii_uppercase()),
-            brightwork::mirror(s),
-        );
+        let (mut base, housing) = brightwork::mirror(s);
+        let suffix = side.to_ascii_uppercase();
+        if std::env::var("FE_MIRRORS").as_deref() == Ok("1") {
+            put(parts, &format!("mirror_base_F{suffix}"), base);
+            put(parts, &format!("mirror_{suffix}"), housing);
+        } else {
+            base.add(&housing);
+            put(parts, &format!("mirror_{suffix}"), base);
+        }
     }
     canopy::draw(parts);
     ends::draw(parts);
@@ -243,7 +248,11 @@ mod tests {
         // than just counts. No material should go missing or be doubled.
         let rubber = |parts: &BTreeMap<String, Mesh>| {
             let mut faces = Vec::new();
-            for name in [key, "wheel_well_l", "wheel_well_r"] {
+            let mut names = vec![key, "wheel_well_l", "wheel_well_r"];
+            if std::env::var("FE_LINERS").as_deref() == Ok("1") {
+                names.extend(["wheel_liner_FL", "wheel_liner_FR"]);
+            }
+            for name in names {
                 let mesh = &parts[name];
                 for (face, &mat) in mesh.q.iter().zip(&mesh.qm) {
                     if mat == Mat::Rubber {
@@ -271,8 +280,14 @@ mod tests {
                     );
                 }
             }
-            // The arch itself stays on the shell.
-            assert!(well
+            // Only the nose return moves onto the tray. The arch stays
+            // with the wheel house or the independently clipped liner.
+            let arch = if std::env::var("FE_LINERS").as_deref() == Ok("1") {
+                &after[&format!("wheel_liner_F{}", side.to_ascii_uppercase())]
+            } else {
+                well
+            };
+            assert!(arch
                 .v
                 .iter()
                 .any(|q| q.distance(point(s * 699., 716., 0.)) < 1e-9));

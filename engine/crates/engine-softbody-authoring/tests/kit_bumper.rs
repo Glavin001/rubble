@@ -5,6 +5,8 @@
 //! --test kit_bumper -- --nocapture.
 //! FE_COVER_FIT=1 includes the front cover in the V9 edge stretch guard.
 //! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
+//! Pass KIT_CORNER_RIG to replay the full half-wall check on the exact
+//! export, including all optical layers and the raw paint before tears.
 //! FE_LINER_RETURN=1 checks both front returns on the exported bumper tray.
 mod kit_corner_fixture;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
@@ -111,6 +113,25 @@ fn check_ownership(
                 "{name} must follow the body"
             );
         }
+    }
+    let web = template.desc.part("kit_midsize_bumper_beam_F").unwrap();
+    let surface: std::collections::HashSet<_> = web
+        .nodes
+        .iter()
+        .map(|&i| &template.desc.nodes[i as usize])
+        .filter(|n| n.collision)
+        .map(|n| &n.name)
+        .collect();
+    let beam = skin.mesh("bumper_beam_front_c").unwrap();
+    assert!(!beam.is_empty());
+    for v in beam.verts() {
+        assert!(
+            !v.w.is_empty()
+                && v.w
+                    .iter()
+                    .all(|w| surface.contains(&skin.nodes[w.0 as usize])),
+            "reinforcement must ride its contact surface"
+        );
     }
     // On a car with independent lamp housings every optical layer must
     // travel with its own part, without extrapolating across a fold.
@@ -223,18 +244,20 @@ fn loaded_return_seams() {
 
 #[test]
 fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
+    if std::env::var_os("KIT_CORNER_RIG").is_some() {
+        return check_half_wall(&kit_corner_fixture::files(), true);
+    }
     let name = "kit_midsize";
     let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
     let car = kit_car::build(name, "{}", &work);
     let _ = std::fs::remove_dir_all(&work);
-    let car = car.unwrap();
-    let template = crash_templates::template_from_files(name, &car.files).unwrap();
-    let bytes = &car
-        .files
-        .iter()
-        .find(|(p, _)| p.ends_with(".rskin"))
-        .unwrap()
-        .1;
+    check_half_wall(&car.unwrap().files, false);
+}
+
+fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
+    let name = "kit_midsize";
+    let template = crash_templates::template_from_files(name, files).unwrap();
+    let bytes = &files.iter().find(|(p, _)| p.ends_with(".rskin")).unwrap().1;
     let skin = flexskin::SkinBytes::parse(bytes).unwrap();
     let housing_depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
     check_ownership(&template, &skin, name, housing_depth);
@@ -340,21 +363,15 @@ fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     // Apply the whole-drawing limits in tools/vehicle-kit/impact/structure.py.
     // Count each time interval once even if several parts cross at the same time.
     let mut over_limit = vec![false; samples.len()];
-    let drawing = glb::read(
-        &car.files
-            .iter()
-            .find(|(p, _)| p.ends_with(".glb"))
-            .unwrap()
-            .1,
-    )
-    .unwrap();
-    let cover_fit = std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
+    let drawing = glb::read(&files.iter().find(|(p, _)| p.ends_with(".glb")).unwrap().1).unwrap();
+    let cover_fit = loaded || std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
     if std::env::var("FE_LINER_RETURN").as_deref() == Ok("1") {
         check_return_seams(&templates[name], &skin, &drawing);
     }
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
         if (cover_fit && mesh.name == COVER)
+            || mesh.name == "bumper_beam_front_c"
             || mesh.name.starts_with("headlamp_")
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
         {
@@ -419,11 +436,25 @@ fn cover_stretch_matrix() {
     let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
     let drawing = glb::read(file(".glb")).unwrap();
     let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
-    let part = "bumper_cover_front_c";
-    let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
-    let mesh = flexskin::glb_mesh(&drawing, model);
-    let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
-    assert!(!mesh.tris.is_empty() && !verts.is_empty());
+    let mut parts = vec![
+        "bumper_cover_front_c",
+        "bumper_cover_front_c_grille",
+        "bumper_cover_front_c_grille_louvres",
+        "bumper_beam_front_c",
+    ];
+    if std::env::var("FE_HOOD_TRIBUTARY").as_deref() == Ok("layers") {
+        parts.extend(["hood_inner_c", "hood_outer_c"]);
+    }
+    let skins: Vec<_> = parts
+        .into_iter()
+        .map(|part| {
+            let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+            let mesh = flexskin::glb_mesh(&drawing, model);
+            let verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+            assert!(!mesh.tris.is_empty() && !verts.is_empty());
+            (mesh, verts)
+        })
+        .collect();
     let name = "kit_midsize";
     let car = crash_templates::template_from_files(name, &files).unwrap();
     let ids: Vec<_> = skin
@@ -464,7 +495,276 @@ fn cover_stretch_matrix() {
                 "{id} run {run} {contact:?}, ms from launch, contact work {:?} J",
                 runner.contact_removed()
             );
-            skin_stretch(&mesh, &verts, &samples);
+            for (mesh, verts) in &skins {
+                skin_stretch(mesh, verts, &samples);
+            }
+        }
+    }
+}
+
+// Independent comparison for the Seals trial's S11 run 3 regression. Keep
+// cover_stretch_matrix as the unconditional raw V9 gate. A face can stop
+// carrying paint long before its original weights reach peak extension.
+// Use the exact same physical frames even at a different observation rate.
+#[derive(Default, Debug)]
+struct PaintPeak {
+    ratio: f32,
+    step: u32,
+    edge: [usize; 2],
+}
+
+impl PaintPeak {
+    fn observe(&mut self, step: u32, a: usize, b: usize, pos: &[Vec3], rest: &[Vec3]) {
+        let length = rest[a].distance(rest[b]);
+        if length >= 1e-4 {
+            let ratio = pos[a].distance(pos[b]) / length;
+            assert!(ratio.is_finite());
+            if ratio > self.ratio {
+                *self = Self {
+                    ratio,
+                    step,
+                    edge: [a, b],
+                };
+            }
+        }
+    }
+    fn report(&self, label: &str) {
+        assert!(self.ratio > 0.);
+        println!(
+            "{label}: {:.6} at {:.1} ms {:?}, exceeds V9: {}",
+            self.ratio,
+            self.step as f32 / 2.,
+            self.edge,
+            self.ratio > 1.6
+        );
+    }
+}
+
+fn require_cover_limits() -> bool {
+    let require_v9 = std::env::var("KIT_REQUIRE_CARRY_V9").as_deref() == Ok("1");
+    if require_v9 {
+        assert_ne!(std::env::var("KIT_REPLAY_MICRO_FIT").as_deref(), Ok("1"));
+        for key in [
+            "RUBBLE_STATIC_GUARD",
+            "RUBBLE_WEIGHTED_SPLIT",
+            "RUBBLE_BUDGETED_SHIFT",
+        ] {
+            assert_eq!(std::env::var(key).as_deref(), Ok("1"), "{key}");
+        }
+    }
+    require_v9
+}
+
+/// Reproduce the guarded wall fixture from engine/ with
+/// RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1 RUBBLE_BUDGETED_SHIFT=1 \
+/// KIT_CORNER_RIG=$PWD/out/rig KIT_PAINT_HZ=250 cargo test --profile fast \
+/// -p engine-softbody-authoring --test kit_bumper cover_carry_trace -- --ignored --nocapture
+/// Try 60 or 2000 for draw-cadence sensitivity. This is CPU sheet carry,
+/// without optional local rim cuts, presentation interpolation or GPU shading.
+/// KIT_REPLAY_MICRO_FIT=1 applies the opt-in cover refit in memory to an
+/// existing FE_FRONT_FACE_FIT export, without re-exporting any physics.
+/// By default, passing verifies split continuity and trace integrity only. Read the
+/// four reported peaks independently of the raw cover_stretch_matrix gate.
+/// Set KIT_REQUIRE_CARRY_V9=1 to require the finished export to meet
+/// V9 on the entire cover before and after release.
+#[test]
+#[ignore = "requires a midsize export with a front cover"]
+fn cover_carry_trace() {
+    let require_v9 = require_cover_limits();
+    use engine_softbody_authoring::fragment_skin::{FragmentSkin, SurfacePatches};
+    let hz = std::env::var("KIT_PAINT_HZ").map_or(250, |s| s.parse::<u32>().unwrap());
+    assert!(matches!(hz, 60 | 250 | 2000));
+    let files = kit_corner_fixture::files();
+    let file = |ext: &str| &files.iter().find(|(n, _)| n.ends_with(ext)).unwrap().1;
+    let drawing = glb::read(file(".glb")).unwrap();
+    let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let part = "bumper_cover_front_c";
+    let model = drawing.meshes.iter().find(|m| m.name == part).unwrap();
+    let mesh = flexskin::glb_mesh(&drawing, model);
+    let mut verts: Vec<_> = skin.mesh(part).unwrap().verts().collect();
+    let name = "kit_midsize";
+    let car = crash_templates::template_from_files(name, &files).unwrap();
+    let ids: Vec<_> = skin
+        .nodes
+        .iter()
+        .map(|n| car.desc.nodes.iter().position(|q| q.name == *n).unwrap())
+        .collect();
+    let templates = cr::Templates::from([(name.to_string(), car)]);
+    let scenario = cr::get("S11").unwrap();
+    let (family, base) = scenario.family().unwrap();
+    let values = family
+        .parse_onto(
+            base,
+            &[
+                ("car".into(), name.into()),
+                ("speed".into(), "108".into()),
+                ("overlap".into(), "0.5".into()),
+            ],
+        )
+        .unwrap();
+    let scenario = scenario.with_values(&values).unwrap();
+    let mut built = scenario
+        .build(&templates, Jitter::run(3), Contact::Edge)
+        .unwrap();
+    built.fleet[0].series_bar = true;
+    let mut runner = CpuRunner::new(&built);
+    assert!(runner.0.sleep.is_none());
+    let doc: serde_json::Value = serde_json::from_slice(file("_bumper_F.jbeam")).unwrap();
+    let data = &doc["kit_midsize_bumper_F"];
+    let idx = |s: &str| skin.nodes.iter().position(|x| x == s).unwrap();
+    let mut rest = vec![Vec3::ZERO; ids.len()];
+    let mut local = std::collections::HashMap::new();
+    for row in data["nodes"].as_array().unwrap().iter().skip(1) {
+        let i = idx(row[0].as_str().unwrap());
+        rest[i] = Vec3::from_array([1, 2, 3].map(|k| row[k].as_f64().unwrap() as f32));
+        local.insert(ids[i] as u32, i as u32);
+    }
+    if std::env::var("KIT_REPLAY_MICRO_FIT").as_deref() == Ok("1") {
+        use engine_softbody_authoring::authoring::fe_import::bind::micro;
+        let n = micro::cover(&mut verts, &rest, &mesh.pos, &drawing, model, &|x| {
+            Vec3::new(x.x, -x.z, x.y)
+        })
+        .unwrap();
+        assert!(n > 0, "no sub-resolution groups refitted");
+        println!("micro-fit repacked {n} cover vertices");
+    }
+    let faces: Vec<_> = data["triangles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|r| [0, 1, 2].map(|i| idx(r[i].as_str().unwrap()) as u32))
+        .collect();
+    let links: Vec<_> = built.fleet[0]
+        .beams
+        .iter()
+        .enumerate()
+        .filter_map(|(k, b)| Some((k, *local.get(&b.a)?, *local.get(&b.b)?)))
+        .collect();
+    let patch = SurfacePatches::new(&rest, faces.clone()).unwrap();
+    let mut islands = vec![0; ids.len()];
+    let mut panel = FragmentSkin::new(verts.clone(), mesh.tris.clone(), ids.len()).unwrap();
+    let mut broken = vec![false; links.len()];
+    let mut raw = vec![Vec3::ZERO; verts.len()];
+    let mut carried = raw.clone();
+    let mut peaks: [PaintPeak; 4] = Default::default();
+    let (a, b) = (17917, 17495);
+    for i in [a, b] {
+        let weights: Vec<_> = verts[i]
+            .w
+            .iter()
+            .filter(|w| w.1 != 0.)
+            .map(|w| (&skin.nodes[w.0 as usize], w.1))
+            .collect();
+        println!("vertex {i} {:?} position weights {weights:?}", mesh.pos[i]);
+    }
+    let adjacent = |t: &&[u32; 3]| t.contains(&(a as u32)) && t.contains(&(b as u32));
+    assert_eq!(
+        mesh.tris.iter().filter(adjacent).count(),
+        2,
+        "changed bumper witness"
+    );
+    let mut next = 0;
+    for step in 0..=1000 {
+        // frame(0) runs the wing and origin update once per original sample.
+        if step > 0 {
+            if (step - 1) % cr::SAMPLE_STEPS == 0 {
+                runner.frame(0).unwrap();
+            }
+            runner.0.step();
+        }
+        if step * hz < next {
+            continue;
+        }
+        next += 2000;
+        let f = runner.sample().unwrap();
+        let nodes: Vec<_> = ids.iter().map(|&i| f.pos[0][i]).collect();
+        let mut changed = false;
+        for (gone, &(k, x, y)) in broken.iter_mut().zip(&links) {
+            if !*gone && f.beams[0][k].broken {
+                *gone = true;
+                changed = true;
+                println!(
+                    "{:.1} ms: observed {}–{} broken",
+                    step as f32 / 2.,
+                    skin.nodes[x as usize],
+                    skin.nodes[y as usize]
+                );
+            }
+        }
+        if changed {
+            let mut pieces: Vec<_> = (0..ids.len() as u32).collect();
+            let mut dead = vec![false; faces.len()];
+            for (&gone, &(_, x, y)) in broken.iter().zip(&links) {
+                if gone {
+                    for (d, t) in dead.iter_mut().zip(&faces) {
+                        *d |= t.contains(&x) && t.contains(&y);
+                    }
+                } else {
+                    let (l, r) = (pieces[x as usize], pieces[y as usize]);
+                    for p in &mut pieces {
+                        if *p == r {
+                            *p = l;
+                        }
+                    }
+                }
+            }
+            islands = patch.labels_after(&pieces, &dead, &islands).unwrap();
+            let before = [a, b].map(|i| panel.eval(i, &nodes).0);
+            let cut = panel.split(&nodes, &islands).unwrap();
+            for (i, pos) in [a, b].into_iter().zip(before) {
+                assert!(
+                    panel.eval(i, &nodes).0.distance(pos) < 1e-5,
+                    "release jump at {i}"
+                );
+            }
+            println!(
+                "{cut} triangles cut, {} witness faces retained",
+                panel.draw().0.iter().filter(adjacent).count()
+            );
+        }
+        for (i, v) in verts.iter().enumerate() {
+            raw[i] = flexskin::eval(&v.w, v.off, v.nrm, &nodes).0;
+            carried[i] = panel.eval(i, &nodes).0;
+        }
+        peaks[0].observe(step, a, b, &raw, &mesh.pos);
+        if panel.draw().0.iter().any(|t| adjacent(&t)) {
+            peaks[1].observe(step, a, b, &carried, &mesh.pos);
+        }
+        for (peak, positions, triangles) in [
+            (2, &raw, mesh.tris.as_slice()),
+            (3, &carried, panel.draw().0),
+        ] {
+            for t in triangles {
+                for j in 0..3 {
+                    peaks[peak].observe(
+                        step,
+                        t[j] as usize,
+                        t[(j + 1) % 3] as usize,
+                        positions,
+                        &mesh.pos,
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "S11 run 3 Edge {hz} Hz observations, contact work {:?} J",
+        runner.contact_removed()
+    );
+    for (peak, name) in
+        peaks
+            .iter()
+            .zip(["witness raw", "witness carry", "cover raw", "cover carry"])
+    {
+        peak.report(name);
+    }
+    if require_v9 {
+        for (kind, peak) in ["raw", "carried"].iter().zip(&peaks[2..]) {
+            assert!(
+                peak.ratio <= 1.6,
+                "{kind} cover exceeds V9 at {hz} Hz: {peak:?}"
+            );
         }
     }
 }

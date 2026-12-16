@@ -1,6 +1,7 @@
 //! A measured object's lumps on an assembly (`tools/vehicle-kit/fit_lumps.py`): each rigid
 //! group as a block bolted at its mounts, the mass that rides, each axle's wheel and hub mass.
 
+mod lamp_seats;
 use super::asm::{Assembly, Fasten, Piece, Place, Role};
 use super::{prim, JoinKind, Material};
 use glam::DVec3;
@@ -293,6 +294,18 @@ fn cover_parts(a: &mut Assembly, lumps: &Value) -> Result<(), String> {
             corners.sort_by(|x, y| x.0.total_cmp(&y.0));
             let at: Vec<DVec3> = corners.iter().take(4).map(|(_, q, v)| 0.5 * (*q + *v)).collect();
             if let Some(lamp) = lamp {
+                let mode = std::env::var("FE_LAMP_SEATS").unwrap_or_else(|_| "box".into());
+                let at = if lamp.starts_with("headlamp_") && matches!(mode.as_str(), "seam" | "paired") {
+                    let source = a.pieces.iter().find(|p| p.name == lamp).ok_or("missing fitted lamp")?;
+                    let fit = if mode == "paired" {
+                        lamp_seats::paired::seats
+                    } else {
+                        lamp_seats::seats
+                    };
+                    let points = fit(&source.mesh, &a.pieces[c].mesh, &at)?;
+                    a.notes.push(format!("{lamp}: fitted {} bonds on the cover interface", points.len()));
+                    points
+                } else { at };
                 a.fastens.push(Fasten { a: lamp, b: name.clone(), kind: JoinKind::Bond, place: Place::Points(at) });
                 continue;
             }

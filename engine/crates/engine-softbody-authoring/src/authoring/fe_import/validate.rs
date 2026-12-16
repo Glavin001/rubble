@@ -182,6 +182,12 @@ impl CoarseCar {
             if let Some(k) = pairs.insert((a.min(c), a.max(c)), j) {
                 return Err(format!("{what}: the same pair as beam {k}"));
             }
+            if let Some(t) = b.tension_yield_n {
+                positive(&format!("{what} tension_yield_n"), t)?;
+                if b.kind != BeamKind::Normal || b.yield_n.is_none() {
+                    return Err(format!("{what}: tension yield needs a rated normal beam"));
+                }
+            }
             for (key, v) in [("yield_n", b.yield_n), ("break_n", b.break_n), ("k", b.k)] {
                 if let Some(x) = v {
                     positive(&format!("{what} {key}"), x)?;
@@ -348,10 +354,10 @@ fn check_sheet_sites(beams: &[CoarseBeam]) -> Result<(), String> {
     }
     for b in beams {
         if let Some(SheetSites::Follows(sites)) = &b.sheet_sites {
-            if !(1..=3).contains(&sites.len()) || sites.iter().enumerate().any(|(i,g)| {
+            if sites.is_empty() || sites.iter().enumerate().any(|(i,g)| {
                 edges.get(g).copied() != Some(&b.part) || sites[..i].contains(g)
             }) {
-                return Err(format!("{}–{}: expected 1..3 distinct sheet sites on {}", b.a, b.b, b.part));
+                return Err(format!("{}–{}: expected nonempty distinct sheet sites on {}", b.a, b.b, b.part));
             }
         }
         if b.break_group.as_ref().is_some_and(|g| edges.contains_key(g)) {

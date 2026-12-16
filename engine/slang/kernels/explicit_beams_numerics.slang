@@ -568,61 +568,57 @@ void cfFire(uint gj, uint groupOff, uint parity)
     gGroups[groupSlot(parity, groupOff, 0u)].min(0u);
 }
 
-// Beam j's group break as a node phase sees it: true for a beam after the first
-// master that broke its group (step parity `parity`), which then drops the force it
-// computed; when `mark`, any beam of such a group is marked broken.
-bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, uint master);
-
-bool groupDrops(uint j, uint beamOff, uint groupOff, uint parity, bool mark)
+// The deform groups of the extension record triggered (spec §19).
+void extDeform(uint4 e0)
 {
-    uint4 b0 = gStatic[gP.beamBase + j * 3u];
-    int g = asint(b0.w);
-    if (g == 0) return false;
-    uint master = gGroups[groupSlot(parity, groupOff, uint(abs(g)))].load();
-    if ((b0.z & (TYPE_EXT << 8)) != 0u) return groupDropsExt(j, beamOff, groupOff, parity, mark, master);
-    if (master == NO_GROUP) return false;
-    if (mark)
-    {
-        float4 s1 = gBeams[j * 2u + 1u];
-        if (s1.z == 0.0)
-        {
-            s1.z = 1.0;
-            gBeams[j * 2u + 1u] = s1;
-        }
-    }
-    return j - beamOff > master;
-}
-
-// The deform groups of extension x triggered (spec §19).
-void extDeform(uint x, uint vehicle)
-{
-    uint4 e0 = gStatic[gP.extBase + x * 4u];
     if (e0.y != 0u) gGroups[gP.deformBase + e0.y - 1u].max(1u);
     if (e0.z != 0u) gGroups[gP.deformBase + e0.z - 1u].max(1u);
 }
 
-// groupDrops for a beam with an extension record: its extra break groups too
-// (spec §17), and its deform groups when a group breaks it.
-bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, uint master)
+// Resolve extra break groups (spec §17) before applying the common beam-order
+// and pending-break rules. Passive lists never fire their supporting groups.
+uint extraMaster(uint j, uint base, bool mark, uint master)
 {
     uint x = gLists[gP.extIndex + j] - 1u;
     uint4 e0 = gStatic[gP.extBase + x * 4u];
     uint4 e3 = gStatic[gP.extBase + x * 4u + 3u];
     if ((e0.x & EXT_GROUPS) != 0u)
     {
-        if (asint(e3.z) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.z))))].load());
-        if (asint(e3.w) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.w))))].load());
+        // Slot zero is a valid summary word. Ignore it for an absent group.
+        uint2 ids = uint2(abs(asint(e3.zw)));
+        uint a = gGroups[base + ids.x].load();
+        uint b = gGroups[base + ids.y].load();
+        master = min(master, min(select(ids.x != 0u, a, NO_GROUP), select(ids.y != 0u, b, NO_GROUP)));
     }
-    if (master == NO_GROUP) return false;
-    if (mark)
+    else if ((e0.x & 64u) != 0u) // PASSIVE_LIST, explicit_plan/extensions.rs
     {
-        float4 s1 = gBeams[j * 2u + 1u];
-        if (s1.z == 0.0)
+        for (uint i = e3.z, iStop = EB_END(1208, i, e3.w, 1u); i < iStop; ++i)
         {
-            s1.z = 1.0;
-            gBeams[j * 2u + 1u] = s1;
+            uint g = gLists[gP.extIndex + i];
+            master = min(master, gGroups[base + g].load());
         }
-        if ((e0.x & EXT_DEFORM) != 0u) extDeform(x, 0u);
+    }
+    if (all(bool3(mark, master != NO_GROUP, (e0.x & EXT_DEFORM) != 0u))) extDeform(e0);
+    return master;
+}
+
+// Beam j's group break as a node phase sees it: true for a beam after the first
+// master that broke its group (step parity `parity`), which then drops the force it
+// computed; when `mark`, any beam of such a group is marked broken.
+// Specialize the mark flag at its two use sites and reuse the caller's beam index.
+[ForceInline]
+bool groupDrops(uint j, uint beamOff, uint groupOff, uint parity, bool mark)
+{
+    uint4 b0 = gStatic[gP.beamBase + j * 3u];
+    int g = asint(b0.w);
+    if (g == 0) return false;
+    uint base = groupSlot(parity, groupOff, 0u);
+    uint master = gGroups[base + uint(abs(g))].load();
+    if ((b0.z & (TYPE_EXT << 8)) != 0u) master = extraMaster(j, base, mark, master);
+    // NO_GROUP is UINT_MAX and cannot precede any local beam.
+    if (all(bool2(mark, master != NO_GROUP)))
+    {
+        if (gBeams[j * 2u + 1u].z == 0.0) gBeams[j * 2u + 1u].z = 1.0;
     }
     return j - beamOff > master;
 }
@@ -638,7 +634,7 @@ void groupDropsAtFrameEnd(uint j, uint beamOff, uint groupOff, uint parity)
 {
     bool fresh = gBeams[j * 2u + 1u].z == 0.0;
     bool after = groupDrops(j, beamOff, groupOff, parity, true);
-    if (gP.cc != 0u && fresh && !after && gBeams[j * 2u + 1u].z != 0.0) gBeams[j * 2u + 1u].w = 1.0;
+    if (all(bool4(gP.cc != 0u, fresh, !after, gBeams[j * 2u + 1u].z != 0.0))) gBeams[j * 2u + 1u].w = 1.0;
 }
 
 // A node's force slot `f` plus its beam forces, in beam order as the CPU adds them.
@@ -650,9 +646,10 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
     uint base = gP.incBase + info.y;
     // Slot 0 of the vehicle's groups (no group has index 0) records that some
     // master broke in that step: without one no beam drops its force.
-    if (groupCount == 0u || gGroups[groupSlot(parity, groupOff, 0u)].load() == NO_GROUP)
+    bool ordinary = groupCount == 0u || gGroups[groupSlot(parity, groupOff, 0u)].load() == NO_GROUP;
+    uint k = 0u;
+    if (ordinary)
     {
-        uint k = 0u;
         for (uint kGuard = 0u; k + 4u <= info.z; k += 4u)
         {
             EB_PASS(2, kGuard);
@@ -665,14 +662,13 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
             f = sadd3(f, c);
             f = sadd3(f, d);
         }
-        uint kStop = EB_END(3, k, info.z, 1u);
-        for (; k < kStop; k++) f = sadd3(f, gBeams[base + k].xyz);
-        return f;
     }
-    for (uint k = 0u, kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)
+    // One bounded tail for the unrolled sum and the full group-aware pass.
+    // Preserve force order and skip all group reads on ordinary steps.
+    for (uint kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)
     {
         float3 push = gBeams[base + k].xyz;
-        if (!groupDrops(gLists[info.y + k] >> 1, beamOff, groupOff, parity, mark)) f = sadd3(f, push);
+        if (ordinary || !groupDrops(gLists[info.y + k] >> 1, beamOff, groupOff, parity, mark)) f = sadd3(f, push);
     }
     return f;
 }

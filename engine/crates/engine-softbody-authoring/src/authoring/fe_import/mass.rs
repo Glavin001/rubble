@@ -343,12 +343,19 @@ pub fn lump_frame(s: &Summary, cls: &Classification, g: usize) -> Option<LumpFra
     let c = pts.iter().map(|(p, w)| *p * *w).sum::<DVec3>() / m;
     let mut sig2 = [0.0; 3];
     let mut a = [0.0; 3];
+    let floor = super::kit_car::contact_skin::fit::half_floor(s, &cls.groups[g]);
     for k in 0..3 {
         sig2[k] = pts.iter().map(|(p, w)| w * (p[k] - c[k]).powi(2)).sum::<f64>() / m;
         let mut v: Vec<(f64, f64)> = pts.iter().map(|(p, w)| (p[k], *w)).collect();
         let (lo, hi) = (quantile(&mut v, EXTENT_Q[0]), quantile(&mut v, EXTENT_Q[1]));
-        a[k] = (0.5 * (hi - lo)).max(super::nodes::LUMP_HALF).max(sig2[k].sqrt());
+        a[k] = (0.5 * (hi - lo)).max(floor).max(sig2[k].sqrt());
     }
+    super::kit_car::contact_skin::fit::battery_bay(s, cls, g, c, sig2, &mut a);
+    let seat = super::kit_car::contact_skin::fit::seat_limit(s, &cls.groups[g], c.y, sig2[1].sqrt());
+    let runner = super::kit_car::contact_skin::fit::runner_limit(s, &cls.groups[g], c, a, sig2[2].sqrt());
+    let limit = [f64::INFINITY, seat, runner];
+    a[1] = a[1].min(seat);
+    a[2] = a[2].min(runner);
     loop {
         let rho: Vec<f64> = (0..3).map(|k| sig2[k] / (a[k] * a[k])).collect();
         let rs = rho.iter().copied().fold(f64::MAX, f64::min);
@@ -357,7 +364,7 @@ pub fn lump_frame(s: &Summary, cls: &Classification, g: usize) -> Option<LumpFra
         for k in 0..3 {
             if rho[k] > rs {
                 let at = sig2[k].sqrt() / rs.sqrt();
-                if at <= (1.0 + AXIS_TOL) * a[k] {
+                if at <= (1.0 + AXIS_TOL) * a[k] && at <= limit[k] {
                     ax[k] = at;
                 } else {
                     u[k] = 0.5 * m * (rho[k] - rs);

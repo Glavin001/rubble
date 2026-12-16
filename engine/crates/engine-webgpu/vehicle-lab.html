@@ -106,6 +106,9 @@
       <button id="playCorner" title="Strike the left front corner against a post at 50 km/h">Corner</button>
       <button id="playFull" title="Launch at 56 km/h into a full-width wall">Full wall</button>
       <button id="playHalf" title="Half-width wall at the selected speed">Half wall</button>
+      <button id="playDriver" hidden title="Switch which car responds to WASD">Drive car 2</button>
+      <button id="playCar1" hidden title="Orbit car 1 without restarting or changing the driver">Orbit car 1</button>
+      <button id="playCar2" hidden title="Orbit car 2 without restarting or changing the driver">Orbit car 2</button>
       <button id="playPiece" hidden title="Orbit the heaviest separated part"></button>
       <button id="playTime" title="Change time scale (T)">1×</button>
       <button id="playReset">Restart</button>
@@ -168,6 +171,10 @@
         <div class="note" id="aimOut"></div>
       </div>
       <div class="mode drive">
+        <div class="row"><label>Two-car test <select id="pairTest" data-opt="build">
+          <option value="off">Off</option>
+        </select></label></div>
+        <div class="note" id="pairHelp" hidden>Both cars brake after impact, drive apart and pause for inspection. Start speed defaults to 50 km/h.</div>
         <h2>Obstacles, ahead of the car</h2>
         <div class="row"><button data-ob="wall">Wall</button><button data-ob="pole">Pole</button><button data-ob="kerb">Kerb</button><button data-ob="ramp">Ramp</button><button data-ob="bricks">Brick stack</button></div>
         <div class="row"><span class="muted">distance</span><input type="number" id="ahead" data-opt="live" value="15" min="2" max="200" step="1" /> m <button id="clearObs">Clear</button></div>
@@ -196,8 +203,11 @@
       <div class="row"><span class="muted" title="How close two cars' contact surfaces come before they push each other apart. Wider stops fast impacts sharing space (50 mm: none in the measured crashes) but leaves resting cars a little apart (about 2 cm against 7 mm at 25 mm). 25 mm is each car's own band.">car-to-car band</span><input type="number" id="vvBandMm" data-opt="build" value="25" step="5" min="5" max="100" /> mm</div>
       <div class="row"><label><input type="checkbox" id="surface" data-opt="build" /> surface contact</label><label title="With surface contact: a part of the car pressed against a wall or a pole is held by the contact that carries it, a node never ends a step inside a static wall, and pushing a node back out stores no more energy in the car than the contact took out (measured: without it a wall crash could create several hundred joules in a single step). Off by default while it is reviewed. Rebuilds the scene."><input type="checkbox" id="wallContact" data-opt="build" /> wall contact rules</label><label title="The anti-roll bars act whether or not their wheels touch the ground: a wheel in the air hangs where its own spring and the bar balance, so the bar's force does not jump when a wheel lands or lifts (measured: without it a landing could add 36 J in a single step). Off by default while it is reviewed. Rebuilds the scene."><input type="checkbox" id="seriesBar" data-opt="build" /> anti-roll bar in the air</label><label title="Edge contact between cars: their skins' edges against each other's, and a car's corners against the other's edges, so panels cannot slide through each other between nodes (a pass of its own after car-to-car contact). On by default for up to three cars on the flat arena, off in larger scenes, where it is too slow. Rebuilds the scene."><input type="checkbox" id="edge" data-opt="build" /> edge contact</label><label><input type="checkbox" id="parked" data-opt="build" /> second car</label>
         <label title="Copies of the car in the run. On the mountain they leave the lip together, side by side and stacked, closing on the first car, so they crash into each other on the way down; on the flat arena the others stand in a row to one side. The numbers shown are the first car's. Rebuilds the lab in place (no reload).">cars <input type="number" id="cars" data-opt="build" value="1" min="1" max="32" step="1" /></label>
-        <label><input type="checkbox" id="drag" data-opt="build" checked /> air drag</label><label><input type="checkbox" id="centred" data-opt="build" /> centred damping</label>
+        <label><input type="checkbox" id="drag" data-opt="build" checked /> air drag</label>
+        <label hidden><input type="checkbox" id="centred" data-opt="build" disabled /> <span id="dampingLabel">centred damping</span></label>
+        <span id="dampingStatus" role="status" hidden></span>
         <label><input type="checkbox" id="sleep" data-opt="build" checked /> rigid sleep</label>
+        <label title="Experimental. Use the deformed hub axis for both tire forces and the displayed wheel. Check straight-line handling before judging a crash."><input type="checkbox" id="hubAxles" data-opt="build" /> wheels follow bent hubs</label>
         <label title="The cars' raycast wheels also stand on rigid bodies (crates, bricks, blocks, ramps that are bodies) and push them back, the nearest surface under each wheel, as BeamNG's wheels meet whatever they touch. Off (the default until known-bugs F8 is fixed: with it on, cars in a pile can go non-finite in the browser): the wheels see the ground and the arena's fixed shapes only (a car on debris hangs on its body). Applies as it runs."><input type="checkbox" id="wheelsHitBodies" data-opt="live" /> wheels on bodies</label>
         <label title="Anti-clip pads each self-collision box by the contacter's own travel, not the car's fastest node's (debris falling far away no longer widens every box). Applies as it runs."><input type="checkbox" id="ownTravel" data-opt="live" checked /> own-travel anti-clip boxes</label>
         <label title="Self-collision's reused pair list told which nodes are off the main body, so a piece torn off no longer invalidates it (the same results either way). Applies as it runs."><input type="checkbox" id="pieceLabels" data-opt="live" checked /> torn pieces apart in the pair list</label>
@@ -358,7 +368,7 @@
     // control: it is not an option of the lab.
     import { createVehicleLab, loadWasm, showcaseCar, pollFrame, stepFrames, errorText, FramePacer, DrawPacer, setStepsInFlight } from './rubble-world.mjs';
     import { firstCarTrace, sheetDamage } from './vehicle-lab-damage.mjs';
-    import { loadSheet } from './fragment-skin.mjs';
+    import { loadKitSheets } from './fragment-skin.mjs';
     import { sheetPositions, locateSheet } from './panel-detail.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
     import { createCrashLabRenderer } from './crash-lab-render.mjs';
@@ -369,6 +379,8 @@
     import { createSceneRenderer } from './one-world-render.mjs';
     import { createLoading } from './load-progress.mjs';
     import { attachProfiler } from './profiler.mjs';
+    import { filmNodes } from './vehicle-lab-film.mjs';
+    import { PAIR_END, pairNames, pairStart, offsetPosition, pairDrive, pairSample, poseWithdrawal } from './vehicle-lab-pair.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
 
     const qs = new URLSearchParams(location.search);
@@ -376,7 +388,10 @@
     // Diagnostic recording. Keep the rendered pose and the joint log on
     // the same World step. No effect on live play or performance probes.
     const REVIEW = RECORD && qs.get('review') === '1';
+    const survey = REVIEW && qs.get('pairTest') === 'offset' && qs.get('survey') === '1';
     const traceNodes = REVIEW && qs.get('nodeTrace') === '1';
+    const ccTrace = traceNodes && qs.get('ccTrace') === '1';
+    const ccNodes = ccTrace ? (qs.get('ccNodes') || '').split(',').filter(Boolean).map(Number) : [];
     if (REVIEW) document.body.classList.add('review');
     const PLAY = !RECORD && qs.get('play') === '1';
     const $ = (id) => document.getElementById(id);
@@ -432,6 +447,7 @@
     await Promise.all(Object.entries(MODS).map(async ([k, m]) => { try { have[k] = (await fetch(`${m.base}/files.json`, { method: 'HEAD' })).ok; } catch { have[k] = false; } }));
     $('car').add(new Option('Soft-body sedan (authored)', 'sedan'));
     for (const [k, m] of Object.entries(MODS)) { const o = new Option(have[k] ? m.name : `${m.name} (${m.missing})`, k); o.disabled = !have[k]; $('car').add(o); }
+    for (const [key, label] of pairNames) $('pairTest').add(new Option(label, key));
     const controls = [...document.querySelectorAll('[data-opt]')];
     const get = (id) => { const c = $(id); return c.type === 'checkbox' ? c.checked : c.type === 'number' || c.type === 'range' ? (c.value === '' ? null : Number(c.value)) : c.value; };
     const put = (id, v) => { const c = $(id); if (!c || v == null) return; if (c.type === 'checkbox') c.checked = v === true || v === '1' || v === 'true'; else c.value = v; };
@@ -443,6 +459,8 @@
     // turns through them (car i is of type i % n); otherwise the one under Car.
     const available = () => GENERATED.filter((k) => have[k]);
     const mixedOn = () => get('vehicles') === 'mixed' && (mode === 'derby' || mode === 'mountain') && available().length > 1;
+    const pairKind = () => mode === 'drive' && !get('script') && pairNames.has(get('pairTest')) ? get('pairTest') : null;
+    const pairSpeed = () => get('startKmh') || 50;
     const kindsOf = () => (mixedOn() ? available() : [get('car')]);
     // The followed car from the URL, kept until the build lists the cars.
     let followWant = qs.get('follow');
@@ -474,14 +492,31 @@
     const edgeDefault = () => GENERATED.includes(get('car')) && mode !== 'mountain' && mode !== 'derby' && get('cars') + (get('parked') ? 1 : 0) <= 3;
     const edgeFollow = () => { const on = edgeDefault(); if (edgeChosen || get('edge') === on) return false; put('edge', on); return true; };
     edgeFollow();
+    // Vehicle Lab applies the vehicle profile after reading the requested
+    // setting (ExplicitBeamsSettings::beamng). Keep ?centred as the plain
+    // truck preference across builds, even while the control is hidden.
+    function showDamping(spec) {
+      const vehicles = spec.vehicles?.length ? spec.vehicles : [spec.vehicle];
+      // The lab's only .truck source is Skeleton::to_truck. Its opt-in
+      // profile directive is a standalone line. All mods use JBeam.
+      const plain = vehicles.filter(v => typeof v.truck === 'string' && !/^\s*rubble_beamng_profile\s*$/m.test(v.truck)).length;
+      const fixed = plain < vehicles.length;
+      const input = $('centred'), status = $('dampingStatus');
+      input.disabled = input.parentElement.hidden = !plain;
+      $('dampingLabel').textContent = fixed && plain ? 'centred damping for standard trucks' : 'centred damping';
+      const source = vehicles.every(v => v.jbeam) ? 'JBeam' : 'vehicle profile';
+      status.textContent = !plain ? `centred damping · always on (${source})` : fixed ? 'Always on for the other vehicles' : '';
+      status.hidden = !fixed;
+    }
     function syncUrl() {
       const q = new URLSearchParams();
       q.set('mode', mode);
       for (const c of controls) { const v = get(c.id); if (c.id === 'car' && v === 'custom') continue; // (a design made on this page: not a link)
       if (c.id === 'edge' ? edgeChosen : v !== defaults[c.id] || c.id === 'car' || c.id === 'surface') q.set(c.id, typeof v === 'boolean' ? (v ? '1' : '0') : v ?? ''); }
       if (RECORD) q.set('record', '1');
+      if (qs.has('pairX')) q.set('pairX', offsetPosition(qs));
       // Preserve the renderer comparison settings on rebuild and reload.
-      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture']) {
+      for (const key of ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'panelDetail', 'sheetFracture', 'rimTear', 'hoodRim']) {
         if (qs.has(key)) q.set(key, qs.get(key));
       }
       if (PLAY) q.set('play', '1');
@@ -494,6 +529,8 @@
     const showOuts = () => { for (const [k, f] of Object.entries(outs)) $(`${k}Out`).textContent = f(get(k)); };
     const shapeUi = () => {
       // The model detail is the authored sedan's; the generated sedan and the mods have one version.
+      $('pairHelp').hidden = !pairKind();
+      $('cars').disabled = $('parked').disabled = !!pairKind();
       $('res').disabled = get('car') !== 'sedan';
       $('visual').disabled = get('car') === 'sedan' && !mixedOn();
       $('vehiclesRow').style.display = (mode === 'derby' || mode === 'mountain') && GENERATED.filter((k) => have[k]).length > 1 ? '' : 'none';
@@ -511,6 +548,7 @@
       // and the derby's arena is a build of its own).
       let rebuild = builtScene !== null && (m === 'derby') !== (builtScene === 'derby');
       // (The cars' types are a build's: Mixed applies in the derby and on the mountain only.)
+      if (builtScene !== null && W && W.pairKind !== pairKind()) rebuild = true;
       if (builtMixed !== null && mixedOn() !== builtMixed) rebuild = true;
       if (!surfaceChosen && $('surface').checked !== surfaceDefault()) { put('surface', surfaceDefault()); rebuild = true; }
       if (edgeFollow()) rebuild = true;
@@ -534,10 +572,14 @@
         if (['car', 'cars', 'parked'].includes(c.id)) edgeFollow();
         if (c.id === 'car' && !surfaceChosen) { put('surface', surfaceDefault()); syncUrl(); }
         if (c.id === 'car' && MODS[get('car')]?.design && MODS[get('car')].design !== 'custom') designPanel?.setDesign(MODS[get('car')].design);
-        if (c.id === 'script') { await loadScript(); restart(); return; }
+        if (c.id === 'script') { await loadScript(); if (W && W.pairKind !== pairKind()) build(); else restart(); return; }
+        if (c.id === 'startKmh' && pairKind()) { clearTimeout(restartTimer); restartTimer = setTimeout(build, 300); return; }
         if (c.dataset.opt === 'build') { if (c.type === 'number') { clearTimeout(restartTimer); restartTimer = setTimeout(build, 400); } else build(); }
         else if (c.dataset.opt === 'restart') { clearTimeout(restartTimer); restartTimer = setTimeout(restart, c.type === 'range' || c.type === 'number' ? 120 : 0); }
-        else if (c.id === 'cam' || c.id === 'follow') cam.init = false;
+        else if (c.id === 'cam' || c.id === 'follow') {
+          if (c.id === 'follow' && pieceView) { leavePiece(); syncUrl(); }
+          cam.init = false;
+        }
         else if (c.id === 'derbyPlayer' || c.id === 'aggression') { cmd({ derby: derbySpec() }); if (c.id === 'derbyPlayer') { lastDrive = ''; canvas.focus(); } }
         else if (c.id === 'ownTravel') cmd({ ownTravel: get('ownTravel') });
         else if (c.id === 'bitExact') cmd({ bitExact: get('bitExact') });
@@ -652,15 +694,22 @@
         // the build grows (~530 MB for the generated sedan) goes with the worker.
         // (A design of the Design panel is painted its own colour, the first paint.)
         const make = async (paint) => {
-          if (m.paint && paint === PAINTS[0]) paint = m.paint;
+          if (survey && kind === 'kit_midsize') paint = paint === PAINTS[0] ? [.40,.023,.022] : [.017,.14,.36];
+          else if (m.paint && paint === PAINTS[0]) paint = m.paint;
           else if ((PLAY || REVIEW) && kind === 'kit_midsize' && paint === PAINTS[0]) paint = [0.025, 0.19, 0.43];
           await modModels(mod);
           const detail = qs.get('panelDetail');
           const sheet = kind === 'kit_midsize' && (detail === 'normals' || detail === 'folds')
             ? sheetPositions(mod.glb, 'hood_outer_c') : null;
+          if (qs.get('hoodRim') === '1' && (kind !== 'kit_midsize' || qs.get('sheetFracture') !== '1'))
+            throw Error('hoodRim requires the fracturing kit hood');
           const fracture = kind === 'kit_midsize' && qs.get('sheetFracture') === '1'
-            ? loadSheet(mod, 'kit_midsize_hood') : null;
+            ? loadKitSheets(mod, qs.get('rimTear') === '1', qs.get('hoodRim') === '1') : null;
+          if (survey && fracture) fracture.fittedAxles = (await import('./vehicle-lab-hood.mjs')).fittedAxles(mod.files);
+          const intact = survey && !fracture && qs.get('intactSurvey') === '1'
+            ? (await import('./vehicle-lab-hood.mjs')).intactSurvey(mod.files, sheet) : null;
           const bind = (r) => {
+            if (intact) r.visual.intactSurvey = intact;
             if (fracture) r.visual.sheetFracture = fracture;
             if (sheet) r.visual.panelDetail = { sheet, wrinkles: detail === 'folds' };
             return r;
@@ -730,6 +779,10 @@
         // A device the auto detail found short of memory runs SMALL_DEVICE_CARS (the status says so).
         // (The derby: its own cars control, up to 32 cars; no parked car.)
         const derby = mode === 'derby';
+        const pair = pairKind();
+        if (pair && qs.get('withdraw') === 'pose' && (!traceNodes || kinds[0] !== 'kit_midsize'))
+          throw Error('Pose withdrawal requires a kit_midsize nodeTrace recording in review mode');
+        if (pair) { put('startKmh', pairSpeed()); showOuts(); put('cars', 2); put('parked', false); syncUrl(); }
         const asked = derby ? Math.min(32, Math.max(2, Number(get('derbyCars')) || 4)) : Math.min(32, Math.max(1, Math.round(get('cars') || 1)));
         const nCars = smallDevice ? Math.min(derby ? 2 : SMALL_DEVICE_CARS, asked) : asked, n = nCars + (get('parked') && !derby ? 1 : 0);
         // Car i is of type i % used (the parked car, the first type); with fewer cars than
@@ -759,7 +812,8 @@
           }
         }
         const spec = {
-          ...(used > 1 ? { vehicles: entries.slice(0, used).map((e) => e.vehicle) } : { vehicle: car.vehicle }), drag: get('drag'), centredDamping: get('centred'), sleep: get('sleep'), scene: scene(), surface: get('surface'), wallContact: get('wallContact'), seriesBar: get('seriesBar'), edge: get('edge'), vvBandMm: get('vvBandMm') === 25 ? 0 : get('vvBandMm'), ownTravel: get('ownTravel'), wheelsHitBodies: get('wheelsHitBodies'), pieceLabels: get('pieceLabels'), pieceWindows: get('pieceWindows'), selfSplit: get('selfSplit'), groupSplit: get('groupSplit'), surfaceFast: get('surfaceFast'), vvWide: get('vvWide'), continuous: get('continuous'), wide: get('wide'), wideList: get('wideList'), wideFused: get('wideFused'), debris: debrisSpec(), vehicleSleep: sleepSpec(), bitExact: get('bitExact'), warmup: get('warmup'), parked: get('parked') && !derby, cars: nCars, mountain: mountainSpec(), shapes: get('shapes'), derby: derbySpec(),
+          ...(pair ? { others: [pairStart(pair, pairSpeed(), offsetPosition(qs)).second], pairTrace: traceNodes, ccTrace } : {}),
+          ...(used > 1 ? { vehicles: entries.slice(0, used).map((e) => e.vehicle) } : { vehicle: car.vehicle }), drag: get('drag'), centredDamping: get('centred'), sleep: get('sleep'), scene: scene(), surface: get('surface'), wallContact: get('wallContact'), seriesBar: get('seriesBar'), hubAxles: get('hubAxles'), edge: get('edge'), vvBandMm: get('vvBandMm') === 25 ? 0 : get('vvBandMm'), ownTravel: get('ownTravel'), wheelsHitBodies: get('wheelsHitBodies'), pieceLabels: get('pieceLabels'), pieceWindows: get('pieceWindows'), selfSplit: get('selfSplit'), groupSplit: get('groupSplit'), surfaceFast: get('surfaceFast'), vvWide: get('vvWide'), continuous: get('continuous'), wide: get('wide'), wideList: get('wideList'), wideFused: get('wideFused'), debris: debrisSpec(), vehicleSleep: sleepSpec(), bitExact: get('bitExact'), warmup: get('warmup'), parked: get('parked') && !derby, cars: nCars, mountain: mountainSpec(), shapes: get('shapes'), derby: derbySpec(),
           // The car's named parts: the renderer's damage units (beam lists), when it has them.
           ...(vis0.unitNames?.length ? { parts: { names: [...vis0.unitNames], start: [...vis0.unitStart], beams: [...vis0.unitBeams] } } : {}),
           ...(timing !== 'off' ? { gpuTiming: timing } : {}),
@@ -785,8 +839,8 @@
         const blend = labRec ? createNodeBlend(device, { nodes: world.explicitNodesBuffer(), misc: world.explicitMiscBuffer(), nodeVehicles: labRec.nodeVehicles }) : null;
         const { env, cars, texBase, dataBase } = await gpuPhase(device, `building the ${car.name}'s renderers`, async () => {
           const env = createSceneRenderer(device, { format, depthFormat: DEPTH, sampleCount: SAMPLES, firstCollider: 1, sphereCols: 2048 });
-          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, facility: hallEnabled, contactDepth: true,
-            shadow: qs.get('carShadow') === '0' ? null : env.shadow, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: ['reflect'], skinBatch: get('skinBatch') });
+          const cars = createShowcaseCarRenderer(device, { format, outdoor: true, survey, facility: hallEnabled, contactDepth: true,
+            shadow: qs.get('carShadow') === '0' ? null : env.shadow, depthFormat: DEPTH, sampleCount: SAMPLES, perfSkip: survey ? [] : ['reflect'], skinBatch: get('skinBatch') });
           cars.setSolver(blend?.out ?? world.explicitNodesBuffer(), world.explicitMiscBuffer(), world.explicitBeamsBuffer());
           // The types' texture layers, one array each for the colour and the data maps (a
           // type's car draws from its own layers: addCar's texBase and dataBase).
@@ -805,7 +859,7 @@
         }).catch((e) => { try { world.free(); lab.free(); } catch {} throw e; });
         const spans = world.explicitSpans();
         const [nOff, nSize, oOff, oSize, cOff, cSize, bOff, bSize, fOff, fSize] = lab.readPlan();
-        const w = { world, lab, device, env, cars, blend, car, entries, typeOf, texBase, dataBase, paintOf: w_paints, n, spans, hidden: new Set(), carIds: [], timing, RATE: 1 / world.solver().dt, pacer: null,
+        const w = { pairKind: pair, world, lab, device, env, cars, blend, car, entries, typeOf, texBase, dataBase, paintOf: w_paints, n, spans, hidden: new Set(), carIds: [], timing, RATE: 1 / world.solver().dt, pacer: null,
           plan: { nOff, nSize, oOff, oSize, cOff, cSize, bOff, bSize, fOff, fSize }, depthTex: null, msaaTex: null,
           pool: Array.from({ length: 3 }, () => ({ buf: device.createBuffer({ size: nSize + oSize + cSize + bSize + fSize, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), busy: false })),
           // The camera's own readback of the car it follows, every drawn frame (its nodes
@@ -849,6 +903,7 @@
         cmd({ perfFlags2: perfFlags2() });
         cmd({ wide: get('wide'), wideList: get('wideList'), wideFused: get('wideFused') });
         W.spec = spec;
+        showDamping(spec);
         builtScene = spec.scene; builtMixed = mixedOn();
         configure();
         structureOpts();
@@ -961,10 +1016,21 @@
           rollingHeight: get('rideHeight') === 'tyres' || (get('rideHeight') === 'auto' && get('car') === 'kit_midsize'),
           // The kit offset film starts a tenth of a second before nominal impact.
           ...((PLAY || REVIEW) && k === 'offset' && get('car') === 'kit_midsize' ? { gap: get('kmh') / 36 } : {}) } : null,
-        start: mode === 'drive' && get('startKmh') > 0 && !script ? { kmh: get('startKmh') } : null,
+        // Archived paired films used node clearance. Preserve their replay unless
+        // the new ride height is explicitly part of the recorded launch.
+        pairRolling: !!W.pairKind && (get('rideHeight') === 'tyres' ||
+          (!REVIEW && get('rideHeight') === 'auto' && get('car') === 'kit_midsize')),
+        start: W.pairKind ? pairStart(W.pairKind, pairSpeed()).first : mode === 'drive' && get('startKmh') > 0 && !script ? { kmh: get('startKmh') } : null,
         ...(mode === 'derby' ? { derby: derbySpec() } : {}) };
       try {
         W.lab.restart(W.world, spec);
+        if (W.pairKind && (![0, 1].every(i => W.world.explicitDrivable(i)) || W.n !== 2))
+          throw Error('Two-car test needs two drivable vehicles');
+        if (W.pairKind || driver !== 0 && W.n > 1) W.world.setExplicitDriveInput(1, 0, 0, 0, 0);
+        driver = 0;
+        W.withdraw = W.pairKind && qs.get('withdraw') === 'pose' ? poseWithdrawal(W.car.mod.files) : null;
+        W.inputs = W.pairKind ? pairDrive(W.pairKind, 0) : null;
+        W.pairDone = false;
         if (!first) W.cars.resetDamage();
         W.blend?.invalidate();
         if (script) W.lab.setScript(script);
@@ -979,10 +1045,14 @@
       simSteps = 0; pageAt = 0; lastDrive = ''; paused = PLAY && first && mode === 'crash'; $('pause').classList.toggle('on', paused); cam.init = false; window.__done = false;
       if (PLAY) updatePlayBar();
       pose = { c: scene() === 'mountain' ? [0, 1, 3] : [0, 0.6, 0], v: [0, 0, 0], h: [0, 0, 1], speed: 0 };
+      if (PLAY && W.pairKind) {
+        Object.assign(orbit, { yaw: -1.31, pitch: .57, dist: 6.7, auto: 0 });
+        put('follow', '0'); put('cam', 'orbit'); syncUrl();
+      }
       if (RECORD) orbit.auto = REVIEW ? 0 : 0.35;
       if (REVIEW) {
         const view = qs.get('view') || 'corner';
-        const views = { corner: [0.88, 0.34, 6.1], side: [1.57, 0.19, 6.5], high: [1.98, 0.91, 6.9] };
+        const views = { joint: [-1.31, .57, 6.7], corner: [0.88, 0.34, 6.1], side: [1.57, 0.19, 6.5], high: [1.98, 0.91, 6.9] };
         if (Object.hasOwn(views, view)) [orbit.yaw, orbit.pitch, orbit.dist] = views[view];
       }
       $('ppause').textContent = 'Pause';
@@ -1044,6 +1114,8 @@
             if (traceNodes && wantBeams) {
               const faces = w.lab.collisionFaces(taken);
               if (faces) window.__nodeSample.collisionFaces = Array.from(faces);
+              if (w.pairKind) window.__pairSample = pairSample(a, w.plan, window.__nodeSample,
+                w.lab.stats().car.retention, w.lab.secondTrace(taken), w.inputs);
             }
           }
         } catch (e) { fail(e); } finally { slot.buf.unmap(); slot.busy = false; }
@@ -1116,7 +1188,16 @@
     function updatePlayBar() {
       $('playBar').hidden = false;
       const crash = mode === 'crash';
-      $('playPiece').hidden = !crash || !loosePart;
+      const followed = Number(get('follow'));
+      $('playDriver').hidden = mode !== 'drive' || W?.n !== 2 || !!script || (W?.pairKind && !W.pairDone);
+      $('playDriver').textContent = 'Drive car ' + (2 - driver);
+      for (const i of [0, 1]) {
+        const b = $('playCar' + (i + 1));
+        b.hidden = $('follow').options.length < 2;
+        b.setAttribute('aria-pressed', String(!pieceView && get('cam') === 'orbit' && followed === i));
+      }
+      // The fragment report always describes car 1.
+      $('playPiece').hidden = !crash || !loosePart || followed !== 0;
       $('playPiece').textContent = pieceView ? 'Back to car' : loosePart ? 'Inspect ' + loosePart.kg.toFixed(2) + ' kg' : '';
       $('playCorner').hidden = $('playHalf').hidden = $('playFull').hidden = !crash;
       const post = get('crashKind') === 'pole' && get('offset') === 0.82;
@@ -1136,9 +1217,21 @@
       }
       const kind = get('crashKind') === 'offset' ? outs.overlap(get('overlap')) + ' overlap'
         : get('crashKind') === 'pole' ? 'Post · ' + outs.offset(get('offset')) + ' offset' : $('crashKind').selectedOptions[0].text;
-      $('playHint').textContent = crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
+      $('playHint').textContent = W?.pairKind && !W.pairDone
+        ? pairNames.get(W.pairKind) + ' · ' + pairSpeed() + ' km/h · ' + W.inputs.phase + ' · Automatic drive and inspection'
+        : mode === 'drive' && W?.n === 2 ? 'WASD drives car ' + (driver + 1) + ' · Drag to orbit · Scroll to zoom · R to restart'
+        : crash ? kind + ' · ' + get('kmh') + ' km/h · Select speed to launch · Drag to orbit · Scroll to zoom' : 'WASD to drive · Space to brake · C for camera · R to reset';
     }
     if (PLAY) {
+      $('playDriver').onclick = () => {
+        W.world.setExplicitDriveInput(driver, 0, 0, 0, 0);
+        driver = 1 - driver;
+        lastDrive = '';
+        inspectCar(driver);
+        canvas.focus();
+      };
+      $('playCar1').onclick = () => inspectCar(0);
+      $('playCar2').onclick = () => inspectCar(1);
       $('playPiece').onclick = () => {
         if (pieceView) leavePiece();
         else if (loosePart) {
@@ -1181,20 +1274,34 @@
       if (e.code === 'KeyP') $('pause').click();
       if (e.code === 'Period') $('step').click();
       if (e.code === 'KeyF' && (mode === 'shoot' || mode === 'mountain')) $('fire').click();
-      if (e.code === 'KeyV' && $('follow').options.length > 1) { put('follow', String((Number(get('follow')) + 1) % $('follow').options.length)); cam.init = false; syncUrl(); }
+      if (e.code === 'KeyV' && $('follow').options.length > 1) { leavePiece(); put('follow', String((Number(get('follow')) + 1) % $('follow').options.length)); cam.init = false; syncUrl(); }
       if (e.code === 'KeyC') { const ks = Object.keys(CAMS); put('cam', ks[(ks.indexOf(get('cam')) + 1) % ks.length]); cam.init = false; syncUrl(); }
     });
     addEventListener('keyup', (e) => keys.delete(e.code));
     addEventListener('blur', () => keys.clear());
     const key = (...c) => c.some((k) => keys.has(k));
-    let lastDrive = '';
+    let lastDrive = '', driver = 0;
     function applyDrive() {
       if (script || mode === 'mountain' || mode === 'crash') return;
       // (The derby with no player: every car is the AI's.)
       if (mode === 'derby' && !get('derbyPlayer')) return;
+      if (W.pairKind && !W.pairDone) {
+        const inputs = W.withdraw ? W.withdraw(W.lab.time(), window.__pairSample) : pairDrive(W.pairKind, W.lab.time());
+        if (inputs.phase !== lastDrive) {
+          inputs.cars.forEach(({ forward, brake }, i) => W.world.setExplicitDriveInput(i, forward, 0, brake, 0));
+          lastDrive = inputs.phase;
+          W.inputs = inputs;
+          if (PLAY) updatePlayBar();
+        }
+        return;
+      }
       const d = { forward: (key('KeyW', 'ArrowUp') ? 1 : 0) - (key('KeyS', 'ArrowDown') ? 1 : 0), steer: (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0), brake: 0, handbrake: key('Space') ? 1 : 0 };
       const k = JSON.stringify(d);
-      if (k !== lastDrive) { lastDrive = k; cmd({ drive: d }); }
+      if (k !== lastDrive) {
+        lastDrive = k;
+        if (driver && mode === 'drive') W.world.setExplicitDriveInput(driver, d.forward, d.steer, d.brake, d.handbrake);
+        else cmd({ drive: d });
+      }
     }
 
     // ---------------------------------------------------------------- camera
@@ -1205,11 +1312,11 @@
     const norm3 = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
     const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     const FOV = 55 * Math.PI / 180;
-    function viewProj(eye, at, aspect, near, far) {
-      const z = norm3(sub3(eye, at)), x = norm3(cross3([0, 1, 0], z)), y = cross3(z, x);
+    function viewProj(eye, at, aspect, near, far, up = [0, 1, 0], fov = FOV) {
+      const z = norm3(sub3(eye, at)), x = norm3(cross3(up, z)), y = cross3(z, x);
       const v = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
         -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]), -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]), -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]), 1];
-      const f = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
+      const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
       const p = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, far * nf, -1, 0, 0, far * near * nf, 0];
       const o = new Float32Array(16);
       for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = p[r] * v[c * 4] + p[4 + r] * v[c * 4 + 1] + p[8 + r] * v[c * 4 + 2] + p[12 + r] * v[c * 4 + 3];
@@ -1239,7 +1346,7 @@
       // first reading, the first car from the measurements.
       let p = W.lab.followPose();
       if (!(p[11] > 0 && Number(p[12]) === Number(get('follow')))) p = Number(get('follow')) === 0 ? W.lab.pose() : null;
-      if (p && p[11] > 0 && p.slice(0, 12).every(Number.isFinite)) pose = { c: [p[0], p[1], p[2]], v: [p[3], p[4], p[5]], h: [p[6], p[7], p[8]], speed: p[9], t: p[10] };
+      if (p && p[11] > 0 && p.slice(0, 12).every(Number.isFinite)) pose = { index: Number(get('follow')), c: [p[0], p[1], p[2]], v: [p[3], p[4], p[5]], h: [p[6], p[7], p[8]], speed: p[9], t: p[10] };
     }
     // The camera's readback of the followed car (w.camPool), encoded with a frame.
     function camReadback(w, enc) {
@@ -1278,6 +1385,31 @@
     }
     const cam = { eye: [6, 3, -7], at: [0, 0.6, 0], init: false, target: [0, 0.6, 0] };
     const orbit = { yaw: PLAY ? 1.95 : 0.9, pitch: PLAY ? 0.61 : 0.3, dist: PLAY ? 7 : 8.5, auto: RECORD ? 0.35 : 0 };
+    // Only the view changes. A paused draw still requests the selected car's
+    // own node and origin buffers. In a locked recording, draw until ready
+    // before capturing the new angle (typically two paused frames).
+    function inspectCar(index, view = {}) {
+      if (!W || !Number.isInteger(index) || index < 0 || index >= W.lab.vehicleCount()) throw new RangeError('Unknown car');
+      const { yaw, pitch, dist } = view;
+      if (![yaw, pitch, dist].every(x => x === undefined || Number.isFinite(x)) ||
+          (pitch !== undefined && (pitch < -0.2 || pitch > 1.5)) ||
+          (dist !== undefined && (dist < 2.5 || dist > 120))) throw new RangeError('Invalid orbit');
+      leavePiece();
+      put('follow', String(index));
+      put('cam', 'orbit');
+      Object.assign(orbit, { yaw: yaw ?? orbit.yaw, pitch: pitch ?? orbit.pitch, dist: dist ?? orbit.dist, auto: 0 });
+      cam.init = false;
+      cam.post = null;
+      syncUrl();
+      if (PLAY) updatePlayBar();
+    }
+    window.__inspectCar = inspectCar;
+    window.__inspection = () => {
+      const index = Number(get('follow')), t = W?.lab.time();
+      const ready = cam.init && !pieceView && !cam.post && get('cam') === 'orbit' &&
+        pose.index === index && (!paused || pose.t === t);
+      return { index, ready, centre: ready ? [...pose.c] : null, heading: ready ? [...pose.h] : null, eye: [...cam.eye], at: [...cam.at], paused, t };
+    };
     let chaseHead = [0, 0, 1];
     let drag = null;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1411,7 +1543,7 @@
 
     // ---------------------------------------------------------------- frame
     let simSteps = 0;
-    function draw(lead, simDt, wallDt, read) {
+    function draw(lead, simDt, wallDt, read, view = null) {
       const w = W;
       if (!w) return Promise.resolve();
       const { device, env, cars, world, blend } = w;
@@ -1428,18 +1560,22 @@
         w.depthTex = device.createTexture({ size: [canvas.width, canvas.height], format: DEPTH, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT });
         w.msaaTex = device.createTexture({ size: [canvas.width, canvas.height], format, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT });
       }
-      readPose();
-      updateCamera(shown, wallDt);
+      if (!view) {
+        readPose();
+        updateCamera(shown, wallDt);
+      }
+      const { eye, at } = view ?? cam;
       const M = scene() === 'mountain';
-      const vp = viewProj(cam.eye, cam.at, canvas.width / canvas.height, 0.1, 2500);
+      const vp = viewProj(eye, at, canvas.width / canvas.height, 0.1, 2500, view?.up, view?.fov);
       lastInv = invert(vp);
       // On one crash the shadow map resolves 6 mm per texel. Keep the wider
       // field for groups, and invalidate a cached map on a scene switch.
-      const shadowHalf = pieceView ? 5 : mode === 'crash' && w.n === 1 ? 6 : undefined;
+      const onlyCar = survey && view?.isolate != null ? w.carIds[view.isolate] : null;
+      const shadowHalf = pieceView ? 5 : survey ? 8 : mode === 'crash' && w.n === 1 ? 6 : undefined;
       // The mountain has no ground plane: the renderer's lies far below, in the haze.
       env.setCut(mode === 'compactor' && get('ghost') ? { centre: cam.target, radius: 0.01, towardEye: 0, opacity: 0.1 } : null);
-      const facility = hallEnabled && mode === 'crash';
-      env.frame({ facility, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye: cam.eye, focus: [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
+      const facility = hallEnabled && (mode === 'crash' || survey);
+      env.frame({ facility, survey, asphalt: mode === 'crash', viewProj: vp, invViewProj: lastInv, eye, focus: onlyCar != null ? view.at : survey ? [0, 0, -1.7] : [cam.target[0], M ? cam.target[1] - 1 : 0, cam.target[2]], ground: M ? cam.target[1] - 400 : 0, lead: shown, time: performance.now() / 1000,
         roadDetail: (PLAY || REVIEW) && mode === 'crash',
         shadowHalf,
         road: (PLAY || REVIEW) && (mode === 'crash' || mode === 'drive') ? [5, -2.5, 400] : [0, 0, 0], fogDist: M ? 70 : 220 });
@@ -1454,13 +1590,18 @@
       // since the last, another lead, a restart or a car added (skinGen), or (the shadow)
       // another light focus. A level-of-detail pick follows the eye: cars with more than
       // one level are skinned every drawn frame. The same picture, without the work.
-      const skinKey = `${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
+      const skinKey = `${view?.filmStep ?? ''}|${world.stepCount()}|${shown}|${w.skinGen}`, focusKey = `${onlyCar}|${shadowHalf}|${cam.target[0]}|${M ? cam.target[1] : 0}|${cam.target[2]}`;
       const skinSame = skinKey === w.skinKey && w.singleLevel && !forceSkin;
       const shadowSame = skinSame && focusKey === w.focusKey;
       w.skinKey = skinKey; w.focusKey = focusKey;
       // (The blend first: the skin and the structure view draw from its nodes; unchanged
       // with the skin.)
-      if (blend && !skinSame) blend.update(enc, alpha);
+      if (view?.filmStep && !skinSame) {
+        const step = window.__contactSteps.find(s => s.step === view.filmStep);
+        if (!survey || !step || !blend) throw Error('Missing film substep');
+        filmNodes(window.__pairSample, step).forEach((nodes, i) =>
+          device.queue.writeBuffer(blend.out, i ? w.plan.fOff : w.plan.nOff, nodes));
+      } else if (blend && !skinSame) blend.update(enc, alpha);
       if (skinSame) { if (dq) enc.beginComputePass(stamp(0)).end(); }
       else {
         // (The debris effects' time step: the simulated time since the cars were last
@@ -1472,12 +1613,12 @@
       const wire = (get('beams') || get('nodes')) ? w.wire : null;
       if (wire) {
         const f = new Float32Array(60);
-        f.set(vp, 0); f.set([...cam.eye, 1], 16); f.set([...env.sun, 0], 20); f.set(lastInv, 44);
+        f.set(vp, 0); f.set([...eye, 1], 16); f.set([...env.sun, 0], 20); f.set(lastInv, 44);
         device.queue.writeBuffer(wire.frameBuf, 0, f);
         wire.r.gather(enc, blend ? 0 : lead);
       }
       if (shadowSame) { if (dq) enc.beginComputePass(stamp(1)).end(); }
-      else env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { viewProj: lvp, format: 'depth32float' }), { ...stamp(1), perfSkip: drawSkip });
+      else env.shadowPass(enc, world, (pass, lvp) => cars.drawDepth(pass, { onlyCar, viewProj: lvp, format: 'depth32float' }), { ...stamp(1), perfSkip: drawSkip });
       const tex = context.getCurrentTexture().createView();
       const pass = enc.beginRenderPass({
         colorAttachments: [{ view: w.msaaTex.createView(), resolveTarget: tex, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
@@ -1488,8 +1629,8 @@
       if (get('body')) {
         // Preserve the ground's depth. Only the near-floor contact pass
         // draws here (the mirror is disabled via perfSkip above).
-        if (facility) cars.drawReflection(pass, { viewProj: vp, eye: cam.eye, light: env.sun, contact: 0.18 });
-        cars.draw(pass, { viewProj: vp, eye: cam.eye, light: env.sun, height: canvas.height, facility });
+        if (facility) cars.drawReflection(pass, { onlyCar, viewProj: vp, eye, light: env.sun, contact: 0.18 });
+        cars.draw(pass, { onlyCar, viewProj: vp, eye, light: env.sun, height: canvas.height, facility });
       }
       wire?.r.drawOpaque(pass);
       env.drawGhosts(pass, world);
@@ -1638,7 +1779,8 @@
       if (RECORD) { el.style.display = 'none'; return; }
       if (PLAY && (mode === 'crash' || mode === 'drive')) {
         const pace = paused ? 'Paused' : simRate ? Math.min(100, Math.round(100 * simRate / W.RATE)) + '% real time' : 'Starting…';
-        el.textContent = `WebGPU · ${lastStats.car.kmh.toFixed(1)} km/h · ${W.lab.time().toFixed(2)} s · ${pace}`;
+        const label = $('follow').options.length > 1 ? 'Car 1 · ' : '';
+        el.textContent = `WebGPU · ${label}${lastStats.car.kmh.toFixed(1)} km/h · ${W.lab.time().toFixed(2)} s · ${pace}`;
         return;
       }
       const n = Math.max(1, takenHist.length), worst = stepHist.length ? Math.max(...stepHist) : 0;
@@ -1943,7 +2085,29 @@
       };
       window.__rec = {
         get rate() { return W.RATE; },
+        async cpuPose(frame) {
+          if (!survey || !REVIEW || qs.get('cpuPose') !== '1') throw Error('CPU poses require a locked survey');
+          const { bindPose } = await import('./vehicle-lab-cpu-pose.mjs');
+          bindPose(W, window.__pairSample, frame);
+        },
+        async hood(views, step) {
+          if (!survey || !ccTrace || !W.skinKey.startsWith(step + '|')) throw Error('Draw this survey step first');
+          const { captureHood } = await import('./vehicle-lab-hood.mjs');
+          const matrices = Object.fromEntries(Object.entries(views).map(([id,v]) =>
+            [id, viewProj(v.eye,v.at,1.5,.1,2500,v.up,v.fov)]));
+          return captureHood(W, matrices, window.__contactSteps.find(s => s.step === step));
+        },
+        // Draw every reference camera from the same completed physics step.
+        async redraw(view) {
+          if (!REVIEW) throw Error('Fixed views require a locked review');
+          const t = W.lab.time();
+          await draw(0, 0, 0, false, view);
+          await W.device.queue.onSubmittedWorkDone();
+          if (window.__failed || W.lab.time() !== t) throw Error(window.__failed || 'Step changed during redraw');
+          return { t, width: canvas.width, height: canvas.height };
+        },
         async frame(fpsV = 60) {
+          if (W.poseReview) throw Error('Cannot advance a CPU review');
           const w = W;
           runPageEvents(w.lab.time());
           const scale = paused ? 0 : slow();
@@ -1957,6 +2121,7 @@
             const fin = readback(w, enc, REVIEW || simSteps % 6 === 0);
             w.device.queue.submit([enc.finish()]);
             await fin?.();
+            if (ccTrace) window.__contactSteps = await w.lab.contactTrace(w.world, survey ? Uint32Array.from({ length: w.plan.nSize / 48 }, (_, i) => i) : new Uint32Array(ccNodes));
           }
           await draw(acc / w.RATE, k / w.RATE, 1 / fpsV, false);
           await w.device.queue.onSubmittedWorkDone();
@@ -1987,6 +2152,12 @@
           let refused = 0;
           const t0 = performance.now();
           for (let k = 0; k < owed; k++) {
+            if (w.pairKind && !w.pairDone && w.lab.time() >= PAIR_END - 1e-6) {
+              w.pairDone = true;
+              window.__hold(true);
+              if (PLAY) inspectCar(0, {yaw: .8, pitch: .32, dist: 5.6});
+              break;
+            }
             if (holdAt !== null && w.lab.time() >= holdAt - 1e-9) { window.__hold(true); break; }
             // (A readback that landed since the last frame is taken back first: until it
             // is polled it counts as in flight, and the step would be refused for a

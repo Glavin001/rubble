@@ -5,6 +5,9 @@ use super::summary::Summary;
 use super::nodes::{Cands, GROUND_CLEAR, MIN_SEP, SNAP};
 use glam::DVec3;
 
+mod longitudinal;
+mod transverse;
+
 /// Which of `seeds` [`fps_in`] takes for a structure of `budget` units (`mirror` as there):
 /// per seed the units it took (0: skipped, within [`MIN_SEP`] of a node taken or past the
 /// budget). The same loop as [`fps_in`]'s seeds (the node-use table, `reduce::node_use`).
@@ -59,11 +62,18 @@ pub fn hard_point_seeds(s: &Summary, cls: &Classification, seeds: &mut [Vec<DVec
         return;
     }
     let first = std::env::var("FE_DECLARED_FIRST").is_ok_and(|v| v == "1");
-    for h in s.model.hard_points.iter().filter(|h| !super::local_points::is_local(&h.name) && !(first && h.name.starts_with("declared_"))) {
+    let mut points: Vec<_> = s.model.hard_points.iter().collect();
+    if !first && !after && super::kit_car::contact_skin::fit::enabled(s) {
+        longitudinal::prioritize(&mut points);
+    }
+    for h in points.into_iter().filter(|h| !super::local_points::is_local(&h.name) && !(first && h.name.starts_with("declared_"))) {
         if let Some(classify::Host::Group(g)) = s.part_index.get(&h.part).map(|&i| cls.host[i]) {
             seeds[g].push(DVec3::from_array(h.pos_m));
             tags[g].push(format!("hard point {}", h.name));
         }
+    }
+    if std::env::var("FE_FLOOR_WELDS").is_ok_and(|v| v == "1") {
+        transverse::seed(s, cls, seeds, tags);
     }
 }
 

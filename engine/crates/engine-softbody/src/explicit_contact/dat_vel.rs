@@ -11,11 +11,11 @@ use glam::Vec3;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], pairs: &[super::super::ccd::CcdPair], offsets: &[Vec<Vec3>], st: &mut DatStats) {
     if !dat.velocity {
-        super::super::ccd::resolve(pairs, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.restitution, None);
+        super::super::ccd::resolve(pairs, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.restitution, None, None);
         // The speculative pass and the moving CCD rows can both redirect a
         // node after the node pass tested the wall. Only a new wall reaction
         // requires more moving constraints on this path.
-        let walls = super::walls::Walls { vehicles, offsets };
+        let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
         if walls.active() {
             relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, pairs.len(), &[], &walls, st);
         }
@@ -44,8 +44,8 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     let all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
-    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm));
-    let walls = super::walls::Walls { vehicles, offsets };
+    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None);
+    let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
     relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, &walls, st);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
@@ -157,7 +157,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
             let r0 = x1[v][0] - x0[v][0];
-            s.nodes.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
+            s.external.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
         }).collect();
         let mut grew = false;
         for (l, f) in reach_l.iter_mut().zip(&fin) {
@@ -187,7 +187,11 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         st.relisted += 1;
         let z0 = st.ccd.zones;
         let (e, warm) = if dat.velocity { (dat.velocity_restitution, Some(&mut dat.warm)) } else { (dat.restitution, None) };
-        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm);
+        let plane = |v, i| walls.plane(v, i);
+        let mut road = walls.ground.then_some(super::super::ccd::road::Road {
+            plane: &plane, reaction: &mut st.road_impulse, work: &mut st.road_ke, torque: glam::DVec3::ZERO,
+        });
+        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm, road.as_mut());
         st.ccd.zones_relist += st.ccd.zones - z0;
     }
     // The last moving constraint can press into a box again. Charge an

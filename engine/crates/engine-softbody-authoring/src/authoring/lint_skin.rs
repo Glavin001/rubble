@@ -15,7 +15,7 @@ pub const SKIN_SLIVER: f32 = 0.1;
 pub const SKIN_CLEARANCE: f32 = 0.002;
 
 /// Whether segment p→q passes through triangle (a, b, c) (Möller–Trumbore, ends included).
-fn seg_through(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
+pub(crate) fn seg_through(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
     // Signed volumes in double precision (the orientation predicate): the segment's ends strictly
     // on opposite sides of the triangle's plane, and its line strictly inside the triangle's three
     // edges. A segment touching or lying in the plane does not cross it. (The ray test with an
@@ -39,6 +39,8 @@ struct SkinView {
     names: Vec<String>,
     tris: Vec<[u32; 3]>,
     outer: Vec<bool>,
+    inertia: Vec<bool>,
+    fender_skin: HashSet<u32>,
     by: BTreeMap<(u32, u32), Vec<(usize, bool)>>,
 }
 
@@ -75,7 +77,11 @@ impl SkinView {
                 by.entry((a.min(b), a.max(b))).or_default().push((k, a < b));
             }
         }
-        SkinView { pos, names, tris, outer, by }
+        let inertia = d.nodes.iter().map(|n| n.self_group.checked_sub(1)
+            .and_then(|g| d.node_groups.get(g as usize))
+            .is_some_and(|g| g.ends_with("_engine") || g.contains("_lump_"))).collect();
+        let fender_skin = fender_skin(d);
+        SkinView { pos, names, tris, outer, by, inertia, fender_skin }
     }
     fn name(&self, i: u32) -> String {
         self.names.get(i as usize).cloned().unwrap_or(format!("#{i}"))
@@ -281,6 +287,66 @@ impl SkinView {
         close.into_iter().map(|c| c.1).collect(),
     ));
     }
+    // A standalone internal web has its own perimeter. Match the whole
+    // connected component, so missing faces or exterior holes cannot qualify.
+    fn internal_outline(&self, boundary: &HashSet<u32>) -> bool {
+        let mut ids = boundary.clone();
+        loop {
+            let n = ids.len();
+            for t in &self.tris {
+                if t.iter().any(|i| ids.contains(i)) { ids.extend(t); }
+            }
+            if ids.len() == n { break; }
+        }
+        let mut faces = Vec::new();
+        for (k,t) in self.tris.iter().enumerate().filter(|(_,t)| ids.contains(&t[0])) {
+            if self.outer[k] { return false; }
+            faces.push(*t);
+        }
+        if !ids.iter().all(|&i| self.inertia[i as usize]) {
+            let names: Vec<_> = faces.iter().map(|t| t.map(|i| self.name(i))).collect();
+            return crate::authoring::fe_import::kit_car::contact_skin::nose_patches()
+                .iter().any(|(_, expected)| names.len() == expected.len()
+                    && expected.iter().all(|t| names.contains(t)));
+        }
+        // Inertia frames can carry complete exposed rectangular panels.
+        // Reconstruct their six possible quads (including midpoint fans).
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for &i in &ids {
+            lo = lo.min(self.pos[i as usize]);
+            hi = hi.max(self.pos[i as usize]);
+        }
+        let mut planes = BTreeMap::new();
+        for t in faces {
+            let [a,b,c] = t.map(|i| self.pos[i as usize]);
+            let Some(i) = (0..3).find(|&i| a[i] == b[i] && b[i] == c[i]
+                && (a[i] == lo[i] || a[i] == hi[i])) else { return false };
+            planes.entry((i,a[i] == lo[i])).or_insert_with(Vec::new).push(t);
+        }
+        !planes.is_empty() && planes.len() <= 4 && planes.iter().all(|(&(i,_), faces)| {
+            let mut edges = BTreeMap::new();
+            for t in faces {
+                for j in 0..3 {
+                    let (a,b) = (t[j], t[(j+1)%3]);
+                    *edges.entry((a.min(b),a.max(b))).or_insert(0) += 1;
+                }
+            }
+            let mut sides = HashSet::new();
+            for ((a,b), count) in edges {
+                if count == 2 { continue; }
+                if count != 1 { return false; }
+                let (a,b) = (self.pos[a as usize], self.pos[b as usize]);
+                let Some(j) = (0..3).find(|&j| j != i && a[j] == b[j]
+                    && (a[j] == lo[j] || a[j] == hi[j])) else { return false };
+                let k = 3-i-j;
+                if a[k].min(b[k]) != lo[k] || a[k].max(b[k]) != hi[k]
+                    || !sides.insert((j,a[j] == lo[j])) { return false; }
+            }
+            sides.len() == 4 && matches!(faces.len(), 2 | 4)
+        })
+    }
+
     fn holes(&self, out: &mut Vec<Finding>) {
     // Holes: loops of open edges (components whose every node has two open edges).
     let open: Vec<(u32, u32)> = self.by.iter().filter(|(_, v)| v.len() == 1).map(|(&e, _)| e).collect();
@@ -329,7 +395,7 @@ impl SkinView {
             }
         };
         let own = panel(comp[0]).is_some_and(|p| comp.iter().all(|&i| panel(i).as_deref() == Some(p.as_str())));
-        if len < SKIN_HOLE_MAX && !own {
+        if len < SKIN_HOLE_MAX && !own && !set.is_subset(&self.fender_skin) && !self.internal_outline(&set) {
             holes.push((len, label));
         } else {
             openings.push((len, label));
@@ -453,4 +519,153 @@ pub(crate) fn tri_dist(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
     let v = vb * denom;
     let w = vc * denom;
     p.distance(a + ab * v + ac * w)
+}
+
+#[cfg(test)]
+mod internal_outlines {
+    use super::*;
+    use engine_softbody::desc::{SoftNode, SoftTriangle};
+
+    #[test]
+    fn an_incomplete_or_exterior_patch_is_still_a_hole() {
+        let mut d = SoftVehicleDesc::default();
+        d.node_groups.push("demo_lump_subframe".into());
+        for p in [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y] {
+            d.nodes.push(SoftNode{position:(p*0.2).to_array(),self_group:1,..Default::default()});
+        }
+        let fails = |d: &SoftVehicleDesc| {
+            let mut out = Vec::new();
+            SkinView::new(d).holes(&mut out);
+            out[0].level == Level::Fail
+        };
+        for nodes in [[0,1,2], [2,3,0]] {
+            d.triangles.push(SoftTriangle{nodes,aero:[0.;4],..Default::default()});
+        }
+        assert!(!fails(&d));
+        d.triangles[0].aero[0] = 100.;
+        assert!(fails(&d));
+        d.triangles[0].aero[0] = 0.;
+        d.triangles.pop();
+        assert!(fails(&d));
+    }
+}
+
+/// A compact fender can be shorter around than the generic hole threshold.
+/// Require its own entire external patch, free of any foreign connections.
+fn fender_skin(d: &SoftVehicleDesc) -> HashSet<u32> {
+    let mut accepted = HashSet::new();
+    for prefix in ["fender_L_", "fender_R_"] {
+        let ids: HashSet<_> = d
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.collision && n.name.starts_with(prefix))
+            .map(|(i, _)| i as u32)
+            .collect();
+        let Some(&first) = ids.iter().next() else {
+            continue;
+        };
+        let group = d.nodes[first as usize].self_group;
+        if group == 0
+            || d.nodes
+                .iter()
+                .enumerate()
+                .any(|(i, n)| n.collision && (n.self_group == group) != ids.contains(&(i as u32)))
+        {
+            continue;
+        }
+        let faces: Vec<_> = d
+            .triangles
+            .iter()
+            .filter(|t| t.collision && t.nodes.iter().any(|i| ids.contains(i)))
+            .collect();
+        if faces
+            .iter()
+            .any(|t| t.aero[0] <= 0. || t.nodes.iter().any(|i| !ids.contains(i)))
+        {
+            continue;
+        }
+        let tris: Vec<_> = faces.iter().map(|t| t.nodes.map(|i| i as usize)).collect();
+        if crate::authoring::fe_import::skin_mesh::whole_sheet(ids.len(), &tris) {
+            accepted.extend(ids);
+        }
+    }
+    accepted
+}
+
+#[cfg(test)]
+mod compact_outlines {
+    use super::*;
+    use engine_softbody::desc::{SoftNode, SoftTriangle};
+
+    #[test]
+    fn only_a_complete_fender_patch_has_its_own_perimeter() {
+        let mut d = SoftVehicleDesc::default();
+        for (i, p) in [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y]
+            .into_iter()
+            .enumerate()
+        {
+            d.nodes.push(SoftNode {
+                name: format!("fender_L_{i}"),
+                collision: true,
+                position: (p * 0.2).to_array(),
+                self_group: 1,
+                ..Default::default()
+            });
+        }
+        for nodes in [[0, 1, 2], [2, 3, 0]] {
+            d.triangles.push(SoftTriangle {
+                nodes,
+                ..Default::default()
+            });
+        }
+        let fails = |d: &SoftVehicleDesc| {
+            let mut out = Vec::new();
+            SkinView::new(d).holes(&mut out);
+            out[0].level == Level::Fail
+        };
+        assert!(!fails(&d));
+        d.nodes[1].self_group = 2;
+        assert!(fails(&d));
+        d.nodes[1].self_group = 1;
+        d.triangles[1].aero[0] = 0.;
+        assert!(fails(&d));
+        d.triangles.pop();
+        assert!(fails(&d));
+
+        d.nodes.push(SoftNode {
+            name: "fender_L_4".into(),
+            collision: true,
+            self_group: 1,
+            position: [0.1, 0.1, 0.],
+            ..Default::default()
+        });
+        d.triangles.push(SoftTriangle {
+            nodes: [2, 3, 4],
+            ..Default::default()
+        });
+        assert!(fails(&d), "two skins touching at one vertex");
+        d.nodes.push(SoftNode {
+            name: "fender_L_5".into(),
+            collision: true,
+            self_group: 1,
+            position: [0.04, 0.04, 0.],
+            ..Default::default()
+        });
+        d.triangles = [
+            [0, 1, 4],
+            [4, 3, 0],
+            [1, 2, 5],
+            [5, 4, 1],
+            [2, 0, 3],
+            [3, 5, 2],
+        ]
+        .into_iter()
+        .map(|nodes| SoftTriangle {
+            nodes,
+            ..Default::default()
+        })
+        .collect();
+        assert!(fails(&d), "hole in an otherwise connected patch");
+    }
 }

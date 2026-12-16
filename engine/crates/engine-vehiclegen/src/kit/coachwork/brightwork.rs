@@ -3,9 +3,9 @@ use super::*;
 use crate::mesh::{closed_lathe, rbox, rot_y};
 
 /// Recessed mirror, weather lip, two-piece cap and inlaid repeater.
-pub(super) fn mirror(s: f64) -> Mesh {
+pub(super) fn mirror(s: f64) -> (Mesh, Mesh) {
     let base = point(s * sides::width(657., 883.), 883., 657.);
-    let mut mount = rbox(base, V::new(0.022, 0.032, 0.071), 0.022, 3, Mat::TrimBlack);
+    let mount = rbox(base, V::new(0.022, 0.032, 0.071), 0.022, 3, Mat::TrimBlack);
     let mut arm = rbox(
         V::ZERO,
         V::new(0.062, 0.019, 0.026),
@@ -21,7 +21,7 @@ pub(super) fn mirror(s: f64) -> Mesh {
         arm.mirror_x();
     }
     arm.translate(base + V::new(0.049 * s, 0.032, -0.022));
-    mount.add(&arm);
+
     let mut cap = rbox(V::ZERO, V::new(0.108, 0.063, 0.066), 0.049, 6, Mat::Paint);
     cap.add(&rbox(
         V::new(0., -0.026, -0.013),
@@ -83,8 +83,8 @@ pub(super) fn mirror(s: f64) -> Mesh {
         Some(rot_y(0.19 * s)),
         base + V::new(0.137 * s, 0.103, -0.042),
     );
-    mount.add(&cap);
-    mount
+    arm.add(&cap);
+    (mount, arm)
 }
 
 /// Rubble monogram on the cover grille or the trunk garnish.

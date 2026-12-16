@@ -18,6 +18,8 @@ use super::hardware::spread_pick_from;
 use super::summary::Summary;
 use glam::DVec3;
 
+mod tripod;
+
 /// Links per hub node.
 pub const LINKS: usize = 3;
 /// A carrier's nodes nearest each of a hub's FE joins that its links may land on.
@@ -262,6 +264,16 @@ fn tie_partner(d: &Draft, h: usize, pool: &[usize], picks: &[usize], reach: f64,
 pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64]) -> String {
     let cs = centres(cls);
     let (rear, why) = rear_driven(s, cls);
+    let seed_links = std::env::var("FE_HUB_SEED_LINKS");
+    let stations = if seed_links.as_deref() == Ok("tripod") {
+        let pair = tripod::front(s, cls, d, &cs);
+        if pair.is_none() {
+            eprintln!("FE_HUB_SEED_LINKS=tripod inapplicable: retaining the original front axle");
+        }
+        pair
+    } else {
+        None
+    };
     let carriers: Vec<usize> = (0..d.nodes.len())
         // (a pickup's bed is bolted on the frame and carries no suspension)
         .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe) && !cls.groups[d.nodes[i].group].is_bed() && !d.rigid.contains(&i))
@@ -275,7 +287,7 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
     // them), not on whichever carrier nodes are nearest the hub: a node 8 cm behind the axle
     // took the links meant for the lower arm's rear pickup 26 cm behind, and the wheel driven
     // back in a crash pushed on nothing
-    if std::env::var("FE_HUB_SEED_LINKS").is_ok_and(|v| v == "1") {
+    if seed_links.as_deref() == Ok("1") {
         let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
         let fixed = seeds(cls);
         for (w, js) in joins.iter_mut().enumerate() {
@@ -316,7 +328,13 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             }
         }
         at_joins.sort_unstable();
-        let (pool, reach) = if at_joins.is_empty() { (&carriers, 0.9) } else { (&at_joins, HUB_JOIN_REACH) };
+        let (pool, reach) = if let Some(ids) = stations.as_ref().and_then(|pair| pair[w].as_ref()) {
+            (ids.as_slice(), 0.9)
+        } else if at_joins.is_empty() {
+            (carriers.as_slice(), 0.9)
+        } else {
+            (at_joins.as_slice(), HUB_JOIN_REACH)
+        };
         for &h in &hub {
             let ph = d.p(h);
             let inboard: Vec<usize> = pool.iter().copied().filter(|&t| d.p(t).x * s < ph.x * s - 0.05).collect();
@@ -368,9 +386,7 @@ pub fn build(s: &Summary, cls: &Classification, d: &mut Draft, wheel_kg: &[f64])
             steered: wd.front,
         });
     }
-    if cls.tyre_stops || std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
-        tyre_stops(cls, d);
-    }
+    tyre_stops(cls, d, None);
     why
 }
 
@@ -392,30 +408,131 @@ pub const TYRE_STOP_GAP_MIN: f64 = 0.005;
 /// and take a stop. A crushed front reaches the tyre from well ahead of it: a node 0.5 m ahead,
 /// on the tyre's line, is met by the tread once it has travelled its own gap, which its stop's
 /// precompression is.
-fn tyre_stops(cls: &Classification, d: &mut Draft) {
-    let reach = std::env::var("FE_TYRE_STOP_REACH").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(TYRE_STOP_REACH);
+///
+/// `FE_TYRE_SKIN_STOPS=1` adds a second pass over newly added collision skin
+/// nodes only. Keep their centres inside the nominal tyre width. The older
+/// carrier pass allows 80 mm each side for inboard structure. Both use the
+/// same cylindrical tread approximation, without resolving shoulder shape.
+pub(super) fn tyre_stops(cls: &Classification, d: &mut Draft, first_skin: Option<usize>) {
+    if !cls.tyre_stops && !std::env::var("FE_TYRE_STOPS").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let reach = std::env::var("FE_TYRE_STOP_REACH")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(TYRE_STOP_REACH);
     let cs = centres(cls);
     for (g, gr) in cls.groups.iter().enumerate() {
         let Kind::Hub(w) = gr.kind else { continue };
-        let (c, wd) = (cs[w], &cls.wheels[w]);
-        let hub = d.of(g);
-        let near: Vec<(usize, f64)> = (0..d.nodes.len())
-            .filter(|&i| matches!(d.groups[d.nodes[i].group].kind, Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper) && !d.rigid.contains(&i))
-            .filter_map(|i| {
-                let p = d.p(i);
-                let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
-                let gap = radial - wd.radius;
-                ((p.x - c.x).abs() < 0.5 * wd.width + 0.08 && gap < reach && radial > 0.5 * wd.radius).then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
-            })
-            .collect();
-        for (t, gap) in near {
-            let Some(&h) = hub.iter().min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b))) else { continue };
-            let l = d.len(h, t);
-            let role = BeamRole::Stop;
-            if d.beam(DBeam { a: h, b: t, group: g, kind: super::coarse::BeamKind::Support, role, yield_n: None, break_n: None, k: None, break_group: None }) {
-                let j = d.beams.len() - 1;
-                d.precomp.insert(j, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
-            }
-        }
+        add_stops(d, g, cs[w], &cls.wheels[w], reach, first_skin);
     }
 }
+
+fn add_stops(
+    d: &mut Draft,
+    g: usize,
+    c: DVec3,
+    wd: &super::classify::WheelDef,
+    reach: f64,
+    first_skin: Option<usize>,
+) {
+    let (first, margin) = first_skin.map_or((0, 0.08), |i| (i, 0.0));
+    let hub = d.of(g);
+    let near: Vec<(usize, f64)> = (first..d.nodes.len())
+        .filter(|&i| {
+            matches!(
+                d.groups[d.nodes[i].group].kind,
+                Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper
+            ) && !d.rigid.contains(&i)
+        })
+        .filter_map(|i| {
+            let p = d.p(i);
+            let radial = ((p.y - c.y).powi(2) + (p.z - c.z).powi(2)).sqrt();
+            let gap = radial - wd.radius;
+            ((p.x - c.x).abs() < 0.5 * wd.width + margin && gap < reach && radial > 0.5 * wd.radius)
+                .then_some((i, gap.max(TYRE_STOP_GAP_MIN)))
+        })
+        .collect();
+    for (t, gap) in near {
+        let Some(&h) = hub
+            .iter()
+            .min_by(|&&a, &&b| d.len(a, t).total_cmp(&d.len(b, t)).then(a.cmp(&b)))
+        else {
+            continue;
+        };
+        let l = d.len(h, t);
+        push_stop(d, g, h, t, (1.0 - gap / l).max(super::hardware::PRECOMP_MIN));
+    }
+}
+
+fn push_stop(d: &mut Draft, group: usize, a: usize, b: usize, precompression: f64) {
+    if d.beam(DBeam {
+        a,
+        b,
+        group,
+        kind: super::coarse::BeamKind::Support,
+        role: BeamRole::Stop,
+        yield_n: None,
+        break_n: None,
+        k: None,
+        break_group: None,
+    }) {
+        d.precomp.insert(d.beams.len() - 1, precompression);
+    }
+}
+
+/// FE_TYRE_CARRIER_STOPS=1. The nearest load-bearing wheel-house and
+/// bumper nodes can lie beyond the normal 120 mm search. Look up to half
+/// a tyre radius beyond the tread, inside its nominal width. A longer
+/// search must not lengthen the support's unloaded spring.
+pub(super) fn carrier_stops(cls: &Classification, d: &mut Draft, first_skin: usize) {
+    let cs = centres(cls);
+    for (g, gr) in cls.groups.iter().enumerate() {
+        let Kind::Hub(w) = gr.kind else { continue };
+        add_carrier_stops(d, g, cs[w], &cls.wheels[w], first_skin);
+    }
+}
+
+fn add_carrier_stops(
+    d: &mut Draft,
+    g: usize,
+    c: DVec3,
+    wd: &super::classify::WheelDef,
+    first_skin: usize,
+) {
+    let hub = d.of(g);
+    // The first two hub nodes define the axle in hub_nodes() and build().
+    // The knuckle points above and below it cannot define a tread radius.
+    let axle = &hub[..2];
+    for t in 0..first_skin {
+        let node = &d.nodes[t];
+        if !matches!(
+            d.groups[node.group].kind,
+            Kind::Body | Kind::Frame | Kind::Subframe | Kind::Bumper
+        ) || d.rigid.contains(&t)
+        {
+            continue;
+        }
+        let p = d.p(t) - c;
+        let radial = p.y.hypot(p.z);
+        if p.x.abs() >= 0.5 * wd.width
+            || radial <= wd.radius
+            || radial >= 1.5 * wd.radius
+            || hub.iter().any(|&h| d.has(h, t))
+        {
+            continue;
+        }
+        let h = if d.len(axle[0], t) < d.len(axle[1], t) {
+            axle[0]
+        } else {
+            axle[1]
+        };
+        // A push-only spring measured to an axle end, slack until its
+        // length is below the rolling radius. Its transverse component
+        // can delay engagement but never push outside that radius.
+        push_stop(d, g, h, t, wd.radius / d.len(h, t));
+    }
+}
+
+#[cfg(test)]
+mod tests;

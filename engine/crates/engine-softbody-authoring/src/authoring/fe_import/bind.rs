@@ -32,6 +32,10 @@
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
 mod fascia;
+mod lip;
+pub mod micro;
+mod pieces;
+pub use pieces::components;
 
 use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
 pub use super::bind_draw::DrawOpts;
@@ -248,7 +252,7 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
         let part = if section.is_some() || lamp.is_some() { part } else {
             nearest_bumper(cc, part, mi, &rest, &vp, draw.bind_nearest)
         };
-        let pool: Vec<u32> = (0..cc.nodes.len() as u32).filter(|&i| cc.nodes[i as usize].part == part).collect();
+        let pool = fascia::part_nodes(cc, part, section);
         // A lump whose own beams never yield moves as one piece: its meshes ride one frame.
         let class = cc.parts.iter().find(|p| p.name == part).map(|p| p.class);
         let stiff = cc.beams.iter().all(|b| b.part != part || b.yield_n.is_none());
@@ -268,7 +272,10 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
             Some((v, Method::Glass, s, format!("on its opening's frame: {} nodes within {:.2} m ({} ring nodes)", r.bound_nodes, r.bound_reach_m, r.nodes.len()), r.bound_nodes))
         });
         let on_carrier = if let Some(section) = section {
-            let (v, used) = fascia::bind(section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            let (mut v, used) = fascia::front::bind_carrier((cc, part), section, &pool, &on_skin, &rest, &vp, &vn).map_err(|e| format!("{}: {e}", m.name))?;
+            if matches!(section, fascia::Section::TearCover) && micro::enabled()? {
+                micro::cover(&mut v, &rest, &vp, glb, m, to_jbeam)?;
+            }
             Some((v, Method::Volume, 1., format!("bounded {section:?} field"), used))
         } else if draw.front_fascia && part.starts_with("headlamp_") && m.name.starts_with(part) {
             let (v, s) = super::bind_draw::housing_field(&pool, &rest, &vp, &vn, pool.iter().all(|&i| cc.nodes[i as usize].contact))?;
@@ -286,8 +293,20 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
         };
+        let (verts, note, used) = if part == "hood"
+            && matches!(m.name.as_str(), "hood_outer_c" | "hood_inner_c")
+            && std::env::var("FE_HOOD_FACE_BIND").as_deref() == Ok("1")
+        {
+            let mut local = verts;
+            lip::bind(&tris, &rest, &vp, &vn, &mut local)?;
+            let count = local.iter().flat_map(|v| v.w.iter().map(|w| w.0))
+                .collect::<std::collections::BTreeSet<_>>().len();
+            (local, format!("local leading faces {note}"), count)
+        } else {
+            (verts, note, used)
+        };
         // Projecting tips keep the offset in the moving local frame.
-        let (verts, note) = if draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
+        let (verts, note) = if section.is_none() && draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
             (lme_all(verts, &pool, &rest, &vp, &vn)?, format!("convex reinforcement {note}"))
         } else { (verts, note) };
         if let Some(k) = verts.iter().position(|v| v.off.iter().chain(&v.nrm).any(|x| !x.is_finite())) {
@@ -719,56 +738,6 @@ fn bind_mesh(mi: &MeshInfo, class: Option<PartClass>, stiff: bool, pool: &[u32],
         Ok((v, s)) => Ok((convex_all(v, pool, rest, vp, vn)?, Method::Volume, s, why, pool.len())),
         Err(e) => one_frame(format!("{why}; {e}: one frame")),
     }
-}
-
-/// Per vertex of `m` its piece: the connected parts of its triangles, vertices at one position
-/// (to 0.1 mm) joined, numbered in first-vertex order.
-pub fn components(m: &crate::glb::Mesh) -> Vec<usize> {
-    fn find(p: &mut [usize], mut i: usize) -> usize {
-        while p[i] != i {
-            p[i] = p[p[i]];
-            i = p[i];
-        }
-        i
-    }
-    let n: usize = m.prims.iter().map(|p| p.pos.len()).sum();
-    let mut parent: Vec<usize> = (0..n).collect();
-    let join = |p: &mut Vec<usize>, a: usize, b: usize| {
-        let (ra, rb) = (find(p, a), find(p, b));
-        if ra != rb {
-            p[ra.max(rb)] = ra.min(rb);
-        }
-    };
-    let mut at: std::collections::HashMap<[i64; 3], usize> = Default::default();
-    let mut base = 0;
-    for pr in &m.prims {
-        for t in pr.idx.chunks_exact(3) {
-            join(&mut parent, base + t[0] as usize, base + t[1] as usize);
-            join(&mut parent, base + t[0] as usize, base + t[2] as usize);
-        }
-        for (i, p) in pr.pos.iter().enumerate() {
-            let k = p.map(|x| (x as f64 * 1e4).round() as i64);
-            match at.get(&k) {
-                Some(&j) => join(&mut parent, j, base + i),
-                None => {
-                    at.insert(k, base + i);
-                }
-            }
-        }
-        base += pr.pos.len();
-    }
-    let mut label = vec![usize::MAX; n];
-    let mut out = vec![0; n];
-    let mut next = 0;
-    for i in 0..n {
-        let r = find(&mut parent, i);
-        if label[r] == usize::MAX {
-            label[r] = next;
-            next += 1;
-        }
-        out[i] = label[r];
-    }
-    out
 }
 
 /// Whether a piece of a paint mesh (its vertices `mem` of `vp`) binds to its part's outer-skin

@@ -63,8 +63,11 @@ def summary(reports):
                 ccdRemovedJMax=value("all.contact_removed_j", stat=max),
                 datWallRemovedJMax=value("all.dat_wall_removed_j", stat=max),
                 datKineticRemovedJMax=value("all.dat_kinetic_removed_j", stat=max),
+                datImpulseWorkJMin=value("all.dat_impulse_work_j", stat=min),
+                datImpulseWorkJMax=value("all.dat_impulse_work_j", stat=max),
                 datMechanicalChangeJMax=value("all.dat_mechanical_change_j", stat=max),
                 unresolvedMax=value("all.ccd_unresolved", stat=max),
+                wallLimitMax=value("all.dat_wall_limit", stat=max),
                 energyGainJMax=value("all.energy_gain_j", stat=max))
 
 
@@ -108,11 +111,15 @@ def write_page(out, data, comparisons):
     for s in data["results"]:
         sid, mode = s["scenario"], s["mode"]
         passed = s["count"] - s["failedRuns"]
-        status = "warn" if s["failedRuns"] else "ok"
+        status = "warn" if s["failedRuns"] or s["unresolvedMax"] else "ok"
+        if s["unresolvedMax"]:
+            failures.append(f'<li>{sid} · {mode} · Unresolved contact remains even if all assertions passed. '
+                            'Check the per-run wall limit before attributing it to a moving pair.</li>')
         values = "".join(f"<td>{fmt(s[k])}</td>" for k in
                          ("frontKJ", "cabinKJ", "widthMm", "detachedMax", "allDepthMmMax",
                           "contactDepthMmMax", "datWallRemovedJMax", "ccdRemovedJMax", "datKineticRemovedJMax",
-                          "datMechanicalChangeJMax", "unresolvedMax", "energyGainJMax"))
+                          "datImpulseWorkJMin", "datImpulseWorkJMax", "datMechanicalChangeJMax",
+                          "unresolvedMax", "wallLimitMax", "energyGainJMax"))
         rows.append(f'<tr><td>{TITLES[sid]}</td><td>{mode}</td>'
                     f'<td class="{status}">{passed}/{s["count"]}</td>{values}</tr>')
         for f in s["failures"]:

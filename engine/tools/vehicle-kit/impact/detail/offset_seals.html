@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hood supports · Rubble</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      background: #091017;
+      color: #eff6ff;
+      font:
+        16px/1.45 -apple-system,
+        system-ui,
+        sans-serif;
+      max-width: 1570px;
+      padding: 28px;
+    }
+    header,
+    nav,
+    summary,
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: clamp(24px, 3vw, 39px);
+      letter-spacing: -0.045em;
+      line-height: 1.1;
+      margin: 0.35em 0;
+    }
+    a,
+    .up {
+      color: #7eebd9;
+    }
+    small,
+    summary {
+      font-weight: 670;
+      color: #aac0d5;
+      letter-spacing: 0.11em;
+      font-size: 13px;
+      text-transform: uppercase;
+    }
+    p {
+      color: #b6c9dc;
+      margin: 8px 0 18px;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+      font-weight: 620;
+      border-radius: 8px;
+      background: #152333;
+      border: 1px solid #35475b;
+      color: #e0edff;
+      padding: 9px 13px;
+    }
+    button[aria-pressed="true"] {
+      color: #072328;
+      background: #83e4d6;
+    }
+    div[role="group"] {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0;
+    }
+    article {
+      background: #101e2c;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #26374a;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 12px 16px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+    }
+    .stat {
+      padding: 14px 18px 4px;
+    }
+    strong {
+      font-size: 27px;
+      letter-spacing: -0.025em;
+    }
+    .down {
+      color: #ffab77;
+    }
+    .stat div {
+      display: grid;
+    }
+    footer {
+      padding: 6px 16px 14px;
+      font-size: 15px;
+      color: #bbcfe3;
+    }
+    #note {
+      border-top: 1px solid #2b3f52;
+      padding-top: 12px;
+    }
+    b {
+      color: #edf5ff;
+    }
+    @media (max-width: 820px) {
+      section {
+        grid-template-columns: 1fr;
+      }
+      body {
+        padding: 14px;
+      }
+    }
+  </style>
+  <header>
+    <small>Rubble · Offset 15° / C004 · 115 km/h launch</small
+    ><a href="seals.json" download>Measurements ↓</a>
+  </header>
+  <h1>Which way do the supports push?</h1>
+  <p>
+    Follow the <b id="subject"></b>. Each line joins the body to the hood. The dot sits on the hood end.
+    <b class="down">Orange pushes down</b> and <b class="up">mint pushes up</b>. Grey marks vertical loads
+    below 50 N.
+  </p>
+  <nav>
+    <div role="group" id="clock" aria-label="Time"></div>
+    <div role="group" id="cars" aria-label="Car"></div>
+    <div role="group" id="mode" aria-label="Overlay"></div>
+  </nav>
+  <section></section>
+  <p id="note">
+    Each plot shows upward and downward spring forces from contact to +145 ms on the same scale.
+    <b id="limit"></b> Readings integrate each direction up to the white cursor. Both runs use the same
+    camera. Hidden supports show through the car.
+  </p>
+  <p>
+    <b>Scope</b> · Estimated vertical spring loads from recorded 3D positions every 0.5 ms. Excludes damping,
+    hinges, latch, panel forces and contact. This isolates the support geometry. A shallow support has less
+    than half of its initial direction pointing up. Spring impulse alone cannot establish the total hood force
+    or verify the fold against the real car.
+  </p>
+  <script>
+    const data = __DATA__,
+      query = new URLSearchParams(location.search),
+      $ = (s) => document.querySelector(s);
+    let ms = data.times.includes(+query.get("ms")) && query.has("ms") ? +query.get("ms") : 64,
+      car = query.get("car") === "A" ? "A" : "B",
+      overlay = true;
+    const colors = ["#ff945a", "#50ffe1"];
+    function group(id, items, selected, change) {
+      const root = $(id);
+      root.replaceChildren();
+      for (const [k, label] of items) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.setAttribute("aria-pressed", selected === k);
+        b.onclick = () => {
+          change(k);
+          show();
+          root.children[items.findIndex((a) => a[0] === k)].focus({ preventScroll: true });
+        };
+        root.append(b);
+      }
+    }
+    function show() {
+      group(
+        "#clock",
+        data.times.map((t) => [t, t ? "+" + t + " ms" : "Contact"]),
+        ms,
+        (k) => (ms = k),
+      );
+      group(
+        "#cars",
+        [
+          ["A", "A · Striker"],
+          ["B", "B · Target"],
+        ],
+        car,
+        (k) => (car = k),
+      );
+      group(
+        "#mode",
+        [
+          [true, "Supports"],
+          [false, "Clean"],
+        ],
+        overlay,
+        (k) => (overlay = k),
+      );
+      $("#subject").textContent = car === "B" ? "blue target on the left" : "red striker on the right";
+      const info = data.runs.map((r) => {
+        const s = r.cars[car],
+          pose = s.poses.find((p) => p.ms === ms),
+          v = s.verticalN.slice(r.ms.indexOf(0), r.ms.indexOf(145) + 1);
+        const totals = v.map((row) =>
+          [0, 1].map((i) => row.reduce((a, q) => a + Math.max(0, i ? q : -q), 0)),
+        );
+        return { r, pose, v, totals };
+      });
+      const max = Math.max(1, ...info.flatMap((x) => x.totals.flat()));
+      $("#limit").textContent = "Each half spans " + (max / 1000).toFixed(1) + " kN.";
+      const points = info.flatMap((x) => x.pose.bearing.flat()),
+        mid = [0, 1].map((i) => points.reduce((a, p) => a + p[i], 0) / points.length);
+      const section = $("section");
+      section.replaceChildren();
+      for (const [i, { r, pose, v, totals }] of info.entries()) {
+        const n = ms * 2,
+          forces = v[n],
+          links = pose.bearing
+            .map(([a, b], j) => ({ a, b, j, f: forces[j] }))
+            .sort((x, y) => Math.abs(x.f) - Math.abs(y.f));
+        const imp = [0, 1].map((i) => totals.slice(0, n).reduce((a, v) => a + v[i], 0) / 2000);
+        const lines = links
+          .map(({ a, b, j, f }) => {
+            const active = Math.abs(f) >= 50,
+              color = active ? colors[+(f > 0)] : "#dae5ee",
+              w = active ? 1.9 : 0.85;
+            return (
+              '<g opacity="' +
+              (active ? 1 : 0.34) +
+              '"><title>' +
+              r.links[j] +
+              " · " +
+              Math.round(f) +
+              ' N</title><path d="M' +
+              a +
+              " L" +
+              b +
+              '" stroke="#102334" stroke-width="' +
+              (w + 1.2) +
+              '"/><path d="M' +
+              a +
+              " L" +
+              b +
+              '" stroke="' +
+              color +
+              '" stroke-width="' +
+              w +
+              '"/><circle cx="' +
+              b[0] +
+              '" cy="' +
+              b[1] +
+              '" r="' +
+              (w + 1) +
+              '" fill="' +
+              color +
+              '" stroke="#0b1525"/></g>'
+            );
+          })
+          .join("");
+        const image =
+          '<svg viewBox="' +
+          [mid[0] - 198, mid[1] - 99, 396, 198].join(" ") +
+          '"><image href="' +
+          i +
+          "-" +
+          ms +
+          '.jpg" width="' +
+          data.size[0] +
+          '" height="' +
+          data.size[1] +
+          '"/>' +
+          (overlay ? lines : "") +
+          "</svg>";
+        const curve = colors
+          .map(
+            (color, c) =>
+              '<polyline fill="none" stroke="' +
+              color +
+              '" stroke-width="2.4" points="' +
+              totals
+                .map((a, k) => [20 + k * 2.2, 66 + ((c ? -1 : 1) * a[c] * 55) / max].join(","))
+                .join(" ") +
+              '"/>',
+          )
+          .join("");
+        const plot =
+          '<svg viewBox="0 0 678 138"><path d="M20 66H658" stroke="#4e657c"/>' +
+          curve +
+          '<path d="M' +
+          (20 + n * 2.2) +
+          ' 6v120" stroke="white" opacity=".82"/></svg>';
+        const el = document.createElement("article");
+        el.innerHTML =
+          "<h2>" +
+          ["Original supports", "Reseated supports"][i] +
+          "</h2>" +
+          image +
+          '<div class="stat"><div><small>Downward</small><strong class="down">' +
+          imp[0].toFixed(1) +
+          ' N·s</strong></div><div><small>Upward</small><strong class="up">' +
+          imp[1].toFixed(1) +
+          " N·s</strong></div><div><small>Too shallow at rest</small><strong>" +
+          r.restUp.filter((q) => q < 0.5).length +
+          " / " +
+          r.links.length +
+          "</strong></div></div>" +
+          plot +
+          "<footer>" +
+          links.filter((q) => q.f <= -50).length +
+          " pushing down · " +
+          links.filter((q) => q.f >= 50).length +
+          " pushing up at this frame</footer>";
+        section.append(el);
+      }
+    }
+    show();
+  </script>
+</html>

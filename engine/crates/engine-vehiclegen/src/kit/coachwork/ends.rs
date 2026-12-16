@@ -11,6 +11,14 @@ struct End {
     rear: bool,
 }
 
+/// Outer surface shared by the optical drawing and the optional housing reduction.
+pub fn headlamp_lens(side: f64, u: f64, v: f64) -> V {
+    let end = End { rear: false };
+    let (t, h) = end.lamp_profile(u, v);
+    let rim = (4. * u * (1. - u) * 4. * v * (1. - v)).sqrt();
+    end.skin(side * t, h, 14. + 17. * rim)
+}
+
 impl End {
     fn dir(self) -> V {
         if self.rear {
@@ -323,16 +331,12 @@ impl End {
         // A separate outer lens over the reflector and inner projector.
         // Keep this as one homogeneous transparent draw in the replay.
         let lens = panel(72, 18, Mat::LampLens, 1.8, normal, |u, v| {
-            let rim = (4. * u * (1. - u) * 4. * v * (1. - v)).sqrt();
-            at(
-                u,
-                v,
-                if self.rear {
-                    12. + 3. * rim
-                } else {
-                    14. + 17. * rim
-                },
-            )
+            if self.rear {
+                let rim = (4. * u * (1. - u) * 4. * v * (1. - v)).sqrt();
+                at(u, v, 12. + 3. * rim)
+            } else {
+                headlamp_lens(s, u, v)
+            }
         });
         put(parts, &format!("{name}_{side}_lens"), lens);
         if self.rear {

@@ -204,6 +204,7 @@ impl Draft {
                     deform_limit: None,
                     deform_limit_expansion: None,
                     break_at_expansion: false,
+                    tension_yield_n: None,
                     sheet_sites: None,
                     break_group: b.break_group.clone(),
                     deform_group: None,

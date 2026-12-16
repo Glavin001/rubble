@@ -134,11 +134,11 @@ fn skin_nodes(d: &Draft, samples: &[Vec<Sample>]) -> (Vec<Vec<usize>>, Vec<f64>)
 }
 
 /// Every part's patch into `d.tris` (the skin replaced).
-fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &BTreeSet<usize>) {
+fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &BTreeSet<usize>, fitted: bool) {
     d.tris.clear();
     for (g, ns) in nodes.iter().enumerate() {
         if housing::housing(d, g) {
-            housing::patch(d, g, out);
+            housing::patch(d, g, out, fitted);
             continue;
         }
         let ids: Vec<usize> = ns.iter().copied().filter(|i| !out.contains(i)).collect();
@@ -164,6 +164,9 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
                 }
             }
             skin_mesh::patch_mirrored(&pos, &samples[g], Some(&mirror))
+        } else if d.groups[g].kind == super::classify::Kind::Panel && d.groups[g].name.starts_with("fender_")
+            && ids.len() == d.of(g).iter().filter(|&&i| d.nodes[i].contact).count() {
+            skin_mesh::fender_patch(&pos, &samples[g])
         } else {
             skin_mesh::patch(&pos, &samples[g])
         };
@@ -339,8 +342,9 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     let keep_hull = std::env::var("FE_SKIN").is_ok_and(|v| v == "hull");
     let mut fails = Vec::new();
     if !keep_hull {
+        let fitted = super::kit_car::contact_skin::fit::enabled(s);
         for _ in 0..=REPAIRS {
-            patches(d, &whole_surface, &nodes, &out);
+            patches(d, &whole_surface, &nodes, &out, fitted);
             let seam = seam_nodes(d, &nodes, &out);
             if !seam.is_empty() {
                 for i in seam {
@@ -362,7 +366,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
                 }
             }
             let Some((f, who)) = fails.first() else { break };
-            let Some(i) = housing::seam(d, who, &out).or_else(|| worst(d, who, &own, &out)) else { break };
+            let Some(i) = housing::seam(d, who, &out, fitted).or_else(|| worst(d, who, &own, &out)) else { break };
             if std::env::var("FE_SKIN_DEBUG").is_ok() {
                 eprintln!("skin repair: {} {} {:?} -> leave out {}", f.rule, f.value, f.offenders, d.nodes[i].name);
             }

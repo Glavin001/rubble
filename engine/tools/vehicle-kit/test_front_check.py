@@ -19,20 +19,31 @@ class ContactSummary(unittest.TestCase):
         self.assertNotIn("OTHER", enabled)
 
     def test_separate_maxima_and_signed_work(self):
-        def row(ccd, total, change):
+        def row(ccd, total, change, work):
             return dict(id="S01", contact="continuous", results=[], metrics={
                 "all.dat_wall_removed_j": ccd / 4, "all.contact_removed_j": ccd, "all.dat_kinetic_removed_j": total,
-                "all.dat_mechanical_change_j": change, "all.ccd_unresolved": 0,
+                "all.dat_impulse_work_j": work, "all.dat_mechanical_change_j": change, "all.ccd_unresolved": 0,
             })
 
-        s = summary([row(1, 20, -3), row(4, 10, -7)])
+        s = summary([row(1, 20, -3, -9), row(4, 10, -7, 2)])
         self.assertEqual(s["datWallRemovedJMax"], 1)
         self.assertEqual(s["ccdRemovedJMax"], 4)
         self.assertEqual(s["datKineticRemovedJMax"], 20)
+        self.assertEqual(s["datImpulseWorkJMin"], -9)
+        self.assertEqual(s["datImpulseWorkJMax"], 2)
         self.assertEqual(s["datMechanicalChangeJMax"], -3)
         self.assertEqual(s["unresolvedMax"], 0)
 
+    def test_wall_budget_is_a_subset_and_can_peak_in_a_different_run(self):
+        rows = [dict(id="S01", contact="continuous", results=[], metrics={
+            "all.ccd_unresolved": total, "all.dat_wall_limit": wall,
+        }) for total, wall in [(12, 2), (9, 9)]]
+        s = summary(rows)
+        self.assertEqual(s["unresolvedMax"], 12)
+        self.assertEqual(s["wallLimitMax"], 9)
+
     def test_absent_counters_stay_unavailable(self):
         s = summary([dict(id="S11", contact="edge", results=[], metrics={})])
-        for key in ("datWallRemovedJMax", "datKineticRemovedJMax", "datMechanicalChangeJMax", "unresolvedMax"):
+        for key in ("datWallRemovedJMax", "datKineticRemovedJMax", "datImpulseWorkJMin", "datImpulseWorkJMax",
+                    "datMechanicalChangeJMax", "unresolvedMax", "wallLimitMax"):
             self.assertIsNone(s[key])

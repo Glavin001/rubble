@@ -27,6 +27,11 @@ HOOD_RIG="$rig" HOOD_PULL_JSON="$root/pull.json" \
   cargo test --profile fast -p engine-softbody-authoring --test kit_hood_release -- --ignored \
   2>&1 | tee "$root/paint.log"
 test -s "$root/paint.json"
+if [[ ${FE_HOOD_LOCAL_FOLD:-0} == 1 && ${FE_HOOD_LATCH_TRAVEL:-0} == 1 ]]; then
+  cargo build --profile fast -p engine-softbody-lab --example kit_pull
+  python3 -I tools/vehicle-kit/hood_hardware.py "$rig" --out "$root/hardware" \
+    --binary "${CARGO_TARGET_DIR:-target}/fast/examples/kit_pull" | tee "$root/hardware.log"
+fi
 cargo build --profile fast -p engine-softbody-lab --example crash_ref
 python3 -I tools/vehicle-kit/front_check.py "$rig" --out "$root/controls" \
   --binary "${CARGO_TARGET_DIR:-target}/fast/examples/crash_ref"

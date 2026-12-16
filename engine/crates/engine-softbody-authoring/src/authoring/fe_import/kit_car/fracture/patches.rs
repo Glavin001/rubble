@@ -7,6 +7,9 @@ use crate::authoring::fe_import::coarse::SheetSites;
 use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
 
+mod cover;
+mod terminal;
+
 type Edge = (usize, usize);
 fn pair(a: usize, b: usize) -> Edge {
     (a.min(b), a.max(b))
@@ -29,7 +32,7 @@ impl Sheet {
     // physical sheet.
     fn use_material_sample(&mut self, i: usize, p: DVec3) -> Result<(), String> {
         if self.adj[i].is_empty() || !p.is_finite() {
-            return Err(format!("invalid material sample at hood node {i}"));
+            return Err(format!("invalid material sample at sheet node {i}"));
         }
         self.pos[i] = p;
         Ok(())
@@ -40,7 +43,7 @@ impl Sheet {
         (0..self.adj.len())
             .filter(|&j| !self.adj[j].is_empty())
             .min_by(|&a, &b| self.len(i, a).total_cmp(&self.len(i, b)))
-            .ok_or_else(|| "hood has no connected surface supports".to_string())
+            .ok_or_else(|| "sheet has no connected surface supports".to_string())
     }
 
     fn sites(&self, a: usize, b: usize) -> Result<Vec<Edge>, String> {
@@ -71,8 +74,8 @@ impl Sheet {
         }
         // Two end supports plus the longest intervening span on the
         // shortest path. At a given strain that span opens the furthest.
-        // This defines three independent failure sites at most, within
-        // the native break-group representation on CPU and GPU.
+        // These local strain samples stay the same when adding release
+        // dependencies on complete cuts in the collision sheet.
         if path.len() > 3 {
             let middle = path[1..path.len() - 1]
                 .iter()
@@ -85,7 +88,11 @@ impl Sheet {
     }
 }
 
-pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Result<(), String> {
+pub(super) fn apply(
+    car: &mut CoarseCar,
+    part: &str,
+    material: &[(String, [f64; 3])],
+) -> Result<(), String> {
     let idx: HashMap<_, _> = car
         .nodes
         .iter()
@@ -93,7 +100,7 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
         .map(|(i, n)| (n.name.as_str(), i))
         .collect();
     let mut surface = BTreeSet::new();
-    for face in car.triangles.iter().filter(|t| t.part == "hood") {
+    for face in car.triangles.iter().filter(|t| t.part == part) {
         for i in 0..3 {
             surface.insert(pair(
                 idx[face.nodes[i].as_str()],
@@ -106,12 +113,12 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
         adj: vec![Vec::new(); car.nodes.len()],
     };
     let mut ties = Vec::new();
-    let name = |(i, j): Edge| format!("sheet_hood_{i}_{j}");
+    let name = |(i, j): Edge| format!("sheet_{part}_{i}_{j}");
     for (k, beam) in car
         .beams
         .iter_mut()
         .enumerate()
-        .filter(|(_, b)| b.break_at_expansion && b.part == "hood")
+        .filter(|(_, b)| b.break_at_expansion && b.part == part && b.break_group.is_none())
     {
         let (i, j) = pair(idx[beam.a.as_str()], idx[beam.b.as_str()]);
         if surface.contains(&(i, j)) {
@@ -125,11 +132,47 @@ pub(super) fn apply(car: &mut CoarseCar, material: &[(String, [f64; 3])]) -> Res
     for (node, pos) in material {
         let &i = idx
             .get(node.as_str())
-            .ok_or_else(|| format!("missing hood sample {node}"))?;
+            .ok_or_else(|| format!("missing {part} sample {node}"))?;
         sheet.use_material_sample(i, DVec3::from_array(*pos))?;
     }
+    let full = part == "bumper_F"
+        && match std::env::var("FE_COVER_FULL_CUT").as_deref() {
+            Err(_) | Ok("0") => false,
+            Ok("1") => true,
+            Ok(_) => return Err("FE_COVER_FULL_CUT expects 0 or 1".into()),
+        };
+    let terminal = part == "hood"
+        && match std::env::var("FE_HOOD_TERMINAL").as_deref() {
+            Err(_) | Ok("0") => false,
+            Ok("1") => true,
+            Ok(_) => return Err("FE_HOOD_TERMINAL expects 0 or 1".into()),
+        };
+    let faces = || {
+        car.triangles
+            .iter()
+            .filter(|t| t.part == part)
+            .map(|t| t.nodes.each_ref().map(|n| idx[n.as_str()]))
+    };
+    let backing = terminal.then(|| terminal::Backing::new(faces()));
+    let cuts = if full
+        || (part == "bumper_F" && std::env::var("FE_COVER_PATCH_RELEASE").as_deref() == Ok("1"))
+    {
+        cover::cuts(&faces().collect::<Vec<_>>(), &sheet.adj, full)?
+    } else {
+        Vec::new()
+    };
     for (k, i, j) in ties {
-        let path = sheet.sites(i, j)?;
+        let mut path = sheet.sites(i, j)?;
+        if let Some(backing) = &backing {
+            backing.support(&mut path, &sheet.adj);
+        }
+        if !cuts.is_empty() && !path.is_empty() {
+            if full {
+                cover::complete(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+            } else if path.len() < 3 {
+                cover::supplement(&mut path, &cuts, sheet.anchor(i)?, sheet.anchor(j)?);
+            }
+        }
         for &(a, b) in &path {
             if !sheet.adj[a].contains(&b) || !surface.contains(&(a, b)) {
                 return Err(format!("tie {i}–{j} lost physical support {a}–{b}"));

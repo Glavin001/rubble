@@ -1,5 +1,72 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-15 · Hood and grille controls for the midsize offset pair.**
+The optional `FE_HOOD_LOCAL_FOLD=1` keeps each resolved hinge on the plate
+nearest its authored point. `FE_HOOD_LATCH_TRAVEL=1` with
+`FE_LOCAL_HOOD_LATCH=1` limits the four striker links using one bracket
+length and a frame-grade elongation proxy. Neither is a measured release
+load. The lateral pull checks the retention topology. In the paired offset
+screen a hood can buckle while its latch and hinges remain connected.
+
+`FE_GRILLE_CONTACT=1` with `FE_COVER_SITE=front` fills the upper centre
+cover strip on existing edges before routing sheet failure. It leaves
+the shoulders by the lamps unresolved. Use the grille probe, tear-path
+test and paired controls in the crash validation skill. This addition
+changes contact and can change which links follow a tearing edge.
+
+With the optional `FE_COVER_TEAR=1`, use `FE_COVER_PATCH_RELEASE=1`
+to stop a virtual brace riding a perimeter strip after loss of its last
+face splits the cover into two patches with no shared node. Only braces
+spanning the patches qualify. The original strip, clip and lamp ratings
+stay unchanged. The native three-trigger limit remains. If the additional
+triggers cannot all fit, the brace keeps its original route. This tests
+one-edge cuts only. Replacing existing triggers in a broader trial caused
+a distributed pull to release the opposite clip and was rejected. Run
+`kit_cover` with the same switches to check both lamp shoulders after import.
+
+The opt-in `FE_COVER_BACKING=1` experiment requires `FE_COVER_RELEASE=1`.
+The nearest carrier at the inner grip sits just 80 mm away. B10 excludes
+that span and the one remaining link initially compresses when the grip
+pulls away from its seat. The experiment restores tension along that axis
+by sharing the same site with a second station of the existing carrier
+triangle. At this station, projecting the spring onto the grip-to-seat
+axis with the carrier held fixed gives 0.68 kN/m on the original export
+and 58 kN/m on the isolated two-link trial. The generator fit can further
+limit stiffness. The regenerated trial with the lamp tip fit gave 54.8
+kN/m along this axis, 94.4 kN/m in the stiffest direction. In a matched
+2 kHz Chrome budget, inspect `cars[1].coverClips` from `offset_loads.py`
+and compare rotation and extension before the first recorded link failure
+against `KIT_COVER_LOADS=1` on the paired CPU launch. This models local
+restraint. It does not establish the real release load or prove which
+clip failed in the reference film.
+Check both sides with `kit_cover` and `kit_bumper_sites` on the final
+export, since moving the carrier can change the selected supports.
+
+With `FE_LAMP_TIP=1`, fitting the lamp after assigning cover tab strokes
+changed the two inner ties from the intended 20.46 mm to 15.86 and 24.27 mm.
+The fit now rescales each affected tensile mount's fractional extension
+to preserve its travel in metres. Discard earlier combined captures for
+calibration. In a corrected trial using the layered hood, patch release
+and backed grips, both single inner pulls at 2 m in 100 ms released the
+clip and neighbouring lamp tie at the same 0.5 ms step (14 ms). This
+failed two of 34 controls. Both distributed pulls passed. Increasing
+duration to 200 ms resolved the two events nine steps apart on each side.
+The same 100 ms pull with the original lamp geometry and the backed grips
+resolved the tie at 13.5 ms and the clip at 14.5 ms. Keep the two options
+separate pending calibration. Changing a strength to force a visible delay
+would mask the sensitivity to fixture speed and grip placement.
+
+Check `hood-stops.json` from `hood_hardware.py` against the matching
+`KIT_HOOD_LOADS=1` output from `rail_setback`. On the struck car the
+compression stops `hds0l-b7c` and `hds2l-b7c` run nearly horizontally
+at rest. When the lip folds below the post they push down. In a paired
+CPU trial, selecting more vertical hood supports eliminated those
+downward loads but did not consistently
+increase mid-hood lift on both cars. The rule was dropped. Compare
+the post, rail, and latch motion before changing material strength.
+Keep the current trials opt-in pending wall, powered withdrawal and
+matched WebGPU controls.
+
 **2026-12-14 · [Inspect a generated assembly](../vehicle-kit.md#inspect-a-generated-assembly).**
 The optional audit retains the actual reduction decisions from the same build as
 the exported car. Use it to trace ownership, mirrored mounts and visual carrier
@@ -7343,6 +7410,52 @@ contact can stand for clips or glue. The input does not identify which.
 Connections can release progressively while the component itself remains
 internally connected. Local tearing needs separate material failure work.
 
+For the optional stock `FE_LAMP_TAB=1` experiment, also set `FE_COVER_RELEASE=1`
+and `FE_COVER_SEAMS=1`. Each sampled lamp-to-cover joint gets a single local
+tensile path. Both ends must lie within a hardware patch diameter of its
+source sample and the link cannot exceed that diameter. The grip can rotate
+and its capacity is limited by one cover strip. This assumes a tab at each
+sample. The source does not establish attachment type or pull-through load.
+
+Fit the original assembly before removing the other directions. Otherwise,
+lower node degree assigns stiffer springs to surviving links across the
+cover and lamp. The first trial changed 95 cover links and lost a clip on
+the opposite side during the distributed peel. Keep the original spring
+ceilings, recheck the assembled vehicle and compare the emitted JBeam files.
+Use `pull_check.py` with `--front-peel --panels` on both exports. Review
+cover release, housing bolts and lamp-to-cover ties separately. A free
+housing can move far from the cover even if its direct clips still hold.
+
+Vehicle Lab's optional `sheetFracture=1&rimTear=1` handles local front
+cover tears while the rest of the panel remains connected. It requires a
+fracturing front cover. The grille and louvres are drawn inserts carried by
+the cover. A single live path around a failed edge can leave them spanning
+the crack under whole-patch skinning. The remedy uses the broken primary
+tensile edge and the live neighbouring support triangles on its two sides.
+The median toward the opposite vertex is an estimated crack path. Each
+lip follows its own adjacent edge and rotating face with its original
+material offset, tapering to the unmodified binding along intact edges.
+Triangle cuts persist until reset. If a support fails later, motion returns
+to patch binding. No extra separation force or visual gap is applied.
+
+This is a drawing experiment. It does not model grille clips, separate
+trim fragments or exposed cut walls. The opening still follows visual
+tessellation and folded lips may overlap. Use the paired grille diagnostic
+and matched Chrome controls in the vehicle crash validation skill. Inspect
+both the newly exposed seam and the surrounding unchanged bumper. A
+reactive grille alone cannot validate the timing or extent of cover peel.
+
+The optional `FE_FENDER_TAB=1` treats the bolt and the fender's mounting
+flange as parts in series. The proof load is capped by the tensile section of
+one or two Y13 strips according to the spacing between sheet pickups. The
+number of carrier links does not add load paths through the sheet. Keep the
+P3 proof-to-break ratio. This estimates pull-through on the reduced steel
+panel. It does not model fracture around a resolved bolt hole. Run the
+`kit_fender_tab` import test with `KIT_CORNER_RIG` and `--ignored` on the
+stock trial, then `pull_check.py --front-peel --panels` on both exports.
+Retain both small-pull and progressive-release controls. The rear site
+may survive a pull on the front edge even if it releases under direct load.
+
 Check the low-speed control, frontal, offset and glancing pole runs together.
 Compare cabin and front plastic work, physical penetration, energy lost to
 contact, opening order and detached mass. Check peak and late flexbody
@@ -7574,3 +7687,86 @@ python3 tools/vehicle-kit/impact/play.py out/front/rig --front-trial
 These options do not change the vehicle supplied by the ordinary web
 build. The Chrome recorder uses frame-locked simulation for inspection.
 Use a separate real-time run to evaluate the GPU budget.
+
+### Folding mirror trial and isolated impacts
+
+Fresh `front-trial.sh` builds include `FE_MIRRORS=1`. Use `FE_MIRRORS=0`
+for the previous door-bound drawing. Ordinary web exports remain unchanged.
+On existing exports the test driver looks for the generated mirror parts.
+The conversion keeps the base pad on the door, assigns the arm and housing
+to a closed six-point shell and transfers 1.2 kg from each door before
+serialization. Printed node weights can change total mass by a few grams.
+The new groups are added after reduction. Check emitted parts and bindings
+as well as the original source report.
+
+Each end of the vertical pivot has its own break group. The off-axis catch
+resists opening. A yielding link attached to the lower pin resists further
+rotation after the catch releases. A compression stop limits forward
+travel. Both release with the lower pin. Without this
+link the mirror can swing through the door after a clean clip. Losing
+both pins and the catch removes every pulling connection to the door.
+Only mount failure is represented. There is no independent fracture of the
+mirror glass or cap. Mass, stiffness, yield and failure forces are provisional.
+Do not infer a measured torque from the force limit of one link.
+
+Use the `mirrors` selection in `tools/vehicle-lab/kit-review.sh` with
+continuous contact, node recording and the front trial flags above.
+The five standard crashes are accompanied by left and right clips clear
+of the body and a near miss. `tools/vehicle-kit/impact/detail/mirror_assembly.py`
+checks release, fold, retained mounts and sampled post clearance independently.
+Use `mirror_review.py` for the synchronized before and after comparison.
+Inspect the opposite side and the full wall control even when paint overlap
+is zero. An over-sensitive joint can fall off before the post arrives.
+The half wall is a severe load case. Report broken pins and local door fit
+alongside relative swing. Vehicle Lab uses a faceted post. The CPU isolated
+test uses a cylinder and the vehicle's existing surface contact range.
+
+The independent `FE_TYRE_SKIN_STOPS=1` experiment adds push-only links
+for late collision skin nodes within nominal tread width. It leaves
+suspension placement unchanged. Compare hub files, contact energy and
+the packed liner check separately. The liner still rides the body and
+can pass through the painted fender even when every surviving collision
+face passes the crossing check. Keep the extra links opt-in.
+
+### Front arch experiments
+
+Keep the corrected mirrors in the front trial. Leave both arch switches off
+for the comparison car. `FE_TYRE_CARRIER_STOPS=1` adds compressive supports
+from the wheel house and bumper to the axle. `FE_LINERS=1` splits each
+front liner from the rear well, transfers mass from the adjacent body and
+attaches it at the tray, fender lip and wheel house. Each liner tread support
+releases with its local clip. The front trial checks that a lateral pull
+releases those connections progressively and leaves the opposite side intact.
+Mass, stiffness and clip ratings are trial values.
+
+The combination cleared the selected near-side view but still let the
+drawn liner cross the fender at other times and worsened the opposite arch.
+The supports cannot provide finite-width tire contact for loose material.
+Keep the full two-sided corner50 sequence as a regression case. Run
+`tools/vehicle-kit/impact/detail/arch_review.py` on both exports as described
+in the contact debugging workflow. The collision face test alone misses this.
+
+### Front reinforcement support trial
+
+Set `FE_RAIL_CRUSH=1` on the front assembly trial with `FE_COVER_SITE=front`.
+Inspect the front bolt groups after import with both switches set and
+`KIT_CORNER_RIG` pointing at the export. Run `kit_bumper_sites` with
+`--ignored`. The old spread pick could tie both ends to the radiator centre
+post, with one link nearly 0.6 m long. Such a tie bypasses the short rail
+supports in tension. The trial limits the candidate carrier points to one
+cluster diameter around each joint before picking directions. This is a
+reduction assumption. It retains the old search on sparse layouts without
+enough legal pairs. The midsize must preserve all nine normal links per
+side, the projected proof and ultimate ratings, and the separate compression
+stops.
+
+Keep this opt-in. More steel setback at 300 ms in a moving pair is neither
+settled crush nor evidence of greater beam dissipation. Check `rail_setback`
+and the eight-run wall controls after every attachment change. In particular,
+compare `all.dat_wall_limit` to `all.ccd_unresolved` in the same run. The
+local attachment trial exhausted the CPU wall recheck budget in frontal
+controls despite zero box depth and passing solver assertions. Restricting
+the carrier to one cluster radius in the transverse plane avoided that
+failure in the full wall but made it worse in the offset wall. Do not use
+that tighter variant. Confirm powered withdrawal and WebGPU contact
+independently before any promotion.

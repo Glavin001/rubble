@@ -153,6 +153,14 @@ def inspect(model, report, rig):
         else:
             review("shared_triangle", f"{a}/{b}/{c}", "skin", f"Spans {sorted(groups)}. Check retirement on release.")
 
+    # Only the solver's actual two-node wheel axle supplies alternate contact.
+    axles = set()
+    for part in rig.values():
+        for row in part.get("pressureWheels", [])[1:]:
+            if isinstance(row, list):
+                a, b = row[3:5]
+                if a != b and nodes[a]["host"] == nodes[b]["host"]:
+                    axles.add(nodes[a]["host"])
     inspect_arch(rig, nodes, hosts, faces, review)
 
     # Track source mounting sites separately since some beam groups (e.g. hubs)
@@ -177,10 +185,10 @@ def inspect(model, report, rig):
         if group and ruptures and ha == hb:
             if props.get("breakGroupType", 0) == 1:
                 groups = [group] if isinstance(group, str) else group
-                if (not isinstance(groups, list) or not 1 <= len(groups) <= 3
+                if (not isinstance(groups, list) or not groups
                         or any(not isinstance(g, str) or not g for g in groups)
                         or len(set(groups)) != len(groups)):
-                    raise ValueError(f"Expected 1..3 distinct sheet sites on {a}/{b}")
+                    raise ValueError(f"Expected nonempty distinct sheet sites on {a}/{b}")
                 followers.append((ha, a, b, groups))
             else:
                 if not isinstance(group, str) or group in edges:
@@ -219,8 +227,10 @@ def inspect(model, report, rig):
         h["internal_yield_n"] = sorted(yields[name])
         if h["mounts"] and h["fixed_links"]:
             review("fixed_link", name, "hardware", "Ungrouped unbreakable links remain across a mounted boundary.")
-        if h["mounts"] and not h["triangles"] and h["collidable"]:
-            review("node_contact", name, "skin", "Collidable nodes but no own triangles. Test contact after separation.")
+        h["on_faces"] = len({n for tri in faces[name] for n in tri})
+        h["contact_model"] = "surface" if h["triangles"] else "wheel" if name in axles else "missing"
+        if h["contact_model"] == "missing":
+            review("node_contact", name, "skin", f"{h['nodes']} nodes, no own collision triangles or wheel axle.")
     for name in sites.keys() - mounts.keys():
         review("missing_site", name, "hardware", "Reduction site has no emitted break group.")
     for name, mount in mounts.items():
@@ -299,6 +309,8 @@ def main():
                        cwd=Path(__file__).resolve().parents[2], check=True, stdout=sys.stderr, timeout=300)
     data = inspect(read(folder / "model.json"), read(folder / "reduce_report.json"), rig_files(root))
     errors = [msg for a, b in args.separate if (msg := check_hosts(data, a, b))]
+    errors.extend(f"Missing collision coverage on {name} ({h['nodes']} nodes)"
+                  for name, h in data["hosts"].items() if h["contact_model"] == "missing")
     if args.baseline:
         if args.baseline.resolve() == folder / "audit.json":
             cli.error("Save the baseline outside the current report before comparing")

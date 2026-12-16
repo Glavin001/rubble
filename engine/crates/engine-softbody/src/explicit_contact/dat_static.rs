@@ -4,20 +4,35 @@
 //! The stationary wall receives the opposite impulse. Moving contacts must
 //! see the resulting path again, even when the pair count did not change.
 
+#[path = "dat_ground.rs"]
+mod ground;
 use super::{DatStats, STEP};
 use crate::explicit_beams::{ExplicitBeams, NODE_IMMOVABLE, NODE_NO_GROUND};
 use glam::Vec3;
 
 pub(super) struct Walls<'a> {
+    pub(super) ground: bool,
     pub(super) vehicles: &'a [ExplicitBeams],
     pub(super) offsets: &'a [Vec<Vec3>],
 }
 
 impl Walls<'_> {
+    pub(super) fn plane(&self, v: usize, i: usize) -> Option<f32> {
+        let car = self.vehicles.get(v)?;
+        let n = &car.nodes[i];
+        if n.has(NODE_IMMOVABLE | NODE_NO_GROUND | crate::explicit_beams::NODE_TREAD)
+            || car.is_retired(i)
+        {
+            return None;
+        }
+        Some(car.ground + self.offsets[v][i].y)
+    }
     pub(super) fn active(&self) -> bool {
-        self.vehicles
-            .iter()
-            .any(|v| v.static_guard && v.surface_contact && !v.boxes.is_empty())
+        self.ground
+            || self
+                .vehicles
+                .iter()
+                .any(|v| v.static_guard && v.surface_contact && !v.boxes.is_empty())
     }
 
     /// Project the proposed velocity and any closing part of its integration
@@ -31,6 +46,16 @@ impl Walls<'_> {
     ) -> bool {
         let mut changed = false;
         for (v, vehicle) in self.vehicles.iter().enumerate() {
+            if self.ground {
+                changed |= ground::constrain(
+                    vehicle,
+                    &self.offsets[v],
+                    &x0[v],
+                    &mut x1[v],
+                    &mut vel[v],
+                    st,
+                );
+            }
             if !vehicle.static_guard || !vehicle.surface_contact || vehicle.boxes.is_empty() {
                 continue;
             }
@@ -197,6 +222,7 @@ mod tests {
         let mut vel = [vec![velocity]];
         let mut st = DatStats::default();
         let walls = Walls {
+            ground: false,
             vehicles: &[v],
             offsets: &[vec![Vec3::ZERO]],
         };
@@ -215,6 +241,7 @@ mod tests {
     fn closing_roundoff_cannot_move_an_outside_start_through_a_face() {
         let v = fixture();
         let walls = Walls {
+            ground: false,
             vehicles: &[v],
             offsets: &[vec![Vec3::ZERO]],
         };
@@ -243,6 +270,7 @@ mod tests {
             let mut vel = [vec![velocity]];
             let mut st = DatStats::default();
             let walls = Walls {
+                ground: false,
                 vehicles: &[v],
                 offsets: &[vec![Vec3::ZERO]],
             };

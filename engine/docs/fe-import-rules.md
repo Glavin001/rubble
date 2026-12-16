@@ -1357,16 +1357,15 @@ unchanged (it sets the crash zones in `crash.json` and the placeholder yields).
 - Crush members keep P_m for cells and both-edges-supported strips (their values unchanged
   byte for byte: `FE_CABIN_MEASURE=crush` gives the old yields, for measuring only).
 
-**Tension (fault b2): not changed, the beam model does not allow it here.** The explicit
-solver's beam has separate compression and tension thresholds (Tc, Tt, `explicit_beams.rs`),
-but the converter writes JBeam, and JBeam's NORMAL beam has one `beamDeform` for both. Tt alone
-is reachable only through `rubbleTensionYield`, which is read with the crush law
-(`rubbleCrushPlateau`, `explicit_crush.rs`): that law changes the compressive rule (return
-mapping, peak then plateau) and is CPU reference only (`assert_cpu_only` refuses a GPU upload).
-The `.truck` format's `rubble_tension_yield` sets Tt alone but is not the converter's format.
-Tension at σ_y A needs either a JBeam key for Tt on the JBeam rule that every backend reads, or
-the crush law on the GPU: a solver decision, not this converter's. Holding members now yield in
-tension at their collapse force too (at most the squash load σ_y A: within their steel).
+**Tension (fault b2).** The Y5 measurements used `beamDeform` for both directions.
+A two-way NORMAL JBeam can now specify `rubbleTensionYield` as a positive finite number in
+newtons. Use the tensile proof load σ_y A where the full section carries tension while
+`beamDeform` describes a lower buckling load in compression. The explicit solver keeps these
+thresholds separate on load reversal. Omitting the key preserves the symmetric initial yield.
+The shared `beamStrength` still limits both directions. `rubbleBreakAtExpansion` still acts on
+plastic extension from the spawn rest length. This uses the ordinary CPU and GPU beam fields
+(see `jbeam_tension.rs` for CPU controls). Adding `rubbleCrushPlateau` instead selects the
+separate CPU-only law in `explicit_crush.rs`, which retains its own tensile setting.
 
 **Rule Y5, rewritten.** The changed band (each model's own real ratio x 0.75-1.25) is reverted:
 on mean crush forces the real ratio came out 0.28-1.21 only because the cabin was measured by a

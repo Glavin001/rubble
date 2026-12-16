@@ -5,7 +5,6 @@
 //! [`super::connect`] (beams), [`super::hardware::build`], [`super::wheels::build`],
 //! [`super::skin`] (the collision skin on the FE outer surface); then reference nodes, gauges and the report ([`super::report`]).
 //! Deterministic: the same summary and options give the same bytes.
-
 use super::classify::{self, Classification, Hints, Kind};
 use super::coarse::{CoarseCar, CoarseGauge, Refs};
 use super::draft::{DGroup, Draft};
@@ -20,12 +19,15 @@ use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
 mod hood;
+mod rail_bend;
 
 /// What to make.
 #[derive(Clone, Debug)]
 pub struct Options {
     /// The whole car's node target.
     pub nodes: usize,
+    /// Optional finished hood for corner placement before fitting the assembly.
+    pub hood_corner: Option<std::sync::Arc<crate::glb::Mesh>>,
     pub hints: Hints,
     /// The car's name (else `fe_` and the summary's name).
     pub name: Option<String>,
@@ -54,7 +56,7 @@ fn switch(name: &str, default: bool) -> bool {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { nodes: 550, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0), part_skin_extra: std::env::var("FE_SKIN_EXTRA").map_or(Vec::new(), |v| v.split(',').filter_map(|x| x.split_once(':').and_then(|(a, b)| Some((a.to_string(), b.parse().ok()?)))).collect()) }
+        Options { nodes: 550, hood_corner: None, hints: Hints::default(), name: None, strength: StrengthOptions::default(), side_frame: switch("FE_SIDE_FRAME", false), bolt_share: switch("FE_BOLT_SHARE", false), shell_skin: switch("FE_SHELL_SKIN", false), skin_fit: switch("FE_SKIN_FIT", false), body_skin_extra: std::env::var("FE_BODY_SKIN_EXTRA").ok().and_then(|x| x.parse().ok()).unwrap_or(0), part_skin_extra: std::env::var("FE_SKIN_EXTRA").map_or(Vec::new(), |v| v.split(',').filter_map(|x| x.split_once(':').and_then(|(a, b)| Some((a.to_string(), b.parse().ok()?)))).collect()) }
     }
 }
 
@@ -108,6 +110,7 @@ pub const RIGID_LEAN: f64 = 0.58;
 /// right for the rest); a mirrored door's are its twin's mirrored.
 fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
     let web = switch("FE_BUMPER_WEB", false);
+    if switch("FE_STEEL_FACE", false) { super::bumper::steel::fit(s, cls, d, web)?; }
     if web && !cls.groups.iter().any(|gr| gr.kind == Kind::Bumper && gr.name == "bumper_beam_F") {
         return Err("FE_BUMPER_WEB requires a separate front bumper reinforcement".into());
     }
@@ -434,22 +437,37 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
-pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
+pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    if switch("FE_LOCAL_REAR_FLANGES", false) && o.hints.front_panels.is_empty() {
+        return Err("FE_LOCAL_REAR_FLANGES requires independent front panels".into());
+    }
+    super::skin_fit::fit(s, o)
+}
 
-fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &Draft, sites: &[Site]) -> Result<CoarseCar, String> {
+fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &mut Draft, sites: &[Site]) -> Result<CoarseCar, String> {
     let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
     let name = o.name.clone().unwrap_or_else(|| car_name(&format!("fe_{}", s.model.name)));
     let source = format!("FE model `{}` reduced by Rubble's fe_import::reduce (nodes {})", s.model.name, o.nodes);
-    let mut car = d.to_coarse(&name, &source, refs, gauges);
-    car.validate()?;
-    let covers = switch("FE_COVER_SITE", false) && switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
+    let car = d.to_coarse(&name, &source, refs, gauges);
+    let mut car = hardware::hinge::apply(d, sites, car, switch("FE_HOOD_HINGE_BRACE", false))?;
+    if !o.hints.front_panels.is_empty() && o.hints.front_cover_sites && switch("FE_LAMP_TAB", false) {
+        super::bumper::release::lamp_tabs(&mut car, d, sites)?;
+        car.validate()?;
+    }
+    let local = switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups);
+    let cover_mode = std::env::var("FE_COVER_SITE").unwrap_or_else(|_| if o.hints.front_cover_sites && local { "front".into() } else { String::new() });
+    let covers = super::bumper::clips::cover_sites(d, sites, local, &cover_mode)?;
     let latches = if hardware::latch::enabled() {
         sites.iter().filter(|s| hardware::latch::applies(d, s)).collect()
     } else {
         Vec::new()
     };
-    if covers || !o.hints.front_panels.is_empty() || !latches.is_empty() {
-        super::bumper::clips::share(&mut car, d, covers, &latches)?;
+    if !covers.is_empty() || !o.hints.front_panels.is_empty() || !latches.is_empty() {
+        super::bumper::clips::share(&mut car, d, &covers, &latches)?;
+        car.validate()?;
+    }
+    if switch("FE_HOOD_LATCH_TRAVEL", false) {
+        hardware::latch::travel(&mut car, d, &latches)?;
         car.validate()?;
     }
     Ok(car)
@@ -470,28 +488,32 @@ fn frame_zones(cls: &Classification, d: &mut Draft) {
     }
 }
 
-pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
-    let mut cls = classify::classify(s, &o.hints)?;
-    let sites = hardware::sites(s, &cls);
-    let mut d = Draft::default();
-    for gr in &cls.groups {
-        d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
-    }
-    let (mut seeds, mut tags): (Vec<Vec<DVec3>>, Vec<Vec<String>>) = (vec![Vec::new(); cls.groups.len()], vec![Vec::new(); cls.groups.len()]); // each group's seeds, and what each stands for (the node-use table, [`node_use`])
-    super::seed_takes::declared_seeds(s, &cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
-    for st in &sites {
+/// Group seed positions and their matching labels for the node-use table.
+/// Preserve priority order for reductions that place declared points first.
+fn initial_seeds(s: &Summary, cls: &Classification, sites: &[Site], separate: &[String]) -> (Vec<Vec<DVec3>>, Vec<Vec<String>>) {
+    let mut seeds = vec![Vec::new(); cls.groups.len()];
+    let mut tags = vec![Vec::new(); cls.groups.len()];
+    super::seed_takes::declared_seeds(s, cls, &mut seeds, &mut tags); // (`FE_DECLARED_FIRST=1` only)
+    let frame = (!separate.is_empty()).then(|| hardware::frame_sites(s, cls, separate));
+    for st in sites {
         seeds[st.g].push(DVec3::from_array(st.at));
         tags[st.g].push(format!("own site {:?}", st.kind));
+        // The cover still needs its own fender clip position, but when
+        // this is not a join into steel it cannot seed a frame support.
+        if st.from_fe && cls.groups[st.to].kind == Kind::Body && cls.groups[st.g].name == "bumper_F"
+            && frame.as_ref().is_some_and(|v| !v.iter().any(|q| q.g == st.g && q.to == st.to && q.from_fe)) {
+            continue;
+        }
         seeds[st.to].push(DVec3::from_array(st.to_at));
-        tags[st.to].push(site_tag(&cls, st));
+        tags[st.to].push(site_tag(cls, st));
     }
-    super::seed_takes::hard_point_seeds(s, &cls, &mut seeds, &mut tags, false);
+    super::seed_takes::hard_point_seeds(s, cls, &mut seeds, &mut tags, false);
     let carrier = cls.groups.iter().position(|g| g.kind == Kind::Frame).unwrap_or(0);
     // each hub's links land on the carrier at its FE joins (strut tops, arm bushings, leaf
     // spring hangers and shackles): seeds there on a sheet carrier; a wheel with no such join
     // keeps the fixed layout's seeds on the body or frame
-    let hub_joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { wheels::fe_mounts(s, &cls) };
-    let fixed = wheels::seeds(&cls);
+    let hub_joins = if !std::env::var("FE_HUB_JOINS").is_ok_and(|v| v == "1") { vec![Vec::new(); cls.wheels.len()] } else { wheels::fe_mounts(s, cls) };
+    let fixed = wheels::seeds(cls);
     for (w, js) in hub_joins.iter().enumerate() {
         if js.is_empty() {
             seeds[carrier].extend(fixed[3 * w..3 * w + 3].iter().copied());
@@ -504,11 +526,94 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             }
         }
     }
+    if !separate.is_empty() {
+        super::panels::carrier::lamp_seeds(s, cls, separate, &mut seeds, &mut tags);
+    }
+    (seeds, tags)
+}
+
+/// Fit the front assembly before assigning mass and connecting its members.
+fn refit_front(
+    s: &Summary,
+    cls: &Classification,
+    panels: &[String],
+    sites: &[Site],
+    surface: &[Vec<DVec3>],
+    d: &mut Draft,
+) -> Result<Vec<String>, String> {
+    super::kit_car::contact_skin::fit::cover(s, d)?;
+    let mut notes = if switch("FE_FRAME_SUPPORT", false) {
+        super::panels::carrier::refit(s, cls, panels, d)?
+    } else {
+        Vec::new()
+    };
+    notes.extend(hardware::latch::refit(s, sites, surface, d)?);
+    Ok(notes)
+}
+
+fn log_body_degree(d: &Draft, tag: &str) {
+    if std::env::var("FE_B4_DEBUG").is_ok() {
+        let n = d.of(0).len().max(1) as f64;
+        let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
+        eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
+    }
+}
+
+fn use_frame_support(s: &Summary, o: &Options) -> bool {
+    super::kit_car::contact_skin::fit::enabled(s) && !o.hints.front_panels.is_empty()
+        && switch("FE_FRAME_SUPPORT", false) && !switch("FE_FRAME_COVER_ONLY", false)
+}
+
+/// Keep original groups for the final assembly and for the independent
+/// support check once the permanent frame samples have been chosen.
+fn frame_surface(s: &Summary, o: &Options, cls: &mut Classification) -> (skin_surface::Outer, Option<Vec<classify::Group>>) {
+    let fitted = super::kit_car::contact_skin::fit::enabled(s);
+    let assembly = use_frame_support(s, o).then(|| {
+        let frame = super::panels::carrier::frame_groups(&cls.groups, |pi| {
+            o.hints.front_panels.contains(&s.model.parts[pi].name)
+        });
+        std::mem::replace(&mut cls.groups, frame)
+    });
+    let surface = if fitted {
+        skin_surface::carrier_samples(s, cls, &o.hints.front_panels)
+    } else {
+        skin_surface::outer_samples(s, cls)
+    };
+    (surface, assembly)
+}
+
+fn frame_draft(cls: &Classification) -> Draft {
+    let mut d = Draft::default();
+    for gr in &cls.groups {
+        d.groups.push(DGroup { name: gr.name.clone(), kind: gr.kind, zone: zone_of(gr.kind, &gr.name), mirror: gr.mirror, prefix: nodes::prefix(&gr.name, gr.kind) });
+    }
+    d
+}
+
+fn report_sag(car: &CoarseCar, rep: &mut report::Report) {
+    // P16: each lump's parked sag on its mounts, at the springs the fit will give
+    let sags = super::lump_sag::measure(car, &super::fit::fit(car));
+    rep.rules.push(super::lump_sag::rule(&sags));
+    if std::env::var("FE_SAG_DEBUG").is_ok() {
+        for x in &sags {
+            eprintln!("sag: {} {:.1} kg: {:.2} mm at {} (rigid {:.2} mm, {} links, Σk cos² {:.3e}); stops' margin {:.1} mm", x.group, x.kg, x.sag_m * 1e3, x.at, x.rigid_m * 1e3, x.links, x.k_vertical, x.stop_margin_m * 1e3);
+        }
+    }
+    rep.lump_sag = sags;
+}
+
+pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    let mut cls = classify::classify(s, &o.hints)?;
+    let sites = hardware::sites(s, &cls);
+    let mut d = frame_draft(&cls);
+    let panels = if use_frame_support(s, o) { &o.hints.front_panels[..] } else { &[] };
+    let (mut seeds, mut tags) = initial_seeds(s, &cls, &sites, panels);
     let index = CutIndex::new(s.cut_mesh());
-    let mut surface = skin_surface::outer_samples(s, &cls);
+    let (mut surface, assembly) = frame_surface(s, o, &mut cls);
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
     super::bumper::budget(&cls, &mut budget);
+    hardware::cover_receiver::seed(s, &cls, &o.hints.front_panels, &mut seeds, &mut tags, &mut budget)?;
     budget.body_extra(&cls, o.body_skin_extra);
     o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
     let mut outer = outer_positions(&surface);
@@ -536,6 +641,12 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     };
     super::local_points::second_pass(s, &cls, &d, &mut seeds, &mut tags, &mut budget, |sd, bd, dd| drop(nodes::place(s, &cls, sd, bd, &outer, &surface.0, &need, dd)));
     let mut cands = nodes::place(s, &cls, &seeds, &mut budget, &outer, &surface.0, &need, &mut d);
+    if let Some(groups) = assembly {
+        cls.groups = groups;
+    }
+    let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
+    hardware::latch_receiver::resolve(s, &cls, &mut sites)?;
+    let mut frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
     wheels::hub_nodes(&cls, &mut d);
@@ -561,63 +672,80 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
-    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups));
+    let fitted_cover = hardware::cover_receiver::resolve(s, &cls, &o.hints.front_panels, &mut sites)?;
+    // The sizing pass still treats lamp ties as body bolts. Localize
+    // only the final assembly with independent front hardware.
+    let local_cover = (fitted_cover || o.hints.front_cover_sites) && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);
+    super::bumper::release::check_options()?;
+    let upper = hardware::upper::resolve(s, &cls, &d, &sites)?;
+    hardware::build_with_groups(&mut d, &sites, switch("FE_LOCAL_BUMPER_GROUPS", o.hints.local_bumper_groups), local_cover, &upper);
     let driven = wheels::build(s, &cls, &mut d, &mrep.wheel_kg.clone());
     // the collision skin's surface nodes, once the structure, hardware and links are set
     // (they take the nearest nodes): each held to its part by beams, the FE mass again to
     // the nearest node (the wheels' share does not change)
-    let bpn = |d: &Draft, tag: &str| {
-        if std::env::var("FE_B4_DEBUG").is_ok() {
-            let n = d.of(0).len().max(1) as f64;
-            let b = d.beams.iter().filter(|b| d.nodes[b.a].group == 0 && d.nodes[b.b].group == 0).count() as f64;
-            eprintln!("B4 {tag}: {:.2} body beams a node ({b} on {n})", b / n);
-        }
-    };
-    bpn(&d, "sheet and hardware");
+    log_body_degree(&d, "sheet and hardware");
+    // add() also counts existing nodes snapped to the surface. Record the
+    // boundary explicitly so only newly allocated nodes get a second pass.
+    let first_skin = d.nodes.len();
     let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
-    bpn(&d, "skin nodes");
-    if added > 0 {
+    let corner = hood::corner::fit(o.hood_corner.as_deref(), &cls, &mut d)?;
+    log_body_degree(&d, "skin nodes");
+    if added > 0 || corner.is_some() {
         mrep = mass::assign(s, &cls, &mut d)?;
     }
+    frame_notes.extend(corner);
     // the shell's beams per node (B4) with the skin's nodes in, then the SUPPORT share (B12)
     for (g, gr) in cls.groups.iter().enumerate() {
         if let (Some(c), Kind::Body | Kind::Frame) = (&cands[g], gr.kind) {
             connect::fill_degree(&mut d, &cls, g, c, Some(&fb));
         }
     }
-    bpn(&d, "fill_degree");
+    log_body_degree(&d, "fill_degree");
     for (g, gr) in cls.groups.iter().enumerate() {
         if let Some(c) = &cands[g] {
             let f = if matches!(gr.kind, Kind::Body | Kind::Frame) { &fb } else { &fc };
             connect::hold_all(&mut d, &cls, g, c, Some(f));
         }
     }
-    bpn(&d, "hold_all");
+    log_body_degree(&d, "hold_all");
     hardware::support_share(&mut d, &sites, cls.riding.iter().any(|r| !r.on_lump));
+    // Add only gapped push stops, after the suspension links and the B12
+    // support selection so neither gets reassigned to lighter surface nodes.
+    if switch("FE_TYRE_CARRIER_STOPS", false) {
+        wheels::carrier_stops(&cls, &mut d, first_skin);
+    }
+    if switch("FE_TYRE_SKIN_STOPS", false) {
+        wheels::tyre_stops(&cls, &mut d, Some(first_skin));
+    }
     // rulebook N13: every beam's mirror image where both mirrored nodes exist (the hardware's
     // and the seals' nearest-node picks break ties by index; a centre-plane site would hold
     // one side only)
     d.mirror_beams(0);
     // every part's beams are made: yields from the real sections (the skin's holds too)
     // every real member a chord along it (Y1), then the yields
-    bpn(&d, "mirror");
+    log_body_degree(&d, "mirror");
     let member_chords = strength_wire::chord_members(&mut d, &cls, &index, &cands);
-    bpn(&d, "chord_members");
+    log_body_degree(&d, "chord_members");
     // B4's cap on the finished body (its floor is fill_degree's)
     for (g, gr) in cls.groups.iter().enumerate() {
         if gr.kind == Kind::Body && cands[g].is_some() {
             connect::trim_degree(&mut d, g);
         }
     }
-    bpn(&d, "trim_degree");
+    log_body_degree(&d, "trim_degree");
     let mut srep = strength_wire::assign(&mut d, &cls, &index, &o.strength);
     let front = hardware::after_strength(&mut d, s, &cls, &index);
     // the bumpers' and stops' yields and the stops' gaps are set after the strength module's
     // symmetry pass: their mirror images again (rulebook N13)
     super::symmetry::yields(&mut d);
     super::symmetry::precomp(&mut d);
+    // Leave skin_fit's preliminary carrier sizing runs unchanged. Their
+    // provisional node layout need not have the final paired pickups.
+    if !o.hints.front_panels.is_empty() && switch("FE_LOCAL_REAR_FLANGES", false) {
+        frame_notes.push(hardware::upper::rear::apply(&mut d, s, &sites, &upper)?);
+    }
     srep.member_chords = member_chords;
+    let bend = switch("FE_RAIL_BEND", false).then(|| rail_bend::apply(&mut d, s, &index)).transpose()?;
     drop(index);
     if !o.hints.front_panels.is_empty() {
         surface = super::panels::build(s, &o.hints.front_panels, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
@@ -630,7 +758,14 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     frame_zones(&cls, &mut d);
     let mut hood_material = Vec::new();
     let hood_rule = hood::apply(&mut d, &mut hood_material);
-    let car = make_car(s, o, &cls, &d, &sites)?;
+    if !o.hints.front_panels.is_empty() && hardware::hood_inward() {
+        frame_notes.push(hardware::hood_seals::refit(&mut d)?);
+    }
+    let mut car = make_car(s, o, &cls, &mut d, &sites)?;
+    if local_cover {
+        super::bumper::release::apply(&mut car, &mut d, &front, &sites)?;
+        car.validate()?;
+    }
     // N6 measures each node against its member's FE surface: the part's own shells and the
     // outer surface it carries (a bolted fender's skin, a cover: its skin's stand-ins)
     let members: Vec<Option<nodes::Cands>> = cands
@@ -640,20 +775,14 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.substitutions.extend(hood_rule);
+    rep.substitutions.extend(bend);
+    rep.substitutions.extend(frame_notes);
     rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
-    // P16: each lump's parked sag on its mounts, at the springs the fit will give
-    let sags = super::lump_sag::measure(&car, &super::fit::fit(&car));
-    rep.rules.push(super::lump_sag::rule(&sags));
-    if std::env::var("FE_SAG_DEBUG").is_ok() {
-        for x in &sags {
-            eprintln!("sag: {} {:.1} kg: {:.2} mm at {} (rigid {:.2} mm, {} links, Σk cos² {:.3e}); stops' margin {:.1} mm", x.group, x.kg, x.sag_m * 1e3, x.at, x.rigid_m * 1e3, x.links, x.k_vertical, x.stop_margin_m * 1e3);
-        }
-    }
-    rep.lump_sag = sags;
+    report_sag(&car, &mut rep);
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
         rep.substitutions.push(format!("yield: from the real sections (strength module; braces {:?}, crash rate {}); beams with no steel between their nodes keep the placeholder (connect::yield_for)", srep.braces, if srep.crash_rate { "applied" } else { "not applied" }));

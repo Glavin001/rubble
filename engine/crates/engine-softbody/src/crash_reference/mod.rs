@@ -559,7 +559,11 @@ impl Runner for CpuRunner {
         // A subset of CCD. Excludes earlier static forces and position steps.
         metrics.insert("all.dat_wall_removed_j".into(), -stats.wall_ke);
         metrics.insert("all.ccd_unresolved".into(), stats.ccd.unresolved as f64);
-        if std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1") {
+        // A subset of unresolved. The last wall reaction could not be
+        // checked against moving contacts within the re-list budget.
+        metrics.insert("all.dat_wall_limit".into(), stats.wall_limit as f64);
+        if d.measure_energy {
+            metrics.insert("all.dat_impulse_work_j".into(), stats.contact_work);
             metrics.insert("all.dat_mechanical_change_j".into(), stats.contact_de);
         }
     }

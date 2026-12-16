@@ -278,8 +278,15 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64, front_returns: Option<
     }));
     // Hem the edges with a rolled arch and a dark inner return.
     let mut wells = Mesh::new();
+    let separate = std::env::var("FE_LINERS").as_deref() == Ok("1");
+    let mut liner = Mesh::new();
     for centre in [0., 2790.] {
-        wells.add(&panel(100, 5, Mat::Rubber, 1.5, V::NEG_Y, |u, v| {
+        let dst = if separate && centre == 0. {
+            &mut liner
+        } else {
+            &mut wells
+        };
+        dst.add(&panel(100, 5, Mat::Rubber, 1.5, V::NEG_Y, |u, v| {
             let a = u * std::f64::consts::PI;
             let d = centre - 380. * a.cos();
             let h = 336. + 380. * a.sin();
@@ -309,7 +316,18 @@ pub(super) fn draw(parts: &mut Parts, side: &str, s: f64, front_returns: Option<
     // its return without pulling the curved liner off the body.
     front_returns.unwrap_or(&mut wells).add(&leg(-380., 190.));
     for (d, y) in [(380., 205.), (2410., 205.), (3170., 211.)] {
-        wells.add(&leg(d, y));
+        if separate && d == 380. {
+            liner.add(&leg(d, y));
+        } else {
+            wells.add(&leg(d, y));
+        }
+    }
+    if separate {
+        put(
+            parts,
+            &format!("wheel_liner_F{}", side.to_ascii_uppercase()),
+            liner,
+        );
     }
     put(parts, &format!("wheel_well_{side}"), wells);
     if s > 0. {

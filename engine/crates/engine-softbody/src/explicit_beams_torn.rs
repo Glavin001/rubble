@@ -40,6 +40,64 @@ impl Torn {
 }
 
 impl ExplicitBeams {
+    /// Release a group from a material-point joint evaluated between steps.
+    /// Its original normal arms now carry topology only. Never let a test
+    /// replace or bypass a live axial spring, even in a mixed group.
+    pub fn release_tab_group(&mut self, group: i32) -> Result<(), String> {
+        let mut active = false;
+        if group <= 0 {
+            return Err("Expected a positive tab group".into());
+        }
+        // A positive secondary membership can also initiate a cascade.
+        // A tab must have exclusive control of its positive members.
+        // Negative memberships and arbitrary passive followers are valid.
+        if self.beam_ext.iter().any(|ext| ext.extra_groups.contains(&group)) {
+            return Err("Tab shares an active secondary group".into());
+        }
+        for b in self.beams.iter().filter(|b| b.group == group) {
+            if b.kind != super::ExplicitKind::JbeamPlain || b.k != 0. || b.c != 0. {
+                return Err("Only material-point arms can release this group".into());
+            }
+            active |= !b.broken;
+        }
+        if active {
+            self.cascade(group);
+            Ok(())
+        } else {
+            Err("Missing or previously released tab".into())
+        }
+    }
+
+    /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
+    pub(crate) fn cascade(&mut self, g: i32) {
+        self.groups_now.push(g as u32);
+        for (k, other) in self.beams.iter_mut().enumerate() {
+            if other.group.abs() == g {
+                if !other.broken {
+                    self.torn.cascaded(k);
+                }
+                other.broken = true;
+            }
+        }
+        if !self.ext_of.is_empty() {
+            self.cascade_ext(g);
+        }
+    }
+
+    /// Triangles whose listed beams are broken die (spec §18); at the start of the
+    /// beam pass.
+    pub(crate) fn triangle_breaks(&mut self) {
+        use crate::explicit_jbeam_ext::NO_BEAM;
+        for t in 0..self.tri_breaks.len() {
+            if self.tri_dead[t] {
+                continue;
+            }
+            self.tri_dead[t] = self.tri_breaks[t]
+                .iter()
+                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
+        }
+    }
+
     /// Whether collision triangle `t` is torn for the contact pass, as the kernels see it.
     pub fn tri_torn(&self, t: usize) -> bool {
         self.tri_dead.get(t).copied().unwrap_or(false)

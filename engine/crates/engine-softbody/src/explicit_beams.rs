@@ -1121,6 +1121,8 @@ pub struct ExplicitBeams {
     /// [`crate::explicit_jbeam_ext`]). All empty for vehicles that use none of it.
     /// Extension records, and per beam its record + 1 (0 none; empty: none).
     pub beam_ext: Vec<crate::explicit_jbeam_ext::BeamExt>,
+    /// Overflow memberships by solver beam index, for passive followers only.
+    pub passive_groups: std::collections::BTreeMap<usize, Vec<u32>>,
     pub ext_of: Vec<u32>,
     /// Per collision triangle the beams whose break kills it (u32::MAX none; §18)
     /// and whether it is dead (from the start of this step's beam pass).
@@ -1815,6 +1817,7 @@ impl ExplicitBeams {
             torn: Default::default(),
             grab: None,
             beam_ext: Vec::new(),
+            passive_groups: Default::default(),
             ext_of: Vec::new(),
             tri_breaks: Vec::new(),
             tri_dead: Vec::new(),
@@ -3054,6 +3057,7 @@ impl ExplicitBeams {
         let (kind, ty) = match b.kind {
             BeamKind::Bounded => (ExplicitKind::JbeamBounded, ExplicitType::Actuator),
             BeamKind::Support => (ExplicitKind::JbeamSupport, ExplicitType::Deformable),
+            BeamKind::Rope if b.jbeam.is_some() => (ExplicitKind::JbeamRope, ExplicitType::Deformable),
             _ => (ExplicitKind::JbeamPlain, ExplicitType::Deformable),
         };
         let mut beam = Beam::new(
@@ -3075,8 +3079,10 @@ impl ExplicitBeams {
                 beam.tt = jb.damp_fast;
             }
             _ => {
-                // The yield and break tests start at the lower of deform and strength.
-                beam.gate = jb.deform.min(b.strength);
+                // A sheet can buckle below its tensile proof load. Both
+                // thresholds and strength must be able to open the gate.
+                beam.tt = jb.tension_yield.unwrap_or(beam.tc);
+                beam.gate = beam.tc.min(beam.tt).min(beam.strength);
                 beam.limit_k = b.deform_limit_stress;
                 // Rest-length limits and the support's break length, in metres.
                 beam.short_bound = if jb.deform_limit.is_finite() {
@@ -3090,6 +3096,10 @@ impl ExplicitBeams {
                     jb.expansion_bound(rest)
                 };
             }
+        }
+        if !b.passive_break_groups.is_empty() {
+            assert!(beam.group < 0 && jb.extra_break_groups.iter().all(|&g| g != 0));
+            self.passive_groups.insert(self.beams.len(), b.passive_break_groups.clone());
         }
         self.beams.push(beam);
         if jb.needs_ext() || jb.long_extent.is_some() {
@@ -3560,11 +3570,10 @@ impl ExplicitBeams {
     }
 
     /// [`Self::step`]'s first part: the drive, the node update and the centred
-    /// damping's correction (every velocity change of the step). A world
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]) runs it on every vehicle,
-    /// then its contact work guard on the final velocities (spec §37.1), then
-    /// [`Self::step_rest`].
+    /// damping proposal, then optional tyre contact. The world runs this on every
+    /// vehicle before its contact work guard (§37.1) and [`Self::step_rest`].
     pub fn step_nodes(&mut self) {
+        let tyres = crate::explicit_drive::wall::start(self);
         if self.drive.is_some() {
             crate::explicit_drive::drive_pass(self);
         }
@@ -3580,6 +3589,7 @@ impl ExplicitBeams {
         } else {
             self.node_pass();
         }
+        crate::explicit_drive::wall::guard(self, tyres);
     }
 
     /// [`Self::step`]'s second part: everything after [`Self::step_nodes`].
@@ -4276,22 +4286,6 @@ impl ExplicitBeams {
             self.fire_contact_breaks();
         }
         self.torn.end();
-    }
-
-    /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
-    pub(crate) fn cascade(&mut self, g: i32) {
-        self.groups_now.push(g as u32);
-        for (k, other) in self.beams.iter_mut().enumerate() {
-            if other.group.abs() == g {
-                if !other.broken {
-                    self.torn.cascaded(k);
-                }
-                other.broken = true;
-            }
-        }
-        if !self.ext_of.is_empty() {
-            self.cascade_ext(g);
-        }
     }
 
     fn collision_pass(&mut self) {

@@ -80,6 +80,27 @@ function skinnedVisual() {
 
 const sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 
+test('the closed paint mask only changes bit 8, never skin bindings or damage topology', () => {
+  const upload = (overrides) => {
+    const { device, image } = fakeDevice();
+    const r = createShowcaseCarRenderer(device, { format: 'bgra8unorm' });
+    r.addCar({ ...skinnedVisual(), material: Uint8Array.of(0, 0, 7), ...overrides });
+    return image;
+  };
+  const sheet = upload({});
+  const mixed = upload({ closedPaint: Uint8Array.of(1, 0, 1) });
+  const tagged = upload({ closedPanels: true });
+  const attrs = read => new Uint32Array(read('showcase-attrs').buffer);
+  const expected = attrs(sheet).slice();
+  expected[4] |= 1 << 8;
+  assert.deepEqual(attrs(mixed), expected);
+  expected[14] |= 1 << 8;
+  assert.deepEqual(attrs(tagged), expected);
+  for (const label of ['showcase-binds', 'showcase-out', 'showcase-index', 'showcase-topology']) {
+    assert.deepEqual(mixed(label), sheet(label));
+  }
+});
+
 test('sorting the two window surfaces leaves skin and damage data unchanged', () => {
   const visual = skinnedVisual();
   visual.material.set([25, 25, 27]);

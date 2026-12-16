@@ -117,12 +117,46 @@ impl Faces for Outer {
     }
 }
 
+fn omit_stand_ins(
+    owner: &mut BTreeMap<usize, usize>,
+    trim: &mut BTreeMap<usize, usize>,
+    independent: impl Fn(usize) -> bool,
+) {
+    trim.retain(|&p, _| {
+        if independent(p) {
+            owner.remove(&p);
+            return false;
+        }
+        true
+    });
+}
+
+#[test]
+fn detached_trim_supplies_no_frame_samples_but_keeps_its_own() {
+    let mut owner = BTreeMap::from([(1, 0), (2, 0), (3, 0), (4, 1)]);
+    // 1 is frame, 2 glass, 3 a lamp still hosted by the frame,
+    // 4 a lamp now assigned to its own group.
+    let mut trim = BTreeMap::from([(2, 0), (3, 0)]);
+    omit_stand_ins(&mut owner, &mut trim, |p| p == 3 || p == 4);
+    assert_eq!(owner, BTreeMap::from([(1, 0), (2, 0), (4, 1)]));
+    assert_eq!(trim, BTreeMap::from([(2, 0)]));
+}
+
 /// The outer surface's samples ([`Outer`]).
 pub fn outer_samples(s: &Summary, cls: &Classification) -> Outer {
+    carrier_samples(s, cls, &[])
+}
+
+/// A trim shell with independent hardware is still an occluder, but it
+/// cannot supply a surface node for the permanent frame. Keep the original
+/// frame steel and the other trim samples in the first placement pass.
+/// panels::build then samples the entire assembly with its final owners.
+pub(super) fn carrier_samples(s: &Summary, cls: &Classification, independent: &[String]) -> Outer {
     let parts: Vec<usize> = (0..s.model.parts.len()).filter(|&p| s.model.parts[p].excluded.is_none()).collect();
     let v = grid(s, &parts);
     let under = if std::env::var("FE_SKIN_UNDER").is_ok_and(|x| x == "0") { None } else { Some(under_grid(&v)) };
-    let (owner, glass) = owners(s, cls, &parts);
+    let (mut owner, mut glass) = owners(s, cls, &parts);
+    omit_stand_ins(&mut owner, &mut glass, |p| independent.contains(&s.model.parts[p].name));
     type Pool = BTreeMap<([i64; 3], u8), (DVec3, DVec3, f64, u32)>;
     let mut pools: Vec<Pool> = vec![BTreeMap::new(); cls.groups.len()];
     let mut under_pools: Vec<Pool> = vec![BTreeMap::new(); cls.groups.len()];

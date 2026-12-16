@@ -11,6 +11,9 @@ use rubble::vehicle_lab::{lab_car, Lab, LabOptions, MATERIALS};
 use rubble::GpuContext;
 use wasm_bindgen::prelude::*;
 
+#[path = "vehicle_contact_trace.rs"]
+mod contact_trace;
+
 fn js(v: &serde_json::Value) -> JsValue {
     use serde::Serialize;
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
@@ -22,6 +25,44 @@ fn js(v: &serde_json::Value) -> JsValue {
 pub struct WebVehicleLab {
     lab: Lab,
     releases: Option<ReleaseMonitor>,
+    second: Option<SecondTrace>,
+    contact_template: Option<ExplicitBeams>,
+}
+
+/// Only for two copies of the same kit. ReadPlan holds both beam spans,
+/// both origin records and one extra node span on the same readback.
+struct SecondTrace {
+    releases: ReleaseMonitor,
+    node_words: usize,
+    beam_words: usize,
+}
+
+impl SecondTrace {
+    fn new(sim: &ExplicitBeams, groups: Vec<String>) -> Self {
+        Self {
+            releases: ReleaseMonitor::new(sim, groups),
+            node_words: sim.nodes.len() * 12,
+            beam_words: sim.beams.len() * 8,
+        }
+    }
+
+    fn ingest(
+        &mut self,
+        beams: &[u32],
+        t: f64,
+        fleet: &[u32],
+        origins: &[u32],
+    ) -> Result<(), &'static str> {
+        if beams.len() != 2 * self.beam_words
+            || fleet.len() != self.node_words
+            || origins.len() != 8
+        {
+            return Err("pairTrace requires both beam spans, second nodes and both origins");
+        }
+        self.releases
+            .ingest_frame(&beams[self.beam_words..], t, fleet, &origins[4..]);
+        Ok(())
+    }
 }
 
 /// The vehicle lab on a new device: `[WebWorld, WebVehicleLab]`. `spec`: `{ vehicle:
@@ -56,16 +97,27 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
             .get("vehicle")
             .ok_or_else(|| err("createVehicleLab: no vehicle"))?],
     };
+    let opts = LabOptions::from_json(&spec);
+    let pair = spec["pairTrace"].as_bool() == Some(true);
+    if pair && (list.len() != 1 || opts.cars != 2 || opts.parked || !opts.structures.is_empty()) {
+        return Err(err("pairTrace needs exactly two copies of one vehicle"));
+    }
     let mut templates: Vec<ExplicitBeams> = Vec::new();
     let mut releases = None;
+    let mut second = None;
     for v in list {
         let (sim, groups) = template_of(v, &settings)?;
+        if pair {
+            if groups.is_empty() {
+                return Err(err("pairTrace needs vehicle break groups"));
+            }
+            second = Some(SecondTrace::new(&sim, groups.clone()));
+        }
         if templates.is_empty() && !groups.is_empty() {
             releases = Some(ReleaseMonitor::new(&sim, groups));
         }
         templates.push(sim);
     }
-    let opts = LabOptions::from_json(&spec);
     let timing = match spec.get("gpuTiming").and_then(|t| t.as_str()) {
         Some(t) => Some(crate::defs::gpu_timing(t)?),
         None => None,
@@ -95,6 +147,14 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
         }
         crate::warm_pipelines(&device, &specs, hear.clone()).await.map_err(err)?;
     }
+    let contact_template = if spec["ccTrace"].as_bool() == Some(true) {
+        if !pair || !opts.continuous || timing.is_some() {
+            return Err(err("ccTrace requires pairTrace, continuous contact and no GPU timing"));
+        }
+        Some(lab_car(&templates[0], &opts, None))
+    } else {
+        None
+    };
     let (world, lab) = res(Lab::build_mixed(
         GpuContext::Shared {
             info,
@@ -115,7 +175,7 @@ pub async fn create_vehicle_lab(spec: JsValue, progress: Option<js_sys::Function
     crate::creation_check(&world).await?;
     Ok(js_sys::Array::of2(
         &JsValue::from(WebWorld::of(world)),
-        &JsValue::from(WebVehicleLab { lab, releases }),
+        &JsValue::from(WebVehicleLab { lab, releases, second, contact_template }),
     ))
 }
 
@@ -197,7 +257,18 @@ impl WebVehicleLab {
     ) -> Result<(), JsValue> {
         res(self.lab.ingest_at(nodes, origin, coupling, beams.as_deref(), taken, fleet_nodes.as_deref()))?;
         if let (Some(r), Some(words)) = (&mut self.releases, beams.as_deref()) {
-            r.ingest_frame(words, taken.unwrap_or(self.lab.bench.t), nodes, origin);
+            let time = taken.unwrap_or(self.lab.bench.t);
+            if let Some(second) = &mut self.second {
+                second
+                    .ingest(
+                        words,
+                        time,
+                        fleet_nodes.as_deref().unwrap_or_default(),
+                        origin,
+                    )
+                    .map_err(err)?;
+            }
+            r.ingest_frame(words, time, nodes, origin);
         }
         Ok(())
     }
@@ -217,9 +288,15 @@ impl WebVehicleLab {
         res(self.lab.restart(&mut world.world, &spec))?;
         if let Some(gpu) = world.world.explicit_vehicles_mut() {
             gpu.reset_continuous_schedule();
+            if self.contact_template.is_some() {
+                gpu.enable_contact_trace().map_err(err)?;
+            }
         }
         if let Some(r) = &mut self.releases {
             r.reset();
+        }
+        if let Some(second) = &mut self.second {
+            second.releases.reset();
         }
         Ok(())
     }
@@ -244,6 +321,19 @@ impl WebVehicleLab {
     #[wasm_bindgen(js_name = collisionFaces)]
     pub fn collision_faces(&self, taken: f64) -> Option<Vec<u32>> {
         self.releases.as_ref()?.collision_faces(taken)
+    }
+
+    /// Local indices for the second car. A stale readback or a normal lab
+    /// session cannot supply evidence for this frame.
+    #[wasm_bindgen(js_name = secondTrace)]
+    pub fn second_trace(&self, taken: f64) -> JsValue {
+        let Some(second) = &self.second else {
+            return JsValue::NULL;
+        };
+        let Some(faces) = second.releases.collision_faces(taken) else {
+            return JsValue::NULL;
+        };
+        js(&serde_json::json!({ "collisionFaces": faces, "retention": second.releases.report() }))
     }
 
     /// Planner evidence for the current run. No GPU readback.
@@ -354,5 +444,61 @@ impl WebVehicleLab {
     /// each car's state, the winner; null outside the Derby scene.
     pub fn derby(&self) -> JsValue {
         js(&self.lab.derby_json())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_trace_uses_the_other_cars_beams_origin_and_sample_time() {
+        let panel = serde_json::json!({"panel": {
+            "slotType": "main",
+            "nodes": [["id", "posX", "posY", "posZ"],
+                      ["a", 0, 0, 0, {"nodeWeight": 5}],
+                      ["b", 1, 0, 0, {"nodeWeight": 2}],
+                      ["c", 0, 1, 0, {"nodeWeight": 5}]],
+            "beams": [["id1:", "id2:"], ["a", "c"], ["a", "b", {"breakGroup": "clip"}],
+                      ["b", "c", {"breakGroup": "clip"}]],
+            "triangles": [["id1:", "id2:", "id3:"], ["a", "b", "c"]]
+        }});
+        let desc = engine_softbody::jbeam::load_jbeam(&[("panel.jbeam", &panel.to_string())], None)
+            .unwrap();
+        let (sim, _) = ExplicitBeams::from_desc_jbeam(
+            &desc,
+            Default::default(),
+            glam::Vec3::ZERO,
+            glam::Vec3::ZERO,
+            Default::default(),
+        )
+        .unwrap();
+        let mut other = SecondTrace::new(&sim, desc.break_groups);
+        let mut words = vec![0; 2 * other.beam_words];
+        let mut origins = [0; 8];
+        origins[4] = 12.0f32.to_bits();
+        let nodes = vec![0; other.node_words];
+        assert!(other
+            .ingest(&words[..other.beam_words], 0., &nodes, &origins)
+            .is_err());
+        assert!(other.ingest(&words, 0., &[], &origins).is_err());
+        assert!(other.ingest(&words, 0., &nodes, &origins[..4]).is_err());
+        assert!(other.releases.collision_faces(0.).is_none());
+        for (i, beam) in sim.beams.iter().enumerate() {
+            if beam.group != 0 {
+                words[8 * i + 6] = 1f32.to_bits();
+            }
+        }
+        other.ingest(&words, 0., &nodes, &origins).unwrap();
+        assert_eq!(other.releases.collision_faces(0.).unwrap().len(), 3);
+        assert_eq!(other.releases.report()["released"], 0);
+        words.rotate_left(other.beam_words);
+        other.ingest(&words, 0.1, &nodes, &origins).unwrap();
+        assert!(other.releases.collision_faces(0.).is_none());
+        assert!(other.releases.collision_faces(0.1).unwrap().is_empty());
+        assert_eq!(other.releases.report()["released"], 1);
+        assert_eq!(other.releases.report()["fragments"][0]["centre"][0], 12.);
+        other.releases.reset();
+        assert!(other.releases.collision_faces(0.1).is_none());
     }
 }

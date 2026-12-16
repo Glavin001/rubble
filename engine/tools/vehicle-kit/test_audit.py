@@ -70,6 +70,12 @@ class KitAudit(unittest.TestCase):
         host = data["hosts"]["shell"]
         self.assertEqual(host["sheet_sites"]["left"], ["L", "C"])
         self.assertEqual(host["sheet_ties"][0]["follows"], ["left", "right"])
+        for name in ("top", "bottom"):
+            row = beam("L", "C", name)
+            row[2].update(rubbleBreakAtExpansion=True, deformLimitExpansion=.3)
+            rows.append(row)
+        tie["breakGroup"] = ["left", "right", "top", "bottom"]
+        self.assertEqual(self.inspect()["hosts"]["shell"]["sheet_ties"][0]["follows"], tie["breakGroup"])
         for bad in (["left", "left"], ["left", "right", "a", "b"], ["clips"]):
             tie["breakGroup"] = bad
             with self.assertRaisesRegex(ValueError, "sheet site"):
@@ -79,6 +85,17 @@ class KitAudit(unittest.TestCase):
         self.assertEqual(self.codes(), {"shared_host", "node_contact", "opposite_sides"})
         self.rig["demo_cap"]["beams"][1][2]["breakGroup"] = "other"
         self.assertNotIn("opposite_sides", self.codes())
+
+    def test_contact_is_required_even_without_recognised_mounts(self):
+        part = self.rig["demo_cap"]
+        part["beams"] = [[]]
+        part["flexbodies"] = [[], ["clip", ["demo_cap"]]]
+        part["triangles"] = [[], ["l", "r", "C"]]  # shared faces provide no independent skin
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "missing")
+        part["pressureWheels"] = [[], ["FL", "", "", "l", "r"]]
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "wheel")
+        part["pressureWheels"][1][4] = "R"
+        self.assertEqual(self.inspect()["hosts"]["cap"]["contact_model"], "missing")
 
     def test_support_is_not_a_tether(self):
         data = self.inspect()
@@ -132,6 +149,10 @@ class KitAudit(unittest.TestCase):
             write("demo.jbeam", self.rig)
             write("audit/model.json", self.model)
             write("audit/reduce_report.json", self.report)
+            run(expected=1)
+            self.rig["demo_cap"]["nodes"].append(node("tip", .5))
+            self.rig["demo_cap"]["triangles"] = [[], ["l", "r", "tip"]]
+            write("demo.jbeam", self.rig)
             result = run("--part", "plate", "--separate", "plate", "clip")
             self.assertEqual(json.loads(result)["source"]["host"], "shell")
             self.assertTrue((folder / "index.html").is_file())

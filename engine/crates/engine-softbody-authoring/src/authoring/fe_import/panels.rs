@@ -1,4 +1,9 @@
 //! Separate thin front components after the frame's load paths have been placed.
+mod bolt;
+pub(super) mod carrier;
+mod pickups;
+
+use self::bolt::{bolt_limit, Sheet};
 use super::classify::{Classification, Group, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, DGroup, Draft};
@@ -15,7 +20,7 @@ fn hardware_sites(
     cls: &Classification,
     g: usize,
     pi: usize,
-) -> Result<Vec<Site>, String> {
+) -> Result<Vec<(Site, f64)>, String> {
     use std::collections::BTreeMap;
     let id = s.model.parts[pi].id;
     let mut points: BTreeMap<(usize, bool), Vec<DVec3>> = BTreeMap::new();
@@ -41,19 +46,31 @@ fn hardware_sites(
             .extend(j.points_m.iter().copied().map(DVec3::from_array));
     }
     let mut out = Vec::new();
+    let fitted_lamp = cls.groups[g].name.starts_with("headlamp_")
+        && super::kit_car::contact_skin::fit::enabled(s)
+        && points.len() == 1;
     for ((to, bond), pts) in points {
         let mechanism = if bond { "bond" } else { "bolt" };
-        for p in hardware::cluster(&pts, 0.12) {
+        let sites = hardware::cluster(&pts, 0.12);
+        let (locations, share) = if fitted_lamp && !bond && sites.len() == 1 {
+            pickups::individual_bolts(&pts)?
+        } else {
+            (sites, 1.)
+        };
+        for p in locations {
             let name = format!("{}_{mechanism}_{}", cls.groups[g].name, out.len());
-            out.push(Site {
-                kind: if bond { SiteKind::Bond } else { SiteKind::Bolt },
-                g,
-                to,
-                at: p.to_array(),
-                to_at: p.to_array(),
-                name,
-                from_fe: true,
-            });
+            out.push((
+                Site {
+                    kind: if bond { SiteKind::Bond } else { SiteKind::Bolt },
+                    g,
+                    to,
+                    at: p.to_array(),
+                    to_at: p.to_array(),
+                    name,
+                    from_fe: true,
+                },
+                share,
+            ));
         }
     }
     if out.len() < 3 {
@@ -133,14 +150,76 @@ fn separate(
     Ok(pi)
 }
 
+pub(super) fn lens_tips(side: f64) -> [DVec3; 3] {
+    [(0., 0.), (0., 1.), (1., 1.)]
+        .map(|(u, v)| engine_vehiclegen::kit::coachwork::headlamp_lens(side, u, v))
+}
+
+// A fitted lamp does not share the stock midsize's lens corners. Seed
+// both its leading point and its wraparound crest (the lens faces 45°
+// outboard). Use only the housing's existing source surface and budget.
+pub(super) fn fitted_tips(points: &[DVec3], side: f64) -> Result<Vec<DVec3>, String> {
+    let mut tips = vec![];
+    for direction in [DVec3::Z, DVec3::Z + side * DVec3::X] {
+        let &p = points
+            .iter()
+            .max_by(|p, q| p.dot(direction).total_cmp(&q.dot(direction)))
+            .ok_or("no source points for fitted headlamp")?;
+        if tips.iter().all(|q| p.distance(*q) >= nodes::MIN_SEP) {
+            tips.push(p);
+        }
+    }
+    Ok(tips)
+}
+
+// The front lens is part of the housing assembly. Include its actual
+// corners on the candidate surface, keeping the existing plastic section,
+// total mass and mount sites. Adding another sheet to the load-bearing
+// area here would inflate yield_strips and bolt strengths.
+fn lens_corners(s: &Summary, pi: usize, c: &mut nodes::Cands) -> Result<Vec<DVec3>, String> {
+    let part = &s.model.parts[pi].name;
+    let span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
+    let depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
+    let fitted = depth
+        && std::env::var("FE_FITTED_COVER").as_deref() == Ok("1")
+        && super::kit_car::contact_skin::fit::enabled(s);
+    if !part.starts_with("headlamp_") || !(span || fitted) {
+        return Ok(Vec::new());
+    }
+    let side = match part.as_str() {
+        "headlamp_l" => 1.,
+        "headlamp_r" => -1.,
+        _ => return Err("unknown headlamp side".into()),
+    };
+    if fitted && !span {
+        return fitted_tips(&c.grid.pts, side);
+    }
+    if fitted || s.model.name != "kit_midsize" || !depth {
+        return Err("FE_LAMP_TIP=span requires the finished midsize and FE_HOUSING_DEPTH=1".into());
+    }
+    let corners = lens_tips(side);
+    let mut pts = std::mem::take(&mut c.grid.pts);
+    pts.extend(corners);
+    c.grid = super::summary::Grid::new(pts, 0.025);
+    c.w.extend([1.; 3]);
+    Ok(corners.to_vec())
+}
+
 // A closed housing has a back wall to brace the lens. Use the two depth
 // budgets on the source surface, where contact can act on them. A plain
 // farthest-point sample can leave the end nodes nearly coplanar. Improve
-// the worst B3 direction spread, moving each sample at most half a node
-// spacing so it keeps its patch. Visit the widest-spaced seeds last.
-fn housing_points(c: &nodes::Cands) -> Result<Vec<DVec3>, String> {
+// the worst B3 direction spread. Fixed supports keep their corners. For
+// the original fit keep each sample within half a spacing of its seed.
+fn housing_points(c: &nodes::Cands, anchors: &[DVec3]) -> Result<Vec<DVec3>, String> {
     use super::draft::{dir_tensor, spread};
-    let mut points = nodes::fps(c, &[], 9, false);
+    let mut points = nodes::fps(c, anchors, 9, false);
+    if anchors
+        .iter()
+        .zip(&points)
+        .any(|(tip, node)| tip.distance(*node) > 0.025)
+    {
+        return Err("missing lens extremity in housing surface".into());
+    }
     if points.len() != 9 {
         return Err("insufficient separated housing samples".into());
     }
@@ -150,27 +229,37 @@ fn housing_points(c: &nodes::Cands) -> Result<Vec<DVec3>, String> {
             .fold(1., f64::min)
     };
     let mut best = score(&points);
-    for k in (0..points.len()).rev() {
-        let seed = points[k];
-        let mut pick = seed;
-        for &p in &c.grid.pts {
-            if p.distance(seed) > nodes::MIN_SEP / 2.
-                || p.y < nodes::GROUND_CLEAR
-                || points
-                    .iter()
-                    .enumerate()
-                    .any(|(i, q)| i != k && p.distance(*q) < nodes::MIN_SEP)
-            {
-                continue;
+    // With the lens tips fixed, the remaining samples are
+    // free to triangulate depth anywhere on the shell, before bolts and
+    // panel members are assigned. Keep only strict improvements on the
+    // finite grid. Unseeded housing placement keeps its single local pass.
+    loop {
+        let previous = best;
+        for k in (anchors.len()..points.len()).rev() {
+            let seed = points[k];
+            let mut pick = seed;
+            for &p in &c.grid.pts {
+                if (anchors.is_empty() && p.distance(seed) > nodes::MIN_SEP / 2.)
+                    || p.y < nodes::GROUND_CLEAR
+                    || points
+                        .iter()
+                        .enumerate()
+                        .any(|(i, q)| i != k && p.distance(*q) < nodes::MIN_SEP)
+                {
+                    continue;
+                }
+                points[k] = p;
+                let next = score(&points);
+                if next > best {
+                    best = next;
+                    pick = p;
+                }
             }
-            points[k] = p;
-            let next = score(&points);
-            if next > best {
-                best = next;
-                pick = p;
-            }
+            points[k] = pick;
         }
-        points[k] = pick;
+        if anchors.is_empty() || previous == best {
+            break;
+        }
     }
     if best < connect::SPREAD_MIN {
         return Err(format!(
@@ -203,9 +292,9 @@ mod tests {
         let mut pts = wall();
         pts.extend(wall().into_iter().map(|p| p + DVec3::Z * 0.2));
         let c = candidates(pts);
-        let fit = housing_points(&c).unwrap();
+        let fit = housing_points(&c, &[]).unwrap();
         assert_eq!(fit.len(), 9);
-        assert_eq!(fit, housing_points(&c).unwrap());
+        assert_eq!(fit, housing_points(&c, &[]).unwrap());
         assert!(fit.iter().any(|p| p.z == 0.));
         assert!(fit.iter().any(|p| p.z == 0.2));
         for (i, p) in fit.iter().enumerate() {
@@ -215,8 +304,37 @@ mod tests {
     }
 
     #[test]
+    fn lens_corners_occupy_existing_contact_slots_or_fail() {
+        let mut pts = wall();
+        pts.extend(wall().into_iter().map(|p| p + DVec3::Z * 0.2));
+        let c = candidates(pts);
+        let anchors = [0, 6, 8].map(|i| c.grid.pts[i]);
+        let fit = housing_points(&c, &anchors).unwrap();
+        assert_eq!(fit.len(), 9);
+        assert_eq!(&fit[..3], &anchors);
+        let err = housing_points(&c, &[anchors[0] - DVec3::Z * 0.1]).unwrap_err();
+        assert!(err.contains("missing lens extremity"));
+    }
+
+    #[test]
+    fn fitted_lens_seeds_the_front_and_outer_crest_on_either_side() {
+        for side in [-1., 1.] {
+            let front = DVec3::new(0.4 * side, 0.65, 0.6);
+            let wrap = DVec3::new(0.7 * side, 0.7, 0.5);
+            let lug = DVec3::new(0.8 * side, 0.65, 0.1);
+            assert_eq!(
+                fitted_tips(&[lug, wrap, front], side).unwrap(),
+                [front, wrap]
+            );
+            let close = front + DVec3::X * (side * 0.02) - DVec3::Z * 0.01;
+            assert_eq!(fitted_tips(&[lug, close, front], side).unwrap(), [front]);
+        }
+        assert!(fitted_tips(&[], 1.).is_err());
+    }
+
+    #[test]
     fn flat_sheet_cannot_supply_housing_depth() {
-        let e = housing_points(&candidates(wall())).unwrap_err();
+        let e = housing_points(&candidates(wall()), &[]).unwrap_err();
         assert!(e.contains("insufficient housing depth"));
     }
 }
@@ -227,6 +345,7 @@ fn place(
     g: usize,
     c: &nodes::Cands,
     samples: &[skin_surface::Sample],
+    anchors: &[DVec3],
 ) -> Result<(), String> {
     let gr = &cls.groups[g];
     let fender = gr.name.starts_with("fender");
@@ -252,7 +371,7 @@ fn place(
     let pts = if fender {
         nodes::panel_fps(c, &[], count, false, &masks, 0.12)
     } else if std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1") {
-        let pts = housing_points(c).map_err(|e| format!("{}: {e}", gr.name))?;
+        let pts = housing_points(c, anchors).map_err(|e| format!("{}: {e}", gr.name))?;
         let pre = d.groups[g].prefix.clone();
         for (k, p) in pts.into_iter().enumerate() {
             d.node(g, format!("{pre}{k}"), p, true);
@@ -271,11 +390,15 @@ fn place(
     // B15: the sheet's depth is represented by non-contact bracing behind
     // the face, divided fore/aft on the long fender.
     let mid = pts.iter().copied().sum::<DVec3>() / pts.len() as f64;
-    for i in 0..2 {
+    // Respect N5 before allocating non-contact braces. Retain all the
+    // collision samples on a light fender. A single support spans both
+    // halves only if the usual sheet and mass checks still pass.
+    let shared = fender && gr.mass_kg < (pts.len() + 2) as f64 * super::mass::MIN_NODE_KG;
+    for i in 0..if shared { 1 } else { 2 } {
         let near: Vec<_> = pts
             .iter()
             .copied()
-            .filter(|p| (p.z >= mid.z) == (i == 0))
+            .filter(|p| shared || (p.z >= mid.z) == (i == 0))
             .collect();
         if near.is_empty() {
             return Err(format!("{}: no longitudinal extent", gr.name));
@@ -285,7 +408,7 @@ fn place(
         let i = d.node(
             g,
             format!("{pre}rg{i}"),
-            c + inward * super::reduce::RIGID_DEPTH[0]
+            c + inward * super::reduce::RIGID_DEPTH[usize::from(shared)]
                 + DVec3::Y
                     * if fender {
                         0.
@@ -303,7 +426,7 @@ fn place(
 
 /// Follow Y13, distributing sheet area over the actual truss length.
 /// Give bracing half the width of a face strip (B15).
-fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(), String> {
+fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<Sheet, String> {
     let p = &s.model.parts[pi];
     let mat = p.mat();
     let (Some(t), Some(y), Some(e), Some(area)) = (
@@ -327,7 +450,10 @@ fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(
     for b in &mut d.beams[first..] {
         b.yield_n = Some(force * weight(b));
     }
-    Ok(())
+    Ok(Sheet {
+        strip_m: width,
+        yield_n_per_m: y * t,
+    })
 }
 
 /// P3 supplies an initial rating per site. A tied contact in the kit can
@@ -335,15 +461,20 @@ fn yield_strips(d: &mut Draft, s: &Summary, pi: usize, first: usize) -> Result<(
 /// tied sample until the source gives the actual mechanism and rating.
 /// The fit shares both strength and stiffness across the site's links
 /// in `bumper::clips::share` after these candidate beams are assembled.
-fn mount(d: &mut Draft, site: &Site) -> Result<(), String> {
+fn mount(d: &mut Draft, site: &Site, sheet: &Sheet, share: f64) -> Result<(), String> {
     let at = DVec3::from_array(site.at);
     let mut panel = d.of(site.g);
     panel.retain(|i| !d.rigid.contains(i));
     panel.sort_by(|&i, &j| d.p(i).distance(at).total_cmp(&d.p(j).distance(at)));
+    // Surface samples are added after structural hardware. A sample
+    // on the lower return must never become a second upper tab anchor.
+    let wing_tab = d.groups[site.to].name == "bumper_F"
+        && d.groups[site.g].name.starts_with("fender_")
+        && std::env::var("FE_COVER_WRAP").as_deref() == Ok("1");
     let mut carrier = d.of(site.to);
     carrier.retain(|&i| {
         !d.rigid.contains(&i)
-            && (d.groups[site.to].kind != Kind::Body || !super::skin::is_added(d, i))
+            && (!(wing_tab || d.groups[site.to].kind == Kind::Body) || !super::skin::is_added(d, i))
             && d.p(i).distance(at) < 0.45
     });
     let mut pairs = Vec::new();
@@ -353,12 +484,21 @@ fn mount(d: &mut Draft, site: &Site) -> Result<(), String> {
         }
     }
     if pairs.len() < 3 {
+        pickups::complete(d, at, &panel, &carrier, &mut pairs);
+    }
+    if pairs.len() < 3 {
         return Err(format!("{}: too few fastener directions", site.name));
     }
     let br = if site.kind == SiteKind::Bond {
         6000.
+    } else if site.kind == SiteKind::Bolt
+        && d.groups[site.g].name.starts_with("fender_")
+        && std::env::var("FE_FENDER_TAB").as_deref() == Ok("1")
+    {
+        let ends: Vec<_> = pairs.iter().map(|&(a, _)| d.p(a)).collect();
+        bolt_limit(sheet, &ends)
     } else {
-        12000.
+        12000. * share
     };
 
     for (a, b) in pairs {
@@ -406,13 +546,14 @@ pub fn build(
     let surface = skin_surface::outer_samples(s, cls);
     for g in first..cls.groups.len() {
         let pi = cls.groups[g].parts[0];
-        let c = nodes::candidates(s, &[pi], 0.025);
-        place(d, cls, g, &c, &surface.0[g])?;
+        let mut c = nodes::candidates(s, &[pi], 0.025);
+        let anchors = lens_corners(s, pi, &mut c)?;
+        place(d, cls, g, &c, &surface.0[g], &anchors)?;
         let begin = d.beams.len();
         topo.push(connect::sheet(d, cls, g, &c, None));
-        yield_strips(d, s, pi, begin)?;
-        for site in hardware_sites(s, cls, g, pi)? {
-            mount(d, &site)?;
+        let sheet = yield_strips(d, s, pi, begin)?;
+        for (site, share) in hardware_sites(s, cls, g, pi)? {
+            mount(d, &site, &sheet, share)?;
             sites.push(site);
         }
         cands.push(Some(c));
@@ -437,7 +578,10 @@ pub(super) fn validate(cls: &Classification, d: &Draft) -> Result<(), String> {
             ));
         }
         let local = |i: usize| d.nodes[i].group == g;
-        if d.tris.iter().any(|t| t.n.iter().any(|&i| (t.group == g) != local(i))) {
+        if d.tris
+            .iter()
+            .any(|t| t.n.iter().any(|&i| (t.group == g) != local(i)))
+        {
             return Err(format!("{}: collision face bridges another owner", gr.name));
         }
         let faces: Vec<_> = d.tris.iter().filter(|t| t.group == g).collect();

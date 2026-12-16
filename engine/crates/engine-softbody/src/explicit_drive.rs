@@ -54,6 +54,8 @@
 //! at the contact point (force and moment, as node contact's), or onto the triangle's
 //! nodes by their weights before the next step (vehicle contact's timing).
 
+pub mod wall;
+
 use crate::explicit_beams::{to_fixed, ExplicitBeams, StaticShape, CONTACT_FIXED, STEP};
 use crate::explicit_rigid::{ProxyGeom, ProxyShape, RigidProxy};
 use crate::pack::{raycast_core, SpawnOptions};
@@ -75,6 +77,7 @@ pub struct DriveWheel {
     pub node2: u32,
     pub radius: f32,
     pub width: f32,
+    pub rim: Option<wall::Rim>,
     /// Spin inertia (kg m²) and angular damping (1/s).
     pub inertia: f32,
     pub angular_damping: f32,
@@ -203,15 +206,16 @@ pub struct Drive {
     pub wheels: Vec<WheelState>,
     /// The vehicle's forward speed at the last step (m/s).
     pub speed: f32,
-    /// [`DriveConfig::see_bodies`] in a world of vehicles
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]): the other vehicles' collision
-    /// triangles as they stand at this step's start, and this vehicle's index among them
-    /// (the world sets them before each step; None: none).
+    /// With [`DriveConfig::see_bodies`], the world sets the other vehicles'
+    /// collision triangles and this vehicle's index before each step.
     pub partners: Option<std::sync::Arc<PartnerScene>>,
     pub owner: u32,
-    /// The reactions of this step's wheels on other vehicles' triangles, for the world to
-    /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
+    /// Reactions on other vehicles’ triangles, applied in the next node pass.
     pub reactions: Vec<WheelReaction>,
+    pub tyre_wall: Option<wall::TyreWall>,
+    pub rim_wall: Option<wall::TyreWall>,
+    pub pressure_wall: Option<wall::PressureWall>,
+    pub rim_ground: Option<wall::TyreWall>,
 }
 
 /// Other vehicles' collision triangles a vehicle's raycast wheels may stand on: every
@@ -888,12 +892,10 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
     let Some(mut d) = s.drive.take() else {
         return;
     };
+    wall::pressure_load(s, &mut d);
     let h = STEP;
     let nw = d.config.wheels.len();
-    // The wheels work in the vehicle's frame (positions relative to its origin, so their
-    // precision does not depend on where the vehicle is); the origin is added only at
-    // the World's boundary: the ground's height, the static boxes' and shapes' rays and
-    // the wheel centres reported.
+    // Keep wheel positions vehicle-local. Add the origin only for world rays and reports.
     let ow = s.origin;
     let o = Vec3::ZERO;
     let c = &d.config;
@@ -1202,17 +1204,20 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
 impl Drive {
     /// Raycast wheels at rest for `config`.
     pub fn new(config: DriveConfig) -> Self {
-        let n = config.wheels.len();
         Self {
+            wheels: vec![WheelState::default(); config.wheels.len()],
             config,
             input: DriveInput::default(),
             smoothed: [0.0; 4],
             tc_cut: 0.0,
-            wheels: vec![WheelState::default(); n],
             speed: 0.0,
             partners: None,
             owner: 0,
             reactions: Vec::new(),
+            tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
+            rim_wall: wall::TyreWall::enabled("RUBBLE_RIM_WALL"),
+            pressure_wall: None,
+            rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }
 
@@ -1314,6 +1319,7 @@ impl DriveConfig {
                 node2: sw.node2,
                 radius: w.radius,
                 width: w.width,
+                rim: wall::rim(desc, i, w.radius),
                 inertia: w
                     .inertia
                     .unwrap_or(0.5 * w.mass * w.radius * w.radius)
@@ -1551,6 +1557,7 @@ impl ExplicitBeams {
             }
         }
         let mut drive = Drive::new(config);
+        drive.pressure_wall = wall::PressureWall::configured(desc, &drive)?;
         let [c, b, _] = drive.config.refs;
         let fw = nrm(self.nodes[c as usize].pos + o - (self.nodes[b as usize].pos + o));
         drive.roll(dot(velocity, fw));

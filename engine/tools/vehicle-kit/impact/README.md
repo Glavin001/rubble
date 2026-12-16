@@ -361,3 +361,156 @@ This checks the sampled vehicle geometry. It cannot establish what happened
 between frames, whether a wall was crossed, or how much energy contact removed.
 Coplanar overlaps, boundary touches, and hits within 10 µm of the edge's
 endpoints are excluded. Check continuous scheduling and energy separately.
+
+## Inspect the actual paint and collision geometry together
+
+To find existing pairs first, run `python3 -I tools/vehicle-kit/impact/detail/find_pairs.py out/front/rig out --scene corner50`
+from `engine/` with NumPy. Supply more local search directories after `out` if needed.
+Use an ordinary and a continuous capture from the same numbered group. The search
+compares the export digest, settings, scheduling, rest pose and timestamps. It does
+not verify the engine revision or decode the movies. Run the preparation and camera
+checks below before relying on a pair. Use `--json` for an inventory with rejection
+reasons. No compatible pair returns exit status 1.
+
+The `detail` tools compare two single-car Chrome recordings of the same
+midsize export. Use a NumPy-enabled Python, FFmpeg with libx264, Chrome,
+the web project's Playwright and a built lab. Follow the GPU lock and time
+limits for both the recorder and the second camera pass. Run `nvm use` at
+the repository root. From `engine/`, choose fresh output directories.
+The rig is the directory containing files.json.
+
+```bash
+rig=out/front/rig
+ordinary=out/front/ordinary
+continuous=out/front/continuous
+work=out/front/detail
+tools=tools/vehicle-kit/impact/detail
+scenes=(corner50 corner90 corner130 frontal56 half108)
+export KIT_NODE_TRACE=1 KIT_WALL_CONTACT=1 KIT_SHEET_FRACTURE=1 KIT_PANEL_DETAIL=folds
+KIT_CONTINUOUS=0 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$ordinary" all
+KIT_CONTINUOUS=1 LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$continuous" all
+python3 -I "$tools/prepare.py" "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 scripts/with-gpu-lock.py --limit 500 -- node "$tools/capture.cjs" \
+  "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 -I "$tools/mirror.py" "$rig" "$continuous" "$work" corner50 corner90 corner130
+python3 -I "$tools/build.py" "$rig" "$ordinary" "$continuous" "$work" "${scenes[@]}"
+python3 -I -m unittest discover -s "$tools"
+```
+
+For a short run use `corner50` instead of `all`, a one-element scenes
+array and only `corner50` in the mirror command. Omit the mirror command
+for wall tests. The capture script reads Playwright from `web/node_modules`
+or the directory specified by `WEB_MODULES`. It serves a temporary loopback
+version of the lab with an extra camera and a readout of the depth buffer.
+It checks the served export digest, timestep, nodes, face mask and sheet
+damage against each original pose before recording. A camera pass that
+diverges must be investigated before using the images.
+
+Open `$work/index.html` offline. The two timelines stay together. The
+upper one tracks a selected pair. The lower one covers every surviving
+collision face. X-ray marks a strict 3D piercing in orange. The displayed
+gap is the closest distance between those two particular features in the
+other run. The highlighted pair can change from frame to frame. Both
+features must survive in both runs. The underlying full-precision analysis
+is separate from the rounded overview drawing.
+
+Paint points show which parts of the selected panel are near the camera's
+front depth layer. The camera follows eight roof landmarks and the panel
+metrics distinguish translation and rotation from residual shape changes.
+The method reports roof fit error because the roof also bends. The gallery
+requires a continuous run with zero sampled face crossings. For a failing
+run inspect `panel_crossings.py` directly.
+
+The optional left mirror check tests every vertex of the housing's first
+paint primitive against the fixed 16-sided post. It assumes the stock
+kit-review post configuration and a continuous, uncut mirror skin. Check the
+raw GPU output if bindings, break rules or post geometry change. The
+`mirrors.json` report records all 48 frames per post speed. Pass `--fail-on-overlap` to
+`mirror.py` to return 1 after reporting any sampled overlap. A clean
+vehicle-face check says nothing about this obstacle test. Neither test
+covers the intervals between samples, detects all possible render clipping
+or demonstrates real-time performance.
+
+## Freeze the front assembly baseline
+
+Package the exact exported vehicle, CPU summaries, Chrome videos and matching
+node histories before changing simulation or rendering. Work from `engine/`.
+Keep the bundle and source recordings in ignored `out/` directories. For an
+existing trial, skip directly to the offline step with the matching paths.
+
+**Fresh trial.** Use the normal Rust setup and a clean generator environment.
+Keep the physical mirrors and lamp frames enabled. Leave experimental liner
+and tire stops off for the comparison vehicle. Avoid inherited `DAT_*` tuning
+overrides. The trial builds an audited export and runs the mechanical checks
+and both CPU matrices.
+
+```bash
+trial=out/front
+rig="$trial/rig"
+FE_MIRRORS=1 FE_LAMP_FRAME=1 FE_LINERS=0 FE_TYRE_CARRIER_STOPS=0 FE_TYRE_SKIN_STOPS=0 \
+  bash tools/vehicle-kit/front-trial.sh "$trial"
+```
+
+To rerun CPU checks on an existing audited rig, use
+`bash tools/vehicle-kit/front-trial.sh "$trial" "$rig"` with a fresh trial
+directory. Keep `rig` pointed at the original export. For a completed trial,
+`trial` is the parent of `controls/summary.json` and `guarded/summary.json`.
+Each matrix covers S11, S01 and S13 with continuous and edge contact, eight
+runs per combination. The CPU offset case and Chrome half wall use different
+speeds and overlaps.
+
+**Capture.** Use Chrome WebGPU, FFmpeg with libx264, a built Vehicle Lab
+and a `kit_midsize` entry in `crates/engine-webgpu/__mods/designs.json`.
+Run `nvm use` at the repository root first. The recorder overrides the files
+for that entry with the supplied rig. Queue these bounded jobs sequentially
+in the background. Each takes the GPU lock itself.
+
+```bash
+bash tools/vehicle-lab/kit-review.sh --list
+export KIT_NODE_TRACE=1 KIT_CONTINUOUS=1 KIT_WALL_CONTACT=1 KIT_PANEL_DETAIL=folds KIT_SHEET_FRACTURE=1
+LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$trial/continuous" all
+LIMIT=280 bash tools/vehicle-lab/kit-review.sh "$rig" "$trial/clips" clips
+```
+
+The `mirrors` selection runs all eight in one job. For a retry use the exact
+case name printed by `--list` and a fresh folder. Keep each original
+`vehicle-lab-CASE.mp4` with `CASE.trace.json`, `CASE.nodes.json` and
+`CASE.stats.json`. Record the source revision, dirty changes, web build
+and flags at capture time. Video timestamps and shape are checked. A
+substituted film of the same format and timing can still go undetected.
+
+**Offline step.** Set `PY` to a Python with NumPy and put ffprobe on PATH.
+Supply a fresh output directory followed by one or more capture directories
+with exactly one trace per required scene. For a single `mirrors` run pass
+just its folder. Optionally pass `--capture-ref` with the known capture
+revision or build note. This label is supplied by the operator.
+
+```bash
+PY=out/impact-tools/bin/python
+bundle=out/baseline
+"$PY" -I tools/vehicle-kit/impact/detail/front_baseline.py \
+  "$rig" "$trial" "$bundle" "$trial/continuous" "$trial/clips"
+(cd "$bundle" && shasum -a 256 -c SHA256SUMS)
+```
+
+Exit 0 means the checks passed. Exit 1 keeps a failed gallery and witnesses
+for diagnosis. Exit 2 means invalid or incomplete inputs, which can leave
+a partial directory. Check `BASELINE.md`, open `index.html` offline and use
+`results.json` for both mirror histories and the offending live faces.
+Keep the original mechanical logs and CPU run files separately.
+
+- The three corner strikes require left release and right retention. Each
+  clean clip should fold the struck mirror while retaining its pins. Both
+  sides should fold on the half wall and stay intact for a miss or full wall.
+  These are regression expectations pending calibration.
+- Each recording covers 0.8 seconds from launch, including 1,600 scheduled
+  continuous steps. The live-face test samples rest and 48 video poses.
+  Check paint, tire contact, later damage and between-frame motion separately.
+  CPU contact removal already includes CCD. No GPU energy ledger is inferred.
+- For performance work, keep the export, physics settings and camera fixed.
+  Profile live playback separately from the frame-locked captures. Follow
+  [scaling analysis](../../../../.cursor/skills/analyzing-performance-scaling/SKILL.md)
+  and [Chrome profiling](../../../docs/profiling-webgpu.md). Report the kit
+  case alongside the standard generated sedan benchmarks. Check peak GPU
+  physics against 8 ms per 1/60 s with self-collision on. Measure drawing
+  separately. The on-screen real-time percentage describes total throughput.

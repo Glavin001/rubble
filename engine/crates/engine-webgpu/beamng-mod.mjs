@@ -5,6 +5,7 @@
 // one-world.html). Community content is data: only its .jbeam, .pc, .dae,
 // .materials.json, .glb/.rskin and image files are read, and nothing in it runs.
 import { jbeamVisual, jbeamVisualSkinned, decodeTexture } from './rubble-world.mjs';
+import { markClosedPaint } from './closed-paint.mjs';
 
 /**
  * The vehicle folder at `base` (a URL): `{ kind: 'jbeam', files: [[name, text]] (its
@@ -196,6 +197,7 @@ export function modVisual(mod, { native = true, raycast = false, paint = null } 
   const r = mod.skin ? jbeamVisualSkinned(spec, mod.meshes, mod.glb, mod.skin) : jbeamVisual(spec, mod.meshes);
   r.visual.lod = r.visualLod ? [r.visualLod, r.visualFar] : [];
   r.visual.closedPanels = closedSolids(mod.glb);
+  if (mod.skin && !r.visual.closedPanels) markClosedPaint(r);
   return r;
 }
 
@@ -220,7 +222,7 @@ export async function modVisualApart(mod, { native = true, raycast = false, pain
     const answer = await new Promise((resolve, reject) => {
       worker.onmessage = (e) => resolve(e.data);
       worker.onerror = (e) => reject(new Error(`the visual's worker failed: ${e.message || 'no message'}`));
-      worker.postMessage({ wasm: here('./generated/world-wasm/engine_world_wasm_bg.wasm'), glue: here('./generated/world-wasm/engine_world_wasm.js'), gpuWait: here('./fracture/gpu-wait.mjs'), spec, glb, skin }, [glb.buffer, skin.buffer]);
+      worker.postMessage({ wasm: here('./generated/world-wasm/engine_world_wasm_bg.wasm'), glue: here('./generated/world-wasm/engine_world_wasm.js'), gpuWait: here('./fracture/gpu-wait.mjs'), spec, glb, skin, closed }, [glb.buffer, skin.buffer]);
     });
     if (answer.error) throw new Error(answer.error);
     const r = answer.result;

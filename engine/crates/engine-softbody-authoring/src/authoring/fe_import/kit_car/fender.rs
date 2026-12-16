@@ -107,13 +107,31 @@ fn arch_edge<'a>(
     Ok((arch, next))
 }
 
+fn continues_uphill(
+    car: &CoarseCar,
+    nodes: &[&CoarseNode],
+    back: &CoarseNode,
+    linked: &impl Fn(&str, &str) -> bool,
+) -> bool {
+    nodes.iter().any(|q| {
+        q.pos[1] > back.pos[1]
+            && q.pos[2] < back.pos[2]
+            && linked(&back.name, &q.name)
+            && car
+                .triangles
+                .iter()
+                .filter(|t| t.nodes.contains(&back.name) && t.nodes.contains(&q.name))
+                .count()
+                == 1
+    })
+}
+
 fn verify_winding(
     car: &CoarseCar,
     part: &str,
     moved: &BTreeMap<String, DVec3>,
     slot: usize,
-    front: &CoarseTri,
-    rear: &CoarseTri,
+    split: Option<&[CoarseTri; 2]>,
 ) -> Result<(), String> {
     // Check every moved face against the original triangle, including
     // the long arch edge and the two children of the upper triangle.
@@ -136,8 +154,8 @@ fn verify_winding(
     {
         let original = normal(t, false);
         let same_side = |child: &CoarseTri| normal(child, true).dot(original) > 0.;
-        let ok = if i == slot {
-            same_side(front) && same_side(rear)
+        let ok = if let Some(children) = split.filter(|_| i == slot) {
+            children.iter().all(same_side)
         } else {
             same_side(t)
         };
@@ -159,6 +177,12 @@ pub(super) fn apply(
     drawing: &Glb,
     notes: &mut Vec<String>,
 ) -> Result<(), String> {
+    let original = (std::env::var("FE_FRAME_SUPPORT").as_deref() == Ok("1")).then(|| {
+        car.nodes
+            .iter()
+            .map(|n| (n.name.clone(), DVec3::from_array(n.pos)))
+            .collect()
+    });
     let before = car.triangles.len();
     for side in ["L", "R"] {
         let part = format!("fender_{side}");
@@ -180,7 +204,7 @@ pub(super) fn apply(
         let p = DVec3::from_array(tip.pos);
         // The upper edge is still carried by a contact node that had no
         // incident face. Include it in the patch when the tip moves down.
-        let shoulder = *nodes
+        let shoulder = nodes
             .iter()
             .filter(|n| !car.triangles.iter().any(|t| t.nodes.contains(&n.name)))
             .min_by(|a, b| {
@@ -188,7 +212,10 @@ pub(super) fn apply(
                     .distance_squared(p)
                     .total_cmp(&DVec3::from_array(b.pos).distance_squared(p))
             })
-            .ok_or_else(|| format!("missing unused shoulder for {part}"))?;
+            .copied();
+        if shoulder.is_none() && std::env::var("FE_LAMP_TIP").as_deref() != Ok("span") {
+            return Err(format!("missing unused shoulder for {part}"));
+        }
         let back = *nodes
             .iter()
             .filter(|n| {
@@ -214,9 +241,20 @@ pub(super) fn apply(
                 .iter()
                 .any(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a))
         };
-        if !face.nodes.iter().all(|n| linked(n, &shoulder.name)) {
-            return Err(format!("missing support across {part} shoulder"));
-        }
+        let split = if let Some(shoulder) = shoulder {
+            if !face.nodes.iter().all(|n| linked(n, &shoulder.name)) {
+                return Err(format!("missing support across {part} shoulder"));
+            }
+            Some(insert_shoulder(face, &tip.name, &back.name, &shoulder.name))
+        } else {
+            // When the lamp moves clear the original shoulder can already
+            // be on the boundary. Require a supported continuation uphill
+            // and keep the existing faces.
+            if !continues_uphill(car, &nodes, back, &linked) || !linked(&tip.name, &back.name) {
+                return Err(format!("missing supported upper shoulder on {part}"));
+            }
+            None
+        };
         // Changes to earlier nodes constrain the next fit. Retain both
         // geometries until every affected triangle passes its winding test.
         let mut moved = BTreeMap::new();
@@ -286,12 +324,17 @@ pub(super) fn apply(
             }),
         )?);
         moved.insert(arch.name.clone(), fitted_arch);
-        let [front, rear] = insert_shoulder(face, &tip.name, &back.name, &shoulder.name);
-        verify_winding(car, &part, &moved, *slot, &front, &rear)?;
+        verify_winding(car, &part, &moved, *slot, split.as_ref())?;
+        let status = shoulder.map_or_else(
+            || "already carries the shoulder".to_owned(),
+            |n| format!("now passes through {}", n.name),
+        );
         notes.push(format!(
-            "{part} upper edge {}–{} now passes through {}. Rear and top arch clearances {:.1} and {:.1} mm.",
-            tip.name, back.name, shoulder.name, 1000.*(distance(heel,fitted_arch)-wheel.radius),
-            1000.*(distance(fitted_arch,apex)-wheel.radius)
+            "{part} upper edge {}–{} {status}. Rear and top arch clearances {:.1} and {:.1} mm.",
+            tip.name,
+            back.name,
+            1000. * (distance(heel, fitted_arch) - wheel.radius),
+            1000. * (distance(fitted_arch, apex) - wheel.radius)
         ));
         let slot = *slot;
         for node in &mut car.nodes {
@@ -305,13 +348,18 @@ pub(super) fn apply(
                 node.pos = pos.to_array();
             }
         }
-        car.triangles[slot] = front;
-        car.triangles.push(rear);
+        if let Some([front, rear]) = split {
+            car.triangles[slot] = front;
+            car.triangles.push(rear);
+        }
     }
     notes.push(format!(
         "Fender fit after reduction. Source skin and rule rows describe the reduced layout ({before} faces). The bound car has {} collision faces.",
         car.triangles.len()
     ));
+    if let Some(original) = original {
+        super::super::panels::carrier::reshare(car, &original, notes)?;
+    }
     car.validate()
 }
 

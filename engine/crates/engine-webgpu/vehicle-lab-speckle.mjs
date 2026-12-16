@@ -4,6 +4,7 @@
 //   engine/scripts/with-gpu-lock.py --limit 900 -- \
 //     node vehicle-lab-speckle.mjs [--out dir] [--secs 60 | --secs '20,40,60'] [--query 'mode=mountain&car=gen&cars=1'] \
 //       [--views 'yaw,pitch,dist;…'] [--variants a,b,…] [--size 1920x1080] [--realtime] [--root dir] [--take files]
+//       [--locked] [--kitRig path]  (absolute orbit views, sample and image hashes)
 //
 // The page runs frame-locked (`?record=1`) to --secs simulated seconds, is paused, and
 // then every variant is drawn from every view with the World untouched: the variants are
@@ -15,10 +16,11 @@
 // (generated/, __mods/): run engine/scripts/build-web.sh first. Needs Chrome.
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { digest, instrumentLab, lockedQuery, proof } from './vehicle-lab-paint-lock.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const args0 = process.argv.slice(2);
@@ -38,17 +40,29 @@ const QUERY = opt('--query', 'mode=mountain&car=gen&cars=1');
 const VIEWS = opt('--views', '0.9,0.45,6;2.5,0.7,5;4.0,0.25,6;5.4,1.1,5').split(';').map((v) => v.split(',').map(Number));
 // --realtime: the page's own real-time loop (no `?record=1`), as a visitor runs it.
 const REALTIME = args.includes('--realtime');
+const LOCKED = args.includes('--locked');
+const kitRoot = args.includes('--kitRig') ? realpathSync(opt('--kitRig')) : null;
+const kitPrefix = /^\/__mods\/kit_midsize(?:_new)?\//;
+const served = new Map();
+const shots = [];
+if (LOCKED && REALTIME) throw Error('Use --locked without --realtime');
+const query = LOCKED ? lockedQuery(QUERY, TIMES, VIEWS) : QUERY + (REALTIME ? '' : '&record=1') + '&clean=1';
+const lab = LOCKED ? instrumentLab(readFileSync(join(ROOT, 'vehicle-lab.html'), 'utf8')) : null;
 const CHROME = process.env.CHROME || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
+if (LOCKED && readdirSync(OUT).length) throw Error('Choose a fresh directory for --locked');
 setTimeout(() => { console.error('time limit'); process.exit(9); }, Number(opt('--limit', '14')) * 60_000).unref();
 
 // Variants: [name, edits of the draw shader (find, replace)…, pipeline primitive overrides].
 // Every `find` must be in the shader (a moved line fails the run, not the comparison).
 // The debug colours are mixed over the shaded one, so every binding stays in use.
+const closedBack = 'if ((i.surfaceFlags & 1u) != 0u && i.torn < CLOSED_TEAR) { discard; }';
 const VARIANTS = {
   page: { edits: [] },
   // The shader before closed solids' back faces were left out (the dark patches).
-  before: { edits: [['if (i.closed != 0u && i.torn < CLOSED_TEAR) { discard; }', '']] },
+  before: { edits: [[closedBack, '']] },
+  // Only the back faces suppressed on closed, untorn panels, in pink.
+  closedBacks: { edits: [[closedBack, closedBack.replace('discard;', 'return vec4f(1.0, 0.0, 0.5, 1.0);')]] },
   // No scratches (paint worn to primer and steel where the car slid).
   noScratch: { edits: [['let scr = i.wear.y;', 'let scr = 0.0;']] },
   // No dark inside for a body panel's back face.
@@ -68,12 +82,13 @@ const VARIANTS = {
   wear: { edits: [['  return shade(i, front);\n}', '  return vec4f(mix(shade(i, front).rgb, vec3f(i.torn, min(i.wear.x * 10.0, 1.0), min(i.wear.y / 400.0, 1.0)), 0.999), 1.0);\n}']] },
 };
 const NAMES = opt('--variants', Object.keys(VARIANTS).join(',')).split(',');
+if (LOCKED && new Set(NAMES).size !== NAMES.length) throw Error('Duplicate variant');
 for (const n of NAMES) if (!VARIANTS[n]) { console.error(`no variant ${n}: ${Object.keys(VARIANTS).join(', ')}`); process.exit(2); }
 
 const HOOK = `(() => {
   if (!self.GPUDevice) return;
   const VARIANTS = ${JSON.stringify(Object.fromEntries(NAMES.map((n) => [n, VARIANTS[n]])))};
-  window.__variant = 'page'; window.__variantErrors = [];
+  window.__variant = 'page'; window.__variantErrors = []; window.__paintDraws = 0;
   // The page's pipeline has an automatic layout, whose bind groups fit no other
   // pipeline: each variant gets its own copy of every bind group made for the page's.
   const code = new WeakMap(), swaps = new WeakMap(), layoutOf = new WeakMap(), groups = new WeakMap();
@@ -105,7 +120,11 @@ const HOOK = `(() => {
     return g;
   };
   const sp = GPURenderPassEncoder.prototype.setPipeline;
-  GPURenderPassEncoder.prototype.setPipeline = function (p) { return sp.call(this, swaps.get(p)?.[window.__variant] ?? p); };
+  GPURenderPassEncoder.prototype.setPipeline = function (p) {
+    const variant = swaps.get(p)?.[window.__variant];
+    if (variant || (window.__variant === 'page' && swaps.has(p))) window.__paintDraws++;
+    return sp.call(this, variant ?? p);
+  };
   const sb = GPURenderPassEncoder.prototype.setBindGroup;
   GPURenderPassEncoder.prototype.setBindGroup = function (k, g, ...rest) { return sb.call(this, k, groups.get(g)?.[window.__variant] ?? g, ...rest); };
 })()`;
@@ -113,12 +132,16 @@ const HOOK = `(() => {
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png' };
 const server = createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const roots = TAKE.includes(p.slice(1)) ? [HERE] : [ROOT, DIST];
-  const path = roots.map((r) => normalize(join(r, p))).find((f, i) => f.startsWith(roots[i]) && existsSync(f) && !statSync(f).isDirectory());
+  const kit = kitRoot && kitPrefix.test(p);
+  const roots = kit ? [kitRoot] : TAKE.includes(p.slice(1)) ? [HERE] : [ROOT, DIST];
+  const rel = kit ? p.replace(kitPrefix, '') : p;
+  const path = roots.map((r) => normalize(join(r, rel))).find((f, i) => f.startsWith(roots[i] + sep) && existsSync(f) && !statSync(f).isDirectory());
   if (!path) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' });
   if (req.method === 'HEAD') { res.end(); return; }
-  res.end(readFileSync(realpathSync(path)));
+  const bytes = lab && p === '/vehicle-lab.html' ? lab : readFileSync(realpathSync(path));
+  if (kit) served.set(rel, digest(bytes));
+  res.end(bytes);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -154,12 +177,12 @@ await send('Runtime.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
 await send('Page.addScriptToEvaluateOnNewDocument', { source: HOOK });
-await send('Page.navigate', { url: `${base}/vehicle-lab.html?${QUERY}${REALTIME ? '' : '&record=1'}&clean=1` });
+await send('Page.navigate', { url: `${base}/vehicle-lab.html?${query}` });
 for (const t0 = Date.now(); ;) {
   await new Promise((r) => setTimeout(r, 250));
   const err = await evaluate('window.__failed || ""').catch(() => '');
   if (err) { console.error(`page error: ${err}\n${pageErrors.join('\n')}`); process.exit(1); }
-  if (await evaluate('window.__ready === true').catch(() => false)) break;
+  if (await evaluate(LOCKED ? '!!window.__paintView' : 'window.__ready === true').catch(() => false)) break;
   if (Date.now() - t0 > 240_000) { console.error(`the page did not start\n${pageErrors.join('\n')}`); process.exit(1); }
 }
 const hookErrors = await evaluate('window.__variantErrors');
@@ -178,6 +201,7 @@ const runTo = async (secs) => {
   while (t < secs) {
     const st = await evaluate(`(async () => { let s; for (let i = 0; i < 30; i++) { s = await window.__rec.frame(60); if (s.failed || s.t >= ${secs}) break; } return s; })()`);
     if (st.failed) { console.error(`failed at ${st.t} s: ${st.failed}`); process.exit(1); }
+    if (LOCKED && !(st.t > t)) throw Error('Simulation stopped before requested time');
     t = st.t;
   }
   console.log(`${t.toFixed(2)} s simulated (${((Date.now() - wall0) / 1000).toFixed(0)} s of wall time for this stretch)`);
@@ -214,20 +238,35 @@ const grab = async (file) => {
 };
 for (const secs of TIMES) {
   await runTo(secs);
-  await pause();
+  if (!LOCKED) await pause();
   const tag = TIMES.length > 1 ? `t${secs}-` : '';
   for (let v = 0; v < VIEWS.length; v++) {
-    await setView(VIEWS[v]);
+    if (!LOCKED) await setView(VIEWS[v]);
+    let baseline;
     for (const name of NAMES) {
       await evaluate(`window.__variant = ${JSON.stringify(name)}`);
-      await grab(join(OUT, `${tag}view${v}-${name}.png`));
+      const file = `${tag}view${v}-${name}.png`;
+      if (!LOCKED) { await grab(join(OUT, file)); continue; }
+      const pose = proof(await evaluate(`window.__paintView(${JSON.stringify(VIEWS[v])})`));
+      baseline ??= JSON.stringify(pose);
+      if (pose.t !== t || JSON.stringify(pose) !== baseline) throw Error('Mismatched pose at ' + file);
+      const s = await send('Page.captureScreenshot', { format: 'png' });
+      const bytes = Buffer.from(s.result.data, 'base64');
+      writeFileSync(join(OUT, file), bytes);
+      shots.push({ file, requested: secs, view: v, variant: name, ...pose, sha256: digest(bytes) });
     }
     await evaluate(`window.__variant = 'page'`);
   }
-  await pause();
+  if (!LOCKED) await pause();
 }
 const stats = await evaluate('window.__stats()');
-writeFileSync(join(OUT, 'stats.json'), JSON.stringify({ query: QUERY, simulatedSeconds: t, views: VIEWS, variants: NAMES, stats }, null, 1));
+if (kitRoot && !['.jbeam', '.rskin', '.glb'].every(ext => [...served.keys()].some(file => file.endsWith(ext)))) {
+  throw Error('Incomplete --kitRig override. Check car=kit_midsize, visual=full and the installed designs.json.');
+}
+const rigDigest = kitRoot ? digest(JSON.stringify([...served].sort(([a], [b]) => a.localeCompare(b)))) : undefined;
+if (LOCKED && pageErrors.length) throw Error(pageErrors.slice(0, 10).join('\n'));
+const evidence = LOCKED ? { times: TIMES, shots, labHash: digest(lab) } : {};
+writeFileSync(join(OUT, 'stats.json'), JSON.stringify({ query: LOCKED ? query : QUERY, rigDigest, simulatedSeconds: t, views: VIEWS, variants: NAMES, ...evidence, stats }, null, 1));
 console.log(`wrote ${TIMES.length * VIEWS.length * NAMES.length} stills to ${OUT}`);
 if (pageErrors.length) { console.error(`console errors:\n${pageErrors.slice(0, 10).join('\n')}`); process.exit(1); }
 process.exit(0);

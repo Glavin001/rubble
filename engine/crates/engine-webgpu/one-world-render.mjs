@@ -400,6 +400,17 @@ struct GOut { @builtin(position) clip: vec4f, @location(0) w: vec3f };
     let hit = hallHit(frame.eye.xyz, normalize(i.w - frame.eye.xyz));
     if (hit.w >= 0.) { discard; }
     let fl = hallFloor(p, pixel, shadow(i.w, vec3f(0, 1, 0), true));
+    if (frame.cut2.w > 1.5) {
+      // Optical survey bay. Half-metre joints and a cross at each metre.
+      let d = abs(fract(p + .5) - .5);
+      let j = abs(fract(2. * p + .5) - .5) * .5;
+      let w = max(.002, pixel);
+      let ink = hallBand(min(d.x,d.y), .009, w) * hallBand(max(d.x,d.y), .083, w);
+      let joint = hallBand(min(j.x,j.y), .003, w);
+      let track = hallBand(abs(p.x) - 1.68, .023, w);
+      let grid = max(ink, max(.4 * joint, track));
+      return vec4f(hallDisplay(fl * mix(2.65, .38, grid)), 1.);
+    }
     return vec4f(hallDisplay(fl), 1.);
   }
   let roadHalf = frame.ground.y;
@@ -537,7 +548,7 @@ export function createSceneRenderer(device, { format, depthFormat = 'depth32floa
     lightVP: () => lightVP,
     shadow: { view: shadowView, sampler: shadowSamp },
     /** The frame's uniforms. */
-    frame({ viewProj, invViewProj, eye, focus, ground, lead = 0, time = 0, road = [3.6, 0, 400], rod = null, fogDist = 140, roadDetail = false, facility = false, asphalt = false, shadowHalf = SHADOW_HALF }) {
+    frame({ viewProj, invViewProj, eye, focus, ground, lead = 0, time = 0, road = [3.6, 0, 400], rod = null, fogDist = 140, roadDetail = false, facility = false, survey = false, asphalt = false, shadowHalf = SHADOW_HALF }) {
       lightVP = lightViewProj(api.sun, focus, shadowHalf);
       frameData.set(viewProj, 0);
       frameData.set(invViewProj, 16);
@@ -550,7 +561,7 @@ export function createSceneRenderer(device, { format, depthFormat = 'depth32floa
       frameData.set([focus[0], focus[1], focus[2], fogDist], 64);
       frameData.set(cut ? [cut.centre[0], cut.centre[1], cut.centre[2], cut.radius, cut.towardEye ?? 0, cut.opacity ?? 0.06, 0, 0] : [0, 0, 0, 0, 0, 0, 0, 0], 68);
       frameData[74] = roadDetail ? 1 : 0;
-      frameData[75] = facility ? 1 : asphalt ? -1 : 0;
+      frameData[75] = facility ? (survey ? 2 : 1) : asphalt ? -1 : 0;
       device.queue.writeBuffer(frameBuf, 0, frameData);
     },
     /**

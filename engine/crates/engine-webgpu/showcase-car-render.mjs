@@ -75,8 +75,9 @@
 // param), baked ambient occlusion in `visual.ao`. Reflections come from a
 // procedural studio (cyclorama, overhead softbox, side strips, a key box).
 
+import { SURVEY_WGSL } from './vehicle-lab-film.mjs';
 import { HALL_WGSL } from './crash-facility.mjs';
-import { fragmentPass, sheetBinds, sheetGraph } from './fragment-skin.mjs';
+import { fragmentPass, fractureTables } from './fragment-skin.mjs';
 import { panelPass, sheetTable } from './panel-detail.mjs';
 import { FX_STRUCT_WGSL, FX_COMPUTE_WGSL, FX_DRAW_WGSL, FX_BLEND, fxBufferSize } from './fx-particles.mjs';
 
@@ -2133,6 +2134,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
     .replace(`const SPLIT_COS = ${SPLIT_COS};`, `const SPLIT_COS = ${opts.splitDeg ? Math.cos(opts.splitDeg * Math.PI / 180) : SPLIT_COS};`);
   const skinModule = device.createShaderModule({ label: 'showcase-skin', code: crease(SKIN_WGSL) });
   let drawCode = zebra ? DRAW_WGSL.replace('const ZEBRA: f32 = 0.0;', `const ZEBRA: f32 = ${Number(zebra).toFixed(1)};`) : DRAW_WGSL;
+  if (opts.survey) drawCode = SURVEY_WGSL + drawCode.replace('var albedo = i.color;',
+    'var albedo = i.color; if (m == 0u) { albedo = surveyPaint(i.rest, albedo, paintPixel); }');
   if (opts.facility) drawCode = drawCode.replace('const FACILITY: bool = false;', 'const FACILITY: bool = true;');
   if (opts.outdoor) drawCode = drawCode.replace('const OUTDOOR: bool = false;', 'const OUTDOOR: bool = true;');
   const optics = new URLSearchParams(globalThis.location?.search);
@@ -2325,6 +2328,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
   let drawBind = null, glassBind = null, farGlassBind = null;
   const fxBind = device.createBindGroup({ layout: fxPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: frameBuf } }, { binding: 1, resource: { buffer: fxBuf } }] });
   const cars = new Map();
+  // Inspection filters drawing only. Keep skinning and simulation of the fleet intact.
+  const visibleCars = id => id == null ? cars.values() : [cars.get(id)];
   let nextId = 1;
   // The cars using each bind buffer (addCar's bindsLike shares one between cars).
   const bindUsers = new Map();
@@ -2553,7 +2558,8 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      */
     addCar(visual, { nodeOffset = 0, vehicle = 0, beamOffset = 0, lod = null, texBase = 0, dataBase = 0, wheelRecords = null, retireAt = 0, labelAt = 0, bindsLike = null } = {}) {
       const nodeCount = visual.nodeCount;
-      // Every level of detail is the same car: closed solids or sheets.
+      // Explicit generator tags cover the model. Untagged kit models can
+      // mix solids and open sheets, classified per vertex at each level.
       const closedPanels = !!visual.closedPanels;
       const nt = visual.normalTris, start = visual.nodeTriStart, list = visual.nodeTriList;
       const units = visual.unitKind?.length ?? 0;
@@ -2837,7 +2843,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
           // Material (low byte), a closed solid's paint (bit 8), texture set + 1
           // (high half; 0 none).
           const t = v.tex ? v.tex[i] : 0;
-          au[10 * i + 4] = v.material[i] | (closedPanels && v.material[i] === 0 ? 1 << 8 : 0)
+          au[10 * i + 4] = v.material[i] | ((closedPanels || v.closedPaint?.[i]) && v.material[i] === 0 ? 1 << 8 : 0)
             | (inward && inward(i) ? 1 << 9 : 0) | (t ? (t + setBase) << 16 : 0);
           af.set(v.positions.subarray(3 * i, 3 * i + 3), 10 * i + 5);
           if (v.uvs) af.set(v.uvs.subarray(2 * i, 2 * i + 2), 10 * i + 8);
@@ -2895,13 +2901,12 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         const cut = labelAt ? [[upload('showcase-index-src', ordered), index, ordered.length / 3], [upload('showcase-floor-index-src', floorList), floorIndex, floorList.length / 3]] : null;
         const params = device.createBuffer({ label: 'showcase-params', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         const pw = () => new Uint32Array([n, car.nodeOffset, nodeCount, vehicle, listAt, trisAt, car.beamOffset, lvIndex, restNAt, nodeBeamAt, rest0At, unitAt, units, nodeMatAt, paint, stateAt, deathAt, wheelAt, frameAt, tbAt, brkAt, retireAt, labelAt]);
-        let panel, fragments;
+        let panel, fragments = [];
         if (v.sheetFracture) {
           if (extra.length) throw Error('Sheet fracture needs a single visual level');
-          const graph = sheetGraph(v, v.sheetFracture.part);
-          const table = sheetBinds(v, v.sheetFracture.meshes, graph.ids, ordered, floorList);
+          const tables = fractureTables(v, ordered, floorList);
           makeFragments ??= fragmentPass(device, upload, rng);
-          fragments = makeFragments(graph, table, index, floorIndex);
+          fragments = tables.map(({ graph, table }) => makeFragments(graph, table, index, floorIndex));
         }
         if (detail) {
           makePanel ??= panelPass(device, upload, rng);
@@ -2967,7 +2972,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         // (A pool's range is the pool's: freed with the pool, at the next update.)
         for (const b of [lv.out, lv.attrs, lv.index, lv.floorIndex, lv.params]) if (!b.buffer) b.destroy();
         lv.panel?.dispose();
-        lv.fragments?.dispose();
+        for (const sheet of lv.fragments) sheet.dispose();
         const users = (bindUsers.get(lv.binds) ?? 1) - 1;
         if (users > 0) bindUsers.set(lv.binds, users); else { bindUsers.delete(lv.binds); lv.binds.destroy(); }
       }
@@ -3149,7 +3154,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       // cut index list. Each dispatch writes only its own vertex range.
       if (makeFragments && !usePos && !skip.has('skin')) {
         for (const car of cars.values()) for (const lv of car.levels) {
-          lv.fragments?.encode(pass, lv.out, nodesBuf, beamsBuf, miscBuf, lv.params, fxuBuf);
+          for (const sheet of lv.fragments) sheet.encode(pass, lv.out, nodesBuf, beamsBuf, miscBuf, lv.params, fxuBuf);
         }
       }
       if (makePanel && !skip.has('skin')) {
@@ -3169,7 +3174,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * after the floor (which must not write depth) and before the cars. Uses
      * its own uniforms, so it can share a command encoder with `draw`.
      */
-    drawReflection(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], strength = 0.22, floorY = 0, contact = 0.3 }) {
+    drawReflection(pass, { onlyCar, viewProj, eye, light = [0.4, 0.8, 0.35], strength = 0.22, floorY = 0, contact = 0.3 }) {
       // viewProj · M, M the mirror in y = floorY: y → 2·floorY − y.
       const vp = Float32Array.from(viewProj);
       for (let k = 0; k < 4; k++) { vp[12 + k] += 2 * floorY * vp[4 + k]; vp[4 + k] = -vp[4 + k]; }
@@ -3181,7 +3186,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       for (const [pipe, bind] of strength <= 0 || skip.has('reflect') ? [] : [[mirrorDepthPipe, mirrorDepthBind], [mirrorPipe, mirrorBind]]) {
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3198,7 +3203,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         device.queue.writeBuffer(contactBuf, 0, cf);
         pass.setPipeline(contactPipe);
         pass.setBindGroup(0, contactBind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3209,7 +3214,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       }
     },
     /** Draw every car into `pass` (a render pass with a colour target of `format` and depth). */
-    draw(pass, { viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080, facility = opts.facility }) {
+    draw(pass, { onlyCar, viewProj, eye, light = [0.4, 0.8, 0.35], height = 1080, facility = opts.facility }) {
       const fr = new Float32Array(24);
       fr.set(viewProj, 0);
       const splitGlass = orderGlass && facility && !skip.has('glass');
@@ -3231,7 +3236,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
         if (skip.has(kind)) continue;
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bind);
-        for (const car of cars.values()) {
+        for (const car of visibleCars(onlyCar)) {
           car.levels.forEach((lv, k) => {
             { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
             pass.setVertexBuffer(1, lv.attrs);
@@ -3251,7 +3256,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
      * Every car's opaque level into a depth-only pass (a shadow map): `viewProj`
      * the light's, `format` the pass's depth format. Uses its own uniform.
      */
-    drawDepth(pass, { viewProj, format: depthFmt = 'depth32float' }) {
+    drawDepth(pass, { onlyCar, viewProj, format: depthFmt = 'depth32float' }) {
       if (!depthOnly || depthOnly.format !== depthFmt) {
         const pipe = device.createRenderPipeline({
           label: 'showcase-depth', layout: 'auto',
@@ -3266,7 +3271,7 @@ export function createShowcaseCarRenderer(device, opts = {}) {
       if (skip.has('depth')) return;
       pass.setPipeline(depthOnly.pipe);
       pass.setBindGroup(0, depthOnly.bind);
-      for (const car of cars.values()) {
+      for (const car of visibleCars(onlyCar)) {
         car.levels.forEach((lv, k) => {
           { const o = rng(lv.out); pass.setVertexBuffer(0, o.buffer, o.offset, o.size); }
           pass.setVertexBuffer(1, lv.attrs);

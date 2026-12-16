@@ -20,8 +20,18 @@
 //! box car a bounded mount's limit spring broke the mounts in a 30 km/h wall and created
 //! 58 J (0.21 % of the start); plain mounts broke nothing and created none. SUPPORT stops: each
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
-
+pub(super) mod cover_receiver;
+pub(super) mod hinge;
+pub(super) mod hood_seals;
 pub(super) mod latch;
+pub(super) mod latch_receiver;
+mod rail;
+mod spread;
+pub(super) mod upper;
+
+use spread::spread_around;
+pub use spread::{spread_pick, spread_pick_from};
+
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
 use super::draft::{DBeam, Draft, MIN_BEAM};
@@ -355,54 +365,6 @@ pub fn cluster(pts: &[DVec3], r: f64) -> Vec<DVec3> {
     cl.into_iter().map(|c| c.1).collect()
 }
 
-/// Up to `n` of `targets` beamed from `f`, spanning three directions (see the module docs).
-pub fn spread_pick(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64) -> Vec<usize> {
-    spread_pick_from(d, f, targets, n, reach, min_len, None)
-}
-
-/// [`spread_pick`] whose first pick is the one most along `first` per unit length (when
-/// given) rather than the nearest.
-pub fn spread_pick_from(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64, first: Option<DVec3>) -> Vec<usize> {
-    let pf = d.p(f);
-    let mut reach = reach;
-    loop {
-        let mut cand: Vec<(f64, usize)> = targets
-            .iter()
-            .filter(|&&t| t != f && !d.has(f, t))
-            .map(|&t| (d.p(t).distance(pf), t))
-            .filter(|&(l, _)| l >= min_len && l <= reach)
-            .collect();
-        cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        if cand.len() >= n || reach > 1.3 {
-            let mut out: Vec<usize> = Vec::new();
-            let dir = |t: usize| (d.p(t) - pf).normalize();
-            while out.len() < n && out.len() < cand.len() {
-                let score = |t: usize, l: f64| -> f64 {
-                    let u = dir(t);
-                    let s = match out.len() {
-                        0 => first.map_or(1.0, |v| u.dot(v).max(0.0)),
-                        1 => u.cross(dir(out[0])).length(),
-                        _ => {
-                            let nrm = dir(out[0]).cross(dir(out[1])).normalize_or_zero();
-                            u.dot(nrm).abs()
-                        }
-                    };
-                    s / (0.2 + l)
-                };
-                let best = cand
-                    .iter()
-                    .filter(|c| !out.contains(&c.1))
-                    .max_by(|a, b| score(a.1, a.0).total_cmp(&score(b.1, b.0)).then(b.1.cmp(&a.1)))
-                    .map(|c| c.1)
-                    .unwrap();
-                out.push(best);
-            }
-            return out;
-        }
-        reach *= 1.5;
-    }
-}
-
 /// The group's `k` nodes nearest `p` (rigidifiers left out).
 fn nearest_nodes(d: &Draft, g: usize, p: DVec3, k: usize) -> Vec<usize> {
     let mut v: Vec<(f64, usize)> = d.of(g).into_iter().filter(|&i| !d.rigid.contains(&i) && !super::mass::is_lump_centre(d, i)).map(|i| (d.p(i).distance(p), i)).collect();
@@ -438,13 +400,14 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
-    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"));
+    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"), false, &[]);
 }
 
-pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
+pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, local_cover: bool, upper: &[upper::Fan]) {
     let start = d.beams.len();
     let local_latch = latch::enabled();
-    for site in sites {
+    let local_hinge = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
+    for (site, fan) in upper::order(sites, upper) {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
             lump_mount(d, site, nf, nt, y, br, kind, role);
@@ -457,15 +420,35 @@ pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool) {
         if local_latch && latch::applies(d, site) {
             latch::select(d, site, &mut from);
         }
+        if local_hinge && site.from_fe && site.kind == SiteKind::Hinge && d.groups[site.g].kind == Kind::Hood {
+            latch::hinge(d, at, &mut from);
+        }
         let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let near_to = DVec3::from_array(site.to_at);
         // the carrier's nodes near its own side of the site first
         let mut ts = targets.clone();
         ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
         ts.truncate(12);
+        if site.from_fe && d.groups[site.g].name == "bumper_beam_F"
+            && std::env::var("FE_RAIL_CRUSH").as_deref() == Ok("1")
+        {
+            rail::select(d, near_to, &from, &mut ts, nt);
+        }
+        if local_cover {
+            super::bumper::release::select(d, site, &mut from, &mut ts);
+        }
+        if let Some(fan) = fan {
+            from = vec![fan.source];
+            ts = fan.targets.to_vec();
+        }
         let first = d.beams.len();
         for f in from {
-            for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+            let anchors = if local_latch && latch::applies(d, site) && latch::receiver_enabled() {
+                latch::anchors(d, site, f, &ts, nt)
+            } else {
+                spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM)
+            };
+            for t in anchors {
                 let k = (d.groups[site.g].name == "engine").then_some(5e5);
                 d.beam(DBeam { a: f, b: t, group: site.g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
             }
@@ -527,25 +510,43 @@ fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64,
     let mut ts: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
     ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
     ts.truncate(12);
+    let rack = super::kit_car::contact_skin::fit::rack(d, site, nf * nt);
+    let (from, nt, first_dir) = rack.map_or((from, nt, None), |nodes| (nodes, 1, Some(DVec3::Y)));
+    let local = local_receiver(site, &d.groups[g].name, std::env::var("FE_ENGINE_FOOTPRINT").as_deref().unwrap_or(""));
     for f in from {
-        for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+        for t in spread_around(d, f, &ts, nt, 0.6, MIN_BEAM, first_dir, local.then_some(near_to)) {
             d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
         }
     }
     if let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) {
-        centre_beam(d, site, centre, &ts, (y, br, k), kind, role);
+        centre_beam(d, site, centre, &ts, (y, br, k), kind, role, local);
     }
-    if super::mount_share::on() {
+    if super::mount_share::on(&d.groups[g].name) {
         super::mount_share::share(d, first);
     }
 }
 
+// Opt-in by source join for one-at-a-time checks, or "1" for all
+// authored engine sites. Unlocated fallback mounts have no receiver.
+fn local_receiver(site: &Site, part: &str, control: &str) -> bool {
+    site.from_fe && part == "engine" && !control.is_empty() && (control == "1" || control == site.name)
+}
+
+// Use the default spatial scale of the hardware cluster. This is an
+// authoring preference only. Never scale a spring, force or break limit.
+fn footprint(distance: f64) -> f64 {
+    1. / (1. + (distance / 0.15).powi(2))
+}
+
 /// [`lump_mount`]'s beam from the lump's centre node to the carrier node near the mount that
 /// lies most above or below it.
-fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole) {
+fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole, local: bool) {
     let (g, near_to) = (site.g, DVec3::from_array(site.to_at));
     let pc = d.p(centre);
-    let vert = |c: usize| (pc - d.p(c)).normalize_or_zero().y.abs();
+    let vert = |c: usize| {
+        let weight = if local { footprint(d.p(c).distance(near_to)) } else { 1. };
+        (pc - d.p(c)).normalize_or_zero().y.abs() * weight
+    };
     let best = ts
         .iter()
         .copied()
@@ -607,6 +608,10 @@ pub fn subframe_lump_mounts() -> bool {
 
 pub fn seal_inward() -> bool {
     std::env::var("FE_SEAL_INWARD").is_ok_and(|v| v == "1")
+}
+/// Isolate hood bearing geometry without changing door or deck-lid seal policy.
+pub(super) fn hood_inward() -> bool {
+    std::env::var("FE_SEAL_INWARD").as_deref() == Ok("hood")
 }
 /// Least cosine between a seal and its closure's inward direction under `FE_SEAL_INWARD`.
 pub const SEAL_INWARD_COS: f64 = 0.5;
@@ -962,39 +967,4 @@ pub fn after_strength(d: &mut Draft, s: &Summary, cls: &Classification, index: &
 }
 
 #[cfg(test)]
-mod bumper_tests {
-    use super::*;
-
-    fn site(name: &str, x: f64) -> Site {
-        let at = [x, 0.6, 1.2];
-        Site { kind: SiteKind::Bolt, g: 1, to: 0, at, to_at: at, name: name.into(), from_fe: true }
-    }
-
-    fn image_group(sites: &[Site]) -> String {
-        let mut beam = DBeam {
-            a: 1, b: 2, group: 1, kind: BeamKind::Normal, role: BeamRole::Mount,
-            yield_n: Some(1000.0), break_n: Some(2000.0), k: None,
-            break_group: Some(sites[0].name.clone()),
-        };
-        local_bumper_groups(std::slice::from_mut(&mut beam), sites);
-        beam.break_group.unwrap()
-    }
-
-    #[test]
-    fn image_releases_with_local_site_only() {
-        let original = site("cover_bolt_1", 0.85);
-        let wrong_carrier = Site { to: 2, ..site("other", -0.85) };
-        let unrelated = site("cover_bolt_2", -0.4);
-        let mate = site("cover_bolt_3", -0.82);
-        let sites = [original, wrong_carrier, unrelated, mate];
-        assert_eq!(image_group(&sites), "cover_bolt_3");
-        assert_eq!(image_group(&sites[..3]), "cover_bolt_1_mirror");
-    }
-
-    #[test]
-    fn central_joint_and_named_fallback_keep_their_signal() {
-        assert_eq!(image_group(&[site("centre", 0.025)]), "centre");
-        let fallback = Site { from_fe: false, ..site("cover_bolt_l", 0.7) };
-        assert_eq!(image_group(&[fallback]), "cover_bolt_l");
-    }
-}
+mod bumper_tests;

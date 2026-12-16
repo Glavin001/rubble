@@ -75,7 +75,14 @@ export function firstCarTrace(buffer, { nSize, oSize, cSize, bSize }, spans, rea
 }
 
 export function sheetDamage(v, beams) {
-  const { part } = v.sheetFracture;
+  const result = panelDamage(v, beams, v.sheetFracture.part);
+  const additional = v.sheetFracture.additional;
+  if (additional) result.additional = Object.fromEntries(
+    Object.entries(additional).map(([name, {part}]) => [name, panelDamage(v, beams, part)]));
+  return result;
+}
+
+function panelDamage(v, beams, part) {
   const { links, faces } = sheetGraph(v, part);
   if (beams.length !== v.beamRest0.length * 8) throw Error('Incomplete sheet beam snapshot');
   const names = part.nodes.slice(1).map(([name]) => name);
