@@ -263,6 +263,26 @@ fn pack_primitive(p: &mut crate::glb::Prim) {
     p.col.truncate(next);
 }
 
+fn prepare_coachwork(glb: &mut crate::glb::Glb) {
+    // Every material in the drawing shares its panel's position accessor.
+    // The importer expands it for each primitive. Bind just its indexed
+    // vertices, keeping triangle order, all material splits and attributes.
+    for mesh in &mut glb.meshes {
+        for prim in &mut mesh.prims {
+            pack_primitive(prim);
+        }
+    }
+    for m in &mut glb.materials {
+        if m.name == "paint" {
+            m.clearcoat = 0.58;
+            m.clearcoat_roughness = 0.12;
+        } else if m.name == "lamp_lens" {
+            m.base = [0.17, 0.20, 0.23, 0.085];
+            m.roughness = 0.085;
+        }
+    }
+}
+
 /// Build the design `name` (a kit whole, e.g. `kit_midsize`) with `params` (JSON, `{}` for
 /// its own) into a car. `work` holds the summary while it is built.
 pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
@@ -423,23 +443,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         .unwrap_or(serde_json::Value::Null);
     let names: Vec<String> = glb.meshes.iter().map(|m| m.name.clone()).collect();
     if openings.is_some() {
-        // Every material in the drawing shares its panel's position accessor.
-        // The importer expands it for each primitive. Bind just its indexed
-        // vertices, keeping triangle order, all material splits and attributes.
-        for mesh in &mut glb.meshes {
-            for prim in &mut mesh.prims {
-                pack_primitive(prim);
-            }
-        }
-        for m in &mut glb.materials {
-            if m.name == "paint" {
-                m.clearcoat = 0.58;
-                m.clearcoat_roughness = 0.12;
-            } else if m.name == "lamp_lens" {
-                m.base = [0.17, 0.20, 0.23, 0.085];
-                m.roughness = 0.085;
-            }
-        }
+        prepare_coachwork(&mut glb);
     }
     let stock_inserts = openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0");
     let info = if stock_inserts {

@@ -13,10 +13,48 @@ use super::*;
 mod cargo_load;
 #[path = "compact_contact.rs"]
 mod contact;
-#[path = "compact_export.rs"]
-mod pose;
 #[path = "compact_crossing.rs"]
 mod crossing;
+#[path = "compact_export.rs"]
+mod pose;
+
+fn momentum(s: &ExplicitBeams) -> f64 {
+    s.nodes
+        .iter()
+        .map(|n| f64::from(n.vel.z) * f64::from(n.mass))
+        .sum::<f64>()
+}
+
+// Every component of the node mass stays in this measurement, even
+// after release. A roof marker or a loose hood is not the mass centre.
+fn centre(s: &ExplicitBeams) -> f64 {
+    let mass = s.nodes.iter().map(|n| f64::from(n.mass)).sum::<f64>();
+    s.nodes
+        .iter()
+        .map(|n| f64::from(n.pos.z) * f64::from(n.mass))
+        .sum::<f64>()
+        / mass
+        + f64::from(s.origin.z)
+}
+
+const MOTION_POINTS: [&str; 15] = [
+    "hd0l",
+    "hd1c",
+    "hd2c",
+    "hd3l",
+    "hd4l",
+    "hd5l",
+    "hd6l",
+    "hd7l",
+    "b7l",
+    "b18l",
+    "bpbeam_f0l",
+    "bpbeam_f0r",
+    "b11l",
+    "b17l",
+    "b46l",
+];
+
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
 fn compact_hood() {
@@ -72,24 +110,7 @@ fn compact_hood() {
     let dt = STEP * engine_softbody::STEP_DIV as f32;
     assert_eq!(dt, 0.0005, "measurements below require a 2 kHz step");
     assert!((rest[ids("hub_fl_ai")].z - rest[ids("hub_rl_ai")].z - 2.539).abs() < 0.001);
-    let momentum = |s: &ExplicitBeams| {
-        s.nodes
-            .iter()
-            .map(|n| f64::from(n.vel.z) * f64::from(n.mass))
-            .sum::<f64>()
-    };
     let history = env::var("KIT_PAIR_HISTORY").as_deref() == Ok("1");
-    // Every component of the node mass stays in this measurement, even
-    // after release. A roof marker or a loose hood is not the mass centre.
-    let centre = |s: &ExplicitBeams| {
-        let mass = s.nodes.iter().map(|n| f64::from(n.mass)).sum::<f64>();
-        s.nodes
-            .iter()
-            .map(|n| f64::from(n.pos.z) * f64::from(n.mass))
-            .sum::<f64>()
-            / mass
-            + f64::from(s.origin.z)
-    };
     let initial_ke = world.ledger.as_ref().unwrap().kinetic;
     let mut kick_centre = [0.; 2];
     let mut kick = None;
@@ -179,23 +200,7 @@ fn compact_hood() {
                 }
                 row["half_steps"] = json!(elapsed);
                 row["ms"] = json!(elapsed as f64 / 2.);
-                for name in [
-                    "hd0l",
-                    "hd1c",
-                    "hd2c",
-                    "hd3l",
-                    "hd4l",
-                    "hd5l",
-                    "hd6l",
-                    "hd7l",
-                    "b7l",
-                    "b18l",
-                    "bpbeam_f0l",
-                    "bpbeam_f0r",
-                    "b11l",
-                    "b17l",
-                    "b46l",
-                ] {
+                for name in MOTION_POINTS {
                     let n = ids(name);
                     let d = (fit.to_rest(xyz[n]) - rest[n]) * 1000.;
                     row["motion_mm"][name] = json!([(-d.z).round(), d.y.round()]);
