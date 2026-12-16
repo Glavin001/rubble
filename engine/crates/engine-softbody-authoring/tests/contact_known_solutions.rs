@@ -169,6 +169,12 @@ fn bars_head_on(v: f32) -> (f64, f64, f64) {
     let l = w.ledger.as_ref().unwrap();
     let kept = l.mechanical() / e0;
     let c = w.continuous.as_ref().map(|d| d.total).unwrap_or_default();
+    // The mechanical delta includes energy held in loaded beams. Report
+    // impulse work separately, against initial kinetic energy only.
+    if std::env::var("DAT_ENERGY").as_deref() == Ok("1") {
+        println!("| impulse work | {:+.3} J of {ke0:.1} J initial KE ({:+.3}%) |",
+            c.contact_work, 100. * c.contact_work / ke0);
+    }
     println!("| contact | CCD impacts {}, rounds {}, row iterations {}, zones {}, unresolved {}, speculative KE {:.1} J, mechanical energy changed in the contact pass {:.1} J (DAT_ENERGY=1) |", c.ccd.hits, c.ccd.rounds, c.ccd.row_iters, c.ccd.zones, c.ccd.unresolved, c.spec_ke, c.contact_de);
     println!("| by hand | mechanical now {:.1} J, start {:.1} J (ledger {:.1} -> {:.1}) |", mechanical(&w), own0, e0, l.mechanical());
     // Energy kept, by the integrator's conserved energy, over the bars' kinetic energy at the start.

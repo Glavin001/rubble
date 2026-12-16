@@ -1,5 +1,9 @@
 # Physics lab • From a material to a working assembly
 
+See the [vehicle destruction capability checklist](physics-lab-checklist.md)
+for current CPU evidence, open impact failures, the wider test command and
+the criteria for moving to compound assemblies.
+
 **First milestone.** Predict the stiffness, yield, permanent set and work of a strip,
 then predict which member shortens and which fastener releases in a small assembly.
 A change passes when the mechanical predictions hold over every prescribed load case
