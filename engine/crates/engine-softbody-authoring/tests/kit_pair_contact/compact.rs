@@ -2,9 +2,13 @@
 //! hood hardware and front load paths. Require unchanged physical masses
 //! and collision skin. KIT_PAIR_HISTORY=1 logs each 0.5 ms step from first
 //! opposed kick for peak timing and early recovery of the same steel corner.
+//! KIT_PAIR_EXPORT=/absolute/new.json saves renderer poses on success for
+//! the audited launch rig only. Leave KIT_PAIR_TRIAL and KIT_PAIR_CARGO unset.
 use super::*;
 #[path = "cargo_load.rs"]
 mod cargo_load;
+#[path = "compact_export.rs"]
+mod pose;
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
 fn compact_hood() {
@@ -77,6 +81,8 @@ fn compact_hood() {
     let mut kick = None;
     let guard = env::var("KIT_PAIR_ROAD").as_deref() == Ok("1");
     world.continuous.as_mut().unwrap().ground_guard = guard;
+    let mut export = env::var_os("KIT_PAIR_EXPORT")
+        .map(|path| pose::Export::new(path.into(), candidate.is_some() || cargo.is_some()));
     let mut depth = [0.0_f32; 2];
     let mut steps = 0;
     let mut crossings = 0;
@@ -113,6 +119,9 @@ fn compact_hood() {
             }
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
+            if let Some(output) = &mut export {
+                output.sample(elapsed, &world);
+            }
             let endpoint = i + 1 == frames.len() && steps == end;
             let sample = history || endpoint || matches!(elapsed, 0 | 84 | 128 | 136 | 188 | 300);
             if !sample {
@@ -201,6 +210,9 @@ fn compact_hood() {
                     peak_gain <= 0.001 * energy.start,
                     "whole-car mechanical energy rose by {peak_gain} J"
                 );
+                if let Some(output) = export {
+                    output.finish(&trace, &world);
+                }
                 return;
             }
         }
