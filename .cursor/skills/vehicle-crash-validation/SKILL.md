@@ -7,6 +7,14 @@ description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes agai
 
 Use the kit twin guidance for fitting and layout variation. This workflow starts with a generated design or export. Read the relevant [front assembly notes](../../../engine/docs/handoff/vehicle-kit.md#one-export-for-the-front-assembly-trial), [physical constraints](../deciding-tradeoffs/SKILL.md) and [physics evidence workflow](../physics-evidence-first/SKILL.md) before changing the model.
 
+## Isolate a physical mechanism first
+
+Run `bash engine/tools/physics-lab/check.sh` from the root. Use the [CPU checklist](../../../engine/docs/physics-lab-checklist.md) to find the smallest experiment and [record it](../../../engine/docs/physics-lab.md#visual-specimen-bench) before changing a vehicle. Keep the reference prediction independent of the generated result.
+
+- For a stubborn plain truck mount, inspect the reimported gate and strength. A gate above the break force can prevent release. Check local plain beam counts at both ends after the other fasteners fail. See [panel export controls](../../../engine/docs/lab-sections.md#checked-detachable-panel-export).
+- For rebound compare the [integrator energy and signed impulse work](../../../engine/docs/lab-impact.md) separately. The raw ledger samples staggered states. Use the axial rods for the continuum prediction and the independent lattice for the braced prism.
+- For a torn skin, probe intact, open and detached surfaces in the same run family. Keep [contact-mass sensitivity](../../../engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity) visible. Passing these CPU controls leaves GPU and vehicle tests outstanding.
+
 ## Establish the exact vehicle
 
 From `engine/`, keep each variant under a fresh `out/` directory. Record Git revision and local changes, generator switches, rig path, contact settings, backend and actual lab URL. Select the matching route.

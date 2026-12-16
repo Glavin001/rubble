@@ -1,5 +1,7 @@
 # Intersection-free contact for node-beam bodies (design, 2026-11-26; revised from the literature)
 
+See the [CPU elastic impact results](lab-impact.md) for the updated bar tests and the limits of that response.
+
 > **Revision (after `contact-literature.md`):** the guarantee comes from Planar Divide and Truncate
 > (Chen, Hsu, Ayman, Macklin, SIGGRAPH 2026, arXiv:2604.15513; in NVIDIA's open-source Newton engine),
 > not from CCD rounds and impact zones. Per step:

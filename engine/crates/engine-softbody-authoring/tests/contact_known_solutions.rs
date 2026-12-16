@@ -4,7 +4,8 @@
 //! 2L/c (c = √(E/ρ), the bar's wave speed), the bars part with the speeds they arrived with
 //! reversed, and the mechanical energy (kinetic + elastic) is conserved: with undamped,
 //! unbreakable beams nothing may take it away. The bars here are square prisms of node-beams
-//! with a collision skin, so the contact is the cars' continuous contact.
+//! with a collision skin. Only the axial bundle approximates the 1-D assumption directly.
+//! The braced lattice also exchanges energy with transverse modes (see impact/lattice.rs).
 //!
 //! Run: `cargo test --release -p engine-softbody-authoring --test contact_known_solutions -- --nocapture`
 
@@ -192,7 +193,7 @@ fn bars_head_on(v: f32) -> (f64, f64, f64) {
     let c = DX as f64 * (k_axial as f64 / (4.0 * MASS) as f64).sqrt();
     let t_contact = (last.unwrap_or(steps) as f64 - first.unwrap_or(0) as f64) * STEP as f64;
     let ratio = t_contact / (2.0 * len as f64 / c);
-    println!("| bars {v} m/s | energy kept {:.4} | rebound {:.3} of arrival | contact {:.1} ms, {:.2} of 2L/c ({:.1} ms) |", kept, rebound, t_contact * 1e3, ratio, 2e3 * len as f64 / c);
+    println!("| bars {v} m/s | raw ledger ratio {:.4} | rebound {:.3} of arrival | speed threshold interval {:.1} ms, {:.2} of 2L/c ({:.1} ms) |", kept, rebound, t_contact * 1e3, ratio, 2e3 * len as f64 / c);
     (kept_shadow, rebound, ratio)
 }
 

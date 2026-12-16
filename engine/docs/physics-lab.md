@@ -1,13 +1,26 @@
-# Physics lab • From a material to a working assembly
+# Physics Lab • From a material to a working assembly
 
-See the [vehicle destruction capability checklist](physics-lab-checklist.md)
-for current CPU evidence, open impact failures, the wider test command and
-the criteria for moving to compound assemblies.
+## Goal
 
-**First milestone.** Predict the stiffness, yield, permanent set and work of a strip,
-then predict which member shortens and which fastener releases in a small assembly.
-A change passes when the mechanical predictions hold over every prescribed load case
-and the existing small analytical tests remain green. Stop there for this milestone.
+**Prove that Rubble can build convincingly destructible vehicles from independently tested parts.** Use BeamNG as a real-time baseline and physical laws and measurements as the reference. Use crash footage to identify missing behaviors. Avoid tuning to individual frames.
+
+Give each foundational P0 on the [capability checklist](physics-lab-checklist.md) a reproducible, visualizable experiment with justified pass criteria. Vary loads, orientations and resolution. Show that assemblies deform, fail progressively and separate as predicted, and make authoring reject invalid configurations.
+
+Stop when the CPU tests pass, including elastic impact, and the evidence, limitations and GPU gaps are documented. Leave whole-vehicle refinement, production GPU parity and performance for later milestones.
+
+## Evidence
+
+Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 42 experiments with 336 checks. Additional controls and independent numerical references run outside the replay.
+
+| Question | Evidence |
+|---|---|
+| Can a proposed section support its loads at this timestep? | [Axial materials and stability](lab-materials.md) |
+| Where does a structure bend, twist, crush or retain a dent? | [Section tests, free punch and detachable panel export](lab-sections.md) |
+| Does the next attachment take load after one fails? | [Bracket, joints, latch and hinges](lab-assemblies.md) |
+| Can an object pass through a tear and still hit the detached surface? | [Rupture, glazing and edge collisions](lab-rupture.md) |
+| How much energy and speed return after elastic impact? | [Rods and braced bars](lab-impact.md) |
+
+## First principles
 
 Run from `engine/` with the regular CPU test harness. No vehicle files or recordings required.
 
@@ -59,7 +72,7 @@ The [viewer template](../tools/physics-lab/viewer.html) can also open
 keep an earlier run. Without the variable the matrix skips recording and file
 output. The small recording regression test always runs its own in-memory check.
 
-For six PNGs covering all 13 specimens, run `nvm use` at the repository root
+For a viewer screenshot and 13 comparison boards, run `nvm use` at the repository root
 then `node engine/tools/physics-lab/capture.mjs engine/out/physics-lab`.
 The script uses a single headless Chrome session with software rendering.
 Set `CHROME` to override the executable. It reads the standalone recording and
@@ -90,7 +103,7 @@ release. Require every node to stay at or below 1 mm/s for 200 consecutive
 milliseconds before scoring residual depth. This spans more than one observed
 oscillation. Fail the settling check after 15 seconds of free response.
 
-**Scope.** The specimens use isolated node-beam fixtures with 1 kg nodal masses,
+**Scope of the original 13 cases above.** These specimens use isolated node-beam fixtures with 1 kg nodal masses,
 exact lengths, no ground, gravity or drag. Prescribed tests exercise the force law.
 Dynamic tests integrate free degrees of freedom. The effective panel properties,
 glass ties and fastener strengths are example inputs. The wall tests recovery and
@@ -124,7 +137,4 @@ using a report left in a reused directory.
 4. Verify that visible surfaces follow physical ownership after separation. Use film
    to find missing checks. Never tune to a silhouette or count missing evidence as a pass.
 
-Passing this first milestone says nothing yet about GPU parity, real joint
-calibration, buckling, contact between cars or runtime cost. In particular the
-separate [elastic bar rebound test](../crates/engine-softbody-authoring/tests/contact_known_solutions.rs)
-remains a documented open problem. Keep it visible in engine acceptance.
+Use the [checklist](physics-lab-checklist.md) to distinguish a verified mechanism from a measured material rating or a qualified vehicle. The CPU replay is a schematic view. It does not measure browser physics performance or validate production rendering.
