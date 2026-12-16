@@ -370,7 +370,7 @@ fn bind_section(
 #[cfg(test)]
 mod hood_fit;
 #[cfg(test)]
-mod rebind;
+pub(super) mod rebind;
 
 #[cfg(test)]
 mod tests {

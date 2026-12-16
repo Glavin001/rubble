@@ -1,6 +1,6 @@
 //! Write a replay candidate in a new folder without touching the source export.
 
-pub(super) fn publish(
+pub(in super::super) fn publish(
     base: &std::path::Path,
     target: &std::path::Path,
     source: &[u8],

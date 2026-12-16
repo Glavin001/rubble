@@ -32,6 +32,7 @@
 //! mesh's vertices are from their nodes (V8) and how far the fits extrapolate.
 
 mod fascia;
+mod lip;
 pub mod micro;
 
 use super::bind_draw::{nearest_bumper, skin_distance, surface_reach};
@@ -289,6 +290,18 @@ pub fn bind(cc: &CoarseCar, car: &Car, to_jbeam: &dyn Fn(Vec3) -> Vec3, glb: &Gl
                 let (v, me, s, n, u) = bind_pieces(m, mi_b, class, stiff, &pool, &on_skin, &tris, &rest, &vp, &vn, draw.reach_surface).map_err(|e| format!("{}: {e}", m.name))?;
                 (v, me, s, if mi.is_glass() { format!("no fit on its ring within the glass bound; {n}") } else { n }, u)
             }
+        };
+        let (verts, note, used) = if part == "hood"
+            && matches!(m.name.as_str(), "hood_outer_c" | "hood_inner_c")
+            && std::env::var("FE_HOOD_FACE_BIND").as_deref() == Ok("1")
+        {
+            let mut local = verts;
+            lip::bind(&tris, &rest, &vp, &vn, &mut local)?;
+            let count = local.iter().flat_map(|v| v.w.iter().map(|w| w.0))
+                .collect::<std::collections::BTreeSet<_>>().len();
+            (local, format!("local leading faces {note}"), count)
+        } else {
+            (verts, note, used)
         };
         // Projecting tips keep the offset in the moving local frame.
         let (verts, note) = if section.is_none() && draw.convex_reinforcement && mi.name.starts_with("bumper_beam_") && part.starts_with("bumper_beam_") && method == Method::Volume && !convex() {
