@@ -70,7 +70,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 .views button{font-weight:600;border-color:transparent;border-radius:7px;padding:7px 11px}
 .views button[aria-pressed=true]{color:#062d2b;background:#83edcf}
 #renderInfo{font-size:12px;margin-left:auto;color:#bcd6dc;padding:4px}
-.stage[data-view=realistic] :is(.legend span,.diagnostic,#guideLabel),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
+.stage[data-view=realistic] :is(.legend span,.diagnostic),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
 #skinNote{flex:1}
 </style>
 <header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
@@ -274,7 +274,7 @@ function draw(){
   txt('#stats',f.yielded.length+' set · '+f.broken.length+' broken / '+scene.links.length);
   txt('#time',fmt(ms(f))+' ms');txt('#signal',fmt(f.value)+' '+scene.scene.unit);$('#seek').value=index;
   const realistic=mode==='realistic',engineering=mode==='engineering';
-  const guided=!realistic&&guide&&$('#annotate').checked;
+  const guided=guide&&$('#annotate').checked;
   txt('#live',scene.scene.signal+'  ·  '+fmt(f.value)+' '+scene.scene.unit);
   if(guide){
     for(const m of milestones)m.b.classList.toggle('active',m.j===index);
@@ -282,7 +282,7 @@ function draw(){
     txt('#stageName',m?.label||'In motion');
     let text=m?.explanation;
     if(realistic){
-      if(!index)text='Switch to Engineering to see how the specimen is loaded.';
+      if(!index)text=guided?'Gold arrows show the initial direction. Markers follow the parts.':'Select Guide to see the input and its direction.';
       else if(m?.label==='First yield')text='The specimen has begun to change its resting shape.';
       else if(m?.label.includes('break'))text='A connection has failed. See the broken ends in Engineering.';
     }else if(!index&&!guided)text='Select Guide to identify the parts and input direction.';
@@ -356,8 +356,8 @@ function draw(){
   g.fillText(fmt(bar*1000)+' mm',16,h-29);
   if(gain!==1){g.fillStyle=mode==='beams'?'#ffcd7b':'#713001';g.font='bold 13px system-ui';g.fillText('Displacement ×'+gain,16,18);}
   if(guided){
-    drawGuide(g,w,h,p,project,line);
-    if(guide.section && w>=570)drawSection(g,w,h,f,start);
+    drawGuide(g,w,h,p,project,line,realistic);
+    if(!realistic && guide.section && w>=570)drawSection(g,w,h,f,start);
   }
   plot();
 }
@@ -382,10 +382,53 @@ function drawSection(g,w,h,f,start){
 }
 // Labels follow the actual projected nodes, including orbit and display gain.
 // Arrows are authored launch or loading directions, never inferred forces.
-function drawGuide(g,w,h,p,project,line){
+function drawGuide(g,w,h,p,project,line,compact){
   const gold='#ffd078',ice='#b0e8ff';
   const a=p[guide.driver.node],b=p[guide.target.node];
-  g.save();g.font='600 12px system-ui';
+  g.save();g.font=compact?'600 11px system-ui':'600 12px system-ui';
+  g.lineCap='round';g.lineJoin='round';
+  const origin=project([0,0,0]),q=project(guide.vector);
+  const dx=q[0]-origin[0],dy=q[1]-origin[1],length=Math.hypot(dx,dy);
+  // Keep the callouts local in the surface view. Use the initial projections
+  // to choose sides so motion through the centre doesn't flip the labels.
+  const boxes=[];
+  function marker(pos,text,color,sign,node){
+    const [x,y]=pos;
+    if(x<0||x>w||y<0||y>h)return;
+    const r=sign?6:4.5;
+    const [,y0]=project(scene.frames[0].positions[node]);
+    const width=g.measureText(text).width+18;
+    const first=sign&&length>.001&&Math.abs(dy)>.25*length?
+      (sign*dy>0?-1:1):(y0<=h/2?-1:1);
+    const clamp=(z,min,max)=>Math.max(min,Math.min(max,z));
+    // Reserve space for the scale, magnification and the other marker.
+    let best;
+    for(const side of [first,-first]){
+      for(const shift of [0,-width*.75,width*.75]){
+        const cx=clamp(x+shift,width/2+5,w-width/2-5);
+        const edge=cx-width/2;
+        const cy=clamp(y+side*(sign?51:35),edge<140&&+$('#gain').value>1?36:15,edge<100?h-53:h-15);
+        const cost=Math.abs(shift)*.15+(side===first?0:14)+Math.abs(cy-y-side*(sign?51:35))+
+          500*boxes.some(box=>Math.abs(box.x-cx)<(width+box.width)/2+5&&Math.abs(box.y-cy)<24)+
+          100*[a,b].filter(pt=>Math.abs(pt[0]-cx)<width/2+9&&Math.abs(pt[1]-cy)<19).length;
+        if(!best||cost<best.cost)best={x:cx,y:cy,width,cost};
+      }
+    }
+    const {x:cx,y:cy,cost}=best;
+    if(cost<100){
+      boxes.push(best);
+      const end=[clamp(x,cx-width/2+8,cx+width/2-8),cy+(cy<y?10:-10)];
+      const d=Math.hypot(end[0]-x,end[1]-y);
+      const start=[x+(end[0]-x)*r/d,y+(end[1]-y)*r/d];
+      line(start,end,'#10273399',2.6);
+      line(start,end,color,1);
+      g.fillStyle='#102733dc';g.beginPath();g.roundRect(cx-width/2,cy-10,width,20,10);g.fill();
+      g.fillStyle=color;g.fillText(text,cx-width/2+9,cy+3.8);
+    }
+    g.beginPath();g.arc(x,y,r,0,2*Math.PI);
+    g.strokeStyle='#0c2432ba';g.lineWidth=3.5;g.stroke();
+    g.strokeStyle=color;g.lineWidth=1.8;g.stroke();
+  }
   const left=guide.section||a[0]<b[0];
   function pin(pos,text,color,west,top){
     const width=g.measureText(text).width+18;
@@ -399,18 +442,25 @@ function drawGuide(g,w,h,p,project,line){
     g.fillStyle=color;g.fillText(text,x+9,y+17);
   }
   const above=!guide.section&&a[1]<=b[1]+5;
-  pin(a,guide.driver.label,gold,left,above);
-  pin(b,guide.target.label,ice,!left,!above);
+  if(compact){
+    marker(a,guide.driver.label,gold,1,guide.driver.node);
+    marker(b,guide.target.label,guide.opposed?gold:ice,guide.opposed?-1:0,guide.target.node);
+  }else{
+    pin(a,guide.driver.label,gold,left,above);
+    pin(b,guide.target.label,ice,!left,!above);
+  }
   if(index===0){
     function direction(anchor,sign){
-      const origin=project([0,0,0]),q=project(guide.vector);
-      const dx=(q[0]-origin[0])*sign,dy=(q[1]-origin[1])*sign;
-      const length=Math.hypot(dx,dy);
       if(length<.001){txt('#stageText','Input is along the viewing axis. Orbit to see the direction.');return;}
-      const point=(r,l=0)=>[anchor[0]+(r*dx-l*dy)/length,anchor[1]+(r*dy+l*dx)/length];
-      const tip=point(-12);
-      for(const [color,weight] of [['#0b232d',7],[gold,3]]){
-        for(const end of [point(-57),point(-23,7),point(-23,-7)])line(tip,end,color,weight);
+      const point=(r,l=0)=>[anchor[0]+sign*(r*dx-l*dy)/length,anchor[1]+sign*(r*dy+l*dx)/length];
+      // At a viewport edge, start at the ring and point downstream.
+      const [x,y]=point(-30);
+      const inward=compact&&(x<0||x>w||y<0||y>h);
+      const tip=point(compact?(inward?35:-9):-12);
+      const ends=inward?[point(9),point(28,4),point(28,-4)]:
+        compact?[point(-35),point(-16,4),point(-16,-4)]:[point(-57),point(-23,7),point(-23,-7)];
+      for(const [color,weight] of compact?[['#102733c9',4],[gold,2]]:[['#0b232d',7],[gold,3]]){
+        for(const end of ends)line(tip,end,color,weight);
       }
     }
     direction(a,1);

@@ -79,7 +79,12 @@ zoom and motion magnification. Open `index.html#event=Peak&view=engineering`
 for the wall at maximum stroke. Use `test` in the URL fragment for a different
 experiment, e.g. `#test=Tear%20%C2%B7%20open%20seam&event=End`.
 
-- **Realistic** draws a surface bound to the replay. The standalone file embeds
+- **Realistic** draws a surface bound to the replay. With **Guide** on, small
+  gold markers track input points. Blue marks the support or target. Both
+  inputs are gold for opposed motion. Arrows show the initial direction only.
+  A marker remaining after unloading identifies the location of the input
+  and says nothing about its current magnitude. Turn Guide off for a clean view.
+  The standalone file embeds
   Vehicle Lab's WebGPU renderer and dependencies. The wall subdivides each
   recorded triangle into 36 paint triangles for the vehicle shader. In a
   browser without a suitable adapter, **Triangle preview · CPU** shows the

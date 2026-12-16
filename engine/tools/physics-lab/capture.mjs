@@ -310,6 +310,28 @@ try {
         ['Node-beam',seam,j,'beams']],580,390,3);
     }
     const all=await evaluate('data.cases.map(c=>c.scene.name)');
+    if(all.includes('Warren truss')&&await evaluate('!!data.guides')){
+      await sample('load-guide',[
+        ['Initial direction','Warren truss','Start','realistic'],
+        ['Peak sag','Warren truss','Peak','realistic'],
+        ['After unloading','Warren truss','End','realistic']
+      ],500,306,3);
+      await evaluate(`setMode('realistic');
+        const checkToggle=()=>{
+          const before=pose(),hits=[];
+          const ctx=$('#view').getContext('2d'),write=ctx.fillText;
+          ctx.fillText=function(label,...args){hits.push(label);write.call(this,label,...args)};
+          try{
+            if(!$('#guideLabel').getClientRects().length)throw Error('Hidden Realistic guide');
+            for(const on of [false,true]){
+              hits.length=0;$('#annotate').click();
+              if(guide.driver.label && hits.includes(guide.driver.label)!==on)throw Error('Load label toggle');
+              if(hits.includes(guide.target.label)!==on||pose()!==before)throw Error('Target label or camera changed');
+            }
+          }finally{ctx.fillText=write}
+        };
+        checkToggle();setMode('beams');`);
+    }
     for(const at of ['Start','End']){
       await sample('surfaces-'+at,all.map(exp=>[exp,exp,at,'realistic']),233,142,6);
     }
