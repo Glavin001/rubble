@@ -5,9 +5,13 @@
 //! KIT_PAIR_EXPORT=/absolute/new.json saves renderer poses on success.
 //! For KIT_PAIR_TRIAL, render with that exact rig, retaining KIT_CORNER_RIG
 //! as the recorded launch source. Extra cargo has no matching render rig.
+//! For local rigid-zone loss bins run compact_hood alone with DAT_ZONE_WHY=1
+//! (process-wide counters). Pair contact is reported once, on car A.
 use super::*;
 #[path = "cargo_load.rs"]
 mod cargo_load;
+#[path = "compact_contact.rs"]
+mod contact;
 #[path = "compact_export.rs"]
 mod pose;
 #[test]
@@ -88,6 +92,8 @@ fn compact_hood() {
     let mut kick = None;
     let guard = env::var("KIT_PAIR_ROAD").as_deref() == Ok("1");
     world.continuous.as_mut().unwrap().ground_guard = guard;
+    let config = contact::config(world.continuous.as_ref().unwrap());
+    let mut convergence = contact::Summary::default();
     let mut depth = [0.0_f32; 2];
     let mut steps = 0;
     let mut crossings = 0;
@@ -106,6 +112,7 @@ fn compact_hood() {
         let end = (frame["t"].as_f64().unwrap() / f64::from(dt)).round() as usize;
         while steps < end {
             let before = [0, 1].map(|i| momentum(&world.vehicles[i]));
+            let previous = contact::Before::read(world.continuous.as_ref().unwrap());
             world.step();
             let body = depth_check(&world, &mut depth);
             let rim_min = rim_check(&world, &mut clearance);
@@ -124,6 +131,8 @@ fn compact_hood() {
             }
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
+            let dat = world.continuous.as_ref().unwrap();
+            convergence.add(dat);
             if let Some(output) = &mut export {
                 output.sample(elapsed, &world);
             }
@@ -147,6 +156,7 @@ fn compact_hood() {
                 // Shared signed work appears once per step. Never ascribe
                 // both cars' work or the ground response to the target.
                 if i == 0 {
+                    row["pair_contact"] = previous.step(dat, &config);
                     row["pair_ledger_j"] = json!({
                         "continuous": energy.w_continuous,
                         "road_local_ke_j":world.continuous.as_ref().unwrap().total.road_ke,
@@ -202,6 +212,7 @@ fn compact_hood() {
                     initial_ke,
                     peak_gain,
                     candidate.is_none() && cargo.is_none(),
+                    &convergence,
                 );
                 let dat = world.continuous.as_ref().unwrap();
                 assert!(
@@ -240,11 +251,19 @@ fn record_breaks(row: &mut Value, car: &SoftVehicleDesc, s: &ExplicitBeams) {
     }
 }
 
-fn print_energy(world: &ExplicitBeamsWorld, initial_ke: f64, peak_gain: f64, baseline: bool) {
+fn print_energy(
+    world: &ExplicitBeamsWorld,
+    initial_ke: f64,
+    peak_gain: f64,
+    baseline: bool,
+    convergence: &contact::Summary,
+) {
     let energy = world.ledger.as_ref().unwrap();
     println!(
         "{}",
         json!({
+            "contact_config":contact::config(world.continuous.as_ref().unwrap()),
+            "contact_since_kick":convergence,
             "peak_mechanical_gain_j":peak_gain,
             "beam_dissipation_j":energy.beam_dissipation(),
             "net_mechanical_change_j": energy.mechanical() - energy.start,

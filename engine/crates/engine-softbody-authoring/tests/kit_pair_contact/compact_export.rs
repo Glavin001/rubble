@@ -160,6 +160,7 @@ impl Export {
             "rigDigest": self.rig_digest,
             "launchRigDigest": trace["rigDigest"],
             "query": trace["query"],
+            "contactConfig": contact::config(world.continuous.as_ref().unwrap()),
             "groundGuard": world.continuous.as_ref().unwrap().ground_guard,
             "rimGuard": rim_guard,
             "frames": self.frames,
