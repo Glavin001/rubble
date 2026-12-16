@@ -19,6 +19,7 @@ use engine_vehiclegen::crash::Zone;
 use glam::DVec3;
 
 mod hood;
+mod rail_bend;
 
 /// What to make.
 #[derive(Clone, Debug)]
@@ -722,6 +723,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     super::symmetry::yields(&mut d);
     super::symmetry::precomp(&mut d);
     srep.member_chords = member_chords;
+    let bend = switch("FE_RAIL_BEND", false).then(|| rail_bend::apply(&mut d, s, &index)).transpose()?;
     drop(index);
     if !o.hints.front_panels.is_empty() {
         surface = super::panels::build(s, &o.hints.front_panels, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
@@ -751,6 +753,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
         .collect();
     let mut rep = report::report(s, &cls, &d, &car, &sites, mrep, topo, skin_rep, driven, &members);
     rep.substitutions.extend(hood_rule);
+    rep.substitutions.extend(bend);
     rep.substitutions.extend(frame_notes);
     rep.rules.extend(side_rule);
     rep.rules.extend(report::panel_face_rules(&cls, &d, &outer));
