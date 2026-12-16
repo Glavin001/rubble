@@ -78,6 +78,8 @@ struct Scene {
 
 #[derive(Serialize)]
 struct Frame {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sheet: Option<rupture::Skin>,
     input: Input,
     step: usize,
     value: f32,
@@ -120,6 +122,7 @@ struct Report {
 }
 
 struct Run {
+    sheet: Option<rupture::Skin>,
     s: ExplicitBeams,
     report: Report,
     record: bool,
@@ -166,6 +169,7 @@ impl Run {
             report,
             record,
             tick: 0,
+            sheet: None,
             last_grips: None,
             pending: None,
             peak: None,
@@ -257,6 +261,7 @@ impl Run {
                 .collect()
         };
         let frame = Frame {
+            sheet: self.sheet.take(),
             input,
             step: self.tick,
             value,
@@ -305,6 +310,7 @@ impl Run {
             }
         }
         if changed
+            || frame.sheet.is_some()
             || last_frame
             || self.tick % 20 == 0
             || (matches!(self.report.scene.protocol, Protocol::Springback { .. })
@@ -418,7 +424,7 @@ fn specimen_matrix() {
     if let Some(dir) = out {
         std::fs::create_dir_all(&dir).unwrap();
         let data = serde_json::to_string(&serde_json::json!({
-            "schema": 1, "step_s": STEP, "backend": "Rubble CPU reference", "cases": reports, "guides": guides
+            "previousSeam":rupture::previous_seam(), "schema": 1, "step_s": STEP, "backend": "Rubble CPU reference", "cases": reports, "guides": guides
         }))
         .unwrap();
         let template = include_str!(concat!(

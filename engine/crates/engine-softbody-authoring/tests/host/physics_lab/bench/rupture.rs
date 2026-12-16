@@ -1,6 +1,13 @@
 //! Follow a free tensile coupon through rupture, then probe the new boundary.
 //! Only launch conditions vary. No grips, force overrides or resets.
 use super::*;
+mod skin;
+pub(super) use skin::Skin;
+
+fn axial(b: &Beam) -> bool {
+    use engine_softbody::explicit_beams::ExplicitKind::*;
+    !matches!(b.kind, JbeamTorsion | JbeamTorsionPair)
+}
 use crate::invariants_common::exact;
 use engine_softbody::{
     explicit_beams::{Triangle, GRAVITY, NODE_CONTACTER},
@@ -12,7 +19,11 @@ use serde_json::json;
 
 // Same three-cell layout as engine-softbody/tests/hood_rupture. Exercise
 // import, plastic travel and the link -> triangle ownership map together.
-fn sheet() -> ExplicitBeams {
+fn sheet(coarse: bool) -> ExplicitBeams {
+    spawn(&sheet_source(coarse))
+}
+
+fn sheet_source(coarse: bool) -> serde_json::Value {
     let mut nodes = vec![
         json!(["id", "posX", "posY", "posZ"]),
         json!({"nodeWeight":1,"selfCollision":true}),
@@ -26,7 +37,11 @@ fn sheet() -> ExplicitBeams {
     ];
     let mut triangles = vec![json!(["id1:", "id2:", "id3:"])];
     for i in 0..4 {
-        let x = i as f32 * 0.2 - 0.3;
+        let x = if coarse {
+            i as f32 * 0.2 - 0.3
+        } else {
+            [-0.3, -0.002, 0.002, 0.3][i]
+        };
         let (a, b) = (format!("a{i}"), format!("b{i}"));
         nodes.extend([json!([a, x, 0, -0.1]), json!([b, x, 0, 0.1])]);
         beams.push(json!([a, b]));
@@ -36,9 +51,17 @@ fn sheet() -> ExplicitBeams {
             triangles.extend([json!([c, a, b]), json!([c, b, d])]);
         }
     }
-    let source =
+    let mut source =
         json!({"sheet":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":triangles}});
-    spawn(&source)
+    if !coarse {
+        // A narrow strip with axial springs alone folds edge-on under
+        // an off-centre impact. Resist rotation about each lip while
+        // joined. The engine watches the corresponding tensile edge and
+        // drops each restraint automatically on rupture. At a 4 mm arm,
+        // 4 Nm/rad corresponds to 250 kN/m, dt sqrt(2k/m) = 0.354.
+        source["sheet"]["torsionbars"] = json!([["id1:", "id2:", "id3:", "id4:"], {"spring":4,"damp":0.001},["b0","b1","a1","a2"],["a3","a2","b2","b1"]]);
+    }
+    source
 }
 
 fn spawn(source: &serde_json::Value) -> ExplicitBeams {
@@ -111,6 +134,7 @@ fn world(mut bodies: Vec<ExplicitBeams>, turn: Quat) -> ExplicitBeamsWorld {
 // multi-body world. The display copy is never returned to the solver.
 fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, record: bool) -> Run {
     let mut view = w.vehicles[0].clone();
+    view.beams.retain(axial);
     assert_eq!(roles.len(), view.beams.len());
     let mut roles = roles;
     let mut faces = Vec::new();
@@ -152,11 +176,12 @@ fn capture(
     {
         *display = *actual;
     }
-    for (display, actual) in
-        r.s.beams
-            .iter_mut()
-            .zip(w.vehicles.iter().flat_map(|s| &s.beams))
-    {
+    for (display, actual) in r.s.beams.iter_mut().zip(
+        w.vehicles
+            .iter()
+            .flat_map(|s| &s.beams)
+            .filter(|b| axial(b)),
+    ) {
         display.force = actual.force;
         display.rest = actual.rest;
         display.broken = actual.broken;
@@ -210,7 +235,10 @@ fn projected_gap(w: &ExplicitBeamsWorld, incoming: bool) -> f32 {
         }
         let [a, b, c] = t.nodes.map(|j| position(&s.nodes[j as usize]));
         let normal = (b - a).cross(c - a);
-        assert!(normal.z > 1e-6);
+        assert!(
+            normal.z > 1e-6,
+            "face {i} normal {normal:?} coords {a:?} {b:?} {c:?}"
+        );
         for n in &w.vehicles[1].nodes {
             let p = position(n);
             if [(a, b), (b, c), (c, a)]
@@ -269,13 +297,25 @@ enum Shot {
     Corner,
     Opening,
     Survivor,
+    Left,
+    Right,
 }
 
 fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
-    let mut s = sheet();
+    coupon(record, shot, angle, phase, pull, false)
+}
+
+fn coupon(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32, coarse: bool) -> Report {
+    let mut s = sheet(coarse);
+    let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
+    let mut audit = skin::Audit::new(&s);
+    let mut lip_x = None;
     assert_eq!(s.triangles.len(), 6);
     let positive: Vec<_> = s.nodes.iter().map(|n| n.pos.x > 0.).collect();
-    let tear = matches!(shot, Shot::Survivor | Shot::Opening);
+    let tear = matches!(
+        shot,
+        Shot::Survivor | Shot::Opening | Shot::Left | Shot::Right
+    );
     if tear {
         for (n, right) in s.nodes.iter_mut().zip(&positive) {
             n.vel.x = if *right { pull } else { -pull };
@@ -283,6 +323,8 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     }
     let tip = Vec3::new(
         match shot {
+            Shot::Left => -0.045,
+            Shot::Right => 0.045,
             Shot::Survivor => 0.31,
             Shot::Corner => 0.295 - (0.145 + phase * 5. * STEP),
             _ => 0.,
@@ -291,6 +333,11 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
         0.145 + phase * 5. * STEP,
     );
     let mut striker = probe(tip);
+    if matches!(shot, Shot::Left | Shot::Right) {
+        for n in &mut striker.nodes {
+            n.vel.x = tip.x.signum() * pull;
+        }
+    }
     if shot == Shot::Corner {
         for n in &mut striker.nodes {
             n.vel.x = 5.;
@@ -298,9 +345,11 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     }
     let mut w = world(vec![s, striker], Quat::from_rotation_z(angle));
     let (name,description)=match shot{
+        Shot::Left=>("Tear · left lip","Aim inside the left edge of the opening. The released sheet must stop the probe."),
+        Shot::Right=>("Tear · right lip","Aim inside the right edge of the opening. The released sheet must stop the probe."),
         Shot::Corner=>("Tear · corner control","A glancing blow 5 mm inside the corner. The probe must transfer momentum and clear the edge laterally."),
         Shot::Intact=>("Tear · intact control","The spring probe hits the undamaged middle cell. Its tip should remain on the near side and the spring should drive withdrawal."),
-        Shot::Opening=>("Tear · open seam","Opposing velocities pull a free strip apart. The same probe now passes through the missing middle cell without an impulse."),
+        Shot::Opening=>("Tear · open seam","Opposing velocities pull a free strip apart. The same probe now passes through the gap between the moving edges without an impulse."),
         Shot::Survivor=>("Tear · detached face","Offset the probe onto a moving fragment after rupture. The fragment takes the impulse, its neighbour stays clear and the probe withdraws."),
     };
     let mut r = recorder(
@@ -314,7 +363,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
             signal: "Probe tip Z",
             unit: "mm",
         },
-        vec!["Sheet"; w.vehicles[0].beams.len()],
+        vec!["Sheet"; w.vehicles[0].beams.iter().filter(|b| axial(b)).count()],
         record,
     );
     let (m0, p0, l0) = totals(&w);
@@ -323,8 +372,9 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     let mut min_gap = f32::INFINITY;
     let mut first_hit = None;
     let mut torn = None;
-    let mut left_impulse = 0_f32;
+    let mut other_impulse = 0_f32;
     let mut spin = 0_f32;
+    r.sheet = Some(audit.observe(&w.vehicles[0]));
     sample(&mut r, &w, 0, false);
     for tick in 1..=180 {
         w.step();
@@ -335,7 +385,8 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
         let fall = DVec3::Y * m * GRAVITY as f64 * STEP as f64 * (tick - 1) as f64;
         dp = dp.max((p - p0 - fall).length());
         dl = dl.max((l - l0).length());
-        let now = s.beams.iter().filter(|b| b.broken).count();
+        r.sheet = Some(audit.observe(s));
+        let now = s.beams.iter().filter(|b| axial(b) && b.broken).count();
         if now > broken {
             events += 1;
             broken = now;
@@ -345,16 +396,21 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
         }
         min_gap = min_gap.min(z_gap(&w));
         if (tip.vel.z + 5.).abs() > 0.01 {
+            if !coarse && first_hit.is_none() && matches!(shot, Shot::Left | Shot::Right) {
+                lip_x = Some(
+                    skin::lip_x(s, tip.pos, &rest) * if shot == Shot::Left { -1. } else { 1. },
+                );
+            }
             first_hit.get_or_insert(tick);
         }
-        let left = s
+        let other = s
             .nodes
             .iter()
             .zip(&positive)
-            .filter(|(_, right)| !**right)
+            .filter(|(_, right)| **right == (shot == Shot::Left))
             .map(|(n, _)| n.mass * n.vel.z)
             .sum::<f32>();
-        left_impulse = left_impulse.max(left.abs());
+        other_impulse = other_impulse.max(other.abs());
         if shot == Shot::Survivor {
             let hit = s
                 .nodes
@@ -373,11 +429,29 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     let s = &w.vehicles[0];
     let ledger = w.ledger.as_ref().unwrap();
     let point = &w.vehicles[1].nodes[0];
+    if !coarse {
+        audit.check(&mut r, tear);
+        r.count(
+            "Released bend restraints",
+            s.beams
+                .iter()
+                .filter(|b| {
+                    b.kind == engine_softbody::explicit_beams::ExplicitKind::JbeamTorsion
+                        && b.broken
+                })
+                .count(),
+            if tear { 2 } else { 0 },
+        );
+        if matches!(shot, Shot::Left | Shot::Right) {
+            r.band("Hit inside former hole", lip_x.unwrap_or(0.), 2., 99., "mm");
+        }
+    }
     r.count("Broken links", broken, if tear { 3 } else { 0 });
     r.count(
         "Wrong link owners",
         s.beams
             .iter()
+            .filter(|b| axial(b))
             .filter(|b| b.broken != (tear && positive[b.a as usize] != positive[b.b as usize]))
             .count(),
         0,
@@ -392,7 +466,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     if tear {
         r.band("Distinct releases", events as f32, 2., 3., "");
         r.band("Opening", torn.unwrap_or(0) as f32, 1., 57., "steps");
-        r.band("Unstruck normal impulse", left_impulse, 0., 0.0001, "N s");
+        r.band("Unstruck normal impulse", other_impulse, 0., 0.0001, "N s");
         r.band(
             "Beam dissipation",
             ledger.beam_dissipation() as f32,
@@ -406,6 +480,11 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     }
     if shot == Shot::Opening {
         r.count("False impacts", first_hit.is_some() as usize, 0);
+        r.count(
+            "CCD contacts",
+            w.continuous.as_ref().unwrap().total.ccd.hits as usize,
+            0,
+        );
         r.count(
             "Probe nodes still in front",
             w.vehicles[1].nodes.iter().filter(|n| n.pos.z >= 0.).count(),
@@ -451,21 +530,62 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     r.report
 }
 
+pub(super) fn previous_seam() -> Report {
+    coupon(true, Shot::Opening, 0., 0., 5., true)
+}
+
+#[test]
+fn original_three_cell_controls() {
+    for shot in [Shot::Intact, Shot::Opening, Shot::Survivor, Shot::Corner] {
+        for (angle, phase, pull) in [(0., 0., 5.), (0.73, 0.25, 4.5), (-1.3, 0.75, 5.5)] {
+            for c in coupon(false, shot, angle, phase, pull, true).checks {
+                assert!(c.pass, "original control {} {}", c.label, c.value);
+            }
+        }
+    }
+}
+
 pub(super) fn cases(record: bool) -> Vec<Report> {
-    [Shot::Intact, Shot::Opening, Shot::Survivor, Shot::Corner]
-        .into_iter()
-        .map(|shot| tear(record, shot, 0., 0., 5.))
-        .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
-        .chain(
-            [(false, false), (true, false), (false, true)]
-                .map(|(same, miss)| edges(record, same, miss, 0., 0.)),
-        )
-        .collect()
+    [
+        Shot::Intact,
+        Shot::Opening,
+        Shot::Survivor,
+        Shot::Corner,
+        Shot::Left,
+        Shot::Right,
+    ]
+    .into_iter()
+    .map(|shot| tear(record, shot, 0., 0., 5.))
+    .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
+    .chain(
+        [(false, false), (true, false), (false, true)]
+            .map(|(same, miss)| edges(record, same, miss, 0., 0.)),
+    )
+    .collect()
+}
+
+// Negative control. With the same moving probe, the old cell drops
+// out from under the tip. Check before the spring base can arrive.
+#[test]
+fn original_gap_misses_both_lip_tips() {
+    for shot in [Shot::Left, Shot::Right] {
+        let r = coupon(true, shot, 0., 0., 5., true);
+        let tip = &r.frames[60].positions[8];
+        assert!(tip[2] < -0.0049);
+        assert!(r.frames[60].broken.len() == 3);
+    }
 }
 
 #[test]
 fn tear_rotated_and_between_steps() {
-    for shot in [Shot::Intact, Shot::Opening, Shot::Survivor, Shot::Corner] {
+    for shot in [
+        Shot::Intact,
+        Shot::Opening,
+        Shot::Survivor,
+        Shot::Corner,
+        Shot::Left,
+        Shot::Right,
+    ] {
         for (angle, phase, pull) in [(0.73, 0.25, 4.5), (-1.3, 0.75, 5.5)] {
             let r = tear(false, shot, angle, phase, pull);
             for c in r.checks {

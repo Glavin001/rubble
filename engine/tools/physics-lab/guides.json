@@ -684,8 +684,8 @@
   "Tear · open seam": {
     "question": "Can the probe pass through a real tear?",
     "mode": "Free passage",
-    "setup": "Launch the sheet halves apart. Aim a 5 m/s probe through the middle while the seam tears.",
-    "expect": "Only faces across the tear should disappear. The probe should continue in free flight with zero false impacts.",
+    "setup": "Launch each half outward at 5 m/s. The probe travels toward the centre at 5 m/s. All three then fly freely.",
+    "expect": "A 4 mm strip tears. The diagonal holds briefly, then releases. At least 99% of the sheet should survive and the probe should pass between the moving edges.",
     "check": "False impacts",
     "driver": {
       "label": "Probe tip",
@@ -737,6 +737,44 @@
     "compare": "Tear · intact control",
     "camera": [0.18, 1.06],
     "why": "A corner scraping past a panel should be able to separate again."
+  },
+  "Tear · left lip": {
+    "question": "Does the left torn edge stop the probe?",
+    "mode": "Free impact",
+    "setup": "Start 45 mm left of centre. Launch the probe at 5 m/s toward the sheet and 5 m/s left with the fragment. Both halves start at 5 m/s outward.",
+    "expect": "The struck fragment should take the impulse. The probe must stay on the near side and withdraw.",
+    "check": "Normal impulse to sheet",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Left lip",
+      "node": 3
+    },
+    "vector": [-1, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A hole made by deleting a broad cell would let this probe through."
+  },
+  "Tear · right lip": {
+    "question": "Does the right torn edge stop the probe?",
+    "mode": "Free impact",
+    "setup": "Start 45 mm right of centre. Launch the probe at 5 m/s toward the sheet and 5 m/s right with the fragment. Both halves start at 5 m/s outward.",
+    "expect": "The struck fragment should take the impulse. The probe must stay on the near side and withdraw.",
+    "check": "Normal impulse to sheet",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Right lip",
+      "node": 5
+    },
+    "vector": [1, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A hole made by deleting a broad cell would let this probe through."
   },
   "Glazing · bare": {
     "question": "What happens when the pane breaks free?",
