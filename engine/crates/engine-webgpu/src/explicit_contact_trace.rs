@@ -14,6 +14,9 @@ pub(super) struct Trace {
     nodes: u64,
     beams: u64,
     stride: u64,
+    incidence: u64,
+    car_lists: u64,
+    group_bytes: u64,
 }
 
 impl ExplicitBeamsGpu {
@@ -24,6 +27,7 @@ impl ExplicitBeamsGpu {
         if spans.len() != 2
             || spans[0].nodes != spans[1].nodes
             || spans[0].beams != spans[1].beams
+            || self.layout.group_spans[0].1 != self.layout.group_spans[1].1
             || !self.planner.continuous.on
             || self.timing.is_some()
             || self.marks.is_some()
@@ -34,7 +38,16 @@ impl ExplicitBeamsGpu {
         let beams = u64::from(self.layout.total[1]) * 32;
         // Include the material update and the two sides of ordinary pair
         // contact. The force accumulator has three i32 words per node.
-        let stride = 3 * nodes + 2 * beams + 32 + nodes / 2;
+        // incBase..gridBase holds two identical blocks, each beginning with
+        // the beam incidences (two float4s per beam), then candidates and
+        // contact points. Copy only the incidences, plus both group parities.
+        let incidence = u64::from(self.layout.words[7]) * 16;
+        let lists = u64::from(self.layout.words[9]) * 16 - incidence;
+        if lists < beams || lists % 32 != 0 {
+            return Err("unexpected paired incidence layout".into());
+        }
+        let group_bytes = u64::from(self.layout.total[4]) * 8;
+        let stride = 3 * nodes + 3 * beams + 32 + nodes / 2 + group_bytes;
         let size = stride * u64::from(LIMIT);
         if size > self.device.limits().max_buffer_size {
             return Err("continuous trace exceeds device buffer limit".into());
@@ -50,13 +63,17 @@ impl ExplicitBeamsGpu {
             nodes,
             beams,
             stride,
+            incidence,
+            car_lists: lists / 2,
+            group_bytes,
         });
         Ok(())
     }
 
     /// Packed per substep in fleet order: nodes before integration, before
     /// continuous response and after it, then beam states and both origins,
-    /// updated beam states and the force accumulators around ordinary pair contact.
+    /// updated beam states, force accumulators around ordinary pair contact,
+    /// then each car's start-of-step incidence records and both group parities.
     pub fn take_contact_trace(&self) -> Result<(wgpu::Buffer, u32), String> {
         let trace = self
             .contact_trace
@@ -144,6 +161,28 @@ impl Trace {
             };
             if step == Stage::Start {
                 copy(enc, 0);
+                // Before nodeUpdate consumes beamSum. No extra dispatches.
+                let groups = offset + self.stride - self.group_bytes;
+                if self.beams > 0 {
+                    for i in 0..2 {
+                        enc.copy_buffer_to_buffer(
+                            &gpu.beams,
+                            self.incidence + i * self.car_lists,
+                            &self.staging,
+                            groups - self.beams + i * (self.beams / 2),
+                            self.beams / 2,
+                        );
+                    }
+                }
+                if self.group_bytes > 0 {
+                    enc.copy_buffer_to_buffer(
+                        &gpu.bufs[engine_exec::explicit_plan::BIND_GROUPS as usize],
+                        0,
+                        &self.staging,
+                        groups,
+                        self.group_bytes,
+                    );
+                }
                 expected = Stage::Respond;
             } else if step == Stage::Respond {
                 copy(enc, 1);
