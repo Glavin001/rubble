@@ -54,22 +54,82 @@ struct Frame {
     cars: [Car; 2],
 }
 
+// Node, wheel and collision-face equality are already required by compact_hood.
+pub(super) fn check_car(base: &SoftVehicleDesc, car: &SoftVehicleDesc, cargo: bool) {
+    assert!(!cargo, "added cargo has no matching render rig");
+    assert_eq!(base.parts, car.parts, "visual part ownership changed");
+    assert_eq!(base.node_groups, car.node_groups, "node groups changed");
+    assert_eq!(
+        base.node_group_nodes, car.node_group_nodes,
+        "group membership changed"
+    );
+}
+
+fn check_art(base: &Path, candidate: &Path) {
+    let files = |root: &Path| {
+        let manifest = fs::read(root.join("files.json")).unwrap();
+        let list: Vec<String> = serde_json::from_slice(&manifest).unwrap();
+        assert_eq!(list.len(), list.iter().collect::<BTreeSet<_>>().len());
+        list.into_iter()
+            .filter(|p| p.ends_with(".rskin") || p.ends_with(".glb"))
+            .collect::<Vec<_>>()
+    };
+    let assets = files(base);
+    assert!(
+        assets.iter().any(|n| n.ends_with(".rskin")) && assets.iter().any(|n| n.ends_with(".glb"))
+    );
+    assert_eq!(assets, files(candidate), "skin manifest changed");
+    for name in assets {
+        assert!(
+            fs::read(base.join(&name)).unwrap() == fs::read(candidate.join(&name)).unwrap(),
+            "visual asset changed: {name}"
+        );
+    }
+}
+
+// Share the exact served-file list, sort order and SHA-256 convention
+// with film(true) and the Chrome recorder. Include changed beam files.
+fn digest(root: &Path) -> String {
+    let output = Command::new(env::var_os("PY").unwrap_or_else(|| "python3".into()))
+        .args(["-I", "-c", concat!(
+            "import json,runpy,sys,pathlib;root=pathlib.Path(sys.argv[2]);",
+            "print(runpy.run_path(sys.argv[1])['rig_digest'](root,json.loads((root/'files.json').read_bytes())))"
+        )])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/vehicle-kit/impact/detail/prepare.py"))
+        .arg(root)
+        .output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
 pub(super) struct Export {
     path: PathBuf,
+    trial: Option<PathBuf>,
+    rig_digest: String,
     frames: Vec<Frame>,
 }
 
 impl Export {
-    pub(super) fn new(path: PathBuf, modified: bool) -> Self {
-        // film(true) audits the digest of KIT_CORNER_RIG. Trial models
-        // and extra payloads cannot claim that identity.
-        assert!(!modified, "pose export requires the audited launch rig");
+    pub(super) fn new(path: PathBuf, trial: Option<&Path>, trace: &Value) -> Self {
         assert!(
             path.is_absolute() && !path.exists(),
             "use a new absolute pose path"
         );
+        let rig_digest = if let Some(root) = trial {
+            let hash = digest(root);
+            check_art(Path::new(&env::var_os("KIT_CORNER_RIG").unwrap()), root);
+            hash
+        } else {
+            trace["rigDigest"].as_str().unwrap().to_owned()
+        };
         Self {
             path,
+            trial: trial.map(Path::to_owned),
+            rig_digest,
             frames: Vec::new(),
         }
     }
@@ -90,11 +150,15 @@ impl Export {
 
     pub(super) fn finish(self, trace: &Value, world: &ExplicitBeamsWorld) {
         assert_eq!(self.frames.len(), TIMES.len(), "incomplete pose window");
+        if let Some(root) = &self.trial {
+            assert_eq!(self.rig_digest, digest(root), "trial changed during replay");
+        }
         let rim = |s: &ExplicitBeams| s.drive.as_ref().unwrap().rim_ground.is_some();
         let rim_guard = rim(&world.vehicles[0]);
         assert_eq!(rim_guard, rim(&world.vehicles[1]));
         let bytes = serde_json::to_vec(&json!({
-            "rigDigest": trace["rigDigest"],
+            "rigDigest": self.rig_digest,
+            "launchRigDigest": trace["rigDigest"],
             "query": trace["query"],
             "groundGuard": world.continuous.as_ref().unwrap().ground_guard,
             "rimGuard": rim_guard,
@@ -148,7 +212,40 @@ fn pose_keeps_world_coordinates_and_support_slots() {
 }
 
 #[test]
-#[should_panic(expected = "audited launch rig")]
-fn reject_trial_pose() {
-    Export::new("unused".into(), true);
+#[should_panic(expected = "added cargo")]
+fn reject_cargo_pose() {
+    let car = SoftVehicleDesc::default();
+    check_car(&car, &car, true);
+}
+
+#[test]
+fn trial_can_change_beams_but_not_visual_ownership() {
+    let base = SoftVehicleDesc::default();
+    let mut candidate = base.clone();
+    candidate.beams.push(Default::default());
+    check_car(&base, &candidate, false);
+    candidate.parts.push(Default::default());
+    assert!(std::panic::catch_unwind(|| check_car(&base, &candidate, false)).is_err());
+}
+
+#[test]
+fn same_length_skin_edits_invalidate_trial() {
+    let root = env::temp_dir().join(format!("pose-art-{}", std::process::id()));
+    let trial = root.join("trial");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&trial).unwrap();
+    for dir in [&root, &trial] {
+        fs::write(
+            dir.join("files.json"),
+            br#"["car.glb","car.rskin","car.jbeam"]"#,
+        )
+        .unwrap();
+        fs::write(dir.join("car.glb"), b"mesh").unwrap();
+        fs::write(dir.join("car.rskin"), b"skin").unwrap();
+    }
+    check_art(&root, &trial);
+    fs::write(trial.join("car.rskin"), b"swap").unwrap();
+    let changed = std::panic::catch_unwind(|| check_art(&root, &trial));
+    fs::remove_dir_all(root).unwrap();
+    assert!(changed.is_err());
 }

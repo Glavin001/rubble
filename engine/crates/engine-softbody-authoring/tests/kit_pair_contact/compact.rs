@@ -2,8 +2,9 @@
 //! hood hardware and front load paths. Require unchanged physical masses
 //! and collision skin. KIT_PAIR_HISTORY=1 logs each 0.5 ms step from first
 //! opposed kick for peak timing and early recovery of the same steel corner.
-//! KIT_PAIR_EXPORT=/absolute/new.json saves renderer poses on success for
-//! the audited launch rig only. Leave KIT_PAIR_TRIAL and KIT_PAIR_CARGO unset.
+//! KIT_PAIR_EXPORT=/absolute/new.json saves renderer poses on success.
+//! For KIT_PAIR_TRIAL, render with that exact rig, retaining KIT_CORNER_RIG
+//! as the recorded launch source. Extra cargo has no matching render rig.
 use super::*;
 #[path = "cargo_load.rs"]
 mod cargo_load;
@@ -14,7 +15,10 @@ mod pose;
 fn compact_hood() {
     let trace = film(true);
     let baseline = desc(&kit_corner_fixture::files());
-    let candidate = env::var_os("KIT_PAIR_TRIAL").map(|p| trial(Path::new(&p)));
+    let trial_path = env::var_os("KIT_PAIR_TRIAL").map(std::path::PathBuf::from);
+    let mut export = env::var_os("KIT_PAIR_EXPORT")
+        .map(|path| pose::Export::new(path.into(), trial_path.as_deref(), &trace));
+    let candidate = trial_path.as_deref().map(trial);
     let car = candidate.as_ref().unwrap_or(&baseline);
     assert_eq!(
         car.nodes, baseline.nodes,
@@ -31,6 +35,9 @@ fn compact_hood() {
         .collect::<Vec<_>>();
     let cars = frames[0]["cars"].as_array().unwrap();
     let cargo = cargo_load::control(car, cars, candidate.is_some());
+    if export.is_some() {
+        pose::check_car(&baseline, car, cargo.is_some());
+    }
     let car = cargo.as_ref().unwrap_or(car);
     let mut world = spawn(cars, car);
     if cargo.is_some() {
@@ -81,8 +88,6 @@ fn compact_hood() {
     let mut kick = None;
     let guard = env::var("KIT_PAIR_ROAD").as_deref() == Ok("1");
     world.continuous.as_mut().unwrap().ground_guard = guard;
-    let mut export = env::var_os("KIT_PAIR_EXPORT")
-        .map(|path| pose::Export::new(path.into(), candidate.is_some() || cargo.is_some()));
     let mut depth = [0.0_f32; 2];
     let mut steps = 0;
     let mut crossings = 0;
