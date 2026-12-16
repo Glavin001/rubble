@@ -222,6 +222,20 @@ pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
                 {
                     continue;
                 }
+                // A convex reinforcement may pierce an exterior panel even
+                // when both parts passed their individual skin fits. Never
+                // discard a steel face to hide such an intersection.
+                if class == PartClass::Bumper {
+                    for (ids, face) in patch.iter().zip(&faces) {
+                        if let Some(i) = occupied[..before].iter().position(|&o| !clears(*face, o)) {
+                            let other = &c.triangles[i];
+                            return Err(format!(
+                                "{} {:?} conflicts with {} {:?} at rest, check the two contact surfaces",
+                                p.name, ids.map(|n| &points[n].name), other.part, other.nodes
+                            ));
+                        }
+                    }
+                }
                 occupied.extend(faces);
                 for ids in patch {
                     c.triangles.push(CoarseTri {
@@ -396,6 +410,50 @@ mod tests {
         d.wheels[0].node2 = 1;
         c.nodes[1].part = "door".into();
         assert!(verify(&c, &d).is_err());
+    }
+
+    #[test]
+    fn rejects_a_cover_cutting_the_new_steel_surface() {
+        let (mut c, _) = sample();
+        c.triangles.push(CoarseTri {
+            part: "cover".into(),
+            nodes: ["e", "f", "g"].map(str::to_owned),
+            inner: false,
+            break_group: None,
+        });
+        for (name, pos) in [
+            ("e", [0.2, 0.2, -0.3]),
+            ("f", [0.2, 0.2, 0.3]),
+            ("g", [1.2, 0.2, 0.3]),
+        ] {
+            c.nodes.push(CoarseNode {
+                name: name.into(),
+                part: "cover".into(),
+                pos,
+                mass: 1.,
+                contact: true,
+                zone: None,
+            });
+        }
+        let err = generate(&mut c, false).unwrap_err();
+        assert!(err.contains("bar") && err.contains("cover"));
+        assert_eq!(c.triangles.len(), 1);
+        for n in &mut c.nodes[4..] {
+            n.pos[1] += 1.;
+        }
+        generate(&mut c, false).unwrap();
+        assert_eq!(c.triangles.len(), 5);
+    }
+
+    #[test]
+    #[ignore = "KIT_CONTACT_DRAFT is fitted reduce_once JSON before internal surfaces"]
+    fn fitted_contact_draft() {
+        let path = std::env::var("KIT_CONTACT_DRAFT").unwrap();
+        let mut c = CoarseCar::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        generate(&mut c, false).unwrap();
+        let checked = super::super::super::convert(&c.to_json()).unwrap();
+        assert_eq!(checked.gate.hard, 0, "{}", checked.gate.failure_detail());
+        verify(&c, &checked.gate.desc).unwrap();
     }
 
     #[test]

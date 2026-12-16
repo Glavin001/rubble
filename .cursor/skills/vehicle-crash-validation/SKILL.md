@@ -856,6 +856,23 @@ reinforcement and both fenders. This also counts links declared by the
 other end. Two fallback mounts on the body can look fully breakable while
 bypassing the intended receiver. Never require this layout on all designs.
 
+For a fitted compact with both fenders, the carrier experiment also uses
+KIT_FENDERS=1 KIT_HEADLAMPS=1 FE_HOUSING_DEPTH=1 FE_FITTED_COVER=1
+FE_COVER_SITE=front FE_COVER_RELEASE=1 FE_COVER_SEAMS=1.
+For fast geometry iteration save the unmodified reduce_once car as
+draft JSON before generating hidden surfaces. Use absolute paths.
+
+```sh
+KIT_CONTACT_DRAFT="$draft" CARGO_INCREMENTAL=0 cargo test --profile fast -p engine-softbody-authoring --lib fitted_contact_draft -- --ignored --nocapture
+KIT_PAIR_TRIAL="$rig" CARGO_INCREMENTAL=0 cargo test --profile fast -p engine-softbody-authoring --test kit_fitted_sheet fitted_cover_grips_release_independently -- --ignored --nocapture
+```
+
+The first command adds the inner surfaces and runs the import checks.
+The second pulls each imported cover mount alone. A pass does not prove
+appropriate release loads or timing. Always repeat on the final export.
+An exterior sample on a hidden bar can come from the lamp. Compare the
+bar sample to the actual steel web before altering the lamp or cover.
+
 Use the fit instructions at the top of offset_profile.py. A sheet-only
 control adds FE_HOOD_FRACTURE=1 FE_HOOD_PATCHES=1 FE_COVER_TEAR=1 to
 FE_FITTED_CONTACT=1. Compare it to the same export without sheet flags
