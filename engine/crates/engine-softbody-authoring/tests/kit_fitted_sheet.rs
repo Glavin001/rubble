@@ -245,24 +245,31 @@ fn fitted_cover_grips_release_independently() {
     assert!(clips.len() >= 8, "missing original front clip sites");
     let position = |n: u32| sim.nodes[n as usize].pos;
     for (name, links) in &clips {
-        let (i, grip, carrier) = links[0];
-        let live = &sim.beams[i];
-        let axis = (position(grip) - position(carrier)).normalize();
-        let stroke = live.rest0 * d.beams[i].jbeam.unwrap().deform_limit_expansion;
-        let travel = (live.tt / live.k + stroke).min(live.strength / live.k);
-        assert!(travel.is_finite() && travel > 0.);
-        for (dist, should_break) in [(0., false), (travel * 1.1, true)] {
-            let mut trial = sim.clone();
-            trial.nodes[grip as usize].pos += axis * dist;
-            trial.step_rest();
-            trial.step_rest();
-            for (other, fan) in &clips {
-                for &(idx, _, _) in fan {
-                    assert_eq!(
-                        trial.beams[idx].broken,
-                        should_break && name == other,
-                        "pull {name} by {dist} m, checking {other} link {idx}"
-                    );
+        for &(i, grip, carrier) in links {
+            let live = &sim.beams[i];
+            let axis = (position(grip) - position(carrier)).normalize();
+            let stroke = live.rest0 * d.beams[i].jbeam.unwrap().deform_limit_expansion;
+            // This is a fresh, stationary extension. The explicit solver tests
+            // ultimate load after plastic return. Above proof, the force for
+            // that first step is (k * extension + proof) / 2 until the travel
+            // limit tears the strip. Strength / k alone is not a rupture stroke.
+            assert!(live.tt > 0. && live.strength >= live.tt && live.plastic == 0.);
+            let proof = live.tt / live.k;
+            let travel = (proof + stroke).min((2. * live.strength - live.tt) / live.k);
+            assert!(travel.is_finite() && travel > 0.);
+            for (dist, should_break) in [(0., false), (proof * 0.5, false), (travel * 1.01, true)] {
+                let mut trial = sim.clone();
+                trial.nodes[grip as usize].pos += axis * dist;
+                trial.step_rest();
+                trial.step_rest();
+                for (other, fan) in &clips {
+                    for &(idx, _, _) in fan {
+                        assert_eq!(
+                            trial.beams[idx].broken,
+                            should_break && name == other,
+                            "pull {name} by {dist} m, checking {other} link {idx}"
+                        );
+                    }
                 }
             }
         }
