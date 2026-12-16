@@ -880,7 +880,7 @@ under prescribed extension before judging a collision.
 
 ```sh
 KIT_CORNER_RIG="$control" KIT_PAIR_TRIAL="$tearing" CARGO_INCREMENTAL=0 \
-  cargo test --profile fast -p engine-softbody-authoring --test kit_fitted_sheet -- --ignored --nocapture
+  cargo test --profile fast -p engine-softbody-authoring --test kit_fitted_sheet fitted_sheets_rupture_after_import_without_remounting -- --ignored --nocapture
 ```
 
 In offset_trials compare Edges to Filled. A surviving sliver can span a

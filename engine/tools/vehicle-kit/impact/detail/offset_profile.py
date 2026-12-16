@@ -17,7 +17,7 @@ materials, mounts or inertia, and cannot certify a driveable rig. For the
 opt-in measured rack, seat, battery bay and rear ridge fits, separately run
 
     FE_FITTED_CONTACT=1 KIT_FIT_SUMMARY="$(cd "$OUT/small" && pwd)" cargo test --profile fast \
-        -p engine-softbody-authoring --lib kit_car::contact_skin -- --include-ignored
+        -p engine-softbody-authoring --lib kit_car::contact_skin::fit -- --include-ignored
     FE_FITTED_CONTACT=1 target/fast/examples/vehicle_gen_rig kit_midsize \
         --params "$OUT/fit/design.json" --audit --out "$OUT/rig"
     python3 -I tools/vehicle-kit/audit.py "$OUT/rig"
