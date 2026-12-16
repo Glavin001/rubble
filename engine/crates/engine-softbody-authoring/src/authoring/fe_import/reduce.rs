@@ -437,7 +437,12 @@ pub fn share_bolts_in(seeds: &mut [DVec3], tags: &[String], on: bool) -> (Vec<f6
     (dist, shared)
 }
 
-pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> { super::skin_fit::fit(s, o) }
+pub fn reduce(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    if switch("FE_LOCAL_REAR_FLANGES", false) && o.hints.front_panels.is_empty() {
+        return Err("FE_LOCAL_REAR_FLANGES requires independent front panels".into());
+    }
+    super::skin_fit::fit(s, o)
+}
 
 fn make_car(s: &Summary, o: &Options, cls: &Classification, d: &mut Draft, sites: &[Site]) -> Result<CoarseCar, String> {
     let (refs, gauges) = refs_and_gauges(cls, d, sites)?;
@@ -722,7 +727,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // symmetry pass: their mirror images again (rulebook N13)
     super::symmetry::yields(&mut d);
     super::symmetry::precomp(&mut d);
-    if switch("FE_LOCAL_REAR_FLANGES", false) {
+    // Leave skin_fit's preliminary carrier sizing runs unchanged. Their
+    // provisional node layout need not have the final paired pickups.
+    if !o.hints.front_panels.is_empty() && switch("FE_LOCAL_REAR_FLANGES", false) {
         frame_notes.push(hardware::upper::rear::apply(&mut d, s, &sites, &upper)?);
     }
     srep.member_chords = member_chords;

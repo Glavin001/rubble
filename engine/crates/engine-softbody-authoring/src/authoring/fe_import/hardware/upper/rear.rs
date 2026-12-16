@@ -1,10 +1,10 @@
-//! FE_LOCAL_REAR_FLANGES=1 isolates the direct tie from the back fixing
-//! to the nose of the crash box. Run after support selection and symmetry.
-//! Leave all stops, the front fixing and radiator ties in place. A tie's
-//! mirror can belong to a different fixing, so transfer only between pairs
-//! owned by the two rear fixings. Keep their actual projected ratings,
-//! including any mirror top-up, to distinguish the route from its capacity.
-//! This changes stiffness and does not calibrate a spot weld.
+//! FE_LOCAL_REAR_FLANGES=1 isolates which existing ties release together.
+//! Numbered sites claim anchors in insertion order, so the same mirrored
+//! pair can be on the front fixing at left and rear fixing at right. Simply
+//! removing the rear bypass ties would leave unmatched front ties. Reassign
+//! the two fans to their respective ends instead, after stop selection and
+//! symmetry. Keep the radiator links, spring budget and supports untouched.
+//! This tests failure routing, not weld calibration or can stiffness.
 use super::super::{BeamKind, BeamRole};
 use super::{flanges, Draft, Fan, Site, Summary, MIN_BEAM};
 use std::collections::HashSet;
@@ -22,7 +22,17 @@ pub(in super::super::super) fn apply(
     }
     let lower = flanges::lower_sites(s, sites, upper)?;
     let n = isolate(d, lower.iter().map(|&i| &sites[i]).collect())?;
-    Ok(format!("FE_LOCAL_REAR_FLANGES moved {n} direct nose ties' axial ratings to the rear crash-box pickups. Front fixings, radiator ties and stops retained."))
+    Ok(format!("FE_LOCAL_REAR_FLANGES reassigned {n} crossed crash-box ties to their local end. Axial site ratings, endpoints, radiator ties and stops retained."))
+}
+
+#[derive(Default)]
+struct FanLoad {
+    links: Vec<(usize, bool)>,
+    // Sum |cos| of all ties and of just the non-mirrored ties.
+    along: f64,
+    single: f64,
+    // Axial proof and reserve between proof and ultimate, in newtons.
+    load: [f64; 2],
 }
 
 fn isolate(d: &mut Draft, mut lower: Vec<&Site>) -> Result<usize, String> {
@@ -44,78 +54,88 @@ fn isolate(d: &mut Draft, mut lower: Vec<&Site>) -> Result<usize, String> {
     {
         return Err("Expected distinct mirrored front and rear crash-box fixings".into());
     }
-    let ties = |site: &Site, source| {
-        d.beams
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.a == source && b.break_group.as_ref() == Some(&site.name))
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>()
-    };
-    let axial = |i: usize| {
-        let b = &d.beams[i];
-        (d.p(b.b) - d.p(b.a)).normalize().z.abs()
-    };
-    let mut remove = HashSet::new();
-    let mut changes = Vec::new();
-    for (site, back, front, other, image) in
-        [(l, rear, tip, r, rear_r), (r, rear_r, tip_r, l, rear)]
-    {
-        let mirrored = |i: usize, source| {
-            let b = &d.beams[i];
-            ties(other, source)
-                .iter()
-                .any(|&j| d.mirror(b.b) == Some(d.beams[j].b))
+    let sources = [rear, tip, rear_r, tip_r];
+    let mut fans: [FanLoad; 4] = Default::default();
+    let mut moved = 0;
+    for (i, b) in d.beams.iter().enumerate() {
+        let Some(end) = sources.iter().position(|&n| n == b.a || n == b.b) else {
+            continue;
         };
-        let direct = ties(site, front);
-        let keep: Vec<_> = ties(site, back)
-            .into_iter()
-            .filter(|&i| mirrored(i, image))
-            .collect();
-        let along: f64 = keep.iter().copied().map(axial).sum();
-        if direct.is_empty()
-            || direct
-                .iter()
-                .any(|&i| !mirrored(i, d.mirror(front).unwrap()))
-            || keep.len() < 2
-            || along < 1.0
+        let site = lower[end];
+        let target = if b.a == sources[end] { b.b } else { b.a };
+        if d.nodes[target].group != site.to || b.kind == BeamKind::Support {
+            continue;
+        }
+        let original = lower
+            .iter()
+            .position(|s| b.break_group.as_ref() == Some(&s.name))
+            .ok_or_else(|| format!("Unexpected direct carrier path at {}", site.name))?;
+        if original / 2 != end / 2
+            || b.group != site.g
+            || b.kind != BeamKind::Normal
+            || b.role != BeamRole::Mount
+            || d.precomp.contains_key(&i)
+            || !matches!((b.yield_n,b.break_n), (Some(y),Some(u)) if y>0. && u>y && u.is_finite())
         {
-            return Err(format!(
-                "{} lacks mirrored nose ties or rear load spread",
-                site.name
-            ));
+            return Err(format!("{} requires rated local mount links", site.name));
         }
-        let mut proof = 0.;
-        let mut ultimate = 0.;
-        for &i in direct.iter().chain(&keep) {
-            let b = &d.beams[i];
-            if b.group != site.g
-                || d.nodes[b.b].group != site.to
-                || b.kind != BeamKind::Normal
-                || b.role != BeamRole::Mount
-                || d.precomp.contains_key(&i)
-                || !matches!((b.yield_n,b.break_n), (Some(y),Some(u)) if y>0. && u>y && u.is_finite())
-            {
-                return Err(format!("{} requires rated mount links", site.name));
-            }
-            if direct.contains(&i) {
-                proof += axial(i) * b.yield_n.unwrap();
-                ultimate += axial(i) * b.break_n.unwrap();
-                remove.insert(i);
-            }
-        }
-        for i in keep {
-            changes.push((i, proof / along, ultimate / along));
+        moved += usize::from(original != end);
+        let c = (d.p(b.a) - d.p(b.b)).normalize().z.abs();
+        let y = b.yield_n.unwrap();
+        fans[original].load[0] += y * c;
+        fans[original].load[1] += (b.break_n.unwrap() - y) * c;
+        let single = d.mirror(target).is_none();
+        let f = &mut fans[end];
+        f.links.push((i, single));
+        f.along += c;
+        if single {
+            f.single += c;
         }
     }
-    for (i, y, u) in changes {
-        *d.beams[i].yield_n.as_mut().unwrap() += y;
-        *d.beams[i].break_n.as_mut().unwrap() += u;
+    if moved == 0
+        || fans
+            .iter()
+            .any(|f| f.links.len() < 3 || f.along < 1. || f.load.iter().any(|v| *v <= 0.))
+    {
+        return Err("Missing crossed or local crash-box ties".into());
     }
-    d.remove_beams(&remove);
-    Ok(remove.len())
+    // Each mirrored pair takes the lower uniform share. Only a genuinely
+    // unmatched anchor can take a side's excess. Do this independently for
+    // proof and reserve, so the ultimate always exceeds proof.
+    let mut changes = Vec::new();
+    for (end, f) in fans.iter().enumerate() {
+        let image = &fans[end ^ 2];
+        let mut shared = [0.; 2];
+        let mut extra = [0.; 2];
+        for k in 0..2 {
+            shared[k] = (f.load[k] / f.along).min(image.load[k] / image.along);
+            let residual = f.load[k] - f.along * shared[k];
+            if f.single > 0. {
+                extra[k] = residual / f.single;
+            } else if residual.abs() > 1e-6 {
+                return Err(format!(
+                    "{} cannot preserve mirrored axial capacity",
+                    lower[end].name
+                ));
+            }
+        }
+        for &(i, single) in &f.links {
+            let [proof, reserve] = if single {
+                [shared[0] + extra[0], shared[1] + extra[1]]
+            } else {
+                shared
+            };
+            changes.push((i, end, proof, proof + reserve));
+        }
+    }
+    for (i, end, proof, ultimate) in changes {
+        let b = &mut d.beams[i];
+        b.break_group = Some(lower[end].name.clone());
+        b.yield_n = Some(proof);
+        b.break_n = Some(ultimate);
+    }
+    Ok(moved)
 }
-
 #[cfg(test)]
 mod tests {
     use super::super::super::DBeam;
@@ -141,10 +161,10 @@ mod tests {
                     from_fe: true,
                 });
             }
-            for (i, y) in [0.4, 0.6, 0.8].into_iter().enumerate() {
+            for (i, y) in [0.4, 0.6, 0.7, 0.8].into_iter().enumerate() {
                 let b = d.node(0, "anchor".into(), DVec3::new(x, y, 0.2), true);
                 for a in [back, tip] {
-                    let stop = i == 2 && a == back;
+                    let stop = i == 3;
                     if stop {
                         d.precomp.insert(d.beams.len(), 0.65);
                     }
@@ -166,7 +186,7 @@ mod tests {
                         yield_n: Some(20e3),
                         break_n: Some(25e3),
                         break_group: (!stop)
-                            .then(|| format!("bolt_{}", if i == 2 { tip } else { back })),
+                            .then(|| format!("bolt_{}", if i == 0 { back + tip - a } else { a })),
                     }));
                 }
             }
@@ -189,11 +209,11 @@ mod tests {
     }
 
     #[test]
-    fn remove_only_rear_to_tip_paths_keep_proof_front_mounts_and_gapped_stops() {
+    fn reassign_only_crossed_paths_keep_site_proof_and_gapped_stops() {
         let (mut d, sites) = setup();
         let original: Vec<_> = sites.iter().map(|s| ratings(&d, s)).collect();
         assert_eq!(isolate(&mut d, sites.iter().rev().collect()).unwrap(), 4);
-        assert_eq!(d.beams.len(), 8);
+        assert_eq!(d.beams.len(), 16);
         for (i, s) in sites.iter().enumerate() {
             for (a, b) in ratings(&d, s).iter().zip(original[i]) {
                 assert!((a - b).abs() < 1e-7);
@@ -204,29 +224,46 @@ mod tests {
                 .filter(|b| b.break_group.as_ref() == Some(&s.name))
             {
                 assert_eq!(d.p(b.a).to_array(), s.at);
-                if i % 2 == 1 {
-                    assert_eq!(b.yield_n, Some(20e3));
-                }
+                assert!(b.break_n > b.yield_n);
             }
         }
-        assert_eq!(d.precomp.len(), 2);
+        assert_eq!(d.precomp.len(), 4);
         for (i, pre) in &d.precomp {
             let b = &d.beams[*i];
             assert_eq!(b.kind, BeamKind::Support);
-            assert_eq!((d.p(b.a).z, d.p(b.b).y, *pre), (0.4, 0.8, 0.65));
+            assert_eq!((d.p(b.b).y, *pre), (0.8, 0.65));
             assert_eq!(b.yield_n, Some(20e3));
         }
     }
 
     #[test]
-    fn asymmetric_or_misclassified_bypass_fails_without_partial_edits() {
+    fn unmatched_anchors_take_the_residual_while_mirrored_links_stay_equal() {
         let (mut d, sites) = setup();
-        d.beams[7].break_group = Some(sites[3].name.clone());
+        let id = d.beams[12].b;
+        d.move_node(id, d.p(id) + 0.05 * DVec3::X);
+        d.beams[8].yield_n = Some(17e3);
+        let before: Vec<_> = sites.iter().map(|s| ratings(&d, s)).collect();
+        isolate(&mut d, sites.iter().collect()).unwrap();
+        for (s, old) in sites.iter().zip(before) {
+            for (a, b) in ratings(&d, s).iter().zip(old) {
+                assert!((a - b).abs() < 1e-7);
+            }
+        }
+        for i in 0..4 {
+            assert_eq!(d.beams[i].yield_n, d.beams[i + 8].yield_n);
+            assert_eq!(d.beams[i].break_n, d.beams[i + 8].break_n);
+        }
+    }
+
+    #[test]
+    fn permanent_cross_site_or_unbalanced_paths_fail_before_any_edits() {
+        let (mut d, sites) = setup();
+        d.beams[8].break_group = None;
         assert!(isolate(&mut d, sites.iter().collect()).is_err());
-        assert_eq!(d.beams.len(), 12);
+        assert_eq!(d.beams.len(), 16);
         assert!(d.beams.iter().all(|b| b.yield_n == Some(20e3)));
-        d.beams[7].break_group = Some(sites[2].name.clone());
-        d.beams[7].kind = BeamKind::Support;
+        d.beams[8].break_group = Some(sites[3].name.clone());
+        d.beams[8].yield_n = Some(10e3);
         assert!(isolate(&mut d, sites.iter().collect()).is_err());
     }
 }
