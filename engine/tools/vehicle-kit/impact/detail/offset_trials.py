@@ -229,6 +229,8 @@ def fasteners(car):
             (release is not None and release < first)):
             raise ValueError('Check physical attachment timing for '+site)
         rows.append(dict(site=site,first=first,release=release))
+        if site in car.get('coverCarriers', {}):
+            rows[-1]['carrier'] = car['coverCarriers'][site]
     return rows
 
 

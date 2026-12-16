@@ -12,6 +12,17 @@ damage = runpy.run_path(str(Path(__file__).with_name("offset_damage.py")))
 
 
 class OffsetTests(unittest.TestCase):
+    def test_cover_tabs_follow_both_ends_even_when_declared_on_the_fender(self):
+        classify = loads['cover_carriers']
+        ids = ['p', 'l', 'r', 'b']
+        parts = {name: dict(nodes=[[], [node]]) for name, node in
+                 zip(['bumper_F', 'fender_L', 'fender_R', 'body'], ids)}
+        sites = {'wing1': [(0, 1)], 'wing2': [(2, 0)], 'body': [(1, 3)]}
+        self.assertEqual(classify(parts, ids, sites), {'wing1': 'fender_L', 'wing2': 'fender_R'})
+        for other in [(0, 2), (1, 3), (0, 0), (0, -1), (0, 4)]:
+            with self.assertRaises(ValueError):
+                classify(parts, ids, {'wing1': [(0, 1), other]})
+
     def test_fitted_panels_follow_ownership_and_require_mirrored_sides(self):
         owners = loads['tracked_parts']
         parts = {'fender_L': {'nodes': ['header']}}

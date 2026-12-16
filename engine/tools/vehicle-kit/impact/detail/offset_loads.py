@@ -246,6 +246,26 @@ COMPACT_ANCHORS = {
 }
 
 
+def cover_carriers(parts, ids, sites):
+    """Find ties declared on either panel. A site must have one actual carrier."""
+    owners = {n[0]: name for name, part in parts.items() for n in part['nodes'][1:]}
+    result = {}
+    for site, edges in sites.items():
+        carriers = set()
+        for a, b in edges:
+            if min(a, b) < 0 or max(a, b) >= len(ids):
+                raise ValueError(f'Invalid endpoint for {site}')
+            x, y = owners[ids[a]], owners[ids[b]]
+            if x == y:
+                raise ValueError(f'Internal link in attachment {site}')
+            carriers.add(y if x == 'bumper_F' else x if y == 'bumper_F' else None)
+        if len(carriers) > 1:
+            raise ValueError(f'Mixed front cover carriers at {site}')
+        if carriers and None not in carriers:
+            result[site] = carriers.pop()
+    return result
+
+
 def tracked_parts(parts, compact):
     """Include the paired fitted parts only when they have their own physics."""
     tracked = ['bumper_F', 'bumper_beam_F', 'hood']
@@ -522,6 +542,8 @@ def audit(rig, folder, trial=False, *, compact=False):
                                    leaveOneOutMm=rounded(checks), finalS=trace['data'][-1]['t'],
                                    sites=events, internal=internal, retention=end['retention'],
                                    breaks=[[ids[a],ids[b],time] for (a,b),time in broken.items()]))
+        if compact:
+            result['cars'][-1]['coverCarriers'] = cover_carriers(parts, ids, sites)
         if not compact:
             if rec['frames'][j]['step']==rec['zero']:
                 result['cars'][-1]['rearCover'] = rear_cover(reference,p[:,k],anchors,ids,parts['bumper_R'],j)

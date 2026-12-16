@@ -126,6 +126,8 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(trials['fasteners'](car), [dict(site='clip',first=0,release=None)])
         links.update(lost=3, released=42.5)
         self.assertEqual(trials['fasteners'](car)[0]['release'],42.5)
+        car['coverCarriers'] = {'clip': 'fender_R'}
+        self.assertEqual(trials['fasteners'](car)[0]['carrier'], 'fender_R')
         for t in (None, -1, 42.25, 301):
             links.update(released=t)
             with self.assertRaisesRegex(ValueError,'clip'):

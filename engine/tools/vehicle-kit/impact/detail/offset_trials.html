@@ -140,7 +140,8 @@ header nav{gap:16px}
 <div id="metrics"></div>
 <h2>What is still attached?</h2>
 <div id="mounts"></div>
-<small><span class="grip demo">·</span> Intact <span class="grip demo partial">/</span> Partly broken <span class="grip demo released">×</span> Released. Each block is one simulated attachment site. A dash means no separate sites were tracked. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
+<p><small>On the fitted assembly, side tabs can hold the bumper cover after the main clips release. Each tab connects the cover to a fender. ¹ The left fender total includes its tab. A dash means no separate measurement.</small></p>
+<small><span class="grip demo">·</span> Intact <span class="grip demo partial">/</span> Partly broken <span class="grip demo released">×</span> Released. Each block is one simulated attachment site. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
 <p id="ledger"></p>
 <small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
 <p id="setup"></p><p id="error"></p>
@@ -690,13 +691,19 @@ function draw(){
   });
   $('metrics').replaceChildren(table);
   const mounts=document.createElement('table');
-  mounts.innerHTML='<tr><th>At '+ms+' ms</th><th>Cover</th><th>Bar</th><th>Latch</th><th>Hinges</th><th>Left fender</th><th>Left lamp</th><th>Cover ties</th><th>Broken cover / hood links</th></tr>';
+  mounts.innerHTML='<tr><th>At '+ms+' ms</th><th>Main clips</th><th>Left tab</th><th>Right tab</th><th>Bar</th><th>Latch</th><th>Hinges</th><th>Left fender¹</th><th>Left lamp</th><th>Lamp ties</th><th>Broken cover / hood links</th></tr>';
   for(const n of [base,k]){
     runs[n].stats[i].cars.forEach((c,j)=>{
       const row=mounts.insertRow();
       row.insertCell().textContent=runs[n].label+' · '+(j?'B':'A');
-      for(const key of ['cover','bar','latch','hinges','fender','lamp','ties']){
-        const m=c.mounts[key], cell=row.insertCell();
+      const tab=carrier=>{
+        const sites=runs[n].fasteners[j].filter(x=>x.carrier===carrier);
+        const count=key=>sites.filter(x=>x[key]!=null&&x[key]<=ms).length;
+        return sites.length?{total:sites.length,started:count('first'),released:count('release')}:null;
+      };
+      for(const m of [c.mounts.cover,tab('fender_L'),tab('fender_R'),c.mounts.bar,c.mounts.latch,
+                      c.mounts.hinges,c.mounts.fender,c.mounts.lamp,c.mounts.ties]){
+        const cell=row.insertCell();
         if(!m){cell.textContent='—';continue}
         cell.title=(m.total-m.started)+' intact · '+(m.started-m.released)+' partly broken · '+m.released+' released';
         cell.setAttribute('aria-label',cell.title);
