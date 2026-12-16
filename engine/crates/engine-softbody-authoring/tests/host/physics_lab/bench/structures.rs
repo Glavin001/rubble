@@ -6,6 +6,7 @@ pub(super) fn strip(record: bool) -> Report {
     rig.point(Vec3::X * 0.5, true);
     rig.link(0, 1, 8e6, 0., 5000., INF, "Steel");
     let mut r = rig.start(Scene {
+        protocol: Protocol::Cycle(Cycle::axial("Steel strip · recovery", "Steel strip", Vec3::X, 0.00125, 0.000625, 5000.)),
         group: "Materials", name: "Steel strip", method: "Prescribed · analytical",
         description: "Pull a 500 × 20 × 1 mm idealized strip to twice yield travel. Unload by 0.625 mm. With E = 200 GPa and a 250 MPa proof stress, the elastic part should recover and the other half should remain.",
         signal: "Grip reaction", unit: "N",
@@ -63,6 +64,7 @@ pub(super) fn support(record: bool) -> Report {
         rig.link(a, 1, 30000., 150., INF, INF, "Strut");
     }
     let mut r = rig.start(Scene {
+        protocol: Protocol::ForceCycle,
         group: "Structures", name: "Roof support", method: "Dynamic · analytical",
         description: "Two pin-ended struts carry a vertical apex load. The applied force comes from the vertical components of both compressed legs at 260 mm height. The apex is free to move.",
         signal: "Vertical sag", unit: "mm",
@@ -137,6 +139,7 @@ pub(super) fn column(record: bool, above: bool) -> Report {
         rig.link(a, 1, 2000., 20., INF, INF, "Brace");
     }
     let mut r = rig.start(Scene {
+        protocol: Protocol::Stability,
         group: "Structures", name: if above { "Column · above critical" } else { "Column · below critical" },
         method: "Dynamic · analytical",
         description: "A pin-jointed column between lateral springs receives a 0.02 N·s sideways impulse. Above the critical stroke it should bow to a new equilibrium. This tests a two-link instability, not Euler buckling of a continuous beam.",
@@ -166,16 +169,64 @@ pub(super) fn column(record: bool, above: bool) -> Report {
         }
         r.advance(true);
         let x = r.s.nodes[1].pos.x * 1000.;
-        r.sample(command.with_reaction(r.s.nodes[0].force.y), x, i == 3600);
+        r.sample(command.with_reaction(r.s.nodes[0].force.y), x, false);
     }
     r.band(
-        "Final deflection",
+        "Held deflection",
         r.s.nodes[1].pos.x.abs() * 1000.,
         (expected - 0.5).max(0.),
         expected + 0.5,
         "mm",
     );
     r.band("Settled speed", r.s.nodes[1].vel.length(), 0., 0.001, "m/s");
+    // Keep a small preload while straightening. Once the lateral
+    // mode has settled, remove both end restraints together.
+    for i in 1..=2400 {
+        let y = h + (0.495 - h) * ramp(i, 1000);
+        r.grip(0, Vec3::Y * y);
+        r.grip(2, -Vec3::Y * y);
+        r.advance(true);
+        let phase = if i < 1000 { Phase::Return } else { Phase::Hold };
+        r.sample(
+            Input::new(Control::Shortening, (1. - 2. * y) * 1000., phase)
+                .with_reaction(r.s.nodes[0].force.y),
+            r.s.nodes[1].pos.x * 1000.,
+            false,
+        );
+    }
+    r.band(
+        "Preload per end",
+        r.s.nodes[0].force.y.abs(),
+        247.5,
+        252.5,
+        "N",
+    );
+    for i in [0, 2] {
+        r.s.nodes[i].flags &= !NODE_IMMOVABLE;
+    }
+    let mut length_error = 0_f32;
+    let mut lateral = 0_f32;
+    let mut speed = 0_f32;
+    for i in 1..=1600 {
+        r.advance(true);
+        let mid = r.s.nodes[1].pos.x * 1000.;
+        if i > 1400 {
+            let length = r.s.nodes[0].pos.distance(r.s.nodes[2].pos);
+            length_error = length_error.max((length - 1.).abs() * 1000.);
+            lateral = lateral.max(mid.abs());
+            for n in &r.s.nodes[..3] {
+                speed = speed.max(n.vel.length());
+            }
+        }
+        r.sample(
+            Input::new(Control::Shortening, 0., Phase::Released),
+            mid,
+            i == 1600,
+        );
+    }
+    r.band("Free length error", length_error, 0., 0.1, "mm");
+    r.band("Residual bow", lateral, 0., 0.1, "mm");
+    r.band("Tail speed", speed, 0., 0.001, "m/s");
     r.report
 }
 
@@ -236,6 +287,7 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
         }
     }
     let mut r = rig.start(Scene {
+        protocol: Protocol::Indent,
         group:"Structures", name: if severe {"Steel wall · dent"} else {"Steel wall · elastic"},
         method:"Dynamic · behavior",
         description:"Indent the centre of a 600 mm square, double-skin truss panel with clamped edges. Release the punch completely. Compare retained depth, symmetry and plastic links against the light-load control. Effective section properties are illustrative.",
@@ -329,6 +381,7 @@ pub(super) fn pane(record: bool, laminated: bool) -> Report {
         }
     }
     let mut r = rig.start(Scene {
+        protocol: Protocol::Rupture,
         group:"Materials", name: if laminated {"Glass · film backed"} else {"Glass · brittle"},
         method:"Prescribed · mechanism",
         description:"Two rigid grips open a seam across five brittle ties. Each tie has 200 kN/m stiffness and a 300 N limit. Film, when present, should still carry load after glass failure. This isolates retention, not fragment shapes or crack initiation in a real pane.",

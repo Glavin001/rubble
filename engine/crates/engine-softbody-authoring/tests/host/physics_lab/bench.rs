@@ -6,6 +6,8 @@ mod input;
 use input::{Control, Input, Phase};
 mod joints;
 mod materials;
+mod recovery;
+use recovery::{Cycle, Protocol};
 mod rupture;
 mod sections;
 mod structures;
@@ -65,6 +67,7 @@ impl Rig {
 
 #[derive(Serialize)]
 struct Scene {
+    protocol: Protocol,
     group: &'static str,
     name: &'static str,
     method: &'static str,
@@ -101,6 +104,12 @@ struct Check {
 
 #[derive(Serialize)]
 struct Report {
+    #[serde(skip)]
+    companion: Option<Box<Report>>,
+    #[serde(skip)]
+    phases: Vec<Phase>,
+    #[serde(skip)]
+    final_breaks: usize,
     scene: Scene,
     #[serde(skip)]
     node_count: usize,
@@ -117,6 +126,7 @@ struct Run {
     tick: usize,
     // A brittle break can drop the reaction in a single step. Save both
     // sides of a state change as well as the highest absolute signal.
+    last_grips: Option<usize>,
     pending: Option<Frame>,
     peak: Option<Frame>,
 }
@@ -133,10 +143,17 @@ impl Run {
         let links = s
             .beams
             .iter()
-            .zip(roles)
+            .zip(roles.iter().copied())
             .map(|(b, role)| (b.a as usize, b.b as usize, role))
             .collect();
+        let companion = match scene.protocol {
+            Protocol::Cycle(c) => Some(Box::new(c.run(&s, &roles, &faces, record))),
+            _ => None,
+        };
         let report = Report {
+            companion,
+            phases: vec![],
+            final_breaks: 0,
             scene,
             node_count: s.nodes.len(),
             links,
@@ -149,6 +166,7 @@ impl Run {
             report,
             record,
             tick: 0,
+            last_grips: None,
             pending: None,
             peak: None,
         }
@@ -192,6 +210,32 @@ impl Run {
             self.report.scene.name,
             self.tick
         );
+        if last_frame {
+            self.report.final_breaks = self.broken();
+        }
+        let held = self
+            .s
+            .nodes
+            .iter()
+            .filter(|n| n.has(NODE_IMMOVABLE))
+            .count();
+        if input.phase == Phase::Released {
+            let previous = self
+                .last_grips
+                .expect("a release needs a loaded predecessor");
+            if self.report.phases.last() != Some(&Phase::Released) {
+                assert!(held < previous, "release must remove a grip");
+            } else {
+                assert_eq!(held, previous, "the specimen was regripped");
+            }
+            assert!(
+                input.amount == 0. && input.reaction_n.is_none() && input.reaction_nm.is_none()
+            );
+        }
+        self.last_grips = Some(held);
+        if self.report.phases.last() != Some(&input.phase) {
+            self.report.phases.push(input.phase);
+        }
         if !self.record {
             return;
         }
@@ -260,7 +304,13 @@ impl Run {
                 self.peak = Some(prev);
             }
         }
-        if changed || last_frame || self.tick % 20 == 0 {
+        if changed
+            || last_frame
+            || self.tick % 20 == 0
+            || (matches!(self.report.scene.protocol, Protocol::Springback { .. })
+                && input.phase == Phase::Released
+                && self.tick % 2 == 0)
+        {
             saved.push(frame);
         } else {
             self.pending = Some(frame);
@@ -344,6 +394,12 @@ fn specimen_matrix() {
     reports.extend(materials::cases(record));
     reports.extend(sections::cases(record));
     reports.extend(rupture::cases(record));
+    let recovery = reports
+        .iter_mut()
+        .filter_map(|r| r.companion.take().map(|c| *c))
+        .collect::<Vec<_>>();
+    reports.extend(recovery);
+    recovery::validate(&reports);
     let guides = guides::checked(&reports);
     let mut failures = Vec::new();
     for report in &reports {

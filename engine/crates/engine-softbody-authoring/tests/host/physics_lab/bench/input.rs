@@ -37,6 +37,8 @@ pub(super) struct Input {
     // signal is something else. Absent as soon as a grip is released.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reaction_n: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction_nm: Option<f32>,
     // Actual force direction or launch axis. Straight grip travel uses the
     // guide's initial axis, reversed for the driven return.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,6 +56,7 @@ impl Input {
             phase,
             amount,
             reaction_n: None,
+            reaction_nm: None,
             axis: None,
             pulse: None,
         }

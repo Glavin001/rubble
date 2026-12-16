@@ -5,6 +5,7 @@ mod punch;
 pub(super) fn cases(record: bool) -> Vec<Report> {
     vec![
         warren(record, 4, Vec3::NEG_Y, 40.),
+        warren_path(record, 4, Vec3::NEG_Y, 40., true),
         membrane(record, STEEL, 2, 200, false, 1.),
         membrane(record, ALUMINIUM, 2, 200, true, 1.),
         crush_box(record, 1, 0.),
@@ -31,7 +32,11 @@ fn section_controls() {
         crush_box(false, 2, 0.),
         crush_box(false, 2, -1.),
     ] {
-        for c in &report.checks {
+        for c in report
+            .checks
+            .iter()
+            .chain(report.companion.iter().flat_map(|run| &run.checks))
+        {
             assert!(
                 c.pass,
                 "{} / {} = {} [{}, {}]",
@@ -44,6 +49,10 @@ fn section_controls() {
 // Midpoint load on a pin-jointed parallel-chord truss. The vertical hanger
 // allows horizontal motion to first order. Subtract its settlement.
 fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
+    warren_path(record, n, down, load, false)
+}
+
+fn warren_path(record: bool, n: usize, down: Vec3, load: f32, sudden: bool) -> Report {
     const EA: f32 = 100_000.;
     const H: f32 = 0.16;
     const L: f32 = 1.;
@@ -76,8 +85,9 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
     }
     bar(top[n], hanger, "hanger");
     let mut r = rig.start(Scene {
+        protocol: if sudden { Protocol::Sudden } else { Protocol::ForceCycle },
         group: "Sections",
-        name: "Warren truss",
+        name: if sudden {"Warren truss · sudden release"} else {"Warren truss"},
         method: "Free nodes · unit load method",
         description:"A central load bends the truss. Measure sag relative to its supports, check both reactions and unload.",
         signal:"Midspan sag",unit:"mm",
@@ -90,8 +100,14 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
     let mut error = [0_f32; 3];
     let steps = 4400_usize;
     r.sample(Input::force(down, 0., Phase::Raise), 0., false);
-    for i in 1..=2 * steps {
-        let t = (i.min(2 * steps - i) as f32 / 4000.).min(1.);
+    let end = if sudden { 18800 } else { 2 * steps };
+    let mut rebound = 0_f32;
+    for i in 1..=end {
+        let t = if sudden && i > 4800 {
+            0.
+        } else {
+            (i.min(2 * steps - i) as f32 / 4000.).min(1.)
+        };
         let fraction = t * t * t * (10. + t * (6. * t - 15.));
         r.s.nodes[top[n / 2]].force += down * (load * fraction);
         r.advance(true);
@@ -103,10 +119,13 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
                 error[1] = error[1].max((down.dot(nodes[id].force) * 2. / load - 1.).abs());
             }
         }
-        if i > 2 * steps - 200 {
+        if sudden && i > 4800 {
+            rebound = rebound.max(-deflection / sag);
+        }
+        if i > end - 200 {
             error[2] = error[2].max((deflection / sag).abs());
         }
-        let phase = if i == 2 * steps {
+        let phase = if i == end || (sudden && i > 4800) {
             Phase::Off
         } else if t >= 1. {
             Phase::Hold
@@ -118,8 +137,13 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
         r.sample(
             Input::force(down, load * fraction, phase),
             deflection * 1000.,
-            i == 2 * steps,
+            i == end,
         );
+    }
+    if sudden {
+        // A supported elastic truss should reverse after a step removal.
+        // Passive damping and energy conservation bound its excursion.
+        r.band("Opposite excursion", rebound, 0.5, 1.01, "× loaded sag");
     }
     r.band("Loaded sag error", 100. * error[0], 0., 2., "%");
     r.band("Worst support reaction error", 100. * error[1], 0., 2., "%");
@@ -205,6 +229,7 @@ fn membrane(
     }
     let initial = rig.points.clone();
     let mut r = rig.start(Scene {
+        protocol: Protocol::Cycle(Cycle::section(tube, sign, travel, yield_load)),
         group: "Sections",
         name: if tube {"Torsion tube"} else {"Shear panel"},
         method:"Prescribed strain · membrane",
@@ -401,6 +426,7 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
     .unwrap()
     .0;
     let mut r = Run::new(Scene {
+        protocol: Protocol::Crush,
         group:"Sections",
         name:if tilt==0.{"Crush box · axial"}else{"Crush box · tilted platen"},
         method:"Free junctions · CPU crush cell",
@@ -463,11 +489,7 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
             } else {
                 Phase::Drive
             };
-            r.sample(
-                Input::new(Control::Stroke, mean, stage),
-                reaction,
-                phase + 1 == path.len() && i == 900,
-            );
+            r.sample(Input::new(Control::Stroke, mean, stage), reaction, false);
         }
         if phase == 3 {
             r.band("First-cycle work", work, 178.2, 181.8, "J");
@@ -484,6 +506,58 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
         r.s.beams[4..].iter().filter(|b| b.rest != b.rest0).count(),
         0,
     );
+    // Reload inside the elastic range. Disconnect all four drivers
+    // under load. Each chord must find its own permanent stroke.
+    for i in 1..=900 {
+        let stroke = 0.060 + 0.00375 * ramp(i, 500);
+        for j in 0..4 {
+            r.grip(j, r.s.nodes[j].pos.with_z(stroke));
+        }
+        r.advance(true);
+        let reaction = -r.s.nodes[..4].iter().map(|n| n.force.z).sum::<f32>();
+        r.sample(
+            Input::new(
+                Control::Stroke,
+                stroke * 1000.,
+                if i < 500 { Phase::Drive } else { Phase::Hold },
+            ),
+            reaction,
+            false,
+        );
+    }
+    r.band(
+        "Load before release",
+        -r.s.nodes[..4].iter().map(|n| n.force.z).sum::<f32>(),
+        1188.,
+        1212.,
+        "N",
+    );
+    for node in &mut r.s.nodes[..4] {
+        node.flags &= !NODE_IMMOVABLE;
+    }
+    let mut error = 0_f32;
+    let mut speed = 0_f32;
+    for i in 1..=2000 {
+        for node in &mut r.s.nodes[..4] {
+            // Passive linear dashpot on each unloaded platen corner.
+            node.force.z -= 100. * node.vel.z;
+        }
+        r.advance(true);
+        if i > 1800 {
+            for node in &r.s.nodes[..4] {
+                error = error.max((node.pos.z * 1000. - 60.).abs());
+                speed = speed.max(node.vel.length());
+            }
+        }
+        let reaction = -r.s.nodes[..4].iter().map(|n| n.force.z).sum::<f32>();
+        r.sample(
+            Input::new(Control::Stroke, 0., Phase::Released),
+            reaction,
+            i == 2000,
+        );
+    }
+    r.band("Free stroke error", error, 0., 0.075, "mm");
+    r.band("Tail speed", speed, 0., 0.001, "m/s");
     r.count("Breaks", r.broken(), 0);
     r.report
 }

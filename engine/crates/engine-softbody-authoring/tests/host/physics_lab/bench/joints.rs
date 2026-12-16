@@ -8,6 +8,7 @@ pub(super) fn bolt(record: bool) -> Report {
     rig.link(0, 2, 100000., 300., INF, 300., "Clip");
     rig.link(1, 2, 100000., 300., INF, 1200., "Bolt");
     let mut r = rig.start(Scene {
+        protocol: Protocol::Fasteners,
         group:"Connections", name:"Clip and bolt", method:"Dynamic · analytical",
         description:"Pull a free bracket against two equal springs. After the clip releases, the surviving bolt should take all 800 N. Unload and reload to release the bolt too. These are effective axial connections.",
         signal:"Axial reaction",unit:"N",
@@ -84,6 +85,7 @@ pub(super) fn peel(record: bool, count: usize) -> Report {
         );
     }
     let mut r = rig.start(Scene {
+        protocol: Protocol::Rupture,
         group:"Connections", name:if count==4 {"Spot welds · peel"}else{"Seam · distributed peel"},
         method:"Prescribed · analytical",
         description:"Open a flange from one end. Each weld reaches capacity at 10 mm local travel. Total capacity stays 2 kN in both layouts. Check progressive release under a gradient and retention during unloading. The seam uses discrete bonds.",
@@ -159,6 +161,7 @@ fn leaf(fixed: bool) -> Rig {
 
 pub(super) fn hinge(record: bool) -> Report {
     let mut r = leaf(false).start(Scene {
+        protocol: Protocol::Launch,
         group:"Connections",name:"Free hinge",method:"Dynamic · analytical",
         description:"Two fixed pivots support a braced leaf. Both outer nodes start at 1 m/s, then move without a motor. At 400 mm radius the rigid limit predicts 1.25 radians after half a second. Check pivot geometry and angular momentum.",
         signal:"Swing angle",unit:"°",
@@ -219,6 +222,7 @@ pub(super) fn latch(record: bool) -> Report {
     let striker = rig.point(Vec3::new(0.4, -0.15, -0.05), true);
     rig.link(2, striker, 50000., 0., INF, 500., "Latch");
     let mut r=rig.start(Scene {
+        protocol: Protocol::Rupture,
         group:"Connections",name:"Latch release",method:"Prescribed · analytical",
         description:"Rotate a test leaf about its pins. A single retainer should break at 10 mm extension while every link of the leaf survives. Swing back to check that a broken latch does not reconnect.",
         signal:"Latch extension",unit:"mm",

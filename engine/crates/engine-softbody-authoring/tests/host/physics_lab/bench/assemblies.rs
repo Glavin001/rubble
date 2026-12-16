@@ -162,6 +162,7 @@ fn bracket(record: bool, copies: usize, sign: f32) -> Report {
         "incorrect bracket separation boundary"
     );
     let mut r=rig.start(Scene {
+        protocol: Protocol::Fasteners,
         group:"Assemblies",
         name:if copies==1 {"Bracket · four mounts"}else{"Bracket · reflected, split links"},
         method:"Dynamic · statics",
@@ -294,6 +295,7 @@ fn coupon(
         paths.push((anchor, grip, site, fraction));
     }
     let mut r=rig.start(Scene {
+        protocol: Protocol::Rupture,
         group:"Assemblies",name,method:"Moving grips · analytical",
         description:"Load three diagonal joints between two grips. A fastener and a sheet tab carry the same tension until one fails. Watch which half stays with each grip. A peel gradient applies twice the travel at one end.",
         signal:"Intact path reaction",unit:"N",
@@ -417,6 +419,7 @@ fn closure(record: bool, sign: f32) -> Report {
         b.rest0 = b.rest;
     }
     let mut r=rig.start(Scene{
+        protocol: Protocol::Fasteners,
         group:"Assemblies",name:"Closure · latch and hinges",
         method:"Dynamic · statics and release",
         description:"Push the tip into its seal and stop. Pull until the latch releases. Swing back against the seal, then pull radially to lose one hinge and finally the other. The tip moves freely throughout.",

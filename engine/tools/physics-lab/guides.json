@@ -80,9 +80,9 @@
     "question": "Will the column straighten after a nudge?",
     "mode": "Compression + impulse",
     "opposed": true,
-    "setup": "Shorten the column by 20 mm between its ends. At 400 ms give the centre a small sideways impulse.",
+    "setup": "Shorten the column by 20 mm between its ends. At 400 ms nudge the centre sideways. Reduce compression, then release both ends.",
     "expect": "The side springs can still centre the joint. Its final sideways offset should be almost zero.",
-    "check": "Final deflection",
+    "check": "Held deflection",
     "driver": {
       "label": "Moving end",
       "node": 0
@@ -100,9 +100,9 @@
     "question": "When does a small nudge buckle the column?",
     "mode": "Compression + impulse",
     "opposed": true,
-    "setup": "Shorten the column by 50 mm between its ends. At 400 ms give the centre a small sideways impulse.",
-    "expect": "The compressed legs now overpower the side springs near centre. The joint should settle about 74 mm off centre even after the push ends.",
-    "check": "Final deflection",
+    "setup": "Shorten the column by 50 mm between its ends. At 400 ms nudge the centre sideways. Reduce compression, then release both ends.",
+    "expect": "The compressed legs now overpower the side springs near centre. The joint should settle about 74 mm off centre while compressed. After release it should straighten.",
+    "check": "Held deflection",
     "driver": {
       "label": "Moving end",
       "node": 0
@@ -480,6 +480,33 @@
     "camera": [0, 0],
     "why": "A foam absorber and a rubber mount should recover differently after compression."
   },
+  "Warren truss · sudden release": {
+    "question": "What happens when the full load disappears at once?",
+    "mode": "Applied force",
+    "setup": "Apply 40 N over 2 s. Hold for 400 ms, then remove all 40 N in a single 0.5 ms step. The pin and hanger stay attached.",
+    "expect": "The centre should swing through its starting position and vibrate. Its final sag must stay below 2% of the loaded deflection.",
+    "check": "Opposite excursion",
+    "driver": {
+      "label": "Centre load",
+      "node": 2
+    },
+    "target": {
+      "label": "Hanger",
+      "node": 9
+    },
+    "vector": [
+      0,
+      -1,
+      0
+    ],
+    "compare": "Warren truss",
+    "camera": [
+      0,
+      0
+    ],
+    "gain": 25,
+    "why": "Removing the force lets the structure release its stored energy. A gradual unload gives it time to settle as the force decreases."
+  },
   "Warren truss": {
     "question": "How far should the truss sag?",
     "mode": "Applied force",
@@ -495,7 +522,7 @@
       "node": 9
     },
     "vector": [0, -1, 0],
-    "compare": "Roof support",
+    "compare": "Warren truss · sudden release",
     "camera": [0, 0],
     "gain": 25,
     "why": "A missing brace can change the force that reaches the passenger compartment."
@@ -524,7 +551,7 @@
     "question": "How much work does twisting a tube take?",
     "mode": "Driven motion",
     "setup": "The rig sets every cross section. It twists the far end over 200 ms, then turns it halfway back over 100 ms. It never lets go.",
-    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Free springback needs a separate release test.",
+    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Use Compare to see the same section released.",
     "check": "Net input work",
     "driver": {
       "label": "Twisted end",
@@ -543,7 +570,7 @@
   "Crush box · axial": {
     "question": "Where does the crushing energy go?",
     "mode": "Driven motion",
-    "setup": "Move a flat plate against four crush members. A stronger structure supports them from behind. Unload and press again.",
+    "setup": "Move a flat plate against four crush members. A stronger structure supports them from behind. Unload, reload, then disconnect the plate under a smaller load.",
     "expect": "Four members shorten permanently. Their force over that travel predicts 180 J of work in the first cycle. The supports should recover.",
     "check": "First-cycle work",
     "driver": {
@@ -562,7 +589,7 @@
   "Crush box · tilted platen": {
     "question": "Does an uneven push shift the load?",
     "mode": "Driven motion",
-    "setup": "Move a tilted plate against four crush members. A stronger structure supports them from behind. Unload and press again.",
+    "setup": "Move a tilted plate against four crush members. A stronger structure supports them from behind. Unload, reload, then disconnect the plate under a smaller load.",
     "expect": "The deeper side should carry more load. The difference in force across the plate predicts a turning moment of 24 N·m during the tilt.",
     "check": "Platen moment error",
     "driver": {

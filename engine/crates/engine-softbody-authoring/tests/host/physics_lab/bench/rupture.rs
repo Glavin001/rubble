@@ -306,6 +306,7 @@ fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
     let mut r = recorder(
         &w,
         Scene {
+            protocol: Protocol::Launch,
             group: "Interactions",
             name,
             description,
@@ -530,6 +531,7 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
     let mut r = recorder(
         &w,
         Scene {
+            protocol: Protocol::Launch,
             group: "Interactions",
             name: if film {
                 "Glazing · retained"
@@ -737,6 +739,7 @@ fn edges(record: bool, same: bool, miss: bool, angle: f32, phase: f32) -> Report
     let mut r = recorder(
         &w,
         Scene {
+            protocol: Protocol::Launch,
             name: if miss {
                 "Edges · near miss"
             } else if same {

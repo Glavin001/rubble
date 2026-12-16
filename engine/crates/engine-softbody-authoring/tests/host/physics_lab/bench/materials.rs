@@ -4,6 +4,7 @@ use engine_softbody_authoring::authoring::material::axial::{Ends, Stock};
 
 #[derive(Clone, Copy)]
 struct Trial {
+    recovery: &'static str,
     name: &'static str,
     density: f32,
     modulus: f32,
@@ -18,6 +19,7 @@ struct Trial {
 
 const STEEL: Trial = Trial {
     name: "DP600-HR · sheet",
+    recovery: "DP600-HR · recovery",
     density: 7850.,
     modulus: 210e9,
     proof: 430e6,
@@ -36,6 +38,7 @@ const SLOW: Trial = Trial {
 };
 const AL: Trial = Trial {
     name: "6082-T6 · nominal",
+    recovery: "6082-T6 · recovery",
     density: 2710.,
     modulus: 70e9,
     proof: 250e6,
@@ -46,6 +49,7 @@ const AL: Trial = Trial {
 };
 const PP: Trial = Trial {
     name: "Fascia · synthetic",
+    recovery: "Fascia · recovery",
     density: 950.,
     modulus: 1.2e9,
     proof: 20e6,
@@ -56,6 +60,7 @@ const PP: Trial = Trial {
 };
 const FOAM: Trial = Trial {
     name: "Foam · synthetic",
+    recovery: "Foam · recovery",
     density: 60.,
     modulus: 5e6,
     proof: 0.25e6,
@@ -66,6 +71,7 @@ const FOAM: Trial = Trial {
 };
 const RUBBER: Trial = Trial {
     name: "Rubber · synthetic",
+    recovery: "Rubber · recovery",
     density: 1100.,
     modulus: 5e6,
     proof: 1e6,
@@ -111,6 +117,14 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
     let roles = vec!["Axial stock"; spec.beams.len()];
     let mut r = Run::new(
         Scene {
+            protocol: Protocol::Cycle(Cycle::axial(
+                t.recovery,
+                t.name,
+                axis * t.strain.signum(),
+                length * t.strain.abs(),
+                length * t.peak / t.modulus,
+                40e-6 * gauge * t.peak,
+            )),
             group: "Materials",
             name: t.name,
             method: "Prescribed · axial coupon",
@@ -259,7 +273,11 @@ fn material_controls() {
     for t in [STEEL, SLOW, AL, PP, FOAM, RUBBER] {
         for (gauge, length) in [(1., 2.), (2., 1.)] {
             let report = pull(false, t, gauge, length, Vec3::NEG_Z);
-            for c in report.checks {
+            for c in report
+                .checks
+                .iter()
+                .chain(&report.companion.as_ref().unwrap().checks)
+            {
                 if t.steel.is_some() && gauge == 2. {
                     println!("{} / {} = {} {}", t.rate, c.label, c.value, c.unit);
                 }

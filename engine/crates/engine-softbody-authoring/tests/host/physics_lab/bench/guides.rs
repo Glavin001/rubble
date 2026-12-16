@@ -1,14 +1,34 @@
 //! The same contract applies to the silent suite and the offline recording.
 //! Targets and measured results always come from the experiment itself.
-use super::Report;
+use super::{Protocol, Report};
 use serde_json::Value;
 
 pub(super) fn checked(reports: &[Report]) -> Value {
-    let guides: Value = serde_json::from_str(include_str!(concat!(
+    let mut guides: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tools/physics-lab/guides.json"
     )))
     .unwrap();
+    for r in reports {
+        if let Protocol::Springback {
+            source,
+            expected,
+            carriage_kg,
+            ..
+        } = r.scene.protocol
+        {
+            let mut g = guides[source].clone();
+            g["question"] = "How much deformation remains after release?".into();
+            g["mode"] = "Partial return, then free motion".into();
+            g["setup"]=format!("Drive to peak and hold for 50 ms. Return half the elastic travel over 100 ms. Disconnect the drive and let the specimen settle. Each released point carries a {carriage_kg:.3} kg damped test carriage.").into();
+            g["expect"]=format!("The material law predicts {expected:.4} {} remaining. The solver must reach this on its own and stay within 2% of the elastic stroke for the last 50 ms.",r.scene.unit).into();
+            g["check"] = "Residual deformation".into();
+            g["why"]="The carriages allow stable release at 2,000 Hz. Their inertia and drag affect recovery time. This checks the final shape.".into();
+            g["compare"] = source.into();
+            guides[source]["compare"] = r.scene.name.into();
+            guides[r.scene.name] = g;
+        }
+    }
     let names = reports
         .iter()
         .map(|r| r.scene.name)

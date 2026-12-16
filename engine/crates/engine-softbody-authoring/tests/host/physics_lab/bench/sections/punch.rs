@@ -103,6 +103,7 @@ fn recorder(world: &ExplicitBeamsWorld, name: &'static str, record: bool) -> Run
         roles.push("Tool");
     }
     Run::new(Scene{
+        protocol: Protocol::Launch,
         group:"Sections",name,method:"Free punch · continuous contact",
         description:"A triangular tool strikes one supported fold. Track the force and permanent change in depth as the free tool rebounds.",
         signal:"Added depth",unit:"mm",
