@@ -808,3 +808,39 @@ edges are still 5.23 mm apart and the packed outer surfaces already
 intersect. A pointwise check on hd3l misses the shape error between
 hd3l and hd6l. Use offset_lip.py and offset_stack.py before changing
 the approach heights or retuning the latch.
+
+### Resolve the early transfer and the first visible hood crossing
+
+Same fitted compact and approach as the local grip control. The two rear
+flange groups on each side of the pair of crash boxes previously shared
+ties across the depth. The local routing removes twelve wrong-end assignments
+without changing the 478 nodes, 3,524 endpoint pairs or 295 stops. This
+is an opt-in experiment. The new routing alone worsens target B at +94.
+
+| Control | A / B visible at +42 ms | A / B visible at +94 ms | Ordinary / continuous kJ through +300 ms |
+|---|---|---|---|
+| Film | 69 / 28% | 51 / 28% | — |
+| Local grips and hinges | 37 / 45% | 55 / 43% | −22.55 / −14.36 |
+| Local rear flanges | 30 / 54% | 51 / 55% | −26.65 / −11.81 |
+| Shoulder only | 51 / 46% | 79 / 51% | −22.18 / −17.94 |
+| Both ends of the lip | 37 / 57% | 44 / 55% | −18.50 / −15.42 |
+| Same motion with local leading skin | 28 / 55% | 44 / 48% | −18.50 / −15.42 |
+
+The outer shoulder chord on the left missed by up to 84.4 mm, reduced to
+15.9 mm by fitting both ends. From +10 through +20 ms the whole outer
+hood still pierced the other hood at 16 of 21 half-millisecond samples.
+Keep the offsets in their original rotating frames and use the nearest
+collision face to translate the front half. This leaves two affected
+samples, one outside all three 60 mm probes. The strict check stays red.
+The two decoded Chrome recordings differ only in rigDigest. At +20 ms
+the tighter binding can reveal facets. At +94 ms inspect the sharp side
+outline as well as the overhead span. Keep this trial out of defaults.
+
+B at the sill in the local grip control averages 0.68 m/s versus 0.88 in
+test from +10 to +20 ms, then 5.57 versus 4.23 from +35 to +42. The second
+proxy gives 0.37 versus 0.86 and 5.10 versus 4.22. Both proxies for the
+local grip, rear flange and full lip trials lead over each checked interval
+from +20 to +42 ms even with ±1 ms reference shifts. These are track
+velocities over windows. Sensor points are approximate. Do not infer a
+material law from this. Check the load reaching the sill during those
+22 ms before drawing conclusions from the +94 ms disk.

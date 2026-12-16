@@ -1022,3 +1022,41 @@ velocity, total signed contact work and rig identity. A rigid-zone loss
 is local and may be counted more than once during relisting. Never add it
 to the whole-step work. Use live overlap in both cabin frames to check
 which hood sits on top. A near-side tip in C004 can suggest the opposite.
+
+### Isolate a fitted hood drawing from a structural mismatch
+
+From engine/, set D=tools/vehicle-kit/impact/detail, PY to the NumPy interpreter,
+and use the verified 115 launch compact recording for each rig. Use a fresh
+directory for $skin. Run the grip check before a new capture.
+
+```sh
+"$PY" -I "$D/offset_capabilities.py" "$rig" --fitted-cover --json
+"$PY" -I "$D/offset_exchange.py" "$rig" "$short" --instruments "$pulse" > "$out/exchange.json"
+"$PY" -I "$D/offset_rear.py" "$rig" "$rear" > "$out/bolts.json"
+"$PY" -I "$D/offset_shoulder.py" "$rig" "$span" "$out/chords.html"
+KIT_CORNER_RIG="$span" KIT_HOOD_OUTPUT="$skin" CARGO_INCREMENTAL=0 cargo test --profile fast -p engine-softbody-authoring --lib rebind_hood_lip -- --ignored --nocapture
+"$PY" -I "$D/offset_lip.py" "$span" "$spanRun" > "$out/base.json"
+"$PY" -I "$D/offset_lip.py" "$span" "$spanRun" --skin "$skin" > "$out/replay.json"
+"$PY" -I "$D/offset_lip_review.py" "$out/lip.html" "Original=$out/base.json" "Local=$out/replay.json" --strict
+```
+
+Inspect fender_grip_faces. A missing wing face can coexist with point
+contact, a correct clip fan and a painted cover. Use --report-only to
+inspect historical controls. Check lamp clearance before mirroring a face.
+For the local rear-flange control use FE_LOCAL_REAR_FLANGES=1 alone on top
+of the local-grip rig. For the hood use FE_HOOD_SHOULDER=span alone, then
+rebind the saved export as above. FE_HOOD_FACE_BIND=1 selects the same
+local leading position rule in a new generation. Keep each trial separate.
+
+The replay checks all manifest assets except the changed skin byte for
+byte, then uses the base recording. The viewer counts whole outer paint
+intersections at +10 through +20 ms before detail and tearing. A single
+crossing outside a probe still fails. On a fresh Chrome run compare the
+decoded offset.nodes.json excluding only rigDigest. A skin edit changes
+the rig digest and thus the raw file hash. Confirm all other fields match.
+Check the side contour and late stretching before considering adoption.
+
+Compare +10–20 with +20–42 ms at both cabin proxies and shift the measured
+signal clock by ±1 ms. A moving roof mark is not a mass center. Relative
+work includes rotation and fragments. Never add a predictor-to-final
+kinetic change to continuous contact work already in the step ledger.
