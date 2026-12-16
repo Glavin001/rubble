@@ -17,11 +17,18 @@ main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:
 figure{margin:0;color:#f1f6fe}figure:nth-child(2){color:#ffb382}figure:last-child{color:#81e9d8}
 figcaption{font-size:clamp(14px,1.2vw,20px);font-weight:700;padding:5px 0}
 small,footer{font-size:14px;color:#a3b7cd;font-weight:500}
-.frame{overflow:hidden;aspect-ratio:3/2;border-radius:10px;background:#142333;cursor:zoom-in}
+.frame{position:relative;overflow:hidden;aspect-ratio:3/2;border-radius:10px;background:#142333;cursor:zoom-in}
 .square .frame{aspect-ratio:1}
 img{display:block;width:100%;height:100%;transform-origin:var(--focus)}
 .zoom img{transform:scale(2)}
 .zoom .frame{cursor:crosshair}
+[hidden]{display:none}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#measure{margin-top:10px;color:#c8d4e2;font-size:14px}
+.readout{font-size:14px;margin:8px 0 0;color:#bed1e1}
+.line{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;padding:5px 0}
+.line b{color:#eff8ff}.line b.below{color:#ff977d}
+.readout strong{min-width:78px}
 footer{padding-top:10px;border-top:1px solid #293b50}footer p{margin:4px 0}
 @media(max-width:850px){main{grid-template-columns:1fr}button{padding:5px 9px}nav,section{gap:5px}}
 </style>
@@ -33,6 +40,10 @@ footer{padding-top:10px;border-top:1px solid #293b50}footer p{margin:4px 0}
   <output id="stamp" aria-live="polite"></output>
 </nav>
 <section id="times" aria-label="Milliseconds since contact"></section>
+<section id="measure" hidden aria-label="X-ray measurements">
+  <button id="xray" aria-pressed="false">Clearance X-ray</button>
+  <section id="roles" hidden aria-label="Show measurements for"></section>
+</section>
 <main id="photos"></main>
 <footer>
   <p>Use ← → to step through the ten recorded poses. Click a photo to centre the same zoom on all three. Turn zoom off to see the full frame.</p>
@@ -42,7 +53,7 @@ footer{padding-top:10px;border-top:1px solid #293b50}footer p{margin:4px 0}
   Chrome WebGPU draws the locked CPU snapshots. Wheel spin, loose cosmetic debris and history-based paint effects may differ from live playback.</p>
 </footer>
 <script>
-const {times,photos}=__POSES__;
+const {times,photos,points}=__POSES__;
 const $=id=>document.getElementById(id);
 const cams={'004':'Side','009':'Overhead','010':'Contact close-up'};
 const labels=['NHTSA 7371','CPU · Original contact','CPU · Coupled body and rim'];
@@ -56,15 +67,76 @@ function select(group,keys,title,change){
     $(group).append(button);
   }
 }
-select('cams',Object.keys(cams),c=>cams[c]+' · C'+c,c=>cam=c);
+select('cams',Object.keys(cams),c=>cams[c]+' · C'+c,c=>{if(c!==cam)zoom=c!=='010';cam=c});
 select('times',times,ms=>ms?'+'+ms+' ms':'Contact',ms=>i=times.indexOf(ms));
-function focus(origin){
-  $('photos').style.setProperty('--focus',origin);
+let overlay=false,role='Both',focusPoint=[0,0];
+if(points){
+  $('measure').hidden=false;
+  select('roles',['Both','A · Striker','B · Target'],s=>s,s=>role=s);
+  $('xray').onclick=()=>{
+    overlay=!overlay;
+    $('roles').hidden=!overlay;
+    $('xray').setAttribute('aria-pressed',overlay);
+    show();
+  };
+}
+const colours=['#ff957d','#76deff'];
+function reading(mm){
+  if(!mm)return '0.0';
+  const magnitude=Math.abs(mm);
+  return (mm<0?'−':'+')+(magnitude<.05?magnitude.toPrecision(1):magnitude.toFixed(1));
+}
+function draw(fig,n){
+  if(!n){
+    fig.lastChild.innerHTML='CPU X-ray only · ● bumper cover (bpf3l) &nbsp; ◆ front-left metal rim &nbsp; ━ road directly below or above each point. Negative values lie below the road. Markers show through bodywork and the floor.'+
+      (cam==='004'?' The target’s left wheel is on the far side.':' Overhead projections can hide vertical gaps.');
+    return;
+  }
+  const width=cam==='010'?1024:1536;
+  const local=([x,y])=>[x/width,y/1024].map((v,j)=>zoom?2*v-focusPoint[j]:v);
+  const {width:w,height:h}=fig.querySelector('.frame').getBoundingClientRect();
+  let svg='',lines='';
+  points[cam][i][n-1].forEach((pair,j)=>{
+    const name=j?'B · Target':'A · Striker',colour=colours[j];
+    if(role!=='Both'&&role!==name)return;
+    let text='<strong style="color:'+colour+'">'+name+'</strong>';
+    pair.forEach(({uv,floor,mm},k)=>{
+      const [u,v]=local(uv),[a,b]=local(floor);
+      const x=u*w,y=v*h,g=a*w,t=b*h;
+      const outside=u<0||u>1||v<0||v>1;
+      const mark=k?'<path d="M0,-5L5,0L0,5L-5,0Z"/>':'<circle r="4"/>';
+      const line='M'+x+' '+y+'L'+g+' '+t;
+      const bar='M'+(g-8)+' '+t+'h16';
+      // Paint the floor tick first so a zero gap reads as a centred marker.
+      svg+='<path d="'+line+' '+bar+'" stroke="#07121c" stroke-width="4"/>'+
+           '<path d="'+line+'" stroke="'+colour+'" stroke-width="2"/>'+
+           '<path d="'+bar+'" stroke="white" stroke-width="2"/>'+
+           '<g transform="translate('+x+' '+y+')" fill="'+colour+'" stroke="#07121c" stroke-width="1.5">'+mark+'</g>';
+      text+='<span>'+(k?'◆ Rim':'● Cover')+' <b class="'+(mm<-.05?'below':'')+'">'+reading(mm)+' mm</b>'+(outside?' · off view':'')+'</span>';
+    });
+    lines+='<div class="line">'+text+'</div>';
+  });
+  fig.querySelector('svg').innerHTML=svg;
+  fig.lastChild.innerHTML=lines;
+}
+function refresh(){
+  if(overlay&&$('photos').dataset.token===String(request)){
+    Array.from($('photos').children).forEach(draw);
+  }
+}
+window.addEventListener('resize',refresh);
+function positionPhoto(position){
+  focusPoint=position.split(' ').map(s=>parseFloat(s)/100);
+  $('photos').style.setProperty('--focus',position);
   $('photos').classList.toggle('zoom',zoom);
   $('zoom').setAttribute('aria-pressed',zoom);
+  refresh();
 }
 function centre(){
-  focus(cam==='004'?(times[i]>=134?'14% 62%':'32% 62%'):cam==='009'?'58% 50%':'50% 50%');
+  const t=times[i];
+  const side=t>=250?'0% 65%':t>=134?'14% 65%':t>=64?'32% 65%':'50% 65%';
+  const overhead=t>=134?'100% 34%':t>=64?'80% 34%':'46% 42%';
+  positionPhoto(cam==='004'?side:cam==='009'?overhead:'50% 50%');
 }
 $('zoom').onclick=()=>{zoom=!zoom;centre()};
 document.addEventListener('keydown',event=>{
@@ -77,14 +149,18 @@ async function show(){
   const token=++request;
   const ms=times[i];
   for(const b of document.querySelectorAll('section button')){
-    b.setAttribute('aria-pressed',b.dataset.key===(b.parentNode.id==='cams'?cam:String(ms)));
+    b.setAttribute('aria-pressed',b.dataset.key===(b.parentNode.id==='cams'?cam:b.parentNode.id==='roles'?role:String(ms)));
   }
   $('stamp').textContent='Loading…';
   const figures=photos[cam][i].map((src,n)=>{
     const fig=document.createElement('figure');
     fig.innerHTML='<figcaption></figcaption><div class="frame"><img></div>';
+    if(overlay){
+      fig.querySelector('.frame').insertAdjacentHTML('beforeend','<svg aria-hidden="true"></svg>');
+      fig.insertAdjacentHTML('beforeend','<div class="readout"></div>');
+    }
     const speed=document.createElement('small');
-    speed.textContent=n?'115 km/h':'112.7 km/h';
+    speed.textContent=n?'115 km/h launch':'112.7 km/h';
     fig.firstChild.append(labels[n],speed);
     const img=fig.querySelector('img');
     img.alt=labels[n]+', '+cams[cam]+', +'+ms+' ms';
@@ -94,7 +170,7 @@ async function show(){
       // At 2× the visible field spans half the image. Clamp to its edges.
       const origin=u=>Math.min(100,Math.max(0,200*u-50))+'%';
       zoom=true;
-      focus(origin((e.clientX-r.left)/r.width)+' '+origin((e.clientY-r.top)/r.height));
+      positionPhoto(origin((e.clientX-r.left)/r.width)+' '+origin((e.clientY-r.top)/r.height));
     };
     return fig;
   });
@@ -109,6 +185,7 @@ async function show(){
   }
   if(token!==request)return;
   $('photos').classList.toggle('square',cam==='010');
+  $('photos').dataset.token=token;
   $('photos').replaceChildren(...figures);
   $('stamp').textContent='C'+cam+' · +'+ms+' ms';
   centre();

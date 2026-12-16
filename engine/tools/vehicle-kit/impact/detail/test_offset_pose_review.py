@@ -63,7 +63,7 @@ class PoseReviewTests(unittest.TestCase):
                         (folder/f'{cam}-{ms}.jpg').write_bytes(image(on, cam, ms))
             review['build'](study, base, joint, out)
             html = (out/'index.html').read_text()
-            data, _ = json.JSONDecoder().raw_decode(html.split('const {times,photos}=')[1])
+            data, _ = json.JSONDecoder().raw_decode(html.split('const {times,photos,points}=')[1])
             for cam in zero:
                 for ms, row in zip(data['times'], data['photos'][cam], strict=True):
                     self.assertEqual([(out/file).read_bytes() for file in row],

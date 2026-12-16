@@ -2,6 +2,8 @@
 
     python3 -I offset_pose_review.py STUDY DRAW_BASE DRAW_JOINT STUDY/road-poses
 
+Optionally add --rig RIG --base-poses BASE.json --joint-poses JOINT.json
+with NumPy and Pillow installed to offer X-ray measurements in the viewer.
 Only CPU runs must share a rig. The simulated half of the older film is discarded.
 """
 import argparse
@@ -39,10 +41,16 @@ def verify(film, base, joint):
             raise ValueError('Missing, repeated or out-of-order CPU views')
 
 
-def build(study, base, joint, out):
+def build(study, base, joint, out, rig=None, base_poses=None, joint_poses=None):
     film = trials['read'](study / 'fast/film.json')
     runs = [trials['read'](folder / 'manifest.json') for folder in (base, joint)]
     verify(film, *runs)
+    points = None
+    if any((rig, base_poses, joint_poses)):
+        if not all((rig, base_poses, joint_poses)):
+            raise ValueError('Require a rig and both CPU pose files')
+        measure = runpy.run_path(str(HERE/'offset_pose_points.py'))['measurements']
+        points = measure(rig, [base_poses, joint_poses], runs)
     out.mkdir(parents=True, exist_ok=True)
     photos = {}
     # Keep old links intact until the entire set has verified and decoded.
@@ -59,14 +67,16 @@ def build(study, base, joint, out):
                     row.append(trials['publish_photo'](out, folder/f'{cam}-{ms}.jpg', digest,
                                                        square=cam == '010'))
                 photos[cam].append(row)
-    # Only fixed camera names, numeric times and computed content hashes enter the page.
+    # Only known camera names, numbers and computed content hashes enter the page.
     page = (HERE/'offset_pose_review.html').read_text()
-    payload = json.dumps(dict(times=TIMES, photos=photos), allow_nan=False)
+    payload = json.dumps(dict(times=TIMES, photos=photos, points=points), allow_nan=False)
     trials['atomic_write'](out/'index.html', page.replace('__POSES__', payload).encode())
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('study', 'base', 'joint', 'out'):
+        parser.add_argument(name, type=Path)
+    for name in ('--rig', '--base-poses', '--joint-poses'):
         parser.add_argument(name, type=Path)
     build(**vars(parser.parse_args()))
