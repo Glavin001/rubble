@@ -194,3 +194,81 @@ fn fitted_sheets_rupture_after_import_without_remounting() {
         assert_eq!(normalized(a), new, "unintended change at link {i}");
     }
 }
+
+/// Pull one grip at a time away from its steel receiver. Reuse the complete
+/// imported network and actual failure laws. This is a prescribed extension,
+/// not a drag or impact test. An authored tie can be declared on either end.
+#[test]
+#[ignore = "requires KIT_PAIR_TRIAL fitted compact with local reinforcement clips"]
+fn fitted_cover_grips_release_independently() {
+    use engine_softbody::desc::BeamKind;
+    use std::collections::BTreeMap;
+    let d = import("KIT_PAIR_TRIAL");
+    let part = |p: &str| &d.part(&format!("kit_midsize_{p}")).unwrap().nodes;
+    let cover = part("bumper_F");
+    let module = part("bumper_beam_F");
+    let fenders = [part("fender_L"), part("fender_R")];
+    let sim = ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::ZERO, Vec3::ZERO, settings())
+        .unwrap()
+        .0;
+    let mut sides = [false; 2];
+    let mut clips = BTreeMap::new();
+    for (i, b) in d.beams.iter().enumerate() {
+        if b.kind == BeamKind::Support {
+            continue;
+        }
+        let (grip, carrier) = match (cover.contains(&b.a), cover.contains(&b.b)) {
+            (true, false) => (b.a, b.b),
+            (false, true) => (b.b, b.a),
+            _ => continue,
+        };
+        assert_eq!(b.kind, BeamKind::Normal);
+        assert!(b.strength.is_finite() && b.strength > 0. && b.break_group > 0);
+        if let Some(side) = fenders.iter().position(|nodes| nodes.contains(&carrier)) {
+            sides[side] = true;
+            continue;
+        }
+        assert!(
+            module.contains(&carrier),
+            "unexpected front cover carrier at {i}"
+        );
+        let name = &d.break_groups[b.break_group as usize - 1];
+        assert!(name.starts_with("bumper_F_bolt_"));
+        let j = b.jbeam.unwrap();
+        assert!(j.break_at_expansion && j.deform_limit_expansion > 0.);
+        clips
+            .entry(name)
+            .or_insert_with(Vec::new)
+            .push((i, grip, carrier));
+    }
+    assert_eq!(sides, [true, true]);
+    assert!(clips.len() >= 8, "missing original front clip sites");
+    let position = |n: u32| sim.nodes[n as usize].pos;
+    for (name, links) in &clips {
+        let (i, grip, carrier) = links[0];
+        let live = &sim.beams[i];
+        let axis = (position(grip) - position(carrier)).normalize();
+        let stroke = live.rest0 * d.beams[i].jbeam.unwrap().deform_limit_expansion;
+        let travel = (live.tt / live.k + stroke).min(live.strength / live.k);
+        assert!(travel.is_finite() && travel > 0.);
+        for (dist, should_break) in [(0., false), (travel * 1.1, true)] {
+            let mut trial = sim.clone();
+            trial.nodes[grip as usize].pos += axis * dist;
+            trial.step_rest();
+            trial.step_rest();
+            for (other, fan) in &clips {
+                for &(idx, _, _) in fan {
+                    assert_eq!(
+                        trial.beams[idx].broken,
+                        should_break && name == other,
+                        "pull {name} by {dist} m, checking {other} link {idx}"
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "{} independent steel receiver sites, both fender attachments present",
+        clips.len()
+    );
+}

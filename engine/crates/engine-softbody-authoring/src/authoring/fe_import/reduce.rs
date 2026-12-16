@@ -595,6 +595,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
     super::bumper::budget(&cls, &mut budget);
+    hardware::cover_receiver::seed(s, &cls, &o.hints.front_panels, &mut seeds, &mut tags, &mut budget)?;
     budget.body_extra(&cls, o.body_skin_extra);
     o.part_skin_extra.iter().for_each(|(name, n)| budget.part_extra(&cls, name, *n));
     let mut outer = outer_positions(&surface);
@@ -653,9 +654,10 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
     hardware::latch_receiver::resolve(s, &cls, &mut sites)?;
+    let fitted_cover = hardware::cover_receiver::resolve(s, &cls, &o.hints.front_panels, &mut sites)?;
     // The sizing pass still treats lamp ties as body bolts. Localize
     // only the final assembly with independent front hardware.
-    let local_cover = o.hints.front_cover_sites && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);
+    let local_cover = (fitted_cover || o.hints.front_cover_sites) && !o.hints.front_panels.is_empty() && switch("FE_COVER_RELEASE", false);
     if !switch("FE_COVER_RELEASE", false) && (std::env::var("FE_COVER_TAB").is_ok_and(|v| v != "0") || switch("FE_COVER_SEAMS",false) || switch("FE_COVER_RETAINER",false)) {
         return Err("FE_COVER_TAB, FE_COVER_SEAMS and FE_COVER_RETAINER require FE_COVER_RELEASE=1".into());
     }

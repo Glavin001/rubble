@@ -332,6 +332,11 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
         loop {
             let seen: Vec<DVec3> = have.iter().chain(&skip).copied().collect();
             pts = skin_surface::surface_nodes_within(&surface[g], &seen, cls, g, sym, MIN_BEAM, GROUND_CLEAR, SNAP, room, Some(&others), cands[g].as_ref().map(|c| &c.grid));
+            if gr.name == "bumper_beam_F" && std::env::var("FE_FITTED_COVER").as_deref() == Ok("1") && room == 2 {
+                if let Some(p) = cands[g].as_ref().and_then(|c| super::hardware::cover_receiver::web(&c.grid, &seen)) {
+                    pts = vec![p];
+                }
+            }
             let all: Vec<DVec3> = part.iter().copied().chain(pts.iter().flat_map(|q| if sym && q.x != 0.0 { vec![*q, DVec3::new(-q.x, q.y, q.z)] } else { vec![*q] })).collect();
             let unheld = |p: DVec3| {
                 let v: Vec<DVec3> = all.iter().filter(|q| (!sym || q.x * p.x >= 0.0) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&q.distance(p))).map(|&q| q - p).collect();

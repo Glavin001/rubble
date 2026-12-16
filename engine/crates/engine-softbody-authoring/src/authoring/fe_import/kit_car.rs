@@ -307,6 +307,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         part_skin_extra: Vec::new(),
         ..reduce::Options::default()
     };
+    if std::env::var("FE_FITTED_COVER").as_deref() == Ok("1") && o.hints.front_panels.is_empty() {
+        return Err("FE_FITTED_COVER requires independently mounted fenders (KIT_FENDERS=1)".into());
+    }
     let mut r = reduce::reduce(&s, &o)?;
     if std::env::var("FE_RAIL_FOOTPRINT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
