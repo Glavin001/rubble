@@ -38,7 +38,6 @@ crates/engine-softbody-authoring/src/authoring/parts/fixtures.rs::wheel 284
 crates/engine-softbody-authoring/src/authoring/sedan.rs::sedan 1245
 crates/engine-softbody-authoring/src/authoring/sedan.rs::sedan_one_tier 526
 crates/engine-softbody-authoring/src/authoring/skeleton.rs::cap_to_bound 241
-crates/engine-softbody-authoring/src/authoring/skeleton.rs::to_truck 313
 crates/engine-softbody-authoring/src/authoring/skin.rs::build_visual 771
 crates/engine-softbody-authoring/src/authoring/skin.rs::damage_units 262
 crates/engine-softbody-authoring/src/authoring/skin_legacy.rs::build_visual_legacy 454
