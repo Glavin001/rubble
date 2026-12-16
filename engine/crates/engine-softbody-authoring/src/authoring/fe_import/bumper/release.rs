@@ -15,12 +15,14 @@ use crate::authoring::lint::HARDWARE_REACH;
 use glam::DVec3;
 
 mod backing;
+mod fold;
 mod retainer;
 mod tabs;
 
 /// The initial frame pass has no independent panels yet. Validate the
 /// requested switches here, then verify both real tabs on the panel pass.
 pub(in super::super) fn check_options() -> Result<(), String> {
+    fold::enabled()?;
     let on = |name: &str| std::env::var(name).as_deref() == Ok("1");
     let tab = std::env::var("FE_COVER_TAB");
     if !on("FE_COVER_RELEASE")
@@ -176,6 +178,7 @@ pub(in super::super) fn apply(
         return Err("FE_COVER_TAB expects 0, 1, patch or grip".into());
     }
     let (strip, length) = tab_dimensions(&mode, sheet.strip_m);
+    let fold_tabs = fold::enabled()?;
     let stroke = length * super::clips::plastic_strain();
     if !stroke.is_finite() || stroke <= 0. {
         return Err("missing front cover strip or plastic strain".into());
@@ -262,6 +265,9 @@ pub(in super::super) fn apply(
         b.break_n = b.break_n.map(|n| n * scale);
         b.deform_limit_expansion = Some(stroke / d.len(src.a, src.b));
         b.break_at_expansion = true;
+        if fold_tabs {
+            fold::apply(b, sheet.t_m, length)?;
+        }
         links += 1;
     }
     if links == 0 {

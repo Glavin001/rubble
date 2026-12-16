@@ -384,3 +384,63 @@ fn check_grips(d: SoftVehicleDesc, mut control: Option<SoftVehicleDesc>) {
         main
     );
 }
+
+/// FE_COVER_TAB_FOLD must only change a return's compressive proof. Test
+/// the imported response on both sides of the threshold in a new assembly
+/// so previous yielding cannot mask tensile release.
+#[test]
+#[ignore = "requires KIT_CORNER_RIG wing control and KIT_PAIR_TRIAL folding grip export"]
+fn fitted_grip_returns_fold_before_they_pull_through() {
+    let mut control = import("KIT_CORNER_RIG");
+    let d = import("KIT_PAIR_TRIAL");
+    let sim = ExplicitBeams::from_desc_jbeam_raycast(&d, Vec3::ZERO, Vec3::ZERO, settings())
+        .unwrap()
+        .0;
+    let audit =
+        PathBuf::from(env::var_os("KIT_PAIR_TRIAL").unwrap()).join("audit/reduce_report.json");
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(audit).unwrap()).unwrap();
+    let cover_data = report["front"]["bumpers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["group"] == "bumper_F")
+        .unwrap();
+    let reach = (cover_data["strip_m"].as_f64().unwrap() as f32).min(0.039);
+    let thickness = cover_data["t_m"].as_f64().unwrap() as f32;
+    assert!(reach > thickness && thickness > 0.);
+    let mut sites = BTreeSet::new();
+    let cover = &d.part("kit_midsize_bumper_F").unwrap().nodes;
+    let module = &d.part("kit_midsize_bumper_beam_F").unwrap().nodes;
+    for (i, (b, old)) in d.beams.iter().zip(&mut control.beams).enumerate() {
+        if b.break_group == 0
+            || !d.break_groups[b.break_group as usize - 1].starts_with("bumper_F_bolt_")
+        {
+            continue;
+        }
+        let (grip, support) = if cover.contains(&b.a) {
+            (b.a, b.b)
+        } else {
+            (b.b, b.a)
+        };
+        assert!(cover.contains(&grip) && module.contains(&support));
+        sites.insert(b.break_group);
+        let link = sim.beams[i];
+        assert!((link.tt - old.deform).abs() <= 0.51);
+        assert!((link.tc - link.tt * thickness / reach).abs() <= 0.51);
+        let axis = (sim.nodes[grip as usize].pos - sim.nodes[support as usize].pos).normalize();
+        let offset = axis * (link.tc * 2. / link.k);
+        assert!(link.tt > link.tc * 2.);
+        let compressed = extend(&sim, grip, -offset);
+        assert!(compressed.beams[i].rest < link.rest && !compressed.beams[i].broken);
+        let pulled = extend(&sim, grip, offset);
+        assert_eq!(pulled.beams[i].rest, link.rest);
+        assert!(!pulled.beams[i].broken);
+        old.deform = link.tc;
+        let j = old.jbeam.as_mut().unwrap();
+        j.deform = link.tc;
+        j.tension_yield = Some(link.tt);
+    }
+    assert_eq!(sites.len(), 9);
+    assert_eq!(control, d);
+    check_grips(d, None);
+}
