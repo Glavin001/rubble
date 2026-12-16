@@ -1,5 +1,7 @@
+import hashlib
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import unittest
 
 try:
@@ -61,6 +63,11 @@ class RoadTests(unittest.TestCase):
         self.assertAlmostEqual(result["predictedGroundKj"],-.002)
         self.assertAlmostEqual(result["measuredAxlesKj"],.0015)
         self.assertEqual(result["contacts"]["i"]["firstMs"],0.)
+        track = result["dominant"]
+        self.assertEqual(track["node"],"i")
+        self.assertEqual(track["heightMm"][59:61],[-10.,0.])
+        self.assertEqual(track["workKj"][59:61],[None,-.002])
+        self.assertEqual(len(track["workKj"]),661)
         self.assertEqual(result["discrepancyKj"],0.)
         rows[-1] = sample(True)
         rows[-1]["budget"]["velocity"][0] += .01
@@ -70,3 +77,43 @@ class RoadTests(unittest.TestCase):
         rows[-1]["budget"]["velocity"][25] = .1
         with self.assertRaisesRegex(ValueError,"body"):
             road["ledger"](rows,masses,ids,model)
+
+    def test_clip_uses_recorded_link_not_just_site_name(self):
+        doc = {"kit_midsize":{"slots":[[],["slot","bumper"]]},
+               "bumper":{"beams":[[],["tip","bar",dict(beamType="|NORMAL",breakGroup="clip")]]}}
+        rows = [dict(budget=dict(broken=[]))]*61+[dict(budget=dict(broken=[[1,0]]))]
+        summary = dict(coverClips={"tip-bar":dict(site="clip",releaseMs=.5)},
+                       sites=dict(clip=dict(links=1,released=.5,lost=1)),
+                       retention=dict(damaged=[dict(name="clip",broken=1)]))
+        def check(name):
+            return road["attachment"](name,summary,doc,["tip","bar"],rows)
+        self.assertIsNone(check("bar"))
+        self.assertEqual(check("tip")["releasedMs"], .5)
+        rows.pop()
+        with self.assertRaisesRegex(ValueError,"disagrees"):
+            check("tip")
+        summary["sites"]["clip"].update(lost=0,released=None)
+        summary["coverClips"]["tip-bar"]["releaseMs"]=None
+        summary["retention"]["damaged"]=[]
+        self.assertIsNone(check("tip")["releasedMs"])
+        doc["bumper"]["beams"].append(["bar","tip",dict(beamType="|SUPPORT")])
+        with self.assertRaisesRegex(ValueError,"Ambiguous"):
+            check("tip")
+
+    def test_report_frame_must_match_and_payload_is_safe(self):
+        image = b"frame"
+        digest = hashlib.sha256(image).hexdigest()
+        with TemporaryDirectory() as tmp:
+            page = Path(tmp)/"report"/"index.html"
+            with self.assertRaisesRegex(ValueError,"Wrong side"):
+                road["publish"](page,{},(image,b"stale"))
+            self.assertFalse(page.exists())
+            road["publish"](page,dict(node="</script><tag>"),(image,digest))
+            text = page.read_text()
+            self.assertNotIn("@@IMAGE@@",text)
+            self.assertNotIn("@@REPORT@@",text)
+            self.assertNotIn("<tag>",text)
+            # A classic script declaring "top" at page scope throws before
+            # painting even the first chart in Chrome. Keep it scoped.
+            script = text.split("<script>")[1].split("</script>")[0].strip()
+            self.assertTrue(script.startswith("(()=>{") and script.endswith("})();"))

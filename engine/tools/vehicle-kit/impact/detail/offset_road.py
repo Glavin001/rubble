@@ -10,6 +10,8 @@ by predicting the other endpoint's impulse from each endpoint in turn.
 A successful division does not validate the tyre law or identify a slip loss.
 """
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -133,21 +135,104 @@ def ledger(rows, masses, ids, model):
                     depthAtMs=float(np.argmin(y)/2),
                     firstMs=float(np.argmax(below[:,i])/2),
                     steps=int(below[:,i].sum()))
+    contacts = {ids[i]:contact(i) for i in np.where(below.any(axis=0))[0]}
+    # Pick each car's greatest net loss independently. Only body-ground
+    # response participates here. A wheel's raycast is a separate channel.
+    dominant = min(contacts,key=lambda k:contacts[k]["workKj"],default=None)
+    track = None
+    if dominant and contacts[dominant]["workKj"] < 0:
+        i = ids.index(dominant)
+        y = pos[:,i,1]*1000
+        low = np.flatnonzero(y<0)
+        track = dict(node=dominant, firstBelowMs=float(low[0]/2-30),
+                     startMs=-30, stepMs=.5, heightMm=y.tolist(),
+                     workKj=[None]*60 + road[:,i].cumsum().tolist())
     return dict(**through(300), peakBodyErrorNs=body_error, peakAxleErrorNs=axle_error,
                 timeline={t:through(t) for t in (20,42,64,94,134,170)},
-                contacts={ids[i]:contact(i) for i in np.where(below.any(axis=0))[0]})
+                contacts=contacts, dominant=track)
 
 
-def audit(rig, folder):
+def attachment(node, summary, doc, ids, rows):
+    """Verify a single-link cover site against raw endpoints and retention."""
+    clips = [(key, clip) for key, clip in summary.get("coverClips",{}).items()
+             if key.startswith(node+"-")]
+    if len(clips) != 1:
+        return None
+    key, clip = clips[0]
+    target = key[len(node)+1:]
+    site = clip["site"]
+    spec = summary["sites"][site]
+    if spec["links"] != 1:
+        return None
+    pair = {node, target}
+    beams = [s for _,part,*_ in doc["kit_midsize"]["slots"][1:]
+             for a,b,s in doc[part]["beams"][1:] if {a,b} == pair]
+    if len(beams) != 1 or beams[0].get("breakGroup") != site or beams[0]["beamType"] != "|NORMAL":
+        raise ValueError("Ambiguous cover link")
+    ends = {ids.index(node),ids.index(target)}
+    release = next((j/2-30 for j,r in enumerate(rows)
+                    if any(set(edge)==ends for edge in r["budget"]["broken"])), None)
+    damaged = {d["name"]: d["broken"] for d in summary["retention"]["damaged"]}
+    if (clip["releaseMs"] != release or spec["released"] != release or
+            spec["lost"] != int(release is not None) or
+            (release is not None and not damaged.get(site))):
+        raise ValueError("Cover release disagrees with recorded link")
+    return dict(receiver=target, site=site, releasedMs=release)
+
+
+def context(folder, report, frames, ids, doc):
+    """Use the same C004 pose as the height sample. Keep camera depth."""
+    cam = runpy.run_path(str(Path(__file__).with_name("offset_cabin_view.py")))
+    trial, _ = cam["PEEL"]["TRIALS"]["verify"](folder)
+    shot, = (s for s in trial["shots"] if s["ms"] == 134)
+    frame = frames[60+134*2]
+    image = (folder/"film/004-134.jpg").read_bytes()
+    if (trial["nodesHash"] != report["nodesHash"] or frame["step"] != shot["step"] or
+            hashlib.sha256(image).hexdigest() != shot["views"]["004"]):
+        raise ValueError("Stale C004 frame")
+    hood = [ids.index(n[0]) for n in doc["kit_midsize_hood"]["nodes"][1:]]
+    for j,car in enumerate(report["cars"]):
+        d = car["dominant"]
+        if not d:
+            continue
+        xyz = np.array(frame["cars"][j]["after"]).reshape(-1,3)
+        point = xyz[ids.index(d["node"])]
+        floor = [point[0],0,point[2]]
+        uv, _ = cam["PEEL"]["project"](np.vstack([xyz, floor]), trial["cameras"]["004"])
+        cam["registration"](uv[hood], shot["tracks"][j]["views"]["004"]["nodes"])
+        d["side134"] = (uv[[ids.index(d["node"]),-1]]/cam["SIZE"]).tolist()
+    return image, shot["views"]["004"]
+
+
+def publish(dest, report, photo):
+    image, digest = photo
+    if hashlib.sha256(image).hexdigest() != digest:
+        raise ValueError("Wrong side frame")
+    payload = json.dumps(report, allow_nan=False, separators=(",",":")).replace("<","\\u003c")
+    template = Path(__file__).with_suffix(".html").read_text()
+    page = template.replace("@@IMAGE@@",base64.b64encode(image).decode()).replace("@@REPORT@@",payload)
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_text(page)
+
+
+def audit(rig, folder, html=None):
     tr, b, frames, doc, ids, report = work["load"](rig,folder)
     report["windowMs"] = [0,300]
+    report["launchKmh"] = b["launchKmh"]
     report["axleCheck"] = "Impulse inferred from opposite endpoint mass share. Tyre slip and spin not measured."
     model = vehicle(doc,ids)
     for j in range(2):
         _, masses = work["loads"]["snapshot"](tr["data"][0]["cars"][j])
         if len(masses)!=len(ids) or abs(sum(masses)-b["kg"])>1e-6:
             raise ValueError("Inconsistent node masses")
-        report["cars"].append(ledger([f["cars"][j] for f in frames],masses,ids,model))
+        rows = [f["cars"][j] for f in frames]
+        car = ledger(rows,masses,ids,model)
+        d = car["dominant"]
+        if d:
+            d["clip"] = attachment(d["node"], b["cars"][j], doc, ids, rows)
+        report["cars"].append(car)
+    if html:
+        publish(html,report,context(folder,report,frames,ids,doc))
     return report
 
 
@@ -156,8 +241,9 @@ if __name__ == "__main__":
     ap.add_argument("rig",type=Path)
     ap.add_argument("folder",type=Path)
     ap.add_argument("--out",type=Path,required=True)
+    ap.add_argument("--html",type=Path,help="Standalone ground review for a C004 trial")
     args = ap.parse_args()
-    report = audit(args.rig,args.folder)
+    report = audit(args.rig,args.folder,args.html)
     args.out.write_text(json.dumps(report,allow_nan=False,indent=2)+"\n")
     for name, car in zip("AB", report["cars"], strict=True):
         print(f"{name} through +300 ms · body {car['predictedGroundKj']:.3f} kJ · "
