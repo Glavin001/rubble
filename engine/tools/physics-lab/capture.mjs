@@ -201,6 +201,37 @@ try {
     await sleep(50);
   }
   console.log(await evaluate('document.querySelector("#summary").textContent'));
+  if (await evaluate('!!data.guides')) {
+    // Exercise each explanation and its linked measurement before capturing.
+    await evaluate(`data.cases.forEach((c,i)=>{
+      choose(i);
+      if(!Number($('#rate').value) || !guide || $('#guide').hidden || !document.querySelector('tbody tr.key'))
+        throw Error('Missing explanation for '+c.scene.name);
+      // A check linked to the wrong end of a specimen can still be in range.
+      // Compare the declared direction to the first significant recorded motion.
+      const id=guide.driver.node, start=c.frames[0].positions[id];
+      const motion=c.frames.map(f=>f.positions[id].map((x,k)=>x-start[k])).find(d=>Math.hypot(...d)>1e-5);
+      if(!motion || motion.reduce((sum,x,k)=>sum+x*guide.vector[k],0)<=0)
+        throw Error('Check input direction for '+c.scene.name);
+      seek(c.frames.length-1);
+      if($('#stageName').textContent!=='End')throw Error('Wrong end event');
+      if(guide.compare){
+        const name=guide.compare;
+        $('#compare').click();
+        if(scene.scene.name!==name)throw Error('Wrong comparison');
+      }
+    });
+    choose(data.cases.findIndex(c=>c.scene.name==='Steel wall · dent'));
+    $('aside').scrollTop=0;`);
+    await capture('guide');
+    await evaluate(`seek(milestones.find(m=>m.label==='Peak').j)`);
+    await capture('guide-peak');
+    await evaluate(`choose(data.cases.findIndex(c=>c.scene.name==='Tear · open seam'));
+      $('aside button.active').scrollIntoView({block:'nearest'});window.scrollTo(0,0);`);
+    await capture('guide-tear');
+    await evaluate(`choose(data.cases.findIndex(c=>c.scene.name==='Steel wall · dent'));
+      $('aside').scrollTop=0; $('#annotate').checked=false;`);
+  }
   await evaluate(`document.querySelector('aside button.active').click();
     document.querySelector('#mesh').click();
     Array.from(document.querySelectorAll('#events button')).find(b=>b.textContent.startsWith('Peak')).click();

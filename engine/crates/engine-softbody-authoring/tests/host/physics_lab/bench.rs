@@ -1,6 +1,7 @@
 //! Small structural tests. The optional viewer consumes snapshots from this
 //! very run. With no RUBBLE_LAB_OUT the test writes no files and keeps no frames.
 mod assemblies;
+mod guides;
 mod joints;
 mod materials;
 mod rupture;
@@ -97,6 +98,8 @@ struct Check {
 #[derive(Serialize)]
 struct Report {
     scene: Scene,
+    #[serde(skip)]
+    node_count: usize,
     links: Vec<(usize, usize, &'static str)>,
     faces: Vec<[usize; 3]>,
     frames: Vec<Frame>,
@@ -131,6 +134,7 @@ impl Run {
             .collect();
         let report = Report {
             scene,
+            node_count: s.nodes.len(),
             links,
             faces,
             frames: vec![],
@@ -331,6 +335,7 @@ fn specimen_matrix() {
     reports.extend(materials::cases(record));
     reports.extend(sections::cases(record));
     reports.extend(rupture::cases(record));
+    let guides = guides::checked(&reports);
     let mut failures = Vec::new();
     for report in &reports {
         assert!(!report.checks.is_empty());
@@ -348,7 +353,7 @@ fn specimen_matrix() {
     if let Some(dir) = out {
         std::fs::create_dir_all(&dir).unwrap();
         let data = serde_json::to_string(&serde_json::json!({
-            "schema": 1, "step_s": STEP, "backend": "Rubble CPU reference", "cases": reports
+            "schema": 1, "step_s": STEP, "backend": "Rubble CPU reference", "cases": reports, "guides": guides
         }))
         .unwrap();
         let template = include_str!(concat!(

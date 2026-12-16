@@ -72,19 +72,31 @@ The [viewer template](../tools/physics-lab/viewer.html) can also open
 keep an earlier run. Without the variable the matrix skips recording and file
 output. The small recording regression test always runs its own in-memory check.
 
-For a viewer screenshot and 13 comparison boards, run `nvm use` at the repository root
+For three guided screenshots, a viewer screenshot and 13 comparison boards, run `nvm use` at the repository root
 then `node engine/tools/physics-lab/capture.mjs engine/out/physics-lab`.
 The script uses a single headless Chrome session with software rendering.
 Set `CHROME` to override the executable. It reads the standalone recording and
 writes the images beside it. The wall section joins actual mid-row nodes of
 both skins. Each view labels its displacement magnification.
 
-Start with **Steel wall · dent**. Orbit to the side, jump to **Unclamp**,
-then **End**. Compare the final centre depth and the orange links with
-**Steel wall · elastic**. For **Spot welds · peel**, select a break and step
-back one sample to see which connections still carried the load. Use 25× motion
-for the strip. Magnification also scales prescribed travel and can distort large
-rotations. Return to 1× to inspect physical geometry.
+### Reading the guide
+
+Start with **Steel wall · dent**. At **Start**, the gold arrow shows the initial direction of the prescribed displacement. At **Peak**, the test rig has moved the centre 50 mm. **Release** frees the centre while the rim stays fixed. At **End**, compare the settled depth with **Steel wall · elastic**. The profile uses the centre row of the front skin in its original X–Z plane and magnifies vertical displacement three times. Turn Guide off for the internal braces. The physical measurements always use the unscaled positions.
+
+Try **Punch · permanent** next. A separate tool now hits a free fold. Compare the dent when the load first drops to zero with the point on the graph at the end of the recording. These measurements can differ. For a collision that should never happen, compare **Tear · open seam** with **Tear · intact control**.
+
+The signal above the drawing is the current sample. The result at right comes from a check over the recorded run. A failure takes precedence over the selected check. Consult the full table and test method for all limits. Only the initial direction is drawn. The arrow has no force scale. Older schema 1 recordings without guides keep the original playback controls and test description.
+
+### Adding a guided experiment
+
+Add a matching entry in [guides.json](../tools/physics-lab/guides.json) when adding a bench case. Copy a related guide and supply the following.
+
+- Ask one question. Name the input and identify what is controlled, what moves freely and whether contact drives it. Explain the independent prediction and its relevance. Keep fitted or synthetic limits explicit.
+- Set `check` to one unique acceptance label. The viewer reads the result and bounds from the solver output. Never duplicate the run's observed value in the guide.
+- Attach the driver and target labels to node indices. Give the initial world-space direction in `vector`, optional opposite input via `opposed`, camera yaw and pitch in radians, optional display gain (1, 5 or 25) and a related scene name in `compare`. Use `section` only for an ordered initially horizontal row that bends in Z.
+- Run the standard matrix. [Guide validation](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/guides.rs) runs even without a recording. Then record and run the Chrome capture above. It opens every guided case, checks the driver's first significant motion against the declared direction, checks playback speed and the end event, and follows each comparison. This catches a reversed arrow or stale index in these fixtures. It cannot infer an applied force from motion. Review the actual experiment and setup text together.
+
+### Original specimens
 
 | Specimen | Boundary conditions | Independent expectation or behavior check |
 |---|---|---|
