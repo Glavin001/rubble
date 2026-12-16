@@ -4,6 +4,7 @@
 //! yield (`deform`) and break (`strength`) thresholds are forces in newtons, as in
 //! a `.truck` file's `set_beam_defaults`.
 
+pub mod axial;
 use serde::{Deserialize, Serialize};
 
 /// The metals' plastic coefficient: a yielded beam keeps 30 % of its yield

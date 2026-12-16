@@ -2,6 +2,7 @@
 //! very run. With no RUBBLE_LAB_OUT the test writes no files and keeps no frames.
 mod assemblies;
 mod joints;
+mod materials;
 mod rupture;
 mod sections;
 mod structures;
@@ -327,6 +328,7 @@ fn specimen_matrix() {
         joints::latch(record),
     ];
     reports.extend(assemblies::cases(record));
+    reports.extend(materials::cases(record));
     reports.extend(sections::cases(record));
     reports.extend(rupture::cases(record));
     let mut failures = Vec::new();
