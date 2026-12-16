@@ -9,6 +9,8 @@
 //! body over the step with its linear and angular momentum (Bridson 2002 §7.4): inelastic
 //! within the zone, kinetic energy never rises. Nothing is scaled or truncated.
 
+#[path = "ccd_road.rs"]
+pub(super) mod road;
 use glam::{DVec3, Vec3};
 
 use crate::explicit_beams::{to_fixed_shift, SHIFT_FIXED};
@@ -360,6 +362,7 @@ pub(super) fn resolve(
     vpre: &[Vec<Vec3>],
     e: f32,
     warm: Option<&mut super::ccd_vel::Warm>,
+    road: Option<&mut road::Road>,
 ) {
     let vel_only = warm.is_some();
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
@@ -503,18 +506,27 @@ pub(super) fn resolve(
         finish(st, x1, vel);
         return;
     }
-    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &collide);
+    let mut road = road;
+    let before = road.as_ref().map(|r| (*r.reaction, r.torque));
+    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &collide, road.as_deref_mut());
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
-    finish(st, x1, vel);
+    if let (Some(r), Some((p, l))) = (road, before) {
+        st.ke += ke(vel) - ke0;
+        let (p1, l1) = mom(x1, vel);
+        st.dp = st.dp.max((p1 - p0 + (*r.reaction - p)).length());
+        st.dl = st.dl.max((l1 - l0 + (r.torque - l)).length());
+    } else {
+        finish(st, x1, vel);
+    }
 }
 
 /// Impact zones (Bridson 2002 §7.4) after the response's rounds: the nodes of still-colliding
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>) {
     // Impact zones: the nodes of still-colliding pairs, merged; each moves rigidly. A pair
     // whose nodes are all in one zone moves rigidly and cannot collide: it is not re-tested.
     let mut zone_of: std::collections::HashMap<(usize, u32), usize> = Default::default();
@@ -570,6 +582,9 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             let ke = |vel: &[Vec<Vec3>]| nodes.iter().map(|&(v, i)| 0.5 * m[v][i as usize] as f64 * vel[v][i as usize].length_squared() as f64).sum::<f64>();
             let k0 = if why { ke(vel) } else { 0.0 };
             let spun = !rigid_zone(nodes, x0, x1, vel, m, im, h);
+            if let Some(r) = road.as_deref_mut() {
+                if !spun { r.apply(nodes, x0, x1, vel, m, h); }
+            }
             if why {
                 ZONE_WHY[if nodes.len() <= 4 { 14 } else { 15 }].fetch_add(((k0 - ke(vel)).max(0.0) * 1e3) as u64, std::sync::atomic::Ordering::Relaxed);
             }

@@ -72,6 +72,8 @@ pub struct Dat {
     /// listing's reach (`dat_vel::relist`; on; off: the GPU's first port, which counts
     /// those steps instead).
     pub relist: bool,
+    /// Include the road plane in continuous response on the CPU reference.
+    pub ground_guard: bool,
     /// The impact law's restitution e (Moreau: v⁺ = v_p + e·(v_p − v⁻) over the response's
     /// velocity change; [`CONTACT_RESTITUTION`]; `DAT_E` measures another, [`restitute`]).
     pub restitution: f32,
@@ -147,6 +149,9 @@ pub struct DatStats {
     pub wall_impulse: glam::DVec3,
     /// Wall impulses at the end of the re-list budget (also in ccd.unresolved).
     pub wall_limit: u64,
+    /// Guard work in J (already in ccd.ke) and opposite impulse in N s.
+    pub road_ke: f64,
+    pub road_impulse: glam::DVec3,
     /// The smallest fraction taken, the kinetic energy (J) and momentum (N·s, summed
     /// magnitudes) the cuts removed.
     pub min_t: f32,
@@ -176,6 +181,8 @@ impl DatStats {
         }
         self.guarded += o.guarded;
         self.wall_limit += o.wall_limit;
+        self.road_ke += o.road_ke;
+        self.road_impulse += o.road_impulse;
         self.wall_ke += o.wall_ke;
         self.wall_impulse += o.wall_impulse;
         self.steps += o.steps;
@@ -236,7 +243,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -766,32 +773,10 @@ impl ExplicitBeamsWorld {
     }
 }
 
-/// A surface's own pairs sharing no node closer than `eps` at positions `x` (keys as the
-/// passes list them: the point then its triangle; the two edges).
-pub fn close_pairs_at(x: &[Vec3], v: &ExplicitBeams, eps: f32) -> Vec<([u32; 4], f32)> {
-    close_pairs(x, &surface(v), eps)
-}
-
-/// Continuous contact's own clearance at positions `x`: a car's own surfaces are held `gap`
-/// apart and no pair is left out, so one built with own pairs (sharing no node) closer than
-/// that cannot run; the error lists them (fix the authoring: the lint's `skin_clearance`).
-pub fn own_clearance(x: &[Vec3], v: &ExplicitBeams, gap: f32) -> Result<(), String> {
-    clearance(close_pairs_at(x, v, gap), gap)
-}
-
-fn clearance(mut near: Vec<([u32; 4], f32)>, gap: f32) -> Result<(), String> {
-    if near.is_empty() {
-        return Ok(());
-    }
-    near.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let list: Vec<String> = near.iter().take(8).map(|(k, g)| format!("nodes {k:?} {:.2} mm", g * 1e3)).collect();
-    Err(format!(
-        "continuous contact: {} own pairs of the vehicle's collision surface sharing no node are closer than {:.1} mm at spawn ({}); the authoring must keep them apart (lint skin_clearance)",
-        near.len(),
-        gap * 1e3,
-        list.join(", ")
-    ))
-}
+#[path = "dat_clearance.rs"]
+mod spawn;
+use spawn::clearance;
+pub use spawn::{close_pairs_at, own_clearance};
 
 fn close_pairs(x: &[Vec3], s: &Surface, eps: f32) -> Vec<([u32; 4], f32)> {
     let mut out = Vec::new();
