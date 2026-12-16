@@ -31,6 +31,7 @@ fn seat(
     receiver: usize,
     striker: usize,
     joint: DVec3,
+    fitted: bool,
 ) -> Option<DVec3> {
     use super::super::draft::round;
     let current = d.p(receiver);
@@ -44,10 +45,10 @@ fn seat(
                     || p.distance(n.pos) >= super::MIN_BEAM
             })
     };
-    if current.x != 0. || d.p(striker).x != 0. || !local(joint, current) {
+    if current.x != 0. || d.p(striker).x != 0. || (!fitted && !local(joint, current)) {
         return None;
     }
-    if legal(&current) {
+    if !fitted && legal(&current) {
         return Some(current);
     }
     triangles
@@ -82,15 +83,18 @@ pub(in super::super) fn refit(
     }
     let mut matches = sites.iter().filter(|site| applies(d, site));
     let site = matches.next().ok_or("no FE hood latch")?;
-    if matches.next().is_some() || d.groups[site.to].kind != Kind::Body {
-        return Err("expected one body-mounted hood latch".into());
+    let fitted =
+        d.groups[site.to].kind == Kind::Bumper && d.groups[site.to].name == "bumper_beam_F";
+    if matches.next().is_some() || (!fitted && d.groups[site.to].kind != Kind::Body) {
+        return Err("expected one hood latch on the body or radiator module".into());
     }
     let joint = DVec3::from_array(site.to_at);
+    let join_at = if fitted { site.at } else { site.to_at };
     let mut receivers = s
         .model
         .joins
         .iter()
-        .filter(|j| j.kind == "extra_nodes" && j.points_m.as_slice() == [site.to_at])
+        .filter(|j| j.kind == "extra_nodes" && j.points_m.as_slice() == [join_at])
         .flat_map(|j| [j.a, j.b])
         .filter_map(|id| s.part_index.get(&id).copied())
         .filter(|&i| s.model.parts[i].name.starts_with("radiator_support_"));
@@ -128,7 +132,10 @@ pub(in super::super) fn refit(
         .part_tris(part)
         .map(|i| s.tris[i].map(|n| s.pos(n as usize)));
     let old = d.p(receiver);
-    let next = seat(triangles, d, receiver, pin, joint).ok_or_else(|| {
+    // A fitted radiator shares its group with the entire reinforcement.
+    // Its centre seed can still be at the lower bar before the skin pass.
+    // Only accept a new position on the actual upper support.
+    let next = seat(triangles, d, receiver, pin, joint, fitted).ok_or_else(|| {
         format!(
             "no legal local hood latch span on {} at {joint:?}, {} {:?} to {} {old:?}",
             s.model.parts[part].name,
@@ -201,11 +208,11 @@ fn set_travel(
     for s in sites {
         let at = DVec3::from_array(s.to_at);
         let point = DVec3::from_array(s.at);
-        let target = if s.from_fe
+        let fitted = s.from_fe
             && d.groups[s.to].kind == Kind::Bumper
             && d.groups[s.to].name == "bumper_beam_F"
-            && local(point, at)
-        {
+            && local(point, at);
+        let target = if fitted && !require_direct {
             // Actual FE bracket span, independent of the spread of reduced nodes.
             None
         } else {
@@ -230,7 +237,11 @@ fn set_travel(
             {
                 return Err(format!("{}: expected shared normal latch links", s.name));
             }
-            let gauge = target.map_or_else(|| at.distance(point), |t| d.len(src.a, t));
+            let gauge = if fitted {
+                at.distance(point)
+            } else {
+                d.len(src.a, target.unwrap())
+            };
             if !(gauge > 0. && local(point, d.p(src.a))) {
                 return Err(format!("{}: unresolved striker gauge length", s.name));
             }
@@ -288,12 +299,37 @@ mod tests {
         let face = section(DVec3::new(0., 0.7531, 0.6196));
         let remote = section(DVec3::new(0., 0.45, 0.6196));
         assert!(d.len(tip, receiver) < super::super::MIN_BEAM);
-        assert!(seat([remote].into_iter(), &d, receiver, tip, at).is_none());
-        let fit = seat([remote, face].into_iter(), &d, receiver, tip, at).unwrap();
+        assert!(seat([remote].into_iter(), &d, receiver, tip, at, false).is_none());
+        let fit = seat([remote, face].into_iter(), &d, receiver, tip, at, false).unwrap();
         assert!(fit.distance((face[0] + face[1]) * 0.5) < 1e-8);
         assert!(fit.distance(d.p(tip)) >= super::super::MIN_BEAM);
         d.node(0, "other".into(), fit + 0.1 * DVec3::X, true);
-        assert!(seat([face].into_iter(), &d, receiver, tip, at).is_none());
+        assert!(seat([face].into_iter(), &d, receiver, tip, at, false).is_none());
+    }
+
+    #[test]
+    fn fitted_module_can_reseat_a_lower_bar_seed_only_on_a_legal_upper_face() {
+        let mut d = Draft::default();
+        let at = DVec3::new(0.099, 0.794, 0.527);
+        let old = DVec3::new(0., 0.513, 0.731);
+        let receiver = d.node(0, "carrier".into(), old, true);
+        let tip = d.node(1, "tip".into(), DVec3::new(0., 0.841, 0.607), true);
+        let face = |y| [DVec3::new(-0.2, y, 0.525), DVec3::new(0.2, y, 0.525), old];
+        let legal = face(0.74);
+        let short = face(0.79);
+        let remote = face(0.45);
+        assert!(seat([legal].into_iter(), &d, receiver, tip, at, false).is_none());
+        assert!(seat([short, remote].into_iter(), &d, receiver, tip, at, true).is_none());
+        let fitted = seat(
+            [short, remote, legal].into_iter(),
+            &d,
+            receiver,
+            tip,
+            at,
+            true,
+        )
+        .unwrap();
+        assert_eq!(fitted, DVec3::new(0., 0.74, 0.525));
     }
 
     #[test]
@@ -400,8 +436,23 @@ mod tests {
             at: [0., 0.04, 0.],
             ..site
         };
-        let mut car = d.to_coarse("fixture", "test", refs, vec![]);
+        let mut car = d.to_coarse("fixture", "test", refs.clone(), vec![]);
+        assert!(set_travel(&mut car, &d, &[&fitted], true)
+            .unwrap_err()
+            .contains("no local"));
         set_travel(&mut car, &d, &[&fitted], false).unwrap();
+        d.move_node(receiver, -DVec3::Y * 0.05);
+        let mut direct = d.to_coarse("fixture", "test", refs.clone(), vec![]);
+        assert!(set_travel(&mut direct, &d, &[&fitted], true)
+            .unwrap_err()
+            .contains("missing direct"));
+        let mut retained = d.beams[0].clone();
+        retained.b = receiver;
+        assert!(d.beam(retained));
+        let mut direct = d.to_coarse("fixture", "test", refs, vec![]);
+        set_travel(&mut direct, &d, &[&fitted], true).unwrap();
+        let expansion = direct.beams.last().unwrap().deform_limit_expansion.unwrap();
+        assert!((expansion * d.len(tip, receiver) - 0.04 * 0.32).abs() < 1e-8);
         for (b, src) in car.beams[..2].iter().zip(&d.beams) {
             assert!(b.break_at_expansion);
             assert!(

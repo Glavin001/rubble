@@ -627,6 +627,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     if let Some(groups) = assembly {
         cls.groups = groups;
     }
+    let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
+    hardware::latch_receiver::resolve(s, &cls, &mut sites)?;
     let mut frame_notes = refit_front(s, &cls, &o.hints.front_panels, &sites, &low, &mut d)?;
     let node_use = node_use(&cls, &seeds, &tags, &budget, &cands);
     rigidifiers(s, &cls, &mut d)?;
@@ -653,8 +655,6 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             _ => {}
         }
     }
-    let mut sites = if o.hints.front_panels.is_empty() { sites } else { hardware::frame_sites(s, &cls, &o.hints.front_panels) };
-    hardware::latch_receiver::resolve(s, &cls, &mut sites)?;
     let fitted_cover = hardware::cover_receiver::resolve(s, &cls, &o.hints.front_panels, &mut sites)?;
     // The sizing pass still treats lamp ties as body bolts. Localize
     // only the final assembly with independent front hardware.
