@@ -7,6 +7,7 @@ mod materials;
 mod rupture;
 mod sections;
 mod structures;
+mod visual;
 
 use crate::invariants_common::{jplain, node, system};
 use engine_softbody::explicit_beams::{Beam, ExplicitBeams, NODE_IMMOVABLE, STEP};
@@ -362,7 +363,7 @@ fn specimen_matrix() {
         ));
         let marker = "<!--RUBBLE_DATA-->";
         assert_eq!(template.matches(marker).count(), 1);
-        let html = template.replace(marker, &data.replace('<', "\\u003c"));
+        let html = visual::embed(template).replace(marker, &data.replace('<', "\\u003c"));
         std::fs::write(dir.join("specimens.json"), data).unwrap();
         std::fs::write(dir.join("index.html"), html).unwrap();
         println!("Inspect {}", dir.join("index.html").display());

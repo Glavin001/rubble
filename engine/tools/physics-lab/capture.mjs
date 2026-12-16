@@ -1,4 +1,4 @@
-// Capture a lab run using one isolated, software-rendered Chrome session.
+// Capture a lab run using one isolated Chrome session. Software by default.
 // From engine/ after recording: node tools/physics-lab/capture.mjs [out/physics-lab]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,8 +13,9 @@ if (!existsSync(html)) throw Error('Record specimens with RUBBLE_LAB_OUT first.'
 const exe = process.env.CHROME ?? (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 const profile = mkdtempSync(join(tmpdir(),'rubble-lab-'));
+const webgpu=process.env.RUBBLE_LAB_WEBGPU==='1';
 const chrome = spawn(exe, [
-  '--headless=new','--disable-gpu','--disable-background-networking','--no-first-run',
+  '--headless=new',...(webgpu?['--enable-unsafe-webgpu','--ignore-gpu-blocklist']:['--disable-gpu']),'--disable-background-networking','--no-first-run',
   '--no-default-browser-check','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'
 ], { stdio:['ignore','ignore','ignore','pipe','pipe'] });
 const closed = new Promise(resolve => chrome.once('close',resolve));
@@ -195,12 +196,126 @@ try {
   const {targetId} = await send('Target.createTarget',{url:'about:blank'});
   ({sessionId} = await send('Target.attachToTarget',{targetId,flatten:true}));
   await send('Emulation.setDeviceMetricsOverride',{width:1500,height:920,deviceScaleFactor:1,mobile:false});
-  await send('Page.navigate',{url:pathToFileURL(html).href});
+  const file=pathToFileURL(html);
+  if(!webgpu)file.search='?cpu=1';
+  await send('Page.navigate',{url:file.href});
   for(let i=0;i<100;i++){
     if(await evaluate('document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
   console.log(await evaluate('document.querySelector("#summary").textContent'));
+  if (await evaluate('typeof SpecimenSurface!=="undefined"')) {
+    await evaluate('SpecimenSurface.ready.then(()=>true)');
+    const status=await evaluate('[SpecimenSurface.error,!!SpecimenSurface.gpu,$("#error").textContent]');
+    console.log(webgpu?"Checking WebGPU surface":"Checking software preview");
+    if(status[0]||webgpu!==status[1])throw Error(status[0]||'Requested renderer unavailable');
+    await evaluate(`seek(milestones.find(m=>m.label==='Peak').j);
+      window.pose=()=>JSON.stringify([index,yaw,pitch,scale,center,$('#gain').value,scene.frames[index]]);
+      window.before=pose();`);
+    for(const mode of ['realistic','engineering','beams']){
+      await evaluate(`document.querySelector('[data-mode="${mode}"]').click();
+        if(mode!=='${mode}'||pose()!==before)throw Error('View switch changed sample or camera');`);
+      await capture(mode);
+    }
+    const initError=await evaluate('SpecimenSurface.error');
+    if(initError)throw Error(initError);
+    if(webgpu)console.log(await evaluate(`(async()=>{
+      const out=await SpecimenSurface.gpu.read(),{v}=SpecimenSurface.mesh;
+      let err=0,n=0;
+      for(let i=0;i<v.vertexCount;i++){
+        const p=out.slice(i*8,i*8+3);
+        if(!p.every(Number.isFinite))throw Error('Invalid vertex '+i);
+        if(!v.smooth[i]||v.bindCoords[3*i]!==0||v.bindCoords[3*i+1]!==0)continue;
+        n++;
+        const node=SpecimenSurface.points[v.bindNodes[3*i]];
+        err=Math.max(err,Math.hypot(...p.map((x,j)=>x-node[j])));
+      }
+      if(!n||err>1e-5)throw Error('Wall skin failed '+n+' anchors, error '+err);
+      return {anchors:n,maxErrorM:err};
+    })()`));
+    // Check every change of topology, including when scrubbing backwards.
+    console.log(await evaluate(`(()=>{
+      let count=0;
+      for(const c of data.cases){
+        let last;
+        for(const f of c.frames){
+          const key=JSON.stringify([f.broken,f.slack]);
+          if(key===last)continue;
+          last=key;count++;
+          const {v,pose,faces}=SpecimenSurface.geometry(c,f);
+          const points=pose(f.positions);
+          if(v.bindNodes.some(n=>n>=points.length)||v.indices.some(i=>i>=v.vertexCount)||
+             !SpecimenSurface.vertices(v,points).every(p=>p.every(Number.isFinite)))
+            throw Error('Invalid binding in '+c.scene.name);
+          for(const id of f.broken){
+            const [a,b]=c.links[id];
+            if(faces.some(t=>t.includes(a)&&t.includes(b)))throw Error('Bridged break in '+c.scene.name);
+          }
+        }
+      }
+      const seam=data.cases.find(c=>c.scene.name==='Tear · open seam');
+      if(seam){
+        const counts=[0,-1,0].map(i=>{choose(data.cases.indexOf(seam));setMode('realistic');
+          seek(i===0?0:seam.frames.length-1);return SpecimenSurface.mesh.faces.length});
+        if(counts.join()!=='6,4,6')throw Error('Seam topology '+counts);
+      }
+      return {topologies:count};
+    })()`));
+    // Use the viewer's own canvases at the same instant for the comparison.
+    // Also check start and end after each model change, including broken seams.
+    const sample = async (name,rows,w,h,columns) => {
+      const png=await evaluate(`(async()=>{
+        const items=${JSON.stringify(rows)},w=${w},h=${h},columns=${columns};
+        const board=document.createElement('canvas');
+        board.width=w*columns;board.height=(h+44)*Math.ceil(items.length/columns);
+        const g=board.getContext('2d');
+        g.fillStyle='#10272e';g.fillRect(0,0,board.width,board.height);
+        const stage=$('#view'),original=stage.style.cssText;
+        stage.style.width=w+'px';stage.style.height=h+'px';
+        let i=0;
+        for(const [title,exp,at,view] of items){
+          const id=data.cases.findIndex(c=>c.scene.name===exp);
+          if(id<0)throw Error(exp);
+          if(scene!==data.cases[id]||i===0){setMode('beams');choose(id)}
+          setMode(view);
+          const sample=typeof at==='number'?at:milestones.find(m=>m.label===at)?.j;
+          if(sample===undefined)throw Error('Missing event '+exp+' '+at);
+          seek(sample);
+          if(view!=='beams'){
+            const {v}=SpecimenSurface.mesh;
+            if(!v.vertexCount||!SpecimenSurface.points.flat().every(Number.isFinite))throw Error('Invalid mesh '+exp);
+            if(SpecimenSurface.gpu){
+              const out=await SpecimenSurface.gpu.read();
+              if(out.length!==v.vertexCount*8||!out.every((x,i)=>i%4===3||Number.isFinite(x)))throw Error('Invalid output '+exp);
+            }
+            if(SpecimenSurface.error)throw Error(exp+' '+SpecimenSurface.error);
+          }
+          const left=i%columns*w,top=Math.floor(i/columns)*(h+44);
+          g.fillStyle='#b0f5e6';g.font='600 '+(w<355?13:18)+'px system-ui';g.fillText(title,left+14,top+28);
+          g.drawImage(stage,left+1,top+44,w-2,h);i++;
+        }
+        stage.style.cssText=original;setMode('beams');fit();
+        return board.toDataURL().split(',')[1];
+      })()`);
+      writeFileSync(join(dir,name+'.png'),Buffer.from(png,'base64'));
+      console.log(name+'.png');
+    };
+    await sample('modes',[['Realistic',wall,'Peak','realistic'],['Engineering',wall,'Peak','engineering'],
+      ['Node-beam',wall,'Peak','beams']],580,390,3);
+    const seam='Tear · open seam';
+    if(await evaluate(`data.cases.some(c=>c.scene.name==='${seam}')`)){
+      const j=await evaluate(`data.cases.find(c=>c.scene.name==='${seam}').frames.findIndex(f=>f.broken.length===3)`);
+      if(j<1)throw Error('Seam did not fully release');
+      await sample('seam-views',[['Realistic',seam,j,'realistic'],['Engineering',seam,j,'engineering'],
+        ['Node-beam',seam,j,'beams']],580,390,3);
+    }
+    const all=await evaluate('data.cases.map(c=>c.scene.name)');
+    for(const at of ['Start','End']){
+      await sample('surfaces-'+at,all.map(exp=>[exp,exp,at,'realistic']),233,142,6);
+    }
+    const err=await evaluate('SpecimenSurface.error');
+    if(err)throw Error(err);
+  }
   if (await evaluate('!!data.guides')) {
     // Exercise each explanation and its linked measurement before capturing.
     await evaluate(`data.cases.forEach((c,i)=>{

@@ -65,6 +65,13 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 @media(max-width:1140px){.experiment{grid-template-columns:minmax(0,1fr)}#guide{display:grid;grid-template-columns:1fr 1fr}#guide section+section{border-top:0;border-left:1px solid #dfebeb}}
 @media(max-width:950px){aside{min-width:0}.pair{grid-template-columns:1fr}#summary{font-size:12px}}
 @media(max-width:670px){#guide{display:block}#guide section+section{border-left:0;border-top:1px solid #dfebeb}#guide section{padding:11px 14px}nav{font-size:12px}.legend{font-size:11px}.controls{gap:6px}#seek{order:2;flex-basis:100%}#checks{padding:8px}td,th{font-size:12px}}
+
+.stage .views{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:10px 12px;background:#0b242b}
+.views button{font-weight:600;border-color:transparent;border-radius:7px;padding:7px 11px}
+.views button[aria-pressed=true]{color:#062d2b;background:#83edcf}
+#renderInfo{font-size:12px;margin-left:auto;color:#bcd6dc;padding:4px}
+.stage[data-view=realistic] :is(.legend span,.diagnostic,#guideLabel),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
+#skinNote{flex:1}
 </style>
 <header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
 <section id="empty" class="card"><h1>Open a specimen recording</h1>
@@ -76,18 +83,23 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <div class="row"><small id="method"></small><span id="status"></span></div>
 <h1 id="title"></h1>
 <div class="experiment"><div>
-<div class="stage">
+<div class="stage" data-view="realistic">
+<div class="views" role="group" aria-label="View the same recorded sample">
+<button data-mode="realistic" aria-pressed="true">Realistic</button>
+<button data-mode="engineering" aria-pressed="false">Engineering</button>
+<button data-mode="beams" aria-pressed="false">Node-beam</button>
+<div id="renderInfo"></div></div>
 <nav>
 <label id="guideLabel"><input type="checkbox" id="annotate" checked> Guide</label>
 <button id="iso">Orbit</button><button id="front">Front</button><button id="side">Side</button><button id="reset">Fit</button>
-<label><input type="checkbox" id="faces" checked> Surfaces</label>
-<label><input type="checkbox" id="mesh" checked> Links</label>
-<label><input type="checkbox" id="rest" checked> Original</label>
+<label class="faces"><input type="checkbox" id="faces" checked> Surfaces</label>
+<label class="diagnostic"><input type="checkbox" id="mesh" checked> Links</label>
+<label class="diagnostic"><input type="checkbox" id="rest" checked> Original</label>
 <label>Motion <select id="gain" style="background:#183c46"><option value="1">1×</option><option value="5">5×</option><option value="25">25×</option></select></label>
 </nav>
 <div id="phase"><div><b id="stageName"></b><span id="stageText"></span></div><strong id="live"></strong></div>
-<canvas id="view" aria-label="Orbit the recorded node and beam structure by dragging. Scroll to zoom."></canvas>
-<div class="legend"><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
+<canvas id="view" aria-label="Orbit the recorded specimen by dragging. Scroll to zoom."></canvas>
+<div class="legend"><div id="skinNote">Recorded motion · Illustrative finishes and hardware</div><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
 <span style="--c:#ff7058">Broken ends</span><span style="--c:#c293fd">Backing film</span>
 <span style="--c:#fafbff">Held or driven</span><div id="stats"></div></div></div>
 <div class="card">
@@ -108,8 +120,10 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms</small></section>
 <section class="card" id="checks"><strong>Run acceptance</strong><table><thead><tr><th>Measurement</th><th>Observed</th><th>Target</th><th>Result</th></tr></thead><tbody></tbody></table></section>
 </div>
-<footer>Dots are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. On the wall, turn Guide off to see the internal cross braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
+<footer>Dots are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. Engineering highlights the near wall grid. Switch to Node-beam for both skins and the internal braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
 </section></main>
+<script type="application/json" id="lab-renderer"><!--LAB_MODULES--></script>
+<script src="specimen-render.js"></script>
 <script type="application/json" id="data"><!--RUBBLE_DATA--></script>
 <script>
 'use strict';
@@ -138,7 +152,12 @@ function load(d) {
   });
   $('#empty').hidden=true;$('main').hidden=false;
   const panel=d.cases.findIndex(c=>c.scene.name==='Steel wall · dent');
-  choose(panel<0?0:panel);
+  const params=new URLSearchParams(location.hash.slice(1));
+  const wanted=d.cases.findIndex(c=>c.scene.name===params.get('test'));
+  choose(wanted<0?(panel<0?0:panel):wanted);
+  const mark=milestones.find(m=>m.label===params.get('event'));
+  if(mark)seek(mark.j);
+  if(['realistic','engineering','beams'].includes(params.get('view')))setMode(params.get('view'));
 }
 let guide, milestones=[];
 const bounds=g=>g.min===g.max?fmt(g.min):fmt(g.min)+' – '+fmt(g.max);
@@ -240,20 +259,37 @@ function surface(id){
   const ctx=el.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
   return {ctx,w,h};
 }
+let mode='realistic';
+function setMode(next){
+  mode=next;
+  $('.stage').dataset.view=mode;
+  for(const b of document.querySelectorAll('[data-mode]'))
+    b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+  draw();
+}
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>setMode(b.dataset.mode);
 function draw(){
   if(!scene)return;
   const f=scene.frames[index], start=scene.frames[0];
   txt('#stats',f.yielded.length+' set · '+f.broken.length+' broken / '+scene.links.length);
   txt('#time',fmt(ms(f))+' ms');txt('#signal',fmt(f.value)+' '+scene.scene.unit);$('#seek').value=index;
-  const guided=guide&&$('#annotate').checked;
+  const realistic=mode==='realistic',engineering=mode==='engineering';
+  const guided=!realistic&&guide&&$('#annotate').checked;
   txt('#live',scene.scene.signal+'  ·  '+fmt(f.value)+' '+scene.scene.unit);
   if(guide){
     for(const m of milestones)m.b.classList.toggle('active',m.j===index);
     const m=milestones.findLast(m=>m.j===index);
     txt('#stageName',m?.label||'In motion');
-    txt('#stageText',!index&&!guided?'Select Guide to identify the parts and input direction.':m?.explanation||(!f.grips.length?'Follow the moving points.':f.grips.length===start.grips.length?'White squares mark fixed or driven points.':'The centre is free. Watch it settle.'));
+    let text=m?.explanation;
+    if(realistic){
+      if(!index)text='Switch to Engineering to see how the specimen is loaded.';
+      else if(m?.label==='First yield')text='The specimen has begun to change its resting shape.';
+      else if(m?.label.includes('break'))text='A connection has failed. See the broken ends in Engineering.';
+    }else if(!index&&!guided)text='Select Guide to identify the parts and input direction.';
+    txt('#stageText',text||(!f.grips.length?'Follow the free motion.':f.grips.length===start.grips.length?
+      (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The centre is free. Watch it settle.'));
   }
-  const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*(guided ? .37 : .43)/radius;
+  const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*.37/radius;
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
   function project(pos){
     const [x,y,z]=pos.map((q,j)=>q-center[j]),z1=z*c-x*s;
@@ -263,46 +299,62 @@ function draw(){
     g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.strokeStyle=color;g.lineWidth=width;g.stroke();
   }
   const gain=+$('#gain').value;
-  const p=f.positions.map((q,i)=>project(q.map((x,j)=>x+(gain-1)*(x-start.positions[i][j]))));
-  const original=start.positions.map(project);
-  for(let x=w/2%32;x<w;x+=32)line([x,0],[x,h],'#ffffff0a');
-  for(let y=h/2%32;y<h;y+=32)line([0,y],[w,y],'#ffffff0a');
-  if($('#rest').checked){
-    g.setLineDash([5,5]);for(const [a,b] of scene.links)line(original[a],original[b],'#b7cdd177',1.8);g.setLineDash([]);
-  }
-  const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
-  const key=(a,b)=>Math.min(a,b)+'/'+Math.max(a,b),missing=new Set(),ends=new Set();
-  f.broken.forEach(i=>{const [a,b]=scene.links[i];missing.add(key(a,b));ends.add(a);ends.add(b)});
-  if($('#faces').checked){
-    const depth=t=>t.reduce((z,i)=>z+p[i][2],0);
-    for(const t of scene.faces.slice().sort((a,b)=>depth(a)-depth(b))){
-      if(t.some((a,j)=>missing.has(key(a,t[(j+1)%3]))))continue;
-      const [a,b,d]=t.map(i=>p[i]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(d[0],d[1]);g.closePath();
-      const shade=42+16*Math.tanh((a[2]-d[2])*10);
-      g.fillStyle='hsla(193,38%,'+shade+'%,.64)';g.fill();
+  const positions=f.positions.map((q,i)=>q.map((x,j)=>x+(gain-1)*(x-start.positions[i][j])));
+  const p=positions.map(project);
+  txt('#renderInfo',mode==='beams'?'Recorded structure':SpecimenSurface.paint(g,scene,f,positions,{w,h,k,yaw,pitch,center,project}));
+  if(!realistic){
+    g.save();
+    if(engineering){
+      g.fillStyle='#06202d55';g.fillRect(0,0,w,h);
     }
+    // The wall has two 7 × 7 grids. Engineering keeps the near grid
+    // legible, with all yielded links still drawn. Node-beam shows both.
+    const wall=engineering&&guide?.section&&p.length===98;
+    const near=i=>!wall||((i<49)===(c*u>=0));
+    const grid=(a,b)=>!wall||(near(a)&&near(b)&&[1,7].includes(Math.abs(a-b)));
+    const original=start.positions.map(project);
+    if(!engineering)for(let x=w/2%32;x<w;x+=32)line([x,0],[x,h],'#ffffff0a');
+    if(!engineering)for(let y=h/2%32;y<h;y+=32)line([0,y],[w,y],'#ffffff0a');
+    if($('#rest').checked){
+      g.setLineDash([5,5]);for(const [a,b] of scene.links)if(grid(a,b))line(original[a],original[b],engineering?'#fff9':'#b7cdd177',1.4);g.setLineDash([]);
+    }
+    const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
+    const ends=new Set();
+    f.broken.forEach(i=>{const [a,b]=scene.links[i];ends.add(a);ends.add(b)});
+    if(!engineering&&$('#faces').checked){
+      const depth=t=>t.reduce((z,i)=>z+p[i][2],0);
+      for(const t of SpecimenSurface.liveFaces(scene,f).sort((a,b)=>depth(a)-depth(b))){
+        const [a,b,d]=t.map(i=>p[i]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(d[0],d[1]);g.closePath();
+        const shade=42+16*Math.tanh((a[2]-d[2])*10);
+        g.fillStyle='hsla(193,38%,'+shade+'%,.64)';g.fill();
+      }
+    }
+    if(!engineering&&scene.links[0]?.[2]==='Weld'){
+      for(let i=2;i<p.length;i++)line(p[i-2],p[i],'#92b8c8',7);
+    }
+    const sparse=p.length<20;
+    scene.links.forEach(([a,b,role],i)=>{
+      if(broken.has(i)||slack.has(i)||(!$('#mesh').checked&&scene.faces.length&&!yielded.has(i)&&role!=='Film'))return;
+      if(!grid(a,b)&&!yielded.has(i))return;
+      const color=yielded.has(i)?'#ffb248':role==='Film'?'#c293fd':guided&&['Probe','Tool'].includes(role)?'#ffd078':'#55dbc7';
+      line(p[a],p[b],wall&&!yielded.has(i)?'#8df4e4aa':color,
+        engineering?(yielded.has(i)?2.5:sparse?2:1):sparse?4:role==='Film'?3:1.2);
+    });
+    p.forEach(([x,y],i)=>{
+      if(!near(i)&&!ends.has(i))return;
+      const r=sparse?5:2.5;
+      if(grips.has(i)){g.fillStyle='#f5ffff';g.fillRect(x-r,y-r,2*r,2*r);}
+      else {g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle='#79ebd5';g.fill();}
+      if(ends.has(i)){g.beginPath();g.arc(x,y,r+3,0,Math.PI*2);g.strokeStyle='#ff7058';g.lineWidth=2.5;g.stroke();}
+    });
+    g.restore();
   }
-  if(scene.links[0]?.[2]==='Weld'){
-    for(let i=2;i<p.length;i++)line(p[i-2],p[i],'#92b8c8',7);
-  }
-  const sparse=p.length<20;
-  scene.links.forEach(([a,b,role],i)=>{
-    if(broken.has(i)||slack.has(i)||(!$('#mesh').checked&&scene.faces.length&&!yielded.has(i)&&role!=='Film'))return;
-    if(guided && role==='Web' && !yielded.has(i))return;
-    const color=yielded.has(i)?'#ffb248':role==='Film'?'#c293fd':guided&&['Probe','Tool'].includes(role)?'#ffd078':'#55dbc7';
-    line(p[a],p[b],color,sparse?4:role==='Film'?3:1.2);
-  });
-  p.forEach(([x,y],i)=>{
-    const r=sparse?5:2.5;
-    if(grips.has(i)){g.fillStyle='#f5ffff';g.fillRect(x-r,y-r,2*r,2*r);}
-    else {g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle='#79ebd5';g.fill();}
-    if(ends.has(i)){g.beginPath();g.arc(x,y,r+3,0,Math.PI*2);g.strokeStyle='#ff7058';g.lineWidth=2.5;g.stroke();}
-  });
-  g.font='12px system-ui';g.fillStyle='#d0e1e5';
+  const ink=mode==='beams'?'#d0e1e5':'#112b35';
+  g.font='12px system-ui';g.fillStyle=ink;
   const bar=10**Math.floor(Math.log10(100/k));
-  line([16,h-20],[16+bar*k,h-20],'#d0e1e5',2);
+  line([16,h-20],[16+bar*k,h-20],ink,2);
   g.fillText(fmt(bar*1000)+' mm',16,h-29);
-  if(gain!==1){g.fillStyle='#ffcd7b';g.fillText('Displacement ×'+gain,16,18);}
+  if(gain!==1){g.fillStyle=mode==='beams'?'#ffcd7b':'#713001';g.font='bold 13px system-ui';g.fillText('Displacement ×'+gain,16,18);}
   if(guided){
     drawGuide(g,w,h,p,project,line);
     if(guide.section && w>=570)drawSection(g,w,h,f,start);
@@ -456,5 +508,6 @@ $('#file').onchange=async e=>{
 };
 const embedded=$('#data').textContent.trim();
 if(embedded.startsWith('{'))read(embedded);
+SpecimenSurface.ready.then(draw);
 </script>
 </html>

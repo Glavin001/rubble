@@ -72,16 +72,53 @@ The [viewer template](../tools/physics-lab/viewer.html) can also open
 keep an earlier run. Without the variable the matrix skips recording and file
 output. The small recording regression test always runs its own in-memory check.
 
-For three guided screenshots, a viewer screenshot and 13 comparison boards, run `nvm use` at the repository root
-then `node engine/tools/physics-lab/capture.mjs engine/out/physics-lab`.
-The script uses a single headless Chrome session with software rendering.
-Set `CHROME` to override the executable. It reads the standalone recording and
-writes the images beside it. The wall section joins actual mid-row nodes of
-both skins. Each view labels its displacement magnification.
+### Three views of one recording
+
+Switch views during playback or while paused. All three share the sample, orbit,
+zoom and motion magnification. Open `index.html#event=Peak&view=engineering`
+for the wall at maximum stroke. Use `test` in the URL fragment for a different
+experiment, e.g. `#test=Tear%20%C2%B7%20open%20seam&event=End`.
+
+- **Realistic** draws a surface bound to the replay. The standalone file embeds
+  Vehicle Lab's WebGPU renderer and dependencies. The wall subdivides each
+  recorded triangle into 36 paint triangles for the vehicle shader. In a
+  browser without a suitable adapter, **Triangle preview · CPU** shows the
+  faceted surface with simpler lighting. Use `?cpu=1` to exercise that path.
+- **Engineering** layers the rig labels, starting outline, held points, yield
+  and failure markers over the same surface. The wall shows the near grid
+  and all yielded links. Use the side profile to read small changes.
+- **Node-beam** shows both layers, including the internal braces. Toggle
+  Surfaces, Links and Original to inspect the structure.
+
+The [surface adapter](../tools/physics-lab/specimen-render.js) uses the
+recorded nodes and excludes drawing triangles spanning broken links. Hardware,
+member cross sections, finishes and the studio background illustrate the rig.
+Extra vertices and orientation points never enter the solver or checks. A
+rendered opening alone cannot establish that a collision face deactivated.
+These replays exercise surface binding, not vehicle wear, procedural fracture
+or GPU physics.
+
+After `nvm use` at the repository root, use one of the following from `engine/`.
+
+```sh
+# Portable software capture
+node tools/physics-lab/capture.mjs out/physics-lab
+# Chrome with the vehicle shader and GPU readback
+RUBBLE_LAB_WEBGPU=1 python3 scripts/with-gpu-lock.py --limit 120 -- env RUBBLE_GPU_LOCK=0 node tools/physics-lab/capture.mjs out/physics-lab
+```
+
+Set `CHROME` to override the executable. Captures are written beside the
+recording. Use separate directories for comparisons. Inspect `modes.png`,
+`seam-views.png` and `surfaces-{Start,End}.png`. The capture checks that
+view changes preserve the frame and camera, tests each change of broken
+or slack links, and seeks back across seam release. In WebGPU mode it also
+checks that the wall's painted triangle origins follow their recorded nodes
+within 0.01 mm (a rendering tolerance) and checks finite vertex positions
+and normals at the start and end of each experiment.
 
 ### Reading the guide
 
-Start with **Steel wall · dent**. At **Start**, the gold arrow shows the initial direction of the prescribed displacement. At **Peak**, the test rig has moved the centre 50 mm. **Release** frees the centre while the rim stays fixed. At **End**, compare the settled depth with **Steel wall · elastic**. The profile uses the centre row of the front skin in its original X–Z plane and magnifies vertical displacement three times. Turn Guide off for the internal braces. The physical measurements always use the unscaled positions.
+Start with **Steel wall · dent** in **Engineering**. At **Start**, the gold arrow shows the initial direction of the prescribed displacement. At **Peak**, the test rig has moved the centre 50 mm. **Release** frees the centre while the rim stays fixed. At **End**, compare the settled depth with **Steel wall · elastic**. The profile uses the centre row of the front skin in its original X–Z plane and magnifies vertical displacement three times. Use Node-beam for the internal braces. The physical measurements always use the unscaled positions.
 
 Try **Punch · permanent** next. A separate tool now hits a free fold. Compare the dent when the load first drops to zero with the point on the graph at the end of the recording. These measurements can differ. For a collision that should never happen, compare **Tear · open seam** with **Tear · intact control**.
 
