@@ -210,7 +210,7 @@ def analyse(rig, run, trial=False):
     hit = contact(records, mass)
     dp = np.diff(v, axis=0, prepend=v[:1])*mass[:,None]
     arch_ids = [ids[n] for n in sorted(arch)]
-    gravity = np.array([0.,-9.81*DT*mass[arch_ids].sum(),0.])
+    gravity = np.array([0.,-float(np.float32(9.807))*DT*mass[arch_ids].sum(),0.])
     arch_balance = balance(dp[:,arch_ids].sum(1), hit[:,arch_ids].sum(1), gravity,
                            supports, rotation, (times>=0)&(times<=134))
     indices = [ids[n] for n in sorted(right)]

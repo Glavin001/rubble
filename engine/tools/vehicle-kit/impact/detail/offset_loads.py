@@ -472,7 +472,7 @@ def audit(rig, folder, trial=False, *, compact=False):
         # All original mass stays in the budget even after a part detaches.
         kinetic = .5*((v[:, k]**2).sum(2) @ mass)
         elastic = np.array([row[k]['budget']['elasticJ'] for row in cars])
-        gravity = 9.81*(p[:, k, :, 1] @ mass)
+        gravity = float(np.float32(9.807))*(p[:, k, :, 1] @ mass)
         work = np.cumsum([row[k]['workJ'] for row in cars])
         end = trace['data'][-1]['cars'][k]
         registered = setback(reference, np.concatenate((p[:, k], snapshot(end)[0][None])),
