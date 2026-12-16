@@ -48,6 +48,7 @@ small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#tr
 #fixtures .failed{color:#ffd4aa;background:#30231f}
 #fixtures li{font-size:14px;margin:.45em 0}
 #times [data-flag]{border-color:#ffb360}
+#times [data-key-gap]:not([data-flag]){box-shadow:inset 0 -3px #ffb360}
 header nav{gap:16px}
 #loads table{min-width:680px}#loads{overflow-x:auto}#loads td{padding-block:5px}
 #loads td[data-val]{background:linear-gradient(to right,var(--ink) var(--fill),transparent var(--fill))}
@@ -546,17 +547,21 @@ function draw(){
   document.querySelectorAll('#times button').forEach((b,n)=>{
     const roles=runs[k].tracks.flatMap((tr,j)=>tr[n].review?[j?'B':'A']:[]);
     b.toggleAttribute('data-flag',roles.length>0);
-    b.title=roles.length?'Review hood span on '+roles.join(' and '):'';
+    const gaps=runs[k].tracks.flatMap((tr,j)=>tr[n].keyGap!=null?[j?'B':'A']:[]);
+    b.toggleAttribute('data-key-gap',gaps.length>0);
+    b.title=roles.length?'Persistent hood gap on '+roles.join(' and '):gaps.length?'Single checkpoint gap on '+gaps.join(' and '):'';
   });
   runs[k].tracks.forEach((tr,j)=>{
-    if(!tr[i].review)return;
+    if(!tr[i].review && tr[i].keyGap==null)return;
     const {real,visible,live}=tr[i].percent;
-    issues.push((j?'B · Target':'A · Striker')+' hood retains '+Math.round(visible)+'% of its overhead span against '+Math.round(real)+'% in the film.'+
+    const gap=tr[i].keyGap??visible-real;
+    const kind=tr[i].review?'Persistent':'Single checkpoint';
+    issues.push(kind+' · '+(j?'B · Target':'A · Striker')+' · '+(gap>0?'+':'')+Math.round(gap)+' pp. The hood retains '+Math.round(visible)+'% of its overhead span against '+Math.round(real)+'% in the film.'+
       (live==null?' No live section.':' Live faces span '+Math.round(live)+'%.'+
         (coveredSpan(tr,i)==null||live-coveredSpan(tr,i)<1?'':' Excluding gaps, they cover '+Math.round(coveredSpan(tr,i))+'%.')));
   });
   $('review').hidden=!issues.length;
-  $('review').textContent=issues.join(' ')+' Review triggered by a gap of at least 20 percentage points at three or more hand-traced checkpoints before braking.';
+  $('review').textContent=issues.join(' ')+' Underline = one traced gap of at least 20 percentage points. Border = three consecutive gaps in the same direction before braking.';
   $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
   const trace=cam==='009'&&follow&&outlines;
   $('sectionHint').hidden=!trace;

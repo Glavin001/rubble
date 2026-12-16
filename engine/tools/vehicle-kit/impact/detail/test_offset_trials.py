@@ -11,6 +11,31 @@ trials = runpy.run_path(str(Path(__file__).with_name("offset_trials.py")))
 
 
 class TrialTests(unittest.TestCase):
+    def test_single_key_gap_survives_a_broken_streak(self):
+        def frame(ms, real, visible, key=True):
+            def line(width):
+                return [[0., .5], [width/1152., .5]]
+            return dict(ms=ms, section=dict(real=line(real), visible=line(visible)),
+                        views={'009':dict(ref=dict(key=key))})
+        samples = [frame(0,100,100),frame(20,50,82),frame(42,50,51),
+                   frame(64,30,90,False),frame(94,28,82),frame(170,30,90)]
+        trials['review'](samples, True)
+        self.assertEqual([f['keyGap'] for f in samples], [None,32,None,None,54,None])
+        self.assertFalse(any(f['review'] for f in samples))
+        samples[2] = frame(42,50,80)
+        trials['review'](samples, True)
+        self.assertEqual([f['ms'] for f in samples if f['review']], [20,42,94])
+        trials['review'](samples, False)
+        self.assertTrue(all(f['keyGap'] is None and not f['review'] for f in samples))
+
+    def test_single_key_gap_respects_manual_endpoint_error(self):
+        def frame(ms, end):
+            return dict(ms=ms, section=dict(real=[[0.,0.],[end/1152.,0.]],
+                        visible=[[0.,0.],[40/1152.,0.]]), views={'009':dict(ref=dict(key=True))})
+        samples = [frame(0,40), frame(20,30)]
+        trials['review'](samples, True)
+        self.assertIsNone(samples[1]['keyGap'])
+
     def test_mixed_or_unknown_render_controls_need_explicit_diagnosis(self):
         query = 'sheetFracture=1'
         settings = trials['render_settings']

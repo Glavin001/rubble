@@ -78,6 +78,7 @@ def measure(frames, matched, brake_ms):
         raise ValueError("Missing pre-crush section")
     streak, flagged, direction = [], [], 0
     for frame in frames:
+        frame["keyGap"] = None
         lines = frame["section"]
         frame["percent"] = {k: round(100*length(line)/length(baseline[k]), 1) if line else None
                             for k, line in lines.items()}
@@ -98,6 +99,9 @@ def measure(frames, matched, brake_ms):
                          / (length(baseline["real"])-sign*10)) <= 0):
             streak.clear()
             continue
+        # Keep isolated evidence even when another checkpoint breaks
+        # the run. It has passed the same tracing uncertainty test.
+        frame["keyGap"] = round(delta, 1)
         streak.append(frame["ms"])
         if len(streak) >= 3:
             flagged.extend(t for t in streak if t not in flagged)
