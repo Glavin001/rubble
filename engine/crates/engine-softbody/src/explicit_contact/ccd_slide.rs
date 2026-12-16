@@ -92,7 +92,24 @@ pub(super) fn detect(
         let n = gv.normalize_or_zero();
         (0..4).map(|j| w[j] * dp[j].dot(n)).sum::<f32>() < 0.0
     };
-    accd(pr.nn, a, dp, pr.xi).filter(closing).or_else(|| {
+    // ACCD can stop early on its safety margin or iteration limit. The
+    // pressure from even one such false hit can launch a spurious wave.
+    // Project every cross-pair of vertices onto ONE fixed axis. Each
+    // projected gap is affine over the step. If positive beyond xi at
+    // both ends, every convex combination stays clear over the sweep.
+    // Test this only on prospective hits, with f64 differences and dots.
+    let separated = || {
+        let axis = closest(pr.nn, a).1.as_dvec3().normalize_or_zero();
+        let clear = |p: [Vec3; 4]| {
+            (0..pr.nn).all(|i| {
+                (pr.nn..4).all(|j| {
+                    (p[j].as_dvec3() - p[i].as_dvec3()).dot(axis) > f64::from(pr.xi)
+                })
+            })
+        };
+        clear(a) && clear(b)
+    };
+    accd(pr.nn, a, dp, pr.xi).filter(closing).filter(|_| !separated()).or_else(|| {
         // A pair that starts inside its gap and parts there can
         // still turn and pass through later in the step; it is an impact when it
         // comes within half its start distance (head 100: a node 0.05 mm from its
@@ -229,6 +246,22 @@ mod tests {
                 Vec3::new(0., 4.001, 0.),
             ],
         )
+    }
+
+    #[test]
+    fn conservative_advance_cannot_stop_a_certifiably_clear_slide() {
+        let (p, mut a) = patch();
+        a[3].y = 4.003;
+        let mut b = a;
+        b[3] += Vec3::new(0.25, -0.0009, 0.);
+        let motion = [0, 1, 2, 3].map(|j| b[j] - a[j]);
+        assert!(accd(p.nn, a, motion, p.xi).is_some());
+        for vel in [false, true] {
+            assert!(detect(&p, a, b, vel, false).is_none());
+            let mut hit = b;
+            hit[3].y = 3.999;
+            assert!(detect(&p, a, hit, vel, false).is_some());
+        }
     }
 
     #[test]
