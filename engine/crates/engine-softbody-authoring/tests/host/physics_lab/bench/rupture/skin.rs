@@ -5,13 +5,14 @@ use super::*;
 #[derive(Clone, Serialize)]
 pub(in super::super) struct Skin {
     paint: Vec<usize>,
-    contact: Vec<usize>,
-    owners: Vec<usize>,
+    pub(super) contact: Vec<usize>,
+    pub(super) owners: Vec<usize>,
     kept_mm2: f32,
     contact_mm2: f32,
 }
 
 pub(super) struct Audit {
+    total: f32,
     areas: Vec<f32>,
     min_area: f32,
     min_contact: f32,
@@ -23,6 +24,9 @@ pub(super) struct Audit {
 
 impl Audit {
     pub fn new(s: &ExplicitBeams) -> Self {
+        Self::with_area(s, 120_000.)
+    }
+    pub fn with_area(s: &ExplicitBeams, expected: f32) -> Self {
         let areas: Vec<_> = s
             .triangles
             .iter()
@@ -32,8 +36,9 @@ impl Audit {
             })
             .collect();
         let total = areas.iter().sum::<f32>();
-        assert!((total - 120_000.).abs() < 0.1);
+        assert!((total - expected).abs() < 0.1);
         Self {
+            total,
             previous: (0..areas.len()).collect(),
             areas,
             min_area: total,
@@ -104,24 +109,33 @@ impl Audit {
     }
 
     pub fn check(&self, r: &mut Run, tear: bool) {
+        self.check_retention(r, tear, 2)
+    }
+    pub fn check_retention(&self, r: &mut Run, tear: bool, retired: usize) {
         let target = if tear { 99. } else { 99.999 };
         r.band(
             "Retained sheet area",
-            self.min_area / 1200.,
+            self.min_area * 100. / self.total,
             target,
             100.001,
             "%",
         );
         r.band(
             "Retained collision area",
-            self.min_contact / 1200.,
+            self.min_contact * 100. / self.total,
             target,
             100.001,
             "%",
         );
         r.count("Faces spanning separate fragments", self.bridges, 0);
         r.count("Painted faces without contact", self.missing, 0);
-        r.band("Pending face steps", self.lag as f32, 0., 2., "");
+        r.band(
+            "Pending face steps",
+            self.lag as f32,
+            0.,
+            retired as f32,
+            "",
+        );
     }
 }
 

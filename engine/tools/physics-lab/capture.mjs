@@ -285,7 +285,7 @@ try {
           const sample=typeof at==='number'?at:milestones.find(m=>m.label===at)?.j;
           if(sample===undefined)throw Error('Missing event '+exp+' '+at);
           if(framing){
-            yaw=0;pitch=framing.pitch;scale=1;center=[0,0,framing.z];
+            yaw=framing.yaw||0;pitch=framing.pitch;scale=1;center=[0,0,framing.z];
             radius=Math.min(w,h)*.37*framing.span/w;
           }
           seek(sample);
@@ -354,6 +354,24 @@ try {
         ['Node-beam',seam,j,'beams']],580,390,3,{span:1.06,pitch:.56,z:.055});
     }
     const all=await evaluate('data.cases.map(c=>c.scene.name)');
+    const opening='Wall punch · opening';
+    if(all.includes(opening)){
+      const rig={span:1.16,pitch:.18,yaw:-1.33,z:-.16};
+      await sample('wall-punch',['realistic','engineering'].flatMap(view=>
+        ['Impact','Clear','End'].map(event=>[event+'  ·  '+view,opening,event,view])),520,400,3,rig);
+      await sample('wall-control',[['Light strike','Wall punch · dent','End','realistic'],
+        ['Opening',opening,'End','realistic'],['Contact faces',opening,'End','beams']],520,400,3,rig);
+      await sample('wall-front',[['Light strike · rebound','Wall punch · dent','End','realistic'],
+        ['Opening · punch behind wall',opening,'End','realistic'],['Opening · contact faces',opening,'End','engineering']],
+        460,440,3,{span:.94,pitch:.12,yaw:-.55,z:0});
+      await evaluate(`choose(data.cases.findIndex(c=>c.scene.name==='Wall punch · opening'));
+        seek(milestones.find(m=>m.label==='Clear').j);
+        const punchPose=pose();
+        document.querySelector('#seamShots button').click();
+        if(scene.scene.name!=='Wall punch · dent')throw Error('Missing punch control');
+        document.querySelectorAll('#seamShots button')[1].click();
+        if(pose()!==punchPose)throw Error('Lost punch pose');`);
+    }
     if(all.includes('Warren truss')&&await evaluate('!!data.guides')){
       await sample('load-guide',[
         ['Increasing load','Warren truss',await evaluate('data.cases.find(c=>c.scene.name==="Warren truss").frames.findIndex(f=>f.step===2000)'),'realistic'],

@@ -776,6 +776,58 @@
     "camera": [0.18, 1.06],
     "why": "A hole made by deleting a broad cell would let this probe through."
   },
+  "Wall punch · dent": {
+    "question": "Does a light strike leave the panel closed?",
+    "mode": "Free impact",
+    "setup": "A 1 kg spring punch coasts into a 600 mm panel at 0.6 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
+    "expect": "The centre should yield and the punch should rebound. All 18 faces should remain intact.",
+    "why": "A hole should open by moving material aside. The released piece should still carry its original faces.",
+    "check": "Rebound",
+    "driver": {
+      "node": 12,
+      "label": "Punch tip"
+    },
+    "target": {
+      "node": 7,
+      "label": "Panel rim"
+    },
+    "vector": [
+      0,
+      0,
+      -1
+    ],
+    "compare": "Wall punch · opening",
+    "camera": [
+      -1.32,
+      0.24
+    ]
+  },
+  "Wall punch · opening": {
+    "question": "Can the punch open the panel?",
+    "mode": "Free impact",
+    "setup": "A 1 kg spring punch coasts into a 600 mm panel at 5 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
+    "expect": "The panel should yield, then tear in stages. The square should fly ahead of the punch and leave a real opening.",
+    "why": "A hole should open by moving material aside. The released piece should still carry its original faces.",
+    "check": "Full punch clearance",
+    "driver": {
+      "node": 12,
+      "label": "Punch tip"
+    },
+    "target": {
+      "node": 7,
+      "label": "Panel rim"
+    },
+    "vector": [
+      0,
+      0,
+      -1
+    ],
+    "compare": "Wall punch · dent",
+    "camera": [
+      -1.32,
+      0.24
+    ]
+  },
   "Glazing · bare": {
     "question": "What happens when the pane breaks free?",
     "mode": "Free impact",

@@ -1,6 +1,7 @@
 //! Follow a free tensile coupon through rupture, then probe the new boundary.
 //! Only launch conditions vary. No grips, force overrides or resets.
 use super::*;
+mod puncture;
 mod skin;
 pub(super) use skin::Skin;
 
@@ -556,6 +557,7 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
     ]
     .into_iter()
     .map(|shot| tear(record, shot, 0., 0., 5.))
+    .chain([false, true].map(|hard| puncture::run(record, hard, 0.)))
     .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
     .chain(
         [(false, false), (true, false), (false, true)]

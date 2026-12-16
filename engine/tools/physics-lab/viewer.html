@@ -221,13 +221,16 @@ function explain(info){
 }
 function choose(i,prior=false) {
   pause();scene=prior?data.previousSeam:data.cases[i];
+  const punch=scene.scene.name.startsWith('Wall punch ·');
   const shots=$('#seamShots');
+  shots.setAttribute('aria-label',punch?'Compare punch strikes at the same time':'Compare tear probes at the same time');
   shots.replaceChildren();
   shots.hidden=!scene.frames[0].sheet;
   if(!shots.hidden){
     shots.append('Same time');
-    for(const [label,path,old] of [['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']]){
-      const id=data.cases.findIndex(c=>c.scene.name==='Tear · '+path);
+    const choices=punch?[['Light strike','dent'],['Opening','opening']]:[['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']];
+    for(const [label,path,old] of choices){
+      const id=data.cases.findIndex(c=>c.scene.name===(punch?'Wall punch · ':'Tear · ')+path);
       if(id<0||old&&!data.previousSeam)continue;
       const b=button(label,'#seamShots',()=>{
         const step=scene.frames[index].step, camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
@@ -280,17 +283,19 @@ function choose(i,prior=false) {
     if(j&&f.sheet){
       const before=scene.frames[j-1].sheet;
       if(f.sheet.contact.length<before.contact.length)
-        mark('Contact opens',j,'The two centre faces stop colliding. The diagonal still connects the halves.');
+        mark(punch?'Faces released':'Contact opens',j,punch?'The failed band loses contact faces. The rim and centre keep their own surfaces.':'The two centre faces stop colliding. The diagonal still connects the halves.');
       if(new Set(f.sheet.owners).size>new Set(before.owners).size)
-        mark('Separated',j,'The diagonal has failed. Each fragment now moves independently.');
+        mark('Separated',j,punch?'The square now flies free. Watch it move ahead of the punch.':'The diagonal has failed. Each fragment now moves independently.');
       const hit=scene.checks.find(c=>c.label==='Impact');
-      if(hit?.value===f.step)mark('Probe hit',j,'First measured change in tip speed. Follow the probe as it rebounds.');
+      if(hit?.value===f.step)mark(punch?'Impact':'Probe hit',j,punch?'The tip slows as the spring compresses. No actuator drives the punch.':'First measured change in tip speed. Follow the probe as it rebounds.');
+      if(punch&&scene.checks.find(c=>c.label==='Cleared wall')?.value===f.step)
+        mark('Clear',j,'Every punch node is now behind the surviving rim.');
       if(!hit&&f.value<=0&&scene.frames[j-1].value>0)
         mark('Through gap',j,'The tip has crossed the plane. Check the contact work and the travel of the full probe.');
     }
     if(j&&f.grips.length<scene.frames[j-1].grips.length)mark('Release',j,'The centre is now free to vibrate. The rim stays clamped while the wall settles.');
   });
-  if(peak)mark('Peak',peak,'Largest recorded magnitude of '+info.signal.toLowerCase()+'.');
+  if(peak&&!punch)mark('Peak',peak,'Largest recorded magnitude of '+info.signal.toLowerCase()+'.');
   Actuation.prepare(scene.frames,mark);
   mark('End',scene.frames.length-1,'Final recorded shape. The checks evaluate the entire run.');
   milestones.sort((a,b)=>a.j-b.j);
@@ -563,6 +568,11 @@ function drawGuide(g,w,h,p,project,line,compact){
   }else{
     pin(a,guide.driver.label,gold,left,above);
     pin(b,guide.target.label,ice,!left,!above);
+  }
+  if(scene.scene.name.startsWith('Wall punch ·')&&scene.frames[index].sheet.owners[8]!==0){
+    const xy=p[10];
+    if(compact)marker(xy,'Plug','#e5c6ff',0,10);
+    else pin(xy,'Plug','#e5c6ff',left,!above);
   }
   if(sense||input?.pulse){
     function direction(anchor,sign){
