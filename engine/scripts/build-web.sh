@@ -25,7 +25,7 @@
 #   kernels  WGSL kernels, vehicle presets and vehicle wasm (wgsl_export)
 #   world    vehicle-designer wasm, world wasm and the world wasm's Asyncify build
 #   stress   fracture scene wasm, stress-solver wasm and its Asyncify build
-#   site     scene snapshots, the generated sedan, scene packs, the assembled site
+#   site     scene snapshots, generated sedan, scene packs, Physics Lab replay, assembled site
 #            (needs the other three parts' outputs in engine-webgpu/generated/)
 set -euo pipefail
 
@@ -406,6 +406,11 @@ done
 rm -f "$OUT"/vendor-three.mjs
 find "$OUT" \( -name '*.test.mjs' -o -name '.gitignore' -o -name '*-check.mjs' \) -delete
 rm -rf "$OUT"/generated/*/.gitignore "$OUT"/generated/*/package.json
+
+step "Physics Lab (record and validate CPU experiments)"
+bash "$ENGINE/tools/physics-lab/build-site.sh" "$OUT"
+node "$ENGINE/tools/physics-lab/check-site.mjs" "$OUT"
+
 # Every page the landing page links to must be in the site.
 missing=0
 for page in $(grep -oE 'href="\./[^"?#]+\.html' "$OUT"/index.html | sed 's#href="\./##' | sort -u); do
