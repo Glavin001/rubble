@@ -7,6 +7,8 @@
 use super::{Classification, Draft, Host, Kind, Site, SiteKind, Summary, MIN_BEAM};
 use glam::DVec3;
 
+mod flanges;
+
 pub(in super::super) struct Fan {
     site: usize,
     pub(super) source: usize,
@@ -34,6 +36,9 @@ pub(in super::super) fn resolve(
     sites: &[Site],
 ) -> Result<Vec<Fan>, String> {
     if std::env::var("FE_LOCAL_UPPER").as_deref() != Ok("1") {
+        if flanges::enabled() {
+            return Err("FE_LOCAL_FLANGES requires FE_LOCAL_UPPER".into());
+        }
         return Ok(Vec::new());
     }
     if !super::super::kit_car::contact_skin::fit::enabled(s) {
@@ -91,6 +96,9 @@ pub(in super::super) fn resolve(
             .any(|&i| !d.mirror(i).is_some_and(|j| b.targets.contains(&j)))
     {
         return Err("Upper support selections must mirror to the opposite rail".into());
+    }
+    if flanges::enabled() {
+        flanges::append(s, d, sites, &mut fans)?;
     }
     Ok(fans)
 }
