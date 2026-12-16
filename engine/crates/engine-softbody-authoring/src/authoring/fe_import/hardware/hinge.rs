@@ -121,6 +121,50 @@ fn brace(d: &mut Draft, site: &Site, fit: &fit::Fitted) -> Result<(), String> {
     Ok(())
 }
 
+/// Check the completed fan after mirroring and panel fitting. One good
+/// anchor can mask another that ties the folding shoulder to the cowl.
+/// Only the hood pickup must lie on the plate. Body anchors deliberately
+/// spread for stability and the compression-only seals can be remote.
+fn check_pickups(d: &Draft, site: &Site) -> Result<(), String> {
+    let at = DVec3::from_array(site.at);
+    let on_plate = |i| !d.rigid.contains(&i) && super::latch::local(at, d.p(i));
+    if !d.of(site.g).into_iter().any(on_plate) {
+        // Retain the coarse fallback used by latch::hinge.
+        return Ok(());
+    }
+    let mut found = false;
+    for link in d
+        .beams
+        .iter()
+        .filter(|b| b.kind != BeamKind::Support && b.break_group.as_ref() == Some(&site.name))
+    {
+        let (pin, carrier) = if d.nodes[link.a].group == site.g {
+            (link.a, link.b)
+        } else {
+            (link.b, link.a)
+        };
+        if d.nodes[pin].group != site.g
+            || d.nodes[carrier].group != site.to
+            || link.role != BeamRole::Hinge
+        {
+            return Err(format!("{}: unexpected hood hinge endpoints", site.name));
+        }
+        if !on_plate(pin) {
+            return Err(format!(
+                "{}: hood pickup {} lies {:.0} mm from the site, check the local hinge plate",
+                site.name,
+                d.nodes[pin].name,
+                1000. * at.distance(d.p(pin))
+            ));
+        }
+        found = true;
+    }
+    if !found {
+        return Err(format!("{}: missing local hood hinge links", site.name));
+    }
+    Ok(())
+}
+
 /// Run immediately after the initial conversion, before any coarse-only
 /// edits. Refit with the new links so stability and damping still apply.
 pub(in super::super) fn apply(
@@ -130,13 +174,22 @@ pub(in super::super) fn apply(
     enabled: bool,
 ) -> Result<CoarseCar, String> {
     car.validate()?;
-    if !enabled {
+    let local = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
+    if !enabled && !local {
         return Ok(car);
     }
     let hinges = sites
         .iter()
         .filter(|s| s.from_fe && s.kind == SiteKind::Hinge && d.groups[s.g].kind == Kind::Hood)
         .collect::<Vec<_>>();
+    if local {
+        for site in &hinges {
+            check_pickups(d, site)?;
+        }
+    }
+    if !enabled {
+        return Ok(car);
+    }
     if hinges.len() != 2 {
         return Err("FE_HOOD_HINGE_BRACE needs two resolved FE hood hinges".into());
     }
@@ -152,6 +205,35 @@ pub(in super::super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_hood_pin_cannot_mask_a_second_remote_pickup() {
+        let mut d = Draft::default();
+        let site = Site {
+            name: "hood_hinge_l".into(),
+            g: 0,
+            to: 1,
+            at: [0.; 3],
+            to_at: [0.; 3],
+            from_fe: true,
+            kind: SiteKind::Hinge,
+        };
+        let body = d.node(1, "cowl".into(), DVec3::X * 0.4, true);
+        let shoulder = d.node(0, "shoulder".into(), DVec3::Z * 0.27, true);
+        assert!(d.plain(shoulder, body, 0, BeamRole::Hinge, None));
+        d.beams[0].break_group = Some(site.name.clone());
+        check_pickups(&d, &site).unwrap(); // No local pin available yet.
+        let pin = d.node(0, "pin".into(), DVec3::X * 0.008, true);
+        assert!(d.plain(body, pin, 0, BeamRole::Hinge, None));
+        assert!(check_pickups(&d, &site).is_err());
+        d.beams[1].break_group = Some(site.name.clone());
+        let msg = check_pickups(&d, &site).unwrap_err();
+        assert!(msg.contains("shoulder") && msg.contains("270 mm"));
+        d.beams[0].kind = BeamKind::Support;
+        check_pickups(&d, &site).unwrap();
+        d.beams[1].break_group = None;
+        assert!(check_pickups(&d, &site).unwrap_err().contains("missing"));
+    }
 
     #[test]
     fn reject_the_reflected_pin_without_a_remote_body_anchor() {
