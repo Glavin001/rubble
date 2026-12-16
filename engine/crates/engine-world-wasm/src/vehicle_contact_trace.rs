@@ -32,6 +32,9 @@ impl WebVehicleLab {
             .ok_or_else(|| err("no vehicles"))?;
         let (buffer, count) = gpu.take_contact_trace().map_err(err)?;
         let groups = gpu.layout().group_spans[0].1 as usize;
+        if (gpu.layout().words[84] != 0) != sim.settings.centred_damping {
+            return Err(err("mismatched centred damping trace"));
+        }
         let end = gpu.continuous_schedule().1[1];
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             crate::read::map_read(&buffer).await?;
@@ -72,7 +75,9 @@ fn decode(
     let acc = material + 2 * bw;
     let incidence = acc + nw;
     let masters = incidence + 2 * bw;
-    let stride = masters + 4 * groups;
+    let correction = masters + 4 * groups;
+    let centred = sim.settings.centred_damping;
+    let stride = correction + if centred { 2 * bw + 2 * nw / 3 } else { 0 };
     if count == 0 || end < u64::from(count) || data.len() < count as usize * stride {
         return Err("incomplete CC readback");
     }
@@ -93,7 +98,14 @@ fn decode(
                 let parity = (misc_step as usize ^ index ^ 1) & 1;
                 let at = masters + (2 * parity + i) * groups;
                 let entries = &row[incidence + i * bw..][..bw];
-                record_start(sim, budget, states[0], entries, &row[at..][..groups])?;
+                let group_slots = &row[at..][..groups];
+                record_start(sim, budget, states[0], entries, group_slots)?;
+                budget["centredDamping"] = json!(centred);
+                if centred {
+                    let correction_entries = &row[correction + i * bw..][..bw];
+                    let delta = &row[correction + 2 * bw + i * nw / 3..][..nw / 3];
+                    record_centred(sim, budget, states, correction_entries, group_slots, delta)?;
+                }
                 record_material(sim, budget, next, forces)?;
             }
             cars.push(car);
@@ -108,20 +120,16 @@ fn decode(
 // A pending group break drops only force entries AFTER the first master.
 // A blanket check against the post-integration broken flag would discard
 // forces actually applied by earlier members (including the master itself).
-fn record_start(
+fn incidence_impulses(
     sim: &ExplicitBeams,
-    budget: &mut Value,
-    start: &[f32],
     entries: &[f32],
     masters: &[f32],
-) -> Result<(), &'static str> {
+) -> Result<Vec<f64>, &'static str> {
     let h = f64::from(engine_softbody::explicit_beams::STEP);
-    let mut restart = Vec::with_capacity(3 * sim.nodes.len());
     let mut beams = Vec::with_capacity(3 * sim.nodes.len());
     let mut rows = entries.chunks_exact(4);
     let fired = masters.first().is_some_and(|x| x.to_bits() != u32::MAX);
-    for (state, incidence) in start.chunks_exact(12).zip(&sim.incidence) {
-        let slot = vector(&state[8..]).as_dvec3();
+    for incidence in &sim.incidence {
         let mut sum = glam::DVec3::ZERO;
         for &j in incidence {
             let row = rows.next().ok_or("missing beam incidence")?;
@@ -152,19 +160,68 @@ fn record_start(
             }
             sum += vector(row).as_dvec3();
         }
-        if !slot.is_finite() || !sum.is_finite() {
+        if !sum.is_finite() {
             return Err("invalid start force");
         }
-        restart.extend((slot * h).to_array());
         beams.extend((sum * h).to_array());
     }
-    if rows.next().is_some() || restart.len() != 3 * sim.nodes.len() {
+    if rows.next().is_some() || beams.len() != 3 * sim.nodes.len() {
         return Err("inconsistent beam incidence");
     }
+    Ok(beams)
+}
+
+fn record_start(
+    sim: &ExplicitBeams,
+    budget: &mut Value,
+    start: &[f32],
+    entries: &[f32],
+    masters: &[f32],
+) -> Result<(), &'static str> {
+    let h = f64::from(engine_softbody::explicit_beams::STEP);
+    let mut restart = Vec::with_capacity(3 * sim.nodes.len());
+    for state in start.chunks_exact(12) {
+        let slot = vector(&state[8..]).as_dvec3();
+        if !slot.is_finite() {
+            return Err("invalid restart force");
+        }
+        restart.extend((slot * h).to_array());
+    }
+    let beams = incidence_impulses(sim, entries, masters)?;
     // Same-step input impulses, summed in f64 for work attribution.
     // Includes no inline ground, slide, or centred damping corrections.
     budget["restartNs"] = json!(restart);
     budget["beamNs"] = json!(beams);
+    Ok(())
+}
+
+// centredDelta saves the velocity change BEFORE centredNode. Subtract
+// that from the pre-CC velocity change to measure what was actually applied,
+// including any static guard clipping. Check it against the proposed impulses
+// from the second beamSum (same group parity), allowing for f32 rounding.
+fn record_centred(
+    sim: &ExplicitBeams,
+    budget: &mut Value,
+    [start, before, _]: [&[f32]; 3],
+    entries: &[f32],
+    masters: &[f32],
+    delta: &[f32],
+) -> Result<(), &'static str> {
+    let mut impulses = incidence_impulses(sim, entries, masters)?;
+    let mut largest = 0_f64;
+    for (i, proposal) in impulses.chunks_exact_mut(3).enumerate() {
+        let v0 = vector(&start[12 * i + 4..]).as_dvec3();
+        let v1 = vector(&before[12 * i + 4..]).as_dvec3();
+        let dv = vector(&delta[4 * i..]).as_dvec3();
+        let actual = (v1 - v0 - dv) * f64::from(start[12 * i + 3]);
+        if !actual.is_finite() {
+            return Err("invalid centred damping impulse");
+        }
+        largest = largest.max((actual - glam::DVec3::from_slice(proposal)).length());
+        proposal.copy_from_slice(&actual.to_array());
+    }
+    budget["centredNs"] = json!(impulses);
+    budget["centredMaxDifferenceNs"] = json!(largest);
     Ok(())
 }
 
@@ -515,6 +572,41 @@ mod tests {
                 assert_eq!(rows[t]["cars"][i]["budget"]["beamNs"][0], force * h);
             }
         }
+    }
+
+    #[test]
+    fn substep_trace_centred_impulse_is_applied_before_contact() {
+        let (mut sim, data) = pair();
+        let mut row = data.to_vec();
+        let ordinary = decode(&mut sim, &[0, 1], &row, 1, 1, 0).unwrap();
+        let off = &ordinary[0]["cars"][0]["budget"];
+        assert_eq!(off["centredDamping"], false);
+        assert!(off.get("centredNs").is_none());
+        sim.settings.centred_damping = true;
+        assert!(decode(&mut sim, &[0, 1], &row, 1, 1, 0).is_err());
+        // 2 kg node A begins at 5 m/s. Ordinary integration adds 3 m/s.
+        // Centred damping removes 1 m/s, then contact removes 2 m/s.
+        row[4] = 5.;
+        row[48 + 4] = 7.;
+        row[96 + 4] = 5.;
+        row[208] = 12000.;
+        row.extend([-4000., 0., 0., 0., 0., 0., 0., 0.]);
+        // Car B's proposed correction is clipped to zero.
+        row.extend([0., 0., 0., 0., 0., 0., 2000., 0.]);
+        row.extend([3., 0., 0., 0., 0., 0., 0., 0.]);
+        row.extend([0.; 8]);
+        let result = decode(&mut sim, &[0, 1], &row, 1, 1, 0).unwrap();
+        let a = &result[0]["cars"][0]["budget"];
+        let b = &result[0]["cars"][1]["budget"];
+        assert_eq!(a["centredDamping"], true);
+        assert_eq!(a["centredNs"], json!([-2., 0., 0., 0., 0., 0.]));
+        assert!(a["centredMaxDifferenceNs"].as_f64().unwrap() < 1e-6);
+        assert!((a["beamNs"][0].as_f64().unwrap() - 6.).abs() < 1e-6);
+        assert_eq!(a["ccDv"], json!([[0, [-2., 0., 0.]]]));
+        assert_eq!(b["centredNs"], json!([0., 0., 0., 0., 0., 0.]));
+        assert!((b["centredMaxDifferenceNs"].as_f64().unwrap() - 1.).abs() < 1e-6);
+        row[240] = f32::NAN;
+        assert!(decode(&mut sim, &[0, 1], &row, 1, 1, 0).is_err());
     }
 
     #[test]

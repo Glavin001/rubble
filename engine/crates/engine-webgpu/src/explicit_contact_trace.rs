@@ -17,6 +17,7 @@ pub(super) struct Trace {
     incidence: u64,
     car_lists: u64,
     group_bytes: u64,
+    centred_dv: u64,
 }
 
 impl ExplicitBeamsGpu {
@@ -47,7 +48,15 @@ impl ExplicitBeamsGpu {
             return Err("unexpected paired incidence layout".into());
         }
         let group_bytes = u64::from(self.layout.total[4]) * 8;
-        let stride = 3 * nodes + 3 * beams + 32 + nodes / 2 + group_bytes;
+        // explicit_plan W_CENTRED_DV. With identical vehicles a nonzero
+        // offset means both have the correction enabled.
+        let centred_dv = u64::from(self.layout.words[84]) * 16;
+        let correction = if centred_dv == 0 {
+            0
+        } else {
+            beams + nodes / 3
+        };
+        let stride = 3 * nodes + 3 * beams + 32 + nodes / 2 + group_bytes + correction;
         let size = stride * u64::from(LIMIT);
         if size > self.device.limits().max_buffer_size {
             return Err("continuous trace exceeds device buffer limit".into());
@@ -66,6 +75,7 @@ impl ExplicitBeamsGpu {
             incidence,
             car_lists: lists / 2,
             group_bytes,
+            centred_dv,
         });
         Ok(())
     }
@@ -74,6 +84,7 @@ impl ExplicitBeamsGpu {
     /// continuous response and after it, then beam states and both origins,
     /// updated beam states, force accumulators around ordinary pair contact,
     /// then each car's start-of-step incidence records and both group parities.
+    /// Centred damping appends its incidence and node integration deltas.
     pub fn take_contact_trace(&self) -> Result<(wgpu::Buffer, u32), String> {
         let trace = self
             .contact_trace
@@ -159,21 +170,24 @@ impl Trace {
                     self.nodes,
                 );
             };
-            if step == Stage::Start {
-                copy(enc, 0);
-                // Before nodeUpdate consumes beamSum. No extra dispatches.
-                let groups = offset + self.stride - self.group_bytes;
+            let groups = offset + 3 * self.nodes + 3 * self.beams + 32 + self.nodes / 2;
+            let copy_incidence = |enc: &mut wgpu::CommandEncoder, dst: u64| {
                 if self.beams > 0 {
                     for i in 0..2 {
                         enc.copy_buffer_to_buffer(
                             &gpu.beams,
                             self.incidence + i * self.car_lists,
                             &self.staging,
-                            groups - self.beams + i * (self.beams / 2),
+                            dst + i * (self.beams / 2),
                             self.beams / 2,
                         );
                     }
                 }
+            };
+            if step == Stage::Start {
+                copy(enc, 0);
+                // Before nodeUpdate consumes beamSum. No extra dispatches.
+                copy_incidence(enc, groups - self.beams);
                 if self.group_bytes > 0 {
                     enc.copy_buffer_to_buffer(
                         &gpu.bufs[engine_exec::explicit_plan::BIND_GROUPS as usize],
@@ -186,6 +200,19 @@ impl Trace {
                 expected = Stage::Respond;
             } else if step == Stage::Respond {
                 copy(enc, 1);
+                if self.centred_dv != 0 {
+                    // The member's node phase replaced its force entries
+                    // with the damping correction. Read before member rest.
+                    let dst = groups + self.group_bytes;
+                    copy_incidence(enc, dst);
+                    enc.copy_buffer_to_buffer(
+                        &gpu.beams,
+                        self.centred_dv,
+                        &self.staging,
+                        dst + self.beams,
+                        self.nodes / 3,
+                    );
+                }
                 dispatch(enc, &run[j..=j]);
                 first += 1;
                 copy(enc, 2);
