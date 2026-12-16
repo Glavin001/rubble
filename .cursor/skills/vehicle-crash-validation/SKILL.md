@@ -1060,3 +1060,17 @@ Compare +10–20 with +20–42 ms at both cabin proxies and shift the measured
 signal clock by ±1 ms. A moving roof mark is not a mass center. Relative
 work includes rotation and fragments. Never add a predictor-to-final
 kinetic change to continuous contact work already in the step ledger.
+
+For a single export, run offset_wrap.py "$rig" "$out/grips.html" with
+the same Python. Insert a second rig before the HTML name for a matched
+comparison. Look for an orange point beyond the mint cover triangles,
+check the purple housing from both angles, and read the 3D gap separately.
+A single incident face can pass the grip check while the lower wrap is
+still far from contact.
+
+Pair the early lip test with a late stretch control. Run
+`"$PY" -I "$D/offset_skin_strain.py" "$span" "$spanRun" "$skin" --strict`.
+Compare each car separately. Counts use unique triangle edges at selected
+times through +300 ms before GPU clipping or rupture. An edge longer than
+twice rest length is a drawing review trigger. Check whether it crosses
+a real tear before diagnosing a material or rendering problem.

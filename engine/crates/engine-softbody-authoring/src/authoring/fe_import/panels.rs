@@ -466,10 +466,15 @@ fn mount(d: &mut Draft, site: &Site, sheet: &Sheet, share: f64) -> Result<(), St
     let mut panel = d.of(site.g);
     panel.retain(|i| !d.rigid.contains(i));
     panel.sort_by(|&i, &j| d.p(i).distance(at).total_cmp(&d.p(j).distance(at)));
+    // Surface samples are added after structural hardware. A sample
+    // on the lower return must never become a second upper tab anchor.
+    let wing_tab = d.groups[site.to].name == "bumper_F"
+        && d.groups[site.g].name.starts_with("fender_")
+        && std::env::var("FE_COVER_WRAP").as_deref() == Ok("1");
     let mut carrier = d.of(site.to);
     carrier.retain(|&i| {
         !d.rigid.contains(&i)
-            && (d.groups[site.to].kind != Kind::Body || !super::skin::is_added(d, i))
+            && (!(wing_tab || d.groups[site.to].kind == Kind::Body) || !super::skin::is_added(d, i))
             && d.p(i).distance(at) < 0.45
     });
     let mut pairs = Vec::new();

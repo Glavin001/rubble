@@ -227,7 +227,8 @@ pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
                 // discard a steel face to hide such an intersection.
                 if class == PartClass::Bumper {
                     for (ids, face) in patch.iter().zip(&faces) {
-                        if let Some(i) = occupied[..before].iter().position(|&o| !clears(*face, o)) {
+                        if let Some(i) = occupied[..before].iter().position(|&o| !clears(*face, o))
+                        {
                             let other = &c.triangles[i];
                             return Err(format!(
                                 "{} {:?} conflicts with {} {:?} at rest, check the two contact surfaces",
@@ -279,6 +280,7 @@ pub(super) fn verify(
         .map(|n| owners.get(n.name.as_str()).copied())
         .collect();
     let mut missing = Vec::new();
+    let surface = surface_nodes(loaded, &groups);
     for p in &car.parts {
         let owns = |i: u32| groups[i as usize] == Some(p.name.as_str());
         let n = (0..groups.len() as u32).filter(|&i| owns(i)).count();
@@ -293,15 +295,7 @@ pub(super) fn verify(
         {
             continue;
         }
-        if !loaded.triangles.iter().any(|t| {
-            if !t.collision || !t.nodes.into_iter().all(owns) {
-                return false;
-            }
-            let [a, b, c] = t
-                .nodes
-                .map(|i| glam::Vec3::from_array(loaded.nodes[i as usize].position));
-            (b - a).cross(c - a).length_squared() > 0.
-        }) {
+        if !surface.iter().any(|&i| owns(i)) {
             missing.push(format!(
                 "{} ({n} nodes, no usable part-local collision faces)",
                 p.name
@@ -312,6 +306,83 @@ pub(super) fn verify(
         return Ok(());
     }
     Err(format!("{}: missing collision coverage: {}. Author a surface on the part's own nodes or connect a dedicated wheel axle.", car.name, missing.join(", ")))
+}
+
+// Count only installed, live, nondegenerate triangles wholly on one part.
+fn surface_nodes(
+    loaded: &engine_softbody::desc::SoftVehicleDesc,
+    groups: &[Option<&str>],
+) -> std::collections::BTreeSet<u32> {
+    let mut nodes = std::collections::BTreeSet::new();
+    for t in &loaded.triangles {
+        if !t.collision {
+            continue;
+        }
+        let Some(Some(group)) = groups.get(t.nodes[0] as usize) else {
+            continue;
+        };
+        if !t
+            .nodes
+            .iter()
+            .all(|&i| groups.get(i as usize) == Some(&Some(*group)))
+        {
+            continue;
+        }
+        let [a, b, c] = t
+            .nodes
+            .map(|i| glam::Vec3::from_array(loaded.nodes[i as usize].position));
+        if (b - a).cross(c - a).length_squared() > 0. {
+            nodes.extend(t.nodes);
+        }
+    }
+    nodes
+}
+
+// A cover can have many front-facing triangles and still leave a whole
+// outboard grip as a lone contact point. Verify each grip after import.
+pub(super) fn verify_grips(
+    car: &CoarseCar,
+    loaded: &engine_softbody::desc::SoftVehicleDesc,
+) -> Result<(), String> {
+    use super::super::coarse::{BeamKind, BeamRole};
+    let owners: HashMap<_, _> = car
+        .nodes
+        .iter()
+        .map(|n| (n.name.as_str(), n.part.as_str()))
+        .collect();
+    let groups: Vec<_> = loaded
+        .nodes
+        .iter()
+        .map(|n| owners.get(n.name.as_str()).copied())
+        .collect();
+    let surface = surface_nodes(loaded, &groups);
+    for side in ["fender_L", "fender_R"] {
+        let mut found = false;
+        for b in car
+            .beams
+            .iter()
+            .filter(|b| b.kind == BeamKind::Normal && b.role == BeamRole::Mount)
+        {
+            for (grip, host) in [(&b.a, &b.b), (&b.b, &b.a)] {
+                if owners.get(host.as_str()) != Some(&side)
+                    || owners.get(grip.as_str()) != Some(&"bumper_F")
+                {
+                    continue;
+                }
+                found = true;
+                if !surface.iter().any(|&i| {
+                    let n = &loaded.nodes[i as usize];
+                    n.contacter && n.name == *grip
+                }) {
+                    return Err(format!("{side} grip {grip} needs a live bumper cover face"));
+                }
+            }
+        }
+        if !found {
+            return Err(format!("missing cover grip on {side}"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -390,6 +461,58 @@ mod tests {
         assert!(verify(&c, &d).is_err());
         d.triangles[0].nodes = [0, 1, 1];
         assert!(verify(&c, &d).is_err());
+    }
+
+    #[test]
+    fn a_point_can_collide_without_carrying_a_sheet() {
+        let (_, mut d) = sample();
+        d.triangles.push(SoftTriangle {
+            nodes: [0, 1, 2],
+            collision: true,
+            ..Default::default()
+        });
+        let mut owners = [Some("cover"); 4];
+        let on = surface_nodes(&d, &owners);
+        assert!(d.nodes[3].contacter && !on.contains(&3));
+        assert_eq!(on.len(), 3);
+        owners[1] = Some("lamp");
+        assert!(surface_nodes(&d, &owners).is_empty());
+    }
+
+    #[test]
+    fn both_grips_must_keep_a_face_after_import() {
+        let (mut c, mut d) = sample();
+        for n in &mut c.nodes {
+            n.part = "bumper_F".into();
+        }
+        for (side, grip) in [("fender_L", "a"), ("fender_R", "d")] {
+            let mut node = c.nodes[0].clone();
+            node.name = side.into();
+            node.part = side.into();
+            c.nodes.push(node);
+            c.beams.push(
+                serde_json::from_value(serde_json::json!({
+                    "a":side,"b":grip,"kind":"normal","part":side,"role":"mount"
+                }))
+                .unwrap(),
+            );
+        }
+        d.triangles.push(SoftTriangle {
+            nodes: [0, 1, 2],
+            collision: true,
+            ..Default::default()
+        });
+        assert!(verify_grips(&c, &d)
+            .unwrap_err()
+            .contains("fender_R grip d"));
+        d.triangles.push(SoftTriangle {
+            nodes: [1, 2, 3],
+            collision: true,
+            ..Default::default()
+        });
+        verify_grips(&c, &d).unwrap();
+        d.nodes[3].contacter = false;
+        assert!(verify_grips(&c, &d).is_err());
     }
 
     #[test]

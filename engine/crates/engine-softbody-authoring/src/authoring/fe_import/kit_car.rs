@@ -453,6 +453,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         openings.as_ref(),
     )?;
     contact_skin::verify(&c.car, &c.gate.desc)?;
+    if std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
+        contact_skin::verify_grips(&c.car, &c.gate.desc)?;
+    }
     if c.gate.hard > 0 {
         return Err(format!("{name}: {} hard lint failures\n{}", c.gate.hard, c.gate.failure_detail()));
     }

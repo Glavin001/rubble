@@ -337,6 +337,15 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
                     pts = vec![p];
                 }
             }
+            if gr.name == "bumper_F" && room == 3 && std::env::var("FE_COVER_WRAP").as_deref() == Ok("1")
+                && std::env::var("FE_FITTED_COVER").as_deref() == Ok("1")
+            {
+                if let Some(pair) = pts.iter_mut().find(|p| p.x > 0.) {
+                    if let Some(crest) = wrap::crest(surface[g].iter().map(|s| s.p), *pair, &seen) {
+                        *pair = crest;
+                    }
+                }
+            }
             let all: Vec<DVec3> = part.iter().copied().chain(pts.iter().flat_map(|q| if sym && q.x != 0.0 { vec![*q, DVec3::new(-q.x, q.y, q.z)] } else { vec![*q] })).collect();
             let unheld = |p: DVec3| {
                 let v: Vec<DVec3> = all.iter().filter(|q| (!sym || q.x * p.x >= 0.0) && (MIN_BEAM..=OUT_OF_PLANE_REACH).contains(&q.distance(p))).map(|&q| q - p).collect();
@@ -423,3 +432,5 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
     }
     d.nodes.len() - before
 }
+
+mod wrap;
