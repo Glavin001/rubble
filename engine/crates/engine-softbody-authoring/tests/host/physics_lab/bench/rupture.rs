@@ -1,0 +1,392 @@
+//! Follow a free tensile coupon through rupture, then probe the new boundary.
+//! Only launch conditions vary. No grips, force overrides or resets.
+use super::*;
+use crate::invariants_common::exact;
+use engine_softbody::{
+    explicit_beams::{GRAVITY, NODE_CONTACTER},
+    explicit_contact::{Dat, ExplicitBeamsWorld},
+    jbeam::load_jbeam,
+};
+use glam::{DVec3, Quat};
+use serde_json::json;
+
+// Same three-cell layout as engine-softbody/tests/hood_rupture. Exercise
+// import, plastic travel and the link -> triangle ownership map together.
+fn sheet() -> ExplicitBeams {
+    let mut nodes = vec![
+        json!(["id", "posX", "posY", "posZ"]),
+        json!({"nodeWeight":1,"selfCollision":true}),
+    ];
+    let mut beams = vec![
+        json!(["id1:", "id2:"]),
+        json!({
+            "beamSpring":10000, "beamDamp":0, "beamDeform":100, "beamStrength":"FLT_MAX",
+            "deformLimitExpansion":0.32, "rubbleBreakAtExpansion":true
+        }),
+    ];
+    let mut triangles = vec![json!(["id1:", "id2:", "id3:"])];
+    for i in 0..4 {
+        let x = i as f32 * 0.2 - 0.3;
+        let (a, b) = (format!("a{i}"), format!("b{i}"));
+        nodes.extend([json!([a, x, 0, -0.1]), json!([b, x, 0, 0.1])]);
+        beams.push(json!([a, b]));
+        if i > 0 {
+            let (c, d) = (format!("a{}", i - 1), format!("b{}", i - 1));
+            beams.extend([json!([c, a]), json!([d, b]), json!([c, b])]);
+            triangles.extend([json!([c, a, b]), json!([c, b, d])]);
+        }
+    }
+    let source =
+        json!({"sheet":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":triangles}});
+    spawn(&source)
+}
+
+fn spawn(source: &serde_json::Value) -> ExplicitBeams {
+    let desc = load_jbeam(&[("sheet.jbeam", &source.to_string())], None).unwrap();
+    ExplicitBeams::from_desc_jbeam(&desc, Default::default(), Vec3::ZERO, Vec3::ZERO, exact())
+        .unwrap()
+        .0
+}
+
+// A free elastic probe. Its spring compresses and unloads so the probe
+// can physically withdraw even with perfectly inelastic point contact.
+fn probe(p: Vec3) -> ExplicitBeams {
+    let span = 0.05;
+    let mut nodes = vec![node(p, 0.01, NODE_CONTACTER)];
+    let mut links = vec![];
+    for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+        let pos = p + Vec3::new(x * span, y * span, 0.1);
+        for (i, n) in nodes.iter().enumerate() {
+            let k = if i == 0 { 3750. } else { 100000. };
+            links.push(jplain(
+                i as u32,
+                nodes.len() as u32,
+                k,
+                0.,
+                pos.distance(n.pos),
+                INF,
+                INF,
+            ));
+        }
+        nodes.push(node(pos, 0.49 / 4., NODE_CONTACTER));
+    }
+    let mut s = system(nodes, links);
+    for n in &mut s.nodes {
+        n.vel = -Vec3::Z * 5.;
+    }
+    s
+}
+
+fn world(mut sheet: ExplicitBeams, mut probe: ExplicitBeams, turn: Quat) -> ExplicitBeamsWorld {
+    for s in [&mut sheet, &mut probe] {
+        s.ground = -1000.;
+        s.surface_contact = true;
+        s.edge_contact = true;
+        s.dissipative_contact = true;
+        s.two_body_contact = true;
+        s.vehicle_contact_range = Some(0.0005);
+        for n in &mut s.nodes {
+            n.pos = turn * n.pos;
+            n.vel = turn * n.vel;
+        }
+        s.finish();
+    }
+    let mut w = ExplicitBeamsWorld::new(vec![sheet, probe]);
+    let mut d = Dat::new(0.08, 0.85);
+    d.measure_energy = true;
+    d.velocity = true;
+    w.continuous = Some(d);
+    w.enable_ledger();
+    w
+}
+
+// The recorder sees both bodies, but they are integrated by the actual
+// multi-body world. The display copy is never returned to the solver.
+fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, record: bool) -> Run {
+    let mut view = w.vehicles[0].clone();
+    let faces = view
+        .triangles
+        .iter()
+        .map(|t| t.nodes.map(|i| i as usize))
+        .collect();
+    assert_eq!(roles.len(), view.beams.len());
+    let mut roles = roles;
+    let offset = view.nodes.len() as u32;
+    view.nodes.extend_from_slice(&w.vehicles[1].nodes);
+    for mut b in w.vehicles[1].beams.iter().cloned() {
+        b.a += offset;
+        b.b += offset;
+        view.beams.push(b);
+        roles.push("Probe");
+    }
+    Run::new(scene, view, roles, faces, record)
+}
+fn sample(r: &mut Run, w: &ExplicitBeamsWorld, tick: usize, last: bool) {
+    let sheet = &w.vehicles[0];
+    let probe = &w.vehicles[1];
+    r.s.nodes[..sheet.nodes.len()].copy_from_slice(&sheet.nodes);
+    r.s.nodes[sheet.nodes.len()..].copy_from_slice(&probe.nodes);
+    r.s.beams[..sheet.beams.len()].clone_from_slice(&sheet.beams);
+    for (display, actual) in r.s.beams[sheet.beams.len()..].iter_mut().zip(&probe.beams) {
+        display.force = actual.force;
+        display.rest = actual.rest;
+        display.broken = actual.broken;
+    }
+    r.tick = tick;
+    r.sample(1000. * probe.nodes[0].pos.z, last);
+}
+
+// Independent totals, including spin of the fragments, about the system
+// mass centre. Uniform gravity contributes no torque about this point.
+fn totals(w: &ExplicitBeamsWorld) -> (f64, DVec3, DVec3) {
+    let all = w.vehicles.iter().flat_map(|s| s.nodes.iter());
+    let m = all.clone().map(|n| n.mass as f64).sum::<f64>();
+    let com = all
+        .clone()
+        .map(|n| n.pos.as_dvec3() * n.mass as f64)
+        .sum::<DVec3>()
+        / m;
+    let p = all.clone().map(|n| n.vel.as_dvec3() * n.mass as f64).sum();
+    let l = all
+        .map(|n| (n.pos.as_dvec3() - com).cross(n.vel.as_dvec3()) * n.mass as f64)
+        .sum();
+    (m, p, l)
+}
+
+// Independent geometry oracle at every 0.5 ms endpoint. These faces are
+// initially +Z. The projected triangle must remain consistently wound.
+// Evaluate where the ray through each probe node pierces a live face.
+fn z_gap(w: &ExplicitBeamsWorld) -> f32 {
+    let s = &w.vehicles[0];
+    let mut gap = f32::INFINITY;
+    for (i, t) in s.triangles.iter().enumerate() {
+        if s.tri_torn(i) {
+            continue;
+        }
+        let [a, b, c] = t.nodes.map(|j| s.nodes[j as usize].pos);
+        let normal = (b - a).cross(c - a);
+        assert!(normal.z > 1e-6);
+        for n in &w.vehicles[1].nodes {
+            let p = n.pos;
+            if [(a, b), (b, c), (c, a)]
+                .iter()
+                .all(|&(u, v)| (v - u).cross(p - u).z >= -1e-7)
+            {
+                gap = gap.min((p - a).dot(normal) / normal.z);
+            }
+        }
+    }
+    gap
+}
+
+fn check_contact(r: &mut Run, w: &ExplicitBeamsWorld, open: bool) {
+    let stats = &w.continuous.as_ref().unwrap().total;
+    let ledger = w.ledger.as_ref().unwrap();
+    r.count("Unresolved CCD", stats.ccd.unresolved as usize, 0);
+    let work = ledger.w_continuous
+        + ledger.w_contact_normal
+        + ledger.w_contact_friction
+        + ledger.w_contact_shift
+        + ledger.w_self_contact;
+    let allowance = if open { 0.0001 } else { 0.05 * 6.25 };
+    r.band("Total contact work", work as f32, -allowance, 0.0001, "J");
+    r.band(
+        "Work meter disagreement",
+        (stats.contact_work - ledger.w_continuous).abs() as f32,
+        0.,
+        0.0001,
+        "J",
+    );
+    r.band(
+        "Energy change",
+        (ledger.mechanical() - ledger.start) as f32,
+        -ledger.start as f32,
+        0.001,
+        "J",
+    );
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shot {
+    Intact,
+    Opening,
+    Survivor,
+}
+
+fn tear(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32) -> Report {
+    let mut s = sheet();
+    assert_eq!(s.triangles.len(), 6);
+    let positive: Vec<_> = s.nodes.iter().map(|n| n.pos.x > 0.).collect();
+    let tear = shot != Shot::Intact;
+    if tear {
+        for (n, right) in s.nodes.iter_mut().zip(&positive) {
+            n.vel.x = if *right { pull } else { -pull };
+        }
+    }
+    let tip = Vec3::new(
+        if shot == Shot::Survivor { 0.31 } else { 0. },
+        0.04,
+        0.145 + phase * 5. * STEP,
+    );
+    let mut w = world(s, probe(tip), Quat::from_rotation_z(angle));
+    let (name,description)=match shot{
+        Shot::Intact=>("Tear · intact control","The spring probe hits the undamaged middle cell. Its tip should remain on the near side and the spring should drive withdrawal."),
+        Shot::Opening=>("Tear · open seam","Opposing velocities pull a free strip apart. The same probe now passes through the missing middle cell without an impulse."),
+        Shot::Survivor=>("Tear · detached face","Offset the probe onto a moving fragment after rupture. The fragment takes the impulse, its neighbour stays clear and the probe withdraws."),
+    };
+    let mut r = recorder(
+        &w,
+        Scene {
+            group: "Interactions",
+            name,
+            description,
+            method: "Free flight · topology",
+            signal: "Probe tip Z",
+            unit: "mm",
+        },
+        vec!["Sheet"; w.vehicles[0].beams.len()],
+        record,
+    );
+    let (m0, p0, l0) = totals(&w);
+    let (mut dp, mut dl) = (0_f64, 0_f64);
+    let (mut broken, mut events) = (0, 0);
+    let mut min_gap = f32::INFINITY;
+    let mut first_hit = None;
+    let mut torn = None;
+    let mut left_impulse = 0_f32;
+    let mut spin = 0_f32;
+    sample(&mut r, &w, 0, false);
+    for tick in 1..=140 {
+        w.step();
+        let s = &w.vehicles[0];
+        let tip = &w.vehicles[1].nodes[0];
+        let (m, p, l) = totals(&w);
+        assert_eq!(m, m0);
+        let fall = DVec3::Y * m * GRAVITY as f64 * STEP as f64 * (tick - 1) as f64;
+        dp = dp.max((p - p0 - fall).length());
+        dl = dl.max((l - l0).length());
+        let now = s.beams.iter().filter(|b| b.broken).count();
+        if now > broken {
+            events += 1;
+            broken = now;
+        }
+        if now == 3 && s.tri_torn(2) && s.tri_torn(3) {
+            torn.get_or_insert(tick);
+        }
+        min_gap = min_gap.min(z_gap(&w));
+        if (tip.vel.z + 5.).abs() > 0.01 {
+            first_hit.get_or_insert(tick);
+        }
+        let left = s
+            .nodes
+            .iter()
+            .zip(&positive)
+            .filter(|(_, right)| !**right)
+            .map(|(n, _)| n.mass * n.vel.z)
+            .sum::<f32>();
+        left_impulse = left_impulse.max(left.abs());
+        if shot == Shot::Survivor {
+            let hit = s
+                .nodes
+                .iter()
+                .zip(&positive)
+                .filter(|(_, right)| **right)
+                .map(|(n, _)| n);
+            let com = hit.clone().map(|n| n.pos).sum::<Vec3>() / 4.;
+            let momentum = hit
+                .map(|n| (n.pos - com).cross(n.vel) * n.mass)
+                .sum::<Vec3>();
+            spin = spin.max(momentum.truncate().length());
+        }
+        sample(&mut r, &w, tick, tick == 140);
+    }
+    let s = &w.vehicles[0];
+    let ledger = w.ledger.as_ref().unwrap();
+    let point = &w.vehicles[1].nodes[0];
+    r.count("Broken links", broken, if tear { 3 } else { 0 });
+    r.count(
+        "Wrong link owners",
+        s.beams
+            .iter()
+            .filter(|b| b.broken != (tear && positive[b.a as usize] != positive[b.b as usize]))
+            .count(),
+        0,
+    );
+    r.count(
+        "Wrong live faces",
+        (0..6)
+            .filter(|&i| s.tri_torn(i) != (tear && (i == 2 || i == 3)))
+            .count(),
+        0,
+    );
+    if tear {
+        r.band("Distinct releases", events as f32, 2., 3., "");
+        r.band("Opening", torn.unwrap_or(0) as f32, 1., 57., "steps");
+        r.band("Unstruck normal impulse", left_impulse, 0., 0.0001, "N s");
+        r.band(
+            "Beam dissipation",
+            ledger.beam_dissipation() as f32,
+            1.,
+            4. * pull * pull,
+            "J",
+        );
+        if shot == Shot::Survivor {
+            r.band("Fragment angular impulse", spin, 0.001, 1., "N m s");
+        }
+    }
+    if shot == Shot::Opening {
+        r.count("False impacts", first_hit.is_some() as usize, 0);
+        r.count(
+            "Probe nodes still in front",
+            w.vehicles[1].nodes.iter().filter(|n| n.pos.z >= 0.).count(),
+            0,
+        );
+        r.band(
+            "Ballistic error",
+            1000. * (point.pos.z - tip.z + 140. * STEP * 5.).abs(),
+            0.,
+            0.01,
+            "mm",
+        );
+    } else {
+        r.band("Impact", first_hit.unwrap_or(0) as f32, 57., 60., "steps");
+        r.band("Live face clearance", min_gap * 1000., 0., 3., "mm");
+        let clearance = w.vehicles[1]
+            .nodes
+            .iter()
+            .map(|n| n.pos.z)
+            .fold(INF, f32::min)
+            - s.nodes.iter().map(|n| n.pos.z).fold(-INF, f32::max);
+        r.band("Withdrawal", clearance * 1000., 10., 450., "mm");
+        let pz = s.nodes.iter().map(|n| -n.mass * n.vel.z).sum();
+        r.band("Normal impulse to sheet", pz, 2.5, 5., "N s");
+    }
+    check_contact(&mut r, &w, shot == Shot::Opening);
+    r.band("Momentum drift", dp as f32, 0., 0.0001, "N s");
+    r.band("Angular drift", dl as f32, 0., 0.001, "N m s");
+
+    r.report
+}
+
+pub(super) fn cases(record: bool) -> Vec<Report> {
+    [Shot::Intact, Shot::Opening, Shot::Survivor]
+        .into_iter()
+        .map(|shot| tear(record, shot, 0., 0., 5.))
+        .collect()
+}
+
+#[test]
+fn tear_rotated_and_between_steps() {
+    for shot in [Shot::Intact, Shot::Opening, Shot::Survivor] {
+        for (angle, phase, pull) in [(0.73, 0.25, 4.5), (-1.3, 0.75, 5.5)] {
+            let r = tear(false, shot, angle, phase, pull);
+            for c in r.checks {
+                assert!(
+                    c.pass,
+                    "{} at {angle} rad +{phase} step: {} {}",
+                    r.scene.name, c.label, c.value
+                );
+            }
+        }
+    }
+}
