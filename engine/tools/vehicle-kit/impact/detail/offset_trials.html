@@ -279,7 +279,7 @@ function aftermath(){
     const photo=[{front:25,left:45,right:25,side:45},{front:27,left:29,right:27,side:32}][j][angle];
     const name=role+'-'+angle+'.jpg';
     const row=document.createElement('section');
-    ['../damage/v07371P0'+photo+'.jpg','../damage/'+name,name].forEach((src,n)=>{
+    ['../damage/v07371P0'+photo+'.jpg','../damage/'+name,a.photos?a.photos[name]:name].forEach((src,n)=>{
       const fig=document.createElement('figure');
       fig.innerHTML='<figcaption></figcaption><a target="_blank" rel="noopener"><img></a>';
       const label=(j?'B · Target':'A · Striker')+' / '+['NHTSA P0'+photo,data.runs[0].label,latest.label][n];
@@ -630,7 +630,8 @@ function draw(){
     }
     const title=ref?'NHTSA 7371':run.label;
     fig.querySelector('span').textContent=title;
-    const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';img.src=id+'-'+cam+'-'+i+'.jpg';
+    const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';
+    img.src=ref||!run.photos?id+'-'+cam+'-'+i+'.jpg':run.photos[i][cam];
     if(trace){
       const box=document.createElement('div');
       box.className='readings';

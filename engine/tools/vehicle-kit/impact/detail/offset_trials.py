@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
@@ -17,6 +16,38 @@ CAMS = tracks['CAMS']
 
 def read(path):
     return json.loads(path.read_bytes())
+
+
+def atomic_write(path, content):
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        stage = Path(tmp)/path.name
+        stage.write_bytes(content)
+        stage.replace(path)
+
+
+def publish_photo(dest, source, expected, *, square=False):
+    """A run index can change while another tab is still viewing its old manifest."""
+    image = source.read_bytes()
+    if hashlib.sha256(image).hexdigest() != expected:
+        raise ValueError(f'Stale camera image {source}')
+    if square:
+        # The projected C010 outlines use the centre square, like offset_film.
+        image = subprocess.check_output(['ffmpeg','-v','error','-i','pipe:0','-vf',
+            'crop=ih:ih','-frames:v','1','-q:v','2','-c:v','mjpeg','-f','image2pipe','pipe:1'], input=image)
+        if not image:
+            raise ValueError(f'Empty crop for {source}')
+    name = hashlib.sha256(image).hexdigest()+'.jpg' if square else expected+'.jpg'
+    out = dest/name
+    if not out.is_file() or out.read_bytes() != image:
+        atomic_write(out, image)
+    return name
+
+
+def publish_review(dest, data):
+    manifest = json.dumps(data, allow_nan=False).encode()
+    # Upgrade the reader first. It also understands the previous indexed files.
+    atomic_write(dest/'index.html', (HERE/'offset_trials.html').read_bytes())
+    atomic_write(dest/'results.json', manifest)
 
 
 def reference_frames(path, digest, dest, cam, times):
@@ -164,7 +195,7 @@ def occupied(sample):
     return [[[left,y],[right,y]] for left,right in merged]
 
 
-def score(folder, shots, compare, marks, shift):
+def score(folder, shots, compare, marks, shift, photos=None):
     locate = runpy.run_path(str(HERE/'offset_motion.py'))['locate']
     trace_points = runpy.run_path(str(HERE/'offset_hood.py'))['image_trace']
     result = []
@@ -175,7 +206,7 @@ def score(folder, shots, compare, marks, shift):
             ms = shot['ms']
             sample = shot['tracks'][k]
             refs = {cam: tracks['reference'](trace[cam], ms) for cam in CAMS}
-            image = folder/'film'/f'009-{ms}.jpg'
+            image = folder/photos[len(samples)]['009'] if photos else folder/'film'/f'009-{ms}.jpg'
             rgb = subprocess.check_output(['ffmpeg','-v','error','-i',str(image),
                 '-vf','scale=1152:768','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])
             lines = tracks['sections'](sample, refs['009'], rgb, k)
@@ -330,14 +361,13 @@ def inspect_after(dest, short, folder):
             raise ValueError('Reinforcement registration disagrees at end of trial')
         bars.append(dict(peak=round(max(c['series']['barMm'])),final=round(float(values[-1]))))
     images = {view['image']:view['hash'] for view in evidence['views']}
+    photos = {}
     for role in ROLES:
         for angle in ('front','left','right','side'):
             name = f'{role}-{angle}.jpg'
             src = folder/'inspect'/name
-            if hashlib.sha256(src.read_bytes()).hexdigest() != images[name]:
-                raise ValueError('Stale inspection camera')
-            shutil.copyfile(src,dest/name)
-    return dict(power=drive['powered_pass'],clear=drive['crossings_pass'], bars=bars,
+            photos[name] = publish_photo(dest, src, images[name])
+    return dict(photos=photos,power=drive['powered_pass'],clear=drive['crossings_pass'], bars=bars,
                 start=drive['gap_before_power_m'],end=drive['gap_after_power_m'],
                 t=evidence['t'])
 
@@ -477,16 +507,10 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
         launch, tyres = height_control(launch, rolling and index>0, b['cars'])
         if comparison_query(launch,b.get('assembly')) != query or trial['cameras'] != data['cameras'] or times != data['times']:
             raise ValueError('Mismatched launch, cameras or sampling')
-        for i,t in enumerate(times):
-            for cam in CAMS:
-                src, out = folder/'film'/f'{cam}-{t}.jpg',dest/f'{index}-{cam}-{i}.jpg'
-                if cam == '010':
-                    # The projected outlines use the centre square, like offset_film.
-                    subprocess.run(['ffmpeg','-v','error','-y','-i',str(src),'-vf',
-                                    'crop=ih:ih','-q:v','2',str(out)],check=True)
-                else:
-                    shutil.copyfile(src, out)
-        data['runs'].append(dict(label=label, render=settings[index], compact=compact, targetX=x, rolling=tyres,
+        photos = [{cam: publish_photo(dest, folder/'film'/f"{cam}-{shot['ms']}.jpg",
+                                      shot['views'][cam], square=cam=='010') for cam in CAMS}
+                  for shot in trial['shots']]
+        data['runs'].append(dict(label=label, photos=photos, render=settings[index], compact=compact, targetX=x, rolling=tyres,
             rims=[dict(spawn=min(v['firstTreadMm'] for v in car['spawnRims'].values()),
                        low=min(v['minimumMm'] for v in car['rims'].values()))
                   if car.get('spawnRims') and car.get('rims') else None for car in b['cars']],
@@ -496,7 +520,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
             farPivots=[c.get('pivots',{}).get('r') for c in b['cars']],
             rear=[cover_report(c) for c in b['cars']], fasteners=[fasteners(c) for c in b['cars']],
             motion=cabin_motion(b), kg=round(b['kg'],1), overlap=round(100*b['coverOverlap'],1), stats=stats(b,times),
-            tracks=score(folder, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2))))
+            tracks=score(dest, trial['shots'], True, marks, round((trial['zero']-film['zero'])/2), photos)))
         if loading and all(c.get('launchLoads') and 'aftLever' in c['series'] for c in b['cars']):
             data['runs'][-1]['loading'] = loading['check'](b, stations[1])
     if controls.keys() - {run['rig'] for run in data['runs']}:
@@ -522,8 +546,7 @@ def build(study, dest, runs, withdrawal=None, instruments=None, stations=None, l
         audit = read(study/'damage/audit.json')
         data['after']['original'] = [round(max(c['finalBarMm'])) for c in audit['fast']['cars']]
         data['after']['measured'] = [t['maximumCrushDistance'] for t in audit['tests']]
-    (dest/'results.json').write_text(json.dumps(data,allow_nan=False))
-    shutil.copyfile(HERE/'offset_trials.html',dest/'index.html')
+    publish_review(dest, data)
 
 
 if __name__ == '__main__':
