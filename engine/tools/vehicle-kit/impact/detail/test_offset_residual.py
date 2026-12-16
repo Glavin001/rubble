@@ -33,6 +33,19 @@ class ResidualTests(unittest.TestCase):
         self.assertIsNone(p['all'])
         self.assertIsNone(p['right'])
 
+    def test_launch_yaw_rotates_lateral_motion_into_world_z(self):
+        rest = np.array([[1., 1., 1.], [1., 1., -1.], [-1., 1., 1.], [-1., 1., -1.], [.5, 0, 2.]])
+        a = np.radians(.27)
+        rotation = np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]])
+        spawn = rest @ rotation + [4., 2., 10.]
+        final = spawn.copy()
+        final[-1] += np.array([.2, 0, -.6]) @ rotation
+        roof = [0, 1, 2, 3]
+        self.assertAlmostEqual(residual['launch_yaw'](rest, spawn, roof), .27)
+        setback = residual['LOADS']['setback']
+        self.assertAlmostEqual(setback(rest, final[None], roof, [4])[0, 0], 600)
+        self.assertGreater(setback(spawn, final[None], roof, [4])[0, 0], 600.9)
+
     def test_missing_end_of_survey(self):
         with self.assertRaisesRegex(ValueError, 'samples'):
             residual['profile'](['left'], [.5], set(), [0, 50], np.ones((2, 1)), np.ones(1), np.ones(1))
