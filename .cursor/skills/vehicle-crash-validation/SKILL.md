@@ -950,3 +950,46 @@ D=tools/vehicle-kit/impact/detail
 - For the low speed drive omit --api. Compare retained reinforcement in
   vehicle axes after withdrawal. A detached sample is not permanent crush.
   Confirm both cars travelled under power and check crossings separately.
+
+### Reproduce wheel clearance and both hood folds without advancing the renderer
+
+From engine/ with the fitted compact above, set absolute paths for rig, short,
+study (published 7371 film and tracks), PY and a fresh writable out. Use the
+sparse 115 launch with half-step recording. Check pre-response heights
+with offset_sink.py before blaming the final pose. Add --require-clear
+for a regression gate on that sample. A shared rigid transform detected by
+offset_transfer_path.py can include both cars for just one step. Check
+free drift and the impulse channels before inferring an attachment.
+
+```sh
+set -e
+D=tools/vehicle-kit/impact/detail
+"$PY" -I "$D/offset_sink.py" "$rig" "$short" --out "$out/sink.json"
+"$PY" -I "$D/offset_transfer_path.py" "$rig" "$short" > "$out/transfer.json"
+export KIT_CORNER_RIG="$rig" KIT_PAIR_TRACE="$short/offset.nodes.json" PY
+export KIT_PAIR_HISTORY=1 DAT_ENERGY=1 RUBBLE_STATIC_GUARD=1 RUBBLE_WEIGHTED_SPLIT=1
+export RUBBLE_BUDGETED_SHIFT=1 RUBBLE_SERIES_BAR=1 CARGO_INCREMENTAL=0
+unset KIT_PAIR_TRIAL KIT_PAIR_CARGO DAT_CCD DAT_SOFT DAT_RESPONSE DAT_ZONES
+for name in base joint; do
+  guard=0
+  if [ "$name" = joint ]; then guard=1; fi
+  KIT_PAIR_ROAD="$guard" RUBBLE_RIM_GROUND="$guard" KIT_PAIR_EXPORT="$out/pose-$name.json" \
+    cargo test --profile fast -p engine-softbody-authoring --test kit_pair_contact \
+    compact_hood -- --ignored --nocapture > "$out/pose-$name.log" 2>&1
+  LIMIT=190 bash tools/vehicle-lab/run.sh --kitRig "$rig" --size 1536x1024 \
+    --offsetCpu "$out/pose-$name.json" --out "$out/draw-$name"
+done
+"$PY" -I "$D/offset_pose_hood.py" "$rig" "$study" "$out/pose-base.json" "$out/pose-joint.json" > "$out/hood.json"
+"$PY" -I "$D/offset_road_screen.py" "$out/pose-base.log" "$out/pose-joint.log" "$study/road-screen/index.html"
+"$PY" -I "$D/offset_pose_review.py" "$study" "$out/draw-base" "$out/draw-joint" "$study/road-poses" \
+  --rig "$rig" --base-poses "$out/pose-base.json" --joint-poses "$out/pose-joint.json"
+```
+
+CPU poses carry beam rest lengths and breaks. Replay in Chrome preserves
+the solver geometry but omits history-dependent wheel spin and debris.
+A validated beam-only KIT_PAIR_TRIAL uses its own --kitRig for replay.
+Compare the C004 near half, C009 live section and C010 seam motion
+separately. Record signed ordinary and continuous work for each launch.
+The far-side rim can be projected through the visible tyre. A displaced
+roof marker also includes parallax. Use offset_parallax.py with short,
+paired film, instrument files and test API record to bound that effect.
