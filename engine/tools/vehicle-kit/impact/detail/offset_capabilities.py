@@ -46,6 +46,21 @@ def connected(nodes, edges):
     return seen == nodes
 
 
+def sheet_count(faces):
+    """Count pieces joined along triangle edges, ignoring lone shared points."""
+    pending = [set(t) for t in faces]
+    pieces = 0
+    while pending:
+        pieces += 1
+        fringe = [pending.pop()]
+        while fringe:
+            t = fringe.pop()
+            for i in reversed(range(len(pending))):
+                if len(t & pending[i]) >= 2:
+                    fringe.append(pending.pop(i))
+    return pieces
+
+
 def inspect(rig, fitted_cover=False):
     # Do not trust an old audit.json, part names, inactive slots or render flags.
     active, hosts, collidable, meshes = {}, {}, set(), defaultdict(list)
@@ -125,6 +140,10 @@ def inspect(rig, fitted_cover=False):
                               + ', '.join(row['carriers']))
             # The wrap at each lamp is exposed. A colliding point and a fan
             # of breakable clips do not give that grip a tearable surface.
+            row['cover_sheets'] = sheet_count(faces[name])
+            if row['cover_sheets'] != 1:
+                issues.append('expected a continuous cover across both grips, found '
+                              f"{row['cover_sheets']} edge-connected sheets")
             row['fender_grip_faces'] = {}
             surface = {n for face in faces[name] for n in face}
             for side, grips in sorted(fender_grips.items()):

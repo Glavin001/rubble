@@ -39,6 +39,13 @@ class TestFrontAssembly(unittest.TestCase):
         self.hood = self.rig[car + '_hood']
         self.body = self.rig[car + '_body']
 
+    def test_point_joined_cover_is_two_sheets(self):
+        count = gate['sheet_count']
+        self.assertEqual(count([]), 0)
+        pieces = [[0,1,2], [2,3,4]]
+        self.assertEqual(count(pieces), 2)
+        self.assertEqual(count(pieces + [[1,2,3]]), 1)
+
     def test_fitted_cover_checks_both_ends_even_for_reverse_fender_links(self):
         def issues():
             return inspect(self.rig, fitted_cover=True)['bumper_F']['issues']

@@ -343,6 +343,10 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         contact_skin::grille(&mut r.car)?;
         r.car.validate()?;
     }
+    if fitted_sheet && std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
+        contact_skin::returns::apply(&mut r.car)?;
+        r.car.validate()?;
+    }
     if std::env::var("FE_COVER_TEAR").as_deref() == Ok("1")
         && (o.hints.front_cover_sites || fitted_sheet)
     {

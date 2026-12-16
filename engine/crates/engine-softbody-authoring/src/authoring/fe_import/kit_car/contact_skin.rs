@@ -11,6 +11,7 @@ use glam::{DVec3, Vec3};
 use std::collections::HashMap;
 
 pub(crate) mod fit;
+pub(super) mod returns;
 type Face = [Vec3; 3];
 
 /// The upper grille follows the plastic cover to the two points just
@@ -381,6 +382,20 @@ pub(super) fn verify_grips(
         if !found {
             return Err(format!("missing cover grip on {side}"));
         }
+    }
+    let faces: Vec<_> = loaded
+        .triangles
+        .iter()
+        .filter(|t| {
+            t.collision
+                && t.nodes
+                    .iter()
+                    .all(|&i| groups.get(i as usize) == Some(&Some("bumper_F")))
+        })
+        .map(|t| t.nodes)
+        .collect();
+    if !returns::connected(&faces) {
+        return Err("bumper cover needs a continuous sheet across both grips".into());
     }
     Ok(())
 }
