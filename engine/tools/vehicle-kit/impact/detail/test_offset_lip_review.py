@@ -21,3 +21,17 @@ class TestLipReview(unittest.TestCase):
         self.rows.pop()
         with self.assertRaises(ValueError):
             report['summarize'](dict(samples=self.rows))
+
+    def test_global_crossing_outside_probes_still_fails(self):
+        for r in self.rows:
+            r['wholePaintPierced'] = r['ms']==16
+        result = report['summarize'](dict(samples=self.rows))
+        self.assertEqual(result['hits'],1)
+        self.rows[0]['innerOuter']['nearestPaintPierceMm'] = [1,2,3]
+        with self.assertRaisesRegex(ValueError,'missed'):
+            report['summarize'](dict(samples=self.rows))
+
+    def test_missing_global_sample_is_not_clear(self):
+        self.rows[4]['wholePaintPierced'] = False
+        with self.assertRaisesRegex(ValueError,'Incomplete'):
+            report['summarize'](dict(samples=self.rows))

@@ -63,3 +63,31 @@ class Lip(unittest.TestCase):
         self.assertIsNotNone(row['nearestPaintPierceMm'])
         self.assertEqual(row['nearestPaintPierceMm'][1],0.)
         self.assertEqual(P['normal'](flat[::-1]),[0,1,0])
+
+
+class BindingControl(unittest.TestCase):
+    def test_only_skin_may_change(self):
+        import tempfile
+        import json
+        with tempfile.TemporaryDirectory() as root:
+            a,b = [Path(root,name) for name in ['a','b']]
+            files = ['kit_midsize/kit_midsize'+ext for ext in ['.rskin','.glb','_hood.jbeam']]
+            for path in [a,b]:
+                (path/'kit_midsize').mkdir(parents=True)
+                (path/'files.json').write_text(json.dumps(files))
+                for f in files:
+                    (path/f).write_bytes(b'control')
+            validate = P['binding_control']
+            with self.assertRaisesRegex(ValueError,'changed skin'):
+                validate(a,b)
+            (b/files[0]).write_bytes(b'candidate')
+            audit = validate(a,b)
+            self.assertNotEqual(audit['originalSha256'],audit['replaySha256'])
+            for f in files[1:]:
+                (b/f).write_bytes(b'different')
+                with self.assertRaisesRegex(ValueError,'non-skin'):
+                    validate(a,b)
+                (b/f).write_bytes(b'control')
+            (b/'files.json').write_text(json.dumps(files+['../outside']))
+            with self.assertRaisesRegex(ValueError,'Unsafe'):
+                validate(a,b)

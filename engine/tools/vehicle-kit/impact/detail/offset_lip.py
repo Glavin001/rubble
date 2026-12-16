@@ -8,6 +8,7 @@ Omit the recording to inspect only the mirrored GLB and JBeam at rest.
 A is the striker. B is the target. World coordinates X lateral, Y up, Z track.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -148,7 +149,40 @@ def active(stop,ms):
     return stop is None or ms<stop
 
 
-def audit(rig,folder):
+def binding_control(rig, skin):
+    """Allow a replacement skin only on the identical exported car."""
+    key = 'kit_midsize/kit_midsize.rskin'
+    required = {key, 'kit_midsize/kit_midsize.glb', 'kit_midsize/kit_midsize_hood.jbeam'}
+    def manifest(base):
+        names = json.loads((base/'files.json').read_bytes())
+        if not isinstance(names,list) or not required.issubset(names) or len(set(names))!=len(names):
+            raise ValueError('Invalid vehicle manifest')
+        for name in names:
+            if Path(name).is_absolute() or '..' in Path(name).parts or str(Path(name))!=name:
+                raise ValueError('Unsafe vehicle path')
+        return set(names)
+    def digest(path):
+        h = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024*1024), b''):
+                h.update(chunk)
+        return h.hexdigest()
+    names = manifest(rig)
+    if names!=manifest(skin):
+        raise ValueError('Vehicle manifests differ')
+    for name in sorted(names-{key}):
+        if digest(rig/name)!=digest(skin/name):
+            raise ValueError('Changed non-skin asset '+name)
+    before,after = (digest(root/key) for root in (rig,skin))
+    if before==after:
+        raise ValueError('Expected a changed skin')
+    return dict(path=str(skin), originalSha256=before, replaySha256=after)
+
+
+def audit(rig,folder,skin=None):
+    if skin is not None and folder is None:
+        raise ValueError('A replacement skin requires a recording')
+
     if folder is None:
         return static(rig)
     trace, budget, frames, doc, ids, report = ATT['WORK']['load'](rig,folder)
@@ -180,7 +214,8 @@ def audit(rig,folder):
         raise ValueError('No selected lip pairs survived until the first opposed kick')
     samples = [frames[60+int(t*2)]['cars'] for t in times]
     p = np.array([[c['after'] for c in s] for s in samples]).reshape(-1,2,len(ids),3)
-    base = rig/'kit_midsize/kit_midsize'
+    control = binding_control(rig,skin) if skin is not None else None
+    base = (skin or rig)/'kit_midsize/kit_midsize'
     paint, faces, _ = ARCH['arch']['mesh'](base,'hood_outer_c','paint',ARCH['build']['scene_nodes'](rig),
                                            np.concatenate([rest[None],p.reshape(-1,len(ids),3)]))
     fit = [rim(paint[0][faces],rest[edge]) for edge in edge_ids]
@@ -199,7 +234,8 @@ def audit(rig,folder):
                           springVerticalN=force.round(1).tolist()))
     measurements = []
     for ms,xyz,v in zip(times,p,paint[1:].reshape(len(times),2,-1,3)):
-        row = dict(ms=ms,cornerHeightMm=(1000*xyz[:,ids.index('hd3l'),1]).round(2).tolist())
+        _,hits,_ = ARCH['measure'](v,[faces,faces],v)
+        row = dict(ms=ms,wholePaintPierced=bool(len(hits)),cornerHeightMm=(1000*xyz[:,ids.index('hd3l'),1]).round(2).tolist())
         for name,pair in PAIRS.items():
             if active(limits[name],ms):
                 edges = [x[edge_ids[e]] for x,e in zip(xyz,pair)]
@@ -208,13 +244,14 @@ def audit(rig,folder):
             else:
                 row[name] = None
         measurements.append(row)
-    return dict(rig=report['rig'],nodesHash=report['nodesHash'],signedWorkKj=budget['signedWorkKj'],
+    return dict(rig=report['rig'],bindingControl=control,nodesHash=report['nodesHash'],signedWorkKj=budget['signedWorkKj'],
                 faceHistory=lifetime,collisionSnapshotsChecked=checks,pairEndsExclusiveMs=limits,
                 edges=EDGES,rest=fit,timesMs=times,stops=stops,events=events,samples=measurements,notes=[
                     'Outer hd3l–hd6l, inner hd3l–hd7l. Face history lists A then B, each outer then inner. Pair names order A then B.',
                     'Pair results stop before either face breaks. Null end means both survived through +300 ms. Normals face up.',
                     'Corner heights follow hd3l. Nearest points can move along each edge. Node events and stop forces do not identify a face or solver pair.',
                     'Rest offsets are collision minus packed paint. Dynamic paint heights use identical X,Z midway between the nearest points. Null if absent or ambiguous.',
+                    'wholePaintPierced checks the entire packed outer pressing including material outside the live probes.',
                     'Strict paint pierce in a 60 mm box before GPU detail, clipping or tears. Boxes may overlap. No inference of live collision crossings.',
                     'Stops show vertical spring terms by time then A,B. Excludes damping. CC vertical changes list hd7l, hd3l, hd6l in m/s and include self contact.'])
 
@@ -223,4 +260,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rig',type=Path)
     parser.add_argument('folder',type=Path,nargs='?')
+    parser.add_argument('--skin',type=Path,help='Replay with only the packed skin replaced')
     print(json.dumps(audit(**vars(parser.parse_args())),indent=2,allow_nan=False))

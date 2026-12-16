@@ -4,8 +4,8 @@
 body{max-width:1320px;margin:32px auto;padding:0 24px;background:#0b111a;color:#eef6ff;font:17px system-ui;line-height:1.5}h1,p{margin:4px 0}article{background:#142031;border-radius:14px;padding:15px 24px;margin:12px 0}header,nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}strong{font-size:22px}p,footer,nav{color:#b8c7d9}footer{font-size:14px;margin-top:9px}nav{margin-top:17px}div{display:grid;grid-template-columns:142px repeat(21,1fr) 74px;gap:4px;align-items:center;margin-top:5px}i{display:inline-block;min-width:12px;height:17px;border-radius:3px;background:#334960}i:hover{outline:2px solid white}.pierce{background:#ff9f6e}.unavailable{background:repeating-linear-gradient(45deg,#192436 0 3px,#536982 3px 5px)}div b{text-align:right;font-variant-numeric:tabular-nums}header b{color:#ffb68a}main{overflow:auto}article{min-width:670px}
 </style>
 <h1>When the painted hoods intersect</h1>
-<p>Chrome WebGPU · 115 km/h launch · Each column covers one sample, 0.5 ms apart. Each row compares a striker edge with a target edge.</p>
+<p>Chrome WebGPU · 115 km/h launch · Each column covers one sample, 0.5 ms apart. The first three rows compare striker and target edges.</p>
 <nav><b>+10 ms → +20 ms</b><span><i class="pierce"></i> Painted crossing　　 <i></i> No local crossing found　　 <i class="unavailable"></i> Face unavailable</span></nav>
 <main><!--TABLE--></main>
-<p>Each probe checks a 60 mm box near the corresponding physical edges. Two boxes can see the same crossing, so the headline counts each time once. These checks use the deformed outer surfaces before rendering effects. A paint crossing alone cannot establish a physical collision failure.</p>
+<p>Each local probe checks a 60 mm box near the corresponding physical edges. Two boxes can see the same crossing, so the headline counts each time once. The whole hood row also catches crossings outside those boxes. These checks use the deformed outer surfaces before rendering effects. A paint crossing alone cannot establish a physical collision failure.</p>
 </html>
