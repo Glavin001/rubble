@@ -2,6 +2,8 @@
 //! very run. With no RUBBLE_LAB_OUT the test writes no files and keeps no frames.
 mod assemblies;
 mod guides;
+mod input;
+use input::{Control, Input, Phase};
 mod joints;
 mod materials;
 mod rupture;
@@ -73,6 +75,7 @@ struct Scene {
 
 #[derive(Serialize)]
 struct Frame {
+    input: Input,
     step: usize,
     value: f32,
     positions: Vec<[f32; 3]>,
@@ -172,7 +175,7 @@ impl Run {
         n.pos = pos;
     }
 
-    fn sample(&mut self, value: f32, last_frame: bool) {
+    fn sample(&mut self, input: Input, value: f32, last_frame: bool) {
         assert!(
             value.is_finite()
                 && self
@@ -210,6 +213,7 @@ impl Run {
                 .collect()
         };
         let frame = Frame {
+            input,
             step: self.tick,
             value,
             grips,
@@ -236,7 +240,11 @@ impl Run {
         };
         let saved = &mut self.report.frames;
         let changed = saved.last().is_some_and(|prev| {
-            prev.grips != frame.grips
+            prev.input.phase != frame.input.phase
+                || (frame.input.phase == Phase::Hold
+                    && frame.input.amount != prev.input.amount
+                    && frame.input.kind == Control::Force)
+                || prev.grips != frame.grips
                 || prev.slack != frame.slack
                 || prev.broken != frame.broken
                 || prev.yielded != frame.yielded

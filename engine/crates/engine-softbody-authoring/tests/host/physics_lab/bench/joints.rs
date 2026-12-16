@@ -14,7 +14,7 @@ pub(super) fn bolt(record: bool) -> Report {
     },record);
     let mut start = 0.;
     let mut release = [None; 2];
-    r.sample(0., false);
+    r.sample(Input::force(Vec3::X, 0., Phase::Raise), 0., false);
     for load in [400., 800., 0., 1400.] {
         for i in 1..=1200 {
             let f = start + (load - start) * (i.min(1000) as f32 / 1000.);
@@ -28,7 +28,11 @@ pub(super) fn bolt(record: bool) -> Report {
             // End after a short free-flight interval. No long post-release
             // drive of an unconstrained mass.
             let stop = load > 1200. && r.broken() == 2 && f >= 1220.;
-            r.sample(-r.s.nodes[2].force.x, stop || (load == 1400. && i == 1200));
+            r.sample(
+                Input::ramp(Vec3::X, f, start, load, i >= 1000),
+                -r.s.nodes[2].force.x,
+                stop || (load == 1400. && i == 1200),
+            );
             if stop {
                 break;
             }
@@ -86,7 +90,7 @@ pub(super) fn peel(record: bool, count: usize) -> Report {
         signal:"Total reaction",unit:"N",
     },record);
     let mut failure = vec![None; count];
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     for i in 1..=2000 {
         let travel = (if i <= 1000 { i } else { 2000 - i }) as f32 * 0.000016;
         for j in 0..count {
@@ -105,7 +109,18 @@ pub(super) fn peel(record: bool, count: usize) -> Report {
             let target = 1600. * (count + 1) as f32 / (2. * count as f32);
             r.band("Before peel", f, target - 1., target + 1., "N");
         }
-        r.sample(f, i == 2000);
+        r.sample(
+            Input::travel(
+                travel,
+                if i <= 1000 {
+                    Phase::Drive
+                } else {
+                    Phase::Return
+                },
+            ),
+            f,
+            i == 2000,
+        );
     }
     let mut error = 0_f32;
     let mut incorrectly_released = 0;
@@ -157,7 +172,7 @@ pub(super) fn hinge(record: bool) -> Report {
     // internal damping can remove energy. Check the full trajectory.
     let mut max_energy = 0_f32;
     let mut angle = 0.;
-    r.sample(0., false);
+    r.sample(Input::launch(r.s.nodes[2].vel), 0., false);
     for i in 1..=1000 {
         r.advance(true);
         let mut momentum = 0.;
@@ -184,7 +199,7 @@ pub(super) fn hinge(record: bool) -> Report {
         max_energy = max_energy.max(kinetic + elastic);
         let p = r.s.nodes[2].pos;
         angle = p.z.atan2(p.x);
-        r.sample(angle.to_degrees(), i == 1000);
+        r.sample(Input::free(), angle.to_degrees(), i == 1000);
     }
     r.band("Swing angle", angle, 1.2375, 1.2625, "rad");
     r.band("Worst radial error", radial_error * 1000., 0., 0.5, "mm");
@@ -209,7 +224,11 @@ pub(super) fn latch(record: bool) -> Report {
         signal:"Latch extension",unit:"mm",
     },record);
     let mut opening = None;
-    r.sample(0., false);
+    r.sample(
+        Input::new(Control::Swing, 0., Phase::Drive).along(Vec3::Z),
+        0.,
+        false,
+    );
     for i in 1..=2400 {
         let angle = (if i <= 1200 { i } else { 2400 - i }) as f32 * 0.001;
         let tip = Vec3::new(0.4 * angle.cos(), 0., 0.4 * angle.sin());
@@ -220,7 +239,20 @@ pub(super) fn latch(record: bool) -> Report {
         if r.s.beams.last().unwrap().broken {
             opening.get_or_insert(gap * 1000.);
         }
-        r.sample(gap * 1000., i == 2400);
+        r.sample(
+            Input::new(
+                Control::Swing,
+                angle.to_degrees(),
+                if i <= 1200 {
+                    Phase::Drive
+                } else {
+                    Phase::Return
+                },
+            )
+            .along(Vec3::new(-angle.sin(), 0., angle.cos())),
+            gap * 1000.,
+            i == 2400,
+        );
     }
     r.band(
         "Release extension",

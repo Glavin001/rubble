@@ -155,7 +155,7 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
     let mut prev = 0.;
     let mut first = 0.;
     let mut peak = 0_f32;
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     for i in 1..=steps {
         let e = de * i as f32;
         r.grip(1, axis * (length * (1. + e)));
@@ -179,7 +179,11 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
             }
         }
         prev = stress;
-        r.sample(stress, i == steps && t.strain > 0.);
+        r.sample(
+            Input::travel(length * e, Phase::Drive),
+            stress,
+            i == steps && t.strain > 0.,
+        );
     }
     r.band("Elastic stress ratio", first, 0.999, 1.001, "×");
     if let Some((_, measured, area10)) = t.steel {
@@ -224,7 +228,7 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
             r.grip(1, axis * (length * (1. + e)));
             r.advance(false);
             let stress = r.s.nodes[0].force.dot(axis) / area * 1e-6;
-            r.sample(stress, i == 200);
+            r.sample(Input::travel(length * e, Phase::Return), stress, i == 200);
         }
         r.band(
             "Permanent compression",

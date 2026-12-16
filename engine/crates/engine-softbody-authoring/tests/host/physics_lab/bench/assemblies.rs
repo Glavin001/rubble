@@ -172,7 +172,7 @@ fn bracket(record: bool, copies: usize, sign: f32) -> Report {
     let expected = [4. * axial(250.), 2. * axial(950.)];
     let mut failure = [None; 2];
     let mut start = 0.;
-    r.sample(0., false);
+    r.sample(Input::force(axis, 0., Phase::Raise), 0., false);
     for load in [400., 1000., 0., 1650.] {
         for i in 1..=2000 {
             let f = start + (load - start) * ramp(i, 1600);
@@ -214,7 +214,11 @@ fn bracket(record: bool, copies: usize, sign: f32) -> Report {
                     "mm",
                 );
             }
-            r.sample(reaction, false);
+            r.sample(
+                Input::ramp(axis, f, start, load, i >= 1600),
+                reaction,
+                false,
+            );
             if load == 1650. && failure[1].is_some() {
                 break;
             }
@@ -242,6 +246,7 @@ fn bracket(record: bool, copies: usize, sign: f32) -> Report {
         r.advance(true);
         drift = drift.max((momentum(&r) - p0).length());
         r.sample(
+            Input::force(axis, 0., Phase::Off),
             anchors.iter().map(|&a| r.s.nodes[a].force.dot(axis)).sum(),
             tick == 100,
         );
@@ -302,7 +307,7 @@ fn coupon(
     let release = (projection * projection + delta * (0.2 + delta)).sqrt() - projection;
     let mut onset = [None; 3];
     let mut worst_force = 0_f32;
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     for tick in 1..=1000 {
         let travel = tick as f32 * step;
         for &(a, g, _, fraction) in &paths {
@@ -322,7 +327,7 @@ fn coupon(
                 f += measured;
             }
         }
-        r.sample(f, tick == 1000);
+        r.sample(Input::travel(travel, Phase::Drive), f, tick == 1000);
     }
     let mut worst_stroke = 0_f32;
     let mut wrong = 0;
@@ -419,13 +424,17 @@ fn closure(record: bool, sign: f32) -> Report {
     },record);
     let mut previous = 0.;
     let mut latch_force = None;
-    r.sample(0., false);
+    r.sample(Input::force(-normal, 0., Phase::Raise), 0., false);
     for load in [-440., 350., 550.] {
         for tick in 1..=1200 {
             let f = previous + (load - previous) * ramp(tick, 1000);
             r.s.nodes[tip].force += normal * f;
             r.advance(true);
-            r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., false);
+            r.sample(
+                Input::ramp(normal, f, previous, load, tick >= 1000),
+                r.s.nodes[tip].pos.dot(normal) * 1000.,
+                false,
+            );
             if r.s.beams[2].broken {
                 latch_force.get_or_insert(f);
                 break;
@@ -469,7 +478,8 @@ fn closure(record: bool, sign: f32) -> Report {
     let mut seal_return = 0_f32;
     let mut relatch = 0_f32;
     for tick in 1..=500 {
-        r.s.nodes[tip].force += normal * if tick <= 40 { 50. } else { -10. };
+        let f = if tick <= 40 { 50. } else { -10. };
+        r.s.nodes[tip].force += normal * f;
         r.advance(true);
         let p = r.s.nodes[tip].pos;
         peak = peak.max(p.dot(normal));
@@ -480,7 +490,11 @@ fn closure(record: bool, sign: f32) -> Report {
         let u = (p - r.s.nodes[striker].pos).normalize();
         let support = r.s.beams[3].force + r.s.beams[4].force;
         relatch = relatch.max((r.s.nodes[striker].force + u * support).length());
-        r.sample(p.dot(normal) * 1000., false);
+        r.sample(
+            Input::force(normal, f, Phase::Hold),
+            p.dot(normal) * 1000.,
+            false,
+        );
     }
     // 5 mm release + 10 mm push + 50 mm stopping distance.
     let target = 65.;
@@ -515,9 +529,14 @@ fn closure(record: bool, sign: f32) -> Report {
             } else {
                 0.15 * Vec3::Y
             };
-            r.s.nodes[tip].force += (p - centre).normalize() * load;
+            let axis = (p - centre).normalize();
+            r.s.nodes[tip].force += axis * load;
             r.advance(true);
-            r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., false);
+            r.sample(
+                Input::force(axis, load, Phase::Hold),
+                r.s.nodes[tip].pos.dot(normal) * 1000.,
+                false,
+            );
             if r.s.beams[1].broken {
                 break;
             }
@@ -544,7 +563,11 @@ fn closure(record: bool, sign: f32) -> Report {
     let v = r.s.nodes[tip].vel;
     for tick in 1..=40 {
         r.advance(true);
-        r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., tick == 40);
+        r.sample(
+            Input::force(normal, 0., Phase::Off),
+            r.s.nodes[tip].pos.dot(normal) * 1000.,
+            tick == 40,
+        );
     }
     r.band(
         "Free flight velocity drift",

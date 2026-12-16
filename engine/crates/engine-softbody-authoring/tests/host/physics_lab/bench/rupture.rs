@@ -135,9 +135,16 @@ fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, reco
     Run::new(scene, view, roles, faces, record)
 }
 fn sample(r: &mut Run, w: &ExplicitBeamsWorld, tick: usize, last: bool) {
-    capture(r, w, tick, last, 1000. * w.vehicles[1].nodes[0].pos.z);
+    capture(r, w, 1, tick, last, 1000. * w.vehicles[1].nodes[0].pos.z);
 }
-fn capture(r: &mut Run, w: &ExplicitBeamsWorld, tick: usize, last: bool, value: f32) {
+fn capture(
+    r: &mut Run,
+    w: &ExplicitBeamsWorld,
+    driver: usize,
+    tick: usize,
+    last: bool,
+    value: f32,
+) {
     for (display, actual) in
         r.s.nodes
             .iter_mut()
@@ -156,7 +163,12 @@ fn capture(r: &mut Run, w: &ExplicitBeamsWorld, tick: usize, last: bool, value: 
     }
     r.tick = tick;
 
-    r.sample(value, last);
+    let input = if tick == 0 {
+        Input::launch(w.vehicles[driver].nodes[0].vel)
+    } else {
+        Input::free()
+    };
+    r.sample(input, value, last);
 }
 
 // Independent totals, including spin of the fragments, about the system
@@ -806,7 +818,7 @@ fn edges(record: bool, same: bool, miss: bool, angle: f32, phase: f32) -> Report
         let fall = DVec3::Y * m * GRAVITY as f64 * STEP as f64 * tick.saturating_sub(1) as f64;
         dp = dp.max((p1 - p - fall).length());
         dl = dl.max((l1 - l).length());
-        capture(&mut r, &w, tick, tick == 140, impulse);
+        capture(&mut r, &w, 0, tick, tick == 140, impulse);
     }
     let stats = &w.continuous.as_ref().unwrap().total;
     r.count("Triangle crossings", crossings, 0);

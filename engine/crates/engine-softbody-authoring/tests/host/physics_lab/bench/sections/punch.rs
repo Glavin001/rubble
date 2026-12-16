@@ -137,7 +137,7 @@ pub(super) fn dent(record: bool, energy: f32, offset: bool, sign: f32) -> Report
     let mut gap = 0.;
     let mut set = None;
     let mut untouched = 0_f32;
-    r.sample(0., false);
+    r.sample(Input::launch(world.vehicles[1].nodes[0].vel), 0., false);
     for tick in 1..=6000 {
         world.step();
         // As on the single-body bench, take out only the next
@@ -178,7 +178,7 @@ pub(super) fn dent(record: bool, energy: f32, offset: bool, sign: f32) -> Report
         r.s.nodes[7..].copy_from_slice(&tool.nodes);
         r.s.beams[..6].clone_from_slice(&strip.beams);
         r.tick = tick;
-        r.sample(1000. * (depth - DEPTH), done || tick == 6000);
+        r.sample(Input::free(), 1000. * (depth - DEPTH), done || tick == 6000);
         if done {
             break;
         }

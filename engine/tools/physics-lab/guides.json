@@ -293,7 +293,7 @@
   "Closure · latch and hinges": {
     "question": "Can a door hang by one hinge?",
     "mode": "Applied force",
-    "setup": "Press the tip against a seal, pull it open, let it swing back, then pull on the hinges in sequence. The tip represents the door mass.",
+    "setup": "Press the tip against a seal, pull it open, apply a return force, then pull on the hinges in sequence. The tip represents the door mass.",
     "expect": "The latch should release near 500 N and stay open on return. One hinge should hold after the other fails, until the final pull.",
     "check": "Latch release load",
     "driver": {
@@ -483,7 +483,7 @@
   "Warren truss": {
     "question": "How far should the truss sag?",
     "mode": "Applied force",
-    "setup": "Ramp a downward force to 40 N at the middle joint, hold, then unload. A pin and a hanger support the ends.",
+    "setup": "Increase the downward force to 40 N over 2 s. Hold for 0.4 s, then ease it back to zero over 2 s. A pin and a hanger support the ends.",
     "expect": "The spans and diagonal braces predict the sag. The worst difference during the hold should stay within 2%, and each support should take half the load.",
     "check": "Loaded sag error",
     "driver": {
@@ -503,7 +503,7 @@
   "Shear panel": {
     "question": "How much work does shearing a panel take?",
     "mode": "Driven motion",
-    "setup": "Slide the right edge upward while the left stays fixed. Drive to twice the strain that starts permanent deformation, then unload.",
+    "setup": "Drive the sheet sideways to twice the yield travel, then drive it halfway back. Every point stays constrained.",
     "expect": "The diagonals yield and only part of the motion reverses. The area inside the loading and unloading curve should match the work predicted from the section dimensions.",
     "check": "Net input work",
     "driver": {
@@ -523,8 +523,8 @@
   "Torsion tube": {
     "question": "How much work does twisting a tube take?",
     "mode": "Driven motion",
-    "setup": "Rotate the right end while the left stays fixed. Drive to twice the strain that starts permanent deformation, then unload.",
-    "expect": "The diagonals yield and only part of the motion reverses. The area inside the loading and unloading curve should match the work predicted from the section dimensions.",
+    "setup": "The rig sets every cross section. It twists the far end over 200 ms, then turns it halfway back over 100 ms. It never lets go.",
+    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Free springback needs a separate release test.",
     "check": "Net input work",
     "driver": {
       "label": "Twisted end",

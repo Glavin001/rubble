@@ -89,7 +89,7 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
         / (EA * H * H);
     let mut error = [0_f32; 3];
     let steps = 4400_usize;
-    r.sample(0., false);
+    r.sample(Input::force(down, 0., Phase::Raise), 0., false);
     for i in 1..=2 * steps {
         let t = (i.min(2 * steps - i) as f32 / 4000.).min(1.);
         let fraction = t * t * t * (10. + t * (6. * t - 15.));
@@ -106,7 +106,20 @@ fn warren(record: bool, n: usize, down: Vec3, load: f32) -> Report {
         if i > 2 * steps - 200 {
             error[2] = error[2].max((deflection / sag).abs());
         }
-        r.sample(deflection * 1000., i == 2 * steps);
+        let phase = if i == 2 * steps {
+            Phase::Off
+        } else if t >= 1. {
+            Phase::Hold
+        } else if i < steps {
+            Phase::Raise
+        } else {
+            Phase::Lower
+        };
+        r.sample(
+            Input::force(down, load * fraction, phase),
+            deflection * 1000.,
+            i == 2 * steps,
+        );
     }
     r.band("Loaded sag error", 100. * error[0], 0., 2., "%");
     r.band("Worst support reaction error", 100. * error[1], 0., 2., "%");
@@ -195,14 +208,21 @@ fn membrane(
         group: "Sections",
         name: if tube {"Torsion tube"} else {"Shear panel"},
         method:"Prescribed strain · membrane",
-        description:if tube{"Twist a thin square tube to twice first yield, then release the elastic twist. Aluminium-like ideal plastic law."}else{"Shear a steel-like sheet to twice first yield, then unload to the predicted permanent set."},
+        description:if tube{"Twist a thin square tube to twice first yield, then drive it back to the predicted residual angle with all positions prescribed. Aluminium-like ideal plastic law."}else{"Shear a steel-like sheet to twice first yield, then unload to the predicted permanent set."},
         signal:if tube{"End torque"}else{"End shear"},unit,
     },record);
     let mut first = None;
     let mut work = 0.;
     let mut prev = 0.;
     let mut prior_positions = Vec::with_capacity(initial.len());
-    r.sample(0., false);
+    let command = |fraction: f32, phase| {
+        if tube {
+            Input::new(Control::Twist, (travel * fraction).to_degrees(), phase)
+        } else {
+            Input::travel(travel * fraction, phase)
+        }
+    };
+    r.sample(command(0., Phase::Drive), 0., false);
     for i in 1..=3 * steps {
         let fraction = i.min(4 * steps - i) as f32 / steps as f32;
         prior_positions.clear();
@@ -257,7 +277,18 @@ fn membrane(
             work -= 0.5 * (node.pos - pos).dot(force + node.force);
         }
         prev = reaction;
-        r.sample(reaction, i == 3 * steps);
+        r.sample(
+            command(
+                fraction,
+                if i <= 2 * steps {
+                    Phase::Drive
+                } else {
+                    Phase::Return
+                },
+            ),
+            reaction,
+            i == 3 * steps,
+        );
     }
     r.band(
         "First yield strain / prediction",
@@ -381,7 +412,7 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
     let mut force_error = 0_f32;
     let mut set_error = 0_f32;
     let mut moment_error = 0_f32;
-    r.sample(0., false);
+    r.sample(Input::new(Control::Stroke, 0., Phase::Drive), 0., false);
     // Stroke (mm), expected mean chord load (N), permanent set (mm),
     // relative platen tilt. No junction is prescribed.
     let path = [
@@ -424,7 +455,19 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
                 moment_error = moment_error.max((moment - tilt * 24. * bias).abs());
             }
             peak = peak.max(reaction);
-            r.sample(reaction, phase + 1 == path.len() && i == 900);
+            let mean = r.s.nodes[..4].iter().map(|n| n.pos.z).sum::<f32>() * 250.;
+            let stage = if i >= 500 {
+                Phase::Hold
+            } else if phase > 0 && stroke < path[phase - 1].0 {
+                Phase::Return
+            } else {
+                Phase::Drive
+            };
+            r.sample(
+                Input::new(Control::Stroke, mean, stage),
+                reaction,
+                phase + 1 == path.len() && i == 900,
+            );
         }
         if phase == 3 {
             r.band("First-cycle work", work, 178.2, 181.8, "J");
@@ -443,4 +486,44 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
     );
     r.count("Breaks", r.broken(), 0);
     r.report
+}
+
+#[test]
+fn applied_force_reduces_without_reversing() {
+    let run = warren(true, 4, Vec3::NEG_Y, 40.);
+    let at = |step| run.frames.iter().find(|f| f.step == step).unwrap().input;
+    for (step, phase, amount) in [
+        (2000, Phase::Raise, 20.),
+        (4000, Phase::Hold, 40.),
+        (4800, Phase::Hold, 40.),
+        (6800, Phase::Lower, 20.),
+        (8800, Phase::Off, 0.),
+    ] {
+        let input = at(step);
+        assert_eq!(
+            (input.kind, input.phase, input.amount),
+            (Control::Force, phase, amount)
+        );
+        assert_eq!(input.axis, Some(Vec3::NEG_Y.to_array()));
+    }
+}
+
+#[test]
+fn prescribed_twist_returns_under_control() {
+    let run = membrane(true, ALUMINIUM, 2, 200, true, 1.);
+    let max = run.frames.iter().find(|f| f.step == 400).unwrap();
+    let end = run.frames.last().unwrap();
+    assert_eq!(max.input.phase, Phase::Drive);
+    assert_eq!(end.input.phase, Phase::Return);
+    assert_eq!(max.input.amount, 2. * end.input.amount);
+    assert!(end.value.abs() < 0.01 * max.value.abs());
+    let corner = |f: &Frame| Vec3::from_array(f.positions[9]).with_x(0.);
+    for f in &run.frames {
+        assert_eq!(f.input.kind, Control::Twist);
+        assert_eq!(f.grips.len(), f.positions.len());
+        let a = corner(&run.frames[0]);
+        let b = corner(f);
+        let angle = a.cross(b).x.atan2(a.dot(b)).to_degrees();
+        assert!((angle - f.input.amount).abs() < 0.00001);
+    }
 }

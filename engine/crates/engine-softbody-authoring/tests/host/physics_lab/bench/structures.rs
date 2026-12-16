@@ -10,7 +10,7 @@ pub(super) fn strip(record: bool) -> Report {
         description: "Pull a 500 × 20 × 1 mm idealized strip to twice yield travel. Unload by 0.625 mm. With E = 200 GPa and a 250 MPa proof stress, the elastic part should recover and the other half should remain.",
         signal: "Grip reaction", unit: "N",
     }, record);
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     let mut work = 0.;
     let mut prev = 0.;
     let mut onset = None;
@@ -28,7 +28,18 @@ pub(super) fn strip(record: bool) -> Report {
         }
         work += (prev + f) * 0.5 * if i <= 1000 { dx } else { -dx };
         prev = f;
-        r.sample(f, i == 1500);
+        r.sample(
+            Input::travel(
+                dx * x as f32,
+                if i <= 1000 {
+                    Phase::Drive
+                } else {
+                    Phase::Return
+                },
+            ),
+            f,
+            i == 1500,
+        );
     }
     r.band("First set", onset.unwrap_or(0) as f32, 500., 501., "steps");
     r.band("Unloaded force", prev.abs(), 0., 2., "N");
@@ -60,7 +71,7 @@ pub(super) fn support(record: bool) -> Report {
     // equilibrium requires P = 2 k (0.5 − l) h/l.
     let len = 0.4_f32.hypot(0.26);
     let load = 2. * 30000. * (0.5 - len) * 0.26 / len;
-    r.sample(0., false);
+    r.sample(Input::force(Vec3::NEG_Y, 0., Phase::Raise), 0., false);
     let mut max_error = 0_f32;
     for i in 1..=2400 {
         let factor = if i <= 1200 {
@@ -85,7 +96,17 @@ pub(super) fn support(record: bool) -> Report {
                 );
             }
         }
-        r.sample(sag, i == 2400);
+        let phase = match i {
+            1..=799 => Phase::Raise,
+            800..=1200 => Phase::Hold,
+            1201..=1999 => Phase::Lower,
+            _ => Phase::Off,
+        };
+        r.sample(
+            Input::force(Vec3::NEG_Y, load * factor, phase),
+            sag,
+            i == 2400,
+        );
     }
     r.band("Held sag error", max_error, 0., 0.4, "mm");
     r.band(
@@ -126,18 +147,26 @@ pub(super) fn column(record: bool, above: bool) -> Report {
     // The deflected state has length l = L k/(k+k_side) per half.
     let l = 0.5 * 50000. / 52000.;
     let expected = (l * l - h * h).max(0.).sqrt() * 1000.;
-    r.sample(0., false);
+    r.sample(Input::new(Control::Shortening, 0., Phase::Drive), 0., false);
     for i in 1..=3600 {
         let y = 0.5 - (0.5 - h) * ramp(i, 800);
         r.grip(0, Vec3::Y * y);
         r.grip(2, -Vec3::Y * y);
         // A small transverse pulse after compression seeds the unstable mode.
+        let mut command = Input::new(
+            Control::Shortening,
+            (1. - 2. * y) * 1000.,
+            if i < 800 { Phase::Drive } else { Phase::Hold },
+        );
         if i == 801 {
-            r.s.nodes[1].force.x += 40.;
+            let kick = 40.;
+            r.s.nodes[1].force.x += kick;
+            command.phase = Phase::Pulse;
+            command.pulse = Some((1, [kick, 0., 0.]));
         }
         r.advance(true);
         let x = r.s.nodes[1].pos.x * 1000.;
-        r.sample(x, i == 3600);
+        r.sample(command, x, i == 3600);
     }
     r.band(
         "Final deflection",
@@ -214,7 +243,7 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
     }, record);
     let stroke = if severe { 0.050 } else { 0.002 };
     let mid = L / 2;
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     // One second after release the first mode is still ringing. A turning
     // point also has zero speed, so require a continuous quiet interval
     // longer than the observed ~130 ms period. Fail if it never settles.
@@ -222,8 +251,10 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
     let max_steps = 1200 + (15. / STEP).round() as usize;
     let mut quiet = 0;
     for i in 1..=max_steps {
+        let mut command = Input::travel(0., Phase::Released);
         if i <= 1200 {
             let z = -stroke * ramp(i, 1000);
+            command = Input::travel(z, if i < 1000 { Phase::Drive } else { Phase::Hold });
             r.grip(mid, Vec3::Z * z);
             r.grip(mid + L, Vec3::Z * (z - 0.06));
         } else if i == 1201 {
@@ -238,6 +269,7 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
             quiet = 0;
         }
         r.sample(
+            command,
             -1000. * r.s.nodes[mid].pos.z,
             quiet == quiet_steps || i == max_steps,
         );
@@ -298,7 +330,7 @@ pub(super) fn pane(record: bool, laminated: bool) -> Report {
         description:"Two rigid grips open a seam across five brittle ties. Each tie has 200 kN/m stiffness and a 300 N limit. Film, when present, should still carry load after glass failure. This isolates retention, not fragment shapes or crack initiation in a real pane.",
         signal:"Grip reaction",unit:"N",
     }, record);
-    r.sample(0., false);
+    r.sample(Input::travel(0., Phase::Drive), 0., false);
     let mut onset = None;
     for i in 1..=1000 {
         let gap = i as f32 * 0.00002;
@@ -315,7 +347,7 @@ pub(super) fn pane(record: bool, laminated: bool) -> Report {
             onset.get_or_insert(gap * 1000.);
         }
         let f = (0..5).map(|j| r.s.nodes[j * 6 + 2].force.x).sum();
-        r.sample(f, i == 1000);
+        r.sample(Input::travel(gap, Phase::Drive), f, i == 1000);
     }
     r.band(
         "First failure opening",
