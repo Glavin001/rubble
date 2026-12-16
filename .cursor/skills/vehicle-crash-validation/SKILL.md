@@ -846,3 +846,32 @@ In offset_trials check Paint, Faces and Points on each car at the same
 instant. Underlines identify ≥20 percentage points of disagreement with
 the live section. A fixed material pair and a moving section can diverge
 under yaw even when the drawing follows its nodes correctly.
+
+When a fitted car looks too intact, start in engine/ with
+`D=tools/vehicle-kit/impact/detail`. Run
+`"$PY" -I "$D/offset_capabilities.py" "$rig" --trial "$run" --json`.
+Omit --trial before capture. For the fitted 2539 mm compact, add
+`--fitted-cover` to require the cover's normal links to end on the
+reinforcement and both fenders. This also counts links declared by the
+other end. Two fallback mounts on the body can look fully breakable while
+bypassing the intended receiver. Never require this layout on all designs.
+
+Use the fit instructions at the top of offset_profile.py. A sheet-only
+control adds FE_HOOD_FRACTURE=1 FE_HOOD_PATCHES=1 FE_COVER_TEAR=1 to
+FE_FITTED_CONTACT=1. Compare it to the same export without sheet flags
+under prescribed extension before judging a collision.
+
+```sh
+KIT_CORNER_RIG="$control" KIT_PAIR_TRIAL="$tearing" CARGO_INCREMENTAL=0 \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_fitted_sheet -- --ignored --nocapture
+```
+
+In offset_trials compare Edges to Filled. A surviving sliver can span a
+large opening. Filled measures the union of projected live triangles,
+including hidden ones. Compare visible paint separately. A failed brace
+can accompany a single crack. Read the individual mount sites for each car
+at the same instant. For paired compact CPU logs, use
+`python3 -I "$D/offset_compact_work.py" "$baseline" "$candidate" --json "$out"`.
+Match launches, rim guard settings and node identities. Check early sill
+travel as well as the later roof disk, and keep ordinary and continuous
+signed work separate. Continuous includes self-contact.

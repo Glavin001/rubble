@@ -39,6 +39,23 @@ class TestFrontAssembly(unittest.TestCase):
         self.hood = self.rig[car + '_hood']
         self.body = self.rig[car + '_body']
 
+    def test_fitted_cover_checks_both_ends_even_for_reverse_fender_links(self):
+        def issues():
+            return inspect(self.rig, fitted_cover=True)['bumper_F']['issues']
+        self.assertTrue(issues())
+        self.rig[car + '_bumper_beam_F'] = dict(nodes=[[],
+            ['beam0', 0, 0, 0, dict(collision=True, group=car + '_bumper_beam_F')]])
+        self.rig[car]['slots'].append([car + '_bumper_beam_F']*2)
+        cover = self.rig[car + '_bumper_F']['beams']
+        spec = cover[-1][2]
+        cover[-1][1] = 'beam0'
+        for side in 'LR':
+            part = 'fender_' + side
+            self.rig[car + '_' + part]['beams'].append([part+'0', 'bumper_F1', spec])
+        self.assertFalse(issues())
+        cover.append(['bumper_F1', 'body1', spec])
+        self.assertTrue(issues())
+
     def test_support_stops_do_not_tie_down_a_panel(self):
         self.body['beams'].append(['body1', 'hood0', dict(beamType='|SUPPORT', beamStrength='FLT_MAX')])
         rows = inspect(self.rig)

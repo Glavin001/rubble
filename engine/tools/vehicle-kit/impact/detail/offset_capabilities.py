@@ -40,7 +40,7 @@ def connected(nodes, edges):
     return seen == nodes
 
 
-def inspect(rig):
+def inspect(rig, fitted_cover=False):
     # Do not trust an old audit.json, part names, inactive slots or render flags.
     active, hosts, collidable, meshes = {}, {}, set(), defaultdict(list)
     prefix = CAR + '_'
@@ -60,6 +60,7 @@ def inspect(rig):
         for mesh, groups, *_ in part.get('flexbodies', [])[1:]:
             meshes[mesh].extend(g.removeprefix(prefix) for g in groups)
 
+    carriers = defaultdict(set)
     faces, inside, ties = defaultdict(list), defaultdict(list), defaultdict(list)
     for part in active.values():
         for row in part.get('triangles', [])[1:]:
@@ -75,6 +76,8 @@ def inspect(rig):
             if ha == hb:
                 inside[ha].append((a, b, spec))
             elif spec['beamType'] != '|SUPPORT':  # stops cannot hold a panel in tension
+                carriers[ha].add(hb)
+                carriers[hb].add(ha)
                 ties[ha].append(spec)
                 ties[hb].append(spec)
 
@@ -99,6 +102,13 @@ def inspect(rig):
             issues.append('missing or permanent mount links')
         row = dict(mesh=mesh, owners=meshes[mesh], nodes=len(nodes), faces=len(faces[name]),
                    release=release, ties=len(ties[name]), internal=len(internal), issues=issues)
+        row['carriers'] = sorted(carriers[name])
+        if fitted_cover and name == 'bumper_F':
+            # Only the audited compact recipe has this exact mounting layout.
+            expected = {'bumper_beam_F', 'fender_L', 'fender_R'}
+            if carriers[name] != expected:
+                issues.append('expected reinforcement and both fenders only, found '
+                              + ', '.join(row['carriers']))
         if name in SHEETS:
             # Match kit_car/fracture.rs. Include braces and followers. A finite
             # latch strength cannot substitute for a plastic sheet failure law.
@@ -118,12 +128,12 @@ def inspect(rig):
     return results
 
 
-def check(root, trial=None):
+def check(root, trial=None, fitted_cover=False):
     rig_digest = runpy.run_path(str(HERE / 'prepare.py'))['rig_digest']
     digest = rig_digest(root, audit['read'](root / 'files.json'))
     if trial and audit['read'](trial / 'film/trial.json')['rigDigest'] != digest:
         raise ValueError('Recording and exported rig digests differ')
-    panels = inspect(audit['rig_files'](root))
+    panels = inspect(audit['rig_files'](root), fitted_cover)
     return dict(rigDigest=digest, trial=str(trial) if trial else None, panels=panels,
                 passed=all(not row['issues'] for row in panels.values()))
 
@@ -132,11 +142,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rig', type=Path)
     parser.add_argument('--trial', type=Path)
+    parser.add_argument('--fitted-cover', action='store_true',
+                        help='require the fitted compact front cover on its reinforcement and both fenders')
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--report-only', action='store_true', help='allow capability gaps for diagnostic trials')
     args = parser.parse_args(argv)
     try:
-        report = check(args.rig, args.trial)
+        report = check(args.rig, args.trial, args.fitted_cover)
     except (ValueError, TypeError, KeyError, OSError) as err:
         parser.error(str(err))
     if args.json:
