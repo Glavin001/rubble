@@ -16,6 +16,27 @@ use glam::DVec3;
 
 mod backing;
 mod retainer;
+mod tabs;
+
+/// The initial frame pass has no independent panels yet. Validate the
+/// requested switches here, then verify both real tabs on the panel pass.
+pub(in super::super) fn check_options() -> Result<(), String> {
+    let on = |name: &str| std::env::var(name).as_deref() == Ok("1");
+    let tab = std::env::var("FE_COVER_TAB");
+    if !on("FE_COVER_RELEASE")
+        && (tab.as_ref().is_ok_and(|v| v != "0") || on("FE_COVER_SEAMS") || on("FE_COVER_RETAINER"))
+    {
+        return Err(
+            "FE_COVER_TAB, FE_COVER_SEAMS and FE_COVER_RETAINER require FE_COVER_RELEASE=1".into(),
+        );
+    }
+    if on("FE_COVER_WING_TAB")
+        && !(on("FE_FITTED_COVER") && on("FE_COVER_SEAMS") && tab.as_deref() == Ok("grip"))
+    {
+        return Err("FE_COVER_WING_TAB requires fitted cover seams and FE_COVER_TAB=grip".into());
+    }
+    Ok(())
+}
 
 const COVER: &str = "bumper_F";
 const REACH: f64 = HARDWARE_REACH as f64;
@@ -248,6 +269,9 @@ pub(in super::super) fn apply(
     }
     if seams && ties == 0 {
         return Err("FE_COVER_SEAMS needs mounted panels tied to the front cover".into());
+    }
+    if std::env::var("FE_COVER_WING_TAB").as_deref() == Ok("1") {
+        tabs::apply(car, d, sheet.t_m * strip * sheet.yield_pa)?;
     }
     if std::env::var("FE_COVER_RETAINER").as_deref() == Ok("1") {
         if !(seams && lamp_tab) {
