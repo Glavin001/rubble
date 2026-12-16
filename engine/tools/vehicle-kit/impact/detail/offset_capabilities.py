@@ -25,6 +25,12 @@ def positive(value):
     return type(value) in (float, int) and math.isfinite(value) and value > 0
 
 
+def has_area(a, b, c):
+    u = [x - y for x, y in zip(b, a)]
+    v = [x - y for x, y in zip(c, a)]
+    return positive(sum((u[i] * v[i-1] - v[i] * u[i-1]) ** 2 for i in range(3)))
+
+
 def connected(nodes, edges):
     if not nodes:
         return False
@@ -43,6 +49,7 @@ def connected(nodes, edges):
 def inspect(rig, fitted_cover=False):
     # Do not trust an old audit.json, part names, inactive slots or render flags.
     active, hosts, collidable, meshes = {}, {}, set(), defaultdict(list)
+    positions = {}
     prefix = CAR + '_'
     for slot, key, *_ in rig[CAR]['slots'][1:]:
         if not key:
@@ -51,16 +58,18 @@ def inspect(rig, fitted_cover=False):
         if key != slot or name in active:
             raise ValueError(f'Expected unique explicit kit slot for {key}')
         active[name] = part = rig[key]
-        for node, _, _, _, props in part.get('nodes', [])[1:]:
+        for node, x, y, z, props in part.get('nodes', [])[1:]:
             if node in hosts or props['group'] != key:
                 raise ValueError(f'Invalid node ownership for {node}')
             hosts[node] = name
+            positions[node] = (x, y, z)
             if props['collision'] is True:
                 collidable.add(node)
         for mesh, groups, *_ in part.get('flexbodies', [])[1:]:
             meshes[mesh].extend(g.removeprefix(prefix) for g in groups)
 
     carriers = defaultdict(set)
+    fender_grips = defaultdict(set)
     faces, inside, ties = defaultdict(list), defaultdict(list), defaultdict(list)
     for part in active.values():
         for row in part.get('triangles', [])[1:]:
@@ -69,7 +78,7 @@ def inspect(rig, fitted_cover=False):
             if not isinstance(row, list) or len(row) != 3 or len(set(row)) != 3:
                 raise ValueError(f'Unexpected kit triangle {row}')
             owners = {hosts[n] for n in row}
-            if len(owners) == 1 and set(row) <= collidable:
+            if len(owners) == 1 and set(row) <= collidable and has_area(*map(positions.get, row)):
                 faces[owners.pop()].append(row)
         for a, b, spec in part.get('beams', [])[1:]:
             ha, hb = hosts[a], hosts[b]
@@ -80,6 +89,11 @@ def inspect(rig, fitted_cover=False):
                 carriers[hb].add(ha)
                 ties[ha].append(spec)
                 ties[hb].append(spec)
+                # Either part can author the tab, in either order. Count the
+                # cover endpoint once even when a clip has several links.
+                for owner, carrier, node in ((ha, hb, a), (hb, ha, b)):
+                    if owner == 'bumper_F' and carrier in {'fender_L', 'fender_R'}:
+                        fender_grips[carrier].add(node)
 
     results = {}
     for name, mesh in PANELS.items():
@@ -109,6 +123,23 @@ def inspect(rig, fitted_cover=False):
             if carriers[name] != expected:
                 issues.append('expected reinforcement and both fenders only, found '
                               + ', '.join(row['carriers']))
+            # The wrap at each lamp is exposed. A colliding point and a fan
+            # of breakable clips do not give that grip a tearable surface.
+            row['fender_grip_faces'] = {}
+            surface = {n for face in faces[name] for n in face}
+            for side, grips in sorted(fender_grips.items()):
+                counts = {n: sum(n in t for t in faces[name]) for n in sorted(grips)}
+                row['fender_grip_faces'][side] = counts
+                for n, count in counts.items():
+                    if not count:
+                        issue = f'{side} grip {n} has no local cover collision face'
+                        if surface:
+                            # sheetGraph in fragment-skin.mjs uses a nearest
+                            # surface node for the initial fracture label.
+                            # This distance measures neither a tear nor slip.
+                            gap = min(math.dist(positions[n], positions[m]) for m in surface)
+                            issue += f' (nearest surface node {gap*1000:.1f} mm away)'
+                        issues.append(issue)
         if name in SHEETS:
             # Match kit_car/fracture.rs. Include braces and followers. A finite
             # latch strength cannot substitute for a plastic sheet failure law.

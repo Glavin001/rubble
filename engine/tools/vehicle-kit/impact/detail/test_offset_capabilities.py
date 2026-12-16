@@ -56,6 +56,34 @@ class TestFrontAssembly(unittest.TestCase):
         cover.append(['bumper_F1', 'body1', spec])
         self.assertTrue(issues())
 
+    def test_fitted_clip_fan_cannot_replace_a_missing_cover_corner(self):
+        cover = self.rig[car + '_bumper_F']
+        wing = self.rig[car + '_fender_R']
+        cover['nodes'].append(['outer', 0, -1, 0, cover['nodes'][1][-1].copy()])
+        cover['beams'].append(['outer', 'bumper_F0', cover['beams'][1][-1].copy()])
+        clip = wing['beams'][-1][-1]
+        wing['beams'].extend([['fender_R0', 'outer', clip], ['outer', 'fender_R1', clip]])
+        wing['beams'].append(['fender_R2', 'bumper_F2', dict(clip, beamType='|SUPPORT')])
+
+        def counts():
+            row = inspect(self.rig, fitted_cover=True)['bumper_F']
+            issue = ('fender_R grip outer has no local cover collision face '
+                     '(nearest surface node 1000.0 mm away)')
+            self.assertEqual(issue in row['issues'],
+                             not row['fender_grip_faces']['fender_R']['outer'])
+            return row['fender_grip_faces']['fender_R']
+
+        self.assertEqual(counts(), {'outer': 0})
+        # Foreign, collinear and contact-disabled triangles cannot fill the gap.
+        wing['triangles'].append(['outer', 'fender_R0', 'fender_R1'])
+        cover['triangles'].append(['outer', 'bumper_F0', 'bumper_F2'])
+        self.assertEqual(counts(), {'outer': 0})
+        cover['triangles'][-1][2] = 'bumper_F1'
+        cover['nodes'][-1][-1]['collision'] = False
+        self.assertEqual(counts(), {'outer': 0})
+        cover['nodes'][-1][-1]['collision'] = True
+        self.assertEqual(counts(), {'outer': 1})
+
     def test_support_stops_do_not_tie_down_a_panel(self):
         self.body['beams'].append(['body1', 'hood0', dict(beamType='|SUPPORT', beamStrength='FLT_MAX')])
         rows = inspect(self.rig)
