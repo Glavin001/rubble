@@ -10,6 +10,9 @@ use super::super::super::{
 };
 use glam::DVec3;
 
+#[path = "shoulder.rs"]
+mod shoulder;
+
 fn lip(section: &[[DVec3; 3]], x: f64) -> Option<DVec3> {
     let mut front = None;
     for &[a, b, c] in section {
@@ -51,6 +54,15 @@ fn place(d: &mut Draft, g: usize, section: &[[DVec3; 3]]) -> Result<Vec<String>,
         next[j] = r;
         changed.extend([i, j]);
     }
+    commit(d, &own, &next, changed)
+}
+
+fn commit(
+    d: &mut Draft,
+    own: &[usize],
+    next: &[DVec3],
+    changed: Vec<usize>,
+) -> Result<Vec<String>, String> {
     for &i in &changed {
         if own
             .iter()
@@ -111,6 +123,9 @@ pub(in super::super) fn fit(
     }
     if section.is_empty() {
         return Err("missing outer hood triangles".into());
+    }
+    if std::env::var("FE_HOOD_SHOULDER").as_deref() == Ok("1") {
+        return shoulder::fit(d, g, &section).map(Some);
     }
     let moves = place(d, g, &section)?;
     Ok(Some(format!(

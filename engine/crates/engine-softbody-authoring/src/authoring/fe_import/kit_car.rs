@@ -288,7 +288,14 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     let mut glb = crate::glb::read(
         &std::fs::read(vis.join(&glb_name)).map_err(|e| format!("{glb_name}: {e}"))?,
     )?;
-    let hood_corner = if std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
+    let shoulder = std::env::var("FE_HOOD_SHOULDER").as_deref() == Ok("1");
+    let hood_corner = if shoulder {
+        if !contact_skin::fit::enabled(&s) || std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
+            return Err("FE_HOOD_SHOULDER requires fitted contact without FE_HOOD_CORNER".into());
+        }
+        Some(std::sync::Arc::new(glb.meshes.iter().find(|m| m.name == "hood_outer_c")
+            .ok_or("missing outer hood in fitted coachwork")?.clone()))
+    } else if std::env::var("FE_HOOD_CORNER").as_deref() == Ok("1") {
         if openings.is_none() || !super::super::gen2::fe_summary::stock_midsize(name, params) {
             return Err("FE_HOOD_CORNER requires finished midsize coachwork".into());
         }
