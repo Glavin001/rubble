@@ -655,20 +655,23 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
 
 #[test]
 fn glazing_rotated_and_between_steps() {
+    let mut failed = vec![];
     for film in [false, true] {
         for i in 0..8 {
             let angle = 0.73 * i as f32;
             let phase = i as f32 / 8.;
             let r = glazing(false, film, angle, phase);
             for c in r.checks {
-                assert!(
-                    c.pass,
-                    "{} at {angle} rad +{phase} step: {} {}",
-                    r.scene.name, c.label, c.value
-                );
+                if !c.pass {
+                    failed.push(format!(
+                        "{} at {angle} rad +{phase} step: {} {}",
+                        r.scene.name, c.label, c.value
+                    ));
+                }
             }
         }
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 // Orthogonal free triangles. No vertex projects onto the opposing

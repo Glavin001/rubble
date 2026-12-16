@@ -127,6 +127,44 @@ function gallery(title, subtitle, specs) {
 }
 const wall='Steel wall · dent';
 const boards=[
+  ['sections','Three ways to load a section',
+    'The truss sags under a central force. The panel and tube are driven beyond yield. Motion is magnified to show how the sections move.',[
+      ['Warren truss','Bending ×25',4823,25,0,0,1.02,true],
+      ['Shear panel','Shear ×25',null,25,.14,.1,1.06,true],
+      ['Torsion tube','Twist ×25',null,25,.72,.4,1,true]]],
+  ['crush','Crushing with and without a tilt',
+    'The platen loads four chords against a stronger support. An inclined platen changes the load sharing. Both plots follow the full load cycle.',[
+      ['Crush box · axial','Axial load',null,1,.97,.32,1,true],
+      ['Crush box · tilted platen','Tilted platen',null,1,.97,.32,1,true]]],
+  ['punch','Which fold takes a permanent dent?',
+    'A freely moving tool strikes a corrugated strip. Compare the light impact with two heavier strikes. Each frame shows the end of the run at true scale.',[
+      ['Punch · elastic','Below yield',null,1,-.15,.38,1,true],
+      ['Punch · permanent','Centre hit',null,1,-.15,.38,1,true],
+      ['Punch · offset reverse','Reverse side',null,1,-.15,.38,1,true]]],
+  ['release','How a bracket and a hinged panel let go',
+    'Two tabs fail together. The remaining mounts carry the load until they release. On the right, the latch has released and one hinge still holds.',[
+      ['Bracket · four mounts','Two mounts left · ×5',3001,5,.65,.28,1,true],
+      ['Bracket · four mounts','All released · ×5',null,5,.65,.28,1,true],
+      ['Closure · latch and hinges','One hinge left · ×1',3577,1,.5,.3,1,true]]],
+  ['tear','Can a probe pass through a real opening?',
+    'The intact strip blocks the probe. A torn seam lets it through. Moving the probe to a surviving fragment restores contact. All views show the same instant.',[
+      ['Tear · intact control','Intact',null,1,.18,1.05,.9,true],
+      ['Tear · open seam','Through the gap',null,1,.18,1.05,.9,true],
+      ['Tear · detached face','Fragment contact',null,1,.18,1.05,.9,true]]],
+  ['edges','Can two edges pass through each other?',
+    'The first two pairs collide and separate. In the control, a 5 mm lateral clearance lets the edges pass. All views show 70 ms at true scale.',[
+      ['Edges · two bodies','Separate bodies',null,1,.58,.84,.94,true],
+      ['Edges · self contact','One body',null,1,.58,.84,.94,true],
+      ['Edges · near miss','Clear passage',null,1,.58,.84,.94,true]]],
+  ['glazing','What stays attached after the pane breaks?',
+    'The same probe breaks the mounts in both panels. Only the second specimen includes film straps. Both views show the end of the run at true scale.',[
+      ['Glazing · bare','Free fragment',null,1,.72,.68,.86,true],
+      ['Glazing · retained','Retained by film',null,1,.72,.68,.86,true]]],
+  ['materials','From geometry to material response',
+    'Steel uses measured flow data. Foam and rubber are synthetic examples. Watch the force during unloading and the displacement that remains.',[
+      ['DP600-HR · sheet','Steel tension',null,1,0,0,.85,true],
+      ['Foam · synthetic','Foam compression',null,1,0,0,.85,true],
+      ['Rubber · synthetic','Rubber compression',null,1,0,0,.85,true]]],
   ['panel','Permanent deformation after unloading',
     'Both panels start flat. The centre is driven inward, released and left free to oscillate. The final views magnify displacement fivefold.',[
       [wall,'50 mm stroke',1000,1,-1.12,.32,1.24,false],
@@ -168,7 +206,12 @@ try {
     Array.from(document.querySelectorAll('#events button')).find(b=>b.textContent.startsWith('Peak')).click();
     yaw=-1.05; pitch=.28; scale=1.2; draw();`);
   await capture('lab');
+  const names = new Set(await evaluate('data.cases.map(c=>c.scene.name)'));
   for (const [name,title,subtitle,specs] of boards) {
+    if (names.size === 13 && specs.every(([id])=>!names.has(id))) {
+      console.warn('Legacy recording, skipping '+name);
+      continue;
+    }
     const w=specs.length===2?697:458;
     await evaluate(`document.querySelector('#board')?.remove();
       document.querySelector('main').hidden=false;

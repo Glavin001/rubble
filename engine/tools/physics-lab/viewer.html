@@ -15,6 +15,7 @@ button,select,.button{font:inherit;color:inherit;padding:7px 11px;background:whi
 button:hover,.button:hover{border-color:#008770}button:focus-visible,input:focus-visible{outline:3px solid #00b6a2}
 button.active,#play{background:#006f60;color:white;border-color:#006f60}
 #play{min-width:78px;font-weight:600}button:disabled{opacity:.55;cursor:default}
+@media(min-width:951px){aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow-y:auto;scrollbar-gutter:stable}}
 aside button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;border-color:transparent;background:none}
 aside button span{height:9px;width:9px;flex-shrink:0;border-radius:50%;background:#079d77}
 aside button span.fail{background:#e44c35}aside button.active span{box-shadow:0 0 0 2px #fff}
@@ -132,10 +133,16 @@ function choose(i) {
   $('#gain').value='1';index=0;elapsed=0;fit();
 }
 function fit(){
-  const p=scene.frames[0].positions;
-  const bounds=[0,1,2].map(j=>{const a=p.map(v=>v[j]);return [Math.min(...a),Math.max(...a)]});
-  center=bounds.map(([l,h])=>(l+h)/2);
-  radius=Math.max(...p.map(v=>Math.hypot(...v.map((x,j)=>x-center[j]))),0.01);
+  // Fit the swept bounds once. Keep the reference frame still as pieces
+  // separate, including complete withdrawal beyond the original skin.
+  const lo=[Infinity,Infinity,Infinity], hi=lo.map(x=>-x);
+  for(const frame of scene.frames) for(const p of frame.positions) {
+    for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[j]);hi[j]=Math.max(hi[j],p[j]);}
+  }
+  center=lo.map((x,j)=>(x+hi[j])/2);
+  radius=.01;
+  for(const frame of scene.frames) for(const [x,y,z] of frame.positions)
+    radius=Math.max(radius,Math.hypot(x-center[0],y-center[1],z-center[2]));
   yaw=-.54;pitch=.30;scale=1;draw();
 }
 function surface(id){
