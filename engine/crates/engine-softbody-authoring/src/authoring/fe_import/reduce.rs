@@ -552,7 +552,11 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     let (mut seeds, mut tags) = initial_seeds(s, &cls, &sites);
     let index = CutIndex::new(s.cut_mesh());
-    let mut surface = skin_surface::outer_samples(s, &cls);
+    let mut surface = if super::kit_car::contact_skin::fit::enabled(s) {
+        skin_surface::carrier_samples(s, &cls, &o.hints.front_panels)
+    } else {
+        skin_surface::outer_samples(s, &cls)
+    };
     // one node budget for the whole car, then the bumper's two counts (`bumper`), before any node is placed
     let mut budget = Budget::plan(&cls, &surface.0);
     super::bumper::budget(&cls, &mut budget);
