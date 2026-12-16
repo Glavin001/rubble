@@ -111,10 +111,18 @@ pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>, fitted: bool
         out,
         std::env::var("FE_LAMP_TIP").as_deref() == Ok("span"),
         fitted,
+        std::env::var("FE_FITTED_COVER").as_deref() == Ok("1"),
     );
 }
 
-fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool, fitted: bool) {
+fn patch_with(
+    d: &mut Draft,
+    g: usize,
+    out: &BTreeSet<usize>,
+    span: bool,
+    fitted: bool,
+    fitted_cover: bool,
+) {
     let ids: Vec<_> = d
         .of(g)
         .into_iter()
@@ -126,17 +134,27 @@ fn patch_with(d: &mut Draft, g: usize, out: &BTreeSet<usize>, span: bool, fitted
     let hull = if span {
         lens_hull(&pos, &front_webs(d))
     } else if fitted {
-        // The compact lens has no stock corner anchors. Keep the front tip
-        // and all its contact nodes. Its rear lugs can tuck under a fender,
-        // but the closed housing cannot cut through the sheet.
-        let fender: Vec<_> = d
+        // A rear lug may sit behind the fender or fitted bumper skin.
+        // Keep every contact node and fit a closed envelope to the aperture
+        // without moving the surrounding sheets or losing a lens tip.
+        let adjacent: Vec<_> = d
             .tris
             .iter()
-            .filter(|t| d.groups[t.group].name.starts_with("fender_"))
+            .filter(|t| {
+                d.groups[t.group].name.starts_with("fender_")
+                    || (fitted_cover && d.groups[t.group].name == "bumper_F")
+            })
             .map(|t| t.n.map(|i| d.p(i).as_vec3()))
             .collect();
-        let tip = pos.iter().max_by(|a, b| a.z.total_cmp(&b.z)).unwrap();
-        clear_hull(&pos, &fender, &[*tip])
+        let tips = if fitted_cover && std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1") {
+            // Include temporarily omitted seam candidates, so removing a
+            // lens corner cannot silently replace it with a new extremum.
+            let all: Vec<_> = d.of(g).into_iter().map(|i| d.p(i)).collect();
+            super::super::panels::fitted_tips(&all, outward.x).expect("nonempty housing")
+        } else {
+            vec![*pos.iter().max_by(|a, b| a.z.total_cmp(&b.z)).unwrap()]
+        };
+        clear_hull(&pos, &adjacent, &tips)
     } else {
         skin_hull::hull(&pos)
     };
@@ -272,6 +290,52 @@ mod tests {
     }
 
     #[test]
+    fn fitted_bumper_aperture_keeps_the_crest_and_closes_ahead_of_the_cover() {
+        for sign in [-1., 1.] {
+            let mut d = Draft::default();
+            for name in ["headlamp_l", "bumper_F"] {
+                d.groups.push(DGroup {
+                    name: name.into(),
+                    kind: Kind::Panel,
+                    zone: Zone::FrontUpper,
+                    mirror: None,
+                    prefix: name.into(),
+                });
+            }
+            let at = |x: f64, y, z| DVec3::new(sign * (0.5 + x), 0.5 + y, z);
+            for (i, p) in [
+                at(0., 0., 0.25),
+                at(0.3, 0., 0.),
+                at(-0.25, 0., 0.),
+                at(0., 0.25, 0.),
+                at(0., 0., -0.2),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                d.node(0, format!("lamp{i}"), p, true);
+            }
+            let cover = [at(-0.4, -0.1, -0.1), at(0.4, -0.1, -0.1), at(0., 0.4, -0.1)];
+            let n = cover.map(|p| d.node(1, format!("cover{}", d.nodes.len()), p, true));
+            d.tris.push(DTri {
+                n,
+                group: 1,
+                inner: false,
+                break_group: None,
+            });
+            patch_with(&mut d, 0, &BTreeSet::new(), false, true, true);
+            assert_eq!(d.tris[0].n, n);
+            let hull = &d.tris[1..];
+            assert_eq!(hull.len(), 4);
+            for i in 0..4 {
+                assert!(hull.iter().any(|t| t.n.contains(&i)));
+            }
+            assert!(d.nodes[4].contact);
+            assert!(hull.iter().all(|t| !t.n.contains(&4)));
+        }
+    }
+
+    #[test]
     fn lower_return_tilts_forward_inside_the_aperture() {
         for sign in [1., -1.] {
             let outward = DVec3::new(sign, 0., 1.);
@@ -299,7 +363,7 @@ mod tests {
         {
             d.node(0, format!("lamp{i}"), DVec3::ONE + p * 0.2, true);
         }
-        patch_with(&mut d, 0, &BTreeSet::new(), false, false);
+        patch_with(&mut d, 0, &BTreeSet::new(), false, false, false);
         assert_eq!(d.tris.len(), 4);
         let desc = skin_checks::desc(&d);
         assert!(desc.triangles.iter().all(|t| t.collision));

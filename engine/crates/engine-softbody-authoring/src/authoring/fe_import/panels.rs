@@ -155,23 +155,48 @@ pub(super) fn lens_tips(side: f64) -> [DVec3; 3] {
         .map(|(u, v)| engine_vehiclegen::kit::coachwork::headlamp_lens(side, u, v))
 }
 
+// A fitted lamp does not share the stock midsize's lens corners. Seed
+// both its leading point and its wraparound crest (the lens faces 45°
+// outboard). Use only the housing's existing source surface and budget.
+pub(super) fn fitted_tips(points: &[DVec3], side: f64) -> Result<Vec<DVec3>, String> {
+    let mut tips = vec![];
+    for direction in [DVec3::Z, DVec3::Z + side * DVec3::X] {
+        let &p = points
+            .iter()
+            .max_by(|p, q| p.dot(direction).total_cmp(&q.dot(direction)))
+            .ok_or("no source points for fitted headlamp")?;
+        if tips.iter().all(|q| p.distance(*q) >= nodes::MIN_SEP) {
+            tips.push(p);
+        }
+    }
+    Ok(tips)
+}
+
 // The front lens is part of the housing assembly. Include its actual
 // corners on the candidate surface, keeping the existing plastic section,
 // total mass and mount sites. Adding another sheet to the load-bearing
 // area here would inflate yield_strips and bolt strengths.
 fn lens_corners(s: &Summary, pi: usize, c: &mut nodes::Cands) -> Result<Vec<DVec3>, String> {
     let part = &s.model.parts[pi].name;
-    if std::env::var("FE_LAMP_TIP").as_deref() != Ok("span") || !part.starts_with("headlamp_") {
+    let span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
+    let depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
+    let fitted = depth
+        && std::env::var("FE_FITTED_COVER").as_deref() == Ok("1")
+        && super::kit_car::contact_skin::fit::enabled(s);
+    if !part.starts_with("headlamp_") || !(span || fitted) {
         return Ok(Vec::new());
-    }
-    if s.model.name != "kit_midsize" || std::env::var("FE_HOUSING_DEPTH").as_deref() != Ok("1") {
-        return Err("FE_LAMP_TIP=span requires the finished midsize and FE_HOUSING_DEPTH=1".into());
     }
     let side = match part.as_str() {
         "headlamp_l" => 1.,
         "headlamp_r" => -1.,
         _ => return Err("unknown headlamp side".into()),
     };
+    if fitted && !span {
+        return fitted_tips(&c.grid.pts, side);
+    }
+    if fitted || s.model.name != "kit_midsize" || !depth {
+        return Err("FE_LAMP_TIP=span requires the finished midsize and FE_HOUSING_DEPTH=1".into());
+    }
     let corners = lens_tips(side);
     let mut pts = std::mem::take(&mut c.grid.pts);
     pts.extend(corners);
@@ -204,7 +229,7 @@ fn housing_points(c: &nodes::Cands, anchors: &[DVec3]) -> Result<Vec<DVec3>, Str
             .fold(1., f64::min)
     };
     let mut best = score(&points);
-    // With the three lens corners fixed, the remaining six samples are
+    // With the lens tips fixed, the remaining samples are
     // free to triangulate depth anywhere on the shell, before bolts and
     // panel members are assigned. Keep only strict improvements on the
     // finite grid. Unseeded housing placement keeps its single local pass.
@@ -289,6 +314,22 @@ mod tests {
         assert_eq!(&fit[..3], &anchors);
         let err = housing_points(&c, &[anchors[0] - DVec3::Z * 0.1]).unwrap_err();
         assert!(err.contains("missing lens extremity"));
+    }
+
+    #[test]
+    fn fitted_lens_seeds_the_front_and_outer_crest_on_either_side() {
+        for side in [-1., 1.] {
+            let front = DVec3::new(0.4 * side, 0.65, 0.6);
+            let wrap = DVec3::new(0.7 * side, 0.7, 0.5);
+            let lug = DVec3::new(0.8 * side, 0.65, 0.1);
+            assert_eq!(
+                fitted_tips(&[lug, wrap, front], side).unwrap(),
+                [front, wrap]
+            );
+            let close = front + DVec3::X * (side * 0.02) - DVec3::Z * 0.01;
+            assert_eq!(fitted_tips(&[lug, close, front], side).unwrap(), [front]);
+        }
+        assert!(fitted_tips(&[], 1.).is_err());
     }
 
     #[test]
