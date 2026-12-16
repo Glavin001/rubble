@@ -1,5 +1,6 @@
 //! Independent section solutions, loading paths and error budgets in docs/lab-sections.md.
 use super::*;
+mod punch;
 
 pub(super) fn cases(record: bool) -> Vec<Report> {
     vec![
@@ -8,6 +9,9 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
         membrane(record, ALUMINIUM, 2, 200, true, 1.),
         crush_box(record, 1, 0.),
         crush_box(record, 2, 1.),
+        punch::dent(record, 0.002, false, 1.),
+        punch::dent(record, 0.03, false, 1.),
+        punch::dent(record, 0.03, true, -1.),
     ]
 }
 

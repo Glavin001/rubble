@@ -52,3 +52,19 @@ Repeat the last two steps. Each stage uses 250 ms travel and 200 ms hold. Compar
 The first loop should consume 4 × (900 × 0.03 + 600 × 0.03) = **180 J** plus small support losses. Allow 1% in peak force and work. The reload traverses 9 J of recoverable axial energy. Allow 1% loss and at most 0.01 J integration residue below zero. Platen work uses the trapezoidal sum of all four reactions against their own strokes.
 
 Both recorded runs peaked at 4,799 N against 4,800 N and took 180.02 J then less than 0.008 J on reload. The worst settled force error was 0.065 N. Both supports stayed elastic. The fixture isolates axial and bending modes under a prescribed platen. It has no contact, transverse bracing or simulated wall folds. Advanced crush cells still require a GPU implementation.
+
+## Contact-driven localized fold
+
+The [corrugation test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/sections/punch.rs) launches a free triangular tool at the middle or end valley of a three-bay strip pinned at its crests. The tool carries 48 kg, the valley 1 kg. A perfectly inelastic initial point engagement would remove 1/49 of the incident energy by reduced mass. The exact contact loss is measured over the whole run. The test suspends gravity for both bodies and uses continuous point–face contact. No grips drive the tool or the valleys.
+
+Each half-fold is a 130 mm arm spanning 120 mm horizontally with 50 mm initial depth. Its axial law has k = 500 N/m, yield force 1.5 N and no damping. With arm length ℓ, force F and fold depth d, the total restoring load is 2Fd/ℓ. Two elastic arms store k(ℓ−ℓ₀)² up to **4.5 mJ**. Above this, each additional metre of permanent extension consumes twice the yield force in joules. Solve for maximum arm length and its permanent extension, then use Pythagoras for both peak depth and first unloaded depth.
+
+Bracket these predictions with 95–100% of incident energy and 0.05 mm for discrete sampling (one approach step at maximum speed is 0.018 mm). Require a compressive-side gap ≥0, free withdrawal past 3 mm, no unresolved contact, force errors below 1% of arm proof load and the two adjacent valleys within 0.01 mm of rest. Compare final kinetic plus elastic energy and calculated plastic work with incident energy plus measured contact work within 1%. Reject energy gain beyond 0.1% and contact losses above 5%.
+
+| Input | Added depth at peak | Added depth at first unload | Contact energy removed |
+|---|---:|---:|---:|
+| 2 mJ | 4.934 mm | −0.001 mm | 1.87% |
+| 30 mJ | 24.551 mm | 18.695 mm | 2.13% |
+| 30 mJ, mirrored end bay | 24.556 mm | 18.701 mm | 2.09% |
+
+Controls straddling yield at 4 and 5 mJ also passed. At 30 mJ the removal sits slightly above the 2% target. The localized load path follows from the pinned crests. The test covers a predefined fold under both orientations. Predicting a new crease location and width in continuous sheet metal or reversing load on an already damaged panel requires further evidence.
