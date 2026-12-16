@@ -81,7 +81,7 @@ experiment, e.g. `#test=Tear%20%C2%B7%20open%20seam&event=End`.
 
 - **Realistic** draws a surface bound to the replay. With **Guide** on, small
   gold markers track input points. Blue marks the support or target. Both
-  inputs are gold for opposed motion. Arrows show the initial direction only.
+  inputs are gold for opposed motion. Arrows follow the recorded command.
   A marker remaining after unloading identifies the location of the input
   and says nothing about its current magnitude. Turn Guide off for a clean view.
   The standalone file embeds
@@ -123,17 +123,41 @@ and normals at the start and end of each experiment.
 
 ### Reading the guide
 
+Read the gold input alongside the green response. Click the gold curve to
+seek. The cursor follows the same instant in all three views. Motion gain
+only changes the drawing. The numbers always use physical units.
+
+- For a force, the arrow follows the applied direction and shortens as the
+  load decreases. Compare lengths only within one experiment. Read the
+  value in newtons for magnitude. A dot points toward you, a cross away.
+- For prescribed travel or rotation, the arrow shows which way the rig
+  drives the specimen. It reverses on a driven return. The grip can still
+  exert a force when stationary. Where provided, the grip reaction is the
+  magnitude of the axial force at the grip.
+- For a launch, the arrow appears only at the initial instant. Contact and
+  internal forces can still change the motion after the launch.
+
+| Example | What the rig does | What to watch |
+|---|---|---|
+| Warren truss | Ramp downwards from 0 to 40 N in 2 s, hold for 400 ms, then ease to zero in 2 s | At 3.4 s the truss is rising while the force still points down. |
+| Torsion tube | Drive to 1.322° in 200 ms, then drive back to 0.661° over 100 ms | At Max twist the direction changes. The final torque is near zero, but the angle is still constrained. Free springback needs a separate test. |
+| Steel wall · dent | Drive to 50 mm in 500 ms, hold for 100 ms, then release the centre in one 0.5 ms step | The grip reaction disappears. Watch the wall settle with the rim still clamped. |
+
+The capture script saves these sequences as `truss-input.png`,
+`twist-input.png` and `wall-input.png`.
+
 Start with **Steel wall · dent** in **Engineering**. At **Start**, the gold arrow shows the initial direction of the prescribed displacement. At **Peak**, the test rig has moved the centre 50 mm. **Release** frees the centre while the rim stays fixed. At **End**, compare the settled depth with **Steel wall · elastic**. The profile uses the centre row of the front skin in its original X–Z plane and magnifies vertical displacement three times. Use Node-beam for the internal braces. The physical measurements always use the unscaled positions.
 
 Try **Punch · permanent** next. A separate tool now hits a free fold. Compare the dent when the load first drops to zero with the point on the graph at the end of the recording. These measurements can differ. For a collision that should never happen, compare **Tear · open seam** with **Tear · intact control**.
 
-The signal above the drawing is the current sample. The result at right comes from a check over the recorded run. A failure takes precedence over the selected check. Consult the full table and test method for all limits. Only the initial direction is drawn. The arrow has no force scale. Older schema 1 recordings without guides keep the original playback controls and test description.
+The signal above the drawing is the current sample. The result at right comes from a check over the recorded run. A failure takes precedence over the selected check. Consult the full table and test method for all limits. Older recordings without inputs only show the initial guide direction. Older schema 1 recordings without guides keep the original playback controls and test description.
 
 ### Adding a guided experiment
 
 Add a matching entry in [guides.json](../tools/physics-lab/guides.json) when adding a bench case. Copy a related guide and supply the following.
 
 - Ask one question. Name the input and identify what is controlled, what moves freely and whether contact drives it. Explain the independent prediction and its relevance. Keep fitted or synthetic limits explicit.
+- Pass the actual [rig input](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/input.rs) to `Run::sample` alongside the response. Record phase changes on the step they occur. Check the samples immediately before and after a release or pulse. Never infer the command from the resulting motion.
 - Set `check` to one unique acceptance label. The viewer reads the result and bounds from the solver output. Never duplicate the run's observed value in the guide.
 - Attach the driver and target labels to node indices. Give the initial world-space direction in `vector`, optional opposite input via `opposed`, camera yaw and pitch in radians, optional display gain (1, 5 or 25) and a related scene name in `compare`. Use `section` only for an ordered initially horizontal row that bends in Z.
 - Run the standard matrix. [Guide validation](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/guides.rs) runs even without a recording. Then record and run the Chrome capture above. It opens every guided case, checks the driver's first significant motion against the declared direction, checks playback speed and the end event, and follows each comparison. This catches a reversed arrow or stale index in these fixtures. It cannot infer an applied force from motion. Review the actual experiment and setup text together.

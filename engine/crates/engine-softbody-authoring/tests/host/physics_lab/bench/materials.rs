@@ -180,7 +180,7 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
         }
         prev = stress;
         r.sample(
-            Input::travel(length * e, Phase::Drive),
+            Input::travel(length * e, Phase::Drive).with_reaction(r.s.nodes[1].force.dot(axis)),
             stress,
             i == steps && t.strain > 0.,
         );
@@ -228,7 +228,12 @@ fn pull(record: bool, t: Trial, gauge: f32, length_factor: f32, axis: Vec3) -> R
             r.grip(1, axis * (length * (1. + e)));
             r.advance(false);
             let stress = r.s.nodes[0].force.dot(axis) / area * 1e-6;
-            r.sample(Input::travel(length * e, Phase::Return), stress, i == 200);
+            r.sample(
+                Input::travel(length * e, Phase::Return)
+                    .with_reaction(r.s.nodes[1].force.dot(axis)),
+                stress,
+                i == 200,
+            );
         }
         r.band(
             "Permanent compression",

@@ -166,7 +166,7 @@ pub(super) fn column(record: bool, above: bool) -> Report {
         }
         r.advance(true);
         let x = r.s.nodes[1].pos.x * 1000.;
-        r.sample(command, x, i == 3600);
+        r.sample(command.with_reaction(r.s.nodes[0].force.y), x, i == 3600);
     }
     r.band(
         "Final deflection",
@@ -263,6 +263,10 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
             }
         }
         r.advance(true);
+        if i <= 1200 {
+            // Both centre nodes follow the actuator, one per skin.
+            command = command.with_reaction(r.s.nodes[mid].force.z + r.s.nodes[mid + L].force.z);
+        }
         if i > 1200 && r.s.nodes.iter().all(|n| n.vel.length() <= 0.001) {
             quiet += 1;
         } else {

@@ -72,6 +72,21 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 #renderInfo{font-size:12px;margin-left:auto;color:#bcd6dc;padding:4px}
 .stage[data-view=realistic] :is(.legend span,.diagnostic),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
 #skinNote{flex:1}
+#command{background:#0c252d;border-bottom:1px solid #35575d;padding:11px 15px 9px;font-variant-numeric:tabular-nums}
+#signals{display:grid;grid-template-columns:minmax(155px,1fr) minmax(96px,1.2fr) minmax(155px,1fr);gap:16px;align-items:center}
+#signals small{display:block;font-size:10px;color:#abc4c9;letter-spacing:.08em}
+#signals strong{font-size:18px;line-height:1.3;display:block}
+#signals div:last-child{text-align:right;color:#8bf1d6}
+#inputValue,#action{color:#ffcf7c}
+#commandPlot{height:46px;cursor:crosshair}
+#command p{margin:6px 0 0;font-size:13px;color:#dfebee;max-width:none}
+#action{margin-right:9px}
+#command:not([hidden]) + #phase{display:none}
+@media(max-width:650px){
+  #signals{grid-template-columns:1fr 1fr;gap:6px}
+  #signals strong{font-size:15px}
+  #commandPlot{grid-column:1/-1;grid-row:2;height:32px}
+}
 </style>
 <header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
 <section id="empty" class="card"><h1>Open a specimen recording</h1>
@@ -97,6 +112,14 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <label class="diagnostic"><input type="checkbox" id="rest" checked> Original</label>
 <label>Motion <select id="gain" style="background:#183c46"><option value="1">1×</option><option value="5">5×</option><option value="25">25×</option></select></label>
 </nav>
+<div id="command" hidden>
+<div id="signals">
+<div><small>Input · <span id="inputTitle"></span></small><strong id="inputValue"></strong></div>
+<canvas id="commandPlot" aria-label="Rig input magnitude over time. Click to seek." title="Input magnitude over time · Click to seek"></canvas>
+<div><small>Response · <span id="responseTitle"></span></small><strong id="responseValue"></strong></div>
+</div>
+<p><b id="action"></b><span id="actionDetail"></span></p>
+</div>
 <div id="phase"><div><b id="stageName"></b><span id="stageText"></span></div><strong id="live"></strong></div>
 <canvas id="view" aria-label="Orbit the recorded specimen by dragging. Scroll to zoom."></canvas>
 <div class="legend"><div id="skinNote">Recorded motion · Illustrative finishes and hardware</div><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
@@ -120,10 +143,11 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms</small></section>
 <section class="card" id="checks"><strong>Run acceptance</strong><table><thead><tr><th>Measurement</th><th>Observed</th><th>Target</th><th>Result</th></tr></thead><tbody></tbody></table></section>
 </div>
-<footer>Dots are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. Engineering highlights the near wall grid. Switch to Node-beam for both skins and the internal braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
+<footer>With recorded inputs, gold arrows show applied force, commanded motion or an initial launch. Force arrows vary with load within the experiment. A dot points toward you and a cross points away. Dots in the structure are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. Engineering highlights the near wall grid. Switch to Node-beam for both skins and the internal braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
 </section></main>
 <script type="application/json" id="lab-renderer"><!--LAB_MODULES--></script>
 <script src="specimen-render.js"></script>
+<script src="actuation.js"></script>
 <script type="application/json" id="data"><!--RUBBLE_DATA--></script>
 <script>
 'use strict';
@@ -202,9 +226,10 @@ function choose(i) {
   milestones=[];
   function mark(label,j,explanation){
     const b=button(label+' · '+fmt(ms(scene.frames[j]))+' ms','#events',()=>seek(j));
+    if(explanation)b.title=explanation;
     milestones.push({j,b,label,explanation});
   }
-  mark('Start',0,'Gold arrows show initial directions only. Length is illustrative.');
+  mark('Start',0,scene.frames[0].input?'Gold arrows show the commanded direction.':'Gold arrows show initial directions only. Length is illustrative.');
   let plastic=false,broken=0,peak=0;
   scene.frames.forEach((f,j)=>{
     if(Math.abs(f.value)>Math.abs(scene.frames[peak].value))peak=j;
@@ -217,6 +242,7 @@ function choose(i) {
     if(j&&f.grips.length<scene.frames[j-1].grips.length)mark('Release',j,'The centre is now free to vibrate. The rim stays clamped while the wall settles.');
   });
   if(peak)mark('Peak',peak,'Largest recorded magnitude of '+info.signal.toLowerCase()+'.');
+  Actuation.prepare(scene.frames,mark);
   mark('End',scene.frames.length-1,'Final recorded shape. The checks evaluate the entire run.');
   milestones.sort((a,b)=>a.j-b.j);
   for(const m of milestones)$('#events').append(m.b);
@@ -289,6 +315,7 @@ function draw(){
     txt('#stageText',text||(!f.grips.length?'Follow the free motion.':f.grips.length===start.grips.length?
       (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The centre is free. Watch it settle.'));
   }
+  Actuation.draw(scene.frames,index);
   const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*.37/radius;
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
   function project(pos){
@@ -387,7 +414,10 @@ function drawGuide(g,w,h,p,project,line,compact){
   const a=p[guide.driver.node],b=p[guide.target.node];
   g.save();g.font=compact?'600 11px system-ui':'600 12px system-ui';
   g.lineCap='round';g.lineJoin='round';
-  const origin=project([0,0,0]),q=project(guide.vector);
+  const input=scene.frames[index].input;
+  const sense=Actuation.direction(input);
+  const axis=input?.pulse?.[1]||input?.axis||guide.vector;
+  const origin=project([0,0,0]),q=project(axis);
   const dx=q[0]-origin[0],dy=q[1]-origin[1],length=Math.hypot(dx,dy);
   // Keep the callouts local in the surface view. Use the initial projections
   // to choose sides so motion through the centre doesn't flip the labels.
@@ -449,22 +479,51 @@ function drawGuide(g,w,h,p,project,line,compact){
     pin(a,guide.driver.label,gold,left,above);
     pin(b,guide.target.label,ice,!left,!above);
   }
-  if(index===0){
+  if(sense||input?.pulse){
     function direction(anchor,sign){
-      if(length<.001){txt('#stageText','Input is along the viewing axis. Orbit to see the direction.');return;}
+      if(length<.001){
+        // Dot towards the viewer, cross away.
+        const [x,y]=anchor;
+        for(const [color,width] of [['#102733',4],[gold,2]]){
+          if(sign*q[2]>0)line([x-.5,y],[x+.5,y],color,width+1);
+          else for(const side of [1,-1])line([x-3,y+side*3],[x+3,y-side*3],color,width);
+        }
+        return;
+      }
       const point=(r,l=0)=>[anchor[0]+sign*(r*dx-l*dy)/length,anchor[1]+sign*(r*dy+l*dx)/length];
       // At a viewport edge, start at the ring and point downstream.
-      const [x,y]=point(-30);
+      const ratio=Actuation.ratio(input);
+      const reach=compact?19+16*ratio:24+33*ratio;
+      const [x,y]=point(-reach);
       const inward=compact&&(x<0||x>w||y<0||y>h);
-      const tip=point(compact?(inward?35:-9):-12);
-      const ends=inward?[point(9),point(28,4),point(28,-4)]:
-        compact?[point(-35),point(-16,4),point(-16,-4)]:[point(-57),point(-23,7),point(-23,-7)];
+      const tip=point(compact?(inward?reach:-9):-12);
+      const ends=inward?[point(9),point(reach-7,4),point(reach-7,-4)]:
+        compact?[point(-reach),point(-16,4),point(-16,-4)]:[point(-reach),point(-23,7),point(-23,-7)];
       for(const [color,weight] of compact?[['#102733c9',4],[gold,2]]:[['#0b232d',7],[gold,3]]){
         for(const end of ends)line(tip,end,color,weight);
       }
     }
-    direction(a,1);
-    if(guide.opposed)direction(b,-1);
+    if(input?.pulse)direction(p[input.pulse[0]],1);
+    else if(input?.kind==='Twist'){
+      // Trace a positive rotation about the tube's X axis in world
+      // space. The arc reverses with the commanded return stroke.
+      const end=scene.frames[0].positions[guide.driver.node];
+      const clock=Math.atan2(end[2],end[1]),radius=Math.hypot(end[1],end[2]);
+      const path=Array.from({length:31},(_,i)=>{
+        const t=clock+.3+(sense===1?i:30-i)*.075;
+        return project([end[0],1.45*radius*Math.cos(t),1.45*radius*Math.sin(t)]);
+      });
+      const tip=path.at(-1),near=path.at(-3);
+      const ang=Math.atan2(near[1]-tip[1],near[0]-tip[0]);
+      for(const [color,width] of [['#102733cf',4.5],[gold,2]]){
+        g.beginPath();for(const pt of path)g.lineTo(pt[0],pt[1]);
+        g.strokeStyle=color;g.lineWidth=width;g.stroke();
+        for(const turn of [-.55,.55])line(tip,[tip[0]+10*Math.cos(ang+turn),tip[1]+10*Math.sin(ang+turn)],color,width);
+      }
+    }else{
+      direction(a,sense);
+      if(guide.opposed)direction(b,-sense);
+    }
   }
   g.restore();
 }
@@ -519,8 +578,9 @@ $('#play').onclick=()=>{
 $('#seek').oninput=e=>seek(+e.target.value);
 $('#back').onclick=()=>seek(index-1);
 $('#next').onclick=()=>seek(index+1);
-$('#plot').onclick=e=>{
-  const t=(e.offsetX-margin)/($('#plot').clientWidth-margin-right)*ms(scene.frames.at(-1));
+for(const chart of ['#plot','#commandPlot'])$(chart).onclick=e=>{
+  const [l,r]=chart==='#plot'?[margin,right]:[5,5];
+  const t=(e.offsetX-l)/($(chart).clientWidth-l-r)*ms(scene.frames.at(-1));
   let nearest=0;
   scene.frames.forEach((f,i)=>{if(Math.abs(ms(f)-t)<Math.abs(ms(scene.frames[nearest])-t))nearest=i});
   seek(nearest);

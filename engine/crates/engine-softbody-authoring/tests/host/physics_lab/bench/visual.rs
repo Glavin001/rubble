@@ -20,6 +20,14 @@ pub(super) fn embed(template: &str) -> String {
         env!("CARGO_MANIFEST_DIR"),
         "/../../tools/physics-lab/specimen-render.js"
     ));
+    let input = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/physics-lab/actuation.js"
+    ));
+    let template = template.replace(
+        r#"<script src="actuation.js"></script>"#,
+        &format!("<script>{input}</script>"),
+    );
     let modules = serde_json::to_string(&sources)
         .unwrap()
         .replace('<', "\\u003c");

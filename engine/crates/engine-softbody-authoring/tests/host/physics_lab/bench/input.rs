@@ -33,6 +33,10 @@ pub(super) struct Input {
     pub kind: Control,
     pub phase: Phase,
     pub amount: f32,
+    // Magnitude of the axial reaction at a driven grip, if the primary
+    // signal is something else. Absent as soon as a grip is released.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction_n: Option<f32>,
     // Actual force direction or launch axis. Straight grip travel uses the
     // guide's initial axis, reversed for the driven return.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,9 +53,16 @@ impl Input {
             kind,
             phase,
             amount,
+            reaction_n: None,
             axis: None,
             pulse: None,
         }
+    }
+
+    pub fn with_reaction(mut self, force: f32) -> Self {
+        assert!(force.is_finite());
+        self.reaction_n = Some(force.abs());
+        self
     }
 
     pub fn travel(m: f32, phase: Phase) -> Self {
@@ -104,6 +115,8 @@ fn distinguish_clamp_release_from_a_prescribed_return() {
     assert_eq!(held.input.amount, 50.);
     assert_eq!(held.input.phase, Phase::Hold);
     assert!(held.grips.contains(&24));
+    assert!(held.input.reaction_n.unwrap() > 0.);
+    assert!(r.frames[j..].iter().all(|f| f.input.reaction_n.is_none()));
     assert_eq!(r.frames[j].step, held.step + 1);
     assert!(r.frames[j..]
         .iter()
@@ -119,6 +132,9 @@ fn preserve_the_one_step_side_load() {
         .iter()
         .position(|f| f.input.phase == Phase::Pulse)
         .unwrap();
+    // Two 50000 N/m halves compressed by 25 mm each. The damping
+    // contribution is small on the last step of the smooth ramp.
+    assert!((r.frames[j - 1].input.reaction_n.unwrap() - 1250.).abs() < 1.);
     assert_eq!(r.frames[j].input.pulse, Some((1, [40., 0., 0.])));
     assert_eq!([j - 1, j, j + 1].map(|k| r.frames[k].step), [800, 801, 802]);
     assert!(r.frames[j + 1].input.pulse.is_none());

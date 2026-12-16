@@ -312,7 +312,7 @@ try {
     const all=await evaluate('data.cases.map(c=>c.scene.name)');
     if(all.includes('Warren truss')&&await evaluate('!!data.guides')){
       await sample('load-guide',[
-        ['Initial direction','Warren truss','Start','realistic'],
+        ['Increasing load','Warren truss',await evaluate('data.cases.find(c=>c.scene.name==="Warren truss").frames.findIndex(f=>f.step===2000)'),'realistic'],
         ['Peak sag','Warren truss','Peak','realistic'],
         ['After unloading','Warren truss','End','realistic']
       ],500,306,3);
@@ -331,6 +331,53 @@ try {
           }finally{ctx.fillText=write}
         };
         checkToggle();setMode('beams');`);
+    }
+    if(await evaluate('!!data.cases[0].frames[0].input')){
+      const examples=[
+        ['truss-input','Warren truss',[[2000,'Raise',1],[4400,'Hold',1],[6800,'Lower',1],[8800,'Off',0]]],
+        ['twist-input','Torsion tube',[[200,'Drive',1],[400,'Drive',1],[500,'Return',-1],[600,'Return',0]]],
+        ['wall-input',wall,[[500,'Drive',1],[1100,'Hold',0],[1201,'Released',0],[-1,'Released',0]]]
+      ];
+      for(const [file,name,frames] of examples){
+        await evaluate(`(()=>{
+          const panel=document.createElement('section');
+          panel.id='comparison';
+          panel.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px';
+          document.body.append(panel);
+          setMode('realistic');
+          choose(data.cases.findIndex(c=>c.scene.name===${JSON.stringify(name)}));
+          for(const [step,phase,dir] of ${JSON.stringify(frames)}){
+            const j=step<0?scene.frames.length-1:scene.frames.findIndex(f=>f.step===step);
+            if(j<0)throw Error('Missing sample '+step);
+            seek(j);
+            const input=scene.frames[index].input;
+            if(input.phase!==phase || Actuation.direction(input)!==dir || $('#command').hidden)
+              throw Error('Unexpected actuation at '+step);
+            const detail=$('#actionDetail').textContent;
+            if(phase==='Lower' && (!detail.includes('40 → 0 N over 2 s') || $('#inputValue').textContent!=='20 N down'))
+              throw Error('Truss unloading should still point down at half load');
+            if(phase==='Released' && ($('#inputValue').textContent!=='Free' || detail.includes('Grip reaction')))
+              throw Error('Released centre still shows a grip command');
+            if(input.kind==='Twist' && !dir && $('#action').textContent!=='Angle constrained')
+              throw Error('A driven return must end with an angle constraint');
+            const card=document.createElement('div');
+            card.className='stage';panel.append(card);
+            const title=document.createElement('div');
+            title.style.cssText='padding:9px 15px;font-weight:600';
+            title.textContent=scene.scene.name+'  /  '+$('#time').textContent;
+            const info=$('#command').cloneNode(true);
+            const copy=$('#view').cloneNode();
+            card.append(title,info,copy);
+            info.querySelector('canvas').getContext('2d').drawImage($('#commandPlot'),0,0);
+            copy.style.height='auto';copy.getContext('2d').drawImage($('#view'),0,0);
+          }
+        })()`);
+        const clip=await evaluate('document.querySelector("#comparison").getBoundingClientRect().toJSON()');
+        const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,
+          clip:{x:clip.x,y:clip.y,width:clip.width,height:Math.ceil(clip.height),scale:1}});
+        writeFileSync(join(dir,file+'.png'),Buffer.from(shot.data,'base64'));
+        await evaluate('document.querySelector("#comparison").remove();setMode("beams")');
+      }
     }
     for(const at of ['Start','End']){
       await sample('surfaces-'+at,all.map(exp=>[exp,exp,at,'realistic']),233,142,6);
