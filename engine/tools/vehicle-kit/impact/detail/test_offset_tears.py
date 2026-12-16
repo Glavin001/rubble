@@ -38,6 +38,7 @@ class TearAudit(unittest.TestCase):
         row = self.events(('f', 'a', 1.5), ('a', 'b', 1.5))[-1]
         self.assertEqual(row['structuralNodes'], [5, 1])
         self.assertEqual(row['surfacePatches'], 1)
+        self.assertEqual(row['edgePatches'], 2)  # only node d joins bcd and def
 
     def test_no_intact_extension_from_open_lips(self):
         xyz = np.zeros((4, 6, 3))

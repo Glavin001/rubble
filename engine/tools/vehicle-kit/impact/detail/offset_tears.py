@@ -1,6 +1,8 @@
 """Distinguish broken bracing, local collision openings and actual sheet splits.
 
-Events are cumulative at each failure. A patch shares at least one node.
+Events are cumulative. surfacePatches connect through a shared node.
+edgePatches require a shared edge, as used by fragment-skin.mjs on sheets
+that also satisfy this rule at rest. This excludes paint binding history.
 Structural components include isolated nodes and exclude external mounts.
 These topology checks make no claim about visible gap width or fragment motion.
 
@@ -11,6 +13,7 @@ or more survey folders.
 import argparse
 import gzip
 import json
+from itertools import combinations
 from pathlib import Path
 import runpy
 
@@ -64,9 +67,11 @@ def history(part, car):
     for ms in sorted({0, *broken.values()}):
         dead = {e for e, t in broken.items() if t <= ms}
         live, _ = braces['partition'](faces, {}, [], {frozenset(e) for e in dead})
+        sides = [combinations(sorted(row['face']), 2) for row in live]
         pieces = braces['components']([[n] for n in nodes] + list(links.keys() - dead))
         rows.append(dict(ms=ms, live=live, liveFaces=len(live),
                          surfacePatches=len({x['group'] for x in live}),
+                         edgePatches=len(braces['components'](sides)),
                          structuralNodes=list(map(len, pieces)),
                          failedEdges=sorted(dead & skin), failedBraces=len(dead - skin)))
     if len(rows[0]['structuralNodes']) != 1:
