@@ -68,7 +68,7 @@ footer{color:#516872;font-size:12px;margin:16px 0}
 <section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms</small></section>
 <section class="card"><strong>Run acceptance</strong><table><thead><tr><th>Measurement</th><th>Observed</th><th>Target</th><th>Result</th></tr></thead><tbody></tbody></table></section>
 </div>
-<footer>Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
+<footer>Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
 </section></main>
 <script type="application/json" id="data"><!--RUBBLE_DATA--></script>
 <script>
@@ -168,7 +168,7 @@ function draw(){
   if($('#rest').checked){
     g.setLineDash([5,5]);for(const [a,b] of scene.links)line(original[a],original[b],'#b7cdd177',1.8);g.setLineDash([]);
   }
-  const broken=new Set(f.broken),yielded=new Set(f.yielded),grips=new Set(f.grips);
+  const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
   const key=(a,b)=>Math.min(a,b)+'/'+Math.max(a,b),missing=new Set(),ends=new Set();
   f.broken.forEach(i=>{const [a,b]=scene.links[i];missing.add(key(a,b));ends.add(a);ends.add(b)});
   if($('#faces').checked){
@@ -185,7 +185,7 @@ function draw(){
   }
   const sparse=p.length<20;
   scene.links.forEach(([a,b,role],i)=>{
-    if(broken.has(i)||(!$('#mesh').checked&&scene.faces.length&&!yielded.has(i)&&role!=='Film'))return;
+    if(broken.has(i)||slack.has(i)||(!$('#mesh').checked&&scene.faces.length&&!yielded.has(i)&&role!=='Film'))return;
     const color=yielded.has(i)?'#ffb248':role==='Film'?'#c293fd':'#55dbc7';
     line(p[a],p[b],color,sparse?4:role==='Film'?3:1.2);
   });

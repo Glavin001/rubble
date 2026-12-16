@@ -1,6 +1,9 @@
 //! Small structural tests. The optional viewer consumes snapshots from this
 //! very run. With no RUBBLE_LAB_OUT the test writes no files and keeps no frames.
+mod assemblies;
 mod joints;
+mod rupture;
+mod sections;
 mod structures;
 
 use crate::invariants_common::{jplain, node, system};
@@ -74,6 +77,10 @@ struct Frame {
     // Stored as indices. No thresholding of pixels to infer a rupture.
     yielded: Vec<usize>,
     broken: Vec<usize>,
+    // Open compression stops carry no load. Drawing a link across the
+    // gap would suggest a tether, especially after the latch has failed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    slack: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -203,10 +210,28 @@ impl Run {
             positions: self.s.nodes.iter().map(|n| n.pos.to_array()).collect(),
             yielded: ids(|b| b.rest != b.rest0),
             broken: ids(|b| b.broken),
+            slack: self
+                .s
+                .beams
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| {
+                    if b.kind != engine_softbody::explicit_beams::ExplicitKind::JbeamSupport
+                        || b.broken
+                    {
+                        return None;
+                    }
+                    let length = self.s.nodes[b.a as usize]
+                        .pos
+                        .distance(self.s.nodes[b.b as usize].pos);
+                    (length > b.rest).then_some(i)
+                })
+                .collect(),
         };
         let saved = &mut self.report.frames;
         let changed = saved.last().is_some_and(|prev| {
             prev.grips != frame.grips
+                || prev.slack != frame.slack
                 || prev.broken != frame.broken
                 || prev.yielded != frame.yielded
         });
@@ -286,7 +311,7 @@ fn recording_preserves_the_step_before_rupture() {
 fn specimen_matrix() {
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
     let record = out.is_some();
-    let reports = [
+    let mut reports = vec![
         structures::strip(record),
         structures::pane(record, false),
         structures::pane(record, true),
@@ -301,6 +326,9 @@ fn specimen_matrix() {
         joints::hinge(record),
         joints::latch(record),
     ];
+    reports.extend(assemblies::cases(record));
+    reports.extend(sections::cases(record));
+    reports.extend(rupture::cases(record));
     let mut failures = Vec::new();
     for report in &reports {
         assert!(!report.checks.is_empty());

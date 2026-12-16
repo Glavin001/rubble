@@ -8,6 +8,7 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
     vec![
         bracket(record, 1, 1.),
         bracket(record, 3, -1.),
+        closure(record, 1.),
         coupon(
             record,
             "Joint · normal pull",
@@ -384,4 +385,195 @@ fn bracket_reflection_and_subdivision_are_independent() {
             );
         }
     }
+}
+
+// A triangular leaf with mass lumped at the free corner. The two links to
+// pins on the y axis constrain the radius, but leave swing about y free.
+// The striker holds the corner with a double-acting latch. A compression
+// seal at closure and a second, stiffer stop 2 mm further in remain after
+// the latch breaks. Both use the engine's unilateral support law.
+fn closure(record: bool, sign: f32) -> Report {
+    use engine_softbody::explicit_beams::ExplicitKind;
+    let mut rig = Rig::default();
+    let normal = sign * Vec3::Z;
+    let closed = 0.4 * Vec3::X;
+    let tip = rig.point(closed, false);
+    let striker = rig.point(closed - 0.05 * normal, true);
+    for (side, rating) in [(-1., 250.), (1., 1200.)] {
+        let pivot = rig.point(side * 0.15 * Vec3::Y, true);
+        rig.link(pivot, tip, K, 200., INF, rating, "Hinge");
+    }
+    rig.link(striker, tip, K, 200., INF, 500., "Latch");
+    for (role, stiffness, gap) in [("Seal", 20000., 0.), ("Stop", 80000., 0.002)] {
+        rig.link(striker, tip, stiffness, 0., INF, INF, role);
+        let b = rig.beams.last_mut().unwrap();
+        b.kind = ExplicitKind::JbeamSupport;
+        b.rest -= gap;
+        b.rest0 = b.rest;
+    }
+    let mut r=rig.start(Scene{
+        group:"Assemblies",name:"Closure · latch and hinges",
+        method:"Dynamic · statics and release",
+        description:"Push the tip into its seal and stop. Pull until the latch releases. Swing back against the seal, then pull radially to lose one hinge and finally the other. The tip moves freely throughout.",
+        signal:"Tip travel normal to frame",unit:"mm",
+    },record);
+    let mut previous = 0.;
+    let mut latch_force = None;
+    r.sample(0., false);
+    for load in [-440., 350., 550.] {
+        for tick in 1..=1200 {
+            let f = previous + (load - previous) * ramp(tick, 1000);
+            r.s.nodes[tip].force += normal * f;
+            r.advance(true);
+            r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., false);
+            if r.s.beams[2].broken {
+                latch_force.get_or_insert(f);
+                break;
+            }
+        }
+        if load == -440. {
+            // 440 N = (100+20) N/mm x 3 mm + 80 N/mm x 1 mm.
+            for (i, target, label) in [
+                (2, 300., "Latch compression"),
+                (3, 60., "Seal compression"),
+                (4, 80., "Stop compression"),
+            ] {
+                r.band(label, r.s.beams[i].force, target - 1., target + 1., "N");
+            }
+        }
+        if load == 350. {
+            r.band("Latch tension", -r.s.beams[2].force, 349., 351., "N");
+            r.band(
+                "Unloaded seal and stop",
+                r.s.beams[3].force.abs() + r.s.beams[4].force.abs(),
+                0.,
+                0.001,
+                "N",
+            );
+        }
+        previous = load;
+    }
+    r.band(
+        "Latch release load",
+        latch_force.unwrap_or_default(),
+        499.,
+        501.,
+        "N",
+    );
+    r.count("Broken before swing", r.broken(), 1);
+
+    // An opening impulse of 1 N s followed by -10 N returns the free tip
+    // to the seal in about 0.22 s. The latch must remain broken.
+    let mut peak = 0_f32;
+    let mut radius_error = 0_f32;
+    let mut seal_return = 0_f32;
+    let mut relatch = 0_f32;
+    for tick in 1..=500 {
+        r.s.nodes[tip].force += normal * if tick <= 40 { 50. } else { -10. };
+        r.advance(true);
+        let p = r.s.nodes[tip].pos;
+        peak = peak.max(p.dot(normal));
+        radius_error = radius_error.max((p.x.hypot(p.z) - 0.4).abs());
+        seal_return = seal_return.max(r.s.beams[3].force);
+        // A broken beam retains its last stress for diagnostics. Use the
+        // force applied at the striker, subtracting the two live supports.
+        let u = (p - r.s.nodes[striker].pos).normalize();
+        let support = r.s.beams[3].force + r.s.beams[4].force;
+        relatch = relatch.max((r.s.nodes[striker].force + u * support).length());
+        r.sample(p.dot(normal) * 1000., false);
+    }
+    // 5 mm release + 10 mm push + 50 mm stopping distance.
+    let target = 65.;
+    r.band(
+        "Peak opening",
+        peak * 1000.,
+        target * 0.95,
+        target * 1.05,
+        "mm",
+    );
+    r.band("Swing radius error", radius_error * 1000., 0., 0.5, "mm");
+    // Measured from the closed position, the small-angle energy balance
+    // is 0.65 + 10x = 10000x² + 40000(x-0.002)² (SI units).
+    let seal_peak = 20000. * (170. + 126900_f32.sqrt()) / 100000.;
+    r.band(
+        "Seal engaged on return",
+        seal_return,
+        0.95 * seal_peak,
+        1.05 * seal_peak,
+        "N",
+    );
+    r.band("Broken latch reaction", relatch, 0., 0.001, "N");
+
+    // Apply force along the instantaneous radius. At 600 N the initial
+    // two-pivot solution would require >300 N per hinge. Only the stronger
+    // one can retain the corner. Pull directly away from that pivot next.
+    for load in [600., 1600.] {
+        for _ in 0..40 {
+            let p = r.s.nodes[tip].pos;
+            let centre = if load == 600. {
+                p.y * Vec3::Y
+            } else {
+                0.15 * Vec3::Y
+            };
+            r.s.nodes[tip].force += (p - centre).normalize() * load;
+            r.advance(true);
+            r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., false);
+            if r.s.beams[1].broken {
+                break;
+            }
+        }
+        if load == 600. {
+            r.count("Weak hinge lost", usize::from(r.s.beams[0].broken), 1);
+            r.count(
+                "Strong hinge retained",
+                usize::from(!r.s.beams[1].broken),
+                1,
+            );
+        }
+    }
+    r.count(
+        "Released hardware",
+        r.s.beams[..3].iter().filter(|b| b.broken).count(),
+        3,
+    );
+    r.count(
+        "Broken stops and seals",
+        r.s.beams[3..].iter().filter(|b| b.broken).count(),
+        0,
+    );
+    let v = r.s.nodes[tip].vel;
+    for tick in 1..=40 {
+        r.advance(true);
+        r.sample(r.s.nodes[tip].pos.dot(normal) * 1000., tick == 40);
+    }
+    r.band(
+        "Free flight velocity drift",
+        (r.s.nodes[tip].vel - v).length(),
+        0.,
+        0.0001,
+        "m/s",
+    );
+    r.report
+}
+
+#[test]
+fn mirrored_closure() {
+    for c in closure(false, -1.).checks {
+        assert!(c.pass, "{}={}", c.label, c.value);
+    }
+}
+
+#[test]
+fn open_stops_do_not_draw_tethers() {
+    let frames = closure(true, 1.).frames;
+    let released = frames.iter().position(|f| f.broken.contains(&2)).unwrap();
+    let back = frames[released..]
+        .iter()
+        .position(|f| f.slack.is_empty())
+        .unwrap()
+        + released;
+    assert_eq!(frames[released].slack, [3, 4]);
+    assert_eq!(frames[back - 1].step + 1, frames[back].step);
+    assert!(frames[back].broken.contains(&2));
+    assert_eq!(frames.last().unwrap().slack, [3, 4]);
 }

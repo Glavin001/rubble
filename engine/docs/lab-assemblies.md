@@ -47,3 +47,14 @@ release travel = sqrt(p² + δ (0.2 + δ)) - p
 The graph sums the pull reaction of intact paths only. The test checks every pre-break step at each site to 0.1 N (2 µm equivalent series extension). Release must be within 0.021 mm of predicted grip stroke, one 0.020 mm increment plus 1 µm for rounding. The four viewer cases measured at most 0.002 N and 0.020 mm error. The 36 additional controls vary direction including a held-out 5:12 angle, reflection, link splitting and changing either half alone from 1,500 N to 240 N. The 1,500 N pair must remain intact at full travel.
 
 This proves geometric force projection and independent sheet-versus-hardware failure for a diagonal strut model. Real hole bearing, crack propagation and direction-dependent bolt, clip, rivet, adhesive and weld ratings need separate joint data. Coincident link splitting tests capacity allocation, not arbitrary mesh refinement.
+
+## Closure · checklist 10
+
+A triangular leaf has two pins on a vertical axis and 1 kg at its free tip, 400 mm from that axis. The two links to the pins, latch, compression seal and compression stop act together. The compression stop has 2 mm clearance. The tip is free throughout. A second test reverses the opening direction.
+
+* At 440 N inward, 3 mm compression predicts 300 N at the latch, 60 N at the seal and 80 N at the stop. At 350 N outward only the latch holds. Reactions match to 0.002 N within the 1 N static allowance. Latch release occurred at 499.83 N against 500 ± 1 N, about three increments on the final ramp.
+* Apply 50 N outward for 20 ms and then 10 N inward. The small-angle estimate is 5 mm at release + 10 mm opening under load + 50 mm to decelerate from 1 m/s. Computed peak opening was 65.60 mm. Radius error stayed under 0.027 mm. On return the seal and stop should store 0.65 J plus 10 N times the return compression x. Solving `10,000 x² + 40,000 (x − 0.002)² = 0.65 + 10 x` in SI predicts 105.25 N peak seal reaction. Measured 105.59 N. The 5% bands allow the small-angle approximation (9.4° swing), residual speed from the ramp and sampling at 0.5 ms.
+* The latch remains broken when the seal reengages. A broken beam stores its last stress. To detect false relatching, measure the striker reaction after subtracting both live supports. The residual stayed below 0.001 N. The viewer suppresses open compression supports and records each transition. Red rings denote actual failures.
+* A 600 N radial pull exceeds the 250 N hinge capacity even with equal sharing. The 1,200 N hinge holds alone until a 1,600 N pull along its own axis. The tip then coasts for 20 ms with less than 0.0001 m/s velocity drift.
+
+This establishes a force-driven closure sequence with a single lumped mass. It does not validate detailed pins, a distributed door skin, glazing or dynamic contact after release.
