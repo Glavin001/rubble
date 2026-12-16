@@ -892,3 +892,54 @@ at the same instant. For paired compact CPU logs, use
 Match launches, rim guard settings and node identities. Check early sill
 travel as well as the later roof disk, and keep ordinary and continuous
 signed work separate. Continuous includes self-contact.
+
+### Trace a fitted 7371 mismatch from film to force
+
+Use one export for both roles. For the local grip and hinge control add
+these flags together to the fitted sheet export, retaining the fitted
+contact and sheet flags above. These are opt-in experiments.
+
+```sh
+FE_FITTED_CONTACT=1 FE_HOOD_FRACTURE=1 FE_HOOD_PATCHES=1 FE_COVER_TEAR=1 \
+KIT_FENDERS=1 KIT_HEADLAMPS=1 FE_HOUSING_DEPTH=1 FE_FITTED_COVER=1 \
+FE_COVER_SITE=front FE_COVER_RELEASE=1 FE_COVER_SEAMS=1 FE_COVER_TAB=grip \
+FE_LOCAL_UPPER=1 FE_FITTED_LATCH=1 FE_LOCAL_HOOD_LATCH=1 \
+FE_HOOD_LATCH_TRAVEL=1 FE_HOOD_TERMINAL=1 FE_COVER_WING_TAB=1 FE_HOOD_LOCAL_FOLD=1 \
+  target/fast/examples/vehicle_gen_rig kit_midsize --params "$design" --out "$rig" --audit
+```
+
+For the side grip pull, omit FE_COVER_WING_TAB from an otherwise identical
+control. Run kit_fitted_sheet fitted_fender_tabs_limit_only_the_plastic_grips
+with KIT_CORNER_RIG pointing to that control and KIT_PAIR_TRIAL to the
+candidate. If the descriptors differ outside the grip ratings, isolate
+the extra change before interpreting the pull.
+
+From engine/, use a NumPy Python, the paired film folder (fast), UDS
+directory and fresh 2 kHz Chrome rolling offset surveys at 50 and 115.
+Use offset_loads.py --trial --compact on each first. Keep the reference
+control at pairX=0.38426 for the fitted compact and verify coverOverlap.
+The long drive needs matching inputs, withdraw=pose and 5.5 seconds.
+
+```sh
+D=tools/vehicle-kit/impact/detail
+"$PY" -I "$D/offset_onset.py" "$rig" "$short" "$uds" "$fast" > "$out/onset.json"
+"$PY" -I "$D/offset_tears.py" "$rig" "$slow" "$short" > "$out/tears.json"
+"$PY" -I "$D/offset_energy.py" "$uds" "$short" --out "$out/energy.json"
+"$PY" -I "$D/offset_work.py" "$rig" "$short" --out "$out/work.json"
+"$PY" -I "$D/offset_road.py" "$rig" "$short" --out "$out/road.json"
+"$PY" -I "$D/offset_residual.py" "$rig" "$short" "$long" --api "$api" --publish "$out/residual" > "$out/setback.json"
+```
+
+- Compare C009 paint, full skin, fixed physical points and the depth of
+  surviving faces. Projected overlap can be one hood hiding the other.
+  Compare sill, mounted instrument and total mass trajectories separately.
+- Count released mounts, broken stabilizers, torn face edges and disconnected
+  patches separately. A one-node bridge can still carry load.
+- Rebuild the world and record again for missing centredNs or restartNs.
+  Ordinary and non-pair impulses are queued one step. Beam, centred and
+  continuous apply now. Material release is already inside the energy
+  change. Continuous includes self-contact. Road reconstructs flat ground
+  and cross-checks the axle split, leaving the tyre law unvalidated.
+- For the low speed drive omit --api. Compare retained reinforcement in
+  vehicle axes after withdrawal. A detached sample is not permanent crush.
+  Confirm both cars travelled under power and check crossings separately.

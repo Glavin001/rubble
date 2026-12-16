@@ -658,3 +658,58 @@ bracket on B. Use the union of live intervals to measure these gaps.
 A projected gap by itself says nothing about how many cracks formed.
 The runs above remain diagnostics, including the visible wheel-floor
 error. Keep the separate CPU rim-contact check and signed work ledger.
+
+### Local cover grips and the first 42 ms
+
+The fitted compact control a4fb71412b34 uses local upper mounts, a
+single hinge pickup at each end of the hood, the local latch, terminal
+brace release, and independently rated side grips. Reproduce with the
+[paired diagnostic commands](../../../.cursor/skills/vehicle-crash-validation/SKILL.md#trace-a-fitted-7371-mismatch-from-film-to-force).
+Chrome WebGPU, self-contact, 2 kHz, 50.01% cover overlap, 1,258.49 kg
+each, 112.48 km/h measured approach. A simple addition of payload cannot
+match the published B longitudinal CG within the car. See offset_profile.py.
+The compact and the test are different assemblies.
+
+| Control | A / B visible at +42 ms | A / B visible at +94 ms | Ordinary / continuous kJ through +300 ms |
+|---|---|---|---|
+| Film | 69 / 28% | 51 / 28% | — |
+| Local grips and hinges | 37 / 45% | 55 / 43% | −22.55 / −14.36 |
+| Same, 64 mm lateral shift to 53.95% overlap | 52 / 54% | 52 / 68% | −22.04 / −19.14 |
+| Shared engine bracket proof | — | 31 / 51% | −32.50 / −16.96 |
+| Local front and rear flanges | 52 / 49% | 65 / 63% | −21.95 / −29.20 |
+
+At +20 ms B retains 83% of the projected hood against 60% in film.
+The first internal hood break on A occurs at +34.5 ms. At +42 ms A's
+full projected skin spans 54% and the fixed physical section retains 53%.
+Blue paint hides ten of twelve missing pixels. All 45 shared rays through
+live faces put B above A, with median depth separation of 136 mm.
+Neither the silhouette nor the depth comparison proves penetration.
+B's forward sill motion leads by 20 mm at +42 ms, but the mounted proxy
+leads by just 7 mm. The sill starts behind and catches up around +25 ms.
+
+The B right grip releases at +13.5 ms and its separation grows by 301 mm
+by +134 ms. Both cars lose five of nine main clip groups. Neither hood
+loses its latch or hinges. B does not split into separate hood pieces.
+At the 50 km/h launch the B grip releases at +63.5 ms yet its gap grows
+by only 3 mm at +134 ms. Signed work at this lower speed is −10.56 /
+−1.19 kJ. Neither release time proves a particular fastener broke in film.
+
+Through +300 ms at the faster launch the pair loses 310.73 kJ of
+mechanical energy. Net work by beams including centred correction plus
+the change in stored energy accounts for −219.75 kJ. The 200.12 kJ of
+material release includes 2.84 kJ at fracture and must not be counted
+again. Queued non-pair work is −13.22 kJ. Body-to-road work is −15.60 kJ
+and wheel impulses contribute −25.25 kJ. The rest is the two signed
+contact columns above and rounding. Displacement work is a separate
+diagnostic. The measured nodes hash stayed identical with tracing on.
+The left lower bumper sample on each car alone contributes −5.58 /
+−8.15 kJ as it scrapes the ground. Peak depth reaches 61 / 53 mm.
+This is an unresolved ground-contact error.
+
+Each car passes powered travel in the pose-selected withdrawal and the
+331 sampled poses show no monitored inter-car crossing. The gap grows
+from 4.23 to 17.65 m at the lower speed and 11.68 to 20.44 m at the
+higher speed. Both separate before power is applied. At 5.5 s the
+faster pair retains maximum reinforcement setback of 361 / 345 mm.
+Compare the survey range (maxima 554 / 648 mm) cautiously given different
+stations. None of the variants in this table meets physical acceptance.
