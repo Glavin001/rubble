@@ -13,6 +13,9 @@ p{margin:.5em 0;color:#b6c8da}#views{display:grid;align-items:start;grid-templat
 figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:650}
 .frame{position:relative;overflow:hidden;border-radius:10px;background:#202c3e;aspect-ratio:1.5}
 .square .frame{aspect-ratio:1}
+.frame{cursor:zoom-in}.frame.focused{cursor:zoom-out}
+.frame.focused img,.frame.focused svg{transform-origin:0 0;transform:translate(var(--tx),var(--ty)) scale(3)}
+.frame:focus-visible{outline:3px solid #8ce6d8}
 img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
 path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
 #times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
@@ -97,6 +100,7 @@ header nav{gap:16px}
 <label>Trial <select aria-label="Candidate" id="trial"></select></label></nav>
 <div id="renderControls" role="status"></div>
 <small>Sheet fracture draws separated patches. Rim tear and Hood tear open local cracks at failed bumper and hood edges. These drawing settings leave the physics unchanged.</small>
+<div><small>Click a detail for 3× magnification. Both Rubble views move together. The film can be centered separately. Click again to reset.</small></div>
 <section id="views"></section>
 <p id="sectionHint" hidden></p>
 <nav id="times"></nav>
@@ -170,6 +174,37 @@ const $ = id=>document.getElementById(id);
 const cams=['009','004','010'];
 const titles=['Overhead','Side','Contact close-up'];
 let cam='009', i=4, zoom=true, outlines=true, follow=true;
+// In image coordinates. Do not change the measured camera or the span
+// when magnifying. The film and the renders have different calibration.
+const detail={film:null,sim:null};
+function detailOffset(x){
+  return Math.max(-200,Math.min(0,50-300*x))+'%';
+}
+function detailPoint(value){
+  const xy=value?.split(',');
+  if(xy?.length!==2||xy.some(t=>!t.trim()||!(+t>=0&&+t<=1)))return null;
+  return xy.map(Number);
+}
+function magnify(frame,ref){
+  const key=ref?'film':'sim', point=detail[key];
+  frame.tabIndex=0;
+  frame.setAttribute('role','button');
+  frame.setAttribute('aria-label',(point?'Reset magnification of ':'Magnify ')+(ref?'film':'both simulations'));
+  if(point){
+    frame.classList.add('focused');
+    frame.style.setProperty('--tx',detailOffset(point[0]));
+    frame.style.setProperty('--ty',detailOffset(point[1]));
+  }
+  frame.onclick=e=>{
+    const rect=frame.querySelector('img').getBoundingClientRect();
+    detail[key]=point?null:e.detail===0?[.5,.5]:[(e.clientX-rect.x)/rect.width,(e.clientY-rect.y)/rect.height];
+    const j=[...$('views').querySelectorAll('.frame')].indexOf(frame);
+    draw();
+    $('views').querySelectorAll('.frame')[j]?.focus({preventScroll:true});
+  };
+  frame.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();frame.click()}};
+}
+function resetDetail(){detail.film=detail.sim=null}
 let faces=new URLSearchParams(location.search).get('faces')==='1';
 const pair=xs=>xs.map(n=>n??'—').join(' / ');
 function path(pts,color,close,dashed) {
@@ -638,6 +673,7 @@ function draw(){
       wingReadout=box;
     }
     fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
+    magnify(fig.querySelector('.frame'),ref);
     if(wingReadout)fig.append(wingReadout);
     if(ref&&cam==='004'&&outlines&&[base,k].some(idx=>runs[idx].stats[i].cars[1].wing)){
       const tip=document.createElement('div');
@@ -788,15 +824,18 @@ try{
   $('trial').value=selected>0?selected:data.runs.length-1;
   const query=new URLSearchParams(location.search);
   $('base').value=Math.max(0,data.runs.findIndex(r=>r.label===query.get('base')));
+  detail.sim=detailPoint(query.get('detail'));
+  detail.film=detailPoint(query.get('filmDetail'));
+  if(query.get('clean')==='1')outlines=false;
   if(cams.includes(query.get('view')))cam=query.get('view');
   if(query.has('ms')&&data.times.includes(+query.get('ms')))i=data.times.indexOf(+query.get('ms'));
   if(cam==='010')zoom=false;
   $('trial').onchange=$('base').onchange=draw;
-  cams.forEach((id,j)=>button('cams',titles[j],()=>{cam=id;if(cam==='010')zoom=false}).active=()=>cam===id);
+  cams.forEach((id,j)=>button('cams',titles[j],()=>{resetDetail();cam=id;if(cam==='010')zoom=false}).active=()=>cam===id);
   button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
-  button('cams','Hood points',()=>{follow=!(follow&&outlines&&cam==='009');cam='009';outlines=true}).active=()=>follow&&outlines&&cam==='009';
+  button('cams','Hood points',()=>{if(cam!=='009')resetDetail();follow=!(follow&&outlines&&cam==='009');cam='009';outlines=true}).active=()=>follow&&outlines&&cam==='009';
   button('cams','Live triangles',()=>{faces=!(faces&&outlines);outlines=true}).active=()=>faces&&outlines;
-  button('cams','Zoom',()=>zoom=!zoom).active=()=>zoom;
+  button('cams','Zoom',()=>{resetDetail();zoom=!zoom}).active=()=>zoom;
   data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
   draw();
   if(location.hash==="#stations" && data.after?.stations)requestAnimationFrame(()=>$("stations").scrollIntoView());

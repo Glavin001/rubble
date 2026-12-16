@@ -274,3 +274,13 @@ test('a short fracturing hood needs the fitted wheelbase on both sides', () => {
   files[1][1] = files[1][1].replace('2.539','2.77');
   assert.ok(!fittedAxles(files));
 });
+
+test('inspection keeps the camera bounds and rejects malformed crop links', () => {
+  const page = readFileSync(new URL('../../../tools/vehicle-kit/impact/detail/offset_trials.html', import.meta.url), 'utf8');
+  const source = page.slice(page.indexOf('function detailOffset('),page.indexOf('function magnify('));
+  const {detailPoint,detailOffset} = runInNewContext(source+'\n({detailPoint,detailOffset})');
+  for (const input of [null,'','1','-1,0','4,1','0,1,1',',0','0,NaN'])
+    assert.equal(detailPoint(input),null);
+  assert.deepEqual([...detailPoint('.75,0.25')],[.75,.25]);
+  assert.deepEqual([0,.5,1].map(detailOffset),['0%','-100%','-200%']);
+});
