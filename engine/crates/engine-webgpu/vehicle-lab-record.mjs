@@ -317,6 +317,14 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--offsetCpu', null)) {
+  if (EXTRA || !kitRoot) throw Error('CPU review requires --kitRig and an unmodified launch');
+  const { renderCpu } = await import('./vehicle-lab-offset-cpu.mjs');
+  await renderCpu(opt('--offsetCpu'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('CPU review');
+  process.exit(0);
+}
+
 if (opt('--offsetTrial', null)) {
   if (EXTRA) throw Error('Trial uses the recorded launch query');
   const { captureTrial, rimOverride } = await import('./vehicle-lab-offset-trial.mjs');

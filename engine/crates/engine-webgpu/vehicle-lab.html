@@ -2083,6 +2083,11 @@
       };
       window.__rec = {
         get rate() { return W.RATE; },
+        async cpuPose(frame) {
+          if (!survey || !REVIEW || qs.get('cpuPose') !== '1') throw Error('CPU poses require a locked survey');
+          const { bindPose } = await import('./vehicle-lab-cpu-pose.mjs');
+          bindPose(W, window.__pairSample, frame);
+        },
         async hood(views, step) {
           if (!survey || !ccTrace || !W.skinKey.startsWith(step + '|')) throw Error('Draw this survey step first');
           const { captureHood } = await import('./vehicle-lab-hood.mjs');
@@ -2100,6 +2105,7 @@
           return { t, width: canvas.width, height: canvas.height };
         },
         async frame(fpsV = 60) {
+          if (W.poseReview) throw Error('Cannot advance a CPU review');
           const w = W;
           runPageEvents(w.lab.time());
           const scale = paused ? 0 : slow();
