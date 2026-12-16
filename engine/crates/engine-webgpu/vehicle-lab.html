@@ -203,7 +203,9 @@
       <div class="row"><span class="muted" title="How close two cars' contact surfaces come before they push each other apart. Wider stops fast impacts sharing space (50 mm: none in the measured crashes) but leaves resting cars a little apart (about 2 cm against 7 mm at 25 mm). 25 mm is each car's own band.">car-to-car band</span><input type="number" id="vvBandMm" data-opt="build" value="25" step="5" min="5" max="100" /> mm</div>
       <div class="row"><label><input type="checkbox" id="surface" data-opt="build" /> surface contact</label><label title="With surface contact: a part of the car pressed against a wall or a pole is held by the contact that carries it, a node never ends a step inside a static wall, and pushing a node back out stores no more energy in the car than the contact took out (measured: without it a wall crash could create several hundred joules in a single step). Off by default while it is reviewed. Rebuilds the scene."><input type="checkbox" id="wallContact" data-opt="build" /> wall contact rules</label><label title="The anti-roll bars act whether or not their wheels touch the ground: a wheel in the air hangs where its own spring and the bar balance, so the bar's force does not jump when a wheel lands or lifts (measured: without it a landing could add 36 J in a single step). Off by default while it is reviewed. Rebuilds the scene."><input type="checkbox" id="seriesBar" data-opt="build" /> anti-roll bar in the air</label><label title="Edge contact between cars: their skins' edges against each other's, and a car's corners against the other's edges, so panels cannot slide through each other between nodes (a pass of its own after car-to-car contact). On by default for up to three cars on the flat arena, off in larger scenes, where it is too slow. Rebuilds the scene."><input type="checkbox" id="edge" data-opt="build" /> edge contact</label><label><input type="checkbox" id="parked" data-opt="build" /> second car</label>
         <label title="Copies of the car in the run. On the mountain they leave the lip together, side by side and stacked, closing on the first car, so they crash into each other on the way down; on the flat arena the others stand in a row to one side. The numbers shown are the first car's. Rebuilds the lab in place (no reload).">cars <input type="number" id="cars" data-opt="build" value="1" min="1" max="32" step="1" /></label>
-        <label><input type="checkbox" id="drag" data-opt="build" checked /> air drag</label><label><input type="checkbox" id="centred" data-opt="build" /> centred damping</label>
+        <label><input type="checkbox" id="drag" data-opt="build" checked /> air drag</label>
+        <label hidden><input type="checkbox" id="centred" data-opt="build" disabled /> <span id="dampingLabel">centred damping</span></label>
+        <span id="dampingStatus" role="status" hidden></span>
         <label><input type="checkbox" id="sleep" data-opt="build" checked /> rigid sleep</label>
         <label title="Experimental. Use the deformed hub axis for both tire forces and the displayed wheel. Check straight-line handling before judging a crash."><input type="checkbox" id="hubAxles" data-opt="build" /> wheels follow bent hubs</label>
         <label title="The cars' raycast wheels also stand on rigid bodies (crates, bricks, blocks, ramps that are bodies) and push them back, the nearest surface under each wheel, as BeamNG's wheels meet whatever they touch. Off (the default until known-bugs F8 is fixed: with it on, cars in a pile can go non-finite in the browser): the wheels see the ground and the arena's fixed shapes only (a car on debris hangs on its body). Applies as it runs."><input type="checkbox" id="wheelsHitBodies" data-opt="live" /> wheels on bodies</label>
@@ -490,6 +492,22 @@
     const edgeDefault = () => GENERATED.includes(get('car')) && mode !== 'mountain' && mode !== 'derby' && get('cars') + (get('parked') ? 1 : 0) <= 3;
     const edgeFollow = () => { const on = edgeDefault(); if (edgeChosen || get('edge') === on) return false; put('edge', on); return true; };
     edgeFollow();
+    // Vehicle Lab applies the vehicle profile after reading the requested
+    // setting (ExplicitBeamsSettings::beamng). Keep ?centred as the plain
+    // truck preference across builds, even while the control is hidden.
+    function showDamping(spec) {
+      const vehicles = spec.vehicles?.length ? spec.vehicles : [spec.vehicle];
+      // The lab's only .truck source is Skeleton::to_truck. Its opt-in
+      // profile directive is a standalone line. All mods use JBeam.
+      const plain = vehicles.filter(v => typeof v.truck === 'string' && !/^\s*rubble_beamng_profile\s*$/m.test(v.truck)).length;
+      const fixed = plain < vehicles.length;
+      const input = $('centred'), status = $('dampingStatus');
+      input.disabled = input.parentElement.hidden = !plain;
+      $('dampingLabel').textContent = fixed && plain ? 'centred damping for standard trucks' : 'centred damping';
+      const source = vehicles.every(v => v.jbeam) ? 'JBeam' : 'vehicle profile';
+      status.textContent = !plain ? `centred damping · always on (${source})` : fixed ? 'Always on for the other vehicles' : '';
+      status.hidden = !fixed;
+    }
     function syncUrl() {
       const q = new URLSearchParams();
       q.set('mode', mode);
@@ -883,6 +901,7 @@
         cmd({ perfFlags2: perfFlags2() });
         cmd({ wide: get('wide'), wideList: get('wideList'), wideFused: get('wideFused') });
         W.spec = spec;
+        showDamping(spec);
         builtScene = spec.scene; builtMixed = mixedOn();
         configure();
         structureOpts();

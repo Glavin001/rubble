@@ -45,6 +45,12 @@ Build the World wasm (CONTRIBUTING.md), serve `engine/crates/engine-webgpu` (or 
 
 The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. The recorder uses `?record=1` for frame-locked playback.
 
+Centred damping is always on for JBeam vehicles and for trucks with the
+`rubble_beamng_profile` directive. Vehicle Lab shows a fixed status for these
+vehicles. The checkbox and `?centred=1` apply to standard truck files,
+including the authored sedan. Switching to a generated vehicle preserves
+that preference for the next standard truck.
+
 ## What is shown
 
 All numbers come from Rust (`Bench::stats`), read from the car's node, beam and coupling records.
