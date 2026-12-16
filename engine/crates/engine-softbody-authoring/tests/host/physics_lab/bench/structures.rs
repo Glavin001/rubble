@@ -215,7 +215,13 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
     let stroke = if severe { 0.050 } else { 0.002 };
     let mid = L / 2;
     r.sample(0., false);
-    for i in 1..=3200 {
+    // One second after release the first mode is still ringing. A turning
+    // point also has zero speed, so require a continuous quiet interval
+    // longer than the observed ~130 ms period. Fail if it never settles.
+    let quiet_steps = (0.2 / STEP).round() as usize;
+    let max_steps = 1200 + (15. / STEP).round() as usize;
+    let mut quiet = 0;
+    for i in 1..=max_steps {
         if i <= 1200 {
             let z = -stroke * ramp(i, 1000);
             r.grip(mid, Vec3::Z * z);
@@ -226,8 +232,20 @@ pub(super) fn wall(record: bool, severe: bool) -> Report {
             }
         }
         r.advance(true);
-        r.sample(-1000. * r.s.nodes[mid].pos.z, i == 3200);
+        if i > 1200 && r.s.nodes.iter().all(|n| n.vel.length() <= 0.001) {
+            quiet += 1;
+        } else {
+            quiet = 0;
+        }
+        r.sample(
+            -1000. * r.s.nodes[mid].pos.z,
+            quiet == quiet_steps || i == max_steps,
+        );
+        if quiet == quiet_steps {
+            break;
+        }
     }
+    r.count("Settled steps", quiet, quiet_steps);
     let depth = -1000. * r.s.nodes[mid].pos.z;
     let yielded = r.s.beams.iter().filter(|b| b.rest != b.rest0).count();
     if severe {

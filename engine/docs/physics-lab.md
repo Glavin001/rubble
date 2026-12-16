@@ -55,6 +55,13 @@ The [viewer template](../tools/physics-lab/viewer.html) can also open
 keep an earlier run. Without the variable the matrix skips recording and file
 output. The small recording regression test always runs its own in-memory check.
 
+For six PNGs covering all 13 specimens, run `nvm use` at the repository root
+then `node engine/tools/physics-lab/capture.mjs engine/out/physics-lab`.
+The script uses a single headless Chrome session with software rendering.
+Set `CHROME` to override the executable. It reads the standalone recording and
+writes the images beside it. The wall section joins actual mid-row nodes of
+both skins. Each view labels its displacement magnification.
+
 Start with **Steel wall · dent**. Orbit to the side, jump to **Unclamp**,
 then **End**. Compare the final centre depth and the orange links with
 **Steel wall · elastic**. For **Spot welds · peel**, select a break and step
@@ -73,6 +80,11 @@ rotations. Return to 1× to inspect physical geometry.
 | Four spot welds and seven distributed bonds | Prescribed opening gradient, then unload | Total nominal capacity fixed at 2 kN. Local opening of 10 mm triggers release. Check every site within one ramp increment plus rounding and count two or three releases respectively |
 | Free hinge | Tangential initial velocity on a braced leaf | Rigid limit of 1.25 rad in 0.5 s, radius within 0.5 mm, angular momentum within 0.1% and peak mechanical energy within 0.1% of 1 J |
 | Latched hinge | Grips impose opening and return | Retainer releases at 10 mm extension within one sample, leaf stays connected, latch stays released |
+
+**When to measure a dent.** The panel can still be vibrating a second after
+release. Require every node to stay at or below 1 mm/s for 200 consecutive
+milliseconds before scoring residual depth. This spans more than one observed
+oscillation. Fail the settling check after 15 seconds of free response.
 
 **Scope.** The specimens use isolated node-beam fixtures with 1 kg nodal masses,
 exact lengths, no ground, gravity or drag. Prescribed tests exercise the force law.
