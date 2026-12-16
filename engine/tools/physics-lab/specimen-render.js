@@ -13,11 +13,17 @@ const SpecimenSurface = (() => {
     chrome=[2,.55,.61,.69], glass=[1,.19,.45,.51], film=[0,.45,.17,.7];
 
   function liveFaces(scene,f){
+    if(f.sheet)return f.sheet.paint.map(i=>scene.faces[i]);
     const dead=new Set(f.broken.map(i=>edge(...scene.links[i])));
     return scene.faces.filter(t=>t.every((a,i)=>!dead.has(edge(a,t[(i+1)%3]))));
   }
 
-  function geometry(scene,f){
+  function contactFaces(scene,f){
+    // Collision can retire one step after the supporting link breaks.
+    return f.sheet?f.sheet.contact.map(i=>scene.faces[i]):liveFaces(scene,f);
+  }
+
+  function geometry(scene,f,divisions=8){
     const rest=scene.frames[0].positions.slice(), helpers=[];
     const v={positions:[],normals:[],bindNodes:[],bindCoords:[],bindNormal:[],bindRest:[],
       material:[],colors:[],indices:[],smooth:[]};
@@ -64,8 +70,9 @@ const SpecimenSurface = (() => {
       // static flat sample its painted side toward the front camera.
       const [a,b,c]=t.map(i=>rest[i]);
       const reverse=!wall&&a[2]===b[2]&&b[2]===c[2]&&cross(sub(b,a),sub(c,a))[2]<0;
-      paint(reverse?[t[0],t[2],t[1]]:t,mat,wall?6:1);
+      paint(reverse?[t[0],t[2],t[1]]:t,mat,wall?6:f.sheet?divisions:1);
     }
+    const paintIndexCount=v.indices.length;
     // A local, right-handed basis per member. Length follows its two
     // actual endpoints. The transverse dimension is an illustrative section.
     function member(a,b,hint){
@@ -211,7 +218,7 @@ const SpecimenSurface = (() => {
       for(const fn of helpers)p.push(fn(p));
       return p;
     }
-    return {v,pose,faces};
+    return {v,pose,faces,paintIndexCount};
   }
   // Reuse the shipped renderer unmodified. The recording embeds only these
   // trusted source modules, separately from user-supplied specimen data.
@@ -329,7 +336,7 @@ const SpecimenSurface = (() => {
   }
   const ready=renderer(canvas).then(r=>{if(!error)gpu=r}).catch(fallback);
   function paint(ctx,scene,f,positions,cam){
-    const key=JSON.stringify([f.broken,f.slack]);
+    const key=JSON.stringify([f.broken,f.slack,f.sheet?.paint]);
     if(scene!==active||stamp!==key){
       mesh=geometry(scene,f);active=scene;stamp=key;
     }
@@ -352,6 +359,6 @@ const SpecimenSurface = (() => {
     if(!gpu)software(ctx,mesh,points,cam);
     return gpu?'Vehicle skin · WebGPU':'Triangle preview · CPU';
   }
-  return {paint,ready,geometry,vertices,liveFaces,get gpu(){return gpu},get error(){return error},
+  return {paint,ready,geometry,vertices,liveFaces,contactFaces,get gpu(){return gpu},get error(){return error},
     get mesh(){return mesh},get points(){return points}};
 })();

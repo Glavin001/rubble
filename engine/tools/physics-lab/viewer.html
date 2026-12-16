@@ -88,6 +88,8 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
   #signals strong{font-size:15px}
   #commandPlot{grid-column:1/-1;grid-row:2;height:32px}
 }
+#seamShots[hidden]{display:none}
+#seamShots button[aria-pressed=true]{background:#8aead3;color:#09252e}
 </style>
 <header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
 <section id="empty" class="card"><h1>Open a specimen recording</h1>
@@ -105,6 +107,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <button data-mode="engineering" aria-pressed="false">Engineering</button>
 <button data-mode="beams" aria-pressed="false">Node-beam</button>
 <div id="renderInfo"></div></div>
+<nav id="seamShots" hidden aria-label="Compare tear probes at the same time"></nav>
 <nav>
 <label id="guideLabel"><input type="checkbox" id="annotate" checked> Guide</label>
 <button id="iso">Orbit</button><button id="front">Front</button><button id="side">Side</button><button id="reset">Fit</button>
@@ -188,6 +191,10 @@ let guide, milestones=[];
 const bounds=g=>g.min===g.max?fmt(g.min):fmt(g.min)+' – '+fmt(g.max);
 function explain(info){
   guide=data.guides?.[info.name];
+  if(scene===data.previousSeam && guide)guide={...guide,
+    question:'Earlier seam · Why did the probe pass?',
+    expect:'The two central faces vanish. That costs a third of the sheet before the last link breaks.',
+    why:'This run passed the original probe test. Compare the retained area with the narrow seam at the same time.'};
   const q=scene.checks.find(q=>q.label===guide?.check);
   if(!q || ![guide.driver,guide.target].every(a=>scene.frames[0].positions[a.node])) guide=null;
   for(const id of ['#guide','#phase','#guideLabel']) $(id).hidden=!guide;
@@ -212,13 +219,40 @@ function explain(info){
   txt('#compare','Compare → '+guide.compare);
   $('#compare').onclick=()=>{choose(other);$('aside button.active').scrollIntoView({block:'nearest',inline:'nearest'})};
 }
-function choose(i) {
-  pause();scene=data.cases[i];
+function choose(i,prior=false) {
+  pause();scene=prior?data.previousSeam:data.cases[i];
+  const shots=$('#seamShots');
+  shots.replaceChildren();
+  shots.hidden=!scene.frames[0].sheet;
+  if(!shots.hidden){
+    shots.append('Same time');
+    for(const [label,path,old] of [['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']]){
+      const id=data.cases.findIndex(c=>c.scene.name==='Tear · '+path);
+      if(id<0||old&&!data.previousSeam)continue;
+      const b=button(label,'#seamShots',()=>{
+        const step=scene.frames[index].step, camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
+        choose(id,old);
+        [center,radius,scale,yaw,pitch]=camera;
+        $('#gain').value=gain;
+        const j=scene.frames.findIndex(f=>f.step>=step);
+        seek(j<0?scene.frames.length-1:j);
+      });
+      b.setAttribute('aria-pressed',String(scene===(old?data.previousSeam:data.cases[id])));
+    }
+  }
   document.querySelectorAll('aside button').forEach((b,j)=>b.classList.toggle('active',i===j));
   const info=scene.scene;
   explain(info);
   txt('#text',info.description);txt('#quantity',info.signal);
   txt('#status',scene.checks.filter(g=>g.pass).length+' / '+scene.checks.length+' checks passed');$('#status').className=pass(scene)?'pass':'bad';
+  if(prior){
+    txt('#status','Earlier design · original checks only');$('#status').className='';
+    txt('#highlight','Minimum retained area');
+    const area=Math.min(...scene.frames.map(f=>f.sheet.kept_mm2))/scene.frames[0].sheet.kept_mm2;
+    txt('#reading',(100*area).toFixed(2)+'%');
+    txt('#rule','Current target · at least 99%');
+    $('#result').classList.toggle('failed',area<.99);
+  }
   const body=$('tbody');body.replaceChildren();
   for(const g of scene.checks) {
     const tr=body.insertRow();
@@ -242,6 +276,17 @@ function choose(i) {
       const ids=f.broken.filter(id=>!scene.frames[j-1]?.broken.includes(id));
       const labels=[...new Set(ids.map(id=>scene.links[id][2]))];
       mark(labels.join(' + ')+' break'+(ids.length>1?' ×'+ids.length:''),j,'Red rings mark the ends of failed links. Step back one sample to inspect them before release.');broken=f.broken.length;
+    }
+    if(j&&f.sheet){
+      const before=scene.frames[j-1].sheet;
+      if(f.sheet.contact.length<before.contact.length)
+        mark('Contact opens',j,'The two centre faces stop colliding. The diagonal still connects the halves.');
+      if(new Set(f.sheet.owners).size>new Set(before.owners).size)
+        mark('Separated',j,'The diagonal has failed. Each fragment now moves independently.');
+      const hit=scene.checks.find(c=>c.label==='Impact');
+      if(hit?.value===f.step)mark('Probe hit',j,'First measured change in tip speed. Follow the probe as it rebounds.');
+      if(!hit&&f.value<=0&&scene.frames[j-1].value>0)
+        mark('Through gap',j,'The tip has crossed the plane. Check the contact work and the travel of the full probe.');
     }
     if(j&&f.grips.length<scene.frames[j-1].grips.length)mark('Release',j,'The centre is now free to vibrate. The rim stays clamped while the wall settles.');
   });
@@ -305,6 +350,12 @@ function draw(){
   txt('#time',fmt(ms(f))+' ms');txt('#signal',fmt(f.value)+' '+scene.scene.unit);$('#seek').value=index;
   const realistic=mode==='realistic',engineering=mode==='engineering';
   const guided=guide&&$('#annotate').checked;
+  if(f.sheet && guided && !realistic){
+    const s=f.sheet;
+    const pending=s.contact.length>s.paint.length;
+    txt('#stats',pending?'Coral · contact pending removal':
+      new Set(s.owners).size===1?'Cyan · one connected sheet':'Cyan and violet · separate fragments');
+  }
   txt('#live',scene.scene.signal+'  ·  '+fmt(f.value)+' '+scene.scene.unit);
   if(guide){
     for(const m of milestones)m.b.classList.toggle('active',m.j===index);
@@ -352,12 +403,18 @@ function draw(){
     const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
     const ends=new Set();
     f.broken.forEach(i=>{const [a,b]=scene.links[i];ends.add(a);ends.add(b)});
-    if(!engineering&&$('#faces').checked){
+    if(engineering?f.sheet&&guided:$('#faces').checked){
       const depth=t=>t.reduce((z,i)=>z+p[i][2],0);
-      for(const t of SpecimenSurface.liveFaces(scene,f).sort((a,b)=>depth(a)-depth(b))){
+      for(const t of SpecimenSurface.contactFaces(scene,f).sort((a,b)=>depth(a)-depth(b))){
         const [a,b,d]=t.map(i=>p[i]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(d[0],d[1]);g.closePath();
         const shade=42+16*Math.tanh((a[2]-d[2])*10);
-        g.fillStyle='hsla(193,38%,'+shade+'%,.64)';g.fill();
+        const pending=f.sheet&&!f.sheet.paint.includes(scene.faces.indexOf(t));
+        const second=f.sheet&&f.sheet.owners[t[0]]!==f.sheet.owners[0];
+        g.fillStyle=pending?'#ff675990':second?'#be8affb0':f.sheet?'#21bfda77':'hsla(193,38%,'+shade+'%,.64)';
+        g.fill();
+        if(f.sheet){
+          g.lineWidth=1.5;g.strokeStyle=pending?'#ff7966':second?'#dec5ff':'#bdfaff';g.stroke();
+        }
       }
     }
     if(!engineering&&scene.links[0]?.[2]==='Weld'){
@@ -388,9 +445,33 @@ function draw(){
   if(gain!==1){g.fillStyle=mode==='beams'?'#ffcd7b':'#713001';g.font='bold 13px system-ui';g.fillText('Displacement ×'+gain,16,18);}
   if(guided){
     drawGuide(g,w,h,p,project,line,realistic);
+    if(f.sheet)drawSheet(g,w,h,f.sheet,start.sheet,realistic);
     if(!realistic && guide.section && w>=570)drawSection(g,w,h,f,start);
   }
   plot();
+}
+// Measure the original material belonging to live triangles, independent of
+// the viewing angle, momentary stretch and display magnification.
+function drawSheet(g,w,h,s,initial,realistic){
+  const count=new Set(s.owners).size, pending=s.contact.length-s.paint.length;
+  const lost=Math.round(initial.kept_mm2-s.kept_mm2);
+  const retained=(100*s.kept_mm2/initial.kept_mm2).toFixed(2)+'% kept';
+  const state=count===1?'1 connected piece':count+' fragments';
+  function tag(text,y,color){
+    const width=Math.min(w-24,g.measureText(text).width+22);
+    g.fillStyle='#09252eea';g.beginPath();g.roundRect((w-width)/2,y,width,24,7);g.fill();
+    g.fillStyle=color;g.fillText(text,w/2,y+16,width-14);
+  }
+  g.save();g.textAlign='center';g.font='600 13px system-ui';
+  tag(retained+'   ·   '+lost.toLocaleString('en-US')+' mm² lost   ·   '+state,7,'#edfcff');
+  if(!realistic){
+    const pct=(100*s.contact_mm2/initial.kept_mm2).toFixed(2);
+    const note=pending?'   ·   '+pending+' pending removal':'';
+    const body='Contact   '+s.contact.length+'/'+initial.contact.length+' faces   ·   '+pct+' of sheet'+note;
+    if(w<550)g.font='600 11px system-ui';
+    tag(body,h-31,pending?'#ffb4a5':'#a0f9eb');
+  }
+  g.restore();
 }
 // True recorded centre row in its original X-Z plane. Only the
 // displacement is enlarged. No curve fitting between the panel nodes.

@@ -1,5 +1,6 @@
 // Capture a lab run using one isolated Chrome session. Software by default.
 // From engine/ after recording: node tools/physics-lab/capture.mjs [out/physics-lab]
+import { checkGraph, checkSkins } from './verify-sheet.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -263,9 +264,11 @@ try {
     })()`));
     // Use the viewer's own canvases at the same instant for the comparison.
     // Also check start and end after each model change, including broken seams.
-    const sample = async (name,rows,w,h,columns) => {
+    const sample = async (name,rows,w,h,columns,framing=null) => {
       const png=await evaluate(`(async()=>{
         const items=${JSON.stringify(rows)},w=${w},h=${h},columns=${columns};
+        const framing=${JSON.stringify(framing)},rest=$('#rest').checked;
+        if(framing)$('#rest').checked=false;
         const board=document.createElement('canvas');
         board.width=w*columns;board.height=(h+44)*Math.ceil(items.length/columns);
         const g=board.getContext('2d');
@@ -274,12 +277,17 @@ try {
         stage.style.width=w+'px';stage.style.height=h+'px';
         let i=0;
         for(const [title,exp,at,view] of items){
-          const id=data.cases.findIndex(c=>c.scene.name===exp);
+          const old=exp==='Earlier seam';
+          const id=data.cases.findIndex(c=>c.scene.name===(old?'Tear · open seam':exp));
           if(id<0)throw Error(exp);
-          if(scene!==data.cases[id]||i===0){setMode('beams');choose(id)}
+          if(old||scene!==data.cases[id]||i===0){setMode('beams');choose(id,old)}
           setMode(view);
           const sample=typeof at==='number'?at:milestones.find(m=>m.label===at)?.j;
           if(sample===undefined)throw Error('Missing event '+exp+' '+at);
+          if(framing){
+            yaw=0;pitch=framing.pitch;scale=1;center=[0,0,framing.z];
+            radius=Math.min(w,h)*.37*framing.span/w;
+          }
           seek(sample);
           if(view!=='beams'){
             const {v}=SpecimenSurface.mesh;
@@ -294,7 +302,7 @@ try {
           g.fillStyle='#b0f5e6';g.font='600 '+(w<355?13:18)+'px system-ui';g.fillText(title,left+14,top+28);
           g.drawImage(stage,left+1,top+44,w-2,h);i++;
         }
-        stage.style.cssText=original;setMode('beams');fit();
+        $('#rest').checked=rest;stage.style.cssText=original;setMode('beams');fit();
         return board.toDataURL().split(',')[1];
       })()`);
       writeFileSync(join(dir,name+'.png'),Buffer.from(png,'base64'));
@@ -306,8 +314,44 @@ try {
     if(await evaluate(`data.cases.some(c=>c.scene.name==='${seam}')`)){
       const j=await evaluate(`data.cases.find(c=>c.scene.name==='${seam}').frames.findIndex(f=>f.broken.length===3)`);
       if(j<1)throw Error('Seam did not fully release');
+      if(await evaluate('!!data.previousSeam')){
+        const shots=await evaluate('[...data.cases.filter(c=>c.frames[0].sheet),data.previousSeam]');
+        for(const c of shots)checkGraph(c);
+        console.log(await evaluate('('+checkSkins.toString()+')()'));
+        const old=shots.at(-1),current=shots.find(c=>c.scene.name===seam);
+        const stepMs=await evaluate('1000*data.step_s');
+        const event=(c,n)=>c.frames.findIndex(f=>f.broken.length>=n);
+        const row=(c,at,label)=>[(c===old?'Before':'After')+'  ·  '+label+'  ·  '+(c.frames[at].step*stepMs)+' ms',
+          c===old?'Earlier seam':seam,at,'engineering'];
+        const angle={span:1.03,pitch:.56,z:.055};
+        const stages=['First break','Separated'].flatMap((label,i)=>
+          [old,current].map(c=>row(c,event(c,i+2),label)));
+        await sample('seam-comparison',stages,620,300,2,angle);
+        await sample('seam-surface',stages.map(([title,exp,at])=>[title,exp,at,'realistic']),620,300,2,angle);
+        await sample('seam-matched',[...new Set([event(old,2),event(current,3)])].flatMap(at=>
+          [old,current].map(c=>row(c,at,'Matched time'))),620,300,2,angle);
+        const shotNames=['Tear · left lip',seam,'Tear · right lip'];
+        const hitStep=shots.find(c=>c.scene.name===shotNames[0]).checks.find(x=>x.label==='Impact').value;
+        const arrivals=[hitStep,current.frames.at(-1).step].flatMap((step,i)=>shotNames.map((exp,k)=>{
+          const c=shots.find(c=>c.scene.name===exp);
+          const at=c.frames.findIndex(f=>f.step===step);
+          const name=['Left lip','Gap','Right lip'][k];
+          const outcome=k===1?'Passed through':Math.round(c.checks.find(x=>x.label==='Withdrawal').value)+' mm clear';
+          const result=i?(c.checks.every(x=>x.pass)?outcome:name+' failed'):name;
+          return [result+'  ·  '+(step*stepMs)+' ms',exp,at,'engineering'];
+        }));
+        await sample('lip-contact',arrivals,510,320,3,{span:1.61,pitch:1.18,z:0});
+        await evaluate(`choose(data.cases.findIndex(c=>c.scene.name==='Tear · open seam'));
+          seek(milestones.find(m=>m.label==='Separated').j);
+          const startPose=pose();
+          for(const i of [0,2,3,1]){
+            document.querySelectorAll('#seamShots button')[i].click();
+            if(scene.frames[index].step!==${j})throw Error('Lost tear step');
+          }
+          if(pose()!==startPose)throw Error('Tear comparison changed camera');`);
+      }
       await sample('seam-views',[['Realistic',seam,j,'realistic'],['Engineering',seam,j,'engineering'],
-        ['Node-beam',seam,j,'beams']],580,390,3);
+        ['Node-beam',seam,j,'beams']],580,390,3,{span:1.06,pitch:.56,z:.055});
     }
     const all=await evaluate('data.cases.map(c=>c.scene.name)');
     if(all.includes('Warren truss')&&await evaluate('!!data.guides')){
