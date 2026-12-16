@@ -37,6 +37,62 @@ rounding coefficients to two significant digits. In this example that turns
 to retain the computed beam values. Both export modes are tested. This option
 does not change vehicle defaults, coordinate precision or the kit JBeam exporter.
 
+## Visual specimen bench
+
+The [matrix](../crates/engine-softbody-authoring/tests/host/physics_lab/bench.rs)
+puts a small specimen under a known load or displacement. The test evaluates
+the CPU reference solver at every step. To also record a replay, run from
+`engine/` with an explicit output directory.
+
+```sh
+RUBBLE_LAB_OUT="$PWD/out/physics-lab" cargo test --locked --profile fast \
+  -p engine-softbody-authoring --test host physics_lab::bench:: -- --nocapture
+```
+
+Open `out/physics-lab/index.html` directly. The page embeds the measurements.
+The [viewer template](../tools/physics-lab/viewer.html) can also open
+`out/physics-lab/specimens.json` offline. Use a different output directory to
+keep an earlier run. Without the variable the matrix skips recording and file
+output. The small recording regression test always runs its own in-memory check.
+
+Start with **Steel wall · dent**. Orbit to the side, jump to **Unclamp**,
+then **End**. Compare the final centre depth and the orange links with
+**Steel wall · elastic**. For **Spot welds · peel**, select a break and step
+back one sample to see which connections still carried the load. Use 25× motion
+for the strip. Magnification also scales prescribed travel and can distort large
+rotations. Return to 1× to inspect physical geometry.
+
+| Specimen | Boundary conditions | Independent expectation or behavior check |
+|---|---|---|
+| Steel strip | Grips prescribe extension and unloading | Half-yield force 2.5 kN, 0.625 mm set, 3.125 J work |
+| Bare and film-backed glass | Grips open a joint across five brittle ties | First break around 1.5 mm. At 20 mm, bare reaction is zero and five surviving 5 kN/m film links carry 500 N in total |
+| Roof support | Free apex between two pin-ended struts, vertical load then unload | Resolve the two axial forces vertically at 40 mm sag. Each support takes half the load. Residual sag ≤0.1 mm |
+| Column below and above instability | Symmetric compression, then a transverse pulse at the free joint | With half-height h, half-length L and lateral springs kₛ, loss of stability occurs at h = Lk/(k + kₛ). Check final offset within 0.5 mm and settling speed ≤1 mm/s |
+| Elastic and dented wall | Two 7 × 7 grids with webs, perimeter clamped, centre driven 2 or 50 mm and freed | Light stroke leaves ≤0.1 mm and no set. Heavy stroke leaves ≥1 mm and plastic set. Both check symmetry and intact links |
+| Clip and bolt | Free bracket under force control | Clip releases at 600 N total, bolt carries 800 N alone then releases at 1.2 kN on reload |
+| Four spot welds and seven distributed bonds | Prescribed opening gradient, then unload | Total nominal capacity fixed at 2 kN. Local opening of 10 mm triggers release. Check every site within one ramp increment plus rounding and count two or three releases respectively |
+| Free hinge | Tangential initial velocity on a braced leaf | Rigid limit of 1.25 rad in 0.5 s, radius within 0.5 mm, angular momentum within 0.1% and peak mechanical energy within 0.1% of 1 J |
+| Latched hinge | Grips impose opening and return | Retainer releases at 10 mm extension within one sample, leaf stays connected, latch stays released |
+
+**Scope.** The specimens use isolated node-beam fixtures with 1 kg nodal masses,
+exact lengths, no ground, gravity or drag. Prescribed tests exercise the force law.
+Dynamic tests integrate free degrees of freedom. The effective panel properties,
+glass ties and fastener strengths are example inputs. The wall tests recovery and
+permanent damage under prescribed centre travel. It has no punch contact solver.
+The pane tests retention across a chosen joint. Crack paths, fragment generation,
+continuous sheet buckling, bolt preload and real weld metallurgy need other tests.
+The drawing faces are visual guides only. The earlier assembly tests separately
+exercise the authoring and import paths.
+
+**Recording contract.** Schema 1 stores the timestep in seconds, link endpoints
+and roles, display triangles, measured checks with inclusive bounds, and frames
+with positions in metres and grip, changed-rest-length and broken-link indices.
+The plot follows the quantity and unit named in the case. The recorder saves
+every 20th step, both sides of state changes, the largest absolute signal and the
+final step. Replay uses recorded times. Ordinary failures are exported before the
+test fails. A non-finite state aborts immediately. Check the command result before
+using a report left in a reused directory.
+
 ## Path to vehicle acceptance
 
 1. Reuse these fixtures for backend checks. Compare each backend with the same
