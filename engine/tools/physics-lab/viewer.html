@@ -50,7 +50,8 @@ main>section,.experiment>*{min-width:0}
 #result{background:#edf8f5}#result.failed{background:#fff0e9}
 #reading{font-size:27px;font-weight:700;letter-spacing:-.03em;overflow-wrap:anywhere}
 #rule{font-variant-numeric:tabular-nums;color:#41616a;font-size:13px}
-#compare{display:block;margin-top:12px;color:#006c5d;text-align:left;font-weight:600;font-size:13px;width:100%}
+#recovery{background:#075646;color:white}
+#recovery,#compare{display:block;margin-top:12px;color:#006c5d;text-align:left;font-weight:600;font-size:13px;width:100%}
 #highlight{font-weight:600;margin-top:5px}
 #live{color:#8bf1d6;font-variant-numeric:tabular-nums}#phase{display:flex;justify-content:space-between;gap:5px 18px;flex-wrap:wrap;background:#0c252d;color:#cae0e2;padding:10px 15px;font-size:13px;border-bottom:1px solid #35575d}
 #phase b{color:#ffce84;margin-right:10px}
@@ -136,11 +137,11 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <section><small>What to expect</small><p id="expect"></p></section>
 <section><small>Why it matters</small><p id="why"></p></section>
 <section id="result"><small>Recorded run · key check</small><div id="highlight"></div>
-<div id="reading"></div><div id="rule"></div><button id="compare"></button></section>
+<div id="reading"></div><div id="rule"></div><button id="recovery" hidden>Free recovery →</button><button id="compare"></button></section>
 </div></div>
 <details id="details"><summary>Test method and assumptions</summary><p id="text"></p></details>
 <div class="pair">
-<section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms</small></section>
+<section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms <span id="plotKey"></span></small></section>
 <section class="card" id="checks"><strong>Run acceptance</strong><table><thead><tr><th>Measurement</th><th>Observed</th><th>Target</th><th>Result</th></tr></thead><tbody></tbody></table></section>
 </div>
 <footer>With recorded inputs, gold arrows show applied force, commanded motion or an initial launch. Force arrows vary with load within the experiment. A dot points toward you and a cross points away. Dots in the structure are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. Engineering highlights the near wall grid. Switch to Node-beam for both skins and the internal braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
@@ -203,6 +204,9 @@ function explain(info){
   txt('#reading',fmt(key.value)+' '+key.unit);
   txt('#rule',(key.pass?'Within target':'Outside target')+'  ·  '+bounds(key)+' '+key.unit);
   $('#result').classList.toggle('failed',!key.pass);
+  const companion=data.cases.findIndex(c=>c.scene.protocol?.kind==='Springback'&&c.scene.protocol.source===info.name);
+  $('#recovery').hidden=companion<0;
+  $('#recovery').onclick=()=>{choose(companion);$('aside button.active').scrollIntoView({block:'nearest',inline:'nearest'})};
   const other=data.cases.findIndex(c=>c.scene.name===guide.compare);
   $('#compare').hidden=other<0;
   txt('#compare','Compare → '+guide.compare);
@@ -313,7 +317,7 @@ function draw(){
       else if(m?.label.includes('break'))text='A connection has failed. See the broken ends in Engineering.';
     }else if(!index&&!guided)text='Select Guide to identify the parts and input direction.';
     txt('#stageText',text||(!f.grips.length?'Follow the free motion.':f.grips.length===start.grips.length?
-      (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The centre is free. Watch it settle.'));
+      (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The drive is disconnected. Watch the part settle.'));
   }
   Actuation.draw(scene.frames,index);
   const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*.37/radius;
@@ -542,6 +546,20 @@ function plot(){
   }
   g.textAlign='center';
   for(let i=0;i<=4;i++)g.fillText(fmt(i*end/4),margin+(w-margin-right)*i/4,h-6);
+  const release=samples.find(f=>f.input?.phase==='Released');
+  txt('#plotKey',release?' · Shaded area begins at release'+(scene.scene.protocol?.kind==='Springback'?' · Dashed line shows predicted set':''):'');
+  if(release){
+    const start=x(release), width=w-right-start;
+    g.fillStyle='#16866b13';g.fillRect(start,10,width,h-35);
+    if(width>82){
+      g.textAlign='left';g.fillStyle='#07634f';g.fillText('Drive off',start+5,16);
+    }
+    if(scene.scene.protocol?.kind==='Springback'){
+      const py=y({value:scene.scene.protocol.expected});
+      g.setLineDash([4,3]);g.strokeStyle='#a15600';g.lineWidth=1.5;
+      g.beginPath();g.moveTo(margin,py);g.lineTo(w-right,py);g.stroke();g.setLineDash([]);
+    }
+  }
   g.strokeStyle='#007b69';g.lineWidth=2;g.beginPath();
   samples.forEach(f=>g.lineTo(x(f),y(f)));g.stroke();
   for(const [i,f] of samples.entries()){

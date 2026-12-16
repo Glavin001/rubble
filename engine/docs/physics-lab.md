@@ -10,7 +10,7 @@ Stop when the CPU tests pass, including elastic impact, and the evidence, limita
 
 ## Evidence
 
-Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 42 experiments with 336 checks. Additional controls and independent numerical references run outside the replay.
+Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 51 experiments with 419 checks. Additional controls and independent numerical references run outside the replay.
 
 | Question | Evidence |
 |---|---|
@@ -140,7 +140,7 @@ only changes the drawing. The numbers always use physical units.
 | Example | What the rig does | What to watch |
 |---|---|---|
 | Warren truss | Ramp downwards from 0 to 40 N in 2 s, hold for 400 ms, then ease to zero in 2 s | At 3.4 s the truss is rising while the force still points down. |
-| Torsion tube | Drive to 1.322° in 200 ms, then drive back to 0.661° over 100 ms | At Max twist the direction changes. The final torque is near zero, but the angle is still constrained. Free springback needs a separate test. |
+| Torsion tube | Drive to 1.322° in 200 ms, then drive back to 0.661° over 100 ms | At Max twist the direction changes. The final torque is near zero, but the angle is still constrained. Choose **Free recovery** to see the tube move after release. |
 | Steel wall · dent | Drive to 50 mm in 500 ms, hold for 100 ms, then release the centre in one 0.5 ms step | The grip reaction disappears. Watch the wall settle with the rim still clamped. |
 
 The capture script saves these sequences as `truss-input.png`,
@@ -152,7 +152,64 @@ Try **Punch · permanent** next. A separate tool now hits a free fold. Compare t
 
 The signal above the drawing is the current sample. The result at right comes from a check over the recorded run. A failure takes precedence over the selected check. Consult the full table and test method for all limits. Older recordings without inputs only show the initial guide direction. Older schema 1 recordings without guides keep the original playback controls and test description.
 
+### Free recovery and permanent set
+
+Select **Free recovery** on the strip, a stock coupon, the shear panel or
+the tube. The original prescribed test remains available through **Compare**.
+Jump to **Release** to see the first free step. The response chart shades
+the period with the drive disconnected. The dashed line shows the predicted
+final position. The gold curve stops at release. In a recovery run, the
+green number is the measured displacement or angle. During loading, the
+smaller line gives the grip reaction or torque.
+
+Each [cycle](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/recovery.rs)
+starts with fresh nodes and the same material branches as its source.
+For axial stock the predicted elastic travel is peak stress times length
+divided by Young's modulus. For the panel and tube it is the yield travel
+from the [section solution](lab-sections.md#shear-and-torsion). Subtract
+elastic travel from peak travel to predict permanent set.
+
+1. Drive to peak and hold for 50 ms. Check the held reaction against the predicted load.
+2. Return **half** the elastic travel over 100 ms. Check the unloading curve. The specimen still resists the grip when the drive disconnects.
+3. Remove the driven constraints in one 0.5 ms step, leaving only the base fixed. The solver integrates the next 600 steps. Check free travel and every position in the last 50 ms within 2% of the elastic stroke, and every moving point's speed below 1 mm/s in that window. Require zero breaks.
+
+The 2% reaction tolerance uses the peak load. The position tolerance uses
+elastic travel so a large permanent extension cannot mask a stuck grip.
+For the tube the end angle averages the four signed rotations measured
+from the initial corners. At 350 ms the rig has turned back to about
+0.992°. The free end must find about 0.661° by itself. See
+`springback.png` beside the captured replay.
+
+**Fixture limits.** The 2 kHz step cannot resolve the bare 200 mm steel
+coupon after release. The separate recovery rig adds a passive carriage
+to each moving point. Its mass in kg is the greater of 0.01 and
+4 × step² × the largest incident stiffness sum. This bounds the stiffest
+linearized mode using twice that stiffness sum. The added masses include
+42 kg for DP600-HR and about 333 kg per moving tube point. Viscous drag
+per unit total moving mass is 1,000/s for axial tests and 200/s for
+sections during release. The panel and tube also have elastic edge links
+that constrain mechanisms left by the shear diagonals. Their extension
+is second order in small shear. The original flow and work tests keep
+their original fixtures. The recovery results validate equilibrium for
+these idealized laws. Recovery times and frequencies depend on the fixture.
+
+Other tests use their own boundary conditions. The sudden-release truss
+drops 40 N in one step and tracks seven seconds of vibration. The columns
+reduce compression to 10 mm before releasing both ends. The crush boxes
+reload to 63.75 mm after the work checks, then free all four corners with
+100 N·s/m passive drag each. They must settle within 0.075 mm of 60 mm.
+The walls already release their centre at maximum stroke. Rupture cases
+check broken links, and launch cases start with an initial velocity.
+A detached fragment has no unique unloaded position.
+
 ### Adding a guided experiment
+
+Every `Scene` must select a `Protocol`. For stock and membrane tests use
+`Protocol::Cycle` with an independent peak, elastic travel and load.
+The constructor generates the release run and its checks. The guide inherits
+anchors, camera and orientation from the source. Only add a guide for the
+source. The silent matrix checks phase order, required measurements and
+pairing. A release label must coincide with a reduction in actual held nodes.
 
 Add a matching entry in [guides.json](../tools/physics-lab/guides.json) when adding a bench case. Copy a related guide and supply the following.
 
@@ -169,7 +226,7 @@ Add a matching entry in [guides.json](../tools/physics-lab/guides.json) when add
 | Steel strip | Grips prescribe extension and unloading | Half-yield force 2.5 kN, 0.625 mm set, 3.125 J work |
 | Bare and film-backed glass | Grips open a joint across five brittle ties | First break around 1.5 mm. At 20 mm, bare reaction is zero and five surviving 5 kN/m film links carry 500 N in total |
 | Roof support | Free apex between two pin-ended struts, vertical load then unload | Resolve the two axial forces vertically at 40 mm sag. Each support takes half the load. Residual sag ≤0.1 mm |
-| Column below and above instability | Symmetric compression, then a transverse pulse at the free joint | With half-height h, half-length L and lateral springs kₛ, loss of stability occurs at h = Lk/(k + kₛ). Check final offset within 0.5 mm and settling speed ≤1 mm/s |
+| Column below and above instability | Symmetric compression, then a transverse pulse at the free joint | With half-height h, half-length L and lateral springs kₛ, loss of stability occurs at h = Lk/(k + kₛ). Check held offset within 0.5 mm, release both ends and require residual bow and length error ≤0.1 mm |
 | Elastic and dented wall | Two 7 × 7 grids with webs, perimeter clamped, centre driven 2 or 50 mm and freed | Light stroke leaves ≤0.1 mm and no set. Heavy stroke leaves ≥1 mm and plastic set. Both check symmetry and intact links |
 | Clip and bolt | Free bracket under force control | Clip releases at 600 N total, bolt carries 800 N alone then releases at 1.2 kN on reload |
 | Four spot welds and seven distributed bonds | Prescribed opening gradient, then unload | Total nominal capacity fixed at 2 kN. Local opening of 10 mm triggers release. Check every site within one ramp increment plus rounding and count two or three releases respectively |

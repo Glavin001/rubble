@@ -36,7 +36,11 @@ const Actuation=(()=>{
   function note(q,last){
     if(q.pulse)return 'The grips stay fixed during a '+number(Math.hypot(...q.pulse[1]))+' N sideways push for '+span(data.step_s*1000)+'.';
     if(q.kind==='Speed')return q.phase==='Launch'?'The rig sets the initial velocity once.':'No continued drive. Contact and internal forces can still change the motion.';
-    if(q.phase==='Released')return 'The centre was released in one step ('+span(data.step_s*1000)+'). The rim stays clamped.';
+    if(q.phase==='Released'){
+      if(q.kind==='Stroke')return 'All four corners are free. The rear supports stay fixed.';
+      if(q.kind==='Shortening')return 'Both ends are free. The side braces remain attached.';
+      return 'The centre was released in one step ('+span(data.step_s*1000)+'). The rim stays clamped.';
+    }
     if(q.kind==='Force'){
       if(q.phase==='Off')return 'The applied force is zero. The specimen can still move.';
       if(q.phase==='Lower')return 'The force gets smaller without reversing.';
@@ -93,7 +97,9 @@ const Actuation=(()=>{
     const to=reaches?next:frames[last];
     const duration=ms(to)-ms(from);
     let action=names[q.phase];
-    if(q.phase==='Hold')action=force?'Constant force':'Position held';
+    if(q.phase==='Hold')action=force?'Constant force':q.kind==='Twist'?'Angle held':'Position held';
+    const recovery=scene.scene.protocol?.kind==='Springback';
+    if(q.phase==='Released'&&recovery)action=final?'Residual deformation':'Free recovery';
     if(q.phase==='Drive'&&q.kind==='Twist')action='Twisting';
     if(q.phase==='Return'&&q.kind==='Twist')action='Turning back';
     if(final&&!force&&!speed&&q.phase!=='Released')action=q.kind==='Twist'?'Angle constrained':'Position constrained';
@@ -117,12 +123,18 @@ const Actuation=(()=>{
     }else if(q.phase==='Hold'&&!final&&last>first){
       detail=span(ms(to)-ms(frames[first]))+' hold. '+detail;
     }
-    if(q.reaction_n!=null&&!q.pulse){
-      const reaction='Grip reaction · '+display(q.reaction_n)+' N';
+    if((q.reaction_n!=null||q.reaction_nm!=null)&&!q.pulse){
+      const reaction=q.reaction_nm!=null?'Torque · '+display(q.reaction_nm)+' N·m':'Grip reaction · '+display(q.reaction_n)+' N';
       if(final)detail=reaction+'. The grip remains constrained.';
       else if(q.phase==='Hold')detail=(last>first?span(ms(to)-ms(frames[first]))+' hold. ':'The grip stays fixed. ')+reaction;
       else detail=number(from.input.amount)+' → '+value(to.input.amount)+' over '+span(duration)+'. '+reaction;
     }
+    if(recovery&&q.phase==='Released'){
+      const elapsed=ms(f)-ms(frames[first-1]);
+      detail=span(elapsed)+' since release. Predicted final '+value(scene.scene.protocol.expected)+'. The drive is disconnected.';
+    }
+    if(q.phase==='Off'&&scene.scene.protocol?.kind==='Sudden')
+      detail=value(from.input.amount)+' removed in one step ('+span(data.step_s*1000)+'). The truss is free to vibrate.';
     txt('#actionDetail',detail);
     trace(frames,j);
   }

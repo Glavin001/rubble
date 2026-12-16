@@ -4,13 +4,13 @@
 
 ## Evidence and reproduction
 
-From the checkout root run `bash engine/tools/physics-lab/check.sh`. This [CPU runner](../tools/physics-lab/check.sh) selects small tests in the fast profile, continues through failing suites, returns failure if any suite fails and writes no replays. See [recording instructions](physics-lab.md#visual-specimen-bench) for the 42 visual experiments. The viewer's 336 checks are nested inside a matrix test.
+From the checkout root run `bash engine/tools/physics-lab/check.sh`. This [CPU runner](../tools/physics-lab/check.sh) selects small tests in the fast profile, continues through failing suites, returns failure if any suite fails and writes no replays. See [recording instructions](physics-lab.md#visual-specimen-bench) for the 51 visual experiments. The viewer's 419 checks are nested inside a matrix test.
 
-On the CPU foundation branch **183 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The optional 10 g diagnostic is separate from this command. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+On the CPU foundation branch **192 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The optional 10 g diagnostic is separate from this command. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 61 | 0 | 0 |
+| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 70 | 0 | 0 |
 | [Engine mechanisms](../crates/engine-softbody/tests/host/), including JBeam, suspension and friction | 56 | 0 | 0 |
 | [Contact unit tests](../crates/engine-softbody/src/explicit_contact/) including sweeps and impulse controls | 18 | 0 | 0 |
 | [Continuous points](../crates/engine-softbody/tests/continuous_points.rs), [rupture](../crates/engine-softbody/tests/hood_rupture.rs), [tension](../crates/engine-softbody/tests/jbeam_tension.rs), [tab groups](../crates/engine-softbody/tests/release_tab_group.rs) | 26 | 0 | 2 |
@@ -27,7 +27,7 @@ On the CPU foundation branch **183 test executions passed, zero failed, five ign
 
 The axial rods return within 3% of the ideal prediction. The braced lattice differs by 8.8% from ideal and about 2.2% from its independent discrete prediction. Keep those comparisons separate.
 
-**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#unresolved-contact-mass-sensitivity) loses 7.68% against a 5% ceiling. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. Neither a synthetic rating nor a passing test on a single joint validates a production material.
+**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#unresolved-contact-mass-sensitivity) loses 7.68% against a 5% ceiling. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. The separate [free recovery check](physics-lab.md#free-recovery-and-permanent-set) includes a damped carriage. Neither a synthetic rating nor a passing test on a single joint validates a production material.
 
 ## Minimum scope for credible vehicle destruction
 
@@ -36,7 +36,7 @@ The axial rods return within 3% of the ideal prediction. The braced lattice diff
 | ID | Capability and owner | Evidence today | What unlocks the next use |
 |---|---|---|---|
 | 01 P0 | Elasticity, damping, wave propagation · engine | 🟢 Frequency, decay, pulse speed and modal decay match the discrete model | Compose springs and dampers within the tested stability range. Recheck the aggregate stiffness to mass ratio after assembly |
-| 02 P0 | Yield, permanent set, springback and work · engine | 🟢 Strip, reload, subdivision and free two-mass springback pass | Use for controlled axial tests. Preserve yield force and work on subdivision |
+| 02 P0 | Yield, permanent set, springback and work · engine | 🟢 Strip, reload, subdivision, free two-mass motion and eight automatic recovery cases pass | Use for controlled axial tests. Preserve yield force and work on subdivision |
 | 03 P0 | One-way supports, tension ties, stops, preload · engine | 🟢 Push-only, slack take-up, extension limit, asymmetric rates and damper release pass | Use for seals, tethers and bearing stops. Verify zero hidden restraint after release |
 | 04 P0 | Member crush and densification · engine + authoring | 🟢 [Crush box](lab-sections.md) passes axial and tilted strokes, subdivision, 180 J loop and reload | [Advanced cells](../crates/engine-softbody/src/explicit_crush.rs) still reject GPU upload |
 | 05 P0 | Bending, shear, torsion and instability · engine + authoring | 🟢 [Supported truss, panel shear and tube twist](lab-sections.md) meet independent calculations. Column instability bracketed | Check local shell buckling against measured sections |

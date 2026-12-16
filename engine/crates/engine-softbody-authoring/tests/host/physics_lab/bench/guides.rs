@@ -25,7 +25,6 @@ pub(super) fn checked(reports: &[Report]) -> Value {
             g["check"] = "Residual deformation".into();
             g["why"]="The carriages allow stable release at 2,000 Hz. Their inertia and drag affect recovery time. This checks the final shape.".into();
             g["compare"] = source.into();
-            guides[source]["compare"] = r.scene.name.into();
             guides[r.scene.name] = g;
         }
     }

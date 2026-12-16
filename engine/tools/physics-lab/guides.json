@@ -551,7 +551,7 @@
     "question": "How much work does twisting a tube take?",
     "mode": "Driven motion",
     "setup": "The rig sets every cross section. It twists the far end over 200 ms, then turns it halfway back over 100 ms. It never lets go.",
-    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Use Compare to see the same section released.",
+    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Open Free recovery to see what happens when the grip lets go.",
     "check": "Net input work",
     "driver": {
       "label": "Twisted end",

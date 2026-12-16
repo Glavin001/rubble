@@ -338,11 +338,13 @@ try {
         ['twist-input','Torsion tube',[[200,'Drive',1],[400,'Drive',1],[500,'Return',-1],[600,'Return',0]]],
         ['wall-input',wall,[[500,'Drive',1],[1100,'Hold',0],[1201,'Released',0],[-1,'Released',0]]]
       ];
+      if(all.includes('Torsion tube · recovery'))
+        examples.push(['springback','Torsion tube · recovery',[[460,'Hold',0],[600,'Return',-1],[701,'Released',0],[-1,'Released',0]]]);
       for(const [file,name,frames] of examples){
         await evaluate(`(()=>{
           const panel=document.createElement('section');
           panel.id='comparison';
-          panel.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px';
+          panel.style.cssText='position:absolute;top:0;left:0;right:0;z-index:10;background:#f2f5f5;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px';
           document.body.append(panel);
           setMode('realistic');
           choose(data.cases.findIndex(c=>c.scene.name===${JSON.stringify(name)}));
@@ -358,7 +360,7 @@ try {
               throw Error('Truss unloading should still point down at half load');
             if(phase==='Released' && ($('#inputValue').textContent!=='Free' || detail.includes('Grip reaction')))
               throw Error('Released centre still shows a grip command');
-            if(input.kind==='Twist' && !dir && $('#action').textContent!=='Angle constrained')
+            if(input.kind==='Twist' && phase==='Return' && !dir && $('#action').textContent!=='Angle constrained')
               throw Error('A driven return must end with an angle constraint');
             const card=document.createElement('div');
             card.className='stage';panel.append(card);
@@ -399,6 +401,18 @@ try {
         throw Error('Check input direction for '+c.scene.name);
       seek(c.frames.length-1);
       if($('#stageName').textContent!=='End')throw Error('Wrong end event');
+      if(c.scene.protocol?.kind==='Cycle'){
+        if($('#recovery').hidden)throw Error('Missing recovery link');
+        $('#recovery').click();
+        if(scene.scene.protocol?.source!==c.scene.name)throw Error('Wrong release trial');
+        const release=milestones.find(m=>m.label==='Release');
+        if(!release)throw Error('Missing release event');
+        seek(release.j);
+        if($('#action').textContent!=='Free recovery'||$('#inputValue').textContent!=='Free'||!$('#plotKey').textContent.includes('predicted set'))throw Error('Incorrect release readout');
+        seek(scene.frames.length-1);
+        if($('#action').textContent!=='Residual deformation')throw Error('Missing final state');
+        choose(i);
+      }
       if(guide.compare){
         const name=guide.compare;
         $('#compare').click();
