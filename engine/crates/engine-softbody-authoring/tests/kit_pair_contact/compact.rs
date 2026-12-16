@@ -3,6 +3,8 @@
 //! and collision skin. KIT_PAIR_HISTORY=1 logs each 0.5 ms step from first
 //! opposed kick for peak timing and early recovery of the same steel corner.
 use super::*;
+#[path = "cargo_load.rs"]
+mod cargo_load;
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
 fn compact_hood() {
@@ -23,7 +25,13 @@ fn compact_hood() {
         .enumerate()
         .filter_map(|(j, n)| n.name.starts_with("bpbeam_f").then_some(j))
         .collect::<Vec<_>>();
-    let mut world = spawn(frames[0]["cars"].as_array().unwrap(), car);
+    let cars = frames[0]["cars"].as_array().unwrap();
+    let cargo = cargo_load::control(car, cars, candidate.is_some());
+    let car = cargo.as_ref().unwrap_or(car);
+    let mut world = spawn(cars, car);
+    if cargo.is_some() {
+        cargo_load::verify(&world);
+    }
     hinge::rolling_launch(&mut world);
     world.enable_ledger();
     let ids = |name: &str| car.nodes.iter().position(|n| n.name == name).unwrap();
@@ -175,7 +183,12 @@ fn compact_hood() {
                         "rim crossed the ground"
                     );
                 }
-                print_energy(&world, initial_ke, peak_gain, candidate.is_none());
+                print_energy(
+                    &world,
+                    initial_ke,
+                    peak_gain,
+                    candidate.is_none() && cargo.is_none(),
+                );
                 let dat = world.continuous.as_ref().unwrap();
                 assert!(
                     (energy.w_continuous - dat.total.contact_work).abs() < 0.01,
