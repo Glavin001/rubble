@@ -78,6 +78,13 @@ header nav{gap:16px}
 #pivots article{padding:12px 16px;background:#122132;border-radius:10px}
 #pivots svg{position:static;display:block;height:auto}
 #pivots strong{float:right}
+#mounts,#metrics{overflow-x:auto}
+#mounts td{text-align:left}
+#mounts th{text-align:left}
+#mounts .grip{display:inline-grid;place-items:center;margin:0 2px;width:14px;height:20px;font:bold 14px system-ui;border-radius:3px;background:#344859;color:#c2d2e5}
+#mounts .grip.partial{background:#f2d47b;color:#272121}
+#mounts .grip.released{background:#ffab78;color:#3f160a}
+.grip.demo{margin:0 3px 0 12px;font-size:18px;font-weight:bold}.grip.demo.partial{color:#f2d47b}.grip.demo.released{color:#ffab78}
 </style>
 <header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
 <nav><a hidden id="replay" href="../road/#both-94">Matched replay ↗</a>
@@ -132,7 +139,7 @@ header nav{gap:16px}
 <div id="metrics"></div>
 <h2>What is still attached?</h2>
 <div id="mounts"></div>
-<small>Each cell counts intact, partly broken and released attachment sites. A dash means no separate sites were tracked. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
+<small><span class="grip demo">·</span> Intact <span class="grip demo partial">/</span> Partly broken <span class="grip demo released">×</span> Released. Each block is one simulated attachment site. A dash means no separate sites were tracked. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
 <p id="ledger"></p>
 <small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
 <p id="setup"></p><p id="error"></p>
@@ -685,8 +692,15 @@ function draw(){
       row.insertCell().textContent=runs[n].label+' · '+(j?'B':'A');
       for(const key of ['cover','bar','latch','hinges','fender','lamp','ties']){
         const m=c.mounts[key], cell=row.insertCell();
-        cell.textContent=m?[m.total-m.started,m.started-m.released,m.released].join(' · '):'—';
-        if(m?.started)cell.style.color=m.released?'#feb866':'#6be8cd';
+        if(!m){cell.textContent='—';continue}
+        cell.title=(m.total-m.started)+' intact · '+(m.started-m.released)+' partly broken · '+m.released+' released';
+        cell.setAttribute('aria-label',cell.title);
+        for(let q=0;q<m.total;q++){
+          const grip=document.createElement('span');
+          grip.className='grip'+(q<m.released?' released':q<m.started?' partial':'');
+          grip.textContent=q<m.released?'×':q<m.started?'/':'·';
+          cell.append(grip);
+        }
       }
       row.insertCell().textContent=pair([c.strips,c.hoodLinks]);
     });

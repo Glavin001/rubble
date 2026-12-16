@@ -621,3 +621,40 @@ points on B span 43% and 33% in the overhead image at that instant.
 Contact geometry, occlusion and the choice of section all matter. The
 metal rim proxies drop up to 107 and 88 mm below the flat road. Neither
 case passes physical validation.
+
+### Compact controls for early transfer and panel release
+
+Use the same 15° launch, rolling contact height, 50% cover overlap,
+2 kHz Chrome WebGPU and self-contact. Both cars weigh 1,258.5 kg in the
+simulation. Compare B's mean sill travel along the track in mm at three
+instants. The two work columns give signed kJ across the pair up to
++300 ms. Continuous includes self-contact. Both hood columns show
+visible span / span between the outermost surviving triangles at +94 ms
+as a percentage of the initial projected section.
+
+| Trial | B +42 | B +64 | B +94 | Ordinary | Continuous | A % | B % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Test film and integrated sill instruments | 69 | 273 | 751 | — | — | 51 | 28 |
+| Fitted | 89 | 335 | 813 | −34.45 | −16.23 | 48 / 75 | 68 / 75 |
+| Sheet rupture | 88 | 339 | 814 | −35.67 | −17.48 | 48 / 13 | 62 / 93 |
+| Rupture + shared clip rating | 85 | 332 | 751 | −64.54 | −12.30 | 79 / 81 | 95 / 93 |
+| Rupture + local hood hardware | 89 | 350 | 826 | −26.40 | −14.30 | 42 / 60 | 85 / 82 |
+| Rupture + independent fenders | 86 | 305 | 730 | −85.24 | −15.71 | 76 / 18 | 83 / 90 |
+| Rupture + independent fenders and lamps | 95 | 334 | 828 | −37.98 | −15.02 | 31 / 17 | 74 / 56 |
+
+The last row uses 2916e919decd. All four left lamp sites release by
++20 ms on A and +17.5 ms on B. Neither cover loses a main mount by
++134 ms. With independent fenders, the ordinary body-only carrier
+search overlooks the reinforcement module and infers two body bolts.
+Use offset_capabilities.py --fitted-cover to expose this wrong path.
+The ordinary six-part geometry and rupture checks alone miss it.
+
+Sill positions are approximate. Do not read the film disk as the CG.
+At +94 ms the film disk on B moves 523 mm while the integrated sill
+instruments give 751 mm. A match at one instant still leaves early
+transfer, angular motion, tears and the depth of crush to check.
+In the sheet-only trial, gaps leave just 61% filled inside the 93%
+bracket on B. Use the union of live intervals to measure these gaps.
+A projected gap by itself says nothing about how many cracks formed.
+The runs above remain diagnostics, including the visible wheel-floor
+error. Keep the separate CPU rim-contact check and signed work ledger.
