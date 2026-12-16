@@ -12,21 +12,37 @@ RUBBLE_LAB_OUT=out/lab-rupture cargo test --locked --offline --profile fast -p e
 
 The CPU reference runs a free strip and an independent spring probe from launch through withdrawal at 2,000 steps/s. Surface, edge, self and continuous contact are on. These specimens select velocity response, a 0.5 mm interbody band matching the continuous minimum gap, exact beam lengths and still air without drag. The recorder copies solver coordinates. It never prescribes the break, rebound or retirement of a face.
 
-The three 200 mm cells share eight 1 kg nodes. In the two tear cases the halves start at ±5 m/s. The 10 kN/m links have 100 N proof load and an expansion limit of 0.32 m with rupture enabled. Three links span the middle, including a longer diagonal. At least two different release times are required. Only the two triangles spanning the failed links may retire. This uses the [tensile coupon mechanism](../crates/engine-softbody/tests/hood_rupture.rs) with zero beam damping.
+### What creates the opening
+
+The earlier 600 × 200 mm strip had three equal cells. The first two links failed at 9 ms, dropping 40,000 mm² of visible sheet. The last diagonal was still carrying load until 19.5 ms. A probe aimed at the middle could pass even if far too much material had disappeared.
+
+The revised strip keeps eight 1 kg nodes, 13 axial members and six collision triangles. Moving the two inner rows to ±2 mm puts the intended tear in a 4 mm band between two 298 mm panels. Two 4 N m/rad torsion restraints resist folding about the narrow cell during an intact strike and release with its edges. They prevent the intact strip folding through itself under the off-centre probe. These are fixture choices. Moving the nodes changes the path and timing of load transfer. The fixture does not establish a material toughness or predict a natural crack path.
+
+The halves launch at ±5 m/s in the tear cases. The 10 kN/m axial links have a 100 N proof load and the imported expansion limit setting is 0.32. The [tensile coupon mechanism](../crates/engine-softbody/tests/hood_rupture.rs) decides which links fail. The first two fail at 1.5 ms. Their faces stop colliding at 2 ms. The final diagonal releases at 23 ms. All five probe nodes start with 5 m/s of normal speed. In the lip tests the probe also starts 45 mm off centre with the corresponding half's initial lateral speed. This tests a normal strike in the moving frame.
 
 | Probe path | Tear complete | First impulse | Smallest live face gap along Z | Exit at 90 ms | Contact work |
 |---|---:|---:|---:|---|---:|
-| Intact middle | — | 29 ms | 0.482 mm | 146.8 mm clear | −0.068 J |
-| Torn middle | 19.5 ms | None | — | All five nodes behind | 0 J |
-| Adjacent detached face | 19.5 ms | 29 ms | 0.499 mm | 115.5 mm clear | −0.066 J |
+| Intact middle | — | 29 ms | 0.496 mm | 129.3 mm clear | −0.096 J |
+| Torn middle | 23 ms | None | — | All five nodes behind | 0 J |
+| Adjacent detached face | 23 ms | 29 ms | 0.471 mm | 133.8 mm clear | −0.074 J |
+| Left lip | 23 ms | 29 ms | 0.476 mm | 146.2 mm clear | −0.068 J |
+| Right lip | 23 ms | 29 ms | 0.474 mm | 121.2 mm clear | −0.068 J |
+
+### Inspect the tear
+
+Open **Tear · open seam** in Engineering. Switch between **Earlier seam**, **Gap**, **Left lip** and **Right lip** to keep the same time and camera. Select **Contact opens** to see the diagonal still attached and **Separated** to see independent fragments. Cyan and violet distinguish connected components. Coral marks faces still active for contact after their visual supports broke. The two pending faces each persist for one 0.5 ms step. Compare **Probe hit** in a lip test against the centre shot.
+
+- The [area audit](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/skin.rs) sums original triangle areas independently for surviving supports and live collision faces at every step. Both retain 119,200 of 120,000 mm² (99.33%). Both must keep at least 99%. Stretch cannot offset missing material. The opening grows with separation. No drawn face may span distinct fragments or lack collision support.
+- The first impacts map back to 48.8 and 53.9 mm from centre in the undeformed strip, within the old missing region. In the old layout both tips pass through under the same launch conditions. The four original contact controls still run independently. A one-sided pull checks that a partial crack preserves a connected path. A parallel fitting with triangle breaking disabled releases while all six faces survive.
+- The [capture checks](../tools/physics-lab/verify-sheet.mjs) reconstruct component ownership with the vehicle renderer's sheet graph. They measure indexed paint area and inspect vertex supports at one and 64 visual triangles per face from the same recording. The lab uses the vehicle skin renderer and recorded face changes. It does not run vehicle rim splitting, arbitrary remeshing or GPU contact physics.
 
 ### Why the gates matter
 
 - The 0.5 kg probe has a 5 g tip, four spring legs and a braced square base. The legs store and release energy during contact. A freely hinged two-node probe could buckle sideways and made withdrawal sensitive to the launch point. The truss carries lateral load without a guide or a scripted reverse velocity.
 - At 5 m/s the 145 mm launch gap closes in 29 ms. The collision window includes one step for the gap and one for launch phase. Check every probe node against every live face at each step endpoint by independently projecting onto XY. Reject a signed Z crossing and any loss of projected winding. Closest approach must be within one step of travel plus the 0.5 mm gap. Require final global clearance over 10 mm, four free-flight steps. A clear passage instead requires ballistic tip travel within 0.01 mm and no blocked nodes.
 - Reversing the probe's centre-of-mass motion requires at least 2.5 N s of normal impulse. An elastic reversal at unchanged speed transfers 5 N s. The struck fragment must gain transverse angular momentum, while the untouched half receives less than 0.0001 N s of net normal impulse. Sum all node momenta and angular momenta around the moving system mass centre. Subtract uniform gravity's impulse for the completed kicks, since the first step starts with zero force. Bound drift at 0.0001 N s and 0.001 N m s, below 0.01% of incident momentum and 0.5% of its moment over a 100 mm arm, respectively. Require unchanged mass every step.
-- The probe alone arrives with 6.25 J. Charge the 5% contact limit against that, even when the tensile launch adds 100 J. Compare the continuous impulse work with the ledger independently, count the ordinary pass and self-contact, and reject net mechanical gain over 0.001 J. Beam loss is about 33 J in both tear cases. It includes plastic work, released elastic storage and integration error. This is a mechanism check, not a material fracture-energy calibration.
-- The additional test repeats all three paths at +0.73 and −1.3 radians about Z with quarter- and three-quarter-step launch shifts. Tensile speeds are 4.5 and 5.5 m/s respectively.
+- Normal probe motion contributes 6.25 J. Charge the 5% contact limit against that, even when the tensile launch adds 100 J. Compare the continuous impulse work with the ledger independently, count the ordinary pass and self-contact, and reject net mechanical gain over 0.001 J. Beam loss is about 10.2 J for the revised tear cases. It includes plastic work, released elastic storage and integration error. This is a mechanism check, not a material fracture-energy calibration.
+- The additional test repeats all six paths at +0.73 and −1.3 radians about Z with quarter- and three-quarter-step launch shifts. Tensile speeds are 4.5 and 5.5 m/s respectively.
 
 With an earlier 10 g tip, the default position response failed the tighter momentum check on the detached face in exploratory testing (0.00049 N s and 0.00198 N m s drift). The velocity path passes. This is CPU evidence for a prescribed tear path and a subsequent collision in flight. Landing, arbitrary crack paths, resolution-independent toughness, production rendering and GPU equivalence remain separate checks.
 
@@ -54,7 +70,7 @@ The return test requires a fresh CCD hit and at least 0.001 N s of positive norm
 
 ## Grazing and edge-only contact
 
-Aim the tensile control's probe 5 mm inboard of the two outer boundaries at free-flight intersection and add 5 m/s along the plate. The probe has to strike at 29 ms, retain nonnegative live-face clearance and pass the corner laterally. The 5% work bound still uses the normal incident energy alone. Measured work is −0.097 J and lateral clearance is 249 mm at 90 ms. A preliminary normal hit exactly at an outermost vertex slipped around the edge with excessive contact work (−1.248 J). That singular trajectory is outside the passing grazing case and merits a separate investigation.
+Aim the tensile control's probe 5 mm inboard of the two outer boundaries at free-flight intersection and add 5 m/s along the plate. The probe has to strike at 29 ms, retain nonnegative live-face clearance and pass the corner laterally. The 5% work bound still uses the normal incident energy alone. Measured work is −0.067 J and lateral clearance is 250 mm at 90 ms. A preliminary normal hit exactly at an outermost vertex slipped around the edge with excessive contact work (−1.248 J). That singular trajectory is outside the passing grazing case and merits a separate investigation.
 
 The three **Edges** scenes use two free 0.5 kg spring-backed triangles. Their 120 mm leading edges are perpendicular. Each endpoint is clear of the opposite triangle, so a node-only test cannot resolve the central impact. At 10 m/s closure over 100 mm the first hit is due at 10 ms. Require it within one step of the nominal or phase-shifted arrival. Bound minimum clearance by one step's relative travel plus the collision gap, zero triangle crossings at every step, net reversal impulse from 2.5 to 5 N s, at least 10 mm of final separation and contact loss under 5% of the pair's 12.5 J.
 

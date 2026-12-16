@@ -10,7 +10,7 @@ Stop when the CPU tests pass, including elastic impact, and the evidence, limita
 
 ## Evidence
 
-Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 51 experiments with 419 checks. Additional controls and independent numerical references run outside the replay.
+Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 53 experiments with 494 checks. Additional controls and independent numerical references run outside the replay.
 
 | Question | Evidence |
 |---|---|
@@ -86,7 +86,8 @@ experiment, e.g. `#test=Tear%20%C2%B7%20open%20seam&event=End`.
   and says nothing about its current magnitude. Turn Guide off for a clean view.
   The standalone file embeds
   Vehicle Lab's WebGPU renderer and dependencies. The wall subdivides each
-  recorded triangle into 36 paint triangles for the vehicle shader. In a
+  recorded triangle into 36 paint triangles for the vehicle shader. The tear
+  strip uses 64 paint triangles per surviving physical face. In a
   browser without a suitable adapter, **Triangle preview · CPU** shows the
   faceted surface with simpler lighting. Use `?cpu=1` to exercise that path.
 - **Engineering** layers the rig labels, starting outline, held points, yield
@@ -102,6 +103,13 @@ Extra vertices and orientation points never enter the solver or checks. A
 rendered opening alone cannot establish that a collision face deactivated.
 These replays exercise surface binding, not vehicle wear, procedural fracture
 or GPU physics.
+
+In [Tear · open seam](lab-rupture.md#inspect-the-tear), switch between the
+earlier seam, gap and lip probes at the same time and camera. Engineering
+shows the actual collision faces over the visible sheet. The area readouts
+use the original dimensions even as the pieces stretch and separate.
+Compare `seam-surface.png` and `seam-comparison.png` by event,
+`seam-matched.png` by elapsed time, and `lip-contact.png` for withdrawal.
 
 After `nvm use` at the repository root, use one of the following from `engine/`.
 

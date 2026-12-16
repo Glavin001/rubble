@@ -4,13 +4,13 @@
 
 ## Evidence and reproduction
 
-From the checkout root run `bash engine/tools/physics-lab/check.sh`. This [CPU runner](../tools/physics-lab/check.sh) selects small tests in the fast profile, continues through failing suites, returns failure if any suite fails and writes no replays. See [recording instructions](physics-lab.md#visual-specimen-bench) for the 51 visual experiments. The viewer's 419 checks are nested inside a matrix test.
+From the checkout root run `bash engine/tools/physics-lab/check.sh`. This [CPU runner](../tools/physics-lab/check.sh) selects small tests in the fast profile, continues through failing suites, returns failure if any suite fails and writes no replays. See [recording instructions](physics-lab.md#visual-specimen-bench) for the 53 visual experiments. The viewer's 494 checks are nested inside a matrix test.
 
-On the CPU foundation branch **192 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The optional 10 g diagnostic is separate from this command. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+On the CPU foundation branch **196 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The optional 10 g diagnostic is separate from this command. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 70 | 0 | 0 |
+| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 74 | 0 | 0 |
 | [Engine mechanisms](../crates/engine-softbody/tests/host/), including JBeam, suspension and friction | 56 | 0 | 0 |
 | [Contact unit tests](../crates/engine-softbody/src/explicit_contact/) including sweeps and impulse controls | 18 | 0 | 0 |
 | [Continuous points](../crates/engine-softbody/tests/continuous_points.rs), [rupture](../crates/engine-softbody/tests/hood_rupture.rs), [tension](../crates/engine-softbody/tests/jbeam_tension.rs), [tab groups](../crates/engine-softbody/tests/release_tab_group.rs) | 26 | 0 | 2 |
@@ -45,7 +45,7 @@ The axial rods return within 3% of the ideal prediction. The braced lattice diff
 | 08 P0 | Independent connections and load redistribution · engine | 🟢 [Four-site bracket](lab-assemblies.md) releases tabs, redistributes load to two backups, unloads and releases completely. Reflected and split variants pass | Check physical ratings in a generated corner |
 | 09 P0 | Fastener direction and sheet pull-through · authoring + engine | 🟡 [Directional coupons](lab-assemblies.md) distinguish sheet and hardware failure in tension, shear, peel and mixed loading. Splitting preserves capacity | Calibrate specific weld, adhesive, bolt, clip and rivet laws |
 | 10 P0 | Pins, latches, rails, breakable couplers · engine + authoring | 🟢 [Free closure](lab-assemblies.md) transfers load through latch, seal and stop. The latch stays released on return. Hinges fail sequentially | Integrate a distributed door skin, inner structure and glass |
-| 11 P0 | Local tear and collision-face ownership · engine | 🟢 [Free tear](lab-rupture.md) blocks on an intact surface, admits the probe through an opening and blocks on the surviving fragment | Use a physical fracture-energy law for arbitrary paths |
+| 11 P0 | Local tear and collision-face ownership · engine + authoring | 🟢 [Authored seam](lab-rupture.md) retains 99.33% of original area, blocks both lip probes and admits the centre probe. Fitting release retains all faces | Use a physical fracture-energy law for arbitrary paths |
 | 12 P1 | Fracture energy and resolution · engine + authoring | ⚪ No qualification for arbitrary tear paths | Pull a notched strip at two resolutions and orientations. Check work per new crack length, intact load paths, unloading and a second tear against independent reference data |
 | 13 P0 | Brittle and laminated glazing · engine + authoring | 🟡 [Mounted glazing](lab-rupture.md) releases six ties, retains the backed pane and supports return contact at 5 g across eight phases. 🔴 10 g backed diagnostic exceeds contact budget | Resolve contact-mass sensitivity before expanding that range. Measure real laminates |
 | 14 P0 | Static and sliding friction · engine | 🟢 Incline, stick/slide threshold, stopping distance, resting reaction and frictionless oblique impulse pass | Check spin and tangential impulse together in a frictional impact |
