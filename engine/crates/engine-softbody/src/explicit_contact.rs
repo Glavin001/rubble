@@ -694,6 +694,11 @@ impl ExplicitBeamsWorld {
                 if apart {
                     continue;
                 }
+                // Ideal elastic surfaces meet through continuous impulses.
+                // The legacy finite-range force would act before the hit.
+                if self.continuous.as_ref().is_some_and(|d| d.elastic(&self.vehicles[a]) && d.elastic(&self.vehicles[b])) {
+                    continue;
+                }
                 partners.push(b);
                 stats.partner_pairs += 1;
                 // Fast approach (§3.4): every throttle of both vehicles resets.

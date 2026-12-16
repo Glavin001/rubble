@@ -18,6 +18,7 @@ run_suite "Connections, friction, articulation, pressure and wheel mechanisms" \
     -p engine-softbody --test host -- \
     contact_breaks:: explicit_surface_friction:: tension_yield:: explicit_jbeam_ext:: \
     explicit_jbeam:: explicit_bar:: vehicle_contact_work:: explicit_wheels2_shocks2:: --skip community
+run_suite "Contact sweeps and independent elastic impulses" -p engine-softbody --lib -- explicit_contact::
 run_suite "Contact points, rupture and tab ownership" \
     -p engine-softbody --test hood_rupture --test jbeam_tension \
     --test release_tab_group --test continuous_points --

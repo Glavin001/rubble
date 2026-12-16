@@ -24,25 +24,25 @@ const K: f32 = 2.0e5;
 /// A square prism bar along x from 0 to (SLICES − 1)·DX: corners per slice, every edge and
 /// face diagonal a beam (no damping, no yield, no break), its surface the collision skin
 /// (outward).
-fn bar() -> SoftVehicleDesc {
+fn prism(slices: usize, dx: f32) -> SoftVehicleDesc {
     let mut d = SoftVehicleDesc::default();
     let id = |s: usize, c: usize| (4 * s + c) as u32;
-    for s in 0..SLICES {
+    for s in 0..slices {
         for c in 0..4 {
             let (y, z) = [(0.0, 0.0), (SIDE, 0.0), (SIDE, SIDE), (0.0, SIDE)][c];
-            d.nodes.push(SoftNode { name: format!("b{s}_{c}"), position: [s as f32 * DX, y, z], mass: MASS, collision: true, contacter: true, ..Default::default() });
+            d.nodes.push(SoftNode { name: format!("b{s}_{c}"), position: [s as f32 * dx, y, z], mass: MASS, collision: true, contacter: true, ..Default::default() });
         }
     }
     let mut beam = |a: u32, b: u32| {
         d.beams.push(SoftBeam { a, b, spring: K, damp: 0.0, deform: f32::MAX, strength: f32::MAX, ..Default::default() });
     };
-    for s in 0..SLICES {
+    for s in 0..slices {
         for c in 0..4 {
             beam(id(s, c), id(s, (c + 1) % 4));
         }
         beam(id(s, 0), id(s, 2));
         beam(id(s, 1), id(s, 3));
-        if s + 1 < SLICES {
+        if s + 1 < slices {
             for c in 0..4 {
                 beam(id(s, c), id(s + 1, c));
                 beam(id(s, c), id(s + 1, (c + 1) % 4));
@@ -51,21 +51,21 @@ fn bar() -> SoftVehicleDesc {
         }
     }
     // The skin: the four long faces and the two ends, wound outward.
-    let centre = Vec3::new((SLICES - 1) as f32 * DX * 0.5, SIDE * 0.5, SIDE * 0.5);
-    let mut tri = |t: [u32; 3], d: &mut SoftVehicleDesc| {
+    let centre = Vec3::new((slices - 1) as f32 * dx * 0.5, SIDE * 0.5, SIDE * 0.5);
+    let tri = |t: [u32; 3], d: &mut SoftVehicleDesc| {
         let p = t.map(|i| Vec3::from_array(d.nodes[i as usize].position));
         let n = (p[1] - p[0]).cross(p[2] - p[0]);
         let t = if n.dot((p[0] + p[1] + p[2]) / 3.0 - centre) < 0.0 { [t[0], t[2], t[1]] } else { t };
         d.triangles.push(SoftTriangle { nodes: t, collision: true, ..Default::default() });
     };
-    for s in 0..SLICES - 1 {
+    for s in 0..slices - 1 {
         for c in 0..4 {
             let (a, b, e, f) = (id(s, c), id(s, (c + 1) % 4), id(s + 1, c), id(s + 1, (c + 1) % 4));
             tri([a, b, f], &mut d);
             tri([a, f, e], &mut d);
         }
     }
-    for s in [0, SLICES - 1] {
+    for s in [0, slices - 1] {
         tri([id(s, 0), id(s, 1), id(s, 2)], &mut d);
         tri([id(s, 0), id(s, 2), id(s, 3)], &mut d);
     }
@@ -124,7 +124,7 @@ fn shadow(w: &ExplicitBeamsWorld) -> f64 {
 /// Two bars head on at `v` m/s each, 1 cm apart, high above the ground: the run's
 /// (energy kept, rebound speed over arrival speed, contact time over 2L/c).
 fn bars_head_on(v: f32) -> (f64, f64, f64) {
-    let d = bar();
+    let d = prism(SLICES, DX);
     let len = (SLICES - 1) as f32 * DX;
     let a = spawn(&d, Vec3::new(-len - 0.005, 5.0, 0.0), Vec3::X * v);
     let b = spawn(&d, Vec3::new(0.005, 5.0, 0.0), -Vec3::X * v);
@@ -187,11 +187,12 @@ fn bars_head_on(v: f32) -> (f64, f64, f64) {
     // axial share, cos² of the diagonal's angle) and its mass per slice.
     let diag = (DX * DX + SIDE * SIDE).sqrt();
     let k_axial = 4.0 * K + 8.0 * K * (DX / diag).powi(2);
+    println!("| elastic impulses | {} |", c.elastic_impulses);
+    assert_eq!(c.ccd.unresolved, 0);
     let c = DX as f64 * (k_axial as f64 / (4.0 * MASS) as f64).sqrt();
     let t_contact = (last.unwrap_or(steps) as f64 - first.unwrap_or(0) as f64) * STEP as f64;
     let ratio = t_contact / (2.0 * len as f64 / c);
     println!("| bars {v} m/s | energy kept {:.4} | rebound {:.3} of arrival | contact {:.1} ms, {:.2} of 2L/c ({:.1} ms) |", kept, rebound, t_contact * 1e3, ratio, 2e3 * len as f64 / c);
-    let _ = kept;
     (kept_shadow, rebound, ratio)
 }
 
@@ -206,10 +207,21 @@ fn bars_head_on_conserve_energy() {
 }
 
 /// The bars part with their arrival speed reversed (elastic theory: exactly; the discrete
-/// bar's own ringing and the rounding of the measure allow 10 %). FAILS today (2026-11-26):
-/// 0.40 of the arrival speed at e = 0, the rest kept as the bars' ringing (energy is kept).
+/// bar's own ringing and the rounding of the measure allow 10 %). The pure axial
+/// continuum controls below additionally require the tighter 5 % bound.
 #[test]
 fn bars_head_on_rebound() {
     let (_, rebound, _) = bars_head_on(5.0);
     assert!((rebound - 1.0).abs() < 0.1, "rebound {rebound}");
+    let coarse = lattice::reference(40_000);
+    let fine = lattice::reference(80_000);
+    println!("| independent lattice | 5 µs {coarse:.6} · 2.5 µs {fine:.6} |");
+    assert!((coarse - fine).abs() < 0.005);
+    assert!((rebound / fine - 1.).abs() <= 0.05);
 }
+
+#[path = "impact/rods.rs"]
+mod rods;
+
+#[path = "impact/lattice.rs"]
+mod lattice;

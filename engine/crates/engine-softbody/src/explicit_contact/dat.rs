@@ -22,6 +22,8 @@
 use super::ExplicitBeamsWorld;
 #[path = "dat_static.rs"]
 mod walls;
+#[path = "elastic_contact.rs"]
+mod elastic;
 
 #[path = "dat_vel.rs"]
 mod vel;
@@ -119,6 +121,8 @@ pub struct Dat {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DatStats {
     pub steps: u64,
+    /// Independent elastic vertex pairs. CCD counters cover the remaining sweep.
+    pub elastic_impulses: u64,
     /// Point-triangle and edge-edge pairs given a plane.
     pub pairs_vt: u64,
     pub pairs_ee: u64,
@@ -186,6 +190,7 @@ impl DatStats {
         self.wall_ke += o.wall_ke;
         self.wall_impulse += o.wall_impulse;
         self.steps += o.steps;
+        self.elastic_impulses += o.elastic_impulses;
         self.pairs_vt += o.pairs_vt;
         self.pairs_ee += o.pairs_ee;
         self.pairs_dat += o.pairs_dat;
@@ -451,9 +456,12 @@ pub(super) type DatStart = (Vec<Vec<Vec3>>, Vec<Vec<Vec3>>, Vec<Vec<(Vec3, Vec3)
 impl ExplicitBeamsWorld {
     pub(super) fn dat_start(&mut self) -> Option<DatStart> {
         let dat = self.continuous.as_ref()?;
+        // Both continuous modes already solve self-contact. A second
+        // finite-range pass pushes compressed but still separated slices
+        // of an elastic member apart. Keep the continuous self sweep.
         let velocity = dat.velocity;
         for v in &mut self.vehicles {
-            v.no_position_steps = velocity;
+            v.no_position_steps = velocity || (self.contact && dat.self_contact && dat.elastic(v));
         }
         let dat = self.continuous.as_ref()?;
         (self.contact && (self.vehicles.len() > 1 || dat.self_contact)).then(|| {
@@ -464,7 +472,7 @@ impl ExplicitBeamsWorld {
                 let o = super::edge::contact_offset_vectors(v);
                 if o.is_empty() { vec![Vec3::ZERO; x.len()] } else { o }
             }).collect();
-            let pre = if dat.penalty > 0.0 || dat.velocity || dat.measure_energy { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
+            let pre = if dat.penalty > 0.0 || dat.velocity || dat.measure_energy || self.vehicles.iter().filter(|v| dat.elastic(v)).nth(1).is_some() { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
             (x, o, pre)
         })
     }
@@ -568,7 +576,17 @@ impl ExplicitBeamsWorld {
             let js = if neg { 0..r.nn } else { r.nn..r.len };
             js.map(|j| q[r.k[j].0][r.k[j].1 as usize]).fold(0.0f32, f32::max)
         };
-        let v0: Vec<Vec<Vec3>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.vel).collect()).collect();
+        let mut v0: Vec<Vec<Vec3>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.vel).collect()).collect();
+        if !pre.is_empty() && self.vehicles.len() > 1 {
+            let bodies: Vec<_> = self.vehicles.iter().map(|v| dat.elastic(v)).collect();
+            if bodies.iter().filter(|&&v| v).nth(1).is_some() {
+                st.elastic_impulses = elastic::impulses(&recs, &x0, &mut x1, &mut v0, &im, &pre, dat.min_gap, &bodies);
+            }
+        }
+        // Only the *subsequent* speculative displacement enters the
+        // velocity difference below. v0 already includes the impulse.
+        let after_elastic = (st.elastic_impulses > 0).then(|| x1.clone());
+        let free = after_elastic.as_ref().unwrap_or(&x1p);
         let mut shift: Vec<Vec<Vec3>> = x0.iter().map(|x| vec![Vec3::ZERO; x.len()]).collect();
         if dat.iters > 0 && dat.penalty == 0.0 && (!dat.velocity || std::env::var("DAT_VEL_SPEC").is_ok()) {
             let q = reach(&x1, &v0);
@@ -608,7 +626,7 @@ impl ExplicitBeamsWorld {
             st.pairs_ccd = pairs.len() as u64;
             let m: Vec<Vec<f32>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.mass).collect()).collect();
             let mut vs: Vec<Vec<Vec3>> = (0..x1.len())
-                .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - x1p[v][i] - shift[v][i]) / STEP).collect())
+                .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - free[v][i] - shift[v][i]) / STEP).collect())
                 .collect();
             // A measurement must never change the CCD solver's inputs.
             let vpre: Vec<Vec<Vec3>> = if dat.velocity || dat.penalty > 0.0 { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() } else { Vec::new() };
