@@ -202,7 +202,7 @@ def powered_reaction(impulse, power, cars):
     return dict(first_step=int(edges[0]+1), last_step=int(edges[-1]), cars=results)
 
 
-def inspect(rig, path, plane=None, source=0):
+def inspect(rig, path, plane=None, source=0, *, compact=False):
     # Stored suites gzip the raw per-step files after rendering their reports.
     # Resolve siblings from the original stem in either case.
     raw = path
@@ -256,7 +256,8 @@ def inspect(rig, path, plane=None, source=0):
         drive["validate"](trace, stats, digest, len(rest))
         power = [i for i, frame in enumerate(trace["data"]) if frame["phase"] == "power"]
         if power:
-            cars = [drive["cabin"](trace["data"], k, rest) for k in range(2)]
+            roof = drive["resolve_cabin"](rig, trace, rest, compact)
+            cars = [drive["cabin"](trace["data"], k, rest, roof) for k in range(2)]
             reaction = powered_reaction(impulse, power, cars)
             power_start, power_end = reaction["first_step"]-1, reaction["last_step"]
         else:
@@ -298,11 +299,12 @@ if __name__ == "__main__":
     parser.add_argument("--plane", nargs=4, metavar=("POINT", "A", "B", "C"),
                         help="inspect one point against an opposing triangle, including outside roots")
     parser.add_argument("--source", type=int, choices=(0, 1), default=0, help="point's car index")
+    parser.add_argument("--compact", action="store_true", help="Use verified 2539 mm cabin stations for reaction")
     args = parser.parse_args()
     if args.plane and not args.trace:
         parser.error("--plane requires --trace")
     if args.trace:
-        print(json.dumps(inspect(args.rig, args.trace, args.plane, args.source), allow_nan=False))
+        print(json.dumps(inspect(args.rig, args.trace, args.plane, args.source, compact=args.compact), allow_nan=False))
         raise SystemExit
     names = list(drive["pair"]["load_rig"](args.rig)[0])
     ids = [names.index(n) for n in args.nodes.split(",")] if args.nodes else pick(names)

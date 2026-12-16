@@ -59,11 +59,21 @@ export function pairSample(buffer, plan, first, retention, second, inputs) {
 export function poseWithdrawal(files) {
   const parts = Object.assign({}, ...files.filter(([path]) => path.endsWith('.jbeam')).map(([, text]) => JSON.parse(text)));
   const rows = parts.kit_midsize.slots.slice(1).flatMap(([, name]) => parts[name].nodes.slice(1));
-  const roof = ['bs10', 'b63', 'bs19', 'bs20'].flatMap(prefix => ['l', 'r'].map(side => {
-    const id = rows.findIndex(([name]) => name === prefix + side);
-    if (id < 0) throw Error('Missing cabin landmark ' + prefix + side);
-    return { offset: 12 * id, x: rows[id][1], z: -rows[id][2] };
-  }));
+  // Use the same physical roof stations as pair_drive. Node numbers change
+  // when the fitted assembly moves the lamps off the main body.
+  const profiles = [
+    [[.6148, 1.3549, 1.2174], [.5242, 1.3925, 1.3051], [.5300, 1.4262, 1.9672], [.4836, 1.4112, 2.2376]],
+    [[.4326, 1.4063, 1.0844], [.5034, 1.4264, 1.4406], [.4979, 1.4262, 1.9494], [.3761, 1.4296, 2.0691]],
+  ];
+  const matches = profiles.map(profile => profile.flatMap(([x, h, y]) => [1, -1].map(sign => {
+    const ids = rows.flatMap(([, a, b, c], i) => Math.hypot(a - sign * x, b - y, c - h) <= .0002 ? [i] : []);
+    if (ids.length !== 1) return null;
+    const id = ids[0], [name, a, b] = rows[id];
+    if (!name.startsWith('b') || !name.endsWith(sign === 1 ? 'l' : 'r')) return null;
+    return { offset: 12 * id, x: a, z: -b };
+  }))).filter(points => points.every(Boolean));
+  if (matches.length !== 1) throw Error('Missing or ambiguous paired cabin landmarks');
+  const [roof] = matches;
   const mean = f => roof.reduce((s, p) => s + f(p), 0) / roof.length;
   const x0 = mean(p => p.x), z0 = mean(p => p.z);
   function cabin({ n }) {

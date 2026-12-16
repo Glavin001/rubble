@@ -221,11 +221,27 @@ def evaluate(scene, data, cars, geometry, yielded=None, policy="fixed"):
                 final_all_gap_m=geometry["final_all_gap_m"], gap_scope=geometry["gap_scope"], cars=reports)
 
 
-def inspect(rig, trace, run, monitor=None):
+def resolve_cabin(rig, trace, rest, compact):
+    """One physical roof selection for driving and contact impulse projection."""
+    if compact:
+        loads = runpy.run_path(str(HERE / "impact/detail/offset_loads.py"))
+        doc = {k: v for f in (rig / "kit_midsize").glob("*.jbeam")
+               for k, v in json.loads(f.read_text()).items()}
+        active = {k.removeprefix("kit_midsize_"): doc[k] for _,k,*_ in doc["kit_midsize"]["slots"][1:]}
+        roof = loads["compact_groups"](active, trace["data"][0]["cars"],
+                                       prepare["skin"]["check_rest"])["cabin"]
+    else:
+        resolver = runpy.run_path(str(HERE / "impact/detail/offset_roof.py"))
+        roof = resolver["resolve"](list(rest), list(rest.values()))
+    return roof
+
+
+def inspect(rig, trace, run, monitor=None, *, compact=False):
     rest, _ = pair["load_rig"](rig)
     digest = prepare["rig_digest"](rig, json.loads((rig / "files.json").read_text()))
     scene = validate(trace, run, digest, len(rest))
     rolling = parse_qs(trace["query"]).get("rideHeight") == ["tyres"]
+    roof = resolve_cabin(rig, trace, rest, compact)
     if rolling:
         # Detect a stale WASM module that accepted the launch but placed
         # one or both axles below the floor. Work in the car's world frame.
@@ -241,8 +257,6 @@ def inspect(rig, trace, run, monitor=None):
             points = words[:-4].reshape(-1,12)[:, :3] + words[-4:-1]
             starts.append(check["launch"](points, wheels, True))
     geometry = pair["inspect"](rig, trace)
-    resolver = runpy.run_path(str(HERE / "impact/detail/offset_roof.py"))
-    roof = resolver["resolve"](list(rest), list(rest.values()))
     cars = [cabin(trace["data"], i, rest, roof) for i in range(2)]
     counts = yield_history(trace, monitor) if monitor is not None else None
     policy = parse_qs(trace["query"]).get("withdraw", ["fixed"])[0]
@@ -255,6 +269,8 @@ def inspect(rig, trace, run, monitor=None):
             report["powered_pass"] = False
     if rolling:
         report["spawnRims"] = starts
+    if compact:
+        report.update(assembly="subcompact", roofStations=roof)
     report.update(rigDigest=digest, continuousSchedule=run["stats"]["continuousSchedule"])
     return report
 
@@ -264,6 +280,7 @@ if __name__ == "__main__":
     ap.add_argument("rig", type=Path)
     ap.add_argument("trace", type=Path)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--compact", action="store_true", help="Validate the fitted 2539 mm assembly and its cabin stations")
     args = ap.parse_args()
     if not args.trace.name.endswith(".nodes.json"):
         ap.error("Expected NAME.nodes.json alongside NAME.stats.json")
@@ -271,7 +288,7 @@ if __name__ == "__main__":
     try:
         monitor = stats.with_name(args.trace.name.removesuffix(".nodes.json") + ".trace.json")
         result = inspect(args.rig, json.loads(args.trace.read_text()), json.loads(stats.read_text()),
-                         json.loads(monitor.read_text()) if monitor.exists() else None)
+                         json.loads(monitor.read_text()) if monitor.exists() else None, compact=args.compact)
     except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
         ap.error(str(exc))
     if args.json:

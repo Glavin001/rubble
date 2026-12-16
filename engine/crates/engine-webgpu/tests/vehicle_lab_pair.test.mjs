@@ -43,9 +43,12 @@ test('car two gets its own origin and span beyond both beam monitors', () => {
   assert.throws(sample, /Missing paired/);
 });
 
-function posePair() {
-  const rows = ['bs10', 'b63', 'bs19', 'bs20'].flatMap((name, j) =>
-    [[name + 'l', .6, j/2, 1], [name + 'r', -.6, j/2, 1]]);
+function posePair(compact=false, duplicate=false) {
+  const points = compact
+    ? [[.4326,1.4063,1.0844], [.5034,1.4264,1.4406], [.4979,1.4262,1.9494], [.3761,1.4296,2.0691]]
+    : [[.6148,1.3549,1.2174], [.5242,1.3925,1.3051], [.5300,1.4262,1.9672], [.4836,1.4112,2.2376]];
+  const rows = points.flatMap(([x,h,y],j)=>[['b'+j+'l',x,y,h], ['b'+j+'r',-x,y,h]]);
+  if (duplicate) rows.push(['bs10l', ...rows[0].slice(1)]);
   const files = [['kit.jbeam', JSON.stringify({
     kit_midsize: { slots: [[], ['body', 'body']] }, body: { nodes: [[], ...rows] },
   })]];
@@ -93,4 +96,12 @@ test('offset sensitivity varies only the lateral position, preserving the record
   for (const input of ['',' ','NaN','1m','Infinity','.2&pairX=.2']) {
     assert.throws(() => position('pairX='+input), /target position/);
   }
+});
+
+test('pose withdrawal follows the fitted cabin and rejects coincident samples', () => {
+  const driver = posePair(true);
+  for (let f=33; f<132; f++) driver(f);
+  assert.deepEqual(driver(132,0,-1).cars.map(c=>c.forward),[-1,-1]);
+  assert.throws(()=>posePair(true,true),/ambiguous paired cabin/);
+  assert.throws(()=>posePair(false,true),/ambiguous paired cabin/);
 });
