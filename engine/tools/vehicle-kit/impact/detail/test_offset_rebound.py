@@ -10,6 +10,31 @@ TIE = dict(beamType='|NORMAL', beamSpring=8192., beamDamp=0., beamDeform=64.,
 
 
 class SpringbackTests(unittest.TestCase):
+    def test_knee_peak_includes_unplotted_steps_and_excludes_preimpact(self):
+        # Constant-length legs fold and open under translation and yaw.
+        angles = np.radians([30., 150., 90., 120.])
+        xyz = np.zeros((4, 3, 3))
+        xyz[:, 0, 0] = .4
+        xyz[:, 2, 0] = .4 * np.cos(angles)
+        xyz[:, 2, 1] = .4 * np.sin(angles)
+        xyz[2] = xyz[2] @ np.array([[0., 0., 1.], [0., 1., 0.], [-1., 0., 0.]]) + 10
+        args = np.array([-10., 0., 90.5, 300.]), np.array([False, True, False, True])
+        result = probe['knee_history'](xyz, *args)
+        self.assertEqual(result['minMs'], 90.5)
+        self.assertEqual(result['minDeg'], 90.)
+        self.assertEqual(result['reopenDeg'], 30.)
+        self.assertEqual(result['angleDeg'], [150., 120.])
+        self.assertEqual(result['frontLegMm'], [400., 400.])
+        self.assertEqual(result['aftLegMm'], [400., 400.])
+        self.assertEqual(result['diagonalMm'], [772.7, 692.8])
+        xyz[2, 0] = xyz[2, 1]
+        with self.assertRaisesRegex(ValueError, 'collapsed'):
+            probe['knee_history'](xyz, *args)
+
+    def test_compact_knee_skips_reassigned_names(self):
+        report = probe['compact_knees'](np.zeros((1, 3)), None, ['b17l'], None, None)
+        self.assertIn('b17l', report['unavailable'])
+
     def test_rope_only_holds_energy_past_current_plastic_rest(self):
         # Mirror engine-softbody/tests/jbeam_tension.rs. The ledger samples
         # the 1.5x proof extension *before* the new plastic rest takes effect.
@@ -76,12 +101,25 @@ class SpringbackTests(unittest.TestCase):
         rest = np.array([[0., 0., 0.], [1., 0., 0.]])
         xyz = np.stack([.8 * rest, .9 * rest])
         args = samples, xyz, np.zeros_like(xyz), rest, beams
-        energy, error = probe['reconstruct'](*args)
+        watched = {0: []}
+        energy, error = probe['reconstruct'](*args, watch_rest=watched)
+        np.testing.assert_allclose(watched[0], [.9, .9])
         np.testing.assert_allclose(error, 0., atol=1e-8)
         np.testing.assert_allclose(energy[:, 0], [20., 0.])
         samples[1]['budget']['elasticJ'] = 15.
         with self.assertRaisesRegex(ValueError, 'ledger'):
             probe['reconstruct'](*args)
+
+    def test_reverse_plasticity_and_break_end_the_rest_trace(self):
+        beams = [(0, 1, 'body.lower', dict(beamType='|NORMAL', beamSpring=1000.,
+                                           beamDamp=0., beamDeform=100.))]
+        samples = [dict(budget=dict(broken=[], elasticJ=e)) for e in [20., 20., 0.]]
+        samples[-1]['budget']['broken'] = [[0, 1]]
+        rest = np.array([[0., 0., 0.], [1., 0., 0.]])
+        xyz = np.stack([.8 * rest, 1.1 * rest, 1.4 * rest])
+        watched = {0: []}
+        probe['reconstruct'](samples, xyz, np.zeros_like(xyz), rest, beams, watch_rest=watched)
+        np.testing.assert_allclose(watched[0], [.9, 1.])
 
     def test_projected_fold_separates_rotation_from_shortening(self):
         rest = np.array([[0., 0., 1.], [0., 0., 0.]])

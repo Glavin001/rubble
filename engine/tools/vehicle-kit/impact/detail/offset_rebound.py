@@ -117,7 +117,8 @@ def initial_lengths(chord, spec):
     return rest, np.array(flags) if any(flags) else None
 
 
-def reconstruct(samples, points, velocity, rest_nodes, beams):
+def reconstruct(samples, points, velocity, rest_nodes, beams, *, watch_rest=None):
+    """Optionally retain post-update rest for selected beam indices, ending at break."""
     x, y = np.array([(a, b) for a, b, *_ in beams]).T
     spec = [s for _, _, _, s in beams]
     if any(s['beamType'] not in ('|NORMAL', '|SUPPORT')
@@ -156,6 +157,10 @@ def reconstruct(samples, points, velocity, rest_nodes, beams):
         rate = np.sum(delta * (v[x] - v[y]), axis=1) / np.maximum(length, 1e-12)
         stored, rest, tc, tt = evolution(
             length, rate, rest, tc, tt, spring, damp, support, live, cap, rope)
+        if watch_rest:
+            for i, history in watch_rest.items():
+                if live[i]:
+                    history.append(float(rest[i]))
         energy.append(stored)
     values = np.array(energy)
     actual = np.array([c['budget']['elasticJ'] for c in samples])
@@ -233,6 +238,53 @@ def midsize_profile(rest, points, cabin, ids, clock, select):
     return dict(leftMm=series(ends[0]), rightMm=series(ends[1]), differenceMm=series(diff),
                 peakMs=float(clock[peak]), peakMm=round(float(diff[peak]), 1),
                 returnPeakTo300Mm=round(float(diff[peak] - diff[-1]), 1), intervals=rows)
+
+
+def knee_history(xyz, clock, select):
+    """Included 3D angle and lengths. The diagonal is a distance even without a beam."""
+    forward, knee, aft = xyz.transpose(1, 0, 2)
+    u, v = forward - knee, aft - knee
+
+    def norm(q):
+        return np.linalg.norm(q, axis=1)
+
+    if not np.isfinite(xyz).all() or min(norm(u).min(), norm(v).min()) < 1e-8:
+        raise ValueError('Invalid or collapsed rail leg')
+    angle = np.degrees(np.arctan2(norm(np.cross(u, v)), (u * v).sum(1)))
+    peak = int(np.argmin(np.where(clock >= 0, angle, np.inf)))
+
+    def mm(q):
+        return (1000 * norm(q)[select]).round(1).tolist()
+
+    return dict(angleDeg=angle[select].round(1).tolist(),
+                minDeg=round(float(angle[peak]), 1), minMs=float(clock[peak]),
+                reopenDeg=round(float(angle[-1] - angle[peak]), 1),
+                frontLegMm=mm(u), aftLegMm=mm(v), diagonalMm=mm(u - v))
+
+
+def compact_knees(rest, points, ids, clock, select, diagonals=None):
+    # Node numbers can be reused by another fit. Only identify the knee
+    # from the compact whose fore/aft torque box samples we measured.
+    anchors = {'b17': (.419, .466, .007), 'b40': (.402, .219, -.347),
+               'b41': (.444, .185, -.769)}
+    knees = {}
+    for side, sign in [('l', 1), ('r', -1)]:
+        path = []
+        for prefix, (x, y, z) in anchors.items():
+            name = prefix + side
+            gap = np.linalg.norm(rest[ids.index(name)] - [sign*x, y, z]) if name in ids else np.inf
+            if not np.isfinite(gap) or gap > .02:
+                return dict(unavailable=f'Mismatched rail landmark {name}')
+            path.append(ids.index(name))
+        knees[side] = knee_history(points[:, path], clock, select)
+        if diagonals and side in diagonals:
+            length = 1000 * np.array(diagonals[side])
+            if len(length) == len(clock):
+                knees[side]['estimatedRestMm'] = length[select].round(1).tolist()
+                knees[side]['minEstimatedRestMm'] = round(float(length.min()), 1)
+            else:
+                knees[side]['restUnavailable'] = 'Diagonal broke'
+    return knees
 
 
 def station_report(rest, points, cabin, ids, clock, select):
@@ -329,7 +381,13 @@ def joint_report(samples, ids, beams, clock, energy, select, rest):
 
 
 def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
-    energy, error = reconstruct(samples, points, velocity, rest, beams)
+    diagonals, watch_rest = {}, {}
+    if compact:
+        pairs = {frozenset(['b17' + s, 'b41' + s]): s for s in 'lr'}
+        for i, (a, b, *_) in enumerate(beams):
+            if side := pairs.get(frozenset([ids[a], ids[b]])):
+                diagonals[side] = watch_rest[i] = []
+    energy, error = reconstruct(samples, points, velocity, rest, beams, watch_rest=watch_rest)
     select = np.isin(clock, TIMES)
     if not np.array_equal(clock[select], TIMES):
         raise ValueError('Missing comparison frames')
@@ -355,6 +413,7 @@ def describe(samples, points, velocity, rest, beams, ids, clock, compact=None):
             peakElasticJ=round(float(energy[peak, i]), 3), elasticJ=energy[select, i].round(3).tolist()))
     if compact:
         detail['stations'] = station_report(rest, points, cabin, ids, clock, select)
+        detail['railKnees'] = compact_knees(rest, points, ids, clock, select, diagonals)
     else:
         detail['barProfile'] = midsize_profile(rest, points, cabin, ids, clock, select)
     _, inv, _ = LOADS['cabin_fit'](rest, points, cabin)

@@ -927,6 +927,7 @@ D=tools/vehicle-kit/impact/detail
 "$PY" -I "$D/offset_energy.py" "$uds" "$short" --out "$out/energy.json"
 "$PY" -I "$D/offset_work.py" "$rig" "$short" --out "$out/work.json"
 "$PY" -I "$D/offset_road.py" "$rig" "$short" --out "$out/road.json"
+"$PY" -I "$D/offset_rebound.py" "$rig" "$short" "$out/rebound.json" --compact
 "$PY" -I "$D/offset_residual.py" "$rig" "$short" "$long" --api "$api" --publish "$out/residual" > "$out/setback.json"
 ```
 
@@ -935,6 +936,12 @@ D=tools/vehicle-kit/impact/detail
   Compare sill, mounted instrument and total mass trajectories separately.
 - Count released mounts, broken stabilizers, torn face edges and disconnected
   patches separately. A one-node bridge can still carry load.
+- Compare both cars' railKnees minimum and +300 ms angles alongside steel
+  corner peak and retained setback. Less reopening can mean less initial
+  folding. The b17–b41 distance is geometric. FE_RAIL_BEND=1 adds that
+  diagonal and shares longitudinal proof with its legs. A rising estimatedRestMm
+  indicates reverse plastic flow. Check maxLedgerErrorJ and compare the
+  emitted springs and dampers too, since the node stiffness fit redistributes them.
 - Rebuild the world and record again for missing centredNs or restartNs.
   Ordinary and non-pair impulses are queued one step. Beam, centred and
   continuous apply now. Material release is already inside the energy
