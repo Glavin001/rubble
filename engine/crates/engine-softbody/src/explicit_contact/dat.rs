@@ -741,6 +741,13 @@ impl ExplicitBeamsWorld {
     /// Edges of one vehicle crossing live triangles of another, at the current positions
     /// (the invariant's test: zero in continuous mode from a start with none).
     pub fn mesh_crossings(&self) -> usize {
+        self.visit_mesh_crossings(|_, _, _, _| {})
+    }
+
+    /// Count the same strict segment/triangle crossings, visiting each with
+    /// (edge vehicle, edge node ids, face vehicle, face node ids). Node ids
+    /// are local to each vehicle. This is a snapshot, not a time of impact.
+    pub fn visit_mesh_crossings(&self, mut visit: impl FnMut(usize, [u32; 2], usize, [u32; 3])) -> usize {
         let x = world_positions(&self.vehicles);
         let surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
         let mut n = 0;
@@ -759,13 +766,14 @@ impl ExplicitBeamsWorld {
                     let [p, q] = e.map(|i| x[a][i as usize]);
                     let (lo, hi) = bounds([p, q]);
                     grid.query(lo, hi, &mut found);
-                    n += found
-                        .iter()
-                        .filter(|&&k| {
-                            let [t0, t1, t2] = surf[b].tris[k as usize].map(|j| x[b][j as usize]);
-                            seg_crosses(p, q, t0, t1, t2)
-                        })
-                        .count();
+                    for &k in &found {
+                        let tri = surf[b].tris[k as usize];
+                        let [t0, t1, t2] = tri.map(|j| x[b][j as usize]);
+                        if seg_crosses(p, q, t0, t1, t2) {
+                            visit(a, *e, b, tri);
+                            n += 1;
+                        }
+                    }
                 }
             }
         }

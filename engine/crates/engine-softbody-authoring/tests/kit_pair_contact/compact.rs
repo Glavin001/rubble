@@ -7,6 +7,7 @@
 //! as the recorded launch source. Extra cargo has no matching render rig.
 //! For local rigid-zone loss bins run compact_hood alone with DAT_ZONE_WHY=1
 //! (process-wide counters). Pair contact is reported once, on car A.
+//! KIT_PAIR_WITNESS=1 logs crossing geometry on the first and each new peak.
 use super::*;
 #[path = "cargo_load.rs"]
 mod cargo_load;
@@ -14,6 +15,8 @@ mod cargo_load;
 mod contact;
 #[path = "compact_export.rs"]
 mod pose;
+#[path = "compact_crossing.rs"]
+mod crossing;
 #[test]
 #[ignore = "requires KIT_CORNER_RIG and KIT_PAIR_TRACE for the fitted compact"]
 fn compact_hood() {
@@ -97,6 +100,7 @@ fn compact_hood() {
     let mut depth = [0.0_f32; 2];
     let mut steps = 0;
     let mut crossings = 0;
+    let witness = env::var("KIT_PAIR_WITNESS").as_deref() == Ok("1");
     let mut peak_gain = 0.0_f64;
     let mut clearance = [[f32::INFINITY; 4]; 2];
     for (i, frame) in frames.iter().enumerate().skip(1) {
@@ -113,6 +117,7 @@ fn compact_hood() {
         while steps < end {
             let before = [0, 1].map(|i| momentum(&world.vehicles[i]));
             let previous = contact::Before::read(world.continuous.as_ref().unwrap());
+            let snapshot = witness.then(|| crossing::positions(&world));
             world.step();
             let body = depth_check(&world, &mut depth);
             let rim_min = rim_check(&world, &mut clearance);
@@ -120,7 +125,7 @@ fn compact_hood() {
             let energy = world.ledger.as_ref().unwrap();
             assert!(energy.mechanical().is_finite());
             peak_gain = peak_gain.max(energy.mechanical() - energy.start);
-            crossings = crossings.max(world.mesh_crossings());
+            let count = world.mesh_crossings();
             // Match offset_loads.py's first opposed 5 N s longitudinal kick.
             if kick.is_none()
                 && momentum(&world.vehicles[0]) - before[0] < -5.
@@ -128,6 +133,12 @@ fn compact_hood() {
             {
                 kick = Some(steps);
                 kick_centre = [0, 1].map(|i| centre(&world.vehicles[i]));
+            }
+            if count > crossings {
+                if let Some(before) = snapshot {
+                    crossing::report(&world, car, before, steps, kick, count);
+                }
+                crossings = count;
             }
             let Some(start) = kick else { continue };
             let elapsed = steps - start;
