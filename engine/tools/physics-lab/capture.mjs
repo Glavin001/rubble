@@ -211,6 +211,29 @@ recording: try {
     const status=await evaluate('[SpecimenSurface.error,!!SpecimenSurface.gpu,$("#error").textContent]');
     console.log(webgpu?"Checking WebGPU surface":"Checking software preview");
     if(status[0]||webgpu!==status[1])throw Error(status[0]||'Requested renderer unavailable');
+    if(process.env.RUBBLE_LAB_DIAGNOSTIC==='1'){
+      const rim=await evaluate("data.cases.some(c=>c.scene.name==='Wall punch · left rim')");
+      for(const name of rim?['Left rim','Right rim','Punch alone']:['Glazing']){
+        const message=await evaluate(`(()=>{
+          setMode('engineering');
+          if(${rim}){
+            if('${name}'==='Left rim')seek(110);
+            const step=scene.frames[index].step;
+            [...document.querySelectorAll('#seamShots button')].find(b=>b.textContent==='${name}').click();
+            if(scene.frames[index].step!==step)throw Error('Step changed');
+            const first=milestones.find(m=>m.label==='Outside budget');
+            if(!pass(scene)&&!first)throw Error('Missing first work violation');
+            if(first)seek(first.j);
+          }else seek(scene.frames.length-1);
+          if(!guide || SpecimenSurface.error || $('#result').classList.contains('failed')===pass(scene))
+            throw Error('Unexpected diagnostic state '+scene.scene.name);
+          return [scene.scene.name,$('#highlight').textContent,$('#reading').textContent];
+        })()`);
+        console.log(message);
+        await capture(name.toLowerCase().replace(' ','-'));
+      }
+      break recording;
+    }
     if(await evaluate('!!data.alternate')){
       for(const mode of ['realistic','engineering','beams']){
         await evaluate(`(()=>{

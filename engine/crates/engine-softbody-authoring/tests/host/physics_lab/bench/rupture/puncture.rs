@@ -34,6 +34,19 @@ fn panel() -> ExplicitBeams {
 }
 
 pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
+    strike(record, hard, rim, false)
+}
+
+pub(super) fn diagnostics(record: bool) -> Vec<Report> {
+    if std::env::var("RUBBLE_LAB_FAST_RIM").as_deref() != Ok("1") {
+        return vec![];
+    }
+    [-0.11, 0.11, 0.]
+        .map(|rim| strike(record, true, rim, true))
+        .into()
+}
+
+fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
     let s = panel();
     let mut audit = skin::Audit::with_area(&s, 360_000.);
     let speed = if hard { 5. } else { 0.6 };
@@ -63,7 +76,7 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
         bodies.push(witness);
     }
     let mut w = world(bodies, Quat::IDENTITY);
-    let scene = Scene {
+    let mut scene = Scene {
         protocol: Protocol::Launch,
         group: "Interactions",
         name: if hard { "Wall punch · opening" } else { "Wall punch · dent" },
@@ -72,6 +85,17 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
         signal: "Punch tip Z",
         unit: "mm",
     };
+    if show_work {
+        scene.name = if rim < 0. {
+            "Wall punch · left rim"
+        } else if rim > 0. {
+            "Wall punch · right rim"
+        } else {
+            "Wall punch · punch alone"
+        };
+        scene.signal = "World contact work since 40 ms";
+        scene.unit = "J";
+    }
     let mut r = recorder(&w, scene, vec!["Sheet"; w.vehicles[0].beams.len()], record);
     let mass = totals(&w).0;
     let mut first = None;
@@ -135,6 +159,9 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
                 }
             }
         }
+        if tick == 80 {
+            before_rim = w.ledger.as_ref().unwrap().w_continuous;
+        }
         if rim == 0. {
             // After clearing the aperture, a falling tool may project back
             // over the rim from behind. Its side has legitimately changed.
@@ -152,9 +179,6 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
             }
         } else {
             let p = &w.vehicles[2];
-            if tick == 80 {
-                before_rim = w.ledger.as_ref().unwrap().w_continuous;
-            }
             if (p.nodes[0].vel.z + witness_speed).abs() > 0.01 {
                 second.get_or_insert(tick);
             }
@@ -166,7 +190,23 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
             );
         }
         r.sheet = Some(skin);
-        sample(&mut r, &w, tick, tick == 180);
+        if show_work {
+            let work = if tick <= 80 {
+                0.
+            } else {
+                (w.ledger.as_ref().unwrap().w_continuous - before_rim) as f32
+            };
+            capture(
+                &mut r,
+                &w,
+                if rim == 0. { 1 } else { 2 },
+                tick,
+                tick == 180,
+                work,
+            );
+        } else {
+            sample(&mut r, &w, tick, tick == 180);
+        }
     }
     let s = &w.vehicles[0];
     let tool = &w.vehicles[1];
@@ -236,6 +276,13 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
         );
     }
     let ledger = w.ledger.as_ref().unwrap();
+    if show_work {
+        eprintln!(
+            "{} · later world contact work {:.6} J",
+            r.report.scene.name,
+            ledger.w_continuous - before_rim
+        );
+    }
     if rim != 0. {
         r.band(
             "Later contact work",
@@ -263,13 +310,17 @@ pub(super) fn run(record: bool, hard: bool, rim: f32) -> Report {
 
 #[test]
 fn both_sides_stop_a_later_probe() {
+    let mut failures = vec![];
     for rim in [-0.11, 0.11] {
         let r = run(false, true, rim);
         for c in r.checks {
             if !c.pass || c.label.contains("work") {
                 eprintln!("rim {rim} {} {}", c.label, c.value);
             }
-            assert!(c.pass, "{} {}", c.label, c.value);
+            if !c.pass {
+                failures.push(format!("rim {rim} {} {}", c.label, c.value));
+            }
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

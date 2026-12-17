@@ -140,7 +140,7 @@ fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, reco
     let mut roles = roles;
     let mut faces = Vec::new();
     let mut start = 0;
-    for body in &w.vehicles {
+    for (body_id, body) in w.vehicles.iter().enumerate() {
         faces.extend(
             body.triangles
                 .iter()
@@ -152,7 +152,7 @@ fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, reco
                 b.a += start as u32;
                 b.b += start as u32;
                 view.beams.push(b);
-                roles.push("Probe");
+                roles.push(if body_id == 2 { "Witness" } else { "Probe" });
             }
         }
         start += body.nodes.len();
@@ -558,6 +558,7 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
     .into_iter()
     .map(|shot| tear(record, shot, 0., 0., 5.))
     .chain([false, true].map(|hard| puncture::run(record, hard, 0.)))
+    .chain(puncture::diagnostics(record))
     .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
     .chain(
         [(false, false), (true, false), (false, true)]

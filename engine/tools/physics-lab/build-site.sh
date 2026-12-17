@@ -16,4 +16,5 @@ unset RUBBLE_LAB_PROBE_TIP_G RUBBLE_LAB_FAST_RIM
 RUBBLE_LAB_OUT="$stage" cargo test --locked --profile "${RUBBLE_WEB_PROFILE:-release}" \
   -p engine-softbody-authoring --test host physics_lab::bench::
 test -s "$stage/index.html"
+python3 -B tools/acceptance/replay.py "$stage/specimens.json"
 cp "$stage/index.html" "$dest/index.html"

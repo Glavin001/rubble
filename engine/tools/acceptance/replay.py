@@ -5,9 +5,13 @@ from pathlib import Path
 import sys
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+from contracts import require, validate, work
+
+
+def measured_work(c):
+    work, = [q["value"] for q in c["checks"]
+             if q["label"] == "Total contact work" and q["unit"] == "J"]
+    return work
 
 
 def edges(cases):
@@ -65,10 +69,13 @@ def mounts(cases):
             "failed mounts still restrain the load")
 
 
-def glazing(cases):
+def glazing(cases, tip_g=5):
+    observation = {}
     for variant in ("bare", "retained"):
         c = cases["Glazing · " + variant]
         kinds = [link[2] for link in c["links"]]
+        tip, = [q["value"] for q in c["checks"] if q["label"] == "Tip mass" and q["unit"] == "g"]
+        require(abs(tip - tip_g) < 1e-5, "wrong tip mass")
         start, end = c["frames"][0], c["frames"][-1]
         require(kinds.count("Glass") == 6 and ("Film" in kinds) == (variant == "retained"),
                 "wrong glazing layup")
@@ -76,13 +83,36 @@ def glazing(cases):
                 {i for i, k in enumerate(kinds) if k == "Glass"}, "wrong ruptured links")
         require(start["positions"][-5][2] > 0 and start["input"]["amount"] == 5
                 and end["step"] == 180, "wrong probe launch or duration")
-        z = [v[2] for v in end["positions"][-5:]]
-        require(max(z) < 0 if variant == "bare" else min(z) > 0,
-                f"{variant} probe on wrong side of pane")
+        key = "bare" if variant == "bare" else "backed"
+        observation[key + "_z"] = [v[2] for v in end["positions"][-5:]]
+        observation[key + "_work"] = measured_work(c)
+    validate("V6", observation)
+
+
+def rim(cases):
+    measurements = []
+    for side in ["left rim", "right rim", "punch alone"]:
+        frames = cases["Wall punch · " + side]["frames"]
+        require([f["step"] for f in frames] == list(range(181)), "missing work sample")
+        require(all(f["value"] == 0 for f in frames[:81]), "wrong work window")
+        start = frames[0]["positions"]
+        if side == "punch alone":
+            require(len(start) == 17, "extra probe in control")
+        else:
+            x = -.11 if side == "left rim" else .11
+            require(len(start) == 22 and abs(start[17][0] - x) < 1e-6, "wrong probe lane")
+            speed = (start[17][2] - frames[1]["positions"][17][2]) / .0005
+            require(abs(speed - 5) < .001, "wrong probe speed")
+            measurements.append(frames[-1]["value"])
+        print(side, "· later continuous work", frames[-1]["value"], "J")
+    for joules in measurements:
+        work(joules)
 
 
 def seam(cases):
     # Only this planar coupon. Reconstruct area from rest coordinates in metres.
+    tips, bridges = {}, []
+    lost = 0
     for variant, x in [("intact control", 0), ("open seam", 0), ("left lip", -.045),
                        ("right lip", .045)]:
         c = cases["Tear · " + variant]
@@ -104,7 +134,7 @@ def seam(cases):
                     and paint <= live <= previous, "coverage lost or stale contact past one step")
             require(f["step"] or paint == previous, "initial hole")
             require(all(type(i) is int and i >= 0 for i in live), "invalid face index")
-            require(sum(areas[i] for i in paint) >= .99 * sum(areas), "deleted material")
+            lost = max(lost, sum(areas) - sum(areas[i] for i in paint))
             previous = paint
             # Derive connected components from the live sheet links. An intact
             # diagonal can still connect the halves after two edges have failed.
@@ -117,9 +147,11 @@ def seam(cases):
                     require((owners[a] == owners[b]) == (sheet["owners"][a] == sheet["owners"][b]),
                             "fragment ownership disagrees with links")
             for i in live:
-                require(len({owners[j] for j in faces[i]}) == 1, "face bridges fragments")
+                if len({owners[j] for j in faces[i]}) != 1:
+                    bridges.append([variant, f["step"], i])
         require(len(set(owners)) == (1 if variant == "intact control" else 2), "wrong split")
         end = frames[-1]["positions"]
+        tips[variant] = end[8][2]
         require(max(v[2] for v in end[8:]) < 0 if variant == "open seam" else end[8][2] > 0,
                 f"wrong probe outcome for {variant}")
         if x:
@@ -130,6 +162,11 @@ def seam(cases):
                                 if side * p[i][0] > 0 for f in frames)
                 require(excursion > .001 if side * x > 0 else excursion < 1e-5,
                         "wrong lip received the strike")
+    probes = ["left lip", "open seam", "right lip"]
+    for name in probes:
+        validate("V7", dict(rest_area=.12, lost_area=lost, bridges=bridges,
+                            probe_z=[tips[k] for k in probes],
+                            later_work=measured_work(cases["Tear · " + name])))
 
 
 COMPONENTS = {"V1": edges, "V2": wall, "V3": mounts, "V6": glazing, "V7": seam}

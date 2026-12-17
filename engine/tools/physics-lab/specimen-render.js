@@ -150,7 +150,7 @@ const SpecimenSurface = (() => {
       const m=member(a,b);
       if(role==='Tether')m.round(.003,amber);
       else if(role==='Fold')m.bar(.083,.006,blue);
-      else if(role==='Probe')m.round(.004,amber);
+      else if(role==='Probe'||role==='Witness')m.round(.004,role==='Probe'?amber:blue);
       else if(role==='Film')m.bar(.014,.002,film);
       else if(role==='Steel'||role==='Axial stock'){
         const pad=role==='Steel'? .025:.012;
@@ -190,12 +190,13 @@ const SpecimenSurface = (() => {
         for(const [a,b] of [[0,1],[1,3],[3,2],[2,0]])member(i+a,i+b).bar(.048,.012,alloy,-.16,1.16);
       }
     }
-    if(roles.has('Probe')&&!name.startsWith('Edges')){
-      const ids=[...new Set(scene.links.filter(l=>l[2]==='Probe').flatMap(l=>l.slice(0,2)))];
+    for(const tool of ['Probe','Witness']){
+      if(!roles.has(tool)||name.startsWith('Edges'))continue;
+      const ids=[...new Set(scene.links.filter(l=>l[2]===tool).flatMap(l=>l.slice(0,2)))];
       const nose=Math.min(...ids),base=ids.filter(i=>i!==nose);
       const centre=helper(p=>mul(base.reduce((s,i)=>add(s,p[i]),[0,0,0]),1/base.length));
       const m=member(nose,centre);
-      m.round(.01,alloy,0,.5);m.round(.024,graphite,.48,.73);m.round(.036,amber,.72,1.06);
+      m.round(.01,alloy,0,.5);m.round(.024,graphite,.48,.73);m.round(.036,tool==='Probe'?amber:blue,.72,1.06);
       m.round(.037,graphite,.81,.86);m.round(.031,alloy,1.06,1.09);
     }
     if(roles.has('Tether')){

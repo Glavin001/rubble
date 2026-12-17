@@ -1,0 +1,118 @@
+"""Run a roadmap row's existing CPU controls. Passing qualifies only the printed tests."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from contracts import CHECKS
+from replay import glazing, read, rim
+
+ENGINE = Path(__file__).resolve().parents[2]
+LAB = "physics_lab::bench::"
+RUPTURE = LAB + "rupture::"
+MATRIX = LAB + "specimen_matrix"
+# (Rust test target, exact test name). A missing entry is an instrumentation task.
+TESTS = {
+    "V1": [("host", RUPTURE + "orthogonal_edges_between_steps"),
+           ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp")],
+    "V2": [("host", LAB + "sections::section_controls"),
+           ("host", LAB + "sections::punch::straddle_fold_yield")],
+    "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
+           ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
+           ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area")],
+    "V4": [("host", "physics_lab::export::" + test) for test in (
+        "reject_loss_of_intent_before_returning_a_truck", "both_skins_survive_physical_release",
+        "paint_follows_each_fold_face")],
+    "V5": [("soft", "explicit_wheels2_shocks2::shocks2_force_at_set_rates"),
+           ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight")],
+    "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps")],
+    "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
+           ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
+           ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe")],
+    "B1": [("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not")],
+    "B2": [("transfer", "moving_the_strike_moves_the_break"),
+           ("transfer", "contact_alone_does_not_require_failure")],
+    "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
+           ("transfer", "both_simultaneous_strikes_transfer_load")],
+    "B4": [("failure_laws", "rebar_holds_cracked_concrete_together_until_it_ruptures"),
+           ("failure_laws", "steel_absorbs_its_large_fracture_energy_brick_shatters_cheaply")],
+    "B5": [("principles", "a_box_set_down_flat_rests_at_the_exact_static_equilibrium"),
+           ("principles", "a_block_below_the_friction_angle_sticks_without_creep")],
+    "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip")],
+    "B8": [("transfer", "outside_reach_there_is_no_transfer"),
+           ("transfer", "moving_the_strike_moves_the_break")],
+}
+LIMITS = {
+    "V6": (MATRIX, {"RUBBLE_LAB_PROBE_TIP_G": "10"}),
+    "V7": (MATRIX, {"RUBBLE_LAB_FAST_RIM": "1"}),
+}
+
+
+def run(folder, target, name, label, settings):
+    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
+    cmd = ["cargo", "test"]
+    if target in ("host", "soft", "lib"):
+        crate = "engine-softbody-authoring" if target == "host" else "engine-softbody"
+        cmd += ["--locked", "--profile", "fast", "-p", crate]
+        cmd += ["--lib"] if target == "lib" else ["--test", "host"]
+    else:
+        env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
+        cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
+    log = folder / (label + ".log")
+    if name == MATRIX:
+        env["RUBBLE_LAB_OUT"] = str(folder / label)
+    with log.open("w") as stream:
+        result = subprocess.run(cmd + [name, "--", "--exact", "--nocapture"], cwd=ENGINE,
+                                env={**env, **settings, "CARGO_TERM_COLOR": "never"},
+                                stdout=stream, stderr=subprocess.STDOUT)
+    text = log.read_text()
+    passed = result.returncode == 0 and re.search(
+        r"^test result: ok\. 1 passed; 0 failed; 0 ignored;", text, re.M)
+    if name == MATRIX:
+        try:
+            cases = read(folder / label / "specimens.json")
+            if "RUBBLE_LAB_FAST_RIM" in settings:
+                rim(cases)
+            else:
+                glazing(cases, tip_g=10)
+        except (OSError, ValueError, KeyError, IndexError) as e:
+            print("Range observation failed", e)
+            passed = False
+    print(label, "PASS" if passed else "FAIL", name, settings, flush=True)
+    if (folder / label / "index.html").is_file():
+        print("Inspect", (folder / label / "index.html").as_uri())
+    if not passed:
+        for line in text.splitlines():
+            if line.startswith(("FAIL ", "rim ", "error", "thread ", "test result:")):
+                print(line)
+        print("Inspect", log)
+    return bool(passed)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("rows", nargs="+", choices=CHECKS)
+    args = parser.parse_args()
+    (ENGINE / "out").mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="cpu-controls-", dir=ENGINE / "out"))
+    print(folder, flush=True)
+    failed = missing = False
+    for row in dict.fromkeys(args.rows):
+        if row not in TESTS:
+            print(row, "UNWIRED · no CPU control selected. See docs/v1-acceptance.md")
+            missing = True
+            continue
+        for i, (target, name) in enumerate(TESTS[row]):
+            failed |= not run(folder, target, name, f"{row}-{i}", {})
+        if row in LIMITS:
+            name, settings = LIMITS[row]
+            failed |= not run(folder, "host", name, row + "-range", settings)
+    print("Component controls only. No full-scene verdict.")
+    return 1 if failed else 2 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

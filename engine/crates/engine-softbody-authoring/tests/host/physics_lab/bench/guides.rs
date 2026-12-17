@@ -10,6 +10,27 @@ pub(super) fn checked(reports: &[Report]) -> Value {
     )))
     .unwrap();
     for r in reports {
+        if let "Wall punch · left rim" | "Wall punch · right rim" | "Wall punch · punch alone" =
+            r.scene.name
+        {
+            let mut g = guides["Wall punch · opening"].clone();
+            let control = r.scene.name == "Wall punch · punch alone";
+            g["question"] = "How much energy does contact remove after the hole opens?".into();
+            g["why"] = "The graph starts counting all continuous contact work at 40 ms. Compare the punch alone to isolate other interactions. The link and sheet work is separate.".into();
+            if control {
+                g["setup"] = "Launch just the 1 kg punch at 5 m/s. Keep the panel and the observation window unchanged.".into();
+                g["expect"] = "The punch should clear the panel. Any later contact work here happens without a second probe.".into();
+                g["compare"] = "Wall punch · left rim".into();
+            } else {
+                g["setup"] = "Launch a 1 kg punch and a 0.5 kg probe at 5 m/s. The probe starts further back and hits the rim about 45 ms after launch.".into();
+                g["expect"] = "The rim should stop the second probe. Losing more than 0.3125 J to contact exceeds 5% of its incoming energy.".into();
+                g["driver"] = serde_json::json!({"node":17,"label":"Second probe"});
+                g["check"] = "Later contact work".into();
+                g["compare"] = "Wall punch · punch alone".into();
+            }
+            g["camera"] = serde_json::json!([-0.67, 0.36]);
+            guides[r.scene.name] = g;
+        }
         if let Protocol::Springback {
             source,
             expected,

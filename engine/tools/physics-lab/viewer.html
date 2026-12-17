@@ -200,9 +200,11 @@ function load(d) {
   });
   $('#empty').hidden=true;$('main').hidden=false;
   const panel=d.cases.findIndex(c=>c.scene.name==='Steel wall · dent');
+  const failed=d.cases.findIndex(c=>!pass(c));
   const params=new URLSearchParams(location.hash.slice(1));
   const wanted=d.cases.findIndex(c=>c.scene.name===params.get('test'));
-  choose(wanted<0?(panel<0?0:panel):wanted);
+  choose([wanted,failed,panel,0].find(i=>i>=0));
+  if(failed>=0)$('aside button.active').scrollIntoView({block:'nearest'});
   const mark=milestones.find(m=>m.label===params.get('event'));
   if(mark)seek(mark.j);
   if(['realistic','engineering','beams'].includes(params.get('view')))setMode(params.get('view'));
@@ -225,6 +227,11 @@ function explain(info){
   if(!guide)return;
   txt('#mode','Input  ·  '+guide.mode);
   txt('#setup',guide.setup);txt('#expect',guide.expect);txt('#why',guide.why);
+  if(info.name.startsWith('Glazing ·')){
+    const tip=scene.checks.find(c=>c.label==='Tip mass');
+    if(tip)txt('#setup',guide.setup+' The 500 g probe carries a '+fmt(tip.value)+' g tip.');
+    txt('#expect',guide.expect+' Contact can remove at most 0.3125 J of the incoming 6.25 J.');
+  }
   // Show a real failure ahead of a passing headline measurement.
   const key=scene.checks.find(c=>!c.pass)||q;
   txt('#highlight',key.label);
@@ -249,6 +256,7 @@ function choose(i,prior=false) {
   if(!shots.hidden){
     shots.append('Same time');
     const choices=punch?[['Light strike','dent'],['Opening','opening']]:[['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']];
+    if(punch)choices.push(['Left rim','left rim'],['Right rim','right rim'],['Punch alone','punch alone']);
     for(const [label,path,old] of choices){
       const id=data.cases.findIndex(c=>c.scene.name===(punch?'Wall punch · ':'Tear · ')+path);
       if(id<0||old&&!data.previousSeam)continue;
@@ -291,6 +299,8 @@ function choose(i,prior=false) {
     milestones.push({j,b,label,explanation});
   }
   mark('Start',0,scene.frames[0].input?'Gold arrows show the commanded direction.':'Gold arrows show initial directions only. Length is illustrative.');
+  const work=info.unit==='J'&&scene.checks.find(c=>c.label==='Later contact work');
+  const exceed=work?scene.frames.findIndex(f=>f.value<work.min||f.value>work.max):-1;
   let plastic=false,broken=0,peak=0;
   scene.frames.forEach((f,j)=>{
     if(Math.abs(f.value)>Math.abs(scene.frames[peak].value))peak=j;
@@ -308,6 +318,10 @@ function choose(i,prior=false) {
         mark('Separated',j,punch?'The square now flies free. Watch it move ahead of the punch.':'The diagonal has failed. Each fragment now moves independently.');
       const hit=scene.checks.find(c=>c.label==='Impact');
       if(hit?.value===f.step)mark(punch?'Impact':'Probe hit',j,punch?'The tip slows as the spring compresses. No actuator drives the punch.':'First measured change in tip speed. Follow the probe as it rebounds.');
+      if(punch&&info.unit==='J'&&f.step===80)mark('Start counting',j,'The graph measures continuous contact work across the entire scene from this step.');
+      if(punch&&scene.checks.find(c=>c.label==='Rim hit')?.value===f.step)
+        mark('Rim hit',j,'The second probe begins to slow down.');
+      if(j===exceed)mark('Outside budget',j,'First sample outside the final work allowance. Step back to see the preceding state.');
       if(punch&&scene.checks.find(c=>c.label==='Cleared wall')?.value===f.step)
         mark('Clear',j,'Every punch node is now behind the surviving rim.');
       if(!hit&&f.value<=0&&scene.frames[j-1].value>0)
