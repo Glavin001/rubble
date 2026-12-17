@@ -10,6 +10,8 @@ Both adapters run [the same Rust experiment](../crates/engine-softbody-authoring
 
 The published CPU matrix includes the two experiments. Only these two currently use the paired recorder. The native wgpu test is opt-in and requires hardware. A missing device, a stopped kernel, zero selected cases or incompatible recordings fail the paired command. Rendering a recording in Chrome does not exercise the browser physics solver. Other lab cases still need shared adapters, particularly for driven grips, reaction forces and contact topology.
 
+The full CPU recording adds **Chain · held** and **Chain · released**. Open **Clip break** to see how the other spring keeps working while the released weight coasts. The [worked example](v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer) derives the release times, motion and replay checks. The shared simulator interface allows another backend to run the same experiment. The paired GPU recording still covers only the two tether cases.
+
 ## Goal
 
 **Prove that Rubble can build convincingly destructible vehicles from independently tested parts.** Use BeamNG as a real-time baseline and physical laws and measurements as the reference. Use crash footage to identify missing behaviors. Avoid tuning to individual frames.

@@ -30,6 +30,20 @@ This [recorded fixture](../crates/engine-softbody-authoring/tests/host/physics_l
 
 Use the existing 1 N equilibrium band and ±2.8 N release window for this sampled ramp. The latter spans two increments of the steepest 1.4 N/step ramp. They describe this test's resolution. The [separate transfer test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) varies stiffness, capacity, orientation and link order. The [exported corner](../../ROADMAP.md#above-the-line) still needs the actual fastener graph, part trajectories and retained sheet area. Never apply the coupon's synthetic ratings to a vehicle.
 
+### Worked example · a dynamic assembly with an exact answer
+
+Run `python3 -B engine/tools/acceptance/roadmap.py V3`. Open the printed directory's `standard/index.html` and select **Chain · released → Clip break**. Step back once, then play through the release. Only the left mass received an initial push. After release it coasts horizontally while the surviving pair oscillates. **Chain · held** uses the same parts and a slower launch. The plotted gap measures spacing across the clip, even after it stops carrying load.
+
+The [shared test](../crates/engine-softbody-authoring/tests/invariants_common/chain.rs) gives each of three freely falling masses 1 kg and each horizontal spring 2,000 N/m stiffness and 250 mm rest length. The first spring separates above 60 N. Uniform gravity cancels from relative motion. This idealized assembly tests dynamic load transfer. Actual vehicle clip ratings need independent evidence.
+
+1. **Continuous mechanics.** The three modes are translation, opposite endpoint motion, and the middle mass moving against both ends. Their squared frequencies are 0, 2,000 and 6,000 per second squared. For left launch speed `u`, the first spring's stretch is `u/2 × [sin(at)/a + sin(bt)/b]` with `a = √2000` and `b = √6000`. At 0.5 m/s even the sum of peak amplitudes stays below 30 mm. At 3 m/s the first crossing is between 10.5 and 11 ms. At 2.5 m/s it falls between 13.5 and 14 ms. Both terms are increasing over those intervals.
+2. **Exact sample rule.** For a symplectic Euler step of duration `h`, each mode satisfies `x[n+1] + x[n−1] = (2 − h²ω²)x[n]`. Replace each `sin(ωt)/ω` by `h sin(nθ)/sin(θ)`, where `cos(θ) = 1 − h²ω²/2`. The first sampled overload must release at step 22 or 28 respectively. Afterward the surviving pair has squared relative frequency 4,000 per second squared. Its centre and the released mass coast at the predicted velocities. Evaluate every sample from the launch parameters, including the transition. Using the observed break as the new initial condition would hide timing errors.
+3. **Precision.** Over 160 steps the test budgets one f32 epsilon at 1 m per step, about 19 µm total. The velocity allowance is that budget times the fastest angular frequency rounded up, about 1.49 mm/s. Both endpoints' combined error must leave the threshold decision unambiguous. These are numerical budgets for this fixture. Exact comparisons cover link states, rest lengths and the binary symmetry under simultaneous doubling of masses, stiffnesses and clip rating. Repeat the speed sweep with both link orders on two horizontal axes.
+4. **Independent reconstruction.** [Replay](../tools/acceptance/replay.py) reads positions and velocities, ignores the predicted curve and pass flags, and checks each mass's impulse and travel over every interval. The discrete energy is kinetic energy plus `k e[n−1] e[n]/2` per active spring, where `e` is stretch. Multiplying the recurrence by `x[n+1] − x[n−1]` gives this invariant. Subtract the released spring's term once. This bookkeeping says nothing about how an actual clip dissipates fracture energy.
+5. **Try to fool it.** Move release by one step, break both springs, freeze one sample, break the light control or exchange the surviving velocities at a single interior sample. That swap preserves both kinetic energy and total momentum. Only a local check can tell which mass received which impulse.
+
+For a larger scene, pick a short interval where the active parts and external inputs are known. Verify the isolated solution up to the first new interaction. At each handoff check identities, forces or impulses on **each** receiving part and the corresponding change in motion. Repeat with the interaction removed or moved. An exact result for an isolated interval ends there. Require separate evidence for later contacts, visible damage and performance.
+
 ## Generate a contributor brief
 
 Substitute any of the 19 IDs. The first command prints the assignment. The second prints a synthetic record so a recorder author can see the exact structure. The third checks an actual local observation without promoting it.
@@ -115,6 +129,14 @@ The meter includes self-contact. These two deterministic witnesses establish exc
 
 ## Assign work now
 
+**Delegate one named assertion at a time.** The reviewer should be able to reproduce it from the pinned revision, explain the predicted answer without running Rubble, and reject an intentionally wrong recording that still looks plausible. Give the implementer a passing control and a failing input. Keep a separate variation for review. A public parameter sweep is useful coverage but cannot double as the reserved variation.
+
+| Evidence available | Assignment | Finish line |
+|---|---|---|
+| Real failing CPU measurement and passing control | Implementation in the allowed layer | Same assertion passes on the original and reserved input. The control and surrounding checks still pass. |
+| Grading rules with synthetic examples or passing components only | Test author builds a small instrumented scene | Reviewer can reproduce the measurement, justify its expected range and reject a false positive from the real recording. |
+| Several interacting causes, unknown thresholds or dependencies | Reviewer narrows the question first | One controlled change identifies the first incorrect transfer, event or observation. |
+
 From the repository root with the [development prerequisites](../../CONTRIBUTING.md), run
 
 ```sh
@@ -161,7 +183,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 |---|---|---|
 | V1 | 🔴 Intact sheet intersection and excess sedan contact loss | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
 | V2 | 🟡 Fold yield and section controls | Use identical cars at equal opposite speeds and the same speed per car into a rigid wall. For resolved nonzero peak, set and rebound, each car must agree within 5%. Mirror an offset strike and require the loaded rail to switch. Keep near-zero references out of this relative test. |
-| V3 | 🟡 Unequal mounts, reflected bracket and fitting release | Grade the equal-spring control above at the 400 N and 800 N holds and after release. The direct cover–body edge is the clip. The cover–backup–body path must remain through peel. Only the last stage disconnects. Keep rest area constant. |
+| V3 | 🟡 Dynamic chain, unequal mounts, reflected bracket and fitting release | Grade the equal-spring control above at the 400 N and 800 N holds and after release. The direct cover–body edge is the clip. The cover–backup–body path must remain through peel. Only the last stage disconnects. Keep rest area constant. |
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |
 | V5 | 🟡 Shock forces and rolling pressure wheel | Drive a split axle after a tap and after severing only path 0. Subtract coast from hub drive torque. Path 0 transmits none. Path 1 must still drive and brake. Verify severance from connectivity. A freely spinning wheel is insufficient evidence. |
 | V6 | 🔴 Backed glazing | Compare signed final positions of all five probe nodes with the original pane. Bare permits passage, backed returns the probe. Grade both contact ledgers. |

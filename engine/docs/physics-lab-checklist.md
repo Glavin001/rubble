@@ -4,7 +4,7 @@ Use the [v1 roadmap](../../ROADMAP.md) to rank work across vehicles and building
 The marks here describe individual physics checks. A passing mechanism can still
 have an open release row until the exported, rendered assembly passes in Chrome.
 
-**CPU review • 2026-12-17 • `ffbf6a72f`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Three diagnostics fail, including unscored sheet impact. Neither production parity nor a complete vehicle is certified.
+**CPU review • 2026-12-17 • `7f298f2b3`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Three diagnostics fail, including unscored sheet impact. Neither production parity nor a complete vehicle is certified.
 
 The [roadmap test](v1-acceptance.md#run-the-roadmap) also checks actual sedan collisions and an intact sheet before it tears. The release checks include failures outside the standard fixture audit.
 
@@ -18,15 +18,15 @@ python3 engine/tools/physics-lab/audit.py
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
-For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **57 experiments with 541 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
+For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **59 experiments with 549 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
 
-The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight.
+The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight. The [three-mass chain](v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer) adds an exact change in load path and separate impulse and energy checks.
 
-**198 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+**199 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|
-| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 76 | 0 | 0 |
+| [Small invariants](../crates/engine-softbody-authoring/tests/host/invariants_small.rs), [lab](../crates/engine-softbody-authoring/tests/host/physics_lab.rs), damper release and [authoring lint](../crates/engine-softbody-authoring/tests/host/vehicle_lint.rs) | 77 | 0 | 0 |
 | [Engine mechanisms](../crates/engine-softbody/tests/host/), including JBeam, suspension and friction | 56 | 0 | 0 |
 | [Contact unit tests](../crates/engine-softbody/src/explicit_contact/) including sweeps and impulse controls | 18 | 0 | 0 |
 | [Continuous points](../crates/engine-softbody/tests/continuous_points.rs), [rupture](../crates/engine-softbody/tests/hood_rupture.rs), [tension](../crates/engine-softbody/tests/jbeam_tension.rs), [tab groups](../crates/engine-softbody/tests/release_tab_group.rs) | 26 | 0 | 2 |
