@@ -17,6 +17,18 @@ Choose a player-visible outcome in the [v1 roadmap](../../ROADMAP.md). Trace it 
 
 Stages apply per dependency. A passing clip can go into a bracket while glazing remains open. Port a proven mechanism early if that exposes a production constraint. Do not combine unverified parts and then try to deduce which constant was wrong from a whole crash.
 
+## From CPU proof to GPU parity
+
+For accuracy work, start with one CPU experiment. As soon as its controls pass, run the same case on the production path before building more assemblies on it. For a GPU-only regression, start from the failing GPU state and compare the first differing step with the CPU reference.
+
+1. **Share the experiment.** Keep one definition of geometry, masses, input history, timestep, observables and independent limits. The [shared `Sim` fixtures](../crates/engine-softbody-authoring/tests/invariants_common/mod.rs) show how [CPU](../crates/engine-softbody-authoring/tests/host/invariants_small.rs) and [GPU](../crates/engine-webgpu/tests/invariants_small_gpu.rs) run the same yield and unload experiment. Drive each solver with the inputs. Feeding CPU positions to a renderer tests replay.
+2. **Check what needs porting.** An assembly of supported beams may only need a GPU test. Check the [upload guards](../crates/engine-softbody/src/explicit_shift.rs) before writing a kernel. At `c7bfffbb8`, the [advanced crush law and cells](../crates/engine-softbody/src/explicit_crush.rs) and [experimental unloading rule](../crates/engine-softbody/src/explicit_relax.rs) reject GPU upload. Keep that rejection until the mechanism works. Substituting ordinary plastic beams changes the experiment.
+3. **Prove the backend ran.** Save adapter, settings and test output with `--nocapture`. Some GPU tests return early when no adapter is available and Cargo can still print `ok`. Record unavailable, ignored or filtered cases as unverified. In particular, the [continuous contact tests](../crates/engine-webgpu/tests/explicit_contact_gpu/continuous.rs) include an ignored velocity variant. A passing default variant covers only its own path.
+4. **Compare the response.** Both solvers must pass the independent prediction. Compare first yield, break order, live faces, contact work, residual shape and recontact where applicable. Save the earliest mismatch as a small regression. Use [strict state comparisons](../crates/engine-webgpu/tests/explicit_beams_bitwise.rs) with `bit_exact` enabled where required, then check normal arithmetic and production settings separately. Follow the [backend verification steps](../../AGENTS.md) for kernel changes.
+5. **Measure like for like.** Match the initial state, asset, contact options, simulated interval and number of substeps. Report CPU wall time, GPU execution, readback and drawing separately. Use equal end-to-end boundaries for a speedup claim. A CPU-only law has no GPU speedup yet. Only the [live Chrome runs](../../ROADMAP.md#proving-scale) qualify for release timing.
+
+**First shared lab case to add** — Use the [clip and bolt fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/joints.rs) to compare clip release at 600 N, surviving bolt reaction at 800 N and bolt release at 1,200 N under the existing tolerances. This exercises an existing mechanism before introducing a new crush kernel. Keep [checklist 21](physics-lab-checklist.md#minimum-scope-for-credible-vehicle-destruction) open for the other fixtures.
+
 ## Choose one result worth changing
 
 1. Prioritize a reproducible invariant violation, a missing load path or an authoring error that silently invalidates many parts. Next address a repeatable, visible failure in a common scenario. A closer match to one film frame ranks below both.
@@ -69,6 +81,7 @@ Claim and scope    ID, owner, revision, asset, configuration, valid range
 Prediction         observable, units, independent source, tolerance and why
 Controls           baseline, one change, holdout, disqualifying result
 Evidence           command, actual values, worst case, failures, ignored cases
+Backend coverage   CPU result, GPU result or blocker, first divergence, timing scope
 Decision           adopt / reject / unresolved, what this proves and excludes
 Next action        smallest discriminating test, or stop because criteria passed
 ```

@@ -56,6 +56,16 @@ rounding coefficients to two significant digits. In this example that turns
 to retain the computed beam values. Both export modes are tested. This option
 does not change vehicle defaults, coordinate precision or the kit JBeam exporter.
 
+## Choose a recording path
+
+| Question | Physics source | Committed tools |
+|---|---|---|
+| How did a lab specimen respond to the load? | CPU test recording | [Interactive bench](#visual-specimen-bench) and [surface renderer](../tools/physics-lab/specimen-render.js). WebGPU and the CPU preview draw the same samples. |
+| How does a CPU vehicle crash look in a high-quality offline render? | [Rust vehicle film exporter](../crates/engine-softbody-lab/examples/vehicle_film.rs) | [Blender and FFmpeg renderer](../tools/vehicle-gen/render_film.py). The exporter writes the deformed mesh for every sample. Blender supplies the camera and shading. |
+| How does the offset crash compare with NHTSA 7371? | Chrome WebGPU Vehicle Lab, experimental kit rig | [Camera capture](../crates/engine-webgpu/vehicle-lab-offset-views.mjs), [paired video encoder](../tools/vehicle-kit/impact/detail/offset_film.py) and [recording procedure](../../.cursor/skills/vehicle-contact-debug/SKILL.md#matched-slow-motion-at-1000-frames-per-simulated-second). Use the original rig and measured impact step. Reference footage is a separate input. |
+
+Keep generated recordings under `engine/out/`. Label each clip with the solver, renderer, asset revision, simulation time per sample and playback rate. For [GPU parity and timing](destruction-validation.md#from-cpu-proof-to-gpu-parity), use solver results and live timing logs. Playback speed is independent of simulation cost.
+
 ## Visual specimen bench
 
 The [matrix](../crates/engine-softbody-authoring/tests/host/physics_lab/bench.rs)

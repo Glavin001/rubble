@@ -33,6 +33,8 @@ When adding a case, follow the [guide contract](../../../engine/docs/physics-lab
 
 ## Decide and hand off
 
+- For accuracy work, [start on CPU and qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.
+- [Choose the recording path](../../../engine/docs/physics-lab.md#choose-a-recording-path) by the solver being investigated. Identify solver and renderer separately. Compare timings only for matching workloads and measurement boundaries.
 - Stop when the frozen scope passes including the holdout and lower-level regressions. Promote only the tested range. Apply [vehicle controls](../vehicle-crash-validation/SKILL.md) at integration. A CPU replay rendered by WebGPU establishes no GPU solver parity or frame budget.
 - For release sign-off, [prove scale](../../../ROADMAP.md#proving-scale). Match the isolated control to its event in the full scene. Link damage, active workload and worst-step timing to the same live run. Check that a later vehicle or falling member caused the next failure. Leave the scale row open when only the smaller case passed.
 - Reject a change that breaks another guard. If the next trial cannot distinguish causes, stop sweeping. Save the negative result, missing measurement and next independent test. Continue other authorized work.
