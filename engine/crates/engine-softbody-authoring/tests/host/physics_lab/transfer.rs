@@ -130,3 +130,9 @@ fn release_follows_extension_and_surviving_load_path() {
         }
     }
 }
+
+#[test]
+fn breakaway_chain_modes_and_scale() {
+    use crate::invariants_common::{chain, cpu};
+    chain::variations(&cpu);
+}

@@ -5,6 +5,7 @@
 //! compares it with a closed form. Every tolerance is derived in its comment.
 #![allow(dead_code)]
 
+pub mod chain;
 pub mod lab;
 
 use engine_softbody::explicit_beams::{

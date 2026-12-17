@@ -70,7 +70,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 |---|---:|---|---:|---|
 | V1 | 4 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
-| V3 | 3 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
+| V3 | 4 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
 | V5 | 2 | — | 2 / 7 | Trace severance to the disabled hub. Check ground contact, surviving drive and braking against the curb tap. |
 | V6 | 1 + range | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
@@ -211,7 +211,7 @@ Start from [`derby8-gen`](engine/tools/webgpu-profile/peak-gate.sh) and the [cit
 | [Fracture host tests](engine/crates/engine-fracture/tests/host/) | 🟢 44 passed with real Git LFS assets | Import, geometry, bonds and fixture checks |
 | [Structural reference](engine/stress-oracle/crates/stress-ref/tests/) | 🟢 45 passed across analytic benchmarks, conservation, principles, failure laws, skybridge, topple and transfer | CPU reference behavior |
 | [Take checker](engine/crates/engine-webgpu/takes/check.test.mjs) | 🟢 6 passed | Recording checks using test data |
-| [Physics Lab audit](engine/tools/physics-lab/audit.py) | 🟢 198 standard tests passed, 5 ignored. Replay repeated 57 experiments with 541 checks | CPU fixtures. Count the replay once |
+| [Physics Lab audit](engine/tools/physics-lab/audit.py) | 🟢 199 standard tests passed, 5 ignored. Replay repeated 59 experiments with 549 checks | CPU fixtures. Count the replay once |
 | [Range diagnostics](engine/docs/lab-rupture.md) | 🔴 Glazing −0.48005 J. Left and right later intervals −2.03421 J and −2.92191 J against −0.3125 J minimum each | Punch alone measured 0 J over that interval. Identify the contributing contact pairs |
 
 Reproduce from the repository root with the [development prerequisites](CONTRIBUTING.md), hydrated fracture assets and the pinned Node version. The final command currently exits nonzero for glazing, rim recontact and the separate [uniform sheet diagnostic](engine/docs/lab-rupture.md#uniform-sheet).

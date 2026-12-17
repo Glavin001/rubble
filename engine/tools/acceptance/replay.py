@@ -72,7 +72,62 @@ def wall(cases):
                     "need both a permanent dent and springback")
 
 
+def chain(cases):
+    """Local impulse balance and discrete energy, independent of Rust modal predictions."""
+    h, k = .0005, 2000
+    eps = 2**-23  # one f32 epsilon
+    for variant, speed in (("held", .5), ("released", 3.)):
+        c = cases["Chain · " + variant]
+        require(c["links"] == [[0, 1, "Clip"], [1, 2, "Spring"]], "changed chain")
+        frames = c["frames"]
+        require(len(frames) == 161, "incomplete chain")
+        energy = speed**2 / 2
+        previous = None
+        released = False
+        for n, f in enumerate(frames):
+            detail = f"{variant} chain step {n}"
+            command = (dict(kind="Speed", phase="Free", amount=0) if n else
+                       dict(kind="Speed", phase="Launch", amount=speed, axis=[-1, 0, 0]))
+            require(f["step"] == n and f["input"] == command and not f["grips"]
+                    and not f["yielded"], f"changed drive at {detail}")
+            for group in ("positions", "velocities"):
+                values = f[group]
+                require(len(values) == 3 and all(len(row) == 3 and
+                        all(type(a) in (float, int) and math.isfinite(a) for a in row)
+                        and abs(row[2]) < eps and abs(row[1]-values[0][1]) < eps
+                        for row in values), f"invalid or transverse motion at {detail}")
+            x = [p[0] for p in f["positions"]]
+            v = [w[0] for w in f["velocities"]]
+            if previous is None:
+                require(x == [-.25, 0, .25] and v == [-speed, 0, 0], "wrong chain launch")
+            else:
+                old_x, old_v, old_stretch = previous
+                # Integrate endpoint tensions over this single tick. A broken
+                # clip cannot continue pulling. k*h/m = 1 for each unit mass.
+                left = 0 if released else old_stretch[0] * k
+                right = old_stretch[1] * k
+                for i, force in enumerate((left, right-left, -right)):
+                    require(abs(v[i]-old_v[i]-h*force) <= 8*eps, f"wrong impulse at {detail}")
+                    require(abs(x[i]-old_x[i]-h*v[i]) <= eps, f"wrong travel at {detail}")
+            stretch = [x[i+1]-x[i]-.25 for i in range(2)]
+            if not released and k * stretch[0] > 60:
+                released = True
+                energy -= k * old_stretch[0] * stretch[0] / 2
+            require(f["broken"] == ([0] if released else []), f"wrong clip state at {detail}")
+            require(abs(f["value"]-stretch[0]*1000) <= eps*1000, f"wrong gap at {detail}")
+            if previous is not None:
+                # The symplectic step conserves this quadratic form exactly
+                # between breaks. Ordinary sampled spring energy oscillates.
+                stored = sum(k*old_stretch[i]*stretch[i]/2 for i in range(int(released), 2))
+                measured = sum(w*w/2 for w in v) + stored
+                require(abs(measured-energy) <= 161*eps*max(1, speed**2),
+                        f"energy drift at {detail}")
+            previous = x, v, stretch
+        require(released == (variant == "released"), "wrong chain outcome")
+
+
 def mounts(cases):
+    chain(cases)
     c = cases["Clip and bolt"]
     roles = [link[2] for link in c["links"]]
     require(sorted(roles) == ["Bolt", "Clip"], "missing parallel mounts")
@@ -384,6 +439,15 @@ def challenge(cases):
     command = cases["Clip and bolt"]["frames"][1]["input"]
     expect_rejection("V3", "Clip and bolt", 1, {"input": {**command,"axis":[0,1,0]}})
     expect_rejection("V3", "Clip and bolt", -2, {"broken": []})
+    name = "Chain · released"
+    expect_rejection("V3", name, 21, {"broken": [0]})
+    expect_rejection("V3", name, 22, {"broken": []})
+    expect_rejection("V3", name, 23, {"broken": [0, 1]})
+    expect_rejection("V3", name, 80, {"positions": cases[name]["frames"][79]["positions"]})
+    # Keep total momentum and kinetic energy unchanged, swap the pair's speeds.
+    a, b, c = cases[name]["frames"][70]["velocities"]
+    expect_rejection("V3", name, 70, {"velocities": [a, c, b]})
+    expect_rejection("V3", "Chain · held", 60, {"broken": [0]})
     expect_rejection("V6", "Glazing · bare", -1, {"positions": start("Glazing · bare")})
     altered = start("Glazing · retained")[:]
     altered[-5] = [0,0,.3]

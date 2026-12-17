@@ -425,6 +425,7 @@ fn specimen_matrix() {
         "previousSeam":rupture::previous_seam(), "schema": 1, "step_s": STEP,
         "backend":backend, "cases": reports, "guides": guides
     }));
-    crate::invariants_common::lab::run(&crate::invariants_common::cpu, backend, data);
+    use crate::invariants_common::{chain, cpu, lab};
+    lab::run_with(&cpu, backend, data, chain::cases(&cpu, record));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

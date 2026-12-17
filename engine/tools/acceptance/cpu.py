@@ -23,6 +23,7 @@ TESTS = {
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
+           ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
            ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area")],
     "V4": [("host", "physics_lab::export::" + test) for test in (

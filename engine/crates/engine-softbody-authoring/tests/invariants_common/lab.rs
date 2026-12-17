@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 #[path = "../host/physics_lab/bench/visual.rs"]
 mod visual;
 
-fn band(label: &str, value: f64, min: f64, max: f64, unit: &str) -> Value {
+pub(super) fn band(label: &str, value: f64, min: f64, max: f64, unit: &str) -> Value {
     assert!(value.is_finite() && min <= max);
     json!({"label":label, "value":value, "min":min, "max":max,
            "unit":unit, "pass":(min..=max).contains(&value)})
@@ -125,14 +125,20 @@ fn tether(make: Maker, speed: f32, record: bool) -> (Value, Value) {
 
 /// Run the same experiments with or without recording. No result is read
 /// from disk. The optional legacy report lets the CPU site include both.
-pub fn run(make: Maker, backend: &str, mut data: Option<Value>) {
+pub fn run(make: Maker, backend: &str, data: Option<Value>) {
+    run_with(make, backend, data, Vec::new());
+}
+
+pub fn run_with(make: Maker, backend: &str, mut data: Option<Value>, extra: Vec<(Value, Value)>) {
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
     let mut failures = Vec::new();
     if out.is_some() && data.is_none() {
         data = Some(json!({"schema":1,"step_s":STEP,"backend":backend,"cases":[],"guides":{}}));
     }
-    for speed in [0.5, 2.] {
-        let (case, guide) = tether(make, speed, out.is_some());
+    let shared = [0.5, 2.]
+        .into_iter()
+        .map(|speed| tether(make, speed, out.is_some()));
+    for (case, guide) in shared.chain(extra) {
         let name = case["scene"]["name"].as_str().unwrap();
         for check in case["checks"].as_array().unwrap() {
             println!("{backend} / {name} / {check}");
