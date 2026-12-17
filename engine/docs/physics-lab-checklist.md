@@ -4,7 +4,7 @@ Use the [v1 roadmap](../../ROADMAP.md) to rank work across vehicles and building
 The marks here describe individual physics checks. A passing mechanism can still
 have an open release row until the exported, rendered assembly passes in Chrome.
 
-**CPU review • 2026-12-17 • `52a85ac0d`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Two higher-load or coarser contact cases fail. Neither production parity nor a complete vehicle is certified.
+**CPU review • 2026-12-17 • `ffbf6a72f`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Two higher-load or coarser contact cases fail. Neither production parity nor a complete vehicle is certified.
 
 ## Evidence and reproduction
 
@@ -16,7 +16,7 @@ python3 engine/tools/physics-lab/audit.py
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
-For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **55 experiments with 533 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
+For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **57 experiments with 541 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
 
 The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight.
 
@@ -41,7 +41,7 @@ The [independent replay checks](../tools/acceptance/replay.py) remeasure edge co
 
 The axial rods return within 3% of the ideal prediction. The braced lattice differs by 8.8% from ideal and about 2.2% from its independent discrete prediction. Keep those comparisons separate.
 
-**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#unresolved-contact-mass-sensitivity) loses 7.68% against a 5% ceiling. The [fast second rim strike](lab-rupture.md#wall-punch-and-second-strike) records −2.034 J in its later interval against a −0.3125 J lower bound. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. The separate [free recovery check](physics-lab.md#free-recovery-and-permanent-set) includes a damped carriage. Neither a synthetic rating nor a passing test on a single joint validates a production material.
+**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#unresolved-contact-mass-sensitivity) loses 7.68% against a 5% ceiling. The [fast second rim strike](lab-rupture.md#wall-punch-and-second-strike) records −2.034 J on the left and −2.922 J on the right in its later interval against a −0.3125 J lower bound. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. The separate [free recovery check](physics-lab.md#free-recovery-and-permanent-set) includes a damped carriage. Neither a synthetic rating nor a passing test on a single joint validates a production material.
 
 ## Minimum scope for credible vehicle destruction
 

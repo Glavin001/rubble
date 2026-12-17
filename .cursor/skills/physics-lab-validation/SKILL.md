@@ -9,7 +9,13 @@ For release work, find the [v1 roadmap](../../../ROADMAP.md) row first. Name the
 visible failure or player action at risk. Use its control to pick the smallest
 experiment. Revisit deferred detail when it changes a promised outcome.
 
+Use the [CPU assignments and row tests](../../../engine/docs/v1-acceptance.md) before delegating. Run `python3 -B engine/tools/acceptance/cpu.py ID` from the root with one roadmap ID. Give an implementer the failing assertion, unchanged control, allowed layer and stop condition. Assign missing observations separately. `UNWIRED` and passing grader examples establish no solver result.
+
+For new mechanisms, share one fixture, prediction, controls, assertions and optional 3D recording across simulator factories. Start with CPU. Keep GPU implementation separate unless requested. See the [paired example](../../../engine/docs/physics-lab.md#one-experiment-on-two-solvers). Show the actual forces or launch, first failure, control and measured response. Challenge the grader with a plausible wrong trace and rerun the unchanged approved checks against the candidate.
+
 Start at the [operating guide](../../../engine/docs/destruction-validation.md) and [capability checklist](../../../engine/docs/physics-lab-checklist.md). Read the relevant fixture notes and actual test. Follow [project rules](../../../AGENTS.md) and [evidence requirements](../physics-evidence-first/SKILL.md) before changing physics.
+
+For CPU implementation patches, pin the approved commit and allowed Rust files. [Review independently](../../../engine/docs/v1-acceptance.md#review-an-implementation-independently) using that commit's scope check. Review inline tests and telemetry within those files manually. For Mac replay evidence use the [hardware capture](../../../engine/docs/physics-lab.md#visual-specimen-bench) under the GPU lock and report the solver separately.
 
 ## Decide what would settle the question
 

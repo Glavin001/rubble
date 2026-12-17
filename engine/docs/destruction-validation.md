@@ -6,6 +6,8 @@ Choose a player-visible outcome in the [v1 roadmap](../../ROADMAP.md). Trace it 
 
 ## Where to work next
 
+Use the [CPU test assignments](v1-acceptance.md) to choose a failing behavior or a missing measurement for each above-the-line row. Keep fixture design, reference implementation and production backend work separately reviewable.
+
 | Stage | Current evidence on the Physics Lab branch | Finish this stage when |
 |---|---|---|
 | 1. Make a repeatable measurement | 🟢 CPU tests, guided replay and three views of one recording | Each new experiment explains the load, independent prediction, tolerance and observed response. A broken control fails automatically. |

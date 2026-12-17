@@ -206,6 +206,9 @@
   difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
   `engine/docs/handoff/vehicle-kit.md`.
 - For building or vehicle destruction priorities, start with the [v1 roadmap](ROADMAP.md).
+  Use the [acceptance guide](engine/docs/v1-acceptance.md) to assign CPU work.
+  Freeze the input, prediction, controls and tolerances before implementation.
+  Keep the same experiment and recording when another backend is added.
   Choose a player-visible outcome and its control. For v1 sign-off, verify the
   [scale targets](ROADMAP.md#scale-targets) with the same fidelity and timing in
   the live scene. A component pass qualifies only that component.

@@ -1,0 +1,93 @@
+# Destruction tests to assign before changing physics
+
+Start with one [roadmap outcome](../../ROADMAP.md#above-the-line). **Send the implementer a failing test and its control.** If neither fails, first assign the missing experiment to a test author. A film can suggest what to test, for example a cover peeling off. Its shape at a particular millisecond cannot set a clip rating.
+
+## Assign work now
+
+From the repository root with the [development prerequisites](../../CONTRIBUTING.md), run
+
+```sh
+python3 -B engine/tools/acceptance/cpu.py V6 V7
+python3 -B engine/tools/acceptance/cpu.py V3 B2
+python3 -B -m unittest discover -s engine/tools/acceptance
+```
+
+The [CPU runner](../tools/acceptance/cpu.py) accepts any IDs below. It checks that each selected Rust test actually ran, includes the two known failures automatically and prints a fresh directory for logs and available replays. Exit 0 covers only those component controls. Exit 1 means a failure, including a build error or empty selection. Exit 2 means missing controls. A failure takes precedence. The last command tests the graders with invented data. It makes no physics claim.
+
+**Baseline at `ffbf6a72f`** · 14 rows have selected CPU controls. Across those rows 29 control executions pass, including a repeated strike test. Two additional range runs fail. Five rows have no selected CPU control. **All 19 full-scene decisions remain open.** An independent test in CI checks that every required ID has a grader and a challenge. The site build also checks observations on the actual CPU replay before copying the page.
+
+### Two reproducible failures
+
+Both tasks use the [real contact solver](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture.rs). Each 0.5 kg probe arrives at 5 m/s, carrying ½mv² = 6.25 J. The [contact budget](../../ROADMAP.md#how-to-decide-a-row) is 5%, or 0.3125 J. Signed work must stay in [−0.3125, +0.0001] J, including the existing numerical allowance. Retain every separate work, geometry, energy and momentum assertion. **Never enlarge the energy denominator with unrelated motion.**
+
+| Assignment | Reproduce and isolate | Stop when |
+|---|---|---|
+| V6 · glass | Run `cpu.py V6`. The 5 g tip control passes. At 10 g the backing catches the pane but contact removes 0.48005 J. The total probe mass stays fixed. Locate the first excess impulse by contact pair and step. Compare bare and backed panes with the same launch. | Both tip masses pass the ledger. Six glass ties release, backing retains the pane and produces renewed contact, and bare glazing permits passage. Keep the existing rotation and timing variants. |
+| V7 · second strike | Run `cpu.py V7`. Open **Outside budget** and step back once. Count work from step 80 through 180. With the punch alone it was 0 J. At x = −110 mm and +110 mm the totals were −2.03421 and −2.92191 J. The first violations were steps 111 and 124. These are diagnostic locations, never fitting targets. | Both rim probes still hit, both later intervals pass, total work stays within the separate 0.9375 J budget and the 0.6 m/s controls still pass. Keep plug separation, retained faces, passage and momentum checks. |
+
+These investigations can run in parallel. One person should own any shared contact change and rerun **both** rows. The punch-only comparison implicates the added interactions. The meter includes the whole world. A pair-level ledger is needed before blaming a specific contact. The [wall coupon](lab-rupture.md#wall-punch-and-second-strike) has a resolved band. Its result does not establish arbitrary crack initiation in steel.
+
+### Other independent assignments
+
+* **Vehicle authoring** can wire V3 and V4 to one exported corner. Reuse the tested connections. Reject an invisible backup tether and a steel member with no live faces. Do not change global contact to solve an export failure.
+* **Building fixtures** can wire B1 and B2 to one bay. Instrument support paths and clearances before changing fracture. Reuse the bay for B3 and then B7 and B8.
+* **Recording** can add the missing measurement for one row without touching the solver. Start V1 with a recoverable pair still touching. Use the [existing scenario pack](../../ROADMAP.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
+* **Backend integration** comes after an accepted CPU behavior. Preserve the fixture, scorer, controls, timestep and recording. A missing operation stays unsupported until the backend implements it. G1 and G2 are independent release gates.
+
+## Scope of each executable check
+
+The [functions](../tools/acceptance/contracts.py) grade **necessary observations**. The [small examples and counterexamples](../tools/acceptance/test_contracts.py) specify their argument shapes. Use SI units and integer solver steps unless marked. The examples supply no material constants. The third column defines the next bounded experiment. Wider scene requirements stay in the roadmap. Geometry, loading schedule, IDs and measurement windows belong to the test harness.
+
+🟡 means a selected component control passes. 🔴 means a reproducible CPU failure. ⚪ means the CPU runner has no selected control. These colors describe test readiness only.
+
+| ID | Existing starting point | Controlled comparison and rejection rule |
+|---|---|---|
+| V1 | 🟡 Swept edges and sliding hood | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
+| V2 | 🟡 Fold yield and section controls | Use identical cars at equal opposite speeds and the same speed per car into a rigid wall. For resolved nonzero peak, set and rebound, each car must agree within 5%. Mirror an offset strike and require the loaded rail to switch. Keep near-zero references out of this relative test. |
+| V3 | 🟡 Unequal mounts, reflected bracket and fitting release | Tap, peel, overload. Both connections carry tension, the clip then unloads while the backup takes more, and finally both unload. Follow all surviving links from cover to body at each hold. Only the last stage disconnects. Keep rest area constant. |
+| V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |
+| V5 | 🟡 Shock forces and rolling pressure wheel | Drive a split axle after a tap and after severing only path 0. Subtract coast from hub drive torque. Path 0 transmits none. Path 1 must still drive and brake. Verify severance from connectivity. A freely spinning wheel is insufficient evidence. |
+| V6 | 🔴 Backed glazing | Compare signed final positions of all five probe nodes with the original pane. Bare permits passage, backed returns the probe. Grade both contact ledgers. |
+| V7 | 🔴 Re-strike | Derive lost area from the original triangles, derive fragments from live links, and require ≥99% area, no bridges and left, gap and right probes ending on the expected sides. Apply the same normal-energy fraction on each later strike. |
+| V8 | ⚪ Pileup | Start with cars 0 and 1. Compare their strict state history to the isolated pair before any third contact. Positive impulses must connect all eight IDs. A later hit from a different car must add measurable set to an already damaged car. |
+| B1 | 🟡 Dynamic support loss | Compare intact, infill-only and critical support cuts. Keep floor masses identical. Downward travel must exceed the undamaged control envelope before the affected floor loses support. Track the neighboring supported bay independently. |
+| B2 | 🟡 Mirrored tile impacts and stop control | For a weak shot and two displaced strong shots, measure projectile trailing clearance, left and right player sweep clearance and remaining supported wall mass. Only the struck lane opens. Full collapse fails this local breach test. |
+| B3 | 🟡 Suspended span and simultaneous strikes | Follow the same falling mass into two receiving floors of different capacity. Both take impulse, only the weaker breaks on or after arrival. A synchronized two-site run must deliver positive impulses to two distinct seats. |
+| B4 | 🟡 Brittle, ductile and reinforced members | On a fixture with independently ordered capacities, raise one common load until glazing then infill fail. The frame holds. Move a local blast from connection 0 to 1 and beyond reach. Only the exposed seat should fail. |
+| B5 | 🟡 Static equilibrium and friction | After settlement take 301 positions at 60 Hz. For this bench use 1 mm maximum displacement from the first sample, a proposed drift guard. No new break or wake until the strike. Then require wake, impulse and motion along the strike. |
+| B6 | ⚪ Rendering | Effects on and off must produce identical strict state words through fracture. Trace each chip burst to an earlier or simultaneous contact ID. Keep inspection of lighting and cut faces separate. |
+| B7 | 🟡 Tower anchors and hinge line | For a downward cascade record support loss, motion and impact in order for ≥3 consecutive storeys, each transfer carrying positive impulse. Compare surviving storeys after infill, partial and critical cuts. Mirroring the weakened side reverses lean. |
+| B8 | 🟡 Debris range and displaced hit | Strike only A. Identify an A fragment hitting a B member that subsequently fails. Repeat beyond reach. Require changed route clearance and ≥10,000 distinct awake dynamic IDs in the same active step across two buildings of ≥5 storeys. Exclude particles and unrelated bodies. |
+| X1 | ⚪ Coupled event | Match the car's contact to the lost support, the supported slab to the piece that lands, and an additional local dent to that second impulse. A stronger support must survive. |
+| G1 | ⚪ Full backend parity | Compare every state word at each recorded step for a changing strict-mode fixture. Missing hardware, missing samples and empty histories cannot establish parity. Check normal arithmetic separately with the project's measured spread. |
+| G2 | ⚪ Live timing | Check repeated, unique 60-step windows covering impact. Require each 1/60 s physics step ≤8 GPU ms, positive draw measurements separately and ≤1,000 ms elapsed per second. Repeat across the entire qualifying run with workload and self-contact verified in Chrome. |
+
+## How to add one test
+
+1. **Freeze the experiment in a test-only change.** State the single player-visible failure, the mechanism, its valid range, units and source, a negative control, a second variation and the stop condition. Prefer an exact solution. For example, two parallel springs see the same travel and the smaller strength divided by stiffness releases first. The [mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) also predicts the surviving reaction and subsequent free motion. For a nonlinear assembly, change one cause, mirror the setup and measure event order, conserved quantities and bounded outcomes. Avoid exact fold locations and debris counts.
+2. **Keep the test independent.** A maintainer owns the scene, grader, tolerances and held-out variations. Derive the prediction from inputs before running the solver. Use the [building transfer tests](../stress-oracle/crates/stress-ref/tests/transfer.rs) for a reach control. Reject at least one plausible wrong result while keeping the original pass flags. Show that a lawful perturbation still passes. For quantities near zero, document an absolute error floor from resolution or control noise before scoring. If two explanations fit the data, add a distinguishing control.
+3. **Write one experiment for all backends.** Follow the [portable lab example](physics-lab.md#one-experiment-on-two-solvers). Accept a simulator factory. Supply inputs once. Observe positions, velocities, active links and other required fields after stepping. Assertions and visualization use those same observations. Extend the observation interface when necessary. A GPU adapter may perform readback and synchronization. It may never insert CPU outputs or select different targets.
+4. **Record what a person needs.** Show the question, applied direction and magnitude, hold or release, measured response, independent expectation and first failing step when available. Keep the start, both sides of each break, peak and end. Use real 3D positions and IDs for every view. Show a control at the same time. Save failed runs before asserting. Store artifacts in `engine/out/`.
+5. **Connect and verify.** Add the exact test to [cpu.py](../tools/acceptance/cpu.py). Attach the row grader directly to observations from the solver or a trusted extractor such as [replay.py](../tools/acceptance/replay.py). For offline diagnosis use `python3 -B engine/tools/acceptance/contracts.py ID trace.json` with the named arguments from that function. A hand-written trace can exercise the checker but cannot pass review. Run the controls and `python3 engine/tools/physics-lab/audit.py --limits`. Report other known failures separately without allowing new failures.
+6. **Review against the unchanged tests.** Re-run the candidate with the approved harness and a reserved variation. Check solver settings, raw trace and work ledger. Reject test-specific solver paths, motion overrides, deleted coverage, quiet fallback, looser limits and tests that never ran. If a limit itself is wrong, submit its derivation for separate review. Retire the task once the agreed observations, controls, variation and regressions pass. Record the exact scope. Only the [release pack](../../ROADMAP.md#proving-scale) can close a roadmap row.
+
+## Review an implementation independently
+
+Agree on exact source paths before handing off. Pin the full commit containing the approved tests and reproduce the failure there. Have a reviewer use a clean candidate checkout with the approved commit available locally. Supply `BASE` from the assignment. Run the [scope check](../tools/acceptance/review.py) **from that trusted commit** before executing any candidate code.
+
+```sh
+# From the repository root in bash or zsh. Substitute the assigned paths.
+set -o pipefail
+git show "${BASE:?set BASE to the approved 40-character commit}:engine/tools/acceptance/review.py" |
+  python3 -I - "$BASE" engine/crates/engine-softbody/src/explicit_contact/ccd.rs
+```
+
+Stop on any error. The check requires a nonempty change restricted to the named Rust files. Changes to a fixture, separate test file, grader, dependency or CI workflow require a separate review. Read `git diff "$BASE" HEAD` for edits to inline tests, fabricated telemetry, special cases and altered settings **inside** allowed files. The scope check cannot detect those. Use a clean, isolated build environment for untrusted code.
+
+Rerun the assigned CPU command, the reserved variant and the audit. Compare named tests and observations against the baseline. Each CPU run saves the revision, selected rows, local change list and exact commands. Review the raw measurements even on green. For example, a lower contact loss does not count if the probe missed the rim. Confirm the unchanged launch, contact reaction, active faces and no-probe control. Use [hardware replay](physics-lab.md#visual-specimen-bench) to inspect the same run.
+
+## What to give an implementer
+
+> Fix **[ID and failing assertion]** on the CPU reference. Run **[command]** and preserve **[control and invariants]**. Change only **[mechanism or authoring layer]**. Return the first divergent step, physical explanation, before and after values with units, replay and regression results. Keep the approved fixture, recorder and limits unchanged. If the observation is unavailable, report the missing measurement and stop tuning. Leave GPU work to a separate assignment.
+
+A passing program can establish only the exercised claim. No finite suite establishes photographic realism or prevents someone editing its own verifier. Independent review of the test changes and trusted reruns are part of delegation. The repository does not enforce reviewer permissions or provide secret holdouts.

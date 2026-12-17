@@ -53,6 +53,8 @@ Prioritize what changes the whole silhouette, the next impact or the player's ne
 
 ## Above the line
 
+**Assign a CPU task** using the [v1 acceptance guide](engine/docs/v1-acceptance.md). Run `python3 -B engine/tools/acceptance/cpu.py V3` with the relevant row ID. The guide distinguishes reproducible failures, passing controls and measurements still to build.
+
 All 19 outcomes are required. Read down the ranks to choose work, or follow V for vehicles, B for buildings, X for their interaction and G for release checks. Use the [scene pack](#how-to-decide-a-row) for controls and repeat counts.
 
 | Rank · ID | What a player notices | Rubble evidence and gap | What turns it green |
@@ -157,15 +159,15 @@ Start from [`derby8-gen`](engine/tools/webgpu-profile/peak-gate.sh) and the [cit
 
 ## Evidence ledger and maintenance
 
-**2026-12-17 · `1eef5ed20` · local CPU and tooling**
+**2026-12-17 · local CPU and tooling** · Fracture and take checker at `1eef5ed20`, structural suites at `52a85ac0d`, Physics Lab and [row controls](engine/docs/v1-acceptance.md) at `ffbf6a72f`.
 
 | Verified slice | Result | Limit of the claim |
 |---|---|---|
 | [Fracture host tests](engine/crates/engine-fracture/tests/host/) | 🟢 44 passed with real Git LFS assets | Import, geometry, bonds and fixture checks |
-| [Structural reference](engine/stress-oracle/crates/stress-ref/tests/) | 🟢 27 passed across conservation, failure laws, skybridge and topple | CPU reference behavior |
+| [Structural reference](engine/stress-oracle/crates/stress-ref/tests/) | 🟢 45 passed across analytic benchmarks, conservation, principles, failure laws, skybridge, topple and transfer | CPU reference behavior |
 | [Take checker](engine/crates/engine-webgpu/takes/check.test.mjs) | 🟢 6 passed | Recording checks using test data |
-| [Physics Lab audit](engine/tools/physics-lab/audit.py) | 🟢 197 standard tests passed, 5 ignored. Replay repeated 55 experiments with 533 checks | CPU fixtures. Count the replay once |
-| [Range diagnostics](engine/docs/lab-rupture.md) | 🔴 Glazing −0.48005 J and later rim interval −2.03421 J against −0.3125 J minimum each | The second figure includes other work in that interval. Isolate it before assigning cause |
+| [Physics Lab audit](engine/tools/physics-lab/audit.py) | 🟢 198 standard tests passed, 5 ignored. Replay repeated 57 experiments with 541 checks | CPU fixtures. Count the replay once |
+| [Range diagnostics](engine/docs/lab-rupture.md) | 🔴 Glazing −0.48005 J. Left and right later intervals −2.03421 J and −2.92191 J against −0.3125 J minimum each | Punch alone measured 0 J over that interval. Identify the contributing contact pairs |
 
 Reproduce from the repository root with the [development prerequisites](CONTRIBUTING.md), hydrated fracture assets and the pinned Node version. The final command currently exits nonzero for the two diagnostics.
 
@@ -173,7 +175,7 @@ Reproduce from the repository root with the [development prerequisites](CONTRIBU
 nvm use
 node --test engine/crates/engine-webgpu/takes/check.test.mjs
 (cd engine && cargo test --locked --profile fast -p engine-fracture --test host)
-(cd engine && cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test skybridge --test topple --test failure_laws --test conservation)
+(cd engine && cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test skybridge --test topple --test failure_laws --test conservation --test principles --test analytic_benchmarks --test transfer)
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
