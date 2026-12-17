@@ -40,11 +40,17 @@ python3 -B engine/tools/acceptance/cpu.py V3 B2
 python3 -B -m unittest discover -s engine/tools/acceptance
 ```
 
-The [CPU runner](../tools/acceptance/cpu.py) accepts any IDs below. It checks that each selected Rust test actually ran, includes the two known failures automatically and prints a fresh directory for logs and available replays. Exit 0 covers only those component controls. Exit 1 means a failure, including a build error or empty selection. Exit 2 means missing controls. A failure takes precedence. The last command tests the graders with invented data. It makes no physics claim.
+The [CPU runner](../tools/acceptance/cpu.py) accepts any IDs below. It checks that each selected Rust test actually ran, includes the applicable range diagnostics automatically and prints a fresh directory for logs and available replays. Exit 0 covers only those component controls. Exit 1 means a failure, including a build error or empty selection. Exit 2 means missing controls. A failure takes precedence. The last command tests the graders with invented data. It makes no physics claim.
 
-**Baseline at `ffbf6a72f`** · 14 rows have selected CPU controls. Across those rows 29 control executions pass, including a repeated strike test. Two additional range runs fail. Five rows have no selected CPU control. **All 19 full-scene decisions remain open.** An independent test in CI checks that every required ID has a grader and a challenge. The site build also checks observations on the actual CPU replay before copying the page.
+**Baseline at `ffbf6a72f`** · 14 rows have selected CPU controls. Across those rows 29 control executions pass, including a repeated strike test. Three additional diagnostic runs fail on the current branch. Five rows have no selected CPU control. **All 19 full-scene decisions remain open.** An independent test in CI checks that every required ID has a grader and a challenge. The site build also checks observations on the actual CPU replay before copying the page.
 
-### Two reproducible failures
+### V7 · load-selected tearing comes first
+
+Run `python3 -B engine/tools/acceptance/cpu.py V7`. Inspect **V7-sheet** before changing a material law. Its [four free impacts](lab-rupture.md#uniform-sheet) use one immutable sheet. Resolve the first intersections and account for contact loss before interpreting fracture. The 1 kg punch carries 0.18 J or 112.5 J. Apply the 5% limit to each launch separately. The positional check is a fixture coverage goal. Never tune the sheet to make the first link fail at a chosen location.
+
+V7 also runs **V7-range** on the designed plug. Keep its separate energy budget and recontact assertions. Neither a passing second probe nor a passing uniform coupon alone certifies tearing on an exported panel.
+
+### Glazing and post-release contact
 
 Both tasks use the [real contact solver](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture.rs). Each 0.5 kg probe arrives at 5 m/s, carrying ½mv² = 6.25 J. The [contact budget](../../ROADMAP.md#how-to-decide-a-row) is 5%, or 0.3125 J. Signed work must stay in [−0.3125, +0.0001] J, including the existing numerical allowance. Retain every separate work, geometry, energy and momentum assertion. **Never enlarge the energy denominator with unrelated motion.**
 
@@ -76,7 +82,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |
 | V5 | 🟡 Shock forces and rolling pressure wheel | Drive a split axle after a tap and after severing only path 0. Subtract coast from hub drive torque. Path 0 transmits none. Path 1 must still drive and brake. Verify severance from connectivity. A freely spinning wheel is insufficient evidence. |
 | V6 | 🔴 Backed glazing | Compare signed final positions of all five probe nodes with the original pane. Bare permits passage, backed returns the probe. Grade both contact ledgers. |
-| V7 | 🔴 Re-strike | Derive lost area from the original triangles, derive fragments from live links, and require ≥99% area, no bridges and left, gap and right probes ending on the expected sides. Apply the same normal-energy fraction on each later strike. |
+| V7 | 🔴 Uniform impact and re-strike | Require the [plain sheet controls](lab-rupture.md#uniform-sheet) in addition to the seam checks. Derive lost area from the original triangles, derive fragments from live links, and require ≥99% area, no bridges and left, gap and right probes ending on the expected sides. Apply the same normal-energy fraction on each later strike. |
 | V8 | ⚪ Pileup | Start with cars 0 and 1. Compare their strict state history to the isolated pair before any third contact. Positive impulses must connect all eight IDs. A later hit from a different car must add measurable set to an already damaged car. |
 | B1 | 🟡 Dynamic support loss | Compare intact, infill-only and critical support cuts. Keep floor masses identical. Downward travel must exceed the undamaged control envelope before the affected floor loses support. Track the neighboring supported bay independently. |
 | B2 | 🟡 Mirrored tile impacts and stop control | For a weak shot and two displaced strong shots, measure projectile trailing clearance, left and right player sweep clearance and remaining supported wall mass. Only the struck lane opens. Full collapse fails this local breach test. |

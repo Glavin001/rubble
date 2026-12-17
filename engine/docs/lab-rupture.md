@@ -84,13 +84,39 @@ Slide one edge laterally past the other by 5 mm for the near-miss control. Both 
 - Check signed clearance where projected edges intersect. A tilted pair had 25.7 mm of overlap between its extreme Z coordinates, but the extremes were at different XY positions. Also check for actual segment/triangle crossings.
 - The wing springs ring after impact. Use the [elastic bar reference](../crates/engine-softbody-authoring/tests/contact_known_solutions.rs) energy convention, adding half a step of instantaneous power to kinetic plus potential energy to account for the staggered positions and velocities. At 5.11 radians and 0.875 step offset the raw final sum rose by 0.466 J, the half-step term was −0.801 J and the resulting energy change was −0.336 J. Gate this estimate separately from the contact work. This correction is exact for quadratic potentials, approximate for rotating springs.
 
+## Uniform sheet
+
+**V7 release requirement.** A contributor supplies a panel, material, attachments and loading. For ordinary panels the impact location must be unknown to the authoring step. Engineered seams and real fasteners warrant explicit representation where they exist. A passing seam, clip or designed plug cannot qualify load-selected tearing.
+
+Run `python3 -B engine/tools/acceptance/cpu.py V7` from the repository root. Open the printed **V7-sheet** page. Select **Uniform sheet · hard left** in Engineering. Compare **First intersection** and **Area lost**. Toggle **Hard right** at the same step and then the light controls. With Original on, coral on the undeformed grid marks material that stopped being drawn. See the live contact count separately. The **V7-range** page isolates recontact on a different, deliberately patterned sheet.
+
+The [CPU test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/uniform.rs) builds one 600 × 600 mm sheet before choosing an impact. Each launch clones all 49 nodes, 120 links, 72 triangles and the clamped perimeter. The alternating diagonals mirror across the centre. Every link uses the same tensile law as the plug fixture. This is a single skin. The original prescribed indentation experiment uses a double skin with webs. Neither fixture represents a measured steel grade.
+
+Only the launch changes. The 1 kg tool coasts toward x = ±135 mm from 10 ms away. The light shot checks contact without rupture. The harder shot exercises a large overload. Neither speed defines a real perforation threshold. At 2 kHz, inspect all 181 states through 90 ms. A tool segment piercing a live face is a geometric failure even if a point-only collision model never checked that segment.
+
+| CPU observation | Light left and right · 0.6 m/s | Hard left · 15 m/s | Hard right · 15 m/s |
+|---|---:|---:|---:|
+| First sampled intersection | None | 25 ms | 25 ms |
+| First broken link | None | 28.5 ms | 28.5 ms |
+| Minimum original faces kept, paint and contact | 72/72 | 65/72 | 68/72 |
+| Contact loss / 5% limit | 0.00476 / 0.009 J | 21.70 / 5.625 J | 21.47 / 5.625 J |
+
+**Investigate in order.**
+
+1. At step 50 all sheet faces still exist. Left strut 49–53 intersects faces 38 and 39. Right strut 49–52 intersects faces 44 and 45. Check the tool's actual contact primitives and pair eligibility first. Audit signed work by pair. A geometric intersection alone cannot identify which contact removed energy.
+2. At step 57 the first failure mirrors between the outer clamps. The midpoint is 115 mm from the lane. The one-grid-pitch (100 mm) criterion asks whether this fixture exercised a local tear. It is a **coverage requirement**. A stressed clamp can fail legitimately. Establish the load path before diagnosing material strength. Do not weaken links at the aim point.
+3. One original triangle is 5,000 mm², or 1.39% of the sheet. Deleting even one fails the ≥99% retention requirement. Here entire faces vanish with failed links. Splitting the surviving surface needs matching contact, fragment ownership and conserved mass. A denser painted overlay alone cannot recover collision coverage.
+4. Before claiming release, use an independent off-grid location and direction, a second triangulation, a no-hit control and a repeated strike on the actual exported vehicle panel. Derive both lip probes and the gap from the resulting crack. Verify no spurious bridges, no unearned passage, no energy creation and unchanged physical results under visual refinement. A through-hole requires the whole tool to clear through separated material. These last cases remain open.
+
+The v1 requirement concerns the outcome. Start with local connectivity changes at the existing resolution and preserve the plastic history, surface ownership and live contact on both sides. If grid alignment dominates on held-out hits, evaluate local refinement. [Pfaff et al., Adaptive Tearing and Cracking of Thin Sheets](https://jamesobrien.com/papers/Pfaff-ATC-2014-07/index.html) refine near likely cracks and coarsen elsewhere. This is a design reference. Its runtime and stability at our timestep have not been established.
+
 ## Wall punch and second strike
 
 The [punch fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/puncture.rs) starts with a closed 600 mm square panel. Its mesh includes a 3 mm band around a 140 mm square plug. All links share a tensile law. The layout selects a possible fracture path. The solver decides whether and when it releases. This differs from the [prescribed centre travel wall](physics-lab.md#original-specimens). Neither case predicts where a new crack will form in uniform steel.
 
 On the CPU at `02293390b`, the 1 kg punch at 0.6 m/s produces plastic response without release. At 5 m/s, four links fail in two stages. The plug separates at step 37 (18.5 ms) and the tool clears at step 107 (53.5 ms). The fixture retains 99.52% of both original sheet and collision area with zero bridging faces or detected punch crossings. Signed contact work is −0.00126 J of 0.18 J and −0.43922 J of 12.5 J respectively. The latter is 3.51%, under the 5% ceiling and above the 2% goal.
 
-Run the **separate** second-strike test from `engine/`. The visual matrix alone never launches the later probe, even with the flag set.
+Run the **separate** second-strike test from `engine/`. The default visual matrix omits the later probe. The V7 runner enables the additional recorded comparisons.
 
 ```sh
 cargo test --locked --profile fast -p engine-softbody-authoring --test host both_sides_stop_a_later_probe -- --nocapture

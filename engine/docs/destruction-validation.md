@@ -70,7 +70,7 @@ Inspect the same physical states at normal speed, slow motion and selected steps
 ## What the long investigation taught us
 
 - The [7371 comparisons](handoff/offset-7371-trials.md) mixed a different vehicle, different sensor locations and a projected outline. At +94 ms the struck roof marker travelled about 52 cm in the film while the CG-labelled channel gave about 75 cm under the stated projection. The striker's longitudinal CG channel failed. Matching one trace could make another worse. Use film to find failure modes and measurements under matching conditions to set limits.
-- The cover experiment released a grip while all 15 cover faces survived. That is evidence of fastener release. The [wall punch](lab-rupture.md#wall-punch-and-second-strike) opens on a predefined band. Neither demonstrates a crack finding its own path in a uniform panel.
+- The cover experiment released a grip while all 15 cover faces survived. That is evidence of fastener release. The [wall punch](lab-rupture.md#wall-punch-and-second-strike) opens on a predefined band. Use the [uniform panel comparison](lab-rupture.md#uniform-sheet) for load-selected tearing. Its hard launches currently intersect live faces before first break.
 - The [elastic bars](lab-impact.md) looked good by retained energy alone while rebound was poor. Pair each conservation check with the response it should produce. Always include a negative control or an adjacent case that would expose a false pass.
 - At 2 kHz check the stiffest mode for the chosen mass and discretization. A prescribed steel curve or a damped carriage can pass while a free short coupon is unstable. Document fixture mass and damping. Keep a narrow claim until the intended dynamics pass.
 

@@ -249,16 +249,18 @@ function explain(info){
 function choose(i,prior=false) {
   pause();scene=prior?data.previousSeam:data.cases[i];
   const punch=scene.scene.name.startsWith('Wall punch ·');
+  const uniform=scene.scene.name.startsWith('Uniform sheet ·');
   const shots=$('#seamShots');
-  shots.setAttribute('aria-label',punch?'Compare punch strikes at the same time':'Compare tear probes at the same time');
+  shots.setAttribute('aria-label',uniform?'Compare identical sheets at the same time':punch?'Compare punch strikes at the same time':'Compare tear probes at the same time');
   shots.replaceChildren();
   shots.hidden=!scene.frames[0].sheet;
   if(!shots.hidden){
     shots.append('Same time');
-    const choices=punch?[['Light strike','dent'],['Opening','opening']]:[['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']];
+    const choices=uniform?[['Light left','light left'],['Light right','light right'],['Hard left','hard left'],['Hard right','hard right']]:
+      punch?[['Light strike','dent'],['Opening','opening']]:[['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']];
     if(punch)choices.push(['Left rim','left rim'],['Right rim','right rim'],['Punch alone','punch alone']);
     for(const [label,path,old] of choices){
-      const id=data.cases.findIndex(c=>c.scene.name===(punch?'Wall punch · ':'Tear · ')+path);
+      const id=data.cases.findIndex(c=>c.scene.name===(uniform?'Uniform sheet · ':punch?'Wall punch · ':'Tear · ')+path);
       if(id<0||old&&!data.previousSeam)continue;
       const b=button(label,'#seamShots',()=>{
         const step=scene.frames[index].step, camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
@@ -312,6 +314,17 @@ function choose(i,prior=false) {
     }
     if(j&&f.sheet){
       const before=scene.frames[j-1].sheet;
+      if(uniform){
+        if(scene.checks.find(c=>c.label==='Impact')?.value===f.step)
+          mark('Impact',j,'The free punch contacts the uniform panel.');
+        if(scene.checks.find(c=>c.label==='First intersection step (0 if none)')?.value===f.step)
+          mark('First intersection',j,'A segment of the punch crosses a live sheet face at this sample.');
+        if(f.sheet.paint.length<before.paint.length)
+          mark('Area lost',j,'Whole triangles retired after a link broke. Compare both sides at this step.');
+        if(new Set(f.sheet.owners).size>new Set(before.owners).size)
+          mark('Separated',j,'The recorded links now form additional fragments.');
+        return;
+      }
       if(f.sheet.contact.length<before.contact.length)
         mark(punch?'Faces released':'Contact opens',j,punch?'The failed band loses contact faces. The rim and centre keep their own surfaces.':'The two centre faces stop colliding. The diagonal still connects the halves.');
       if(new Set(f.sheet.owners).size>new Set(before.owners).size)
@@ -438,6 +451,17 @@ function draw(){
     if(!engineering)for(let y=h/2%32;y<h;y+=32)line([0,y],[w,y],'#ffffff0a');
     if($('#rest').checked){
       g.setLineDash([5,5]);for(const [a,b] of scene.links)if(grid(a,b))line(original[a],original[b],engineering?'#fff9':'#b7cdd177',1.4);g.setLineDash([]);
+    }
+    if(engineering&&guided&&scene.scene.name.startsWith('Uniform sheet ·')&&$('#rest').checked){
+      const live=new Set(f.sheet.paint);
+      g.fillStyle='#ff634780';
+      scene.faces.forEach((face,i)=>{
+        if(live.has(i))return;
+        g.beginPath();
+        for(const v of face)g.lineTo(original[v][0],original[v][1]);
+        g.closePath();g.fill();
+      });
+      if(live.size<scene.faces.length)txt('#stats','Coral on original grid · missing material');
     }
     const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
     const ends=new Set();

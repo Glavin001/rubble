@@ -777,7 +777,7 @@
     "why": "A hole made by deleting a broad cell would let this probe through."
   },
   "Wall punch · dent": {
-    "question": "Does a light strike leave the panel closed?",
+    "question": "Does the designed square plug stay in place under a light strike?",
     "mode": "Free impact",
     "setup": "A 1 kg spring punch coasts into a 600 mm panel at 0.6 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
     "expect": "The centre should yield and the punch should rebound. All 18 faces should remain intact.",
@@ -803,7 +803,7 @@
     ]
   },
   "Wall punch · opening": {
-    "question": "Can the punch open the panel?",
+    "question": "Does the designed square plug release under a hard strike?",
     "mode": "Free impact",
     "setup": "A 1 kg spring punch coasts into a 600 mm panel at 5 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
     "expect": "The panel should yield, then tear in stages. The square should fly ahead of the punch and leave a real opening.",

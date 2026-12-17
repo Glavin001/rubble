@@ -16,7 +16,8 @@ RIM = "physics_lab::bench::rupture::puncture::both_sides_stop_a_later_probe"
 def run(folder, name, cmd, **settings):
     env = os.environ.copy()
     env["CARGO_TERM_COLOR"] = "never"  # Keep libtest summaries readable under CI.
-    for key in ("RUBBLE_LAB_OUT", "RUBBLE_LAB_FAST_RIM", "RUBBLE_LAB_PROBE_TIP_G"):
+    for key in ("RUBBLE_LAB_OUT", "RUBBLE_LAB_FAST_RIM", "RUBBLE_LAB_PROBE_TIP_G",
+                "RUBBLE_LAB_PLAIN_SHEET"):
         env.pop(key, None)
     log = folder / (name + ".log")
     with log.open("w") as stream:
@@ -69,7 +70,9 @@ def main():
     if args.limits:
         tip = test("glazing-10g", MATRIX, RUBBLE_LAB_PROBE_TIP_G="10")
         rim = test("rim-5mps", RIM, RUBBLE_LAB_FAST_RIM="1")
-        return int(not (ok and recorded and tip and rim))
+        sheet = test("uniform-sheet", MATRIX, RUBBLE_LAB_PLAIN_SHEET="1",
+                     RUBBLE_LAB_OUT=str(folder / "uniform-sheet"))
+        return int(not (ok and recorded and tip and rim and sheet))
     print("Range diagnostics skipped. Use --limits to run them.")
     return int(not (ok and recorded))
 

@@ -225,6 +225,28 @@ recording: try {
         throw Error('Could not verify a hardware replay adapter');
     }
     if(process.env.RUBBLE_LAB_DIAGNOSTIC==='1'){
+      if(await evaluate("data.cases.some(c=>c.scene.name==='Uniform sheet · hard left')")){
+        console.log(await evaluate(`(()=>{
+          choose(data.cases.findIndex(c=>c.scene.name==='Uniform sheet · hard left'));
+          setMode('engineering');
+          const first=milestones.find(m=>m.label==='Area lost');
+          seek(first?.j??scene.frames.length-1);
+          return [scene.scene.name,scene.frames[index].step,$('#reading').textContent];
+        })()`));
+        for(const label of ['Hard left','Hard right','Light right','Light left']){
+          console.log(await evaluate(`(()=>{
+            const step=scene.frames[index].step;
+            [...document.querySelectorAll('#seamShots button')].find(b=>b.textContent==='${label}').click();
+            if(scene.frames[index].step!==step || scene.scene.name!=='Uniform sheet · ${label.toLowerCase()}' ||
+               !guide || $('#result').classList.contains('failed')===pass(scene))throw Error('Wrong uniform comparison');
+            return [scene.scene.name,step,$('#reading').textContent];
+          })()`));
+          await capture(label.toLowerCase().replace(' ','-'));
+          if(webgpu && !await evaluate('!!SpecimenSurface.gpu && !SpecimenSurface.error'))
+            throw Error('Lost WebGPU surface during sheet comparison');
+        }
+        break recording;
+      }
       const rim=await evaluate("data.cases.some(c=>c.scene.name==='Wall punch · left rim')");
       for(const name of rim?['Left rim','Right rim','Punch alone']:['Glazing']){
         const message=await evaluate(`(()=>{

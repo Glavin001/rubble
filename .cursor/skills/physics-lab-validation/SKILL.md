@@ -24,6 +24,8 @@ For CPU implementation patches, pin the approved commit and allowed Rust files. 
 - Reproduce the earliest discrepancy with the smallest fixture. Check exported ownership and actual live faces before changing contact. Compare nodes, bound surface and lighting on one pose before touching a solver. Treat film as a way to discover a question. Use the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md) to avoid repeating rejected variations.
 - Compare below threshold, near threshold and overload with one variable changed. Reserve an unseen direction, orientation or subdivision for confirmation. A pass must include the correct response as well as conservation. Check external inputs, impulse, signed contact work, stored energy, release and residual motion on the same interval.
 
+For [V7](../../../engine/docs/lab-rupture.md#uniform-sheet), build the sheet before choosing the strike. Verify the unchanged mesh, material and restraints across moved hits. Check the first live intersection against first rupture and track rest area. Keep engineered seams and plug release as controls for later contact. They cannot qualify plain sheet tearing. Avoid calibrating material against a run with crossings.
+
 ## Run the cheapest discriminating check
 
 From the root, pick a relevant command. The exact matrix test runs without writing a recording. A full audit repeats it to save a replay and named logs in a fresh directory under `engine/out/`.

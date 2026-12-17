@@ -10,13 +10,31 @@ pub(super) fn checked(reports: &[Report]) -> Value {
     )))
     .unwrap();
     for r in reports {
+        if let Some(label) = r.scene.name.strip_prefix("Uniform sheet · ") {
+            let hard = label.starts_with("hard");
+            let left = label.ends_with("left");
+            let side = if left { "left" } else { "right" };
+            let speed = if hard { 15. } else { 0.6 };
+            guides[r.scene.name] = serde_json::json!({
+                "mode":"Free impact",
+                "question":"Does moving the hit move the first tear?",
+                "setup":format!("A 1 kg punch travels at {speed} m/s, 135 mm {side} of centre. Each trial starts from the same intact 600 mm sheet."),
+                "expect":if hard {"Exercise local failure after yielding. Keep at least 99% of the original material and collision area."} else {"Stop the light strike without breaking links or losing surface area."},
+                "why":"A tear should open as material separates. Losing entire grid triangles can create a false hole. This tests one synthetic sheet, not a steel grade.",
+                "driver":{"node":49,"label":"Punch tip"},
+                "target":{"node":24,"label":"Sheet centre"},
+                "check":"Retained sheet area", "vector":[0,0,-1], "camera":[-0.64,0.28],
+                "compare":format!("Uniform sheet · {} {side}",if hard {"light"} else {"hard"})
+            });
+        }
         if let "Wall punch · left rim" | "Wall punch · right rim" | "Wall punch · punch alone" =
             r.scene.name
         {
             let mut g = guides["Wall punch · opening"].clone();
             let control = r.scene.name == "Wall punch · punch alone";
-            g["question"] = "How much energy does contact remove after the hole opens?".into();
-            g["why"] = "The graph starts counting all continuous contact work at 40 ms. Compare the punch alone to isolate other interactions. The link and sheet work is separate.".into();
+            g["question"] =
+                "How much energy does contact remove after the designed plug releases?".into();
+            g["why"] = "A narrow band sets the square release path. This checks later contact only. Compare the punch alone to isolate the added work after 40 ms.".into();
             if control {
                 g["setup"] = "Launch just the 1 kg punch at 5 m/s. Keep the panel and the observation window unchanged.".into();
                 g["expect"] = "The punch should clear the panel. Any later contact work here happens without a second probe.".into();

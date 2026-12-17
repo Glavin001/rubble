@@ -88,7 +88,7 @@ class VariationTests(unittest.TestCase):
             row, cpu, replay, graders, gap = (col.strip() for col in cols)
             with self.subTest(row=row):
                 controls = str(len(TESTS.get(row, [])))
-                self.assertEqual(cpu, controls + (" + range" if row in LIMITS else ""))
+                self.assertEqual(cpu, " + ".join([controls, *LIMITS.get(row, {})]))
                 self.assertEqual(replay, COMPONENTS[row].__name__.title() if row in COMPONENTS else "—")
                 self.assertEqual(graders, f"{valid[row]} / {rejected[row]}")
                 self.assertTrue(gap)

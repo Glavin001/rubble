@@ -21,7 +21,7 @@ def run(root, backend):
                "env", "RUBBLE_GPU_LOCK=0", *cmd, "-p", "engine-webgpu", "--test",
                "invariants_small_gpu", "shared_lab", "--", "--ignored", "--exact", "--nocapture"]
     env = os.environ.copy()
-    for key in ("RUBBLE_LAB_PROBE_TIP_G", "RUBBLE_LAB_FAST_RIM"):
+    for key in ("RUBBLE_LAB_PROBE_TIP_G", "RUBBLE_LAB_FAST_RIM", "RUBBLE_LAB_PLAIN_SHEET"):
         env.pop(key, None)
     log = root / (backend + ".log")
     with log.open("w") as stream:

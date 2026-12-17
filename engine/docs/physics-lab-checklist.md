@@ -4,7 +4,7 @@ Use the [v1 roadmap](../../ROADMAP.md) to rank work across vehicles and building
 The marks here describe individual physics checks. A passing mechanism can still
 have an open release row until the exported, rendered assembly passes in Chrome.
 
-**CPU review • 2026-12-17 • `ffbf6a72f`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Two higher-load or coarser contact cases fail. Neither production parity nor a complete vehicle is certified.
+**CPU review • 2026-12-17 • `ffbf6a72f`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Three diagnostics fail, including unscored sheet impact. Neither production parity nor a complete vehicle is certified.
 
 ## Evidence and reproduction
 
@@ -12,7 +12,7 @@ From the checkout root, run [the audit](../tools/physics-lab/audit.py) with Pyth
 
 ```sh
 python3 engine/tools/physics-lab/audit.py
-# Also run both range diagnostics. A failing diagnostic returns nonzero.
+# Also run all range diagnostics. A failing diagnostic returns nonzero.
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
@@ -20,7 +20,7 @@ For just the standard selection, [check.sh](../tools/physics-lab/check.sh) write
 
 The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight.
 
-**198 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The two range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+**198 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|
@@ -59,7 +59,7 @@ The axial rods return within 3% of the ideal prediction. The braced lattice diff
 | 08 P0 | Independent connections and load redistribution · engine | 🟢 [Four-site bracket](lab-assemblies.md) releases tabs, redistributes load to two backups, unloads and releases completely. Reflected and split variants pass | Check physical ratings in a generated corner |
 | 09 P0 | Fastener direction and sheet pull-through · authoring + engine | 🟡 [Directional coupons](lab-assemblies.md) distinguish sheet and hardware failure in tension, shear, peel and mixed loading. Splitting preserves capacity | Calibrate specific weld, adhesive, bolt, clip and rivet laws |
 | 10 P0 | Pins, latches, rails, breakable couplers · engine + authoring | 🟢 [Free closure](lab-assemblies.md) transfers load through latch, seal and stop. The latch stays released on return. Hinges fail sequentially | Integrate a distributed door skin, inner structure and glass |
-| 11 P0 | Local tear and collision-face ownership · engine + authoring | 🟢 [Authored seam](lab-rupture.md) retains 99.33% of original area, blocks both lip probes and admits the centre probe. Fitting release retains all faces. The [square punch](lab-rupture.md#wall-punch-and-second-strike) retains 99.52% of the original sheet and collision area | Use a physical fracture-energy law for arbitrary paths |
+| 11 P0 | Local tear and collision-face ownership · engine + authoring | 🔴 [Uniform sheet](lab-rupture.md#uniform-sheet) has tool intersections before failure and loses original area. [Authored seam](lab-rupture.md) retains 99.33% of original area, blocks both lip probes and admits the centre probe. Fitting release retains all faces. The [square punch](lab-rupture.md#wall-punch-and-second-strike) retains 99.52% of the original sheet and collision area | Verify contact and local rupture on unweakened stock and an exported panel |
 | 12 P1 | Fracture energy and resolution · engine + authoring | ⚪ No qualification for arbitrary tear paths | Pull a notched strip at two resolutions and orientations. Check work per new crack length, intact load paths, unloading and a second tear against independent reference data |
 | 13 P0 | Brittle and laminated glazing · engine + authoring | 🟡 [Mounted glazing](lab-rupture.md) releases six ties, retains the backed pane and supports return contact at 5 g across eight phases. 🔴 10 g backed diagnostic exceeds contact budget | Resolve contact-mass sensitivity before expanding that range. Measure real laminates |
 | 14 P0 | Static and sliding friction · engine | 🟢 Incline, stick/slide threshold, stopping distance, resting reaction and frictionless oblique impulse pass | Check spin and tangential impulse together in a frictional impact |
@@ -87,7 +87,7 @@ Use the IDs above for the specific test, owner and next action. **BeamNG is a re
 | 01–03, 07 | Load travels through members. Unloading recovers the elastic part and leaves permanent set after yield. Geometry, material and rate matter. | [Beams] provide spring, damping, deformation and break parameters. [Supports] allow one-sided response. | 🟢 CPU laws and recovery fixtures. 🟡 Steel flow checked at selected rates. Other stock includes nominal and synthetic laws. A prescribed curve cannot certify free dynamics. |
 | 04–06 | Crush progresses through weak sections. A local strike leaves a local fold. Cabin supports should resist collapse longer than sacrificial members. | [Beams] and [torsion bars] allow differentiated structure and resistance to twist. | 🟢 CPU box, column, punch and twist controls. 🟡 Measured shell buckling and full vehicle load paths remain open. Advanced crush cells are CPU-only. |
 | 08–10 | Individual clips, welds or bolts release. Surviving sites take load. Latches can release while hinges still hold. | [Break groups][Beams] can couple links or let a link follow a group. [Rails] constrain motion. Independent sites can use separate links or groups. | 🟢 Progressive fixture release and load transfer. 🟡 Production joints still need mixed-mode data and correct site authoring. A grouped break does not certify a bolt law. |
-| 11–12, 17 | Torn material remains on fragments. A later object can hit the lips or detached piece. Crack direction depends on the load and stock. | [Triangles] can retire when bounding beams or related groups break. ⚪ Arbitrary, energy-calibrated crack growth is not established by that documentation. | 🟢 Seam and plug on authored paths. 🔴 Fast rim recontact fails the work check. ⚪ No qualification for spontaneous holes in uniform sheet or resolution-independent tearing. |
+| 11–12, 17 | Torn material remains on fragments. A later object can hit the lips or detached piece. Crack direction depends on the load and stock. | [Triangles] can retire when bounding beams or related groups break. ⚪ Arbitrary, energy-calibrated crack growth is not established by that documentation. | 🟢 Seam and plug on authored paths. 🔴 Fast rim recontact fails the work check. 🔴 Uniform impacts expose lost material and crossings. Resolution-independent tearing remains open. |
 | 13 | Brittle pieces can leave the frame. A laminate can retain broken pieces and take a second load. | [Beams] model failure and [flexbodies] can change appearance after deformation. ⚪ No measured laminate law established here. | 🟡 Retained and bare fragment controls pass with a 5 g tip. 🔴 Backed 10 g diagnostic fails. Optical cracking alone cannot establish mechanical retention. |
 | 14–16 | Surfaces resist crossing, slide or stick, and can part. Check impulse, rebound and work together. | [Nodes] carry friction settings and contact [triangles]. ⚪ The public contact description does not establish continuous edge sweeps or our energy bounds. | 🟢 Elastic rods and selected edge controls. 🟡 Connected folds, corners and coupled dynamic contacts need further evidence. |
 | 18 | Tyres deflect, wheels transmit force and damage can disable steering or propulsion. | [Pressure wheels] describe deformable wheel and tyre construction. | 🟡 Component controls exist. Demonstrate loaded damage and withdrawal from touching under power before claiming separation. |

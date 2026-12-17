@@ -158,6 +158,59 @@ def rim(cases):
         require(-.9375 <= total <= .0001, "punch and witness outside combined budget")
 
 
+def uniform(cases):
+    """One undeformed stock, four launches. Measure the original equal-area cells."""
+    grid = [[(i % 7 - 3) / 10, (i // 7 - 3) / 10, 0] for i in range(49)]
+    boundary = {i for i in range(49) if i % 7 in (0, 6) or i // 7 in (0, 6)}
+    faces = set()
+    for i in range(42):
+        if i % 7 < 6:
+            a, b, c, d = i, i+1, i+8, i+7
+            if (i % 7 + i // 7) % 2:
+                a, b, c, d = b, c, d, a
+            faces.update((frozenset((a,b,c)), frozenset((a,c,d))))
+    edges = {t - {v} for t in faces for v in t}
+    failures = []
+    for load, speed in (("light", .6), ("hard", 15)):
+        for side, x in (("left", -.135), ("right", .135)):
+            name = f"Uniform sheet · {load} {side}"
+            c = cases[name]
+            frames = c["frames"]
+            require([f["step"] for f in frames] == list(range(181)), "missing uniform sheet step")
+            start = frames[0]["positions"]
+            require(len(start) == 54 and all(math.dist(a,b) < 1e-6 for a,b in zip(grid,start)),
+                    "wrong sheet geometry")
+            require(len(c["faces"]) == 72 and set(map(frozenset,c["faces"])) == faces,
+                    "uniform sheet has a hole or changed triangulation")
+            links = [frozenset((a,b)) for a,b,role in c["links"] if role == "Sheet"]
+            require(len(links) == 120 and set(links) == edges, "nonuniform sheet links")
+            require(not frames[0]["broken"] and all(set(f["grips"]) == boundary for f in frames),
+                    "changed constraints or initial breaks")
+            require(math.dist(start[49], [x,.026,speed*.01]) < 1e-6 and
+                    abs((start[49][2]-frames[1]["positions"][49][2])/.0005-speed) < .001,
+                    "wrong launch")
+            first = next((f for f in frames if f["broken"]), None)
+            require(bool(first) == (load == "hard"), "missing light / overload contrast")
+            for layer in ("paint", "contact"):
+                counts = []
+                for f in frames:
+                    ids = f["sheet"][layer]
+                    require(len(set(ids)) == len(ids) and set(ids) <= set(range(72)), "invalid coverage")
+                    counts.append(len(ids))
+                require(counts[0] == 72, "missing initial surface")
+                if min(counts) / 72 < .99:
+                    failures.append(f"{name} {layer} {min(counts)}/72")
+            if first:
+                for j in first["broken"]:
+                    a,b,role = c["links"][j]
+                    require(role == "Sheet", "probe failure counted as tearing")
+                    if abs((grid[a][0]+grid[b][0])/2-x) > .1:
+                        failures.append(f"{name} first break outside lane")
+            if not -.05 * .5 * speed**2 <= measured_work(c) <= .0001:
+                failures.append(f"{name} contact work")
+    require(not failures, ", ".join(failures))
+
+
 def seam(cases):
     # Only this planar coupon. Reconstruct area from rest coordinates in metres.
     tips, bridges = {}, []

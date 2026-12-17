@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from contracts import CHECKS
-from replay import glazing, read, rim
+from replay import glazing, read, rim, uniform
 
 ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
@@ -46,8 +46,8 @@ TESTS = {
            ("transfer", "moving_the_strike_moves_the_break")],
 }
 LIMITS = {
-    "V6": (MATRIX, {"RUBBLE_LAB_PROBE_TIP_G": "10"}),
-    "V7": (MATRIX, {"RUBBLE_LAB_FAST_RIM": "1"}),
+    "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
+    "V7": {"range": {"RUBBLE_LAB_FAST_RIM": "1"}, "sheet": {"RUBBLE_LAB_PLAIN_SHEET": "1"}},
 }
 
 
@@ -74,7 +74,9 @@ def run(folder, target, name, label, settings):
     if name == MATRIX:
         try:
             cases = read(folder / label / "specimens.json")
-            if "RUBBLE_LAB_FAST_RIM" in settings:
+            if "RUBBLE_LAB_PLAIN_SHEET" in settings:
+                uniform(cases)
+            elif "RUBBLE_LAB_FAST_RIM" in settings:
                 rim(cases)
             else:
                 glazing(cases, tip_g=10)
@@ -117,9 +119,8 @@ def main():
             continue
         for i, (target, name) in enumerate(TESTS[row]):
             failed |= not run(folder, target, name, f"{row}-{i}", {})
-        if row in LIMITS:
-            name, settings = LIMITS[row]
-            failed |= not run(folder, "host", name, row + "-range", settings)
+        for label, settings in LIMITS.get(row, {}).items():
+            failed |= not run(folder, "host", MATRIX, f"{row}-{label}", settings)
     print("Component controls only. No full-scene verdict.")
     return 1 if failed else 2 if missing else 0
 

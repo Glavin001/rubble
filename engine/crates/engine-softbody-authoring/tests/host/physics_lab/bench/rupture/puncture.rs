@@ -46,11 +46,39 @@ pub(super) fn diagnostics(record: bool) -> Vec<Report> {
         .into()
 }
 
-fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
-    let s = panel();
-    let mut audit = skin::Audit::with_area(&s, 360_000.);
-    let speed = if hard { 5. } else { 0.6 };
-    let mut tool = probe(Vec3::new(0., 0., speed * 0.01));
+pub(super) fn tool_crossings(w: &ExplicitBeamsWorld, skin: &Skin) -> usize {
+    let s = &w.vehicles[0];
+    let mut crossings = 0;
+    for (k, t) in s.triangles.iter().enumerate() {
+        if !skin.contact.contains(&k) {
+            continue;
+        }
+        let [a, b, c] = t.nodes.map(|i| s.nodes[i as usize].pos);
+        // Test the complete punch truss against each live face, including
+        // the edges of the base. The tool has no triangles of its own.
+        for tool in &w.vehicles[1..] {
+            for e in &tool.beams {
+                let p = tool.nodes[e.a as usize].pos;
+                let q = tool.nodes[e.b as usize].pos;
+                let n = (b - a).cross(c - a);
+                let u = (a - p).dot(n) / (q - p).dot(n);
+                if u > 0. && u < 1. {
+                    let h = p + u * (q - p);
+                    if [(a, b), (b, c), (c, a)]
+                        .iter()
+                        .all(|&(x, y)| (y - x).cross(h - x).dot(n) >= 0.)
+                    {
+                        crossings += 1;
+                    }
+                }
+            }
+        }
+    }
+    crossings
+}
+
+pub(super) fn punch(x: f32, y: f32, speed: f32) -> ExplicitBeams {
+    let mut tool = probe(Vec3::new(x, y, speed * 0.01));
     let base = (1. - tool.nodes[0].mass) / 4.;
     for n in tool.nodes.iter_mut().skip(1) {
         n.mass = base;
@@ -58,6 +86,10 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
     for n in &mut tool.nodes {
         n.vel.z = -speed;
     }
+    tool
+}
+
+fn launch(s: ExplicitBeams, tool: ExplicitBeams, rim: f32) -> (ExplicitBeamsWorld, f32) {
     // Optional second tool reaches the surviving rim after separation.
     // The diagnostic keeps the same incident-work fraction for a faster hit.
     let witness_speed = if rim != 0. && std::env::var("RUBBLE_LAB_FAST_RIM").as_deref() == Ok("1") {
@@ -65,8 +97,6 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
     } else {
         0.6
     };
-    let witness_energy = 0.25 * witness_speed * witness_speed;
-    let mut before_rim = 0.;
     let mut bodies = vec![s, tool];
     if rim != 0. {
         let mut witness = probe(Vec3::new(rim, 0., 0.045 * witness_speed));
@@ -75,27 +105,18 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
         }
         bodies.push(witness);
     }
-    let mut w = world(bodies, Quat::IDENTITY);
-    let mut scene = Scene {
-        protocol: Protocol::Launch,
-        group: "Interactions",
-        name: if hard { "Wall punch · opening" } else { "Wall punch · dent" },
-        method: "Free impact · panel rupture",
-        description: "A spring punch hits a clamped 600 mm square single skin. A narrow square band defines the possible release path. All links share the same tensile law. Steel behaviour is illustrative and has no grade calibration.",
-        signal: "Punch tip Z",
-        unit: "mm",
-    };
-    if show_work {
-        scene.name = if rim < 0. {
-            "Wall punch · left rim"
-        } else if rim > 0. {
-            "Wall punch · right rim"
-        } else {
-            "Wall punch · punch alone"
-        };
-        scene.signal = "World contact work since 40 ms";
-        scene.unit = "J";
-    }
+    (world(bodies, Quat::IDENTITY), witness_speed)
+}
+
+fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
+    let s = panel();
+    let mut audit = skin::Audit::with_area(&s, 360_000.);
+    let speed = if hard { 5. } else { 0.6 };
+    let tool = punch(0., 0., speed);
+    let (mut w, witness_speed) = launch(s, tool, rim);
+    let witness_energy = 0.25 * witness_speed * witness_speed;
+    let mut before_rim = 0.;
+    let scene = recording::plug(hard, rim, show_work);
     let mut r = recorder(&w, scene, vec!["Sheet"; w.vehicles[0].beams.len()], record);
     let mass = totals(&w).0;
     let mut first = None;
@@ -134,31 +155,7 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
             release.get_or_insert(tick);
         }
         peak = peak.max(-w.vehicles[1].nodes[0].pos.z);
-        for (k, t) in s.triangles.iter().enumerate() {
-            if !skin.contact.contains(&k) {
-                continue;
-            }
-            let [a, b, c] = t.nodes.map(|i| s.nodes[i as usize].pos);
-            // Test the complete punch truss against each live face, including
-            // the edges of the base. The tool has no triangles of its own.
-            for tool in &w.vehicles[1..] {
-                for e in &tool.beams {
-                    let p = tool.nodes[e.a as usize].pos;
-                    let q = tool.nodes[e.b as usize].pos;
-                    let n = (b - a).cross(c - a);
-                    let u = (a - p).dot(n) / (q - p).dot(n);
-                    if u > 0. && u < 1. {
-                        let h = p + u * (q - p);
-                        if [(a, b), (b, c), (c, a)]
-                            .iter()
-                            .all(|&(x, y)| (y - x).cross(h - x).dot(n) >= 0.)
-                        {
-                            crossings += 1;
-                        }
-                    }
-                }
-            }
-        }
+        crossings += tool_crossings(&w, &skin);
         if tick == 80 {
             before_rim = w.ledger.as_ref().unwrap().w_continuous;
         }

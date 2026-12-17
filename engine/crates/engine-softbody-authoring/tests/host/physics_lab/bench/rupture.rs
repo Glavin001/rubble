@@ -2,7 +2,10 @@
 //! Only launch conditions vary. No grips, force overrides or resets.
 use super::*;
 mod puncture;
+mod recording;
+use recording::{capture, recorder, sample};
 mod skin;
+mod uniform;
 pub(super) use skin::Skin;
 
 fn axial(b: &Beam) -> bool {
@@ -131,72 +134,6 @@ fn world(mut bodies: Vec<ExplicitBeams>, turn: Quat) -> ExplicitBeamsWorld {
     w
 }
 
-// The recorder sees both bodies, but they are integrated by the actual
-// multi-body world. The display copy is never returned to the solver.
-fn recorder(w: &ExplicitBeamsWorld, scene: Scene, roles: Vec<&'static str>, record: bool) -> Run {
-    let mut view = w.vehicles[0].clone();
-    view.beams.retain(axial);
-    assert_eq!(roles.len(), view.beams.len());
-    let mut roles = roles;
-    let mut faces = Vec::new();
-    let mut start = 0;
-    for (body_id, body) in w.vehicles.iter().enumerate() {
-        faces.extend(
-            body.triangles
-                .iter()
-                .map(|t| t.nodes.map(|i| start + i as usize)),
-        );
-        if start > 0 {
-            view.nodes.extend_from_slice(&body.nodes);
-            for mut b in body.beams.iter().cloned() {
-                b.a += start as u32;
-                b.b += start as u32;
-                view.beams.push(b);
-                roles.push(if body_id == 2 { "Witness" } else { "Probe" });
-            }
-        }
-        start += body.nodes.len();
-    }
-    Run::new(scene, view, roles, faces, record)
-}
-fn sample(r: &mut Run, w: &ExplicitBeamsWorld, tick: usize, last: bool) {
-    capture(r, w, 1, tick, last, 1000. * w.vehicles[1].nodes[0].pos.z);
-}
-fn capture(
-    r: &mut Run,
-    w: &ExplicitBeamsWorld,
-    driver: usize,
-    tick: usize,
-    last: bool,
-    value: f32,
-) {
-    for (display, actual) in
-        r.s.nodes
-            .iter_mut()
-            .zip(w.vehicles.iter().flat_map(|s| &s.nodes))
-    {
-        *display = *actual;
-    }
-    for (display, actual) in r.s.beams.iter_mut().zip(
-        w.vehicles
-            .iter()
-            .flat_map(|s| &s.beams)
-            .filter(|b| axial(b)),
-    ) {
-        display.force = actual.force;
-        display.rest = actual.rest;
-        display.broken = actual.broken;
-    }
-    r.tick = tick;
-
-    let input = if tick == 0 {
-        Input::launch(w.vehicles[driver].nodes[0].vel)
-    } else {
-        Input::free()
-    };
-    r.sample(input, value, last);
-}
-
 // Independent totals, including spin of the fragments, about the system
 // mass centre. Uniform gravity contributes no torque about this point.
 fn totals(w: &ExplicitBeamsWorld) -> (f64, DVec3, DVec3) {
@@ -322,17 +259,7 @@ fn coupon(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32, coarse: b
             n.vel.x = if *right { pull } else { -pull };
         }
     }
-    let tip = Vec3::new(
-        match shot {
-            Shot::Left => -0.045,
-            Shot::Right => 0.045,
-            Shot::Survivor => 0.31,
-            Shot::Corner => 0.295 - (0.145 + phase * 5. * STEP),
-            _ => 0.,
-        },
-        if shot == Shot::Corner { 0.095 } else { 0.04 },
-        0.145 + phase * 5. * STEP,
-    );
+    let tip = coupon_tip(shot, phase);
     let mut striker = probe(tip);
     if matches!(shot, Shot::Left | Shot::Right) {
         for n in &mut striker.nodes {
@@ -345,28 +272,7 @@ fn coupon(record: bool, shot: Shot, angle: f32, phase: f32, pull: f32, coarse: b
         }
     }
     let mut w = world(vec![s, striker], Quat::from_rotation_z(angle));
-    let (name,description)=match shot{
-        Shot::Left=>("Tear · left lip","Aim inside the left edge of the opening. The released sheet must stop the probe."),
-        Shot::Right=>("Tear · right lip","Aim inside the right edge of the opening. The released sheet must stop the probe."),
-        Shot::Corner=>("Tear · corner control","A glancing blow 5 mm inside the corner. The probe must transfer momentum and clear the edge laterally."),
-        Shot::Intact=>("Tear · intact control","The spring probe hits the undamaged middle cell. Its tip should remain on the near side and the spring should drive withdrawal."),
-        Shot::Opening=>("Tear · open seam","Opposing velocities pull a free strip apart. The same probe now passes through the gap between the moving edges without an impulse."),
-        Shot::Survivor=>("Tear · detached face","Offset the probe onto a moving fragment after rupture. The fragment takes the impulse, its neighbour stays clear and the probe withdraws."),
-    };
-    let mut r = recorder(
-        &w,
-        Scene {
-            protocol: Protocol::Launch,
-            group: "Interactions",
-            name,
-            description,
-            method: "Free flight · topology",
-            signal: "Probe tip Z",
-            unit: "mm",
-        },
-        vec!["Sheet"; w.vehicles[0].beams.iter().filter(|b| axial(b)).count()],
-        record,
-    );
+    let mut r = recording::strip(&w, shot, record);
     let (m0, p0, l0) = totals(&w);
     let (mut dp, mut dl) = (0_f64, 0_f64);
     let (mut broken, mut events) = (0, 0);
@@ -559,6 +465,7 @@ pub(super) fn cases(record: bool) -> Vec<Report> {
     .map(|shot| tear(record, shot, 0., 0., 5.))
     .chain([false, true].map(|hard| puncture::run(record, hard, 0.)))
     .chain(puncture::diagnostics(record))
+    .chain(uniform::cases(record))
     .chain([false, true].map(|film| glazing(record, film, 0., 0.)))
     .chain(
         [(false, false), (true, false), (false, true)]
@@ -1005,4 +912,18 @@ fn orthogonal_edges_between_steps() {
             }
         }
     }
+}
+
+fn coupon_tip(shot: Shot, phase: f32) -> Vec3 {
+    Vec3::new(
+        match shot {
+            Shot::Left => -0.045,
+            Shot::Right => 0.045,
+            Shot::Survivor => 0.31,
+            Shot::Corner => 0.295 - (0.145 + phase * 5. * STEP),
+            _ => 0.,
+        },
+        if shot == Shot::Corner { 0.095 } else { 0.04 },
+        0.145 + phase * 5. * STEP,
+    )
 }

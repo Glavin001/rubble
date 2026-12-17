@@ -1,0 +1,148 @@
+//! V7 diagnostic. Build the whole sheet before choosing where to launch.
+//! The alternating diagonals reflect across the middle of this even cell grid.
+use super::*;
+
+fn sheet() -> ExplicitBeams {
+    let mut nodes = vec![json!(["id", "posX", "posY", "posZ"])];
+    let mut beams = vec![
+        json!(["id1:", "id2:"]),
+        json!({"beamSpring":100000,"beamDamp":1,"beamDeform":50,"beamStrength":"FLT_MAX",
+               "deformLimitExpansion":0.32,"rubbleBreakAtExpansion":true}),
+    ];
+    let mut faces = vec![json!(["id1:", "id2:", "id3:"])];
+    let id = |i: usize| format!("s{i}");
+    for y in 0..7 {
+        for x in 0..7 {
+            let i = 7 * y + x;
+            let edge = x == 0 || x == 6 || y == 0 || y == 6;
+            nodes.push(json!([id(i), (x as f32-3.)*0.1, 0, (y as f32-3.)*0.1,
+                {"fixed":edge,"selfCollision":true,"nodeWeight":0.1}]));
+            if x < 6 {
+                beams.push(json!([id(i), id(i + 1)]));
+            }
+            if y < 6 {
+                beams.push(json!([id(i), id(i + 7)]));
+            }
+            if x < 6 && y < 6 {
+                let mut cell = [i, i + 1, i + 8, i + 7];
+                cell.rotate_left((x + y) % 2);
+                let [a, b, c, d] = cell.map(id);
+                beams.push(json!([a, c]));
+                faces.extend([json!([a, b, c]), json!([a, c, d])]);
+            }
+        }
+    }
+    let s =
+        spawn(&json!({"sheet":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":faces}}));
+    assert_eq!(
+        (s.nodes.len(), s.beams.len(), s.triangles.len()),
+        (49, 120, 72)
+    );
+    s
+}
+
+pub(super) fn cases(record: bool) -> Vec<Report> {
+    if std::env::var("RUBBLE_LAB_PLAIN_SHEET").as_deref() != Ok("1") {
+        return vec![];
+    }
+    let stock = sheet();
+    [
+        ("Uniform sheet · light left", -0.135, 0.6),
+        ("Uniform sheet · light right", 0.135, 0.6),
+        ("Uniform sheet · hard left", -0.135, 15.),
+        ("Uniform sheet · hard right", 0.135, 15.),
+    ]
+    .map(|(name, x, speed)| shot(stock.clone(), record, name, x, speed))
+    .into()
+}
+
+fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) -> Report {
+    let mut audit = skin::Audit::with_area(&s, 360_000.);
+    let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
+    let tool = puncture::punch(x, 0.026, speed);
+    let mut w = world(vec![s, tool], Quat::IDENTITY);
+    let mut r=recorder(&w,Scene{
+        protocol: Protocol::Launch, name, group:"Interactions", method:"Free impact · uniform grid",
+        description:"Same clamped sheet for every launch. The triangular grid limits where links can fail. No square plug or weakened links. Synthetic tensile law, without a calibrated steel perforation speed.",
+        signal:"Punch tip Z",unit:"mm",
+    },vec!["Sheet";120],record);
+    let mass = totals(&w).0;
+    let mut crossings = 0;
+    let mut first_crossing = None;
+    let mut hit = None;
+    let mut first = None;
+    let mut onset_error = 0_f32;
+    let mut yielded = None;
+    for tick in 0..=180 {
+        if tick > 0 {
+            w.step();
+        }
+        let s = &w.vehicles[0];
+        assert_eq!(mass, totals(&w).0);
+        if w.continuous.as_ref().unwrap().total.ccd.hits > 0 {
+            hit.get_or_insert(tick);
+        }
+        if s.beams.iter().any(|b| b.rest > b.rest0 + 1e-6) {
+            yielded.get_or_insert(tick);
+        }
+        if first.is_none() {
+            for b in s.beams.iter().filter(|b| b.broken) {
+                first = Some(tick);
+                let mid = (rest[b.a as usize] + rest[b.b as usize]) * 0.5;
+                onset_error = onset_error.max((mid.x - x).abs());
+            }
+        }
+        let skin = audit.observe(s);
+        let count = puncture::tool_crossings(&w, &skin);
+        if count != 0 {
+            first_crossing.get_or_insert(tick);
+        }
+        crossings += count;
+        r.sheet = Some(skin);
+        sample(&mut r, &w, tick, tick == 180);
+    }
+    let hard = speed > 1.;
+    audit.check_retention(&mut r, hard, 72);
+    // Exercise a rupture on both sides before granting any location credit.
+    // These are fixture coverage requirements, not steel material predictions.
+    r.count(
+        "Tool segment / face intersections across samples",
+        crossings,
+        0,
+    );
+    r.count(
+        "First intersection step (0 if none)",
+        first_crossing.unwrap_or(0),
+        0,
+    );
+    r.band("Impact", hit.unwrap_or(0) as f32, 17., 22., "steps");
+    r.count("Rupture exercised", first.is_some() as usize, hard as usize);
+    if hard {
+        r.count(
+            "Impact then yield then break",
+            matches!((hit,yielded,first),
+            (Some(h),Some(y),Some(b)) if h<=y && y<b) as usize,
+            1,
+        );
+        // The benchmark asks for a local tear within one grid pitch.
+        // A failure near a clamp can be physically legitimate. Diagnose
+        // the stress there before assigning a solver defect.
+        r.band(
+            "Local tear exercise · distance from lane",
+            onset_error * 1000.,
+            0.,
+            100.,
+            "mm",
+        );
+    }
+    let ledger = w.ledger.as_ref().unwrap();
+    r.band(
+        "Energy change",
+        (ledger.mechanical() - ledger.start) as f32,
+        -ledger.start as f32,
+        0.001,
+        "J",
+    );
+    check_contact(&mut r, &w, false, 0.5 * speed * speed);
+    r.report
+}
