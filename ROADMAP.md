@@ -1,8 +1,22 @@
 # Rubble v1 · Destruction at scale
 
-**Release decision · Open** · V1 must demonstrate BeamNG-level vehicle deformation and THE FINALS-level building destruction **at scale, in real time in Chrome WebGPU**. Each experience must pass fidelity and timing checks in the same workload.
+**Release decision · Open** · Each live demonstration must meet its quality, scale and performance targets in the same run.
 
-[Scale targets](#scale-targets) · [Ranked work](#above-the-line) · [Deferred work](#below-the-line) · [Reference comparisons](#what-we-use-as-a-reference) · [Test scenes](#how-to-decide-a-row) · [Evidence](#evidence-ledger-and-maintenance)
+[V1 minimums](#proposed-v1-minimums) · [Scale targets](#scale-targets) · [Ranked work](#above-the-line) · [Deferred work](#below-the-line) · [Reference comparisons](#what-we-use-as-a-reference) · [Test scenes](#how-to-decide-a-row) · [Evidence](#evidence-ledger-and-maintenance)
+
+## Proposed v1 minimums
+
+| Capability | Release target |
+|---|---|
+| 🚗 Vehicle deformation | BeamNG quality or better |
+| 🚙 Multi-vehicle collisions | 8 fully deformable vehicles in one pileup |
+| 🏢 Building destruction | THE FINALS quality or better |
+| 🏙️ Multi-building destruction | 2+ buildings, each 5+ storeys |
+| 💥 Progressive collapse | Failure propagating across 3+ storeys |
+| 🧱 Cross-building damage | One collapsing building physically damages another |
+| 🚧 Combined destruction | Vehicle impact initiates structural collapse |
+| ⚙️ Rigid-body scale | 10,000+ simultaneously active rigid bodies |
+| ⚡ Performance | ≤8 ms peak GPU physics per simulated 1/60 s in Chrome WebGPU |
 
 ## Scale targets
 
