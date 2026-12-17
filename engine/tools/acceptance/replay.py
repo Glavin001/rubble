@@ -8,10 +8,16 @@ import sys
 from contracts import require, validate, work
 
 
+def measurement(c, label, unit):
+    value, = [q["value"] for q in c["checks"] if q["label"] == label and q["unit"] == unit]
+    require(type(value) in (float, int) and math.isfinite(value), f"invalid {label}")
+    return value
+
+
 def measured_work(c):
-    work, = [q["value"] for q in c["checks"]
-             if q["label"] == "Total contact work" and q["unit"] == "J"]
-    return work
+    require(0 <= measurement(c, "Work meter disagreement", "J") <= .0001,
+            "ledger and contact meter disagree")
+    return measurement(c, "Total contact work", "J")
 
 
 def edges(cases):
@@ -74,7 +80,7 @@ def glazing(cases, tip_g=5):
     for variant in ("bare", "retained"):
         c = cases["Glazing · " + variant]
         kinds = [link[2] for link in c["links"]]
-        tip, = [q["value"] for q in c["checks"] if q["label"] == "Tip mass" and q["unit"] == "g"]
+        tip = measurement(c, "Tip mass", "g")
         require(abs(tip - tip_g) < 1e-5, "wrong tip mass")
         start, end = c["frames"][0], c["frames"][-1]
         require(kinds.count("Glass") == 6 and ("Film" in kinds) == (variant == "retained"),
@@ -91,22 +97,32 @@ def glazing(cases, tip_g=5):
 
 def rim(cases):
     measurements = []
-    for side in ["left rim", "right rim", "punch alone"]:
-        frames = cases["Wall punch · " + side]["frames"]
+    control = cases["Wall punch · punch alone"]["frames"]
+    for side in ["punch alone", "left rim", "right rim"]:
+        c = cases["Wall punch · " + side]
+        frames = c["frames"]
         require([f["step"] for f in frames] == list(range(181)), "missing work sample")
         require(all(f["value"] == 0 for f in frames[:81]), "wrong work window")
         start = frames[0]["positions"]
         if side == "punch alone":
             require(len(start) == 17, "extra probe in control")
+            require(-.625 <= measured_work(c) <= .0001, "punch alone outside its 12.5 J launch budget")
         else:
             x = -.11 if side == "left rim" else .11
             require(len(start) == 22 and abs(start[17][0] - x) < 1e-6, "wrong probe lane")
             speed = (start[17][2] - frames[1]["positions"][17][2]) / .0005
             require(abs(speed - 5) < .001, "wrong probe speed")
-            measurements.append(frames[-1]["value"])
+            # Before the second strike the original 17 nodes must receive the
+            # same punch. Use the edge replay's 10 µm position allowance.
+            require(all(math.dist(p, q) <= 1e-5 for a, b in zip(control[:81], frames)
+                        for p, q in zip(a["positions"], b["positions"])), "changed punch control")
+            later = measurement(c, "Later contact work", "J")
+            require(frames[-1]["value"] == later, "replay and later work disagree")
+            measurements.append((later, measured_work(c)))
         print(side, "· later continuous work", frames[-1]["value"], "J")
-    for joules in measurements:
+    for joules, total in measurements:
         work(joules)
+        require(-.9375 <= total <= .0001, "punch and witness outside combined budget")
 
 
 def seam(cases):
@@ -207,12 +223,15 @@ def read(path):
     require(len(cases) == len(rows), "duplicate case")
     for name, c in cases.items():
         frames = c["frames"]
+        require(frames and frames[0]["positions"], f"{name} missing recording")
         prev = -1
         for f in frames:
-            require(f["step"] > prev and (prev >= 0 or f["step"] == 0), f"{name} step order")
+            require(type(f["step"]) is int and f["step"] > prev and
+                    (prev >= 0 or f["step"] == 0), f"{name} step order")
             prev = f["step"]
             require(len(f["positions"]) == len(frames[0]["positions"]) and
-                    all(len(v) == 3 and all(math.isfinite(x) for x in v) for v in f["positions"]),
+                    all(len(v) == 3 and all(type(x) in (float, int) and math.isfinite(x) for x in v)
+                        for v in f["positions"]),
                     f"{name} missing or nonfinite coordinates")
     return cases
 

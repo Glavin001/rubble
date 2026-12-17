@@ -4,7 +4,7 @@ import re
 import unittest
 
 from contracts import CHECKS, validate
-from cpu import LIMITS, TESTS
+from cpu import LIMITS, TESTS, exact_pass
 
 
 def trials():
@@ -76,6 +76,13 @@ def trials():
 
 
 class GraderTests(unittest.TestCase):
+    def test_only_the_named_control_counts(self):
+        log = "test lab::probe ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n"
+        self.assertTrue(exact_pass(log, "lab::probe"))
+        for changed in (log.replace("probe", "other"), log.replace("1 passed", "0 passed"),
+                        log.replace("0 ignored", "1 ignored"), log + log, log.splitlines()[1]):
+            self.assertFalse(exact_pass(changed, "lab::probe"))
+
     def test_each_required_row_has_one_grader_and_a_challenge(self):
         roadmap = (Path(__file__).resolve().parents[3] / "ROADMAP.md").read_text()
         required = roadmap.split("## Above the line")[1].split("✂️ V1 CUT LINE")[0]

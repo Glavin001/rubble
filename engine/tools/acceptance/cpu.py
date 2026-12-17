@@ -64,13 +64,13 @@ def run(folder, target, name, label, settings):
     log = folder / (label + ".log")
     if name == MATRIX:
         env["RUBBLE_LAB_OUT"] = str(folder / label)
+    cmd += [name, "--", "--exact", "--nocapture"]
     with log.open("w") as stream:
-        result = subprocess.run(cmd + [name, "--", "--exact", "--nocapture"], cwd=ENGINE,
-                                env={**env, **settings, "CARGO_TERM_COLOR": "never"},
+        print("Command from engine/", cmd, settings, file=stream, flush=True)
+        result = subprocess.run(cmd, cwd=ENGINE, env={**env, **settings, "CARGO_TERM_COLOR": "never"},
                                 stdout=stream, stderr=subprocess.STDOUT)
     text = log.read_text()
-    passed = result.returncode == 0 and re.search(
-        r"^test result: ok\. 1 passed; 0 failed; 0 ignored;", text, re.M)
+    passed = result.returncode == 0 and exact_pass(text, name)
     if name == MATRIX:
         try:
             cases = read(folder / label / "specimens.json")
@@ -92,12 +92,22 @@ def run(folder, target, name, label, settings):
     return bool(passed)
 
 
+def exact_pass(text, name):
+    summaries = [line for line in text.splitlines() if line.startswith("test result:")]
+    return (len(summaries) == 1 and summaries[0].startswith("test result: ok. 1 passed; 0 failed; 0 ignored;")
+            and re.findall(r"^test (\S+) \.\.\. ok$", text, re.M) == [name])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", nargs="+", choices=CHECKS)
     args = parser.parse_args()
     (ENGINE / "out").mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="cpu-controls-", dir=ENGINE / "out"))
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ENGINE, text=True).strip()
+    changes = subprocess.check_output(["git", "status", "--short"], cwd=ENGINE, text=True)
+    (folder / "revision.txt").write_text(revision + "\n" + " ".join(args.rows) + "\n" + changes)
+    print(f"CPU • {revision[:10]}{' (dirty)' if changes else ''}")
     print(folder, flush=True)
     failed = missing = False
     for row in dict.fromkeys(args.rows):
