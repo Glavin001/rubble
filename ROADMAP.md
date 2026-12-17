@@ -88,13 +88,15 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | G1 | 1 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
 | G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
 
-**CPU tests** shows the number of named component controls selected by [cpu.py](engine/tools/acceptance/cpu.py). A range run adds a known failing load case. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names a standard recorded component checked independently by [replay.py](engine/tools/acceptance/replay.py). A dash leaves that verification open. **Valid / rejected** counts invented inputs to the [grader](engine/tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
+**CPU tests** shows the number of named component controls selected by [cpu.py](engine/tools/acceptance/cpu.py). A range run adds a known failing load case. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names a standard recorded component checked independently by [replay.py](engine/tools/acceptance/replay.py). A dash leaves that verification open. **Valid / rejected** counts the named primary examples and counterexamples for the [grader](engine/tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
 
 Run `python3 -B -m unittest discover -s engine/tools/acceptance` to challenge the graders. The [fastener example](engine/docs/v1-acceptance.md#what-a-passing-test-proves) shows why one behavior needs several tests.
 
 **Acceptance requires all applicable checks together.** Use the [ranked criteria](#above-the-line), [scene controls and limits](#how-to-decide-a-row) and [independent review](engine/docs/v1-acceptance.md#review-an-implementation-independently). Link the actual run and the held-out variation. An absent measurement, unexplained deviation or outstanding visual check keeps the row open. A missing test calls for a test author first.
 
 ## Above the line
+
+**Generate a brief** with `python3 -B engine/tools/acceptance/assignment.py V3`. Each row requires a second comparison to catch a misleading primary result. [Companion rules and examples](engine/docs/v1-acceptance.md#generate-a-contributor-brief) are tracked separately from the primary counts above.
 
 **Assign a CPU task** using the [v1 acceptance guide](engine/docs/v1-acceptance.md). Run `python3 -B engine/tools/acceptance/roadmap.py V3` with the relevant row ID. The guide distinguishes reproducible failures, passing controls and measurements still to build.
 

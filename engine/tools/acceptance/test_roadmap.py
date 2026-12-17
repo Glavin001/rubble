@@ -11,6 +11,7 @@ import cpu
 import replay
 import roadmap
 from test_contracts import trials
+from test_evidence import companions
 
 
 class RoadmapTests(unittest.TestCase):
@@ -32,13 +33,18 @@ class RoadmapTests(unittest.TestCase):
     def test_driver_must_satisfy_the_shared_rule(self):
         # Synthetic examples exercise the dispatch and grading, never a real driver.
         with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True):
+            extra = {r:(e,f) for r,e,_,f in companions()}
             for row, good, faults in trials():
                 with self.subTest(row=row):
                     def evaluate(record):
                         roadmap.SCENES[row] = lambda folder: record
                         return roadmap.scene(row, Path(root), "")["status"]
-                    self.assertEqual(evaluate(good), "PASS")
-                    self.assertEqual(evaluate({**good, **faults[0]}), "FAIL")
+                    evidence, altered = extra[row]
+                    valid = dict(primary=good, companion=evidence)
+                    self.assertEqual(evaluate(valid), "PASS")
+                    self.assertEqual(evaluate(good), "ERROR")
+                    self.assertEqual(evaluate(dict(valid, primary={**good, **faults[0]})), "FAIL")
+                    self.assertEqual(evaluate(dict(valid, companion={**evidence, **altered[0]})), "FAIL")
                     self.assertEqual(evaluate({"pass": True}), "ERROR")
 
     def test_report_retains_missing_when_a_measurement_fails(self):

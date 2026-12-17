@@ -299,7 +299,7 @@ CHECKS = dict(V1=withdrawal, V2=crush, V3=mounts, V4=paint, V5=wheels, V6=glazin
               B5=rest, B6=effects, B7=floors, B8=spread, X1=crossover, G1=strict, G2=realtime)
 
 
-def validate(row, values):
+def validate_fields(row, values, check, *context):
     def finite(v):
         if isinstance(v, dict):
             return all(finite(x) for x in v.values())
@@ -308,9 +308,13 @@ def validate(row, values):
         return v is None or isinstance(v, str) or (type(v) in (float, int) and isfinite(v))
     try:
         require(isinstance(values, dict) and finite(values), "nonfinite or boolean evidence")
-        CHECKS[row](**values)
+        check(*context, **values)
     except (TypeError, IndexError, KeyError, ArithmeticError) as e:
         raise ValueError(f"{row} malformed observation · {e}") from e
+
+
+def validate(row, values):
+    validate_fields(row, values, CHECKS[row])
 
 
 if __name__ == "__main__":

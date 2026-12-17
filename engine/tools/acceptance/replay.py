@@ -6,6 +6,7 @@ import sys
 
 
 from contracts import require, validate, work
+import evidence
 
 
 def measurement(c, label, unit):
@@ -80,17 +81,27 @@ def mounts(cases):
             "wrong anchor or free node")
     frames = {f["step"]: f for f in c["frames"]}
     broken = set()
+    release = []
+    targets = (0, 400, 800, 0, 1400)
     for f in c["frames"]:
+        # Check every recorded point of the prescribed force history, including
+        # release events. A changed loading rate can move the break threshold.
+        step = f["step"]
+        phase, offset = divmod(max(0, step-1), 1200)
+        require(phase < 4, "unexpected ramp")
+        u = min(1, (offset+1)/1000) if step else 0
+        want = (1-u)*targets[phase] + u*targets[phase+1]
+        load = f["input"]
+        # Two binary32 ulps at the 1400 N maximum for the ramp arithmetic.
+        require(load["kind"] == "Force" and load["axis"] == [1,0,0] and
+                abs(load["amount"]-want) <= 2 * 2**-13, "wrong applied force history")
         require(f["positions"][:2] == [[0,0,0],[.25,0,0]], "moving anchor")
         current = set(f["broken"])
         require(broken <= current, "mount reattached")
         if broken != current:
             first = not broken
             require(current == ({clip} if first else {clip, bolt}), "wrong release order")
-            # Clip rated 300 N carries half the pull. The surviving bolt
-            # carries all 1200 N. Use the existing two-increment ramp band.
-            require(abs(f["input"]["amount"] - (600 if first else 1200)) <= 2.8,
-                    "wrong release load")
+            release.append(load["amount"])
         broken = current
     for step, load, survivors in [(1200, 400, 2), (2400, 800, 1), (3600, 0, 1)]:
         f = frames[step]
@@ -102,6 +113,9 @@ def mounts(cases):
         want = .5 + load / (100000 * survivors)
         require(math.dist(f["positions"][2], (want, 0, 0)) <= 1 / (100000 * survivors),
                 f"incorrect load sharing at {load} N")
+    require(len(release) == 2, "missing release")
+    extension = [(frames[t]["positions"][2][0]-.5)*1000 for t in (1200,2400,3600)]
+    evidence.fasteners(None, extension, release)
     last = c["frames"][-1]
     require(set(last["broken"]) == {0, 1} and abs(last["value"]) <= .01
             and last["positions"][2][0] > .5 + 1200 / 100000,
@@ -110,6 +124,7 @@ def mounts(cases):
 
 def glazing(cases, tip_g=5):
     observation = {}
+    incoming = []
     for variant in ("bare", "retained"):
         c = cases["Glazing · " + variant]
         kinds = [link[2] for link in c["links"]]
@@ -123,9 +138,11 @@ def glazing(cases, tip_g=5):
         require(start["positions"][-5][2] > 0 and start["input"]["amount"] == 5
                 and end["step"] == 180, "wrong probe launch or duration")
         key = "bare" if variant == "bare" else "backed"
+        incoming.append([p[2] for p in start["positions"][-5:]])
         observation[key + "_z"] = [v[2] for v in end["positions"][-5:]]
         observation[key + "_work"] = measured_work(c)
-    validate("V6", observation)
+    turn = min(f["positions"][-5][2] for f in cases["Glazing · retained"]["frames"])
+    evidence.grade("V6", observation, dict(incoming_z=incoming, backed_turning_z=turn))
 
 
 def rim(cases):
@@ -364,8 +381,13 @@ def challenge(cases):
     hold = next(i for i, f in enumerate(cases["Clip and bolt"]["frames"]) if f["step"] == 2400)
     expect_rejection("V3", "Clip and bolt", hold, {"positions": start("Clip and bolt")})
     expect_rejection("V3", "Clip and bolt", hold, {"value": 3})
+    command = cases["Clip and bolt"]["frames"][1]["input"]
+    expect_rejection("V3", "Clip and bolt", 1, {"input": {**command,"axis":[0,1,0]}})
     expect_rejection("V3", "Clip and bolt", -2, {"broken": []})
     expect_rejection("V6", "Glazing · bare", -1, {"positions": start("Glazing · bare")})
+    altered = start("Glazing · retained")[:]
+    altered[-5] = [0,0,.3]
+    expect_rejection("V6", "Glazing · retained", 0, {"positions":altered})
     name = "Tear · left lip"
     sheet = cases[name]["frames"][-1]["sheet"]
     expect_rejection("V7", name, -1, {"sheet": {**sheet, "paint": sheet["paint"][1:]}})

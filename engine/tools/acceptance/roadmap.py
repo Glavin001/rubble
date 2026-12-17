@@ -11,7 +11,8 @@ import sys
 import cpu
 import replay
 import route
-from contracts import CHECKS, validate
+from contracts import CHECKS
+from evidence import COMPANIONS, grade
 
 
 def requirements():
@@ -65,14 +66,19 @@ SCENES = {}
 def scene(row, folder, goal):
     check = CHECKS[row]
     name = f"{row} / {check.__name__}{inspect.signature(check)}"
+    extra = COMPANIONS[row]
+    name += f" + {extra.__name__}{inspect.signature(extra)}"
     if row not in SCENES:
         return dict(test=name, status="MISSING", details=[goal])
 
     def compare():
         values = SCENES[row](folder)
-        inspect.signature(check).bind(**values)
+        if not isinstance(values, dict) or set(values) != {"primary", "companion"}:
+            raise ValueError("need primary and companion records")
+        inspect.signature(check).bind(**values["primary"])
+        inspect.signature(extra).bind(values["primary"], **values["companion"])
         try:
-            validate(row, values)
+            grade(row, **values)
         except ValueError as exc:
             return [str(exc)]
     return observe(name, compare)

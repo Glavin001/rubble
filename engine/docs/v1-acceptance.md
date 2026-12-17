@@ -30,6 +30,44 @@ This [recorded fixture](../crates/engine-softbody-authoring/tests/host/physics_l
 
 Use the existing 1 N equilibrium band and ±2.8 N release window for this sampled ramp. The latter spans two increments of the steepest 1.4 N/step ramp. They describe this test's resolution. The [separate transfer test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) varies stiffness, capacity, orientation and link order. The [exported corner](../../ROADMAP.md#above-the-line) still needs the actual fastener graph, part trajectories and retained sheet area. Never apply the coupon's synthetic ratings to a vehicle.
 
+## Generate a contributor brief
+
+Substitute any of the 19 IDs. The first command prints the assignment. The second prints a synthetic record so a recorder author can see the exact structure. The third checks an actual local observation without promoting it.
+
+```sh
+python3 -B engine/tools/acceptance/assignment.py B3
+python3 -B engine/tools/acceptance/assignment.py B3 --example
+python3 -B engine/tools/acceptance/assignment.py B3 --check landing.json
+```
+
+The [primary rule](../tools/acceptance/contracts.py) grades the response. The [companion rule](../tools/acceptance/evidence.py) checks another consequence of the same experiment. The [counterexamples](../tools/acceptance/test_evidence.py) change the second measurement while leaving the first correct. These are minimum automated checks. Whole-scene acceptance also requires the controls, integration tests, repetitions and visual review in the roadmap.
+
+**Who supplies the numbers matters.** The test author freezes geometry, IDs, launch, sampling interval, initial state, solver options and held-out variation. The trusted driver supplies resolution and expected values from that fixture. Never let the implementation choose its own error allowance, impact window, part inventory or eligible population. Measure resolution with a stationary/no-load control and the recorder precision. If the observed response is indistinguishable from the uncertainty, collect better evidence. Use a different fixture if necessary. Keep this decision outside the solver patch.
+
+| ID | Required companion observation and reason |
+|---|---|
+| V1 | Compare every state word at the two forks. Bound both initial signed gaps by measurement resolution. Each powered advantage must exceed that resolution. |
+| V2 | A lighter strike must produce measurable peak displacement and recover to the instrument floor. Heavy set must remain resolved on the wall and both vehicles. |
+| V3 | Derive the hold extensions from load divided by total surviving stiffness. Check both release loads on the recorded ramp. |
+| V4 | Compare required exposed part IDs with a nonempty mapping of physical and visible fragments on each original face. Project dense paint to the common partition first. |
+| V5 | Reconstruct drive paths from live edges after severance. Check the surviving hub separately. |
+| V6 | Match initial probe depths. Require the backed tip to approach and turn before its final return. A stationary probe could satisfy a final-side test. |
+| V7 | Use an original material partition with fixed-point areas. Compare surviving area IDs on contact and paint even when their area totals match. |
+| V8 | Compare every opening state from step zero until the third vehicle participates. Include every car and inspect intact crossings. |
+| B1 | Reconstruct floor-to-base connectivity before and after the critical cut and on the adjacent bay. |
+| B2 | Add a separate overload that removes all support from the designated sacrificial wall section while an adjacent route remains usable. |
+| B3 | For each impact, project both momentum changes onto the contact normal, subtract external impulses including gravity and support, and compare with ±J and zero net exchange. Integrate over the same time window. |
+| B4 | Compare stable part IDs, mass in integer mg, anchors, bonds and collision inventory across import. Ignore enumeration order. |
+| B5 | Check route clearance before and after settlement and the incremental equilibrium reaction under a known service load. |
+| B6 | Check the same contact IDs and steps with effects off, and zero chip events in that control. |
+| B7 | Independently log direct cuts and landings. Only the initiating storey in this downward cascade may receive a direct cut. |
+| B8 | Join the actual A fragment to a structural B member by impact step, identity and impulse. |
+| X1 | Join both sides of each car–structure impulse by member and step. Equal and opposite entries must account for the slab strike once. |
+| G1 | Require the fixture’s expected step range and state width even if both outputs agree exactly. |
+| G2 | Bind each timed impact window to the run ID and steps of its qualifying workload. Cover the rest of the live run separately. |
+
+Use the same append-only recording for both checks. Where a rule compares copies of one event, join by ID and use its canonical value. Where the observations are independent, apply the stated resolution. Do not universalize the reduced fixture geometry, ratings or error bands. The scene author must still verify physical provenance and applicability.
+
 ## Run the roadmap
 
 From the repository root, run all 19 rows or select the work you plan to delegate.
@@ -53,7 +91,7 @@ The first applicable result in this table sets the exit code. The report retains
 
 **V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. They leave the powered-versus-coast experiment open. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
-**Adding a driver.** A reviewer owns the test and its counterexamples. Register the scene in `roadmap.SCENES` only when it covers the ranked outcome, controls and held-out cases. It takes a fresh output directory, runs the simulator, checks the full interval and identities, writes raw evidence and returns the named measurements for `contracts.validate`. Keep [replay.py](../tools/acceptance/replay.py) as the example for independent reconstruction. Use the same checks on both backends. A minimum rule alone cannot cover an entire row. Leave incomplete drivers as component checks. Add a regression that breaks each invariant and verify the report distinguishes invalid recordings from measured failures.
+**Adding a driver.** A reviewer owns the test and its counterexamples. Register the scene in `roadmap.SCENES` only when it covers the ranked outcome, controls and held-out cases. It takes a fresh output directory, runs the simulator, checks the full interval and identities, writes raw evidence and returns a dictionary with `primary` and `companion` for `evidence.grade`. Keep [replay.py](../tools/acceptance/replay.py) as the example for independent reconstruction. Use the same checks on both backends. A minimum rule alone cannot cover an entire row. Leave incomplete drivers as component checks. Add a regression that breaks each invariant and verify the report distinguishes invalid recordings from measured failures.
 
 ### Building controls with independent answers
 
