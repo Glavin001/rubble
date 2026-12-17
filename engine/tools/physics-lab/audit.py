@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 ENGINE = Path(__file__).resolve().parents[2]
@@ -60,7 +61,10 @@ def main():
         checks = [check for case in cases for check in case["checks"]]
         recorded = (bool(cases) and all(c["checks"] and len(c["frames"]) > 1 for c in cases)
                     and all(c["pass"] is True for c in checks) and (folder / "index.html").is_file())
-        print(f"{len(cases)} experiments, {len(checks)} checks inside the matrix (repeat)")
+        print(f"{len(cases)} experiments, {len(checks)} checks inside the matrix (repeat)", flush=True)
+        independent = subprocess.run([sys.executable, str(ENGINE / "tools/acceptance/replay.py"),
+                                      str(folder / "specimens.json")])
+        recorded = recorded and independent.returncode == 0
     print("Standard suite and replay:", "PASS" if ok and recorded else "FAIL", flush=True)
     if args.limits:
         tip = test("glazing-10g", MATRIX, RUBBLE_LAB_PROBE_TIP_G="10")

@@ -1,0 +1,189 @@
+"""Independent observations from the CPU lab recorder. Ignore every reported verdict."""
+import json
+import math
+from pathlib import Path
+import sys
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def edges(cases):
+    for variant in ("two bodies", "self contact", "near miss"):
+        frames = cases["Edges · " + variant]["frames"]
+        require(frames[-1]["step"] == 140, "missing end of edge sweep")
+        start, end = (f["positions"] for f in (frames[0], frames[-1]))
+        require(len(start) == 6 and start[0][2] > 0 > start[3][2], "edge layout")
+        # Each triangle travels 5 m/s for 70 ms. Gravity is transverse.
+        if variant == "near miss":
+            require(min(v[0] for v in start[3:]) > max(v[0] for v in start[:3]), "no clearance")
+            for i, (a, b) in enumerate(zip(start, end)):
+                require(abs(b[2] - a[2] - (-0.35 if i < 3 else 0.35)) < 1e-5,
+                        "false impact on a clear path")
+        else:
+            require(start[0][0] < start[3][0] < start[1][0], "edges miss")
+            require(min(p[2] for p in end[:3]) > max(p[2] for p in end[3:]),
+                    f"{variant} ended on exchanged sides")
+
+
+def wall(cases):
+    for variant, travel in [("elastic", .002), ("dent", .050)]:
+        frames = cases["Steel wall · " + variant]["frames"]
+        # Find the surface centre in the undeformed panel.
+        origin = frames[0]["positions"]
+        centre, = [i for i, p in enumerate(origin) if math.hypot(*p) < 1e-6]
+        depths = [-f["positions"][centre][2] for f in frames]
+        end = frames[-1]
+        require(abs(max(depths) - travel) < 1e-5, "missing prescribed travel")
+        require(end["input"]["phase"] == "Released" and centre not in end["grips"]
+                and not end["broken"], "wall must be unloaded and unbroken")
+        if variant == "elastic":
+            require(not end["yielded"] and abs(depths[-1]) < .01 * travel, "elastic set")
+        else:
+            require(end["yielded"] and .01 * travel < depths[-1] < travel,
+                    "need both a permanent dent and springback")
+
+
+def mounts(cases):
+    c = cases["Clip and bolt"]
+    roles = [link[2] for link in c["links"]]
+    require(sorted(roles) == ["Bolt", "Clip"], "missing parallel mounts")
+    frames = {f["step"]: f for f in c["frames"]}
+    for step, load, survivors in [(1200, 400, 2), (2400, 800, 1), (3600, 0, 1)]:
+        f = frames[step]
+        require(f["input"]["amount"] == load, "changed loading schedule")
+        require(f["broken"] == ([] if survivors == 2 else [roles.index("Clip")]),
+                "wrong surviving mount")
+        # Each unbroken link supplies 100 kN/m. Allow 1 N of residual force.
+        want = .5 + load / (100000 * survivors)
+        require(math.dist(f["positions"][2], (want, 0, 0)) <= 1 / (100000 * survivors),
+                f"incorrect load sharing at {load} N")
+    last = c["frames"][-1]
+    require(set(last["broken"]) == {0, 1} and last["positions"][2][0] > .5 + 1200 / 100000,
+            "failed mounts still restrain the load")
+
+
+def glazing(cases):
+    for variant in ("bare", "retained"):
+        c = cases["Glazing · " + variant]
+        kinds = [link[2] for link in c["links"]]
+        start, end = c["frames"][0], c["frames"][-1]
+        require(kinds.count("Glass") == 6 and ("Film" in kinds) == (variant == "retained"),
+                "wrong glazing layup")
+        require(len(end["broken"]) == 6 and set(end["broken"]) ==
+                {i for i, k in enumerate(kinds) if k == "Glass"}, "wrong ruptured links")
+        require(start["positions"][-5][2] > 0 and start["input"]["amount"] == 5
+                and end["step"] == 180, "wrong probe launch or duration")
+        z = [v[2] for v in end["positions"][-5:]]
+        require(max(z) < 0 if variant == "bare" else min(z) > 0,
+                f"{variant} probe on wrong side of pane")
+
+
+def seam(cases):
+    # Only this planar coupon. Reconstruct area from rest coordinates in metres.
+    for variant, x in [("intact control", 0), ("open seam", 0), ("left lip", -.045),
+                       ("right lip", .045)]:
+        c = cases["Tear · " + variant]
+        faces, frames = c["faces"], c["frames"]
+        p = frames[0]["positions"]
+        require([f["step"] for f in frames] == list(range(181)), "missing seam step")
+        require(len(p) == 13 and abs(p[8][0] - x) < 1e-6 and p[8][2] > 0, "wrong probe lane")
+        areas = []
+        for a, b, d in faces:
+            u, v, w = p[a], p[b], p[d]
+            areas.append(abs((v[0]-u[0])*(w[1]-u[1]) - (w[0]-u[0])*(v[1]-u[1])) / 2)
+        require(abs(sum(areas) - .6 * .2) < 1e-7 and min(areas) > 0 and
+                len({tuple(sorted(t)) for t in faces}) == len(faces), "rest area or duplicates")
+        previous = set(range(len(faces)))
+        for f in frames:
+            sheet = f["sheet"]
+            paint, live = (set(sheet[k]) for k in ("paint", "contact"))
+            require(len(paint) == len(sheet["paint"]) and len(live) == len(sheet["contact"])
+                    and paint <= live <= previous, "coverage lost or stale contact past one step")
+            require(f["step"] or paint == previous, "initial hole")
+            require(all(type(i) is int and i >= 0 for i in live), "invalid face index")
+            require(sum(areas[i] for i in paint) >= .99 * sum(areas), "deleted material")
+            previous = paint
+            # Derive connected components from the live sheet links. An intact
+            # diagonal can still connect the halves after two edges have failed.
+            owners = list(range(8))
+            for i, (a, b, kind) in enumerate(c["links"]):
+                if kind == "Sheet" and i not in f["broken"]:
+                    owners = [owners[a] if o == owners[b] else o for o in owners]
+            for a in range(8):
+                for b in range(a):
+                    require((owners[a] == owners[b]) == (sheet["owners"][a] == sheet["owners"][b]),
+                            "fragment ownership disagrees with links")
+            for i in live:
+                require(len({owners[j] for j in faces[i]}) == 1, "face bridges fragments")
+        require(len(set(owners)) == (1 if variant == "intact control" else 2), "wrong split")
+        end = frames[-1]["positions"]
+        require(max(v[2] for v in end[8:]) < 0 if variant == "open seam" else end[8][2] > 0,
+                f"wrong probe outcome for {variant}")
+        if x:
+            # Each free lip starts with zero normal velocity. Only the struck
+            # half should move appreciably out of plane on this launch.
+            for side in (-1, 1):
+                excursion = max(abs(f["positions"][i][2]) for i in range(8)
+                                if side * p[i][0] > 0 for f in frames)
+                require(excursion > .001 if side * x > 0 else excursion < 1e-5,
+                        "wrong lip received the strike")
+
+
+COMPONENTS = {"V1": edges, "V2": wall, "V3": mounts, "V6": glazing, "V7": seam}
+
+
+def challenge(cases):
+    """Keep nominal verdicts intact while corrupting one observation at a time."""
+    def expect_rejection(key, name, step, edit):
+        frames = cases[name]["frames"]
+        original = frames[step]
+        frames[step] = {**original, **edit}
+        try:
+            COMPONENTS[key](cases)
+        except ValueError:
+            return
+        finally:
+            frames[step] = original
+        raise RuntimeError(f"{key} accepted corrupt {name} at sample {step}")
+
+    def start(name):
+        return cases[name]["frames"][0]["positions"]
+
+    expect_rejection("V1", "Edges · near miss", -1, {"positions": start("Edges · near miss")})
+    expect_rejection("V2", "Steel wall · dent", -1, {"positions": start("Steel wall · dent")})
+    hold = next(i for i, f in enumerate(cases["Clip and bolt"]["frames"]) if f["step"] == 2400)
+    expect_rejection("V3", "Clip and bolt", hold, {"positions": start("Clip and bolt")})
+    expect_rejection("V6", "Glazing · bare", -1, {"positions": start("Glazing · bare")})
+    name = "Tear · left lip"
+    sheet = cases[name]["frames"][-1]["sheet"]
+    expect_rejection("V7", name, -1, {"sheet": {**sheet, "paint": sheet["paint"][1:]}})
+    expect_rejection("V7", name, -1, {"sheet": {**sheet, "contact": []}})
+    expect_rejection("V7", name, -1, {"sheet": {**sheet, "owners": [0] * 8}})
+
+
+def read(path):
+    rows = json.loads(Path(path).read_text())["cases"]
+    cases = {c["scene"]["name"]: c for c in rows}
+    require(len(cases) == len(rows), "duplicate case")
+    for name, c in cases.items():
+        frames = c["frames"]
+        prev = -1
+        for f in frames:
+            require(f["step"] > prev and (prev >= 0 or f["step"] == 0), f"{name} step order")
+            prev = f["step"]
+            require(len(f["positions"]) == len(frames[0]["positions"]) and
+                    all(len(v) == 3 and all(math.isfinite(x) for x in v) for v in f["positions"]),
+                    f"{name} missing or nonfinite coordinates")
+    return cases
+
+
+if __name__ == "__main__":
+    data = read(sys.argv[1])
+    for key, grade in COMPONENTS.items():
+        grade(data)
+        print(f"{key} CPU replay · {grade.__name__} passed")
+    challenge(data)
+    print("Rejected altered recordings with original pass flags")
