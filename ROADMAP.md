@@ -2,7 +2,7 @@
 
 **Release decision · Open** · Each live demonstration must meet its quality, scale and performance targets in the same run.
 
-[V1 minimums](#proposed-v1-minimums) · [Scale targets](#scale-targets) · [Automated coverage](#automated-coverage) · [Ranked work](#above-the-line) · [Deferred work](#below-the-line) · [Reference comparisons](#what-we-use-as-a-reference) · [Test scenes](#how-to-decide-a-row) · [Evidence](#evidence-ledger-and-maintenance)
+[V1 minimums](#proposed-v1-minimums) · [Scale targets](#scale-targets) · [Failing tests](#failing-tests) · [Automated coverage](#automated-coverage) · [Ranked work](#above-the-line) · [Deferred work](#below-the-line) · [Reference comparisons](#what-we-use-as-a-reference) · [Test scenes](#how-to-decide-a-row) · [Evidence](#evidence-ledger-and-maintenance)
 
 ## Proposed v1 minimums
 
@@ -36,12 +36,12 @@ Prioritize what changes the whole silhouette, the next impact or the player's ne
 
 | Track | 🟢 Accepted | 🟡 Partial | 🔴 Failing check | ⚪ Unverified | Next decision |
 |---|---:|---:|---:|---:|---|
-| Vehicles | 0 | 6 | 2 | 0 | Does the eight-car pileup preserve two-car fidelity? |
+| Vehicles | 0 | 5 | 3 | 0 | Does the eight-car pileup preserve two-car fidelity? |
 | Buildings | 0 | 7 | 0 | 1 | Can a falling storey damage the next building through real contact? |
 | Crossover | 0 | 0 | 0 | 1 | Can a car trigger support loss and take the next hit? |
 | Shared release checks | 0 | 0 | 0 | 2 | Does the same behavior run at speed in Chrome? |
 
-**0 of 19 accepted end to end.** Thirteen have partial evidence, two have a failing range check and four lack a qualifying run. These counts track release proofs. They say little about engineering effort remaining. [Passing milestones](#evidence-ledger-and-maintenance) give the narrower picture.
+**0 of 19 accepted end to end.** Twelve have partial evidence, three have a failing check and four lack a qualifying run. These counts track release proofs. They say little about engineering effort remaining. [Passing milestones](#evidence-ledger-and-maintenance) give the narrower picture.
 
 | Mark | Paste into Slack | How to use it |
 |---|---|---|
@@ -51,13 +51,24 @@ Prioritize what changes the whole silhouette, the next impact or the player's ne
 | ⚪ | `:white_circle:` | No qualifying run for this combination. Existing pieces may work in isolation. |
 | ⏸️ | `:double_vertical_bar:` | Below the cut. Reopen on the stated trigger. |
 
+## Failing tests
+
+Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or append row IDs. This [roadmap test](engine/docs/v1-acceptance.md#run-the-roadmap) runs fresh controls and reports missing experiments separately. The standard suite can be green while this command exits nonzero.
+
+| Current result | Assignment |
+|---|---|
+| 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. Prevent probe struts from crossing intact faces before the first break. [Inspect step 50](engine/docs/lab-rupture.md#uniform-sheet). Powered withdrawal still needs its own controlled comparison. |
+| 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
+| 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
+| ⚪ MISSING · remaining 16 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
+
 ## Automated coverage
 
-**19 rows have executable measurement rules. 14 have selected CPU tests. Five have an independent replay check. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
+See [current failures](#failing-tests). **19 rows have executable measurement rules. 14 have selected CPU tests. Five have an independent replay check. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 2 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
+| V1 | 4 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
 | V3 | 3 | Mounts | 2 / 6 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
 | V4 | 3 | — | 2 / 8 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
@@ -85,13 +96,13 @@ Run `python3 -B -m unittest discover -s engine/tools/acceptance` to challenge th
 
 ## Above the line
 
-**Assign a CPU task** using the [v1 acceptance guide](engine/docs/v1-acceptance.md). Run `python3 -B engine/tools/acceptance/cpu.py V3` with the relevant row ID. The guide distinguishes reproducible failures, passing controls and measurements still to build.
+**Assign a CPU task** using the [v1 acceptance guide](engine/docs/v1-acceptance.md). Run `python3 -B engine/tools/acceptance/roadmap.py V3` with the relevant row ID. The guide distinguishes reproducible failures, passing controls and measurements still to build.
 
 All 19 outcomes are required. Read down the ranks to choose work, or follow V for vehicles, B for buildings, X for their interaction and G for release checks. Use the [scene pack](#how-to-decide-a-row) for controls and repeat counts.
 
 | Rank · ID | What a player notices | Rubble evidence and gap | What turns it green |
 |---|---|---|---|
-| 1 · V1 | **Cars can pull apart.** A bumper passing through a door or panels swapping sides mid-fold spoils the entire crash. | 🟡 [Continuous contact](engine/docs/handoff/continuous-contact-handoff.md) has local controls. In the [50 km/h two-car trial](engine/docs/handoff/offset-7371-trials.md) the cars were already 2.56 m apart before powered withdrawal. | Test self-contact, car pairs and rigid obstacles at every physics step. Zero crossings of intact surfaces or artificial trapping. Start a survivable withdrawal still touching, drive both clear under wheel power and orbit each wreck. |
+| 1 · V1 | **Cars can pull apart.** A bumper passing through a door or panels swapping sides mid-fold spoils the entire crash. | 🔴 [A tool pierces the intact sheet](engine/docs/lab-rupture.md#uniform-sheet) at 25 ms. Two [generated-sedan controls](engine/docs/v1-acceptance.md#sedan-contact-work) pass final separation and exceed contact loss limits. In the [50 km/h two-car trial](engine/docs/handoff/offset-7371-trials.md) the cars were already 2.56 m apart before powered withdrawal. | Test self-contact, car pairs and rigid obstacles at every physics step. Zero crossings of intact surfaces or artificial trapping. Start a survivable withdrawal still touching, drive both clear under wheel power and orbit each wreck. |
 | 2 · B1 | **Support loss changes the building.** Floating storeys and instant total collapse both destroy credibility. | 🟡 [Reference and GPU runs](engine/docs/measurements/destruction-scorecard.md) distinguish load paths. The historical load-path model matched 8/8 support-loss classes, with errors in fallen mass and timing. | An intact bay holds. Infill loss leaves the supported floor standing. Losing the critical connection produces measurable sag or lean before release. The neighboring supported bay stays up. Check support paths, fallen mass and event order. |
 | 3 · V2 | **Crush starts at the hit and stays there.** A rubber nose or a hood that folds while the rails stay pristine ruins the silhouette. | 🟡 [Dent, crush-box and twist controls](engine/docs/lab-sections.md) pass on CPU. Advanced crush still needs production coverage. | Light load recovers, heavier load leaves local set. Measure bumper, rail, wheel and cabin motion separately through peak and release. Match the symmetric wall control for crush, set and rebound. An offset hit loads the near side first. |
 | 4 · B2 | **A hit opens a believable hole.** A stopped projectile, a breach and a collapsing wall are different outcomes. | 🟡 The [older threshold model](engine/docs/measurements/destruction-scorecard.md) got passage right 15/16 times, both passage and damage only 4/16. The load-path model got both 12/16. | Predict stop versus through **and** held versus holed versus collapsed for weak and strong hits. Move the hit to a second bay. Damage follows it. Sweep a player-sized probe through the visible opening and verify the adjacent wall still blocks it. |
@@ -134,7 +145,7 @@ A failure inside a promised scene always moves above the line. Promote the small
 
 | Player question | Physical reference | Game baseline | Where Rubble stands |
 |---|---|---|---|
-| Can two cars hit and separate? | Intact sheets resist crossing. Bent parts can hook mechanically. | BeamNG documents [node contact and anti-clip forces](https://documentation.beamng.com/modding/vehicle/sections/nodes/) and [collision triangles](https://documentation.beamng.com/modding/vehicle/sections/triangles/). | 🟡 V1 aims to prevent crossing within the step and preserve the ability to withdraw. |
+| Can two cars hit and separate? | Intact sheets resist crossing. Bent parts can hook mechanically. | BeamNG documents [node contact and anti-clip forces](https://documentation.beamng.com/modding/vehicle/sections/nodes/) and [collision triangles](https://documentation.beamng.com/modding/vehicle/sections/triangles/). | 🔴 V1 has an intact-sheet crossing. Powered withdrawal from contact remains unverified. |
 | Why is one end of the bumper still attached? | A mount can release while the panel remains intact. Look at the [NHTSA 7371 test setup](https://www.nhtsa.gov/sites/nhtsa.gov/files/smalloverlapobliquetestmatrix9-10-13.pdf) and [our paired observations](engine/docs/handoff/offset-7371-trials.md). Film alone cannot identify a failed clip. | BeamNG [breakable beams and groups](https://documentation.beamng.com/modding/vehicle/sections/beams/) support individual or linked failures. [Flexbodies](https://documentation.beamng.com/modding/vehicle/sections/flexbodies/) follow deformation and can switch materials on damage. | 🟡 V2–V4 have component evidence. The aim is to tell a released mount from a torn sheet, including on re-impact (V7). |
 | Why did this floor hang, then drop? | [NIST column-removal experiments](https://www.nist.gov/publications/performance-steel-moment-connections-under-column-removal-scenario-i-experiments) measure how beams and connections carry load after support loss. | Embark describes partial attachment, leaning walls and new routes in [THE FINALS](https://www.reachthefinals.com/patchnotes/a-new-chapter). | 🟡 B1–B2 have examples and a numerical reference. The supported control and the new route still need a joint verdict. |
 | Can I use the wreckage or set off another collapse? | A falling or propelled member carries momentum. Its next contact depends on what remains in its path. | THE FINALS describes [chain reactions](https://www.reachthefinals.com/patchnotes/a-new-chapter) and [blast waves](https://www.reachthefinals.com/patchnotes/12-00). | 🟡 B3–B6 need repeatable second impacts, playable debris and readable fractures on the shipping page. ⚪ X1 connects this to vehicle damage. |

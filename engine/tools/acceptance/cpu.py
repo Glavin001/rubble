@@ -17,7 +17,9 @@ MATRIX = LAB + "specimen_matrix"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
 TESTS = {
     "V1": [("host", RUPTURE + "orthogonal_edges_between_steps"),
-           ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp")],
+           ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp"),
+           ("continuous_backs_apart", "backs_apart_velocity_contact"),
+           ("continuous_backs_apart", "backs_apart_offset_velocity_contact")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
@@ -54,10 +56,12 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    if target in ("host", "soft", "lib"):
-        crate = "engine-softbody-authoring" if target == "host" else "engine-softbody"
+    if target in ("host", "soft", "lib", "continuous_backs_apart"):
+        crate = "engine-softbody-authoring" if target in ("host", "continuous_backs_apart") else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
-        cmd += ["--lib"] if target == "lib" else ["--test", "host"]
+        cmd += ["--lib"] if target == "lib" else ["--test", "host" if target == "soft" else target]
+        if target == "continuous_backs_apart":
+            env["EDGE_CONTACT"] = "1"
     else:
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
@@ -68,7 +72,7 @@ def run(folder, target, name, label, settings):
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
         result = subprocess.run(cmd, cwd=ENGINE, env={**env, **settings, "CARGO_TERM_COLOR": "never"},
-                                stdout=stream, stderr=subprocess.STDOUT)
+                                stdout=stream, stderr=subprocess.STDOUT, timeout=300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
     if name == MATRIX:
@@ -78,7 +82,7 @@ def run(folder, target, name, label, settings):
                 uniform(cases)
             elif "RUBBLE_LAB_FAST_RIM" in settings:
                 rim(cases)
-            else:
+            elif "RUBBLE_LAB_PROBE_TIP_G" in settings:
                 glazing(cases, tip_g=10)
         except (OSError, ValueError, KeyError, IndexError) as e:
             print("Range observation failed", e)
@@ -100,27 +104,37 @@ def exact_pass(text, name):
             and re.findall(r"^test (\S+) \.\.\. ok$", text, re.M) == [name])
 
 
+def controls(row):
+    for i, (target, name) in enumerate(TESTS.get(row, ())):
+        yield target, name, f"{row}-{i}", {}
+    for label, settings in LIMITS.get(row, {}).items():
+        yield "host", MATRIX, f"{row}-{label}", settings
+
+
+def output(rows, prefix):
+    (ENGINE / "out").mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=ENGINE / "out"))
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ENGINE, text=True).strip()
+    changes = subprocess.check_output(["git", "status", "--short"], cwd=ENGINE, text=True)
+    (folder / "revision.txt").write_text(revision + "\n" + " ".join(rows) + "\n" + changes)
+    print(f"CPU • {revision[:10]}{' (dirty)' if changes else ''}")
+    print(folder, flush=True)
+    return folder
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", nargs="+", choices=CHECKS)
     args = parser.parse_args()
-    (ENGINE / "out").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="cpu-controls-", dir=ENGINE / "out"))
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ENGINE, text=True).strip()
-    changes = subprocess.check_output(["git", "status", "--short"], cwd=ENGINE, text=True)
-    (folder / "revision.txt").write_text(revision + "\n" + " ".join(args.rows) + "\n" + changes)
-    print(f"CPU • {revision[:10]}{' (dirty)' if changes else ''}")
-    print(folder, flush=True)
+    folder = output(args.rows, "cpu-controls-")
     failed = missing = False
     for row in dict.fromkeys(args.rows):
         if row not in TESTS:
             print(row, "UNWIRED · no CPU control selected. See docs/v1-acceptance.md")
             missing = True
             continue
-        for i, (target, name) in enumerate(TESTS[row]):
-            failed |= not run(folder, target, name, f"{row}-{i}", {})
-        for label, settings in LIMITS.get(row, {}).items():
-            failed |= not run(folder, "host", MATRIX, f"{row}-{label}", settings)
+        for control in controls(row):
+            failed |= not run(folder, *control)
     print("Component controls only. No full-scene verdict.")
     return 1 if failed else 2 if missing else 0
 

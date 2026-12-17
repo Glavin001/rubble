@@ -41,17 +41,35 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offs
     let sb = spawn(&tb, Vec3::new(offset, 0.0, 0.025 + zmax), -Vec3::Z * v);
     let mut w = ExplicitBeamsWorld::new(vec![sa, sb]);
     if continuous {
-        w.continuous = Some(Dat::new(0.08, 0.85));
+        let mut dat = Dat::new(0.08, 0.85);
+        dat.measure_energy = true;
+        w.continuous = Some(dat);
+        w.enable_ledger();
     }
+    let incident = w.ledger.as_ref().map_or(0., |e| e.kinetic);
     let step = engine_softbody::explicit_beams::STEP * engine_softbody::STEP_DIV as f32;
     for _ in 0..(crash / step).round() as usize {
         w.step();
+    }
+    // End the impact window before either motor is commanded. The acceptance
+    // runner compares signed work to the initial kinetic energy of both cars.
+    if let Some(dat) = &w.continuous {
+        let energy = w.ledger.as_ref().unwrap();
+        let work = dat.total.contact_work;
+        assert!((work - energy.w_continuous).abs() < 0.01, "contact meters disagree");
+        println!("crash before reverse · incident_j={} signed_contact_j={work}", incident);
     }
     for s in &mut w.vehicles {
         s.set_drive_input(DriveInput { forward: -1.0, ..Default::default() });
     }
     for _ in 0..(reverse / step).round() as usize {
         w.step();
+    }
+    if let Some(dat) = &w.continuous {
+        let work = dat.total.contact_work;
+        println!("continuous contact · signed work {work:.5} J including withdrawal");
+        let ledger = w.ledger.as_ref().unwrap().w_continuous;
+        assert!((work - ledger).abs() < 0.01, "continuous contact work disagrees with ledger {ledger} J");
     }
     let com = |s: &ExplicitBeams| {
         let m: f32 = s.nodes.iter().map(|n| n.mass).sum();

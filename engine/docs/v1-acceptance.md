@@ -30,6 +30,42 @@ This [recorded fixture](../crates/engine-softbody-authoring/tests/host/physics_l
 
 Use the existing 1 N equilibrium band and ±2.8 N release window for this sampled ramp. The latter spans two increments of the steepest 1.4 N/step ramp. They describe this test's resolution. The [separate transfer test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) varies stiffness, capacity, orientation and link order. The [exported corner](../../ROADMAP.md#above-the-line) still needs the actual fastener graph, part trajectories and retained sheet area. Never apply the coupon's synthetic ratings to a vehicle.
 
+## Run the roadmap
+
+From the repository root, run all 19 rows or select the work you plan to delegate.
+
+```sh
+python3 -B engine/tools/acceptance/roadmap.py
+python3 -B engine/tools/acceptance/roadmap.py V1 V7
+python3 -B engine/tools/acceptance/roadmap.py B2
+```
+
+The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engine/out/` with revision, commands, logs, available replays and `results.json`. It runs the selected Rust controls, the applicable limits and fresh replay checks. For each row it shows the comparison function, required inputs and the next missing experiment. The roadmap provides task descriptions. Its colors never decide test outcomes.
+
+| Result | Exit | What to assign |
+|---|---:|---|
+| ERROR | 3 | Check execution, recording or selection first. A missing binary cannot diagnose the solver. |
+| FAIL | 1 | Inspect the named assertion, units and control. Reproduce before changing physics. |
+| MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
+| PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
+
+The first applicable result in this table sets the exit code. The report retains every other result. All 19 full-scene drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1, G1 and G2 also lack selected CPU controls.
+
+**V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. They leave the powered-versus-coast experiment open. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
+
+**Adding a driver.** A reviewer owns the test and its counterexamples. Register the scene in `roadmap.SCENES` only when it covers the ranked outcome, controls and held-out cases. It takes a fresh output directory, runs the simulator, checks the full interval and identities, writes raw evidence and returns the named measurements for `contracts.validate`. Keep [replay.py](../tools/acceptance/replay.py) as the example for independent reconstruction. Use the same checks on both backends. A minimum rule alone cannot cover an entire row. Leave incomplete drivers as component checks. Add a regression that breaks each invariant and verify the report distinguishes invalid recordings from measured failures.
+
+### Sedan contact work
+
+Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
+
+| Speed per car and lateral offset | Initial energy | Continuous work before reverse | Loss vs 5% ceiling | Centre distance after reverse vs 6 m |
+|---|---:|---:|---:|---:|
+| 100 km/h head-on | 1,117.60 kJ | −118.42 kJ | 🔴 10.60% | 16.06 m |
+| 60 km/h, 0.9 m | 402.34 kJ | −28.78 kJ | 🔴 7.15% | 10.62 m |
+
+The meter includes self-contact. These two deterministic witnesses establish excess net loss in the interval. They cannot identify the offending contact pair or establish a jitter envelope. Locate the first excessive loss by step and pair, inspect local closing work, and track beam dissipation separately. Retain the separation and intact-face checks. Turning off contact, adding padding or charging contact losses to material deformation would invalidate the test.
+
 ## Assign work now
 
 From the repository root with the [development prerequisites](../../CONTRIBUTING.md), run
@@ -42,7 +78,7 @@ python3 -B -m unittest discover -s engine/tools/acceptance
 
 The [CPU runner](../tools/acceptance/cpu.py) accepts any IDs below. It checks that each selected Rust test actually ran, includes the applicable range diagnostics automatically and prints a fresh directory for logs and available replays. Exit 0 covers only those component controls. Exit 1 means a failure, including a build error or empty selection. Exit 2 means missing controls. A failure takes precedence. The last command tests the graders with invented data. It makes no physics claim.
 
-**Baseline at `ffbf6a72f`** · 14 rows have selected CPU controls. Across those rows 29 control executions pass, including a repeated strike test. Three additional diagnostic runs fail on the current branch. Five rows have no selected CPU control. **All 19 full-scene decisions remain open.** An independent test in CI checks that every required ID has a grader and a challenge. The site build also checks observations on the actual CPU replay before copying the page.
+The standard suite protects the supported range. The roadmap runner includes the known failing inputs. CI separately challenges every measurement rule with valid variations and faults. The site build checks observations on the actual CPU replay before copying the page.
 
 ### V7 · load-selected tearing comes first
 
@@ -76,7 +112,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 
 | ID | Existing starting point | Controlled comparison and rejection rule |
 |---|---|---|
-| V1 | 🟡 Swept edges and sliding hood | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
+| V1 | 🔴 Intact sheet intersection and excess sedan contact loss | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
 | V2 | 🟡 Fold yield and section controls | Use identical cars at equal opposite speeds and the same speed per car into a rigid wall. For resolved nonzero peak, set and rebound, each car must agree within 5%. Mirror an offset strike and require the loaded rail to switch. Keep near-zero references out of this relative test. |
 | V3 | 🟡 Unequal mounts, reflected bracket and fitting release | Grade the equal-spring control above at the 400 N and 800 N holds and after release. The direct cover–body edge is the clip. The cover–backup–body path must remain through peel. Only the last stage disconnects. Keep rest area constant. |
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |

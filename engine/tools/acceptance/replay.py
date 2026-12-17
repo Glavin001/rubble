@@ -158,7 +158,7 @@ def rim(cases):
         require(-.9375 <= total <= .0001, "punch and witness outside combined budget")
 
 
-def uniform(cases):
+def uniform_launches(cases):
     """One undeformed stock, four launches. Measure the original equal-area cells."""
     grid = [[(i % 7 - 3) / 10, (i // 7 - 3) / 10, 0] for i in range(49)]
     boundary = {i for i in range(49) if i % 7 in (0, 6) or i // 7 in (0, 6)}
@@ -170,7 +170,6 @@ def uniform(cases):
                 a, b, c, d = b, c, d, a
             faces.update((frozenset((a,b,c)), frozenset((a,c,d))))
     edges = {t - {v} for t in faces for v in t}
-    failures = []
     for load, speed in (("light", .6), ("hard", 15)):
         for side, x in (("left", -.135), ("right", .135)):
             name = f"Uniform sheet · {load} {side}"
@@ -189,25 +188,92 @@ def uniform(cases):
             require(math.dist(start[49], [x,.026,speed*.01]) < 1e-6 and
                     abs((start[49][2]-frames[1]["positions"][49][2])/.0005-speed) < .001,
                     "wrong launch")
-            first = next((f for f in frames if f["broken"]), None)
-            require(bool(first) == (load == "hard"), "missing light / overload contrast")
-            for layer in ("paint", "contact"):
-                counts = []
-                for f in frames:
-                    ids = f["sheet"][layer]
-                    require(len(set(ids)) == len(ids) and set(ids) <= set(range(72)), "invalid coverage")
-                    counts.append(len(ids))
-                require(counts[0] == 72, "missing initial surface")
-                if min(counts) / 72 < .99:
-                    failures.append(f"{name} {layer} {min(counts)}/72")
-            if first:
-                for j in first["broken"]:
-                    a,b,role = c["links"][j]
-                    require(role == "Sheet", "probe failure counted as tearing")
-                    if abs((grid[a][0]+grid[b][0])/2-x) > .1:
-                        failures.append(f"{name} first break outside lane")
-            if not -.05 * .5 * speed**2 <= measured_work(c) <= .0001:
-                failures.append(f"{name} contact work")
+            probes = [frozenset((a,b)) for a,b,role in c["links"] if role == "Probe"]
+            require(len(probes) == 10 and set(probes) == {
+                frozenset((i,j)) for i in range(49,54) for j in range(i+1,54)
+            }, "changed tool or missing strut")
+            yield name, c, grid, load, x, speed
+
+
+def pierces(start, end, a, b, c):
+    """Strict segment / triangle interior intersection. Touching is allowed."""
+    def sub(u, v):
+        return [x-y for x,y in zip(u,v)]
+
+    def cross(u, v):
+        return [u[i-2]*v[i-1] - u[i-1]*v[i-2] for i in range(3)]
+
+    def dot(u, v):
+        return sum(x*y for x,y in zip(u,v))
+
+    e, r, d = sub(b,a), sub(c,a), sub(end,start)
+    h = cross(d,r)
+    det = dot(e,h)
+    if abs(det) < 1e-13:
+        return False
+    t = sub(start,a)
+    q = cross(t,e)
+    u, v, w = dot(t,h)/det, dot(d,q)/det, dot(r,q)/det
+    return min(u,v,1-u-v,w,1-w) > 0
+
+
+def first_crossing(c, frames):
+    struts = [(a,b) for a,b,k in c["links"] if k == "Probe"]
+    for f in frames:
+        live = f["sheet"]["contact"]
+        require(sorted(live) == list(range(72)), "lost collision faces before fracture")
+        p = f["positions"]
+        for face in live:
+            triangle = [p[k] for k in c["faces"][face]]
+            bounds = [(min(axis), max(axis)) for axis in zip(*triangle)]
+            for i,j in struts:
+                if any(max(x,y) < lo or min(x,y) > hi
+                       for x,y,(lo,hi) in zip(p[i],p[j],bounds)):
+                    continue
+                if pierces(p[i],p[j],*triangle):
+                    return f"step {f['step']} · strut {i}–{j} through intact face {face}"
+
+
+def intact_crossings(cases):
+    """V1 witness independent of tear thresholds and post-failure topology."""
+    hits = []
+    for name, c, _, _, _, speed in uniform_launches(cases):
+        frames = c["frames"]
+        stop = next((f["step"] for f in frames if f["broken"]), len(frames))
+        require(stop > 20, "no intact contact interval")
+        require(abs(frames[10]["positions"][49][2] - speed*.005) < 1e-6,
+                "tool did not coast toward the sheet")
+        require(any(p[2] < -1e-6 for f in frames[:stop] for p in f["positions"][:49]),
+                "no measured sheet response before fracture")
+        hit = first_crossing(c, frames[:stop])
+        if hit:
+            hits.append(f"{name} · {hit}")
+    return hits
+
+
+def uniform(cases):
+    failures = []
+    for name, c, grid, load, x, speed in uniform_launches(cases):
+        frames = c["frames"]
+        first = next((f for f in frames if f["broken"]), None)
+        require(bool(first) == (load == "hard"), "missing light / overload contrast")
+        for layer in ("paint", "contact"):
+            counts = []
+            for f in frames:
+                ids = f["sheet"][layer]
+                require(len(set(ids)) == len(ids) and set(ids) <= set(range(72)), "invalid coverage")
+                counts.append(len(ids))
+            require(counts[0] == 72, "missing initial surface")
+            if min(counts) / 72 < .99:
+                failures.append(f"{name} {layer} {min(counts)}/72")
+        if first:
+            for j in first["broken"]:
+                a,b,role = c["links"][j]
+                require(role == "Sheet", "probe failure counted as tearing")
+                if abs((grid[a][0]+grid[b][0])/2-x) > .1:
+                    failures.append(f"{name} first break outside lane")
+        if not -.05 * .5 * speed**2 <= measured_work(c) <= .0001:
+            failures.append(f"{name} contact work")
     require(not failures, ", ".join(failures))
 
 

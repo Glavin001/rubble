@@ -1,0 +1,90 @@
+"""The release command must distinguish missing experiments from failed physics."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import cpu
+import replay
+import roadmap
+from test_contracts import trials
+
+
+class RoadmapTests(unittest.TestCase):
+    def run_rows(self, folder, ids):
+        with redirect_stdout(StringIO()):
+            result = roadmap.run(ids, folder)
+        return result, json.loads((folder / "results.json").read_text())
+
+    def test_missing_scene_blocks_even_with_green_controls(self):
+        with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True), \
+                patch.object(roadmap, "execute", return_value=dict(status="PASS")):
+            code, checks = self.run_rows(Path(root), ["B2", "B6"])
+            self.assertEqual(code, 2)
+            self.assertEqual([r["status"] for r in checks["B2"]], ["PASS", "PASS", "MISSING"])
+            self.assertEqual(checks["B6"][0]["status"], "MISSING")
+            for row, tests in checks.items():
+                self.assertIn(roadmap.requirements()[row], tests[-1]["details"])
+
+    def test_driver_must_satisfy_the_shared_rule(self):
+        # Synthetic examples exercise the dispatch and grading, never a real driver.
+        with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True):
+            for row, good, faults in trials():
+                with self.subTest(row=row):
+                    def evaluate(record):
+                        roadmap.SCENES[row] = lambda folder: record
+                        return roadmap.scene(row, Path(root), "")["status"]
+                    self.assertEqual(evaluate(good), "PASS")
+                    self.assertEqual(evaluate({**good, **faults[0]}), "FAIL")
+                    self.assertEqual(evaluate({"pass": True}), "ERROR")
+
+    def test_report_retains_missing_when_a_measurement_fails(self):
+        failed = dict(status="FAIL", test="component", details=["measured failure"])
+        with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True), \
+                patch.object(roadmap, "execute", return_value=failed):
+            code, checks = self.run_rows(Path(root), ["B1", "V8"])
+            self.assertEqual(code, 1)
+            self.assertEqual([r["status"] for r in checks["B1"]], ["FAIL", "MISSING"])
+            self.assertEqual(roadmap.status(checks["V8"]), "MISSING")
+
+    def test_empty_cargo_selection_is_execution_error(self):
+        def empty(folder, target, name, label, settings):
+            (folder / (label+".log")).write_text("test result: ok. 0 passed; 0 failed;")
+            return False
+        with TemporaryDirectory() as root, patch.object(cpu, "run", empty):
+            self.assertEqual(self.run_rows(Path(root), ["B1"])[0], 3)
+
+    def test_crash_budget_uses_only_the_pre_drive_interval(self):
+        def entry(incident, work):
+            return f"crash before reverse · incident_j={incident} signed_contact_j={work}\n"
+        for work in (-5, 0, .0001):
+            self.assertFalse(roadmap.crash_budget(entry(100, work)))
+        for work in (-5.001, .0002):
+            self.assertTrue(roadmap.crash_budget(entry(100, work) + "later work 0"))
+        for bad in ("", entry(0, 0), entry(100, "NaN"), entry(100, 0)*2):
+            with self.assertRaises(ValueError):
+                roadmap.crash_budget(bad)
+
+    def test_intermediate_crossing_cannot_be_hidden_by_a_clear_final_pose(self):
+        c = dict(links=[[3,4,"Probe"]], faces=[[0,1,2]] * 72)
+        def frame(step, z):
+            return dict(step=step, sheet=dict(contact=list(range(72))),
+                        positions=[(0,0,0), (1,0,0), (0,1,0), (.25,.25,1), (.25,.25,z)])
+        start, end = frame(0, 2), frame(2, .5)
+        self.assertIsNone(replay.first_crossing(c, [start, frame(1, 0), end]))
+        self.assertIn("step 1", replay.first_crossing(c, [start, frame(1, -.1), end]))
+        start["sheet"]["contact"].pop()
+        with self.assertRaises(ValueError):
+            replay.first_crossing(c, [start, end])
+
+    def test_crossing_is_strict_and_order_independent(self):
+        a,b,c = (0,0,0), (1,0,0), (0,1,0)
+        for x,y,hit in [(.25,.25,True), (.5,.5,False), (.5,.6,False), (0,0,False)]:
+            start, end = (x,y,1), (x,y,-1)
+            self.assertEqual(replay.pierces(start,end,a,b,c), hit)
+            self.assertEqual(replay.pierces(end,start,a,c,b), hit)
+            self.assertFalse(replay.pierces(start,(x,y,0),a,b,c))
+        self.assertFalse(replay.pierces(a,b,a,b,c))
