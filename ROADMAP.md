@@ -1,0 +1,147 @@
+# Rubble v1 · Destruction that players can read
+
+**Release decision · Open** · Evidence reviewed 2026-12-17 at `1eef5ed20`. This is the proposed product cut for two experiences in Chrome WebGPU.
+
+[Ranked work](#above-the-line) · [Deferred work](#below-the-line) · [Reference comparisons](#what-we-use-as-a-reference) · [Contact strategy](#contact-decision-for-v1) · [Test scenes](#how-to-decide-a-row) · [Evidence](#evidence-ledger-and-maintenance)
+
+- **Buildings** — Hit a wall and open a route. Take out a support and watch an identifiable floor sag, tear loose, hit something else and change where you can go.
+- **Vehicles** — See where the blow landed, how hard it was and what still works. Sheet metal keeps a crease, mounts let go in stages, wheels react and surviving cars can pull apart. The wreck holds up to a slow orbit.
+
+**Do first** — Run two independent scenes. On the vehicle side, follow one exported bumper corner through a glancing hit, withdrawal and a second hit (V1–V4). On the building side, hit the infill and then the support in separate runs of the same bay (B1–B2). These reveal a missing collision surface or a missing load path before anyone tunes a whole crash or tower. Record the cost now. Optimize once the behavior holds.
+
+## Release board
+
+Prioritize what changes the whole silhouette, the next impact or the player's next action. Break ties by frequency and how many scenes depend on the fix. The [review of 51 selected clips](engine/docs/demo-scenarios.md) suggests viewers follow the wind-up, a recognizable moving mass and its second impact. Use that observation to choose tests.
+
+| Track | 🟢 Accepted | 🟡 Partial | 🔴 Failing check | ⚪ Unverified | Next decision |
+|---|---:|---:|---:|---:|---|
+| Vehicles | 0 | 5 | 2 | 0 | Can a damaged front corner separate without leaving a ghost collider? |
+| Buildings | 0 | 6 | 0 | 0 | Does removing the support change the outcome in the shipping solver? |
+| Crossover | 0 | 0 | 0 | 1 | Can the falling facade damage the same deformable car? |
+| Shared release checks | 0 | 0 | 0 | 2 | Does the same behavior run at speed in Chrome? |
+
+**0 of 16 accepted end to end.** Eleven have partial evidence, two have a failing range check and three lack the required combined run. These counts track release proofs. They say little about engineering effort remaining. [Passing milestones](#evidence-ledger-and-maintenance) give the narrower picture.
+
+| Mark | Paste into Slack | How to use it |
+|---|---|---|
+| 🟢 | `:white_check_mark:` | All checks for this row pass in the shipping experience with linked evidence and a repeatable control. |
+| 🟡 | `:large_yellow_circle:` | A narrower test, experimental rig or historical demo works. The last column names the gap. |
+| 🔴 | `:red_circle:` | A named check fails. Resolve it or prove the failing input is outside the declared release range. Retain the failing test. |
+| ⚪ | `:white_circle:` | No qualifying run for this combination. Existing pieces may work in isolation. |
+| ⏸️ | `:double_vertical_bar:` | Below the cut. Reopen on the stated trigger. |
+
+## Above the line
+
+All 16 outcomes are required. Read down the ranks to choose work, or follow V for vehicles, B for buildings, X for their interaction and G for release checks. Use the [scene pack](#how-to-decide-a-row) for controls and repeat counts.
+
+| Rank · ID | What a player notices | Rubble evidence and gap | What turns it green |
+|---|---|---|---|
+| 1 · V1 | **Cars can pull apart.** A bumper passing through a door or panels swapping sides mid-fold spoils the entire crash. | 🟡 [Continuous contact](engine/docs/handoff/continuous-contact-handoff.md) has local controls. In the [50 km/h two-car trial](engine/docs/handoff/offset-7371-trials.md) the cars were already 2.56 m apart before powered withdrawal. | Test self-contact, car pairs and rigid obstacles at every physics step. Zero crossings of intact surfaces or artificial trapping. Start a survivable withdrawal still touching, drive both clear under wheel power and orbit each wreck. |
+| 2 · B1 | **Support loss changes the building.** Floating storeys and instant total collapse both destroy credibility. | 🟡 [Reference and GPU runs](engine/docs/measurements/destruction-scorecard.md) distinguish load paths. The historical load-path model matched 8/8 support-loss classes, with errors in fallen mass and timing. | An intact bay holds. Infill loss leaves the supported floor standing. Losing the critical connection produces measurable sag or lean before release. The neighboring supported bay stays up. Check support paths, fallen mass and event order. |
+| 3 · V2 | **Crush starts at the hit and stays there.** A rubber nose or a hood that folds while the rails stay pristine ruins the silhouette. | 🟡 [Dent, crush-box and twist controls](engine/docs/lab-sections.md) pass on CPU. Advanced crush still needs production coverage. | Light load recovers, heavier load leaves local set. Measure bumper, rail, wheel and cabin motion separately through peak and release. Match the symmetric wall control for crush, set and rebound. An offset hit loads the near side first. |
+| 4 · B2 | **A hit opens a believable hole.** A stopped projectile, a breach and a collapsing wall are different outcomes. | 🟡 The [older threshold model](engine/docs/measurements/destruction-scorecard.md) got passage right 15/16 times, both passage and damage only 4/16. The load-path model got both 12/16. | Predict stop versus through **and** held versus holed versus collapsed for weak and strong hits. Move the hit to a second bay. Damage follows it. Sweep a player-sized probe through the visible opening and verify the adjacent wall still blocks it. |
+| 5 · V3 | **Attachments change the wreck.** A cover peels off one end, a hood pivots on hinges, a mirror folds or breaks under a scrape. | 🟡 [Clip, backing and latch fixtures](engine/docs/lab-assemblies.md) work. [Kit trials](engine/docs/handoff/vehicle-kit.md) and [bumper experiments](engine/docs/handoff/offset-7371-trials.md) cover selected assemblies. | Export a corner with cover, reinforcement, lamp and mounts. Retain on a tap, release the loaded clips first on a peel, transfer load to backups, then detach under overload. Check mirror and latch separately. Fastener release alone loses zero sheet area. |
+| 6 · B3 | **A slab carries weight into its next hit.** Instant confetti and a whole tower bouncing as one brick both miss the payoff. | 🟡 [Skybridge and tower takes](engine/docs/demo-scenarios.md) show hanging and leaning. The tower landed in one long piece. [Multiple strikes](engine/docs/handoff/destruction-demos-open-issues.md) need a current check. | Track one connected span through fall, contact and a new break on landing. A weak floor below fails where struck, a stronger control holds. Two simultaneous impacts at separate sites must both register. Account for mass and impulse. |
+| 7 · V4 | **The surface follows the structure.** A shiny rigid grille ahead of the crushed nose reads as a miss even if the beams are correct. | 🟡 [Checked panel export](engine/docs/lab-sections.md#checked-detachable-panel-export) rejects 18 invalid mutations. Coverage of all generated assemblies and production skin remains open. | Fail export for a required collider with zero faces, uncovered exposed members or wrong fragment binding. Overlay live faces, part IDs and paint on the same frames. No floating trim, stretched bridges, flicker or disappearing intact panels. Enforce the paint limits below. |
+| 8 · V5 | **The stance and steering tell the story.** A wheel inside a door or a car still steering through a broken link gives the game away. | 🟡 [Wheel and suspension controls](engine/docs/physics-lab-checklist.md) cover rolling, tread and shocks. Damaged corners need integration. | Compare a curb tap with an offset wheel strike. Track hub travel, tyre contact, ground clearance and surviving torque paths. A disabled corner must have a recorded mechanical cause. Verify remaining drive and braking on a recoverable hit. |
+| 9 · B4 | **Material and connections matter.** Glass, infill and reinforced framing should leave different silhouettes under the same hit. | 🟡 [Fracture assets and bond tests](engine/crates/engine-fracture/tests/host/) and [blast and support reactions](engine/docs/destruction-reactions.md) exist. Asset choices can dominate the result. | Check mass, bonds, anchors and collision after import. A calibrated hit breaks glazing before infill and leaves the frame. A local blast near a connection changes support there. Move the source and repeat. A distant control stays intact. |
+| 10 · V6 | **Glass cracks locally and behaves differently by construction.** An intact-looking pane must still obstruct a second hit. | 🔴 [Backed glazing](engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity) retains material. A 10 g probe loses 7.68% to contact against a 5% ceiling. | Resolve the work failure for the supported range. Compare retained windscreen and releasing side pane under matched strikes. Verify local whitening, clear undamaged regions and a second probe blocked or admitted by the surviving geometry. |
+| 11 · B5 | **Rubble comes to rest and stays usable.** Sliding foundations, jittering floors or invisible walls spoil the aftermath. | 🟡 [Recorded collapses](engine/docs/demo-scenarios.md) reach the ground. Foot slip and the post-collapse route need independent checks. | After settling, track supported fragments for 5 s. No unforced wake-ups, new breaks or visible drift. Sweep the route, stand a load on a surviving slab and hit a resting fragment again. It must wake and collide. |
+| 12 · V7 | **Torn material stays on the car or becomes debris.** A missing rectangle looks like deletion. A loose lip must take the next blow. | 🔴 [Seam and wall tests](engine/docs/lab-rupture.md) retain over 99% of material on defined paths. The 5 m/s rim follow-up exceeds the work budget in the later interval. | Isolate the later energy loss. On the seam control retain ≥99% of rest area, zero faces joining separated pieces, two blocked lip probes and one clear gap. Repeat a strike on the exported damaged corner. Visual density must leave physics unchanged. |
+| 13 · B6 | **Fracture is legible from play distance.** Fresh interior surfaces, shadows and a short burst of chips reveal depth and contact. | 🟡 [Lab takes](engine/docs/demo-scenarios.md) have impact effects. The historical destruction page had flatter shading and fewer cues. | In Chrome, inspect the breach from both sides. No see-through cut faces or detached shadows. Chips and dust start at recorded impacts. With effects off the same debris, surviving supports and route remain, with identical physics. |
+| 14 · X1 | **The two systems agree.** A falling lintel should dent the car that freed it. | ⚪ [One GPU World](engine/docs/handoff/soft-rigid-world.md) exists. The [driven storefront](engine/docs/demo-scenarios.md) used rigid vehicles. | Proposed minimum crossover — one deforming sedan, one breakable storefront and one falling member. Show local damage on both, a second contact on the car and no tunnelling or double-counted impulse. An adjacent untouched bay stays up. |
+| 15 · G1 | **The shipped scene does what the lab promised.** A CPU-only win can disappear in the browser. | ⚪ [CPU checks](engine/docs/physics-lab-checklist.md) and a [GPU fracture replay](engine/tools/destruction-matrix/run.sh) exist. No complete release pack on the production paths. | Replay promoted behaviors against their independent limits and event order on required backends. Run strict parity where required, then normal Chrome settings. The visible result must pass the review below. |
+| 16 · G2 | **Every collision plays in real time.** A pause at peak destruction hides the most important moment. | ⚪ [Older measurements](engine/docs/measurements/perf-burn-down.md) cover different workloads. The release pack has no current peak verdict. | Repeat the [Chrome gate](engine/tools/webgpu-profile/peak-gate.sh) on the release scenes. Every 1/60 s physics step ≤8 ms GPU at peak. Verify 1× playback, report drawing separately and include a 10,000+ active rigid-body collapse. |
+
+---
+
+**✂️ V1 CUT LINE · Everything above must pass.**
+
+G1 and G2 apply to every scene, starting with its first recording. Their position reflects final sign-off order. X1 is a proposed scope choice. One small crossover exposes disagreements between the solvers without requiring a full tower collapse onto a moving car.
+
+## Below the line
+
+| Rank · ID | Deferred depth | Promote when |
+|---|---|---|
+| 17 · D1 | ⏸️ General crack growth in uniform sheet, arbitrary punctures and fracture-energy convergence across many mesh densities | Ordinary corner strikes require hand-placed holes, tear paths visibly repeat across unrelated hits, or material disappears. Fix any such failure in V7 immediately. |
+| 18 · D2 | ⏸️ Full vehicle-driven tower collapse, many-storey cascades, city blocks and large pileups | A supported level needs these loads or the smaller B3/X1 cases miss a repeated interaction. Keep the active-body target above the line. |
+| 19 · D3 | ⏸️ Per-grade steel rate curves, thread preload, weld nugget failure, individual glass shards and exact tyre carcass models | A simpler connection or material fails to predict which part releases, when it releases or where it lands. |
+| 20 · D4 | ⏸️ Higher solver rates, exhaustive mesh refinement and broad sweeps across unusual mass ratios | A convergence check shows a visible change or an in-range invariant fails. Keep small independent checks and current failures in view. |
+| 21 · D5 | ⏸️ Exact OEM crash replication, matching a specific film frame, instrument-grade occupant or structural safety predictions | A calibrated twin becomes a product goal and matching geometry, inputs and measured channels exist. |
+| 22 · D6 | ⏸️ Volumetric dust, detailed smoke transport, microscopic spall, elaborate paint and lighting effects | Players still cannot read the impact after geometry, shadows, timing and ordinary debris cues pass. |
+
+A failure inside a promised scene always moves above the line. Promote the smallest missing behavior that fixes it. For example, a bumper hanging from its last clip changes the next collision, so V3 stays above. Measuring the preload of every bolt can wait while the release order and load transfer hold. A known seam is useful for testing material retention. Keep the [predefined square punch](engine/docs/lab-rupture.md#wall-punch-and-second-strike) out of claims about spontaneous holes in uniform steel.
+
+## What we use as a reference
+
+| Player question | Physical reference | Game baseline | Where Rubble stands |
+|---|---|---|---|
+| Can two cars hit and separate? | Intact sheets resist crossing. Bent parts can hook mechanically. | BeamNG documents [node contact and anti-clip forces](https://documentation.beamng.com/modding/vehicle/sections/nodes/) and [collision triangles](https://documentation.beamng.com/modding/vehicle/sections/triangles/). | 🟡 V1 aims to prevent crossing within the step and preserve the ability to withdraw. |
+| Why is one end of the bumper still attached? | A mount can release while the panel remains intact. Look at the [NHTSA 7371 test setup](https://www.nhtsa.gov/sites/nhtsa.gov/files/smalloverlapobliquetestmatrix9-10-13.pdf) and [our paired observations](engine/docs/handoff/offset-7371-trials.md). Film alone cannot identify a failed clip. | BeamNG [breakable beams and groups](https://documentation.beamng.com/modding/vehicle/sections/beams/) support individual or linked failures. [Flexbodies](https://documentation.beamng.com/modding/vehicle/sections/flexbodies/) follow deformation and can switch materials on damage. | 🟡 V2–V4 have component evidence. The aim is to tell a released mount from a torn sheet, including on re-impact (V7). |
+| Why did this floor hang, then drop? | [NIST column-removal experiments](https://www.nist.gov/publications/performance-steel-moment-connections-under-column-removal-scenario-i-experiments) measure how beams and connections carry load after support loss. | Embark describes partial attachment, leaning walls and new routes in [THE FINALS](https://www.reachthefinals.com/patchnotes/a-new-chapter). | 🟡 B1–B2 have examples and a numerical reference. The supported control and the new route still need a joint verdict. |
+| Can I use the wreckage or set off another collapse? | A falling or propelled member carries momentum. Its next contact depends on what remains in its path. | THE FINALS describes [chain reactions](https://www.reachthefinals.com/patchnotes/a-new-chapter) and [blast waves](https://www.reachthefinals.com/patchnotes/12-00). | 🟡 B3–B6 need repeatable second impacts, playable debris and readable fractures on the shipping page. ⚪ X1 connects this to vehicle damage. |
+
+These comparisons identify observable behaviors. There is no matched head-to-head quality score. A numerical reference can expose a solver discrepancy. It cannot certify real construction materials or a particular car.
+
+### Contact decision for V1
+
+Use **continuous collision detection and a complete collision surface**. In [Vehicle Lab](engine/crates/engine-webgpu/vehicle-lab.html), the “own-travel anti-clip boxes” setting widens the search for possible contacts. It does not resolve them. The separate continuous option is experimental. BeamNG's documented anti-clip forces influence which side of a triangle a node ends up on.
+
+1. Check coverage through export and import, including exposed steel, seams, detached parts and collision-enabled nodes that own no faces. Record the intended contact representation for internal links and wheels. Adding a triangle count alone misses gaps.
+2. Sweep node–face and edge–edge pairs over each step, including self-contact. Test time of impact against moving rigid obstacles. Stop inward relative motion at contact. Account for each impulse. Keep fracture forward-only. No extra cushion, crash damping, rewind or push-out after crossing.
+3. Compare the live collision topology against the visible skin at first contact, maximum crush and withdrawal. A shallow numerical overlap, a side change through an intact face and a paint-only overlap are three different findings. A torn opening needs probes on both surviving sides.
+
+## How to decide a row
+
+**Freeze the inputs before tuning.** Record the scene, asset digest, solver, timestep, expected outcome, units, tolerance, independent source and a held-out variation. The following scenes are the proposed minimum. Existing fixtures are starting points. Full automation of this pack is still open.
+
+| Pack | Runs and controls | Save for inspection |
+|---|---|---|
+| V · [generated sedan](engine/docs/generated-vehicles.md) | Light and severe frontal wall, 50 km/h 15° offset into a stationary car, side strike, glancing post, roof load, repeat hit and a separate recoverable touching pair. Mirror the corner and hold out one angle. Use eight jittered runs per crash. | Both cars' speeds, live crossings by step and part, contact work, peak and residual crush, releases, wheel torque and gap before and after throttle. Report the worst run. Label kit experiments separately. |
+| B · [building takes](engine/docs/demo-scenarios.md) | Use the same bay for no hit, infill, support and displaced-hit controls. Add a hanging span, a toppling frame and a second impact. Start with `lab_house_threshold`, `wy_frame10_ball`, `sb_skybridge` and `topple_detonate`. | Support graph, first broken bond, connected and fallen mass, impact order, resting displacement and route clearance. Compare passage and damage separately against the [scorecard](engine/docs/measurements/destruction-scorecard.md). Record the exact solver used. |
+| X · one storefront | Drive through the weak bay, then repeat with the lintel still supported. | Match the vehicle and building contact logs. Show which piece fell, when it struck, and the resulting dent. |
+| G · same scenes | Replay identical states at 1× and ¼× from a fixed wide view and a contact close-up. Check the final wreck in orbit. For timing, run live release builds in Chrome with self-collision enabled. | Save a clean view and a synchronized overlay. Record device, settings, active counts, worst step, p99, drawing cost and simulated time per wall second. Add missing scenes to the peak harness before sign-off. |
+
+**Limits inherited from the [accuracy rules](.cursor/skills/deciding-tradeoffs/SKILL.md) and [project rules](AGENTS.md)**
+
+- Balance momentum including external impulses. No created energy. Report signed contact work separately from structural work on every crash. Contact removal ≤5% of incident kinetic energy, goal ≤2%. Keep any tighter limit.
+- Check crush, set and rebound within 5% of the physical reference or the documented eight-run spread. Apply the wall equivalent only to matched symmetric head-on impacts.
+- Paint-only ceilings with separated colliders are 7 cm during impact, 3 cm from 0.3 s and at most 0.2 s over 1 cm. Ratchet down after fixes. No intact crossing gets a paint allowance.
+- Use the same 2 kHz vehicle physics and contact quality when timing. Report shipping and full surface-contact configurations separately. Include self-collision in both. A large sleeping scene cannot qualify the active-body case.
+
+**Readability check.** Before showing the overlay, have a reviewer identify the hit side, what stayed attached and what caused the next motion. Compare each answer with the event log. A disagreement needs a timestamp and a second angle. Turn repeatable discrepancies into a regression at the lowest layer that can detect them. A good-looking replay cannot clear a failed measurement.
+
+**Stopping rule.** When the row passes its controls, held-out case and visible check, stop tuning. If the next change cannot distinguish two causes, save the failed hypothesis and add the missing measurement. Use [the decision record](engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). A bounded experiment can finish while its release row remains open.
+
+## Evidence ledger and maintenance
+
+**2026-12-17 · `1eef5ed20` · local CPU and tooling**
+
+| Verified slice | Result | Limit of the claim |
+|---|---|---|
+| [Fracture host tests](engine/crates/engine-fracture/tests/host/) | 🟢 44 passed with real Git LFS assets | Import, geometry, bonds and fixture checks |
+| [Structural reference](engine/stress-oracle/crates/stress-ref/tests/) | 🟢 27 passed across conservation, failure laws, skybridge and topple | CPU reference behavior |
+| [Take checker](engine/crates/engine-webgpu/takes/check.test.mjs) | 🟢 6 passed | Recording checks using test data |
+| [Physics Lab audit](engine/tools/physics-lab/audit.py) | 🟢 197 standard tests passed, 5 ignored. Replay repeated 55 experiments with 533 checks | CPU fixtures. Count the replay once |
+| [Range diagnostics](engine/docs/lab-rupture.md) | 🔴 Glazing −0.48005 J and later rim interval −2.03421 J against −0.3125 J minimum each | The second figure includes other work in that interval. Isolate it before assigning cause |
+
+Reproduce from the repository root with the [development prerequisites](CONTRIBUTING.md), hydrated fracture assets and the pinned Node version. The final command currently exits nonzero for the two diagnostics.
+
+```sh
+nvm use
+node --test engine/crates/engine-webgpu/takes/check.test.mjs
+(cd engine && cargo test --locked --profile fast -p engine-fracture --test host)
+(cd engine && cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test skybridge --test topple --test failure_laws --test conservation)
+python3 engine/tools/physics-lab/audit.py --limits
+```
+
+**Update in the same PR as the evidence.** Keep row IDs stable. Change the mark, link the test or dated result, record the revision and remaining gap, then recount the board. Reopen a row when its relevant asset, solver or control changes. Keep generated captures local. For full lab detail use [the 21 capability checks](engine/docs/physics-lab-checklist.md).
+
+| Roadmap | Lab IDs |
+|---|---|
+| V1, V5 · contact and mobility | 14–16, 18 |
+| V2 · deformation and recovery | 01–07, 16 |
+| V3 · connections | 03, 08–10 |
+| V4, V6, V7 · surfaces and fragments | 11, 13, 17, 19–20 |
+| G1 · production equivalence | 21 |
+| D1 · general fracture | 12 |
