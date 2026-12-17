@@ -10,6 +10,7 @@ import sys
 
 import cpu
 import replay
+import route
 from contracts import CHECKS, validate
 
 
@@ -103,9 +104,14 @@ def run(rows, folder):
         for control in cpu.controls(row):
             measurement = execute(folder, *control)
             controls[row].append(measurement)
-            if control[0] == "continuous_backs_apart" and measurement["status"] == "PASS":
+            if measurement["status"] != "PASS":
+                continue
+            if control[0] == "continuous_backs_apart":
                 controls[row].append(observe(control[1]+" / contact budget", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))
+            if control[1] == "route_controls":
+                controls[row].append(observe("B2 / sweep both lanes", lambda:
+                    route.check((folder / measurement["log"]).read_text())))
 
     if any(row in replay.COMPONENTS for row in rows):
         standard = execute(folder, "host", cpu.MATRIX, "standard", {})

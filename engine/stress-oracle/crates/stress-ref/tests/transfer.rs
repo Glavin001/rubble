@@ -100,6 +100,19 @@ fn strike(lanes: &[i32], speed: f64, gap: f64, tough: bool, expected: Outcome) {
             }
         }
     }
+    // Record geometry for an independent route sweep. Never send a clearance
+    // verdict from the simulator. The test harness owns the probe dimensions.
+    if std::env::var_os("RUBBLE_ROUTE_TRACE").is_some() {
+        let frame = world.snapshot();
+        let boxes: Vec<_> = frame.chunks.iter().map(|c| serde_json::json!({
+            "id": [c.body, c.chunk], "center": c.center, "half": c.half_extents,
+            "rotation": c.rotation, "anchored": c.anchored,
+        })).collect();
+        println!("route {}", serde_json::json!({
+            "lanes": lanes, "speed": speed, "gap": gap, "density": scene.materials[tile].density,
+            "boxes": boxes, "steps": STEPS, "dt": DT,
+        }));
+    }
     // Score passage separately. The trailing surface clears the original
     // rear wall plane even allowing arbitrary orientation of the source.
     for c in world.snapshot().chunks.iter().filter(|c| c.body != 0) {
@@ -141,4 +154,14 @@ fn outside_reach_there_is_no_transfer() {
 fn contact_alone_does_not_require_failure() {
     strike(&[-1], 0.1, 0.001, false, Stop);
     strike(&[1], 12., 0.06, true, Stop);
+}
+
+/// Same starting clearance and wall, changing only speed or lateral lane.
+/// Both halves use the same clocks and material law.
+#[test]
+fn route_controls() {
+    for lane in [-1, 1] {
+        strike(&[lane], 0.1, 0.001, false, Stop);
+        strike(&[lane], 12., 0.001, false, Through);
+    }
 }

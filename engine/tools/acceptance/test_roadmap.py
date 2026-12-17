@@ -22,9 +22,9 @@ class RoadmapTests(unittest.TestCase):
     def test_missing_scene_blocks_even_with_green_controls(self):
         with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True), \
                 patch.object(roadmap, "execute", return_value=dict(status="PASS")):
-            code, checks = self.run_rows(Path(root), ["B2", "B6"])
+            code, checks = self.run_rows(Path(root), ["B3", "B6"])
             self.assertEqual(code, 2)
-            self.assertEqual([r["status"] for r in checks["B2"]], ["PASS", "PASS", "MISSING"])
+            self.assertEqual([r["status"] for r in checks["B3"]], ["PASS"] * len(cpu.TESTS["B3"]) + ["MISSING"])
             self.assertEqual(checks["B6"][0]["status"], "MISSING")
             for row, tests in checks.items():
                 self.assertIn(roadmap.requirements()[row], tests[-1]["details"])
@@ -47,7 +47,7 @@ class RoadmapTests(unittest.TestCase):
                 patch.object(roadmap, "execute", return_value=failed):
             code, checks = self.run_rows(Path(root), ["B1", "V8"])
             self.assertEqual(code, 1)
-            self.assertEqual([r["status"] for r in checks["B1"]], ["FAIL", "MISSING"])
+            self.assertEqual([r["status"] for r in checks["B1"]], ["FAIL"] * len(cpu.TESTS["B1"]) + ["MISSING"])
             self.assertEqual(roadmap.status(checks["V8"]), "MISSING")
 
     def test_empty_cargo_selection_is_execution_error(self):

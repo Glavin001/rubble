@@ -34,15 +34,22 @@ TESTS = {
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe")],
-    "B1": [("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not")],
+    "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
+           ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not")],
     "B2": [("transfer", "moving_the_strike_moves_the_break"),
-           ("transfer", "contact_alone_does_not_require_failure")],
+           ("transfer", "contact_alone_does_not_require_failure"),
+           ("transfer", "route_controls")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load")],
-    "B4": [("failure_laws", "rebar_holds_cracked_concrete_together_until_it_ruptures"),
+    "B4": [("analytic_benchmarks", "b1_bond_tension_failure_force_and_fracture_energy"),
+           ("analytic_benchmarks", "b1_bond_shear_mohr_coulomb_failure_force"),
+           ("failure_laws", "rebar_holds_cracked_concrete_together_until_it_ruptures"),
            ("failure_laws", "steel_absorbs_its_large_fracture_energy_brick_shatters_cheaply")],
     "B5": [("principles", "a_box_set_down_flat_rests_at_the_exact_static_equilibrium"),
-           ("principles", "a_block_below_the_friction_angle_sticks_without_creep")],
+           ("principles", "a_block_below_the_friction_angle_sticks_without_creep"),
+           ("principles", "a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration"),
+           ("principles", "a_sliding_block_stops_after_the_coulomb_distance")],
+    "G1": [("determinism", "repeated_runs_are_bit_identical")],
     "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip")],
     "B8": [("transfer", "outside_reach_there_is_no_transfer"),
            ("transfer", "moving_the_strike_moves_the_break")],
@@ -106,7 +113,7 @@ def exact_pass(text, name):
 
 def controls(row):
     for i, (target, name) in enumerate(TESTS.get(row, ())):
-        yield target, name, f"{row}-{i}", {}
+        yield target, name, f"{row}-{i}", {"RUBBLE_ROUTE_TRACE": "1"} if name == "route_controls" else {}
     for label, settings in LIMITS.get(row, {}).items():
         yield "host", MATRIX, f"{row}-{label}", settings
 
