@@ -308,7 +308,9 @@ const SpecimenSurface = (() => {
       const values=new Float32Array(out.getMappedRange().slice(0));
       out.unmap();out.destroy();return values;
     }
-    return {render,read};
+    // Report the adapter that drew this recording. A second requestAdapter()
+    // from the capture script could select a different device.
+    return {render,read,adapterInfo:adapter.info};
   }
 
   // Triangle-frame fallback for viewers without WebGPU. Faceted lighting,

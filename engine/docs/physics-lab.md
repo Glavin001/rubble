@@ -134,11 +134,17 @@ Compare `seam-surface.png` and `seam-comparison.png` by event,
 After `nvm use` at the repository root, use one of the following from `engine/`.
 
 ```sh
-# Portable software capture
+# Hardware replay on the Mac. Require a named, non-fallback Chrome WebGPU adapter.
+RUBBLE_LAB_HARDWARE=1 python3 scripts/with-gpu-lock.py --limit 120 -- env RUBBLE_GPU_LOCK=0 node tools/physics-lab/capture.mjs out/physics-lab
+# Optional software preview for testing controls on a machine without a GPU
 node tools/physics-lab/capture.mjs out/physics-lab
-# Chrome with the vehicle shader and GPU readback
-RUBBLE_LAB_WEBGPU=1 python3 scripts/with-gpu-lock.py --limit 120 -- env RUBBLE_GPU_LOCK=0 node tools/physics-lab/capture.mjs out/physics-lab
 ```
+
+For a failed V6 or V7 [CPU run](v1-acceptance.md), set
+`RUBBLE_LAB_DIAGNOSTIC=1` alongside `RUBBLE_LAB_HARDWARE=1` and replace
+`out/physics-lab` with its printed range directory. The log identifies the
+adapter used to draw the recorded positions. The recording identifies the
+solver. Only the latter establishes which backend ran the physics.
 
 Set `CHROME` to override the executable. Captures are written beside the
 recording. Use separate directories for comparisons. Inspect `modes.png`,

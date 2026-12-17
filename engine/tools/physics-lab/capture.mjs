@@ -14,7 +14,8 @@ if (!existsSync(html)) throw Error('Record specimens with RUBBLE_LAB_OUT first.'
 const exe = process.env.CHROME ?? (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 const profile = mkdtempSync(join(tmpdir(),'rubble-lab-'));
-const webgpu=process.env.RUBBLE_LAB_WEBGPU==='1';
+const hardware=process.env.RUBBLE_LAB_HARDWARE==='1';
+const webgpu=hardware||process.env.RUBBLE_LAB_WEBGPU==='1';
 const chrome = spawn(exe, [
   '--headless=new',...(webgpu?['--enable-unsafe-webgpu','--ignore-gpu-blocklist']:['--disable-gpu']),'--disable-background-networking','--no-first-run',
   '--no-default-browser-check','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'
@@ -206,11 +207,23 @@ recording: try {
     await sleep(50);
   }
   console.log(await evaluate('document.querySelector("#summary").textContent'));
+  if(webgpu && !await evaluate('typeof SpecimenSurface!=="undefined"'))
+    throw Error('This recording has no WebGPU surface');
   if (await evaluate('typeof SpecimenSurface!=="undefined"')) {
     await evaluate('SpecimenSurface.ready.then(()=>true)');
     const status=await evaluate('[SpecimenSurface.error,!!SpecimenSurface.gpu,$("#error").textContent]');
     console.log(webgpu?"Checking WebGPU surface":"Checking software preview");
     if(status[0]||webgpu!==status[1])throw Error(status[0]||'Requested renderer unavailable');
+    if(webgpu){
+      const info=await evaluate(`(()=>{
+        const a=SpecimenSurface.gpu.adapterInfo;
+        return a && [a.vendor,a.architecture,a.description,a.isFallbackAdapter];
+      })()`);
+      console.log('Replay adapter [vendor, architecture, description, fallback]',info);
+      if(hardware&&(!info?.[0]||info[3]!==false||
+          /swiftshader|llvmpipe|software/i.test(info.join(' '))))
+        throw Error('Could not verify a hardware replay adapter');
+    }
     if(process.env.RUBBLE_LAB_DIAGNOSTIC==='1'){
       const rim=await evaluate("data.cases.some(c=>c.scene.name==='Wall punch · left rim')");
       for(const name of rim?['Left rim','Right rim','Punch alone']:['Glazing']){
@@ -231,6 +244,8 @@ recording: try {
         })()`);
         console.log(message);
         await capture(name.toLowerCase().replace(' ','-'));
+        if(webgpu && !await evaluate('!!SpecimenSurface.gpu && !SpecimenSurface.error'))
+          throw Error('Lost WebGPU surface during diagnostic capture');
       }
       break recording;
     }
