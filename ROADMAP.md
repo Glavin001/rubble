@@ -70,23 +70,23 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 |---|---:|---|---:|---|
 | V1 | 4 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
-| V3 | 3 | Mounts | 2 / 6 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
-| V4 | 3 | — | 2 / 8 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
-| V5 | 2 | — | 2 / 6 | Trace severance to the disabled hub. Check ground contact, surviving drive and braking against the curb tap. |
-| V6 | 1 + range | Glazing | 2 / 7 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
-| V7 | 3 + range + sheet | Seam | 2 / 8 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
-| V8 | 0 | — | 2 / 6 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
-| B1 | 1 | — | 2 / 5 | Measure support paths, sag and supported mass in the intact, infill, critical and neighboring bays. |
-| B2 | 2 | — | 2 / 5 | Sweep a player through the struck lane and test the adjacent lane. Separate projectile transit from usable clearance and collapse. |
-| B3 | 2 | — | 2 / 5 | Follow one span onto weak and strong floors, check mass and impulse balance and simultaneous impacts on both seats. |
-| B4 | 2 | — | 2 / 7 | Verify the imported assembly under ordered loading and near, displaced and distant blasts. |
-| B5 | 2 | — | 2 / 6 | Measure five seconds of rest, route clearance, slab support and wake on a second impact. |
-| B6 | 0 | — | 2 / 6 | Compare effects on and off from identical inputs. Check contact timing, identical physics, cut faces and shadows on both sides. |
-| B7 | 2 | — | 2 / 5 | Trace each transfer across three storeys and repeat with lesser cuts and mirrored support loss. |
-| B8 | 2 | — | 2 / 9 | Verify the source fragment, receiving member, out-of-reach control, route change and 10,000 active bodies during the collapse. |
-| X1 | 0 | — | 2 / 5 | Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
+| V3 | 3 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
+| V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
+| V5 | 2 | — | 2 / 7 | Trace severance to the disabled hub. Check ground contact, surviving drive and braking against the curb tap. |
+| V6 | 1 + range | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
+| V7 | 3 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
+| V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
+| B1 | 1 | — | 2 / 6 | Measure support paths, sag and supported mass in the intact, infill, critical and neighboring bays. |
+| B2 | 2 | — | 2 / 6 | Sweep a player through the struck lane and test the adjacent lane. Separate projectile transit from usable clearance and collapse. |
+| B3 | 2 | — | 2 / 6 | Follow one span onto weak and strong floors, check mass and impulse balance and simultaneous impacts on both seats. |
+| B4 | 2 | — | 2 / 8 | Verify the imported assembly under ordered loading and near, displaced and distant blasts. |
+| B5 | 2 | — | 2 / 7 | Measure five seconds of rest, route clearance, slab support and wake on a second impact. |
+| B6 | 0 | — | 2 / 7 | Compare effects on and off from identical inputs. Check contact timing, identical physics, cut faces and shadows on both sides. |
+| B7 | 2 | — | 2 / 7 | Trace each transfer across three storeys and repeat with lesser cuts and mirrored support loss. |
+| B8 | 2 | — | 2 / 12 | Verify the source fragment, receiving member, out-of-reach control, route change and 10,000 active bodies during the collapse. |
+| X1 | 0 | — | 2 / 6 | Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
 | G1 | 0 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
-| G2 | 0 | — | 2 / 7 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
+| G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
 
 **CPU tests** shows the number of named component controls selected by [cpu.py](engine/tools/acceptance/cpu.py). A range run adds a known failing load case. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names a standard recorded component checked independently by [replay.py](engine/tools/acceptance/replay.py). A dash leaves that verification open. **Valid / rejected** counts invented inputs to the [grader](engine/tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
 

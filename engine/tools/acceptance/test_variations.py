@@ -7,6 +7,7 @@ from contracts import CHECKS, validate
 from cpu import LIMITS, TESTS
 from replay import COMPONENTS
 from test_contracts import trials
+from test_integrity import faults as audit_faults
 
 
 def variations():
@@ -56,9 +57,10 @@ def variations():
         dict(transfers=[[3,2,3,10],[2,1,5,0]]), dict(survivors=[5,3,1]),
         dict(chain=[[3,1,1,3],[2,2,4,5],[1,6,7,9]])]
     ids = list(range(10000))
-    yield "B8", dict(active=[[11,ids[5000:],ids[:5000]]]), [
-        dict(active=[[11,ids[:5001],ids[5000:]]]), dict(storeys=[4,6]),
-        dict(failed_b=["other",12]), dict(active=[[11,ids[:5000],ids[5000:]+[None]]])]
+    quiet = [[i,[],[]] for i in range(4,11)]
+    yield "B8", dict(active=quiet+[[11,ids[5000:],ids[:5000]],[12,[],[]]]), [
+        dict(active=quiet+[[11,ids[:5001],ids[5000:]],[12,[],[]]]), dict(storeys=[4,6]),
+        dict(failed_b=["other",12]), dict(active=quiet+[[11,ids[:5000],ids[5000:]+[None]],[12,[],[]]])]
     yield "X1", dict(failure=[1,9,14]), [
         dict(landing=[2,14,2800]), dict(failure=[2,8,14]), dict(dent=[.06,.06])]
     words = [[0], [2**32-1], [0]]
@@ -84,6 +86,8 @@ class VariationTests(unittest.TestCase):
         for row, _, faults in (*trials(), *variations()):
             valid[row] += 1
             rejected[row] += len(faults)
+        for row, _ in audit_faults():
+            rejected[row] += 1
         for cols in records:
             row, cpu, replay, graders, gap = (col.strip() for col in cols)
             with self.subTest(row=row):

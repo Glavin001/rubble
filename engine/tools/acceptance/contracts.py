@@ -65,6 +65,10 @@ def mounts(reactions, links, area):
             "fastener release removed sheet material")
     for stage, edges in enumerate(links):
         paths = {frozenset(edge) for edge in edges}
+        # This coupon has exactly one direct mount and one two-edge path.
+        # A second parallel path that also vanishes at release is still wrong.
+        require(len(edges) == len(paths) and all(len(e) == 2 and
+                e <= {"body", "backup", "cover"} for e in paths), "unexpected mount topology")
         require((frozenset(("cover", "body")) in paths) == (stage == 0), "wrong clip state")
         if stage < 2:
             require(all(frozenset((node, "backup")) in paths for node in ("cover", "body")),
@@ -88,6 +92,7 @@ def paint(depth_mm, live_crossings, unbound_faces):
 def wheels(tap, strike, severed, braking):
     """Driven torque at each of two hubs on a split drivetrain. Coast subtracted."""
     require(len(tap) == len(strike) == len(braking) == 2 and min(tap) > 0, "tap disabled drive")
+    steps(*severed)
     require(severed == [0] and strike[0] == 0 < strike[1] and braking[1] < 0,
             "disabled corner still driven or survivor cannot drive and brake")
 
@@ -138,7 +143,7 @@ def pileup(hits, isolated, opening, damage):
         last = step
     require(group == set(struck) == set(range(8)), "eight vehicles must form one component")
     car, step, before, after = damage
-    steps(step)
+    steps(car, step)
     require(car in struck and 0 < before < after and any(
         t < step == u and p != q for t, p in struck[car] for u, q in struck[car]),
         "no later hit adding permanent damage to a wreck")
@@ -149,6 +154,8 @@ def supports(intact, infill, critical, neighbor):
     for run in (intact, infill, neighbor):
         require(len(run) == len(critical) >= 3 and run[0][1] > 0 and
                 all(m == run[0][1] for _,m in run), "lost a supported bay")
+    require(all(run[0][0] == 0 for run in (critical, intact, infill, neighbor)),
+            "displacements must reference the starting state")
     floor = max(abs(z) for run in (intact, infill, neighbor) for z,_ in run)
     initial = critical[0][1]
     first = next((i for i,(_,m) in enumerate(critical) if m < initial), None)
@@ -160,6 +167,7 @@ def supports(intact, infill, critical, neighbor):
 
 def breach(weak, left, right):
     """Trailing edge past rear plane, route clearance L/R, supported wall mass."""
+    require(len(weak) == 4, "expected one weak-hit measurement")
     require(weak[0] < 0 and max(weak[1:3]) < 0 and weak[3] > 0, "weak hit breached wall")
     for i, run in enumerate((left, right)):
         rear, a, b, mass = run
@@ -176,13 +184,13 @@ def landing(fall, weak, strong, simultaneous):
             min(impulse,js) > 0 and ms == mass > 0, "wrong landing or capacity control")
     (a,ta,ja), (b,tb,jb) = simultaneous
     steps(ta, tb)
-    require(identifier(a) and identifier(b) and a != b and ta == tb and min(ja,jb) > 0,
+    require(identifier(a) and identifier(b) and a != b and ta == tb > 0 and min(ja,jb) > 0,
             "missing simultaneous impact")
 
 
 def materials(glass, infill, frame, near, shifted, far):
     """First failure step of each material under one common rising load."""
-    steps(glass, infill)
+    steps(glass, infill, *near, *shifted)
     require(0 < glass < infill and frame is None, "incorrect failure order")
     require(near == [0] and shifted == [1] and far == [], "blast damage ignores distance")
 
@@ -190,26 +198,34 @@ def materials(glass, infill, frame, near, shifted, far):
 def rest(xyz, wake_steps, breaks, strike, impulse, velocity):
     """One supported fragment sampled for five seconds at 60 Hz, then struck."""
     steps(strike, *wake_steps)
-    require(len(xyz) == 301 and all(len(p) == 3 for p in xyz), "incomplete rest interval")
+    require(len(xyz) == strike >= 301 and all(len(p) == 3 for p in xyz), "incomplete rest interval")
     require(max(dist(xyz[0], p) for p in xyz) <= .001 and breaks == [],
             "rest drift above 1 mm or unforced break")
-    require(strike > 300 and wake_steps and min(wake_steps) == strike and
+    require(wake_steps == [strike] and
             impulse > 0 and velocity > 0, "spontaneous waking or inert fragment")
 
 
 def effects(on, off, contacts, chips):
     """State words before, during and after. Impact and effect IDs are stable."""
     strict(on, off)
+    require(isinstance(contacts, dict), "missing contact timeline")
     steps(*contacts.values(), *(t for _,t in chips))
-    require(chips and all(k in contacts and contacts[k] <= t for k,t in chips),
+    require(all(identifier(k) and t < len(on) for k,t in contacts.items()),
+            "contact outside recorded history")
+    require(chips and all(k in contacts and contacts[k] <= t < len(on) for k,t in chips),
             "missing or uncaused effect")
 
 
 def floors(chain, transfers, survivors, lean):
     """Three designated floors ordered in the direction of propagation."""
     require(len(chain) >= 3, "insufficient storeys")
+    steps(*survivors)
+    require(len(lean) == 2, "missing mirrored pair")
+    for a,b,t,j in transfers:
+        steps(a,b,t)
+        require(a != b and j > 0, "invalid transfer")
     for i,(storey, lost, moving, impact) in enumerate(chain):
-        steps(lost, moving, impact)
+        steps(storey, lost, moving, impact)
         require(0 <= lost <= moving < impact, "wrong event order")
         if i:
             above, _, _, contact = chain[i-1]
@@ -220,21 +236,23 @@ def floors(chain, transfers, survivors, lean):
     require(full > partial > collapsed == 0 and lean[0] < 0 < lean[1], "wrong control or lean")
 
 
-def spread(storeys, strike_a, hit_b, failed_b, distant_hits, distant_failures, routes, active):
+def spread(storeys, strike_a, hit_b, failed_b, distant_hits, distant_failures, routes, active, end):
     """Active is a list of [step, awake IDs from A, awake IDs from B] during propagation."""
     body, hit, j = hit_b
     receiver, failure = failed_b
-    steps(strike_a, hit, failure)
+    steps(strike_a, hit, failure, end)
     require(all(type(x) is int for x in storeys) and len(storeys) >= 2 and min(storeys) >= 5
             and identifier(body) and 0 <= strike_a < hit <= failure
-            and body == receiver and j > 0, "no transferred structural hit")
+            and failure <= end and identifier(receiver) and body == receiver and j > 0, "no transferred structural hit")
     require(distant_hits == distant_failures == [] and routes[0] * routes[1] < 0,
             "remote damage or unchanged route")
-    for step, a, b in active:
+    require(len(routes) == 2 and len(active) == end - strike_a + 1,
+            "need the entire propagation interval")
+    for expected, (step, a, b) in enumerate(active, strike_a):
         steps(step)
-        require(all(identifier(i) for i in a+b), "missing active body ID")
-    require(any(step >= strike_a and a and b and not set(a).intersection(b)
-                and len(set(a+b)) >= 10000 for step,a,b in active), "insufficient simultaneous bodies")
+        require(step == expected and all(identifier(i) for i in a+b)
+                and len(set(a+b)) == len(a+b), "missing step or invalid active body identity")
+    require(any(a and b and len(a)+len(b) >= 10000 for _,a,b in active), "insufficient simultaneous bodies")
 
 
 def crossover(crush, contact, failure, landing, dent, stronger_failures):
@@ -242,7 +260,7 @@ def crossover(crush, contact, failure, landing, dent, stronger_failures):
     loss, support, slab = failure
     second, fragment, impulse = landing
     steps(car_hit, loss, second)
-    require(identifier(pillar) and identifier(slab) and pillar != slab, "missing support or slab")
+    require(all(identifier(i) for i in (pillar,support,slab,fragment)) and pillar != slab, "missing support or slab")
     before, after = dent
     require(crush > 0 and 0 <= car_hit <= loss < second and pillar == support and slab == fragment
             and impulse > 0 and after > before >= 0 and stronger_failures == [],
@@ -269,6 +287,9 @@ def realtime(runs):
         steps(*(i for i, _, _ in samples))
         require(0 < wall <= 1000 and [i for i,_,_ in samples] == list(range(60)),
                 "slow or incomplete second")
+        # Serial physics passes on one queue, wall interval fenced at both ends.
+        require(sum(Decimal(str(p)) for _,p,_ in samples) <= Decimal(str(wall)),
+                "reported wall time shorter than physics alone")
         for i, physics, draw in samples:
             require(0 < physics <= 8 and draw > 0, f"invalid timing or over budget at {i}")
 
@@ -285,8 +306,11 @@ def validate(row, values):
         if isinstance(v, list):
             return all(finite(x) for x in v)
         return v is None or isinstance(v, str) or (type(v) in (float, int) and isfinite(v))
-    require(finite(values), "nonfinite or boolean evidence")
-    CHECKS[row](**values)
+    try:
+        require(isinstance(values, dict) and finite(values), "nonfinite or boolean evidence")
+        CHECKS[row](**values)
+    except (TypeError, IndexError, KeyError, ArithmeticError) as e:
+        raise ValueError(f"{row} malformed observation · {e}") from e
 
 
 if __name__ == "__main__":

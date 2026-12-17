@@ -51,17 +51,18 @@ def trials():
     yield "B5", dict(xyz=settled, wake_steps=[301], breaks=[], strike=301,
                      impulse=3, velocity=.2), [dict(wake_steps=[120, 301]), dict(velocity=0),
                                               dict(xyz=settled[:1]+[[0,.02,0]]+settled[2:])]
-    states = [[1, 0], [2, 0], [3, 1]]
+    states = [[1, 0], [2, 0], [3, 1], [4, 1], [5, 1]]
     yield "B6", dict(on=states, off=states, contacts={"joint": 3}, chips=[["joint", 4]]), [
         dict(chips=[["joint", 1]]), dict(off=states[:2]), dict(chips=[])]
     yield "B7", dict(chain=[[3,1,1,3], [2,3,4,5], [1,6,7,9]], transfers=[[3,2,3,10],[2,1,5,8]],
                      survivors=[5,3,0], lean=[-.02,.03]), [dict(transfers=[]), dict(lean=[.02,.03])]
     ids = list(range(10000))
+    quiet = [[i,[],[]] for i in range(4,10)]
     yield "B8", dict(storeys=[5,6], strike_a=4, hit_b=["beam", 10, 100], failed_b=["beam", 12],
                      distant_hits=[], distant_failures=[], routes=[-.5,.2],
-                     active=[[10,ids[:5000],ids[5000:]]]), [
-        dict(active=[[10,ids[:5000],ids[5000:6000]], [11,ids[:5000],ids[6000:]]]),
-        dict(active=[[10, [1]*5000, [2]*5000]]), dict(distant_failures=["beam"]),
+                     end=12, active=quiet+[[10,ids[:5000],ids[5000:]], [11,[],[]], [12,[],[]]]), [
+        dict(active=quiet+[[10,ids[:5000],ids[5000:6000]], [11,ids[:5000],ids[6000:]], [12,[],[]]]),
+        dict(active=quiet+[[10, [1]*5000, [2]*5000], [11,[],[]], [12,[],[]]]), dict(distant_failures=["beam"]),
         dict(failed_b=["beam", 8]), dict(routes=[-.5,-.2])]
     yield "X1", dict(crush=.3, contact=[1, 9], failure=[2, 9, 14], landing=[12, 14, 2800],
                      dent=[0, .06], stronger_failures=[]), [dict(landing=[12, 33, 2800]),
