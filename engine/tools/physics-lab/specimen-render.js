@@ -148,7 +148,8 @@ const SpecimenSurface = (() => {
       seen.add(id);
       if(['Sheet','Glass','Shard','shear','Tool','Wing','Leaf'].includes(role))continue;
       const m=member(a,b);
-      if(role==='Fold')m.bar(.083,.006,blue);
+      if(role==='Tether')m.round(.003,amber);
+      else if(role==='Fold')m.bar(.083,.006,blue);
       else if(role==='Probe')m.round(.004,amber);
       else if(role==='Film')m.bar(.014,.002,film);
       else if(role==='Steel'||role==='Axial stock'){
@@ -197,7 +198,17 @@ const SpecimenSurface = (() => {
       m.round(.01,alloy,0,.5);m.round(.024,graphite,.48,.73);m.round(.036,amber,.72,1.06);
       m.round(.037,graphite,.81,.86);m.round(.031,alloy,1.06,1.09);
     }
-    if(!scene.faces.length&&!regular&&!roles.has('Weld')&&!roles.has('crush chord')&&!roles.has('Axial stock')&&!roles.has('Steel')){
+    if(roles.has('Tether')){
+      // Fixed-size collars on each mass stay with it when the link fails.
+      for(const i of [0,1]){
+        const axis=helper(p=>add(p[i],[i?-.04:.04,0,0]));
+        const m=member(i,axis);
+        m.round(.033,blue,-.58,.58,24);
+        for(const t of [-.66,.58])m.round(.034,alloy,t,t+.08,24);
+        m.round(.017,graphite,.66,.93);
+        m.round(.010,amber,.93,1.10);
+      }
+    }else if(!scene.faces.length&&!regular&&!roles.has('Weld')&&!roles.has('crush chord')&&!roles.has('Axial stock')&&!roles.has('Steel')){
       for(let i=0;i<scene.frames[0].positions.length;i++)pin(i,.013);
     }
     const byNode=rest.map(()=>[]),normals=rest.map(()=>[0,0,0]);

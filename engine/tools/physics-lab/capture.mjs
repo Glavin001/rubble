@@ -193,7 +193,8 @@ const boards=[
       ['Latch release','Released latch',1200,1,.28,.38,.81,true]]],
 ];
 
-try {
+// Paired backend recordings contain only the portable experiments.
+recording: try {
   const {targetId} = await send('Target.createTarget',{url:'about:blank'});
   ({sessionId} = await send('Target.attachToTarget',{targetId,flatten:true}));
   await send('Emulation.setDeviceMetricsOverride',{width:1500,height:920,deviceScaleFactor:1,mobile:false});
@@ -210,6 +211,34 @@ try {
     const status=await evaluate('[SpecimenSurface.error,!!SpecimenSurface.gpu,$("#error").textContent]');
     console.log(webgpu?"Checking WebGPU surface":"Checking software preview");
     if(status[0]||webgpu!==status[1])throw Error(status[0]||'Requested renderer unavailable');
+    if(await evaluate('!!data.alternate')){
+      for(const mode of ['realistic','engineering','beams']){
+        await evaluate(`(()=>{
+          setMode('${mode}');
+          choose(data.cases.findIndex(c=>c.scene.name==='Tether · held'));
+          seek(milestones.find(m=>m.label==='Peak').j);
+          if($('#action').textContent!=='Connected'||scene.frames[index].broken.length)throw Error('Missing control');
+        })()`);
+        if(mode==='realistic')await capture('paired-held');
+        await evaluate(`(()=>{
+          choose(data.cases.findIndex(c=>c.scene.name==='Tether · released'));
+          const at=scene.frames.findIndex(f=>f.broken.length);
+          if(at<=0)throw Error('Missing release');
+          seek(at+16);
+          const buttons=document.querySelectorAll('#solvers button');
+          const pose=()=>JSON.stringify([index,scene.scene.name,yaw,pitch,center,radius,scale]);
+          const saved=pose();
+          for(const b of [buttons[0],buttons[1],buttons[0],buttons[1]]){
+            b.click();
+            if(saved!==pose()||data.backend!==b.textContent||!pass(scene)||$('#action').textContent!=='Released'||!$('#plotKey').textContent.includes('prediction'))
+              throw Error('Solver switch changed the view or lost the observation');
+          }
+          if(SpecimenSurface.error)throw Error(SpecimenSurface.error);
+        })()`);
+        await capture('paired-'+mode);
+      }
+      break recording;
+    }
     await evaluate(`seek(milestones.find(m=>m.label==='Peak').j);
       window.pose=()=>JSON.stringify([index,yaw,pitch,scale,center,$('#gain').value,scene.frames[index]]);
       window.before=pose();`);

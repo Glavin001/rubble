@@ -2,6 +2,14 @@
 
 Start with [how we develop vehicle destruction](destruction-validation.md) for priorities, decision points and stopping rules. The [checklist](physics-lab-checklist.md) tracks evidence and open failures.
 
+## One experiment on two solvers
+
+From the checkout root run `python3 engine/tools/physics-lab/portable.py both`. Use `cpu` or `gpu` to isolate one backend. Each run prints a fresh local page under `engine/out/`. The two-solver page switches recordings at the same time and camera. Try **Tether · held**, then **Tether · released**. Step back once from **Tether break** to see the last intact sample. The graph compares the measured change in distance with the dashed prediction. After release that distance can keep growing even though the link carries zero force.
+
+Both adapters run [the same Rust experiment](../crates/engine-softbody-authoring/tests/invariants_common/lab.rs) from the initial conditions. The free masses have 0.5 kg reduced mass. A spring with 2,000 N/m stiffness reaches 60 N at 30 mm. At 0.5 m/s per mass the initial relative energy is 0.25 J, below the 0.9 J required to release. At 2 m/s each it is 4 J. The discrete oscillator predicts the first step above threshold and the subsequent free flight. Every step is graded even without the viewer.
+
+The published CPU matrix includes the two experiments. Only these two currently use the paired recorder. The native wgpu test is opt-in and requires hardware. A missing device, a stopped kernel, zero selected cases or incompatible recordings fail the paired command. Rendering a recording in Chrome does not exercise the browser physics solver. Other lab cases still need shared adapters, particularly for driven grips, reaction forces and contact topology.
+
 ## Goal
 
 **Prove that Rubble can build convincingly destructible vehicles from independently tested parts.** Use BeamNG as a real-time baseline and physical laws and measurements as the reference. Use crash footage to identify missing behaviors. Avoid tuning to individual frames.

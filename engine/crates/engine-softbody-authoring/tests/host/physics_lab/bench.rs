@@ -11,7 +11,6 @@ use recovery::{Cycle, Protocol};
 mod rupture;
 mod sections;
 mod structures;
-mod visual;
 
 use crate::invariants_common::{jplain, node, system};
 use engine_softbody::explicit_beams::{Beam, ExplicitBeams, NODE_IMMOVABLE, STEP};
@@ -421,22 +420,11 @@ fn specimen_matrix() {
             println!("{} {line}", if c.pass { "PASS" } else { "FAIL" });
         }
     }
-    if let Some(dir) = out {
-        std::fs::create_dir_all(&dir).unwrap();
-        let data = serde_json::to_string(&serde_json::json!({
-            "previousSeam":rupture::previous_seam(), "schema": 1, "step_s": STEP, "backend": "Rubble CPU reference", "cases": reports, "guides": guides
-        }))
-        .unwrap();
-        let template = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/physics-lab/viewer.html"
-        ));
-        let marker = "<!--RUBBLE_DATA-->";
-        assert_eq!(template.matches(marker).count(), 1);
-        let html = visual::embed(template).replace(marker, &data.replace('<', "\\u003c"));
-        std::fs::write(dir.join("specimens.json"), data).unwrap();
-        std::fs::write(dir.join("index.html"), html).unwrap();
-        println!("Inspect {}", dir.join("index.html").display());
-    }
+    let backend = "Rubble CPU reference";
+    let data = record.then(|| serde_json::json!({
+        "previousSeam":rupture::previous_seam(), "schema": 1, "step_s": STEP,
+        "backend":backend, "cases": reports, "guides": guides
+    }));
+    crate::invariants_common::lab::run(&crate::invariants_common::cpu, backend, data);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

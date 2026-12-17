@@ -118,6 +118,11 @@ const Actuation=(()=>{
     txt('#responseValue',display(f.value)+' '+scene.scene.unit);
     txt('#action',action);
     let detail=note(q,final);
+    if(q.phase==='Free'&&scene.links.some(l=>l[2]==='Tether')){
+      txt('#action',f.broken.length?'Released':'Connected');
+      detail=f.broken.length?'The link has let go. The weights now coast apart.':
+        'The rig is off. The stretched link pulls both weights inward.';
+    }
     if(!final&&duration>0&&['Drive','Return','Raise','Lower'].includes(q.phase)){
       detail=number(from.input.amount)+' → '+value(to.input.amount)+' over '+span(duration)+'. '+detail;
     }else if(q.phase==='Hold'&&!final&&last>first){

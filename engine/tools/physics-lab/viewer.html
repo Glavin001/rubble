@@ -89,7 +89,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
   #commandPlot{grid-column:1/-1;grid-row:2;height:32px}
 }
 #seamShots[hidden]{display:none}
-#seamShots button[aria-pressed=true]{background:#8aead3;color:#09252e}
+#seamShots button[aria-pressed=true],#solvers button[aria-pressed=true]{background:#8aead3;color:#09252e}
 </style>
 <header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
 <section id="empty" class="card"><h1>Open a specimen recording</h1>
@@ -108,6 +108,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <button data-mode="beams" aria-pressed="false">Node-beam</button>
 <div id="renderInfo"></div></div>
 <nav id="seamShots" hidden aria-label="Compare tear probes at the same time"></nav>
+<nav id="solvers" hidden aria-label="Physics recording"></nav>
 <nav>
 <label id="guideLabel"><input type="checkbox" id="annotate" checked> Guide</label>
 <button id="iso">Orbit</button><button id="front">Front</button><button id="side">Side</button><button id="reset">Fit</button>
@@ -167,6 +168,25 @@ function load(d) {
   if(d.schema!==1 || !(d.step_s>0) || !d.cases?.length || !d.cases.every(c=>c.frames?.length && c.checks?.length))
     throw Error('Choose a complete schema 1 recording.');
   data=d;
+  if(d.alternate){
+    const nav=$('#solvers');
+    nav.hidden=false;
+    nav.append('Physics');
+    const options=[d,d.alternate];
+    for(const recording of options){
+      const b=button(recording.backend,'#solvers',()=>{
+        const i=data.cases.indexOf(scene),j=index,camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
+        data=recording;
+        choose(i);
+        [center,radius,scale,yaw,pitch]=camera;
+        $('#gain').value=gain;
+        seek(j);
+        txt('#summary',data.backend+'   /   '+Math.round(1/data.step_s).toLocaleString()+' Hz');
+        nav.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+      });
+      b.setAttribute('aria-pressed',String(recording===d));
+    }
+  }
   txt('#summary',d.backend+'   /   '+Math.round(1/d.step_s).toLocaleString()+' Hz   /   '+d.cases.filter(pass).length+' of '+d.cases.length+' passed');
   let group;
   d.cases.forEach((c,i)=>{
@@ -625,7 +645,9 @@ function drawGuide(g,w,h,p,project,line,compact){
 const margin=57, right=19;
 function plot(){
   const {ctx:g,w,h}=surface('#plot'), samples=scene.frames;
+  const predicted=samples.every(f=>Number.isFinite(f.prediction));
   const vs=samples.map(f=>f.value);
+  if(predicted)vs.push(...samples.map(f=>f.prediction));
   const lo=Math.min(0,...vs),hi=Math.max(0,...vs),dy=(hi-lo)||1;
   const end=ms(samples.at(-1)), x=f=>margin+(w-margin-right)*ms(f)/end;
   const y=f=>h-25-(h-43)*(f.value-lo)/dy;
@@ -653,6 +675,12 @@ function plot(){
   }
   g.strokeStyle='#007b69';g.lineWidth=2;g.beginPath();
   samples.forEach(f=>g.lineTo(x(f),y(f)));g.stroke();
+  if(predicted){
+    const f=samples[index];
+    txt('#plotKey',' · Measured '+fmt(f.value)+' '+scene.scene.unit+' · Dashed prediction '+fmt(f.prediction)+' '+scene.scene.unit);
+    g.save();g.strokeStyle='#ffbd5a';g.setLineDash([5,5]);g.lineWidth=1.6;g.beginPath();
+    samples.forEach(f=>g.lineTo(x(f),y({value:f.prediction})));g.stroke();g.restore();
+  }
   for(const [i,f] of samples.entries()){
     if(!i || f.broken.length===samples[i-1].broken.length)continue;
     g.fillStyle='#bf4827';g.fillRect(x(f)-2,6,4,7);

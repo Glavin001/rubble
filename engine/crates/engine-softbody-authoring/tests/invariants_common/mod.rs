@@ -5,6 +5,8 @@
 //! compares it with a closed form. Every tolerance is derived in its comment.
 #![allow(dead_code)]
 
+pub mod lab;
+
 use engine_softbody::explicit_beams::{
     Beam, ExplicitBeams, ExplicitBeamsSettings, ExplicitKind, ExplicitType, JbeamWheels, Node,
     NODE_IMMOVABLE, NODE_NO_GROUND, STEP,
@@ -30,6 +32,8 @@ pub fn exact() -> ExplicitBeamsSettings {
 
 /// A simulation the bodies drive: the CPU reference or the GPU kernel.
 pub trait Sim {
+    /// A truncated GPU dispatch invalidates even a plausible last sample.
+    fn check_status(&self) {}
     fn steps(&mut self, n: u32);
     fn pos(&self) -> Vec<Vec3>;
     fn vel(&self) -> Vec<Vec3>;
