@@ -2,7 +2,7 @@
 
 **Goal.** Build vehicles from parts whose deformation, failure and interaction we can predict. A convincing crash should follow from those parts working together. A convincing video alone cannot qualify a part.
 
-Start with the [capability checklist](physics-lab-checklist.md#minimum-scope-for-credible-vehicle-destruction) and [comparison with reality and BeamNG](physics-lab-checklist.md#comparison-with-reality-and-beamng). Use the [lab manual](physics-lab.md) to run or add a specimen. The [7371 trial history](handoff/offset-7371-trials.md) records vehicle experiments, including rejected changes. Follow [project constraints](../../AGENTS.md) when a historical plan differs.
+Choose a player-visible outcome in the [v1 roadmap](../../ROADMAP.md). Trace it to the [capability checklist](physics-lab-checklist.md#minimum-scope-for-credible-vehicle-destruction) and [comparison with reality and BeamNG](physics-lab-checklist.md#comparison-with-reality-and-beamng). Use the [lab manual](physics-lab.md) to run or add a specimen. The [7371 trial history](handoff/offset-7371-trials.md) records vehicle experiments, including rejected changes. Follow [project constraints](../../AGENTS.md) when a historical plan differs.
 
 ## Where to work next
 

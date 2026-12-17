@@ -5,6 +5,10 @@ description: Plan, implement or review Rubble destruction experiments and qualif
 
 # Qualify a mechanism for its next use
 
+For release work, find the [v1 roadmap](../../../ROADMAP.md) row first. Name the
+visible failure or player action at risk. Use its control to pick the smallest
+experiment. Revisit deferred detail when it changes a promised outcome.
+
 Start at the [operating guide](../../../engine/docs/destruction-validation.md) and [capability checklist](../../../engine/docs/physics-lab-checklist.md). Read the relevant fixture notes and actual test. Follow [project rules](../../../AGENTS.md) and [evidence requirements](../physics-evidence-first/SKILL.md) before changing physics.
 
 ## Decide what would settle the question
@@ -31,4 +35,4 @@ When adding a case, follow the [guide contract](../../../engine/docs/physics-lab
 
 - Stop when the frozen scope passes including the holdout and lower-level regressions. Promote only the tested range. Apply [vehicle controls](../vehicle-crash-validation/SKILL.md) at integration. A CPU replay rendered by WebGPU establishes no GPU solver parity or frame budget.
 - Reject a change that breaks another guard. If the next trial cannot distinguish causes, stop sweeping. Save the negative result, missing measurement and next independent test. Continue other authorized work.
-- Use the [decision record](../../../engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). Update the dated checklist when evidence changes. Commit reusable source and tests. Leave generated captures local.
+- Use the [decision record](../../../engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). Update the dated checklist when evidence changes. If a release decision changes, update the roadmap evidence and recount the board by track. Commit reusable source and tests. Leave generated captures local.

@@ -1,5 +1,9 @@
 # Vehicle destruction capability checklist
 
+Use the [v1 roadmap](../../ROADMAP.md) to rank work across vehicles and buildings.
+The marks here describe individual physics checks. A passing mechanism can still
+have an open release row until the exported, rendered assembly passes in Chrome.
+
 **CPU review • 2026-12-17 • `02293390b`.** Start with the [operating guide](destruction-validation.md) and [comparison table](#comparison-with-reality-and-beamng). The standard fixtures support limited assembly work. Two higher-load or coarser contact cases fail. Neither production parity nor a complete vehicle is certified.
 
 ## Evidence and reproduction

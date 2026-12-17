@@ -205,7 +205,12 @@
   `vehicle-kit-twin` skill (the build/score loop over several layouts, diagnosing a crash
   difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
   `engine/docs/handoff/vehicle-kit.md`.
-- For destruction fidelity, Physics Lab work or assembly readiness, start with
+- For building or vehicle destruction priorities, start with the [v1 roadmap](ROADMAP.md).
+  Choose a player-visible outcome and its control. When evidence changes a release
+  decision, update that row and the board totals. Keep narrower proofs in the
+  [building scorecard](engine/docs/measurements/destruction-scorecard.md) or
+  [vehicle checklist](engine/docs/physics-lab-checklist.md).
+- For vehicle destruction fidelity, Physics Lab work or assembly readiness, start with
   [the operating guide](engine/docs/destruction-validation.md) and
   [physics-lab-validation](.cursor/skills/physics-lab-validation/SKILL.md).
   Name the independent prediction, valid range and stopping condition before

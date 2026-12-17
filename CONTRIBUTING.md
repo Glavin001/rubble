@@ -7,10 +7,15 @@ game or simulation, see the [README](README.md) and
 
 ## Working on destruction fidelity
 
-Start with [how we develop vehicle destruction](engine/docs/destruction-validation.md).
+Pick an outcome above the cut in the [v1 destruction roadmap](ROADMAP.md).
+For buildings, start with the [recorded scenes](engine/docs/demo-scenarios.md)
+and [destruction scorecard](engine/docs/measurements/destruction-scorecard.md).
+For vehicles, follow [how we develop vehicle destruction](engine/docs/destruction-validation.md).
 Choose a [capability and evidence gap](engine/docs/physics-lab-checklist.md), then
 [run or add a Physics Lab experiment](engine/docs/physics-lab.md). Define a measurable
 prediction and a stopping condition before tuning a vehicle.
+When evidence changes a release decision, update the roadmap row and its track total
+in the same PR. Link the result and name the remaining gap.
 
 ## Ground rules
 
