@@ -21,9 +21,23 @@ def measured_work(c):
 
 
 def edges(cases):
+    def momentum(a, b, offset):
+        # Z has no external load. Each wing's internal forces cancel, so
+        # differences of mass-weighted position give its free-flight momentum.
+        dt = (b["step"] - a["step"]) * .0005
+        return sum(m * (b["positions"][i][2] - a["positions"][i][2])
+                   for i, m in enumerate((.005, .005, .49), offset)) / dt
+
     for variant in ("two bodies", "self contact", "near miss"):
         frames = cases["Edges · " + variant]["frames"]
-        require(frames[-1]["step"] == 140, "missing end of edge sweep")
+        require(frames[1]["step"] == 1 and frames[-1]["step"] == 140, "incomplete edge sweep")
+        launch = [momentum(frames[0], frames[1], i) for i in (0, 3)]
+        final = [momentum(frames[-2], frames[-1], i) for i in (0, 3)]
+        require(abs(launch[0] + 2.5) <= .0001 and abs(launch[1] - 2.5) <= .0001,
+                "wrong 0.5 kg wing launch")
+        require(abs(sum(final)) <= .0001, "unbalanced outgoing momentum")
+        require(abs(final[0] - launch[0] - frames[-1]["value"]) <= .0001,
+                "reported impulse disagrees with trajectory")
         start, end = (f["positions"] for f in (frames[0], frames[-1]))
         require(len(start) == 6 and start[0][2] > 0 > start[3][2], "edge layout")
         # Each triangle travels 5 m/s for 70 ms. Gravity is transverse.
@@ -33,6 +47,7 @@ def edges(cases):
                 require(abs(b[2] - a[2] - (-0.35 if i < 3 else 0.35)) < 1e-5,
                         "false impact on a clear path")
         else:
+            require(final[0] > 0 > final[1], "wings did not rebound")
             require(start[0][0] < start[3][0] < start[1][0], "edges miss")
             require(min(p[2] for p in end[:3]) > max(p[2] for p in end[3:]),
                     f"{variant} ended on exchanged sides")
@@ -60,10 +75,27 @@ def mounts(cases):
     c = cases["Clip and bolt"]
     roles = [link[2] for link in c["links"]]
     require(sorted(roles) == ["Bolt", "Clip"], "missing parallel mounts")
+    clip, bolt = roles.index("Clip"), roles.index("Bolt")
+    require(c["links"][clip][:2] == [0, 2] and c["links"][bolt][:2] == [1, 2],
+            "wrong anchor or free node")
     frames = {f["step"]: f for f in c["frames"]}
+    broken = set()
+    for f in c["frames"]:
+        require(f["positions"][:2] == [[0,0,0],[.25,0,0]], "moving anchor")
+        current = set(f["broken"])
+        require(broken <= current, "mount reattached")
+        if broken != current:
+            first = not broken
+            require(current == ({clip} if first else {clip, bolt}), "wrong release order")
+            # Clip rated 300 N carries half the pull. The surviving bolt
+            # carries all 1200 N. Use the existing two-increment ramp band.
+            require(abs(f["input"]["amount"] - (600 if first else 1200)) <= 2.8,
+                    "wrong release load")
+        broken = current
     for step, load, survivors in [(1200, 400, 2), (2400, 800, 1), (3600, 0, 1)]:
         f = frames[step]
         require(f["input"]["amount"] == load, "changed loading schedule")
+        require(abs(f["value"] - load) <= 1, "unbalanced reaction at hold")
         require(f["broken"] == ([] if survivors == 2 else [roles.index("Clip")]),
                 "wrong surviving mount")
         # Each unbroken link supplies 100 kN/m. Allow 1 N of residual force.
@@ -71,7 +103,8 @@ def mounts(cases):
         require(math.dist(f["positions"][2], (want, 0, 0)) <= 1 / (100000 * survivors),
                 f"incorrect load sharing at {load} N")
     last = c["frames"][-1]
-    require(set(last["broken"]) == {0, 1} and last["positions"][2][0] > .5 + 1200 / 100000,
+    require(set(last["broken"]) == {0, 1} and abs(last["value"]) <= .01
+            and last["positions"][2][0] > .5 + 1200 / 100000,
             "failed mounts still restrain the load")
 
 
@@ -206,9 +239,13 @@ def challenge(cases):
         return cases[name]["frames"][0]["positions"]
 
     expect_rejection("V1", "Edges · near miss", -1, {"positions": start("Edges · near miss")})
+    expect_rejection("V1", "Edges · two bodies", 1, {"positions": start("Edges · two bodies")})
+    expect_rejection("V1", "Edges · self contact", -1, {"value": 0})
     expect_rejection("V2", "Steel wall · dent", -1, {"positions": start("Steel wall · dent")})
     hold = next(i for i, f in enumerate(cases["Clip and bolt"]["frames"]) if f["step"] == 2400)
     expect_rejection("V3", "Clip and bolt", hold, {"positions": start("Clip and bolt")})
+    expect_rejection("V3", "Clip and bolt", hold, {"value": 3})
+    expect_rejection("V3", "Clip and bolt", -2, {"broken": []})
     expect_rejection("V6", "Glazing · bare", -1, {"positions": start("Glazing · bare")})
     name = "Tear · left lip"
     sheet = cases[name]["frames"][-1]["sheet"]
