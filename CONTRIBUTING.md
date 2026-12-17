@@ -14,6 +14,9 @@ For vehicles, follow [how we develop vehicle destruction](engine/docs/destructio
 Choose a [capability and evidence gap](engine/docs/physics-lab-checklist.md), then
 [run or add a Physics Lab experiment](engine/docs/physics-lab.md). Define a measurable
 prediction and a stopping condition before tuning a vehicle.
+
+For release claims, [prove scale](ROADMAP.md#proving-scale) in the live scene.
+Tie the active workload, visible damage and peak step time to the same run.
 When evidence changes a release decision, update the roadmap row and its track total
 in the same PR. Link the result and name the remaining gap.
 

@@ -206,8 +206,11 @@
   difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
   `engine/docs/handoff/vehicle-kit.md`.
 - For building or vehicle destruction priorities, start with the [v1 roadmap](ROADMAP.md).
-  Choose a player-visible outcome and its control. When evidence changes a release
-  decision, update that row and the board totals. Keep narrower proofs in the
+  Choose a player-visible outcome and its control. For v1 sign-off, verify the
+  [scale targets](ROADMAP.md#scale-targets) with the same fidelity and timing in
+  the live scene. A component pass qualifies only that component.
+  When evidence changes a release decision, update that row and the board
+  totals. Keep narrower proofs in the
   [building scorecard](engine/docs/measurements/destruction-scorecard.md) or
   [vehicle checklist](engine/docs/physics-lab-checklist.md).
 - For vehicle destruction fidelity, Physics Lab work or assembly readiness, start with

@@ -13,7 +13,7 @@ Choose a player-visible outcome in the [v1 roadmap](../../ROADMAP.md). Trace it 
 | 3. Combine mechanisms | 🟡 Bracket, closure, crush box and glazing fixtures exist. Next is a generated bumper corner | The exported assembly passes retention, staged release, load redistribution and a second strike, including an unseen direction. |
 | 4. Integrate vehicle damage | 🟡 Experimental kit captures exist. No current whole-vehicle sign-off | A half-front rig and then an identified vehicle pass the applicable impact and withdrawal checks below. |
 | 5. Verify the shipping implementation | ⚪ Individual backend tests exist. The full lab has no demonstrated production parity | Each promoted fixture passes the same bands and event order on required backends. Check strict parity where required and run normal settings too. Check rendered damage in Chrome. |
-| 6. Meet the runtime budget | ⚪ Separate performance decision | Repeated Chrome WebGPU runs meet ≤8 ms **peak** physics per simulated 1/60 s with self-collision on. Keep the same fidelity and report drawing separately. |
+| 6. Prove quality at scale | ⚪ No qualifying full-scale run yet | The [eight-car pileup and vehicle-triggered collapse](../../ROADMAP.md#scale-targets) retain the relevant damage and contact checks at 1×. Repeat in Chrome WebGPU with self-collision on and ≤8 ms **peak** GPU physics per simulated 1/60 s. Report drawing separately. |
 
 Stages apply per dependency. A passing clip can go into a bracket while glazing remains open. Port a proven mechanism early if that exposes a production constraint. Do not combine unverified parts and then try to deduce which constant was wrong from a whole crash.
 
