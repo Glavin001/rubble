@@ -83,3 +83,18 @@ Slide one edge laterally past the other by 5 mm for the near-miss control. Both 
 
 - Check signed clearance where projected edges intersect. A tilted pair had 25.7 mm of overlap between its extreme Z coordinates, but the extremes were at different XY positions. Also check for actual segment/triangle crossings.
 - The wing springs ring after impact. Use the [elastic bar reference](../crates/engine-softbody-authoring/tests/contact_known_solutions.rs) energy convention, adding half a step of instantaneous power to kinetic plus potential energy to account for the staggered positions and velocities. At 5.11 radians and 0.875 step offset the raw final sum rose by 0.466 J, the half-step term was −0.801 J and the resulting energy change was −0.336 J. Gate this estimate separately from the contact work. This correction is exact for quadratic potentials, approximate for rotating springs.
+
+## Wall punch and second strike
+
+The [punch fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/puncture.rs) starts with a closed 600 mm square panel. Its mesh includes a 3 mm band around a 140 mm square plug. All links share a tensile law. The layout selects a possible fracture path. The solver decides whether and when it releases. This differs from the [prescribed centre travel wall](physics-lab.md#original-specimens). Neither case predicts where a new crack will form in uniform steel.
+
+On the CPU at `02293390b`, the 1 kg punch at 0.6 m/s produces plastic response without release. At 5 m/s, four links fail in two stages. The plug separates at step 37 (18.5 ms) and the tool clears at step 107 (53.5 ms). The fixture retains 99.52% of both original sheet and collision area with zero bridging faces or detected punch crossings. Signed contact work is −0.00126 J of 0.18 J and −0.43922 J of 12.5 J respectively. The latter is 3.51%, under the 5% ceiling and above the 2% goal.
+
+Run the **separate** second-strike test from `engine/`. The visual matrix alone never launches the later probe, even with the flag set.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody-authoring --test host both_sides_stop_a_later_probe -- --nocapture
+RUBBLE_LAB_FAST_RIM=1 cargo test --locked --profile fast -p engine-softbody-authoring --test host both_sides_stop_a_later_probe -- --nocapture
+```
+
+The nominal 0.5 kg witness hits at 0.6 m/s on both sides in separate runs. The 5 m/s diagnostic fails at x = −0.11 m. Later continuous work is −2.03421 J against a lower bound of −0.3125 J (5% of 6.25 J). The assertion stops the loop before the opposite side. This is a world-level work difference over the later interval. Isolate simultaneous contacts and compare a run without the witness before attributing that entire difference to the rim. Keep the limit unchanged.

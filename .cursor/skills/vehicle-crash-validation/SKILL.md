@@ -7,6 +7,8 @@ description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes agai
 
 Use the kit twin guidance for fitting and layout variation. This workflow starts with a generated design or export. Read the relevant [front assembly notes](../../../engine/docs/handoff/vehicle-kit.md#one-export-for-the-front-assembly-trial), [physical constraints](../deciding-tradeoffs/SKILL.md) and [physics evidence workflow](../physics-evidence-first/SKILL.md) before changing the model.
 
+For a new fidelity goal, choose a [scope and stopping condition](../../../engine/docs/destruction-validation.md#choose-one-result-worth-changing) first. Use [physics-lab-validation](../physics-lab-validation/SKILL.md) for the smallest independent test. Before repeating a paired capture, check the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md). A roof marker is a projected landmark. Powered travel from an existing gap only proves mobility.
+
 ## Isolate a physical mechanism first
 
 Run `bash engine/tools/physics-lab/check.sh` from the root. Use the [CPU checklist](../../../engine/docs/physics-lab-checklist.md) to find the smallest experiment and [record it](../../../engine/docs/physics-lab.md#visual-specimen-bench) before changing a vehicle. Keep the reference prediction independent of the generated result.

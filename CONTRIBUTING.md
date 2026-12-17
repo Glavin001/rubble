@@ -5,6 +5,13 @@ and test it, and the rules every change follows. For using the engine from a
 game or simulation, see the [README](README.md) and
 [engine/docs/public-api.md](engine/docs/public-api.md).
 
+## Working on destruction fidelity
+
+Start with [how we develop vehicle destruction](engine/docs/destruction-validation.md).
+Choose a [capability and evidence gap](engine/docs/physics-lab-checklist.md), then
+[run or add a Physics Lab experiment](engine/docs/physics-lab.md). Define a measurable
+prediction and a stopping condition before tuning a vehicle.
+
 ## Ground rules
 
 These apply to every change, by people and by coding agents alike

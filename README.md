@@ -200,3 +200,7 @@ coordinates.
 Building from source, running the demos locally, the test suites, CI and the rules every
 change follows (lossless performance work, forward-only destruction) are in
 [CONTRIBUTING.md](CONTRIBUTING.md).
+
+For vehicle destruction, start with the [validation guide](engine/docs/destruction-validation.md),
+[capability checklist](engine/docs/physics-lab-checklist.md) and
+[interactive Physics Lab instructions](engine/docs/physics-lab.md).

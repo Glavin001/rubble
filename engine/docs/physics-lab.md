@@ -1,16 +1,18 @@
 # Physics Lab • From a material to a working assembly
 
+Start with [how we develop vehicle destruction](destruction-validation.md) for priorities, decision points and stopping rules. The [checklist](physics-lab-checklist.md) tracks evidence and open failures.
+
 ## Goal
 
 **Prove that Rubble can build convincingly destructible vehicles from independently tested parts.** Use BeamNG as a real-time baseline and physical laws and measurements as the reference. Use crash footage to identify missing behaviors. Avoid tuning to individual frames.
 
 Give each foundational P0 on the [capability checklist](physics-lab-checklist.md) a reproducible, visualizable experiment with justified pass criteria. Vary loads, orientations and resolution. Show that assemblies deform, fail progressively and separate as predicted, and make authoring reject invalid configurations.
 
-Stop when the CPU tests pass, including elastic impact, and the evidence, limitations and GPU gaps are documented. Leave whole-vehicle refinement, production GPU parity and performance for later milestones.
+Qualify each mechanism only for the range its controls cover. Keep failed diagnostics visible. Promote passing uses to assemblies and separately verify production parity, whole-vehicle behavior and performance.
 
 ## Evidence
 
-Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. The [visual bench](#visual-specimen-bench) records 53 experiments with 494 checks. Additional controls and independent numerical references run outside the replay.
+Run `bash engine/tools/physics-lab/check.sh` from the repository root for all selected CPU tests. For a fresh recording and totals use `python3 engine/tools/physics-lab/audit.py`. The [current counts](physics-lab-checklist.md#evidence-and-reproduction) distinguish the checks inside one matrix test from the other tests. Additional controls run outside the replay.
 
 | Question | Evidence |
 |---|---|
@@ -66,7 +68,7 @@ RUBBLE_LAB_OUT="$PWD/out/physics-lab" cargo test --locked --profile fast \
   -p engine-softbody-authoring --test host physics_lab::bench:: -- --nocapture
 ```
 
-Open `out/physics-lab/index.html` directly. The page embeds the measurements.
+Open `out/physics-lab/index.html` directly. A successful [web build](../scripts/build-web.sh) also includes the standalone replay at `/physics-lab/`. The site uses the standard inputs. The optional range diagnostics run separately. The page embeds the measurements.
 The [viewer template](../tools/physics-lab/viewer.html) can also open
 `out/physics-lab/specimens.json` offline. Use a different output directory to
 keep an earlier run. Without the variable the matrix skips recording and file

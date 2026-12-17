@@ -1,0 +1,34 @@
+---
+name: physics-lab-validation
+description: Plan, implement or review Rubble destruction experiments and qualify a mechanism for reuse. Use for Physics Lab status, material and connection tests, assembly readiness, stopping criteria or recurring crash-film mismatches. For pure rendering artifacts use vehicle-render-debug.
+---
+
+# Qualify a mechanism for its next use
+
+Start at the [operating guide](../../../engine/docs/destruction-validation.md) and [capability checklist](../../../engine/docs/physics-lab-checklist.md). Read the relevant fixture notes and actual test. Follow [project rules](../../../AGENTS.md) and [evidence requirements](../physics-evidence-first/SKILL.md) before changing physics.
+
+## Decide what would settle the question
+
+- Pick one checklist ID and downstream use. Record the claim, owner, load range, independent prediction with units, justified tolerance, disqualifying result and time budget **before** changing code. If a physical rating is missing, test a synthetic mechanism and label it.
+- Reproduce the earliest discrepancy with the smallest fixture. Check exported ownership and actual live faces before changing contact. Compare nodes, bound surface and lighting on one pose before touching a solver. Treat film as a way to discover a question. Use the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md) to avoid repeating rejected variations.
+- Compare below threshold, near threshold and overload with one variable changed. Reserve an unseen direction, orientation or subdivision for confirmation. A pass must include the correct response as well as conservation. Check external inputs, impulse, signed contact work, stored energy, release and residual motion on the same interval.
+
+## Run the cheapest discriminating check
+
+From the root, pick a relevant command. The exact matrix test runs without writing a recording. A full audit repeats it to save a replay and named logs in a fresh directory under `engine/out/`.
+
+```sh
+(cd engine && cargo test --locked --profile fast -p engine-softbody-authoring --test host physics_lab::bench::specimen_matrix -- --exact --nocapture)
+python3 engine/tools/physics-lab/audit.py
+python3 engine/tools/physics-lab/audit.py --limits
+```
+
+For a status review run the last command alone. It includes the standard suite. Read each status and failure, including ignored and filtered tests. The two extra diagnostics intentionally exercise the [heavier tip](../../../engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity) and [fast second strike](../../../engine/docs/lab-rupture.md#wall-punch-and-second-strike). A nonzero result requires investigation. Verify the actual failed assertion before calling it a known limit. Never suppress it to report a green run.
+
+When adding a case, follow the [guide contract](../../../engine/docs/physics-lab.md#adding-a-guided-experiment). Distinguish force, imposed displacement, launch, hold, controlled unloading and an actual constraint release. Score permanent set only after settling. Track material-space area, mass, live contact and fragment ownership for a tear. Releasing hardware alone must preserve the sheet. State explicitly when geometry selects the possible crack path.
+
+## Decide and hand off
+
+- Stop when the frozen scope passes including the holdout and lower-level regressions. Promote only the tested range. Apply [vehicle controls](../vehicle-crash-validation/SKILL.md) at integration. A CPU replay rendered by WebGPU establishes no GPU solver parity or frame budget.
+- Reject a change that breaks another guard. If the next trial cannot distinguish causes, stop sweeping. Save the negative result, missing measurement and next independent test. Continue other authorized work.
+- Use the [decision record](../../../engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). Update the dated checklist when evidence changes. Commit reusable source and tests. Leave generated captures local.

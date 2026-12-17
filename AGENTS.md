@@ -205,6 +205,14 @@
   `vehicle-kit-twin` skill (the build/score loop over several layouts, diagnosing a crash
   difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
   `engine/docs/handoff/vehicle-kit.md`.
+- For destruction fidelity, Physics Lab work or assembly readiness, start with
+  [the operating guide](engine/docs/destruction-validation.md) and
+  [physics-lab-validation](.cursor/skills/physics-lab-validation/SKILL.md).
+  Name the independent prediction, valid range and stopping condition before
+  tuning. Use [the checklist](engine/docs/physics-lab-checklist.md) to separate
+  a CPU mechanism, an authored part, a visible result and a production claim.
+  Use film to find missing tests. End a parameter sweep when it cannot distinguish causes.
+
 - For vehicle investigations, use the workflow that fits the question. The
   repository shares these skills through `.cursor/skills/`, `.agents/skills/`
   and `.claude/skills/`.
