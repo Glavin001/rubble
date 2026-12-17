@@ -2,6 +2,34 @@
 
 Start with one [roadmap outcome](../../ROADMAP.md#above-the-line). **Send the implementer a failing test and its control.** If neither fails, first assign the missing experiment to a test author. A film can suggest what to test, for example a cover peeling off. Its shape at a particular millisecond cannot set a clip rating.
 
+## What a passing test proves
+
+Use the [coverage table](../../ROADMAP.md#automated-coverage) to distinguish a checked rule, a real solver run and an independently checked recording. The [control inputs](../tools/acceptance/test_contracts.py) and [variations](../tools/acceptance/test_variations.py) exercise the rules. They cannot prove the solver produced those inputs or that an exporter included every affected part.
+
+| Type of prediction | Example | Limits of the conclusion |
+|---|---|---|
+| Analytical | For two linear springs in parallel at steady extension, each reaction is the applied force times its fraction of the total stiffness. | Requires known stiffness, common travel, negligible acceleration and no other load path. A dynamic corner can have several paths. |
+| Conservation | For an isolated pair, opposing contact impulses cancel. Compare momentum change with the integral of external force when gravity, restraints or a motor act. | Frozen bodies can conserve momentum. Independently verify launch, impact, direction and response. |
+| Controlled comparison | Repeat a hit beyond reach or mirror the weak support. The receiving member should survive or the tilt should reverse. | Proves sensitivity to the intended cause. Absolute strength and failure time still need an independent reference. |
+| Chosen acceptance limit | 5% maximum contact loss, 99% seam area retention or 8 ms peak physics. | Exact pass rules for the declared fixture and units. These numbers express project requirements, not universal material properties. |
+| Visual review | Inspect both sides of a fracture, bindings and shadows with synchronized views. | Collision coverage alone cannot establish visual quality. Record the reviewer and any unsettled artifact. |
+
+Before assigning a solver fix, write down every independent way the result could be wrong. An impact that misses, an invisible restraint, a correct final pose after crossing and energy loss hidden by a later gain need **different checks**. For each applicable failure require a counterexample, a nearby valid case and a real measurement. Check the entire applicable interval. Missing samples, unknown resolution or an uncalibrated threshold leave the claim open. Document the smallest meaningful signal before scoring differences close to zero, such as withdrawal over coast or a second dent. A positive difference alone could be noise.
+
+### Worked example · V3 clip and bolt
+
+This [recorded fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/joints.rs) has two 100 kN/m axial springs. The clip releases at 300 N and the bolt at 1,200 N. Each observation below can fail independently.
+
+| Stage | Independent observation | What a final detached pose would miss |
+|---|---|---|
+| 400 N hold | Both links intact, anchors fixed, 2 mm extension, 200 N each. | One mount carried everything from the beginning. |
+| Rising load | Clip releases first near 600 N applied. | Both mounts released at the same time. |
+| 800 N hold | Bolt alone carries 800 N at 8 mm. | The bolt is marked intact but carries almost no load. |
+| Unload | Extension returns to zero with only the bolt intact. | The clip silently reconnects. |
+| Reload | Bolt releases near 1,200 N. Both links stay broken, residual restraint ≤0.01 N and the free point travels beyond 12 mm. | Removing the graphic left a hidden physical restraint. |
+
+Use the existing 1 N equilibrium band and ±2.8 N release window for this sampled ramp. The latter spans two increments of the steepest 1.4 N/step ramp. They describe this test's resolution. The [separate transfer test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) varies stiffness, capacity, orientation and link order. The [exported corner](../../ROADMAP.md#above-the-line) still needs the actual fastener graph, part trajectories and retained sheet area. Never apply the coupon's synthetic ratings to a vehicle.
+
 ## Assign work now
 
 From the repository root with the [development prerequisites](../../CONTRIBUTING.md), run
@@ -44,7 +72,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 |---|---|---|
 | V1 | 🟡 Swept edges and sliding hood | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
 | V2 | 🟡 Fold yield and section controls | Use identical cars at equal opposite speeds and the same speed per car into a rigid wall. For resolved nonzero peak, set and rebound, each car must agree within 5%. Mirror an offset strike and require the loaded rail to switch. Keep near-zero references out of this relative test. |
-| V3 | 🟡 Unequal mounts, reflected bracket and fitting release | Tap, peel, overload. Both connections carry tension, the clip then unloads while the backup takes more, and finally both unload. Follow all surviving links from cover to body at each hold. Only the last stage disconnects. Keep rest area constant. |
+| V3 | 🟡 Unequal mounts, reflected bracket and fitting release | Grade the equal-spring control above at the 400 N and 800 N holds and after release. The direct cover–body edge is the clip. The cover–backup–body path must remain through peel. Only the last stage disconnects. Keep rest area constant. |
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |
 | V5 | 🟡 Shock forces and rolling pressure wheel | Drive a split axle after a tap and after severing only path 0. Subtract coast from hub drive torque. Path 0 transmits none. Path 1 must still drive and brake. Verify severance from connectivity. A freely spinning wheel is insufficient evidence. |
 | V6 | 🔴 Backed glazing | Compare signed final positions of all five probe nodes with the original pane. Bare permits passage, backed returns the probe. Grade both contact ledgers. |

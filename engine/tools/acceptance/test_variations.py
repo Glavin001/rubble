@@ -1,8 +1,11 @@
 """Exercise both sides of each contract. These inputs challenge graders only."""
 from math import inf, nextafter
+from pathlib import Path
 import unittest
 
-from contracts import validate
+from contracts import CHECKS, validate
+from cpu import LIMITS, TESTS
+from replay import COMPONENTS
 from test_contracts import trials
 
 
@@ -71,6 +74,25 @@ def variations():
 
 
 class VariationTests(unittest.TestCase):
+    def test_roadmap_reports_executable_coverage(self):
+        roadmap = (Path(__file__).resolve().parents[3] / "ROADMAP.md").read_text()
+        section = roadmap.split("## Automated coverage\n")[1].split("## Above the line")[0]
+        records = [line.split("|")[1:-1] for line in section.splitlines() if line.startswith("| ")][1:]
+        self.assertCountEqual([cols[0].strip() for cols in records], list(CHECKS))
+        valid = {row: 0 for row in CHECKS}
+        rejected = valid.copy()
+        for row, _, faults in (*trials(), *variations()):
+            valid[row] += 1
+            rejected[row] += len(faults)
+        for cols in records:
+            row, cpu, replay, graders, gap = (col.strip() for col in cols)
+            with self.subTest(row=row):
+                controls = str(len(TESTS.get(row, [])))
+                self.assertEqual(cpu, controls + (" + range" if row in LIMITS else ""))
+                self.assertEqual(replay, COMPONENTS[row].__name__.title() if row in COMPONENTS else "—")
+                self.assertEqual(graders, f"{valid[row]} / {rejected[row]}")
+                self.assertTrue(gap)
+
     def test_each_row_accepts_a_variation_and_rejects_counterexamples(self):
         controls = {row: data for row, data, _ in trials()}
         self.assertCountEqual(list(controls), [row for row, _, _ in variations()])
