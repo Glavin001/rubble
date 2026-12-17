@@ -2,6 +2,7 @@
 //! dimensions and prescribed loads, never the solver's fitted beam parameters.
 mod bench;
 mod export;
+mod transfer;
 
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, NODE_IMMOVABLE, STEP};
 use engine_softbody::jbeam::load_jbeam;
