@@ -1467,6 +1467,7 @@ impl World {
                 let v_imp = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let e = pe.elastic;
                 let law = LayerLaw {
+                    coupled_rocking: false,
                     k_n: pe.k_n,
                     k_t: pe.k_t,
                     restitution,
@@ -1519,7 +1520,7 @@ impl World {
                 let key = ContactKey::Ground(s, c);
                 let p = lc.centroid;
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
                 let (v, w) = (self.solver.point_velocity(s, c, p), self.solver.chunk_velocity(s, c).1);
                 let out = layer_force(&law, &lc, v, w, previous.remove(&key).unwrap_or_default(), dt);
                 let center = self.solver.chunk_position(s, c);
@@ -1561,7 +1562,7 @@ impl World {
                 let p = lc.centroid;
                 let e_inv = 1.0 / layer_modulus(&gm, scale) + 1.0 / layer_modulus(&imp.material, scale);
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
                 let v = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let key = ContactKey::ImpactorGround(ii);
                 let out = layer_force(&law, &lc, v, imp.angular_velocity, previous.remove(&key).unwrap_or_default(), dt);
@@ -2815,6 +2816,8 @@ impl Layer<Vec3> {
 
 /// Material and inertia data of one elastic-layer contact.
 struct LayerLaw {
+    /// Include the off-diagonal translation/rocking terms of distributed pressure.
+    coupled_rocking: bool,
     /// Normal and shear layer moduli per unit area: `1 / (h_a / E'_a + h_b / E'_b)` and
     /// `1 / (h_a / G_a + h_b / G_b)`.
     k_n: f64,
@@ -2931,7 +2934,15 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     };
     let c_n = 2.0 * zeta * (k_inc * law.m_red).sqrt();
     let vn = v.dot(n);
-    let trial = f_el - c_n * vn;
+    // At in-plane offset r, normal speed is vn + w · (r × n).
+    // Integrate over the projected patch. Its centre need not coincide
+    // with the volume centroid, so translation also produces a torque
+    // and rocking also produces a net normal force.
+    let arm = if law.coupled_rocking && lc.area > 0.0 {
+        lc.area_first.cross(n) / lc.area
+    } else { Vec3::ZERO };
+    let mean_speed = if law.coupled_rocking { vn + w.dot(arm) } else { vn };
+    let trial = f_el - c_n * mean_speed;
     let (f_n, mut dissipated, couple) = if trial > 0.0 {
         // The dashpot spreads over the area like the springs (`c_n / A` per area): the
         // relative spin about axes in the contact plane opens and closes the layer
@@ -2942,14 +2953,18 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
         let damper = if lc.area > 0.0 {
             let plane = Mat3::IDENTITY - Mat3::outer(n, n);
             let q = plane * lc.area_moment.trace() - lc.area_moment;
-            q * rocking * (c_n / lc.area)
+            let spin = q * rocking * (c_n / lc.area);
+            if law.coupled_rocking { spin + arm * (c_n * vn) } else { spin }
         } else {
             Vec3::ZERO
         };
-        (trial, c_n * vn * vn * dt + damper.dot(rocking) * dt, m_el - damper)
+        (trial, c_n * mean_speed * vn * dt + damper.dot(rocking) * dt, m_el - damper)
     } else {
         // The dashpot holds the layer at zero force: it unloads without doing work.
-        (0.0, f_el * vn.max(0.0) * dt, Vec3::ZERO)
+        let released = if law.coupled_rocking {
+            (f_el * vn + m_el.dot(w)).max(0.0)
+        } else { f_el * vn.max(0.0) };
+        (0.0, released * dt, Vec3::ZERO)
     };
     // Tangential: turn the layer with the contact plane, resize it to the current area,
     // add this substep's elastic displacement, then the dashpot; Coulomb's cap by
@@ -3141,6 +3156,7 @@ fn pair_layer_contact_with(
     };
     let (ma, mb) = (solver.structures[sa].chunks[ca].mass, solver.structures[sb].chunks[cb].mass);
     let law = LayerLaw {
+        coupled_rocking: scene.sim.methods.finite_volume_crush && stick.budget.is_some(),
         k_n: pe.k_n,
         k_t: pe.k_t,
         restitution: scene.sim.contact_restitution,
