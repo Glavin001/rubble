@@ -28,6 +28,8 @@ For a composite, follow the [breakaway chain](../../../engine/docs/v1-acceptance
 
 For [V7](../../../engine/docs/lab-rupture.md#uniform-sheet), build the sheet before choosing the strike. Verify the unchanged mesh, material and restraints across moved hits. Check the first live intersection against first rupture and track rest area. Keep engineered seams and plug release as controls for later contact. They cannot qualify plain sheet tearing. Avoid calibrating material against a run with crossings.
 
+For [powered withdrawal](../../../engine/docs/v1-acceptance.md#powered-withdrawal), compare coast and reverse from one loaded state. Check real wheel work and both mass centres. Keep signed work since the fork separate from preload losses. A positive longitudinal gap certifies this straight pair only. For angled cars use local surface checks.
+
 In a new CPU interaction replay compare **Largest loss** with **First rigid zone**, then the first break. Read the signed work of that step and the cumulative ledger. A loss before any rigid zone rules out that fallback as its source. Step and cumulative work cover the whole world. In Engineering with Guide enabled, compare the outlined pair and its largest compression loss with the step total. Rebound, other pairs and rigid zones can change that total. Check the pre-step normal speed against the two preceding poses. Keep a failed axial clearance check distinct from measured strut/face intersections. See the [anchored cluster control](../../../engine/docs/lab-rupture.md#small-anchored-contact-clusters).
 
 ## Run the cheapest discriminating check

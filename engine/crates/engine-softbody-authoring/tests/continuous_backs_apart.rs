@@ -4,9 +4,8 @@
 //! (`docs/continuous-contact-design.md`, "Do the cars back apart?"): the default contact fuses
 //! (3.7 m apart, 0.01 m/s after 2 s), velocity contact backs apart (42 m, 26 m/s).
 //!
-//! One process per test binary: the contact mode is read from the environment when the world
-//! is built, so each test here sets it before building and the tests must not run together
-//! (`backs_apart_default` is ignored).
+//! Set velocity contact directly on each world, without mutating the
+//! process environment while another test may be constructing its pair.
 
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -15,9 +14,15 @@ use engine_softbody_authoring::authoring::rig;
 use engine_softbody_authoring::vehicle_compare::settings;
 use glam::Vec3;
 
-/// The two cars' centre distance (m) and separating speed (m/s) after `reverse` s of full
-/// reverse following a `crash` s head-on at `kmh` each, the second car `offset` m to the side.
-fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offset: f32) -> (f32, f32) {
+#[path = "continuous_backs_apart/withdrawal.rs"]
+mod withdrawal;
+
+#[test]
+fn powered_withdrawal_beats_coast() {
+    withdrawal::run();
+}
+
+fn pair(kmh: f32, continuous: bool, offset: f32) -> ExplicitBeamsWorld {
     let built = rig::rig_vehicle("sedan", None, None).expect("the generated sedan");
     let files = rig::mod_files(&built);
     let refs: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
@@ -43,9 +48,17 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offs
     if continuous {
         let mut dat = Dat::new(0.08, 0.85);
         dat.measure_energy = true;
+        dat.velocity = true;
         w.continuous = Some(dat);
         w.enable_ledger();
     }
+    w
+}
+
+/// The two cars' centre distance (m) and separating speed (m/s) after `reverse` s of full
+/// reverse following a `crash` s head-on at `kmh` each, the second car `offset` m to the side.
+fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offset: f32) -> (f32, f32) {
+    let mut w = pair(kmh, continuous, offset);
     let incident = w.ledger.as_ref().map_or(0., |e| e.kinetic);
     let step = engine_softbody::explicit_beams::STEP * engine_softbody::STEP_DIV as f32;
     for _ in 0..(crash / step).round() as usize {
@@ -98,7 +111,6 @@ fn backs_apart_at(kmh: f32, offset: f32, continuous: bool) {
 /// Velocity contact (`DAT_RESPONSE=vel`): the cars back apart.
 #[test]
 fn backs_apart_velocity_contact() {
-    std::env::set_var("DAT_RESPONSE", "vel");
     backs_apart(true);
 }
 
@@ -106,7 +118,6 @@ fn backs_apart_velocity_contact() {
 /// half overlap: corners and a side meet, the crash that twists the cars into each other).
 #[test]
 fn backs_apart_offset_velocity_contact() {
-    std::env::set_var("DAT_RESPONSE", "vel");
     backs_apart_at(60.0, 0.9, true);
 }
 

@@ -1,0 +1,188 @@
+//! No high-speed incident energy in this control. Approach under wheel
+//! power, settle under preload and fork *the entire world* before asking
+//! either driver to change input. The other two tests retain the crashes.
+use super::*;
+use serde_json::{json, Value};
+
+const PRELOAD: usize = 2500;
+const STEPS: usize = 1000;
+const RESOLUTION: f64 = 0.001; // m, twice the solver's minimum gap
+const DT: f64 = 0.0005;
+
+#[derive(Default)]
+struct Trial {
+    frames: Vec<Value>,
+    samples: Vec<Value>,
+    min_gap: f64,
+    work: [f64; 2],
+    reverse_work: [f64; 2],
+    contact: f64,
+    travel: [f64; 2],
+    gap: f64,
+    quiet_speed: f64,
+    min_load: f32,
+}
+
+// A common separating axis for every node, including any released
+// parts. Two positive endpoint bounds also certify linear motion between
+// samples. This sufficient condition is specific to square-on withdrawal.
+fn state(s: &ExplicitBeams, sign: f64) -> [f64; 3] {
+    let (mut mass, mut z, mut vz, mut nose) = (0., 0., 0., f64::NEG_INFINITY);
+    for n in &s.nodes {
+        let m = n.mass as f64;
+        mass += m;
+        z += m * n.pos.z as f64;
+        vz += m * n.vel.z as f64;
+        nose = nose.max(sign * n.pos.z as f64);
+    }
+    [
+        z / mass + s.origin.z as f64,
+        vz / mass,
+        nose + sign * s.origin.z as f64,
+    ]
+}
+
+fn observe(w: &ExplicitBeamsWorld) -> [[f64; 3]; 2] {
+    [state(&w.vehicles[0], 1.), state(&w.vehicles[1], -1.)]
+}
+
+fn trial(w: &mut ExplicitBeamsWorld, steps: usize, input: f32, record: bool) -> Trial {
+    let mut t = Trial {
+        min_gap: f64::INFINITY,
+        min_load: f32::INFINITY,
+        ..Default::default()
+    };
+    let start = observe(w);
+    let baseline = w.continuous.as_ref().unwrap().total.contact_work;
+    let mut spin: Vec<Vec<f32>> = w
+        .vehicles
+        .iter()
+        .map(|s| {
+            s.drive
+                .as_ref()
+                .unwrap()
+                .wheels
+                .iter()
+                .map(|r| r.omega)
+                .collect()
+        })
+        .collect();
+    for s in &mut w.vehicles {
+        assert!(s.edge_contact && s.surface_contact);
+        s.set_drive_input(DriveInput {
+            forward: input,
+            ..Default::default()
+        });
+    }
+    for i in 0..=steps {
+        if i > 0 {
+            w.step();
+            for (k, s) in w.vehicles.iter().enumerate() {
+                for (last, r) in spin[k].iter_mut().zip(&s.drive.as_ref().unwrap().wheels) {
+                    // Actual applied motor torque times the trapezoidal
+                    // spin increment. Do not difference wrapped angles.
+                    let work = DT * r.motor_torque as f64 * 0.5 * (*last as f64 + r.omega as f64);
+                    t.work[k] += work;
+                    if r.motor_torque < 0. && r.contact && r.load > 0. {
+                        t.reverse_work[k] += work;
+                    }
+                    *last = r.omega;
+                }
+            }
+        }
+        let d = w.continuous.as_ref().unwrap();
+        let a = observe(w);
+        t.travel = [start[0][0] - a[0][0], a[1][0] - start[1][0]];
+        t.gap = -a[0][2] - a[1][2];
+        assert!(a.iter().flatten().all(|x| x.is_finite()));
+        t.min_gap = t.min_gap.min(t.gap);
+        t.contact = d.total.contact_work - baseline;
+        let load = d.retained_impulse_between(0, 1);
+        if i + 200 > steps {
+            t.quiet_speed = t.quiet_speed.max(a[0][1].abs()).max(a[1][1].abs());
+            t.min_load = t.min_load.min(load);
+        }
+        if record {
+            let wheels: Vec<_> = w
+                .vehicles
+                .iter()
+                .map(|s| {
+                    s.drive
+                        .as_ref()
+                        .unwrap()
+                        .wheels
+                        .iter()
+                        .map(|r| (r.omega, r.motor_torque, if r.contact { r.load } else { 0. }))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            t.samples.push(json!([i, t.gap, wheels, t.contact]));
+        }
+        if record && i % 40 == 0 {
+            let cars: Vec<_> = w
+                .vehicles
+                .iter()
+                .map(|s| {
+                    s.nodes
+                        .iter()
+                        .map(|n| (n.pos + s.origin).to_array())
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            t.frames.push(json!({"step":i,"cars":cars,"gap":t.gap,"travel":t.travel,"work":t.work,"reverse":t.reverse_work,"contact":t.contact,"load":load}));
+        }
+    }
+    let d = w.continuous.as_ref().unwrap();
+    assert!(d.velocity && d.self_contact);
+    assert!((w.ledger.as_ref().unwrap().w_continuous - d.total.contact_work).abs() < 0.01);
+    println!("input {input} travel {:?} gap {} min {} motors {:?} reverse {:?} contact {} J end quiet {} load {}", t.travel,t.gap,t.min_gap,t.work,t.reverse_work,t.contact,t.quiet_speed,t.min_load);
+    t
+}
+
+pub(super) fn run() {
+    assert_eq!(engine_softbody::STEP_DIV, 1);
+    assert_eq!(engine_softbody::explicit_beams::STEP, DT as f32);
+    let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
+    let mut w = pair(0., true, 0.);
+    let approach = trial(&mut w, PRELOAD, 0.08, false);
+    assert!(w
+        .vehicles
+        .iter()
+        .all(|s| !s.tri_dead.iter().any(|dead| *dead)));
+    let mut coast = w.clone();
+    let powered = trial(&mut w, STEPS, -1., out.is_some());
+    let idle = trial(&mut coast, STEPS, 0., out.is_some());
+    if let Some(path) = out {
+        std::fs::create_dir_all(&path).unwrap();
+        let faces: Vec<_> = w
+            .vehicles
+            .iter()
+            .map(|s| s.triangles.iter().map(|t| t.nodes).collect::<Vec<_>>())
+            .collect();
+        let masses: Vec<_> = w
+            .vehicles
+            .iter()
+            .map(|s| s.nodes.iter().map(|n| n.mass).collect::<Vec<_>>())
+            .collect();
+        let data = json!({"mass":masses,"samples":[powered.samples,idle.samples],"faces":faces,"powered":powered.frames,"coast":idle.frames,"preload":approach.contact,"min_gap":[approach.min_gap,powered.min_gap,idle.min_gap]});
+        std::fs::write(path.join("withdrawal.json"), data.to_string()).unwrap();
+    }
+    for trial in [&w, &coast] {
+        assert!(trial
+            .vehicles
+            .iter()
+            .all(|s| !s.tri_dead.iter().any(|dead| *dead)));
+    }
+    // At rest to 0.5 mm per 100 ms window, still carrying real
+    // inter-car impulses. Neither a fly-by nor a missed contact qualifies.
+    assert!(approach.quiet_speed < 0.005 && approach.min_load > 0. && approach.gap <= RESOLUTION);
+    for t in [&approach, &powered, &idle] {
+        assert!(t.min_gap > 0., "lost separating axis");
+    }
+    assert!(powered.gap > idle.gap + RESOLUTION);
+    for k in 0..2 {
+        assert!(powered.travel[k] > idle.travel[k].max(0.) + RESOLUTION);
+        assert!(powered.reverse_work[k] > 0. && idle.reverse_work[k] == 0.);
+        assert!(powered.work[k] > idle.work[k].max(0.));
+    }
+}

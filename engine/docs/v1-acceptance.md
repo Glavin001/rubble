@@ -103,7 +103,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 
 The first applicable result in this table sets the exit code. The report retains every other result. All 19 full-scene drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1 and G2 also lack selected CPU controls.
 
-**V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. They leave the powered-versus-coast experiment open. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
+**V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
 **Adding a driver.** A reviewer owns the test and its counterexamples. Register the scene in `roadmap.SCENES` only when it covers the ranked outcome, controls and held-out cases. It takes a fresh output directory, runs the simulator, checks the full interval and identities, writes raw evidence and returns a dictionary with `primary` and `companion` for `evidence.grade`. Keep [replay.py](../tools/acceptance/replay.py) as the example for independent reconstruction. Use the same checks on both backends. A minimum rule alone cannot cover an entire row. Leave incomplete drivers as component checks. Add a regression that breaks each invariant and verify the report distinguishes invalid recordings from measured failures.
 
@@ -136,6 +136,21 @@ Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](.
 | 60 km/h, 0.9 m | 402.34 kJ | −28.78 kJ | 🔴 7.15% | 10.62 m |
 
 The meter includes self-contact. These two deterministic witnesses establish excess net loss in the interval. They cannot identify the offending contact pair or establish a jitter envelope. Locate the first excessive loss by step and pair, inspect local closing work, and track beam dissipation separately. Retain the separation and intact-face checks. Turning off contact, adding padding or charging contact losses to material deformation would invalidate the test.
+
+### Powered withdrawal
+
+Run `python3 -B engine/tools/acceptance/roadmap.py V1` from the checkout root. Open `V1-5/index.html` in the printed output directory. Play both trials together at quarter speed, drag to orbit or select either car. The viewer uses recorded node positions and physical faces at 20 ms intervals. The [CPU control](../crates/engine-softbody-authoring/tests/continuous_backs_apart/withdrawal.rs) checks all 0.5 ms steps. The [independent observer](../tools/acceptance/withdrawal.py) recomputes travel from masses and positions, checks the gap against the displayed geometry and integrates loaded reverse wheel torque from the full spin history.
+
+Start two generated sedans 50 mm apart from rest, nose to nose, at 8% throttle for 1.25 s. The last 100 ms require a positive inter-car impulse every step and less than 5 mm/s longitudinal speed for each centre. This bounds axial drift to 0.5 mm during that interval. Require an initial node gap within 1 mm (twice the solver's minimum gap). Clone the whole world once. Compare full reverse with zero throttle for 0.5 s. Both outward travels and the gap must beat coast by more than 1 mm. Require positive reverse work at loaded wheels on both cars. The coast branch has the same residual throttle smoothing.
+
+| Trial | A outward | B outward | Final gap | Contact work since fork |
+|---|---:|---:|---:|---:|
+| Full reverse | 446.51 mm | 446.26 mm | 885.58 mm | 🔴 +1.841 mJ |
+| Coast | 6.22 mm | 6.25 mm | 6.34 mm | 🔴 +11.016 mJ |
+
+The motion check passes. The fork gap was 0.609 mm. A longitudinal separating plane exists between **all** nodes at both ends of every step, which also separates their linear swept triangles. That proof applies only to this square-on control. It does not test painted offsets, self-crossings or a damaged offset pair. The forks share a cloned state and matching initial replay poses. A complete state-word comparison for the release scene remains open.
+
+The roadmap checks each branch against the lab's +0.1 mJ work limit independently of the −50.356 J preload. Investigate the small positive balance before accepting. Keep the withdrawal window distinct from the high-speed crash energy budgets.
 
 ## Assign work now
 
@@ -180,7 +195,7 @@ These investigations can run in parallel. One person should own any shared conta
 
 * **Vehicle authoring** can wire V3 and V4 to one exported corner. Reuse the tested connections. Reject an invisible backup tether and a steel member with no live faces. Do not change global contact to solve an export failure.
 * **Building fixtures** can wire B1 and B2 to one bay. Instrument support paths and clearances before changing fracture. Reuse the bay for B3 and then B7 and B8.
-* **Recording** can add the missing measurement for one row without touching the solver. Start V1 with a recoverable pair still touching. Use the [existing scenario pack](../../ROADMAP.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
+* **Recording** can add the missing measurement for one row without touching the solver. Extend the loaded V1 pair with a survivable offset strike and a complete fork comparison. Use the [existing scenario pack](../../ROADMAP.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
 * **Backend integration** comes after an accepted CPU behavior. Preserve the fixture, scorer, controls, timestep and recording. A missing operation stays unsupported until the backend implements it. G1 and G2 are independent release gates.
 
 ## Scope of each executable check
@@ -191,7 +206,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 
 | ID | Existing starting point | Controlled comparison and rejection rule |
 |---|---|---|
-| V1 | 🔴 Excess sedan contact loss. Intact sheet crossing control passes. | Fork a gently preloaded touching pair at rest. Run powered withdrawal and coast for the same interval. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
+| V1 | 🔴 Excess sedan crash loss and positive withdrawal work. Loaded reverse beats coast. | Extend the [square-on control](#powered-withdrawal) to a survivable damaged pair. Both outward travels and the gap must exceed coast, both drivetrains supply work, and no intact surface swaps sides. Reject already separated starts, resets and external pulls. |
 | V2 | 🟡 Fold yield and section controls | Use identical cars at equal opposite speeds and the same speed per car into a rigid wall. For resolved nonzero peak, set and rebound, each car must agree within 5%. Mirror an offset strike and require the loaded rail to switch. Keep near-zero references out of this relative test. |
 | V3 | 🟡 Dynamic chain, unequal mounts, reflected bracket and fitting release | Grade the equal-spring control above at the 400 N and 800 N holds and after release. The direct cover–body edge is the clip. The cover–backup–body path must remain through peel. Only the last stage disconnects. Keep rest area constant. |
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |

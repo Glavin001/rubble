@@ -206,6 +206,26 @@ recording: try {
     if(await evaluate('document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'withdrawal.json'))) {
+    for(const button of ['start','finish']){
+      const gaps=await evaluate(`(()=>{
+        document.querySelector('#${button}').click();
+        return [...document.querySelectorAll('header b')].map(b=>Number(b.textContent.split(' ')[1]));
+      })()`);
+      if(gaps.length!==2||!(button==='start'?gaps[0]===gaps[1]&&gaps[0]>0&&gaps[0]<=1:gaps[0]>gaps[1]+1))
+        throw Error('Wrong withdrawal comparison '+gaps);
+      await capture('withdrawal-'+button);
+    }
+    if(!await evaluate(`(()=>{
+      for(const k of ['0','1','both']){
+        const button=document.querySelector('[data-focus="'+k+'"]');
+        button.click();
+        if(button.getAttribute('aria-pressed')!=='true')return false;
+      }
+      return true;
+    })()`))throw Error('Cannot focus on a sedan');
+    break recording;
+  }
   if (existsSync(join(dir,'release.json'))) {
     for(const [button,states] of [['start','Held,Held,Held'],['event','Broken,Held,Held'],['finish','Broken,Held,Held']]){
       const visible=await evaluate(`document.getElementById("${button}").click();

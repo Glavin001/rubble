@@ -241,6 +241,16 @@ impl DatStats {
 }
 
 impl Dat {
+    /// Largest normal impulse (N s) kept for warm starting between two
+    /// distinct vehicles in the last velocity solve. A positive value
+    /// witnesses load. Zero cannot exclude contact (e.g. warm starts off).
+    pub fn retained_impulse_between(&self, a: usize, b: usize) -> f32 {
+        assert_ne!(a, b);
+        self.warm.next.iter().filter_map(|(nodes, &impulse)| {
+            (nodes.iter().any(|k| k.0 == a) && nodes.iter().any(|k| k.0 == b)).then_some(impulse)
+        }).fold(0., f32::max)
+    }
+
     /// `CONTACT_MODE=continuous` turns it on (`DAT_RQ`, `DAT_GAMMA` its settings); None
     /// otherwise (discrete contact, as before).
     pub fn from_env() -> Option<Self> {

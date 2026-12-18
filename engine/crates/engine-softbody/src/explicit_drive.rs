@@ -180,6 +180,8 @@ pub struct DriveInput {
 pub struct WheelState {
     /// Spin (rad/s), spin angle (rad) and steer angle (rad, + left).
     pub omega: f32,
+    /// Motor torque at the wheel this step (N m), after traction and rev limits.
+    pub motor_torque: f32,
     pub spin: f32,
     pub steer: f32,
     /// Suspension length (m), normal load (N), slip ratio, slip angle (degrees).
@@ -1046,19 +1048,14 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
         let fwd = f0 * ca + uw.cross(f0) * sa;
         let j = w.inertia;
         let r = w.radius;
-        let mut tau = if w.driven {
-            forward * d.config.max_torque * scale * w.drive_mult * (1.0 - cut)
+        let st = d.wheels[k];
+        // Cut torque at the rim speed limit, even on an airborne wheel.
+        let limited = c.top_speed > 0.0 && sgn(forward) * st.omega * r >= c.top_speed;
+        let tau = if w.driven && !limited {
+            forward * c.max_torque * scale * w.drive_mult * (1.0 - cut)
         } else {
             0.0
         };
-        // The rev limit: no drive past the top speed at the wheel's rim (the
-        // drivetrain's engine-speed clamp; a wheel spinning in the air stops there).
-        if d.config.top_speed > 0.0
-            && sgn(forward) * d.wheels[k].omega * w.radius >= d.config.top_speed
-        {
-            tau = 0.0;
-        }
-        let st = d.wheels[k];
         let wd = st.omega * (1.0 - w.angular_damping * h).max(0.0) + dv(h * tau, j);
         let mut b = brake * w.brake_max;
         if w.handbrake {
@@ -1152,6 +1149,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
             out.load = 0.0;
             (spin_solve(m, 0.0, 0.0, j, r, wd, b, 0.0, h).0, 0.0, 0.0)
         };
+        out.motor_torque = tau;
         out.omega = w_new;
         let mut spin = st.spin + w_new * h;
         if spin > f32::from_bits(PI) {

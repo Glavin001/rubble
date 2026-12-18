@@ -1,5 +1,6 @@
 """Run a roadmap row's existing CPU controls. Passing qualifies only the printed tests."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import tempfile
 
 from contracts import CHECKS
 from replay import glazing, read, rim, uniform
+import withdrawal
 
 ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
@@ -20,7 +22,8 @@ TESTS = {
            ("continuous_points", "free_strut_sweeps_panel_edge_only_while_intact"),
            ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp"),
            ("continuous_backs_apart", "backs_apart_velocity_contact"),
-           ("continuous_backs_apart", "backs_apart_offset_velocity_contact")],
+           ("continuous_backs_apart", "backs_apart_offset_velocity_contact"),
+           ("continuous_backs_apart", withdrawal.TEST)],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
@@ -76,7 +79,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name == MATRIX or target == "support_release":
+    if name in (MATRIX, withdrawal.TEST) or target == "support_release":
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     with log.open("w") as stream:
@@ -85,6 +88,13 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
+    if name == withdrawal.TEST and passed:
+        output = folder / label
+        data = json.loads((output / "withdrawal.json").read_text())
+        withdrawal.measure(data)
+        del data["samples"]
+        template = (ENGINE / "tools/physics-lab/withdrawal.html").read_text()
+        (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
     if target == "support_release" and passed:
         output = folder / label
         template = (ENGINE / "tools/physics-lab/support.html").read_text()

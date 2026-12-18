@@ -11,6 +11,7 @@ import sys
 import cpu
 import replay
 import route
+import withdrawal
 from contracts import CHECKS
 from evidence import COMPANIONS, grade
 
@@ -112,7 +113,10 @@ def run(rows, folder):
             controls[row].append(measurement)
             if measurement["status"] != "PASS":
                 continue
-            if control[0] == "continuous_backs_apart":
+            if control[1] == withdrawal.TEST:
+                controls[row].append(observe("V1 / withdrawal contact work", lambda:
+                    withdrawal.gains(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
+            elif control[0] == "continuous_backs_apart":
                 controls[row].append(observe(control[1]+" / contact budget", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))
             if control[1] == "route_controls":
