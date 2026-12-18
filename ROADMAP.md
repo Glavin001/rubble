@@ -79,16 +79,16 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 10 | Edges | 2 / 6 | The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
-| V2 | 14 | Wall | 2 / 5 | Resolve the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
+| V1 | 14 | Edges | 2 / 6 | The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
+| V2 | 17 | Wall | 2 / 5 | Resolve the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
 | V3 | 8 | Corner Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
 | V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
 | V6 | 5 + range + phases + terminal-5 + terminal-10 | Glazing | 2 / 8 | Resolve the [10 g stopping loss](engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity). Check a second strike and localized damage on both kinds of glazing. |
-| V7 | 9 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
+| V7 | 11 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
-| B2 | 7 | — | 2 / 6 | Keep the [moving player](engine/docs/v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Keep the adjacent lane blocked and detached blocks from passing through one another. |
+| B2 | 9 | — | 2 / 6 | Keep the [moving player](engine/docs/v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Keep the adjacent lane blocked and detached blocks from passing through one another. |
 | B3 | 3 | Landing | 2 / 6 | Repeat the two-seat landing inside a building and reconcile energy accounting in the live solver. |
 | B4 | 5 | Facade | 2 / 8 | Repeat the imported section and local pressure checks on the assembled facade. |
 | B5 | 5 | Aftermath | 2 / 7 | Repeat [the block and walkway test](engine/docs/v1-acceptance.md#rest-and-renewed-motion) in the building with production sleep enabled. |

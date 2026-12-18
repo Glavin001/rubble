@@ -270,6 +270,27 @@ recording: try {
     await capture('press');
     break recording;
   }
+  if(await evaluate("!!document.querySelector('svg.rig .loose')")){
+    const valid=await evaluate(`(()=>{
+      const pose=()=>document.querySelectorAll('.loose')[1].getAttribute('transform');
+      $('#start').click();
+      const initial=pose();
+      $('#check').click();
+      const tipped=pose();
+      if($('output').textContent!=='36.0 ms'||initial===tipped)return false;
+      $('#mirror').click();
+      if(pose()===tipped)return false;
+      $('#end').click();
+      if($('output').textContent!=='40.0 ms')return false;
+      $('#mirror').click();
+      $('#check').click();
+      return pose()===tipped && !document.querySelector('[transform*="NaN"]') &&
+        document.querySelectorAll('.rig').length===2;
+    })()`);
+    if(!valid)throw Error('Invalid support edge replay');
+    await capture('edge');
+    break recording;
+  }
   if(await evaluate("!!document.querySelector('#projection')")){
     const valid=await evaluate(`(()=>{
       const set=n=>{$('time').value=n;$('time').dispatchEvent(new Event('input'))};
@@ -280,7 +301,8 @@ recording: try {
       const end=circles();
       return start.length>=4 && start.every((v,i)=>Number.isFinite(v)&&v===start[i^1]) &&
         end.every(Number.isFinite) && end.some((v,i)=>v>start[i]) &&
-        $('clock').textContent==='2.000 ms' && $('chart').querySelectorAll('circle[fill="#ffb473"]').length===count;
+        (!run.turning || (start.length===(run.pair?12:6) && end.some((v,i)=>v<start[i]))) &&
+        $('clock').textContent===(run.turning?'2.500 ms':'2.000 ms') && $('chart').querySelectorAll('circle[fill="#ffb473"]').length===count;
     })()`);
     if(!valid)throw Error('Incorrect bumper projection');
     await capture('projection');

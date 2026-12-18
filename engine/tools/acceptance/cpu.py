@@ -28,7 +28,11 @@ TESTS = {
            ("host", RUPTURE + "pressure::slow_pressure_and_release"),
            ("continuous_backs_apart", bumper_sweep.TEST),
            ("lib", "explicit_contact::ccd::rotation_tests::rigid_rotation_survives_scale_and_rank"),
-           ("lib", "explicit_contact::ccd::rotation_tests::rotating_rod_loses_only_axial_energy")],
+           ("lib", "explicit_contact::ccd::rotation_tests::rotating_rod_loses_only_axial_energy"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::spinning_edges_lose_only_approach"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::unequal_triangle_and_point_share_speed"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::unsafe_candidates_never_commit"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::normal_fallback_preserves_angular_momentum")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -42,7 +46,10 @@ TESTS = {
            ("sedan_crush", "boundary::supported_split_wall"),
            ("sedan_crush", "boundary::supported_pair"),
            ("lib", "explicit_contact::ccd_vel::support::tests::unequal_masses_and_relisted_paths"),
-           ("lib", "explicit_contact::ccd_vel::support::tests::sliding_or_rotating_features_need_the_coupled_solver")],
+           ("lib", "explicit_contact::ccd_vel::support::tests::sliding_or_rotating_features_need_the_coupled_solver"),
+           ("lib", "explicit_contact::ccd_vel::support::tests::sustained_corner_pressure"),
+           ("sedan_crush", "boundary::turning_wall"),
+           ("sedan_crush", "boundary::turning_pair")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -71,7 +78,9 @@ TESTS = {
            ("host", RUPTURE + "uniform::retained::sector_impulse_matches_three_weight_plate"),
            ("host", RUPTURE + "uniform::retained::moving::intact_contact_unchanged"),
            ("host", RUPTURE + "uniform::retained::moving::simultaneous_tips_are_not_an_isolated_strike"),
-           ("host", RUPTURE + "uniform::retained::moving::moving_lips")],
+           ("host", RUPTURE + "uniform::retained::moving::moving_lips"),
+           ("host", RUPTURE + "puncture::rim_probe::gentle_control"),
+           ("host", RUPTURE + "puncture::rim_probe::live_diagonal")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -82,7 +91,9 @@ TESTS = {
            ("wall_lanes", "wall_lanes"),
            ("wall_lanes", "walk_through_breach"),
            ("crushed_contact", "crushed_faces_do_not_let_whole_blocks_cross"),
-           ("crushed_contact", "failed_joint_supports_a_sustained_press")],
+           ("crushed_contact", "failed_joint_supports_a_sustained_press"),
+           ("debris_rest", "loose_stack_transmits_weight_after_impact"),
+           ("debris_rest", "a_loose_block_tips_only_beyond_the_support_edge")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -145,7 +156,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, "contact_chips", "failed_joint_supports_a_sustained_press",
+    if name in (MATRIX, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
@@ -153,7 +164,8 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
+    if long_test or name in (RUPTURE+"puncture::rim_probe::live_diagonal",
+                              RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)

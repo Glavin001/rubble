@@ -13,7 +13,7 @@ button{background:#75e4cb;color:#102b34;border:0;padding:.6em 1.1em;font:inherit
 output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a6266}
 </style>
 <main id="projection">
-<header>Rubble · Generated sedan / 50 km/h per car / Step 4</header>
+<header>Rubble · Generated sedan / 50 km/h per car / <span id="step">Step 4</span></header>
 <h1 id="which"></h1>
 <p id="why"></p>
 <section>
@@ -30,14 +30,17 @@ output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a62
 <script>
 const run=__RUN__, $=id=>document.getElementById(id);
 const title=run.pair?'Reflected sedans':run.split?'Two triangles · '+(run.ordered?'face first':run.support?'split wall':'standard order'):'One flat triangle';
+if(run.turning)$('step').textContent='Step 5 · Rotating surface';
 $('which').textContent=title+(run.support?' · independent projection (experimental)':'');
 $('why').textContent='Only the two leading points of each bumper should slow down. '+(run.pair?'The cars approach as mirror images. Both are shown facing right towards their common symmetry plane.':'An internal diagonal on a flat wall should have no influence on the impact.');
+if(run.turning)$('why').textContent='The two corners are already loaded. A third point arrives between them. The bare nodes can move slightly back as the surface turns forward. Watch the white rings for the travel limit.';
 $('predicted').textContent=run.predicted.toFixed(3)+' ± '+run.budget.toFixed(3)+' J';
 $('loss').textContent=run.loss.toFixed(3)+' J';
 if(Math.abs(run.loss-run.predicted)>run.budget)$('loss').className='warn';
 $('method').textContent='The slider follows the linear drift from 1.5 to 2.0 ms with the surface offsets held fixed. Free motion comes from the same car with the obstacle out of reach. The prediction limits only normal travel. Velocity tolerance '+(1000*run.tolerance).toFixed(2)+' mm/s.';
+if(run.turning)$('method').textContent='From 2.0 to 2.5 ms the chart follows the initial surface along each node’s path. The travel limit includes the measured change in outward offset. Work is checked against the incoming and outgoing speeds. Velocity tolerance '+(1000*run.tolerance).toFixed(2)+' mm/s.';
 const rows=run.points.map(p=>{
- const z=p.start[2],v=p.free,limit=Math.min(v[2],-z/run.dt);
+ const z=p.start[2],v=p.free,limit=Math.min(v[2],-(z+Math.max(0,p.turn??0))/run.dt);
  const error=Math.hypot(v[0]-p.actual[0],v[1]-p.actual[1],limit-p.actual[2]);
  return {...p,z,v,limit,error,bad:error>run.tolerance};
 }).filter(p=>p.limit<p.v[2]||p.bad);
@@ -49,7 +52,7 @@ const x=z=>170+626*(z-left)/(right-left),h=95+rows.length*66;
 $('chart').setAttribute('viewBox','0 0 980 '+h);
 function draw(){
  const t=+$('time').value/500;
- $('clock').textContent=(1.5+t*.5).toFixed(3)+' ms';
+ $('clock').textContent=((run.turning?2:1.5)+t*.5).toFixed(3)+' ms';
  let s='<rect x="'+x(0)+'" y="58" width="'+(796-x(0))+'" height="'+(h-72)+'" fill="#442f2a"/>';
  const text=(x,y,v,color='#dbedee',anchor='start')=>'<text x="'+x+'" y="'+y+'" font-size="16" fill="'+color+'" text-anchor="'+anchor+'">'+v+'</text>';
  s+=text(0,40,'Car / Node')+text(960,40,'Final error · m/s','#dbedee','end');
@@ -65,6 +68,7 @@ function draw(){
    s+='<path d="M'+pos(0)+' '+y+'H'+a+'" stroke="'+c+'" stroke-width="3"/>';
    s+='<circle cx="'+b+'" cy="'+y+'" r="11" fill="none" stroke="white" stroke-width="2"/>';
    s+='<circle cx="'+a+'" cy="'+y+'" r="6" fill="'+c+'"/>';
+   if(run.turning)s+=text(315,y+27,'Offset change '+(1000*p.turn).toFixed(3)+' mm','#bad5dd');
    s+=text(a,y+27,(1000*(p.z+t*run.dt*p.actual[2])).toFixed(3).replace(/^-0\.000$/, '0.000')+' mm',c,'middle');
  });
  $('chart').innerHTML=s;
