@@ -230,8 +230,52 @@ fn fan_reaction_equivalence() {
 }
 
 #[test]
-#[ignore = "diagnose the next contact on a folding bumper"]
 fn folding_reload_equivalence() {
     // Check the next redirected hit with the exact same bounds.
-    check_reload(12);
+    check_reload(13);
+}
+
+#[test]
+#[ignore = "trace the next loss of mirror symmetry"]
+fn progressive_reload_equivalence() {
+    check_reload(14);
+}
+
+// On the generated sedan the outer fascia grid is physical skin. Each
+// vertex must receive a returning point as well as strike a plane. Test
+// the exported topology, after hole capping and collision filtering.
+#[test]
+#[ignore = "lower fascia has a point with no receiving surface"]
+fn fascia_receives_contact() {
+    let t = template("sedan").unwrap();
+    let car = launcher(&t, 50., true)(1.).0;
+    let mut counts = vec![0; car.nodes.len()];
+    for (j, tri) in car.triangles.iter().enumerate() {
+        if car.tri_torn(j) || car.tri_anti_only(j) {
+            continue;
+        }
+        let [a, b, c] = tri.nodes.map(|i| car.nodes[i as usize].pos);
+        if (b - a).cross(c - a).length_squared() > 0. {
+            for i in tri.nodes {
+                counts[i as usize] += 1;
+            }
+        }
+    }
+    let outer: Vec<_> = t
+        .desc
+        .nodes
+        .iter()
+        .zip(counts)
+        .filter(|(n, _)| n.name.starts_with("bf_o"))
+        .collect();
+    assert_eq!(outer.len(), 19, "review the generated fascia grid");
+    let missing: Vec<_> = outer
+        .iter()
+        .filter(|(_, n)| *n == 0)
+        .map(|(node, _)| &node.name)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "fascia points without a live receiving face: {missing:?}"
+    );
 }

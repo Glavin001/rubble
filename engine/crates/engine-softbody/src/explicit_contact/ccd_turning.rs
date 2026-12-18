@@ -101,7 +101,7 @@ fn discrete(
     row: &VRow,
     pre: &State,
     post: &State,
-    tangent_end: bool,
+    fraction: f64,
 ) -> Option<Column> {
     let mut result = Column::new();
     let h = f64::from(ctx.h);
@@ -139,11 +139,17 @@ fn discrete(
         // Use the derivative at the active point of the outgoing
         // path. For initial tangency the forward interval tends to
         // zero. The incoming interval still spans the prior step.
-        let target = if tangent_end {
+        let target = if fraction == 0. {
             axis.dot(at(pre, key).as_dvec3() + (turned(post, 0.)? - turned(pre, -h)?) / h)
                 + speed(&col, post)
         } else {
-            axis.dot(d(key) + (turned(post, h)? - turned(pre, -h)?) / h)
+            let origin = turned(post, 0.)?;
+            axis.dot(
+                d(key)
+                    + ((turned(post, h * fraction)? - origin) / fraction
+                        + (origin - turned(pre, -h)?))
+                        / h,
+            )
         };
         let delta = target - speed(&col, pre) - speed(&col, post);
         if !delta.is_finite() {
@@ -218,6 +224,7 @@ pub(super) fn solve(
     let mut impulse = vec![0.; rows.len()];
     let h = f64::from(ctx.h);
     let mut withdraw = vec![false; rows.len()];
+    let mut interior = vec![false; rows.len()];
     let mut secant = vec![false; rows.len()];
     for _ in 0..24 {
         let mut dv = Column::new();
@@ -291,13 +298,23 @@ pub(super) fn solve(
             // Near closure, re-evaluate an apparently active source of
             // energy with finite rotation. Use the new gradient for both
             // the applied reaction and work. Recheck the whole trial.
-            if impulse[j] > 0.
-                && (secant[j]
-                    || (gap.abs() < f64::from(f32::EPSILON)
-                        && speed(&cols[j], pre) + speed(&cols[j], post) > 0.))
-            {
+            let active_source = gap.abs() < f64::from(f32::EPSILON)
+                && speed(&cols[j], pre) + speed(&cols[j], post) > 0.;
+            if impulse[j] > 0. && (secant[j] || active_source) {
+                // If even a full-step secant counts post-contact withdrawal
+                // as positive work, limit the outgoing interval to the
+                // interior contact. Resolve ties within the gap solver's
+                // precision at the endpoint to avoid switching back and forth.
+                if secant[j] && active_source && gap + 0.25 * f64::from(f32::EPSILON) < limit {
+                    interior[j] = true;
+                }
                 secant[j] = true;
-                let next = discrete(ctx, geo, &fans, r, pre, post, gap < limit && t == 0.)?;
+                let fraction = if (interior[j] || t == 0.) && gap < limit {
+                    t
+                } else {
+                    1.
+                };
+                let next = discrete(ctx, geo, &fans, r, pre, post, fraction)?;
                 // Require gradient convergence below single-precision roundoff.
                 let changed = next
                     .iter()
@@ -489,12 +506,12 @@ mod tests {
         post[0].fill(Vec3::Z / 16.);
         let initial = column(&ctx, &geo, &row, &ring).unwrap();
         assert_eq!(
-            discrete(&ctx, &geo, &ring, &row, &pre, &post, false).unwrap(),
+            discrete(&ctx, &geo, &ring, &row, &pre, &post, 1.).unwrap(),
             initial
         );
         post[0][2].z -= 7. / 4.;
         assert!((speed(&initial, &post) - 0.01).abs() < 1e-14);
-        let col = discrete(&ctx, &geo, &ring, &row, &pre, &post, false).unwrap();
+        let col = discrete(&ctx, &geo, &ring, &row, &pre, &post, 1.).unwrap();
         assert!(speed(&col, &post).abs() < 1e-14);
         let force: DVec3 = col.values().copied().sum();
         let moment: DVec3 = col
@@ -504,6 +521,27 @@ mod tests {
         assert!(force.distance(DVec3::Z) < 1e-14);
         assert!(moment.distance(-0.25 * DVec3::Y) < 1e-14);
 
+        // Double the speeds. At half time the same surface is back on
+        // the plane. At the endpoint it has withdrawn: the slanted edge
+        // is now (3,0,1/2) and the origin is at 5/16. Averaging the
+        // entire drift would incorrectly include that positive work.
+        let twice = post
+            .iter()
+            .map(|v| v.iter().map(|x| 2. * *x).collect())
+            .collect::<Vec<_>>();
+        let half = discrete(&ctx, &geo, &ring, &row, &pre, &twice, 0.5).unwrap();
+        let full = discrete(&ctx, &geo, &ring, &row, &pre, &twice, 1.).unwrap();
+        let withdrawal = 5. / 16. - 15. / (16. * 9.25_f64.sqrt());
+        assert!((speed(&full, &twice) - withdrawal).abs() < 1e-14);
+        assert!(speed(&half, &twice).abs() < 1e-14);
+        let half_force: DVec3 = half.values().copied().sum();
+        let half_moment: DVec3 = half
+            .iter()
+            .map(|(&id, f)| at(&x, id).as_dvec3().cross(*f))
+            .sum();
+        assert!(half_force.distance(force) < 1e-14);
+        assert!(half_moment.distance(moment) < 1e-14);
+
         // Reverse the finite turn, then stop. The incoming offset has
         // zero net normal travel even though its final tangent is closing.
         let incoming = post
@@ -511,7 +549,7 @@ mod tests {
             .map(|v| v.iter().map(|x| -*x).collect())
             .collect::<Vec<_>>();
         assert!((speed(&initial, &incoming) + 0.01).abs() < 1e-14);
-        let tangent = discrete(&ctx, &geo, &ring, &row, &incoming, &pre, true).unwrap();
+        let tangent = discrete(&ctx, &geo, &ring, &row, &incoming, &pre, 0.).unwrap();
         assert!(speed(&tangent, &incoming).abs() < 1e-14);
     }
 }
