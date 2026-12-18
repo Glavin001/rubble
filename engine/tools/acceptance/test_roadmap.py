@@ -14,7 +14,42 @@ from test_contracts import trials
 from test_evidence import companions
 
 
+def isolated_observation(folder, target, name, label, settings):
+    # Exclusive creation catches duplicate writers, even across processes.
+    with (folder / (label + ".txt")).open("x") as f:
+        f.write(name)
+    return {"test": name, "log": label + ".log", "status": settings.get("result", "PASS")}
+
+
 class RoadmapTests(unittest.TestCase):
+    def test_parallel_controls_preserve_results_and_share_each_recording_once(self):
+        plans = {"V1": [("host", "a", "V1-0", {"result": "ERROR"})],
+                 "V7": [("host", "b", "V7-sheet", {"result": "FAIL"})]}
+        with patch.object(roadmap, "execute", isolated_observation), TemporaryDirectory() as tmp:
+            for rows in (plans, {"V1": plans["V1"]}):
+                results = []
+                for jobs in (1, 2):
+                    folder = Path(tmp) / f"{len(rows)}-{jobs}"
+                    folder.mkdir()
+                    result = roadmap.collect(folder, rows, jobs)
+                    self.assertEqual(list(result), ["V1-0", "V7-sheet", "standard"] if "V7" in rows
+                                     else ["V1-0", "standard", "V7-sheet"])
+                    for key, entry in result.items():
+                        self.assertEqual((folder / (key+".txt")).read_text(), entry["test"])
+                    results.append(result)
+                self.assertEqual(results[0], results[1])
+                self.assertEqual(result["V1-0"]["status"], "ERROR")
+                self.assertEqual(result["V7-sheet"]["status"], "FAIL" if "V7" in rows else "PASS")
+
+    def test_duplicate_labels_or_invalid_worker_counts_cannot_start_a_run(self):
+        with patch.object(roadmap, "execute") as execute:
+            with self.assertRaises(ValueError):
+                roadmap.collect(None, {"V1": [("host", "a", "standard", {})]}, 2)
+            with self.assertRaises(ValueError):
+                roadmap.collect(None, {}, 0)
+            execute.assert_not_called()
+
+
     def run_rows(self, folder, ids):
         with redirect_stdout(StringIO()):
             result = roadmap.run(ids, folder)

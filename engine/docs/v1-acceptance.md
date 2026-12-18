@@ -109,6 +109,8 @@ The first applicable result in this table sets the exit code. The report retains
 
 ### Parallel CPU checks
 
+Run `python3 -B engine/tools/acceptance/roadmap.py --jobs 3 V1 B1 V2 B2 V3 B3` for concurrent controls in one report. Omit the IDs for all rows. The default is one worker. Each process owns its log and recording. The parent grades the requested rows in order, using one standard recording and one uniform sheet for V1 and V7. An experiment can use multiple CPU cores internally, especially B2. Reduce the worker count on a busy machine. These runs measure correctness only.
+
 Use the [dependency graph](../../ROADMAP.md#parallel-work-and-dependencies) and run one row per worker from the repository root, for example `python3 -B engine/tools/acceptance/roadmap.py B3`. The combined command `python3 -B engine/tools/acceptance/roadmap.py V1 B1 V2 B2 V3 B3` preserves each verdict, including missing scene tests. Open the indicated subdirectory’s `index.html` under the run directory. Each replay reads the same samples used to grade the run. Keep the neighboring JSON for review. A run with replays writes an `index.html` beside `results.json`. To browse multiple runs together, run `python3 -B engine/tools/acceptance/replays.py engine/out/review.html RUN_DIR_1 RUN_DIR_2` with a new output path. This links to the original evidence without copying it or treating different revisions as one acceptance run.
 
 To turn completed runs into a work queue, use the printed output directories. Give each row to one worker and keep the rows in each run disjoint. This example uses two workers and writes a new local board.
@@ -150,6 +152,16 @@ Keep this experiment opt-in. Run the longer trial below with `DAT_SUPPORT_PROJEC
 
 The experimental ordering delays an incident edge only when a vertex meets the fixed face earlier in the first sweep. Every pair is tested again. Keep it opt-in. At 50 km/h it lowered the longer full-wall loss from 9.21 to 8.12 kJ but increased the two partial-wall losses from 9.26 and 25.94 to 10.69 and 30.30 kJ. Reproduce the longer trial from `engine/` with a fresh output directory and `DAT_FIXED_FACE_FIRST=1 RUBBLE_LAB_OUT=$PWD/out/ordered-wall cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush sedan_crush -- --exact --ignored --nocapture`. Keep the standard and experimental outputs separate.
 
+#### Second bumper contact
+
+**V2-14** applies eight 4 N·s kicks to a 1 kg corner touching a 3 kg corner. Both gain 1 m/s each time. The normal impulse is 3 N·s with zero relative velocity before and after each kick. The measured centred contact work must be zero. This checks repeated pressure in the independent projection experiment.
+
+**V2-15 and V2-16** compare a split wall with a reflected pair under `DAT_SUPPORT_PROJECTION=1 DAT_SUPPORT_ROTATION=1`. The first two corners arrive on step four. When the bumper folds, recomputing vertex normals alone can move the surface by about 0.02 mm. A third point arrives on step five. Open the two replays at 2.0–2.5 ms. Read the travel of the initially offset point alongside the outward change caused by rotation.
+
+Use the free kick to identify the arrivals. Verify drift, unchanged tangential velocities, zero impulse everywhere else, and closure at the nearer of the held and final surface limits. Reconstruct work per node as half the mass times (free minus solved normal speed) times (incoming plus solved normal speed). This is a consistency check using the recorded final geometry. The wall and mirror removed 39.165 J per car on step four and 65.349 J on step five. They diverge on step six. The solver checks the held linear sweep and the final orientation. This cannot rule out continuous rotation between samples.
+
+Keep both flags off by default. On the longer V2-3 test, the reflected pair lost 28.67 kJ of 279.40 kJ over 400 ms. The full wall lost 10.12 kJ of 139.70 kJ over 800 ms, above the baseline 9.21 kJ. The two partial walls lost 9.65 and 22.41 kJ over 400 ms. The half-turn pair still lost 29.61 kJ over 800 ms and its peak rail shortening remained 45–46% below the wall.
+
 #### Cover release
 
 **V3-4** imports a synthetic four-corner assembly. At 400 N the clip and backup share the load. After clip failure, the backup alone carries 800 N. Unload before the final pull and inspect the cover after the bolts let go. [Check both pulls](../tools/acceptance/attachments.py) for reaction balance, release order, unchanged sheet area and 120 ms of free flight. A torn face cannot substitute for a broken fastener. The synthetic export leaves production mounts open.
@@ -171,6 +183,8 @@ In the V7 run, open `V7-4/index.html` and compare **First break**, **Face loss**
 #### Moving torn edges
 
 **V7-6 through V7-8** use the [World probe test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/uniform/retained/moving.rs). Open `V7-8/index.html` to follow a spring-backed 5 g tip towards either moving lip and through the real opening. The two impacts occur at 49.8 ms and remove 61.88 and 62.00 mJ of the 6.25 J launch. The gap trial maintains 5 m/s. The intact sheet must match the ordinary World and simultaneous tips must be rejected. This opt-in path handles a single interior strike on a retained affine sector. It leaves repeated pressure, curved motion and simultaneous contacts open.
+
+**V7-9 and V7-10** isolate the [second probe on the anchored sheet](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/puncture/rim_probe.rs). The fast tip at ±110 mm hits intact faces, 37 mm beyond the opening. The moving sheet vertices must take between zero and the opposite of the tip impulse. The fixed supports take the remainder. Compare with the gentle control. On the fast run at steps 111 and 124, the moving wall changes momentum in the same direction as the probe. The later loss is 2.03 and 2.92 J against a 0.3125 J budget. Investigate how anchored contacts share load before changing torn geometry.
 
 #### Drive paths
 
@@ -253,6 +267,10 @@ STRESS_METHODS=finite_surface_crush CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL
 python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel.json" --json
 ```
 
+#### Loose debris
+
+**B2-7 and B2-8** check [stacking and tipping](../stress-oracle/crates/stress-ref/tests/debris_rest.rs) with finite surface crush. After a 0.1 mm drop the two loose 200 mm cubes must settle with contact forces of one and two weights (188.352 and 376.704 N). Check force and velocity throughout two low-frequency periods. For a single overhanging block, open `B2-8/index.html` and switch the support edge. Moving the centre 75 mm inside must leave it seated. At 50 mm outside, divide the weight moment by the inertia about the edge. At 36 ms, the mirrored runs both measured 26.58 rad/s² against 26.47 rad/s². This local prediction applies while the block still pivots on the edge.
+
 ### Support transfer
 
 Run `python3 -B engine/tools/acceptance/cpu.py B1` from the repository root. Open the printed **Inspect** link. **First break** shows two milliseconds around the transfer. **End** shows all 300 ms. The replay uses the CPU test’s own force and displacement samples in `B1-2/release.json`. The amber arrow depicts the prescribed support force. The diagram shows a vertical section at true displacement scale.
@@ -276,6 +294,8 @@ Check every recorded force to 1 µN, speed to 10⁻¹⁰ m/s and extension to 10
 ### Impact zone rotation
 
 Two [CPU controls](../crates/engine-softbody/src/explicit_contact/ccd_rotation_tests.rs) isolate the rigid projection used when several contact constraints remain. Uniform translation and spin require zero internal impulse. The first test checks the rotated position against a double-precision quaternion at 0.5 ms and the velocity against the incoming rigid velocity. It includes a small plate, a tilted rod and coincident points. For a line, only the two transverse spin components are observable. The second test adds inward motion to four unequal-mass points. They must lose exactly the axial energy, 300/4096 J within 1 µJ, while preserving the transverse velocities. A rotation above the solver’s one-radian step bound is counted separately. The sedan reader rejects skipped rotations even when no unresolved inter-group pairs remain.
+
+**V1-10 through V1-13** test the [independent impulse fallback](../crates/engine-softbody/src/explicit_contact/ccd_normal_zone_tests.rs). For equal-mass spinning rods the reduced contact mass is 1 kg. Stopping only their 4 m/s approach removes 8 J and preserves slide, spin and stretch. The previous rigid response removed 26 J of kinetic energy and added 10 J of centred work. The CPU now checks both work measures, both momenta, the supporting plane throughout linear travel, and newly redirected paths before accepting the isolated response. The end-to-end test sends this case straight to the fallback by setting the ordinary round count to zero. Repeated nodes, anchored endpoints, coupled contacts and failed certificates retain the existing solver. Check the full sedan separately.
 
 ### Sedan contact work
 

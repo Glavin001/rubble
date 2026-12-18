@@ -1,5 +1,6 @@
 """Run open v1 acceptance checks. Default to every required roadmap row."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 import inspect
 import json
@@ -124,13 +125,35 @@ def crash_budget(log):
     return []
 
 
-def run(rows, folder):
+def collect(folder, plans, jobs):
+    """One writer per label, including the shared specimen recordings."""
+    if jobs < 1:
+        raise ValueError("jobs must be positive")
+    tasks = [c for group in plans.values() for c in group]
+    if any(row in replay.COMPONENTS for row in plans):
+        tasks.append(("host", cpu.MATRIX, "standard", {}))
+    if "V1" in plans and "V7" not in plans:
+        tasks.append(("host", cpu.MATRIX, "V7-sheet", cpu.LIMITS["V7"]["sheet"]))
+    if len({c[2] for c in tasks}) != len(tasks):
+        raise ValueError("duplicate control labels")
+    if jobs == 1 or len(tasks) < 2:
+        return {c[2]: execute(folder, *c) for c in tasks}
+    # execute redirects stdout per control. Threads would mix test logs.
+    # Grade in declared order regardless of which process finishes first.
+    with ProcessPoolExecutor(max_workers=min(jobs, len(tasks))) as pool:
+        pending = {c[2]: pool.submit(execute, folder, *c) for c in tasks}
+        return {label: f.result() for label, f in pending.items()}
+
+
+def run(rows, folder, jobs=1):
     goals = requirements()
     controls = {row: [] for row in rows}
+    plans = {row: list(cpu.controls(row)) for row in rows}
+    print("Running", ", ".join(rows), "· CPU workers", jobs, flush=True)
+    readings = collect(folder, plans, jobs)
     for row in rows:
-        print("Running", row, flush=True)
-        for control in cpu.controls(row):
-            measurement = execute(folder, *control)
+        for control in plans[row]:
+            measurement = readings[control[2]]
             controls[row].append(measurement)
             if measurement["status"] != "PASS":
                 continue
@@ -150,7 +173,7 @@ def run(rows, folder):
                     route.check((folder / measurement["log"]).read_text())))
 
     if any(row in replay.COMPONENTS for row in rows):
-        standard = execute(folder, "host", cpu.MATRIX, "standard", {})
+        standard = readings["standard"]
         for row in rows:
             if row in replay.COMPONENTS:
                 if standard["status"] != "PASS":
@@ -164,10 +187,7 @@ def run(rows, folder):
     if "V1" in rows:
         # Reuse the V7 recording even when its post-tear checks fail. Only
         # intersections preceding the first fracture are charged to V1.
-        if "V7" not in rows:
-            sheet = execute(folder, "host", cpu.MATRIX, "V7-sheet", cpu.LIMITS["V7"]["sheet"])
-        else:
-            sheet = next(r for r in controls["V7"] if r.get("log") == "V7-sheet.log")
+        sheet = readings["V7-sheet"]
         if sheet["status"] == "ERROR":
             controls["V1"].append(sheet)
         else:
@@ -195,7 +215,12 @@ def run(rows, folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", nargs="*", metavar="ID")
-    ids = list(dict.fromkeys(parser.parse_args().rows or CHECKS))
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="maximum simultaneous CPU controls (default 1)")
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    ids = list(dict.fromkeys(args.rows or CHECKS))
     if set(ids) - CHECKS.keys():
         parser.error("expected IDs from " + ", ".join(CHECKS))
-    sys.exit(run(ids, cpu.output(ids, "roadmap-")))
+    sys.exit(run(ids, cpu.output(ids, "roadmap-"), args.jobs))
