@@ -48,3 +48,33 @@ class RouteTests(unittest.TestCase):
         shots.pop(1)
         with self.assertRaises(ValueError):
             route.check(log())
+
+    def test_player_clearance_includes_rear_overhang_and_foot(self):
+        import lanes
+        obstacle = dict(center=[0,0,-.2], half=[.2,.1,.2], rotation=route.AXES)
+        def margin():
+            return route.sweep_margin(obstacle,(0,0,.92),lanes.PLAYER)
+        self.assertAlmostEqual(margin(), .02)
+        obstacle["center"][2] += .021
+        self.assertAlmostEqual(margin(), -.001)
+        # Ram trailing side at y=.55 has passed the wall at .1 but the
+        # swept volume extends to .7, so it still blocks the exit.
+        obstacle["center"] = [0,.65,.92]
+        self.assertAlmostEqual(margin(), -.15)
+        obstacle["center"][1] = .85
+        self.assertAlmostEqual(margin(), .05)
+        c = sqrt(.5)
+        obstacle["rotation"] = [[c,c,0],[-c,c,0],[0,0,1]]
+        self.assertAlmostEqual(margin(), .15-.3*c)
+
+    def test_support_can_reach_jamb_after_foundation_cut(self):
+        import lanes
+        for braced in (False,True):
+            centers, edges = lanes.stock(braced)
+            n = len(centers)
+            base = {(a,b) for a,b in edges if a < 6 <= b}
+            jamb = {(a,b) for a,b in edges if a < 42 <= b}
+            panel = set(range(6,42))
+            self.assertEqual(lanes.supports(edges,base,n) & panel, panel if braced else set())
+            self.assertFalse(lanes.supports(edges,base|jamb,n) & panel)
+            self.assertEqual(lanes.supports(edges,base-{(0,6)}|jamb,n) & panel, panel)

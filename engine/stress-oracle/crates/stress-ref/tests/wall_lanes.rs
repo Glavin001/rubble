@@ -1,0 +1,183 @@
+//! Full-height B2 control. The wall is one continuous grid. Nothing in
+//! its geometry, joints or material depends on the incident lane.
+use serde_json::{json, Value};
+use stress_ref::{
+    builders::*,
+    contact::OBox,
+    math::{Mat3, Vec3},
+    scene::{GroundDesc, Support},
+    snapshot::{BondStatus, ChunkView},
+    world::World,
+};
+
+// Both lanes swept against every chunk including the ram. The
+// independent reader instead tests the entire swept volume at once.
+fn sweep(chunks: &[ChunkView], x: f64) -> Vec<[usize; 2]> {
+    let probe = OBox {
+        center: Vec3::new(x, -0.4, 0.92),
+        half: Vec3::new(0.3, 0.3, 0.9),
+        rotation: Mat3::IDENTITY,
+        hull: None,
+        parts: None,
+    };
+    chunks
+        .iter()
+        .filter_map(|b| {
+            let obstacle = OBox {
+                center: Vec3::from_array(b.center),
+                half: Vec3::from_array(b.half_extents),
+                rotation: Mat3 { m: b.rotation },
+                hull: None,
+                parts: None,
+            };
+            probe
+                .translation_interval(Vec3::Y * 0.8, &obstacle)
+                .unwrap()
+                .map(|_| [b.body, b.chunk])
+        })
+        .collect()
+}
+
+fn shot(lane: i32, speed: f64, braced: bool) -> Value {
+    let mut s = new_scene("wall lanes", "connected two-bay concrete wall");
+    s.sim.frame_dt = 0.001;
+    s.materials.insert("wall".into(), oracle_concrete(None));
+    s.materials.insert("steel".into(), elastic_steel());
+    s.ground = Some(GroundDesc {
+        height: 0.,
+        friction: 0.6,
+        material: "wall".into(),
+    });
+    let mut chunks = grid(
+        Vec3::new(-1.2, -0.1, -0.4),
+        [6, 1, 7],
+        Vec3::new(0.4, 0.2, 0.4),
+        "wall",
+    );
+    for c in &mut chunks[..6] {
+        c.support = Support::Fixed;
+    }
+    if braced {
+        // Fixed jambs outside the test width. No interior seam.
+        for x in [-1.4, 1.4] {
+            for z in 0..6 {
+                let mut block = chunk(
+                    Vec3::new(x, 0., 0.2 + 0.4 * z as f64),
+                    Vec3::new(0.2, 0.1, 0.2),
+                    "wall",
+                );
+                block.support = Support::Fixed;
+                chunks.push(block);
+            }
+        }
+    }
+    let bonds = auto_bonds(&chunks, |_, _| "wall".into());
+    assert_eq!(bonds.len(), if braced { 93 } else { 71 });
+    s.bodies.push(body("wall", chunks, bonds));
+    // Match the reference wall benchmark's one-tonne ram. A full
+    // 0.4 m deep solid steel block is over six tonnes on just one lane.
+    let hx = if lane == 0 { 1.16 } else { 0.48 };
+    let hy = if lane == 0 {
+        0.2
+    } else {
+        1000. / (8. * hx * s.materials["steel"].density)
+    };
+    let tool = chunk(
+        Vec3::new(0.6 * lane as f64, -0.101 - hy, 1.2),
+        Vec3::new(hx, hy, 1.0),
+        "steel",
+    );
+    let mut source = body("ram", vec![tool], vec![]);
+    source.linear_velocity = [0., speed, 0.];
+    s.bodies.push(source);
+    assert_eq!(s.materials["wall"].density, 2400.);
+    assert_eq!(s.materials["steel"].density, 7850.);
+    let mut w = World::new(&s);
+    let mut frames = vec![];
+    for step in 0..=400 {
+        if step > 0 {
+            w.step_frame();
+        }
+        if step % 5 != 0 {
+            continue;
+        }
+        let snap = w.snapshot();
+        assert_eq!(snap.chunks.len(), if braced { 55 } else { 43 });
+        assert_eq!(snap.bonds.len(), if braced { 93 } else { 71 });
+        assert!(snap.energy.mechanical.is_finite());
+        if step == 0 || speed == 0.1 || (step as f64) * 0.001 * speed < 0.001 {
+            assert!(snap.bonds.iter().all(|b| b.status != BondStatus::Broken));
+        }
+        let chunks: Vec<_> = snap
+            .chunks
+            .iter()
+            .map(|c| {
+                json!({"id":[c.body,c.chunk], "center":c.center, "rotation":c.rotation,
+                   "half":c.half_extents, "anchored":c.anchored})
+            })
+            .collect();
+        let breaks: Vec<_> = snap
+            .bonds
+            .iter()
+            .filter(|b| b.status == BondStatus::Broken)
+            .map(|b| [b.a, b.b])
+            .collect();
+        let hits = [-0.6, 0.6].map(|x| sweep(&snap.chunks, x));
+        if speed == 0.1 || step == 0 {
+            assert!(hits.iter().all(|lane| lane.iter().any(|id| id[0] == 0)));
+        }
+        frames.push(
+            json!({"step":step,"boxes":chunks,"breaks":breaks,"energy":snap.energy,"hits":hits}),
+        );
+        if step == 0 {
+            let ram = snap.chunks.iter().find(|c| c.body == 1).unwrap();
+            assert_eq!(ram.velocity, [0., speed, 0.]);
+        }
+        if step == 400 {
+            let r = snap.chunks.iter().find(|c| c.body == 1).unwrap();
+            if speed == 0.1 {
+                assert!(r.center[1] < -0.101 - hy && r.velocity[1] <= 0.);
+            } else {
+                assert!(!breaks.is_empty());
+            }
+            println!(
+                "Contact dissipation {} J · bonds {} J",
+                snap.energy.contact_dissipation, snap.energy.bond_dissipation
+            );
+            println!(
+                "lane {lane} speed {speed} ram {:?}, anchored {}, breaks {}",
+                r.center,
+                snap.chunks
+                    .iter()
+                    .filter(|c| c.anchored && (6..42).contains(&c.chunk))
+                    .count(),
+                breaks.len()
+            );
+        }
+    }
+    json!({"braced":braced,"lane":lane,"speed":speed,"frames":frames})
+}
+
+#[test]
+fn wall_lanes() {
+    let mut shots: Vec<_> = [(-1, 0.1), (1, 0.1), (-1, 12.), (1, 12.), (0, 12.)]
+        .into_iter()
+        .map(|(l, v)| shot(l, v, true))
+        .collect();
+    // The unbraced cantilever can lose support even when the other
+    // lane still looks upright. Preserve this counterexample.
+    shots.push(shot(-1, 12., false));
+    // Retain the obstructed strike. Test four times its kinetic energy
+    // on the identical wall and tool in both lanes.
+    for lane in [-1, 1] {
+        shots.push(shot(lane, 24., true));
+    }
+    if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            std::path::Path::new(&dir).join("lanes.json"),
+            json!(shots).to_string(),
+        )
+        .unwrap();
+    }
+}

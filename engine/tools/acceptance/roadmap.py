@@ -37,6 +37,10 @@ def execute(folder, target, name, label, settings):
         lines = (folder / result["log"]).read_text().splitlines()
         if passed:
             result["status"] = "PASS"
+        elif target == "wall_lanes" and (folder / label / "issues.json").is_file():
+            result["details"] = json.loads((folder / label / "issues.json").read_text())
+            if result["details"]:
+                result["status"] = "FAIL"
         elif f"test {name} ... FAILED" in lines:
             result["details"] = [s[5:] for s in lines if s.startswith("FAIL ")]
             if result["details"] or name != cpu.MATRIX:

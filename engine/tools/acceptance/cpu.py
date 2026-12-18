@@ -44,7 +44,8 @@ TESTS = {
            ("support_release", "support_release_can_overload_a_surviving_joint")],
     "B2": [("transfer", "moving_the_strike_moves_the_break"),
            ("transfer", "contact_alone_does_not_require_failure"),
-           ("transfer", "route_controls")],
+           ("transfer", "route_controls"),
+           ("wall_lanes", "wall_lanes")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load")],
     "B4": [("analytic_benchmarks", "b1_bond_tension_failure_force_and_fracture_energy"),
@@ -79,7 +80,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, withdrawal.TEST) or target == "support_release":
+    if name in (MATRIX, withdrawal.TEST) or target in ("support_release", "wall_lanes"):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     with log.open("w") as stream:
@@ -94,6 +95,17 @@ def run(folder, target, name, label, settings):
         withdrawal.measure(data)
         del data["samples"]
         template = (ENGINE / "tools/physics-lab/withdrawal.html").read_text()
+        (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
+    if target == "wall_lanes" and passed:
+        import lanes
+        output = folder / label
+        data = json.loads((output / "lanes.json").read_text())
+        issues = lanes.results(data)
+        (output / "issues.json").write_text(json.dumps(issues))
+        for problem in issues:
+            print("FAIL", problem)
+        passed = not issues
+        template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
     if target == "support_release" and passed:
         output = folder / label

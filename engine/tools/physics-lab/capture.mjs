@@ -206,6 +206,27 @@ recording: try {
     if(await evaluate('document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'lanes.json'))) {
+    for (const [i,button,state,name] of [
+      [6,'start','Both paths blocked','start'],[6,'break','Partial support loss','first'],
+      [6,'end','One path open','local'],[7,'end','One path open','mirror'],
+      [4,'end','Both paths open','collapse'],[2,'end','Both paths blocked','obstructed']
+    ]) {
+      const result=await evaluate(`(()=>{
+        const choices=document.querySelectorAll('#choices button');
+        if(choices.length!==8)throw Error('Missing wall controls');
+        choices[${i}].click();
+        document.querySelector('#${button}').click();
+        return document.querySelector('#result').textContent;
+      })()`);
+      if(button==='break'){
+        if(!await evaluate("document.querySelector('output').textContent !== '0 ms' && !document.querySelector('#support').textContent.startsWith('0 ')"))
+          throw Error('Missing break in wall');
+      }else if(!result.includes(state))throw Error('Unexpected wall state '+result);
+      await capture('wall-'+name);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'withdrawal.json'))) {
     for(const button of ['start','finish']){
       const gaps=await evaluate(`(()=>{
