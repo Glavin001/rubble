@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V4 · Panel release</title>
+<style>
+body{background:#0b1721;color:#ecf4f5;max-width:940px;margin:4% auto;padding:0 4%;font:16px/1.55 system-ui}
+strong,output{color:#81e8ce}h1{line-height:1.15;margin:.4em 0}p{color:#bdd1d8}
+section{padding:2%;border-radius:12px;background:#132836}
+button,select{font:inherit;padding:6px 10px;color:inherit;background:#233c51;border:1px solid #4c697e;border-radius:8px}
+nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center}canvas{width:100%}
+#time{flex:1;accent-color:#81e8ce}#play{background:#81e8ce;color:#142839}
+#summary{font-variant-numeric:tabular-nums}#guide{color:#ffca74}
+</style>
+<strong>V4 · PANEL RELEASE · CPU · 2,000 STEPS/S</strong>
+<h1>Does the paint stay on its panel?</h1>
+<p>Pull the blue backing away while the green cover taps the wall. Each stud releases at 20 mm extension. The two surfaces should stay intact even after the last stud breaks. Try the uneven pull to watch one corner hold as the panels twist.</p>
+<section>
+<nav><select id="trial" aria-label="Launch"><option>Light pull</option><option>Strong pull</option><option selected>Uneven pull</option><option>Faster tap · diagnostic</option></select>
+<button id="impact">Wall tap</button><button id="break">First release</button><button id="end">End</button>
+<label><input type="checkbox" checked id="overlay"> Physical faces</label></nav>
+<canvas width="1600" height="660" aria-label="Oblique view of two skinned test panels and a magnified wall clearance plot"></canvas>
+<nav><button id="play">Play</button><input type="range" min="0" max="1000" value="350" id="time" aria-label="Step"><output id="clock"></output></nav>
+<p id="summary"></p><div id="guide"></div>
+</section>
+<p>The camera follows the falling panels vertically. White outlines show the collision triangles, gold lines show intact studs, and red dots mark released ends. The graph shows the first 5 ms at the wall. The cover’s finish extends 510 μm from its support, so at 500 μm physical clearance we expect 10 μm of paint overlap. The check covers every vertex over 500 ms.</p>
+<script>
+const runs=__RUNS__,stats=__SUMMARY__;
+const el=id=>document.getElementById(id),time=el('time'),trial=el('trial');
+const ctx=document.querySelector('canvas').getContext('2d');ctx.scale(2,2);
+const colors=['#63bdfb','#81e8ce'];
+function line(a,b,color,w=2){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
+function label(x,y,s,color='#bdd1d8'){ctx.font='15px system-ui';ctx.fillStyle=color;ctx.fillText(s,x,y)}
+function draw(){
+  const i=trial.selectedIndex,r=runs[i],s=stats[i],j=+time.value,f=r.frames[j];
+  const cut=r.frames.findIndex(v=>v.broken.some(Boolean));
+  el('break').disabled=cut<0;el('break').onclick=()=>jump(cut);
+  const y0=f.nodes.reduce((sum,p)=>sum+p[1],0)/8;
+  const project=([x,y,z])=>[511+331*(.95*z+.31*x),165+331*(.3*x-.1*z-.945*(y-y0))];
+  ctx.clearRect(0,0,800,330);
+  // Section of the wall plane at Z=0 in the same projection as the panels.
+  const wall=[[-.28,-.3],[.28,-.3],[.28,.3],[-.28,.3]].map(([x,y])=>project([x,y+y0,0]));
+  ctx.beginPath();ctx.moveTo(...wall[0]);for(const p of wall.slice(1))ctx.lineTo(...p);
+  ctx.closePath();ctx.fillStyle='#73879240';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle='#738792';ctx.stroke();
+  label(490,26,'Wall');
+  label(12,26,'0   Backing',colors[0]);label(127,26,'1   Cover',colors[1]);
+  label(227,26,'Stud','#ffca74');
+  for(const [k,[a,b]] of r.mounts.entries()){
+    const ends=[project(f.nodes[a]),project(f.nodes[b])];
+    if(!f.broken[k])line(...ends,'#ffca74',3);
+  }
+  for(let k=0;k<r.indices.length;k+=3){
+    const [a,b,c]=r.indices.slice(k,k+3),color=colors[r.part[a]];
+    ctx.beginPath();ctx.moveTo(...project(f.paint[a]));ctx.lineTo(...project(f.paint[b]));
+    ctx.lineTo(...project(f.paint[c]));ctx.closePath();ctx.fillStyle=color+'95';ctx.fill();
+    ctx.lineWidth=1;ctx.strokeStyle=color;ctx.stroke();
+  }
+  if(el('overlay').checked)for(const face of r.faces)for(let k=0;k<3;k++)
+    line(project(f.nodes[face[k]]),project(f.nodes[face[(k+1)%3]]),'#f1f9ff',1.4);
+  for(const [k,pair] of r.mounts.entries())for(const a of pair){
+    ctx.fillStyle=f.broken[k]?'#ff7878':'#ffca74';ctx.beginPath();ctx.arc(...project(f.nodes[a]),4,0,Math.PI*2);ctx.fill();
+  }
+  const height=v=>129-Math.max(-50,v)*2.2;
+  label(555,65,'Paint at the wall · μm');
+  line([557,129],[777,129],'#abbfc6',1);
+  label(557,96,'+10');label(704,117,'Wall 0');
+  const trace=r.frames.slice(0,11).map((v,k)=>[557+22*k,height(1e6*Math.max(...v.paint.map(p=>p[2])))]);
+  for(let k=1;k<trace.length;k++)line(trace[k-1],trace[k],colors[1],3);
+  if(j<=10)line([trace[j][0],99],[trace[j][0],240],'#ffca74',1);
+  label(557,266,'0 ms');label(738,266,'5 ms');
+  el('clock').textContent=(j/2).toFixed(1)+' ms';
+  el('summary').textContent=(4-f.broken.filter(Boolean).length)+' of 4 studs attached · '+(1000*s.peak_mm).toFixed(2)+' μm peak overlap · '+(-1000*s.contact_J).toFixed(3)+' mJ removed from '+(s.tip_J*1000).toFixed(2)+' mJ incoming';
+  el('guide').textContent='Initial speeds · backing ← '+(r.twist?'3.0 and 2.25':r.pull)+' m/s · cover → '+r.tip.toFixed(2)+' m/s'+(i===3?' · contact removes over 5% of total launch energy':'');
+}
+let token=0;
+function jump(step){token++;time.value=step;el('play').textContent='Play';draw()}
+el('play').onclick=()=>{
+  if(el('play').textContent==='Pause')return jump(time.value);
+  const id=++token,start=performance.now(),from=+time.value===1000?0:+time.value;
+  el('play').textContent='Pause';
+  function next(now){if(token!==id)return;time.value=from+Math.floor((now-start)/6);draw();
+    if(+time.value<1000)requestAnimationFrame(next);else jump(1000)}
+  requestAnimationFrame(next);
+};
+el('impact').onclick=()=>jump(1);el('end').onclick=()=>jump(1000);
+trial.onchange=()=>jump(time.value);time.oninput=()=>jump(time.value);el('overlay').onchange=draw;draw();
+</script>
