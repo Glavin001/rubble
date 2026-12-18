@@ -80,7 +80,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
 | V1 | 14 | Edges | 2 / 6 | The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
-| V2 | 21 | Wall | 2 / 5 | Resolve [reload at 4 ms](engine/docs/v1-acceptance.md#second-bumper-contact), then the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
+| V2 | 22 | Wall | 2 / 5 | Resolve [reload at 4.5 ms](engine/docs/v1-acceptance.md#second-bumper-contact), then the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
 | V3 | 8 | Corner Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
 | V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |

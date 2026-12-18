@@ -55,6 +55,9 @@ fn compare(
             "step {step} {phase} car {side} maximum velocity difference {} {dv:.7} m/s",
             t.desc.nodes[i].name
         );
+        if dv > DV {
+            println!("FAIL {phase} at {:.1} ms, {} differs by {dv:.6} m/s for car {side} (limit {DV:.6})", step as f32 * STEP * 1000., t.desc.nodes[i].name);
+        }
         assert!(
             dv <= DV,
             "step {step} {phase}, {} wall {:?}, reflected pair {:?}",
@@ -120,13 +123,13 @@ fn turning_reload_work_bound() {
 // rigid-zone contributions separately, but grade observed motion only.
 #[test]
 fn turning_reload_equivalence() {
-    check_reload(7);
+    check_reload(8);
 }
 
 #[test]
 #[ignore = "V2 rotating skin diverges from wall at the next reload"]
 fn continued_reload_equivalence() {
-    check_reload(8);
+    check_reload(9);
 }
 
 fn check_reload(last: usize) {

@@ -86,6 +86,89 @@ fn speed(col: &Column, vel: &State) -> f64 {
     col.iter().map(|(&k, d)| d.dot(at(vel, k).as_dvec3())).sum()
 }
 
+// Finite rotation across both half velocities. A centred tangent can
+// report positive work even when the actual surface stayed on the plane.
+// Apply a discrete chain rule separately on each fan. Along an edge the
+// correction is an equal opposite pair, hence no net force or moment.
+fn discrete(
+    ctx: &Ctx<'_>,
+    geo: &Geometry<'_>,
+    fans: &Fans,
+    row: &VRow,
+    pre: &State,
+    post: &State,
+) -> Option<Column> {
+    let mut result = Column::new();
+    let h = f64::from(ctx.h);
+    for (i, &key @ (v, k)) in row.k.iter().enumerate() {
+        if row.w[i] == 0. || ctx.mi(key) == 0. {
+            continue;
+        }
+        let mut single = VRow { w: [0.; 4], ..*row };
+        single.w[i] = row.w[i];
+        let col = column(ctx, geo, &single, fans)?;
+        for (&id, &d) in &col {
+            *result.entry(id).or_default() += d;
+        }
+        let offset = f64::from(
+            *geo.rotating?[v]
+                .contact_offset
+                .get(k as usize)
+                .unwrap_or(&0.),
+        );
+        if offset == 0. {
+            continue;
+        }
+        let axis = row.n.as_dvec3() * f64::from(row.w[i]);
+        let x = |id| at(ctx.x0, id).as_dvec3();
+        let d = |id| at(pre, id).as_dvec3() + at(post, id).as_dvec3();
+        let faces = fans.get(&key)?;
+        let turned = |velocity: &State, dt: f64| -> Option<DVec3> {
+            let mut sum = DVec3::ZERO;
+            for tri in faces {
+                let [a, b, c] = tri.map(|id| x(id) + dt * at(velocity, id).as_dvec3());
+                sum += (b - a).cross(c - a).try_normalize()?;
+            }
+            Some(sum.try_normalize()? * offset)
+        };
+        let target = axis.dot(d(key) + (turned(post, h)? - turned(pre, -h)?) / h);
+        let delta = target - speed(&col, pre) - speed(&col, post);
+        if !delta.is_finite() {
+            return None;
+        }
+        if delta.abs() <= f64::EPSILON {
+            continue;
+        }
+        // C dot (pre + post) = sum of squared axial speeds. A
+        // rigid fan cannot supply a correction. Decline a singular
+        // update or one larger than the original reaction.
+        let mut corr = Column::new();
+        let mut den = 0.;
+        for &[a, b, c] in faces {
+            for (l, r) in [(a, b), (b, c), (c, a)] {
+                let n = (x(l) - x(r)).try_normalize()?;
+                let strain = n.dot(d(l) - d(r));
+                den += strain * strain;
+                *corr.entry(l).or_default() += n * strain;
+                *corr.entry(r).or_default() -= n * strain;
+            }
+        }
+        if !den.is_finite() || den <= f64::EPSILON {
+            return None;
+        }
+        let scale = delta / den;
+        if corr.values().map(|c| c.length_squared()).sum::<f64>() * scale * scale
+            > col.values().map(|c| c.length_squared()).sum::<f64>()
+        {
+            return None;
+        }
+        for (id, c) in corr {
+            *result.entry(id).or_default() += c * scale;
+        }
+    }
+    Some(result)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve(
     ctx: &Ctx<'_>,
@@ -100,7 +183,7 @@ pub(super) fn solve(
     stats: &mut CcdStats,
 ) -> Option<Vec<Vec<Vec3>>> {
     let fans = fans(geo, used)?;
-    let cols = rows
+    let mut cols = rows
         .iter()
         .map(|r| column(ctx, geo, r, &fans))
         .collect::<Option<Vec<_>>>()?;
@@ -120,7 +203,8 @@ pub(super) fn solve(
     // original free drift. The caller certifies every redirected pair.
     let mut impulse = vec![0.; rows.len()];
     let h = f64::from(ctx.h);
-    for _ in 0..12 {
+    let mut secant = vec![false; rows.len()];
+    for _ in 0..24 {
         let mut dv = Column::new();
         for (col, &j) in cols.iter().zip(&impulse) {
             for (&k, d) in col {
@@ -153,6 +237,25 @@ pub(super) fn solve(
                 return None;
             }
             let gap = held.min(turned);
+            // Near closure, re-evaluate an apparently active source of
+            // energy with finite rotation. Use the new gradient for both
+            // the applied reaction and work. Recheck the whole trial.
+            if impulse[j] > 0.
+                && (secant[j]
+                    || (gap.abs() < f64::from(f32::EPSILON)
+                        && speed(&cols[j], pre) + speed(&cols[j], post) > 0.))
+            {
+                secant[j] = true;
+                let next = discrete(ctx, geo, &fans, r, pre, post)?;
+                // Require gradient convergence below single-precision roundoff.
+                let changed = next
+                    .iter()
+                    .any(|(key, d)| (*d - cols[j][key]).length() > f64::EPSILON.sqrt() / 16.);
+                if changed {
+                    cols[j] = next;
+                    converged = false;
+                }
+            }
             if gap.abs() > 0.25 * f64::from(f32::EPSILON) {
                 converged = false;
                 impulse[j] -= gap / (h * inv[j]);
@@ -262,5 +365,74 @@ mod tests {
         assert_eq!(speed(&col, &v), 1.);
         assert!(column(&ctx, &geo, &r, &Fans::new()).is_none());
         assert!(pull(DVec3::ZERO, DVec3::X).is_none());
+    }
+
+    #[test]
+    fn finite_rotation_keeps_a_stationary_surface_passive() {
+        // A triangle with edges Y and (3,0,z). As z changes from
+        // 4 to 9/4, its unit normal's Z component goes from -3/5 to
+        // -4/5. Lifting the origin by 1/16 keeps the point 5/16 out
+        // on the same plane. The tangent alone gives +0.01 J per N s.
+        let mut car = ExplicitBeams::empty(ExplicitBeamsSettings::default());
+        car.contact_offset = vec![5. / 16., 0., 0.];
+        car.triangles.push(Triangle {
+            nodes: [0, 1, 2],
+            wait: 0,
+            idle: 0,
+        });
+        let cars = [car];
+        let a = Vec3::Z * 3. / 16.;
+        let x = [
+            vec![a, a + Vec3::Y, a + Vec3::new(3., 0., 4.)],
+            vec![Vec3::ZERO; 3],
+        ];
+        let off = [
+            vec![Vec3::new(0.25, 0., -3. / 16.), Vec3::ZERO, Vec3::ZERO],
+            vec![Vec3::ZERO; 3],
+        ];
+        let geo = Geometry {
+            off: &off,
+            gap: 0.0005,
+            rotating: Some(&cars),
+        };
+        let ctx = Ctx {
+            pairs: &[],
+            x0: &x,
+            im: &[vec![1.; 3], vec![0.; 3]],
+            h: 1.,
+            iters: 0,
+            newton_e: 0.,
+            pressure: false,
+        };
+        let row = VRow {
+            q: 0,
+            k: [(1, 0), (1, 1), (1, 2), (0, 0)],
+            n: Vec3::Z,
+            w: [-1., 0., 0., 1.],
+            s0: 0.,
+            b: 0.,
+            l: 0.,
+            imp: false,
+        };
+        let ring = fans(&geo, &HashSet::from([(0, 0)])).unwrap();
+        let pre = vec![vec![Vec3::ZERO; 3]; 2];
+        let mut post = pre.clone();
+        post[0].fill(Vec3::Z / 16.);
+        let initial = column(&ctx, &geo, &row, &ring).unwrap();
+        assert_eq!(
+            discrete(&ctx, &geo, &ring, &row, &pre, &post).unwrap(),
+            initial
+        );
+        post[0][2].z -= 7. / 4.;
+        assert!((speed(&initial, &post) - 0.01).abs() < 1e-14);
+        let col = discrete(&ctx, &geo, &ring, &row, &pre, &post).unwrap();
+        assert!(speed(&col, &post).abs() < 1e-14);
+        let force: DVec3 = col.values().copied().sum();
+        let moment: DVec3 = col
+            .iter()
+            .map(|(&id, f)| at(&x, id).as_dvec3().cross(*f))
+            .sum();
+        assert!(force.distance(DVec3::Z) < 1e-14);
+        assert!(moment.distance(-0.25 * DVec3::Y) < 1e-14);
     }
 }
