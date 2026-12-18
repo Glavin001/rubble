@@ -140,7 +140,9 @@ impl Point {
     }
 
     fn position(self, s: &ExplicitBeams) -> Result<V> {
-        let [a, b, c] = self.ids.map(|i| pos(s, i));
+        self.mapped(self.ids.map(|i| pos(s, i)))
+    }
+    fn mapped(self, [a, b, c]: [V; 3]) -> Result<V> {
         let mut p = a * self.w[0] + b * self.w[1] + c * self.w[2];
         if self.arms.is_some() {
             let n = (b - a)
@@ -158,9 +160,11 @@ impl Point {
     // Transpose of the position Jacobian, including change of the unit
     // normal. Omitting the normal term silently loses off-plane torque.
     fn scatter(self, s: &ExplicitBeams, impulse: V) -> [V; 3] {
+        self.scatter_at(self.ids.map(|i| pos(s, i)), impulse)
+    }
+    fn scatter_at(self, [a, b, c]: [V; 3], impulse: V) -> [V; 3] {
         let mut g = self.w.map(|w| w * impulse);
         if self.h != 0. {
-            let [a, b, c] = self.ids.map(|i| pos(s, i));
             let (u, v) = (b - a, c - a);
             let area = u.cross(v);
             let n = area.normalize();

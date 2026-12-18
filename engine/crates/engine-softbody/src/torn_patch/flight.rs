@@ -1,6 +1,7 @@
 //! First-strike CPU bench. One ordinary sheet and a separate probe body.
 //! Once DAT retires a face, each material sector has its own moving
 //! trajectory and the probe's normal impulse acts on its actual supports.
+mod bend;
 use super::{coords, Point, Result, TornPatch, V};
 use crate::explicit_beams::{Node, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
 use crate::explicit_contact::ExplicitBeamsWorld;
@@ -20,7 +21,7 @@ pub struct SectorStrike {
 }
 
 /// Track a sheet at index 0 against all contact points on body 1.
-/// Construct on intact stock. Supports moving affine sectors, one
+/// Construct on intact stock. Supports drifting and rotating sectors, one
 /// isolated interior strike, no coupled constraints or contact offsets.
 pub struct TornProbe {
     patches: Vec<TornPatch>,
@@ -28,6 +29,49 @@ pub struct TornProbe {
 }
 impl TornProbe {
     pub fn new(w: &ExplicitBeamsWorld) -> Result<Self> {
+        Self::validate(w)?;
+        let s = &w.vehicles[0];
+        Self::resume(
+            w,
+            (0..s.triangles.len())
+                .map(|i| TornPatch::new(s, i))
+                .collect::<Result<_>>()?,
+        )
+    }
+
+    /// Attach a fresh probe to an existing specimen. Carry the original
+    /// material bindings across the test, never rebind at the strike.
+    pub fn resume(w: &ExplicitBeamsWorld, patches: Vec<TornPatch>) -> Result<Self> {
+        Self::validate(w)?;
+        let s = &w.vehicles[0];
+        if patches.len() != s.triangles.len() {
+            return Err("missing retained surfaces");
+        }
+        for (i, p) in patches.iter().enumerate() {
+            if p.face != i {
+                return Err("wrong face order");
+            }
+            let edges = s.tri_breaks.get(i).ok_or("missing sheet bindings")?;
+            if edges[3] != u32::MAX
+                || edges[..3].iter().any(|&k| k as usize >= s.beams.len())
+                || p.sectors.iter().flatten().any(|pt| {
+                    pt.ids.iter().any(|&j| j as usize >= s.nodes.len())
+                        || pt
+                            .arms
+                            .is_some_and(|arms| arms.iter().any(|&k| k as usize >= s.beams.len()))
+                })
+            {
+                return Err("retained binding no longer on this sheet");
+            }
+            p.triangles(s)?;
+        }
+        Ok(Self {
+            patches,
+            next: Some(w.steps),
+        })
+    }
+
+    fn validate(w: &ExplicitBeamsWorld) -> Result<()> {
         if w.vehicles.len() != 2
             || w.vehicles[0].triangles.is_empty()
             || !w.vehicles[1].triangles.is_empty()
@@ -38,13 +82,7 @@ impl TornProbe {
         {
             return Err("expected sheet and probe with no collision offsets");
         }
-        let s = &w.vehicles[0];
-        Ok(Self {
-            patches: (0..s.triangles.len())
-                .map(|i| TornPatch::new(s, i))
-                .collect::<Result<_>>()?,
-            next: Some(w.steps),
-        })
+        Ok(())
     }
 
     /// Advance the actual world, with ordinary self and intact contact.
@@ -72,9 +110,6 @@ impl TornProbe {
             for (sector, mut points) in patch.sectors.iter().copied().enumerate() {
                 if sector % 2 == 1 {
                     points.swap(1, 2)
-                }
-                if points.iter().any(|p| p.h != 0.) {
-                    return Err("non-affine lip needs rotating contact");
                 }
                 let mut start = [V::ZERO; 3];
                 for (x, p) in start.iter_mut().zip(points) {
@@ -157,17 +192,29 @@ impl Flight {
             for (x, p) in end.iter_mut().zip(row.points) {
                 *x = p.position(sheet)? + sheet.origin.as_dvec3();
             }
+            let paths = row.points.map(|point| bend::Path {
+                point,
+                from: point.ids.map(|i| self.sheet_start[i as usize]),
+                to: point
+                    .ids
+                    .map(|i| sheet.nodes[i as usize].pos.as_dvec3() + sheet.origin.as_dvec3()),
+            });
             for &(i, x) in &self.tips {
                 let y = probe.nodes[i].pos.as_dvec3() + probe.origin.as_dvec3();
-                if let Some((t, weights, n)) = crossing(row.start, end, x, y)? {
+                let hit = if row.points.iter().any(|p| p.h != 0.) {
+                    bend::sweep(paths, x, y)?
+                } else {
+                    crossing(row.start, end, x, y)?
+                };
+                if let Some((t, weights, n)) = hit {
                     if contact.is_some() {
                         return Err("multiple sector hits require coupled rows");
                     }
-                    contact = Some((row, i, t, weights, n));
+                    contact = Some((row, i, t, weights, n, paths));
                 }
             }
         }
-        let Some((row, i, t, weights, n)) = contact else {
+        let Some((row, i, t, weights, n, paths)) = contact else {
             return Ok(None);
         };
         let dat = w.continuous.as_ref().unwrap();
@@ -181,11 +228,12 @@ impl Flight {
         let tips = proposals(probe);
         let tip = &mut probe.nodes[i];
         // Sum all contributions to the same DOF before evaluating J M⁻¹ Jᵀ.
-        let mut g = BTreeMap::<usize, f64>::new();
-        for (p, u) in row.points.into_iter().zip(weights) {
-            for (id, v) in p.ids.into_iter().zip(p.w) {
-                if v != 0. {
-                    *g.entry(id as usize).or_default() += u * v;
+        let mut g = BTreeMap::<usize, V>::new();
+        for (path, u) in paths.into_iter().zip(weights) {
+            let p = path.point;
+            for (id, v) in p.ids.into_iter().zip(p.scatter_at(path.at(t), n * u)) {
+                if v != V::ZERO {
+                    *g.entry(id as usize).or_default() += v;
                 }
             }
         }
@@ -197,28 +245,28 @@ impl Flight {
             }
         };
         let mut denom = inv(tip);
-        let mut rel = tip.vel.as_dvec3();
+        let mut rel = tip.vel.as_dvec3().dot(n);
         for (&id, &v) in &g {
             if sheet.is_retired(id) {
                 return Err("retired lip support");
             }
             let p = &sheet.nodes[id];
-            rel -= v * p.vel.as_dvec3();
-            denom += v * v * inv(p);
+            rel -= v.dot(p.vel.as_dvec3());
+            denom += v.length_squared() * inv(p);
         }
-        let closing = -rel.dot(n);
+        let closing = -rel;
         let j = closing / denom;
         if !(j > 0. && j.is_finite() && closing > 0.) {
             return Err("invalid normal approach");
         }
         // Strike at the actual material point. Only the remaining fraction
         // of free drift sees the impulse. This also preserves angular momentum.
-        let apply = |node: &mut Node, scale: f64| {
-            let dv = n * (scale * j * inv(node));
+        let apply = |node: &mut Node, direction: V| {
+            let dv = direction * (j * inv(node));
             node.vel = (node.vel.as_dvec3() + dv).as_vec3();
             node.pos = (node.pos.as_dvec3() + (1. - t) * f64::from(STEP) * dv).as_vec3();
         };
-        apply(tip, 1.);
+        apply(tip, n);
         for (id, v) in g {
             apply(&mut sheet.nodes[id], -v);
         }
@@ -250,7 +298,30 @@ impl Flight {
                 let a = start.min(tips[id]).min(final_tips[id]);
                 let b = start.max(tips[id]).max(final_tips[id]);
                 if (lo - b).max(a - hi).max_element() <= f64::from(dat.min_gap) {
-                    return Err("active face near sector strike needs coupled sweep");
+                    // A sloping neighbouring face can have an overlapping
+                    // axis-aligned box. A separating axis of the endpoint
+                    // hulls certifies the two full trajectories instead.
+                    let tri = points.map(|r| r[0]);
+                    let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+                    let separate = |axis: V| {
+                        let Some(n) = axis.try_normalize() else {
+                            return false;
+                        };
+                        let mut gap = f64::INFINITY;
+                        for x in points.iter().flatten() {
+                            for y in [start, tips[id], final_tips[id]] {
+                                gap = gap.min((y - *x).dot(n));
+                            }
+                        }
+                        gap > f64::from(dat.min_gap)
+                    };
+                    if !(0..3)
+                        .map(|k| normal.cross(tri[(k + 1) % 3] - tri[k]))
+                        .chain([normal])
+                        .any(|axis| separate(axis) || separate(-axis))
+                    {
+                        return Err("active face near sector strike needs coupled sweep");
+                    }
                 }
             }
         }

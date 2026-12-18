@@ -214,3 +214,137 @@ fn sector_impulse_matches_three_weight_plate() {
         eprintln!("plate {sign}, {hit:?}");
     }
 }
+
+// Repeat the stock hard launches, then place one independent incident
+// point over each sector of the face with two failed links. Keep the
+// sheet's shape, masses, beam history and velocity. This exercises
+// single-strike response, not the spring-backed probe's 5% work gate.
+#[test]
+fn bent_probe() {
+    use engine_softbody::explicit_beams::Node;
+    use engine_softbody::torn_patch::TornProbe;
+    let stock = sheet();
+    for x in [-0.135, 0.135] {
+        let mut w = world(
+            vec![stock.clone(), puncture::punch(x, 0.026, 15.)],
+            Quat::IDENTITY,
+        );
+        let mut ps: Vec<_> = (0..72)
+            .map(|i| TornPatch::new(&stock, i).unwrap())
+            .collect();
+        for _ in 1..=180 {
+            w.step();
+            for p in &mut ps {
+                p.update(&w.vehicles[0]).unwrap();
+            }
+        }
+        let s = &w.vehicles[0];
+        let k = (0..72)
+            .find(|&i| {
+                s.tri_breaks[i][..3]
+                    .iter()
+                    .filter(|&&j| s.beams[j as usize].broken)
+                    .count()
+                    == 2
+            })
+            .unwrap();
+        let parts = ps[k].triangles(s).unwrap();
+        for m in 0..6 {
+            let t = parts[m];
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize();
+            let centre = t.into_iter().sum::<DVec3>() / 3.;
+            let mut tip = node((centre + n * 0.001).as_vec3(), 0.005, NODE_CONTACTER);
+            tip.vel = -5. * n.as_vec3();
+            let mut test = world(vec![s.clone(), system(vec![tip], vec![])], Quat::IDENTITY);
+            let mut trial = TornProbe::resume(&test, ps.clone()).unwrap();
+            assert!(s.tri_torn(k) && test.vehicles[0].tri_torn(k));
+            let mut miss = test.clone();
+            miss.vehicles[1].nodes[0].vel *= -1.;
+            let mut miss_test = TornProbe::resume(&miss, ps.clone()).unwrap();
+            assert!(miss_test.step(&mut miss).unwrap().is_none());
+            let mut free = test.clone();
+            free.step();
+            assert_eq!(free.continuous.as_ref().unwrap().total.contact_work, 0.);
+            assert_eq!(free.vehicles[0].positions(), miss.vehicles[0].positions());
+            let hit = trial.step(&mut test).unwrap().unwrap();
+            assert_eq!((hit.face, hit.sector, hit.tip), (k, m, 0));
+            let a = &free.vehicles[0];
+            let b = &test.vehicles[0];
+            let u = &free.vehicles[1].nodes[0];
+            let v = &test.vehicles[1].nodes[0];
+            // Free drift and measured impact fraction independently reconstruct
+            // a point on the moving surface. At this scale 1 ULP < 30 nm.
+            let at = hit.fraction as f32;
+            assert!(at > 0. && at < 1.);
+            let at_hit = tip.pos.lerp(u.pos, at).as_dvec3();
+            let mut pose = s.clone();
+            for (i, q) in pose.nodes.iter_mut().enumerate() {
+                q.pos = q.pos.lerp(a.nodes[i].pos, at);
+            }
+            let plane = |p: &ExplicitBeams| {
+                let [l, r, h] = ps[k].triangles(p).unwrap()[m];
+                let n = (r - l).cross(h - l).normalize();
+                ((at_hit - l).dot(n), n)
+            };
+            let (distance, normal) = plane(&pose);
+            assert!(distance.abs() < 2e-7 && normal.dot(n) > 0.);
+            // Independently differentiate signed distance to the material
+            // plane. Include the motion of its normal. A point-only barycentric
+            // reaction would omit torque on the bent lip's supporting nodes.
+            let mut approach = normal.dot(u.vel.as_dvec3());
+            let mut inv = 1. / u.mass as f64;
+            let mut grad = vec![];
+            for i in 0..pose.nodes.len() {
+                let p = pose.nodes[i].pos;
+                let mut g = DVec3::ZERO;
+                if !pose.nodes[i].has(engine_softbody::explicit_beams::NODE_IMMOVABLE) {
+                    for axis in 0..3 {
+                        let d = 1. / 2048.;
+                        pose.nodes[i].pos[axis] = p[axis] + d;
+                        let r = plane(&pose).0;
+                        pose.nodes[i].pos[axis] = p[axis] - d;
+                        let l = plane(&pose).0;
+                        pose.nodes[i].pos = p;
+                        g[axis] = (r - l) / (2. * d as f64);
+                    }
+                }
+                approach += g.dot(a.nodes[i].vel.as_dvec3());
+                inv += g.length_squared() / a.nodes[i].mass as f64;
+                grad.push(g);
+            }
+            assert!(approach < 0.);
+            let impulse = -approach / inv;
+            // 0.49 mm central differences over 100 mm support arms give
+            // ~2.4e-5 truncation, coordinate rounding ~6e-5. Allow propagation
+            // through the normal and at most three supporting vertices.
+            let tolerance = 5e-4 * impulse;
+            assert!((hit.impulse_ns - impulse).abs() < tolerance);
+            let dp = |x: &Node, y: &Node| (y.vel.as_dvec3() - x.vel.as_dvec3()) * x.mass as f64;
+            assert!(dp(u, v).distance(impulse * normal) < tolerance);
+            let mut energy = 0.;
+            for (j, (p, q)) in a.nodes.iter().zip(&b.nodes).enumerate() {
+                assert!(dp(p, q).distance(grad[j] * impulse) < tolerance);
+                energy += 0.5 * dp(p, q).dot(p.vel.as_dvec3() + q.vel.as_dvec3());
+            }
+            energy += 0.5 * dp(u, v).dot(u.vel.as_dvec3() + v.vel.as_dvec3());
+            assert!(energy < 0. && (energy - hit.work_j).abs() < 1e-6);
+            let [e0, e1, e2] = ps[k].triangles(b).unwrap()[m];
+            let gap = (e1 - e0)
+                .cross(e2 - e0)
+                .normalize()
+                .dot(v.pos.as_dvec3() - e0);
+            // Endpoint clipping is bounded by a single f32 coordinate spacing
+            // on this 0.3 m specimen. The unsupported control fully crosses.
+            assert!(gap >= -0.3 * f32::EPSILON as f64);
+            let [e0, e1, e2] = ps[k].triangles(a).unwrap()[m];
+            assert!(
+                (e1 - e0)
+                    .cross(e2 - e0)
+                    .normalize()
+                    .dot(u.pos.as_dvec3() - e0)
+                    < -0.001
+            );
+            eprintln!("gap={gap} lane {x} face {k}/{m} {hit:?}, verified KE change {energy} J");
+        }
+    }
+}
