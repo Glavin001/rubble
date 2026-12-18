@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cross-building impact · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:300px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B8 &nbsp; · &nbsp; CPU COMPONENT</small>
+<h1>Can a loose floor panel break the next building?</h1>
+<p>A 2 ms horizontal pulse strikes only frame A. Follow its orange panel across a 400 mm gap. The second run moves frame B sideways by 800 mm, leaving the same launch unobstructed.</p>
+<main>
+<nav>
+<button id="play">▶ Play</button><button id="start">Before</button><button id="launch">A releases</button>
+<button id="hit">Contact</button><button id="event">B releases</button><button id="finish">End</button>
+<select id="level" aria-label="Test"><option value="0">Level 3</option><option value="2">Level 4</option>
+<option value="4">Light pulse · Level 3</option></select>
+<output></output></nav>
+<input aria-label="Frame" type="range" min="0">
+<section></section>
+<aside><span style="color:#ffb36c">■ Panel A</span><span style="color:#87ebd2">■ Panel B</span>
+<span>Dashed box · Vertical passage test</span></aside>
+<p id="note"></p>
+</main>
+<p>The plan view shows why the panels miss when B moves sideways. The side projection shows the five floors and the measured flight. The supporting posts are schematic. A 100 mm square probe checks a vertical path through B’s floor at the start and end. Each loose piece counts as a possible obstruction.</p>
+<p>This small test checks where damage spreads. It does not measure performance or qualify a city-scale collapse.</p>
+<script>
+const runs=__SPREAD__, $=s=>document.querySelector(s), slider=$('input');
+let pair,frames,launch,hit,loss,timer;
+const rect=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="${c}" stroke="#0f2f39"/>`;
+const label=(x,y,t)=>`<text x="${x}" y="${y}" fill="#c3d7df">${t}</text>`;
+function card(run,n){
+  const f=run.frames.findLast(f=>f.n<=n), floor=run.level, k=5*(floor-1);
+  const panels=f.boxes.filter(b=>b.id[1]===k);
+  const top=x=>70+245*x, depth=y=>223-156*y, side=x=>70+245*x, height=z=>570-160*z;
+  let svg=label(14,21,'Plan · level '+floor)+label(14,305,'Side projection');
+  for(const [i,b] of panels.entries()){
+    const x=.6*i, y=run.offset*i, color=i?'#87ebd2':'#ffb36c';
+    const p=run.frames[0].boxes[25*i+k], w=p.half[1];
+    for(const s of [-1,1])svg+=rect(top(x)-24.5,depth(y+s*(w+.06))-9.36,49,18.72,'#839ba5');
+    svg+=label(top(x)-50,depth(y)+4,i?'B':'A');
+    svg+=rect(side(x)-20,height(1.66),40,256,'#405d68');
+    for(let j=1;j<=5;j++)if(j!==floor)svg+=rect(side(x)-24.5,height(.32*j)-9.6,49,19.2,'#8ca7b2');
+    const outline=(axis,X,Y)=>{
+      const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([s,t])=>{
+        const v=q=>b.center[q]+s*b.half[0]*b.rotation[q][0]+t*b.half[axis]*b.rotation[q][axis];
+        return X(v(0))+','+Y(v(axis));
+      });
+      return `<polygon points="${points.join(' ')}" fill="${color}" stroke="#102931"/>`;
+    };
+    svg+=outline(1,top,depth)+outline(2,side,height);
+  }
+  const box=(x,y,w,h)=>`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" stroke="#fff" fill="none" stroke-dasharray="4 3" stroke-width="2"/>`;
+  svg+=box(top(.6),depth(run.offset),24.5,15.6)+box(side(.6),height(.32*floor),24.5,38.4);
+  if(f.external>0&&n<=300)svg+='<path d="M10 200H42l-9 -7m9 7l-9 7" stroke="#ffb36c" stroke-width="3" fill="none"/>';
+  const state=panels[1].anchored?'B supported':'B released';
+  return `<article><header>${run.offset?'B shifted':'Aligned'}<span>${state}</span></header>
+    <svg viewBox="0 0 420 575">${svg}</svg>
+    <footer>Impulse to B <b>${f.impulse.toFixed(3)} N·s</b></footer></article>`;
+}
+function draw(j){
+  slider.value=j;
+  const n=frames[j].n;
+  $('output').textContent=(n/100).toFixed(2)+' ms';
+  $('section').innerHTML=pair.map(r=>card(r,n)).join('');
+  $('#note').textContent=n<=100?'Both frames are supported.':
+    pair.length===1?'The lower load leaves both floors connected.':
+    j<launch?'The horizontal pulse loads the two side joints of panel A.':
+    n<=300?'A has separated. The applied pulse ends at 3 ms.':
+    j<hit?'Gravity pulls the detached panel down as it travels.':
+    j<loss?'Panel A just hit B. Both receiving joints still hold.':
+    j===frames.length-1?'The vertical probe clears B’s missing floor. In the offset run the intact panel still blocks it.':
+    frames[j].v[0][0]>=0?'Both joints at B have failed. A is still moving forward.':
+    'The orange panel recoils as the green one flies out.';
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+function choose(){
+  stop();
+  const i=+$('#level').value;
+  pair=runs.slice(i,i+2);
+  frames=pair[0].frames;
+  launch=frames.findIndex(f=>f.broken.length);
+  hit=frames.findIndex(f=>f.impulse>0);
+  loss=frames.findIndex(f=>f.broken.some(e=>e[0]===1));
+  for(const id of ['launch','hit','event'])$('#'+id).disabled=i===4;
+  slider.max=frames.length-1;
+  draw(frames.length-1);
+}
+$('#play').onclick=()=>{
+  if(timer)return stop();
+  if(+slider.value===frames.length-1)draw(0);
+  $('#play').textContent='Pause';
+  timer=setInterval(()=>{
+    draw(+slider.value+1);
+    if(+slider.value===frames.length-1)stop();
+  },50);
+};
+slider.oninput=()=>{stop();draw(+slider.value)};
+$('#level').onchange=choose;
+for(const [id,jump] of Object.entries({start:()=>0,launch:()=>launch,hit:()=>hit,event:()=>loss,finish:()=>frames.length-1}))
+  $('#'+id).onclick=()=>{stop();draw(jump())};
+choose();
+</script>
+</html>
