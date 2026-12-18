@@ -8,21 +8,39 @@ use super::*;
 #[test]
 #[ignore = "V7 fast rim loses energy on an anchored face"]
 fn live_diagonal() {
-    check(5.);
+    check(5., false);
 }
 
 #[test]
 fn gentle_control() {
-    check(0.6);
+    check(0.6, false);
 }
 
-fn check(speed: f32) {
+// Separate CPU mechanism proof. Keep the normal impact path and its
+// full-sequence clearance checks on the board even if this one passes.
+#[test]
+fn pressure_on_live_diagonal() {
+    for speed in [0.6, 5.] {
+        check(speed, true);
+    }
+}
+
+fn check(speed: f32, pressure: bool) {
     let mut issues = vec![];
     for x in [-0.11, 0.11] {
         let mut w = rig(panel(), punch(0., 0., 5.), x, speed);
+        if pressure {
+            w.continuous.as_mut().unwrap().pressure = true;
+        }
         assert_eq!(w.vehicles[2].nodes[0].mass, 0.005);
         for _ in 0..80 {
             w.step();
+        }
+        // A release is required even in this narrower experiment. A
+        // witness bouncing off the original intact sheet proves nothing.
+        let sheet = &w.vehicles[0];
+        for k in 0..18 {
+            assert_eq!(sheet.tri_torn(k), (8..16).contains(&k));
         }
         let before = total_contact_work(&w);
         let mut transfer = 0.;
@@ -90,6 +108,9 @@ fn check(speed: f32) {
         if !(0.5 * speed..=speed).contains(&transfer) || !(-budget..=0.0001).contains(&work) {
             issues.push(format!("x={x} m: failed witness reaction or work budget"));
         }
+    }
+    for issue in &issues {
+        eprintln!("FAIL {issue}");
     }
     assert!(issues.is_empty(), "{}", issues.join("\n"));
 }

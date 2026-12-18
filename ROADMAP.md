@@ -85,7 +85,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
 | V6 | 11 + range + phases + second | Glazing | 2 / 8 | Align contact with intact glass. Repeat the [two strikes](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) on both exported panes. Check local loss of visibility, retained material and clear openings. |
-| V7 | 11 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
+| V7 | 12 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
 | B2 | 10 | — | 2 / 6 | Keep the [moving player](engine/docs/v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Keep the adjacent lane blocked and detached blocks from passing through one another. |
