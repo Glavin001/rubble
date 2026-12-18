@@ -10,7 +10,10 @@ from replays import status
 from roadmap import SCENES, scene_name
 
 
-def observations(folders, rows):
+def observations(folders, rows, baseline=None):
+    # A fresh run replaces a complete row, including failing or missing
+    # checks. Never mix individual passes from two attempts at one row.
+    previous = observations([baseline], rows) if baseline else {}
     states = {}
     for folder in folders:
         report = json.loads((folder / "results.json").read_text())
@@ -30,7 +33,7 @@ def observations(folders, rows):
                 result = "RERUN"
             states[row] = result
         print(folder.name, revision[:10], "dirty" if changes else "clean", selection)
-    return states
+    return previous | states
 
 
 def plan(incoming, states):
@@ -62,16 +65,18 @@ def plan(incoming, states):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", type=Path, nargs="+", help="disjoint roadmap output directories")
+    parser.add_argument("--baseline", type=Path, help="use this run only for rows absent from the new selections")
     parser.add_argument("--html", type=Path, help="write a new linked assignment board")
     args = parser.parse_args()
     incoming, _ = graph((ENGINE.parent / "ROADMAP.md").read_text())
-    states = observations(args.folders, incoming)
+    states = observations(args.folders, incoming, args.baseline)
     print("Planning only · local results can span revisions and uncommitted changes")
     print(dict(Counter(states.values())))
     groups = plan(incoming, states)
     if args.html:
         from queue_page import write
-        write(args.html, args.folders, groups)
+        sources = ([args.baseline] if args.baseline else []) + args.folders
+        write(args.html, sources, groups)
         print(args.html.resolve().as_uri())
     for label, group in groups.items():
         print("\n"+label)

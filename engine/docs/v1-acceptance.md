@@ -123,6 +123,8 @@ python3 -B engine/tools/acceptance/queue_cpu.py --html engine/out/work.html FIRS
 
 Replace `FIRST_RUN` and `SECOND_RUN` with the actual paths. The board links each recording to its revision and assignment. `UNRUN` means no supplied run covers the row. `RERUN` means the selected controls or passing scene no longer match the current registry. A passing downstream scene still needs its upstream evidence. The queue accepts mixed revisions for planning only. Reproduce results from a clean revision before making a release decision.
 
+For a focused rerun, use `python3 -B engine/tools/acceptance/queue_cpu.py --baseline PRIOR_RUN --html engine/out/updated.html NEW_RUN`. Each supplied row replaces its entire previous result, including failures and missing checks. Other rows keep their original revision and replay. Fresh selections must still be disjoint.
+
 #### Axial crush
 
 **V2-2** compares two longitudinal rails with a wall, a mirrored sled and a stepped wall. Switch the near rail and watch first load switch sides. The [reader](../tools/acceptance/crush.py) checks the elastic energy ½kx² up to yield and constant yield force times extra shortening beyond it. Only stored spring energy is available for rebound. Account separately for contact at the light nose. Compare the 1 m rail at 3 m/s with the predicted 115 mm peak and 65 mm permanent shortening. This isolates axial response. Buckling and wheel or cabin movement require other measurements.

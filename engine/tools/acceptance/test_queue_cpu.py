@@ -61,6 +61,29 @@ class ParallelQueueTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 read(checks)
 
+    def test_refresh_replaces_the_entire_row_even_when_it_regresses(self):
+        with TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
+            root = Path(temp)
+            base, fresh = root/"base", root/"fresh"
+            base.mkdir()
+            fresh.mkdir()
+            def good(row):
+                cases = [dict(log=label+".log", test=name, status="PASS")
+                         for _,name,label,_ in controls(row)]
+                return cases + [dict(test=scene_name(row),status="PASS")]
+            rows = ["B1", "B5"]
+            (base/"revision.txt").write_text("old\nB1 B5\n")
+            (base/"results.json").write_text(json.dumps({row:good(row) for row in rows}))
+            (fresh/"revision.txt").write_text("new\nB5\n")
+            current = good("B5")
+            current[0].update(status="FAIL", details=["new failure"])
+            for cases, expected in ((current, "FAIL"), (current[1:], "RERUN")):
+                (fresh/"results.json").write_text(json.dumps({"B5": cases}))
+                actual = observations([fresh], rows, base)
+                self.assertEqual(actual, {"B1": "PASS", "B5": expected})
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                observations([fresh, fresh], rows, base)
+
     def test_board_links_original_evidence_without_overwriting(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
