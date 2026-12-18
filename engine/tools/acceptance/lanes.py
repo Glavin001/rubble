@@ -30,11 +30,12 @@ def supports(edges, broken, count):
             return reached
 
 
-def margin(b, center, half):
+def margin(b, center, half, bound=0):
     # A world axis may already certify separation. Only skip the other
-    # axes when the circumsphere clears the test volume on that axis.
+    # axes if the circumsphere also clears the rotation bound. Otherwise
+    # the true box may still clear by much more than this lower bound.
     lower = max(abs(p-c)-h for p,c,h in zip(b["center"], center, half))-hypot(*b["half"])
-    return lower if lower > 0 else sweep_margin(b, center, half)
+    return lower if lower > bound else sweep_margin(b, center, half)
 
 
 def crossing(a, b, center):
@@ -45,7 +46,8 @@ def crossing(a, b, center):
     mid = [x+d/2 for x,d in zip(center, travel)]
     half = [h+abs(d)/2 for h,d in zip((.3,.3,.9),travel)]
     turn = hypot(*(dist(u,v) for u,v in zip(a["rotation"],b["rotation"]))) / 2**.5
-    return margin(a, mid, half) > turn*hypot(*a["half"])
+    bound = turn*hypot(*a["half"])
+    return margin(a, mid, half, bound) > bound
 
 
 def measure(shot, walking=False):
@@ -143,26 +145,72 @@ def results(shots):
     return issues
 
 
+# Six top blocks run from the left jamb (47) to the right jamb (53).
+TOP = set(range(36,42))
+TIES = {(36,47), (41,53)} | {(i,i+1) for i in range(36,41)}
+
+
+def passage(shot, start):
+    """Grade each route unchanged, including the blocked reference."""
+    i = int(shot["lane"] > 0)
+    window = [f for f in shot["frames"] if start <= f["step"] <= start+400]
+    require([f["step"] for f in window] == list(range(start,start+401)), "incomplete walk")
+    mass0 = shot["frames"][0]["observed"][3]
+    result = dict(start=start, state="clear", localized=True, open=True)
+    for f in window:
+        rear, *gaps, mass = f["observed"]
+        if not (rear > 0 and gaps[1-i] < 0 and 0 < mass < mass0):
+            result["localized"] = False
+        if not gaps[i] > 0:
+            result["open"] = False
+        if f["step"] == start:
+            continue
+        if f["occupied"] and result["state"] != "blocked":
+            loose = [k for body,k in f["occupied"] if body == 0 and k in TOP
+                     and any(b["id"] == [0,k] and not b["anchored"] for b in f["boxes"])]
+            result.update(state="blocked", step=f["step"], blockers=f["occupied"], looseTop=loose)
+        elif not f["certified"] and result["state"] == "clear":
+            result.update(state="uncertain", step=f["step"])
+    return result
+
+
+def verdict(result, blocked_control):
+    if not result["localized"]:
+        return "ram, adjacent lane or remaining wall failed"
+    if blocked_control:
+        # A broad-phase overlap or a solver's uncertain sweep is insufficient.
+        # The first measured intersection must include a loose top block.
+        if result["state"] != "blocked" or not result["looseTop"] or result["open"]:
+            return "missing physical blockage by the fallen top course"
+    elif result["state"] == "blocked":
+        return f"player intersects {result['blockers']} at {result['step']} ms"
+    elif result["state"] == "uncertain":
+        return f"uncertified interval ending at {result['step']} ms"
+    elif not result["open"]:
+        return "struck lane lost clearance"
+
+
 def walk(shots):
+    cases = [(.4,False),(.44,False),(.44,True),(.46,True)]
     require([(s["height"],s["lane"],s["speed"],s["braced"]) for s in shots] ==
-            [(h,l,24,True) for h in (.4,.44) for l in (-1,1)], "changed walk controls")
+            [(h,l,24,True) for h,_ in cases for l in (-1,1)], "changed walk controls")
     issues = []
     for i, shot in enumerate(shots):
+        h, reinforced = cases[i//2]
+        ties = {tuple(sorted(e)) for e in shot["ties"]}
+        require(ties == (TIES if reinforced else set()) and len(ties)==len(shot["ties"]),
+                "wrong reinforcement or missing jamb tie")
         measure(shot, True)
-        for start in (400,2600):
-            window = [f for f in shot["frames"] if start <= f["step"] <= start+400]
-            label = f"{6*shot['height']:.2f} m wall, lane {shot['lane']}, {start} ms"
-            occupied = [f for f in window if f.get("occupied")]
-            if occupied:
-                f = occupied[0]
-                issues.append(f"{label}: player intersects {f['occupied']} at {f['step']} ms "
-                              f"({len(occupied)} obstructed poses)")
-            elif any(not f["certified"] for f in window[1:]):
-                issues.append(f"{label}: could not certify continuous passage")
-            for f in window:
-                rear, *gaps, mass = f["observed"]
-                if not (rear > 0 and gaps[i%2] > 0 > gaps[1-i%2] and
-                        0 < mass < shot["frames"][0]["observed"][3]):
-                    issues.append(f"{label}: localized opening lost at {f['step']} ms")
-                    break
+        label = f"{6*h:.2f} m wall, lane {shot['lane']}, {'reinforced' if reinforced else 'plain'}"
+        if reinforced and any(not b["anchored"] for f in shot["frames"]
+                              for b in f["boxes"] if b["id"][0] == 0 and b["id"][1] in TOP):
+            issues.append(f"{label}: lintel lost support")
+        shot["passages"] = [passage(shot,start) for start in (400,2600)]
+        for result in shot["passages"]:
+            problem = verdict(result, h == .44 and not reinforced)
+            if problem:
+                issues.append(f"{label}, {result['start']} ms: {problem}")
+            elif result["state"] == "blocked":
+                print(f"BLOCKED control · {label} · first contact at {result['step']} ms "
+                      f"with loose top block(s) {result['looseTop']}")
     return issues

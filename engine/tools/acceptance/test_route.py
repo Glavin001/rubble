@@ -1,6 +1,6 @@
 """Known clearances and mutations independent of stress-ref."""
 import json
-from math import sqrt
+from math import cos, hypot, sin, sqrt
 import unittest
 
 import route
@@ -78,3 +78,44 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(lanes.supports(edges,base,n) & panel, panel if braced else set())
             self.assertFalse(lanes.supports(edges,base|jamb,n) & panel)
             self.assertEqual(lanes.supports(edges,base-{(0,6)}|jamb,n) & panel, panel)
+
+    def test_blocked_control_requires_actual_contact_with_loose_top(self):
+        import lanes
+        frames = [dict(step=step, observed=[1,.01,-.1,90], occupied=[], certified=True)
+                  for step in range(400,801)]
+        shot = dict(lane=-1, frames=[dict(step=0,observed=[-1,-.1,-.1,100]),*frames])
+        def issue(control):
+            return lanes.verdict(lanes.passage(shot,400),control)
+        self.assertIsNone(issue(False))
+        self.assertTrue(issue(True))
+        f = frames[22]
+        f.update(certified=False)
+        self.assertTrue(issue(False))
+        self.assertTrue(issue(True))
+        f.update(observed=[1,-.01,-.1,90], occupied=[[0,36]],
+                 boxes=[dict(id=[0,36],anchored=True)])
+        self.assertTrue(issue(True))
+        f["boxes"][0]["anchored"] = False
+        self.assertIsNone(issue(True))
+        self.assertTrue(issue(False))
+        f["observed"][2] = .01
+        self.assertTrue(issue(True))
+        f.update(observed=[1,.01,.01,90],occupied=[],certified=True)
+        self.assertTrue(issue(False))
+        shot["frames"].pop()
+        with self.assertRaises(ValueError):
+            issue(False)
+
+    def test_turning_box_needs_exact_axis_when_sphere_is_inconclusive(self):
+        import lanes
+        half = [.2,.1,.22]
+        # Sphere has just 0.5 mm clearance. The 4 mrad turn bounds corner
+        # travel by 1.25 mm, but the box clears by more than 100 mm on X.
+        a = dict(center=[.3005+hypot(*half),0,0], half=half, rotation=route.AXES)
+        c,s = cos(.004),sin(.004)
+        b = dict(a,rotation=[[c,-s,0],[s,c,0],[0,0,1]])
+        self.assertTrue(lanes.crossing(a,b,(0,0,0)))
+        # Keep the very same rotation bound when the box itself only
+        # clears by 0.5 mm. That interval cannot be certified.
+        a["center"][0] = .5005
+        self.assertFalse(lanes.crossing(a,b,(0,0,0)))

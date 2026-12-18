@@ -4,8 +4,9 @@ use serde_json::{json, Value};
 use stress_ref::{
     builders::*,
     contact::OBox,
+    material::Material,
     math::{Mat3, Vec3},
-    scene::{GroundDesc, Support},
+    scene::{GroundDesc, RebarSpec, Support},
     snapshot::{BondStatus, ChunkView},
     world::World,
 };
@@ -39,10 +40,10 @@ fn sweep(chunks: &[ChunkView], x: f64) -> Vec<[usize; 2]> {
 }
 
 fn shot(lane: i32, speed: f64, braced: bool) -> Value {
-    record(lane, speed, braced, None)
+    record(lane, speed, braced, None, false)
 }
 
-fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>) -> Value {
+fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>, lintel: bool) -> Value {
     let walk = course.is_some();
     let height = course.unwrap_or(0.4);
     let mut s = new_scene("wall lanes", "connected two-bay concrete wall");
@@ -77,8 +78,27 @@ fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>) -> Value {
             }
         }
     }
-    let bonds = auto_bonds(&chunks, |_, _| "wall".into());
+    let mut bonds = auto_bonds(&chunks, |_, _| "wall".into());
     assert_eq!(bonds.len(), if braced { 93 } else { 71 });
+    // Four 20 mm bars run horizontally through the entire top course,
+    // including the joints at both jambs. The remaining concrete, base,
+    // exposed block faces, contact laws and ram are identical. Modelled as
+    // finite joint ties, not extra mass or a constraint on the blocks.
+    let mut ties = Vec::new();
+    if lintel {
+        assert!(braced);
+        s.materials.insert("bar".into(), Material::steel());
+        for b in &mut bonds {
+            if b.normal[0].abs() > 0.99 && b.centroid[2] > 5. * height {
+                b.rebar = Some(RebarSpec {
+                    material: "bar".into(),
+                    area: 4. * std::f64::consts::PI * 0.01_f64.powi(2),
+                });
+                ties.push([b.a, b.b]);
+            }
+        }
+        assert_eq!(ties.len(), 7);
+    }
     s.bodies.push(body("wall", chunks, bonds));
     // Match the reference wall benchmark's one-tonne ram. A full
     // 0.4 m deep solid steel block is over six tonnes on just one lane.
@@ -200,7 +220,7 @@ fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>) -> Value {
             );
         }
     }
-    json!({"height":height,"braced":braced,"lane":lane,"speed":speed,"frames":frames})
+    json!({"ties":ties,"height":height,"braced":braced,"lane":lane,"speed":speed,"frames":frames})
 }
 
 #[test]
@@ -231,9 +251,19 @@ fn wall_lanes() {
 #[ignore = "long B2 passage trial, run with tools/acceptance/roadmap.py B2"]
 fn walk_through_breach() {
     let runs = std::thread::scope(|scope| {
-        let jobs = [(0.4, -1), (0.4, 1), (0.44, -1), (0.44, 1)]
-            .map(|(h, l)| scope.spawn(move || record(l, 24., true, Some(h))));
-        jobs.map(|job| job.join().unwrap())
+        // Keep the original two plain walls, including the failed routes.
+        // At 440 mm the ram just misses the top row. At 460 mm its top
+        // clears the bottom of the lintel by 100 mm. Only the joints
+        // across that row change in the reinforced wall.
+        let jobs = [(0.4, false), (0.44, false), (0.44, true), (0.46, true)]
+            .into_iter()
+            .flat_map(|(h, lintel)| {
+                [-1, 1].map(|l| scope.spawn(move || record(l, 24., true, Some(h), lintel)))
+            })
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .map(|job| job.join().unwrap())
+            .collect::<Vec<_>>()
     });
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
         std::fs::create_dir_all(&dir).unwrap();
@@ -256,8 +286,10 @@ fn walk_through_breach() {
             .filter(|f| !f["transit"].as_array().unwrap().is_empty())
             .count();
         println!(
-            "lane {} course {} uncertain {missed}",
-            r["lane"], r["height"]
+            "lane {} course {} ties {} uncertain {missed}",
+            r["lane"],
+            r["height"],
+            r["ties"].as_array().unwrap().len()
         );
         // A nonempty list is a conservative query result. The roadmap
         // reader also tests each player pose to distinguish actual blockage

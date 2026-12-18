@@ -27,6 +27,7 @@ b{color:#8eefda}strong{color:#ffb28e}aside{margin:10px 0}
 <p>Choose a ram speed in m/s and a lane (L or R). Follow the orange ram. A breach needs room for a player, a blocked neighbouring lane and part of the wall still attached. The outlines show the entire space the player needs to cross.</p>
 <main>
 <nav id="choices" aria-label="Wall test"></nav>
+<nav id="crossings" aria-label="Measured passages"></nav>
 <section>
 <article><header>Wall face <b id="mass"></b></header><canvas aria-label="Orbit view of recorded wall"></canvas><footer id="support"></footer></article>
 <article><header>Overhead <b id="rear"></b></header><canvas aria-label="Overhead view of both routes"></canvas><footer id="gaps"></footer></article>
@@ -46,20 +47,14 @@ const runs=__RUNS__;
 const $=s=>document.querySelector(s),range=$('input[type=range]'),views=[...document.querySelectorAll('canvas')];
 const walking=runs[0].frames.some(f=>f.transit!=null);
 const identity=[[1,0,0],[0,1,0],[0,0,1]];
-let selected=walking?0:6, angles, animation;
-const names=walking?runs.map(r=>(6*r.height).toFixed(2)+' m · '+(r.lane<0?'L':'R')):['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
+let selected=walking?2:6, angles, animation;
+const names=walking?runs.map(r=>(6*r.height).toFixed(2)+' m · '+(r.ties.length?'Tied':'Plain')+' '+(r.lane<0?'L':'R')):['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
 if(walking){
   range.max=runs[0].frames.length-1;
   range.value=runs[0].frames.findIndex(f=>f.step===600);
   $('h1').textContent='Can the player cross while debris falls?';
-  $('p').textContent='Same 24 m/s ram, two wall heights. The small outlined box tests a 2 m/s crossing. Red blocks intersect that box. Switch heights at the same time to see where the upper row falls.';
-  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Course height is 400 or 440 mm. The probe is a geometry query, so it never pushes obstacles. The late crossing repeats the path after the debris has fallen.';
-  for(const t of [600,2800]){
-    const b=document.createElement('button');b.id='cross'+t;
-    b.textContent=t===600?'First crossing':'Late crossing';
-    b.onclick=()=>seek(runs[selected].frames.findIndex(f=>f.step===t));
-    $('#end').before(b);
-  }
+  $('p').textContent='Compare Plain L and Tied L at 2.64 m. The same one-tonne ram hits at 24 m/s. The small outline moves through the opening at 2 m/s. A red block touches the player. The teal top row has steel ties to both jambs.';
+  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Six courses are 400, 440 or 460 mm high. A tied wall models four 20 mm steel bars across all seven top joints, with finite strength. The ram reaches 2.2 m. It hits the top row only in the 2.4 m wall. Both crossings use the same path without pushing debris. A late crossing does not prove that all debris has stopped.';
 }
 const color=['#21424a','#307eac','#879aa2','#e77b36'];
 function render(el,frame,[yaw,pitch]){
@@ -87,7 +82,8 @@ function render(el,frame,[yaw,pitch]){
     if(!b.id[0]&&b.id[1]<6)continue;
     const p=corners(b.center,b.half,b.rotation);
     const hit=frame.occupied?.some(id=>id[0]===b.id[0]&&id[1]===b.id[1]);
-    const paint=hit?'#d53942':color[b.id[0]?3:b.id[1]>=42?0:b.anchored?1:2];
+    const lintel=runs[selected].ties?.length&&b.anchored&&!b.id[0]&&b.id[1]>=36&&b.id[1]<42;
+    const paint=hit?'#d53942':lintel?'#0c9b87':color[b.id[0]?3:b.id[1]>=42?0:b.anchored?1:2];
     for(const ids of [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]]){
       const q=ids.map(i=>p[i]);faces.push([q.reduce((a,x)=>a+x[2],0),q,paint]);
     }
@@ -134,10 +130,25 @@ function show(){
     $('#result').textContent=state+' · '+$('#result').textContent;
   }
   $('#energy').textContent='Cumulative contact dissipation '+(f.energy.contact_dissipation/1000).toFixed(3)+' kJ · Bond dissipation '+(f.energy.bond_dissipation/1000).toFixed(3)+' kJ';
+  [...$('#crossings').children].forEach((button,i)=>{
+    const r=shot.passages[i];
+    button.textContent=(i?'Late crossing':'First crossing')+' · '+(r.state==='blocked'?'Blocked at '+r.step+' ms':
+      r.state==='uncertain'?'Uncertain at '+r.step+' ms':r.open&&r.localized?'Clear for 400 ms':'Route failed');
+    button.style.color=r.state==='clear'&&r.open&&r.localized?'#88eed5':'#ffb28e';
+  });
   [...$('#choices').children].forEach((b,i)=>b.setAttribute('aria-pressed',selected===i));
 }
 function stop(){cancelAnimationFrame(animation);animation=0;$('#play').textContent='▶ Play'}
 function seek(j){stop();range.value=j;show()}
+if(walking)for(const i of [0,1]){
+  const b=document.createElement('button');
+  b.id='cross'+(i?2800:600);
+  b.onclick=()=>{
+    const shot=runs[selected],r=shot.passages[i];
+    seek(shot.frames.findIndex(f=>f.step===(r.step??r.start+200)));
+  };
+  $('#crossings').append(b);
+}
 names.forEach((name,i)=>{
   const b=document.createElement('button');
   b.textContent=name;b.onclick=()=>{selected=i;show()};$('#choices').append(b);
