@@ -920,6 +920,19 @@ recording: try {
           await evaluate("milestones.find(m=>m.label==='Largest loss').b.click()");
           await capture('hard-left-loss');
         }
+        if(await evaluate("milestones.some(m=>m.label==='Lip released')")){
+          await evaluate(`(()=>{
+            const first=milestones.find(m=>m.label==='Lip released');
+            first.b.click();
+            const patch=scene.frames[index].sheet, before=scene.frames[index-1].sheet;
+            if(index!==first.j || !patch.sectors?.length || before.sectors?.length ||
+               patch.sectors.some(s=>s.triangles.length!==6) ||
+               Math.abs(patch.kept_mm2-before.kept_mm2)>.2 ||
+               Math.abs(patch.contact_mm2-before.contact_mm2)>.2)
+              throw Error('First released lip lost material or contact coverage');
+          })()`);
+          await capture('hard-left-first-lip');
+        }
         await evaluate(`(()=>{
           seek(0);
           if(!$('#pairWork').hidden)throw Error('Stale compression loss marker');

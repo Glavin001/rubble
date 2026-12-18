@@ -25,6 +25,8 @@ SETTLEMENT = "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
 RELOAD = "boundary::equivalence::turning_reload_equivalence"
 FAN = "boundary::equivalence::fan_reaction_equivalence"
+PROGRESSIVE = "boundary::equivalence::progressive_reload_equivalence"
+FASCIA = "boundary::equivalence::fascia_receives_contact"
 FOLD = "boundary::equivalence::folding_reload_equivalence"
 CONTINUED = "boundary::equivalence::continued_reload_equivalence"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
@@ -55,7 +57,8 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::uncertified_groups_leave_state_unchanged"),
            ("lib", "explicit_contact::ccd::normal_zone::group::tests::release_then_reactivate"),
            ("lib", "explicit_contact::ccd::normal_zone::group::tests::full_chain_and_degenerate_controls"),
-           ("lib", "explicit_contact::ccd::normal_zone::tests::independent_full_chains_keep_free_motion")],
+           ("lib", "explicit_contact::ccd::normal_zone::tests::independent_full_chains_keep_free_motion"),
+           ("continuous_points", "near_contact_requires_closure")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -83,7 +86,9 @@ TESTS = {
            ("sedan_crush", FAN),
            ("sedan_crush", FOLD),
            ("sedan_crush", "boundary::light_split_wall"),
-           ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::grazing_arc_predicts_the_tangent_speed")],
+           ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::grazing_arc_predicts_the_tangent_speed"),
+           ("sedan_crush", PROGRESSIVE),
+           ("sedan_crush", FASCIA)],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -115,7 +120,8 @@ TESTS = {
            ("host", RUPTURE + "kit_glazing::curvature::affine_and_bowed_controls"),
            ("lib", "skin_point::contact::live_owner_and_earliest_surface"),
            ("lib", "skin_point::contact::moving::tilting_and_stretching_carrier"),
-           ("lib", "skin_point::contact::moving::interior_crossing_and_near_miss")],
+           ("lib", "skin_point::contact::moving::interior_crossing_and_near_miss"),
+           ("lib", "skin_point::contact::moving::successive_impacts_follow_recoil")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -129,7 +135,8 @@ TESTS = {
            ("host", RUPTURE + "puncture::rim_probe::live_diagonal"),
            ("host", RUPTURE + "puncture::rim_probe::pressure_on_live_diagonal"),
            ("host", RUPTURE + "uniform::retained::bent_probe"),
-           ("lib", "torn_patch::flight::bend::tests::offset_rotating_plane")],
+           ("lib", "torn_patch::flight::bend::tests::offset_rotating_plane"),
+           ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -148,7 +155,10 @@ TESTS = {
            ("stress_lib", "world::crush::settlement::falling_corner_cannot_spend_more_than_gravity_supplies"),
            ("wall_lanes", BEARING),
            ("stress_lib", "world::crush::wedge::distributed_pressure_uses_the_patch_centroid"),
-           ("wall_lanes", "volume::transported_core_is_inside_the_measured_start_pose")],
+           ("wall_lanes", "volume::transported_core_is_inside_the_measured_start_pose"),
+           ("stress_lib", "world::crush::wedge::uniform_pressure_resists_only_the_volume_rate"),
+           ("stress_lib", "world::crush::settlement::bulk_pressure_tilted_release"),
+           ("stress_lib", "world::crush::wedge::rolling_at_constant_load_resists_both_axes")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -230,7 +240,7 @@ def run(folder, target, name, label, settings):
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if long_test or name in (BEARING, RUPTURE+"puncture::rim_probe::live_diagonal",
-                              RUPTURE+"glazing_reference::convergence", "sedan_crush", FOLD, bumper_sweep.TEST):
+                              RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
@@ -275,7 +285,7 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if name in (RELOAD, CONTINUED, FAN, FOLD):
+    if name in (RELOAD, CONTINUED, FAN, FOLD, PROGRESSIVE):
         output = folder / label
         if passed or (output / "reload.json").is_file():
             raw = (output / "reload.json").read_text()

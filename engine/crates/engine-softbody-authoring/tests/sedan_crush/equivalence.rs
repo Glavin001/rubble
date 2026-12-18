@@ -276,6 +276,6 @@ fn fascia_receives_contact() {
         .collect();
     assert!(
         missing.is_empty(),
-        "fascia points without a live receiving face: {missing:?}"
+        "FAIL fascia points without a live receiving face: {missing:?}"
     );
 }
