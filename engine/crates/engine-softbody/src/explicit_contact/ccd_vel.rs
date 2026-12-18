@@ -804,16 +804,7 @@ impl Ctx<'_> {
                 let mut quiet = false;
                 if let Some(i) = old {
                     let r = &rows[i];
-                    let s_end: f32 = (0..4).map(|j| r.w[j] * r.n.dot(b[j])).sum();
-                    // And the pair's true closest gap at the end, along the row's normal: the
-                    // row's own weights are those of its impact, and a feature that turned since
-                    // can let the node through while that stays positive (head 100: a node
-                    // 0.5 mm through its own triangle with the rounds "resolved", 2026-11-27).
-                    // (`DAT_RELIN_LEN=1`, a measurement: the true end gap's length while it is on
-                    // the row's side; a torque-free row's normal is the start gap's, and the true
-                    // gap projected onto it reads short by cos θ every round.)
-                    let gt = closest(pr.nn, b).1;
-                    let s_true = if std::env::var("DAT_RELIN_LEN").is_ok_and(|v| v == "1") && gt.dot(r.n) > 0.0 { gt.length() } else { gt.dot(r.n) };
+                    let (s_end, gt, s_true) = self.end_gaps(r, b);
                     // (`DAT_RELIN_ALL=1`, a measurement: every row on its side at the end is built
                     // again there each round, sequential linearisation of the true gap, so a
                     // sliding pair's row follows its closest points.)
@@ -935,7 +926,9 @@ impl Ctx<'_> {
                 }
             }
         }
-        finish(rows, warm, vel, st, out, false)
+        // The last solve has no next round to verify its swept motion.
+        let done = settled && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        finish(rows, warm, vel, st, out, done)
     }
 }
 

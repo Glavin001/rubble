@@ -8,6 +8,43 @@ use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
 impl Ctx<'_> {
+    // A rotating feature may cross even if the original material points
+    // stay separated. Test both with the signed normal of the solved row.
+    pub(in super::super) fn end_gaps(&self, r: &VRow, b: [Vec3; 4]) -> (f32, Vec3, f32) {
+        let end = (0..4).map(|j| r.w[j] * r.n.dot(b[j])).sum();
+        let gt = closest(self.pairs[r.q].nn, b).1;
+        let signed = gt.dot(r.n);
+        // Experimental length criterion on the original side only.
+        let actual = if std::env::var("DAT_RELIN_LEN").is_ok_and(|v| v == "1") && signed > 0. {
+            gt.length()
+        } else {
+            signed
+        };
+        (end, gt, actual)
+    }
+
+    // Read-only equivalent of a round with no fresh or relinearised
+    // contacts. A redirected hit still requires the fallback.
+    pub(in super::super) fn certified(
+        &self,
+        hits: &[(usize, f32)],
+        listed: &std::collections::HashMap<usize, usize>,
+        rows: &[VRow],
+        x1: &[Vec<Vec3>],
+        warm: &Warm,
+    ) -> bool {
+        hits.iter().all(|&(q, _)| {
+            let Some(&i) = listed.get(&q) else {
+                return false;
+            };
+            let r = &rows[i];
+            let a = r.k.map(|(b, j)| self.x0[b][j as usize]);
+            let b = r.k.map(|(b, j)| x1[b][j as usize]);
+            let (end, _, actual) = self.end_gaps(r, b);
+            self.sweep_passes(r, a, b, end.min(actual), warm)
+        })
+    }
+
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
         if warm.surface_gap == Some(pair.xi)
