@@ -21,7 +21,49 @@ def measured_work(c):
     return measurement(c, "Total contact work", "J")
 
 
+def pressure(cases):
+    """Opposed edge loads. Predict every point directly from external impulses."""
+    frames = cases["Edges · squeeze and release"]["frames"]
+    require(len(frames) == 301, "incomplete pressure cycle")
+    dt = .0005
+    momentum = travel = 0.
+    start = [(-.06, 0), (.06, 0), (0, 0), (0, -.06), (0, .06), (0, 0)]
+    for j, f in enumerate(frames):
+        require(f["step"] == j and len(f["positions"]) == 6 and
+                not (f["broken"] or f["yielded"] or f["grips"]), f"pressure fixture at {j}")
+        push = max(0, min(2, j/20, (140-j)/20))
+        pull = max(0, min(60, 3*(j-160), 3*(220-j)))
+        q = f["input"]
+        require(q["kind"] == "Force" and abs(q["amount"] - push - pull) < 1e-6 and
+                (not q["amount"] or q["axis"] == [0, 0, 1 if pull else -1]),
+                f"pressure command at {j}")
+        require(abs(q["reaction_n"] - push) <= .005 and
+                f["contact"]["zones"] == 0 and abs(f["contact"]["work_j"]) <= .0001,
+                f"pressure reaction or work at {j}")
+        # Equal forces on the two edge endpoints balance the normal
+        # reaction. The outward pulse is uniform on the three 1 kg nodes.
+        # Gravity is seeded at the end of step one, the pull before drift.
+        momentum += pull * dt
+        travel += momentum * dt / 3
+        fall = 9.807 * dt**2 * j * (j-1) / 2
+        for i, (x, y, z) in enumerate(f["positions"]):
+            x0, y0 = start[i]
+            depth = .00025 + travel + (.1 if i % 3 == 2 else 0)
+            require(abs(x-x0) <= 1e-5 and abs(y-y0+fall) <= 1e-5 and
+                    abs(z - (depth if i < 3 else -depth)) <= (1e-6 if j <= 160 else 1e-5),
+                    f"pressure trajectory at {j}, node {i}")
+        gap = sum(f["positions"][i][2]-f["positions"][i+3][2] for i in (0, 1)) / 2
+        require(abs(gap*1000-f["value"]) <= .00001 and
+                abs(gap-.0005-2*travel) <= (1e-6 if j <= 160 else 1e-5), f"edge gap at {j}")
+    for base, sign in [(0, 1), (3, -1)]:
+        drift = sum(frames[300]["positions"][i][2]-frames[220]["positions"][i][2]
+                    for i in range(base, base+3))
+        require(abs(drift / (80*dt) - sign*1.2) <= .0001, "wrong outgoing wing momentum")
+
+
 def edges(cases):
+    pressure(cases)
+
     def momentum(a, b, offset):
         # Z has no external load. Each wing's internal forces cancel, so
         # differences of mass-weighted position give its free-flight momentum.
@@ -438,6 +480,13 @@ def challenge(cases):
     expect_rejection("V1", "Edges · near miss", -1, {"positions": start("Edges · near miss")})
     expect_rejection("V1", "Edges · two bodies", 1, {"positions": start("Edges · two bodies")})
     expect_rejection("V1", "Edges · self contact", -1, {"value": 0})
+    name = "Edges · squeeze and release"
+    for j, change in [(80, {"reaction_n": 0}), (150, {"reaction_n": .1}), (190, {"axis": [0,0,-1]})]:
+        expect_rejection("V1", name, j, {"input": {**cases[name]["frames"][j]["input"], **change}})
+    shifted = [p[:] for p in cases[name]["frames"][110]["positions"]]
+    shifted[0][2] -= .00001
+    expect_rejection("V1", name, 110, {"positions": shifted})
+    expect_rejection("V1", name, 210, {"positions": cases[name]["frames"][209]["positions"]})
     expect_rejection("V2", "Steel wall · dent", -1, {"positions": start("Steel wall · dent")})
     hold = next(i for i, f in enumerate(cases["Clip and bolt"]["frames"]) if f["step"] == 2400)
     expect_rejection("V3", "Clip and bolt", hold, {"positions": start("Clip and bolt")})

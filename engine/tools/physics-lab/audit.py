@@ -40,6 +40,7 @@ def run(folder, name, cmd, **settings):
 
 def main():
     os.environ.pop("DAT_EXACT", None)
+    os.environ.pop("DAT_PRESSURE", None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limits", action="store_true",
                         help="Also exercise known failures. Returns nonzero while any still fail.")

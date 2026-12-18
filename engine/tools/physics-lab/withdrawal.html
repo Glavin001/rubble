@@ -46,9 +46,10 @@ aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:
 const run=__RUNS__;
 const $=s=>document.querySelector(s), slider=$('input');
 const tracks=['powered','coast'];
-if(run.diagnostic || run.motionPassed===false){
+if(run.diagnostic || run.pressure || run.motionPassed===false){
   $('#warning').hidden=false;
   $('#warning').textContent=(run.diagnostic?'Diagnostic · offset surfaces used for contact. ':'')+
+    (run.pressure?'Diagnostic · sustained pressure enabled. ':'')+
     (run.motionPassed===false?'Motion control failed. Check preload, travel and wheel work in the run log.':'');
 }
 let skin=false,yaw=0,pitch=.38,focus='both',playing=false,epoch=0;

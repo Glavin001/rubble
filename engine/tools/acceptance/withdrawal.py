@@ -135,11 +135,22 @@ if __name__ == "__main__":
     import json
     import cpu
     parser = argparse.ArgumentParser(description="Record offset-surface withdrawal as a diagnostic.")
-    parser.add_argument("--paint", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--paint", action="store_true")
+    parser.add_argument("--pressure", action="store_true")
+    args = parser.parse_args()
+    if not (args.paint or args.pressure):
+        parser.error("choose --paint, --pressure or both")
+    options = {}
+    if args.paint:
+        options["DAT_SURFACE"] = "paint"
+    if args.pressure:
+        options["DAT_PRESSURE"] = "1"
+    name = "paint" if args.paint else "projected"
+    if args.pressure:
+        name += "-pressure"
     folder = cpu.output(["V1"], "withdrawal-surface-")
-    passed = cpu.run(folder, "continuous_backs_apart", TEST, "paint", {"DAT_SURFACE": "paint"})
-    file = folder / "paint/withdrawal.json"
+    passed = cpu.run(folder, "continuous_backs_apart", TEST, name, options)
+    file = folder / name / "withdrawal.json"
     if file.exists():
         data = json.loads(file.read_text())
         issues = surfaces(data) + gains(data)

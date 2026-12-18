@@ -45,6 +45,22 @@ pub(super) fn capture(
     last: bool,
     value: f32,
 ) {
+    let input = if tick == 0 {
+        Input::launch(w.vehicles[driver].nodes[0].vel)
+    } else {
+        Input::free()
+    };
+    loaded_sample(r, w, input, tick, last, value);
+}
+
+pub(super) fn loaded_sample(
+    r: &mut Run,
+    w: &ExplicitBeamsWorld,
+    input: Input,
+    tick: usize,
+    last: bool,
+    value: f32,
+) {
     for (display, actual) in
         r.s.nodes
             .iter_mut()
@@ -82,11 +98,6 @@ pub(super) fn capture(
     }
     r.tick = tick;
 
-    let input = if tick == 0 {
-        Input::launch(w.vehicles[driver].nodes[0].vel)
-    } else {
-        Input::free()
-    };
     r.sample(input, value, last);
 }
 

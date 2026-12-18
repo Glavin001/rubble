@@ -77,6 +77,7 @@ function gallery(title, subtitle, specs) {
     choose(i);
     const frame = step===null ? scene.frames.length-1 : scene.frames.findIndex(f=>f.step===step);
     if(frame<0)throw Error('Missing step '+step+' in '+name);
+    $('#annotate').checked=!!guide?.loadNodes;
     yaw=azimuth;pitch=elevation;scale=zoom;
     $('#gain').value=String(gain);$('#mesh').checked=mesh;
     seek(frame);
@@ -159,6 +160,11 @@ const boards=[
       ['Edges · two bodies','Separate bodies',null,1,.58,.84,.94,true],
       ['Edges · self contact','One body',null,1,.58,.84,.94,true],
       ['Edges · near miss','Clear passage',null,1,.58,.84,.94,true]]],
+  ['pressure','Do the edges hold, then let go?',
+    'Both triangles fall freely. Opposing forces balance at contact. After unloading, a brief outward pull gives each triangle 1.2 N·s of momentum.',[
+      ['Edges · squeeze and release','Press · 2 N each',80,1,-1.1,.5,1,true],
+      ['Edges · squeeze and release','Pull · 60 N each',190,1,-1.1,.5,1,true],
+      ['Edges · squeeze and release','Coast · no force',null,1,-1.1,.5,1,true]]],
   ['glazing','What stays attached after the pane breaks?',
     'The same probe breaks the mounts in both panels. Only the second specimen includes film straps. Both views show the end of the run at true scale.',[
       ['Glazing · bare','Free fragment',null,1,.72,.68,.86,true],
@@ -658,7 +664,18 @@ recording: try {
       // Compare the declared direction to the first significant recorded motion.
       const id=guide.driver.node, start=c.frames[0].positions[id];
       const motion=c.frames.map(f=>f.positions[id].map((x,k)=>x-start[k])).find(d=>Math.hypot(...d)>1e-5);
-      if(!motion || motion.reduce((sum,x,k)=>sum+x*guide.vector[k],0)<=0)
+      if(guide.loadNodes){
+        // The squeeze is balanced. Only gravity moves the wings until the pull.
+        for(const [j,label,axis,amount] of [[80,'Squeeze',-1,2],[150,'Force off',-1,0],
+            [190,'Pull apart',1,60],[300,'Force off',-1,0]]){
+          seek(j);
+          if(!$('#action').textContent.startsWith(label)||$('#inputValue').textContent!==amount+' N each'||
+             !$('#actionDetail').textContent.includes('contact reaction')||
+             Actuation.direction(c.frames[j].input)*c.frames[j].input.axis[2]!==Math.sign(amount)*axis)
+            throw Error('Incorrect opposed load at step '+j);
+        }
+        if(c.frames.at(-1).positions[id][2]-start[2]<.022)throw Error('Missing outward travel');
+      }else if(!motion || motion.reduce((sum,x,k)=>sum+x*guide.vector[k],0)<=0)
         throw Error('Check input direction for '+c.scene.name);
       seek(c.frames.length-1);
       if($('#stageName').textContent!=='End')throw Error('Wrong end event');

@@ -866,6 +866,20 @@
     "camera": [0.6, 0.84],
     "why": "Retention changes what happens during a second strike after glass breaks."
   },
+  "Edges · squeeze and release": {
+    "opposed": true,
+    "loadNodes": {"inward": [[0,1],[3,4]], "outward": [[0,1,2],[3,4,5]]},
+    "question": "Do two edges hold steady under pressure and let go cleanly?",
+    "mode": "Squeeze, unload and pull apart",
+    "setup": "Two 3 kg triangles fall together. Press their crossed edges inward with 2 N each, unload and wait 10 ms. Then pull each triangle outward with a pulse peaking at 60 N.",
+    "expect": "The gap should stay at 0.5 mm during the squeeze. The reaction must fall to zero when the load comes off. By 150 ms the gap should be 44.9 mm.",
+    "why": "Two bumpers resting together should resist pressure without slowly sinking into each other or sticking when the drivers reverse.",
+    "check": "Contact drift",
+    "driver": {"label": "First wing", "node": 2},
+    "target": {"label": "Second wing", "node": 5},
+    "vector": [0, 0, -1],
+    "camera": [-1.1, 0.5]
+  },
   "Edges · two bodies": {
     "opposed": true,
     "question": "Can the middles of two edges collide?",

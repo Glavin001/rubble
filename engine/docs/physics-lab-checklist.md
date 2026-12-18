@@ -18,11 +18,11 @@ python3 engine/tools/physics-lab/audit.py
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
-For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **59 experiments with 549 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
+For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **60 experiments with 558 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
 
-The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight. The [three-mass chain](v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer) adds an exact change in load path and separate impulse and energy checks.
+The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, [sustained pressure and release](v1-acceptance.md#sustained-pressure-and-release), dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight. The [three-mass chain](v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer) adds an exact change in load path and separate impulse and energy checks.
 
-**204 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+**211 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|

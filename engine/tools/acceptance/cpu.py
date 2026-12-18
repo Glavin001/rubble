@@ -23,7 +23,8 @@ TESTS = {
            ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp"),
            ("continuous_backs_apart", "backs_apart_velocity_contact"),
            ("continuous_backs_apart", "backs_apart_offset_velocity_contact"),
-           ("continuous_backs_apart", withdrawal.TEST)],
+           ("continuous_backs_apart", withdrawal.TEST),
+           ("host", RUPTURE + "pressure::slow_pressure_and_release")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
@@ -95,6 +96,7 @@ def run(folder, target, name, label, settings):
         if passed:
             withdrawal.measure(data)
         data["diagnostic"] = settings.get("DAT_SURFACE") == "paint"
+        data["pressure"] = settings.get("DAT_PRESSURE") == "1"
         data["motionPassed"] = passed
         withdrawal.surfaces(data)
         del data["samples"]

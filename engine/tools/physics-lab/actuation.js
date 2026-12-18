@@ -105,10 +105,10 @@ const Actuation=(()=>{
     if(final&&!force&&!speed&&q.phase!=='Released')action=q.kind==='Twist'?'Angle constrained':'Position constrained';
     const value=v=>display(v)+(unit==='°'?'':' ')+unit;
     let magnitude=value(speed?frames[0].input.amount:q.amount);
-    if(speed&&guide?.opposed)magnitude+=' each';
+    if((speed||force)&&guide?.opposed)magnitude+=' each';
     if(q.phase==='Released')magnitude='Free';
     const axis=q.axis||guide?.vector;
-    if(force&&q.amount&&axis){
+    if(force&&q.amount&&axis&&!guide?.opposed){
       const i=axis.findIndex(v=>Math.abs(v)>.999);
       magnitude+=' '+(i<0?'oblique':[['left','right'],['down','up'],['−Z','+Z']][i][+(axis[i]>0)]);
     }
@@ -128,7 +128,10 @@ const Actuation=(()=>{
     }else if(q.phase==='Hold'&&!final&&last>first){
       detail=span(ms(to)-ms(frames[first]))+' hold. '+detail;
     }
-    if((q.reaction_n!=null||q.reaction_nm!=null)&&!q.pulse){
+    if(force&&guide?.opposed&&q.reaction_n!=null){
+      if(q.amount)txt('#action',(axis[2]<0?'Squeeze':'Pull apart')+' · '+action.toLowerCase());
+      detail='Mean contact reaction · '+display(q.reaction_n)+' N. '+detail;
+    }else if((q.reaction_n!=null||q.reaction_nm!=null)&&!q.pulse){
       const reaction=q.reaction_nm!=null?'Torque · '+display(q.reaction_nm)+' N·m':'Grip reaction · '+display(q.reaction_n)+' N';
       if(final)detail=reaction+'. The grip remains constrained.';
       else if(q.phase==='Hold')detail=(last>first?span(ms(to)-ms(frames[first]))+' hold. ':'The grip stays fixed. ')+reaction;

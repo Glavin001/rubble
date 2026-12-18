@@ -740,6 +740,9 @@ function drawGuide(g,w,h,p,project,line,compact){
         g.strokeStyle=color;g.lineWidth=width;g.stroke();
         for(const turn of [-.55,.55])line(tip,[tip[0]+10*Math.cos(ang+turn),tip[1]+10*Math.sin(ang+turn)],color,width);
       }
+    }else if(guide.loadNodes){
+      const groups=axis[2]<0?guide.loadNodes.inward:guide.loadNodes.outward;
+      groups.forEach((ids,i)=>ids.forEach(id=>direction(p[id],i?-sense:sense)));
     }else{
       direction(a,sense);
       if(guide.opposed)direction(b,-sense);
