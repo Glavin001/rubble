@@ -287,7 +287,9 @@ The separate tied lintel clears both strikes on the 2.64 m wall. At 2.76 m the l
 
 In the original 2.76 m tied left run, limiting fresh surface crush cleared both player windows. At 637 ms the overlap of blocks 15 and 33 fell from 207.76 to 1.69 mm. A previously bonded pair still failed. The joint between 22 and 28 was already broken at 10 ms. Their boxes remained in contact as the overlap grew to 213.70 mm at 2,300 ms, when the centre of 22 lay 90.26 mm inside 28. The default run’s deepest centre was 69.04 mm inside another block. Keep the method experimental. Isolate the transition from a failing joint to continuing contact under compression and verify that accumulated crush cannot restart or grow without limit.
 
-After sustained bearing was added to `finite_surface_crush`, the tied left trial cleared both windows with no sampled centre intrusion. Maximum sampled loose overlap fell from 207.76 to 10.54 mm. At rest one joint still carried 4.89 mm equivalent compression against 1.33 mm permanent travel. Treat the earlier failure above as a regression case. Do not promote the method from one lane.
+After sustained bearing was added to `finite_surface_crush`, the tied 2.76 m wall cleared both passage windows on both lanes. From 400 to 3,000 ms neither run had a centre intrusion at any of 837 samples. Peak sampled loose overlap in that window fell from 207.76 to 10.54 mm on the left. On the right it reached 7.57 mm. Contact dissipated 292.54 and 292.25 kJ respectively. These are rigid wall strikes.
+
+The player clearing the opening can still mask a joint error. At 3 s the intersection volume divided by the original 0.08 m² bearing area gave 4.89 mm of equivalent compression between blocks 21 and 27 on the left and 4.80 mm between 20 and 26 on the right. Both exceed the 1.33 mm permanent travel. Keep the method experimental and check the additional elastic compression against the supported weight before promotion.
 
 **B2-9** isolates what happens when previously crushed corners rock flat. The [recoil test](../stress-oracle/crates/stress-ref/src/world_crush_rebound.rs) predicts a sinusoidal compression with angular frequency √(k/μ) for reduced mass μ. With 200 mm blocks the experimental `finite_volume_crush` reaches 1.667 and 2.000 mm at the two speeds. The surface-only response reaches 3.428 and 4.330 mm over the same window. Check the held-out 160 mm blocks, half-step convergence and the work bias from endpoint sampling. This establishes recoil after a prescribed crush history. Both complete wall directions still need this method.
 
@@ -297,8 +299,9 @@ To repeat just this long diagnostic from `engine/`, use a fresh directory for ea
 export RUBBLE_LAB_OUT="$(mktemp -d)"
 STRESS_METHODS=finite_surface_crush CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
   cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes \
-  loaded_lintel_trace -- --ignored --exact --nocapture
+  loaded_lintel_ -- --ignored --test-threads=2 --nocapture
 python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel.json" --json
+python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel-right.json" --json
 ```
 
 #### Loose debris
