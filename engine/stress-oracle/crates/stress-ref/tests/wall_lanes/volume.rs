@@ -97,7 +97,7 @@ pub fn bearing(
     // preserved during rotation so |omega_mid| <= I_max/I_min * |omega_end|.
     let half = Vec3::new(0.2, 0.1, 0.23);
     let ratio = (half.x.powi(2) + half.z.powi(2)) / (half.x.powi(2) + half.y.powi(2));
-    let core = |i: usize, owner: u8| {
+    let core = |i: usize, owner: u8, refine: bool| {
         let chunk = &s.chunks[i];
         assert_eq!((chunk.body, chunk.chunk), (0, i));
         assert_eq!(chunk.half_extents, half.to_array());
@@ -110,20 +110,26 @@ pub fn bearing(
             1
         );
         let (v, omega) = w.solver.chunk_velocity(0, i);
-        let dx = w.substep_dt() * (v.norm() + half.norm() * ratio * omega.norm());
-        assert!(dx < half.y);
-        Polytope::cuboid(
-            Vec3::from_array(chunk.center),
-            Mat3 { m: chunk.rotation },
-            half - Vec3::splat(dx),
-            owner,
-        )
+        let dt = w.substep_dt();
+        let center = Vec3::from_array(chunk.center);
+        let rotation = Mat3 { m: chunk.rotation };
+        let angle = dt * ratio * omega.norm();
+        let dx = dt * v.norm() + half.norm() * angle;
+        assert!(dx < half.y && angle < 0.5);
+        if !refine {
+            return Polytope::cuboid(center, rotation, half - Vec3::splat(dx), owner);
+        }
+        transported_core(half, center, rotation, v, omega, dt, owner)
     };
-    let volume = core(a, 1)
-        .intersect(&core(b, 2))
-        .mass_properties()
-        .expect("check requires the fractured bearing to remain loaded")
-        .volume;
+    let lower = |refine| {
+        core(a, 1, refine)
+            .intersect(&core(b, 2, refine))
+            .mass_properties()
+            .expect("check requires the fractured bearing to remain loaded")
+            .volume
+    };
+    // Retain the previous bound even if the refinement is less informative.
+    let volume = lower(false).max(lower(true));
     let area = 0.4 * 0.2;
     let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
     let modulus = m.youngs_modulus / (1. - m.poisson_ratio.powi(2));
@@ -144,4 +150,63 @@ pub fn course_closure_mm(frame: &Value, a: usize) -> f64 {
         .contains(&serde_json::json!([a, a + 6])));
     let intersection = shape(&boxes[a], 1).intersect(&shape(&boxes[a + 6], 2));
     intersection.mass_properties().map_or(0., |p| p.volume) * 1000. / (0.4 * 0.2)
+}
+
+fn transported_core(
+    half: Vec3,
+    center: Vec3,
+    rotation: Mat3,
+    v: Vec3,
+    omega: Vec3,
+    dt: f64,
+    owner: u8,
+) -> Polytope {
+    let ratio = (half.x.powi(2) + half.z.powi(2)) / (half.x.powi(2) + half.y.powi(2));
+    let angle = dt * ratio * omega.norm();
+    // Remove rigid transport from the measurement. For an isolated
+    // box the centre advances exactly dt * v_end. During rotation
+    // L is fixed and ||I_end - I_start|| <= 2 I_max * angle. Thus
+    // dt |omega_mid - omega_end| <= 2 angle². The rotation exponential
+    // is 1-Lipschitz on skew matrices, so eroding by radius times
+    // this bound gives another inner box at force evaluation time.
+    let estimate = stress_ref::math::Quat::from_rotation_vector(-omega * dt).to_mat3() * rotation;
+    let residual = half.norm() * (2. * angle * angle + 64. * f64::EPSILON);
+    assert!(residual < half.y);
+    Polytope::cuboid(
+        center - v * dt,
+        estimate,
+        half - Vec3::splat(residual),
+        owner,
+    )
+}
+
+/// Move an asymmetric block forward with constant angular momentum.
+/// Check both signs, off-axis rotation and a translation without spin.
+/// Every vertex of the test's inner box must lie inside the true start.
+#[test]
+fn transported_core_is_inside_the_measured_start_pose() {
+    use stress_ref::math::Quat;
+    let h = Vec3::new(0.2, 0.1, 0.23);
+    let inertia = Mat3::diag(Vec3::splat(h.dot(h)) - Vec3::new(h.x * h.x, h.y * h.y, h.z * h.z));
+    let c = Vec3::new(-0.4, 0.1, 2.);
+    let r = Quat::from_rotation_vector(Vec3::new(0.3, 0.8, -0.4)).to_mat3();
+    let dt = 1e-5;
+    for w in [
+        Vec3::ZERO,
+        Vec3::new(3., -5., 1.),
+        Vec3::new(-20., 50., -80.),
+    ] {
+        let l = r * inertia * r.transpose() * w;
+        let moved = Quat::from_rotation_vector(w * dt).to_mat3() * r;
+        let end_w = (moved * inertia * moved.transpose()).inverse().unwrap() * l;
+        let v = Vec3::new(4., 2., -11.);
+        let core = transported_core(h, c + v * dt, moved, v, end_w, dt, 1);
+        assert_eq!(core.faces().count(), 6);
+        for face in core.faces() {
+            for p in face.vertices {
+                let q = r.transpose() * (*p - c);
+                assert!(q.x.abs() <= h.x && q.y.abs() <= h.y && q.z.abs() <= h.z);
+            }
+        }
+    }
 }
