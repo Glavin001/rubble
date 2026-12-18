@@ -6,6 +6,9 @@
 //! Try the scalar solution for each independent normal first. Accept it
 //! only with a separating plane for each potentially affected pair.
 //! No velocity changes until the whole candidate has been certified.
+#[path = "ccd_turning.rs"]
+mod turning;
+
 use super::{CcdPair, CcdStats, Ctx, VRow, Vec3, Warm};
 use std::collections::HashSet;
 
@@ -80,16 +83,23 @@ impl Ctx<'_> {
             }
             (w, normal * side)
         } else {
-            let (w, d) = super::closest(p.nn, skin);
+            let (w, _) = super::closest(p.nn, skin);
             let i = w.iter().position(|&x| x == -1.)?;
             let j = w.iter().position(|&x| x == 1.)?;
             let n = (a[j] - a[i]).try_normalize()?;
+            let d = skin[j] - skin[i];
             let dv = v[j] - v[i];
             // Both the momentum arm and the approach must be normal.
             if d.cross(n).length() + self.h * dv.cross(n).length() > f32::EPSILON {
                 return None;
             }
-            (w, n)
+            // Closest-point arithmetic can leave cancelling residues
+            // beside an exact unit weight. They must not reserve those
+            // neighbours and prevent their own simultaneous contact.
+            let mut vertex = [0.; 4];
+            vertex[i] = -1.;
+            vertex[j] = 1.;
+            (vertex, n)
         };
         let s0 = (0..4).map(|j| w[j] * n.dot(a[j] - a[0])).sum::<f32>();
         let width = -(0..4).map(|j| w[j] * n.dot(at(off, k[j]))).sum::<f32>();
@@ -166,6 +176,7 @@ pub(in super::super) fn project(
     }
     let mut rows = Vec::new();
     let mut used = HashSet::new();
+    let mut coupled = false;
     for &(q, _) in &hits {
         let p = &pairs[q];
         if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || p.xi <= gap {
@@ -179,7 +190,9 @@ pub(in super::super) fn project(
             // A beam may load an already touching point from rest.
             // Never turn a separating approach into a fresh impact.
             let u = Ctx::normal(&r, pre);
-            if u > 0. || (u == 0. && r.b > 0.) {
+            if u > 0. && geometry.rotating.is_some() {
+                coupled = true;
+            } else if u > 0. || (u == 0. && r.b > 0.) {
                 return false;
             }
             r.imp = u < 0. && !warm.touched_prev.contains(&r.k);
@@ -187,56 +200,66 @@ pub(in super::super) fn project(
             rows.push(r);
         }
     }
-    if rows.is_empty() {
+    if rows.is_empty() || (coupled && warm.vf != vel) {
         return false;
     }
     let mut post = vel.to_vec();
     let mut end = x1.to_vec();
     let mut attempts = 0;
-    let rotated = loop {
-        let l = rows.iter().map(|r| r.l).collect::<Vec<_>>();
-        ctx.velocities(&rows, &l, 1., vel, &mut post);
-        for &(v, i) in &used {
-            let key = (v, i);
-            end[v][i as usize] = at(x1, key) + (at(&post, key) - at(vel, key)) * h;
-        }
-        let Some(o) = geometry.rotated(&end) else {
-            break None;
+    let mut trial = *st;
+    let rotated = if coupled {
+        let Some(o) = turning::solve(
+            &ctx, &geometry, &mut rows, &mut used, vel, x1, pre, &mut post, &mut end, &mut trial,
+        ) else {
+            return false;
         };
-        // Include outward rotation before the next step recomputes
-        // normals. Retain the held-offset bound. Outward rotation
-        // can require a receding *node* to keep the surface stationary.
-        // Decline if that would add kinetic energy or centred work.
-        let mut converged = true;
-        for r in &mut rows {
-            let width = |skin: &State| {
-                -(0..4)
-                    .map(|j| r.w[j] * r.n.dot(at(skin, r.k[j])))
-                    .sum::<f32>()
-            };
-            let target = width(&o).max(width(off));
-            let allowance = r.s0.max(width(off)) - target;
-            if allowance < h * Ctx::normal(r, pre).max(Ctx::normal(r, vel)) {
-                return false;
+        Some(o)
+    } else {
+        loop {
+            let l = rows.iter().map(|r| r.l).collect::<Vec<_>>();
+            ctx.velocities(&rows, &l, 1., vel, &mut post);
+            for &(v, i) in &used {
+                let key = (v, i);
+                end[v][i as usize] = at(x1, key) + (at(&post, key) - at(vel, key)) * h;
             }
-            if (allowance - r.b * h).abs() > f32::EPSILON * 0.25 {
-                let inv = (0..4)
-                    .map(|j| ctx.mi(r.k[j]) * r.w[j] * r.w[j])
-                    .sum::<f32>();
-                r.b = allowance / h;
-                r.l = -(Ctx::normal(r, vel) + r.b) / inv;
-                if !r.l.is_finite() || r.l <= 0. {
+            let Some(o) = geometry.rotated(&end) else {
+                break None;
+            };
+            // Include outward rotation before the next step recomputes
+            // normals. Retain the held-offset bound. Outward rotation
+            // can require a receding *node* to keep the surface stationary.
+            // Decline if that would add kinetic energy or centred work.
+            let mut converged = true;
+            for r in &mut rows {
+                let width = |skin: &State| {
+                    -(0..4)
+                        .map(|j| r.w[j] * r.n.dot(at(skin, r.k[j])))
+                        .sum::<f32>()
+                };
+                let target = width(&o).max(width(off));
+                let allowance = r.s0.max(width(off)) - target;
+                if allowance < h * Ctx::normal(r, pre).max(Ctx::normal(r, vel)) {
                     return false;
                 }
-                converged = false;
+                if (allowance - r.b * h).abs() > f32::EPSILON * 0.25 {
+                    let inv = (0..4)
+                        .map(|j| ctx.mi(r.k[j]) * r.w[j] * r.w[j])
+                        .sum::<f32>();
+                    r.b = allowance / h;
+                    r.l = -(Ctx::normal(r, vel) + r.b) / inv;
+                    if !r.l.is_finite() || r.l <= 0. {
+                        return false;
+                    }
+                    converged = false;
+                }
             }
-        }
-        if converged {
-            break Some(o);
-        }
-        attempts += 1;
-        if attempts >= 8 {
-            return false;
+            if converged {
+                break Some(o);
+            }
+            attempts += 1;
+            if attempts >= 8 {
+                return false;
+            }
         }
     };
     // Test the complete drift including all newly redirected paths.
@@ -251,7 +274,11 @@ pub(in super::super) fn project(
         return false;
     }
     warm.support_axes = axes;
-    if warm.measure_rows {
+    if coupled {
+        if warm.measure_rows {
+            *st = trial;
+        }
+    } else if warm.measure_rows {
         ctx.record_work(&rows, pre, vel, &post, warm, st);
     }
     st.rounds += 1;

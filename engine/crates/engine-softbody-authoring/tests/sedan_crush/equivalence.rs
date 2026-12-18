@@ -119,11 +119,22 @@ fn turning_reload_work_bound() {
 // plane. The two cases should agree even on reload. Report the row and
 // rigid-zone contributions separately, but grade observed motion only.
 #[test]
-#[ignore = "V2 symmetric reload loses additional energy in the mirrored rigid zone"]
 fn turning_reload_equivalence() {
+    check_reload(7);
+}
+
+#[test]
+#[ignore = "V2 rotating skin diverges from wall at the next reload"]
+fn continued_reload_equivalence() {
+    check_reload(8);
+}
+
+fn check_reload(last: usize) {
+    let output = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
+    let mut frames = Vec::new();
     let t = template("sedan").unwrap();
     let (mut wall, mut pair) = setup(&t);
-    for step in 4..=6 {
+    for step in 4..=last {
         let free_wall = unopposed(&wall);
         let free_pair = unopposed(&pair);
         compare(&t, "unopposed", step, &free_wall, &free_pair);
@@ -152,6 +163,49 @@ fn turning_reload_equivalence() {
                 );
             }
         }
+        if let Some(dir) = &output {
+            let ledger = |w: &ExplicitBeamsWorld, count: f64| {
+                let s = w.continuous.as_ref().unwrap().last.ccd;
+                [s.work_rows / count, s.work_zones / count]
+            };
+            let points = skin
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| {
+                    let a = wall_nodes[i].vel;
+                    let b = pair.vehicles[0].nodes[i].vel;
+                    let c = pair.vehicles[1].nodes[i].vel * Vec3::new(1., 1., -1.);
+                    let gap = -(p.z + free.origin.z);
+                    let delta = a.distance(b).max(a.distance(c));
+                    (gap < 0.06 || delta > DV).then(|| {
+                        json!({
+                            "name":t.desc.nodes[i].name,"x":p.x,"y":p.y,"gap":gap,
+                            "free":free.nodes[i].vel.z,"wall":a.z,"pair":[b.z,c.z],"delta":delta
+                        })
+                    })
+                })
+                .collect::<Vec<_>>();
+            frames.push(json!({"ms":step as f32*STEP*1000.,"wall":ledger(&wall,1.),"pair":ledger(&pair,2.),"points":points}));
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join("reload.json"),
+                serde_json::to_vec(&json!({"limit":DV,"frames":frames})).unwrap(),
+            )
+            .unwrap();
+        }
         compare(&t, "loaded", step, &wall, &pair);
+        for (w, count) in [(&wall, 1), (&pair, 2)] {
+            let s = w.continuous.as_ref().unwrap().last.ccd;
+            assert!(s.work_rows + s.work_zones <= 0., "step {step} added work");
+            for (index, car) in w.vehicles.iter().take(count).enumerate() {
+                let sign = if index == 0 { 1. } else { -1. };
+                for p in contact_surface_positions(car) {
+                    assert!(
+                        (p.z + car.origin.z) * sign <= STEP * DV,
+                        "skin through plane at step {step}"
+                    );
+                }
+            }
+        }
     }
 }

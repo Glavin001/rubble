@@ -244,6 +244,8 @@ pub(super) struct CcdPair {
 /// Other rows, expansion and rigid fallback can also contribute to step work.
 #[derive(Clone, Copy, Debug)]
 pub struct ContactLoss {
+    /// Geometric witness. With a turning offset, the impulse also acts
+    /// on the live face fan and pre/post include its angular velocity.
     pub nodes: [(usize, u32); 4],
     pub weights: [f32; 4],
     pub split: usize,
