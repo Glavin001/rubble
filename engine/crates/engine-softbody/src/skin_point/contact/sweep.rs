@@ -2,7 +2,6 @@
 //! The carrier's edges move linearly but the *unit* normal does not.
 //! Locate plane crossings in the material frame, where clipping is fixed.
 use super::SkinPoint;
-use crate::explicit_beams::STEP;
 use glam::{DMat3, DVec3};
 type Face = [DVec3; 3];
 type Linear = [DVec3; 2];
@@ -129,9 +128,9 @@ fn basis([a, b, c]: Face) -> DMat3 {
     DMat3::from_cols(b - a, c - a, (b - a).cross(c - a).normalize())
 }
 impl Drift {
-    fn new(x: Face, v: Face, tip: DVec3, speed: DVec3) -> Self {
-        let displacement = v.map(|vel| vel * STEP as f64);
-        let travel = speed * STEP as f64;
+    fn new(x: Face, v: Face, tip: DVec3, speed: DVec3, duration: f64) -> Self {
+        let displacement = v.map(|vel| vel * duration);
+        let travel = speed * duration;
         let edge = |i: usize| [x[i] - x[0], displacement[i] - displacement[0]];
         let (e, f, d) = (edge(1), edge(2), [tip - x[0], travel - displacement[0]]);
         let n = cross(e, f);
@@ -171,8 +170,9 @@ pub(super) fn first(
     velocity: Face,
     tip: DVec3,
     vp: DVec3,
+    duration: f64,
 ) -> Option<(f64, super::super::NormalRow)> {
-    let drift = Drift::new(x, velocity, tip, vp);
+    let drift = Drift::new(x, velocity, tip, vp, duration);
     let material = basis(rest);
     let mut best = None;
     for &[a, b, c] in facets {
@@ -188,7 +188,7 @@ pub(super) fn first(
             [0, 1, 2, 3, 4].map(|i| plane.x * drift.u[i] + plane.y * drift.v[i] + d * drift.q[i]);
         let turning = drift.h.map(|h| plane.z * h);
         crossings(linear, turning, drift.q, |s| {
-            let time = s * STEP as f64;
+            let time = s * duration;
             if best.as_ref().is_some_and(|&(t, _)| time >= t) {
                 return true;
             }

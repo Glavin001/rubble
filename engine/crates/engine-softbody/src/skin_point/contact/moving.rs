@@ -16,7 +16,7 @@ fn interior_crossing_and_near_miss() {
     let hit = |h: f64, z: f64| {
         let skin = rest.map(|p| p + h * DVec3::Z);
         let tip = DVec3::new(0.5, 0.15, z);
-        sweep::first(rest, &[skin], rest, v, tip, -0.5 * DVec3::X / dt)
+        sweep::first(rest, &[skin], rest, v, tip, -0.5 * DVec3::X / dt, dt)
     };
     for h in [0., 0.1] {
         let z = 3. / 32. + h * 17_f64.sqrt() / 4.;
@@ -137,4 +137,107 @@ fn tilt(turn: Quat, phase: f32) {
     assert!((speed - closing).abs() < 1e-4);
     assert!(momentum.length() < 1e-6 && moment.length() < 1e-7);
     assert!(work.abs() < 1e-4);
+}
+
+// Each point is an independent zero-volume particle. All forces are
+// initially zero. At the centroid of three equal masses the pane stays
+// parallel and the elastic impact reduces to 1-D point vs total mass.
+// Gravity contributes the same velocity to both bodies on step two.
+#[test]
+fn successive_impacts_follow_recoil() {
+    for reversed in [false, true] {
+        for delayed in [false, true] {
+            strikes(reversed, delayed, false);
+        }
+    }
+    strikes(false, true, true);
+}
+
+fn strikes(reversed: bool, delayed: bool, broken: bool) {
+    let support = [
+        Vec3::new(-0.1, -0.1, 0.),
+        Vec3::new(0.1, -0.1, 0.),
+        Vec3::new(0., 0.2, 0.),
+    ];
+    let pane = body(&support.map(|p| (p, Vec3::ZERO)), 0.1);
+    let first = 0.2 * STEP;
+    let next = if delayed { 0.99 * STEP } else { 0.7 * STEP };
+    let tip = |t: f32| body(&[((0.01 + 5. * t) * Vec3::Z, -5. * Vec3::Z)], 0.005);
+    let mut w = ExplicitBeamsWorld::new(vec![pane, tip(first), tip(next)]);
+    // The 1-D prediction assumes free drift in vacuum.
+    for body in &mut w.vehicles {
+        body.settings.drag = false;
+    }
+    let (a, b) = if reversed {
+        w.vehicles.swap(1, 2);
+        (2, 1)
+    } else {
+        (1, 2)
+    };
+    let skin = support.map(|x| x.as_dvec3() + DVec3::Z * 0.01);
+    let mut dat = Dat::new(0.08, 0.85);
+    dat.velocity = true;
+    dat.surface_impacts = true;
+    dat.velocity_restitution = 1.;
+    dat.curved_contact = Some(ProbeContact::new(&w.vehicles, 0, 0, vec![skin]));
+    w.continuous = Some(dat);
+    w.enable_ledger();
+    w.step();
+    let reduced = 0.005 * 0.3 / (0.005 + 0.3);
+    let j1 = 2. * reduced * 5.;
+    let recoil = j1 / 0.3;
+    let t2 = first as f64 + 5. * (next - first) as f64 / (5. - recoil);
+    let j2 = 2. * reduced * (5. - recoil);
+    let events = w
+        .continuous
+        .as_ref()
+        .unwrap()
+        .curved_contact
+        .as_ref()
+        .unwrap()
+        .impacts();
+    assert_eq!(events.len(), if delayed { 1 } else { 2 });
+    assert_eq!(events[0].0, a);
+    assert!((events[0].1 - first as f64).abs() < 1e-9 && (events[0].2 - j1).abs() < 1e-8);
+    if delayed {
+        // The stationary plane would have been struck already.
+        assert!(t2 > STEP as f64 && next < STEP);
+        assert_eq!(w.vehicles[b].nodes[0].vel.z, -5.);
+        if broken {
+            w.vehicles[0].tri_dead = vec![true];
+        }
+        w.step();
+    }
+    let hits = w
+        .continuous
+        .as_ref()
+        .unwrap()
+        .curved_contact
+        .as_ref()
+        .unwrap()
+        .impacts();
+    let observed = if broken {
+        assert!(hits.is_empty() && w.vehicles[0].tri_torn(0));
+        assert_eq!(w.vehicles[b].nodes[0].vel.z, -5.);
+        0.
+    } else {
+        let &(id, t, j) = hits.last().unwrap();
+        assert_eq!(id, b);
+        let elapsed = t + if delayed { STEP as f64 } else { 0. };
+        println!(
+            "delayed={delayed}, elapsed={elapsed} target={t2}, J={j}, target={j2}, v={:?}",
+            w.vehicles
+                .iter()
+                .map(|s| s.nodes[0].vel)
+                .collect::<Vec<_>>()
+        );
+        assert!((elapsed - t2).abs() < 1e-9 && (j - j2).abs() < 1e-8);
+        assert!((w.vehicles[b].nodes[0].vel.z as f64 - (-5. + j2 / 0.005)).abs() < 1e-5);
+        j2
+    };
+    assert!((w.vehicles[a].nodes[0].vel.z as f64 - (-5. + j1 / 0.005)).abs() < 1e-5);
+    for node in &w.vehicles[0].nodes {
+        assert!((node.vel.z as f64 + (j1 + observed) / 0.3).abs() < 1e-6);
+    }
+    assert!(w.ledger.as_ref().unwrap().w_continuous.abs() < 1e-6);
 }
