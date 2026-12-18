@@ -131,6 +131,19 @@ Replace `FIRST_RUN` and `SECOND_RUN` with the actual paths. The board links each
 
 **V2-4 and V2-5** isolate one 0.5 ms step with initially unstressed beams. [The crest tests](../crates/engine-softbody-authoring/tests/bumper_crest.rs) compare 24 launches against normal impulse and effective mass. In the tilted miss, project the outer vertices on the normal proportional to (−0.18, 0, 1). The two skins stay ≥1.14 mm apart. The ordinary projected offset loses 11.5 J. The opt-in CPU guard requires a common separating axis for both thickness hulls throughout the linear drift and removes zero. Two closer tilted hits still transmit an impulse. This is a component result. With `DAT_CERTIFY_CLEARANCE=1` the head-on and offset sedan losses increase to 10.81% and 11.65%. Keep it off by default. Reproduce from `engine/` with `DAT_CERTIFY_CLEARANCE=1 cargo test --locked --profile fast -p engine-softbody-authoring --test continuous_backs_apart -- backs_apart_ --nocapture`.
 
+#### First bumper contact
+
+Run `python3 -B engine/tools/acceptance/roadmap.py V2` and compare the four [boundary controls](../crates/engine-softbody-authoring/tests/sedan_crush/boundary.rs) at 1.5–2.0 ms. Each replay follows the actual step with the offsets held fixed. A free-flight control supplies the velocity after the force kick. Only vertices whose free path reaches the symmetry plane need a correction. With zero restitution the nearest feasible normal speed is `min(vz, −z/h)`. Leave both tangential components unchanged. Use the change in kinetic energy of the arriving masses as the prediction. The allowance comes from two 4 m single-precision rounding errors over one step. The reflected cars must agree before contact. This prediction does not apply to the half-turn pair or the later crush.
+
+| Control | Contact loss per sedan | Result against 38.9466 ± 0.0172 J |
+|---|---:|---|
+| V2-6 · One triangle | 38.9474 J | Pass |
+| V2-7 · Same wall split along a diagonal | 39.5590 J | Fail, unintended sideways response |
+| V2-8 · Reflected sedans | 56.5931 J | Fail, a point 15.52 mm clear slows down |
+| V2-9 · Split wall, earlier face first | 38.9472 J | Pass on the experimental path |
+
+The experimental ordering delays an incident edge only when a vertex meets the fixed face earlier in the first sweep. Every pair is tested again. Keep it opt-in. At 50 km/h it lowered the longer full-wall loss from 9.21 to 8.12 kJ but increased the two partial-wall losses from 9.26 and 25.94 to 10.69 and 30.30 kJ. Reproduce the longer trial from `engine/` with a fresh output directory and `DAT_FIXED_FACE_FIRST=1 RUBBLE_LAB_OUT=$PWD/out/ordered-wall cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush sedan_crush -- --exact --ignored --nocapture`. Keep the standard and experimental outputs separate.
+
 #### Cover release
 
 **V3-4** imports a synthetic four-corner assembly. At 400 N the clip and backup share the load. After clip failure, the backup alone carries 800 N. Unload before the final pull and inspect the cover after the bolts let go. [Check both pulls](../tools/acceptance/attachments.py) for reaction balance, release order, unchanged sheet area and 120 ms of free flight. A torn face cannot substitute for a broken fastener. The synthetic export leaves production mounts open.
@@ -205,6 +218,20 @@ The original 2.4 m wall passes both directions and windows. Raising course heigh
 The **Loose blocks** button isolates two detached pieces if one centre lies strictly inside the other box. In the 2.64 m tied right strike, the centre of block 13 is 94.43 mm inside block 19 at 1,550 ms, despite both player crossings clearing. The [reader](../tools/acceptance/debris.py) rebuilds unsupported components from surviving bonds. For each pair in different components, it checks all separating axes and transforms each centre into the other box's coordinate system. All three absolute coordinates must be strictly below their corresponding half extents for a centre intrusion. This deliberately catches gross interpenetration independently of surface compression. It cannot certify a continuous sweep between samples.
 
 The separate tied lintel clears both strikes on the 2.64 m wall. At 2.76 m the left attempt encounters block 33 at 2,940 ms. The reader includes the loose pieces. **B2-5** isolates the collision of two surviving 200 mm concrete cubes. At 12 m/s each the exposed surface can dissipate at most 0.04 m² × 20 kJ/m² = 800 J in crushing. Subtract this once from total incident energy and divide by the mass of one cube before taking the square root. The predicted rebound speed is 10.12 m/s. [The opt-in CPU test](../stress-oracle/crates/stress-ref/tests/crushed_contact.rs) checks this and a 2 m/s elastic control. The ordinary solver can let the blocks pass through after the crush stroke. This remains a separate blocker from route design.
+
+#### Compressed joints after failure
+
+In the 2.76 m tied left run, limiting fresh surface crush cleared both player windows. At 637 ms the overlap of blocks 15 and 33 fell from 207.76 to 1.69 mm. A previously bonded pair still failed. The joint between 22 and 28 was already broken at 10 ms. Their boxes remained in contact as the overlap grew to 213.70 mm at 2,300 ms, when the centre of 22 lay 90.26 mm inside 28. The default run’s deepest centre was 69.04 mm inside another block. Keep the method experimental. Isolate the transition from a failing joint to continuing contact under compression and verify that accumulated crush cannot restart or grow without limit.
+
+To repeat just this long diagnostic from `engine/`, use a fresh directory for each method. The recorder only saves the run. The [debris reader](../tools/acceptance/debris.py) reports sampled penetration independently. Run the regular B2 row for the complete route checks.
+
+```sh
+export RUBBLE_LAB_OUT="$(mktemp -d)"
+STRESS_METHODS=finite_surface_crush CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
+  cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes \
+  loaded_lintel_trace -- --ignored --exact --nocapture
+python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel.json" --json
+```
 
 ### Support transfer
 

@@ -34,7 +34,11 @@ TESTS = {
            ("crush_rails", "crush_rails"),
            ("sedan_crush", "sedan_crush"),
            ("bumper_crest", "bumper_crest"),
-           ("bumper_crest", "sloping_crest_clearance")],
+           ("bumper_crest", "sloping_crest_clearance"),
+           ("sedan_crush", "boundary::single_wall"),
+           ("sedan_crush", "boundary::split_wall"),
+           ("sedan_crush", "boundary::reflected_pair"),
+           ("sedan_crush", "boundary::ordered_split_wall")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -50,7 +54,8 @@ TESTS = {
            ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight"),
            ("hub_drive", "hub_drive"),
            ("curb", "curb")],
-    "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps")],
+    "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps"),
+           ("host", RUPTURE + "glazing_impact::compressed_tip_against_mobile_centre")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -95,7 +100,7 @@ LIMITS = {
 
 
 def run(folder, target, name, label, settings):
-    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
+    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_", "STRESS_METHODS"))}
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
@@ -129,7 +134,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in ("sedan_crush", bumper_sweep.TEST):
+    if long_test or name in ("sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
@@ -174,7 +179,13 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "sedan_crush" and passed:
+    if target == "sedan_crush" and name.startswith("boundary::"):
+        output = folder / label
+        if passed or (output / "projection.json").is_file():
+            raw = (output / "projection.json").read_text()
+            template = (ENGINE / "tools/physics-lab/projection.html").read_text()
+            (output / "index.html").write_text(template.replace("__RUN__", raw))
+    if name == "sedan_crush" and passed:
         import sedan_crush
         output = folder / label
         sedan_crush.review(output)

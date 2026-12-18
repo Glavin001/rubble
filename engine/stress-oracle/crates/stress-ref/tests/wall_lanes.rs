@@ -299,3 +299,16 @@ fn walk_through_breach() {
         }
     }
 }
+
+/// Record the held-out geometry alone. A complete trace does not
+/// imply route clearance or separated debris. Grade with debris.py.
+#[test]
+#[ignore = "long diagnostic for compressed joints after wall failure"]
+fn loaded_lintel_trace() {
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shot = record(-1, 24., true, Some(0.46), true);
+    let file = std::fs::File::create_new(dir.join("lintel.json")).unwrap();
+    serde_json::to_writer(file, &shot).unwrap();
+}

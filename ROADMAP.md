@@ -58,8 +58,8 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 | Current result | Assignment |
 |---|---|
 | 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork and [offset bumper faces intersect](engine/docs/v1-acceptance.md#bumper-surfaces). |
-| 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 47–48% below the wall result. The longer run confirms different permanent set and rebound. Isolate the first contact asymmetry. |
-| 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) blocks a late crossing at 2.94 s. In six of eight runs a loose block’s centre enters a second block, even on clear routes. Preserve the blocked control and investigate route design. |
+| 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 47–48% below the wall result. The longer run confirms different permanent set and rebound. At [first contact](engine/docs/v1-acceptance.md#first-bumper-contact), remove the spurious load on the recessed point and the wall seam. |
+| 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) blocks a late crossing at 2.94 s. In six of eight runs a loose block’s centre enters a second block, even on clear routes. Preserve the blocked control and test [broken joints under continued compression](engine/docs/v1-acceptance.md#compressed-joints-after-failure). |
 | 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
 | 🟢 CPU PASS · V3 | [Front corner](engine/docs/v1-acceptance.md#cover-release) passes the exported kit pulls, scrape, latch and mirrored miss controls. Transfer to the shipping car remains open. |
@@ -79,11 +79,11 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
 | V1 | 10 | Edges | 2 / 6 | The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
-| V2 | 6 | Wall | 2 / 5 | Resolve the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
+| V2 | 10 | Wall | 2 / 5 | Resolve the peak, permanent set and rebound discrepancies. Repeat the measured light recovery and reflected controls. |
 | V3 | 8 | Corner_Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
 | V4 | 4 | V4_Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
-| V6 | 1 + range + phases | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
+| V6 | 2 + range + phases | Glazing | 2 / 8 | Resolve the [10 g stopping loss](engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity). Check a second strike and localized damage on both kinds of glazing. |
 | V7 | 6 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |

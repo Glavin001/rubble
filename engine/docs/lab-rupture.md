@@ -64,6 +64,20 @@ Changing only the mass distribution to 10 g at the tip and 490 g at the base lea
 RUBBLE_LAB_PROBE_TIP_G=10 cargo test --locked --offline --profile fast -p engine-softbody-authoring --test host physics_lab::bench::specimen_matrix -- --nocapture
 ```
 
+The [mobile centre test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_impact.rs) separates free approach from spring compression. At 44 ms the 10 g tip sees only the central live face before and after the step. The measured 0.080148 N·s equals the reduced mass times the free closing speed after the spring kick. Stopping it costs 0.28344 J against 0.11494 J remaining. The local inelastic law predicts this loss. The complete backed-pane experiment still fails. The alternative elastic bound misses three release or return controls.
+
+Repeat the four combinations of approach and compression with both masses and both responses from `engine/`.
+
+```sh
+for grams in 5 10; do
+  for law in default surface; do
+    RUBBLE_LAB_PROBE_TIP_G=$grams DAT_RESTITUTE=$law cargo test --locked --profile fast \
+      -p engine-softbody-authoring --test host \
+      physics_lab::bench::rupture::glazing_impact::compressed_tip_against_mobile_centre -- --exact --nocapture
+  done
+done
+```
+
 A preliminary one-node pane with two immovable corners per triangle also exhibited excessive contact loss during rigid impact-zone formation. Its support was directly inside the collision stencil. The mounted specimens instead isolate a finite moving fragment with separate perimeter supports. The simpler stencil remains an engine investigation.
 
 The return test requires a fresh CCD hit and at least 0.001 N s of positive normal impulse on the whole probe, after over 3 mm of separation. Check the 1 mm proximity condition on both the incoming unconstrained path and the actual endpoint. An elastic response can already be beyond that gap at the end of one step. Nominal peak return impulse is 0.113 N s. This measurement does not replay a solver step.
