@@ -93,10 +93,11 @@ def measure(run, side):
 
     areas = [sum(area(run["faces"][i]) for i in frames[j]["live"])
              for j in (0,1200,2400,END)]
-    grade("V3",dict(reactions=reactions, links=links, area=areas),
-          dict(extension_mm=[1000*side*frames[j]["z"][2] for j in (1200,2400,3600)],
-               release_n=[side*frames[j]["load"] for j in release]))
-    return release
+    values = dict(primary=dict(reactions=reactions, links=links, area=areas),
+                  companion=dict(extension_mm=[1000*side*frames[j]["z"][2] for j in (1200,2400,3600)],
+                                 release_n=[side*frames[j]["load"] for j in release]))
+    grade("V3",**values)
+    return values
 
 
 def challenge(run):
