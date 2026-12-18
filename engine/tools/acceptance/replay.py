@@ -245,7 +245,9 @@ def glazing(cases, tip_g=5):
 
 
 def rim(cases):
+    from punch_gap import measure
     measurements = []
+    axial = []
     control = cases["Wall punch · punch alone"]["frames"]
     for side in ["punch alone", "left rim", "right rim"]:
         c = cases["Wall punch · " + side]
@@ -268,7 +270,13 @@ def rim(cases):
             later = measurement(c, "Later contact work", "J")
             require(frames[-1]["value"] == later, "replay and later work disagree")
             measurements.append((later, measured_work(c)))
-        print(side, "· later continuous work", frames[-1]["value"], "J")
+        gap = measure(c)
+        require(abs(gap["axial_mm"] - measurement(c,"Full punch clearance","mm")) <= .0001,
+                "recorded axial clearance disagrees with the final positions")
+        axial.append(gap["axial_mm"])
+        print(side, "· later continuous work", frames[-1]["value"], "J",
+              "· final punch clearance", gap)
+    require(all(10 <= gap <= 450 for gap in axial), "full punch axial clearance outside 10–450 mm")
     for joules, total in measurements:
         work(joules)
         require(-.9375 <= total <= .0001, "punch and witness outside combined budget")
