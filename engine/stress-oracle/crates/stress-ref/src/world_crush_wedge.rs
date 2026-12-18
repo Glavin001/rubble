@@ -148,3 +148,77 @@ fn uniform_pressure_resists_only_the_volume_rate() {
         }
     }
 }
+
+/// Same footprint and lever as the settling wall block, with the pressure
+/// patch centred and fully seated. Instantaneous rolling keeps the mean
+/// normal velocity zero. Opposite sides still do work against the damper.
+#[test]
+fn rolling_at_constant_load_resists_both_axes() {
+    let (length, width, half_height) = (0.4_f64, 0.2, 0.23);
+    let area = length * width;
+    let mass = area * 2. * half_height * 2400.;
+    let weight = mass * 9.81;
+    let modulus = 1e8;
+    let depth = weight / (modulus * area);
+    let restitution: f64 = 0.5;
+    let log = restitution.ln();
+    let damping = -2. * log * (mass * modulus * area).sqrt()
+        / (std::f64::consts::PI.powi(2) + log * log).sqrt();
+    let law = LayerLaw {
+        bulk_stiffness: None,
+        coupled_rocking: true,
+        k_n: modulus,
+        k_t: 0.,
+        restitution,
+        friction: 0.,
+        m_red: mass,
+        i_red: 1.,
+        elastic_scale: 1.,
+        elastic: None,
+    };
+    let dt = 1e-5;
+    for yaw in [0., 0.73] {
+        let frame = Quat::from_axis_angle(Vec3::Z, yaw).to_mat3();
+        let patch = Polytope::cuboid(
+            Vec3::ZERO,
+            frame,
+            Vec3::new(length, width, depth) * 0.5,
+            OWNER_A,
+        );
+        let contact = LayerContact::with_normal(&patch, Vec3::Z).unwrap();
+        for (wx, wy) in [
+            (0., 0.),
+            (0.01, 0.),
+            (0., 0.01),
+            (-0.01, 0.02),
+            (0.01, -0.02),
+        ] {
+            let w = frame * Vec3::new(wx, wy, 0.);
+            let r = -Vec3::Z * half_height;
+            let v_centre = -w.cross(r);
+            let out = layer_force(
+                &law,
+                &contact,
+                v_centre + w.cross(r),
+                w,
+                Stick::default(),
+                dt,
+            );
+            // v_normal = wx*y - wy*x. Integral of x*y vanishes.
+            // The two mean squares are L²/12 and W²/12, so the torque
+            // at equal rates must differ by a factor of four.
+            let moment = frame
+                * Vec3::new(
+                    -damping * wx * width * width / 12.,
+                    -damping * wy * length * length / 12.,
+                    0.,
+                );
+            let heat = damping * dt * ((wx * width).powi(2) + (wy * length).powi(2)) / 12.;
+            assert!((out.force - Vec3::Z * weight).norm() < 1e-9);
+            assert!((out.moment - moment).norm() < 1e-11);
+            assert!((out.dissipated - heat).abs() < 1e-15);
+            let power = out.force.dot(v_centre) + (out.moment + r.cross(out.force)).dot(w);
+            assert!((power * dt + heat).abs() < 1e-15);
+        }
+    }
+}

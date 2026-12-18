@@ -1167,7 +1167,12 @@ contact dissipation over the whole run.
 **The distributed bearing still fails on speed.** At 2.6 s nearly all
 the motion is horizontal. Its speed divided by its spin is 0.229 m,
 close to the half-height of 0.230 m expected for rolling without slip.
-The next check should isolate the rolling moment under a static load.
+[B2-17](../../stress-oracle/crates/stress-ref/src/world_crush_wedge.rs)
+isolates that moment on the centred 400 × 200 mm footprint. The distributed
+law passes the 4:1 torque ratio, absolute torque, weight and power checks
+under pure and combined rotations, including a rotated footprint. The
+next question is how the real contact patch changes as the block rolls.
+The centred calculation cannot determine that transient.
 
 The scalar alternative asks whether uniform compression alone can stop
 rocking. Elastic bulk energy scales with squared excess volume, so a

@@ -336,3 +336,78 @@ fn free_strut_sweeps_panel_edge_only_while_intact() {
         }
     }
 }
+
+// A candidate in the proximity band is not necessarily a collision.
+// The free point starts 10 mm above the centroid. In one 0.5 ms step
+// it can approach to 1 mm, coast parallel, withdraw, or cross. Uniform
+// gravity cancels from the relative motion. Reverse the winding and
+// boost both bodies so a test of absolute velocity cannot pass.
+#[test]
+fn near_contact_requires_closure() {
+    for velocity in [false, true] {
+        for reverse in [false, true] {
+            for boost in [0., 32.] {
+                for speed in [-40., -18., 0., 18.] {
+                    let mut w = approach(NODE_CONTACTER, false, false, velocity, true);
+                    if reverse {
+                        w.vehicles[0].triangles[0].nodes.swap(0, 1);
+                    }
+                    for car in &mut w.vehicles {
+                        for p in &mut car.nodes {
+                            p.vel = Vec3::new(4., boost, -2.);
+                        }
+                    }
+                    w.vehicles[1].nodes[3].vel.y += speed;
+                    let mut free = w.clone();
+                    free.continuous = None;
+                    free.step();
+                    w.step();
+                    let work = w.continuous.as_ref().unwrap().total.contact_work;
+                    let predicted = 0.01 + speed * STEP;
+                    assert!((gap(&free) - predicted).abs() < 1e-7);
+                    if predicted > 0. {
+                        assert_eq!(work, 0.);
+                        for (a, b) in w.vehicles.iter().zip(&free.vehicles) {
+                            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                                assert_eq!(p.vel, q.vel);
+                                assert_eq!(p.pos, q.pos);
+                            }
+                        }
+                    } else {
+                        // A positive control excludes simply ignoring this pair.
+                        // The 1 kg tip sees three equal 1 kg vertices at the
+                        // centroid. At most 1/2 (3/4 kg) (40 m/s)^2 can be lost.
+                        let dy = w.vehicles[1].positions()[3].y - w.vehicles[0].positions()[0].y;
+                        eprintln!("near impact velocity={velocity} reversed={reverse} boost={boost} gap={dy} work={work} J");
+                        assert!(dy >= -1e-7 && dy <= 0.01 + 1e-7);
+                        let impulse = w.vehicles[1].nodes[3].vel - free.vehicles[1].nodes[3].vel;
+                        // Relative speed must rise from -40 to at least -20
+                        // to avoid a crossing. No restitution is requested.
+                        // A two-ulp transverse error on the 0.3 m triangle,
+                        // divided by the initial gap, tilts the normal.
+                        let tilt = 2. * f32::EPSILON * 0.3 / 0.01;
+                        assert!((15. - 1e-4..=30. + 1e-4).contains(&impulse.y));
+                        assert!(impulse.reject_from_normalized(Vec3::Y).length() <= 30. * tilt);
+                        for (p, q) in w.vehicles[0].nodes.iter().zip(&free.vehicles[0].nodes) {
+                            assert!((p.vel - q.vel + impulse / 3.).length() < 1e-4);
+                        }
+                        assert!((-600.001..0.).contains(&work), "{work}");
+                        let mut momentum = Vec3::ZERO;
+                        let mut loss = 0.;
+                        for (a, b) in w.vehicles.iter().zip(&free.vehicles) {
+                            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                                momentum += p.mass * (p.vel - q.vel);
+                                loss += 0.5
+                                    * f64::from(p.mass)
+                                    * (p.vel.as_dvec3().length_squared()
+                                        - q.vel.as_dvec3().length_squared());
+                            }
+                        }
+                        assert!(momentum.length() < 1e-4);
+                        assert!((work - loss).abs() < 1e-3);
+                    }
+                }
+            }
+        }
+    }
+}
