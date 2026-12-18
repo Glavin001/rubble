@@ -4,6 +4,7 @@ use engine_softbody::{
     crash_reference::Extent,
     explicit_beams::{ExplicitBeams, ExplicitKind, Grab},
     explicit_contact::ExplicitBeamsWorld,
+    explicit_surface::segment_kind,
 };
 use engine_softbody_authoring::crash_templates;
 use glam::Vec3;
@@ -38,6 +39,12 @@ fn bumper_mounts() {
         let mut links = vec![];
         let mut ids = vec![];
         for (j, b) in car.beams.iter().enumerate() {
+            // The solver also stores each aerodynamic triangle as two beam
+            // records. Its first endpoint pair can coincide with a broken
+            // sheet edge. It must never restore a load path across the cut.
+            if !segment_kind(b.kind) {
+                continue;
+            }
             if !cover.contains(&b.a) && !cover.contains(&b.b) {
                 continue;
             }
