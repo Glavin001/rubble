@@ -59,12 +59,18 @@ impl Ctx<'_> {
         {
             return false;
         }
-        let n = r.n.as_dvec3();
-        [a, b].iter().all(|x| {
-            x[..3]
-                .iter()
-                .all(|p| (x[3].as_dvec3() - p.as_dvec3()).dot(n) > 0.)
-        })
+        // A face that tips during the step can remain entirely clear
+        // in its final normal even when its far corner sweeps through
+        // the initial plane. Either axis must separate ALL corners at
+        // BOTH endpoints. Never combine two endpoint-only tests.
+        let separates = |axis: Vec3| {
+            [a, b].iter().all(|x| {
+                x[..3]
+                    .iter()
+                    .all(|p| (x[3].as_dvec3() - p.as_dvec3()).dot(axis.as_dvec3()) > 0.)
+            })
+        };
+        separates(r.n) || separates(closest(3, b).1)
     }
 }
 
@@ -137,6 +143,14 @@ mod tests {
         }
         // A positive weighted endpoint gap cannot certify a turning corner.
         end[0].z = 0.0003;
+        assert!(!ctx.sweep_passes(&row, start, end, 0.000175, &warm));
+        // The initial normal misses this safe rotation at the far corner.
+        end[3].z = 0.00035;
+        end[0].z = 0.00036;
+        assert!(ctx.sweep_passes(&row, start, end, 0.00026, &warm));
+        // The face now crosses the point at its actual barycentric weights.
+        end[3].z = 0.00025;
+        end[0].z = 0.0012;
         assert!(!ctx.sweep_passes(&row, start, end, 0.00025, &warm));
         end[0].z = 0.;
         warm.surface_gap = None;
