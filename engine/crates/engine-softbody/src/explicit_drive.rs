@@ -54,6 +54,7 @@
 //! at the contact point (force and moment, as node contact's), or onto the triangle's
 //! nodes by their weights before the next step (vehicle contact's timing).
 
+mod shafts;
 pub mod wall;
 
 use crate::explicit_beams::{to_fixed, ExplicitBeams, StaticShape, CONTACT_FIXED, STEP};
@@ -218,6 +219,7 @@ pub struct Drive {
     pub rim_wall: Option<wall::TyreWall>,
     pub pressure_wall: Option<wall::PressureWall>,
     pub rim_ground: Option<wall::TyreWall>,
+    shafts: Option<Vec<Vec<usize>>>,
 }
 
 /// Other vehicles' collision triangles a vehicle's raycast wheels may stand on: every
@@ -899,10 +901,9 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
     let nw = d.config.wheels.len();
     // Keep wheel positions vehicle-local. Add the origin only for world rays and reports.
     let ow = s.origin;
-    let o = Vec3::ZERO;
     let c = &d.config;
     // 1. Frame, speed, input.
-    let x = |i: u32| o + s.nodes[i as usize].pos;
+    let x = |i: u32| Vec3::ZERO + s.nodes[i as usize].pos;
     let [rc, rb, rl] = c.refs;
     let fw = nrm(x(rc) - x(rb));
     let up = nrm(fw.cross(x(rl) - x(rc)));
@@ -945,7 +946,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
         let v_reg = dv(sp, sp.max(3.0));
         let mut k_max = 0.0f32;
         for (k, w) in c.wheels.iter().enumerate() {
-            if w.driven && d.wheels[k].contact {
+            if d.transmits(k, s) && d.wheels[k].contact {
                 k_max = k_max.max(dv(d.wheels[k].kappa * v_reg, w.peak_kappa.max(0.03)));
             }
         }
@@ -1051,7 +1052,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
         let st = d.wheels[k];
         // Cut torque at the rim speed limit, even on an airborne wheel.
         let limited = c.top_speed > 0.0 && sgn(forward) * st.omega * r >= c.top_speed;
-        let tau = if w.driven && !limited {
+        let tau = if d.transmits(k, s) && !limited {
             forward * c.max_torque * scale * w.drive_mult * (1.0 - cut)
         } else {
             0.0
@@ -1215,6 +1216,7 @@ impl Drive {
             tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
             rim_wall: wall::TyreWall::enabled("RUBBLE_RIM_WALL"),
             pressure_wall: None,
+            shafts: None,
             rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }
