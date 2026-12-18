@@ -299,3 +299,6 @@ fn turning_wall() {
 fn turning_pair() {
     turning(true)
 }
+
+#[path = "equivalence.rs"]
+mod equivalence;

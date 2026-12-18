@@ -1,0 +1,157 @@
+//! Which part of the mirror/plane equivalence stops working at the
+//! first reload of a bumper point with a turning surface offset?
+use super::*;
+
+// Same position roundoff allowance as the independent projection checks.
+const DV: f32 = 2. * 4. * f32::EPSILON / STEP;
+
+fn setup(t: &Template) -> (ExplicitBeamsWorld, ExplicitBeamsWorld) {
+    let spawn = launcher(t, 50., true);
+    let mut wall = approach(spawn(1.).0, face(0));
+    let mut pair = approach(spawn(1.).0, spawn(-1.).0);
+    for w in [&mut wall, &mut pair] {
+        let d = w.continuous.as_mut().unwrap();
+        d.support_projection = true;
+        d.support_rotation = true;
+    }
+    (wall, pair)
+}
+
+fn unopposed(w: &ExplicitBeamsWorld) -> ExplicitBeamsWorld {
+    let mut free = w.clone();
+    free.vehicles[1].origin.z += 100.;
+    free.step();
+    assert_eq!(
+        free.continuous.as_ref().unwrap().total.contact_work,
+        w.continuous.as_ref().unwrap().total.contact_work
+    );
+    free
+}
+
+fn compare(
+    t: &Template,
+    phase: &str,
+    step: usize,
+    wall: &ExplicitBeamsWorld,
+    pair: &ExplicitBeamsWorld,
+) {
+    let a = &wall.vehicles[0];
+    for (side, b) in pair.vehicles.iter().enumerate() {
+        let sign = Vec3::new(1., 1., 1. - 2. * side as f32);
+        assert_eq!(a.nodes.len(), b.nodes.len());
+        let (i, dv) = a
+            .nodes
+            .iter()
+            .zip(&b.nodes)
+            .enumerate()
+            .map(|(i, (x, y))| {
+                let delta = x.vel.distance(y.vel * sign);
+                assert!(delta.is_finite());
+                (i, delta)
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        println!(
+            "step {step} {phase} car {side} maximum velocity difference {} {dv:.7} m/s",
+            t.desc.nodes[i].name
+        );
+        assert!(
+            dv <= DV,
+            "step {step} {phase}, {} wall {:?}, reflected pair {:?}",
+            t.desc.nodes[i].name,
+            a.nodes[i].vel,
+            b.nodes[i].vel * sign
+        );
+    }
+}
+
+// An isolated scalar contact must both stop the held surface crossing
+// and do nonpositive centred work. With z toward the plane, u the free
+// velocity, p the prior velocity and v the result, these constraints are
+//    v <= -z/h = c,   W = m (v - u) (v + p) / 2 <= 0.
+// When u > c and p < -c, W is strictly positive even at the least
+// restrictive v=c. Accounting for outward rotation only lowers c.
+// This test identifies that conflict *before* running the sixth response.
+// It does not require any particular fallback or license energy creation.
+#[test]
+fn turning_reload_work_bound() {
+    let t = template("sedan").unwrap();
+    let (mut wall, mut pair) = setup(&t);
+    for step in 4..=6 {
+        let b = &wall.vehicles[0];
+        let free_wall = unopposed(&wall);
+        let free_pair = unopposed(&pair);
+        compare(&t, "unopposed", step, &free_wall, &free_pair);
+        let free = &free_wall.vehicles[0];
+        let mut conflicts = 0;
+        let mut bound = 0.;
+        for (i, x) in contact_surface_positions(b).into_iter().enumerate() {
+            let z = x.z + b.origin.z;
+            assert!(z <= STEP * DV);
+            let c = -z / STEP + DV;
+            let p = b.nodes[i].vel.z;
+            let u = free.nodes[i].vel.z;
+            if u > c && p < -c {
+                let m = b.nodes[i].mass;
+                let lower = 0.5 * m * (u - c) * (-p - c);
+                assert!(lower > 0. && lower.is_finite());
+                println!(
+                    "step {step} {} prior {p:.6}, free {u:.6}, limit {c:.6} m/s, isolated work >= {lower:.6} J",
+                    t.desc.nodes[i].name
+                );
+                conflicts += 1;
+                bound += lower;
+            }
+        }
+        if step == 6 {
+            assert_eq!(conflicts, 2);
+            println!("combined isolated lower bound {bound:.6} J/car");
+        } else {
+            assert_eq!(conflicts, 0);
+            wall.step();
+            pair.step();
+            compare(&t, "loaded", step, &wall, &pair);
+        }
+    }
+}
+
+// A mirror of every point, face and reference shares the wall's symmetry
+// plane. The two cases should agree even on reload. Report the row and
+// rigid-zone contributions separately, but grade observed motion only.
+#[test]
+#[ignore = "V2 symmetric reload loses additional energy in the mirrored rigid zone"]
+fn turning_reload_equivalence() {
+    let t = template("sedan").unwrap();
+    let (mut wall, mut pair) = setup(&t);
+    for step in 4..=6 {
+        let free_wall = unopposed(&wall);
+        let free_pair = unopposed(&pair);
+        compare(&t, "unopposed", step, &free_wall, &free_pair);
+        let free = &free_wall.vehicles[0];
+        wall.step();
+        pair.step();
+        for (label, w, count) in [("wall", &wall, 1.), ("pair", &pair, 2.)] {
+            let d = w.continuous.as_ref().unwrap();
+            let s = d.last.ccd;
+            assert_eq!(d.total.ccd.unresolved, 0);
+            println!(
+                "step {step} {label} rows {:.6}, zones {:.6} J/car, {} zone nodes total",
+                s.work_rows / count,
+                s.work_zones / count,
+                s.zone_nodes
+            );
+        }
+        let skin = contact_surface_positions(free);
+        let wall_nodes = &wall.vehicles[0].nodes;
+        for (i, n) in pair.vehicles[0].nodes.iter().enumerate() {
+            let z = skin[i].z + free.origin.z;
+            if z < -STEP * DV && n.vel.distance(wall_nodes[i].vel) > DV {
+                println!(
+                    "{} free skin clearance {:.3} mm, normal velocity free {:.4} wall {:.4} pair {:.4} m/s",
+                    t.desc.nodes[i].name, -1000.*z, free.nodes[i].vel.z, wall_nodes[i].vel.z, n.vel.z
+                );
+            }
+        }
+        compare(&t, "loaded", step, &wall, &pair);
+    }
+}
