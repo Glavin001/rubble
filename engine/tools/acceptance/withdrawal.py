@@ -11,8 +11,15 @@ def measure(data):
     require(power[0] == coast[0] and power[0]["load"] > 0, "different or unloaded starts")
     require(0 < power[0]["gap"] <= .001, "not in contact at fork")
     require(len(data["samples"]) == 2, "need both runs")
+    powered_steps, coast_steps = data["samples"]
+    require(powered_steps and coast_steps and powered_steps[0] == coast_steps[0],
+            "different wheel or contact state at fork")
     a, b = [observe(frames, samples, data["mass"]) for frames, samples in
             zip((power, coast), data["samples"])]
+    # Forward drive may decay after release. Reverse motor torque is
+    # forbidden even at zero wheel speed or while a wheel is unloaded.
+    require(all(torque >= 0 for _, _, cars, _ in coast_steps[1:]
+                for car in cars for _, torque, _ in car), "reverse command during coast")
     require(b[3:] == [0, 0], "powered coast")
     validate("V1", dict(touch_impulse=power[0]["load"], powered=a,
                         coast=b[:3], crossings=[]))

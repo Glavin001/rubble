@@ -30,6 +30,18 @@ class WithdrawalTests(unittest.TestCase):
     def test_two_loaded_wheels(self):
         withdrawal.measure(example())
 
+    def test_identical_poses_can_hide_different_initial_wheel_states(self):
+        d = example()
+        d["samples"][1][0][2][0][0][0] = 5
+        with self.assertRaisesRegex(ValueError, "state at fork"):
+            withdrawal.measure(d)
+
+    def test_reverse_command_with_zero_work_is_still_not_coast(self):
+        d = example()
+        d["samples"][1][11][2][0][1][1] = -1
+        with self.assertRaisesRegex(ValueError, "reverse command"):
+            withdrawal.measure(d)
+
     def test_midstep_gap_power_and_replay_are_independent(self):
         for fault in ("gap", "motor", "air", "duration", "initial", "centre", "coast"):
             with self.subTest(fault=fault):
