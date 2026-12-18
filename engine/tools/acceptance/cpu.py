@@ -21,6 +21,8 @@ TAPS = "skin_point::contact::moving::simultaneous_probes_share_recoil"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 BEARING = "loaded_bearing_early"
+EDGE_LOAD = "spatial_bearing_early"
+ROCKING = "world::crush::settlement::spatial_late_settlement"
 REDIRECT = "stationary_pair_joins_striker_without_losing_first_contact"
 SETTLEMENT = "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
@@ -168,7 +170,13 @@ TESTS = {
            ("stress_lib", "world::crush::wedge::rolling_at_constant_load_resists_both_axes"),
            ("stress_lib", "world::crush::wedge::rolling_wedge_uses_the_moving_edge_tangent"),
            ("stress_lib", "world::crush::settlement::geometric_tilted_release"),
-           ("stress_lib", "world::crush::settlement::fully_seated_volume_potential_has_negative_rolling_stiffness")],
+           ("stress_lib", "world::crush::settlement::fully_seated_volume_potential_has_negative_rolling_stiffness"),
+           ("stress_lib", "world::crush::settlement::spatial_pressure_restores_both_tilts"),
+           ("stress_lib", "world::crush::tests::spatial_gradient_and_handover"),
+           ("stress_lib", "world::crush::settlement::spatial_dead_load"),
+           ("stress_lib", ROCKING),
+           ("wall_lanes", EDGE_LOAD),
+           ("stress_lib", "world::crush::rebound::slack_until_reload")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -234,13 +242,13 @@ def run(folder, target, name, label, settings):
         if target == "continuous_backs_apart":
             env["EDGE_CONTACT"] = "1"
     else:
-        if name == BEARING:
+        if name in (BEARING, ROCKING, EDGE_LOAD):
             cmd += ["--release", "--locked"]
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, SECOND, KIT_GLASS, REDIRECT,
+    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, ROCKING, SECOND, KIT_GLASS, REDIRECT,
                 "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
@@ -249,7 +257,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (BEARING, RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -295,6 +303,11 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
+    if name == ROCKING and (passed or (folder / label / "spatial.json").is_file()):
+        output = folder / label
+        raw = (output / "spatial.json").read_text()
+        template = (ENGINE / "tools/physics-lab/rocking.html").read_text()
+        (output / "index.html").write_text(template.replace("__RUN__", raw))
     if name == TAPS and passed:
         output = folder / label
         raw = (output / "taps.json").read_text()
@@ -424,8 +437,17 @@ def output(rows, prefix):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", nargs="+", choices=CHECKS)
+    parser.add_argument("--only", nargs="+", metavar="LABEL",
+                        help="run named controls within one row, e.g. B2 --only B2-24 B2-25")
     args = parser.parse_args()
-    folder = output(args.rows, "cpu-controls-")
+    if args.only:
+        if len(args.rows) != 1:
+            parser.error("--only requires a single roadmap row")
+        known = {control[2] for control in controls(args.rows[0])}
+        unknown = set(args.only) - known
+        if unknown:
+            parser.error("unknown control(s) for " + args.rows[0] + " · " + ", ".join(sorted(unknown)))
+    folder = output(args.rows + (args.only or []), "cpu-controls-")
     failed = missing = False
     for row in dict.fromkeys(args.rows):
         if row not in TESTS:
@@ -433,6 +455,8 @@ def main():
             missing = True
             continue
         for control in controls(row):
+            if args.only and control[2] not in args.only:
+                continue
             failed |= not run(folder, *control)
     print("Component controls only. No full-scene verdict.")
     return 1 if failed else 2 if missing else 0

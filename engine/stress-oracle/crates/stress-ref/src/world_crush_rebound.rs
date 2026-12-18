@@ -206,3 +206,63 @@ pub(super) fn verify() {
         .unwrap();
     }
 }
+
+/// Geometric overlap within a spent stroke can be unloaded. Start all
+/// three trials at the same half-stroke. Only the closing pair reaches
+/// the bulk spring. A common translation cannot change its onset.
+#[test]
+fn slack_until_reload() {
+    let half = Vec3::splat(0.1);
+    let material = oracle_concrete(None);
+    let du = 2. * material.fracture_energy.compression / material.compressive_strength;
+    let k = material.youngs_modulus / (1. - material.poisson_ratio.powi(2)) * 0.2 / 3_f64.sqrt();
+    let mass = material.density * 0.2_f64.powi(3);
+    let dt = 1e-6;
+    let speed = 2.;
+    let gap = du * 0.5;
+    // The contact force is evaluated at the start of each explicit step.
+    let first = (gap / (speed * dt)).ceil() as usize + 1;
+    for drift in [Vec3::ZERO, Vec3::new(2., -3., 1.)] {
+        for closing in [-speed, 0., speed] {
+            let mut s = new_scene(
+                "unloaded",
+                "Closing, resting and opening inside a crushed layer",
+            );
+            s.gravity = [0.; 3];
+            s.sim.gravity_prestress = false;
+            s.sim.methods = crate::scene::Methods::proven();
+            s.sim.methods.spatial_bearing = true;
+            s.sim.frame_dt = dt;
+            s.sim.contact_restitution = 1.;
+            s.materials.insert("wall".into(), material.clone());
+            for (name, sign) in [("lower", -1.), ("upper", 1.)] {
+                let z = sign * (half.z - (du - gap) * 0.5);
+                let mut block = body(name, vec![chunk(Vec3::Z * z, half, "wall")], vec![]);
+                block.linear_velocity = (drift - Vec3::Z * (sign * closing / 2.)).to_array();
+                s.bodies.push(block);
+            }
+            let mut w = World::new(&s);
+            assert_eq!(w.substep_dt(), dt);
+            let memory = precondition(&w, half, du);
+            let key = ContactKey::Pair(0, 0, 1, 0);
+            w.sticks.insert(key, memory);
+            for step in 1..=first {
+                w.step_frame();
+                let x = (closing * dt * (step - 1) as f64 - gap).max(0.);
+                let impulse = k * x * dt;
+                for (i, sign) in [(0, -1.), (1, 1.)] {
+                    let (v, spin) = w.solver.chunk_velocity(i, 0);
+                    let expected = drift + Vec3::Z * (sign * (impulse / mass - closing / 2.));
+                    assert!((v - expected).norm() < 1e-10 && spin.norm() < 1e-10);
+                }
+                assert!((w.contact.stored - 0.5 * k * x * x).abs() < 1e-10);
+                if x == 0. {
+                    assert_eq!(w.contact.work, 0.);
+                    assert_eq!(w.contact.dissipated, 0.);
+                }
+            }
+            assert_eq!(w.contact.stored > 0., closing > 0.);
+            assert_eq!(w.sticks.contains_key(&key), closing >= 0.);
+        }
+    }
+}

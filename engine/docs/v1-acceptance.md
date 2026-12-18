@@ -323,7 +323,7 @@ The separate tied lintel clears both strikes on the 2.64 m wall. At 2.76 m the l
 
 #### Compressed joints after failure
 
-**B2-12** checks a lower bound on stored energy at the loaded bearing on both sides of the full-height wall every millisecond from 81 to 100 ms. The earlier surface method misses the bound by up to 1,907 and 3,550 J. The [finite-volume experiment](measurements/destruction-scorecard.md#b2--the-first-crossing-with-finite-volume-bearing) passes all 40 samples. The early energy test cannot establish walkability or settlement at 3 s.
+**B2-12** checks a lower bound on stored energy at the loaded bearing on both sides of the full-height wall every millisecond from 81 to 100 ms. The earlier surface method misses the bound by up to 1,909 and 3,553 J when measuring the affected joint alone. The [finite-volume experiment](measurements/destruction-scorecard.md#b2--the-first-crossing-with-finite-volume-bearing) passes all 40 samples. The early energy test cannot establish walkability or settlement at 3 s.
 
 **B2-13 and B2-14** check the torque from a triangular pressure patch and the energy bound under rigid motion. Integrating the load at the patch centroid gives a 33.378 N·m moment that a force at the origin would miss. Both [first crossing trials](measurements/destruction-scorecard.md#b2--rocking-and-late-motion) keep 20 mm clearance for 400 intervals. Corner overlap reaches 12.72 mm. Repeat crossing after settlement remains open.
 
@@ -335,7 +335,7 @@ After sustained bearing was added to `finite_surface_crush`, the tied 2.76 m wal
 
 The player clearing the opening can still mask a joint error. At 3 s the intersection volume divided by the original 0.08 m² bearing area gave 4.89 mm of equivalent compression between blocks 21 and 27 on the left and 4.80 mm between 20 and 26 on the right. Both exceed the 1.33 mm permanent travel. Keep the method experimental and check the additional elastic compression against the supported weight before promotion.
 
-**B2-9** isolates what happens when previously crushed corners rock flat. The [recoil test](../stress-oracle/crates/stress-ref/src/world_crush_rebound.rs) predicts a sinusoidal compression with angular frequency √(k/μ) for reduced mass μ. With 200 mm blocks the experimental `finite_volume_crush` reaches 1.667 and 2.000 mm at the two speeds. The surface-only response reaches 3.428 and 4.330 mm over the same window. Check the held-out 160 mm blocks, half-step convergence and the work bias from endpoint sampling. This establishes recoil after a prescribed crush history. Both complete wall directions still need this method.
+**B2-9** isolates what happens when previously crushed corners rock flat. The [recoil test](../stress-oracle/crates/stress-ref/src/world_crush_rebound.rs) predicts a sinusoidal compression with angular frequency √(k/μ) for reduced mass μ. With 200 mm blocks the experimental `finite_volume_crush` reaches 1.667 and 2.000 mm at the two speeds. The surface-only response reaches 3.428 and 4.330 mm over the same window. Check the held-out 160 mm blocks, half-step convergence and the work bias from endpoint sampling. This establishes recoil after a prescribed crush history. Switch the pressure selector to compare the spatial method against the same predictions. Both methods still need full wall validation.
 
 To repeat just this long diagnostic from `engine/`, use a fresh directory for each method. The recorder only saves the run. The [debris reader](../tools/acceptance/debris.py) reports sampled penetration independently. Run the regular B2 row for the complete route checks.
 
@@ -350,9 +350,26 @@ python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel-right.json" --json
 
 **B2-15 and B2-16** isolate an alternative pressure law in tests. Equal volume rates must yield the same pressure force and moment. The 100 ms tilted release checks the energy balance. The [three-second results](measurements/destruction-scorecard.md) reject that alternative for settlement. Keep the distributed pressure control and its original late-speed limit.
 
-**B2-17** checks the distributed rolling resistance on a fully seated rectangular bearing. For a uniform dashpot with total coefficient c, a turn about the short axis at rate ω gives torque −cωL²/12. Turning about the long axis substitutes W for L. Require the same pressure force, the predicted torque and the corresponding energy loss for both directions, combined roll and pitch and a rotated footprint. This checks instantaneous resistance. The three-second settlement test still fails.
+**B2-17** checks the distributed rolling resistance on a fully seated rectangular bearing. For a uniform dashpot with total coefficient c, a turn about the short axis at rate ω gives torque −cωL²/12. Turning about the long axis substitutes W for L. Require the same pressure force, the predicted torque and the corresponding energy loss for both directions, combined roll and pitch and a rotated footprint. This checks instantaneous resistance. With uniform pressure the three-second settlement test still fails.
 
 **B2-18 to B2-20** check the moving edge of a wedge, 100 ms of tilted release and the static moment of the uniform pressure law. With zero angular velocity and a fully seated block tilted by ±0.002 rad, the predicted torque is ±0.39624 N·m in the direction of tilt. B2-20 is a diagnostic of this law's instability. A replacement needs a restoring moment, verified with the same two tilts and the level control. Increasing damping cannot change a static moment. Keep the three-second settlement check.
+
+**B2-21 to B2-26** cover the experimental [spatial bearing](measurements/destruction-scorecard.md#b2--spatial-pressure-on-a-broken-joint) on box pairs. Keep the baseline tests above.
+
+| Control | Independent prediction | What would fail |
+|---|---|---|
+| B2-21 | Integrate the tilted prism and differentiate its energy at fixed height. | Torque helps the tilt, has the wrong magnitude or persists on the level control. |
+| B2-22 | Difference the stored energy under three translations and three rotations. Swap owners and move the entire rig. | A wrong force or moment, dependence on the frame or energy gained at handover. |
+| B2-23 | Apply one or two weights to a seated joint. Travel beyond the stroke is weight divided by stiffness. | The correct force at the wrong depth, motion at rest or failure at the second course height. |
+| B2-24 | Release the tilted block under gravity for 3 s. Reconstruct kinetic and compression energy at each 10 µs step. | Energy exceeds gravity work, the joint never carries load, or a point can still move faster than 0.1% of the reference speed in the last 400 ms. Check drift below 1 mm, force and final elastic travel within 0.1%. |
+| B2-25 | Use the two full-height strikes from B2-12. Integrate edge-weighted closure over the inner overlap rebuilt from the poses. | Even one deficit at the specific bearing, or never exercising bulk compression on either side. |
+| B2-26 | Start inside the spent stroke, moving apart, stationary or closing at 2 m/s. Repeat in a translating frame. | Premature contact work, stale force after separation or a wrong first impulse on reload. |
+
+Open `B2-24/index.html` for the [recorded section](../tools/physics-lab/rocking.html). For a single reproduction run from `engine/`, the following command creates a fresh directory and builds the page from the same trace.
+
+```sh
+python3 -B tools/acceptance/cpu.py B2 --only B2-24
+```
 
 #### Loose debris
 

@@ -487,6 +487,47 @@ recording: try {
     await capture('panes');
     break recording;
   }
+  if (existsSync(join(dir,'rebound.json'))) {
+    const valid=await evaluate(`(()=>{
+      const select=(id,value)=>{
+        const el=document.getElementById(id);
+        el.value=value;
+        el.dispatchEvent(new Event('change'));
+      };
+      for (const pressure of ['volume','spatial']) {
+        select('pressure',pressure);
+        for (const speed of [0,1]) {
+          select('speed',speed);
+          document.getElementById('peak').click();
+          const peak=document.querySelector('article:last-child .distance').textContent;
+          if(peak!==['1.667 mm','2.000 mm'][speed])return false;
+        }
+      }
+      return document.querySelector('article:last-child h2').textContent==='Spatial pressure';
+    })()`);
+    if(!valid)throw Error('Check both speeds and pressure laws against free recoil');
+    await capture('rebound');
+    break recording;
+  }
+  if (existsSync(join(dir,'spatial.json'))) {
+    const valid=await evaluate(`(()=>{
+      const pick=t=>document.querySelector('[data-ms="'+t+'"]').click();
+      const heights=()=>document.getElementById('edge').getAttribute('d').slice(1).split('L').map(p=>Number(p.split(',')[1]));
+      pick(1);
+      const [left,right]=heights();
+      pick(3000);
+      const [a,b]=heights();
+      const load=parseFloat(document.getElementById('reaction').textContent);
+      pick(100);
+      return left>200 && right<200 && Math.abs(a-b)<0.01 && a>200 &&
+        Math.abs(load-866.4192)<0.1 && document.getElementById('time').textContent==='100 ms' &&
+        document.getElementById('curve').getTotalLength()>900 &&
+        document.querySelectorAll('article').length===4;
+    })()`);
+    if(!valid)throw Error('Check the tilted release, supported weight and late settlement');
+    await capture('rocking');
+    break recording;
+  }
   if (existsSync(join(dir,'taps.json'))) {
     const valid=await evaluate(`(()=>{
       const click=id=>document.getElementById(id).click();

@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "world::crush::settlement::spatial_late_settlement": ("How does a tilted block settle?", "Follow the compressed edge after a joint breaks. Compare the resting load, drift and speed over the last 400 ms."),
     "skin_point::contact::moving::simultaneous_probes_share_recoil": (
         "Do both probes bounce?", "Watch the pane recoil. Compare two equal taps with one slower arrival."),
     "stationary_pair_joins_striker_without_losing_first_contact": ("Can one hit move all three bodies?", "Move the catcher 4 mm. Compare travel, gaps and work against momentum sharing in one step."),

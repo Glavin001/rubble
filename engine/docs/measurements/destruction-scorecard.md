@@ -1230,3 +1230,77 @@ Run the fast `world::crush` command above for these controls. To reproduce
 the test-only free release, substitute `geometric_late_settlement` in the
 long command. The next model should retain where the joint actually crushed,
 so the newly loaded part of the footprint carries its own pressure.
+
+### B2 · spatial pressure on a broken joint
+
+The experimental CPU switch `spatial_bearing` keeps the original volume
+limit and tracks which edge of a box carries compression. It applies to
+fractured joints while the blocks remain in contact. Compound shapes and
+convex hulls retain the scalar model. Defaults are unchanged.
+
+**Prediction.** Each block supplies four nonnegative weights 1 ± u and
+1 ± v, where u and v are normalized transverse coordinates. Integrating
+one weight over the overlap and dividing by the original area gives a
+weighted depth. Each depth has a floor given by the greatest of the nominal
+stroke, inherited mean closure and inherited weighted closure. If x is the
+positive excess and k the axial stiffness, sum k x²/16 over the eight
+weights. Uniform compression recovers k x²/2. Keep the largest of this
+energy, the volume bound and the resolved contact energy to avoid counting
+one deformation twice. This approximation retains first moments of overlap.
+It does not resolve a local fracture field or calibrate a concrete mix.
+
+**Static and dynamic controls.** At ±0.002 rad the [pedestal
+integral](../../stress-oracle/crates/stress-ref/src/world_crush_pedestal.rs)
+predicts 7,277.112591 N·m opposing the tilt. The large moment comes from
+compressing a stiff, seated edge at fixed centre height. It is a test of
+the chosen material law. Differentiating its stored energy numerically
+recovers all six force and moment components. Swapping the bodies or moving
+the frame preserves the result. The inherited pressure field adds zero
+energy at handover. With flat reloading, 200 mm cubes peak at 1.667 and
+2.000 mm. The 160 mm variation peaks at 1.833 mm. The original work
+quadrature and step refinement checks still apply.
+
+The [moving-away case in Jolt](https://github.com/jrouwe/JoltPhysics/blob/master/UnitTests/Physics/PhysicsTests.cpp#L1122)
+suggested an unloaded control. B2-26 starts at half the spent stroke. The
+opening pair must separate without doing work. The stationary pair retains
+contact history without loading. For closing speed v, the first loaded step
+is ceil(gap / (v Δt)) + 1 because force is evaluated before integration.
+Check the spring impulse, stored energy and both velocities again under a
+common translation. No external engine supplies reference values.
+
+**Free tilted release.** A trial requiring the mean closure to exceed
+1.333333 mm in 100 ms failed. The mean reached only 0.815160 mm, while
+the maximum edge-weighted depth reached 1.336936 mm. The spatial model
+supports the edge first. Require that early local engagement and reduction
+in tilt, plus whole-face engagement in the complete run. Preserve the
+original uniform-pressure controls. A trial with a scalar rate damper
+drifted 1.849 mm in the late window, exceeding the 1 mm limit. It was
+discarded.
+
+With distributed damping the block carried 866.419 N at 1.333556 mm
+after 3 s. Across 300,000 steps kinetic plus reconstructed compression
+energy stayed within gravity work. This is a necessary energy bound.
+Contact dissipated 2.23754 J of 2.23835 J gravity work. From 2.6 to 3 s,
+centre drift was below 10⁻¹² mm, relative load error below 3 × 10⁻¹² and
+the point speed bound below 4 × 10⁻¹⁰ mm/s. The replay displays 1 ms
+samples. The audit includes every step. The run reached 52,437 shear
+cohorts in one contact, a scaling risk for the reference model.
+
+**Full wall.** At 81–100 ms both strikes passed all 20 sampled energy
+bounds on the actual broken joint (21–27 left, 20–26 right). Using only
+that joint's normal strain energy prevents an unrelated contact from masking
+a deficit. The older surface law misses by up to 1,909 and 3,553 J under
+this stricter check. At 400 ms the rigid wall strikes had dissipated
+244.69 and 241.08 kJ in contact out of 288 kJ incident. This is a large
+loss requiring separate review. The component result cannot qualify
+player passage, settled debris or production performance.
+
+From `engine/`, run the registered controls and inspect the two recordings
+in the printed directory.
+
+```sh
+python3 -B tools/acceptance/cpu.py B2 --only B2-9 B2-21 B2-22 B2-23 B2-24 B2-25 B2-26
+```
+
+Open `B2-9/index.html` for the two pressure laws and `B2-24/index.html`
+for the free tilted release.
