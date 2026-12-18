@@ -52,6 +52,12 @@ def read(run, case):
     released = [None, None]
     for f in frames:
         n = f["n"]
+        # J·v_end minus J·(v_start + v_end)/2 = J·Δv/2. Include
+        # angular impulse as well as released and still-stored energy.
+        shift = f["linear"] + f["spin"]
+        require(abs(f["post"] - f["work"] - shift) < 1e-7 and
+                abs(f["solver_contact_dissipation"] + f["post"] +
+                    f["stored"] - f["received"]) < 1e-7, "inconsistent contact ledger")
         boxes = f["boxes"]
         require(len(boxes) == 40, "every obstacle required")
         for index, box in enumerate(boxes):
@@ -93,7 +99,12 @@ def read(run, case):
                 require(dist(predicted, boxes[k]["center"]) < 1e-8, "non-ballistic flight")
 
     # Same 0.1% signed contact-work allowance as the model-sized transfer.
-    require(abs(frames[-1]["work"]) < .001 * .5 * 1400*speed**2, "contact work budget")
+    budget = .001 * .5 * 1400*speed**2
+    end_frame = frames[-1]
+    loss_j = end_frame["received"] - end_frame["stored"] - end_frame["work"]
+    residual = end_frame["change"] + end_frame["other_loss"] + loss_j - end_frame["drive"]
+    require(abs(end_frame["work"]) < budget and abs(loss_j) < budget, "contact work budget")
+    require(abs(residual) < budget, "world energy balance")
     require([v is not None for v in loss] == [strong, near], "incorrect release")
     require(len(run["active"]) == LAST, "incomplete active record")
     active = []
@@ -168,6 +179,9 @@ def challenge(runs):
         (a["frames"][-1]["boxes"][31], "center", [4.5, 0, 7.62]),
         (a["frames"][25], "impulse", 1),
         (a["frames"][-1], "work", 1e9),
+        (a["frames"][-1], "spin", 0),
+        (a["frames"][-1], "received", 0),
+        (a["frames"][-1], "change", 0),
     ):
         previous, target[key] = target[key], value
         try:

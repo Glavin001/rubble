@@ -45,7 +45,11 @@ aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
 <p id="note"></p>
 </main>
 <p>The player box is 0.6 m wide and 1.8 m tall. The clearance test sweeps it 1.2 m horizontally at launch and at 400 ms. Both loose walls, every landing and every pier count. The diagrams project solid boxes through each other to reveal the panel paths.</p>
-<p>Energy review remains open. Contact work uses each impulse and the average of pre- and post-step velocity. The solver books dissipation separately. These readings disagree during the strong transfers.</p>
+<details>
+<summary>How the energy readings fit together</summary>
+<p>The solver uses the final velocity of each kick to advance position. To compare with kinetic energy, the test uses the average of the starting and final velocities. The shift includes both translation and spin. Contact loss also accounts for energy received from released joints and energy still stored at the contact.</p>
+<p id="balance"></p>
+</details>
 <p>Active counts include independent moving rigid bodies only. Supported frame pieces stay out of the count. This transfer still falls short of the 10,000-body target. The test stops before full settling.</p>
 <script>
 const runs=__TWO_BUILDINGS__, $=id=>document.getElementById(id), track=$('frame');
@@ -97,7 +101,9 @@ function show(i){
   $('clock').textContent=(n*run.dt*1000).toFixed(2)+' ms';
   $('readout').textContent='Awake · '+moves[n]+'   Peak · '+peak+' / 10,000';
   $('energy').textContent='Transfer '+f.impulse.toFixed(2)+' N s · Contact work '+f.work.toFixed(3)+' J';
-  $('ledger').textContent='Solver dissipation '+f.solver_contact_dissipation.toFixed(3)+' J';
+  const shift=f.linear+f.spin,loss=f.solver_contact_dissipation+shift;
+  $('ledger').textContent='Midpoint contact loss '+loss.toFixed(3)+' J';
+  $('balance').textContent='Post-kick ledger '+f.solver_contact_dissipation.toFixed(3)+' J · Shift '+shift.toFixed(3)+' J including spin '+f.spin.toFixed(3)+' J · Received '+f.received.toFixed(3)+' J · Stored '+f.stored.toFixed(3)+' J · Driver '+f.drive.toFixed(3)+' J · World balance residual '+(f.change+f.other_loss+loss-f.drive).toFixed(3)+' J';
   $('activity').innerHTML=label(12,18,'Active rigid bodies')+
     `<polyline points="${moves.flatMap((v,i)=>i===0||i===moves.length-1||v!==moves[i-1]||v!==moves[i+1]?[[12+446*i/(moves.length-1),59-15*v]]:[]).join(' ')}" fill="none" stroke="#87ebd2" stroke-width="2"/><path d="M${12+446*n/(moves.length-1)} 22v40" stroke="#ffd076" stroke-width="2"/>`;
   $('note').textContent=n===0?'Both walls block passage.':i===run.frames.length-1?
