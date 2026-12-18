@@ -97,6 +97,10 @@ fn launch(s: ExplicitBeams, tool: ExplicitBeams, rim: f32) -> (ExplicitBeamsWorl
     } else {
         0.6
     };
+    (rig(s, tool, rim, witness_speed), witness_speed)
+}
+
+fn rig(s: ExplicitBeams, tool: ExplicitBeams, rim: f32, witness_speed: f32) -> ExplicitBeamsWorld {
     let mut bodies = vec![s, tool];
     if rim != 0. {
         let mut witness = probe(Vec3::new(rim, 0., 0.045 * witness_speed));
@@ -105,7 +109,7 @@ fn launch(s: ExplicitBeams, tool: ExplicitBeams, rim: f32) -> (ExplicitBeamsWorl
         }
         bodies.push(witness);
     }
-    (world(bodies, Quat::IDENTITY), witness_speed)
+    world(bodies, Quat::IDENTITY)
 }
 
 fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
@@ -321,3 +325,5 @@ fn both_sides_stop_a_later_probe() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+mod rim_probe;
