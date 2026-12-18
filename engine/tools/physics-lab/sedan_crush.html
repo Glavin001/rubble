@@ -8,21 +8,30 @@ section{background:#142836;border-radius:14px;padding:2%}nav{display:flex;gap:10
 button,select{font:inherit;padding:6px 12px;background:#243e50;color:inherit;border:1px solid #577386;border-radius:8px}
 input{flex:1;accent-color:#83ebd4}canvas{width:100%}table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #344955;padding:5px}
 td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
+#compare{display:grid;grid-template-columns:auto 1fr auto;gap:5px 14px;align-items:center;font-variant-numeric:tabular-nums}
+.track{height:12px;background:#30495b;border-radius:3px;position:relative}
+.track i{display:block;height:100%;border-radius:3px}
+.band{position:absolute;top:-3px;bottom:-3px;background:#ffffff29;border-inline:1px solid white}
+#compare button{font-size:14px}#compare output{text-align:right}
 </style>
 <strong>V2 · CPU · GENERATED SEDAN · 2,000 STEPS/S</strong>
 <h1>Do the front rails crush equally?</h1>
 <p>Same 50 km/h per car. Compare a rigid wall with a second car moving the other way. The peak rail shortening of each car should agree with the wall within 5%.</p>
 <p id="flags"></p>
-<section>
+<main><section>
 <nav><select id="trial" aria-label="Experiment"></select><button id="play">Play</button><input id="time" type="range" aria-label="Step" min="0" max="800" value="200"><output id="clock"></output></nav>
 <canvas width="1600" height="440" aria-label="Top view of measured bumper, rail, wheel and cabin points"></canvas>
+<div id="comparison">
+<p><strong>Peak shortening so far</strong> · Select a run to jump to its peak. The white band marks ±5% of the wall’s final peak.</p>
+<div id="compare"></div>
+</div>
 <p id="energy"></p>
 <table><thead><tr><th>Shortening now</th><th>Rail</th><th>Bumper</th><th>Wheel</th><th>Cabin</th></tr></thead><tbody id="current"></tbody></table>
 </section>
 <p>Top view of the tracked points. Orange lines mark the lower rails, blue lines the cabin sills, white dots the bumper cover and dark rings the inner wheel hubs. Both left and right are relative to the driver. The lines connect gauge endpoints, even if the structure breaks.</p>
 <table><thead><tr><th>Run</th><th>Peak rail</th><th>Late rail</th><th>Rebound</th><th>First 1 mm L / R</th></tr></thead><tbody id="summary"></tbody></table>
 <p>The peak uses the mean of the left and right rail span changes. Late values average 350–400 ms from launch. A retained normal impulse means the vehicle is still loaded, so this window cannot establish permanent set or rebound. The light strike uses 2 km/h. Settling starts at rest.</p>
-<script>
+</main><script>
 const report=__REPORT__,runs=__RUNS__;
 const el=id=>document.getElementById(id),time=el('time'),trial=el('trial');
 el('flags').textContent=[...report.issues,...report.invalid].join(' · ')||'Screen passed';
@@ -33,8 +42,28 @@ report.rows.forEach((r,i)=>{
  trial.add(new Option(r.label+' · '+runs[i].kmh+' km/h',i));
  r.cars.forEach((c,j)=>row('summary',[r.label+(i===1?(j?' B':' A'):''),mm(c.rail.peak),r.late_impulse?'Loaded':mm(c.rail.residual),r.late_impulse?'—':c.rebound.toFixed(2)+' m/s',c.rail.first.map(t=>t===null?'—':t/2).join(' / ')+' ms']));
 });
+const target=report.rows[0].cars[0].rail.peak;
+const scale=Math.max(target*1.15,...report.rows[1].cars.map(c=>c.rail.peak),.001);
+const comparison=[[0,0,'Wall'],[1,0,'Pair A'],[1,1,'Pair B']].map(([index,i,name])=>{
+ const frames=runs[index].frames;
+ const length=p=>[0,6].reduce((s,k)=>s+Math.hypot(...p[k].map((v,j)=>v-p[k+1][j]))/2,0);
+ const rest=length(frames[0].cars[i].p);
+ let peak=0;
+ const values=frames.map(f=>peak=Math.max(peak,rest-length(f.cars[i].p)));
+ const button=document.createElement('button'),track=document.createElement('div'),
+       fill=document.createElement('i'),band=document.createElement('span'),out=document.createElement('output');
+ button.textContent=name;
+ button.onclick=()=>{stop();trial.value=index;time.value=values.indexOf(peak);draw()};
+ track.className='track';band.className='band';
+ band.style.left=95*target/scale+'%';band.style.width=10*target/scale+'%';
+ fill.style.background=index?'#ffbb78':'#83ebd4';
+ track.append(fill,band);el('compare').append(button,track,out);
+ return step=>{fill.style.width=100*values[step]/scale+'%';out.value=mm(values[step])};
+});
 function draw(){
  const r=runs[trial.value],f=r.frames[+time.value];
+ el('comparison').hidden=+trial.value>1;
+ comparison.forEach(update=>update(f.step));
  el('current').replaceChildren();el('clock').value=f.step/2+' ms';
  el('energy').textContent='Continuous contact removed '+(-f.work).toFixed(1)+' J of '+r.kinetic.toFixed(1)+' J at launch · Retained impulse '+f.load.toFixed(2)+' N·s';
  ctx.clearRect(0,0,800,220);
@@ -42,6 +71,8 @@ function draw(){
  if(!r.pair){ctx.fillStyle='#788e9b';ctx.fillRect(705,r.side<0?125:0,15,r.side?95:220)}
  f.cars.forEach((c,i)=>{
  const p=c.p,rest=r.frames[0].cars[i].p;
+ ctx.fillStyle='#dfebf4';ctx.font='bold 14px system-ui';ctx.textAlign='center';
+ ctx.fillText(i?'B':'A',x(p[2]),110);
  for(const k of [0,6]){
    const span=(q,a,b)=>Math.hypot(...q[k+a].map((v,j)=>v-q[k+b][j]));
    const change=(a,b)=>mm(span(rest,a,b)-span(p,a,b));

@@ -209,8 +209,110 @@ recording: try {
   if(!webgpu)file.search='?cpu=1';
   await send('Page.navigate',{url:file.href});
   for(let i=0;i<100;i++){
-    if(await evaluate('document.querySelector("main")?.hidden===false'))break;
+    // An inline recording can be many MB. Its controls exist before its
+    // script has finished parsing, especially on the wall trajectory.
+    if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
+  }
+  if (existsSync(join(dir,'sedan.json'))) {
+    for (let i=0;i<6;i++){
+      const rows=await evaluate(`(()=>{
+        trial.value=${i}; time.value=300; trial.dispatchEvent(new Event('change'));
+        return el('current').rows.length;
+      })()`);
+      if(rows!==(i===1?4:2))throw Error('Missing rail gauges');
+      if(i<2)await capture('sedan-'+i);
+    }
+    const peaks=await evaluate(`Array.from(document.querySelectorAll('#compare button'),(b,i)=>{
+      b.click();
+      const v=document.querySelectorAll('#compare output')[i].value;
+      return v===mm(report.rows[i?1:0].cars[i===2?1:0].rail.peak)
+        &&!el('comparison').hidden;
+    })`);
+    if(peaks.length!==3||!peaks.every(Boolean))throw Error('Peak gauges disagree with measurements');
+    await capture('sedan-peaks');
+    break recording;
+  }
+  if (existsSync(join(dir,'kit_mounts.json'))) {
+    for(const i of [0,1])for(const j of [0,1,2]){
+      const state=await evaluate(`(()=>{
+        el('side').selectedIndex=${i}; el('mode').selectedIndex=${j};
+        el('mode').dispatchEvent(new Event('change')); el('end').click();
+        return el('status').textContent;
+      })()`);
+      if(!state.includes('links live')||(j===0&&!state.includes('11/11')))throw Error(state);
+      if(!i)await capture('kit-'+j);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'storeys.json'))) {
+    for (const button of ['cut','upper','lower','base','finish','lean']){
+      const count=await evaluate(`(()=>{
+        if('${button}'==='lean'){
+          $('#mode').value='lean';$('#mode').dispatchEvent(new Event('change'));
+        }else $('#${button}').click();
+        return document.querySelectorAll('section svg').length;
+      })()`);
+      if(count!==(button==='lean'?2:3))throw Error('Missing floor views '+count);
+      await capture('storeys-'+button);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'walk.json'))) {
+    for(const i of [0,1,2,3])for(const t of [600,2800]){
+      const result=await evaluate(`(()=>{
+        $('#choices').children[${i}].click(); $('#cross${t}').click();
+        return $('#result').textContent;
+      })()`);
+      if(!result.startsWith(i<2?'Clear':'Blocked'))throw Error('Unexpected player state '+result);
+      await capture('walk-'+i+'-'+t);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'crush.json'))) {
+    for(const i of [0,1,2,3,4,5,6,7,8,9,10,11]){
+      const state=await evaluate(`(()=>{
+        trial.selectedIndex=${i};trial.dispatchEvent(new Event('change'));
+        el('peak').click();const peak=+time.value;
+        el('final').click();const end=+time.value;
+        el('peak').click();
+        return [peak,end,el('result').textContent,trial.options.length];
+      })()`);
+      if(!(state[0]>0&&state[0]<400&&state[1]===400&&state[3]===12) || /NaN/.test(state[2]))
+        throw Error('Missing crush trace '+state);
+      if([0,4,8].includes(i))await capture('crush-'+i);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'attachments.json'))) {
+    for(const i of [0,1]){
+      const phases=await evaluate(`(()=>{
+        const d=el('direction');d.selectedIndex=${i};d.dispatchEvent(new Event('change'));
+        return Array.from(el('stages').children,b=>{b.click();return el('phase').textContent});
+      })()`);
+      if(phases.length!==8 || !phases[5].includes('Bolts released') || phases[7]!=='Free flight')
+        throw Error('Missing attachment stages '+phases);
+      for(const j of [2,3,7]){
+        await evaluate(`el('stages').children[${j}].click()`);
+        await capture('attachments-'+i+'-'+j);
+      }
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'landing.json'))) {
+    for(const i of [0,1]){
+      for(const button of ['hit','event','finish']){
+        const text=await evaluate(`(()=>{
+          $('#size').value=${i}; $('#size').dispatchEvent(new Event('change'));
+          $('#${button}').click();
+          return $('output').textContent+' '+$('#note').textContent;
+        })()`);
+        if(!text.includes(button==='hit'?(i?'159.65':'201.94'):(i?'160.00':'202.26')))
+          throw Error('Bad landing event '+text);
+        await capture('landing-'+i+'-'+button);
+      }
+    }
+    break recording;
   }
   if (existsSync(join(dir,'bays.json'))) {
     for(const [button,size,side] of [['start',0,0],['sag',0,0],['event',0,0],['finish',0,0],['finish',1,1]]){

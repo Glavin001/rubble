@@ -1,0 +1,91 @@
+"""Link existing CPU replays without copying traces or combining verdicts."""
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+from urllib.parse import quote
+
+
+TITLES = {
+    "powered_withdrawal_beats_coast": ("Can the cars pull apart?", "Compare bumper intersections at preload, coasting and powered reverse."),
+    "support_release_can_overload_a_surviving_joint": ("What breaks after a support is cut?", "Step to the first break and check the surviving joint."),
+    "floor_bays": ("Where does the floor lose support?", "Compare the last held frame with the first break."),
+    "wall_lanes": ("Did the ram open a route?", "Compare the 12 and 24 m/s shots in one lane."),
+    "walk_through_breach": ("Can a player cross?", "Switch wall heights at First crossing. Red pieces intersect the player."),
+    "slab_lands_on_both_seats": ("Which floor catches the slab?", "Watch both seats between first contact and first break."),
+    "floors_fail_in_sequence": ("Can one cut bring down three floors?", "Follow each impact from the top floor to the base."),
+    "crush_rails": ("What stays bent?", "Compare peak shortening with the rails after rebound."),
+    "sedan_crush": ("Wall versus two sedans", "Compare rail shortening at equal speed per car. Loaded values cannot establish rebound."),
+    "attachment_release": ("What holds the cover after the clips fail?", "Step through clip break, unloading and free flight."),
+    "kit_mounts": ("When does a mirror fold or detach?", "Compare a miss, a glancing hit and an outward pull."),
+}
+
+
+def status(results):
+    return next(s for s in ("ERROR", "FAIL", "MISSING", "PASS")
+                if any(r["status"] == s for r in results))
+
+
+def write(destination, folders):
+    def link(path, label):
+        url = quote(os.path.relpath(path, destination.parent))
+        return f'<a href="{url}">{escape(label)}</a>'
+    cards, rows = [], []
+    for folder in folders:
+        results = folder / "results.json"
+        for row, checks in json.loads(results.read_text()).items():
+            verdict = status(checks)
+            rows.append(f'<span class="{verdict}">{link(results,row)} {verdict}</span>')
+            for check in checks:
+                label = Path(check.get("log", "")).stem
+                if not re.fullmatch(r"[A-Z]\d+-[\w-]+", label):
+                    continue
+                page = folder / label / "index.html"
+                if not page.is_file():
+                    continue
+                name = check["test"]
+                title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
+                                               "Inspect the recording beside the test log."))
+                if "specimen_matrix" in name:
+                    title, tip = {
+                        "V6-range": ("Will the backing stop the probe?", "Compare glass with and without backing at 10 g."),
+                        "V7-range": ("Do both torn edges still collide?", "Inspect both sides of the opening after failure."),
+                        "V7-sheet": ("Can a uniform sheet tear?", "Compare the four impacts on the same stock."),
+                    }.get(label, (title,tip))
+                state = escape(check["status"])
+                reason = escape(next(iter(check["details"]), ""))
+                cards.append(f"""<article><small>{escape(label)} · <b class="{state}">{state}</b></small>
+<h2>{link(page,title)}</h2><p>{escape(tip)}</p><strong>{reason}</strong>
+<footer>{link(folder/(label+".log"),'Test log')} · {link(results,folder.name)}</footer></article>""")
+    if not cards:
+        return
+    destination.write_text("""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · CPU replays</title><style>
+body{font:16px/1.45 system-ui;color:#162e36;background:#f1f6f5;margin:5vw auto;padding:0 5vw;max-width:1100px}
+small{letter-spacing:.09em;font-weight:700;color:#526e76}h1,h2{line-height:1.2;margin:.45em 0}
+nav{display:flex;gap:.5em;flex-wrap:wrap;margin:1em 0 2em}
+span{font:600 13px/1.7 system-ui;background:white;border:1px solid #dce6e4;border-radius:6px;padding:.2em .6em}
+span a{color:inherit}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:28px}
+article{background:white;border:1px solid #dce6e4;border-radius:14px;padding:22px;display:flex;flex-direction:column}
+a{color:#005f57;text-underline-offset:.18em}h2{font-size:21px}p{margin:.5em 0}
+footer{margin-top:auto;padding-top:22px;font-size:13px}strong,.FAIL,.ERROR{color:#a83522}.PASS{color:#00745d}
+</style><small>RUBBLE · PHYSICS LAB</small><h1>CPU replays</h1>
+<p>Row results cover the CPU checks only. Select a row for its evidence. Missing means the complete experiment is still open.</p>
+<nav>"""+"".join(rows)+"""</nav><h2>Recorded experiments</h2>
+<p>Each card shows one test. It can pass while another check on the same row fails.</p>
+<main>"""+"".join(cards)+"</main></html>")
+    print("Replays", destination.resolve().as_uri())
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("folders", nargs="+", type=Path)
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error("Choose a new output file")
+    write(args.output, args.folders)

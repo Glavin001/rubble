@@ -26,11 +26,15 @@ TESTS = {
            ("continuous_backs_apart", withdrawal.TEST),
            ("host", RUPTURE + "pressure::slow_pressure_and_release")],
     "V2": [("host", LAB + "sections::section_controls"),
-           ("host", LAB + "sections::punch::straddle_fold_yield")],
+           ("host", LAB + "sections::punch::straddle_fold_yield"),
+           ("crush_rails", "crush_rails"),
+           ("sedan_crush", "sedan_crush")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
-           ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area")],
+           ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area"),
+           ("attachments", "attachment_release"),
+           ("kit_mounts", "kit_mounts")],
     "V4": [("host", "physics_lab::export::" + test) for test in (
         "reject_loss_of_intent_before_returning_a_truck", "both_skins_survive_physical_release",
         "paint_follows_each_fold_face")],
@@ -47,9 +51,11 @@ TESTS = {
     "B2": [("transfer", "moving_the_strike_moves_the_break"),
            ("transfer", "contact_alone_does_not_require_failure"),
            ("transfer", "route_controls"),
-           ("wall_lanes", "wall_lanes")],
+           ("wall_lanes", "wall_lanes"),
+           ("wall_lanes", "walk_through_breach")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
-           ("transfer", "both_simultaneous_strikes_transfer_load")],
+           ("transfer", "both_simultaneous_strikes_transfer_load"),
+           ("landing", "slab_lands_on_both_seats")],
     "B4": [("analytic_benchmarks", "b1_bond_tension_failure_force_and_fracture_energy"),
            ("analytic_benchmarks", "b1_bond_shear_mohr_coulomb_failure_force"),
            ("failure_laws", "rebar_holds_cracked_concrete_together_until_it_ruptures"),
@@ -59,7 +65,8 @@ TESTS = {
            ("principles", "a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration"),
            ("principles", "a_sliding_block_stops_after_the_coulomb_distance")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
-    "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip")],
+    "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip"),
+           ("storeys", "floors_fail_in_sequence")],
     "B8": [("transfer", "outside_reach_there_is_no_transfer"),
            ("transfer", "moving_the_strike_moves_the_break")],
 }
@@ -72,8 +79,16 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    if target in ("host", "soft", "lib", "continuous_points", "continuous_backs_apart"):
-        crate = "engine-softbody-authoring" if target in ("host", "continuous_backs_apart") else "engine-softbody"
+    components = ("crush_rails", "attachments", "kit_mounts")
+    structures = ("floor_bays", "landing", "storeys")
+    authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
+    if target == "sedan_crush":
+        env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
+    if target == "kit_mounts":
+        env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
+        env["FE_MIRRORS"] = "1"
+    if target in (*authoring, "soft", "lib", "continuous_points"):
+        crate = "engine-softbody-authoring" if target in authoring else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
         cmd += ["--lib"] if target == "lib" else ["--test", "host" if target == "soft" else target]
         if target == "continuous_backs_apart":
@@ -82,13 +97,17 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, withdrawal.TEST) or target in ("support_release", "wall_lanes", "floor_bays"):
+    if name in (MATRIX, withdrawal.TEST) or target in (
+            "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
+    long_test = name in ("walk_through_breach", "kit_mounts")
+    if long_test or name == "sedan_crush":
+        cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
         result = subprocess.run(cmd, cwd=ENGINE, env={**env, **settings, "CARGO_TERM_COLOR": "never"},
-                                stdout=stream, stderr=subprocess.STDOUT, timeout=300)
+                                stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
     if name == withdrawal.TEST and (passed or (folder / label / "withdrawal.json").is_file()):
@@ -106,30 +125,61 @@ def run(folder, target, name, label, settings):
     if target == "wall_lanes" and passed:
         import lanes
         output = folder / label
-        data = json.loads((output / "lanes.json").read_text())
-        issues = lanes.results(data)
+        walking = name == "walk_through_breach"
+        raw = (output / ("walk.json" if walking else "lanes.json")).read_text()
+        data = json.loads(raw)
+        issues = lanes.walk(data) if walking else lanes.results(data)
         (output / "issues.json").write_text(json.dumps(issues))
         for problem in issues:
             print("FAIL", problem)
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "floor_bays" and passed:
-        import bays
+    if target == "sedan_crush" and passed:
+        import sedan_crush
         output = folder / label
-        raw = (output / "bays.json").read_text()
+        sedan_crush.review(output)
+        observations = json.loads((output / "observations.json").read_text())
+        # A loaded late window cannot grade rebound. It does not erase
+        # a resolved peak displacement or a wrong first rail.
+        if observations["issues"]:
+            (output / "issues.json").write_text(json.dumps(observations["issues"]))
+            passed = False
+        elif observations["invalid"]:
+            raise ValueError("Incomplete comparison: " + ", ".join(observations["invalid"]))
+    if target in components and passed:
+        import attachments
+        import crush
+        import kit_mounts
+        output = folder / label
+        try:
+            render = {"attachments": attachments.render, "crush_rails": crush.review,
+                      "kit_mounts": kit_mounts.render}
+            render[target](output)
+        except ValueError as exc:
+            (output / "issues.json").write_text(json.dumps([str(exc)]))
+            print("FAIL", exc)
+            passed = False
+    if target in structures and passed:
+        import bays
+        import landing
+        import storeys
+        grader = {"floor_bays": bays, "landing": landing, "storeys": storeys}[target]
+        stem = grader.__name__
+        output = folder / label
+        raw = (output / f"{stem}.json").read_text()
         runs = json.loads(raw)
         try:
-            records = bays.measure(runs)
+            records = grader.measure(runs)
         except ValueError as exc:
             (output / "issues.json").write_text(json.dumps([str(exc)]))
             print("FAIL", exc)
             passed = False
         else:
-            bays.challenge(runs)
+            grader.challenge(runs)
             (output / "observations.json").write_text(json.dumps(records))
-            template = (ENGINE / "tools/physics-lab/bays.html").read_text()
-            (output / "index.html").write_text(template.replace("__BAYS__", raw))
+            template = (ENGINE / f"tools/physics-lab/{stem}.html").read_text()
+            (output / "index.html").write_text(template.replace(f"__{stem.upper()}__", raw))
     if target == "support_release" and passed:
         output = folder / label
         template = (ENGINE / "tools/physics-lab/support.html").read_text()

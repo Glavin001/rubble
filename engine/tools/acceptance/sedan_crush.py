@@ -7,10 +7,11 @@ COM speed over 350–400 ms after launch. Reject an unresolved or still loaded
 comparison. Distinguish settling and transient shape from material plasticity.
 """
 import argparse
+from decimal import Decimal
 import json
 import os
 import subprocess
-from math import dist
+from math import dist, isfinite
 from pathlib import Path
 from statistics import mean
 
@@ -29,7 +30,9 @@ GAUGES = {"rail": (0, 1), "bumper": (4, 2), "wheel": (5, 2), "cabin": (2, 3)}
 
 def vehicle(cars, i, speed):
     require(abs(cars[0]["momentum"]/cars[0]["mass"] - (1-2*i)*speed/3.6) < .001, "launch")
-    require(all(c["mass"] == cars[0]["mass"] and len(c["p"]) == 12 for c in cars), "inventory")
+    require(all(c["mass"] == cars[0]["mass"] > 0 and len(c["p"]) == 12 and
+                isfinite(c["momentum"]) and all(len(p)==3 and all(map(isfinite,p)) for p in c["p"])
+                for c in cars), "inventory")
     metrics = {}
     for name, (a, b) in GAUGES.items():
         def spans(c):
@@ -52,7 +55,9 @@ def review(folder):
     for label, r in zip(LABELS, runs):
         frames = r["frames"]
         require([f["step"] for f in frames] == list(range(801)), "step coverage")
-        require(all(len(f["cars"]) == 1 + r["pair"] for f in frames), "car count")
+        require(all(len(f["cars"]) == 1 + r["pair"] and isfinite(f["work"]) and
+                    isfinite(f["load"]) and f["load"] >= 0 for f in frames), "contact trace")
+        require(len(set(r["ids"])) == 12 and len(set(r["names"])) == 12, "duplicate gauges")
         require(all(r[k] == runs[0][k] for k in ["ids", "names", "topology"]), "wrong gauges")
         cars = [vehicle([f["cars"][i] for f in frames], i, r["kmh"])
                 for i in range(1 + r["pair"])]
@@ -82,7 +87,7 @@ def review(folder):
         for name, a, b in zip(["peak", "residual", "rebound"], observed, wall):
             if name != "peak" and (rows[0]["late_impulse"] or rows[1]["late_impulse"]):
                 continue
-            if b > 0 and abs(a/b - 1) > .05:
+            if b > 0 and not 95*Decimal(str(b)) <= 100*Decimal(str(a)) <= 105*Decimal(str(b)):
                 issues.append(f"{car} {name} {100*(a/b-1):+.1f}% vs wall")
     primary = dict(wall=wall, pair=pair, offsets=offsets)
     companion = dict(light_peak=light["peak"], light_set=light["residual"], resolution_m=FLOOR)

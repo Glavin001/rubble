@@ -9,8 +9,11 @@ from subprocess import TimeoutExpired
 import sys
 
 import bays
+import landing
+import storeys
 import cpu
 import replay
+from replays import status, write as write_replays
 import route
 import withdrawal
 from contracts import CHECKS
@@ -38,7 +41,7 @@ def execute(folder, target, name, label, settings):
         lines = (folder / result["log"]).read_text().splitlines()
         if passed:
             result["status"] = "PASS"
-        elif target in ("wall_lanes", "floor_bays") and (folder / label / "issues.json").is_file():
+        elif (folder / label / "issues.json").is_file():
             result["details"] = json.loads((folder / label / "issues.json").read_text())
             if result["details"]:
                 result["status"] = "FAIL"
@@ -66,7 +69,7 @@ def observe(name, measure):
 # Register a reviewed driver only when it runs the actual scene, verifies
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
-SCENES = {"B1": bays.scene}
+SCENES = {"B1": bays.scene, "B3": landing.scene, "B7": storeys.scene}
 
 
 def scene(row, folder, goal):
@@ -88,11 +91,6 @@ def scene(row, folder, goal):
         except ValueError as exc:
             return [str(exc)]
     return observe(name, compare)
-
-
-def status(results):
-    return next(s for s in ("ERROR", "FAIL", "MISSING", "PASS")
-                if any(r["status"] == s for r in results))
 
 
 def crash_budget(log):
@@ -169,6 +167,7 @@ def run(rows, folder):
                     print("    ", detail)
     (folder / "results.json").write_text(json.dumps(controls, indent=2, ensure_ascii=False)+"\n")
     print(folder / "results.json")
+    write_replays(folder / "index.html", [folder])
     return {"PASS": 0, "FAIL": 1, "MISSING": 2, "ERROR": 3}[status(sum(controls.values(), []))]
 
 
