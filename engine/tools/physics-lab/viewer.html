@@ -339,7 +339,9 @@ function choose(i,prior=false) {
           mark('Impact',j,'The free punch contacts the uniform panel.');
         if(scene.checks.find(c=>c.label==='First intersection step (0 if none)')?.value===f.step)
           mark('First intersection',j,'A segment of the punch crosses a live sheet face at this sample.');
-        if(f.sheet.paint.length<before.paint.length)
+        if((f.sheet.sectors?.length||0)>(before.sectors?.length||0))
+          mark('Lip released',j,'The sheet splits along a failed link. Orange outlines show material still carried by the surviving sheet.');
+        if(f.sheet.kept_mm2<before.kept_mm2-.2)
           mark('Area lost',j,'Whole triangles retired after a link broke. Compare both sides at this step.');
         if(new Set(f.sheet.owners).size>new Set(before.owners).size)
           mark('Separated',j,'The recorded links now form additional fragments.');
@@ -456,7 +458,7 @@ function draw(){
   const gain=+$('#gain').value;
   const positions=f.positions.map((q,i)=>q.map((x,j)=>x+(gain-1)*(x-start.positions[i][j])));
   const p=positions.map(project);
-  txt('#renderInfo',mode==='beams'?'Recorded structure':SpecimenSurface.paint(g,scene,f,positions,{w,h,k,yaw,pitch,center,project}));
+  txt('#renderInfo',mode==='beams'?'Recorded structure':SpecimenSurface.paint(g,scene,f,positions,{gain,w,h,k,yaw,pitch,center,project}));
   if(!realistic){
     g.save();
     if(engineering){
@@ -474,7 +476,7 @@ function draw(){
       g.setLineDash([5,5]);for(const [a,b] of scene.links)if(grid(a,b))line(original[a],original[b],engineering?'#fff9':'#b7cdd177',1.4);g.setLineDash([]);
     }
     if(engineering&&guided&&scene.scene.name.startsWith('Uniform sheet ·')&&$('#rest').checked){
-      const live=new Set(f.sheet.paint);
+      const live=new Set([...f.sheet.paint,...(f.sheet.sectors||[]).map(s=>s.face)]);
       g.fillStyle='#ff634780';
       scene.faces.forEach((face,i)=>{
         if(live.has(i))return;
@@ -500,6 +502,18 @@ function draw(){
           g.lineWidth=1.5;g.strokeStyle=pending?'#ff7966':second?'#dec5ff':'#bdfaff';g.stroke();
         }
       }
+    }
+    if(engineering?guided:$('#faces').checked){
+      for(const patch of f.sheet?.sectors||[])patch.triangles.forEach((t,k)=>{
+        const base=SpecimenSurface.sectorRest(scene,patch.face,k);
+        g.beginPath();
+        for(const [i,pt] of t.entries()){
+          const q=project(pt.map((x,a)=>x+(gain-1)*(x-base[i][a])));
+          g.lineTo(q[0],q[1]);
+        }
+        g.closePath();g.fillStyle='#ffb74742';g.strokeStyle='#ffcc80';
+        g.lineWidth=1.2;g.fill();g.stroke();
+      });
     }
     if(!engineering&&scene.links[0]?.[2]==='Weld'){
       for(let i=2;i<p.length;i++)line(p[i-2],p[i],'#92b8c8',7);
@@ -596,8 +610,9 @@ function drawSheet(g,w,h,s,initial,realistic){
   tag(retained+'   ·   '+lost.toLocaleString('en-US')+' mm² lost   ·   '+state,7,'#edfcff');
   if(!realistic){
     const pct=(100*s.contact_mm2/initial.kept_mm2).toFixed(2);
-    const note=pending?'   ·   '+pending+' pending removal':'';
-    const body='Contact   '+s.contact.length+'/'+initial.contact.length+' faces   ·   '+pct+'% of sheet'+note;
+    const pieces=(s.sectors||[]).filter(p=>!s.contact.includes(p.face)).length;
+    const note=pending?'   ·   '+pending+' pending retirement':'';
+    const body='Contact   '+s.contact.length+' faces'+(pieces?' + '+6*pieces+' sectors':'')+'   ·   '+pct+'% of sheet'+note;
     if(w<550)g.font='600 11px system-ui';
     tag(body,h-31,pending?'#ffb4a5':'#a0f9eb');
   }

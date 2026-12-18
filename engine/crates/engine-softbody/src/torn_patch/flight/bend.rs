@@ -15,7 +15,7 @@ impl Path {
     // a = u × v, n = a / |a|. a' is affine so its norm reaches
     // its maximum at an endpoint. Twice differentiating n gives
     // |n''| <= |a''|/|a| + 3(|a'|/|a|)². The affine part adds none.
-    fn acceleration(self) -> Result<f64> {
+    pub(super) fn acceleration(self) -> Result<f64> {
         if self.point.h == 0. {
             return Ok(0.);
         }

@@ -52,15 +52,26 @@ export function checkSkins(){
       const contact=SpecimenSurface.contactFaces(c,f);
       const allowed=new Set(contact.map(t=>t.join()));
       for(const divisions of [1,8]){
-        const {v,paintIndexCount}=SpecimenSurface.geometry(c,f,divisions);
-        if(paintIndexCount!==3*divisions**2*s.paint.length)throw Error('Wrong skin density');
+        const {v,pose,sectorNodes,paintIndexCount}=SpecimenSurface.geometry(c,f,divisions);
+        const points=pose(f.positions), owner=s.owners.slice();
+        sectorNodes.forEach((ids,j)=>{
+          const patch=s.sectors[Math.floor(j/6)],k=j%6;
+          const group=s.owners[c.faces[patch.face][Math.floor(k/2)]];
+          if(patch.supports[k].some(n=>s.owners[n]!==group))throw Error('Wrong lip attachment');
+          ids.forEach((id,i)=>{
+            owner[id]=group;
+            if(Math.hypot(...points[id].map((x,d)=>x-patch.triangles[k][i][d]))>1e-8)throw Error('Lost lip');
+          });
+          allowed.add(ids.join());
+        });
+        if(paintIndexCount!==3*divisions**2*(s.paint.length+sectorNodes.length))throw Error('Wrong skin density');
         let area=0;
         for(let i=0;i<paintIndexCount;i+=3){
           const owners=new Set();
           const [a,b,d]=Array.from(v.indices.slice(i,i+3),id=>{
             const bind=v.bindNodes.slice(3*id,3*id+3);
             if(!allowed.has(bind.join()))throw Error('Unsupported paint');
-            for(const node of bind)owners.add(s.owners[node]);
+            for(const node of bind)owners.add(owner[node]);
             return Array.from(v.positions.slice(3*id,3*id+3));
           });
           if(owners.size!==1)throw Error('Bridged tear');

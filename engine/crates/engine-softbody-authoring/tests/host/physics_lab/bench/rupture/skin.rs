@@ -7,8 +7,17 @@ pub(in super::super) struct Skin {
     paint: Vec<usize>,
     pub(super) contact: Vec<usize>,
     pub(super) owners: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sectors: Vec<Released>,
     kept_mm2: f32,
     contact_mm2: f32,
+}
+
+#[derive(Clone, Serialize)]
+struct Released {
+    face: usize,
+    triangles: [[[f64; 3]; 3]; 6],
+    supports: [Vec<u32>; 6],
 }
 
 pub(super) struct Audit {
@@ -50,6 +59,14 @@ impl Audit {
     }
 
     pub fn observe(&mut self, s: &ExplicitBeams) -> Skin {
+        self.with_patches(s, &[])
+    }
+
+    pub(super) fn with_patches(
+        &mut self,
+        s: &ExplicitBeams,
+        patches: &[engine_softbody::torn_patch::TornPatch],
+    ) -> Skin {
         // Full axial connectivity. Torsion pair records are four-node
         // constraints, never two independent load paths across a cut.
         let mut owners: Vec<_> = (0..s.nodes.len()).collect();
@@ -63,6 +80,7 @@ impl Audit {
         }
         let mut skin = Skin {
             paint: vec![],
+            sectors: vec![],
             contact: vec![],
             owners,
             kept_mm2: 0.,
@@ -79,6 +97,32 @@ impl Audit {
             let collidable = !s.tri_torn(i)
                 && !s.tri_anti_only(i)
                 && !t.nodes.iter().any(|&j| s.is_retired(j as usize));
+            if !visible && !patches.is_empty() {
+                let p = &patches[i];
+                let triangles = p.triangles(s).unwrap();
+                let supports = p.supports();
+                for (j, ids) in supports.iter().enumerate() {
+                    let corner = skin.owners[t.nodes[j / 2] as usize];
+                    if ids.iter().any(|&k| skin.owners[k as usize] != corner) {
+                        self.bridges += 1;
+                    }
+                    let [a, b, c] = triangles[j];
+                    assert!((b - a).cross(c - a).length() > 1e-12);
+                    assert!(ids.iter().all(|&k| !s.is_retired(k as usize)));
+                }
+                assert!(!s.tri_anti_only(i));
+                skin.sectors.push(Released {
+                    face: i,
+                    triangles: triangles.map(|t| t.map(|x| x.to_array())),
+                    supports,
+                });
+                skin.kept_mm2 += self.areas[i];
+                // During the one-step retirement lag, the original is
+                // still present. Never count both it and its children.
+                if !collidable {
+                    skin.contact_mm2 += self.areas[i];
+                }
+            }
             if visible {
                 skin.paint.push(i);
                 skin.kept_mm2 += self.areas[i];

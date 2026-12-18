@@ -89,6 +89,22 @@ impl TornProbe {
     /// Stop at the first retained-sector hit. Errors invalidate the trial:
     /// a step may already have advanced and is never rewound.
     pub fn step(&mut self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
+        self.advance(w, false)
+    }
+
+    /// Include the entire tool truss. Its links need no impulse if
+    /// separated over the full drift, including the result of intact DAT.
+    /// A possible link touch requires a coupled edge solve.
+    pub fn step_truss(&mut self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
+        self.advance(w, true)
+    }
+
+    /// Visible and collidable material comes from these same bindings.
+    pub fn patches(&self) -> &[TornPatch] {
+        &self.patches
+    }
+
+    fn advance(&mut self, w: &mut ExplicitBeamsWorld, truss: bool) -> Result<Option<SectorStrike>> {
         if self.next.take() != Some(w.steps)
             || w.vehicles.len() != 2
             || !w.contact
@@ -104,7 +120,7 @@ impl TornProbe {
         for patch in &mut self.patches {
             // At the beam break even if collision retirement lags a tick.
             patch.update(sheet)?;
-            if !sheet.tri_torn(patch.face) {
+            if !sheet.tri_torn(patch.face) && !(truss && patch.cut.contains(&true)) {
                 continue;
             }
             for (sector, mut points) in patch.sectors.iter().copied().enumerate() {
@@ -140,15 +156,25 @@ impl TornProbe {
                     .iter()
                     .map(|n| n.pos.as_dvec3() + sheet.origin.as_dvec3())
                     .collect(),
+                full_start: (truss && !b.beams.is_empty()).then(|| {
+                    b.nodes
+                        .iter()
+                        .map(|n| n.pos.as_dvec3() + b.origin.as_dvec3())
+                        .collect()
+                }),
                 result: Err("missing sector pass"),
             }));
         }
         w.step();
         if let Some(f) = w.torn_flight.take() {
             let dat = w.continuous.as_ref().unwrap();
-            let response = f.result?;
-            if dat.last.ccd.unresolved != 0
-                || dat.last.ccd.hits != 0
+            let response = f.result.clone()?;
+            if dat.last.ccd.unresolved != 0 {
+                return Err("unresolved intact contact");
+            }
+            if f.full_start.is_some() {
+                f.clear_truss(w)?;
+            } else if dat.last.ccd.hits != 0
                 || dat.last.spec_ke != 0.
                 || dat.retained_impulse_between(0, 1) > 0.
             {
@@ -157,6 +183,9 @@ impl TornProbe {
             if let Some(hit) = response {
                 return Ok(Some(hit));
             }
+        }
+        for patch in &mut self.patches {
+            patch.update(&w.vehicles[0])?;
         }
         self.next = Some(w.steps);
         Ok(None)
@@ -176,6 +205,7 @@ pub(crate) struct Flight {
     rows: Vec<Row>,
     tips: Vec<(usize, V)>,
     sheet_start: Vec<V>,
+    full_start: Option<Vec<V>>,
     result: Result<Option<SectorStrike>>,
 }
 
@@ -183,7 +213,52 @@ impl Flight {
     pub(crate) fn respond(&mut self, w: &mut ExplicitBeamsWorld) {
         self.result = self.resolve(w);
     }
+    // An axial link stays inside its endpoints' swept box. A material
+    // vertex transported at height h has a bounded departure from its
+    // chord. A separate box per sector avoids filling an open crack.
+    fn clear_truss(&self, w: &ExplicitBeamsWorld) -> Result<()> {
+        let sheet = &w.vehicles[0];
+        let tool = &w.vehicles[1];
+        let start = self.full_start.as_ref().ok_or("missing full tool")?;
+        let gap = f64::from(w.continuous.as_ref().unwrap().min_gap);
+        let mut lo = V::splat(f64::INFINITY);
+        let mut hi = -lo;
+        for (&a, n) in start.iter().zip(&tool.nodes) {
+            let b = n.pos.as_dvec3() + tool.origin.as_dvec3();
+            if !a.is_finite() || !b.is_finite() {
+                return Err("invalid truss motion");
+            }
+            lo = lo.min(a).min(b);
+            hi = hi.max(a).max(b);
+        }
+        for row in &self.rows {
+            let mut lower = V::splat(f64::INFINITY);
+            let mut upper = -lower;
+            for (point, from) in row.points.iter().copied().zip(row.start) {
+                let path = bend::Path {
+                    point,
+                    from: point.ids.map(|i| self.sheet_start[i as usize]),
+                    to: point
+                        .ids
+                        .map(|i| sheet.nodes[i as usize].pos.as_dvec3() + sheet.origin.as_dvec3()),
+                };
+                let travel = V::splat(path.acceleration()? / 8.);
+                let to = point.mapped(path.to)?;
+                lower = lower.min(from.min(to) - travel);
+                upper = upper.max(from.max(to) + travel);
+            }
+            if (lower - hi).max(lo - upper).max_element() <= gap {
+                return Err("truss may touch retained material; coupled edge sweep required");
+            }
+        }
+        Ok(())
+    }
+
     fn resolve(&self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
+        if self.full_start.is_some() {
+            self.clear_truss(w)?;
+            return Ok(None);
+        }
         let (s, b) = w.vehicles.split_at_mut(1);
         let (sheet, probe) = (&mut s[0], &mut b[0]);
         let mut contact = None;

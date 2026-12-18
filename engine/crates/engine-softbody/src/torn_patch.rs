@@ -304,6 +304,22 @@ impl TornPatch {
         Ok(triangles)
     }
 
+    /// Material support IDs for the six sectors, including frame arms
+    /// even where a rest-pose barycentric coefficient vanishes.
+    pub fn supports(&self) -> [Vec<u32>; 6] {
+        self.sectors.map(|pts| {
+            let mut nodes = Vec::new();
+            for p in pts {
+                for (id, w) in p.ids.into_iter().zip(p.w) {
+                    if (p.arms.is_some() || w != 0.) && !nodes.contains(&id) {
+                        nodes.push(id)
+                    }
+                }
+            }
+            nodes
+        })
+    }
+
     /// Advance a free point to the first interior impact or the end of dt.
     /// The sheet must be instantaneously at rest. The caller owns any
     /// remaining time after impact. Coincident boundaries require a manifold.

@@ -266,7 +266,7 @@ fn bent_probe() {
             free.step();
             assert_eq!(free.continuous.as_ref().unwrap().total.contact_work, 0.);
             assert_eq!(free.vehicles[0].positions(), miss.vehicles[0].positions());
-            let hit = trial.step(&mut test).unwrap().unwrap();
+            let hit = trial.step_truss(&mut test).unwrap().unwrap();
             assert_eq!((hit.face, hit.sector, hit.tip), (k, m, 0));
             let a = &free.vehicles[0];
             let b = &test.vehicles[0];
@@ -346,5 +346,99 @@ fn bent_probe() {
             );
             eprintln!("gap={gap} lane {x} face {k}/{m} {hit:?}, verified KE change {energy} J");
         }
+    }
+}
+
+// Same incoming truss. Every member must stay clear of every replaced
+// triangle on both the free and the solved drift.
+#[test]
+fn stock_truss_and_retained_coverage() {
+    let stock = sheet();
+    for x in [-0.135, 0.135] {
+        let mut w = world(
+            vec![stock.clone(), puncture::punch(x, 0.026, 15.)],
+            Quat::IDENTITY,
+        );
+        let mut trial = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
+        for tick in 1..=180 {
+            let status = trial.step_truss(&mut w);
+            assert!(matches!(status, Ok(None)), "step {tick}: {status:?}");
+        }
+
+        let s = &w.vehicles[0];
+        // Derive the widest aperture from opposite copies of the same edge
+        // midpoint after the original launch. Do not select a node or lane.
+        let mut opening = (0., DVec3::ZERO, DVec3::ZERO);
+        for (i, p) in trial
+            .patches()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| s.tri_torn(*i))
+        {
+            let t = p.triangles(s).unwrap();
+            let [a, b, c] = s.triangles[i]
+                .nodes
+                .map(|k| s.nodes[k as usize].pos.as_dvec3());
+            for k in 0..3 {
+                let (u, v) = (t[2 * k][1], t[(2 * k + 3) % 6][2]);
+                if u.distance(v) > opening.0 {
+                    opening = (
+                        u.distance(v),
+                        (u + v) * 0.5,
+                        (b - a).cross(c - a).normalize(),
+                    );
+                }
+            }
+        }
+        let (span, centre, n) = opening;
+        assert!(span > 0.001);
+        for sign in [-1., 1.] {
+            let axis = sign * n;
+            let mut tip = node((centre + 0.005 * axis).as_vec3(), 0.005, NODE_CONTACTER);
+            tip.vel = -5. * axis.as_vec3();
+            let mut pass = world(vec![s.clone(), system(vec![tip], vec![])], Quat::IDENTITY);
+            let mut free = pass.clone();
+            let mut sweep =
+                engine_softbody::torn_patch::TornProbe::resume(&pass, trial.patches().to_vec())
+                    .unwrap();
+            for _ in 0..4 {
+                free.step();
+                let hit = sweep.step_truss(&mut pass);
+                assert!(matches!(hit, Ok(None)), "{x} {span} {axis:?} {hit:?}");
+                for (a, b) in pass.vehicles.iter().zip(&free.vehicles) {
+                    assert_eq!(a.positions(), b.positions());
+                    for (u, v) in a.nodes.iter().zip(&b.nodes) {
+                        assert_eq!(u.vel, v.vel);
+                    }
+                }
+            }
+            assert_eq!(total_contact_work(&pass), 0.);
+            assert!((pass.vehicles[1].nodes[0].pos.as_dvec3() - centre).dot(axis) < -0.004);
+            eprintln!("lane {x}, opening {span} m, transit {sign}, no impulse");
+        }
+
+        // A tool edge spans a surviving lip while its endpoints remain off
+        // the material. The isolated-point path must not grade it as clear.
+        let i = (0..72).find(|&i| s.tri_torn(i)).unwrap();
+        let [a, b, c] = trial.patches()[i].triangles(s).unwrap()[0];
+        let mid = (a + b + c) / 3.;
+        let normal = (b - a).cross(c - a).normalize();
+        let pts = [-1., 1.].map(|sign| {
+            node(
+                (mid + 0.005 * sign * normal).as_vec3(),
+                0.005,
+                NODE_CONTACTER,
+            )
+        });
+        let length = pts[0].pos.distance(pts[1].pos);
+        let wire = system(pts.to_vec(), vec![jplain(0, 1, 100., 0., length, INF, INF)]);
+        let mut target = world(vec![s.clone(), wire], Quat::IDENTITY);
+        let mut sweep =
+            engine_softbody::torn_patch::TornProbe::resume(&target, trial.patches().to_vec())
+                .unwrap();
+        assert_eq!(
+            sweep.step_truss(&mut target).unwrap_err(),
+            "truss may touch retained material; coupled edge sweep required"
+        );
     }
 }

@@ -23,6 +23,15 @@ const SpecimenSurface = (() => {
     return f.sheet?f.sheet.contact.map(i=>scene.faces[i]):liveFaces(scene,f);
   }
 
+  // A released sector has three measured vertices. Recover its material
+  // coordinates from the corner, side midpoint and source centroid.
+  function sectorRest(scene,face,k){
+    const t=scene.faces[face].map(i=>scene.frames[0].positions[i]);
+    const j=Math.floor(k/2), c=t[j], m=mul(add(c,t[(j+(k%2?2:1))%3]),.5);
+    const mid=mul(add(t[0],add(t[1],t[2])),1/3);
+    return k%2?[c,mid,m]:[c,m,mid];
+  }
+
   function geometry(scene,f,divisions=8){
     const rest=scene.frames[0].positions.slice(), helpers=[];
     const v={positions:[],normals:[],bindNodes:[],bindCoords:[],bindNormal:[],bindRest:[],
@@ -62,6 +71,18 @@ const SpecimenSurface = (() => {
         const a=t[i],b=t[(i+1)%3],k=edge(a,b);
         represented.add(k);
         if(sides.has(k))sides.delete(k);else sides.set(k,[a,b]);
+      }
+    }
+    const sectorNodes=[];
+    for(const [index,patch] of (f.sheet?.sectors||[]).entries()){
+      for(let k=0;k<6;k++){
+        const ids=sectorRest(scene,patch.face,k).map((base,j)=>helper((p,frame,gain)=>{
+          if(!frame)return base;
+          const pt=frame.sheet.sectors[index].triangles[k][j];
+          return add(base,mul(sub(pt,base),gain));
+        }));
+        sectorNodes.push(ids);
+        faces.push(ids);
       }
     }
     for(const t of faces){
@@ -225,12 +246,12 @@ const SpecimenSurface = (() => {
       nodeRestNormal:new Float32Array(normals.flatMap(unit)),normalTris:new Uint32Array(faces.flat()),
       nodeTriStart:new Uint32Array(starts),nodeTriList:new Uint32Array(list),
       nodeBeamStart:new Uint32Array(rest.length+1),nodeBeamList:new Uint32Array(0),beamRest0:new Float32Array([1])});
-    function pose(points){
+    function pose(points,frame=f,gain=1){
       const p=points.slice();
-      for(const fn of helpers)p.push(fn(p));
+      for(const fn of helpers)p.push(fn(p,frame,gain));
       return p;
     }
-    return {v,pose,faces,paintIndexCount};
+    return {v,pose,faces,sectorNodes,paintIndexCount};
   }
   // Reuse the shipped renderer unmodified. The recording embeds only these
   // trusted source modules, separately from user-supplied specimen data.
@@ -354,7 +375,7 @@ const SpecimenSurface = (() => {
     if(scene!==active||stamp!==key){
       mesh=geometry(scene,f);active=scene;stamp=key;
     }
-    points=mesh.pose(positions);
+    points=mesh.pose(positions,f,cam.gain);
     const {w,h}=cam;
     const bg=ctx.createLinearGradient(0,0,0,h);
     bg.addColorStop(0,'#bbc9d1');bg.addColorStop(.64,'#eef1f2');bg.addColorStop(.65,'#d5dcdf');bg.addColorStop(1,'#b9c5ca');
@@ -373,6 +394,6 @@ const SpecimenSurface = (() => {
     if(!gpu)software(ctx,mesh,points,cam);
     return gpu?'Vehicle skin · WebGPU':'Triangle preview · CPU';
   }
-  return {paint,ready,geometry,vertices,liveFaces,contactFaces,get gpu(){return gpu},get error(){return error},
+  return {paint,ready,geometry,vertices,liveFaces,contactFaces,sectorRest,get gpu(){return gpu},get error(){return error},
     get mesh(){return mesh},get points(){return points}};
 })();

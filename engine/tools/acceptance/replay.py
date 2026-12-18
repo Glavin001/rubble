@@ -376,18 +376,65 @@ def intact_crossings(cases):
     return hits
 
 
+def uniform_sectors(c, f):
+    """Count each released parent once only after checking all six pieces."""
+    sheet, p = f["sheet"], f["positions"]
+    broken = {frozenset(c["links"][i][:2]) for i in f["broken"]}
+    owner = list(range(49))
+    for a,b,role in c["links"]:
+        if role == "Sheet" and frozenset((a,b)) not in broken:
+            low, high = sorted((owner[a], owner[b]))
+            owner = [low if j == high else j for j in owner]
+    require(owner == sheet["owners"], "incorrect material islands")
+    original = {i for i,face in enumerate(c["faces"])
+                if not any(frozenset(face)-{j} in broken for j in face)}
+    require(set(sheet["paint"]) == original, "paint spans a failed link")
+    # Parent collision retirement can lag one tick only.
+    previous = c["frames"][max(0, f["step"]-1)]["sheet"]["paint"]
+    require(original <= set(sheet["contact"]) <= set(previous), "wrong live collision faces")
+    ids = set()
+    for release in sheet.get("sectors", []):
+        i, tris, links = (release[k] for k in ("face", "triangles", "supports"))
+        require(i in range(72) and i not in ids and i not in sheet["paint"], "duplicate sector")
+        ids.add(i)
+        face = c["faces"][i]
+        require(len(tris) == len(links) == 6 and
+                any(frozenset(face)-{j} in broken for j in face), "invalid sector release")
+        for k, (tri, members) in enumerate(zip(tris, links)):
+            root = face[k//2]
+            require(root in members and all(j in range(49) and owner[j] == owner[root]
+                    for j in members), "torn sector bridges fragments")
+            require(len(tri) == 3 and all(len(q) == 3 and all(map(math.isfinite, q))
+                    for q in tri) and math.dist(tri[0], p[root]) < 1e-7, "incorrect lip position")
+            # Check the actual tool against the carried material, including
+            # every axial strut between its vertices.
+            for a,b,role in c["links"]:
+                if role == "Probe":
+                    require(not pierces(p[a],p[b],*tri), "tool penetrates retained material")
+            a,b,d = tri
+            u,v = [x-y for x,y in zip(b,a)], [x-y for x,y in zip(d,a)]
+            require(math.hypot(*(u[j-2]*v[j-1]-u[j-1]*v[j-2] for j in range(3))) > 1e-12,
+                    "collapsed sector")
+            if k%2 == 0:
+                edge = frozenset((root, face[(k//2+1)%3]))
+                if edge not in broken:
+                    require(math.dist(tri[1], tris[(k+3)%6][2]) < 1e-7, "uncut edge opened")
+    return ids
+
+
 def uniform(cases):
     failures = []
     for name, c, grid, load, x, speed in uniform_launches(cases):
         frames = c["frames"]
         first = next((f for f in frames if f["broken"]), None)
         require(bool(first) == (load == "hard"), "missing light / overload contrast")
+        sectors = [uniform_sectors(c,f) for f in frames]
         for layer in ("paint", "contact"):
             counts = []
-            for f in frames:
+            for f, recovered in zip(frames, sectors):
                 ids = f["sheet"][layer]
                 require(len(set(ids)) == len(ids) and set(ids) <= set(range(72)), "invalid coverage")
-                counts.append(len(ids))
+                counts.append(len(set(ids) | recovered))
             require(counts[0] == 72, "missing initial surface")
             if min(counts) / 72 < .99:
                 failures.append(f"{name} {layer} {min(counts)}/72")

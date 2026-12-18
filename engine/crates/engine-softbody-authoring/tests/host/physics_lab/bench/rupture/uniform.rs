@@ -61,6 +61,7 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
     let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
     let tool = puncture::punch(x, 0.026, speed);
     let mut w = world(vec![s, tool], Quat::IDENTITY);
+    let mut flight = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
     let mut r=recorder(&w,Scene{
         protocol: Protocol::Launch, name, group:"Interactions", method:"Free impact · uniform grid",
         description:"Same clamped sheet for every launch. The triangular grid limits where links can fail. No square plug or weakened links. Synthetic tensile law, without a calibrated steel perforation speed.",
@@ -75,7 +76,7 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
     let mut yielded = None;
     for tick in 0..=180 {
         if tick > 0 {
-            w.step();
+            assert!(flight.step_truss(&mut w).unwrap().is_none());
         }
         let s = &w.vehicles[0];
         assert_eq!(mass, totals(&w).0);
@@ -92,7 +93,7 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
                 onset_error = onset_error.max((mid.x - x).abs());
             }
         }
-        let skin = audit.observe(s);
+        let skin = audit.with_patches(s, flight.patches());
         let count = puncture::tool_crossings(&w, &skin);
         if count != 0 {
             first_crossing.get_or_insert(tick);
