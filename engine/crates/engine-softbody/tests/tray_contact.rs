@@ -7,6 +7,7 @@ use engine_softbody::explicit_beams::{
 };
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
 use glam::Vec3;
+use serde_json::{json, Value};
 
 // Exactly representable numerical contact distance. Both constraints
 // start there, so neither has an approach phase before the impulse.
@@ -45,7 +46,26 @@ fn body(points: &[Vec3], mass: f32, vel: Vec3, flags: u32) -> ExplicitBeams {
     b
 }
 
-fn simultaneous(rounds: Option<u32>, slide: f32) {
+// Record both sides of the same impulse, including all seven original
+// nodes. The side view projects Z horizontally and Y vertically.
+fn observe(world: &ExplicitBeamsWorld) -> Value {
+    Value::Array(
+        world
+            .vehicles
+            .iter()
+            .map(|v| {
+                Value::Array(
+                    v.nodes
+                        .iter()
+                        .map(|n| json!({"position":n.pos.to_array(),"velocity":n.vel.to_array()}))
+                        .collect(),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn simultaneous(rounds: Option<u32>, slide: f32) -> Value {
     // The point is directly over the centroid. The wall is a single
     // triangle perpendicular to the tray and its centroid faces the tip.
     let tray = body(
@@ -85,6 +105,7 @@ fn simultaneous(rounds: Option<u32>, slide: f32) {
     }
     world.continuous = Some(d);
     world.enable_ledger();
+    let before = observe(&world);
     let initial = world.ledger.as_ref().unwrap().kinetic;
     world.step();
 
@@ -128,18 +149,45 @@ fn simultaneous(rounds: Option<u32>, slide: f32) {
         assert_eq!(n.vel, Vec3::ZERO);
         assert_eq!(n.pos.z, GAP);
     }
+    json!({
+        "before":before,"after":observe(&world),"rounds":d.ccd_rounds,"step":STEP,"gap":GAP,
+        "mass":MASS,"work":work,"speedTolerance":dv,"workTolerance":joules,"kinetic":[initial,measured.kinetic],
+        "expected":{"work":-loss,"vertical":common_y,"forward":slide,"tip":0.}
+    })
+}
+
+fn replay(rounds: Option<u32>) {
+    let rest = simultaneous(rounds, 0.);
+    let slide = simultaneous(rounds, SLIDE);
+    if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
+        let dir = std::path::PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = serde_json::to_string(&[slide, rest]).unwrap();
+        // Distinct destinations when Cargo runs both tests in parallel.
+        let (page, record) = if rounds.is_some() {
+            ("index.html", "tray.json")
+        } else {
+            ("default.html", "tray-default.json")
+        };
+        std::fs::write(dir.join(record), &data).unwrap();
+        std::fs::write(
+            dir.join(page),
+            include_str!("tray_contact.html")
+                .replace("__TRACE__", &data)
+                .replace("__RECORD__", record),
+        )
+        .unwrap();
+    }
 }
 
 #[test]
 fn independent_normal_impulses() {
-    simultaneous(None, 0.);
-    simultaneous(None, SLIDE);
+    replay(None);
 }
 
 #[test]
 fn final_round_keeps_tangential_motion() {
-    simultaneous(Some(1), 0.);
-    simultaneous(Some(1), SLIDE);
+    replay(Some(1));
 }
 
 // The tray initially moves AWAY from the stationary catcher. Only the
