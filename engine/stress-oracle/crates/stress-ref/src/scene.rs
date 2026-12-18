@@ -513,6 +513,11 @@ pub struct Methods {
     /// resist closure beyond the joint's available crush volume when
     /// rocking back onto a broader patch with a shallower tip.
     pub finite_volume_crush: bool,
+    /// Test-only control. Resolve the zero-mean rolling mode
+    /// with the geometric tangent of a wedge of the same area and volume.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub geometric_rocking: bool,
     /// Test-only control. Uniform bulk damping misses rocking modes.
     #[cfg(test)]
     #[serde(skip)]
@@ -678,6 +683,8 @@ impl Methods {
             contact_crushing: false,
             finite_surface_crush: false,
             finite_volume_crush: false,
+            #[cfg(test)]
+            geometric_rocking: false,
             #[cfg(test)]
             bulk_pressure_rate: false,
             tangent_statics: false,

@@ -1190,3 +1190,43 @@ passed at every step through 100 ms. The bound held for all 3,000 saved
 millisecond samples in each long run and every step of the scalar run.
 This necessary bound omits stored shear and irreversible losses, so it
 cannot certify a complete energy balance or a stable wall.
+
+### B2 · Why adjusting rolling damping is insufficient
+
+The [tilted release](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+now separates pressure, friction and rolling resistance. At 100 ms, projected
+onto the actual roll axis, the distributed model gives +69.080 N·m from
+pressure, −0.017 from normal drag, −2.480 from friction and −67.271 from
+rolling drag. Integrating the pressure over the opposite body's faces and
+subtracting the two force moments from the measured torque recovers the
+predicted rolling resistance within 0.000001 N·m.
+
+A [moving-edge control](../../stress-oracle/crates/stress-ref/src/world_crush_wedge.rs)
+uses a shallow wedge of width w, length L and slope s. At constant compressed
+volume w s L²/2, the pressure centre moves by L/(4s) per unit slope in
+magnitude. A load F therefore gives a geometric tangent F L/(4s). For the
+390 mm patch at slope 0.007 and 0.00003 rad/s, distributing the reduced
+mass over that patch predicts 0.002248 N·m damping. Using the uncrushed
+normal stiffness gave 0.143901 N·m. The test-only experiment applies the
+wedge approximation to the zero-mean rocking component and includes the
+block's inertia about the instantaneous support point in the free release.
+From 2.6 to 3.0 seconds it drifts 0.938 mm. Peak speed is 2.678 mm/s
+against the 0.001477 mm/s limit, despite worst relative load error of
+0.00000694. The contact ledger records 2.220 J dissipated by 3 s.
+This result came from the free run before adding the independent torque
+audit, which was then checked at 100 ms. Keep the alternative test-only.
+
+**A separate static counterexample isolates the pressure law.** A 400 × 200 ×
+460 mm block rests on a wider fixed pedestal. For a fully engaged footprint,
+half-height h, mean overlap d and tilt θ, the centre height is (h−d)cos θ.
+The uniform upward reaction F acts at a horizontal offset −(h−d)sin θ.
+At ±0.002 rad the computed torque is ±0.396242509 N·m, in the direction
+of tilt. At zero tilt it vanishes. Every velocity is zero, so no choice
+of damping can reverse that torque. The test verifies this limitation of
+the volume potential. A replacement must check the **restoring** moment of
+a flat, uniformly seated bearing separately from the free tilted trial.
+
+Run the fast `world::crush` command above for these controls. To reproduce
+the test-only free release, substitute `geometric_late_settlement` in the
+long command. The next model should retain where the joint actually crushed,
+so the newly loaded part of the footprint carries its own pressure.

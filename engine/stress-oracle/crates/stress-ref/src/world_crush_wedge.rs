@@ -14,6 +14,7 @@ fn distributed_pressure_uses_the_patch_centroid() {
     );
     let mut law = LayerLaw {
         bulk_stiffness: None,
+        rolling_inertia: None,
         coupled_rocking: true,
         k_n: 1e8,
         k_t: 0.,
@@ -109,6 +110,7 @@ fn uniform_pressure_resists_only_the_volume_rate() {
         let arm = sign * length / 6.;
         let law = LayerLaw {
             bulk_stiffness: Some(k),
+            rolling_inertia: None,
             coupled_rocking: true,
             k_n: modulus,
             k_t: 0.,
@@ -166,6 +168,7 @@ fn rolling_at_constant_load_resists_both_axes() {
         / (std::f64::consts::PI.powi(2) + log * log).sqrt();
     let law = LayerLaw {
         bulk_stiffness: None,
+        rolling_inertia: None,
         coupled_rocking: true,
         k_n: modulus,
         k_t: 0.,
@@ -219,6 +222,78 @@ fn rolling_at_constant_load_resists_both_axes() {
             assert!((out.dissipated - heat).abs() < 1e-15);
             let power = out.force.dot(v_centre) + (out.moment + r.cross(out.force)).dot(w);
             assert!((power * dt + heat).abs() < 1e-15);
+        }
+    }
+}
+
+/// A shallow, partly loaded face has a moving edge. At constant compressed
+/// volume V = w s L²/2, where s is the slope, the support line x=L/2
+/// follows L ∝ 1/√s. Differentiate that line at fixed load to predict
+/// angular stiffness. Use the same uniform reduced mass distribution as
+/// the translational dashpot. Units are SI throughout.
+#[test]
+fn rolling_wedge_uses_the_moving_edge_tangent() {
+    let width = 0.2;
+    let load = 866.4192;
+    let mass = 44.16;
+    let restitution: f64 = 0.2;
+    let log = restitution.ln();
+    let zeta = -log / (std::f64::consts::PI.powi(2) + log * log).sqrt();
+    for (length, slope) in [(0.39, 0.007), (0.28, 0.014)] {
+        let height = slope * length;
+        let volume = width * slope * length * length / 2.;
+        let x = |s: f64| 0.5 * (2. * volume / (s * width)).sqrt();
+        let ds = slope * 1e-5;
+        let angular = load * (x(slope - ds) - x(slope + ds)) / (2. * ds);
+        let inertia = mass * length * length / 12.;
+        let damping = 2. * zeta * (angular * inertia).sqrt();
+        for sign in [-1., 1.] {
+            let block = Polytope::cuboid(
+                Vec3::ZERO,
+                Mat3::IDENTITY,
+                Vec3::new(length, width, height) * 0.5,
+                OWNER_A,
+            );
+            let n = Vec3::new(sign * slope, 0., 1.);
+            let wedge = block.clip(n / n.norm(), 0., OWNER_B);
+            let patch = LayerContact::with_normal(&wedge, Vec3::Z).unwrap();
+            let arm = sign * length / 6.;
+            let law = LayerLaw {
+                bulk_stiffness: None,
+                rolling_inertia: Some(inertia),
+                coupled_rocking: true,
+                k_n: 5e10,
+                k_t: 0.,
+                restitution,
+                friction: 0.,
+                m_red: mass,
+                i_red: 1.,
+                elastic_scale: 1.,
+                elastic: Some(Elastic {
+                    force: load,
+                    moment: -Vec3::Y * (load * arm),
+                    stored: 0.5 * load * load / (5e10 * width * length),
+                }),
+            };
+            for rate in [-3e-5, 3e-5] {
+                let dt = 1e-5;
+                let outcome = layer_force(
+                    &law,
+                    &patch,
+                    Vec3::Z * (arm * rate),
+                    Vec3::Y * rate,
+                    Stick::default(),
+                    dt,
+                );
+                let moment = outcome.moment.y + load * arm;
+                assert!((outcome.force.z - load).abs() < 1e-9);
+                assert!(
+                    (moment + damping * rate).abs() < 1e-10,
+                    "expected {} N m, observed {moment} N m",
+                    -damping * rate
+                );
+                assert!((outcome.dissipated - damping * rate * rate * dt).abs() < 1e-17);
+            }
         }
     }
 }

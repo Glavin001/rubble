@@ -172,7 +172,7 @@ fn equivalent_depth(top: &OBox, base: &OBox) -> f64 {
 /// required by the observed intersection can never exceed that amount.
 #[test]
 fn falling_corner_cannot_spend_more_than_gravity_supplies() {
-    falling_corner(10_000, false);
+    falling_corner(10_000, false, false);
 }
 
 /// Continue the same release through the late B2 crossing under gravity
@@ -182,26 +182,38 @@ fn falling_corner_cannot_spend_more_than_gravity_supplies() {
 #[test]
 #[ignore = "long B2 diagnostic, run explicitly with --release"]
 fn falling_corner_late_settlement() {
-    falling_corner(300_000, false);
+    falling_corner(300_000, false, false);
 }
 
 #[test]
 fn bulk_pressure_tilted_release() {
-    falling_corner(10_000, true);
+    falling_corner(10_000, true, false);
 }
 
 #[test]
 #[ignore = "3 second CPU trial, use --release"]
 fn bulk_pressure_late_settlement() {
-    falling_corner(300_000, true);
+    falling_corner(300_000, true, false);
 }
 
-fn falling_corner(steps: usize, pressure_rate: bool) {
+#[test]
+fn geometric_tilted_release() {
+    falling_corner(10_000, false, true);
+}
+
+#[test]
+#[ignore = "3 second CPU trial, use --release"]
+fn geometric_late_settlement() {
+    falling_corner(300_000, false, true);
+}
+
+fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
     let mut s = new_scene("rocking", "Tilted release under gravity");
     s.sim.gravity_prestress = false;
     s.sim.methods = crate::scene::Methods::proven();
     s.sim.methods.set("finite_volume_crush", true).unwrap();
     s.sim.methods.bulk_pressure_rate = pressure_rate;
+    s.sim.methods.geometric_rocking = geometric;
     let size = Vec3::new(0.4, 0.2, 0.46);
     let area = size.x * size.y;
     let m = oracle_concrete(None);
@@ -231,8 +243,15 @@ fn falling_corner(steps: usize, pressure_rate: bool) {
     let mut late_start = None;
     let mut drift = 0_f64;
     let mut frames = Vec::new();
+    assert_eq!(w.substep_dt(), s.sim.frame_dt);
     for n in 1..=steps {
+        let audit = (!pressure_rate && n % 10_000 == 0)
+            .then(|| (w.chunk_box(0, 1), w.solver.chunk_velocity(0, 1).1));
         w.step_frame();
+        if let Some((prior, spin)) = audit {
+            check_transient_moment(&w, &base, &prior, spin, stroke, k, mass);
+        }
+
         let top = w.chunk_box(0, 1);
         let d = equivalent_depth(&top, &base);
         let work = weight * (initial.center.z - top.center.z);
@@ -292,7 +311,9 @@ fn falling_corner(steps: usize, pressure_rate: bool) {
         if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let name = if pressure_rate {
+            let name = if geometric {
+                "geometric.json"
+            } else if pressure_rate {
                 "pressure-rate.json"
             } else {
                 "rocking.json"
@@ -302,7 +323,7 @@ fn falling_corner(steps: usize, pressure_rate: bool) {
                 "columns":["ms","centerM","topNormal","velocityMps","angularRadps",
                     "reactionN","closureM","gravityWorkJ","contactDissipationJ",
                     "kineticJ","minimumBulkEnergyJ"],
-                "uniformPressureRate":pressure_rate,"frames":frames,"strokeM":stroke,"weightN":weight,
+                "geometricRocking":geometric,"uniformPressureRate":pressure_rate,"frames":frames,"strokeM":stroke,"weightN":weight,
                 "referenceSpeedMps":reference_speed
             });
             serde_json::to_writer(file, &record).unwrap();
@@ -318,4 +339,140 @@ fn falling_corner(steps: usize, pressure_rate: bool) {
         peak * 1e3,
         equivalent_depth(&top, &base) * 1e3, steps/100
     );
+}
+
+/// Decompose the real transmitted wrench at the *start* of a substep.
+/// Integrate over the fixed block's faces, opposite the solver's moving
+/// face calculation. The force from tangential slip acts at the volume
+/// centroid, while normal drag acts at the projected area centroid. The
+/// remaining moment on the in-plane spin axis must be pure rolling drag.
+fn check_transient_moment(
+    w: &World,
+    base: &OBox,
+    top: &OBox,
+    spin: Vec3,
+    stroke: f64,
+    k: f64,
+    mass: f64,
+) {
+    let overlap = polytope_of(base, OWNER_A).intersect(&polytope_of(top, OWNER_B));
+    let props = overlap.mass_properties().unwrap();
+    let a0 = 4. * base.half.x * base.half.y;
+    let pressure = k * (props.volume / a0 - stroke) / a0;
+    assert!(pressure > 0.);
+    let mut elastic = Vec3::ZERO;
+    let mut moment = Vec3::ZERO;
+    for f in overlap.faces().filter(|f| f.owner == OWNER_A) {
+        let (a, p) = crate::polytope::polygon_area_centroid(f.vertices);
+        let df = f.normal * (pressure * a);
+        elastic += df;
+        moment += (p - top.center).cross(df);
+    }
+    let n = elastic / elastic.norm();
+    let roll = spin - n * spin.dot(n);
+    // Exact rest has no preferred roll axis. Check zero resistance
+    // on an in-plane axis instead of dividing by zero.
+    let axis = if roll.norm2() > 0. {
+        roll / roll.norm()
+    } else {
+        let transverse = n.cross(if n.x.abs() < 0.5 { Vec3::X } else { Vec3::Y });
+        transverse / transverse.norm()
+    };
+    let patch = overlap.shadow(None, n, props.centroid);
+    let arm = patch.first / patch.area;
+    let force = w.loads.force[0][1];
+    let shear = force - n * n.dot(force);
+    let shear_t = (props.centroid - top.center).cross(shear);
+    let point = props.centroid + arm;
+    let normal_drag = (point - top.center).cross(n * n.dot(force - elastic));
+    let observed = (moment + normal_drag + shear_t - w.loads.torque[0][1]).dot(axis);
+    let dir = n.cross(axis);
+    let r2 = dir.dot(patch.second * dir) / patch.area - arm.dot(dir).powi(2);
+    let log = w.scene.sim.contact_restitution.ln();
+    let zeta = -log / (std::f64::consts::PI.powi(2) + log * log).sqrt();
+    let c = if w.scene.sim.methods.geometric_rocking {
+        let u = top.rotation.transpose() * axis;
+        let inertia = mass
+            * ((top.half.norm2()
+                - (u.x * top.half.x).powi(2)
+                - (u.y * top.half.y).powi(2)
+                - (u.z * top.half.z).powi(2))
+                / 3.
+                + axis.cross(top.center - point).norm2());
+        2. * zeta * (1.5 * elastic.norm() * patch.area / props.volume * inertia * r2).sqrt()
+    } else {
+        2. * zeta * (k * patch.area / a0 * mass / 2.).sqrt() * r2
+    };
+    let expected = c * roll.norm();
+    println!("{:.1} ms projected moments (N m) · elastic {:.8} · normal drag {:.8} · friction {:.8} · rolling drag {:.8} · expected drag {:.8}",w.solver.time*1e3,moment.dot(axis),normal_drag.dot(axis),shear_t.dot(axis),-observed,-expected);
+    assert!((observed - expected).abs() < 1e-6);
+}
+
+/// Counterexample for the scalar volume potential, not an acceptance
+/// criterion for a replacement material. A wide, fixed pedestal supports a
+/// narrower box whose entire underside is submerged. Holding mean closure d
+/// fixed, V = A(h - z / cos(theta)), so z = (h - d) cos(theta). The normal
+/// load acts at x = -(h-d) sin(theta) relative to the COM. Its torque points
+/// *with* the tilt. This is why adjusting only a dashpot cannot make this
+/// potential stable at rest. The mirrored and flat cases isolate geometry.
+#[test]
+fn fully_seated_volume_potential_has_negative_rolling_stiffness() {
+    let mut s = new_scene("pedestal", "Rolling on a fully seated crushed joint");
+    s.sim.methods = crate::scene::Methods::proven();
+    s.sim.methods.set("finite_volume_crush", true).unwrap();
+    let m = oracle_concrete(None);
+    let h = Vec3::new(0.2, 0.1, 0.23);
+    let support = h + Vec3::new(0.025, 0.025, 0.);
+    let area = 4. * h.x * h.y;
+    let load = 2. * h.z * area * m.density * (-s.gravity[2]);
+    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let k =
+        m.youngs_modulus * area / ((1. - m.poisson_ratio.powi(2)) * (h.norm() + support.norm()));
+    let d = stroke + load / k;
+    s.materials.insert("wall".into(), m);
+    let mut lower = chunk(-Vec3::Z * support.z, support, "wall");
+    lower.support = Support::Fixed;
+    s.bodies.push(body("support", vec![lower], vec![]));
+    s.bodies
+        .push(body("block", vec![chunk(Vec3::Z * h.z, h, "wall")], vec![]));
+    let w = World::new(&s);
+    let a = w.chunk_box(0, 0);
+    let pa = polytope_of(&a, OWNER_A);
+    for angle in [-0.002_f64, 0., 0.002] {
+        let b = OBox {
+            center: Vec3::Z * ((h.z - d) * angle.cos()),
+            rotation: Quat::from_axis_angle(Vec3::Y, angle).to_mat3(),
+            ..w.chunk_box(1, 0)
+        };
+        let pb = polytope_of(&b, OWNER_B);
+        let volume = pa.intersect(&pb).mass_properties().unwrap().volume;
+        assert!((volume / area - d).abs() < 1e-12);
+        // Previously crushed corner is clear. Only the bulk carries load.
+        let tip = Stick {
+            budget: Some(Budget::new(area, 0.)),
+            crushed: stroke,
+            indent: 3. * stroke,
+            ..Default::default()
+        };
+        let (_, p, out, _) = pair_layer_contact(
+            &w.solver,
+            &s,
+            ContactKey::Pair(0, 0, 1, 0),
+            tip,
+            (&a, Some(&pa)),
+            (&b, Some(&pb)),
+            w.substep_dt(),
+        )
+        .unwrap();
+        let torque = -((p - b.center).cross(out.force) + out.moment);
+        // The immersed prism cuts the horizontal surface over A/cos θ.
+        let normal_load = load / angle.cos();
+        let expected = normal_load * (h.z - d) * angle.sin();
+        println!(
+            "Tilt {angle} rad. Predicted uniform pressure moment {expected} N m, observed {}",
+            torque.y
+        );
+        assert!((out.force + Vec3::Z * normal_load).norm() < 1e-5);
+        assert!((torque - Vec3::Y * expected).norm() < 1e-7);
+    }
 }
