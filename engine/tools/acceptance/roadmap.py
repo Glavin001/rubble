@@ -8,6 +8,7 @@ import re
 from subprocess import TimeoutExpired
 import sys
 
+import aftermath
 import bays
 import curb
 import facade
@@ -71,8 +72,8 @@ def observe(name, measure):
 # Register a reviewed driver only when it runs the actual scene, verifies
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
-SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene, "B7": storeys.scene,
-          "V5": curb.scene}
+SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene,
+          "B5": aftermath.scene, "B7": storeys.scene, "V5": curb.scene}
 
 
 def scene(row, folder, goal):

@@ -101,7 +101,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 | MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
 | PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
 
-The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B7 and V5 CPU scenes are wired. The other 14 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1 and G2 also lack selected CPU controls.
+The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B5, B7 and V5 CPU scenes are wired. The other 13 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1 and G2 also lack selected CPU controls.
 
 **V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
@@ -136,6 +136,10 @@ Use the [dependency graph](../../ROADMAP.md#parallel-work-and-dependencies) and 
 **B4-4** uses imported native stress scenes. The [reader](../tools/acceptance/facade.py) compares each section to its authored stock, then predicts motion under a common tensile ramp with an independent damped oscillator solution. At 1 µs per step the 2 mm glass fails on step 637, brick on 1259 and steel holds. Changing to 8 mm glass prevents its failure. A separate pressure pulse removes only the near support. Reflecting the pulse changes the failed support. Both survive the distant exposure. These tests isolate the material laws and loading.
 
 **B8-2** releases a panel on level 3 or 4 of one of two independently supported five-level frames. At 35.53 ms the panel contacts the second frame. At 35.72 ms its receiving joints break. Offset the second frame 800 mm and both hold. The [reader](../tools/acceptance/spread.py) checks flight, contact, support loss and passage for a 100 mm square vertical probe. The light strike leaves both panels intact. This is model-scale clearance. Player passage and simultaneous activity of 10,000 rigid bodies remain open.
+
+#### Rest and renewed motion
+
+**B5-4** drops a 128 kg block by removing its support. After landing it stays within 1 mm for 317 samples at 60 Hz, including a 900 N service load on the adjacent deck. The [reader](../tools/acceptance/aftermath.py) checks route clearance and deck reaction, then uses the sliding ram’s friction and initial separation to predict the contact interval. In frame 377 the block gains 108.86 N·s of horizontal momentum. Shift the ram one metre and the block stays still. Through seven seconds, including the first landing and sliding friction, contact dissipates 609.22 J in the hit and 616.23 J in the miss. This measures rest and motion with continuous integration. A production sleep flag needs separate evidence.
 
 #### Landing
 

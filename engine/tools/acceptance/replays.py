@@ -15,6 +15,7 @@ TITLES = {
     "walk_through_breach": ("Can a player cross?", "Switch wall heights at First crossing. Red pieces intersect the player."),
     "slab_lands_on_both_seats": ("Which floor catches the slab?", "Watch both seats between first contact and first break."),
     "facade_capacity_and_locality": ("Which joint breaks first?", "Compare glazing, infill and steel under the same pull. Move the pressure source between supports."),
+    "rests_until_second_collision": ("Does debris stay put until struck?", "Compare the two ram paths after five seconds of rest. Check the walkway under load."),
     "floors_fail_in_sequence": ("Can one cut bring down three floors?", "Follow each impact from the top floor to the base."),
     "crush_rails": ("What stays bent?", "Compare peak shortening with the rails after rebound."),
     "sedan_crush": ("Wall versus two sedans", "Compare rail shortening at equal speed per car. Loaded values cannot establish rebound."),

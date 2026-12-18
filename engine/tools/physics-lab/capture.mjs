@@ -214,6 +214,18 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'aftermath.json'))) {
+    for(const button of ['start','land','load','event','finish']){
+      const readout=await evaluate(`(()=>{
+        document.querySelector('#${button}').click();
+        return [document.querySelectorAll('section svg').length,document.querySelector('#note').textContent];
+      })()`);
+      if(readout[0]!==2||(button==='event'&&!readout[1].includes('impulse')))
+        throw Error('Missing aftermath state '+button);
+      if(button==='load'||button==='event'||button==='finish')await capture('aftermath-'+button);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'curb.json'))) {
     for(let i=0;i<4;i++){
       const hubs=await evaluate(`(()=>{

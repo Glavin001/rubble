@@ -67,7 +67,8 @@ TESTS = {
     "B5": [("principles", "a_box_set_down_flat_rests_at_the_exact_static_equilibrium"),
            ("principles", "a_block_below_the_friction_angle_sticks_without_creep"),
            ("principles", "a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration"),
-           ("principles", "a_sliding_block_stops_after_the_coulomb_distance")],
+           ("principles", "a_sliding_block_stops_after_the_coulomb_distance"),
+           ("aftermath", "rests_until_second_collision")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
     "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip"),
            ("storeys", "floors_fail_in_sequence")],
@@ -86,7 +87,7 @@ def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive", "curb")
-    structures = ("floor_bays", "landing", "storeys", "spread", "facade")
+    structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
     if target == "sedan_crush":
         env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
@@ -177,8 +178,9 @@ def run(folder, target, name, label, settings):
         import storeys
         import spread
         import facade
+        import aftermath
         grader = {"floor_bays": bays, "landing": landing, "storeys": storeys,
-                  "spread": spread, "facade": facade}[target]
+                  "spread": spread, "facade": facade, "aftermath": aftermath}[target]
         stem = grader.__name__
         output = folder / label
         raw = (output / f"{stem}.json").read_text()
