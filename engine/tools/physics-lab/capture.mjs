@@ -337,9 +337,17 @@ recording: try {
   if(await evaluate("!!document.querySelector('#cpu-queue')")){
     const valid=await evaluate(`(()=>{
       const cards=Array.from(document.querySelectorAll('article'));
+      const nodes=Array.from(document.querySelectorAll('#dependencies [data-key]'));
+      if(nodes.length!==cards.length)return false;
+      const one=nodes.find(n=>n.dataset.key==='V1');
+      one.dispatchEvent(new MouseEvent('mouseenter'));
+      const active=nodes.filter(n=>!n.classList.contains('muted')).map(n=>n.dataset.key);
+      one.dispatchEvent(new MouseEvent('mouseleave'));
+      if(!active.includes('V8')||!active.includes('G2')||active.includes('B2')||
+          nodes.some(n=>n.classList.contains('muted')))return false;
       return cards.length===19 && new Set(cards.map(c=>c.id)).size===19 &&
         cards.every(c=>c.querySelector('pre').textContent.includes('roadmap.py '+c.id)) &&
-        Array.from(document.querySelectorAll('a[href^="#"]')).every(a=>document.querySelector(a.hash));
+        Array.from(document.querySelectorAll('a[href^="#"]')).every(a=>document.querySelector(a.getAttribute('href')));
     })()`);
     if(!valid)throw Error('Missing assignment or prerequisite');
     await capture('work-queue');

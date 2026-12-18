@@ -8,6 +8,7 @@ from urllib.parse import quote
 from assignment import brief
 from cpu import ENGINE
 from replays import title_for
+from queue_graph import diagram
 
 
 def write(path, folders, groups):
@@ -45,6 +46,8 @@ def write(path, folders, groups):
             task = escape(action)
             if heading=="Waiting on evidence":
                 task = "Needs "+" · ".join(f'<a href="#{p}">{p}</a>' for p in action.split(", "))
+            # Show a measured failure ahead of a bare Rust panic location.
+            issues.sort(key=lambda item: "panicked at" in item)
             reason = f'<p class="FAIL">{escape(issues[0])}</p>' if issues else ""
             extra = "\n".join(issues[1:])
             text = brief(row) + ("\n\nOther failures\n"+extra if extra else "")
@@ -61,7 +64,7 @@ def write(path, folders, groups):
 body{background:#eef4f4;color:#15343b;font:16px/1.48 system-ui;max-width:1240px;margin:4% auto;padding:0 4%}
 small,footer{color:#506e75;font-weight:500}h1,h2,h3{line-height:1.2;margin:.6em 0}
 h2{margin-top:1.6em}section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
-article{background:white;border-radius:16px;border:1px solid #d6e3e3;padding:22px;display:flex;flex-direction:column;min-width:0}
+article{background:white;border-radius:16px;border:1px solid #d6e3e3;padding:22px;display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 article:target{outline:3px solid #018475}header{display:flex;justify-content:space-between;color:#43656b}
 .FAIL,.ERROR{color:#a13523}.PASS{color:#007359}.MISSING,.RERUN{color:#935900}
 a{color:#00695f;text-underline-offset:3px}p{margin:.3em 0 .8em}nav{display:grid;gap:7px;margin-top:auto}
@@ -71,4 +74,5 @@ footer{border-top:1px solid #e1e9ea;padding-top:12px;font-size:14px}
 </style><main id="cpu-queue"><small>RUBBLE · V1 ROADMAP</small><h1>Destruction test assignments</h1>
 <p>Start independent assignments in rank order. Select an upstream ID to find the work it depends on.
 A pass covers the recorded CPU scene only. Runs can span different revisions and local edits.</p>""")
+        page.write(diagram((ENGINE.parent/"ROADMAP.md").read_text(), groups))
         page.write("".join(body)+"</main></html>")

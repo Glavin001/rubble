@@ -6,13 +6,27 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from cpu import controls
+from cpu import controls, ENGINE
+from dependencies import graph
+from queue_graph import diagram
+import re
 from queue_cpu import observations, plan
 from queue_page import write
 from roadmap import scene_name
 
 
 class ParallelQueueTests(unittest.TestCase):
+    def test_board_links_all_published_prerequisites_and_only_those(self):
+        text = (ENGINE.parent / "ROADMAP.md").read_text()
+        parents, _ = graph(text)
+        html = diagram(text, plan(parents, {"V1": "FAIL", "B1": "PASS"}))
+        self.assertCountEqual(re.findall(r'data-key="(\w+)"', html), parents.keys())
+        self.assertCountEqual(re.findall(r'data-from="(\w+)" data-to="(\w+)"', html),
+                              [(src,dst) for dst,inputs in parents.items() for src in inputs])
+        self.assertIn('href="#V1" data-key="V1" class="FAIL"', html)
+        self.assertIn('href="#B1" data-key="B1" class="PASS"', html)
+        self.assertIn('href="#G1" data-key="G1" class="UNRUN"', html)
+
     def test_failed_parent_survives_a_local_pass_and_a_diamond(self):
         incoming = {"A": [], "B": [], "C": ["A","B"], "D": ["A","C"]}
         states = dict(A="FAIL", B="MISSING", C="PASS", D="PASS")
