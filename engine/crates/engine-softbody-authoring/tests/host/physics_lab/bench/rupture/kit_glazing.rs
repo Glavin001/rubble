@@ -15,6 +15,9 @@ use engine_softbody_authoring::{
 #[path = "../../../../kit_corner_fixture/mod.rs"]
 mod kit_corner_fixture;
 
+#[path = "curvature.rs"]
+mod curvature;
+
 fn load() -> (ExplicitBeams, ShowcaseVisual) {
     let name = "kit_midsize";
     let files = if std::env::var_os("KIT_CORNER_RIG").is_some() {
@@ -243,6 +246,7 @@ fn intact_openings() {
         std::fs::create_dir_all(&dir).unwrap();
         let raw = serde_json::to_string_pretty(&measurements).unwrap();
         std::fs::write(dir.join("panes.json"), &raw).unwrap();
+        curvature::measure(&car, &vis, Some(&dir));
         std::fs::write(
             dir.join("index.html"),
             include_str!("kit_glazing.html").replace("__PANES__", &raw),
