@@ -79,7 +79,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 26 | Edges | 2 / 6 | The default CPU solver retains [redirected contacts](engine/docs/v1-acceptance.md#redirected-contacts) in the three-body test. The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
+| V1 | 27 | Edges | 2 / 6 | The default CPU solver retains [redirected contacts](engine/docs/v1-acceptance.md#redirected-contacts) in the three-body test. The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 22 | Wall | 2 / 5 | Extend [reload beyond 4.5 ms](engine/docs/v1-acceptance.md#second-bumper-contact) through peak crush, permanent set and rebound. Repeat the measured light recovery and reflected controls. |
 | V3 | 8 | Corner Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
 | V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |

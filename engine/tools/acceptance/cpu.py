@@ -52,7 +52,8 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::loaded_plate_releases_weaker_point"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::uncertified_groups_leave_state_unchanged"),
            ("lib", "explicit_contact::ccd::normal_zone::group::tests::release_then_reactivate"),
-           ("lib", "explicit_contact::ccd::normal_zone::group::tests::full_chain_and_degenerate_controls")],
+           ("lib", "explicit_contact::ccd::normal_zone::group::tests::full_chain_and_degenerate_controls"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::independent_full_chains_keep_free_motion")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -205,7 +206,7 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, RECOIL, SETTLEMENT, SECOND, KIT_GLASS,
+    if name in (MATRIX, RECOIL, SETTLEMENT, SECOND, KIT_GLASS, REDIRECT,
                 "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (

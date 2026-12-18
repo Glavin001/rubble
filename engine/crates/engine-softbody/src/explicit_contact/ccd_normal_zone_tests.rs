@@ -588,3 +588,75 @@ fn uncertified_groups_leave_state_unchanged() {
         assert!(warm.next.is_empty() && warm.touched_next.is_empty());
     }
 }
+
+// Two independent, simultaneous chains. The eight-row bound belongs to
+// each connected group. It must survive merging groups at the last row.
+#[test]
+fn independent_full_chains_keep_free_motion() {
+    const LINKS: usize = 8;
+    let mut x = vec![];
+    let mut v = vec![];
+    let mut expected = vec![];
+    for centre in [-3., 3.] {
+        for i in 0..=LINKS {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            for side in [-1., 1.] {
+                let dz = i as f32 - 4.;
+                x.push(centre * Vec3::X + side * dir + dz * GAP * Vec3::Z);
+                let strain = side * dir;
+                v.push(strain - 2. * dz * Vec3::Z);
+                expected.push(strain);
+            }
+        }
+    }
+    let m = [vec![1.; x.len()]];
+    let mut pairs = vec![];
+    for i in [0, 2, 4, 6, 1, 5, 7, 3] {
+        for offset in [0, 18] {
+            let mut p = pair(2);
+            p.k = [0, 1, 2, 3].map(|j| (0, offset + 2 * i + j));
+            pairs.push(p);
+        }
+    }
+    let mut end = [drift(&x, &v)];
+    let mut post = [v.clone()];
+    let mut warm = Warm {
+        vf: post.to_vec(),
+        ..Default::default()
+    };
+    let mut st = CcdStats::default();
+    resolve(
+        &pairs,
+        std::slice::from_ref(&x),
+        &mut end,
+        &mut post,
+        &m,
+        &m,
+        H,
+        0,
+        0,
+        16,
+        &mut st,
+        std::slice::from_ref(&v),
+        0.,
+        Some(&mut warm),
+        None,
+        None,
+        None,
+    );
+    assert_eq!((st.zones, st.zone_nodes, st.unresolved), (2, 36, 0));
+    // Each 2 kg rod contributes (8−2i)² J of normal energy.
+    assert_eq!((st.ke, st.work_zones), (-480., -480.));
+    for (out, free) in post[0].iter().zip(expected) {
+        assert_eq!(out.truncate(), free.truncate());
+        assert!(out.z.abs() <= 64. * f64::EPSILON as f32 * 8.);
+    }
+    for pair in pairs {
+        let i = (pair.k[0].1 % 18) / 2 + 1;
+        // Sum the momenta above each cut independently.
+        assert!(warm.touched_next.contains(&pair.k));
+        if std::env::var("DAT_NOWARM").is_err() {
+            assert_eq!(warm.next[&pair.k], (2 * i * (9 - i)) as f32);
+        }
+    }
+}

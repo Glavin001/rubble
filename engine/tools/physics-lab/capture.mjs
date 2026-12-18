@@ -291,6 +291,33 @@ recording: try {
     await capture('edge');
     break recording;
   }
+  if(await evaluate("!!document.querySelector('#redirect')")){
+    const valid=await evaluate(`(()=>{
+      const read=id=>[...document.querySelectorAll('#'+id+' .end')].map(dot=>+dot.getAttribute('cx'));
+      const values=id=>[...el(id).options].map(o=>o.value);
+      const close=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.15;
+      let count=0;
+      for(const boost of values('boost'))for(const rounds of values('rounds'))for(const top of values('top')){
+        el('rounds').value=rounds;
+        el('top').value=top;
+        el('boost').value=boost;
+        el('boost').dispatchEvent(new Event('change',{bubbles:true}));
+        const hit=read('hit'),miss=read('miss');
+        const drift=21.75*boost;
+        if(!close(hit[1],243+87-drift)||!close(hit[2]-hit[1],21.75)||
+           !close(hit[1]-hit[0],21.75)||!close(miss[1],243+130.5-drift)||
+           !close(miss[2]-miss[1],65.25)||!close(miss[1]-miss[0],21.75)||
+           !el('hit').textContent.includes('144.00 J lost')||!el('miss').textContent.includes('108.00 J lost'))return false;
+        count++;
+      }
+      for(const item of document.querySelectorAll('select'))item.selectedIndex=0;
+      render();
+      return count===16;
+    })()`);
+    if(!valid)throw Error('Incorrect three-body travel, gaps or work');
+    await capture('contacts');
+    break recording;
+  }
   if(await evaluate("!!document.querySelector('#projection')")){
     const valid=await evaluate(`(()=>{
       const set=n=>{$('time').value=n;$('time').dispatchEvent(new Event('input'))};

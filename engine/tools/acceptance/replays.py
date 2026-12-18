@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "stationary_pair_joins_striker_without_losing_first_contact": ("Can one hit move all three bodies?", "Move the catcher 4 mm. Compare travel, gaps and work against momentum sharing in one step."),
     "independent_normal_impulses": ("Can the load keep sliding?", "Follow a 19 kg load when the tray tip meets a wall. Compare vertical impact alone with 26 m/s of slide."),
     "final_round_keeps_tangential_motion": ("One round · Experimental", "Check whether a final sweep preserves the same slide and work after just one solver round."),
     "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt": ("How far should the joint settle?", "Compare loaded travel with the predicted compression after the broken joint is laid flat."),
@@ -61,6 +62,8 @@ TITLES = {
 def title_for(name, label):
     title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
                                    "Inspect the recording beside the test log."))
+    if label.endswith("-envelope"):
+        title += " · experimental envelope"
     if name.endswith("::bare_passes_and_film_blocks"):
         title += " · 10 g" if label == "V6-second" else " · 5 g"
     if "specimen_matrix" in name:

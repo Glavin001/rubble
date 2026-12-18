@@ -6,6 +6,7 @@ use engine_softbody::explicit_beams::{
 };
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
 use glam::Vec3;
+use serde_json::{json, Value};
 
 fn body(points: &[Vec3], speed: f32) -> ExplicitBeams {
     let mut b = ExplicitBeams::empty(ExplicitBeamsSettings {
@@ -44,16 +45,33 @@ fn body(points: &[Vec3], speed: f32) -> ExplicitBeams {
     b
 }
 
-fn strike(rounds: u32, clearance: f32, top: f32) {
-    // Changing the inertial frame must preserve the gaps and work.
-    // +6 m/s stops both the striker and tray after the first impulse.
-    // +4 m/s leaves the final three-body system at rest.
-    for boost in [0., 6., 4., -2.] {
-        translated(rounds, clearance, top, boost);
+fn strike(clearance: f32) -> Vec<Value> {
+    let mut records = Vec::new();
+    for rounds in [8, 1] {
+        for top in [2., 1.] {
+            // A common boost stops the first pair at +6 m/s or the
+            // final three-body system at +4 m/s. Work is invariant.
+            for boost in [0., 6., 4., -2.] {
+                for order in [
+                    [0, 1, 2],
+                    [0, 2, 1],
+                    [1, 0, 2],
+                    [1, 2, 0],
+                    [2, 0, 1],
+                    [2, 1, 0],
+                ] {
+                    let row = translated(rounds, clearance, top, boost, order);
+                    if order == [0, 1, 2] {
+                        records.push(row);
+                    }
+                }
+            }
+        }
     }
+    records
 }
 
-fn translated(rounds: u32, clearance: f32, top: f32, boost: f32) {
+fn translated(rounds: u32, clearance: f32, top: f32, boost: f32, order: [usize; 3]) -> Value {
     let mut dat = Dat::new(0.08, 0.85);
     dat.velocity = true;
     dat.measure_energy = true;
@@ -70,7 +88,9 @@ fn translated(rounds: u32, clearance: f32, top: f32, boost: f32) {
     );
     let striker = body(&[Vec3::Z * gap], boost - 12.);
     let catcher = body(&[-Vec3::Z * (gap + clearance)], boost);
-    let mut w = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
+    let mut bodies = [Some(tray), Some(striker), Some(catcher)];
+    let mut w = ExplicitBeamsWorld::new(order.map(|i| bodies[i].take().unwrap()).into());
+    let [t, s, c] = [0, 1, 2].map(|i| order.iter().position(|&v| v == i).unwrap());
     w.continuous = Some(dat);
     w.enable_ledger();
     w.step();
@@ -89,16 +109,18 @@ fn translated(rounds: u32, clearance: f32, top: f32, boost: f32) {
     let incident = 216. - 36. * f64::from(boost) + 4.5 * f64::from(boost).powi(2);
     let d = w.continuous.as_ref().unwrap();
     let work = d.total.contact_work;
-    let a = &w.vehicles[1].nodes[0];
-    let b = &w.vehicles[2].nodes[0];
-    let p = &w.vehicles[0].nodes;
+    let a = &w.vehicles[s].nodes[0];
+    let b = &w.vehicles[c].nodes[0];
+    let p = &w.vehicles[t].nodes;
     let minimum = |f: fn(&Node) -> f32| p.iter().map(f).fold(f32::INFINITY, f32::min);
     let front = a.pos.z + minimum(|x| -x.pos.z);
     let back = minimum(|x| x.pos.z) - b.pos.z;
-    println!(
-        "{rounds} rounds, boost {boost} m/s, top {top} m, clearance {clearance} m, signed gaps {front} and {back} m, speeds {} {} {} m/s, contact work {work} J",
-        a.vel.z, p[0].vel.z, b.vel.z
-    );
+    if order == [0, 1, 2] {
+        println!(
+            "{rounds} rounds, boost {boost} m/s, top {top} m, clearance {clearance} m, signed gaps {front} and {back} m, speeds {} {} {} m/s, contact work {work} J",
+            a.vel.z, p[0].vel.z, b.vel.z
+        );
+    }
     assert_eq!(d.last.ccd.unresolved, 0);
     // Parallel supporting planes at each endpoint certify the whole drift.
     let clear = front >= 0.99 * gap && back >= 0.99 * gap;
@@ -122,20 +144,38 @@ fn translated(rounds: u32, clearance: f32, top: f32, boost: f32) {
     assert!((work + loss).abs() <= tol);
     assert!((ledger.kinetic + loss - incident).abs() <= tol);
     assert!((ledger.w_continuous - work).abs() <= tol);
+    json!({
+        "rounds": rounds, "top": top, "boost": boost,
+        "start": [gap, 0., -gap - clearance],
+        "end": [a.pos.z, p[0].pos.z, b.pos.z],
+        "before": [boost - 12., boost, boost],
+        "after": [a.vel.z, p[0].vel.z, b.vel.z],
+        "gaps": [front, back], "work": work, "loss": loss,
+        "prediction": [common, common, target],
+    })
 }
 
 #[test]
 fn stationary_pair_joins_striker_without_losing_first_contact() {
-    for rounds in [8, 1] {
-        strike(rounds, 0., 2.);
-        strike(rounds, 0., 1.);
+    let hit = strike(0.);
+    if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
+        let dir = std::path::PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = json!({
+            "hit": hit, "miss": strike(0.004), "step": STEP,
+            "envelope": std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")
+        })
+        .to_string();
+        std::fs::write(dir.join("contacts.json"), &data).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            include_str!("tray_relist.html").replace("__RECORD__", &data),
+        )
+        .unwrap();
     }
 }
 
 #[test]
 fn unreachable_catcher_stays_at_rest() {
-    for rounds in [8, 1] {
-        strike(rounds, 0.004, 2.);
-        strike(rounds, 0.004, 1.);
-    }
+    strike(0.004);
 }
