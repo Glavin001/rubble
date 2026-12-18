@@ -210,7 +210,11 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
             let nodes=l.nodes.map(|(body,i)|if body==1 && !pair {format!("wall-{i}")}else{format!("{body}-{}", t.desc.nodes[i as usize].name)});
             json!({"nodes":nodes,"normal":l.normal,"pre":l.pre,"post":l.post,"prior":l.prior,"work":l.work,"impulse":l.impulse})
         });
-        frames.push(json!({"step":step,"loss":loss,"energy":energy,"crossings":crossings,"cars":cars,"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,"load":d.retained_impulse_between(0,1)}));
+        // Whole-step correction ledger. Individual impulses do not
+        // account for a group fallback or a second pass on the same step.
+        let response = json!({"rows":d.last.ccd.work_rows,"zones":d.last.ccd.work_zones,
+                              "zone_nodes":d.last.ccd.zone_nodes});
+        frames.push(json!({"step":step,"response":response,"loss":loss,"energy":energy,"crossings":crossings,"cars":cars,"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,"load":d.retained_impulse_between(0,1)}));
     }
     println!(
         "{kmh} km/h pair {pair} side {side} contact {} J of {kinetic} J unresolved {}",

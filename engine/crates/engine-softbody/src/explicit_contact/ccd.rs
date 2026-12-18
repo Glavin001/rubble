@@ -253,9 +253,10 @@ pub struct ContactLoss {
     pub normal: [f32; 3],
     /// Relative normal speed change from earlier passes this step.
     pub prior: f64,
-    pub pre: f32,
-    pub post: f32,
-    pub impulse: f32,
+    /// Preserve the working precision of rotating contact for ledger replay.
+    pub pre: f64,
+    pub post: f64,
+    pub impulse: f64,
     pub work: f64,
 }
 

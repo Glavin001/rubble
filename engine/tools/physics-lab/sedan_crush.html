@@ -28,7 +28,11 @@ td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 <p id="launch"></p><p id="energy"></p>
 <details id="ledger" open>
 <summary>Energy and separation</summary>
-<p id="balance"></p><p id="strike"></p><p id="tip"></p>
+<p id="balance"></p>
+<div id="phases">
+<p id="stepWork"></p><p id="gross"></p>
+<button id="gain">Largest group gain</button> <button id="loss">Largest group loss</button>
+</div><p id="strike"></p><p id="tip"></p>
 </details>
 <table><thead><tr><th>Shortening now</th><th>Rail</th><th>Bumper</th><th>Wheel</th><th>Cabin</th></tr></thead><tbody id="current"></tbody></table>
 </section>
@@ -91,6 +95,18 @@ function draw(){
  if(f.energy){
    const e=f.energy,kj=j=>(j/1000).toFixed(2)+' kJ';
    el('balance').textContent='Kinetic '+kj(e.kinetic)+' · Stored '+kj(e.elastic)+' · Beam work '+kj(e.beam)+' · Ground and residual '+kj(e.ground)+' · Tyre load '+f.cars.map(c=>Math.round(c.road)+' N').join(' / ');
+   const phases=report.rows[trial.value].audit?.phases;
+   el('phases').hidden=!phases;
+   if(phases){
+     const z=phases.zones, p=f.response;
+     el('stepWork').textContent='This step · Contact rows '+p.rows.toFixed(3)+' J · Group response '+p.zones.toFixed(3)+' J · '+p.zone_nodes+' node visits';
+     el('gross').textContent='Groups across the recording · Added '+kj(z.added_J)+' · Removed '+kj(z.removed_J)+' · Positive work adds energy';
+     for(const key of ['gain','loss']){
+       const step=z[key+'_step'];
+       el(key).disabled=step===null;
+       el(key).onclick=()=>{stop();time.value=step;draw()};
+     }
+   }
    el('strike').textContent=f.loss?'Largest compression loss · '+f.loss.nodes.join(' · ')+' · '+(-f.loss.work).toFixed(2)+' J in one constraint.':'No recorded compression loss this step.';
    el('tip').textContent='Leading nodes · '+f.cars.map(c=>c.lead+' (cabin) / '+c.tip+' (all parts)').join(' · ')+(r.pair?' · Raw mesh crossings '+f.crossings:'');
  }

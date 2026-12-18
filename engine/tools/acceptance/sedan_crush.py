@@ -100,6 +100,34 @@ def check_pair(run):
             "incorrect orientation or mass")
 
 
+def phase_work(frames, launch_j):
+    """Check every step against the independent work meter, before summation."""
+    if all("response" not in f for f in frames):
+        return None  # older archive
+    prior = 0.
+    peak_error = 0.
+    for f in frames:
+        r = f.get("response")
+        require(isinstance(r, dict) and type(r.get("zone_nodes")) is int and r["zone_nodes"] >= 0
+                and all(isinstance(r.get(k), (float, int)) and isfinite(r[k]) for k in ("rows","zones")),
+                "incomplete response ledger")
+        require(r["zone_nodes"] or r["zones"] == 0., "zone work without a zone")
+        error = abs(f["work"] - prior - r["rows"] - r["zones"])
+        require(error <= 2**-21 * max(1000, launch_j), "contact phase mismatch")
+        peak_error = max(error, peak_error)
+        prior = f["work"]
+
+    def phase(key):
+        values = [f["response"][key] for f in frames]
+        def peak(sign):
+            i = max(range(len(values)), key=lambda i: sign*values[i])
+            return frames[i]["step"] if sign*values[i] > 0 else None
+        return dict(added_J=sum(max(0., v) for v in values),
+                    removed_J=sum(max(0., -v) for v in values),
+                    gain_step=peak(1), loss_step=peak(-1))
+    return dict(rows=phase("rows"), zones=phase("zones"), max_error_J=peak_error)
+
+
 def audit(run):
     frames = run["frames"]
     if run["pair"]:
@@ -114,6 +142,7 @@ def audit(run):
     first = next((f for f in frames if f["load"] > 0), None)
     end = frames[800]["energy"]
     summary = dict(
+        phases=phase_work(frames, run["kinetic"]),
         balance_error_J=max(errors), last_load=max((f["step"] for f in frames if f["load"]), default=None),
         first_loss=first["loss"] if first else None,
         first_work_J=first["work"] if first else None,

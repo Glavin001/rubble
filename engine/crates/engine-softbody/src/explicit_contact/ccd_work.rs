@@ -94,9 +94,9 @@ impl Ctx<'_> {
                     split: self.pairs[r.q].nn,
                     normal: r.n.to_array(),
                     prior,
-                    pre: u,
-                    post: v,
-                    impulse: r.l,
+                    pre: f64::from(u),
+                    post: f64::from(v),
+                    impulse: f64::from(r.l),
                     work,
                 });
             }

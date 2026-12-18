@@ -27,6 +27,25 @@ class LaunchTests(unittest.TestCase):
 
 
 class EnergyTests(unittest.TestCase):
+    def test_step_losses_cannot_hide_gains(self):
+        from sedan_crush import phase_work
+        from copy import deepcopy
+        frames = [dict(step=0, work=0, response=dict(rows=0, zones=0, zone_nodes=0)),
+                  dict(step=1, work=-8, response=dict(rows=-11, zones=3, zone_nodes=4)),
+                  dict(step=2, work=-12, response=dict(rows=-1, zones=-3, zone_nodes=4))]
+        phases = phase_work(frames, 16)
+        self.assertEqual(phases["zones"], dict(added_J=3, removed_J=3, gain_step=1, loss_step=2))
+        self.assertEqual(phases["rows"]["removed_J"], 12)
+        self.assertIsNone(phases["rows"]["gain_step"])
+        for key, value in (("zones", 2), ("rows", float("nan")), ("zone_nodes", 0)):
+            bad = deepcopy(frames)
+            bad[1]["response"][key] = value
+            with self.assertRaises(ValueError):
+                phase_work(bad, 16)
+        del frames[1]["response"]
+        with self.assertRaises(ValueError):
+            phase_work(frames, 16)
+
     def test_world_work_and_compression_row_are_separate(self):
         from sedan_crush import budget
         from copy import deepcopy

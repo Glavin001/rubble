@@ -613,6 +613,19 @@ recording: try {
         return el('current').rows.length;
       })()`);
       if(rows!==counts[i])throw Error('Missing rail gauges');
+      if(!await evaluate(`(()=>{
+        const z=report.rows[trial.value].audit?.phases?.zones;
+        if(!z)return true;
+        for(const key of ['loss','gain']){
+          const step=z[key+'_step'];
+          if(el(key).disabled!==(step===null))return false;
+          if(step!==null){
+            el(key).click();
+            if(+time.value!==step||!el('stepWork').textContent.includes(runs[trial.value].frames[step].response.zones.toFixed(3)+' J'))return false;
+          }
+        }
+        time.value=300;time.dispatchEvent(new Event('input'));return true;
+      })()`))throw Error('Contact phase controls');
       if(i<2)await capture('sedan-'+i);
     }
     if(counts.length>6){

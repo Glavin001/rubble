@@ -13,6 +13,7 @@ fn setup(t: &Template) -> (ExplicitBeamsWorld, ExplicitBeamsWorld) {
         let d = w.continuous.as_mut().unwrap();
         d.support_projection = true;
         d.support_rotation = true;
+        d.measure_energy = true;
     }
     (wall, pair)
 }
@@ -136,6 +137,7 @@ fn check_reload(last: usize) {
     let mut frames = Vec::new();
     let t = template("sedan").unwrap();
     let (mut wall, mut pair) = setup(&t);
+    let mut measured_loss = false;
     for step in 4..=last {
         let free_wall = unopposed(&wall);
         let free_pair = unopposed(&pair);
@@ -147,6 +149,13 @@ fn check_reload(last: usize) {
             let d = w.continuous.as_ref().unwrap();
             let s = d.last.ccd;
             assert_eq!(d.total.ccd.unresolved, 0);
+            if let Some(hit) = s.largest_loss {
+                // Use only the exported witness. Narrowing either speed or
+                // the impulse to f32 can lose several microjoules here.
+                let reconstructed = 0.5 * hit.impulse * (hit.pre + hit.post + hit.prior);
+                assert_eq!(hit.work, reconstructed, "step {step} {label}");
+                measured_loss = true;
+            }
             println!(
                 "step {step} {label} rows {:.6}, zones {:.6} J/car, {} zone nodes total",
                 s.work_rows / count,
@@ -211,4 +220,5 @@ fn check_reload(last: usize) {
             }
         }
     }
+    assert!(measured_loss, "missing compression witness");
 }

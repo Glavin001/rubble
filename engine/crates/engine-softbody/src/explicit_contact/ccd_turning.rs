@@ -331,9 +331,9 @@ pub(super) fn solve(
                     split: ctx.pairs[r.q].nn,
                     normal: r.n.to_array(),
                     prior: 0.,
-                    pre: u as f32,
-                    post: v as f32,
-                    impulse: r.l,
+                    pre: u,
+                    post: v,
+                    impulse: j,
                     work,
                 });
             }
