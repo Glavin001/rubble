@@ -31,8 +31,10 @@ fn face(side: i32) -> ExplicitBeams {
     b.finish();
     b
 }
-fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
-    let spawn = |sign: f32| {
+#[path = "sedan_crush/boundary.rs"]
+mod boundary;
+fn launcher(t: &Template, kmh: f32, mirror: bool) -> impl Fn(f32) -> (ExplicitBeams, f32) + '_ {
+    move |sign: f32| {
         let mut desc = t.desc.clone();
         for n in &mut desc.nodes {
             if !mirror {
@@ -94,7 +96,10 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
         b.edge_contact = true;
         let clearance = -front(&b);
         (b, clearance)
-    };
+    }
+}
+fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
+    let spawn = launcher(t, kmh, mirror);
     let (first, gap) = spawn(1.);
     let mut gaps = vec![gap];
     let other = if pair {

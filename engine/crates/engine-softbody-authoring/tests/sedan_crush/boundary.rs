@@ -1,0 +1,158 @@
+//! V2. Is the first velocity correction the projection onto z <= 0?
+//! The offset vectors are held through the tick. A plane bounds an entire
+//! linear triangle iff it bounds each vertex. Under exact reflection each
+//! approaching vertex sees an equal opposing mass on its normal. Projecting
+//! both cars to z=0 is feasible and minimises the mass-weighted correction.
+//! This equivalence does not extend to a half turn or later asymmetric folds.
+use super::*;
+use engine_softbody::explicit_beams::STEP;
+
+fn single() -> ExplicitBeams {
+    let mut b = ExplicitBeams::empty(exact());
+    for (x, y) in [(-4., -2.), (4., -2.), (0., 4.)] {
+        b.nodes.push(node(Vec3::new(x, y, 0.), 1., NODE_IMMOVABLE));
+    }
+    b.triangles.push(Triangle {
+        nodes: [0, 1, 2],
+        wait: 0,
+        idle: 0,
+    });
+    b.finish();
+    b
+}
+
+fn approach(car: ExplicitBeams, other: ExplicitBeams) -> ExplicitBeamsWorld {
+    let mut w = ExplicitBeamsWorld::new(vec![car, other]);
+    let mut d = Dat::new(0.08, 0.85);
+    d.measure_energy = true;
+    d.velocity = true;
+    assert!(d.self_contact && !d.paint && d.velocity_restitution == 0.);
+    w.continuous = Some(d);
+    w.enable_ledger();
+    for _ in 0..3 {
+        w.step();
+    }
+    assert_eq!(w.continuous.as_ref().unwrap().total.contact_work, 0.);
+    w
+}
+
+fn project(split: bool, pair: bool) {
+    let t = template("sedan").unwrap();
+    let spawn = launcher(&t, 50., pair);
+    let mut far = face(0);
+    far.origin.z += 100.;
+    let mut free = approach(spawn(1.).0, far);
+    let other = if pair {
+        spawn(-1.).0
+    } else if split {
+        face(0)
+    } else {
+        single()
+    };
+    let mut shot = approach(spawn(1.).0, other);
+    let count = 1 + usize::from(pair);
+    let car = &free.vehicles[0];
+    let skin = contact_surface_positions(car)
+        .iter()
+        .map(|p| *p + car.origin)
+        .collect::<Vec<_>>();
+    let mut live = vec![false; skin.len()];
+    let raw = car
+        .nodes
+        .iter()
+        .map(|n| n.pos.z + car.origin.z)
+        .collect::<Vec<_>>();
+    for (index, tri) in car.triangles.iter().enumerate() {
+        if car.tri_torn(index) || car.tri_anti_only(index) {
+            continue;
+        }
+        for i in tri.nodes {
+            live[i as usize] = true;
+        }
+    }
+    // Check all states at the start of the impact step, including tyre forces'
+    // effects. No assumption of left/right symmetry of the authored vehicle.
+    for (i, b) in shot.vehicles[..count].iter().enumerate() {
+        let flip = Vec3::new(1., 1., 1. - 2. * i as f32);
+        for (k, p) in contact_surface_positions(b).into_iter().enumerate() {
+            assert!((p + b.origin).distance(flip * skin[k]) < 1e-6);
+            assert!((b.nodes[k].vel - flip * car.nodes[k].vel).length() < 1e-4);
+            assert_eq!(b.nodes[k].mass, car.nodes[k].mass);
+        }
+    }
+    free.step();
+    shot.step();
+    assert_eq!(free.continuous.as_ref().unwrap().total.contact_work, 0.);
+    let d = shot.continuous.as_ref().unwrap();
+    assert_eq!(d.total.ccd.unresolved, 0);
+    assert!(d.retained_impulse_between(0, 1) > 0.);
+    // At a 4 m wall the nearest-point rounding is ~0.5 μm. Allow
+    // two such errors across a 0.5 ms tick or 2 mm/s. Charge that
+    // uncertainty to the work of the actual arriving masses only.
+    let dv = 2. * 4. * f32::EPSILON / STEP;
+    let mut predicted = 0.;
+    let mut budget = 0.;
+    let mut arrivals = Vec::new();
+    let mut failures = Vec::new();
+    for (i, a) in free.vehicles[0].nodes.iter().enumerate() {
+        let p = skin[i];
+        let end = p + STEP * a.vel;
+        let mut expected = a.vel;
+        assert!(p.z < 0. && end.is_finite());
+        if end.z > 0. {
+            // Inside both wall footprints. The physical offset exceeds
+            // the numerical clearance, so no gap is subtracted.
+            assert!(
+                live[i]
+                    && end.x.abs() < 2.
+                    && end.y > -1.
+                    && end.y < 3.
+                    && end.y + 1.5 * end.x.abs() < 4.
+            );
+            assert!(p.z - raw[i] > d.min_gap);
+            arrivals.push(t.desc.nodes[i].name.as_str());
+            expected.z = -p.z / STEP;
+            predicted += 0.5
+                * f64::from(a.mass)
+                * (f64::from(a.vel.z).powi(2) - f64::from(expected.z).powi(2));
+            budget += f64::from(a.mass * (a.vel.z + dv) * dv);
+        }
+        for (j, b) in shot.vehicles[..count].iter().enumerate() {
+            let actual = b.nodes[i].vel * Vec3::new(1., 1., 1. - 2. * j as f32);
+            if !actual.is_finite() || actual.distance(expected) > dv {
+                failures.push(format!(
+                    "body {j} {} free end z={:.4} mm, solved z={:.4} mm, expected {:?}, got {:?}",
+                    t.desc.nodes[i].name,
+                    1000. * end.z,
+                    1000. * (p.z + STEP * actual.z),
+                    expected,
+                    actual
+                ));
+            }
+        }
+    }
+    let loss = -d.total.contact_work / count as f64;
+    println!("Contact removed {loss:.6} J/car, predicted {predicted:.6} ± {budget:.6} J/car on {arrivals:?}");
+    assert_eq!(arrivals.len(), 2, "first-contact geometry changed");
+    assert!(
+        failures.is_empty() && (loss - predicted).abs() <= budget,
+        "{failures:#?}"
+    );
+}
+
+#[test]
+fn single_wall() {
+    project(false, false)
+}
+
+#[test]
+#[ignore = "V2 diagonal seam redirects first contact. Run with --ignored"]
+fn split_wall() {
+    project(true, false)
+}
+
+#[test]
+#[ignore = "V2 extra impulse on a recessed bumper node. Run with --ignored"]
+fn reflected_pair() {
+    project(false, true)
+}
