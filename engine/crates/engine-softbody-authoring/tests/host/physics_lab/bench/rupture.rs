@@ -1,6 +1,7 @@
 //! Follow a free tensile coupon through rupture, then probe the new boundary.
 //! Only launch conditions vary. No grips, force overrides or resets.
 use super::*;
+mod glazing_impact;
 mod pressure;
 mod puncture;
 mod recording;
@@ -626,6 +627,7 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         } else {
             INF
         };
+        let live_before = glazing_impact::live_mask(&w.vehicles[0]);
         let before = probe_pz(&w);
         w.step();
         let s = &w.vehicles[0];
@@ -648,8 +650,9 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         if probe_pz(&w) - before >= 0.001 {
             last_impulse = Some(tick);
         }
-        if total_contact_work(&w) < -0.05 * 6.25 {
-            first_over.get_or_insert(tick);
+        if first_over.is_none() && total_contact_work(&w) < -0.05 * 6.25 {
+            first_over = Some(tick);
+            glazing_impact::report_loss(&w, live_before, tick);
         }
         let gap = z_gap(&w);
         min_gap = min_gap.min(gap);
