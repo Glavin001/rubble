@@ -504,6 +504,10 @@ pub struct Methods {
     /// the contact that replaces a broken joint has the joint's stiffness but unlimited
     /// strength, so hinges between fragments never crush (over-strong arching).
     pub contact_crushing: bool,
+    /// With layer contact and contact crushing, limit irreversible compression
+    /// of a fresh pair to the surface fracture travel (2 G_c / f_c). Contacts
+    /// still carrying a broken joint's load retain its law until separation.
+    pub finite_surface_crush: bool,
     /// A static (quasi-static and settling) solve that the secant iteration leaves
     /// unconverged is solved again from the same start by a globalised Newton: steps with
     /// each joint's consistent tangent (`JointModel::tangent`: the intact share elastic,
@@ -663,6 +667,7 @@ impl Methods {
             frame_contact_step: false,
             exact_frame_transfer: false,
             contact_crushing: false,
+            finite_surface_crush: false,
             tangent_statics: false,
             true_step: false,
             lattice_contact_step: false,
@@ -696,7 +701,7 @@ impl Methods {
     }
 
     /// Names of every switch, in declaration order.
-    pub const NAMES: [&'static str; 18] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
+    pub const NAMES: [&'static str; 19] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
 
     /// Set a switch by name.
     pub fn set(&mut self, name: &str, on: bool) -> Result<(), String> {
@@ -709,6 +714,7 @@ impl Methods {
             "frame_contact_step" => &mut self.frame_contact_step,
             "exact_frame_transfer" => &mut self.exact_frame_transfer,
             "contact_crushing" => &mut self.contact_crushing,
+            "finite_surface_crush" => &mut self.finite_surface_crush,
             "tangent_statics" => &mut self.tangent_statics,
             "true_step" => &mut self.true_step,
             "lattice_contact_step" => &mut self.lattice_contact_step,

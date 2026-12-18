@@ -1719,7 +1719,7 @@ impl World {
             // stiffness: k''_t A and k''_t J are the joint's G A / L and G J / L), on the
             // pair's first chunk; Coulomb's cap applies at the contact's next step, where
             // any excess slips. Never more energy than the joint stored.
-            let mut stick = Stick { indent, ..Default::default() };
+            let mut stick = Stick { indent, inherited: true, ..Default::default() };
             let mut friction = 0.0;
             if let Some(pe) = at(indent) {
                 if let Some(lc) = pe.contact {
@@ -2659,6 +2659,8 @@ enum ContactKey {
 /// contact plane of `normal`) and its torsion about the normal.
 #[derive(Clone, Debug, Default)]
 struct Stick {
+    /// Continuous compression inherited from a joint. Ends on separation.
+    inherited: bool,
     shear: Layer<Vec3>,
     torque: Layer<f64>,
     /// The contact normal the shear layer was last carried in.
@@ -2945,7 +2947,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, inherited } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -2998,7 +3000,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed }, stored, dissipated }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, inherited }, stored, dissipated }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3076,11 +3078,21 @@ fn pair_layer_contact_with(
             }
         }
         if through {
-            // Softening faster than the layer unloads (or the strength exhausted): the
-            // face crushes through; nothing deeper than the overlap is left to push.
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            stick.crushed = stick.crushed.max(d_u);
+            if scene.sim.methods.finite_surface_crush && !stick.inherited {
+                // A fresh pair has a finite crushable surface. Following the
+                // deepest point forever lets entire blocks pass through
+                // each other once that surface fails. Keep the indentation
+                // and let further compression load the elastic bulk.
+                grow = grow.min((d_u - stick.crushed).max(0.0));
+                stick.crushed += grow;
+            } else {
+                // The joint law remains active during continuous handover
+                // (including rocking on a failed edge). Once the shapes
+                // separate their next contact is a fresh pair.
+                stick.crushed = stick.crushed.max(d_u);
+            }
         } else {
             stick.crushed += grow;
         }
