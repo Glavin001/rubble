@@ -16,6 +16,8 @@ use glam::Vec3;
 
 #[path = "continuous_backs_apart/withdrawal.rs"]
 mod withdrawal;
+#[path = "continuous_backs_apart/work.rs"]
+mod work;
 
 #[test]
 fn powered_withdrawal_beats_coast() {
@@ -48,7 +50,9 @@ fn pair(kmh: f32, continuous: bool, offset: f32) -> ExplicitBeamsWorld {
     if continuous {
         let mut dat = Dat::new(0.08, 0.85);
         dat.measure_energy = true;
+        dat.paint = std::env::var("DAT_SURFACE").as_deref() == Ok("paint");
         dat.velocity = true;
+        dat.certify_offset_clearance = std::env::var("DAT_CERTIFY_CLEARANCE").as_deref() == Ok("1");
         w.continuous = Some(dat);
         w.enable_ledger();
     }
@@ -61,9 +65,12 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offs
     let mut w = pair(kmh, continuous, offset);
     let incident = w.ledger.as_ref().map_or(0., |e| e.kinetic);
     let step = engine_softbody::explicit_beams::STEP * engine_softbody::STEP_DIV as f32;
+    let mut audit = work::Audit::new();
     for _ in 0..(crash / step).round() as usize {
         w.step();
+        audit.sample(&w);
     }
+    audit.finish(incident, kmh, offset);
     // End the impact window before either motor is commanded. The acceptance
     // runner compares signed work to the initial kinetic energy of both cars.
     if let Some(dat) = &w.continuous {

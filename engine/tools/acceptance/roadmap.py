@@ -8,9 +8,12 @@ import re
 from subprocess import TimeoutExpired
 import sys
 
+import impact_work
 import aftermath
 import bays
 import curb
+import corner_mounts
+import v4_panel
 import facade
 import landing
 import storeys
@@ -73,7 +76,8 @@ def observe(name, measure):
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
 SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene,
-          "B5": aftermath.scene, "B7": storeys.scene, "V5": curb.scene}
+          "B5": aftermath.scene, "B7": storeys.scene, "V5": curb.scene, "V3": corner_mounts.scene,
+          "V4": v4_panel.scene}
 
 
 def scene_name(row):
@@ -101,13 +105,18 @@ def scene(row, folder, goal):
     return observe(name, compare)
 
 
-def crash_budget(log):
+def crash_energy(log):
     """Read one signed contact-work interval before any powered withdrawal."""
     (initial, work), = re.findall(
         r"^crash before reverse · incident_j=(\S+) signed_contact_j=(\S+)$", log, re.M)
     initial, work = float(initial), float(work)
     if not (math.isfinite(initial) and initial > 0 and math.isfinite(work)):
         raise ValueError("invalid crash energy")
+    return initial, work
+
+
+def crash_budget(log):
+    initial, work = crash_energy(log)
     if not -.05 * initial <= work <= .0001:
         return [f"contact work {work:.3f} J of {initial:.3f} J ({work/initial:.2%}) "
                 f"outside [{-.05*initial:.3f}, 0.0001] J"]
@@ -129,9 +138,12 @@ def run(rows, folder):
                     withdrawal.gains(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
                 controls[row].append(observe("V1 / offset surface intersections", lambda:
                     withdrawal.surfaces(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
-            elif control[0] == "continuous_backs_apart":
+            elif control[1] in impact_work.CASES:
                 controls[row].append(observe(control[1]+" / contact budget", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))
+                controls[row].append(observe(control[1]+" / step work", lambda:
+                    impact_work.check(folder / control[2], control[1],
+                                      *crash_energy((folder / measurement["log"]).read_text()))))
             if control[1] == "route_controls":
                 controls[row].append(observe("B2 / sweep both lanes", lambda:
                     route.check((folder / measurement["log"]).read_text())))

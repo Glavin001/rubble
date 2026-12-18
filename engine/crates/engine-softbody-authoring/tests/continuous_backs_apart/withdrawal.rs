@@ -202,9 +202,6 @@ fn execute(skin: bool) {
     assert_eq!(engine_softbody::explicit_beams::STEP, DT as f32);
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
     let mut w = pair(0., true, 0.);
-    if std::env::var("DAT_SURFACE").as_deref() == Ok("paint") {
-        w.continuous.as_mut().unwrap().paint = true;
-    }
     let mut trace = skin.then(|| {
         let dat = w.continuous.as_mut().unwrap();
         dat.paint = true;

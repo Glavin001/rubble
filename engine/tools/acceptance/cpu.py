@@ -30,17 +30,20 @@ TESTS = {
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
-           ("sedan_crush", "sedan_crush")],
+           ("sedan_crush", "sedan_crush"),
+           ("bumper_crest", "bumper_crest"),
+           ("bumper_crest", "sloping_crest_clearance")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
            ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area"),
            ("attachments", "attachment_release"),
            ("kit_mounts", "kit_mounts"),
-           ("bumper_mounts", "bumper_mounts")],
+           ("bumper_mounts", "bumper_mounts"),
+           ("corner_mounts", "corner_mounts")],
     "V4": [("host", "physics_lab::export::" + test) for test in (
         "reject_loss_of_intent_before_returning_a_truck", "both_skins_survive_physical_release",
-        "paint_follows_each_fold_face")],
+        "paint_follows_each_fold_face")] + [("v4_panel","v4_panel")],
     "V5": [("soft", "explicit_wheels2_shocks2::shocks2_force_at_set_rates"),
            ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight"),
            ("hub_drive", "hub_drive"),
@@ -48,7 +51,10 @@ TESTS = {
     "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
-           ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe")],
+           ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
+           ("host", RUPTURE + "uniform::retained::original_sectors_survive_each_uniform_launch"),
+           ("host", RUPTURE + "uniform::retained::both_lips_receive_impulse_and_gap_is_free"),
+           ("host", RUPTURE + "uniform::retained::sector_impulse_matches_three_weight_plate")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -57,7 +63,8 @@ TESTS = {
            ("transfer", "contact_alone_does_not_require_failure"),
            ("transfer", "route_controls"),
            ("wall_lanes", "wall_lanes"),
-           ("wall_lanes", "walk_through_breach")],
+           ("wall_lanes", "walk_through_breach"),
+           ("crushed_contact", "crushed_faces_do_not_let_whole_blocks_cross")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -88,12 +95,12 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive", "curb")
+    components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
-    authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
+    authoring = ("host", "continuous_backs_apart", "sedan_crush", "bumper_crest", *components)
     if target in ("sedan_crush", "continuous_backs_apart"):
         env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
-    if target in ("kit_mounts", "bumper_mounts"):
+    if target in ("kit_mounts", "bumper_mounts", "corner_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
         if target == "kit_mounts":
             env["FE_MIRRORS"] = "1"
@@ -101,6 +108,9 @@ def run(folder, target, name, label, settings):
             env.update(FE_COVER_SITE="front", FE_COVER_RELEASE="1", FE_COVER_SEAMS="1",
                        FE_COVER_TAB="patch", FE_COVER_BACKING="1", FE_LAMP_TAB="1",
                        FE_FENDER_TAB="1", FE_COVER_FIT="1", FE_COVER_TEAR="1")
+        if target == "corner_mounts":
+            env.update(FE_MIRRORS="1", FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
+                       FE_HOOD_LATCH_TRAVEL="1")
     if target in (*authoring, "soft", "lib", "continuous_points"):
         crate = "engine-softbody-authoring" if target in authoring else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
@@ -111,11 +121,12 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, withdrawal.TEST, bumper_sweep.TEST) or target in (
+    if name in (MATRIX, RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
+            "continuous_backs_apart",
             "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts")
+    long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if long_test or name in ("sedan_crush", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -174,6 +185,7 @@ def run(folder, target, name, label, settings):
         from importlib import import_module
         output = folder / label
         module, method = {"crush_rails": ("crush", "review"),
+                          "v4_panel": ("v4_panel", "review"),
                           "curb": ("curb", "review"),
                           "hub_drive": ("hub_drive", "review")}.get(target, (target, "render"))
         render = getattr(import_module(module), method)

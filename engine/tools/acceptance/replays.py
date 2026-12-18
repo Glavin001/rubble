@@ -8,6 +8,9 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "v4_panel": ("Does the paint follow its panel?", "Compare the attached cover, partial release and full separation. Inspect the first wall contact."),
+    "physics_lab::bench::rupture::uniform::retained::both_lips_receive_impulse_and_gap_is_free": (
+        "What is left at a tear?", "Compare lost collision faces with retained material. Probe both lips and the centre gap."),
     "withdrawal::loaded_bumpers": ("Can touching bumpers drive apart?", "Inspect the loaded edges, 2 kHz sweep and coast from the same fork."),
     "powered_withdrawal_beats_coast": ("Can the cars pull apart?", "Compare bumper intersections at preload, coasting and powered reverse."),
     "support_release_can_overload_a_surviving_joint": ("What breaks after a support is cut?", "Step to the first break and check the surviving joint."),
@@ -22,6 +25,7 @@ TITLES = {
     "sedan_crush": ("Wall versus two sedans", "Compare rail shortening at equal speed per car. Loaded values cannot establish rebound."),
     "attachment_release": ("What holds the cover after the clips fail?", "Step through clip break, unloading and free flight."),
     "kit_mounts": ("When does a mirror fold or detach?", "Compare a miss, a glancing hit and an outward pull."),
+    "corner_mounts": ("What releases in a front corner scrape?", "Compare left and right hits with misses. Track latch, hinges, clips, mirror and lamps."),
     "bumper_mounts": ("Which bumper clips let go?", "Compare a corner pull with a distributed pull. Check whether the sheet itself tears."),
     "hub_drive": ("Can a broken shaft still drive a wheel?", "Follow both hubs through the strike, then compare drive with braking."),
     "curb": ("Does the opposite wheel still drive?", "Compare a graze, two curb strikes and a miss. Inspect tyre loads before applying power."),

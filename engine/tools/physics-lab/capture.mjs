@@ -225,6 +225,19 @@ recording: try {
     await capture('work-queue');
     break recording;
   }
+  if(await evaluate("!!document.querySelector('svg#sectors')")){
+    for(const stage of ['start','split','loss','last']){
+      const [world,sectors,marks,hits]=await evaluate(`(()=>{
+        document.querySelector('#${stage}').click();
+        return ['#world polygon','#sectors polygon','#sectors circle','#sectors circle[fill="#ffd579"]']
+          .map(selector=>document.querySelectorAll(selector).length);
+      })()`);
+      if(sectors!==36 || (stage==='start' && world!==6) || (stage==='loss' && world!==4)
+          || (stage==='last' && (marks!==3 || hits!==2)))throw Error('Missing tear evidence '+stage);
+      await capture('sectors-'+stage);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'aftermath.json'))) {
     for(const button of ['start','land','load','event','finish']){
       const readout=await evaluate(`(()=>{
@@ -307,6 +320,42 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'panel.json'))) {
+    for (let i=0;i<4;i++){
+      const valid=await evaluate(`(()=>{
+        trial.selectedIndex=${i};trial.dispatchEvent(new Event('change'));
+        el('impact').click();
+        if(+time.value!==1 || el('break').disabled!==[true,false,false,true][${i}])return false;
+        el('break').click();
+        if(!el('break').disabled && +time.value<=1)return false;
+        el('overlay').click();el('overlay').click();el('end').click();
+        return +time.value===1000 && parseInt(el('summary').textContent)===[4,0,1,4][${i}];
+      })()`);
+      if(!valid)throw Error('Wrong panel attachment history '+i);
+      await capture('panel-'+i);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'corner_mounts.json'))) {
+    for(let i=0;i<14;i++){
+      const valid=await evaluate(`(()=>{
+        el('case').selectedIndex=${i};el('case').dispatchEvent(new Event('change'));
+        const stages=[...el('stages').children];
+        for(const camera of [1,2,0]){
+          el('camera').selectedIndex=camera;el('camera').dispatchEvent(new Event('change'));
+          for(const stage of stages){
+            stage.click();
+            if(!document.querySelector('svg').children.length || !el('status').textContent.includes('tensile links released'))return false;
+          }
+        }
+        return el('case').selectedIndex===${i} && el('summary').textContent.length>0
+          && +step.value===+step.max && +step.max>0;
+      })()`);
+      if(!valid)throw Error('Incomplete front corner trial '+i);
+      if([3,5,7,9,13].includes(i))await capture('corner-'+i);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'bumper_mounts.json'))) {
     for(let i=0;i<6;i++){
       const status=await evaluate(`(()=>{
@@ -322,13 +371,22 @@ recording: try {
     break recording;
   }
   if (existsSync(join(dir,'sedan.json'))) {
-    for (let i=0;i<6;i++){
+    const counts=await evaluate('report.rows.map(row=>2*row.cars.length)');
+    if(counts.length<6)throw Error('Missing sedan trials');
+    for (let i=0;i<counts.length;i++){
       const rows=await evaluate(`(()=>{
         trial.value=${i}; time.value=300; trial.dispatchEvent(new Event('change'));
         return el('current').rows.length;
       })()`);
-      if(rows!==(i===1?4:2))throw Error('Missing rail gauges');
+      if(rows!==counts[i])throw Error('Missing rail gauges');
       if(i<2)await capture('sedan-'+i);
+    }
+    if(counts.length>6){
+      if(!await evaluate(`(()=>{
+        trial.value=1;trial.dispatchEvent(new Event('change'));el('later').click();
+        return +time.value===1500 && !el('ledger').hidden && el('tail').rows.length===3;
+      })()`))throw Error('Missing post-crash separation data');
+      await capture('sedan-late');
     }
     const peaks=await evaluate(`Array.from(document.querySelectorAll('#compare button'),(b,i)=>{
       b.click();
@@ -366,12 +424,14 @@ recording: try {
     break recording;
   }
   if (existsSync(join(dir,'walk.json'))) {
-    for(const i of [0,1,2,3])for(const t of [600,2800]){
+    const states=await evaluate('runs.map(r=>r.passages.map(p=>p.state))');
+    if(states.length!==8)throw Error('Missing wall variants');
+    for(let i=0;i<states.length;i++)for(const t of [600,2800]){
       const result=await evaluate(`(()=>{
         $('#choices').children[${i}].click(); $('#cross${t}').click();
         return $('#result').textContent;
       })()`);
-      if(!result.startsWith(i<2?'Clear':'Blocked'))throw Error('Unexpected player state '+result);
+      if(!result.toLowerCase().startsWith(states[i][+(t===2800)]))throw Error('Unexpected player state '+result);
       await capture('walk-'+i+'-'+t);
     }
     break recording;

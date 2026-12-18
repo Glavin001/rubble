@@ -11,6 +11,7 @@ nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center}canvas{width:100%}
 #time{flex:1;accent-color:#81e8ce}#play{background:#81e8ce;color:#142839}
 #summary{font-variant-numeric:tabular-nums}#guide{color:#ffca74}
 </style>
+<main>
 <strong>V4 · PANEL RELEASE · CPU · 2,000 STEPS/S</strong>
 <h1>Does the paint stay on its panel?</h1>
 <p>Pull the blue backing away while the green cover taps the wall. Each stud releases at 20 mm extension. The two surfaces should stay intact even after the last stud breaks. Try the uneven pull to watch one corner hold as the panels twist.</p>
@@ -23,6 +24,7 @@ nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center}canvas{width:100%}
 <p id="summary"></p><div id="guide"></div>
 </section>
 <p>The camera follows the falling panels vertically. White outlines show the collision triangles, gold lines show intact studs, and red dots mark released ends. The graph shows the first 5 ms at the wall. The cover’s finish extends 510 μm from its support, so at 500 μm physical clearance we expect 10 μm of paint overlap. The check covers every vertex over 500 ms.</p>
+</main>
 <script>
 const runs=__RUNS__,stats=__SUMMARY__;
 const el=id=>document.getElementById(id),time=el('time'),trial=el('trial');
