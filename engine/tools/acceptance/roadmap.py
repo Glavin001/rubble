@@ -142,7 +142,7 @@ def run(rows, folder):
                 controls[row].append(observe(control[1]+" / contact budget", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))
                 controls[row].append(observe(control[1]+" / step work", lambda:
-                    impact_work.check(folder / control[2], control[1],
+                    impact_work.replay(folder / control[2], control[1],
                                       *crash_energy((folder / measurement["log"]).read_text()))))
             if control[1] == "route_controls":
                 controls[row].append(observe("B2 / sweep both lanes", lambda:

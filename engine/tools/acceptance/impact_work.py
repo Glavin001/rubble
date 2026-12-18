@@ -53,3 +53,23 @@ def check(folder, name, initial, final):
     if report["unresolved"]:
         issues.append(f"unresolved contact at step {report['unresolved'][0]}")
     return issues
+
+
+def replay(folder, name, initial, final):
+    """Render the step audit using the same post-step collision topology."""
+    from base64 import b64encode
+    from pathlib import Path
+
+    issues = check(folder, name, initial, final)
+    speed, _ = CASES[name]
+    raw = (folder / f"impact-{speed}.json").read_text()
+    topology = json.loads(raw)["topology"]
+    binary = (folder / f"impact-{speed}.bin").read_bytes()
+    stride = sum(t["nodes"] * 12 + len(t["faces"]) for t in topology)
+    if len(topology) != 2 or not stride or len(binary) != stride * 1200:
+        raise ValueError("incomplete impact geometry")
+    template = (Path(__file__).resolve().parents[1] / "physics-lab/impact-work.html").read_text()
+    html = (template.replace("__RUN__", raw).replace("__REPORT__", (folder / "work.json").read_text())
+            .replace("__GEOMETRY__", b64encode(binary).decode()))
+    (folder / "index.html").write_text(html)
+    return issues

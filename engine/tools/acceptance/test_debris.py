@@ -2,7 +2,7 @@
 from math import sqrt
 import unittest
 
-from debris import audit, loose_pairs, separation
+from debris import audit, centre_depth, check_walk, loose_pairs, separation
 from lanes import stock
 from route import AXES
 
@@ -14,6 +14,11 @@ class DebrisTests(unittest.TestCase):
             b = dict(a, center=[0,distance,0])
             self.assertAlmostEqual(separation(a,b), expected)
             self.assertAlmostEqual(separation(b,a), expected)
+
+    def test_centre_uses_rotated_faces_and_excludes_touch(self):
+        box = dict(center=[0,0,0], rotation=[[0,-1,0],[1,0,0],[0,0,1]], half=[.2,.1,.3])
+        for x in [.09,.10,.11]:
+            self.assertAlmostEqual(centre_depth(dict(center=[x,0,0]),box),.10-x)
 
     def test_skew_rods_need_edge_cross_product(self):
         # The first rod points along X, the second along (0,1,1).
@@ -45,11 +50,16 @@ class DebrisTests(unittest.TestCase):
             boxes = blocks.copy()
             boxes[7] = dict(boxes[7], center=[-.6-d,0,.2])
             return dict(step=t, boxes=boxes, breaks=broken)
-        shot = dict(height=.4, lane=-1, braced=True,
+        shot = dict(height=.4, lane=-1, braced=True, ties=[],
                     frames=[frame(400,.01),frame(401,.02),frame(402,.005)])
         peak, = audit(shot)["peaks"]
         self.assertEqual((peak["pair"],peak["step_ms"]), ((6,7),401))
         self.assertAlmostEqual(peak["depth_mm"], 20)
+        self.assertEqual(check_walk([shot]), [])
+        shot["frames"].append(frame(403,.25))
+        self.assertEqual(len(check_walk([shot])),1)
+        self.assertAlmostEqual(shot["debrisHit"]["inside_mm"], 50)
+        self.assertEqual(shot["debrisHit"]["step_ms"],403)
         shot["frames"][-1]["boxes"].pop(6)
         with self.assertRaises(ValueError):
             audit(shot)

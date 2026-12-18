@@ -214,6 +214,24 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if(await evaluate("!!document.querySelector('#impact-work')")){
+    for(const key of ['loss','zone','gain']){
+      const valid=await evaluate(`(()=>{
+        el('${key}').click();
+        const i=+seek.value-1;
+        if('${key}'==='zone')return frames[i].zone_count>0 && frames.slice(0,i).every(f=>!f.zone_count);
+        const target='${key}'==='gain'?Math.max(...work):Math.min(...work);
+        return work[i]===target && el('delta').textContent.startsWith(joules(target));
+      })()`);
+      if(!valid)throw Error('Incorrect work marker '+key);
+      await capture('impact-'+key);
+    }
+    if(!await evaluate(`(()=>{
+      el('back').click();el('next').click();
+      return +seek.value===peak[1] && stride*frames.length===bytes.length;
+    })()`))throw Error('Incorrect step selection');
+    break recording;
+  }
   if(await evaluate("!!document.querySelector('#cpu-queue')")){
     const valid=await evaluate(`(()=>{
       const cards=Array.from(document.querySelectorAll('article'));
@@ -433,6 +451,15 @@ recording: try {
       })()`);
       if(!result.toLowerCase().startsWith(states[i][+(t===2800)]))throw Error('Unexpected player state '+result);
       await capture('walk-'+i+'-'+t);
+      if(t===2800){
+        const overlap=await evaluate(`(()=>{
+          if($('#overlap').hidden)return false;
+          $('#overlap').click();
+          if(!$('#result').textContent.includes('inside loose block'))throw Error('Missing overlap measurement');
+          return true;
+        })()`);
+        if(overlap)await capture('overlap-'+i);
+      }
     }
     break recording;
   }

@@ -163,6 +163,9 @@ def run(folder, target, name, label, settings):
         raw = (output / ("walk.json" if walking else "lanes.json")).read_text()
         data = json.loads(raw)
         issues = lanes.walk(data) if walking else lanes.results(data)
+        if walking:
+            import debris
+            issues.extend(debris.check_walk(data))
         (output / "issues.json").write_text(json.dumps(issues))
         for problem in issues:
             print("FAIL", problem)

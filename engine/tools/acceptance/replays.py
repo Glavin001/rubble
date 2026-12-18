@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "backs_apart_velocity_contact": ("Head-on · 100 km/h each", "Inspect individual steps for energy gains and losses before either driver reverses."),
+    "backs_apart_offset_velocity_contact": ("Offset · 60 km/h each", "Follow both meshes through the worst energy gain, first rigid zone and peak loss."),
     "v4_panel": ("Does the paint follow its panel?", "Compare the attached cover, partial release and full separation. Inspect the first wall contact."),
     "physics_lab::bench::rupture::uniform::retained::both_lips_receive_impulse_and_gap_is_free": (
         "What is left at a tear?", "Compare lost collision faces with retained material. Probe both lips and the centre gap."),
@@ -68,8 +70,10 @@ def write(destination, folders):
                 if not page.is_file():
                     continue
                 title, tip = title_for(check["test"], label)
-                state = escape(check["status"])
-                reason = escape(next(iter(check["details"]), ""))
+                linked = [check] + [item for item in checks
+                                    if item["test"].startswith(check["test"]+" / ")]
+                state = escape(status(linked))
+                reason = escape(next((d for item in linked for d in item["details"]), ""))
                 cards.append(f"""<article><small>{escape(label)} · <b class="{state}">{state}</b></small>
 <h2>{link(page,title)}</h2><p>{escape(tip)}</p><strong>{reason}</strong>
 <footer>{link(folder/(label+".log"),'Test log')} · {link(results,folder.name)}</footer></article>""")

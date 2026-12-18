@@ -3,7 +3,8 @@
 Run python3 -B engine/tools/acceptance/debris.py PATH/TO/walk.json.
 Only sampled poses and independently moving, unsupported wall components count.
 Depth is the minimum translation needed to separate two recorded boxes, in mm.
-It includes any modeled compression. This diagnostic sets no acceptance tolerance.
+It includes any modeled compression. The independent centre test rejects gross penetration
+without interpreting shallow compression as a crossing.
 """
 import argparse
 from itertools import combinations
@@ -24,6 +25,12 @@ def separation(a, b):
     delta = [x-y for x, y in zip(a["center"], b["center"])]
     return max((abs(dot(delta, n)) - projected_radius(a, n) - projected_radius(b, n)) / length
                for n in axes if (length := hypot(*n)) > 0)
+
+
+def centre_depth(a, b):
+    """Signed distance inside the nearest face of b from a's centre."""
+    delta = [x-y for x,y in zip(a["center"], b["center"])]
+    return min(h-abs(dot(delta,n)) for h,n in zip(b["half"],zip(*b["rotation"])))
 
 
 def loose_pairs(boxes, edges, broken):
@@ -48,6 +55,7 @@ def audit(shot, start=400):
     half = [.2, .1, shot["height"]/2]
     diameter = 2*hypot(*half)
     peaks = {}
+    deepest = None
     prior = set()
     step = -1
     samples = 0
@@ -72,14 +80,32 @@ def audit(shot, start=400):
             if dist(a["center"], b["center"]) > diameter:
                 continue
             depth = -separation(a, b)
+            if depth > 0:
+                for source, target in ((i,j),(j,i)):
+                    inside = centre_depth(boxes[source],boxes[target])
+                    if inside > 0 and (deepest is None or inside*1000 > deepest["inside_mm"]):
+                        deepest = dict(source=source,target=target,step_ms=step,inside_mm=inside*1000)
             if depth > peaks.get((i, j), (0,))[0]:
                 peaks[i, j] = depth, step
     require(samples > 0, "no recorded samples in interval")
     results = sorted(peaks.items(), key=lambda item: -item[1][0])
-    return dict(height_m=6*shot["height"], lane=shot["lane"], ties=len(shot.get("ties", [])),
+    return dict(deepest=deepest,height_m=6*shot["height"], lane=shot["lane"], ties=len(shot.get("ties", [])),
                 start_ms=start, end_ms=step, samples=samples,
                 peaks=[dict(pair=pair, depth_mm=1000*d, step_ms=t)
                        for pair, (d, t) in results])
+
+
+def check_walk(shots):
+    """Require the centres of separate loose pieces to stay outside each other."""
+    issues = []
+    for shot in shots:
+        hit = audit(shot)["deepest"]
+        shot["debrisHit"] = hit
+        if hit:
+            issues.append(f"{6*shot['height']:.2f} m wall, lane {shot['lane']}, "
+                          f"{len(shot['ties'])} ties: block {hit['source']} centre "
+                          f"{hit['inside_mm']:.2f} mm inside block {hit['target']} at {hit['step_ms']} ms")
+    return issues
 
 
 if __name__ == "__main__":

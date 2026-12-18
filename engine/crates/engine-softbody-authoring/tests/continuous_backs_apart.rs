@@ -65,7 +65,7 @@ fn crash_then_reverse(kmh: f32, crash: f32, reverse: f32, continuous: bool, offs
     let mut w = pair(kmh, continuous, offset);
     let incident = w.ledger.as_ref().map_or(0., |e| e.kinetic);
     let step = engine_softbody::explicit_beams::STEP * engine_softbody::STEP_DIV as f32;
-    let mut audit = work::Audit::new();
+    let mut audit = work::Audit::new(&w, kmh);
     for _ in 0..(crash / step).round() as usize {
         w.step();
         audit.sample(&w);
