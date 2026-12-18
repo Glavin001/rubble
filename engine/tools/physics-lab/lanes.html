@@ -44,8 +44,23 @@ b{color:#8eefda}strong{color:#ffb28e}aside{margin:10px 0}
 <script>
 const runs=__RUNS__;
 const $=s=>document.querySelector(s),range=$('input[type=range]'),views=[...document.querySelectorAll('canvas')];
-let selected=6, angles, animation;
-const names=['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
+const walking=runs[0].frames.some(f=>f.transit!=null);
+const identity=[[1,0,0],[0,1,0],[0,0,1]];
+let selected=walking?0:6, angles, animation;
+const names=walking?runs.map(r=>(6*r.height).toFixed(2)+' m · '+(r.lane<0?'L':'R')):['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
+if(walking){
+  range.max=runs[0].frames.length-1;
+  range.value=runs[0].frames.findIndex(f=>f.step===600);
+  $('h1').textContent='Can the player cross while debris falls?';
+  $('p').textContent='Same 24 m/s ram, two wall heights. The small outlined box tests a 2 m/s crossing. Red blocks intersect that box. Switch heights at the same time to see where the upper row falls.';
+  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Course height is 400 or 440 mm. The probe is a geometry query, so it never pushes obstacles. The late crossing repeats the path after the debris has fallen.';
+  for(const t of [600,2800]){
+    const b=document.createElement('button');b.id='cross'+t;
+    b.textContent=t===600?'First crossing':'Late crossing';
+    b.onclick=()=>seek(runs[selected].frames.findIndex(f=>f.step===t));
+    $('#end').before(b);
+  }
+}
 const color=['#21424a','#307eac','#879aa2','#e77b36'];
 function render(el,frame,[yaw,pitch]){
   const w=el.clientWidth,h=el.clientHeight,d=devicePixelRatio;
@@ -71,7 +86,8 @@ function render(el,frame,[yaw,pitch]){
   for(const b of frame.boxes){
     if(!b.id[0]&&b.id[1]<6)continue;
     const p=corners(b.center,b.half,b.rotation);
-    const paint=color[b.id[0]?3:b.id[1]>=42?0:b.anchored?1:2];
+    const hit=frame.occupied?.some(id=>id[0]===b.id[0]&&id[1]===b.id[1]);
+    const paint=hit?'#d53942':color[b.id[0]?3:b.id[1]>=42?0:b.anchored?1:2];
     for(const ids of [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]]){
       const q=ids.map(i=>p[i]);faces.push([q.reduce((a,x)=>a+x[2],0),q,paint]);
     }
@@ -80,6 +96,14 @@ function render(el,frame,[yaw,pitch]){
   for(const [,q,paint] of faces.sort((a,b)=>b[0]-a[0])){
     g.beginPath();q.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=paint;g.fill();
     g.strokeStyle='#193342';g.stroke();
+  }
+  if(walking && frame.transit!=null){
+    const y=-.4+.002*(frame.step-(frame.step<=800?400:2600));
+    const p=corners([.6*runs[selected].lane,y,.92],[.3,.3,.9],identity);
+    for(const [stroke,width] of [['#102931',5],[frame.occupied.length?'#ffb397':'#61ffdf',3]]){
+      g.strokeStyle=stroke;g.lineWidth=width;
+      for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit))line(p[i],p[i|bit]);
+    }
   }
   if($('#paths').checked)for(let j=0;j<2;j++){
     const p=corners([j ? .6 : -.6,0,.92],[.3,.7,.9],[[1,0,0],[0,1,0],[0,0,1]]);
@@ -103,8 +127,12 @@ function show(){
     return '<span>'+(i?'Right':'Left')+' · '+(actor?'<strong>'+actor+'</strong>':'<b>clear</b>')+'</span>';
   }).join('');
   const cleared=left>0||right>0;
-  const msg=!mass?'All wall support lost':mass<2764?'Partial support loss':'Wall supported';
+  const msg=!mass?'All wall support lost':mass<shot.frames[0].observed[3]?'Partial support loss':'Wall supported';
   $('#result').textContent=msg+' · '+(rear>0?'Ram through':'Ram has not cleared')+' · '+(cleared?left>0&&right>0?'Both paths open':'One path open':'Both paths blocked');
+  if(walking && f.transit!=null){
+    const state=f.occupied.length?'Blocked by '+f.occupied.map(id=>id[0]?'ram':'block '+id[1]).join(', '):f.certified?'Clear for this step':'Uncertain during this step';
+    $('#result').textContent=state+' · '+$('#result').textContent;
+  }
   $('#energy').textContent='Cumulative contact dissipation '+(f.energy.contact_dissipation/1000).toFixed(3)+' kJ · Bond dissipation '+(f.energy.bond_dissipation/1000).toFixed(3)+' kJ';
   [...$('#choices').children].forEach((b,i)=>b.setAttribute('aria-pressed',selected===i));
 }
@@ -122,9 +150,12 @@ $('#play').onclick=()=>{
   if(animation)return stop();
   if(range.value===range.max)range.value=0;
   $('#play').textContent='Pause';
-  const epoch=performance.now()-50*range.value;
+  const frames=runs[selected].frames, scale=walking?4:10;
+  const epoch=performance.now()-scale*frames[+range.value].step;
   function tick(t){
-    range.value=Math.floor((t-epoch)/50);show();
+    let j=+range.value;
+    while(j+1<frames.length&&frames[j+1].step*scale<=t-epoch)j++;
+    range.value=j;show();
     if(range.value===range.max)stop();else animation=requestAnimationFrame(tick);
   }
   animation=requestAnimationFrame(tick);

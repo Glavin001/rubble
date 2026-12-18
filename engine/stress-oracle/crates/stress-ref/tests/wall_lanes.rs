@@ -39,6 +39,12 @@ fn sweep(chunks: &[ChunkView], x: f64) -> Vec<[usize; 2]> {
 }
 
 fn shot(lane: i32, speed: f64, braced: bool) -> Value {
+    record(lane, speed, braced, None)
+}
+
+fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>) -> Value {
+    let walk = course.is_some();
+    let height = course.unwrap_or(0.4);
     let mut s = new_scene("wall lanes", "connected two-bay concrete wall");
     s.sim.frame_dt = 0.001;
     s.materials.insert("wall".into(), oracle_concrete(None));
@@ -49,9 +55,9 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
         material: "wall".into(),
     });
     let mut chunks = grid(
-        Vec3::new(-1.2, -0.1, -0.4),
+        Vec3::new(-1.2, -0.1, -height),
         [6, 1, 7],
-        Vec3::new(0.4, 0.2, 0.4),
+        Vec3::new(0.4, 0.2, height),
         "wall",
     );
     for c in &mut chunks[..6] {
@@ -62,8 +68,8 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
         for x in [-1.4, 1.4] {
             for z in 0..6 {
                 let mut block = chunk(
-                    Vec3::new(x, 0., 0.2 + 0.4 * z as f64),
-                    Vec3::new(0.2, 0.1, 0.2),
+                    Vec3::new(x, 0., height * (0.5 + z as f64)),
+                    Vec3::new(0.2, 0.1, height / 2.),
                     "wall",
                 );
                 block.support = Support::Fixed;
@@ -94,11 +100,13 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
     assert_eq!(s.materials["steel"].density, 7850.);
     let mut w = World::new(&s);
     let mut frames = vec![];
-    for step in 0..=400 {
+    let mut previous = Vec::<ChunkView>::new();
+    for step in 0..=if walk { 3000 } else { 400 } {
         if step > 0 {
             w.step_frame();
         }
-        if step % 5 != 0 {
+        let start = if step <= 800 { 400 } else { 2600 };
+        if (step <= 400 && step % 5 != 0) || (step > 800 && step < 2600 && step % 50 != 0) {
             continue;
         }
         let snap = w.snapshot();
@@ -126,8 +134,45 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
         if speed == 0.1 || step == 0 {
             assert!(hits.iter().all(|lane| lane.iter().any(|id| id[0] == 0)));
         }
+        let transit = if walk && step > start {
+            let probe = OBox {
+                center: Vec3::new(
+                    0.6 * lane as f64,
+                    -0.4 + 0.002 * (step - start - 1) as f64,
+                    0.92,
+                ),
+                half: Vec3::new(0.3, 0.3, 0.9),
+                rotation: Mat3::IDENTITY,
+                hull: None,
+                parts: None,
+            };
+            let as_box = |b: &ChunkView| OBox {
+                center: Vec3::from_array(b.center),
+                half: Vec3::from_array(b.half_extents),
+                rotation: Mat3 { m: b.rotation },
+                hull: None,
+                parts: None,
+            };
+            let mut uncertain = vec![];
+            assert_eq!(previous.len(), snap.chunks.len());
+            for (a, b) in previous.iter().zip(&snap.chunks) {
+                assert_eq!((a.body, a.chunk), (b.body, b.chunk));
+                if !probe
+                    .clear_during_motion(Vec3::Y * 0.002, &as_box(a), &as_box(b))
+                    .unwrap()
+                {
+                    uncertain.push([a.body, a.chunk]);
+                }
+            }
+            Some(uncertain)
+        } else {
+            None
+        };
+        if walk && step >= start {
+            previous = snap.chunks.clone();
+        }
         frames.push(
-            json!({"step":step,"boxes":chunks,"breaks":breaks,"energy":snap.energy,"hits":hits}),
+            json!({"step":step,"boxes":chunks,"breaks":breaks,"energy":snap.energy,"hits":hits,"transit":transit}),
         );
         if step == 0 {
             let ram = snap.chunks.iter().find(|c| c.body == 1).unwrap();
@@ -155,7 +200,7 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
             );
         }
     }
-    json!({"braced":braced,"lane":lane,"speed":speed,"frames":frames})
+    json!({"height":height,"braced":braced,"lane":lane,"speed":speed,"frames":frames})
 }
 
 #[test]
@@ -179,5 +224,46 @@ fn wall_lanes() {
             json!(shots).to_string(),
         )
         .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "long B2 passage trial, run with tools/acceptance/roadmap.py B2"]
+fn walk_through_breach() {
+    let runs = std::thread::scope(|scope| {
+        let jobs = [(0.4, -1), (0.4, 1), (0.44, -1), (0.44, 1)]
+            .map(|(h, l)| scope.spawn(move || record(l, 24., true, Some(h))));
+        jobs.map(|job| job.join().unwrap())
+    });
+    if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            std::path::Path::new(&dir).join("walk.json"),
+            serde_json::to_vec(&runs).unwrap(),
+        )
+        .unwrap();
+    }
+    for r in runs {
+        let steps: Vec<_> = r["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| !f["transit"].is_null())
+            .collect();
+        assert_eq!(steps.len(), 800);
+        let missed = steps
+            .iter()
+            .filter(|f| !f["transit"].as_array().unwrap().is_empty())
+            .count();
+        println!(
+            "lane {} course {} uncertain {missed}",
+            r["lane"], r["height"]
+        );
+        // A nonempty list is a conservative query result. The roadmap
+        // reader also tests each player pose to distinguish actual blockage
+        // from rotational uncertainty. Keep every run for the comparison.
+        if r["height"] == 0.4 {
+            assert_eq!(missed, 0, "reference crossing");
+        }
     }
 }

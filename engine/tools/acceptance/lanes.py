@@ -1,5 +1,5 @@
 """Full-size B2 wall. Geometry and support are reconstructed independently."""
-from math import dist, isclose
+from math import dist, hypot, isclose
 
 from contracts import require
 from evidence import grade
@@ -30,13 +30,37 @@ def supports(edges, broken, count):
             return reached
 
 
-def measure(shot):
+def margin(b, center, half):
+    # A world axis may already certify separation. Only skip the other
+    # axes when the circumsphere clears the test volume on that axis.
+    lower = max(abs(p-c)-h for p,c,h in zip(b["center"], center, half))-hypot(*b["half"])
+    return lower if lower > 0 else sweep_margin(b, center, half)
+
+
+def crossing(a, b, center):
+    # Independent sufficient test. Hold the obstacle's first pose and
+    # enclose the relative translation in a box. Inflate for the greatest
+    # point displacement during the principal rotation between samples.
+    travel = [v+p-q for v,p,q in zip((0,.002,0),a["center"],b["center"])]
+    mid = [x+d/2 for x,d in zip(center, travel)]
+    half = [h+abs(d)/2 for h,d in zip((.3,.3,.9),travel)]
+    turn = hypot(*(dist(u,v) for u,v in zip(a["rotation"],b["rotation"]))) / 2**.5
+    return margin(a, mid, half) > turn*hypot(*a["half"])
+
+
+def measure(shot, walking=False):
     lane = shot["lane"]
     centers, edges = stock(shot["braced"])
+    h = shot["height"] if walking else .4
+    require(shot.get("height", .4) == h, "changed course")
+    centers = [(x,y,z*h/.4) for x,y,z in centers]
     n = len(centers)
     ram = [1.16,.2,1.] if lane == 0 else [.48,1000/(8*.48*7850),1.]
     frames = shot["frames"]
-    require([f["step"] for f in frames] == list(range(0,401,5)), "missing wall frames")
+    steps = list(range(0,401,5))
+    if walking:
+        steps += [*range(401,801), *range(850,2600,50), *range(2600,3001)]
+    require([f["step"] for f in frames] == steps, "missing wall frames")
     prior = set()
     for j,f in enumerate(frames):
         boxes = sorted(f["boxes"], key=lambda b:b["id"])
@@ -48,7 +72,7 @@ def measure(shot):
         prior = broken
         reached = supports(edges, broken, n)
         for i,b in enumerate(boxes):
-            check_box(b, [.2,.1,.2] if i < n else ram)
+            check_box(b, [.2,.1,h/2] if i < n else ram)
             require(b["anchored"] == (i in reached), "unsupported or falsely supported piece")
             if j == 0:
                 expected = centers[i] if i < n else (.6*lane,-.101-ram[1],1.2)
@@ -57,16 +81,33 @@ def measure(shot):
                 tol = 1e-5 if i < n else 1e-9
                 require(dist(expected,b["center"]) < tol and
                         all(dist(u,v)<tol for u,v in zip(b["rotation"],AXES)), "wrong stock or launch")
-        mass = len(reached & set(range(6,42))) * 76.8
+        mass = len(reached & set(range(6,42))) * 76.8 * (h/.4)
         source = boxes[-1]
         rear = source["center"][1] - projected_radius(source, AXES[1]) - .1
         margins, blocked = [], []
         for x in (-.6,.6):
-            gaps = [sweep_margin(b,(x,0,.92),PLAYER) for b in boxes]
+            gaps = [margin(b,(x,0,.92),PLAYER) for b in boxes]
             margins.append(min(gaps))
             blocked.append([b["id"] for b,g in zip(boxes,gaps) if g<=0])
         require([sorted(ids) for ids in f["hits"]] == blocked,
                 f"box sweep disagrees with volume at {f['step']} ms, lane {lane}")
+        if walking:
+            t = f["step"]
+            start = 400 if t <= 800 else 2600
+            if t > start:
+                center = (.6*lane, -.4+.002*(t-start-1), .92)
+                end = (center[0], center[1]+.002, center[2])
+                f["occupied"] = [b["id"] for b in boxes if margin(b,end,(.3,.3,.9)) <= 0]
+                uncertain = f["transit"]
+                require(isinstance(uncertain,list) and
+                        all(bid in uncertain for bid in f["occupied"]) and
+                        all(bid in [b["id"] for b in boxes] for bid in uncertain),
+                        "invalid moving blockers or a missed contact")
+                f["certified"] = not uncertain and all(
+                    crossing(a,b,center) for a,b in zip(previous,boxes))
+            else:
+                require(f["transit"] is None, "unexpected transit sample")
+            previous = boxes
         f["blocked"] = blocked
         f["observed"] = [rear, *margins, mass]
     return frames[-1]["observed"]
@@ -99,4 +140,29 @@ def results(shots):
             break
     # Free cantilever is diagnostic only. Its response is not an
     # analytical requirement on the braced wall.
+    return issues
+
+
+def walk(shots):
+    require([(s["height"],s["lane"],s["speed"],s["braced"]) for s in shots] ==
+            [(h,l,24,True) for h in (.4,.44) for l in (-1,1)], "changed walk controls")
+    issues = []
+    for i, shot in enumerate(shots):
+        measure(shot, True)
+        for start in (400,2600):
+            window = [f for f in shot["frames"] if start <= f["step"] <= start+400]
+            label = f"{6*shot['height']:.2f} m wall, lane {shot['lane']}, {start} ms"
+            occupied = [f for f in window if f.get("occupied")]
+            if occupied:
+                f = occupied[0]
+                issues.append(f"{label}: player intersects {f['occupied']} at {f['step']} ms "
+                              f"({len(occupied)} obstructed poses)")
+            elif any(not f["certified"] for f in window[1:]):
+                issues.append(f"{label}: could not certify continuous passage")
+            for f in window:
+                rear, *gaps, mass = f["observed"]
+                if not (rear > 0 and gaps[i%2] > 0 > gaps[1-i%2] and
+                        0 < mass < shot["frames"][0]["observed"][3]):
+                    issues.append(f"{label}: localized opening lost at {f['step']} ms")
+                    break
     return issues
