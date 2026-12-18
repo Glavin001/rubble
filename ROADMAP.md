@@ -36,12 +36,12 @@ Prioritize what changes the whole silhouette, the next impact or the player's ne
 
 | Track | 🟢 Accepted | 🟡 Partial | 🔴 Failing check | ⚪ Unverified | Next decision |
 |---|---:|---:|---:|---:|---|
-| Vehicles | 0 | 5 | 3 | 0 | Does the eight-car pileup preserve two-car fidelity? |
-| Buildings | 0 | 7 | 0 | 1 | Can a falling storey damage the next building through real contact? |
+| Vehicles | 0 | 4 | 4 | 0 | Does the eight-car pileup preserve two-car fidelity? |
+| Buildings | 0 | 6 | 1 | 1 | Can a falling storey damage the next building through real contact? |
 | Crossover | 0 | 0 | 0 | 1 | Can a car trigger support loss and take the next hit? |
 | Shared release checks | 0 | 0 | 0 | 2 | Does the same behavior run at speed in Chrome? |
 
-**0 of 19 accepted end to end.** Twelve have partial evidence, three have a failing check and four lack a qualifying run. These counts track release proofs. They say little about engineering effort remaining. [Passing milestones](#evidence-ledger-and-maintenance) give the narrower picture.
+**0 of 19 accepted end to end.** Ten have partial evidence, five have a failing check and four lack a qualifying run. These counts track release proofs. They say little about engineering effort remaining. [Passing milestones](#evidence-ledger-and-maintenance) give the narrower picture.
 
 | Mark | Paste into Slack | How to use it |
 |---|---|---|
@@ -58,44 +58,79 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 | Current result | Assignment |
 |---|---|
 | 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork and [offset bumper faces intersect](engine/docs/v1-acceptance.md#bumper-surfaces). |
+| 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 45% below the wall result. Resolve the contact conditions and obtain an unloaded comparison. |
+| 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) drops real debris across both attempted routes. The ram passes. A 1.8 m tall player cannot. Preserve the blocked control and investigate route design. |
 | 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
 | 🟢 CPU PASS · B1 | [Floor support](engine/docs/v1-acceptance.md#floor-bays) passes both sizes and mirrored removals. The live building check remains open. |
-| ⚪ MISSING · remaining 15 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
+| 🟢 CPU PASS · B3 | [Landing](engine/docs/v1-acceptance.md#landing) passes two heights, both seats and the strong-floor control. Full building evidence remains open. |
+| 🟢 CPU PASS · B7 | [Three floors](engine/docs/v1-acceptance.md#three-floors) pass single-cut propagation and mirrored lean in a small bay. Full-scale collapse remains open. |
+| ⚪ MISSING · remaining 11 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
 
 ## Automated coverage
 
-See [current failures](#failing-tests). **19 rows have executable measurement rules. 15 have selected CPU tests. Six have an independent replay check. B1 passes its CPU scene. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
+See [current failures](#failing-tests). **19 rows have executable measurement rules. 15 have selected CPU tests. Eight have a registered component or scene replay in the Replay column. B1, B3 and B7 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
 | V1 | 7 | Edges | 2 / 6 | Extend the [pressure check](engine/docs/v1-acceptance.md#sustained-pressure-and-release) to both cars. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
-| V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
-| V3 | 4 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
+| V2 | 4 | Wall | 2 / 5 | Resolve the peak discrepancy. Measure light recovery above the gauge resolution, then heavy set and rebound after unloading. |
+| V3 | 6 | Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Verify the complete exported corner, loaded scrape and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
 | V5 | 2 | — | 2 / 7 | Trace severance to the disabled hub. Check ground contact, surviving drive and braking against the curb tap. |
 | V6 | 1 + range | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
 | V7 | 3 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
-| B2 | 4 | — | 2 / 6 | Repeat the [full-height wall sweep](engine/docs/v1-acceptance.md#full-height-wall) with settled debris and held-out geometry. Verify the player can still pass. |
-| B3 | 2 | — | 2 / 6 | Follow one span onto weak and strong floors, check mass and impulse balance and simultaneous impacts on both seats. |
+| B2 | 5 | — | 2 / 6 | Keep the [moving player](engine/docs/v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Check the adjacent lane stays blocked. |
+| B3 | 3 | Landing | 2 / 6 | Repeat the two-seat landing inside a building and reconcile energy accounting in the live solver. |
 | B4 | 4 | — | 2 / 8 | Verify the imported assembly under ordered loading and near, displaced and distant blasts. |
 | B5 | 4 | — | 2 / 7 | Measure five seconds of rest, route clearance, slab support and wake on a second impact. |
 | B6 | 0 | — | 2 / 7 | Compare effects on and off from identical inputs. Check contact timing, identical physics, cut faces and shadows on both sides. |
-| B7 | 2 | — | 2 / 7 | Trace each transfer across three storeys and repeat with lesser cuts and mirrored support loss. |
+| B7 | 3 | Storeys | 2 / 7 | Repeat the three-level cascade at building scale. Verify lean at play distance, survival and complete collapse. |
 | B8 | 2 | — | 2 / 12 | Verify the source fragment, receiving member, out-of-reach control, route change and 10,000 active bodies during the collapse. |
 | X1 | 0 | — | 2 / 6 | Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
 | G1 | 1 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
 | G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
 
-**CPU tests** shows the number of named component controls selected by [cpu.py](engine/tools/acceptance/cpu.py). A range run adds a known failing load case. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names an independent measurement in [replay.py](engine/tools/acceptance/replay.py) or a registered [scene](engine/tools/acceptance/roadmap.py). A dash leaves that verification open. **Valid / rejected** counts the named primary examples and counterexamples for the [grader](engine/tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
+**CPU tests** shows the number of named component controls selected by [cpu.py](engine/tools/acceptance/cpu.py). A range run adds a known failing load case. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names an independent measurement in [replay.py](engine/tools/acceptance/replay.py) or a registered [scene](engine/tools/acceptance/roadmap.py). A dash leaves that registration open. Some controls have their own replay, including [B2](engine/docs/v1-acceptance.md#full-height-wall). **Valid / rejected** counts the named primary examples and counterexamples for the [grader](engine/tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
 
 Run `python3 -B -m unittest discover -s engine/tools/acceptance` to challenge the graders. The [fastener example](engine/docs/v1-acceptance.md#what-a-passing-test-proves) shows why one behavior needs several tests.
 
 **Acceptance requires all applicable checks together.** Use the [ranked criteria](#above-the-line), [scene controls and limits](#how-to-decide-a-row) and [independent review](engine/docs/v1-acceptance.md#review-an-implementation-independently). Link the actual run and the held-out variation. An absent measurement, unexplained deviation or outstanding visual check keeps the row open. A missing test calls for a test author first.
 
 ## Above the line
+
+### Parallel work and dependencies
+
+Use rank to choose the next available task. Arrows show which evidence to combine before **integration sign-off**. Start a downstream fixture with frozen inputs as soon as the inputs exist. For example, a known failure in car separation leaves the rail, clip and floor tests independent. A passing rail test alone cannot qualify a pileup.
+
+```mermaid
+flowchart TD
+  V1["1 · V1 Contact"] --> V8["9 · V8 Eight cars"]
+  V2["3 · V2 Crush"] --> V8
+  V3["5 · V3 Attachments"] --> V4["10 · V4 Surface fidelity"]
+  V6["13 · V6 Glazing"] --> V4
+  V7["15 · V7 Sheet rupture"] --> V4
+  V4 --> V8
+  V5["11 · V5 Wheels and drive"] --> V8
+  B1["2 · B1 Support loss"] --> B7["7 · B7 Three storeys"]
+  B3["6 · B3 Landing"] --> B7
+  B7 --> B8["8 · B8 Two buildings"]
+  B2["4 · B2 Breach"] --> B8
+  B4["12 · B4 Materials"] --> B8
+  B5["14 · B5 Rest and wake"] --> B8
+  B2 --> B6["16 · B6 Visible fracture"]
+  B1 & B3 & V1 & V2 --> X1["17 · X1 Car and building"]
+  B6 & B8 & X1 & V8 --> G1["18 · G1 Same quality at scale"]
+  G1 --> G2["19 · G2 Live Chrome peak"]
+```
+
+Print independent groups in rank order with `python3 -B engine/tools/acceptance/dependencies.py`. Each generated brief names its inputs and downstream users. A group is ready for integration once its own inputs are ready.
+
+**First six assignments** can run concurrently. Give each contributor one fixture and its independent reader. V1 owns the intact contact and energy ledger, V2 the rail energy balance, V3 staged load transfer, B1 support paths, B2 swept clearance and B3 two-sided impulse. One integrator reviews the controls, registers them and reruns the affected rows together. Share the raw traces, time base, units and stable part IDs with the next team. Keep fixture-specific expectations out of solver code.
+
+Start with the [CPU commands and replays](engine/docs/v1-acceptance.md#parallel-cpu-checks). For a failed integration, preserve the trace and isolate the first broken invariant. Do not block other branches on a film comparison. Record G1 inputs from the first run. G2 requires live production timing and remains a separate phase.
 
 **Generate a brief** with `python3 -B engine/tools/acceptance/assignment.py V3`. Each row requires a second comparison to catch a misleading primary result. [Companion rules and examples](engine/docs/v1-acceptance.md#generate-a-contributor-brief) are tracked separately from the primary counts above.
 
@@ -107,11 +142,11 @@ All 19 outcomes are required. Read down the ranks to choose work, or follow V fo
 |---|---|---|---|
 | 1 · V1 | **Cars can pull apart.** A bumper passing through a door or panels swapping sides mid-fold spoils the entire crash. | 🔴 [Tool struts](engine/docs/lab-rupture.md#uniform-sheet) stay clear at all recorded steps. Two [generated-sedan controls](engine/docs/v1-acceptance.md#sedan-contact-work) pass final separation and exceed contact loss limits. A [separate loaded pair](engine/docs/v1-acceptance.md#powered-withdrawal) pulls free under power. In the [50 km/h two-car trial](engine/docs/handoff/offset-7371-trials.md) the cars were already 2.56 m apart before powered withdrawal. | Test self-contact, car pairs and rigid obstacles at every physics step. Zero crossings of intact surfaces or artificial trapping. Start a survivable withdrawal still touching, drive both clear under wheel power and orbit each wreck. |
 | 2 · B1 | **Support loss changes the building.** Floating storeys and instant total collapse both destroy credibility. | 🟡 [CPU bays](engine/docs/v1-acceptance.md#floor-bays) release the loaded floor after sag and keep the neighboring bay supported. [Reference and GPU runs](engine/docs/measurements/destruction-scorecard.md) distinguish load paths. The historical load-path model matched 8/8 support-loss classes, with errors in fallen mass and timing. | An intact bay holds. Infill loss leaves the supported floor standing. Losing the critical connection produces measurable sag or lean before release. The neighboring supported bay stays up. Check support paths, fallen mass and event order. |
-| 3 · V2 | **Crush starts at the hit and stays there.** A rubber nose or a hood that folds while the rails stay pristine ruins the silhouette. | 🟡 [Dent, crush-box and twist controls](engine/docs/lab-sections.md) pass on CPU. Advanced crush still needs production coverage. | Light load recovers, heavier load leaves local set. Measure bumper, rail, wheel and cabin motion separately through peak and release. Match the symmetric wall control for crush, set and rebound. An offset hit loads the near side first. |
-| 4 · B2 | **A hit opens a believable hole.** A stopped projectile, a breach and a collapsing wall are different outcomes. | 🟡 The [older threshold model](engine/docs/measurements/destruction-scorecard.md) got passage right 15/16 times, both passage and damage only 4/16. The load-path model got both 12/16. In the [CPU wall replay](engine/docs/v1-acceptance.md#full-height-wall), 24 m/s opens only the struck lane at 400 ms. At 12 m/s the local ram still obstructs passage. | Predict stop versus through **and** held versus holed versus collapsed for weak and strong hits. Move the hit to a second bay. Damage follows it. Sweep a player-sized probe through the visible opening and verify the adjacent wall still blocks it. |
-| 5 · V3 | **Attachments change the wreck.** A cover peels off one end, a hood pivots on hinges, a mirror folds or breaks under a scrape. | 🟡 [Clip, backing and latch fixtures](engine/docs/lab-assemblies.md) work. [Kit trials](engine/docs/handoff/vehicle-kit.md) and [bumper experiments](engine/docs/handoff/offset-7371-trials.md) cover selected assemblies. | Export a corner with cover, reinforcement, lamp and mounts. Retain on a tap, release the loaded clips first on a peel, transfer load to backups, then detach under overload. Check mirror and latch separately. Fastener release alone loses zero sheet area. |
-| 6 · B3 | **A slab carries weight into its next hit.** Instant confetti and a whole tower bouncing as one brick both miss the payoff. | 🟡 [Skybridge and tower takes](engine/docs/demo-scenarios.md) show hanging and leaning. The tower landed in one long piece. [Multiple strikes](engine/docs/handoff/destruction-demos-open-issues.md) need a current check. | Track one connected span through fall, contact and a new break on landing. A weak floor below fails where struck, a stronger control holds. Two simultaneous impacts at separate sites must both register. Account for mass and impulse. |
-| 7 · B7 | **Collapse progresses storey by storey.** A hanging floor can pull the next one down. A building can lean and fall as its supports fail. | 🟡 [Frame, tower and apartment takes](engine/docs/demo-scenarios.md) show partial collapse and toppling. One apartment outcome changed with timestep. | At 60 Hz, compare infill loss, partial support loss and loss of critical supports on the same building. Show localized survival, progressive failure across ≥3 storeys and complete collapse in the respective runs. Mirror the weakened side and verify the lean follows the support loss. |
+| 3 · V2 | **Crush starts at the hit and stays there.** A rubber nose or a hood that folds while the rails stay pristine ruins the silhouette. | 🔴 [Dent, crush-box and twist controls](engine/docs/lab-sections.md) pass on CPU. [Twin rails](engine/docs/v1-acceptance.md#axial-crush) pass the elastic and plastic controls. The car pair misses the wall envelope. | Light load recovers, heavier load leaves local set. Measure bumper, rail, wheel and cabin motion separately through peak and release. Match the symmetric wall control for crush, set and rebound. An offset hit loads the near side first. |
+| 4 · B2 | **A hit opens a believable hole.** A stopped projectile, a breach and a collapsing wall are different outcomes. | 🔴 The [older threshold model](engine/docs/measurements/destruction-scorecard.md) got passage right 15/16 times, both passage and damage only 4/16. The load-path model got both 12/16. In the [CPU wall replay](engine/docs/v1-acceptance.md#full-height-wall), 24 m/s opens only the struck lane at 400 ms. The 2.64 m wall blocks the moving player on both sides. | Predict stop versus through **and** held versus holed versus collapsed for weak and strong hits. Move the hit to a second bay. Damage follows it. Sweep a player-sized probe through the visible opening and verify the adjacent wall still blocks it. |
+| 5 · V3 | **Attachments change the wreck.** A cover peels off one end, a hood pivots on hinges, a mirror folds or breaks under a scrape. | 🟡 [Clip, backing and latch fixtures](engine/docs/lab-assemblies.md) work. [A cover](engine/docs/v1-acceptance.md#cover-release) coasts free after two stages of failure. [Kit trials](engine/docs/handoff/vehicle-kit.md) and [bumper experiments](engine/docs/handoff/offset-7371-trials.md) cover selected assemblies. | Export a corner with cover, reinforcement, lamp and mounts. Retain on a tap, release the loaded clips first on a peel, transfer load to backups, then detach under overload. Check mirror and latch separately. Fastener release alone loses zero sheet area. |
+| 6 · B3 | **A slab carries weight into its next hit.** Instant confetti and a whole tower bouncing as one brick both miss the payoff. | 🟡 [Skybridge and tower takes](engine/docs/demo-scenarios.md) show hanging and leaning. The tower landed in one long piece. [The two-seat CPU test](engine/docs/v1-acceptance.md#landing) measures the impulse on each side. | Track one connected span through fall, contact and a new break on landing. A weak floor below fails where struck, a stronger control holds. Two simultaneous impacts at separate sites must both register. Account for mass and impulse. |
+| 7 · B7 | **Collapse progresses storey by storey.** A hanging floor can pull the next one down. A building can lean and fall as its supports fail. | 🟡 [Frame, tower and apartment takes](engine/docs/demo-scenarios.md) show partial collapse and toppling. The [small bay](engine/docs/v1-acceptance.md#three-floors) passes the load sequence. One apartment outcome changed with timestep. | At 60 Hz, compare infill loss, partial support loss and loss of critical supports on the same building. Show localized survival, progressive failure across ≥3 storeys and complete collapse in the respective runs. Mirror the weakened side and verify the lean follows the support loss. |
 | 8 · B8 | **One building damages another.** A falling section crosses the street, breaks into the next building and changes a route. | ⚪ The [city benchmark](engine/crates/engine-world/tests/city_scale.rs) fires at multiple houses independently. Causal spread between multi-storey structures remains unverified. | Strike only A. Trace one of its falling sections into B, then a new structural failure in B. Move B outside the fall path and it must hold. Verify usable routes, unaffected supports and the [active-body count](#proving-scale). |
 | 9 · V8 | **A pileup preserves individual damage.** A car already crumpled by the first impact takes a second hit from another direction. | 🟡 [Eight-car derby runs](engine/docs/measurements/perf-burn-down.md) exist. Earlier multi-car timings exceeded budget. The full-quality collision sequence needs a fresh verdict. | All eight cars exchange physical contact in one connected sequence. Compare the opening pair with their isolated control until the next car arrives. Trace later permanent damage to a new contact. Check every vehicle for intact crossings and artificial binding. |
 | 10 · V4 | **The surface follows the structure.** A shiny rigid grille ahead of the crushed nose reads as a miss even if the beams are correct. | 🟡 [Checked panel export](engine/docs/lab-sections.md#checked-detachable-panel-export) rejects 18 invalid mutations. Coverage of all generated assemblies and production skin remains open. | Fail export for a required collider with zero faces, uncovered exposed members or wrong fragment binding. Overlay live faces, part IDs and paint on the same frames. No floating trim, stretched bridges, flicker or disappearing intact panels. Enforce the paint limits below. |

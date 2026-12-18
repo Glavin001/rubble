@@ -6,6 +6,7 @@ from pathlib import Path
 
 from contracts import CHECKS
 from cpu import ENGINE, controls
+from dependencies import handoff
 from evidence import COMPANIONS, grade
 from roadmap import requirements
 
@@ -23,6 +24,7 @@ def brief(row):
     names = [f"{label}  {name}" for _,name,label,_ in controls(row)]
     return "\n".join([
         f"{row} · {requirements()[row]}",
+        handoff(row),
         criterion,
         f"Primary     {primary.__name__}{inspect.signature(primary)}",
         f"Companion   {companion.__name__}({', '.join(fields)})",
