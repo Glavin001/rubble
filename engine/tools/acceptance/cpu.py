@@ -19,6 +19,7 @@ RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
+BEARING = "loaded_bearing_early"
 REDIRECT = "stationary_pair_joins_striker_without_losing_first_contact"
 SETTLEMENT = "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
@@ -46,7 +47,12 @@ TESTS = {
            ("tray_contact", "final_round_keeps_tangential_motion"),
            ("tray_contact", "final_round_rechecks_redirected_tray"),
            ("tray_relist", REDIRECT),
-           ("tray_relist", "unreachable_catcher_stays_at_rest")],
+           ("tray_relist", "unreachable_catcher_stays_at_rest"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::unequal_four_rod_chain_keeps_transverse_strain"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::loaded_plate_releases_weaker_point"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::uncertified_groups_leave_state_unchanged"),
+           ("lib", "explicit_contact::ccd::normal_zone::group::tests::release_then_reactivate"),
+           ("lib", "explicit_contact::ccd::normal_zone::group::tests::full_chain_and_degenerate_controls")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -97,7 +103,8 @@ TESTS = {
            ("host", KIT_GLASS),
            ("lib", "skin_point::tests::projection_and_flat_limit"),
            ("lib", "skin_point::tests::oblique_transfer_matches_motion_and_conserves_moment"),
-           ("host", RUPTURE + "kit_glazing::curvature::affine_and_bowed_controls")],
+           ("host", RUPTURE + "kit_glazing::curvature::affine_and_bowed_controls"),
+           ("lib", "skin_point::contact::live_owner_and_earliest_surface")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -125,7 +132,8 @@ TESTS = {
            ("debris_rest", "a_loose_block_tips_only_beyond_the_support_edge"),
            ("stress_lib", RECOIL),
            ("stress_lib", SETTLEMENT),
-           ("stress_lib", "world::crush::settlement::falling_corner_cannot_spend_more_than_gravity_supplies")],
+           ("stress_lib", "world::crush::settlement::falling_corner_cannot_spend_more_than_gravity_supplies"),
+           ("wall_lanes", BEARING)],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -191,6 +199,8 @@ def run(folder, target, name, label, settings):
         if target == "continuous_backs_apart":
             env["EDGE_CONTACT"] = "1"
     else:
+        if name == BEARING:
+            cmd += ["--release", "--locked"]
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
@@ -204,7 +214,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (REDIRECT, RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (BEARING, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -234,7 +244,7 @@ def run(folder, target, name, label, settings):
         del data["samples"]
         template = (ENGINE / "tools/physics-lab/withdrawal.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "wall_lanes" and passed:
+    if target == "wall_lanes" and name != BEARING and passed:
         import lanes
         output = folder / label
         walking = name == "walk_through_breach"
