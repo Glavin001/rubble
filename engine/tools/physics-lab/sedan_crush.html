@@ -25,7 +25,7 @@ td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 <p><strong>Peak shortening so far</strong> · Select a run to jump to its peak. The white band marks ±5% of the wall’s final peak.</p>
 <div id="compare"></div>
 </div>
-<p id="energy"></p>
+<p id="launch"></p><p id="energy"></p>
 <table><thead><tr><th>Shortening now</th><th>Rail</th><th>Bumper</th><th>Wheel</th><th>Cabin</th></tr></thead><tbody id="current"></tbody></table>
 </section>
 <p>Top view of the tracked points. Orange lines mark the lower rails, blue lines the cabin sills, white dots the bumper cover and dark rings the inner wheel hubs. Both left and right are relative to the driver. The lines connect gauge endpoints, even if the structure breaks.</p>
@@ -62,6 +62,10 @@ const comparison=[[0,0,'Wall'],[1,0,'Pair A'],[1,1,'Pair B']].map(([index,i,name
 });
 function draw(){
  const r=runs[trial.value],f=r.frames[+time.value];
+ const first=report.rows[trial.value].first_load;
+ el('launch').textContent='Initial skin clearance to centre plane · '+r.gaps.map(mm).join(' / ')+
+   ' · First load '+(first===null?'none':first/2+' ms')+
+   ' · '+(f.load>0?'Carrying contact':first===null||f.step<first?'Before contact':'No retained impulse');
  el('comparison').hidden=+trial.value>1;
  comparison.forEach(update=>update(f.step));
  el('current').replaceChildren();el('clock').value=f.step/2+' ms';

@@ -11,7 +11,7 @@ from decimal import Decimal
 import json
 import os
 import subprocess
-from math import dist, isfinite
+from math import ceil, dist, isfinite
 from pathlib import Path
 from statistics import mean
 
@@ -26,6 +26,21 @@ FLOOR = .001
 # Each row measures the 3D distance between two generated nodes on each
 # side. Nose and wheel are relative to the forward sill station.
 GAUGES = {"rail": (0, 1), "bumper": (4, 2), "wheel": (5, 2), "cabin": (2, 3)}
+
+
+def launch(run):
+    # The plane of symmetry is stationary. For each heavy shot the car
+    # travels 6.94 mm per step, reaching the full face during step four.
+    # The slower case encounters suspension motion before impact.
+    gaps = run.get("gaps", [])
+    require(len(gaps) == 1 + run["pair"] and all(abs(g-.025) <= 1e-6 for g in gaps),
+            "expected 25 mm skin clearance per car")
+    first = next((f["step"] for f in run["frames"] if f["load"] > 0), None)
+    if run["kmh"] == 50 and not run["side"]:
+        require(first == ceil(.025 * 2000 * 3.6 / 50), "wrong first loaded step")
+    if run["kmh"] == 0:
+        require(first is None, "settling contacts wall")
+    return first
 
 
 def vehicle(cars, i, speed):
@@ -65,7 +80,7 @@ def review(folder):
             invalid.append(label + " unresolved or missing contact")
         if not r["side"] and any(f["load"] > 0 for f in frames[700:]):
             invalid.append(label + " still carrying contact in the residual window")
-        rows.append(dict(label=label, cars=cars, contact_J=-frames[-1]["work"],
+        rows.append(dict(label=label, cars=cars, first_load=launch(r), contact_J=-frames[-1]["work"],
                          late_impulse=max(f["load"] for f in frames[700:]),
                          initial_J=r["kinetic"], unresolved=frames[-1]["unresolved"]))
     def triplet(c):

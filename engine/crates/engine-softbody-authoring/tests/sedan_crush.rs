@@ -4,7 +4,7 @@
 mod invariants_common;
 use engine_softbody::crash_reference::Template;
 use engine_softbody::explicit_beams::{ExplicitBeams, Triangle, NODE_IMMOVABLE};
-use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
+use engine_softbody::explicit_contact::{contact_surface_positions, Dat, ExplicitBeamsWorld};
 use engine_softbody_authoring::crash_templates::template;
 use glam::Vec3;
 use invariants_common::{exact, node};
@@ -34,19 +34,13 @@ fn face(side: i32) -> ExplicitBeams {
 fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
     let spawn = |sign: f32| {
         let mut desc = t.desc.clone();
-        let zmax = desc
-            .nodes
-            .iter()
-            .map(|n| n.position[2])
-            .fold(f32::MIN, f32::max);
-
         for n in &mut desc.nodes {
             n.position[0] *= sign;
             n.position[2] *= sign;
         }
         let (mut b, _) = ExplicitBeams::from_desc_jbeam_raycast(
             &desc,
-            Vec3::new(0., 0., -sign * (zmax + 0.025)),
+            Vec3::ZERO,
             Vec3::Z * (sign * kmh / 3.6),
             t.settings,
         )
@@ -63,15 +57,34 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
                 (b.nodes[w.node1 as usize].pos.y + b.nodes[w.node2 as usize].pos.y) * 0.5 - w.radius
             })
             .fold(f32::MAX, f32::min);
+        // Measure from the physical contact skin. The foremost beam node
+        // sits about 20 mm behind the leading bumper surface.
+        let front = |b: &ExplicitBeams| {
+            contact_surface_positions(b)
+                .iter()
+                .map(|p| sign * (p.z + b.origin.z))
+                .fold(f32::MIN, f32::max)
+        };
+        let shift = sign * (front(&b) + 0.025);
         for n in &mut b.nodes {
             n.pos.y += 0.02 - bottom;
+            n.pos.z -= shift;
         }
         b.surface_contact = true;
         b.edge_contact = true;
-        b
+        let clearance = -front(&b);
+        (b, clearance)
     };
-    let mut w =
-        ExplicitBeamsWorld::new(vec![spawn(1.), if pair { spawn(-1.) } else { face(side) }]);
+    let (first, gap) = spawn(1.);
+    let mut gaps = vec![gap];
+    let other = if pair {
+        let (second, gap) = spawn(-1.);
+        gaps.push(gap);
+        second
+    } else {
+        face(side)
+    };
+    let mut w = ExplicitBeamsWorld::new(vec![first, other]);
     let mut dat = Dat::new(0.08, 0.85);
     dat.measure_energy = true;
     dat.velocity = true;
@@ -126,7 +139,7 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
         w.continuous.as_ref().unwrap().total.contact_work,
         w.continuous.as_ref().unwrap().total.ccd.unresolved
     );
-    json!({"kmh":kmh,"pair":pair,"side":side,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
+    json!({"kmh":kmh,"pair":pair,"side":side,"gaps":gaps,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
 }
 #[test]
 #[ignore = "V2 full sedan diagnostic, run through tools/acceptance/sedan_crush.py"]

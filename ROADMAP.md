@@ -58,7 +58,7 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 | Current result | Assignment |
 |---|---|
 | 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork and [offset bumper faces intersect](engine/docs/v1-acceptance.md#bumper-surfaces). |
-| 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 45% below the wall result. Resolve the contact conditions and obtain an unloaded comparison. |
+| 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 47–48% below the wall result. Resolve the contact conditions and obtain an unloaded comparison. |
 | 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) drops real debris across both attempted routes. The ram passes. A 1.8 m tall player cannot. Preserve the blocked control and investigate route design. |
 | 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
