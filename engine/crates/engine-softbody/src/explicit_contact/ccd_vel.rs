@@ -51,6 +51,8 @@ pub struct Warm {
     /// phases' work, `CcdStats::work_rows`; empty when not measured).
     pub vf: Vec<Vec<Vec3>>,
     pub measure_rows: bool,
+    pub surface_impacts: bool,
+    pub surface_gap: Option<f32>,
     pub pressure: bool,
     pub fixed_face_first: bool,
     /// Directions to retest on relisting this step. No cached decisions.
@@ -718,7 +720,15 @@ impl Ctx<'_> {
     /// impulse, b < 0, is no guess for the next step: seeded there, a node shared by many such
     /// rows started past 476 m/s and its fixed-point sums overflowed, head-on 100).
     fn keep(rows: &[VRow], warm: &mut Warm, done: bool) -> bool {
-        warm.touched_next.extend(rows.iter().filter(|r| r.l > 0.).map(|r| r.k));
+        // An impulse that only limits travel into the numerical gap
+        // still seeds the next solve. In surface mode it cannot suppress
+        // the first actual impact. A positive bound permits travel back
+        // to the surface from a separated start, ending old pressure.
+        for r in rows.iter().filter(|r| r.l > 0.) {
+            if !warm.surface_impacts || r.imp || r.b <= 0. {
+                warm.touched_next.insert(r.k);
+            }
+        }
         // (`DAT_NOWARM=1`: no impulse seeds, independent of impact history.)
         let none = std::env::var("DAT_NOWARM").is_ok();
         for r in rows.iter().filter(|r| !none && r.l > 0.0 && r.b >= 0.0) {
@@ -808,7 +818,7 @@ impl Ctx<'_> {
                     // again there each round, sequential linearisation of the true gap, so a
                     // sliding pair's row follows its closest points.)
                     let all = std::env::var("DAT_RELIN_ALL").is_ok_and(|v| v == "1");
-                    let passes = s_end.min(s_true) > 0.0 && s_end.min(s_true) >= relin_share() * r.s0.min(pr.xi);
+                    let passes = self.sweep_passes(r, a, b, s_end.min(s_true), warm);
                     quiet = passes;
                     if passes && !(all && s_true > 0.0) {
                         continue;
@@ -935,7 +945,7 @@ impl Ctx<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], im: &[Vec<f32>], h: f32, rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], e: f32, warm: &mut Warm) -> bool {
     let iters = std::env::var("DAT_ROW_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_ITERS);
-    let newton_e = if std::env::var("DAT_RESTITUTE").is_ok_and(|v| v == "newton" || v == "surface") { e } else { 0.0 };
+    let newton_e = if warm.surface_impacts || std::env::var("DAT_RESTITUTE").is_ok_and(|v| v == "newton" || v == "surface") { e } else { 0.0 };
     // Barrier contact in place of the rows (`ccd_barrier`, `DAT_BARRIER=1`, a measurement).
     if std::env::var("DAT_BARRIER").is_ok_and(|v| v == "1") {
         // Every iterate and every move between them is crossing-free, so the step's start and end

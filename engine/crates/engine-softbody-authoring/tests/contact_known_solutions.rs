@@ -124,7 +124,7 @@ fn shadow(w: &ExplicitBeamsWorld) -> f64 {
 
 /// Two bars head on at `v` m/s each, 1 cm apart, high above the ground: the run's
 /// (energy kept, rebound speed over arrival speed, contact time over 2L/c).
-fn bars_head_on(v: f32) -> (f64, f64, f64) {
+fn bars_head_on(v: f32, surface: bool) -> (f64, f64, f64) {
     let d = prism(SLICES, DX);
     let len = (SLICES - 1) as f32 * DX;
     let a = spawn(&d, Vec3::new(-len - 0.005, 5.0, 0.0), Vec3::X * v);
@@ -132,7 +132,14 @@ fn bars_head_on(v: f32) -> (f64, f64, f64) {
     let span = |s: &ExplicitBeams| s.nodes.iter().map(|n| s.origin.x + n.pos.x).fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
     println!("| start | bar A x {:?}, bar B x {:?} |", span(&a), span(&b));
     let mut w = ExplicitBeamsWorld::new(vec![a, b]);
-    w.continuous = Some(Dat::new(0.08, 0.85));
+    let mut dat = Dat::new(0.08, 0.85);
+    if surface {
+        dat.velocity = true;
+        dat.velocity_restitution = 1.;
+        dat.surface_impacts = true;
+        dat.measure_energy = true;
+    }
+    w.continuous = Some(dat);
     // (BARS_CC=0: no continuous contact at all, a diagnosis.)
     if std::env::var("BARS_CC").is_ok_and(|x| x == "0") {
         w.continuous = None;
@@ -203,7 +210,7 @@ fn bars_head_on(v: f32) -> (f64, f64, f64) {
 fn bars_head_on_conserve_energy() {
     // (BARS_V: another speed, a diagnosis.)
     let v = std::env::var("BARS_V").ok().and_then(|x| x.parse().ok()).unwrap_or(5.0);
-    let (kept, _, _) = bars_head_on(v);
+    let (kept, _, _) = bars_head_on(v, false);
     assert!(kept > 0.99 && kept < 1.0 + 1e-3, "kept {kept}");
 }
 
@@ -212,7 +219,18 @@ fn bars_head_on_conserve_energy() {
 /// continuum controls below additionally require the tighter 5 % bound.
 #[test]
 fn bars_head_on_rebound() {
-    let (_, rebound, _) = bars_head_on(5.0);
+    let (_, rebound, _) = bars_head_on(5.0, false);
+    check_lattice(rebound);
+}
+
+#[test]
+fn elastic_surface_impacts_against_lattice() {
+    let (kept, rebound, _) = bars_head_on(5.0, true);
+    assert!(kept > 0.99 && kept < 1.0 + 1e-3, "kept {kept}");
+    check_lattice(rebound);
+}
+
+fn check_lattice(rebound: f64) {
     assert!((rebound - 1.0).abs() < 0.1, "rebound {rebound}");
     let coarse = lattice::reference(40_000);
     let fine = lattice::reference(80_000);

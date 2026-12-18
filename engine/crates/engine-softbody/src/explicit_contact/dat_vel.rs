@@ -8,6 +8,23 @@ use glam::Vec3;
 use super::super::ccd_vel::support::Geometry;
 
 impl Dat {
+    // Roll over impulse history once per time step. A relist is still
+    // part of the same step and must not convert pressure into a bounce.
+    pub(super) fn begin_velocity_step(&mut self) {
+        if self.surface_impacts {
+            assert!((0.0..=1.0).contains(&self.velocity_restitution));
+        }
+        self.warm.surface_impacts = self.surface_impacts;
+        self.warm.measure_rows = self.measure_energy;
+        self.warm.pressure = self.pressure;
+        self.warm.fixed_face_first = self.fixed_face_first;
+        self.warm.prev = std::mem::take(&mut self.warm.next);
+        if !self.warm_starts {
+            self.warm.prev.clear();
+        }
+        self.warm.touched_prev = std::mem::take(&mut self.warm.touched_next);
+    }
+
     // The motion envelope starts at the contact boundary. Even a
     // static edge can carry pressure. Preserve the impact configuration.
     pub(super) fn pressure_floor(&self, own: bool) -> f32 {
@@ -54,6 +71,8 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     let all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
+    dat.warm.surface_gap = (dat.surface_impacts && !dat.paint && dat.penalty == 0.
+        && off.iter().flatten().all(|v| *v == Vec3::ZERO)).then_some(dat.min_gap);
     dat.warm.support_axes.clear();
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (dat.support_projection && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };

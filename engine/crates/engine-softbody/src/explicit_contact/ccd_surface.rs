@@ -1,0 +1,148 @@
+//! Energy-neutral return after a spring reverses a separating point.
+//! A normal impulse J does centred work J (u + v) / 2. Clamping an
+//! outgoing point (u > 0) to the numerical gap can add energy. On a
+//! zero-thickness face allow v = -u only for a proven positive sweep.
+//! This changes neither the candidate set nor any material thickness.
+use super::super::{closest, relin_share};
+use super::{Ctx, VRow, Warm};
+use glam::Vec3;
+
+impl Ctx<'_> {
+    pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
+        let pair = &self.pairs[r.q];
+        if warm.surface_gap == Some(pair.xi)
+            && pair.nn == 3
+            && r.k[..3].iter().all(|k| k.0 != r.k[3].0)
+        {
+            // On reversal the same material points must be used for
+            // both drifts and all relists. Refitting at each proposed
+            // impact can give the same impulse a second time.
+            let a = r.k.map(|(b, i)| self.x0[b][i as usize]);
+            let (w, gap) = closest(3, a);
+            let n = gap.normalize_or_zero();
+            let u: f32 = (0..4)
+                .map(|j| w[j] * n.dot(pre[r.k[j].0][r.k[j].1 as usize]))
+                .sum();
+            let prior = gap.length() - u * self.h;
+            if u > 0. && prior > 0. && prior < pair.xi && n.dot(r.n) > 0. {
+                r.n = n;
+                r.w = w;
+                r.s0 = gap.length();
+                r.b = u;
+                r.imp = false;
+                return true;
+            }
+        }
+        false
+    }
+
+    // For a zero-thickness face the target on return is the previous
+    // plane gap. Require a common strict separating axis throughout
+    // the affine drift in addition to the usual signed endpoint test.
+    pub(in super::super) fn sweep_passes(
+        &self,
+        r: &VRow,
+        a: [Vec3; 4],
+        b: [Vec3; 4],
+        end: f32,
+        warm: &Warm,
+    ) -> bool {
+        let pair = &self.pairs[r.q];
+        let limit = r.s0.min(pair.xi);
+        if r.b <= (r.s0 - pair.xi).max(0.) / self.h {
+            return end > 0. && end >= relin_share() * limit;
+        }
+        let target = r.s0 - r.b * self.h;
+        if warm.surface_gap != Some(pair.xi)
+            || pair.nn != 3
+            || !(target > 0. && target < limit && end >= relin_share() * target)
+        {
+            return false;
+        }
+        let n = r.n.as_dvec3();
+        [a, b].iter().all(|x| {
+            x[..3]
+                .iter()
+                .all(|p| (x[3].as_dvec3() - p.as_dvec3()).dot(n) > 0.)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{CcdPair, CcdStats};
+    use super::*;
+
+    #[test]
+    fn reversal_reuses_one_impulse_and_requires_a_clear_sweep() {
+        // A 1 kg probe at 1.75 mm came from 0.25 mm at +3 m/s.
+        // A spring kick to -5 m/s needs +2 N s, with zero centred work.
+        // Stopping it instead at 0.5 mm would inject 0.625 J.
+        let start = [
+            Vec3::new(-1., -1., 0.),
+            Vec3::new(1., -1., 0.),
+            Vec3::Y,
+            Vec3::Z * 0.00175,
+        ];
+        let k = [(0, 0), (0, 1), (0, 2), (1, 0)];
+        let pairs = [CcdPair {
+            k,
+            nn: 3,
+            xi: 0.0005,
+            covered: 0,
+        }];
+        let x0 = [start[..3].to_vec(), vec![start[3]]];
+        let im = [vec![0.; 3], vec![1.]];
+        let ctx = Ctx {
+            pairs: &pairs,
+            x0: &x0,
+            im: &im,
+            h: 0.0005,
+            iters: 32,
+            newton_e: 1.,
+            pressure: false,
+        };
+        let speed = |z| vec![vec![Vec3::ZERO; 3], vec![Vec3::Z * z]];
+        let mut warm = Warm {
+            surface_impacts: true,
+            surface_gap: Some(pairs[0].xi),
+            ..Default::default()
+        };
+        let mut row = VRow {
+            q: 0,
+            k,
+            n: Vec3::Z,
+            w: [-0.25, -0.25, -0.5, 1.],
+            s0: 0.00175,
+            b: 2.5,
+            l: 0.,
+            imp: false,
+        };
+        let mut end = start;
+        end[3].z = 0.00025;
+        for (before, j) in [(-5., 2.), (-3., 0.)] {
+            let base = speed(before);
+            let mut v = base.clone();
+            ctx.impact_bound(&mut row, &speed(3.), &base, &warm);
+            assert!(ctx.solve(
+                std::slice::from_mut(&mut row),
+                &base,
+                &mut v,
+                &mut CcdStats::default()
+            ));
+            // Normalising the millimetre gap rounds the unit normal.
+            assert!((row.l - j).abs() <= 4. * f32::EPSILON, "impulse {}", row.l);
+            assert!((v[1][0].z + 3.).abs() <= 4. * f32::EPSILON);
+            assert!(ctx.sweep_passes(&row, start, end, end[3].z, &warm));
+        }
+        // A positive weighted endpoint gap cannot certify a turning corner.
+        end[0].z = 0.0003;
+        assert!(!ctx.sweep_passes(&row, start, end, 0.00025, &warm));
+        end[0].z = 0.;
+        warm.surface_gap = None;
+        assert!(!ctx.sweep_passes(&row, start, end, 0.00025, &warm));
+        assert!(!ctx.return_bound(&mut row, &speed(3.), &warm));
+        warm.surface_gap = Some(pairs[0].xi);
+        assert!(!ctx.return_bound(&mut row, &speed(4.), &warm));
+    }
+}

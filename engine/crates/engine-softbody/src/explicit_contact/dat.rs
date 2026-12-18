@@ -94,6 +94,10 @@ pub struct Dat {
     pub restitution: f32,
     /// Velocity contact's restitution (`DAT_E`, else [`super::restitute::VELOCITY_RESTITUTION`]).
     pub velocity_restitution: f32,
+    /// Experimental CPU Newton restitution for newly closing pairs whose free
+    /// drift crosses the surface. A pressed pair never receives a bounce.
+    /// Requires velocity contact. The default impact law is unchanged.
+    pub surface_impacts: bool,
     /// Subcycled penalty contact's stiffness scale (0: off; `DAT_PENALTY`): each pair under its
     /// thickness a spring k = scale·m/h_s² (m the pair's lightest node, h_s the sub-step: the
     /// soft-constraint stiffness of explicit crash codes at their own small step); the CCD then
@@ -276,7 +280,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, surface_impacts: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -502,14 +506,7 @@ impl ExplicitBeamsWorld {
         let mut t: Vec<Vec<f32>> = x0.iter().map(|x| vec![1.0; x.len()]).collect();
         let mut st = DatStats { steps: 1, min_t: 1.0, min_gap: f32::MAX, ..Default::default() };
         if dat.velocity {
-            dat.warm.measure_rows = dat.measure_energy;
-            dat.warm.pressure = dat.pressure;
-            dat.warm.fixed_face_first = dat.fixed_face_first;
-            dat.warm.prev = std::mem::take(&mut dat.warm.next);
-            if !dat.warm_starts {
-                dat.warm.prev.clear();
-            }
-            dat.warm.touched_prev = std::mem::take(&mut dat.warm.touched_next);
+            dat.begin_velocity_step();
         }
         if dat.total.steps == 0 {
             st.ke_start = self.vehicles.iter().flat_map(|v| v.nodes.iter()).map(|n| 0.5 * n.mass as f64 * n.vel.length_squared() as f64).sum();

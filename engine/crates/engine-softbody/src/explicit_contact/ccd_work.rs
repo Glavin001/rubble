@@ -3,6 +3,9 @@ use super::super::ccd::ContactLoss;
 use super::{velocity_rounds, CcdPair, CcdStats, Ctx, VRow, Warm};
 use glam::Vec3;
 
+#[path = "ccd_surface.rs"]
+mod surface;
+
 fn crosses_surface(pre: f32, free: f32, h: f32, separation: f32) -> bool {
     pre < 0. && free * h < -separation.max(0.)
 }
@@ -113,12 +116,33 @@ impl Ctx<'_> {
         if pre.is_empty() {
             return;
         }
+        if self.return_bound(r, pre, warm) {
+            return;
+        }
         let u = Self::normal(r, pre);
         r.imp = u < 0. && !warm.touched_prev.contains(&r.k);
+        if warm.surface_impacts {
+            // Keep the impact classification even if the energy guard
+            // reduces restitution to zero on this pass.
+            // A loaded pair can separate and return within consecutive
+            // steps. Require a resolved flight interval. The bound is
+            // formed by four weighted dot products and a subtraction.
+            // A rounded positive bound alone cannot rearm restitution.
+            let flight = r.s0 - self.pairs[r.q].xi;
+            let scale: f32 =
+                r.k.iter()
+                    .zip(r.w)
+                    .map(|(&(b, i), w)| w.abs() * r.n.abs().dot(self.x0[b][i as usize].abs()))
+                    .sum();
+            let clear = flight > 8. * f32::EPSILON * (scale + self.pairs[r.q].xi);
+            r.imp = (r.imp || clear)
+                && !warm.touched_next.contains(&r.k)
+                && crosses_surface(u, Self::normal(r, free), self.h, r.s0);
+        }
         if self.newton_e == 0. {
             return;
         }
-        if std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface") {
+        if !warm.surface_impacts && std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface") {
             r.imp = crosses_surface(u, Self::normal(r, free), self.h, r.s0);
         }
         if r.imp && (std::env::var("DAT_E_SELF").is_err() || r.k.iter().all(|k| k.0 == r.k[0].0)) {
@@ -156,12 +180,20 @@ pub(in super::super) fn guarded_rounds(
             st.largest_loss,
         )
     });
+    // The general pass guard allows 1 mJ. A light surface hit can be
+    // smaller than that. Reserve an order of magnitude below the lab's
+    // 0.1 mJ whole-step bound for relists and ledger summation.
+    let guard = if warm.surface_impacts {
+        1e-5
+    } else {
+        super::super::ccd::E_GUARD_TOL
+    };
     let mut e_now = e;
     loop {
         let done = velocity_rounds(
             pairs, x0, x1, vel, im, h, rounds, st, collide, vpre, e_now, warm,
         );
-        if e_now == 0.0 || warm.vf.is_empty() || g(vel) - g_in <= super::super::ccd::E_GUARD_TOL {
+        if e_now == 0.0 || warm.vf.is_empty() || g(vel) - g_in <= guard {
             return done;
         }
         if let Some((next, touched, loss)) = &saved {
@@ -340,6 +372,43 @@ mod tests {
         assert!(!crosses_surface(0., -3., 0.0005, 0.001));
         assert!(!crosses_surface(-3., 1., 0.0005, 0.001));
         assert!(crosses_surface(-3., -3., 0.0005, 0.001));
+    }
+
+    #[test]
+    fn surface_impact_never_rebounds_twice_on_the_same_load() {
+        let (pair, r) = face();
+        let ctx = Ctx {
+            pairs: &[pair],
+            x0: &[vec![Vec3::ZERO; 3], vec![Vec3::Z * 0.001]],
+            im: &[],
+            h: 0.0005,
+            iters: 32,
+            newton_e: 1.,
+            pressure: false,
+        };
+        let mut warm = Warm {
+            surface_impacts: true,
+            ..Default::default()
+        };
+        let bound = |warm: &Warm, kicked| {
+            let mut row = face().1;
+            ctx.impact_bound(&mut row, &speed(-3.), &speed(kicked), warm);
+            row.b
+        };
+        assert_eq!(bound(&warm, -1.5), r.b);
+        assert_eq!(bound(&warm, -4.), -3.);
+        warm.touched_next.insert(r.k);
+        assert_eq!(bound(&warm, -4.), r.b);
+        warm.touched_prev = std::mem::take(&mut warm.touched_next);
+        // A separated start allows return after a bounce.
+        assert_eq!(bound(&warm, -4.), -3.);
+        let mut pressed = face().1;
+        pressed.s0 = ctx.pairs[0].xi.next_up();
+        pressed.b = (pressed.s0 - ctx.pairs[0].xi) / ctx.h;
+        let previous = pressed.b;
+        ctx.impact_bound(&mut pressed, &speed(-3.), &speed(-4.), &warm);
+        assert!(!pressed.imp);
+        assert_eq!(pressed.b, previous);
     }
 
     #[test]
