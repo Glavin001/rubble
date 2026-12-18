@@ -70,6 +70,9 @@ pub struct Dat {
     /// CPU velocity contact for sustained loading. Resolve normal
     /// complementarity to velocity precision, including on moving supports.
     pub pressure: bool,
+    /// CPU experiment. Resolve earlier fixed-face impacts before
+    /// incident edges in the first round, then recheck every pair.
+    pub fixed_face_first: bool,
     /// Velocity contact's warm starts (`ccd_vel::Warm`).
     pub(crate) warm: super::ccd_vel::Warm,
     /// Velocity contact starts each step's rows from the last step's impulses (on; off:
@@ -268,13 +271,13 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
 #[path = "dat_surface.rs"]
 mod skin;
-pub(crate) use skin::{surface, Surface};
+pub(crate) use skin::{seg_crosses, surface, Surface};
 
 /// A uniform grid of primitives' boxes (cell `h`), each primitive in every cell its box
 /// grown by `grow` touches.
@@ -496,6 +499,7 @@ impl ExplicitBeamsWorld {
         if dat.velocity {
             dat.warm.measure_rows = dat.measure_energy;
             dat.warm.pressure = dat.pressure;
+            dat.warm.fixed_face_first = dat.fixed_face_first;
             dat.warm.prev = std::mem::take(&mut dat.warm.next);
             if !dat.warm_starts {
                 dat.warm.prev.clear();
@@ -979,19 +983,6 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
 
 fn world_positions(vs: &[ExplicitBeams]) -> Vec<Vec<Vec3>> {
     vs.iter().map(|v| v.nodes.iter().map(|n| v.origin + n.pos).collect()).collect()
-}
-
-/// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).
-pub(crate) fn seg_crosses(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
-    let d = |v: Vec3| v.as_dvec3();
-    let vol = |w: glam::DVec3, x: glam::DVec3, y: glam::DVec3, z: glam::DVec3| (x - w).cross(y - w).dot(z - w);
-    let (p, q, a, b, c) = (d(p), d(q), d(a), d(b), d(c));
-    let (sp, sq) = (vol(a, b, c, p), vol(a, b, c, q));
-    if sp * sq >= 0.0 {
-        return false;
-    }
-    let (s1, s2, s3) = (vol(p, q, a, b), vol(p, q, b, c), vol(p, q, c, a));
-    (s1 > 0.0 && s2 > 0.0 && s3 > 0.0) || (s1 < 0.0 && s2 < 0.0 && s3 < 0.0)
 }
 
 /// The share of a pair's thickness the CCD keeps (0.5; `DAT_XI`, a measurement).

@@ -25,6 +25,9 @@ use super::ccd::{closest, CcdPair, CcdStats, VEL_FIXED};
 use super::ccd_rows::{ROW_GAP_SHARE, ROW_ITERS};
 use glam::Vec3;
 use std::collections::HashMap;
+#[path = "ccd_fixed_hits.rs"]
+mod fixed_hits;
+use fixed_hits::FirstRound;
 
 #[path = "ccd_exact.rs"]
 mod exact;
@@ -47,6 +50,7 @@ pub struct Warm {
     pub vf: Vec<Vec<Vec3>>,
     pub measure_rows: bool,
     pub pressure: bool,
+    pub fixed_face_first: bool,
     /// Only pairs that carried an impulse count as prior contacts.
     /// A candidate may be inactive even after the narrow phase.
     pub touched_prev: std::collections::HashSet<[(usize, u32); 4]>,
@@ -770,11 +774,11 @@ impl Ctx<'_> {
             st.hits += hit.len() as u64;
             let mut fresh = 0usize;
             let mut relin = 0usize;
-            let tips = (round_no == 0 && rounds > 1).then(|| super::ccd::strut::active_tips(self.pairs, &hit));
+            let first = (round_no == 0 && rounds > 1).then(|| FirstRound::new(self.pairs, &hit, self.im, warm.fixed_face_first));
             for &(q, t) in &hit {
                 let pr = &self.pairs[q];
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
-                if tips.as_ref().is_some_and(|tips| pr.waits_for_tip(tips)) { continue; }
+                if first.as_ref().is_some_and(|m| m.defer(pr, t)) { continue; }
                 // A pair already a row that ends at least (1 − ROW_GAP_SHARE) of what it may
                 // close to (its gap, or its start distance when it began inside the gap) keeps
                 // its row; one closer is linearised again at its impact now (its normal turns

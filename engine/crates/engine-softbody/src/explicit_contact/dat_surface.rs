@@ -1,4 +1,4 @@
-use super::ExplicitBeams;
+use super::{ExplicitBeams, Vec3};
 use crate::{explicit_beams::NODE_CONTACTER, explicit_surface::segment_kind};
 
 /// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
@@ -85,4 +85,19 @@ pub(super) fn world_surfaces(vehicles: &[ExplicitBeams]) -> Vec<Surface> {
         }
     }
     surf
+}
+
+/// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).
+pub(crate) fn seg_crosses(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
+    let d = |v: Vec3| v.as_dvec3();
+    let vol = |w: glam::DVec3, x: glam::DVec3, y: glam::DVec3, z: glam::DVec3| {
+        (x - w).cross(y - w).dot(z - w)
+    };
+    let (p, q, a, b, c) = (d(p), d(q), d(a), d(b), d(c));
+    let (sp, sq) = (vol(a, b, c, p), vol(a, b, c, q));
+    if sp * sq >= 0.0 {
+        return false;
+    }
+    let (s1, s2, s3) = (vol(p, q, a, b), vol(p, q, b, c), vol(p, q, c, a));
+    (s1 > 0.0 && s2 > 0.0 && s3 > 0.0) || (s1 < 0.0 && s2 < 0.0 && s3 < 0.0)
 }

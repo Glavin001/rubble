@@ -8,6 +8,10 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "boundary::single_wall": ("First hit · One triangle", "Check which two bumper points reach the wall during step four."),
+    "boundary::split_wall": ("First hit · Split wall", "Inspect the sideways response to a flat wall with an internal diagonal."),
+    "boundary::reflected_pair": ("First hit · Reflected sedans", "Check whether recessed bumper points slow down while still clear."),
+    "boundary::ordered_split_wall": ("First hit · Face first", "Experimental order. Check the same diagonal after the earlier face response."),
     "backs_apart_velocity_contact": ("Head-on · 100 km/h each", "Inspect individual steps for energy gains and losses before either driver reverses."),
     "backs_apart_offset_velocity_contact": ("Offset · 60 km/h each", "Follow both meshes through the worst energy gain, first rigid zone and peak loss."),
     "v4_panel": ("Does the paint follow its panel?", "Compare the attached cover, partial release and full separation. Inspect the first wall contact."),

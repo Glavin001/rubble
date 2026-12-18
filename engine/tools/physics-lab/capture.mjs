@@ -214,6 +214,22 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if(await evaluate("!!document.querySelector('#projection')")){
+    const valid=await evaluate(`(()=>{
+      const set=n=>{$('time').value=n;$('time').dispatchEvent(new Event('input'))};
+      const circles=()=>Array.from($('chart').querySelectorAll('circle'),c=>+c.getAttribute('cx'));
+      set(0);
+      const start=circles();
+      set(500);
+      const end=circles();
+      return start.length>=4 && start.every((v,i)=>Number.isFinite(v)&&v===start[i^1]) &&
+        end.every(Number.isFinite) && end.some((v,i)=>v>start[i]) &&
+        $('clock').textContent==='2.000 ms' && $('chart').querySelectorAll('circle[fill="#ffb473"]').length===count;
+    })()`);
+    if(!valid)throw Error('Incorrect bumper projection');
+    await capture('projection');
+    break recording;
+  }
   if(await evaluate("!!document.querySelector('#impact-work')")){
     for(const key of ['loss','zone','gain']){
       const valid=await evaluate(`(()=>{

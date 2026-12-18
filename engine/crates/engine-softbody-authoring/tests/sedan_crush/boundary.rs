@@ -36,7 +36,7 @@ fn approach(car: ExplicitBeams, other: ExplicitBeams) -> ExplicitBeamsWorld {
     w
 }
 
-fn project(split: bool, pair: bool) {
+fn project(split: bool, pair: bool, face_first: bool) {
     let t = template("sedan").unwrap();
     let spawn = launcher(&t, 50., pair);
     let mut far = face(0);
@@ -50,6 +50,7 @@ fn project(split: bool, pair: bool) {
         single()
     };
     let mut shot = approach(spawn(1.).0, other);
+    shot.continuous.as_mut().unwrap().fixed_face_first = face_first;
     let count = 1 + usize::from(pair);
     let car = &free.vehicles[0];
     let skin = contact_surface_positions(car)
@@ -94,6 +95,7 @@ fn project(split: bool, pair: bool) {
     let mut budget = 0.;
     let mut arrivals = Vec::new();
     let mut failures = Vec::new();
+    let mut points = Vec::new();
     for (i, a) in free.vehicles[0].nodes.iter().enumerate() {
         let p = skin[i];
         let end = p + STEP * a.vel;
@@ -119,6 +121,11 @@ fn project(split: bool, pair: bool) {
         }
         for (j, b) in shot.vehicles[..count].iter().enumerate() {
             let actual = b.nodes[i].vel * Vec3::new(1., 1., 1. - 2. * j as f32);
+            points.push(json!({
+                "car":j,"id":t.desc.nodes[i].name,"mass":a.mass,
+                "start":p.to_array(),"free":a.vel.to_array(),"actual":actual.to_array(),
+                "live":live[i]
+            }));
             if !actual.is_finite() || actual.distance(expected) > dv {
                 failures.push(format!(
                     "body {j} {} free end z={:.4} mm, solved z={:.4} mm, expected {:?}, got {:?}",
@@ -133,6 +140,15 @@ fn project(split: bool, pair: bool) {
     }
     let loss = -d.total.contact_work / count as f64;
     println!("Contact removed {loss:.6} J/car, predicted {predicted:.6} ± {budget:.6} J/car on {arrivals:?}");
+    if let Some(folder) = std::env::var_os("RUBBLE_LAB_OUT") {
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = std::path::PathBuf::from(folder).join("projection.json");
+        let data = json!({
+            "pair":pair,"split":split,"ordered":face_first,"dt":STEP,"points":points,
+            "tolerance":dv,"predicted":predicted,"loss":loss,"budget":budget
+        });
+        std::fs::write(output, serde_json::to_vec(&data).unwrap()).unwrap();
+    }
     assert_eq!(arrivals.len(), 2, "first-contact geometry changed");
     assert!(
         failures.is_empty() && (loss - predicted).abs() <= budget,
@@ -142,17 +158,22 @@ fn project(split: bool, pair: bool) {
 
 #[test]
 fn single_wall() {
-    project(false, false)
+    project(false, false, false)
 }
 
 #[test]
 #[ignore = "V2 diagonal seam redirects first contact. Run with --ignored"]
 fn split_wall() {
-    project(true, false)
+    project(true, false, false)
+}
+
+#[test]
+fn ordered_split_wall() {
+    project(true, false, true)
 }
 
 #[test]
 #[ignore = "V2 extra impulse on a recessed bumper node. Run with --ignored"]
 fn reflected_pair() {
-    project(false, true)
+    project(false, true, false)
 }

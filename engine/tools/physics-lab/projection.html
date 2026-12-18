@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Physics Lab · First bumper contact</title>
+<style>
+*{box-sizing:border-box}body{display:flow-root;margin:0;background:#f2f6f4;color:#112f36;font:16px/1.5 system-ui}
+main{width:min(1040px,96%);margin:4vh auto}header{color:#176861;font-size:.82rem;text-transform:uppercase;font-weight:750;letter-spacing:.12em}
+h1{font-size:clamp(1.5rem,4vw,2.4rem);line-height:1.16;margin:.45em 0}p{max-width:86ch}
+section{background:#102b34;color:#efffff;border-radius:16px;padding:1.3rem}
+nav,footer{display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap}
+strong{font-size:1.25em;font-variant-numeric:tabular-nums}svg{display:block;width:100%;min-width:680px}
+.scroll{overflow-x:auto}input{flex:1;min-width:120px;accent-color:#75e4cb}
+button{background:#75e4cb;color:#102b34;border:0;padding:.6em 1.1em;font:inherit;border-radius:.6em;cursor:pointer}
+output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a6266}
+</style>
+<main id="projection">
+<header>Rubble · Generated sedan / 50 km/h per car / Step 4</header>
+<h1 id="which"></h1>
+<p id="why"></p>
+<section>
+<nav><span>Predicted loss per car<br><strong id="predicted"></strong></span>
+<span>Measured loss per car<br><strong id="loss"></strong></span>
+<span id="errors"></span></nav>
+<div class="scroll"><svg id="chart" role="img" aria-label="Bumper travel in millimetres"></svg></div>
+<footer><button id="play">Replay</button><input id="time" type="range" min="0" max="500" value="500" aria-label="Microseconds into the step"><output id="clock"></output></footer>
+<p>⋯ Free travel　 ◎ Predicted　 <b>● Measured</b>　 <b class="warn">● Velocity mismatch</b></p>
+</section>
+<p>Each row follows a point that reaches the plane or receives an unexpected impulse. Negative values mean clearance. The shaded region is beyond the plane. An orange point can also indicate sideways motion. The last column measures the full 3D velocity error at the end of the step.</p>
+<small id="method"></small>
+</main>
+<script>
+const run=__RUN__, $=id=>document.getElementById(id);
+const title=run.pair?'Reflected sedans':run.split?'Two triangles · '+(run.ordered?'face first':'standard order'):'One flat triangle';
+$('which').textContent=title;
+$('why').textContent='Only the two leading points of each bumper should slow down. '+(run.pair?'The cars approach as mirror images. Both are shown facing right towards their common symmetry plane.':'An internal diagonal on a flat wall should have no influence on the impact.');
+$('predicted').textContent=run.predicted.toFixed(3)+' ± '+run.budget.toFixed(3)+' J';
+$('loss').textContent=run.loss.toFixed(3)+' J';
+if(Math.abs(run.loss-run.predicted)>run.budget)$('loss').className='warn';
+$('method').textContent='The slider follows the linear drift from 1.5 to 2.0 ms with the surface offsets held fixed. Free motion comes from the same car with the obstacle out of reach. The prediction limits only normal travel. Velocity tolerance '+(1000*run.tolerance).toFixed(2)+' mm/s.';
+const rows=run.points.map(p=>{
+ const z=p.start[2],v=p.free,limit=Math.min(v[2],-z/run.dt);
+ const error=Math.hypot(v[0]-p.actual[0],v[1]-p.actual[1],limit-p.actual[2]);
+ return {...p,z,v,limit,error,bad:error>run.tolerance};
+}).filter(p=>p.limit<p.v[2]||p.bad);
+const count=rows.filter(p=>p.bad).length;
+$('errors').textContent=count?count+' unexpected velocity changes':'All point velocities within tolerance';
+$('errors').className=count?'warn':'';
+const left=Math.min(-10,...rows.map(p=>p.z*1000))-2,right=5;
+const x=z=>170+626*(z-left)/(right-left),h=95+rows.length*66;
+$('chart').setAttribute('viewBox','0 0 980 '+h);
+function draw(){
+ const t=+$('time').value/500;
+ $('clock').textContent=(1.5+t*.5).toFixed(3)+' ms';
+ let s='<rect x="'+x(0)+'" y="58" width="'+(796-x(0))+'" height="'+(h-72)+'" fill="#442f2a"/>';
+ const text=(x,y,v,color='#dbedee',anchor='start')=>'<text x="'+x+'" y="'+y+'" font-size="16" fill="'+color+'" text-anchor="'+anchor+'">'+v+'</text>';
+ s+=text(0,40,'Car / Node')+text(960,40,'Final error · m/s','#dbedee','end');
+ for(let z=right;z>=left;z-=5){
+   s+=text(x(z),40,z===0?'0 mm':z,'#dbedee','middle')+'<path d="M'+x(z)+' 58V'+(h-14)+'" stroke="'+(z?'#33505b':'#ddd')+'"/>';
+ }
+ rows.forEach((p,i)=>{
+   const y=90+66*i,c=p.bad?'#ffb473':'#75e4cb';
+   const pos=v=>x(1000*(p.z+t*run.dt*v));
+   const a=pos(p.actual[2]), b=pos(p.limit), end=pos(p.v[2]);
+   s+=text(0,y+4,'AB'[p.car]+' / '+p.id)+text(960,y+4,p.error.toFixed(5),c,'end');
+   s+='<path d="M'+pos(0)+' '+y+'H'+end+'" stroke="#9ab6bd" stroke-width="3" stroke-dasharray="5 5"/>';
+   s+='<path d="M'+pos(0)+' '+y+'H'+a+'" stroke="'+c+'" stroke-width="3"/>';
+   s+='<circle cx="'+b+'" cy="'+y+'" r="11" fill="none" stroke="white" stroke-width="2"/>';
+   s+='<circle cx="'+a+'" cy="'+y+'" r="6" fill="'+c+'"/>';
+   s+=text(a,y+27,(1000*(p.z+t*run.dt*p.actual[2])).toFixed(3).replace(/^-0\.000$/, '0.000')+' mm',c,'middle');
+ });
+ $('chart').innerHTML=s;
+}
+let timer;
+$('time').oninput=()=>{cancelAnimationFrame(timer);draw()};
+$('play').onclick=()=>{
+ cancelAnimationFrame(timer);
+ const start=performance.now();
+ function tick(now){$('time').value=Math.min(500,(now-start)/6);draw();if(+$('time').value<500)timer=requestAnimationFrame(tick)}
+ timer=requestAnimationFrame(tick);
+};
+draw();
+</script></html>
