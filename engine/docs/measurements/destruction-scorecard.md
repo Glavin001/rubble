@@ -997,8 +997,12 @@ individual concrete chips or track wear across separation and a fresh strike.
 - With the revised method, 45 and 7.5 MPa holds give 1.632 and 1.385 mm total
   closure. Both the support reaction and an independent integral of the
   compressed square sections match the applied force within 0.1% over the
-  final 0.5 ms of each hold. The damped contact reports another 1,467.75 J
-  of dissipation during this externally driven press.
+  final 0.5 ms of each hold. At 45 MPa again, the original 1.632 mm
+  closure returns and the joint's fracture work stays at 800 J. The damped
+  contact reports 1,482.08 J of dissipation over the 12 ms press cycle.
+  Set `RUBBLE_LAB_OUT` to a fresh absolute directory on the first command
+  below to save a self-contained replay in `index.html` and the force,
+  travel and energy samples in `press.json`.
 - A triangular wedge of width `L`, depth `h` and slope `s` has volume
   `L h² / (2s)`. The [rocking test](../../stress-oracle/crates/stress-ref/src/world.rs)
   checks the onset of bulk resistance within one depth increment and reloads

@@ -1,5 +1,7 @@
 //! A finite compressive fracture budget should leave the underlying
-//! material in contact. Test bulk elastic return with no contact damping.
+//! material in contact. Check undamped rebound, then sustained bearing.
+#[path = "crushed_contact/press.rs"]
+mod press;
 use stress_ref::{builders::*, math::Vec3, world::World};
 
 #[test]
@@ -107,28 +109,38 @@ fn failed_joint_supports_a_sustained_press() {
     blocks[0].support = Support::Fixed;
     let bonds = auto_bonds(&blocks, |_, _| "wall".into());
     s.bodies.push(body("stack", blocks, bonds));
+    let program = vec![
+        [0., 0.],
+        [0.001, peak],
+        [0.004, peak],
+        [0.005, residual],
+        [0.008, residual],
+        [0.009, peak],
+        [0.012, peak],
+    ];
     s.loads.push(LoadDesc::PointForce {
         body: "stack".into(),
         chunk: 1,
         direction: [0., 0., -1.],
         point: None,
         magnitude: TimeFunction::Table {
-            points: vec![
-                [0., 0.],
-                [0.001, peak],
-                [0.004, peak],
-                [0.005, residual],
-                [0.008, residual],
-            ],
+            points: program.clone(),
         },
     });
     let mut w = World::new(&s);
     let mut split = None;
-    for step in 1..=80000 {
+    let mut trace = press::Trace::new(&w, side);
+    let mut first_hold = None;
+    for step in 1..=120000 {
+        let load_time = w.solver.time;
         w.step_frame();
         let z = w.solver.chunk_position(0, 1).z;
         let depth = 1.5 * side - z;
-        if split.is_none() && !w.solver.bonds[0][0].alive {
+        let just_failed = split.is_none() && !w.solver.bonds[0][0].alive;
+        if step % 100 == 0 || just_failed {
+            trace.record(&mut w, load_time, depth);
+        }
+        if just_failed {
             let snap = w.snapshot();
             let bond = &snap.bonds[0];
             println!(
@@ -152,8 +164,16 @@ fn failed_joint_supports_a_sustained_press() {
                 "lost contact at step {step}, depth {depth}"
             );
         }
-        if (35000..=40000).contains(&step) || step >= 75000 {
-            let force = if step <= 40000 { peak } else { residual };
+        // Check every step in the final 0.5 ms of each hold. Returning
+        // to the original pressure must not buy a second crush stroke.
+        let unloaded = (75000..=80000).contains(&step);
+        if (35000..=40000).contains(&step) || unloaded || step >= 115000 {
+            let force = if unloaded { residual } else { peak };
+            if step == 40000 {
+                first_hold = Some(depth);
+            } else if step >= 115000 {
+                assert!((depth - first_hold.unwrap()).abs() < 0.001 * peak / k);
+            }
             let inherited = split.expect("compression did not break joint");
             // Integrate the square sections of the overlap at depth z.
             // Their area is (side - 2 z)^2 until we reach the opposite face.
@@ -167,7 +187,7 @@ fn failed_joint_supports_a_sustained_press() {
                 (measured - force).abs() < 0.001 * force,
                 "step {step} measured reaction {measured} N, expected {force} N"
             );
-            if step == 35000 || step == 75000 {
+            if [35000, 75000, 115000].contains(&step) {
                 println!("held at {force} N, closure {depth}, inferred {reaction} N, measured {measured} N");
             }
             assert!(
@@ -177,5 +197,8 @@ fn failed_joint_supports_a_sustained_press() {
         }
     }
     let snap = w.snapshot();
+    assert_eq!(snap.bonds[0].status, BondStatus::Broken);
+    assert!((snap.energy.bond_dissipation - fracture).abs() < 0.01 * fracture);
     println!("contact dissipation {} J", snap.energy.contact_dissipation);
+    trace.write(program, stroke, fracture, dt);
 }
