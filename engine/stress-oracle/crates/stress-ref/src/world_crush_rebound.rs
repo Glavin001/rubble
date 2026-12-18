@@ -1,0 +1,195 @@
+//! Free recoil from a corner-crushed contact. The only prescribed state is
+//! the initial damage and velocity. No surface is driven during the trial.
+use super::*;
+use crate::builders::*;
+use serde_json::{json, Value};
+use std::f64::consts::PI;
+
+const N: usize = 4096;
+
+// Produce the initial recession with an actual inclined contact evaluation.
+// A tip at three strokes has used just 9/16 of the nominal fracture volume.
+fn precondition(w: &World, half: Vec3, du: f64) -> Stick {
+    let a = OBox {
+        center: -Vec3::Z * half.z,
+        half,
+        rotation: Mat3::IDENTITY,
+        hull: None,
+        parts: None,
+    };
+    let side = half.x * 2.;
+    let r = Quat::from_axis_angle(Vec3::Y, -(8. * du / side).atan()).to_mat3();
+    let b = OBox {
+        center: Vec3::new(-half.x, 0., -3. * du) + r * Vec3::new(half.x, 0., half.z),
+        rotation: r,
+        ..a.clone()
+    };
+    let tip = Stick {
+        budget: Some(Budget::new(side * side, 0.)),
+        crushed: du,
+        ..Default::default()
+    };
+    let key = ContactKey::Pair(0, 0, 1, 0);
+    let out = pair_layer_contact(
+        &w.solver,
+        &w.scene,
+        key,
+        tip,
+        (&a, Some(&polytope_of(&a, OWNER_A))),
+        (&b, Some(&polytope_of(&b, OWNER_B))),
+        w.substep_dt(),
+    )
+    .unwrap()
+    .2;
+    assert!(out.stick.indent > 2. * du);
+    assert!(out.stored < 1e-12 && out.force.norm() < 1e-8);
+    out.stick
+}
+
+fn trial(method: &str, side: f64, stroke_fraction: f64, n: usize) -> Value {
+    let m = oracle_concrete(None);
+    let half = Vec3::splat(side / 2.);
+    let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let mass = m.density * side.powi(3);
+    // Two equal masses, one conservative bulk spring. Its two layers
+    // span the corner-to-centre distance of each cube. The initial
+    // velocity selects a peak deflection strictly inside the old
+    // corner's recession. A point-depth-only law cannot bear here.
+    let k =
+        (m.youngs_modulus / (1. - m.poisson_ratio.powi(2))) * side.powi(2) / (3_f64.sqrt() * side);
+    let reduced = mass / 2.;
+    let omega = (k / reduced).sqrt();
+    let amplitude = stroke_fraction * du;
+    let closing = omega * amplitude;
+    let incident = 0.5 * reduced * closing.powi(2);
+    let dt = PI / (omega * n as f64);
+    let mut s = new_scene("rebound", "Corner damage followed by full-face compression");
+    s.gravity = [0.; 3];
+    s.sim.gravity_prestress = false;
+    s.sim.methods = crate::scene::Methods::proven();
+    s.sim.methods.set(method, true).unwrap();
+    s.sim.frame_dt = dt;
+    s.sim.contact_restitution = 1.;
+    s.materials.insert("wall".into(), m);
+    for (name, sign) in [("lower", -1.), ("upper", 1.)] {
+        let b = chunk(Vec3::Z * (sign * (side - du) / 2.), half, "wall");
+        let mut block = body(name, vec![b], vec![]);
+        block.linear_velocity = [0., 0., -sign * closing / 2.];
+        s.bodies.push(block);
+    }
+    let mut w = World::new(&s);
+    let memory = precondition(&w, half, du);
+    let indent = memory.indent;
+    let key = ContactKey::Pair(0, 0, 1, 0);
+    w.sticks.insert(key, memory);
+    let mut frames = Vec::new();
+    let mut peak = 0_f64;
+    let mut worst = 0_f64;
+    // One sample leads or trails by at most omega dt of the amplitude
+    // in an undamped sinusoid. Allow two for the first-order update
+    // and the time stagger between the force and recorded pose.
+    let tol = 2. * omega * dt;
+    let mut quadrature = 0.;
+    let mut last_speed = closing;
+    for step in 0..=2 * n {
+        if step > 0 {
+            w.step_frame();
+        }
+        let time = step as f64 * dt;
+        assert!((time - w.solver.time).abs() <= (2 * step) as f64 * f64::EPSILON * time);
+        let phase = omega * time;
+        let z = |i| w.solver.chunk_position(i, 0).z;
+        let v = |i| w.solver.chunk_velocity(i, 0).0;
+        let compression = side - (z(1) - z(0));
+        let speed = v(0).z - v(1).z;
+        // World books force dotted with the velocity at step end.
+        // Its excess over midpoint work is exactly 1/2 mu (delta v)^2
+        // for this one-dimensional relative motion (mu = reduced mass).
+        quadrature += 0.5 * reduced * (speed - last_speed).powi(2);
+        last_speed = speed;
+        let (x, u) = if phase <= PI {
+            (amplitude * phase.sin(), closing * phase.cos())
+        } else {
+            // No tensile force after rebound, even though the
+            // permanently crushed faces still geometrically overlap.
+            (amplitude * (PI - phase), -closing)
+        };
+        let expected = du + x;
+        let stored = k * x.max(0.).powi(2) / 2.;
+        assert!((v(0) + v(1)).norm() < 1e-9 * closing);
+        let error = ((compression - expected) / amplitude)
+            .abs()
+            .max(((speed - u) / closing).abs());
+        worst = worst.max(error);
+        peak = peak.max(compression);
+        if method == "finite_volume_crush" {
+            assert!(
+                error < tol,
+                "step {step} depth {compression} expected {expected}, speed {speed} expected {u}"
+            );
+            assert!((w.contact.stored - stored).abs() < tol * incident);
+            assert!(
+                (w.solver.kinetic_energy() + w.contact.stored - incident).abs() < tol * incident
+            );
+        }
+        if step % 16 == 0 && n == N {
+            frames.push(json!({
+                "us":w.solver.time*1e6,"compressionMm":compression*1000.,"speedMS":speed,
+                "storedJ":w.contact.stored,"kineticJ":w.solver.kinetic_energy(),
+                "expectedMm":expected*1000.,"expectedSpeedMS":u
+            }));
+        }
+    }
+    if method == "finite_volume_crush" {
+        assert!(w.contact.dissipated.abs() < tol * incident);
+        let lost = incident - w.solver.kinetic_energy();
+        assert!(w.contact.stored < 1e-10 * incident);
+        assert!((w.contact.dissipated + quadrature - lost).abs() < 1e-9 * incident);
+        assert!(lost.abs() < (omega * dt).powi(2) * incident);
+        println!("n={n} endpoint work bias {quadrature} J, kinetic loss {lost} J");
+        if amplitude * PI > du {
+            assert!(!w.sticks.contains_key(&key));
+        }
+    }
+    println!("{method} {closing:.4} m/s, peak {:.5} mm, predicted {:.5} mm, worst normalized trajectory error {worst:.6}, contact dissipation {} J",1000.*peak,1000.*(du+amplitude),w.contact.dissipated);
+    json!({"method":method,"massKg":mass,"approachMS":closing,"strokeMm":du*1000.,
+        "indentMm":indent*1000.,"incidentJ":incident,"contactJ":w.contact.dissipated,
+        "peakMm":peak*1000.,"quadratureJ":quadrature,"kineticLossJ":incident-w.solver.kinetic_energy(),
+        "omega":omega,"maxError":worst,"dt":dt,"frames":frames})
+}
+
+pub(super) fn verify() {
+    // The earlier method is a comparison, not a pinned wrong answer.
+    let mut cases = Vec::new();
+    for amplitude in [0.25, 0.5] {
+        let prior = trial("finite_surface_crush", 0.2, amplitude, N);
+        let coarse = trial("finite_volume_crush", 0.2, amplitude, N / 2);
+        let revised = trial("finite_volume_crush", 0.2, amplitude, N);
+        // Endpoint work and velocity staggering are both first order.
+        for key in ["quadratureJ", "maxError"] {
+            assert!(revised[key].as_f64().unwrap() < 0.51 * coarse[key].as_f64().unwrap());
+        }
+        for k in ["approachMS", "indentMm", "incidentJ"] {
+            assert_eq!(prior[k], revised[k]);
+        }
+        cases.push(json!({"surface":prior,"volume":revised,"coarse":coarse}));
+    }
+    // Change the face area and inertia together. The period scales
+    // linearly with cube side, so this exercises a new release time.
+    trial("finite_volume_crush", 0.16, 0.375, N / 2);
+    if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
+        let dir = std::path::PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = json!({
+            "test":"world::crush::tests::rocked_faces_rebound_on_the_bulk_period",
+            "cases":cases
+        })
+        .to_string();
+        std::fs::write(dir.join("rebound.json"), &record).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            include_str!("world_crush_rebound.html").replace("__TRACE__", &record),
+        )
+        .unwrap();
+    }
+}

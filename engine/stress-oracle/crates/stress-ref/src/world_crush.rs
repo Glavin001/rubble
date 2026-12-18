@@ -89,9 +89,18 @@ impl Budget {
 }
 
 #[cfg(test)]
+#[path = "world_crush_rebound.rs"]
+mod rebound;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::builders::*;
+
+    #[test]
+    fn rocked_faces_rebound_on_the_bulk_period() {
+        super::rebound::verify();
+    }
 
     /// A tipped face has spent less than its fracture volume but its tip
     /// has moved three strokes. Rotate back to parallel without exceeding

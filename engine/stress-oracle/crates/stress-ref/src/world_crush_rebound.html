@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concrete rebound · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1100px;margin:auto;padding:clamp(12px,3vw,32px);background:#eff5f4;color:#102e36;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,.row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+header{font-size:13px;font-weight:700;letter-spacing:.1em;color:#516e78}
+h1{font-size:clamp(24px,3.3vw,35px);letter-spacing:-.04em;line-height:1.15;margin:16px 0 8px}
+h2{font-size:18px;margin:0}
+p{margin:0 0 14px;max-width:100ch}
+main{background:#0d2830;color:#e4f2f3;border-radius:16px;padding:16px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+article{background:#193942;border-radius:11px;padding:14px}
+svg{width:100%;display:block;font-size:16px;fill:currentColor}
+.row{font-size:15px;gap:6px}
+b,output{color:#8ceacf}
+article:first-child b{color:#ffac88}
+.gold{color:#ffcf82}
+nav{justify-content:flex-start;gap:7px}
+button,select{padding:7px 11px;font:inherit;border:1px solid #51727a;color:inherit;border-radius:8px;background:#1c3c44;cursor:pointer}
+button:hover,#play{background:#8defd7;color:#0b2930}
+#play{min-width:94px;font-weight:650}
+label{margin-left:auto}
+input{width:100%;margin:14px 0;accent-color:#8ceacf;cursor:pointer}
+output{font:600 17px ui-monospace,monospace}
+a{color:#006956;font-weight:650;letter-spacing:normal}
+footer{margin:14px 0;font-size:15px}
+summary{cursor:pointer;font-weight:bold;margin-bottom:6px}
+@media(max-width:720px){section{grid-template-columns:1fr}main,article{padding:10px}button,select{font-size:14px}label{margin-left:0}}
+</style>
+<header>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; CPU TEST <a href="rebound.json" download>Save JSON ↓</a></header>
+<h1>When should a crushed face push back?</h1>
+<p>One corner had already crushed 4 mm. Now two 200 mm concrete cubes meet flat, closing at equal and opposite speeds. The earlier method lets the whole face sink as far as the corner. The new method makes the solid concrete beneath resist once the average reaches 1.33 mm.</p>
+<main>
+<section></section>
+<div class="row">
+<span>Closure in mm · negative values mean a gap</span>
+<span class="gold">┄ Predicted by the bulk spring</span>
+</div>
+<div id="graph"></div>
+<input id="time" type="range" min="0" value="0" aria-label="Recorded time">
+<nav>
+<button id="play">▶ Play</button><button id="start">Start</button><button id="peak">Predicted peak</button><button id="release">Rebound</button><button id="end">End</button>
+<output></output>
+<label>Closing speed <select id="speed" aria-label="Initial closing speed"></select></label>
+</nav>
+</main>
+<footer>
+<p id="result"></p>
+<details>
+<summary>How to read the test</summary>
+<p>The replay starts with an imposed damage history. An inclined contact calculation loads the corner. The cubes start the free-motion test parallel, with 1.33 mm of geometric closure. The dark bars are gauges with a magnified horizontal scale. Each marker tracks the distance between the original block faces. Arrows show relative velocity.</p>
+<p>Gravity and damping are off. The predicted motion follows a spring between two equal masses. The angular frequency is √(k/μ), with μ half the cube mass. The spring stiffness k uses the original face area times the effective elastic modulus divided by the cube’s body diagonal. After the spring unloads, the cubes coast. This checks the mechanics of that model. It cannot validate a specific concrete mix or the full wall.</p>
+<p id="loss"></p>
+</details>
+</footer>
+<script>
+'use strict';
+const data=__TRACE__;
+const $=s=>document.querySelector(s), time=$('#time'), speed=$('#speed'), play=$('#play');
+const end=data.cases[0].volume.frames.length-1;
+time.max=end;
+data.cases.forEach((c,i)=>speed.add(new Option(c.volume.approachMS.toFixed(2)+' m/s',i)));
+speed.value=1;
+let pair,animation;
+function gauge(name,run){
+  const article=document.createElement('article');
+  $('section').append(article);
+  article.innerHTML=`<div class="row"><h2>${name}</h2><b class="distance"></b></div>
+    <svg viewBox="0 0 420 102" role="img" aria-label="Closure gauge in millimetres">
+      <rect x="42" y="48" width="350" height="14" rx="5" fill="#091f24"/>
+      <rect x="${pos(0)}" y="48" width="${pos(run.strokeMm)-pos(0)}" height="14" fill="#757857"/>
+      <path d="M${pos(run.strokeMm)} 39v30M${pos(run.indentMm)} 39v30" stroke="#ffcf82" stroke-width="2"/>
+      <text x="${pos(run.strokeMm)}" y="90" text-anchor="middle">Face limit</text>
+      <text x="${pos(run.indentMm)}" y="90" text-anchor="middle">Old tip</text>
+      <g class="pointer"><path class="vector" fill="currentColor"/><circle cy="55" r="8" fill="currentColor" stroke="#07191e" stroke-width="2"/></g>
+    </svg>
+    <div class="row"><span class="speed"></span><span class="energy"></span></div>`;
+  const q=s=>article.querySelector('.'+s);
+  q('pointer').style.color=getComputedStyle(q('distance')).color;
+  function pos(x){return 42+350*(x+1)/6}
+  return i=>{
+    const f=run.frames[i],u=f.speedMS;
+    q('distance').textContent=f.compressionMm.toFixed(3)+' mm';
+    q('pointer').setAttribute('transform','translate('+pos(f.compressionMm)+' 0)');
+    const arrow=q('vector'),length=36*Math.abs(u)/run.approachMS;
+    arrow.setAttribute('transform',u<0?'scale(-1,1)':'');
+    arrow.setAttribute('d',length<1?'':`M0 18H${length}v-5l9 8-9 8v-5H0Z`);
+    q('speed').textContent=Math.abs(u)<.01?'Turning':(u>0?'Closing ':'Opening ')+Math.abs(u).toFixed(2)+' m/s';
+    q('energy').textContent=f.storedJ.toFixed(1)+' J stored';
+  };
+}
+function layout(){
+  pair=data.cases[+speed.value];
+  const a=pair.surface,b=pair.volume;
+  $('section').replaceChildren();
+  const draws=[gauge('Corner depth',a),gauge('Volume limit',b)];
+  const X=i=>55+865*i/end,Y=v=>210-34*(v+1);
+  const curve=(r,key)=>r.frames.map((f,i)=>[X(i),Y(f[key])].join(',')).join(' ');
+  $('#graph').innerHTML=`<svg viewBox="0 0 955 245" role="img" aria-label="Distance history and independent prediction">
+    ${[-1,0,1,2,3,4,5].map(v=>`<path d="M55 ${Y(v)}H920" stroke="${v===0?'#8aa3ab':'#23414b'}"/><text x="42" text-anchor="end" y="${Y(v)+5}">${v}</text>`).join('')}
+    <polyline points="${curve(a,'compressionMm')}" stroke="#ffac88" stroke-width="3" fill="none"/>
+    <polyline points="${curve(b,'compressionMm')}" stroke="#8ceacf" stroke-width="5" fill="none"/>
+    <polyline points="${curve(b,'expectedMm')}" stroke="#ffcf82" stroke-width="2.5" stroke-dasharray="7 5" fill="none"/>
+    <line id="cursor" stroke="white" y1="6" y2="210"/>
+    ${[0,1,2,3,4].map(j=>`<text x="${X(end*j/4)}" y="236" text-anchor="middle">${Math.round(b.frames[end*j/4].us)} µs</text>`).join('')}
+    <circle id="prior" r="6" fill="#ffac88" stroke="#07191e"/><circle id="current" r="6" fill="#8ceacf" stroke="#07191e"/>
+  </svg>`;
+  $('#result').textContent='Predicted peak '+b.frames[end/4].expectedMm.toFixed(3)+' mm. The volume limit reached '+b.peakMm.toFixed(3)+' mm. The earlier method reached '+a.peakMm.toFixed(3)+' mm in the same time window.';
+  $('#loss').textContent='The volume model started with '+b.incidentJ.toFixed(2)+' J. Contact work sampled at step ends reports '+b.contactJ.toFixed(4)+' J dissipated. The sampling bias is '+b.quadratureJ.toFixed(4)+' J and the measured kinetic energy loss is '+b.kineticLossJ.toExponential(2)+' J.';
+  pair.draw=i=>{
+    draws.forEach(draw=>draw(i));
+    $('output').textContent=b.frames[i].us.toFixed(1)+' µs';
+    for(const k of ['x1','x2'])$('#cursor').setAttribute(k,X(i));
+    for(const [id,run] of [['prior',a],['current',b]]){
+      $('#'+id).setAttribute('cx',X(i));
+      $('#'+id).setAttribute('cy',Y(run.frames[i].compressionMm));
+    }
+  };
+  pair.draw(+time.value);
+}
+function show(i){time.value=i;pair.draw(i)}
+function stop(){cancelAnimationFrame(animation);animation=null;play.textContent='▶ Play'}
+play.onclick=()=>{
+  if(animation)return stop();
+  const first=+time.value===end?0:+time.value,start=performance.now();play.textContent='Ⅱ Pause';
+  function tick(now){
+    const i=Math.min(end,first+Math.floor(Math.max(0,now-start)*end/5000));show(i);
+    if(i===end)stop();else animation=requestAnimationFrame(tick);
+  }
+  animation=requestAnimationFrame(tick);
+};
+speed.onchange=layout;
+for(const [button,i] of [['start',0],['peak',end/4],['release',end/2],['end',end]]){
+  $('#'+button).onclick=()=>{stop();show(i)};
+}
+time.oninput=()=>{stop();show(+time.value)};
+layout();
+</script>
+</html>
