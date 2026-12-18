@@ -1,6 +1,8 @@
 //! Reuse the stock launch and evaluate an independent finite-difference
 //! prediction for each reaction. Keep the unmodified car as the control.
 use super::*;
+#[path = "curved_joint.rs"]
+mod joint;
 #[path = "curved_sequence.rs"]
 mod sequence;
 use engine_softbody::skin_point::ProbeContact;
@@ -85,6 +87,7 @@ pub(super) fn measure(car: &ExplicitBeams, vis: &ShowcaseVisual, dir: Option<&st
             record[kind] = pitched;
         }
         record["sequence"] = sequence::run(car, &test, lane, point, centre);
+        record["joint"] = joint::run(car, &mesh, face, ids, lane.signum());
         records.push(record);
     }
     if let Some(dir) = dir {

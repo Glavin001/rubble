@@ -18,10 +18,11 @@ select{font:inherit;border:1px solid #a3bfbe;border-radius:8px;padding:6px;margi
 <p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the stock path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
 <p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p></div>
 <p id="sequence" hidden>Both 5 g probes launch at 5 m/s at the same time. One starts 1 mm from the glass and the other 4.5 mm away on the opposite side of the centreline. The pane is already moving when the second probe arrives. The diamonds mark both impacts, with zero distance at the moving outer surface.</p>
-<label>Experiment <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option><option value="sequence">Two successive impacts</option></select></label>
-<label>Inspect step <input type="range" min="0" step="1"><output></output></label>
+<p id="joint" hidden>Two triangles support the same sheet of glass. Projecting each triangle independently leaves some points on the glass unsupported. The top row checks that geometry. The bottom row shows the measured impacts when both triangles share one projection direction. Each column is a fresh 5 g launch at 5 m/s. Zero is the midpoint of the shared edge.</p>
+<label>Experiment <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option><option value="sequence">Two successive impacts</option><option value="joint">Shared support edge</option></select></label>
+<label id="timeline">Inspect step <input type="range" min="0" step="1"><output></output></label>
 <main></main>
-<p>The trial covers successive impacts on one moving, deforming support triangle. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
+<p>These trials cover successive impacts on one deforming support triangle and single strikes across two adjoining triangles. Each edge is tested separately. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
 <a href="curved.json" download>Download measured trajectories</a>
 <script>
 const records=__DATA__;
@@ -51,14 +52,33 @@ function pair(record,step){
  Predicted second impulse ${(r.expected*1000).toFixed(4)} mN s</footer></article>`;
 }
 
+function edge({joint:{ids,strikes}}){
+ const centre=strikes.find(s=>s.offset===0);
+ return `<article><h2>Windshield · edge ${ids[0]}–${ids[1]}</h2>
+ <svg viewBox="0 0 520 206" role="img" aria-label="Independent geometric coverage and measured impacts along a cross section">
+  <text x="16" y="37">Offset (mm)</text>
+  <text x="16" y="98">Separate</text><text x="16" y="161">Joined</text>
+  ${strikes.map((s,i)=>`<g transform="translate(${144+82*i} 0)" text-anchor="middle">
+   <text y="37">${s.offset*1000}</text>
+   <rect x="-37" y="59" width="74" height="139" fill="${s.offset===0?'#265464':'#183a44'}" rx="8"/>
+   <text y="98" style="fill:${s.oldOwners?'#ddf4f2':'#ffae71'}">${s.oldOwners?'Covered':'Gap'}</text>
+   <text y="161" style="fill:#59e4c6">${s.impulse>0?'Hit':'Miss'}</text></g>`).join('')}
+ </svg>
+ <footer><b>Centre hit at ${(1000*centre.time).toFixed(4)} ms</b><br>
+ Impulse ${(centre.impulse*1000).toFixed(5)} mN s · Predicted ${(centre.expected*1000).toFixed(5)} mN s<br>
+ Largest impulse error ${(1e9*Math.max(...strikes.map(s=>s.error))).toFixed(2)} nN s<br>Support nodes ${ids.join(', ')}</footer></article>`;
+}
 function draw(){
- const sequence=motion.value==='sequence';
- document.querySelector('#single').hidden=sequence;
+ const sequence=motion.value==='sequence',joint=motion.value==='joint';
+ document.querySelector('#single').hidden=sequence||joint;
+ document.querySelector('#joint').hidden=!joint;
+ document.querySelector('#timeline').hidden=joint;
  document.querySelector('#sequence').hidden=!sequence;
  const step=+slider.value;
  out.textContent=records[0].path[step].ms.toFixed(1)+' ms';
  document.querySelector('main').innerHTML=records.map(record=>{
   if(sequence)return pair(record,step);
+  if(joint)return edge(record);
   const r=motion.value?record[motion.value]:record;
   const sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>162-15750*d;
   const dots=(key,color)=>r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p[key][0])}" r="${i===step?6:3}" fill="${color}"/>`).join('');
