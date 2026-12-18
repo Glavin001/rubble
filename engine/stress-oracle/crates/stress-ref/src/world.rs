@@ -4091,7 +4091,7 @@ mod tests {
                 match (trial + step) % 41 {
                     // Hidden motion: one chunk jumps and comes back two steps later.
                     5 => bounds[step % n].0 += Vec3::splat(0.3),
-                    7 => bounds[(step - 2) % n].0 -= Vec3::splat(0.3),
+                    7 if step >= 2 => bounds[(step - 2) % n].0 -= Vec3::splat(0.3),
                     // A split: a chunk moves to a new cluster.
                     11 => {
                         cluster[step % n] = n_clusters;
