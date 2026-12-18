@@ -75,7 +75,7 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 
 ## Automated coverage
 
-See [current failures](#failing-tests). **19 rows have executable measurement rules. 17 have selected CPU tests. Fourteen have a registered component or scene replay in the Replay column. B1, B3, B4, B5, B6, B7, V3, V4 and V5 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
+See [current failures](#failing-tests). **19 rows have executable measurement rules. 18 have selected CPU tests. Fourteen have a registered component or scene replay in the Replay column. B1, B3, B4, B5, B6, B7, V3, V4 and V5 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
@@ -86,7 +86,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
 | V6 | 26 + range + phases + second | Glazing | 2 / 8 | An isolated 5 g tap rebounds at four locations on the exported weighted pane in V6-22. Stock contact still misses. Integrate it into ordinary contact on the [stock windscreen](engine/docs/v1-acceptance.md#exported-glazing). Repeat the [two strikes](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) on both exported panes. Check local loss of visibility, retained material and clear openings. |
 | V7 | 17 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
-| V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
+| V8 | 1 | — | 2 / 7 | [V8-0](engine/docs/v1-acceptance.md#opening-pair) checks the first 12 ms with eight generated sedans. Extend to third-car contact and every later participant. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
 | B2 | 27 | — | 2 / 6 | Experimental [bearing](engine/docs/v1-acceptance.md#compressed-joints-after-failure) passes 3 s of isolated settlement and 100 ms of wall loading. Keep the [moving player](engine/docs/v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Keep the adjacent lane blocked and detached blocks from passing through one another. |
 | B3 | 3 | Landing | 2 / 6 | Repeat the two-seat landing inside a building and reconcile energy accounting in the live solver. |

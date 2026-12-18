@@ -101,7 +101,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 | MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
 | PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
 
-The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B5, B6, B7, V3, V4 and V5 CPU scenes are wired. The other 10 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, X1 and G2 also lack selected CPU controls.
+The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B5, B6, B7, V3, V4 and V5 CPU scenes are wired. The other 10 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. Only G2 lacks selected CPU controls.
 
 **V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
@@ -426,6 +426,14 @@ Two [CPU controls](../crates/engine-softbody/src/explicit_contact/ccd_rotation_t
 **V1-26** checks that two independent eight-contact groups can solve in the same step. Each has nine perpendicular rods of 2 kg each moving at 8, 6, …, −8 m/s. Summing normal kinetic energy gives 240 J per chain. Every rod also has 1 J of transverse motion that must survive. The final connecting contact arrives last in the list so the solver must merge groups correctly. The measured loss is 480 J for the two chains.
 
 **V1-27** puts a 1 kg tip 10 mm from the centroid of a three-node panel. In one step it can miss by 1 mm, move parallel, withdraw or cross. Require exact free flight and zero contact work for every miss. For a 40 m/s strike, reduced mass is 0.75 kg. Preventing passage requires at least 15 N·s and bringing both sides to the same speed takes 30 N·s. Check the equal shares, momentum and kinetic energy independently in both modes, windings and moving frames. The distinction between a nearby candidate and a real hit also appears in [Jolt’s contact tests](https://github.com/jrouwe/JoltPhysics/blob/master/UnitTests/Physics/PhysicsTests.cpp#L1038-L1163).
+
+### Opening pair
+
+**V8-0** runs two generated sedans at 50 km/h each and repeats with three moving followers on either side. Run `python3 -B tools/acceptance/cpu.py V8` from `engine/`. Open `V8-0/index.html` and compare **First contact** and **End**. The longitudinal bars bound each car using all its nodes and their full surface offsets. The top view shows the measured beam network. The check uses all three dimensions.
+
+The first 50 mm gap closes in 1.8 ms, in step four at 2 kHz. Require a retained impulse in that step and none earlier. For the first 24 steps every unrelated pair must have disjoint longitudinal extents over each drift and no retained pair impulse. Require each follower to advance 167 mm within 1 mm and to have no yielded beams at the end. Check that both leaders yield. Compare every node, beam, car origin, retired triangle mask, peak retained pair impulse and total contact work exactly with the isolated run at every step. Reject sampled mesh crossings, unresolved contacts and contact losses above 5% of the leading pair’s incident energy.
+
+This short test ends before the third car hits. The V8 scene still needs the complete isolated prefix through third-car involvement, all eight participants in causal order, a later strike increasing permanent damage and a trapping check. A peak retained row alone cannot reconstruct that event history.
 
 ### Sedan contact work
 

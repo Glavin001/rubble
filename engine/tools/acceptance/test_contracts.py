@@ -90,7 +90,7 @@ class GraderTests(unittest.TestCase):
         rows = re.findall(r"^\| \d+ · ([A-Z]\d+) \|", required, re.M)
         self.assertCountEqual(rows, list(CHECKS))
         self.assertCountEqual(rows, [row for row, _, _ in trials()])
-        self.assertCountEqual(rows, [*TESTS, "V8", "G2"])
+        self.assertCountEqual(rows, [*TESTS, "G2"])
         self.assertEqual(set(LIMITS), {"V6", "V7"})
 
     def test_control_and_single_faults(self):

@@ -151,6 +151,7 @@ TESTS = {
            ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage"),
            ("host", RUPTURE + "uniform::base::first_rear_strike_matches_reduced_mass"),
            ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel")],
+    "V8": [("sedan_crush", "pileup::opening")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),

@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "pileup::opening": ("Can the first pair feel the other six?", "Follow the leading bumpers over 12 ms and compare both cars with their isolated twins."),
     "physics_lab::bench::rupture::kit_glazing::skin_load::exported_skin": (
         "Does the tap reach the glass?", "Compare the same free point on the stock windscreen and on its moving weighted surface."),
     "world::crush::settlement::spatial_late_settlement": ("How does a tilted block settle?", "Follow the compressed edge after a joint breaks. Compare the resting load, drift and speed over the last 400 ms."),

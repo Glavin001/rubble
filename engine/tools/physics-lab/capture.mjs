@@ -509,6 +509,23 @@ recording: try {
     await capture('rebound');
     break recording;
   }
+  if (existsSync(join(dir,'opening.json'))) {
+    const valid=await evaluate(`(()=>{
+      const el=id=>document.getElementById(id);
+      const frame=()=>el('scene').toDataURL();
+      el('start').click();
+      const initial=frame();
+      el('hit').click();
+      if(el('time').textContent!=='2.0 ms' || !(parseFloat(el('load').textContent)>0))return false;
+      el('end').click();
+      return initial!==frame() && el('time').textContent==='12.0 ms' &&
+        el('diff').textContent==='0' && el('cross').textContent==='0' &&
+        ['left','right'].every(k=>/[1-9][0-9]* yielded/.test(el(k).textContent));
+    })()`);
+    if(!valid)throw Error('Check first contact, both yielded beam sets and the isolated comparison');
+    await capture('opening');
+    break recording;
+  }
   if (existsSync(join(dir,'weighted.json'))) {
     const valid=await evaluate(`(()=>{
       const lane=document.getElementById('lane');

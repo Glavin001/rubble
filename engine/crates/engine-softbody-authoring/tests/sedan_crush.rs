@@ -247,3 +247,6 @@ fn sedan_crush() {
         std::fs::write(dir.join("sedan.json"), serde_json::to_vec(&tests).unwrap()).unwrap();
     }
 }
+
+#[path = "sedan_crush/pileup.rs"]
+mod pileup;
