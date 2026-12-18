@@ -172,6 +172,20 @@ fn equivalent_depth(top: &OBox, base: &OBox) -> f64 {
 /// required by the observed intersection can never exceed that amount.
 #[test]
 fn falling_corner_cannot_spend_more_than_gravity_supplies() {
+    falling_corner(10_000);
+}
+
+/// Continue the same release through the late B2 crossing under gravity
+/// alone. Tilt changes the loaded footprint, so the flat elastic travel
+/// formula no longer predicts the reaction. Check the full force, speed
+/// and gravity-work guards directly, without forcing a flat final pose.
+#[test]
+#[ignore = "long B2 diagnostic, run explicitly with --release"]
+fn falling_corner_late_settlement() {
+    falling_corner(300_000);
+}
+
+fn falling_corner(steps: usize) {
     let mut s = new_scene("rocking", "Tilted release under gravity");
     s.sim.gravity_prestress = false;
     s.sim.methods = crate::scene::Methods::proven();
@@ -197,7 +211,15 @@ fn falling_corner_cannot_spend_more_than_gravity_supplies() {
     assert!((equivalent_depth(&initial, &base) - 9. / 16. * stroke).abs() < 1e-12);
     let mut peak = 0_f64;
     let mut cohorts = 0;
-    for _ in 0..10000 {
+    let mass = weight / (-s.gravity[2]);
+    let omega = (k / mass).sqrt();
+    let reference_speed = omega * weight / k;
+    let mut worst_load = 0_f64;
+    let mut worst_speed = 0_f64;
+    let mut late_start = None;
+    let mut drift = 0_f64;
+    let mut frames = Vec::new();
+    for n in 1..=steps {
         w.step_frame();
         let top = w.chunk_box(0, 1);
         let d = equivalent_depth(&top, &base);
@@ -206,14 +228,60 @@ fn falling_corner_cannot_spend_more_than_gravity_supplies() {
             d > 0. && 0.5 * k * (d - stroke).max(0.).powi(2) <= work,
             "depth {d} m, gravity work {work} J"
         );
+        let reaction = w.solver.reaction_world(0, 0).0.z - weight;
+        let (v, spin) = w.solver.chunk_velocity(0, 1);
+        assert!(reaction.is_finite() && v.norm().is_finite() && spin.norm().is_finite());
+        if n >= 260_000 {
+            let start = late_start.get_or_insert(top.center);
+            drift = drift.max((top.center - *start).norm());
+            worst_load = worst_load.max((reaction / weight - 1.).abs());
+            worst_speed = worst_speed.max(v.norm() / reference_speed);
+        }
+        if steps > 10_000 && n % 100 == 0 {
+            frames.push(json!([
+                n / 100,
+                top.center.to_array(),
+                top.rotation.col(2).to_array(),
+                v.to_array(),
+                spin.to_array(),
+                reaction,
+                d,
+                work,
+                w.contact.dissipated
+            ]));
+            if n % 10_000 == 0 {
+                println!(
+                    "{} ms · {:.6} mm · {reaction:.4} N · velocity {v:?} · spin {spin:?} · tilt {:.7} · contact {:.6} J",
+                    n / 100, d * 1e3, top.rotation.col(2).x, w.contact.dissipated
+                );
+            }
+        }
         peak = peak.max(d);
         cohorts = cohorts.max(w.sticks[&ContactKey::Pair(0, 0, 0, 1)].shear.cohorts.len());
+    }
+    if steps == 300_000 {
+        println!("2.6–3.0 s · drift {} mm · worst load error {worst_load} · speed ratio {worst_speed} · reference {reference_speed} m/s",drift*1000.);
+        if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = std::fs::File::create_new(dir.join("rocking.json")).unwrap();
+            let record = json!({
+                "columns":["ms","centerM","topNormal","velocityMps","angularRadps",
+                    "reactionN","closureM","gravityWorkJ","contactDissipationJ"],
+                "frames":frames,"strokeM":stroke,"weightN":weight,
+                "referenceSpeedMps":reference_speed
+            });
+            serde_json::to_writer(file, &record).unwrap();
+        }
+        assert!(drift < 0.001, "late drift {drift} m");
+        assert!(worst_load < 0.001, "late relative load error {worst_load}");
+        assert!(worst_speed < 0.001, "late normalized speed {worst_speed}");
     }
     let top = w.chunk_box(0, 1);
     assert!(peak > stroke && top.rotation.col(2).x.abs() < initial.rotation.col(2).x.abs());
     println!(
-        "Free tilted release. Peak shear cohorts {cohorts}. Peak {:.6} mm, final {:.6} mm after 100 ms",
+        "Free tilted release. Peak shear cohorts {cohorts}. Peak {:.6} mm, final {:.6} mm after {} ms",
         peak * 1e3,
-        equivalent_depth(&top, &base) * 1e3
+        equivalent_depth(&top, &base) * 1e3, steps/100
     );
 }
