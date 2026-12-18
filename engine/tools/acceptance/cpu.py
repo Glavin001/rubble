@@ -97,6 +97,9 @@ TESTS = {
            ("principles", "a_sliding_block_stops_after_the_coulomb_distance"),
            ("aftermath", "rests_until_second_collision")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
+    "B6": [("fracture_fx", "contact_chips"),
+           ("fracture_fx", "reject_missing_stale_or_skipped_contact_frames"),
+           ("fracture_fx", "enabling_after_break_does_not_replay_a_hit")],
     "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip"),
            ("storeys", "floors_fail_in_sequence")],
     "B8": [("transfer", "outside_reach_there_is_no_transfer"),
@@ -142,7 +145,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, "failed_joint_supports_a_sustained_press",
+    if name in (MATRIX, "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",

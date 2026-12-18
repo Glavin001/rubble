@@ -12,6 +12,7 @@ TITLES = {
     "boundary::supported_split_wall": ("Split wall · Experimental", "Check the first impulse against the one-triangle control."),
     "failed_joint_supports_a_sustained_press": ("What carries compression after a break?", "Follow the platen through failure, unloading and reloading."),
     "physics_lab::bench::rupture::uniform::retained::moving::moving_lips": ("Do the moving edges still stop a probe?", "Compare both sides of the tear with a shot through the opening."),
+    "contact_chips": ("Which impact sheds chips?", "Compare both pedestals, a light tap and a miss with the effects muted and enabled."),
     "boundary::single_wall": ("First hit · One triangle", "Check which two bumper points reach the wall during step four."),
     "boundary::split_wall": ("First hit · Split wall", "Inspect the sideways response to a flat wall with an internal diagonal."),
     "boundary::reflected_pair": ("First hit · Reflected sedans", "Check whether recessed bumper points slow down while still clear."),

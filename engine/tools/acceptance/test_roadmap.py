@@ -23,10 +23,11 @@ class RoadmapTests(unittest.TestCase):
     def test_missing_scene_blocks_even_with_green_controls(self):
         with TemporaryDirectory() as root, patch.dict(roadmap.SCENES, clear=True), \
                 patch.object(roadmap, "execute", return_value=dict(status="PASS")):
-            code, checks = self.run_rows(Path(root), ["B3", "B6"])
+            code, checks = self.run_rows(Path(root), ["B3", "B6", "V8"])
             self.assertEqual(code, 2)
             self.assertEqual([r["status"] for r in checks["B3"]], ["PASS"] * len(cpu.TESTS["B3"]) + ["MISSING"])
-            self.assertEqual(checks["B6"][0]["status"], "MISSING")
+            self.assertEqual([r["status"] for r in checks["B6"]], ["PASS"] * len(cpu.TESTS["B6"]) + ["MISSING"])
+            self.assertEqual(checks["V8"][0]["status"], "MISSING")
             for row, tests in checks.items():
                 self.assertIn(roadmap.requirements()[row], tests[-1]["details"])
 

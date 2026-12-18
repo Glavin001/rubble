@@ -10,6 +10,7 @@ import sys
 
 import impact_work
 import aftermath
+import fracture_fx
 import bays
 import curb
 import corner_mounts
@@ -76,7 +77,7 @@ def observe(name, measure):
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
 SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene,
-          "B5": aftermath.scene, "B7": storeys.scene, "V5": curb.scene, "V3": corner_mounts.scene,
+          "B5": aftermath.scene, "B6": fracture_fx.scene, "B7": storeys.scene, "V5": curb.scene, "V3": corner_mounts.scene,
           "V4": v4_panel.scene}
 
 

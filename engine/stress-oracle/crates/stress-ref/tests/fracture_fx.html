@@ -78,14 +78,17 @@ function draw(frame,profile){
     html+=`<polygon points="${outline(points)}" fill="${color}" stroke="#0e2932" stroke-width="2" stroke-linejoin="round"/>`;
     const [x,y]=project(center);
     const title=i===4?'Steel':detached(i)?'Free':i%2?'Top':'Fixed';
-    html+=label(x-18,y+5,title,'#0e2932');
+    // The chip initially shares the overhead projection of the freed
+    // cube. Keep the label at the front edge, clear of both tracers.
+    html+=label(x-18,y+(!profile&&detached(i)?-21:5),title,'#0e2932');
   });
   if($('fx').checked)for(const p of frame.particles.slice().reverse()){
     const [x,y]=project(p.position);
     html+=p.chip?`<path d="M${x} ${y-7}l7 7-7 7-7-7Z" fill="#ffd268" stroke="#472d16" stroke-width="2"/>`:
       `<circle cx="${x}" cy="${y}" r="14" fill="#f7f1e8" fill-opacity=".6" stroke="#55646b" stroke-dasharray="3 2"/>`;
   }
-  return html+label(16,340,profile?'Gold diamond · chip      Grey circle · dust':'Orange · detached     Blue · striker','#cfdfdf');
+  return html+label(16,340,profile?'Gold diamond · chip':'Orange · detached','#cfdfdf')
+    +label(222,340,profile?'Grey circle · dust':'Blue · striker','#cfdfdf');
 }
 function show(i){
   track.value=i;

@@ -96,7 +96,7 @@ class VariationTests(unittest.TestCase):
                 self.assertEqual(cpu, " + ".join([controls, *LIMITS.get(row, {})]))
                 expected = COMPONENTS[row].__name__.title() if row in COMPONENTS else "—"
                 if row in SCENES:
-                    expected = SCENES[row].__module__.split(".")[-1].title()
+                    expected = SCENES[row].__module__.split(".")[-1].replace("_", " ").title()
                 self.assertEqual(replay, expected)
                 self.assertEqual(graders, f"{valid[row]} / {rejected[row]}")
                 self.assertTrue(gap)

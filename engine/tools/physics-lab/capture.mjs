@@ -214,6 +214,28 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if(existsSync(join(dir,'raw.json')) && await evaluate("!!document.querySelector('#fx')")){
+    for(const [i,name] of ['left','right','tap','miss'].entries()){
+      const valid=await evaluate(`(()=>{
+        const byId=id=>document.getElementById(id);
+        byId('run').selectedIndex=${i};
+        byId('run').dispatchEvent(new Event('change'));
+        if(byId('hit').disabled!==(${i}===3)||byId('split').disabled!==(${i}>=2))return false;
+        const view=enabled=>{
+          byId('fx').checked=enabled;
+          byId('fx').dispatchEvent(new Event('change'));
+          return byId('plan').innerHTML;
+        };
+        byId('end').click();
+        const before=byId('time').textContent;
+        const off=view(false),on=view(true);
+        return before===byId('time').textContent && off.length>0 && (off!==on)===(${i}<2);
+      })()`);
+      if(!valid) throw Error('Invalid fracture effects replay '+name);
+      await capture('chip-'+name);
+    }
+    break recording;
+  }
   if(existsSync(join(dir,'moving.json'))){
     for(const [i,name] of ['left','gap','right'].entries()){
       const valid=await evaluate(`(()=>{
