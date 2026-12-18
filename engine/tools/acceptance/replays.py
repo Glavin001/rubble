@@ -22,6 +22,7 @@ TITLES = {
     "kit_mounts": ("When does a mirror fold or detach?", "Compare a miss, a glancing hit and an outward pull."),
     "bumper_mounts": ("Which bumper clips let go?", "Compare a corner pull with a distributed pull. Check whether the sheet itself tears."),
     "hub_drive": ("Can a broken shaft still drive a wheel?", "Follow both hubs through the strike, then compare drive with braking."),
+    "curb": ("Does the opposite wheel still drive?", "Compare a graze, two curb strikes and a miss. Inspect tyre loads before applying power."),
     "falling_panel_crosses_gap": ("Can debris damage a second building?", "Follow the panel across the gap. Move the receiving structure out of reach and compare."),
 }
 

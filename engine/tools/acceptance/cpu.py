@@ -41,7 +41,8 @@ TESTS = {
         "paint_follows_each_fold_face")],
     "V5": [("soft", "explicit_wheels2_shocks2::shocks2_force_at_set_rates"),
            ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight"),
-           ("hub_drive", "hub_drive")],
+           ("hub_drive", "hub_drive"),
+           ("curb", "curb")],
     "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
@@ -83,7 +84,7 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive")
+    components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "facade")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
     if target == "sedan_crush":
@@ -160,6 +161,7 @@ def run(folder, target, name, label, settings):
         from importlib import import_module
         output = folder / label
         module, method = {"crush_rails": ("crush", "review"),
+                          "curb": ("curb", "review"),
                           "hub_drive": ("hub_drive", "review")}.get(target, (target, "render"))
         render = getattr(import_module(module), method)
         try:

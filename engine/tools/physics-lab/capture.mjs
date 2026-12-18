@@ -214,6 +214,22 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'curb.json'))) {
+    for(let i=0;i<4;i++){
+      const hubs=await evaluate(`(()=>{
+        document.querySelector('#trial').selectedIndex=${i};
+        document.querySelector('#mode').selectedIndex=1;
+        document.querySelector('#end').click();
+        return Array.from(document.querySelectorAll('#hubs tr'),r=>
+          [r.cells[1].textContent,parseFloat(r.cells[2].textContent),parseFloat(r.cells[3].textContent)]);
+      })()`);
+      if(hubs.length!==2||!hubs.every(([shaft,load,motor],k)=>
+        load>0 && (i===k+1 ? shaft==='Cut' && motor===0 : shaft!=='Cut' && motor>0)))
+        throw Error('Unexpected curb readout '+hubs);
+      await capture('curb-'+i);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'facade.json'))) {
     for(let i=0;i<3;i++){
       const valid=await evaluate(`(()=>{

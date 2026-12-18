@@ -62,15 +62,16 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 | 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) drops real debris across both attempted routes. The ram passes. A 1.8 m tall player cannot. Preserve the blocked control and investigate route design. |
 | 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
+| 🟢 CPU PASS · V5 | [Split axle](engine/docs/v1-acceptance.md#drive-paths) breaks only the struck drive path on a hard curb hit. The generated sedan still needs verified bindings. |
 | 🟢 CPU PASS · B1 | [Floor support](engine/docs/v1-acceptance.md#floor-bays) passes both sizes and mirrored removals. The live building check remains open. |
 | 🟢 CPU PASS · B3 | [Landing](engine/docs/v1-acceptance.md#landing) passes two heights, both seats and the strong-floor control. Full building evidence remains open. |
 | 🟢 CPU PASS · B7 | [Three floors](engine/docs/v1-acceptance.md#three-floors) pass single-cut propagation and mirrored lean in a small bay. Full-scale collapse remains open. |
 | 🟢 CPU PASS · B4 | [Material response](engine/docs/v1-acceptance.md#materials-and-secondary-damage) matches the predicted failure order. Pressure damage follows the source. An assembled building remains open. |
-| ⚪ MISSING · remaining 10 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
+| ⚪ MISSING · remaining 9 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
 
 ## Automated coverage
 
-See [current failures](#failing-tests). **19 rows have executable measurement rules. 15 have selected CPU tests. Nine have a registered component or scene replay in the Replay column. B1, B3, B4 and B7 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
+See [current failures](#failing-tests). **19 rows have executable measurement rules. 15 have selected CPU tests. Ten have a registered component or scene replay in the Replay column. B1, B3, B4, B7 and V5 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
@@ -78,7 +79,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | V2 | 4 | Wall | 2 / 5 | Resolve the peak discrepancy. Measure light recovery above the gauge resolution, then heavy set and rebound after unloading. |
 | V3 | 7 | Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Verify the complete exported corner, loaded scrape and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |
-| V5 | 3 | — | 2 / 7 | [Split axle](engine/docs/v1-acceptance.md#drive-paths) passes the pulse test. Check ground contact, surviving drive and braking against the curb tap. |
+| V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
 | V6 | 1 + range | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
 | V7 | 3 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
