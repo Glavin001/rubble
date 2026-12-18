@@ -38,7 +38,11 @@ TESTS = {
            ("sedan_crush", "boundary::single_wall"),
            ("sedan_crush", "boundary::split_wall"),
            ("sedan_crush", "boundary::reflected_pair"),
-           ("sedan_crush", "boundary::ordered_split_wall")],
+           ("sedan_crush", "boundary::ordered_split_wall"),
+           ("sedan_crush", "boundary::supported_split_wall"),
+           ("sedan_crush", "boundary::supported_pair"),
+           ("lib", "explicit_contact::ccd_vel::support::tests::unequal_masses_and_relisted_paths"),
+           ("lib", "explicit_contact::ccd_vel::support::tests::sliding_or_rotating_features_need_the_coupled_solver")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -55,13 +59,19 @@ TESTS = {
            ("hub_drive", "hub_drive"),
            ("curb", "curb")],
     "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps"),
-           ("host", RUPTURE + "glazing_impact::compressed_tip_against_mobile_centre")],
+           ("host", RUPTURE + "glazing_impact::compressed_tip_against_mobile_centre"),
+           ("lib", "explicit_beams::brittle_impulse::tests::signed_trapezoids_match_fracture_work"),
+           ("lib", "explicit_beams::brittle_impulse::tests::reversals_and_nonterminal_kicks_keep_the_point_law"),
+           ("host", RUPTURE + "glazing_reference::convergence")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
            ("host", RUPTURE + "uniform::retained::original_sectors_survive_each_uniform_launch"),
            ("host", RUPTURE + "uniform::retained::both_lips_receive_impulse_and_gap_is_free"),
-           ("host", RUPTURE + "uniform::retained::sector_impulse_matches_three_weight_plate")],
+           ("host", RUPTURE + "uniform::retained::sector_impulse_matches_three_weight_plate"),
+           ("host", RUPTURE + "uniform::retained::moving::intact_contact_unchanged"),
+           ("host", RUPTURE + "uniform::retained::moving::simultaneous_tips_are_not_an_isolated_strike"),
+           ("host", RUPTURE + "uniform::retained::moving::moving_lips")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -71,7 +81,8 @@ TESTS = {
            ("transfer", "route_controls"),
            ("wall_lanes", "wall_lanes"),
            ("wall_lanes", "walk_through_breach"),
-           ("crushed_contact", "crushed_faces_do_not_let_whole_blocks_cross")],
+           ("crushed_contact", "crushed_faces_do_not_let_whole_blocks_cross"),
+           ("crushed_contact", "failed_joint_supports_a_sustained_press")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -94,13 +105,16 @@ TESTS = {
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
-           "phases": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
+           "phases": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
+           **{f"terminal-{mass}": {"DAT_RESTITUTE": "surface", "DAT_E": "1",
+                                  "RUBBLE_BRITTLE_IMPULSE": "1", "RUBBLE_LAB_PROBE_TIP_G": mass}
+              for mass in ("5", "10")}},
     "V7": {"range": {"RUBBLE_LAB_FAST_RIM": "1"}, "sheet": {"RUBBLE_LAB_PLAIN_SHEET": "1"}},
 }
 
 
 def run(folder, target, name, label, settings):
-    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_", "STRESS_METHODS"))}
+    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "RUBBLE_BRITTLE_IMPULSE", "DAT_", "BARS_", "STRESS_METHODS"))}
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
@@ -128,13 +142,15 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
+    if name in (MATRIX, "failed_joint_supports_a_sustained_press",
+                RUPTURE+"uniform::retained::moving::moving_lips",
+                RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
             "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in ("sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
+    if long_test or name in (RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
@@ -274,7 +290,7 @@ def controls(row):
     for label, settings in LIMITS.get(row, {}).items():
         # The matrix records the centred hit only. A heavy tip must
         # also satisfy the existing substep and orientation controls.
-        test = RUPTURE+"glazing_rotated_and_between_steps" if label == "phases" else MATRIX
+        test = RUPTURE+"glazing_rotated_and_between_steps" if label == "phases" or label.startswith("terminal-") else MATRIX
         yield "host", test, f"{row}-{label}", settings
 
 

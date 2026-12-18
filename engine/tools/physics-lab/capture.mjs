@@ -214,6 +214,40 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if(existsSync(join(dir,'moving.json'))){
+    for(const [i,name] of ['left','gap','right'].entries()){
+      const valid=await evaluate(`(()=>{
+        const byId=id=>document.getElementById(id);
+        byId('lane').selectedIndex=${i};
+        byId('lane').dispatchEvent(new Event('change'));
+        byId('start').click();
+        const initial=byId('front').innerHTML;
+        byId('cut').click();
+        const crack=byId('front').innerHTML;
+        byId('last').click();
+        return initial.length>0 && initial!==crack && crack!==byId('front').innerHTML &&
+          byId('results').textContent.includes(${i}===1?'Through the gap':'mJ removed');
+      })()`);
+      if(!valid) throw Error('Invalid moving sheet replay '+name);
+      await capture('moving-'+name);
+    }
+    break recording;
+  }
+  if(existsSync(join(dir,'press.json'))){
+    const valid=await evaluate(`(()=>{
+      const read=id=>document.getElementById(id).textContent;
+      const sample=id=>{
+        document.getElementById(id).click();
+        return [read('travel'),read('work'),read('support')];
+      };
+      const start=sample('start'), held=sample('hold'), low=sample('release'), end=sample('end');
+      return start[1]==='0.0 J' && held[1]==='800.0 J' && held[1]===low[1] &&
+        low[1]===end[1] && end[0]===held[0] && end[2]===held[2] && low[0]!==held[0];
+    })()`);
+    if(!valid) throw Error('Invalid press replay');
+    await capture('press');
+    break recording;
+  }
   if(await evaluate("!!document.querySelector('#projection')")){
     const valid=await evaluate(`(()=>{
       const set=n=>{$('time').value=n;$('time').dispatchEvent(new Event('input'))};
