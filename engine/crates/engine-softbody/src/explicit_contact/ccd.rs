@@ -719,13 +719,17 @@ pub(super) fn sin_cos(t: f32) -> (f32, f32) {
     (s, c)
 }
 
-/// The inverse of the symmetric 3×3 matrix `m` (rows) by its adjugate, or None when singular.
+/// Fast inverse of an inertia tensor by its adjugate. Switch to the
+/// higher-precision solve near cancellation, including large rods where
+/// the determinant can look nonzero just from rounding the cofactors.
 pub(super) fn inverse3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
     let c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
     let c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
     let c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
     let det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
-    if det.abs() <= 1e-12 {
+    // S = trace(I)/2 bounds every entry. The determinant scales as S³.
+    let s = 0.5 * (m[0][0] + m[1][1] + m[2][2]);
+    if !det.is_finite() || det <= (32. * f32::EPSILON * s * s * s).max(1e-12) {
         return None;
     }
     let r = 1.0 / det;
@@ -775,7 +779,12 @@ fn rigid_zone(nodes: &[(usize, u32)], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], ve
             }
         }
     }
-    let w = inverse3(i).map_or(Vec3::ZERO, |n| {
+    // A small determinant can mean either a small part or a line of
+    // nodes. Neither implies zero spin. Recompute the mass moments
+    // before rounding on that branch only.
+    let w = inverse3(i).map_or_else(|| {
+        rotation::small_zone_spin(nodes, x0, vel, m)
+    }, |n| {
         let row = |a: usize| n[a][0] * l.x + n[a][1] * l.y + n[a][2] * l.z;
         Vec3::new(row(0), row(1), row(2))
     });
@@ -794,3 +803,10 @@ fn rigid_zone(nodes: &[(usize, u32)], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], ve
     }
     true
 }
+
+#[path = "ccd_rotation.rs"]
+mod rotation;
+
+#[cfg(test)]
+#[path = "ccd_rotation_tests.rs"]
+mod rotation_tests;
