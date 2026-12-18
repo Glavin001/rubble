@@ -172,7 +172,7 @@ fn equivalent_depth(top: &OBox, base: &OBox) -> f64 {
 /// required by the observed intersection can never exceed that amount.
 #[test]
 fn falling_corner_cannot_spend_more_than_gravity_supplies() {
-    falling_corner(10_000);
+    falling_corner(10_000, false);
 }
 
 /// Continue the same release through the late B2 crossing under gravity
@@ -182,14 +182,26 @@ fn falling_corner_cannot_spend_more_than_gravity_supplies() {
 #[test]
 #[ignore = "long B2 diagnostic, run explicitly with --release"]
 fn falling_corner_late_settlement() {
-    falling_corner(300_000);
+    falling_corner(300_000, false);
 }
 
-fn falling_corner(steps: usize) {
+#[test]
+fn bulk_pressure_tilted_release() {
+    falling_corner(10_000, true);
+}
+
+#[test]
+#[ignore = "3 second CPU trial, use --release"]
+fn bulk_pressure_late_settlement() {
+    falling_corner(300_000, true);
+}
+
+fn falling_corner(steps: usize, pressure_rate: bool) {
     let mut s = new_scene("rocking", "Tilted release under gravity");
     s.sim.gravity_prestress = false;
     s.sim.methods = crate::scene::Methods::proven();
     s.sim.methods.set("finite_volume_crush", true).unwrap();
+    s.sim.methods.bulk_pressure_rate = pressure_rate;
     let size = Vec3::new(0.4, 0.2, 0.46);
     let area = size.x * size.y;
     let m = oracle_concrete(None);
@@ -224,13 +236,27 @@ fn falling_corner(steps: usize) {
         let top = w.chunk_box(0, 1);
         let d = equivalent_depth(&top, &base);
         let work = weight * (initial.center.z - top.center.z);
+        let stored = 0.5 * k * (d - stroke).max(0.).powi(2);
         assert!(
-            d > 0. && 0.5 * k * (d - stroke).max(0.).powi(2) <= work,
+            d > 0. && stored <= work,
             "depth {d} m, gravity work {work} J"
         );
         let reaction = w.solver.reaction_world(0, 0).0.z - weight;
         let (v, spin) = w.solver.chunk_velocity(0, 1);
         assert!(reaction.is_finite() && v.norm().is_finite() && spin.norm().is_finite());
+        // Reconstruct kinetic energy independently for the rectangular
+        // block. Tangential strain and irreversible losses are nonnegative,
+        // so omitting those yields a necessary bound on external work.
+        let local = top.rotation.transpose() * spin;
+        let kinetic = 0.5 * mass * v.dot(v)
+            + mass / 24.
+                * ((size.y.powi(2) + size.z.powi(2)) * local.x.powi(2)
+                    + (size.x.powi(2) + size.z.powi(2)) * local.y.powi(2)
+                    + (size.x.powi(2) + size.y.powi(2)) * local.z.powi(2));
+        assert!(
+            kinetic + stored <= work,
+            "step {n}, kinetic {kinetic} J + bulk {stored} J exceeds {work} J"
+        );
         if n >= 260_000 {
             let start = late_start.get_or_insert(top.center);
             drift = drift.max((top.center - *start).norm());
@@ -247,7 +273,9 @@ fn falling_corner(steps: usize) {
                 reaction,
                 d,
                 work,
-                w.contact.dissipated
+                w.contact.dissipated,
+                kinetic,
+                stored
             ]));
             if n % 10_000 == 0 {
                 println!(
@@ -264,11 +292,17 @@ fn falling_corner(steps: usize) {
         if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let file = std::fs::File::create_new(dir.join("rocking.json")).unwrap();
+            let name = if pressure_rate {
+                "pressure-rate.json"
+            } else {
+                "rocking.json"
+            };
+            let file = std::fs::File::create_new(dir.join(name)).unwrap();
             let record = json!({
                 "columns":["ms","centerM","topNormal","velocityMps","angularRadps",
-                    "reactionN","closureM","gravityWorkJ","contactDissipationJ"],
-                "frames":frames,"strokeM":stroke,"weightN":weight,
+                    "reactionN","closureM","gravityWorkJ","contactDissipationJ",
+                    "kineticJ","minimumBulkEnergyJ"],
+                "uniformPressureRate":pressure_rate,"frames":frames,"strokeM":stroke,"weightN":weight,
                 "referenceSpeedMps":reference_speed
             });
             serde_json::to_writer(file, &record).unwrap();

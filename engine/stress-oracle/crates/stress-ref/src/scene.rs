@@ -513,6 +513,10 @@ pub struct Methods {
     /// resist closure beyond the joint's available crush volume when
     /// rocking back onto a broader patch with a shallower tip.
     pub finite_volume_crush: bool,
+    /// Test-only control. Uniform bulk damping misses rocking modes.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub bulk_pressure_rate: bool,
     /// A static (quasi-static and settling) solve that the secant iteration leaves
     /// unconverged is solved again from the same start by a globalised Newton: steps with
     /// each joint's consistent tangent (`JointModel::tangent`: the intact share elastic,
@@ -674,6 +678,8 @@ impl Methods {
             contact_crushing: false,
             finite_surface_crush: false,
             finite_volume_crush: false,
+            #[cfg(test)]
+            bulk_pressure_rate: false,
             tangent_statics: false,
             true_step: false,
             lattice_contact_step: false,

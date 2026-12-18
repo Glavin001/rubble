@@ -1467,6 +1467,7 @@ impl World {
                 let v_imp = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let e = pe.elastic;
                 let law = LayerLaw {
+                    bulk_stiffness: None,
                     coupled_rocking: false,
                     k_n: pe.k_n,
                     k_t: pe.k_t,
@@ -1520,7 +1521,7 @@ impl World {
                 let key = ContactKey::Ground(s, c);
                 let p = lc.centroid;
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { bulk_stiffness: None, coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
                 let (v, w) = (self.solver.point_velocity(s, c, p), self.solver.chunk_velocity(s, c).1);
                 let out = layer_force(&law, &lc, v, w, previous.remove(&key).unwrap_or_default(), dt);
                 let center = self.solver.chunk_position(s, c);
@@ -1562,7 +1563,7 @@ impl World {
                 let p = lc.centroid;
                 let e_inv = 1.0 / layer_modulus(&gm, scale) + 1.0 / layer_modulus(&imp.material, scale);
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { bulk_stiffness: None, coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
                 let v = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let key = ContactKey::ImpactorGround(ii);
                 let out = layer_force(&law, &lc, v, imp.angular_velocity, previous.remove(&key).unwrap_or_default(), dt);
@@ -2816,6 +2817,8 @@ impl Layer<Vec3> {
 
 /// Material and inertia data of one elastic-layer contact.
 struct LayerLaw {
+    /// Tangent stiffness of uniform bulk pressure at a fixed footprint.
+    bulk_stiffness: Option<f64>,
     /// Include the off-diagonal translation/rocking terms of distributed pressure.
     coupled_rocking: bool,
     /// Normal and shear layer moduli per unit area: `1 / (h_a / E'_a + h_b / E'_b)` and
@@ -2943,7 +2946,17 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     } else { Vec3::ZERO };
     let mean_speed = if law.coupled_rocking { vn + w.dot(arm) } else { vn };
     let trial = f_el - c_n * mean_speed;
-    let (f_n, mut dissipated, couple) = if trial > 0.0 {
+    let (f_n, mut dissipated, couple) = if let Some(k) = law.bulk_stiffness {
+        // The bulk stores a single quadratic potential in displaced
+        // volume. Its normalized gradient is (n, moment / force). Use
+        // the same generalized velocity for the dashpot and its work.
+        let lever = m_el / f_el;
+        let rate = vn + lever.dot(w);
+        let damping = 2.0 * zeta * (k * law.m_red).sqrt();
+        let drag = (damping * rate).min(f_el);
+        let load = f_el - drag;
+        (load, drag * rate * dt, lever * load)
+    } else if trial > 0.0 {
         // The dashpot spreads over the area like the springs (`c_n / A` per area): the
         // relative spin about axes in the contact plane opens and closes the layer
         // linearly across it, and the dashpots resist it with `-(c_n / A) Q w`,
@@ -3079,6 +3092,8 @@ fn pair_layer_contact_with(
     let material = |s: usize, c: usize| scene.material(&solver.structures[s].chunks[c].material);
     let mut pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), material(sa, ca), material(sb, cb), scene.sim.stiffness_scale, stick.indent, true)?;
     let mut stick = stick;
+    #[cfg(test)]
+    let mut bulk_stiffness = None;
     if scene.sim.methods.contact_crushing {
         // The joint's crushing law carried over to the contact that replaces it: where
         // the layer's peak pressure `k''_f s` exceeds the strength, the material crushes
@@ -3139,7 +3154,9 @@ fn pair_layer_contact_with(
         }
         if scene.sim.methods.finite_volume_crush {
             if let Some(budget) = &mut stick.budget {
-                budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
+                let _stiffness = budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
+                #[cfg(test)]
+                if scene.sim.methods.bulk_pressure_rate { bulk_stiffness = _stiffness; }
             }
         }
     }
@@ -3156,6 +3173,10 @@ fn pair_layer_contact_with(
     };
     let (ma, mb) = (solver.structures[sa].chunks[ca].mass, solver.structures[sb].chunks[cb].mass);
     let law = LayerLaw {
+        #[cfg(test)]
+        bulk_stiffness,
+        #[cfg(not(test))]
+        bulk_stiffness: None,
         coupled_rocking: scene.sim.methods.finite_volume_crush && stick.budget.is_some(),
         k_n: pe.k_n,
         k_t: pe.k_t,

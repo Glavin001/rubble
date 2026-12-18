@@ -42,20 +42,20 @@ impl Budget {
         (a, ma): (&OBox, &Material),
         (b, mb): (&OBox, &Material),
         scale: f64,
-    ) {
+    ) -> Option<f64> {
         let Some(props) = overlap.mass_properties() else {
-            return;
+            return None;
         };
         let q = props.volume - self.limit(stroke);
         if q <= 0. || self.area <= 0. {
-            return;
+            return None;
         }
         self.spent = true;
         let (kn, kt) = layer_moduli(ma, a.half.norm(), mb, b.half.norm(), scale);
         let pressure = kn * q / self.area;
         let stored = 0.5 * pressure * q;
         if stored <= pe.elastic.stored {
-            return;
+            return None;
         }
 
         // Differentiate V, the volume of intersection. Each moving
@@ -72,10 +72,10 @@ impl Budget {
         }
         let f = force.norm();
         if f == 0. {
-            return;
+            return None;
         }
         let Some(contact) = LayerContact::with_normal(overlap, force / f) else {
-            return;
+            return None;
         };
         pe.elastic = Elastic {
             force: f,
@@ -85,6 +85,9 @@ impl Budget {
         pe.contact = Some(contact);
         pe.k_n = kn;
         pe.k_t = kt;
+        // Normal stiffness from varying the volume only, at this
+        // footprint. K = (dV / dx)² k_n / A_original.
+        Some(kn * (f / pressure).powi(2) / self.area)
     }
 }
 

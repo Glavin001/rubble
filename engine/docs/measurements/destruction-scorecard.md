@@ -1139,8 +1139,7 @@ closing speed with a 300 × 200 mm patch, the previously missing moment
 is 33.378 N·m. Mirroring the wedge reverses the sign and a symmetric
 footprint gives zero. Pure rotation, mixed motion and release are controls.
 At 100 ms the tilted release gave 1.333704 mm average closure with the
-correction, against 1.333889 mm previously. The revised three-second
-result remains unverified. The early result cannot certify rest.
+correction, against 1.333889 mm previously. The three-second result below still fails the speed check.
 
 Run the fast geometry and force checks first, then the separate long
 settlement diagnostic from `engine/`.
@@ -1151,3 +1150,38 @@ cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml
 mkdir -p out
 RUBBLE_LAB_OUT="$(mktemp -d "$PWD/out/b2-late-XXXXXXXX")" cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib falling_corner_late_settlement -- --ignored --nocapture
 ```
+
+### B2 · Free rocking after the bearing takes load
+
+The revised distributed law and a test-only alternative ran the same
+three-second tilted release. The checks cover every 10 µs step from 2.6 to
+3.0 s. The weight is 866.4192 N. The final column is the solver's cumulative
+contact dissipation over the whole run.
+
+| Pressure damping | Max drift (mm) | Max relative load error | Max speed (mm/s) | Contact (J) |
+|---|---:|---:|---:|---:|
+| Limits | 1 | 0.001 | 0.001477 | — |
+| Distributed with centroid terms | 0.001741 | 3.03e−9 | 0.006929 | 2.213 |
+| Uniform, volume rate only | 11.445 | 0.422 | 116.54 | 1.248 |
+
+**The distributed bearing still fails on speed.** At 2.6 s nearly all
+the motion is horizontal. Its speed divided by its spin is 0.229 m,
+close to the half-height of 0.230 m expected for rolling without slip.
+The next check should isolate the rolling moment under a static load.
+
+The scalar alternative asks whether uniform compression alone can stop
+rocking. Elastic bulk energy scales with squared excess volume, so a
+dashpot in that same coordinate has no resistance to rotation at constant
+volume. Mirrored wedges verify the analytical pressure, torque, work and
+release without tension. The resulting free block fails all three settling
+limits. This alternative is available only in tests. To reproduce it, use
+the long command above with `bulk_pressure_late_settlement` in place of
+`falling_corner_late_settlement`. It writes `pressure-rate.json`.
+
+The [release test](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+also checks that translation, rotation and minimum elastic bulk energy
+together never exceed the gravitational work since release. Both methods
+passed at every step through 100 ms. The bound held for all 3,000 saved
+millisecond samples in each long run and every step of the scalar run.
+This necessary bound omits stored shear and irreversible losses, so it
+cannot certify a complete energy balance or a stable wall.
