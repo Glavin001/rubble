@@ -59,63 +59,30 @@ pub(super) fn measure(car: &ExplicitBeams, vis: &ShowcaseVisual, dir: Option<&st
         let p = centre + Vec3::X * lane;
         let [inner, outer] = crossings(p, &mesh);
         let point = p + outer.t * Vec3::Z;
-        let trial = |speed| {
-            let mut w = launch(car, point, Vec3::Z, speed);
-            w.continuous.as_mut().unwrap().curved_contact = Some(patch.clone());
-            w.step();
-            w
+        let witness = Witness {
+            x,
+            velocity: [DVec3::ZERO; 3],
+            point: point.as_dvec3(),
+            normal: outer.n.as_dvec3().normalize(),
         };
-        let control = trial(5.);
-        assert!(control
-            .continuous
-            .as_ref()
-            .unwrap()
-            .curved_contact
-            .as_ref()
-            .unwrap()
-            .impact()
-            .is_none());
-        assert_eq!(control.vehicles[1].nodes[0].vel, 5. * Vec3::Z);
-        assert!(total_contact_work(&control).abs() < 1e-4);
-
-        let mut actual = trial(-5.);
-        let mut stock = hit(car, point, Vec3::Z, -5.);
-        let impulse = verify_transfer(car, ids, point, outer.n, &actual, &control);
-        let fresh = launch(car, point, Vec3::Z, -5.);
-        let start = clearance(&fresh, x, ids, &mesh);
-        let mut path = vec![json!({"ms":0.,"skin":start,"stock":start})];
-        let (toi, _) = actual
-            .continuous
-            .as_ref()
-            .unwrap()
-            .curved_contact
-            .as_ref()
-            .unwrap()
-            .impact()
-            .unwrap();
         let count = (((outer.t - inner.t) + 0.002) / (STEP * 5.)).ceil() as usize;
-        for tick in 1..=count {
-            if tick > 1 {
-                actual.step();
-                stock.step();
-            }
-            let g = clearance(&actual, x, ids, &mesh);
-            let flat = clearance(&stock, x, ids, &mesh);
-            // At every recorded endpoint, the point is outside the moving
-            // outer skin and the glass carrier remains live and intact.
-            assert!(g[0] > 0. && g[1] > 0. && !actual.vehicles[0].tri_torn(face));
-            assert!(total_contact_work(&actual).abs() < 1e-4);
-            assert_eq!(actual.continuous.as_ref().unwrap().total.ccd.unresolved, 0);
-            path.push(json!({"ms":tick as f32*STEP*1e3, "skin":g, "stock":flat}));
+        let test = Trial {
+            ids,
+            face,
+            mesh: &mesh,
+            patch: &patch,
+            rest: x,
+            count,
+        };
+        let mut record = test.run(car, witness, lane);
+        for (kind, pitch) in [("stretch", 0.), ("away", -1.), ("toward", 1.)] {
+            let (moving, at_touch) = pitched_windshield(car, ids, witness, pitch);
+            let mut pitched = test.run(&moving, at_touch, lane);
+            pitched["pitch_rad_s"] = json!(pitch);
+            pitched["stretch_rate"] = json!(0.25);
+            record[kind] = pitched;
         }
-        let final_stock = clearance(&stock, x, ids, &mesh);
-        println!(
-            "lane={lane}, curved vs stock outer/inner signed clearance (m): {:?} / {:?}, work={} J",
-            clearance(&actual, x, ids, &mesh),
-            final_stock,
-            total_contact_work(&actual)
-        );
-        records.push(json!({"lane":lane,"impactMs":toi*1e3,"path":path,"impulse":impulse,"ids":ids,"work":total_contact_work(&actual)}));
+        records.push(record);
     }
     if let Some(dir) = dir {
         std::fs::create_dir_all(dir).unwrap();
@@ -183,22 +150,146 @@ fn pullback(x: [DVec3; 3], p: DVec3, n: DVec3) -> [DVec3; 3] {
     })
 }
 
-fn verify_transfer(
+#[derive(Clone, Copy)]
+struct Witness {
+    x: [DVec3; 3],
+    velocity: [DVec3; 3],
+    point: DVec3,
+    normal: DVec3,
+}
+
+// Give the entire kit a pitching velocity field and a small lateral
+// stretch. The unconstrained first drift is linear. Transport the
+// material point to 0.2 ms and launch an otherwise identical 5 g point
+// from 1 mm ahead. Neither target time nor witness is given to the solver.
+fn pitched_windshield(
     car: &ExplicitBeams,
     ids: [usize; 3],
-    point: Vec3,
-    normal: Vec3,
+    rest: Witness,
+    pitch: f32,
+) -> (ExplicitBeams, Witness) {
+    let mut moving = car.clone();
+    for node in &mut moving.nodes {
+        let lever = node.pos + moving.origin - Vec3::Y;
+        node.vel = pitch * Vec3::X.cross(lever) + 0.25 * lever.x * Vec3::X;
+    }
+    let velocity = ids.map(|i| moving.nodes[i].vel.as_dvec3());
+    let x = [0, 1, 2].map(|i| rest.x[i] + 0.0002 * velocity[i]);
+    let transform = basis(x) * basis(rest.x).inverse();
+    let point = x[0] + transform * (rest.point - rest.x[0]);
+    let normal = (transform.inverse().transpose() * rest.normal).normalize();
+    (
+        moving,
+        Witness {
+            x,
+            velocity,
+            point,
+            normal,
+        },
+    )
+}
+
+struct Trial<'a> {
+    ids: [usize; 3],
+    face: usize,
+    rest: [DVec3; 3],
+    mesh: &'a [[DVec3; 3]],
+    patch: &'a ProbeContact,
+    count: usize,
+}
+
+impl Trial<'_> {
+    fn run(&self, car: &ExplicitBeams, witness: Witness, lane: f32) -> serde_json::Value {
+        let Self {
+            ids,
+            face,
+            rest: x,
+            mesh,
+            patch,
+            count,
+        } = *self;
+        let point = witness.point.as_vec3();
+        let trial = |speed| {
+            let mut w = launch(car, point, Vec3::Z, speed);
+            w.continuous.as_mut().unwrap().curved_contact = Some((*patch).clone());
+            w.step();
+            w
+        };
+        let control = trial(5.);
+        assert!(control
+            .continuous
+            .as_ref()
+            .unwrap()
+            .curved_contact
+            .as_ref()
+            .unwrap()
+            .impact()
+            .is_none());
+        assert_eq!(control.vehicles[1].nodes[0].vel, 5. * Vec3::Z);
+        assert!(total_contact_work(&control).abs() < 1e-4);
+
+        let mut actual = trial(-5.);
+        let mut stock = hit(car, point, Vec3::Z, -5.);
+        let (impulse, expected, closing, leaving) =
+            verify_transfer(ids, witness, &actual, &control);
+        let fresh = launch(car, point, Vec3::Z, -5.);
+        let start = clearance(&fresh, x, ids, mesh);
+        let mut path = vec![json!({"ms":0.,"skin":start,"stock":start})];
+        let (toi, _) = actual
+            .continuous
+            .as_ref()
+            .unwrap()
+            .curved_contact
+            .as_ref()
+            .unwrap()
+            .impact()
+            .unwrap();
+        for tick in 1..=count {
+            if tick > 1 {
+                actual.step();
+                stock.step();
+            }
+            let g = clearance(&actual, x, ids, mesh);
+            let flat = clearance(&stock, x, ids, mesh);
+            // At every recorded endpoint, the point is outside the moving
+            // outer skin and the glass carrier remains live and intact.
+            assert!(g[0] > 0. && g[1] > 0. && !actual.vehicles[0].tri_torn(face));
+            assert!(total_contact_work(&actual).abs() < 1e-4);
+            assert_eq!(actual.continuous.as_ref().unwrap().total.ccd.unresolved, 0);
+            path.push(json!({"ms":tick as f32*STEP*1e3, "skin":g, "stock":flat}));
+        }
+        let final_stock = clearance(&stock, x, ids, mesh);
+        println!(
+            "lane={lane}, curved vs stock outer/inner signed clearance (m): {:?} / {:?}, work={} J",
+            clearance(&actual, x, ids, mesh),
+            final_stock,
+            total_contact_work(&actual)
+        );
+
+        json!({"lane":lane,"impactMs":toi*1e3,"path":path,"impulse":impulse,"expected":expected,"closing":closing,"leaving":leaving,"ids":ids,"work":total_contact_work(&actual)})
+    }
+}
+
+fn verify_transfer(
+    ids: [usize; 3],
+    witness: Witness,
     actual: &ExplicitBeamsWorld,
     withdrawal: &ExplicitBeamsWorld,
-) -> f64 {
-    let x = ids.map(|i| (car.origin + car.nodes[i].pos).as_dvec3());
-    let p = point.as_dvec3();
-    let n = normal.as_dvec3().normalize();
+) -> (f64, f64, f64, f64) {
+    let Witness {
+        x,
+        velocity,
+        point: p,
+        normal: n,
+    } = witness;
+    let car = &actual.vehicles[0];
     let r = pullback(x, p, n);
     let mass = actual.vehicles[1].nodes[0].mass as f64;
     let m = ids.map(|i| car.nodes[i].mass as f64);
     let inv = 1. / mass + (0..3).map(|k| r[k].length_squared() / m[k]).sum::<f64>();
-    let expected = 10. * n.z / inv;
+    let closing = 5. * n.z - (0..3).map(|i| r[i].dot(velocity[i])).sum::<f64>();
+    assert!(closing > 0.);
+    let expected = 2. * closing / inv;
     let (time, j) = actual
         .continuous
         .as_ref()
@@ -232,5 +323,10 @@ fn verify_transfer(
     let drift = (actual.vehicles[1].nodes[0].pos - withdrawal.vehicles[1].nodes[0].pos).as_dvec3()
         + 10. * STEP as f64 * DVec3::Z;
     assert!(drift.distance(hit / mass * (STEP as f64 - time)) < 1e-6);
-    hit.length()
+    let leaving = actual.vehicles[1].nodes[0].vel.as_dvec3().dot(n)
+        + (0..3)
+            .map(|i| r[i].dot(car.nodes[ids[i]].vel.as_dvec3()))
+            .sum::<f64>();
+    assert!(leaving > 0. && (leaving - closing).abs() < 1e-5);
+    (hit.length(), expected, closing, leaving)
 }

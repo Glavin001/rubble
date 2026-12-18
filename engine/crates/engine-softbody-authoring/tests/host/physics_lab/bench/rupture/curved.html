@@ -10,24 +10,27 @@ article{border:1px solid #cbdcda;border-radius:14px;overflow:hidden;background:#
 h2,footer{margin:0;padding:14px 18px;font-size:1em}svg{width:100%;display:block;background:#102730;color:#ddf4f2}
 text{font:14px system-ui;fill:currentColor;font-variant-numeric:tabular-nums}
 a,b{color:#066a5c}.stock{color:#a84221}
-input{width:min(500px,70%);vertical-align:middle;accent-color:#00695d}output{font-variant-numeric:tabular-nums}
+select{font:inherit;border:1px solid #a3bfbe;border-radius:8px;padding:6px;margin-right:12px}input{width:min(500px,70%);vertical-align:middle;accent-color:#00695d}output{font-variant-numeric:tabular-nums}
 </style>
 <header>V6 · Midsize windshield · Experimental CPU contact</header>
 <h1>Can a free point pass through intact glass?</h1>
-<p>A 5 g point starts 1 mm ahead of the windshield and travels at 5 m/s along the car. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
+<p>A 5 g point travels 1 mm at 5 m/s toward the windshield’s predicted position at 0.2 ms. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
 <p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the stock path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
+<p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p>
+<label>Pane motion <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option></select></label>
 <label>Inspect step <input type="range" min="0" step="1"><output></output></label>
 <main></main>
-<p>The trial covers one isolated impact while the carrier translates. It does not certify contact during ongoing bending, simultaneous impacts or fracture. The stock vehicle remains unchanged.</p>
+<p>The trial covers the first isolated impact on a moving, deforming support triangle. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
 <a href="curved.json" download>Download measured trajectories</a>
 <script>
 const records=__DATA__;
-const slider=document.querySelector('input'),out=document.querySelector('output');
+const slider=document.querySelector('input'),out=document.querySelector('output'),motion=document.querySelector('select');
 function draw(){
  const step=+slider.value;
  out.textContent=records[0].path[step].ms.toFixed(1)+' ms';
- document.querySelector('main').innerHTML=records.map(r=>{
-  const sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>162-21000*d;
+ document.querySelector('main').innerHTML=records.map(record=>{
+  const r=motion.value?record[motion.value]:record;
+  const sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>162-15750*d;
   const dots=(key,color)=>r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p[key][0])}" r="${i===step?6:3}" fill="${color}"/>`).join('');
   const poly=key=>r.path.map(p=>[x(p.ms),y(p[key][0])]);
   const strike=[x(r.impactMs),y(0)], band=r.path.map(p=>[x(p.ms),y(p.stock[0]-p.stock[1])]);
@@ -35,8 +38,8 @@ function draw(){
   return `<article><h2>${Math.round(r.lane*1000)} mm from centre · ${r.impactMs.toFixed(3)} ms to impact</h2>
    <svg viewBox="0 0 520 330" role="img" aria-label="Distance from outer pane in millimetres over time">
     <polygon points="58,162 ${band.join(' ')} 438,162" fill="#274f60"/>
-    ${[-6,-4,-2,0,2,4,6].map(v=>`<path d="M58 ${y(v/1000)}H438" stroke="${v===0?'#cee6ea':'#39606b'}"/><text x="44" y="${y(v/1000)+5}" text-anchor="end">${v}</text>`).join('')}
-    <text x="19" y="19">mm</text><text x="453" y="167">Outer</text><text x="453" y="251">Inner</text>
+    ${[-8,-6,-4,-2,0,2,4,6,8].map(v=>`<path d="M58 ${y(v/1000)}H438" stroke="${v===0?'#cee6ea':'#39606b'}"/><text x="44" y="${y(v/1000)+5}" text-anchor="end">${v}</text>`).join('')}
+    <text x="19" y="19">mm</text><text x="453" y="167">Outer</text><text x="453" y="230">Inner</text>
     <path d="M${x(sample.ms)} 36V288" stroke="white" opacity=".65"/>
     <polyline points="${poly('stock').join(' ')}" fill="none" stroke="#ffae71" stroke-width="2" stroke-dasharray="6 4"/>
     <polyline points="${path.join(' ')}" fill="none" stroke="#59e4c6" stroke-width="2"/>
@@ -46,9 +49,11 @@ function draw(){
     <text x="454" y="310">ms</text>
    </svg>
    <footer><b>Curved ${(1000*sample.skin[0]).toFixed(3)} mm</b> · <b class="stock">Stock ${(1000*sample.stock[0]).toFixed(3)} mm</b><br>
-   Trial impulse ${(r.impulse*1000).toFixed(4)} mN s · Contact work ${(r.work*1e9).toFixed(2)} nJ<br>Support nodes ${r.ids.join(', ')}</footer></article>`;
+   Closing ${r.closing.toFixed(4)} m/s · Leaving ${r.leaving.toFixed(4)} m/s<br>
+   Impulse ${(r.impulse*1000).toFixed(4)} mN s · Predicted ${(r.expected*1000).toFixed(4)} mN s<br>
+   Contact work ${(r.work*1e9).toFixed(2)} nJ<br>Support nodes ${r.ids.join(', ')}</footer></article>`;
  }).join('');
 }
 slider.max=records[0].path.length-1; slider.value=slider.max;
-slider.oninput=draw;draw();
+motion.onchange=slider.oninput=draw;draw();
 </script>
