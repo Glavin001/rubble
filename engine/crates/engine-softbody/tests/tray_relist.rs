@@ -45,6 +45,15 @@ fn body(points: &[Vec3], speed: f32) -> ExplicitBeams {
 }
 
 fn strike(rounds: u32, clearance: f32, top: f32) {
+    // Changing the inertial frame must preserve the gaps and work.
+    // +6 m/s stops both the striker and tray after the first impulse.
+    // +4 m/s leaves the final three-body system at rest.
+    for boost in [0., 6., 4., -2.] {
+        translated(rounds, clearance, top, boost);
+    }
+}
+
+fn translated(rounds: u32, clearance: f32, top: f32, boost: f32) {
     let mut dat = Dat::new(0.08, 0.85);
     dat.velocity = true;
     dat.measure_energy = true;
@@ -57,10 +66,10 @@ fn strike(rounds: u32, clearance: f32, top: f32) {
             Vec3::new(1., -1., 0.),
             Vec3::new(0., top, 0.),
         ],
-        0.,
+        boost,
     );
-    let striker = body(&[Vec3::Z * gap], -12.);
-    let catcher = body(&[-Vec3::Z * (gap + clearance)], 0.);
+    let striker = body(&[Vec3::Z * gap], boost - 12.);
+    let catcher = body(&[-Vec3::Z * (gap + clearance)], boost);
     let mut w = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
     w.continuous = Some(dat);
     w.enable_ledger();
@@ -76,6 +85,8 @@ fn strike(rounds: u32, clearance: f32, top: f32) {
     } else {
         (-6., 0., 108.)
     };
+    let (common, target) = (common + boost, target + boost);
+    let incident = 216. - 36. * f64::from(boost) + 4.5 * f64::from(boost).powi(2);
     let d = w.continuous.as_ref().unwrap();
     let work = d.total.contact_work;
     let a = &w.vehicles[1].nodes[0];
@@ -85,7 +96,7 @@ fn strike(rounds: u32, clearance: f32, top: f32) {
     let front = a.pos.z + minimum(|x| -x.pos.z);
     let back = minimum(|x| x.pos.z) - b.pos.z;
     println!(
-        "{rounds} rounds, top {top} m, clearance {clearance} m, signed gaps {front} and {back} m, speeds {} {} {} m/s, contact work {work} J",
+        "{rounds} rounds, boost {boost} m/s, top {top} m, clearance {clearance} m, signed gaps {front} and {back} m, speeds {} {} {} m/s, contact work {work} J",
         a.vel.z, p[0].vel.z, b.vel.z
     );
     assert_eq!(d.last.ccd.unresolved, 0);
@@ -104,17 +115,16 @@ fn strike(rounds: u32, clearance: f32, top: f32) {
     }
     assert!(b.vel.distance(target * Vec3::Z) <= dv);
     let momentum: Vec3 = p.iter().chain([a, b]).map(|n| n.mass * n.vel).sum();
-    assert!(momentum.distance(-36. * Vec3::Z) <= 8. * f32::EPSILON * 36.);
+    assert!(momentum.distance((9. * boost - 36.) * Vec3::Z) <= 8. * f32::EPSILON * 36.);
     // At fixed total momentum, velocity scatter adds at most M dv²/2.
     let tol = 4.5 * f64::from(dv).powi(2) + 8. * f64::from(f32::EPSILON) * 216.;
     let ledger = w.ledger.as_ref().unwrap();
     assert!((work + loss).abs() <= tol);
-    assert!((ledger.kinetic + loss - 216.).abs() <= tol);
+    assert!((ledger.kinetic + loss - incident).abs() <= tol);
     assert!((ledger.w_continuous - work).abs() <= tol);
 }
 
 #[test]
-#[ignore = "V1 relist diagnostic. Compare DAT_RELIST_ENVELOPE=1 with legacy coverage"]
 fn stationary_pair_joins_striker_without_losing_first_contact() {
     for rounds in [8, 1] {
         strike(rounds, 0., 2.);

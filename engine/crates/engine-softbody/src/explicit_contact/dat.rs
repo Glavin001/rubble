@@ -629,7 +629,7 @@ impl ExplicitBeamsWorld {
                 .collect();
             // A measurement must never change the CCD solver's inputs.
             let vpre: Vec<Vec<Vec3>> = if dat.velocity || dat.penalty > 0.0 { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() } else { Vec::new() };
-            vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &pairs, &ov, &mut st);
+            vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &refs, &pairs, &ov, &mut st);
             vfinal = Some(vs);
         }
         let q = reach(&x1, &zero);
@@ -884,7 +884,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             // A car against itself: its own pairs sharing no node, at thickness 0 (its
             // collision surface never passes through itself).
             let own = a == b;
-            let apart = |a: usize, b: usize| (refs[a].0 - refs[b].0).length().max((refs[a].1 - refs[b].1).length() * STEP);
+            let apart = |a: usize, b: usize| vel::relative_travel(refs, a, b);
             // (A car's own: the largest relative motion of any vehicle near enough to touch it,
             // whose impulses can shove its surface this step.)
             let near = |a: usize, c: usize| {
@@ -893,7 +893,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 c != a && !((alo - r).cmpgt(chi).any() || (clo - r).cmpgt(ahi).any())
             };
             let apart_ab = if own { (0..nv).filter(|&c| near(a, c)).map(|c| apart(a, c)).fold(0.0f32, f32::max) } else { apart(a, b) };
-            let r_q = r_q.min(4.0 * (reach[a] + reach[b] + apart_ab));
+            let r_q = r_q.min(vel::search_reach(reach, a, b, apart_ab));
             if own {
                 own_reach[a] = r_q;
             }

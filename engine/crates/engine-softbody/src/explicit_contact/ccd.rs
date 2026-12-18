@@ -240,6 +240,16 @@ pub(super) struct CcdPair {
     pub xi: f32,
 }
 
+impl CcdPair {
+    // Conservative gate for newly listed pairs. The full response also
+    // checks optional clearance and redundant endpoint certificates.
+    pub(super) fn closes(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>]) -> bool {
+        let points = |x: &[Vec<Vec3>]| self.k.map(|(b, i)| x[b][i as usize]);
+        let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
+        slide::detect(self, points(start), points(end), true, turn).is_some()
+    }
+}
+
 /// Largest individual loss in an accepted velocity compression solve.
 /// Other rows, expansion and rigid fallback can also contribute to step work.
 #[derive(Clone, Copy, Debug)]
