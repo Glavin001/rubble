@@ -1,5 +1,7 @@
 //! Full-height B2 control. The wall is one continuous grid. Nothing in
 //! its geometry, joints or material depends on the incident lane.
+#[path = "wall_lanes/volume.rs"]
+mod volume;
 use serde_json::{json, Value};
 use stress_ref::{
     builders::*,
@@ -121,9 +123,16 @@ fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>, lintel: bool
     let mut w = World::new(&s);
     let mut frames = vec![];
     let mut previous = Vec::<ChunkView>::new();
+    let started = std::time::Instant::now();
     for step in 0..=if walk { 3000 } else { 400 } {
         if step > 0 {
             w.step_frame();
+        }
+        if walk && step > 0 && (step % 400 == 0 || step == 3000) {
+            println!(
+                "lane {lane}, course {height} m, lintel {lintel}, {step} ms simulated in {:.1} s",
+                started.elapsed().as_secs_f64()
+            );
         }
         let start = if step <= 800 { 400 } else { 2600 };
         if (step <= 400 && step % 5 != 0) || (step > 800 && step < 2600 && step % 50 != 0) {
@@ -305,10 +314,43 @@ fn walk_through_breach() {
 #[test]
 #[ignore = "long diagnostic for compressed joints after wall failure"]
 fn loaded_lintel_trace() {
+    lintel_trace(-1, "lintel.json");
+}
+
+/// Run only this mirror when the left trace is already available. A
+/// `loaded_lintel_` filter with two test threads records both lanes.
+#[test]
+#[ignore = "long diagnostic for compressed joints after wall failure"]
+fn loaded_lintel_mirror() {
+    lintel_trace(1, "lintel-right.json");
+}
+
+fn lintel_trace(lane: i32, name: &str) {
     let dir =
         std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
     std::fs::create_dir_all(&dir).unwrap();
-    let shot = record(-1, 24., true, Some(0.46), true);
-    let file = std::fs::File::create_new(dir.join("lintel.json")).unwrap();
+    let path = dir.join(name);
+    assert!(!path.exists(), "existing trace at {}", path.display());
+    let shot = record(lane, 24., true, Some(0.46), true);
+    let file = std::fs::File::create_new(path).unwrap();
     serde_json::to_writer(file, &shot).unwrap();
+    volume::report(&shot);
+}
+
+/// Read saved traces without re-running either expensive shot.
+#[test]
+#[ignore = "set RUBBLE_LAB_OUT to the directory containing at least one lintel trace"]
+fn measure_recorded_lintel() {
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
+    let mut found = false;
+    for name in ["lintel.json", "lintel-right.json"] {
+        let path = dir.join(name);
+        if path.exists() {
+            let data = std::fs::read(path).unwrap();
+            volume::report(&serde_json::from_slice(&data).unwrap());
+            found = true;
+        }
+    }
+    assert!(found, "missing traces at {}", dir.display());
 }
