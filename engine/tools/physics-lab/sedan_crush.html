@@ -5,7 +5,7 @@
 <style>
 body{background:#0d1822;color:#dfebf4;max-width:980px;margin:4% auto;padding:0 4%;font:16px/1.5 system-ui}strong,output{color:#83ebd4}h1{line-height:1.1;margin:.35em 0}p{color:#b6ced7}
 section{background:#142836;border-radius:14px;padding:2%}nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-button,select{font:inherit;padding:6px 12px;background:#243e50;color:inherit;border:1px solid #577386;border-radius:8px}
+button:disabled{opacity:.5}button,select{font:inherit;padding:6px 12px;background:#243e50;color:inherit;border:1px solid #577386;border-radius:8px}
 input{flex:1;accent-color:#83ebd4}canvas{width:100%}table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #344955;padding:5px}
 td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 #compare{display:grid;grid-template-columns:auto 1fr auto;gap:5px 14px;align-items:center;font-variant-numeric:tabular-nums}
@@ -19,18 +19,28 @@ td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 <p>Same 50 km/h per car. Compare a rigid wall with a second car moving the other way. The peak rail shortening of each car should agree with the wall within 5%.</p>
 <p id="flags"></p>
 <main><section>
-<nav><select id="trial" aria-label="Experiment"></select><button id="play">Play</button><input id="time" type="range" aria-label="Step" min="0" max="800" value="200"><output id="clock"></output></nav>
+<nav><select id="trial" aria-label="Experiment"></select><button id="play">Play</button><button id="hit">First load</button><button id="later">+750 ms</button><input id="time" type="range" aria-label="Step" min="0" max="800" value="200"><output id="clock"></output></nav>
 <canvas width="1600" height="440" aria-label="Top view of measured bumper, rail, wheel and cabin points"></canvas>
 <div id="comparison">
-<p><strong>Peak shortening so far</strong> · Select a run to jump to its peak. The white band marks ±5% of the wall’s final peak.</p>
+<p><strong>Peak shortening · first 400 ms</strong> · Select a run to jump to its peak. The white band marks ±5% of the wall’s final peak.</p>
 <div id="compare"></div>
 </div>
 <p id="launch"></p><p id="energy"></p>
+<details id="ledger" open>
+<summary>Energy and separation</summary>
+<p id="balance"></p><p id="strike"></p><p id="tip"></p>
+</details>
 <table><thead><tr><th>Shortening now</th><th>Rail</th><th>Bumper</th><th>Wheel</th><th>Cabin</th></tr></thead><tbody id="current"></tbody></table>
 </section>
 <p>Top view of the tracked points. Orange lines mark the lower rails, blue lines the cabin sills, white dots the bumper cover and dark rings the inner wheel hubs. Both left and right are relative to the driver. The lines connect gauge endpoints, even if the structure breaks.</p>
 <table><thead><tr><th>Run</th><th>Peak rail</th><th>Late rail</th><th>Rebound</th><th>First 1 mm L / R</th></tr></thead><tbody id="summary"></tbody></table>
-<p>The peak uses the mean of the left and right rail span changes. Late values average 350–400 ms from launch. A retained normal impulse means the vehicle is still loaded, so this window cannot establish permanent set or rebound. The light strike uses 2 km/h. Settling starts at rest.</p>
+<p>The peak uses the mean of the left and right rail span changes. Late values average 350–400 ms from launch. A retained normal impulse means the vehicle is still loaded, so this window cannot establish permanent set or rebound. The light strike uses 2 km/h. Settling starts at rest. All peaks in this table use the original first 400 ms.</p>
+<section id="follow"><strong>Separate checks · original verdict unchanged</strong>
+<p id="supplement"></p>
+<table><thead><tr><th>750–800 ms</th><th>Rail</th><th>Rebound</th><th>Core gap</th><th>Last load</th></tr></thead><tbody id="tail"></tbody></table>
+<p>Core gap is the minimum axial separation between nodes attached by intact beams to each cabin, allowing for their full contact offsets. A positive gap establishes clearance for these components. Loose debris can still overlap along this axis. Last load uses the largest retained normal impulse between bodies.</p>
+<p id="symmetry"></p>
+</section>
 </main><script>
 const report=__REPORT__,runs=__RUNS__;
 const el=id=>document.getElementById(id),time=el('time'),trial=el('trial');
@@ -40,12 +50,22 @@ function row(id,values){const line=el(id).insertRow();for(const value of values)
 const mm=x=>(1000*x).toFixed(1)+' mm';
 report.rows.forEach((r,i)=>{
  trial.add(new Option(r.label+' · '+runs[i].kmh+' km/h',i));
- r.cars.forEach((c,j)=>row('summary',[r.label+(i===1?(j?' B':' A'):''),mm(c.rail.peak),r.late_impulse?'Loaded':mm(c.rail.residual),r.late_impulse?'—':c.rebound.toFixed(2)+' m/s',c.rail.first.map(t=>t===null?'—':t/2).join(' / ')+' ms']));
+ r.cars.forEach((c,j)=>row('summary',[r.label+(runs[i].pair?(j?' B':' A'):''),mm(c.rail.peak),r.late_impulse?'Loaded':mm(c.rail.residual),r.late_impulse?'—':c.rebound.toFixed(2)+' m/s',c.rail.first.map(t=>t===null?'—':t/2).join(' / ')+' ms']));
 });
+el('follow').hidden=!report.controls;
+if(report.controls){
+  const alt=report.rows[6].cars[0].rail;
+  el('supplement').textContent='Light ×4 · 8 km/h · Peak '+mm(alt.peak)+' → '+mm(alt.residual)+' late. '+(report.controls.light_resolved?'Recovery resolved.':'Check recovery.');
+  for(const r of report.rows.slice(0,2)){
+    const z=r.audit.follow_up;
+    z.cars.forEach((c,j)=>row('tail',[r.label+(r.label==='Pair'?(j?' B':' A'):''),mm(c.rail.residual),z.load?'Loaded':c.rebound.toFixed(2)+' m/s',mm(z.core_gap_m),r.audit.last_load/2+' ms']));
+  }
+  el('symmetry').textContent='Reflected · Both cars preserve the same lateral coordinates. The ordinary pair rotates the opposite car by 180°. Reflected peak relative to the wall '+report.controls.reflected_peak_percent.map(x=>x===null?'—':x.toFixed(1)+'%').join(' / ')+'.';
+}
 const target=report.rows[0].cars[0].rail.peak;
 const scale=Math.max(target*1.15,...report.rows[1].cars.map(c=>c.rail.peak),.001);
 const comparison=[[0,0,'Wall'],[1,0,'Pair A'],[1,1,'Pair B']].map(([index,i,name])=>{
- const frames=runs[index].frames;
+ const frames=runs[index].frames.slice(0,801);
  const length=p=>[0,6].reduce((s,k)=>s+Math.hypot(...p[k].map((v,j)=>v-p[k+1][j]))/2,0);
  const rest=length(frames[0].cars[i].p);
  let peak=0;
@@ -58,11 +78,22 @@ const comparison=[[0,0,'Wall'],[1,0,'Pair A'],[1,1,'Pair B']].map(([index,i,name
  band.style.left=95*target/scale+'%';band.style.width=10*target/scale+'%';
  fill.style.background=index?'#ffbb78':'#83ebd4';
  track.append(fill,band);el('compare').append(button,track,out);
- return step=>{fill.style.width=100*values[step]/scale+'%';out.value=mm(values[step])};
+ return step=>{const peak=values[Math.min(800,step)];fill.style.width=100*peak/scale+'%';out.value=mm(peak)};
 });
 function draw(){
- const r=runs[trial.value],f=r.frames[+time.value];
+ const r=runs[trial.value];
+ time.max=r.frames.length-1;
+ if(+time.value>+time.max)time.value=time.max;
+ const f=r.frames[+time.value];
  const first=report.rows[trial.value].first_load;
+ el('hit').disabled=first===null;el('later').disabled=+time.max<1500;
+ el('ledger').hidden=!f.energy;
+ if(f.energy){
+   const e=f.energy,kj=j=>(j/1000).toFixed(2)+' kJ';
+   el('balance').textContent='Kinetic '+kj(e.kinetic)+' · Stored '+kj(e.elastic)+' · Beam work '+kj(e.beam)+' · Ground and residual '+kj(e.ground)+' · Tyre load '+f.cars.map(c=>Math.round(c.road)+' N').join(' / ');
+   el('strike').textContent=f.loss?'Largest compression loss · '+f.loss.nodes.join(' · ')+' · '+(-f.loss.work).toFixed(2)+' J in one constraint.':'No recorded compression loss this step.';
+   el('tip').textContent='Leading nodes · '+f.cars.map(c=>c.lead+' (cabin) / '+c.tip+' (all parts)').join(' · ')+(r.pair?' · Raw mesh crossings '+f.crossings:'');
+ }
  el('launch').textContent='Initial skin clearance to centre plane · '+r.gaps.map(mm).join(' / ')+
    ' · First load '+(first===null?'none':first/2+' ms')+
    ' · '+(f.load>0?'Carrying contact':first===null||f.step<first?'Before contact':'No retained impulse');
@@ -95,10 +126,12 @@ let animation;
 function stop(){cancelAnimationFrame(animation);animation=null;el('play').textContent='Play'}
 el('play').onclick=()=>{
  if(animation)return stop();
- if(+time.value===800)time.value=0;
+ if(+time.value===+time.max)time.value=0;
  const start=performance.now()-time.value*6;el('play').textContent='Pause';
- function tick(now){time.value=Math.floor((now-start)/6);draw();if(+time.value<800)animation=requestAnimationFrame(tick);else stop()}
+ function tick(now){time.value=Math.min(+time.max,Math.max(0,Math.floor((now-start)/6)));draw();if(+time.value<+time.max)animation=requestAnimationFrame(tick);else stop()}
  animation=requestAnimationFrame(tick);
 };
+el('hit').onclick=()=>{stop();time.value=report.rows[trial.value].first_load;draw()};
+el('later').onclick=()=>{stop();time.value=1500;draw()};
 trial.onchange=time.oninput=()=>{stop();draw()};trial.value='1';draw();
 </script>

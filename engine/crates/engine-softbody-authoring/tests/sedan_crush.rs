@@ -2,7 +2,7 @@
 //! pair and rigid face under the same continuous contact rule. Also check
 //! a lighter wall arrival and a partial face reflected left and right.
 mod invariants_common;
-use engine_softbody::crash_reference::Template;
+use engine_softbody::crash_reference::{metrics::graph::components, Template};
 use engine_softbody::explicit_beams::{ExplicitBeams, Triangle, NODE_IMMOVABLE};
 use engine_softbody::explicit_contact::{contact_surface_positions, Dat, ExplicitBeamsWorld};
 use engine_softbody_authoring::crash_templates::template;
@@ -31,12 +31,32 @@ fn face(side: i32) -> ExplicitBeams {
     b.finish();
     b
 }
-fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
+fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
     let spawn = |sign: f32| {
         let mut desc = t.desc.clone();
         for n in &mut desc.nodes {
-            n.position[0] *= sign;
+            if !mirror {
+                n.position[0] *= sign;
+            }
             n.position[2] *= sign;
+        }
+        if mirror && sign < 0. {
+            // Reverse winding so paint offsets still point outwards.
+            // Swap edge bits 0 and 2 with their corresponding edges.
+            for tri in &mut desc.triangles {
+                tri.nodes.swap(1, 2);
+                let m = tri.break_sides;
+                tri.break_sides = ((m & 1) << 2) | (m & 2) | ((m & 4) >> 2);
+            }
+            let r = desc.refs.as_mut().unwrap();
+            let mut left = desc.nodes[r.left as usize].position;
+            // A reflection reverses handedness. Frame references on the
+            // longitudinal axis stay fixed, the lateral reference switches.
+            assert_eq!(desc.nodes[r.center as usize].position[0], 0.);
+            assert_eq!(desc.nodes[r.back as usize].position[0], 0.);
+            assert!(desc.elements.iter().all(|e| e.precompression_angle == 0.));
+            left[0] = -left[0];
+            r.left = desc.nodes.iter().position(|n| n.position == left).unwrap() as u32;
         }
         let (mut b, _) = ExplicitBeams::from_desc_jbeam_raycast(
             &desc,
@@ -116,8 +136,23 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
     assert_eq!(b.nodes.len(), t.desc.nodes.len());
     let topology = [b.nodes.len(), b.beams.len(), b.triangles.len()];
     let kinetic = w.ledger.as_ref().unwrap().kinetic;
+    if pair {
+        let x = if mirror { 1. } else { -1. };
+        let a = contact_surface_positions(&w.vehicles[0]);
+        let b = contact_surface_positions(&w.vehicles[1]);
+        for (u, v) in a.iter().zip(b) {
+            let p = *u + w.vehicles[0].origin;
+            let q = v + w.vehicles[1].origin;
+            assert!((q - p * Vec3::new(x, 1., -1.)).length() < 1e-6);
+        }
+    }
     let mut frames = Vec::new();
-    for step in 0..=800 {
+    let nsteps = if kmh == 50. && side == 0 && !mirror {
+        1600
+    } else {
+        800
+    };
+    for step in 0..=nsteps {
         if step > 0 {
             w.step()
         }
@@ -130,16 +165,54 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32) -> Value {
             assert!(momentum.is_finite() && b.surface_contact && b.edge_contact);
             let p = ids.map(|i| (b.nodes[i].pos + b.origin).to_array());
             let broken = b.beams.iter().filter(|v| v.broken).count();
-            cars.push(json!({"p":p,"mass":mass,"momentum":momentum,"broken":broken}));
+            let drive = b.drive.as_ref().unwrap();
+            let road: f32 = drive.wheels.iter().map(|h| h.load).sum();
+            // An axial separating plane is sufficient to prove separation.
+            // Include all nodes and the entire authored offset radius. A
+            // nonpositive gap is inconclusive. Report the beam-connected
+            // cabin component separately so loose parts cannot hide it.
+            let (label, _) = components(
+                b.nodes.len(),
+                b.beams.iter().filter(|e| !e.broken).map(|e| (e.a, e.b)),
+            );
+            let sign = if cars.is_empty() { 1. } else { -1. };
+            let extent = |i: usize| {
+                sign * (b.nodes[i].pos.z + b.origin.z)
+                    + b.contact_offset.get(i).copied().unwrap_or(0.).abs()
+            };
+            let lead = |core: bool| {
+                (0..b.nodes.len())
+                    .filter(|&i| !core || label[i] == label[ids[2]])
+                    .max_by(|&i, &j| extent(i).total_cmp(&extent(j)))
+                    .unwrap()
+            };
+            let tip = lead(false);
+            let cabin = lead(true);
+            let dead = b.tri_dead.iter().filter(|&&x| x).count();
+            cars.push(json!({"dead":dead,"front":extent(tip),"tip":t.desc.nodes[tip].name,"core":extent(cabin),
+                "lead":t.desc.nodes[cabin].name,"road":road,"p":p,"mass":mass,"momentum":momentum,"broken":broken}));
         }
-        frames.push(json!({"step":step,"cars":cars,"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,"load":d.retained_impulse_between(0,1)}));
+        let l = w.ledger.as_ref().unwrap();
+        let energy = json!({"kinetic":l.kinetic,"elastic":l.elastic,"gravity":l.w_gravity,
+          "air":l.w_air,"ground":l.w_ground_horizontal + l.w_ground_vertical,
+          "continuous":l.w_continuous,"beam":l.w_beams,"slides":l.w_slides,
+          "self":l.w_self_contact,"contact":l.w_contact_normal+l.w_contact_friction,
+          "discretisation":l.discretisation,"contact_de":d.total.contact_de});
+        let crossings = pair.then(|| w.mesh_crossings());
+        // Localise a large loss without attributing the world total
+        // (other constraints, restitution and self contacts) to this row.
+        let loss=d.last.ccd.largest_loss.map(|l| {
+            let nodes=l.nodes.map(|(body,i)|if body==1 && !pair {format!("wall-{i}")}else{format!("{body}-{}", t.desc.nodes[i as usize].name)});
+            json!({"nodes":nodes,"normal":l.normal,"pre":l.pre,"post":l.post,"prior":l.prior,"work":l.work,"impulse":l.impulse})
+        });
+        frames.push(json!({"step":step,"loss":loss,"energy":energy,"crossings":crossings,"cars":cars,"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,"load":d.retained_impulse_between(0,1)}));
     }
     println!(
         "{kmh} km/h pair {pair} side {side} contact {} J of {kinetic} J unresolved {}",
         w.continuous.as_ref().unwrap().total.contact_work,
         w.continuous.as_ref().unwrap().total.ccd.unresolved
     );
-    json!({"kmh":kmh,"pair":pair,"side":side,"gaps":gaps,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
+    json!({"mirror":mirror,"kmh":kmh,"pair":pair,"side":side,"gaps":gaps,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
 }
 #[test]
 #[ignore = "V2 full sedan diagnostic, run through tools/acceptance/sedan_crush.py"]
@@ -149,15 +222,19 @@ fn sedan_crush() {
         std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
     std::fs::create_dir_all(&dir).unwrap();
     let mut tests = Vec::new();
-    for (kmh, pair, side) in [
-        (50., false, 0),
-        (50., true, 0),
-        (50., false, 1),
-        (50., false, -1),
-        (2., false, 0),
-        (0., false, 0),
+    // Preserve the original six trials. Two supplementary controls:
+    // 4x the lighter speed, and reflection instead of a half-turn.
+    for (kmh, pair, side, mirror) in [
+        (50., false, 0, false),
+        (50., true, 0, false),
+        (50., false, 1, false),
+        (50., false, -1, false),
+        (2., false, 0, false),
+        (0., false, 0, false),
+        (8., false, 0, false),
+        (50., true, 0, true),
     ] {
-        tests.push(run(&t, kmh, pair, side));
+        tests.push(run(&t, kmh, pair, side, mirror));
         std::fs::write(dir.join("sedan.json"), serde_json::to_vec(&tests).unwrap()).unwrap();
     }
 }
