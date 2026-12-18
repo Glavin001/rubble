@@ -35,7 +35,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 <article>Extra rear set at this step<strong id="extra"></strong></article>
 <article>Contact work · three cars<strong id="work"></strong></article>
 </aside>
-<p>Both side views face right. The opposing car is outside this view. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. The inset plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
+<p>Both side views face right. The opposing car is outside this view. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. The inset compares crossing counts at identical node positions using the previous and current offsets from the nodes to the collision surface. Only the updated surface determines the grade. It plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
 </main>
 <script>
 const data=__DATA__, $=id=>document.getElementById(id);
@@ -63,6 +63,7 @@ function draw(name,f,r){
   if(name==='control'){
     ctx.fillStyle='#173742';ctx.fillRect(18,12,490,176);
     ctx.font='bold 15px system-ui';ctx.fillStyle='#e1f0f0';
+    ctx.fillText('Previous offsets  '+f.held_hits.length+'     ·     Updated offsets  '+f.hits.length,36,182);
     const h=f.hits[0];
     if(!h){
       ctx.fillText('No rear surface crossing at this step',36,48);

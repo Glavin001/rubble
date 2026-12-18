@@ -94,11 +94,33 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual([r["status"] for r in checks["V8"]], ["FAIL"] * len(cpu.TESTS["V8"]) + ["MISSING"])
             self.assertEqual(roadmap.status(checks["G2"]), "MISSING")
 
+    def test_strict_crossing_of_finite_triangle(self):
+        # Plane z=1, triangle x+y<2. Vary winding, segment direction,
+        # translation and a one-ulp departure from its sloping boundary.
+        from math import nextafter
+        face = [(0,0,1), (2,0,1), (0,2,1)]
+        for x, expected in [(0.5, True), (0, False), (1, False), (1.25, False),
+                            (nextafter(1., 0.), True), (nextafter(1., 2.), False)]:
+            a, b = (x,1,0), (x,1,2)
+            self.assertEqual(cpu.strict_crossing([a,b]+face), expected)
+            self.assertEqual(cpu.strict_crossing([b,a]+face[::-1]), expected)
+        self.assertTrue(cpu.strict_crossing([(3,4,3),(4,5,5),(3,4,4),(5,4,4),(3,6,4)]))
+        for ends in [[(.5,.5,1), (.5,.5,2)], [(.5,.5,2), (.5,.5,3)],
+                     [(.5,.5,1), (.8,.8,1)]]:
+            self.assertFalse(cpu.strict_crossing(ends+face))
+        self.assertFalse(cpu.strict_crossing([(.5,.5,0),(.5,.5,2)]+[face[0]]*3))
+
     def test_follower_requires_all_mirrors_and_offset_samples(self):
-        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[]) for t in range(37)])
+        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[]) for t in range(37)])
                 for g in (.100, .150) for i in (0,1)]
         self.assertEqual(cpu.follower_issues(runs), [])
-        runs[-1]["frames"][-1]["hits"] = [dict(edge=[0,1], face=[1,2,3])]
+        last = runs[-1]["frames"][-1]
+        last["held_hits"] = [dict(xyz_m=[(.5,.5,-1), (.5,.5,1), (0,0,0), (2,0,0), (0,2,0)])]
+        self.assertEqual(cpu.follower_issues(runs), [])  # diagnostic only
+        last["hits"] = [dict(xyz_m=[(5,5,-1), (5,5,1), (0,0,0), (2,0,0), (0,2,0)])]
+        with self.assertRaisesRegex(ValueError, "misses the finite triangle"):
+            cpu.follower_issues(runs)
+        last["hits"] = last["held_hits"]
         self.assertIn("first at 18 ms", cpu.follower_issues(runs)[0])
         with self.assertRaises(ValueError):
             cpu.follower_issues(runs[:3] + runs[:1])

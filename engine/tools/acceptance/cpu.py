@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from contracts import CHECKS
+from crossing import strict_crossing
 from replay import glazing, read, rim, uniform
 import withdrawal
 import bumper_sweep
@@ -227,8 +228,13 @@ def follower_issues(runs):
         frames = trial["frames"]
         if [f["step"] for f in frames] != list(range(37)):
             raise ValueError("missing follower samples")
-        if not all(isinstance(f["hits"], list) for f in frames):
-            raise ValueError("missing offset crossing audit")
+        for frame in frames:
+            for key in ("hits", "held_hits"):
+                if not isinstance(frame.get(key), list):
+                    raise ValueError("missing offset crossing audit")
+                for hit in frame[key]:
+                    if not strict_crossing(hit["xyz_m"]):
+                        raise ValueError("reported crossing misses the finite triangle")
         hits = [f for f in frames if f["hits"]]
         if hits:
             issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '

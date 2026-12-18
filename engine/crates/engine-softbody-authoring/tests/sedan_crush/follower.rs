@@ -29,10 +29,22 @@ fn damage(car: &ExplicitBeams, initial: &ExplicitBeams, sign: f32) -> [f64; 2] {
 
 // Project a copy of each free mesh to its contact surface. Detect an
 // impossible free trajectory independently of the solver's impulse rows.
-fn intersections(a: &ExplicitBeams, b: &ExplicitBeams) -> Vec<Value> {
+fn intersections(
+    a: &ExplicitBeams,
+    b: &ExplicitBeams,
+    held: Option<&[Vec<Vec3>; 2]>,
+) -> Vec<Value> {
     let mut separate = vec![a.clone(), b.clone()];
-    for car in &mut separate {
-        let skin = contact_surface_positions(car);
+    for (i, car) in separate.iter_mut().enumerate() {
+        let skin = match held {
+            Some(old) => car
+                .nodes
+                .iter()
+                .zip(&old[i])
+                .map(|(n, x)| n.pos + *x)
+                .collect(),
+            None => contact_surface_positions(car),
+        };
         for (n, x) in car.nodes.iter_mut().zip(skin) {
             n.pos = x;
         }
@@ -53,7 +65,8 @@ fn intersections(a: &ExplicitBeams, b: &ExplicitBeams) -> Vec<Value> {
         assert!(offsets[0] * offsets[1] < 0.);
         hits.push(
             json!({"edge_car":i,"edge":e,"face":face,"point":p.lerp(q,t).to_array(),
-                        "plane_mm":offsets,"along":t}),
+                        "plane_mm":offsets,"along":t,
+                        "xyz_m":([p,q,a,b,c].map(|x| x.to_array()))}),
         );
     });
     hits
@@ -87,7 +100,21 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
     let mut crossed = 0;
     let mut first_overlap = None;
     let mut largest = 0.;
+    // Diagnostic only. Keep current nodes and live faces, then isolate
+    // how changing the displacement from node to contact skin affects
+    // the endpoint audit. Never feed these positions back to the world.
+    let offsets = |car: &ExplicitBeams| {
+        contact_surface_positions(car)
+            .into_iter()
+            .zip(&car.nodes)
+            .map(|(p, n)| p - n.pos)
+            .collect::<Vec<_>>()
+    };
     for step in 0..=36 {
+        let old = [
+            offsets(&actual.vehicles[side]),
+            offsets(&actual.vehicles[2]),
+        ];
         if step > 0 {
             pair.step();
             single.step();
@@ -118,11 +145,15 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
         let other_leader = delta(&actual.vehicles[1 - side], &pair.vehicles[1 - side]);
         let residual = (change + response + other_leader).length();
         let predicted = clearance(free, alone);
-        if first_overlap.is_none() && predicted <= 0. && !intersections(free, alone).is_empty() {
+        if first_overlap.is_none()
+            && predicted <= 0.
+            && !intersections(free, alone, None).is_empty()
+        {
             first_overlap = Some(step);
             println!("independent crossing {step}");
         }
-        let hits = intersections(live, other);
+        let hits = intersections(live, other, None);
+        let held_hits = intersections(live, other, Some(&old));
         let set = damage(live, &leaders[side], sign);
         let control = damage(free, &leaders[side], sign);
         let crossings = actual.mesh_crossings();
@@ -169,7 +200,7 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
         frames.push(json!({
             "step":step,"load":j,"diff":diff,"free_gap":predicted,"gap":clearance(live,other),
             "set":set,"control":control,"impulse":change.to_array(),"response":response.to_array(),
-            "residual":residual,"crossings":crossings,"hits":hits,
+            "residual":residual,"crossings":crossings,"hits":hits,"held_hits":held_hits,
             "work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,
             "live":profile(live),"free":profile(free),"third":profile(other)
         }));

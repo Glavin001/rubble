@@ -445,6 +445,10 @@ Check incremental momentum against both free runs on that first step. Require th
 
 The Rust test also checks the work budget and structural crossings. The CPU runner separately fails on any sampled offset crossing at the new interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
 
+For each reported crossing, `xyz_m` holds the segment endpoints then the three triangle corners in metres. The runner rechecks those binary coordinates with rational arithmetic. It intersects the plane then solves for the two triangle coordinates. Both must be positive with sum strictly below one and the segment must straddle the plane. This catches false positives including hits outside the finite face. It cannot detect a pair omitted by the mesh search.
+
+**Why the rear strike fails.** Compare `held_hits` with `hits` at the first failure. Both use the same final structural nodes and live faces. The former adds the previous sampled displacement from each node to its collision surface. The latter uses the actual updated displacement. In both 100 mm trials at 8.5 ms this changes zero crossings to six. The first failures at 150 mm also start clear with previous offsets. Later both variants can cross. This isolates the first discrepancy to the skin update at the recorded precision. It does not prove the cause of later crossings. The previous offsets are only a diagnostic and never affect forces or acceptance.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
