@@ -131,12 +131,6 @@ pub(super) fn project(
     }
     let (mut end, mut post) = (x1.to_vec(), vel.to_vec());
     // A late hit can join two previously independent groups.
-    // Preserve the one- and two-row path unless the trial is selected.
-    let limit = if hits.len() > 2 && std::env::var("DAT_NORMAL_GROUPS").as_deref() == Ok("1") {
-        group::LIMIT
-    } else {
-        2
-    };
     let mut owners = std::collections::BTreeMap::<Node, usize>::new();
     let mut rows = Vec::<Row>::with_capacity(hits.len());
     let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -156,7 +150,7 @@ pub(super) fn project(
             if let Some(&id) = owners.get(&node) {
                 if let Some(g) = group {
                     if g != id {
-                        if groups[g].len() + groups[id].len() >= limit {
+                        if groups[g].len() + groups[id].len() >= group::LIMIT {
                             return false;
                         }
                         for index in std::mem::take(&mut groups[id]) {
@@ -175,7 +169,7 @@ pub(super) fn project(
             groups.push(Vec::new());
             groups.len() - 1
         });
-        if groups[id].len() >= limit {
+        if groups[id].len() >= group::LIMIT {
             return false;
         }
         for key in row.k {

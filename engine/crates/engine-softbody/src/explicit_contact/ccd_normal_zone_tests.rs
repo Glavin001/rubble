@@ -374,7 +374,6 @@ fn unilateral_active_sets() {
 // 24, 40 and 24 N s. The relative normal energy is 352 J. A rigid zone
 // would wrongly remove each rod's independent extension as well.
 #[test]
-#[ignore = "V1 trial: DAT_NORMAL_GROUPS=1"]
 fn unequal_four_rod_chain_keeps_transverse_strain() {
     let masses = [1., 2., 2., 1.];
     let mass = [masses
@@ -462,7 +461,6 @@ fn unequal_four_rod_chain_keeps_transverse_strain() {
 // proportional to their masses. The plate outruns the slower third point.
 // No impulse should draw that point back into contact.
 #[test]
-#[ignore = "V1 trial: DAT_NORMAL_GROUPS=1"]
 fn loaded_plate_releases_weaker_point() {
     let x = vec![
         Vec3::ZERO,
