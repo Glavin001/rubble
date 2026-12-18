@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Street transfer · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:300px}}
+</style>
+<small>RUBBLE / B8 · FULL-HEIGHT CPU SCENE</small>
+<h1>Can falling masonry open the next building?</h1>
+<p>Only A receives an 8 ms horizontal pulse. Its 1,400 kg panel crosses the gap under gravity. Check whether B loses its 3,072 kg wall and the landing stays supported. Move B sideways by 5 m to isolate the cause.</p>
+<main>
+<nav>
+<select id="scene" aria-label="Trial">
+<option>3 · In line</option><option>3 · Displaced</option>
+<option>4 · In line</option><option>4 · Displaced</option><option>3 · Light pulse</option>
+</select>
+<button id="play">Play</button><button id="start">Before</button><button id="release">A free</button>
+<button id="touch">Contact</button><button id="break">B free</button><button id="end">End</button>
+<output id="clock"></output>
+</nav>
+<input aria-label="Recorded frame" type="range" min="0" id="frame">
+<section>
+<article><header>Side · five levels</header><svg id="side" viewBox="0 0 470 438"></svg></article>
+<article><header>Overhead · struck level</header><svg id="plan" viewBox="0 0 470 304"></svg>
+<footer id="readout"></footer><footer id="energy"></footer><footer id="ledger"></footer>
+<svg id="activity" viewBox="0 0 470 66"></svg></article>
+</section>
+<aside><span style="color:#ffb36c">■ Source A</span><span style="color:#87ebd2">■ Receiver B</span><span>Dashed outline · swept player box</span><span>Playback · 0.1×</span></aside>
+<p id="note"></p>
+</main>
+<p>The player box is 0.6 m wide and 1.8 m tall. The clearance test sweeps it 1.2 m horizontally at launch and at 400 ms. Both loose walls, every landing and every pier count. The diagrams project solid boxes through each other to reveal the panel paths.</p>
+<p>Energy review remains open. Contact work uses each impulse and the average of pre- and post-step velocity. The solver books dissipation separately. These readings disagree during the strong transfers.</p>
+<p>Active counts include independent moving rigid bodies only. Supported frame pieces stay out of the count. This transfer still falls short of the 10,000-body target. The test stops before full settling.</p>
+<script>
+const runs=__TWO_BUILDINGS__, $=id=>document.getElementById(id), track=$('frame');
+let run, moves, timer, events;
+const label=(x,y,text,c='#c3d7df')=>`<text x="${x}" y="${y}" fill="${c}">${text}</text>`;
+function hull(p){
+  function chain(a){
+    let h=[];
+    for(const [x,y] of a){
+      while(h.length>1){
+        let [r,s]=h.at(-2), [u,v]=h.at(-1);
+        if((u-r)*(y-s)>(v-s)*(x-r))break;
+        h.pop();
+      }
+      h.push([x,y]);
+    }
+    return h.slice(0,-1);
+  }
+  p.sort(([x,y],[a,b])=>x-a||y-b);
+  return chain(p).concat(chain(p.reverse())).join(' ');
+}
+function project(f,plan){
+  const level=run.level-1,k=4*level+3;
+  const scale=plan?34:26;
+  const xy=([x,y,z])=>[66+scale*x,plan?237-scale*y:412-scale*z];
+  let svg='';
+  for(const b of [...f.boxes].sort((a,b)=>(a.id[1]===k)-(b.id[1]===k))){
+    const [i,j]=b.id;
+    if(plan && Math.floor(j/4)!==level)continue;
+    const corners=Array.from({length:8},(_,n)=>xy(b.rotation.map((r,l)=>
+      r.reduce((sum,v,d)=>sum+v*b.half[d]*(((n>>d)&1)?1:-1),b.center[l]))));
+    const c=j===k?(i?'#87ebd2':'#ffb36c'):j%4===0?'#547789':'#759199';
+    svg+=`<polygon points="${hull(corners)}" fill="${c}" stroke="#10303a" stroke-width="1"/>`;
+  }
+  for(const i of [0,1]){
+    const x=66+scale*4.5*i,y=plan?176-34*run.offset*i:23;
+    svg+=label(x-4,y,i?'B':'A',i?'#87ebd2':'#ffb36c');
+  }
+  if(!plan)for(let i=0;i<5;i++)svg+=label(12,376-78*i,i+1);
+  else svg+=label(8,291,'View from above · 4.5 m between wall centres');
+  const [x,y]=xy([3.6,run.offset+.3,3*level+2.06]);
+  return svg+`<rect x="${x}" y="${y}" width="${1.8*scale}" height="${scale*(plan ? .6 : 1.8)}" stroke="#fff" stroke-width="2" stroke-dasharray="5 3" fill="#efffff21"/>`;
+}
+function show(i){
+  track.value=i;
+  const f=run.frames[i], n=f.n, peak=moves.reduce((a,b)=>Math.max(a,b),0);
+  $('side').innerHTML=project(f,false);
+  $('plan').innerHTML=project(f,true);
+  $('clock').textContent=(n*run.dt*1000).toFixed(2)+' ms';
+  $('readout').textContent='Awake · '+moves[n]+'   Peak · '+peak+' / 10,000';
+  $('energy').textContent='Transfer '+f.impulse.toFixed(2)+' N s · Contact work '+f.work.toFixed(3)+' J';
+  $('ledger').textContent='Solver dissipation '+f.solver_contact_dissipation.toFixed(3)+' J';
+  $('activity').innerHTML=label(12,18,'Active rigid bodies')+
+    `<polyline points="${moves.flatMap((v,i)=>i===0||i===moves.length-1||v!==moves[i-1]||v!==moves[i+1]?[[12+446*i/(moves.length-1),59-15*v]]:[]).join(' ')}" fill="none" stroke="#87ebd2" stroke-width="2"/><path d="M${12+446*n/(moves.length-1)} 22v40" stroke="#ffd076" stroke-width="2"/>`;
+  $('note').textContent=n===0?'Both walls block passage.':i===run.frames.length-1?
+    (events.break>=0?'B’s landing is clear. The floor above remains blocked.':'B still blocks the route.'):
+    i>=events.break && events.break>=0?'B’s wall is free. Watch both walls clear the landing.':
+    i>=events.touch && events.touch>=0?'A transfers momentum to B.':i>=events.release && events.release>=0?
+    'A’s wall is in free flight.':'The frame supports both walls.';
+}
+function stop(){cancelAnimationFrame(timer);timer=0;$('play').textContent='Play'}
+function seek(i){stop();show(i)}
+function choose(){
+  run=runs[$('scene').selectedIndex];
+  moves=[0,...run.active.map(([,ids])=>ids[0].length+ids[1].length)];
+  track.max=run.frames.length-1;
+  const free=i=>run.frames.findIndex(f=>!f.boxes[20*i+4*run.level-1].anchored);
+  events={start:0,release:free(0),touch:run.frames.findIndex(f=>f.n===run.hit?.n),break:free(1),end:+track.max};
+  for(const [id,i] of Object.entries(events)){$(id).disabled=i<0;$(id).onclick=()=>seek(i)}
+  seek(+track.max);
+}
+$('scene').onchange=choose;
+track.oninput=()=>seek(+track.value);
+$('play').onclick=()=>{
+  if(timer)return stop();
+  const i=+track.value===+track.max?0:+track.value, t=performance.now(), a=run.frames[i].n;
+  $('play').textContent='Pause';
+  function tick(now){
+    const n=a+(now-t)*.0001/run.dt;
+    show(Math.max(0,run.frames.findLastIndex(f=>f.n<=n)));
+    if(+track.value===+track.max)stop();else timer=requestAnimationFrame(tick);
+  }
+  timer=requestAnimationFrame(tick);
+};
+choose();
+</script>
+</html>
