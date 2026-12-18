@@ -3,7 +3,7 @@
 //! face. A shared node normal or a constant shell thickness cannot express
 //! that curvature. The point has no mass or degrees of freedom of its own.
 //!
-//! CPU reference only. [ProbeContact] exercises a first impact against a
+//! CPU reference only. [ProbeContact] exercises successive impacts against a
 //! finite authored patch. Other callers supply the actual surface witness,
 //! check support ownership after fracture and handle time of impact.
 mod contact;
@@ -19,10 +19,10 @@ pub struct SkinPoint {
 /// Unit impulse on the exterior probe and corresponding nodal reactions.
 /// The same row gives relative normal velocity by virtual work.
 #[derive(Clone, Copy, Debug)]
-pub struct NormalRow {
+pub struct NormalRow<const N: usize = 3> {
     pub point: DVec3,
     pub outward: DVec3,
-    pub reaction: [DVec3; 3],
+    pub reaction: [DVec3; N],
 }
 
 fn frame(x: [DVec3; 3]) -> Option<(DVec3, [DVec3; 3])> {
@@ -78,8 +78,8 @@ impl SkinPoint {
     }
 }
 
-impl NormalRow {
-    pub fn speed(self, probe: DVec3, nodes: [DVec3; 3]) -> f64 {
+impl<const N: usize> NormalRow<N> {
+    pub fn speed(self, probe: DVec3, nodes: [DVec3; N]) -> f64 {
         self.outward.dot(probe)
             + self
                 .reaction
@@ -92,7 +92,7 @@ impl NormalRow {
     /// Magnitude for a single frictionless elastic impact at touch.
     /// Zero if opening. Multiply all four row coefficients by this scalar.
     /// Multiple interacting contacts require a coupled solve.
-    pub fn elastic_impulse(self, speed: f64, probe_mass: f64, masses: [f64; 3]) -> Option<f64> {
+    pub fn elastic_impulse(self, speed: f64, probe_mass: f64, masses: [f64; N]) -> Option<f64> {
         if !speed.is_finite()
             || !masses
                 .into_iter()

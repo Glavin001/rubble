@@ -5,10 +5,10 @@ use super::SkinPoint;
 use glam::{DMat3, DVec3};
 type Face = [DVec3; 3];
 type Linear = [DVec3; 2];
-type Quadratic = [DVec3; 3];
+pub(super) type Quadratic = [DVec3; 3];
 type Quartic = [f64; 5];
 
-fn cross([a, b]: Linear, [c, d]: Linear) -> Quadratic {
+pub(super) fn cross([a, b]: Linear, [c, d]: Linear) -> Quadratic {
     [a.cross(c), a.cross(d) + b.cross(c), b.cross(d)]
 }
 fn dot(a: Quadratic, b: Quadratic) -> Quartic {
@@ -114,7 +114,7 @@ fn crossings(a: Quartic, b: Quartic, q: Quartic, mut accept: impl FnMut(f64) -> 
     }
 }
 
-struct Drift {
+pub(super) struct Drift {
     x: Face,
     displacement: Face,
     tip: DVec3,
@@ -122,29 +122,40 @@ struct Drift {
     u: Quartic,
     v: Quartic,
     h: Quartic,
+    denominator: Quartic,
+    director: Quadratic,
     q: Quartic,
 }
 fn basis([a, b, c]: Face) -> DMat3 {
     DMat3::from_cols(b - a, c - a, (b - a).cross(c - a).normalize())
 }
 impl Drift {
-    fn new(x: Face, v: Face, tip: DVec3, speed: DVec3, duration: f64) -> Self {
+    pub(super) fn new(
+        x: Face,
+        v: Face,
+        tip: DVec3,
+        speed: DVec3,
+        duration: f64,
+        shared: Option<Quadratic>,
+    ) -> Self {
         let displacement = v.map(|vel| vel * duration);
         let travel = speed * duration;
         let edge = |i: usize| [x[i] - x[0], displacement[i] - displacement[0]];
         let (e, f, d) = (edge(1), edge(2), [tip - x[0], travel - displacement[0]]);
         let n = cross(e, f);
-        // Inverse carrier coordinates of the moving point are U/Q,
-        // V/Q and H/√Q, where Q = |e×f|².
-        let q = dot(n, n);
+        // For a shared director D, inverse material coordinates are
+        // (U,V,H|D|) / ((e×f)·D) by Cramer's rule. D=e×f on one face.
+        let director = shared.unwrap_or(n);
+        let denominator = dot(n, director);
+        let q = dot(director, director);
         let limit = [e, f]
             .map(|[a, b]| a.length_squared().max((a + b).length_squared()))
             .into_iter()
             .fold(0., f64::max);
         assert!(
-            partition(&q)
+            partition(&denominator)
                 .into_iter()
-                .all(|s| value(&q, s) > f64::EPSILON * limit * limit),
+                .all(|s| value(&denominator, s) > f64::EPSILON * limit * limit),
             "singular carrier during sweep"
         );
         Self {
@@ -152,9 +163,11 @@ impl Drift {
             displacement,
             tip,
             travel,
+            denominator,
+            director,
             q,
-            u: dot(cross(d, f), n),
-            v: dot(cross(e, d), n),
+            u: dot(cross(d, f), director),
+            v: dot(cross(e, d), director),
             h: dot([d[0], d[1], DVec3::ZERO], n),
         }
     }
@@ -172,45 +185,61 @@ pub(super) fn first(
     vp: DVec3,
     duration: f64,
 ) -> Option<(f64, super::super::NormalRow)> {
-    let drift = Drift::new(x, velocity, tip, vp, duration);
-    let material = basis(rest);
-    let mut best = None;
-    for &[a, b, c] in facets {
-        let Some(normal) = (b - a).cross(c - a).try_normalize() else {
-            continue;
-        };
-        let plane = material.transpose() * normal;
-        if plane.z <= 0. {
-            continue;
-        }
-        let d = (rest[0] - a).dot(normal);
-        let linear =
-            [0, 1, 2, 3, 4].map(|i| plane.x * drift.u[i] + plane.y * drift.v[i] + d * drift.q[i]);
-        let turning = drift.h.map(|h| plane.z * h);
-        crossings(linear, turning, drift.q, |s| {
-            let time = s * duration;
-            if best.as_ref().is_some_and(|&(t, _)| time >= t) {
-                return true;
-            }
-            let pose = drift.pose(s);
-            let inv = basis(pose).inverse();
-            let p = rest[0] + material * (inv * (drift.tip + s * drift.travel - pose[0]));
-            let Some(sample) = SkinPoint::bind(rest, p) else {
-                return false;
+    let drift = Drift::new(x, velocity, tip, vp, duration, None);
+    drift.hit(rest, facets, basis(rest), duration, |s, p, outward| {
+        let sample = SkinPoint::bind(rest, p)?;
+        let row = sample.normal_row(drift.pose(s), outward)?;
+        (row.speed(vp, velocity) < 0.).then_some(row)
+    })
+}
+
+impl Drift {
+    pub(super) fn hit<const N: usize>(
+        &self,
+        rest: Face,
+        facets: &[Face],
+        material: DMat3,
+        duration: f64,
+        bind: impl Fn(f64, DVec3, DVec3) -> Option<super::super::NormalRow<N>>,
+    ) -> Option<(f64, super::super::NormalRow<N>)> {
+        let drift = self;
+        let mut best = None;
+        for &[a, b, c] in facets {
+            let Some(normal) = (b - a).cross(c - a).try_normalize() else {
+                continue;
             };
-            if ![(a, b), (b, c), (c, a)]
-                .into_iter()
-                .all(|(u, v)| (v - u).cross(p - u).dot(normal) >= 0.)
-            {
-                return false;
+            let plane = material.transpose() * normal;
+            if plane.z <= 0. {
+                continue;
             }
-            let row = sample.normal_row(pose, inv.transpose() * plane).unwrap();
-            if row.speed(vp, velocity) >= 0. {
-                return false;
-            }
-            best = Some((time, row));
-            true
-        });
+            let d = (rest[0] - a).dot(normal);
+            let linear = [0, 1, 2, 3, 4]
+                .map(|i| plane.x * drift.u[i] + plane.y * drift.v[i] + d * drift.denominator[i]);
+            let turning = drift.h.map(|h| plane.z * h);
+            crossings(linear, turning, drift.q, |s| {
+                let time = s * duration;
+                if best.as_ref().is_some_and(|&(t, _)| time >= t) {
+                    return true;
+                }
+                let pose = drift.pose(s);
+                let [n0, n1, n2] = drift.director;
+                let normal_dir = (n0 + s * (n1 + s * n2)).normalize();
+                let inv =
+                    DMat3::from_cols(pose[1] - pose[0], pose[2] - pose[0], normal_dir).inverse();
+                let p = rest[0] + material * (inv * (drift.tip + s * drift.travel - pose[0]));
+                if ![(a, b), (b, c), (c, a)]
+                    .into_iter()
+                    .all(|(u, v)| (v - u).cross(p - u).dot(normal) >= 0.)
+                {
+                    return false;
+                }
+                let Some(row) = bind(s, p, inv.transpose() * plane) else {
+                    return false;
+                };
+                best = Some((time, row));
+                true
+            });
+        }
+        best
     }
-    best
 }

@@ -3,6 +3,7 @@
 //! Intersect then clip the witness, avoiding a second tessellation.
 //! The carrier may turn and stretch during drift. Simultaneous impacts
 //! and sustained pressure require a separate coupled solve.
+mod joined;
 mod sweep;
 use super::{frame, SkinPoint};
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
@@ -16,6 +17,7 @@ pub struct ProbeContact {
     rest: [DVec3; 3],
     facets: Vec<[DVec3; 3]>,
     events: Vec<(usize, f64, f64)>,
+    joined: Option<joined::Joint>,
 }
 
 impl ProbeContact {
@@ -40,6 +42,7 @@ impl ProbeContact {
             rest,
             facets,
             events: Vec::new(),
+            joined: None,
         }
     }
 
@@ -65,95 +68,133 @@ impl ProbeContact {
         let c = self.carrier;
         let v = &bodies[c];
         assert_eq!(v.triangles[self.face].nodes.map(|i| i as usize), self.ids);
-        if v.tri_torn(self.face)
-            || v.tri_anti_only(self.face)
-            || self.ids.iter().any(|&i| v.is_retired(i))
-        {
-            return;
-        }
-        let mut points: Vec<_> = bodies
-            .iter()
-            .enumerate()
-            .filter(|(i, b)| {
-                *i != c
-                    && b.nodes.len() == 1
-                    && b.beams.is_empty()
-                    && b.triangles.is_empty()
-                    && !b.is_retired(0)
-                    && b.nodes[0].has(NODE_CONTACTER)
-            })
-            .map(|(i, b)| {
-                assert!(!b.nodes[0].has(NODE_IMMOVABLE));
-                (
-                    i,
-                    x0[i][0].as_dvec3(),
-                    vs[i][0].as_dvec3(),
-                    b.nodes[0].mass as f64,
-                )
-            })
-            .collect();
-        if points.is_empty() {
-            return;
-        }
-        assert!(self.ids.iter().all(|&i| !v.nodes[i].has(NODE_IMMOVABLE)));
-        let mut x = self.ids.map(|i| x0[c][i].as_dvec3());
-        let mut velocity = self.ids.map(|i| vs[c][i].as_dvec3());
-        let m = self.ids.map(|i| v.nodes[i].mass as f64);
-        let mut elapsed = 0.;
-        // A reaction changes the pose and speed seen by every remaining
-        // point. Advance only to the earliest strike, then re-query the
-        // unspent interval from that state. Never rewind a drift.
-        while elapsed < STEP as f64 {
-            let remaining = STEP as f64 - elapsed;
-            let mut hits: Vec<_> = points
-                .iter()
-                .enumerate()
-                .filter_map(|(k, &(_, tip, vp, _))| {
-                    sweep::first(self.rest, &self.facets, x, velocity, tip, vp, remaining)
-                        .map(|(dt, row)| (dt, k, row))
-                })
-                .collect();
-            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let Some(&(dt, k, row)) = hits.first() else {
-                break;
-            };
-            assert!(
-                hits.get(1).is_none_or(|q| q.0 > dt)
-                    && (self.events.is_empty() || elapsed + dt > elapsed),
-                "simultaneous skin impacts require a coupled solve"
+        if let Some(joint) = self.joined.as_ref() {
+            joint.check(v);
+            let first = |x, velocity, p, vp, t| joint.first(&self.facets, x, velocity, p, vp, t);
+            solve(
+                &mut self.events,
+                self.carrier,
+                joint.ids,
+                bodies,
+                x0,
+                x1,
+                vs,
+                first,
             );
-            elapsed += dt;
-            for (_, p, speed, _) in &mut points {
-                *p += dt * *speed
-            }
-            let (probe, _, vp, mp) = &mut points[k];
-            let j = row
-                .elastic_impulse(row.speed(*vp, velocity), *mp, m)
-                .unwrap();
-            let mut apply = |body: usize, i: usize, dv: DVec3| {
-                x1[body][i] += ((STEP as f64 - elapsed) * dv).as_vec3();
+        } else if !v.tri_torn(self.face)
+            && !v.tri_anti_only(self.face)
+            && !self.ids.iter().any(|&i| v.is_retired(i))
+        {
+            let first = |x, velocity, p, vp, t| {
+                sweep::first(self.rest, &self.facets, x, velocity, p, vp, t)
             };
-            let dv = j * row.outward / *mp;
-            *vp += dv;
-            apply(*probe, 0, dv);
-            for i in 0..3 {
-                x[i] += dt * velocity[i];
-                let dv = j * row.reaction[i] / m[i];
-                velocity[i] += dv;
-                apply(c, self.ids[i], dv);
-            }
-            self.events.push((*probe, elapsed, j));
-        }
-        if !self.events.is_empty() {
-            for (i, _, vp, _) in points {
-                vs[i][0] = vp.as_vec3();
-            }
-            for (i, speed) in self.ids.into_iter().zip(velocity) {
-                vs[c][i] = speed.as_vec3();
-            }
+            solve(
+                &mut self.events,
+                self.carrier,
+                self.ids,
+                bodies,
+                x0,
+                x1,
+                vs,
+                first,
+            );
         }
     }
 }
+
+#[allow(clippy::too_many_arguments)]
+fn solve<const N: usize>(
+    events: &mut Vec<(usize, f64, f64)>,
+    c: usize,
+    ids: [usize; N],
+    bodies: &[ExplicitBeams],
+    x0: &[Vec<Vec3>],
+    x1: &mut [Vec<Vec3>],
+    vs: &mut [Vec<Vec3>],
+    first: impl Fn([DVec3; N], [DVec3; N], DVec3, DVec3, f64) -> Option<(f64, super::NormalRow<N>)>,
+) {
+    let v = &bodies[c];
+    let mut points: Vec<_> = bodies
+        .iter()
+        .enumerate()
+        .filter(|(i, b)| {
+            *i != c
+                && b.nodes.len() == 1
+                && b.beams.is_empty()
+                && b.triangles.is_empty()
+                && !b.is_retired(0)
+                && b.nodes[0].has(NODE_CONTACTER)
+        })
+        .map(|(i, b)| {
+            assert!(!b.nodes[0].has(NODE_IMMOVABLE));
+            (
+                i,
+                x0[i][0].as_dvec3(),
+                vs[i][0].as_dvec3(),
+                b.nodes[0].mass as f64,
+            )
+        })
+        .collect();
+    if points.is_empty() {
+        return;
+    }
+    assert!(ids.iter().all(|&i| !v.nodes[i].has(NODE_IMMOVABLE)));
+    let mut x = ids.map(|i| x0[c][i].as_dvec3());
+    let mut velocity = ids.map(|i| vs[c][i].as_dvec3());
+    let m = ids.map(|i| v.nodes[i].mass as f64);
+    let mut elapsed = 0.;
+    // A reaction changes the pose and speed seen by every remaining
+    // point. Advance only to the earliest strike, then re-query the
+    // unspent interval from that state. Never rewind a drift.
+    while elapsed < STEP as f64 {
+        let remaining = STEP as f64 - elapsed;
+        let mut hits: Vec<_> = points
+            .iter()
+            .enumerate()
+            .filter_map(|(k, &(_, tip, vp, _))| {
+                first(x, velocity, tip, vp, remaining).map(|(dt, row)| (dt, k, row))
+            })
+            .collect();
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let Some(&(dt, k, row)) = hits.first() else {
+            break;
+        };
+        assert!(
+            hits.get(1).is_none_or(|q| q.0 > dt) && (events.is_empty() || elapsed + dt > elapsed),
+            "simultaneous skin impacts require a coupled solve"
+        );
+        elapsed += dt;
+        for (_, p, speed, _) in &mut points {
+            *p += dt * *speed
+        }
+        let (probe, _, vp, mp) = &mut points[k];
+        let j = row
+            .elastic_impulse(row.speed(*vp, velocity), *mp, m)
+            .unwrap();
+        let mut apply = |body: usize, i: usize, dv: DVec3| {
+            x1[body][i] += ((STEP as f64 - elapsed) * dv).as_vec3();
+        };
+        let dv = j * row.outward / *mp;
+        *vp += dv;
+        apply(*probe, 0, dv);
+        for i in 0..N {
+            x[i] += dt * velocity[i];
+            let dv = j * row.reaction[i] / m[i];
+            velocity[i] += dv;
+            apply(c, ids[i], dv);
+        }
+        events.push((*probe, elapsed, j));
+    }
+    if !events.is_empty() {
+        for (i, _, vp, _) in points {
+            vs[i][0] = vp.as_vec3();
+        }
+        for (i, speed) in ids.into_iter().zip(velocity) {
+            vs[c][i] = speed.as_vec3();
+        }
+    }
+}
+
 // The patch is larger than its owner. Test clipping, absence after owner
 // fracture, orientation, two competing depths and translating support.
 #[test]
