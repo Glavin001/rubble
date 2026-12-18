@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three storeys · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:165px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B7 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Can a single cut bring down three floors?</h1>
+<p>Compare identical bays. Only the first cut changes. Wider panels below leave space for each falling panel to strike the next one. Each lower joint has to fail under load for the collapse to continue.</p>
+<main>
+<nav>
+<button id="play">▶ Play</button><button id="start">Before</button><button id="cut">Cut</button>
+<button id="upper">3 → 2</button><button id="lower">2 → 1</button>
+<button id="base">Base hit</button><button id="finish">End</button>
+<select id="mode" aria-label="Comparison">
+<option value="fall">Three cuts</option><option value="lean">Mirrored cuts</option></select>
+<output></output></nav>
+<input type="range" min="0" aria-label="Timeline">
+<section></section>
+<aside><span style="color:#87ebd2">■ Supported</span><span style="color:#ffb36c">■ Released</span>
+<span>Grey · Fixed pier</span><span style="color:#9bb8ff">■ Infill</span><span>Dashed outline · Removed</span></aside>
+<p id="note"></p>
+</main>
+<p>The joints and panels move under gravity. Each panel is 160 mm thick and starts 80 mm above the next. The small end blocks beyond the right piers carry no floor load. The mirror comparison measures the top panel’s elastic slope.</p>
+<p>The recording includes every 60 Hz frame and extra samples around the cuts and impacts. The clock shows simulated time. The arrows label cumulative downward impulses through each interface.</p>
+<script>
+const runs=__STOREYS__, $=s=>document.querySelector(s), slider=$('input');
+const labels=['Top piers','Middle piers','Infill','Left pier','Right pier'];
+const steps=Array.from(new Set(runs.flatMap(run=>run.frames.map(f=>f.n)))).sort((a,b)=>a-b);
+const hits=[2,1,0].map(i=>runs[0].frames.find(f=>f.incoming[i]>0).n);
+let timer;
+function card(k,n,lean){
+  const f=runs[k].frames.findLast(frame=>frame.n<=n);
+  const rect=(x,y,w,h,c,cut=false)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${cut?'none':c}" stroke="${cut?'#ffb36c':'#112934'}" stroke-dasharray="${cut?'4 3':'none'}"/>`;
+  let svg=rect(5,282,280,56,'#7598a2');
+  for(let i=0;i<3;i++){
+    const y=282-84*(i+1), w=56-14*i;
+    const removed=j=>f.removed.some(([floor,c])=>floor===i+1&&j===c);
+    svg+=rect(145-w-56,y,56,56,'#7598a2',removed(0));
+    svg+=rect(145+w,y,56,56,'#7598a2',removed(2));
+    svg+=rect(145+w+56,y,28,56,'#9bb8ff',removed(3));
+    const z=y+350*f.drop[i], angle=-Math.asin(f.tilt[i])*180/Math.PI;
+    svg+=`<g transform="rotate(${angle} 145 ${z+28})">`+rect(145-w,z,2*w,56,f.held[i]?'#87ebd2':'#ffb36c')+
+      `<text x="145" y="${z+33}" font-weight="700" text-anchor="middle">${i+1}</text></g>`;
+    if(!lean)svg+=`<text x="286" y="${y+33}" fill="#e5f7fa">↓ ${f.impulse[i].toFixed(2)}</text>`;
+  }
+  if(lean){
+    const a=1e6*f.tilt[2], dy=.728*a;
+    svg+=`<path d="M270 62H374" stroke="#7598a2"/><path d="M270 ${62+dy}L374 ${62-dy}" stroke="#ffb36c" stroke-width="3"/><text x="322" y="120" text-anchor="middle" fill="#e5f7fa">Slope ×14,000</text>`;
+  }
+  return `<article><header>${labels[k]}<span>${f.held.filter(Boolean).length} / 3 held</span></header>
+    <svg viewBox="0 0 384 345">${svg}</svg><footer>${lean?'Top slope · '+(1e6*f.tilt[2]).toFixed(2)+' μrad':'↓ Impulse · N·s'}</footer></article>`;
+}
+function draw(j){
+  slider.value=j;
+  const n=steps[j], lean=$('#mode').value==='lean';
+  $('output').textContent=(n/90).toFixed(2)+' ms';
+  $('section').innerHTML=(lean?[3,4]:[2,1,0]).map(k=>card(k,n,lean)).join('');
+  $('section').style.gridTemplateColumns=innerWidth<=760?'1fr':lean?'repeat(2,1fr)':'repeat(3,1fr)';
+  $('#note').textContent=n<=1500?'All piers support their panels.':
+    lean?'Only one top pier is missing. The upper panel bends slightly toward the cut. The inset magnifies its slope.':
+    n<hits[0]?'Each missing pair of piers releases one floor. The infill cut leaves all three supported.':
+    n<hits[1]?'In the right bay, the top panel has reached the middle panel. Its joints must now withstand the impact.':
+    n<hits[2]?'The middle panel has struck the bottom panel. The top floor in the centre bay remains supported.':
+    'The bottom panel reached the base. The right bay lost all three floors after one cut.';
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+$('#play').onclick=()=>{
+  if(timer)return stop();
+  if(+slider.value===steps.length-1)draw(0);
+  $('#play').textContent='Pause';
+  timer=setInterval(()=>{
+    draw(Math.min(+slider.value+3,steps.length-1));
+    if(+slider.value===steps.length-1)stop();
+  },24);
+};
+slider.max=steps.length-1;
+slider.oninput=()=>{stop();draw(+slider.value)};
+$('#mode').onchange=()=>{
+  stop();
+  const lean=$('#mode').value==='lean';
+  for(const id of ['upper','lower','base'])$('#'+id).disabled=lean;
+  const peak=runs[3].frames.reduce((a,b)=>Math.abs(a.tilt[2])>Math.abs(b.tilt[2])?a:b);
+  draw(lean?steps.indexOf(peak.n):steps.length-1);
+};
+for(const [id,n] of Object.entries({start:0,cut:1501,upper:hits[0],lower:hits[1],base:hits[2],finish:48000}))
+  $('#'+id).onclick=()=>{stop();draw(steps.indexOf(n))};
+draw(steps.length-1);
+</script>
+</html>
