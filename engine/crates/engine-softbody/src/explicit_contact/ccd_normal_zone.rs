@@ -1,10 +1,13 @@
-//! For one or two coupled residual contacts, project only the
+//! For coupled residual contacts, project only the
 //! closing motion so the members keep their transverse
 //! deformation. A fixed supporting plane certifies the entire straight
 //! drift. Leave the regular impact-zone solver untouched if any test fails.
 use super::super::ccd_vel::{shadow, Warm};
 use super::{closest, CcdPair, CcdStats, DVec3, Vec3};
 use std::collections::HashSet;
+
+#[path = "ccd_normal_zone_group.rs"]
+mod group;
 
 type State = [Vec<Vec3>];
 
@@ -127,10 +130,15 @@ pub(super) fn project(
         return false;
     }
     let (mut end, mut post) = (x1.to_vec(), vel.to_vec());
-    // Disconnected groups may be solved independently. A third
-    // connected row requires a larger solve. Decline the entire proposal.
-    let mut owners = std::collections::BTreeMap::new();
-    let mut rows = Vec::with_capacity(hits.len());
+    // A late hit can join two previously independent groups.
+    // Preserve the one- and two-row path unless the trial is selected.
+    let limit = if hits.len() > 2 && std::env::var("DAT_NORMAL_GROUPS").as_deref() == Ok("1") {
+        group::LIMIT
+    } else {
+        2
+    };
+    let mut owners = std::collections::BTreeMap::<Node, usize>::new();
+    let mut rows = Vec::<Row>::with_capacity(hits.len());
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for &(q, _) in &hits {
         let p = &pairs[q];
@@ -140,23 +148,34 @@ pub(super) fn project(
         let Some(row) = Row::new(p, x0, vel, mass, h) else {
             return false;
         };
-        let mut group = None;
+        let mut group: Option<usize> = None;
         for (i, &node) in row.k.iter().enumerate() {
             if inv[node.0][node.1] <= 0. || row.k[..i].contains(&node) {
                 return false;
             }
             if let Some(&id) = owners.get(&node) {
-                if group.is_some_and(|g| g != id) {
-                    return false;
+                if let Some(g) = group {
+                    if g != id {
+                        if groups[g].len() + groups[id].len() >= limit {
+                            return false;
+                        }
+                        for index in std::mem::take(&mut groups[id]) {
+                            for key in rows[index].k {
+                                owners.insert(key, g);
+                            }
+                            groups[g].push(index);
+                        }
+                    }
+                } else {
+                    group = Some(id);
                 }
-                group = Some(id);
             }
         }
         let id = group.unwrap_or_else(|| {
             groups.push(Vec::new());
             groups.len() - 1
         });
-        if groups[id].len() >= 2 {
+        if groups[id].len() >= limit {
             return false;
         }
         for key in row.k {
@@ -165,13 +184,20 @@ pub(super) fn project(
         groups[id].push(rows.len());
         rows.push(row);
     }
+    groups.retain(|g| !g.is_empty());
     let mut certified = HashSet::new();
     let mut impulses = Vec::with_capacity(hits.len());
     for group in &groups {
         let a = &rows[group[0]];
-        let j = if group.len() == 2 {
+        let mut j = [0.; group::LIMIT];
+        if group.len() > 2 {
+            let Some(solution) = group::solve(group, &rows, mass) else {
+                return false;
+            };
+            j = solution;
+        } else if group.len() == 2 {
             let b = &rows[group[1]];
-            let Some(j) = two(
+            let Some(solution) = two(
                 a.inverse,
                 b.inverse,
                 a.coupling(b, mass),
@@ -180,11 +206,12 @@ pub(super) fn project(
             ) else {
                 return false;
             };
-            j
+            j[..2].copy_from_slice(&solution);
         } else {
-            [a.closing / a.inverse, 0.]
-        };
-        if j.iter().any(|&x| !(x as f32).is_finite() || x < 0.) || j[0] + j[1] <= 0. {
+            j[0] = a.closing / a.inverse;
+        }
+        let total = j[..group.len()].iter().sum::<f64>();
+        if j.iter().any(|&x| !(x as f32).is_finite() || x < 0.) || total <= 0. {
             return false;
         }
         let mut delta = std::collections::BTreeMap::<Node, DVec3>::new();
@@ -217,7 +244,7 @@ pub(super) fn project(
             dk += dp.dot(twice_mid);
             work += dp.dot(twice_mid + pre[b][i].as_dvec3() - warm.vf[b][i].as_dvec3());
         }
-        let budget = 8. * f64::from(f32::EPSILON) * (j[0] + j[1]);
+        let budget = 8. * f64::from(f32::EPSILON) * total;
         if !(dk <= 0.
             && work <= 0.
             && linear.length() <= budget

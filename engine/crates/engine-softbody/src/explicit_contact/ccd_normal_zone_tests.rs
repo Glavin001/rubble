@@ -366,3 +366,227 @@ fn unilateral_active_sets() {
     assert_eq!(two(1., 1., 1., 3., 3.), None);
     assert_eq!(two(1., 1., 1. - f64::EPSILON, 3., 3.), None);
 }
+
+// Four perpendicular crossing rods with masses 2,4,4,2 kg, each split
+// equally at its ends. All contacts start at the numerical boundary.
+// No normal momentum remains in the centre-of-mass frame, and there
+// is no torque about any midpoint. Cutting after successive rods gives
+// 24, 40 and 24 N s. The relative normal energy is 352 J. A rigid zone
+// would wrongly remove each rod's independent extension as well.
+#[test]
+#[ignore = "V1 trial: DAT_NORMAL_GROUPS=1"]
+fn unequal_four_rod_chain_keeps_transverse_strain() {
+    let masses = [1., 2., 2., 1.];
+    let mass = [masses
+        .into_iter()
+        .flat_map(|m| [m, m])
+        .collect::<Vec<f32>>()];
+    let inv = [mass[0].iter().map(|&m| 1. / m).collect::<Vec<_>>()];
+    for z in [Vec3::Z, -Vec3::X] {
+        let mut x = vec![];
+        let mut free = vec![];
+        let mut expected = vec![];
+        for (i, v) in [12., 4., -4., -12.].into_iter().enumerate() {
+            let dir = if i % 2 == 0 {
+                Vec3::Y
+            } else {
+                z.cross(Vec3::Y)
+            };
+            for side in [-1., 1.] {
+                let strain = (1. + i as f32) * side * dir;
+                x.push(side * dir + z * ((i as f32 - 2.) * GAP));
+                free.push(strain + v * z);
+                expected.push(strain);
+            }
+        }
+        // Giving the joining row last requires merging two existing groups.
+        for order in [[0, 1, 2], [0, 2, 1], [2, 1, 0]] {
+            let pairs = order.map(|i| {
+                let mut p = pair(2);
+                p.k = [0, 1, 2, 3].map(|j| (0, 2 * i + j));
+                p
+            });
+            let mut end = [drift(&x, &free)];
+            let mut post = [free.clone()];
+            let mut warm = Warm {
+                vf: post.to_vec(),
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            resolve(
+                &pairs,
+                std::slice::from_ref(&x),
+                &mut end,
+                &mut post,
+                &mass,
+                &inv,
+                H,
+                0,
+                0,
+                16,
+                &mut st,
+                std::slice::from_ref(&free),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            assert_eq!((st.zones, st.zone_nodes, st.unresolved), (1, 8, 0));
+            assert_eq!((st.ke, st.work_zones), (-352., -352.));
+            for i in 0..8 {
+                assert_eq!(post[0][i] - z * z.dot(post[0][i]), expected[i]);
+                assert!(z.dot(post[0][i]).abs() <= 32. * f64::EPSILON as f32 * 12.);
+            }
+            for p in &pairs {
+                assert!(
+                    support(
+                        2,
+                        p.k.map(|(_, i)| end[0][i as usize].as_dvec3()),
+                        z.as_dvec3()
+                    ) >= f64::from(GAP)
+                );
+                assert!(warm.touched_next.contains(&p.k));
+                if std::env::var("DAT_NOWARM").is_err() {
+                    let impulse = if p.k[0].1 == 2 { 40. } else { 24. };
+                    assert_eq!(warm.next.get(&p.k), Some(&impulse));
+                }
+            }
+        }
+    }
+}
+
+// Two points (2 kg at -3 m/s, 1 kg at -6 m/s) strike a 9 kg plate.
+// Momentum sets -1 m/s, so 4 and 5 N s go into the plate. Barycentric
+// interpolation places 9/4, 13/4 and 14/4 N s at its vertices, exactly
+// proportional to their masses. The plate outruns the slower third point.
+// No impulse should draw that point back into contact.
+#[test]
+#[ignore = "V1 trial: DAT_NORMAL_GROUPS=1"]
+fn loaded_plate_releases_weaker_point() {
+    let x = vec![
+        Vec3::ZERO,
+        Vec3::X,
+        Vec3::Y,
+        Vec3::new(0.5, 0.25, GAP),
+        Vec3::new(0.25, 0.5, GAP),
+        Vec3::new(0.25, 0.25, GAP),
+    ];
+    let free = [0., 0., 0., -3., -6., -0.5]
+        .map(|speed| speed * Vec3::Z)
+        .to_vec();
+    let mass = [vec![2.25, 3.25, 3.5, 2., 1., 1.]];
+    let inv = [mass[0].iter().map(|&m| 1. / m).collect::<Vec<_>>()];
+    let pairs = [3, 4, 5].map(|index| {
+        let mut p = pair(3);
+        p.k[3].1 = index;
+        p
+    });
+    let mut post = [free.clone()];
+    let mut end = [drift(&x, &free)];
+    let mut warm = Warm {
+        vf: post.to_vec(),
+        ..Default::default()
+    };
+    let mut st = CcdStats::default();
+    let hit = |b: &State| {
+        pairs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| detect(p, &x, b).first().map(|&(_, t)| (i, t)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hit(&end).len(), 3);
+    resolve(
+        &pairs,
+        std::slice::from_ref(&x),
+        &mut end,
+        &mut post,
+        &mass,
+        &inv,
+        H,
+        0,
+        0,
+        16,
+        &mut st,
+        std::slice::from_ref(&free),
+        0.,
+        Some(&mut warm),
+        None,
+        None,
+        None,
+    );
+    assert_eq!((st.zones, st.zone_nodes, st.unresolved), (1, 6, 0));
+    assert_eq!((st.ke, st.work_zones), (-21., -21.));
+    assert_eq!(post[0][..5], [-Vec3::Z; 5]);
+    assert_eq!(post[0][5], free[5]);
+    assert!(end[0][5].z - end[0][0].z > GAP);
+    assert_eq!(warm.touched_next.len(), 2);
+    assert!(!warm.touched_next.contains(&pairs[2].k));
+    if std::env::var("DAT_NOWARM").is_err() {
+        assert_eq!(warm.next.get(&pairs[0].k), Some(&4.));
+        assert_eq!(warm.next.get(&pairs[1].k), Some(&5.));
+        assert!(!warm.next.contains_key(&pairs[2].k));
+    }
+}
+
+// A leaning end of one member breaks the supporting-plane proof even
+// when the midpoint impulses solve the algebra. An over-budget chain
+// must go to the existing fallback whole, with no partially solved rows.
+#[test]
+fn uncertified_groups_leave_state_unchanged() {
+    for count in [3, group::LIMIT + 1] {
+        let mut x = vec![];
+        let mut v = vec![];
+        let mut pairs = vec![];
+        for i in 0..=count {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            for side in [-1., 1.] {
+                x.push(side * dir + GAP * i as f32 * Vec3::Z);
+                v.push((count as f32 - 2. * i as f32) * Vec3::Z);
+            }
+            if i < count {
+                let mut p = pair(2);
+                p.k = [0, 1, 2, 3].map(|j| (0, 2 * i as u32 + j));
+                pairs.push(p);
+            }
+        }
+        if count == 3 {
+            v[0].z += 0.25;
+            v[1].z -= 0.25;
+        }
+        let mut end = [drift(&x, &v)];
+        let mut post = [v.clone()];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            ..Default::default()
+        };
+        let mut st = CcdStats::default();
+        let m = [vec![1.; x.len()]];
+        let hit = |b: &State| {
+            pairs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| detect(p, &x, b).first().map(|&(_, t)| (i, t)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hit(&end).len(), count);
+        assert!(!project(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            &mut st,
+            &hit,
+            std::slice::from_ref(&v),
+            &mut warm
+        ));
+        assert_eq!(end[0], drift(&x, &v));
+        assert_eq!(post[0], v);
+        assert_eq!((st.zones, st.zone_nodes), (0, 0));
+        assert!(warm.next.is_empty() && warm.touched_next.is_empty());
+    }
+}
