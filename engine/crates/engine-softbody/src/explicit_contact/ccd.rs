@@ -411,9 +411,15 @@ pub(super) fn resolve(
     let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
     // The pairs that collide over the current paths, with their time of impact.
     let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
+    let surface = warm.as_ref().and_then(|w| w.surface_gap);
+    let particles = warm.as_ref().map(|w| w.point_particles.clone()).unwrap_or_default();
     let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
         let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
         slide::detect(pr, a, b, vel_only, turn)
+            .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
+                && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
+                && particles.get(pr.k[3].0) == Some(&true)
+                && slide::clear_face_flight(a, b)))
             .filter(|_| !clearance.is_some_and(|(offsets, gap)| slide::clear_offset_pair(pr, a, b, offsets, gap)))
             .filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
     };

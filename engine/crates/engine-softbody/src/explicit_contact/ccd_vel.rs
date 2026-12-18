@@ -53,6 +53,7 @@ pub struct Warm {
     pub measure_rows: bool,
     pub surface_impacts: bool,
     pub surface_gap: Option<f32>,
+    pub point_particles: Vec<bool>,
     pub pressure: bool,
     pub fixed_face_first: bool,
     /// Directions to retest on relisting this step. No cached decisions.
@@ -721,8 +722,7 @@ impl Ctx<'_> {
     /// rows started past 476 m/s and its fixed-point sums overflowed, head-on 100).
     fn keep(rows: &[VRow], warm: &mut Warm, done: bool) -> bool {
         // An impulse that only limits travel into the numerical gap
-        // still seeds the next solve. In surface mode it cannot suppress
-        // the first actual impact. A positive bound permits travel back
+        // seeds the next solve without suppressing impact. Allow travel back
         // to the surface from a separated start, ending old pressure.
         for r in rows.iter().filter(|r| r.l > 0.) {
             if !warm.surface_impacts || r.imp || r.b <= 0. {

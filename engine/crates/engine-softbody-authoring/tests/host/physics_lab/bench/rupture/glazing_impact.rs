@@ -9,6 +9,7 @@ use super::*;
 fn elastic_pane(w: &mut ExplicitBeamsWorld, roles: &[&str]) {
     let d = w.continuous.as_mut().unwrap();
     d.surface_impacts = true;
+    d.point_particles = true;
     d.velocity_restitution = 1.;
     for (j, &role) in roles.iter().enumerate() {
         if role == "Glass" {
@@ -123,7 +124,7 @@ pub(super) fn report_loss(w: &ExplicitBeamsWorld, before: u8, tick: usize) {
 // if the previous impulse merely reduced approach to the clearance.
 #[test]
 fn clearance_then_surface_impact() {
-    for mass in [0.005, 0.010] {
+    for (mass, point) in [(0.005, true), (0.010, true), (0.005, false), (0.010, false)] {
         let (mut pane, roles) = glazing_pane(false);
         for n in &mut pane.nodes {
             n.flags |= NODE_IMMOVABLE;
@@ -132,12 +133,24 @@ fn clearance_then_surface_impact() {
         tip.vel = -5. * Vec3::Z;
         let mut w = world(vec![pane, system(vec![tip], vec![])], Quat::IDENTITY);
         elastic_pane(&mut w, &roles);
-        // Free drift 2.75 -> 0.25 mm would only enter the 0.5 mm
-        // clearance. Stopping at clearance requires −4.5 m/s.
+        w.continuous.as_mut().unwrap().point_particles = point;
+        // A finite band stops the free drift from 2.75 to 0.25 mm at its
+        // 0.5 mm clearance. This requires −4.5 m/s.
         // Next drift would reach −1.75 mm, so reflect once. On the
         // last step the tip is separating and must coast.
-        let lost = 0.5 * mass * (5. * 5. - 4.5 * 4.5);
-        for (depth, speed) in [(0.0005, -4.5), (0.00275, 4.5), (0.005, 4.5)] {
+        // A zero-radius particle instead reaches 0.25 mm unopposed,
+        // then reflects elastically in the crossing step.
+        let lost = if point {
+            0.
+        } else {
+            0.5 * mass * (5. * 5. - 4.5 * 4.5)
+        };
+        let expected = if point {
+            [(0.00025, -5.), (0.00275, 5.), (0.00525, 5.)]
+        } else {
+            [(0.0005, -4.5), (0.00275, 4.5), (0.005, 4.5)]
+        };
+        for (depth, speed) in expected {
             w.step();
             let tip = &w.vehicles[1].nodes[0];
             assert!(

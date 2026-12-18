@@ -271,9 +271,45 @@ pub(super) fn refine(
     }
 }
 
+/// A separating plane must work for the entire drift. A strict
+/// projection for every corner at BOTH endpoints proves the same
+/// inequality for their affine paths. Recheck after each redirection.
+pub(super) fn clear_face_flight(a: [Vec3; 4], b: [Vec3; 4]) -> bool {
+    [a, b].iter().any(|x| {
+        let y = x.map(|p| p.as_dvec3());
+        let n = (y[1] - y[0]).cross(y[2] - y[0]);
+        let axis = n * (y[3] - y[0]).dot(n).signum();
+        [a, b].iter().all(|end| {
+            end[..3].iter().all(|p| {
+                let d = end[3].as_dvec3() - p.as_dvec3();
+                // Reject unresolved coplanarity in the projected dot product.
+                d.dot(axis) > 8. * f64::EPSILON * d.abs().dot(axis.abs())
+            })
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_must_be_clear_on_one_axis_for_the_whole_step() {
+        let (_, a) = patch();
+        let mut b = a;
+        b[3].y = 4.0001;
+        assert!(clear_face_flight(a, b));
+        b[3].y = 4.;
+        assert!(!clear_face_flight(a, b));
+        b[3].y = 3.999;
+        assert!(!clear_face_flight(a, b));
+        // Both endpoints are on the same oriented side after a flip,
+        // but the vertex crosses the sheet halfway through the step.
+        b.swap(0, 1);
+        assert!(!clear_face_flight(a, b));
+        b.fill(Vec3::ZERO);
+        assert!(!clear_face_flight(a, b));
+    }
 
     fn impact(p: &CcdPair, a: [Vec3; 4], b: [Vec3; 4], turn: bool) -> Option<f32> {
         detect(p, a, b, false, turn)

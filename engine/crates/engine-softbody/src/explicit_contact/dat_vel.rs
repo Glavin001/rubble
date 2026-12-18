@@ -73,6 +73,10 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.vf = vse.clone();
     dat.warm.surface_gap = (dat.surface_impacts && !dat.paint && dat.penalty == 0.
         && off.iter().flatten().all(|v| *v == Vec3::ZERO)).then_some(dat.min_gap);
+    dat.warm.point_particles.clear();
+    if dat.point_particles && dat.warm.surface_gap.is_some() {
+        dat.warm.point_particles.extend(vehicles.iter().map(|v| v.beams.is_empty() && v.triangles.is_empty()));
+    }
     dat.warm.support_axes.clear();
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (dat.support_projection && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
