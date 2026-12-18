@@ -1,6 +1,7 @@
 //! V7 component checks. Do not replace the launch acceptance with a projected
 //! success. The stock World still has its own moving-contact representation.
 use super::*;
+mod moving;
 use engine_softbody::torn_patch::TornPatch;
 
 fn area([a, b, c]: [DVec3; 3]) -> f64 {

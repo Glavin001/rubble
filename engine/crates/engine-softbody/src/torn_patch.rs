@@ -7,9 +7,12 @@
 //! Each released point follows two connected surviving edges and sends impulses back
 //! to those same nodes. No new point masses and no ghost links.
 //!
-//! This implements a *single* point impact on a resting patch. Integrating
-//! moving sectors into coupled CCD requires variable-length constraint rows.
-//! It does not override the solver's existing face retirement.
+//! [TornProbe] carries released sectors through an isolated first strike in
+//! the CPU world. General multi-contact CCD still requires coupled rows.
+
+mod flight;
+pub(crate) use flight::Flight;
+pub use flight::{SectorStrike, TornProbe};
 
 use crate::explicit_beams::{ExplicitBeams, Node, NODE_IMMOVABLE};
 use glam::DVec3 as V;

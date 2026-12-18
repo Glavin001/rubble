@@ -364,6 +364,8 @@ pub struct ExplicitBeamsWorld {
     skin: Vec<Option<Vec<edge::SkinEdge>>>,
     /// Continuous contact (None: discrete, the default; `CONTACT_MODE=continuous`).
     pub continuous: Option<Dat>,
+    // Present only while TornProbe::step measures an isolated first strike.
+    pub(crate) torn_flight: Option<Box<crate::torn_patch::Flight>>,
 }
 
 impl ExplicitBeamsWorld {
@@ -402,6 +404,7 @@ impl ExplicitBeamsWorld {
             vv_range: std::env::var("VV_RANGE").ok().and_then(|v| v.parse().ok()),
             skin: Vec::new(),
             continuous: Dat::from_env(),
+            torn_flight: None,
         }
     }
 
@@ -1700,6 +1703,11 @@ impl ExplicitBeamsWorld {
             _ => None,
         };
         let balls = |w: &ExplicitBeamsWorld| -> Vec<(f64, Vec3)> { w.vehicles.iter().filter_map(|v| v.rigid.as_ref()).flat_map(|r| r.bodies.iter().map(|b| (if b.inv_mass > 0.0 { 1.0 / b.inv_mass as f64 } else { 0.0 }, b.vel))).collect() }; let b0 = if on { balls(self) } else { Vec::new() };
+        // Inside both meters. Ordinary DAT sweeps the proposed response too.
+        if let Some(mut flight) = self.torn_flight.take() {
+            flight.respond(self);
+            self.torn_flight = Some(flight);
+        }
         self.dat_truncate(x0);
         if on {
             let (de, ball_work) = (mech(self) - e0, b0.iter().zip(balls(self)).map(|((m, v0), (_, v1))| m * (v1 - *v0).as_dvec3().dot((*v0 + v1).as_dvec3() * 0.5)).sum::<f64>());
