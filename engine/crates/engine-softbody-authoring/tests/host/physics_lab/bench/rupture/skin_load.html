@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V6 · Windscreen contact</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f5;color:#122f34;font:17px/1.48 system-ui,sans-serif}
+main{max-width:1280px;margin:auto;padding:32px 24px}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-.035em;margin:6px 0}
+p{margin:6px 0 18px;color:#496268}small{font-size:13px;text-transform:uppercase;letter-spacing:.12em;font-weight:750;color:#49666d}
+nav,footer,header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}button,select{border:1px solid #abc0c0;border-radius:8px;background:white;color:inherit;font:inherit;padding:7px 14px;cursor:pointer}
+button:first-of-type{background:#026659;color:white;min-width:90px}input{flex:1;min-width:120px;accent-color:#027466}output{font:700 18px monospace}
+section,aside{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
+article{border-radius:14px;background:#0e2730;color:white;overflow:hidden;--ink:#ffbc7d}
+article+article{--ink:#74e9cb}header{justify-content:space-between;padding:16px 20px;background:#17353f}
+strong{color:var(--ink);font-variant-numeric:tabular-nums}svg{width:100%;display:block}
+footer{color:#c9dddf;padding:12px 20px;font-size:15px}aside{background:white;border:1px solid #cedeDB;border-radius:12px;padding:15px 20px}
+aside p{margin:4px 0;font-size:16px}label{margin-right:6px}
+@media(max-width:820px){section,aside{grid-template-columns:1fr}main{padding:16px}nav input{flex-basis:50%}}
+</style>
+<main>
+<small>Physics lab &nbsp; / &nbsp; V6-22 &nbsp; / &nbsp; CPU reference</small>
+<h1>Does the probe bounce off the windscreen?</h1>
+<p>A 5 g point travels horizontally at 5 m/s. Both runs use the same intact pane. Watch the point reach the sloping glass and follow its path toward the cabin or back outside.</p>
+<nav>
+<label>From centre &nbsp;<select id="lane"></select></label>
+<button id="play">Play</button><button id="start">Start</button>
+<input type="range" min="0" max="6" value="6" id="tick" aria-label="Recorded step">
+<output id="time"></output><button id="end">End</button>
+</nav>
+<section>
+<article id="stock"><header><b>Stock collision surface</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Stock probe path"></svg><footer></footer></article>
+<article id="weighted"><header><b>Weighted glass · trial</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Experimental probe path"></svg><footer></footer></article>
+</section>
+<aside>
+<div><b>What the drawing shows</b><p id="scene"></p></div>
+<div><b>Where did the impulse go?</b><p id="work"></p></div>
+</aside>
+<p>Only the trial uses the exported surface for contact. This checks a single elastic hit. It cannot qualify sustained pressure, cracked glass or a vehicle crash. <a href="weighted.json">Recorded samples</a></p>
+</main>
+<script>
+const records=__DATA__;
+const $=id=>document.getElementById(id);
+records.forEach((r,i)=>$('lane').add(new Option((r.lane>0?'Right ':'Left ')+Math.round(Math.abs(r.lane)*1000)+' mm',i)));
+function render(){
+  const r=records[+$('lane').value], i=+$('tick').value, sample=r.path[i];
+  $('time').textContent=sample.ms.toFixed(1)+' ms';
+  for(const name of ['stock','weighted']){
+    const a=$(name), s=sample[name], ink='var(--ink)';
+    const xy=([y,z])=>[185-18*z,208-18*y];
+    const face=k=>s.section.map(row=>xy([row[0],row[k]]));
+    const outside=face(1), inside=face(2);
+    const [x,y]=xy(s.point), track=r.path.slice(0,i+1).map(f=>xy(f[name].point));
+    if(name==='weighted' && i) track.splice(1,0,xy([0,0]));
+    const [outer,inner]=s.gap.map(x=>x*1000);
+    a.querySelector('strong').textContent=outer>0?outer.toFixed(2)+' mm outside':inner<0?(-inner).toFixed(2)+' mm past inner face':'Inside glass';
+    a.querySelector('svg').innerHTML=`
+      <defs><pattern id="grid${name}" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#23414c"/></pattern></defs>
+      <rect width="580" height="307" fill="url(#grid${name})"/>
+      <polygon points="${outside.concat([...inside].reverse()).join(' ')}" fill="#83c7e2" opacity=".32"/>
+      ${[outside,inside].map(path=>`<polyline points="${path.join(' ')}" stroke="#9bd4ed" stroke-width="2" fill="none"/>`).join('')}
+      <g fill="#c4d5db" font-size="15"><text x="20" y="29">Outside</text><text x="560" y="29" text-anchor="end">Cabin</text>
+      <text x="458" y="277">5 mm</text><path d="M458 286h90" stroke="#c4d5db" stroke-width="3"/></g>
+      <path d="M40 208H150m-10 -6l10 6 -10 6" stroke="#f6fffe" fill="none" stroke-width="2"/>
+      <text x="40" y="196" fill="#f6fffe" font-size="16">5 m/s</text>
+      <polyline points="${track.join(' ')}" stroke="${ink}" stroke-width="3" fill="none"/>
+      ${track.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3.5" fill="${ink}"/>`).join('')}
+      <circle class="tip" cx="${x}" cy="${y}" r="7" fill="${ink}" stroke="#071a20" stroke-width="3"/>`;
+    a.querySelector('footer').textContent='Outer face gap  '+outer.toFixed(3)+' mm  ·  Inner face gap  '+inner.toFixed(3)+' mm';
+  }
+  $('scene').textContent='Side section through the point. The blue band is '+(1000*r.thickness).toFixed(2)+' mm of glass at launch. Dots mark 0.5 ms samples. The extra turn on the trial path marks contact at '+(r.time*1000).toFixed(3)+' ms. The dot size is symbolic.';
+  $('work').textContent='At impact, '+r.supports+' nodes receive more than 0.1 µN·s each. Peak impulse error against the independent prediction is '+(1e9*r.error).toFixed(1)+' nN·s. The kinetic energy change is '+(1e9*r.work).toFixed(1)+' nJ.';
+}
+let timer;
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function seek(i){stop();$('tick').value=i;render()}
+$('play').onclick=()=>{
+  if(timer)return stop();
+  if(+$('tick').value===6)seek(0);
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{$('tick').stepUp();render();if(+$('tick').value===6)stop()},400);
+};
+$('lane').onchange=render;$('tick').oninput=()=>seek($('tick').value);
+$('start').onclick=()=>seek(0);$('end').onclick=()=>seek(6);render();
+</script></html>

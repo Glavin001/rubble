@@ -315,3 +315,6 @@ fn launch_points(car: &ExplicitBeams, particles: &[(Vec3, Vec3)]) -> ExplicitBea
     d.velocity_restitution = 1.;
     w
 }
+
+#[path = "skin_load.rs"]
+mod skin_load;

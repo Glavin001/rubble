@@ -509,6 +509,29 @@ recording: try {
     await capture('rebound');
     break recording;
   }
+  if (existsSync(join(dir,'weighted.json'))) {
+    const valid=await evaluate(`(()=>{
+      const lane=document.getElementById('lane');
+      const dots=()=>[...document.querySelectorAll('.tip')].map(p=>['cx','cy'].map(k=>Number(p.getAttribute(k))));
+      if(lane.options.length!==4)return false;
+      for(let i=3;i>=0;i--){
+        lane.selectedIndex=i;
+        lane.dispatchEvent(new Event('change'));
+        document.getElementById('start').click();
+        const [a,b]=dots();
+        if(a[0]!==b[0] || a[1]!==b[1])return false;
+        document.getElementById('end').click();
+        const [stock,trial]=dots();
+        if(!(stock[0]>a[0] && trial[1]<b[1] && trial[0]<stock[0]))return false;
+        if(!document.querySelector('#weighted strong').textContent.includes('outside'))return false;
+      }
+      return document.getElementById('time').textContent==='3.0 ms'
+        && document.getElementById('work').textContent.includes('nN·s');
+    })()`);
+    if(!valid)throw Error('Check the four measured glass sections and probe trajectories');
+    await capture('windscreen');
+    break recording;
+  }
   if (existsSync(join(dir,'spatial.json'))) {
     const valid=await evaluate(`(()=>{
       const pick=t=>document.querySelector('[data-ms="'+t+'"]').click();

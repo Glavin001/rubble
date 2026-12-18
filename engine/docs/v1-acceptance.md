@@ -216,6 +216,18 @@ Keep both flags off by default. Before the coupled rotation change, on the longe
 
 Eight symmetric 1 kg probes hitting the 3 kg pane together at 1 m/s give a second independent answer. The pane moves at 16/11 m/s and the probes continue at 5/11 m/s, separating at 1 m/s. Check all eight impulses and all eleven masses. These experiments use the existing small normal solver with a limit of eight simultaneous independent probes. They do not cover sustained pressure, fracture or simultaneous hits on a stock windscreen.
 
+**V6-22 through V6-25** test the complete weighted windscreen in the isolated CPU tap experiment. Run from `engine/` and open `V6-22/index.html` in the printed directory.
+
+```sh
+python3 -B tools/acceptance/cpu.py V6 --only V6-22 V6-23 V6-24 V6-25
+```
+
+Bind every triangle of the intact export once. Move the shot to ±75 and ±240 mm without choosing supporting faces. A 5 g point starts 1 mm outside and moves at 5 m/s along the shot axis. The first tap must occur at 0.2 ms within 1 µs. The outward control must fly freely. The recorded sections use the draw path to locate both faces through 3 ms. The trial must stay outside and the pane must remain intact. The unmodified path is shown for comparison. Its original acceptance gate is V6-10.
+
+Predict each reaction by nudging each support by ±1 µm and measuring the change in the material point’s position along the normal. For unit normal reaction vectors rᵢ, the scalar elastic impulse is twice the closing speed divided by (1/m + Σ |rᵢ|²/mᵢ). Require each measured impulse and their sum to agree within 1 µN·s, moment within 1 µN·m·s and kinetic energy change within 1 µJ. These allowances cover f32 pose and velocity rounding in this low-speed test. At the outer two taps a model that returns only normal force to the nearest three frame nodes fails this check.
+
+Three smaller tests isolate the turning offset’s moment, a double crossing and a finite face miss. For a plane with a unit rotating offset, the crossing equation is √(1+t²) = z + 0.4t. Use the earlier root at z = 0.99 and no hit at z = 0.90. Reverse winding too. The full-surface calculation is a CPU reference for an isolated incoming point starting clear. It traverses the draw mesh. It does not address competing contacts, repeated contact within one step, fracture, or the runtime cost of general vehicle contact.
+
 **V6-10** builds a fresh stock midsize kit and samples two lanes on each front side window and the windscreen. Open `V6-10/index.html`. The [fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/kit_glazing.rs) compares a free point with both visible boundaries and the actual contact surface. An elastic tap at the collision triangle checks impulse transfer separately. An outward launch must remain free. A tap on the wrong surface can still give the right impulse. Both windscreen samples miss the intact glass with the contact skin about 44 mm behind the outer face. The four side-window shots rebound. This leaves breakage and subsequent strikes on exported glass open.
 
 **V6-11 through V6-13** test a virtual point on a rotating triangle and the difference between a flat and bowed pane. Check the projected velocities, reaction moment and impulse energy. Open `V6-10/curvature.html` for the single-plane bound on the stock kit. The point calculation is an isolated reference. The exported windshield must still stop a real probe.
