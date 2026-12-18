@@ -84,7 +84,7 @@ impl Ctx<'_> {
             let idx: Vec<usize> = (0..rows.len()).filter(|&i| comp[i] == c).collect();
             // Bound the dense solve per connected cluster. Unrelated
             // simultaneous hits must not decide whether this one fits.
-            if !super::exact_on() && (idx.len() > 8 || !idx.iter().any(|&i| self.anchored(&rows[i]))) {
+            if !super::exact_on() && (idx.len() > 8 || (!self.pressure && !idx.iter().any(|&i| self.anchored(&rows[i])))) {
                 all = false;
                 continue;
             }
@@ -245,7 +245,7 @@ mod tests {
                 b:0., l:0., s0:0.0005, imp:true,
             });
             let ctx = Ctx {pairs:&pairs, x0:&[], im:&[vec![0.;6],vec![1.]],
-                h:0.0005, iters:32, newton_e:0.};
+                h:0.0005, iters:32, newton_e:0., pressure:false};
             let mut v = vec![vec![Vec3::ZERO;6],vec![Vec3::new(0.,-5.,3.)]];
             let mut l = [0.,0.];
             let mut stats = CcdStats::default();

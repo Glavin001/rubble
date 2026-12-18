@@ -46,6 +46,7 @@ pub struct Warm {
     /// phases' work, `CcdStats::work_rows`; empty when not measured).
     pub vf: Vec<Vec<Vec3>>,
     pub measure_rows: bool,
+    pub pressure: bool,
     /// Only pairs that carried an impulse count as prior contacts.
     /// A candidate may be inactive even after the narrow phase.
     pub touched_prev: std::collections::HashSet<[(usize, u32); 4]>,
@@ -162,6 +163,7 @@ struct Ctx<'a> {
     /// Newton's law on newly closing rows (`DAT_RESTITUTE=newton`, a measurement): J v⁺ ≥ −e·u⁻
     /// on a row that is a true impact ([`VRow::imp`]), in place of Poisson's form; 0: off.
     newton_e: f32,
+    pressure: bool,
 }
 
 impl Ctx<'_> {
@@ -227,6 +229,12 @@ impl Ctx<'_> {
         // gap alone here, a pair inside its gap settled where the rounds linearised it again
         // every round, and the rounds ran out into rigid zones, 2026-11-27).
         let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+        // In sustained contact, even a small allowed closing speed compounds
+        // every step. Require Signorini complementarity to velocity precision
+        // as well as the ordinary geometric and impulse-work guards.
+        if self.pressure && (g < -rounding || (l > 0. && g > rounding)) {
+            return false;
+        }
         -g * self.h <= gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) && (l * g <= push_tol() || g <= push_share() * r.b.abs() || g <= rounding)
     }
 
@@ -406,8 +414,8 @@ impl Ctx<'_> {
                 }
             }
         }
-        // The clusters APGD left unsettled, solved exactly (all or only small anchored clusters).
-        if !ok && (exact_on() || self.try_anchored(rows)) {
+        // Solve stalled small clusters exactly. Pressure also admits free supports.
+        if !ok && (self.pressure || exact_on() || self.try_anchored(rows)) {
             // Kept only when it settles: a cluster too big, or a dependent row held bound, can
             // leave a row closing, and then APGD's answer stays for the zones.
             let mut lx = l.clone();
@@ -931,7 +939,7 @@ pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec
     }
     // (`DAT_PASS_LOG=file`, a measurement: a line a pass, "rounds iterations", the products.)
     let (r0, i0) = (st.rounds, st.row_iters);
-    let done = Ctx { pairs, x0, im, h, iters, newton_e }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
+    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
     if let Ok(f) = std::env::var("DAT_PASS_LOG") {
         use std::io::Write;
         if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {

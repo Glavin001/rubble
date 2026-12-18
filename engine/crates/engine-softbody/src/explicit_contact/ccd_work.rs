@@ -40,12 +40,12 @@ impl Ctx<'_> {
                 if skip {
                     return 0.;
                 }
-                // Keep unconstrained bodies on the existing impact law.
-                // The exact warm start changed the coupled sedan crush
-                // trajectory and increased contact dissipation.
+                // In pressure mode this includes two free surfaces. The
+                // impact path retains its previous initialization for them.
                 let fixed = |j: usize| r.w[j] == 0. || self.mi(r.k[j]) == 0.;
                 let split = self.pairs[r.q].nn;
-                let mut independent = (0..split).all(fixed) || (split..4).all(fixed);
+                let mut independent =
+                    (0..split).all(fixed) || (split..4).all(fixed) || self.pressure;
                 let mut inv_mass = 0.;
                 let mut diagonal = 0.;
                 for (&k, &w) in r.k.iter().zip(&r.w) {
@@ -217,6 +217,7 @@ mod tests {
             h: 0.0005,
             iters: 32,
             newton_e: 0.,
+            pressure: false,
         };
         r.s0 = ctx.pairs[0].xi;
         r.b = 0.;
@@ -236,6 +237,62 @@ mod tests {
     }
 
     #[test]
+    fn pressure_clamps_three_free_masses_without_drag_or_launch() {
+        // Equal and opposite external kicks on three touching 1 kg
+        // masses. With zero incoming normal speed both reactions must
+        // equal the kick. No change to the three tangential velocities.
+        // The entire kick fits inside 1% of the 32 mm surface offset.
+        let kick = 1. / 1024.;
+        let pairs = [0, 1].map(|i| CcdPair {
+            k: [(i, 0), (i, 1), (i, 2), (i + 1, 0)],
+            nn: 3,
+            xi: 0.032,
+            covered: 0,
+        });
+        let ctx = Ctx {
+            pairs: &pairs,
+            x0: &[],
+            im: &[vec![1.; 3], vec![1.; 3], vec![1.; 3]],
+            h: 0.0005,
+            iters: 1, // exercise the local coupled solve
+            newton_e: 0.,
+            pressure: true,
+        };
+        let initial: Vec<_> = [-1., 2., 4.].map(|x| vec![Vec3::X * x; 3]).into();
+        for order in [[0, 1], [1, 0]] {
+            for old in [0., 2. * kick] {
+                let mut rows = order.map(|q| VRow {
+                    q,
+                    k: pairs[q].k,
+                    w: [-1., 0., 0., 1.],
+                    n: Vec3::Z,
+                    b: 0.,
+                    l: old,
+                    s0: pairs[q].xi,
+                    imp: false,
+                });
+                let mut free = initial.clone();
+                free[0][0].z = kick;
+                free[2][0].z = -kick;
+                let mut v = free.clone();
+                let mut st = CcdStats::default();
+                assert!(ctx.solve(&mut rows, &free, &mut v, &mut st));
+                assert_eq!(v, initial);
+                assert_eq!(st.exact_rows, 2);
+                assert!(rows
+                    .iter()
+                    .all(|r| (r.l - kick).abs() <= 1. / super::super::VEL_FIXED));
+                // Reverse the load without clearing the pressure guess.
+                free[0][0].z = -kick;
+                free[2][0].z = kick;
+                assert!(ctx.solve(&mut rows, &free, &mut v, &mut st));
+                assert_eq!(v, free);
+                assert!(rows.iter().all(|r| r.l == 0.));
+            }
+        }
+    }
+
+    #[test]
     fn independent_pressures_share_only_a_fixed_support() {
         let (pair, mut a) = face();
         let (_, mut b) = face();
@@ -247,6 +304,7 @@ mod tests {
             h: 0.0005,
             iters: 32,
             newton_e: 0.,
+            pressure: false,
         };
         let free = vec![vec![Vec3::ZERO; 3], vec![-Vec3::Z, -Vec3::Z]];
         // Two separate points approaching at 1 m/s. One stops.
@@ -294,6 +352,7 @@ mod tests {
             h: 0.0005,
             iters: 32,
             newton_e: 0.,
+            pressure: false,
         };
         let mut warm = Warm::default();
         Ctx::keep(std::slice::from_ref(&r), &mut warm, true);
@@ -317,6 +376,7 @@ mod tests {
             h: 0.0005,
             iters: 32,
             newton_e: 0.,
+            pressure: false,
         };
         let warm = Warm {
             vf: speed(-3.),

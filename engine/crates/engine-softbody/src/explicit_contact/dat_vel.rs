@@ -6,6 +6,15 @@ use super::{list_pairs, Dat, DatStats, Rec, Surface, STEP};
 use crate::explicit_beams::ExplicitBeams;
 use glam::Vec3;
 
+impl Dat {
+    // The motion envelope starts at the contact boundary. Even a
+    // static edge can carry pressure. Preserve the impact configuration.
+    pub(super) fn pressure_floor(&self, own: bool) -> f32 {
+        if !self.velocity || !self.pressure { return 0.; }
+        if own { self.self_gap.max(self.min_gap) } else { self.min_gap }
+    }
+}
+
 /// The response (positions `x1` and velocities `vs` moved): the CCD's `pairs`, the rigid
 /// proxies' spheres (velocity contact only), and [`relist`].
 #[allow(clippy::too_many_arguments)]
@@ -120,13 +129,18 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
 /// at least `min_gap`): `xi_share` (half) where the speculative pass holds the rest, the whole of
 /// it for velocity contact, which has none (with half, the paint stood 107 mm into the other car
 /// at head 100; with all of it 0.8 mm, contact at the drawn surface the authored offsets give).
-pub(super) fn ccd_pairs(surf: &[Surface], recs: &[Rec], q: &[Vec<f32>], min_gap: f32, penalty: f32, share: f32) -> Vec<super::super::ccd::CcdPair> {
+pub(super) fn ccd_pairs(surf: &[Surface], recs: &[Rec], q: &[Vec<f32>], dat: &Dat, share: f32) -> Vec<super::super::ccd::CcdPair> {
     let side = |r: &Rec, neg: bool| {
         let js = if neg { 0..r.nn } else { r.nn..r.len };
         js.map(|j| q[r.k[j].0][r.k[j].1 as usize]).fold(0.0f32, f32::max)
     };
+    let (min_gap, penalty) = (dat.min_gap, dat.penalty);
+    // Sustained pressure needs the narrow phase's gap. At low speed a
+    // point on the numerical contact boundary can move much less than
+    // min_gap in a step. Culling against bare geometry skips its load.
+    let floor = dat.pressure_floor(false);
     let mut pairs: Vec<_> = recs.iter()
-        .filter(|r| r.len == 4 && r.g - r.d < 2.0 * (side(r, true) + side(r, false)))
+        .filter(|r| r.len == 4 && r.g - r.d.max(floor) < 2.0 * (side(r, true) + side(r, false)))
         .map(|r| super::super::ccd::CcdPair { covered: 0, k: r.k, nn: r.nn, xi: if penalty > 0.0 { min_gap } else { (share * r.d).max(min_gap) } })
         .collect();
     if surf.iter().any(Surface::has_struts) {
@@ -182,7 +196,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         }
         let q: Vec<Vec<f32>> = x1.iter().zip(x0).map(|(a, b)| a.iter().zip(b).map(|(p, o)| (*p - *o).length()).collect()).collect();
         let share = if dat.velocity { 1.0 } else { super::xi_share() };
-        let mut more = ccd_pairs(surf, recs, &q, dat.min_gap, dat.penalty, share);
+        let mut more = ccd_pairs(surf, recs, &q, dat, share);
         more.extend(extra.iter().cloned());
         if !wall && !grew && more.len() <= n {
             return;

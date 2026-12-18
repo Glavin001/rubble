@@ -65,6 +65,9 @@ pub struct Dat {
     pub velocity: bool,
     /// Measure impulse work and raw mechanical change (`DAT_ENERGY=1` at construction).
     pub measure_energy: bool,
+    /// CPU velocity contact for sustained loading. Resolve normal
+    /// complementarity to velocity precision, including on moving supports.
+    pub pressure: bool,
     /// Velocity contact's warm starts (`ccd_vel::Warm`).
     pub(crate) warm: super::ccd_vel::Warm,
     /// Velocity contact starts each step's rows from the last step's impulses (on; off:
@@ -263,7 +266,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -490,6 +493,7 @@ impl ExplicitBeamsWorld {
         let mut st = DatStats { steps: 1, min_t: 1.0, min_gap: f32::MAX, ..Default::default() };
         if dat.velocity {
             dat.warm.measure_rows = dat.measure_energy;
+            dat.warm.pressure = dat.pressure;
             dat.warm.prev = std::mem::take(&mut dat.warm.next);
             if !dat.warm_starts {
                 dat.warm.prev.clear();
@@ -603,7 +607,7 @@ impl ExplicitBeamsWorld {
         if dat.ccd_rounds > 0 {
             // The physical guarantee: CCD with inelastic impulses, then impact zones.
             let q = reach(&x1, &zero);
-            let pairs = ccd_pairs(&surf, &recs, &q, dat.min_gap, dat.penalty, if dat.velocity { 1.0 } else { xi_share() });
+            let pairs = ccd_pairs(&surf, &recs, &q, dat, if dat.velocity { 1.0 } else { xi_share() });
             st.pairs_ccd = pairs.len() as u64;
             let m: Vec<Vec<f32>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.mass).collect()).collect();
             let mut vs: Vec<Vec<Vec3>> = (0..x1.len())
@@ -879,9 +883,11 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             if own {
                 own_reach[a] = r_q;
             }
+            let floor = dat.pressure_floor(own);
             let (mo_a, mo_b) = if own { (0.0, 0.0) } else { (mo[a], mo[b]) };
+            let radius = (r_q + mo_a + mo_b).max(r_q + floor);
             let off: &[Vec<Vec3>] = if own { &none } else { off };
-            let r = Vec3::splat(r_q + mo_a + mo_b);
+            let r = Vec3::splat(radius);
             if (own && !dat.self_contact) || (alo - r).cmpgt(bhi).any() || (blo - r).cmpgt(ahi).any() {
                 continue;
             }
@@ -890,7 +896,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             }
             // a's nodes against b's triangles (both orders run: every node of both).
             let (sa, sb) = (&surf[a], &surf[b]);
-            let mut grid = Grid::new((r_q + mo_a + mo_b).max(0.15));
+            let mut grid = Grid::new(radius.max(0.15));
             for (k, tri) in sb.tris.iter().enumerate() {
                 let (lo, hi) = bounds(tri.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
@@ -905,13 +911,13 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                     }
                     let [q0, q1, q2] = tri.map(|j| x0[b][j as usize]);
                     let (c, cw) = fq::closest_on_triangle(p, q0, q1, q2);
-                    if (p - c).length_squared() < (r_q + mo_a + mo_b).powi(2) {
+                    if (p - c).length_squared() < radius.powi(2) {
                         let neg = tri.map(|j| (b, j));
                         let mut rec = Rec::new(&neg, &cw, &[(a, i)], &[1.0], c, p, off);
                         if own {
                             rec.d = dat.self_gap;
                         }
-                        if rec.g < rec.d + r_q {
+                        if rec.g < rec.d.max(floor) + r_q {
                             st.pairs_vt += 1;
                             recs.push(rec);
                         }
@@ -922,7 +928,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             if a > b {
                 continue;
             }
-            let mut grid = Grid::new((r_q + mo_a + mo_b).max(0.15));
+            let mut grid = Grid::new(radius.max(0.15));
             for (k, e) in sb.contact_edges(own).iter().enumerate() {
                 let (lo, hi) = bounds(e.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
@@ -939,12 +945,12 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                     let [p2, q2] = f.map(|j| x0[b][j as usize]);
                     let (s1, s2) = fq::closest_seg_seg(p1, q1, p2, q2);
                     let (c1, c2) = (p1 + (q1 - p1) * s1, p2 + (q2 - p2) * s2);
-                    if (c2 - c1).length_squared() < (r_q + mo_a + mo_b).powi(2) {
+                    if (c2 - c1).length_squared() < radius.powi(2) {
                         let mut rec = Rec::new(&e.map(|i| (a, i)), &[1.0 - s1, s1], &f.map(|j| (b, j)), &[1.0 - s2, s2], c1, c2, off);
                         if own {
                             rec.d = dat.self_gap;
                         }
-                        if rec.g < rec.d + r_q {
+                        if rec.g < rec.d.max(floor) + r_q {
                             st.pairs_ee += 1;
                             recs.push(rec);
                         }
