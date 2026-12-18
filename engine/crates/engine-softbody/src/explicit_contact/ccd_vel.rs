@@ -27,6 +27,8 @@ use glam::Vec3;
 use std::collections::HashMap;
 #[path = "ccd_fixed_hits.rs"]
 mod fixed_hits;
+#[path = "ccd_support.rs"]
+pub(super) mod support;
 use fixed_hits::FirstRound;
 
 #[path = "ccd_exact.rs"]
@@ -51,6 +53,8 @@ pub struct Warm {
     pub measure_rows: bool,
     pub pressure: bool,
     pub fixed_face_first: bool,
+    /// Directions to retest on relisting this step. No cached decisions.
+    pub(super) support_axes: Vec<Vec3>,
     /// Only pairs that carried an impulse count as prior contacts.
     /// A candidate may be inactive even after the narrow phase.
     pub touched_prev: std::collections::HashSet<[(usize, u32); 4]>,

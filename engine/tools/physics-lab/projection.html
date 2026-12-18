@@ -29,8 +29,8 @@ output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a62
 </main>
 <script>
 const run=__RUN__, $=id=>document.getElementById(id);
-const title=run.pair?'Reflected sedans':run.split?'Two triangles · '+(run.ordered?'face first':'standard order'):'One flat triangle';
-$('which').textContent=title;
+const title=run.pair?'Reflected sedans':run.split?'Two triangles · '+(run.ordered?'face first':run.support?'split wall':'standard order'):'One flat triangle';
+$('which').textContent=title+(run.support?' · independent projection (experimental)':'');
 $('why').textContent='Only the two leading points of each bumper should slow down. '+(run.pair?'The cars approach as mirror images. Both are shown facing right towards their common symmetry plane.':'An internal diagonal on a flat wall should have no influence on the impact.');
 $('predicted').textContent=run.predicted.toFixed(3)+' ± '+run.budget.toFixed(3)+' J';
 $('loss').textContent=run.loss.toFixed(3)+' J';

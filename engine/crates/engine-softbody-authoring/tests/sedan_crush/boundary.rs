@@ -36,7 +36,7 @@ fn approach(car: ExplicitBeams, other: ExplicitBeams) -> ExplicitBeamsWorld {
     w
 }
 
-fn project(split: bool, pair: bool, face_first: bool) {
+fn project(split: bool, pair: bool, face_first: bool, support: bool) {
     let t = template("sedan").unwrap();
     let spawn = launcher(&t, 50., pair);
     let mut far = face(0);
@@ -51,6 +51,7 @@ fn project(split: bool, pair: bool, face_first: bool) {
     };
     let mut shot = approach(spawn(1.).0, other);
     shot.continuous.as_mut().unwrap().fixed_face_first = face_first;
+    shot.continuous.as_mut().unwrap().support_projection = support;
     let count = 1 + usize::from(pair);
     let car = &free.vehicles[0];
     let skin = contact_surface_positions(car)
@@ -144,7 +145,7 @@ fn project(split: bool, pair: bool, face_first: bool) {
         std::fs::create_dir_all(&folder).unwrap();
         let output = std::path::PathBuf::from(folder).join("projection.json");
         let data = json!({
-            "pair":pair,"split":split,"ordered":face_first,"dt":STEP,"points":points,
+            "pair":pair,"split":split,"ordered":face_first,"support":support,"dt":STEP,"points":points,
             "tolerance":dv,"predicted":predicted,"loss":loss,"budget":budget
         });
         std::fs::write(output, serde_json::to_vec(&data).unwrap()).unwrap();
@@ -158,22 +159,32 @@ fn project(split: bool, pair: bool, face_first: bool) {
 
 #[test]
 fn single_wall() {
-    project(false, false, false)
+    project(false, false, false, false)
 }
 
 #[test]
 #[ignore = "V2 diagonal seam redirects first contact. Run with --ignored"]
 fn split_wall() {
-    project(true, false, false)
+    project(true, false, false, false)
 }
 
 #[test]
 fn ordered_split_wall() {
-    project(true, false, true)
+    project(true, false, true, false)
 }
 
 #[test]
 #[ignore = "V2 extra impulse on a recessed bumper node. Run with --ignored"]
 fn reflected_pair() {
-    project(false, true, false)
+    project(false, true, false, false)
+}
+
+#[test]
+fn supported_split_wall() {
+    project(true, false, false, true)
+}
+
+#[test]
+fn supported_pair() {
+    project(false, true, false, true)
 }
