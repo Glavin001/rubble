@@ -43,13 +43,16 @@ impl Ctx<'_> {
                 .all(|&i| self.mi(i) == 0. && at(base, i) == Vec3::ZERO && at(off, i) == Vec3::ZERO)
         {
             let normal = (a[1] - a[0]).cross(a[2] - a[0]).try_normalize()?;
+            // At exact touch the offset point has no side. The bare
+            // point must still have a strict supporting plane below.
+            let side = (a[3] - a[0]).dot(normal).signum();
             let d = (skin[3] - a[0]).dot(normal);
             let point = skin[3] - v[3] * (d / v[3].dot(normal));
             let (w, miss) = super::closest(3, [a[0], a[1], a[2], point]);
             if !point.is_finite() || miss.length() > 4. * f32::EPSILON {
                 return None;
             }
-            (w, normal * d.signum())
+            (w, normal * side)
         } else {
             let (w, d) = super::closest(p.nn, skin);
             let i = w.iter().position(|&x| x == -1.)?;
@@ -64,7 +67,7 @@ impl Ctx<'_> {
         };
         let s0 = (0..4).map(|j| w[j] * n.dot(a[j] - a[0])).sum::<f32>();
         let width = -(0..4).map(|j| w[j] * n.dot(at(off, k[j]))).sum::<f32>();
-        if width <= gap || s0 <= width || !supported(p, self.x0, off, n, gap) {
+        if width <= gap || s0 < width || !supported(p, self.x0, off, n, gap) {
             return None;
         }
         let mut r = VRow {
@@ -100,7 +103,6 @@ pub(in super::super) fn project(
 ) -> bool {
     if pre.is_empty()
         || pairs.is_empty()
-        || !warm.touched_prev.is_empty()
         || !pairs.iter().any(|p| p.xi > gap && p.k[0].0 != p.k[p.nn].0)
     {
         return false;
@@ -140,14 +142,18 @@ pub(in super::super) fn project(
         if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || p.xi <= gap {
             return false;
         }
-        if let Some(r) = ctx.witness(q, off, vel, gap) {
+        if let Some(mut r) = ctx.witness(q, off, vel, gap) {
             let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
             if (0..4).any(|i| moving(i) && used.contains(&r.k[i])) {
                 continue;
             }
-            if Ctx::normal(&r, pre) >= 0. {
+            // A beam may load an already touching point from rest.
+            // Never turn a separating approach into a fresh impact.
+            let u = Ctx::normal(&r, pre);
+            if u > 0. || (u == 0. && r.b > 0.) {
                 return false;
             }
+            r.imp = u < 0. && !warm.touched_prev.contains(&r.k);
             used.extend((0..4).filter(|&i| moving(i)).map(|i| r.k[i]));
             rows.push(r);
         }
@@ -250,6 +256,64 @@ mod tests {
             &pairs, &x, &mut end, &mut vel, &im, h, &mut st, &detected, &base, &mut warm, &o,
             0.0005
         ));
+    }
+
+    // A beam pushes a stationary 1 kg corner against a touching 3 kg
+    // corner with a 4 N s kick. Repeated in a moving frame, they gain
+    // 1 m/s each per step. The initial relative speed and final relative
+    // speed both vanish so pressure does zero centred contact work.
+    #[test]
+    fn sustained_corner_pressure() {
+        let p = CcdPair {
+            covered: 0,
+            k: [(0, 0), (0, 1), (1, 0), (1, 1)],
+            nn: 2,
+            xi: 1. / 32.,
+        };
+        let (n, t) = (Vec3::Z, Vec3::X);
+        let mut x = vec![vec![-n / 64., -n + t], vec![n / 64., n + t]];
+        let o = vec![vec![n / 64., Vec3::ZERO], vec![-n / 64., Vec3::ZERO]];
+        let im = vec![vec![1.; 2], vec![1. / 3.; 2]];
+        let h = 1. / 512.;
+        let mut pre = vec![vec![t; 2]; 2];
+        let mut warm = Warm::default();
+        let mut st = CcdStats::default();
+        for step in 1..=8 {
+            let mut v = pre.clone();
+            v[0][0] += 4. * n;
+            let mut end = x.clone();
+            for i in 0..2 {
+                for j in 0..2 {
+                    end[i][j] += h * v[i][j];
+                }
+            }
+            warm.vf = v.clone();
+            warm.measure_rows = true;
+            warm.support_axes.clear();
+            warm.touched_prev = std::mem::take(&mut warm.touched_next);
+            warm.prev = std::mem::take(&mut warm.next);
+            assert!(project(
+                std::slice::from_ref(&p),
+                &x,
+                &mut end,
+                &mut v,
+                &im,
+                h,
+                &mut st,
+                &|_| vec![(0, 0.)],
+                &pre,
+                &mut warm,
+                &o,
+                0.0005
+            ));
+            assert_eq!(warm.next[&p.k], 3.);
+            assert_eq!(v[0], [t + step as f32 * n, t]);
+            assert_eq!(v[1], v[0]);
+            assert_eq!(end[0][0] + o[0][0], end[1][0] + o[1][0]);
+            assert!(st.largest_loss.is_none());
+            pre = v;
+            x = end;
+        }
     }
 
     #[test]
