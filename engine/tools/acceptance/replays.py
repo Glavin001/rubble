@@ -8,6 +8,9 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "independent_normal_impulses": ("Can the load keep sliding?", "Follow a 19 kg load when the tray tip meets a wall. Compare vertical impact alone with 26 m/s of slide."),
+    "final_round_keeps_tangential_motion": ("One round · Experimental", "Check whether a final sweep preserves the same slide and work after just one solver round."),
+    "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt": ("How far should the joint settle?", "Compare loaded travel with the predicted compression after the broken joint is laid flat."),
     "physics_lab::bench::rupture::kit_glazing::intact_openings": ("What stops the first tap?", "Compare the exported windscreen with both front windows. Follow the probe through the visible glass thickness."),
     "moving_face_exchanges_energy_before_shear": ("Moving support · Energy transfer", "Follow the momentum and energy of a centred elastic hit through both joints."),
     "rail_impulse_shears_only_the_weak_support": ("Fixed proxy · Will the shear joints hold?", "Compare the rail impulse against weak and strong supports, a slow tap and a miss."),
@@ -88,7 +91,8 @@ def write(destination, folders):
                 label = Path(check.get("log", "")).stem
                 if not re.fullmatch(r"[A-Z]\d+-[\w-]+", label):
                     continue
-                page = folder / label / "index.html"
+                filename = "default.html" if check["test"] == "independent_normal_impulses" else "index.html"
+                page = folder / label / filename
                 if not page.is_file():
                     continue
                 title, tip = title_for(check["test"], label)

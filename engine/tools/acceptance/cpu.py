@@ -19,6 +19,8 @@ RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
+REDIRECT = "stationary_pair_joins_striker_without_losing_first_contact"
+SETTLEMENT = "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
 RELOAD = "boundary::equivalence::turning_reload_equivalence"
 CONTINUED = "boundary::equivalence::continued_reload_equivalence"
@@ -37,7 +39,14 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::spinning_edges_lose_only_approach"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::unequal_triangle_and_point_share_speed"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::unsafe_candidates_never_commit"),
-           ("lib", "explicit_contact::ccd::normal_zone::tests::normal_fallback_preserves_angular_momentum")],
+           ("lib", "explicit_contact::ccd::normal_zone::tests::normal_fallback_preserves_angular_momentum"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::simultaneous_normals_preserve_free_strain"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::unilateral_active_sets"),
+           ("tray_contact", "independent_normal_impulses"),
+           ("tray_contact", "final_round_keeps_tangential_motion"),
+           ("tray_contact", "final_round_rechecks_redirected_tray"),
+           ("tray_relist", REDIRECT),
+           ("tray_relist", "unreachable_catcher_stays_at_rest")],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -85,7 +94,10 @@ TESTS = {
            ("lib", "explicit_contact::ccd_vel::work::tests::surface_impact_never_rebounds_twice_on_the_same_load"),
            ("lib", "explicit_contact::ccd_vel::work::surface::tests::reversal_reuses_one_impulse_and_requires_a_clear_sweep"),
            ("host", SECOND),
-           ("host", KIT_GLASS)],
+           ("host", KIT_GLASS),
+           ("lib", "skin_point::tests::projection_and_flat_limit"),
+           ("lib", "skin_point::tests::oblique_transfer_matches_motion_and_conserves_moment"),
+           ("host", RUPTURE + "kit_glazing::curvature::affine_and_bowed_controls")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -111,7 +123,9 @@ TESTS = {
            ("crushed_contact", "failed_joint_supports_a_sustained_press"),
            ("debris_rest", "loose_stack_transmits_weight_after_impact"),
            ("debris_rest", "a_loose_block_tips_only_beyond_the_support_edge"),
-           ("stress_lib", RECOIL)],
+           ("stress_lib", RECOIL),
+           ("stress_lib", SETTLEMENT),
+           ("stress_lib", "world::crush::settlement::falling_corner_cannot_spend_more_than_gravity_supplies")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -170,7 +184,7 @@ def run(folder, target, name, label, settings):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
     if target == "rail_support":
         cmd += ["--locked", "--profile", "fast", "-p", "engine-fracture", "--test", target]
-    elif target in (*authoring, "soft", "lib", "continuous_points"):
+    elif target in (*authoring, "soft", "lib", "continuous_points", "tray_contact", "tray_relist"):
         crate = "engine-softbody-authoring" if target in authoring else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
         cmd += ["--lib"] if target == "lib" else ["--test", "host" if target == "soft" else target]
@@ -181,7 +195,8 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, RECOIL, SECOND, KIT_GLASS, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
+    if name in (MATRIX, RECOIL, SETTLEMENT, SECOND, KIT_GLASS,
+                "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
@@ -189,7 +204,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (REDIRECT, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -334,6 +349,8 @@ def exact_pass(text, name):
 def controls(row):
     for i, (target, name) in enumerate(TESTS.get(row, ())):
         yield target, name, f"{row}-{i}", {"RUBBLE_ROUTE_TRACE": "1"} if name == "route_controls" else {}
+        if target == "tray_relist":
+            yield target, name, f"{row}-{i}-envelope", {"DAT_RELIST_ENVELOPE":"1"}
     for label, settings in LIMITS.get(row, {}).items():
         # The matrix records the centred hit only. A heavy tip must
         # also satisfy the existing substep and orientation controls.

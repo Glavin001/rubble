@@ -90,10 +90,14 @@ fn strike(rounds: u32, clearance: f32, top: f32) {
     );
     assert_eq!(d.last.ccd.unresolved, 0);
     // Parallel supporting planes at each endpoint certify the whole drift.
-    assert!(
-        front >= 0.99 * gap && back >= 0.99 * gap,
-        "striker gap {front}, catcher gap {back}"
-    );
+    let clear = front >= 0.99 * gap && back >= 0.99 * gap;
+    if !clear {
+        println!(
+            "FAIL {rounds} rounds, signed gaps {:.4} and {:.4} mm, minimum {:.4} mm. Contact work {work:.6} J, expected {:.6} J.",
+            1000. * front, 1000. * back, 990. * gap, -loss
+        );
+    }
+    assert!(clear, "striker gap {front}, catcher gap {back}");
     let dv = 0.01 * gap / STEP;
     for n in p.iter().chain([a]) {
         assert!(n.vel.distance(common * Vec3::Z) <= dv);
