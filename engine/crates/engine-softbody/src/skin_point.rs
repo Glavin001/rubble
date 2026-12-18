@@ -7,6 +7,8 @@
 //! finite authored patch. Other callers supply the actual surface witness,
 //! check support ownership after fracture and handle time of impact.
 mod contact;
+mod weighted;
+pub use weighted::{Tap, WeightedContact, WeightedVertex};
 pub use contact::ProbeContact;
 use glam::DVec3;
 

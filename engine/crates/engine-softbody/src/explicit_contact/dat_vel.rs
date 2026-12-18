@@ -88,6 +88,10 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     let all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
+    if let Some(pane) = dat.weighted_contact.as_mut() {
+        assert!(dat.curved_contact.is_none() && dat.velocity_restitution == 1.);
+        pane.respond(vehicles, &x0e, &mut x1e, &mut vse);
+    }
     if let Some(patch) = dat.curved_contact.as_mut() {
         patch.respond(vehicles, &x0e, &mut x1e, &mut vse);
     }
