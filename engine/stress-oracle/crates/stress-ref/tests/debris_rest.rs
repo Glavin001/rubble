@@ -1,6 +1,8 @@
 //! B2 debris control. Two unbonded blocks stack on a fixed footing.
 //! The upper block starts at rest on the lower one or drops 0.1 mm onto it.
 //! Check both contact forces independently of the solver's contact reports.
+#[path = "debris_rest/edge.rs"]
+mod edge;
 use stress_ref::{
     builders::*,
     math::Vec3,
@@ -105,6 +107,7 @@ fn loose_stack_transmits_weight_after_impact() {
 /// offsets to check the sign of the contact moment.
 #[test]
 fn a_loose_block_tips_only_beyond_the_support_edge() {
+    let mut cases = Vec::new();
     for x in [0.025_f64, -0.025, 0.15, -0.15] {
         let mut s = new_scene("debris edge", "A concrete block on a ledge");
         s.sim.methods = Methods::proven();
@@ -136,8 +139,12 @@ fn a_loose_block_tips_only_beyond_the_support_edge() {
         let mut samples = Vec::new();
         let interval = duration / 10.;
         let span = (interval / s.sim.frame_dt).round() as usize;
+        let mut trace = edge::Trace::new(&w);
         for i in 1..=10 * span {
             w.step_frame();
+            if i % 10 == 0 {
+                trace.record(&w);
+            }
             if i >= 8 * span && i % span == 0 {
                 let state = w.snapshot();
                 let b = &state.chunks[1];
@@ -154,6 +161,9 @@ fn a_loose_block_tips_only_beyond_the_support_edge() {
             "x {x}, angle {angle}, dx {dx}, dz {dz}, contact dissipation {} J",
             state.energy.contact_dissipation
         );
+        let mut run = serde_json::json!({
+            "offsetM":x, "sideM":side, "weightN":weight, "gravityMS2":g, "frames":trace.frames
+        });
         if d < 0. {
             // Resultant inside middle third, the whole footprint can bear.
             let width = side - x.abs();
@@ -164,6 +174,7 @@ fn a_loose_block_tips_only_beyond_the_support_edge() {
             let area_k = k / side.powi(2);
             let tilt = weight * e / (area_k * side * width.powi(3) / 12.);
             let drop = weight / (area_k * side * width) + tilt * e;
+            run["equilibriumRad"] = tilt.into();
             for &(a, p) in &samples {
                 assert!((a / tilt - 1.).abs() < 0.001);
                 assert!(((side - p[2]) / drop - 1.).abs() < 0.001);
@@ -180,6 +191,9 @@ fn a_loose_block_tips_only_beyond_the_support_edge() {
             let r2 = lever.powi(2) + (p[2] - h).powi(2);
             let expected = g * lever / (side.powi(2) / 6. + r2);
             let observed = (angle - 2. * samples[1].0 + samples[0].0) / interval.powi(2);
+            run["releaseAcceleration"] = alpha.into();
+            run["accelerationAt36ms"] = observed.into();
+            run["rigidPivotAt36ms"] = expected.into();
             println!("angular acceleration {observed} rad/s², rigid pivot {expected} rad/s²");
             assert!((observed / expected - 1.).abs() < 0.02);
             // The rigid-pivot estimate is local. The lever increases by
@@ -189,5 +203,7 @@ fn a_loose_block_tips_only_beyond_the_support_edge() {
             assert!((dx / (h * theta) - 1.).abs() < 0.1);
             assert!((dz / (d * theta) - 1.).abs() < 0.1);
         }
+        cases.push(run);
     }
+    edge::write(cases);
 }
