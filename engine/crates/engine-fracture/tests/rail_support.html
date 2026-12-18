@@ -45,6 +45,7 @@ a{color:#176b61}
 <div id="balance"></div>
 </main>
 <p id="prediction"></p>
+<p><b>Contact work discrepancy</b> · <span id="work"></span> The rail sees a fixed surface. Only afterwards does the support receive that impulse. The difference precedes beam work and cannot be credited as crush energy.</p>
 <p>The rail solver supplies one impulse over a 0.5 ms step. The support solver applies it once and records motion every microsecond until fracture or 500 µs. The arrow marks the incoming impulse. The rail set is its permanent shortening. Later contacts and falling debris are outside this test.</p>
 <a href="rail.json" download>Download observations</a>
 <script>
@@ -73,6 +74,7 @@ function choose(item){
   $('last').textContent=$('time').max+' µs';
   $('event').textContent=item.speed+' m/s  ·  '+(item.offset?'400 mm offset':'Centre hit')+'  ·  Rail set '+digits(item.rail_set)+' mm  ·  '+item.impulse+' N·s delivered';
   $('prediction').textContent='Predicted peak if the joints hold · '+digits(item.elastic_peak)+' MPa. '+(item.elastic_peak>item.strength?'Above the limit, so both joints should break.':'Below the limit, so the block should stay attached.');
+  $('work').textContent=digits(item.rail_ke_drop)+' J lost by rail motion − '+digits(item.support_ke)+' J transferred = '+digits(item.rail_ke_drop-item.support_ke)+' J deficit.';
   $('arrow').style.display=item.impulse?'':'none';
   const y=215-100*item.strength;
   $('limit').setAttribute('d','M380 '+y+'H706');

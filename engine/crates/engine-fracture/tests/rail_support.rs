@@ -6,6 +6,8 @@
 //! adapter, determine the physical contact duration or qualify a whole car.
 //! The fixed-cluster approximation makes J=m_nose*v exact for this interface.
 //! Only the centre block receives J²/(2*m_block) from the nose KE drop.
+//! The resulting contact work deficit is a limitation of serial coupling,
+//! not an energy target for a future simultaneous contact solver.
 //! The stress response clock starts when the solver receives J.
 //! Set RUBBLE_LAB_OUT to export this same run as an interactive replay.
 use engine_softbody::{
@@ -148,7 +150,10 @@ fn strike(engine: &EngineCoupledSolver, x: f32, speed: f32) -> (Option<ContactIm
         .iter()
         .map(|n| 0.5 * n.mass * (speed * speed - n.vel.z * n.vel.z))
         .sum();
-    assert!((loss - 0.5 * M * speed * speed).abs() < 1e-4);
+    // Verify signed impulse work against the measured kinetic energy change.
+    // No axial beam load before the strike. Do not credit lost KE as rail crush.
+    let nose_work = -0.5 * s.impulse.z * (hit.vel.z + rail.nodes[0].vel.z);
+    assert!((loss + nose_work).abs() < 1e-4);
     let set = LENGTH - rail.beams[0].rest;
     assert!(
         !rail.beams[0].broken && (set - (STEP * speed - YIELD / K).max(0.)).abs() < 1e-6,
@@ -204,6 +209,7 @@ fn rail_impulse_shears_only_the_weak_support() {
         };
         let delivered = if offset == 0. { j } else { 0. };
         let should_split = offset == 0. && cohesion < peak;
+        let mut received = 0.;
         let mut reaction = 0.;
         let mut max_shear: f64 = 0.;
         let mut split = false;
@@ -231,12 +237,13 @@ fn rail_impulse_shears_only_the_weak_support() {
             let measured = engine.solver.chunk_position(0, 1).z - 0.1;
             assert!((reports[0].shear - reports[1].shear).abs() < 1e-5);
             if n == 1 {
-                let received = momentum * momentum / (2. * m);
+                received = momentum * momentum / (2. * m);
                 assert!(
                     (received - delivered * delivered / (2. * m)).abs() < 1e-7
                         && received <= f64::from(loss)
                 );
-                eprintln!("{label}: support received {received} J");
+                let deficit = f64::from(loss) - received;
+                eprintln!("{label}: support received {received} J. Serial contact work deficit {deficit} J before beam work (diagnostic only).");
             }
             frames.push(serde_json::json!([
                 n,
@@ -292,7 +299,7 @@ fn rail_impulse_shears_only_the_weak_support() {
         }
         runs.push(serde_json::json!({
             "name":label, "strength":cohesion/1e6, "speed":speed, "offset":offset,
-            "rail_set":set*1000., "impulse":impulse, "rail_ke_drop":loss,
+            "rail_set":set*1000., "impulse":impulse, "rail_ke_drop":loss, "support_ke":received,
             "elastic_peak":delivered*omega/(2.*0.04)/1e6, "frames":frames
         }));
     }
