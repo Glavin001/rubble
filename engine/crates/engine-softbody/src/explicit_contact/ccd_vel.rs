@@ -317,16 +317,7 @@ impl Ctx<'_> {
                 r.l = 0.0;
             }
         }
-        // (The |w| sums in fixed point, [`GERSH_FIXED`] units: order free, as the kernel's.)
-        let mut sum: Vec<Vec<i32>> = base.iter().map(|x| vec![0; x.len()]).collect();
-        for r in rows.iter().zip(&dup).filter(|x| !*x.1).map(|x| x.0) {
-            for j in 0..4 {
-                if self.mi(r.k[j]) > 0.0 {
-                    sum[r.k[j].0][r.k[j].1 as usize] += (r.w[j].abs() * GERSH_FIXED).round_ties_even() as i32;
-                }
-            }
-        }
-        let d: Vec<f32> = rows.iter().zip(&dup).map(|(r, &u)| if u { 0.0 } else { (0..4).map(|j| r.w[j].abs() * self.mi(r.k[j]) * (sum[r.k[j].0][r.k[j].1 as usize] as f32 / GERSH_FIXED)).sum() }).collect();
+        let d = self.initialize_rows(rows, &dup, base);
         if std::env::var("DAT_DUPS").is_ok() {
             dups_dbg(rows);
         }

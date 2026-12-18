@@ -8,6 +8,61 @@ fn crosses_surface(pre: f32, free: f32, h: f32, separation: f32) -> bool {
 }
 
 impl Ctx<'_> {
+    // A fixture row sharing no moving node has a scalar complementarity
+    // solution. Warm impulses are guesses, even if their error falls
+    // inside the iterative solver's stopping window. Static anchors
+    // cannot transmit impulses between rows.
+    pub(super) fn initialize_rows(
+        &self,
+        rows: &mut [VRow],
+        dup: &[bool],
+        base: &[Vec<Vec3>],
+    ) -> Vec<f32> {
+        use super::GERSH_FIXED;
+        // Count nonzero coefficients separately from the fixed-point
+        // sum. Even a weight below one quantization unit couples rows.
+        let mut sums: Vec<_> = base.iter().map(|x| vec![(0i32, 0u32); x.len()]).collect();
+        for (r, &skip) in rows.iter().zip(dup) {
+            if skip {
+                continue;
+            }
+            for (&k, &w) in r.k.iter().zip(&r.w) {
+                if w != 0. && self.mi(k) > 0. {
+                    let node = &mut sums[k.0][k.1 as usize];
+                    node.0 += (w.abs() * GERSH_FIXED).round_ties_even() as i32;
+                    node.1 += 1;
+                }
+            }
+        }
+        rows.iter_mut()
+            .zip(dup)
+            .map(|(r, &skip)| {
+                if skip {
+                    return 0.;
+                }
+                // Keep unconstrained bodies on the existing impact law.
+                // The exact warm start changed the coupled sedan crush
+                // trajectory and increased contact dissipation.
+                let fixed = |j: usize| r.w[j] == 0. || self.mi(r.k[j]) == 0.;
+                let split = self.pairs[r.q].nn;
+                let mut independent = (0..split).all(fixed) || (split..4).all(fixed);
+                let mut inv_mass = 0.;
+                let mut diagonal = 0.;
+                for (&k, &w) in r.k.iter().zip(&r.w) {
+                    let (sum, uses) = sums[k.0][k.1 as usize];
+                    let mi = self.mi(k);
+                    independent &= w == 0. || uses <= 1;
+                    inv_mass += w * w * mi;
+                    diagonal += w.abs() * mi * (sum as f32 / GERSH_FIXED);
+                }
+                if independent && inv_mass > 0. {
+                    r.l = (-(Self::normal(r, base) + r.b) / inv_mass).max(0.);
+                }
+                diagonal
+            })
+            .collect()
+    }
+
     // g(after)-g(base) = Σ λᵢ Jᵢ·(pre + after + base - vf)/2.
     // The last two terms cancel on the first pass. On a relist, include
     // the previous impulses exactly once. A face sharing moving nodes
@@ -149,6 +204,73 @@ mod tests {
 
     fn speed(z: f32) -> Vec<Vec<Vec3>> {
         vec![vec![Vec3::ZERO; 3], vec![Vec3::Z * z]]
+    }
+
+    #[test]
+    fn pressure_impulse_cannot_launch_a_resting_point() {
+        let (pair, mut r) = face();
+        let im = [vec![0.; 3], vec![1.]];
+        let ctx = Ctx {
+            pairs: &[pair],
+            x0: &[],
+            im: &im,
+            h: 0.0005,
+            iters: 32,
+            newton_e: 0.,
+        };
+        r.s0 = ctx.pairs[0].xi;
+        r.b = 0.;
+        // Resting 1 kg point against a fixed plane. A 1.953125 N
+        // load for 0.5 ms needs exactly 1/1024 N s. An outdated
+        // reaction twice that big passes a 10 μJ stopping test.
+        let kick = 1. / 1024.;
+        for old in [0., kick, 2. * kick] {
+            r.l = old;
+            let mut v = speed(-kick);
+            let free = v.clone();
+            let mut st = CcdStats::default();
+            assert!(ctx.solve(std::slice::from_mut(&mut r), &free, &mut v, &mut st));
+            assert_eq!(v[1][0], Vec3::ZERO, "stale reaction {old}");
+            assert_eq!(r.l, kick);
+        }
+    }
+
+    #[test]
+    fn independent_pressures_share_only_a_fixed_support() {
+        let (pair, mut a) = face();
+        let (_, mut b) = face();
+        let im = [vec![0.; 3], vec![1., 0.5]];
+        let ctx = Ctx {
+            pairs: &[pair],
+            x0: &[],
+            im: &im,
+            h: 0.0005,
+            iters: 32,
+            newton_e: 0.,
+        };
+        let free = vec![vec![Vec3::ZERO; 3], vec![-Vec3::Z, -Vec3::Z]];
+        // Two separate points approaching at 1 m/s. One stops.
+        // The heavier point may close by 0.25 mm, so loses 0.5 m/s.
+        a.b = 0.;
+        b.b = 0.5;
+        b.k[3] = (1, 1);
+        let mut rows = [a, b];
+        ctx.initialize_rows(&mut rows, &[false, false], &free);
+        assert_eq!([rows[0].l, rows[1].l], [1., 1.]);
+
+        // A shared moving point makes the scalar solution invalid.
+        // Preserve the coupled solver's initial guesses in that case.
+        rows[1].k[3] = (1, 0);
+        rows[0].l = 0.25;
+        rows[1].l = 0.75;
+        ctx.initialize_rows(&mut rows, &[false, false], &free);
+        assert_eq!([rows[0].l, rows[1].l], [0.25, 0.75]);
+
+        // Release both points. No residual pressure may remain.
+        rows[1].k[3] = (1, 1);
+        let separating = vec![vec![Vec3::ZERO; 3], vec![Vec3::Z; 2]];
+        ctx.initialize_rows(&mut rows, &[false, false], &separating);
+        assert_eq!([rows[0].l, rows[1].l], [0., 0.]);
     }
 
     #[test]
