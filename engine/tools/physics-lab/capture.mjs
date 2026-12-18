@@ -329,7 +329,7 @@ recording: try {
       return start.length>=4 && start.every((v,i)=>Number.isFinite(v)&&v===start[i^1]) &&
         end.every(Number.isFinite) && end.some((v,i)=>v>start[i]) &&
         (!run.turning || (start.length===(run.pair?12:6) && end.some((v,i)=>v<start[i]))) &&
-        $('clock').textContent===(run.turning?'2.500 ms':'2.000 ms') && $('chart').querySelectorAll('circle[fill="#ffb473"]').length===count;
+        $('clock').textContent===(run.turning?'2.500 ms':run.kmh===8?'11.500 ms':'2.000 ms') && $('chart').querySelectorAll('circle[fill="#ffb473"]').length===count;
     })()`);
     if(!valid)throw Error('Incorrect bumper projection');
     await capture('projection');

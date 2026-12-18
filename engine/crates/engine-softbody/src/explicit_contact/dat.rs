@@ -73,10 +73,10 @@ pub struct Dat {
     /// CPU experiment. Resolve earlier fixed-face impacts before
     /// incident edges in the first round, then recheck every pair.
     pub fixed_face_first: bool,
-    /// Experimental projection for independent, inelastic first impacts.
-    /// Longer coupled crashes can lose more energy, so keep it opt-in.
+    /// Extend the parallel first-impact solve to isolated points and
+    /// reloads. Experimental because longer crashes can lose more energy.
     pub support_projection: bool,
-    /// In the support experiment, test the live end normals as well.
+    /// In the extended projection, certify the entire turn of each offset.
     pub support_rotation: bool,
     /// Velocity contact's warm starts (`ccd_vel::Warm`).
     pub(crate) warm: super::ccd_vel::Warm,

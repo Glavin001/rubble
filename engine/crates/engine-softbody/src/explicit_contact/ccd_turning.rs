@@ -101,6 +101,7 @@ fn discrete(
     row: &VRow,
     pre: &State,
     post: &State,
+    tangent_end: bool,
 ) -> Option<Column> {
     let mut result = Column::new();
     let h = f64::from(ctx.h);
@@ -135,7 +136,15 @@ fn discrete(
             }
             Some(sum.try_normalize()? * offset)
         };
-        let target = axis.dot(d(key) + (turned(post, h)? - turned(pre, -h)?) / h);
+        // Use the derivative at the active point of the outgoing
+        // path. For initial tangency the forward interval tends to
+        // zero. The incoming interval still spans the prior step.
+        let target = if tangent_end {
+            axis.dot(at(pre, key).as_dvec3() + (turned(post, 0.)? - turned(pre, -h)?) / h)
+                + speed(&col, post)
+        } else {
+            axis.dot(d(key) + (turned(post, h)? - turned(pre, -h)?) / h)
+        };
         let delta = target - speed(&col, pre) - speed(&col, post);
         if !delta.is_finite() {
             return None;
@@ -191,6 +200,7 @@ pub(super) fn solve(
         .iter()
         .map(|r| column(ctx, geo, r, &fans))
         .collect::<Option<Vec<_>>>()?;
+    let tangent = cols.clone();
     let mut inv = Vec::new();
     for col in &cols {
         let eff = col
@@ -253,11 +263,28 @@ pub(super) fn solve(
             {
                 withdraw[j] = true;
             }
-            let gap = if withdraw[j] {
+            // A fan can turn clear at the end while initially closing.
+            // The tangent gives the initial contact velocity. Require
+            // the resulting path to pass the independent sweep as well.
+            let approach = h * (f64::from(r.b) + speed(&tangent[j], post));
+            let limit = if withdraw[j] {
                 turned
             } else {
                 held.min(turned)
             };
+            let start = h * f64::from(r.b);
+            // In the quadratic model g(t) = start + v t + curve t²,
+            // min g(t)/t is interior only if curve > start. Refine
+            // against the actual fan. The sweep verifies every case.
+            let curve = turned - approach;
+            let (probe, t) = if start <= f64::from(f32::EPSILON) {
+                (approach, 0.)
+            } else if curve > start {
+                sweep::interior(ctx, geo, &fans, r, end)?
+            } else {
+                (limit, 1.)
+            };
+            let gap = limit.min(probe);
             if impulse[j] == 0. && gap >= 0. {
                 continue;
             }
@@ -270,7 +297,7 @@ pub(super) fn solve(
                         && speed(&cols[j], pre) + speed(&cols[j], post) > 0.))
             {
                 secant[j] = true;
-                let next = discrete(ctx, geo, &fans, r, pre, post)?;
+                let next = discrete(ctx, geo, &fans, r, pre, post, gap < limit && t == 0.)?;
                 // Require gradient convergence below single-precision roundoff.
                 let changed = next
                     .iter()
@@ -389,6 +416,7 @@ mod tests {
         let geo = Geometry {
             off: &off,
             gap: 0.0005,
+            fresh_only: false,
             rotating: Some(&cars),
         };
         let ring = fans(&geo, &used).unwrap();
@@ -433,6 +461,7 @@ mod tests {
         let geo = Geometry {
             off: &off,
             gap: 0.0005,
+            fresh_only: false,
             rotating: Some(&cars),
         };
         let ctx = Ctx {
@@ -460,12 +489,12 @@ mod tests {
         post[0].fill(Vec3::Z / 16.);
         let initial = column(&ctx, &geo, &row, &ring).unwrap();
         assert_eq!(
-            discrete(&ctx, &geo, &ring, &row, &pre, &post).unwrap(),
+            discrete(&ctx, &geo, &ring, &row, &pre, &post, false).unwrap(),
             initial
         );
         post[0][2].z -= 7. / 4.;
         assert!((speed(&initial, &post) - 0.01).abs() < 1e-14);
-        let col = discrete(&ctx, &geo, &ring, &row, &pre, &post).unwrap();
+        let col = discrete(&ctx, &geo, &ring, &row, &pre, &post, false).unwrap();
         assert!(speed(&col, &post).abs() < 1e-14);
         let force: DVec3 = col.values().copied().sum();
         let moment: DVec3 = col
@@ -474,5 +503,15 @@ mod tests {
             .sum();
         assert!(force.distance(DVec3::Z) < 1e-14);
         assert!(moment.distance(-0.25 * DVec3::Y) < 1e-14);
+
+        // Reverse the finite turn, then stop. The incoming offset has
+        // zero net normal travel even though its final tangent is closing.
+        let incoming = post
+            .iter()
+            .map(|v| v.iter().map(|x| -*x).collect())
+            .collect::<Vec<_>>();
+        assert!((speed(&initial, &incoming) + 0.01).abs() < 1e-14);
+        let tangent = discrete(&ctx, &geo, &ring, &row, &incoming, &pre, true).unwrap();
+        assert!(speed(&tangent, &incoming).abs() < 1e-14);
     }
 }

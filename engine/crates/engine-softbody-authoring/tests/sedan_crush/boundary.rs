@@ -37,8 +37,18 @@ fn approach(car: ExplicitBeams, other: ExplicitBeams) -> ExplicitBeamsWorld {
 }
 
 fn project(split: bool, pair: bool, face_first: bool, support: bool) {
+    first_impact(split, pair, face_first, support, 50., 4)
+}
+
+#[test]
+fn light_split_wall() {
+    // 25 mm / (8 km/h × 0.5 ms) = 22.5 steps before contact.
+    first_impact(true, false, false, false, 8., 23);
+}
+
+fn first_impact(split: bool, pair: bool, face_first: bool, support: bool, kmh: f32, step: usize) {
     let t = template("sedan").unwrap();
-    let spawn = launcher(&t, 50., pair);
+    let spawn = launcher(&t, kmh, pair);
     let mut far = face(0);
     far.origin.z += 100.;
     let mut free = approach(spawn(1.).0, far);
@@ -52,6 +62,11 @@ fn project(split: bool, pair: bool, face_first: bool, support: bool) {
     let mut shot = approach(spawn(1.).0, other);
     shot.continuous.as_mut().unwrap().fixed_face_first = face_first;
     shot.continuous.as_mut().unwrap().support_projection = support;
+    for _ in 4..step {
+        free.step();
+        shot.step();
+    }
+    assert_eq!(shot.continuous.as_ref().unwrap().total.contact_work, 0.);
     let count = 1 + usize::from(pair);
     let car = &free.vehicles[0];
     let skin = contact_surface_positions(car)
@@ -145,7 +160,7 @@ fn project(split: bool, pair: bool, face_first: bool, support: bool) {
         std::fs::create_dir_all(&folder).unwrap();
         let output = std::path::PathBuf::from(folder).join("projection.json");
         let data = json!({
-            "pair":pair,"split":split,"ordered":face_first,"support":support,"dt":STEP,"points":points,
+            "kmh":kmh,"step":step,"pair":pair,"split":split,"ordered":face_first,"support":support,"dt":STEP,"points":points,
             "tolerance":dv,"predicted":predicted,"loss":loss,"budget":budget
         });
         std::fs::write(output, serde_json::to_vec(&data).unwrap()).unwrap();
@@ -163,7 +178,6 @@ fn single_wall() {
 }
 
 #[test]
-#[ignore = "V2 diagonal seam redirects first contact. Run with --ignored"]
 fn split_wall() {
     project(true, false, false, false)
 }
@@ -174,7 +188,6 @@ fn ordered_split_wall() {
 }
 
 #[test]
-#[ignore = "V2 extra impulse on a recessed bumper node. Run with --ignored"]
 fn reflected_pair() {
     project(false, true, false, false)
 }

@@ -16,12 +16,38 @@ type Node = (usize, u32);
 type State = [Vec<Vec3>];
 
 pub(in super::super) struct Geometry<'a> {
+    pub fresh_only: bool,
     pub off: &'a State,
     pub gap: f32,
     pub rotating: Option<&'a [crate::explicit_beams::ExplicitBeams]>,
 }
 
 impl Geometry<'_> {
+    fn certified(
+        &self,
+        p: &CcdPair,
+        x0: &State,
+        end: &State,
+        axes: &[Vec3],
+        rotated: Option<&State>,
+    ) -> bool {
+        let Geometry { off, gap, .. } = *self;
+        p.k[0].0 != p.k[p.nn].0
+            && p.k.iter().all(|&(v, _)| v < off.len())
+            && p.xi > gap
+            && axes.iter().any(|&axis| {
+                [axis, -axis].into_iter().any(|n| {
+                    supported(p, x0, off, n, gap)
+                        && rotated.is_none_or(|o| supported(p, end, o, n, gap))
+                        && if rotated.is_some() {
+                            turning::swept(self, p, x0, end, n)
+                        } else {
+                            supported(p, end, off, n, gap)
+                        }
+                })
+            })
+    }
+
     // Use the same local coordinates as the final position write and
     // the same live triangles as the next contact pass. The intermediate
     // iterates do not integrate forces, break links or update any node.
@@ -122,6 +148,18 @@ impl Ctx<'_> {
     }
 }
 
+// Disambiguate redundant witnesses on simultaneous, parallel first
+// contacts. A reload can exchange work with the adjacent material as
+// it turns. Keep that solve opt-in.
+fn fresh_manifold(rows: &[VRow], hits: usize, warm: &Warm, used: &HashSet<Node>) -> bool {
+    rows.len() >= 2
+        && rows.len() < hits
+        && rows
+            .iter()
+            .all(|r| r.imp && r.b > 0. && r.n.cross(rows[0].n).length() <= f32::EPSILON)
+        && !warm.touched_prev.iter().flatten().any(|k| used.contains(k))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn project(
     pairs: &[CcdPair],
@@ -153,21 +191,9 @@ pub(in super::super) fn project(
         pressure: false,
     };
     let hits = collide(x1);
-    // A response can enlarge the swept bounds. Retest all new candidates
-    // on these paths before accepting a relist, including after a wall hit.
+    // Retest enlarged sweeps, including new candidates after a wall hit.
     let certified = |q: usize, end: &State, axes: &[Vec3], rotated: Option<&State>| {
-        let p = &pairs[q];
-        p.k[0].0 != p.k[p.nn].0
-            && p.k.iter().all(|&(v, _)| v < off.len())
-            && p.xi > gap
-            && axes.iter().any(|&axis| {
-                [axis, -axis].into_iter().any(|n| {
-                    supported(p, x0, off, n, gap)
-                        && rotated.is_none_or(|o| supported(p, end, o, n, gap))
-                        && (supported(p, end, off, n, gap)
-                            || (rotated.is_some() && turning::swept(&geometry, p, x0, end, n)))
-                })
-            })
+        geometry.certified(&pairs[q], x0, end, axes, rotated)
     };
     if !warm.support_axes.is_empty() {
         let rotated = geometry.rotated(x1);
@@ -204,6 +230,9 @@ pub(in super::super) fn project(
     if rows.is_empty() || (coupled && warm.vf != vel) {
         return false;
     }
+    if geometry.fresh_only && !fresh_manifold(&rows, hits.len(), warm, &used) {
+        return false;
+    }
     let mut post = vel.to_vec();
     let mut end = x1.to_vec();
     let mut attempts = 0;
@@ -229,7 +258,11 @@ pub(in super::super) fn project(
             let sep = (0..4)
                 .map(|i| r.w[i] * r.n.dot(at(x1, r.k[i]) - at(x1, r.k[0]) + at(&free, r.k[i])))
                 .sum::<f32>();
-            if sep >= 0. {
+            // A neighbouring impulse on the same rotating fan can
+            // accelerate another approaching point into the surface.
+            // Include it as an unloaded constraint. The unilateral
+            // solve gives it zero impulse while the gap stays open.
+            if sep >= 0. && Ctx::normal(&r, vel) >= 0. {
                 continue;
             }
             r.imp = Ctx::normal(&r, pre) < 0. && !warm.touched_prev.contains(&r.k);
@@ -324,6 +357,36 @@ pub(in super::super) fn project(
 mod tests {
     use super::*;
 
+    #[test]
+    fn fresh_route_is_local_to_parallel_arrivals() {
+        let row = |i| VRow {
+            k: [(1, 0), (1, 1), (1, 2), (0, i)],
+            n: Vec3::Z,
+            w: [-1., 0., 0., 1.],
+            b: 2.,
+            l: 1.,
+            imp: true,
+            s0: 0.01,
+            q: i as usize,
+        };
+        let used = HashSet::from([(0, 0), (0, 1)]);
+        let mut warm = Warm::default();
+        let mut rows = [row(0), row(1)];
+        assert!(!fresh_manifold(&rows[..1], 2, &warm, &used));
+        assert!(!fresh_manifold(&rows, 2, &warm, &used));
+        warm.touched_prev.insert([(2, 0); 4]);
+        assert!(fresh_manifold(&rows, 3, &warm, &used));
+        rows[0].n = Vec3::X;
+        assert!(!fresh_manifold(&rows, 3, &warm, &used));
+        rows[0].n = -Vec3::Z;
+        assert!(fresh_manifold(&rows, 3, &warm, &used));
+        rows[0].b = 0.;
+        assert!(!fresh_manifold(&rows, 3, &warm, &used));
+        rows[0] = row(0);
+        warm.touched_prev.insert([(0, 1), (2, 1), (2, 2), (2, 3)]);
+        assert!(!fresh_manifold(&rows, 3, &warm, &used));
+    }
+
     // Two opposed corners of 1 and 3 kg. The free gap is 1/32 m.
     // In 1/512 s at 32 m/s they would close twice that far. The
     // correction is 16 / (1 + 1/3) = 12 N s. Permuting the axes
@@ -370,6 +433,7 @@ mod tests {
             Geometry {
                 off: &o,
                 gap: 0.0005,
+                fresh_only: false,
                 rotating: None,
             },
         );
@@ -407,6 +471,7 @@ mod tests {
             Geometry {
                 off: &o,
                 gap: 0.0005,
+                fresh_only: false,
                 rotating: None
             }
         ));
@@ -460,6 +525,7 @@ mod tests {
                 Geometry {
                     off: &o,
                     gap: 0.0005,
+                    fresh_only: false,
                     rotating: None
                 }
             ));

@@ -24,6 +24,8 @@ REDIRECT = "stationary_pair_joins_striker_without_losing_first_contact"
 SETTLEMENT = "world::crush::settlement::broken_wall_bears_dead_load_after_a_tilt"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
 RELOAD = "boundary::equivalence::turning_reload_equivalence"
+FAN = "boundary::equivalence::fan_reaction_equivalence"
+FOLD = "boundary::equivalence::folding_reload_equivalence"
 CONTINUED = "boundary::equivalence::continued_reload_equivalence"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
 TESTS = {
@@ -75,7 +77,13 @@ TESTS = {
            ("sedan_crush", RELOAD),
            ("sedan_crush", CONTINUED),
            ("lib", "explicit_contact::ccd_vel::support::turning::tests::offset_impulse_preserves_force_moment_and_work"),
-           ("lib", "explicit_contact::ccd_vel::support::turning::tests::finite_rotation_keeps_a_stationary_surface_passive")],
+           ("lib", "explicit_contact::ccd_vel::support::turning::tests::finite_rotation_keeps_a_stationary_surface_passive"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::turning_clearance_needs_the_whole_drift"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::tangent_release_and_midstep_intrusion"),
+           ("sedan_crush", FAN),
+           ("sedan_crush", FOLD),
+           ("sedan_crush", "boundary::light_split_wall"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::grazing_arc_predicts_the_tangent_speed")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -222,7 +230,7 @@ def run(folder, target, name, label, settings):
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if long_test or name in (BEARING, RUPTURE+"puncture::rim_probe::live_diagonal",
-                              RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
+                              RUPTURE+"glazing_reference::convergence", "sedan_crush", FOLD, bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
@@ -267,7 +275,7 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if name in (RELOAD, CONTINUED):
+    if name in (RELOAD, CONTINUED, FAN, FOLD):
         output = folder / label
         if passed or (output / "reload.json").is_file():
             raw = (output / "reload.json").read_text()

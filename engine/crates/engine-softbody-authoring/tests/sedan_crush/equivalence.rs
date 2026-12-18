@@ -222,3 +222,16 @@ fn check_reload(last: usize) {
     }
     assert!(measured_loss, "missing compression witness");
 }
+
+#[test]
+fn fan_reaction_equivalence() {
+    // Step ten withdraws at the end but can cross during the turn.
+    check_reload(11);
+}
+
+#[test]
+#[ignore = "diagnose the next contact on a folding bumper"]
+fn folding_reload_equivalence() {
+    // Check the next redirected hit with the exact same bounds.
+    check_reload(12);
+}
