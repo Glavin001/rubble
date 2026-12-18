@@ -188,3 +188,6 @@ fn intact_stock_stops_the_whole_truss_through_first_yield() {
         }
     }
 }
+
+#[cfg(test)]
+mod retained;

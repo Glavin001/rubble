@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V7 · What is left at a tear?</title>
+<style>
+body{margin:3vh auto;padding:0 12px;max-width:900px;background:#f1f6f6;color:#153b40;font:17px/1.45 system-ui}
+h1{margin:0;font-size:clamp(25px,4vw,38px)}
+small{color:#35686a;font-weight:bold;letter-spacing:.09em}
+main{padding:16px;background:#0e2c35;color:#ebfffa;border-radius:15px}
+svg,input{display:block;width:100%;accent-color:#6fe1be}
+nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{background:#f8fff9;font:inherit;padding:5px 10px;border:0;border-radius:6px;cursor:pointer}
+button:hover,#play{background:#7ceacc}
+output{margin-left:auto;color:#83ffdc}
+input{margin:12px 0}
+#results{color:#ffd888}
+</style>
+<small>V7 · COMPONENT TEST / CPU · 2,000 STEPS PER SECOND</small>
+<h1>What is left at a tear?</h1>
+<p>Both halves of a 600 × 200 mm strip start moving outward at 5 m/s. The links fail under tension. The views use the same moving nodes. Green shows material from the two middle triangles.</p>
+<main>
+<nav><button id="play">Play ⅒×</button><button id="start">Start</button><button id="split">First break</button><button id="loss">Face loss</button><button id="last">Test lips</button><output id="ms"></output></nav>
+<input type="range" id="step" min="0" max="100" aria-label="Recorded step">
+<strong>World · live collision faces</strong>
+<svg id="world" viewBox="-560 -180 1120 360"></svg>
+<strong>New component · retained sectors</strong>
+<svg id="sectors" viewBox="-560 -180 1120 360"></svg>
+<div id="results"></div>
+</main>
+<p>After separation a separate bench takes the measured shape at rest. Three independent 5 g points approach at 5 m/s perpendicular to the sheet. Gold circles show where the recovered lips receive an impulse. The white ring shows passage through the gap.</p>
+<p>The World solver still uses the upper surface. The lower test covers a single point striking a resting surface. Moving, simultaneous contacts remain open.</p>
+<script>
+const {frames,strikes}=__DATA__,el=id=>document.getElementById(id),step=el("step"),play=el("play");
+let timer=0;
+function draw(i){
+ const f=frames[i];step.value=i;
+ el("ms").textContent=i/2+" ms · "+f.broken+" broken links";
+ for(const k of ["world","sectors"]){
+   let svg="";
+   f[k].forEach((t,j)=>{
+     const middle=k==="world"?f.world.length===6&&j>=2&&j<4:j>=12&&j<24;
+     svg+='<polygon points="'+t.map(([x,y])=>[x,-y]).join(" ")+'" fill="'+(middle?"#2bbf9d":"#337cb6")+'" stroke="#b0e0ef" stroke-width="1.4"/>';
+   });
+   if(i===100&&k==="sectors")for(const {p:[x,y],impulse} of strikes)
+      svg+='<circle cx="'+x+'" cy="'+(-y)+'" r="10" fill="'+(impulse?"#ffd579":"none")+'" stroke="#fff" stroke-width="2"/>';
+   el(k).innerHTML=svg;
+ }
+ el("results").textContent=i===100?strikes.map(({impulse},j)=>["Left","Centre","Right"][j]+" · "+(impulse?(1000*impulse).toFixed(2)+" mN·s":"clear")).join("   /   "):f.world.length+" / 6 live faces · "+f.sectors.length+" / 36 retained sectors";
+}
+function jump(i){cancelAnimationFrame(timer);timer=0;play.textContent="Play ⅒×";draw(i)}
+play.onclick=()=>{
+ if(timer)return jump(+step.value);
+ const start=performance.now(),i=+step.value%100;
+ function tick(t){const j=i+Math.max(0,Math.floor((t-start)/5));if(j>=100)return jump(100);draw(j);timer=requestAnimationFrame(tick)}
+ timer=requestAnimationFrame(tick);play.textContent="Pause";
+};
+step.oninput=()=>jump(+step.value);el("start").onclick=()=>jump(0);el("split").onclick=()=>jump(frames.findIndex(f=>f.broken));el("loss").onclick=()=>jump(frames.findIndex(f=>f.world.length<6));el("last").onclick=()=>jump(100);jump(100);
+</script></html>
