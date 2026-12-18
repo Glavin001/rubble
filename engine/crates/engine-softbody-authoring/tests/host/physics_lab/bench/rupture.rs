@@ -2,6 +2,7 @@
 //! Only launch conditions vary. No grips, force overrides or resets.
 use super::*;
 mod glazing_impact;
+mod glazing_reference;
 mod pressure;
 mod puncture;
 mod recording;
@@ -611,6 +612,9 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
     let mut first_failure = 0_f32;
     let mut expected_broken = [false; 6];
     let mut broken_at = [None; 6];
+    let integrate = std::env::var("RUBBLE_BRITTLE_IMPULSE").as_deref() == Ok("1");
+    let mut previous = [0.; 6];
+    let mut forecast = [false; 6];
     let mut peak_load = [0_f32; 6];
     let mut separation_at = None;
     let mut last_impulse = None;
@@ -638,6 +642,25 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
                 .pos
                 .distance(s.nodes[b.b as usize].pos)
                 - b.rest0;
+            if integrate {
+                // Check extrapolation against the actual next sample.
+                // A clipped kick followed by unloading invalidates the trial.
+                assert!(!forecast[i] || b.broken, "tie {i} still live at {tick}");
+                let load = 200000. * extension;
+                let delta = load - previous[i];
+                forecast[i] = false;
+                if !b.broken && delta > 0. && load + 0.5 * delta > 300. {
+                    // Integrated trapezoid. A 100 g node on a fixed mount
+                    // may receive up to twice its axial momentum passively.
+                    let duration = 0.5 + (300. - load) / delta;
+                    let impulse = STEP * duration * 0.5 * (load - 0.5 * delta + 300.);
+                    let a = s.nodes[b.a as usize];
+                    let z = s.nodes[b.b as usize];
+                    let speed = (a.vel - z.vel).dot((a.pos - z.pos).normalize());
+                    forecast[i] = impulse <= 0.2 * speed;
+                }
+                previous[i] = load;
+            }
             if !*broken {
                 peak_load[i] = peak_load[i].max(200000. * extension.abs());
             }

@@ -16,6 +16,8 @@
 //! fast approximations, its yield force, its break exception) form the compatible
 //! profile; [`ExplicitBeamsSettings`] switches the optional ones.
 
+#[path = "brittle_impulse.rs"]
+mod brittle_impulse;
 #[path = "explicit_beams_self_pass.rs"]
 mod self_pass;
 #[path = "explicit_beams_torn.rs"]
@@ -4150,6 +4152,7 @@ impl ExplicitBeams {
     }
 
     fn beam_pass(&mut self) {
+        let integrate_break = std::env::var("RUBBLE_BRITTLE_IMPULSE").as_deref() == Ok("1");
         let slopes = self.settings.centred_damping;
         if slopes {
             self.damp_slopes.clear();
@@ -4277,6 +4280,9 @@ impl ExplicitBeams {
             }
             if cascade {
                 self.cascade(beam.group);
+            }
+            if integrate_break {
+                f = brittle_impulse::average(&beam, &out, &na, &nb, f);
             }
             let push = out.d * (f * out.inv);
             self.nodes[beam.a as usize].force += push;

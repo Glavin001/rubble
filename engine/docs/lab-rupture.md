@@ -78,6 +78,29 @@ for grams in 5 10; do
 done
 ```
 
+### Experimental final impulse for brittle ties
+
+With elastic surface contact alone, the bare 10 g probe at a quarter-step launch loads two adjacent ties to 300.03 and 299.50 N at step 43. Removing the entire impulse from the failed tie while keeping the other for the full 0.5 ms unloads its neighbour to 204.46 N. That tie stays attached. Two backed launches release the last tie too late to demonstrate a fresh return.
+
+The [CPU experiment](../crates/engine-softbody/src/brittle_impulse.rs) integrates the final force over the part of the centred kick before a linearly rising load reaches strength. It applies only to independent, undamped plain JBeam members with fracture before yield. The isolated pair must gain no kinetic energy from that impulse. A forecast into the next half step affects force only. Topology still requires a measured threshold crossing. The glazing test checks each forecast against the next sample. Coupled loads and reversals need separate validation before wider use.
+
+From `engine/`, run the analytical trapezoid and work controls, the independent fine-step calculation and then the actual 2 kHz World.
+
+```sh
+cargo test --offline --locked --profile fast -p engine-softbody --lib brittle_impulse::
+cargo test --offline --locked --profile fast -p engine-softbody-authoring --test host \
+  physics_lab::bench::rupture::glazing_reference::convergence -- --exact --ignored --nocapture
+for grams in 5 10; do
+  RUBBLE_LAB_PROBE_TIP_G=$grams DAT_RESTITUTE=surface DAT_E=1 RUBBLE_BRITTLE_IMPULSE=1 \
+    cargo test --offline --locked --profile fast -p engine-softbody-authoring --test host \
+    physics_lab::bench::rupture::glazing_rotated_and_between_steps -- --exact --nocapture
+done
+```
+
+The [independent calculation](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_reference.rs) uses 16× and 64× finer steps, Hooke springs and frictionless tip impacts on the central triangle. At 10 g it predicts six releases by 22.1 ms and late film recontact. Other collision pairs are outside this calculation. Use it for the event sequence only.
+
+All 32 World combinations passed in this trial. Nominal backed contact work measured −0.08577 J at 5 g and −0.10865 J at 10 g. Repeat the loop replacing the test name with `physics_lab::bench::specimen_matrix` for broader evidence. The separate wall punch still fails under these flags. Plug clearance is −11.66 and +4.12 mm respectively against the 10 mm minimum. **Keep this opt-in.** The default glazing failure above remains open.
+
 A preliminary one-node pane with two immovable corners per triangle also exhibited excessive contact loss during rigid impact-zone formation. Its support was directly inside the collision stencil. The mounted specimens instead isolate a finite moving fragment with separate perimeter supports. The simpler stencil remains an engine investigation.
 
 The return test requires a fresh CCD hit and at least 0.001 N s of positive normal impulse on the whole probe, after over 3 mm of separation. Check the 1 mm proximity condition on both the incoming unconstrained path and the actual endpoint. An elastic response can already be beyond that gap at the end of one step. Nominal peak return impulse is 0.113 N s. This measurement does not replay a solver step.
