@@ -235,3 +235,134 @@ fn unsafe_candidates_never_commit() {
         assert!(warm.touched_next.is_empty());
     }
 }
+
+// Three crossing struts. The two contacts share the middle strut.
+// With no tangential traction each member keeps its own axial strain.
+// For three masses of 2 kg at (6, 0, -3) m/s, momentum gives 1 m/s
+// in common. The two impulses are 10 and 8 N s. Loss = 45 - 3 J.
+#[test]
+fn simultaneous_normals_preserve_free_strain() {
+    for axis in [Vec3::Z, -Vec3::X, Vec3::Y] {
+        let tangent = if axis.x == 0. { Vec3::X } else { Vec3::Y };
+        let mut x = vec![];
+        let mut pre = vec![];
+        let mut expected = vec![];
+        for (i, speed) in [6., 0., -3.].into_iter().enumerate() {
+            let dir = if i == 1 { axis.cross(tangent) } else { tangent };
+            for side in [-1., 1.] {
+                let strain = side * (i + 1) as f32 * dir;
+                x.push(side * dir + (i as f32 - 1.) * GAP * axis);
+                pre.push(strain + speed * axis);
+                expected.push(strain + axis);
+            }
+        }
+        let m = [vec![1.; 6]];
+        for reverse in [false, true] {
+            let mut pairs = [pair(2), pair(2)];
+            pairs[1].k = [(0, 2), (0, 3), (0, 4), (0, 5)];
+            if reverse {
+                pairs.reverse();
+            }
+            let mut end = [drift(&x, &pre)];
+            let mut post = [pre.clone()];
+            let mut warm = Warm {
+                vf: post.to_vec(),
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            // Force the same fallback used after unresolved row rounds.
+            resolve(
+                &pairs,
+                std::slice::from_ref(&x),
+                &mut end,
+                &mut post,
+                &m,
+                &m,
+                H,
+                0,
+                0,
+                16,
+                &mut st,
+                std::slice::from_ref(&pre),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            assert_eq!(st.unresolved, 0);
+            assert_eq!(post[0], expected);
+            // CPU drift applies the contact kick to the rounded free endpoint.
+            for (i, free_end) in drift(&x, &pre).into_iter().enumerate() {
+                assert_eq!(end[0][i], free_end + (expected[i] - pre[i]) * H);
+            }
+            for p in &pairs {
+                assert!(
+                    support(
+                        2,
+                        p.k.map(|(_, i)| end[0][i as usize].as_dvec3()),
+                        axis.as_dvec3()
+                    ) >= f64::from(GAP)
+                );
+            }
+            assert_eq!(st.work_zones, -42.);
+            if std::env::var("DAT_NOWARM").is_err() {
+                for p in &pairs {
+                    let impulse = if p.k[0].1 == 0 { 10. } else { 8. };
+                    assert_eq!(warm.next.get(&p.k), Some(&impulse));
+                }
+            }
+            // Both contacts must release on a separating drift despite
+            // the retained impulses from the loaded step.
+            warm.prev = std::mem::take(&mut warm.next);
+            warm.touched_prev = std::mem::take(&mut warm.touched_next);
+            let free = expected
+                .iter()
+                .enumerate()
+                .map(|(i, v)| *v + axis * (i / 2) as f32)
+                .collect::<Vec<_>>();
+            warm.vf = vec![free.clone()];
+            let mut after = [drift(&end[0], &free)];
+            let mut v = [free.clone()];
+            resolve(
+                &pairs,
+                &end,
+                &mut after,
+                &mut v,
+                &m,
+                &m,
+                H,
+                8,
+                0,
+                16,
+                &mut st,
+                std::slice::from_ref(&free),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            assert_eq!(v[0], free);
+            assert_eq!(after[0], drift(&end[0], &free));
+            assert!(warm.touched_next.is_empty());
+        }
+    }
+}
+
+// Two unit inverse masses in each row, one shared. The stronger
+// impulse can separate the other contact entirely. A bilateral solve
+// would give the other row an attractive impulse of -4/3 N s.
+#[test]
+fn unilateral_active_sets() {
+    assert_eq!(two(2., 2., 1., 6., 1.), Some([3., 0.]));
+    assert_eq!(two(2., 2., 1., 1., 6.), Some([0., 3.]));
+    assert_eq!(two(2., 2., 1., -1., 0.), Some([0., 0.]));
+    assert_eq!(two(2., 2., 1., f64::NAN, 1.), None);
+    // A hit can also close the other, initially parting contact.
+    assert_eq!(two(2., 2., -1., 7., -2.), Some([4., 1.]));
+    // Unequal masses with two loaded contacts, and dependent rows.
+    assert_eq!(two(0.75, 0.75, -0.25, 5., 5.), Some([10., 10.]));
+    assert_eq!(two(1., 1., 1., 3., 3.), None);
+    assert_eq!(two(1., 1., 1. - f64::EPSILON, 3., 3.), None);
+}
