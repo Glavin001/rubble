@@ -20,6 +20,7 @@ MATRIX = LAB + "specimen_matrix"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
 RELOAD = "boundary::equivalence::turning_reload_equivalence"
+CONTINUED = "boundary::equivalence::continued_reload_equivalence"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
 TESTS = {
     "V1": [("host", RUPTURE + "orthogonal_edges_between_steps"),
@@ -54,7 +55,9 @@ TESTS = {
            ("sedan_crush", "boundary::turning_wall"),
            ("sedan_crush", "boundary::turning_pair"),
            ("sedan_crush", "boundary::equivalence::turning_reload_work_bound"),
-           ("sedan_crush", RELOAD)],
+           ("sedan_crush", RELOAD),
+           ("sedan_crush", CONTINUED),
+           ("lib", "explicit_contact::ccd_vel::support::turning::tests::offset_impulse_preserves_force_moment_and_work")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -176,7 +179,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (RELOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (CONTINUED, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -222,7 +225,13 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "sedan_crush" and name.startswith("boundary::") and not name.startswith("boundary::equivalence::"):
+    if name in (RELOAD, CONTINUED):
+        output = folder / label
+        if passed or (output / "reload.json").is_file():
+            raw = (output / "reload.json").read_text()
+            template = (ENGINE / "tools/physics-lab/reload.html").read_text()
+            (output / "index.html").write_text(template.replace("__RELOAD__", raw))
+    elif target == "sedan_crush" and name.startswith("boundary::") and not name.startswith("boundary::equivalence::"):
         output = folder / label
         if passed or (output / "projection.json").is_file():
             raw = (output / "projection.json").read_text()

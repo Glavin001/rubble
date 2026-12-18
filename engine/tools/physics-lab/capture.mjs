@@ -430,6 +430,28 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'reload.json'))) {
+    const valid=await evaluate(`(()=>{
+      const el=id=>document.getElementById(id);
+      const steps=[...document.querySelectorAll('#steps button:not(#play)')];
+      if(steps.length<2)return false;
+      for(const button of steps){
+        button.click();
+        const points=[...el('map').children];
+        if(!points.length||button.getAttribute('aria-pressed')!=='true')return false;
+        for(const dot of points){
+          dot.focus();
+          if(!el('selected').textContent.startsWith(dot.dataset.name+' · '))return false;
+        }
+        if(el('speed').rows.length!==4||el('work').rows.length!==3)return false;
+      }
+      steps.at(-1).click();
+      return !document.body.textContent.includes('NaN');
+    })()`);
+    if(!valid)throw Error('Check reload playback and point selection');
+    await capture('reload');
+    break recording;
+  }
   if (existsSync(join(dir,'strikes.json'))) {
     for (const lane of [0,1,2]) {
       const valid=await evaluate(`(()=>{
