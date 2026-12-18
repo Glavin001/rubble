@@ -131,6 +131,8 @@ flowchart TD
 
 Print independent groups in rank order with `python3 -B engine/tools/acceptance/dependencies.py`. Each generated brief names its inputs and downstream users. A group is ready for integration once its own inputs are ready.
 
+**Plan the next batch** with `python3 -B engine/tools/acceptance/queue_cpu.py --html engine/out/work.html RUN_DIR ...`. Use [disjoint run directories](engine/docs/v1-acceptance.md#parallel-cpu-checks). The board links measured failures, missing experiments, upstream dependencies and contributor briefs.
+
 **First six assignments** can run concurrently. Give each contributor one fixture and its independent reader. V1 owns the intact contact and energy ledger, V2 the rail energy balance, V3 staged load transfer, B1 support paths, B2 swept clearance and B3 two-sided impulse. One integrator reviews the controls, registers them and reruns the affected rows together. Share the raw traces, time base, units and stable part IDs with the next team. Keep fixture-specific expectations out of solver code.
 
 Start with the [CPU commands and replays](engine/docs/v1-acceptance.md#parallel-cpu-checks). For a failed integration, preserve the trace and isolate the first broken invariant. Do not block other branches on a film comparison. Record G1 inputs from the first run. G2 requires live production timing and remains a separate phase.

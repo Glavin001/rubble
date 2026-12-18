@@ -76,11 +76,15 @@ SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene,
           "B5": aftermath.scene, "B7": storeys.scene, "V5": curb.scene}
 
 
-def scene(row, folder, goal):
+def scene_name(row):
     check = CHECKS[row]
     name = f"{row} / {check.__name__}{inspect.signature(check)}"
     extra = COMPANIONS[row]
-    name += f" + {extra.__name__}{inspect.signature(extra)}"
+    return name + f" + {extra.__name__}{inspect.signature(extra)}"
+
+
+def scene(row, folder, goal):
+    name = scene_name(row)
     if row not in SCENES:
         return dict(test=name, status="MISSING", details=[goal])
 
@@ -88,8 +92,8 @@ def scene(row, folder, goal):
         values = SCENES[row](folder)
         if not isinstance(values, dict) or set(values) != {"primary", "companion"}:
             raise ValueError("need primary and companion records")
-        inspect.signature(check).bind(**values["primary"])
-        inspect.signature(extra).bind(values["primary"], **values["companion"])
+        inspect.signature(CHECKS[row]).bind(**values["primary"])
+        inspect.signature(COMPANIONS[row]).bind(values["primary"], **values["companion"])
         try:
             grade(row, **values)
         except ValueError as exc:

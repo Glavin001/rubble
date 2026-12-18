@@ -214,6 +214,17 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if(await evaluate("!!document.querySelector('#cpu-queue')")){
+    const valid=await evaluate(`(()=>{
+      const cards=Array.from(document.querySelectorAll('article'));
+      return cards.length===19 && new Set(cards.map(c=>c.id)).size===19 &&
+        cards.every(c=>c.querySelector('pre').textContent.includes('roadmap.py '+c.id)) &&
+        Array.from(document.querySelectorAll('a[href^="#"]')).every(a=>document.querySelector(a.hash));
+    })()`);
+    if(!valid)throw Error('Missing assignment or prerequisite');
+    await capture('work-queue');
+    break recording;
+  }
   if (existsSync(join(dir,'aftermath.json'))) {
     for(const button of ['start','land','load','event','finish']){
       const readout=await evaluate(`(()=>{

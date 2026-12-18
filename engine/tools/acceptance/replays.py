@@ -28,6 +28,18 @@ TITLES = {
 }
 
 
+def title_for(name, label):
+    title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
+                                   "Inspect the recording beside the test log."))
+    if "specimen_matrix" in name:
+        title, tip = {
+            "V6-range": ("Will the backing stop the probe?", "Compare glass with and without backing at 10 g."),
+            "V7-range": ("Do both torn edges still collide?", "Inspect both sides of the opening after failure."),
+            "V7-sheet": ("Can a uniform sheet tear?", "Compare the four impacts on the same stock."),
+        }.get(label, (title,tip))
+    return title, tip
+
+
 def status(results):
     return next(s for s in ("ERROR", "FAIL", "MISSING", "PASS")
                 if any(r["status"] == s for r in results))
@@ -50,15 +62,7 @@ def write(destination, folders):
                 page = folder / label / "index.html"
                 if not page.is_file():
                     continue
-                name = check["test"]
-                title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
-                                               "Inspect the recording beside the test log."))
-                if "specimen_matrix" in name:
-                    title, tip = {
-                        "V6-range": ("Will the backing stop the probe?", "Compare glass with and without backing at 10 g."),
-                        "V7-range": ("Do both torn edges still collide?", "Inspect both sides of the opening after failure."),
-                        "V7-sheet": ("Can a uniform sheet tear?", "Compare the four impacts on the same stock."),
-                    }.get(label, (title,tip))
+                title, tip = title_for(check["test"], label)
                 state = escape(check["status"])
                 reason = escape(next(iter(check["details"]), ""))
                 cards.append(f"""<article><small>{escape(label)} · <b class="{state}">{state}</b></small>

@@ -111,6 +111,16 @@ The first applicable result in this table sets the exit code. The report retains
 
 Use the [dependency graph](../../ROADMAP.md#parallel-work-and-dependencies) and run one row per worker from the repository root, for example `python3 -B engine/tools/acceptance/roadmap.py B3`. The combined command `python3 -B engine/tools/acceptance/roadmap.py V1 B1 V2 B2 V3 B3` preserves each verdict, including missing scene tests. Open the indicated subdirectory’s `index.html` under the run directory. Each replay reads the same samples used to grade the run. Keep the neighboring JSON for review. A run with replays writes an `index.html` beside `results.json`. To browse multiple runs together, run `python3 -B engine/tools/acceptance/replays.py engine/out/review.html RUN_DIR_1 RUN_DIR_2` with a new output path. This links to the original evidence without copying it or treating different revisions as one acceptance run.
 
+To turn completed runs into a work queue, use the printed output directories. Give each row to one worker and keep the rows in each run disjoint. This example uses two workers and writes a new local board.
+
+```sh
+python3 -B engine/tools/acceptance/roadmap.py V1 V2 V7
+python3 -B engine/tools/acceptance/roadmap.py B1 B2 B3
+python3 -B engine/tools/acceptance/queue_cpu.py --html engine/out/work.html FIRST_RUN SECOND_RUN
+```
+
+Replace `FIRST_RUN` and `SECOND_RUN` with the actual paths. The board links each recording to its revision and assignment. `UNRUN` means no supplied run covers the row. `RERUN` means the selected controls or passing scene no longer match the current registry. A passing downstream scene still needs its upstream evidence. The queue accepts mixed revisions for planning only. Reproduce results from a clean revision before making a release decision.
+
 #### Axial crush
 
 **V2-2** compares two longitudinal rails with a wall, a mirrored sled and a stepped wall. Switch the near rail and watch first load switch sides. The [reader](../tools/acceptance/crush.py) checks the elastic energy ½kx² up to yield and constant yield force times extra shortening beyond it. Only stored spring energy is available for rebound. Account separately for contact at the light nose. Compare the 1 m rail at 3 m/s with the predicted 115 mm peak and 65 mm permanent shortening. This isolates axial response. Buckling and wheel or cabin movement require other measurements.
