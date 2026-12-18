@@ -241,3 +241,170 @@ fn strikes(reversed: bool, delayed: bool, broken: bool) {
     }
     assert!(w.ledger.as_ref().unwrap().w_continuous.abs() < 1e-6);
 }
+
+// Five unit masses in free flight. At y=0 the left and right witnesses
+// have barycentric weights (3,1,4)/8 and (1,3,4)/8. A unit normal impulse
+// changes its own relative speed by 45/32 and the other by 11/32.
+// Equal hits therefore need 2/(56/32) = 8/7 each. For a slow second
+// probe, 64/45 on the first already opens the other faster than it came in.
+#[test]
+fn simultaneous_probes_share_recoil() {
+    let mut recordings = Vec::new();
+    let pane = [Vec3::new(-1., -1., 0.), Vec3::new(1., -1., 0.), Vec3::Y];
+    for t in [STEP / 8., STEP / 2., 7. * STEP / 8.] {
+        for reversed in [false, true] {
+            for (speed, left, right) in [(1., 8. / 7., 8. / 7.), (0.125, 64. / 45., 0.)] {
+                let tip = |x: f32, s: f32| body(&[(Vec3::new(x, 0., t * s), -s * Vec3::Z)], 1.);
+                let mut w = ExplicitBeamsWorld::new(vec![
+                    body(&pane.map(|p| (p, Vec3::ZERO)), 1.),
+                    tip(-0.25, 1.),
+                    tip(0.25, speed),
+                ]);
+                let (a, b) = if reversed {
+                    w.vehicles.swap(1, 2);
+                    (2, 1)
+                } else {
+                    (1, 2)
+                };
+                for v in &mut w.vehicles {
+                    v.settings.drag = false;
+                }
+                let mut dat = Dat::new(0.08, 0.85);
+                dat.velocity = true;
+                // Zero-radius free points on the actual carrier plane.
+                dat.point_particles = true;
+                dat.surface_impacts = true;
+                dat.velocity_restitution = 1.;
+                dat.curved_contact = Some(ProbeContact::new(
+                    &w.vehicles,
+                    0,
+                    0,
+                    vec![pane.map(|v| v.as_dvec3())],
+                ));
+                w.continuous = Some(dat);
+                w.enable_ledger();
+                let sample = |w: &ExplicitBeamsWorld| {
+                    [(0, 0), (0, 1), (0, 2), (a, 0), (b, 0)].map(|(id, i)| {
+                        let n = &w.vehicles[id].nodes[i];
+                        [n.pos.z, n.vel.z]
+                    })
+                };
+                let start = sample(&w);
+                w.step();
+                let hits = w
+                    .continuous
+                    .as_ref()
+                    .unwrap()
+                    .curved_contact
+                    .as_ref()
+                    .unwrap()
+                    .impacts();
+                if !reversed && t == STEP / 2. {
+                    recordings.push(serde_json::json!({
+                        "start":start, "end":sample(&w), "events":hits,
+                        "step":STEP,"work":w.ledger.as_ref().unwrap().w_continuous,
+                        "expected":[left,right],
+                    }));
+                }
+                assert_eq!(hits.len(), if right == 0. { 1 } else { 2 });
+                for (id, j) in [(a, left), (b, right)] {
+                    let impulse = hits
+                        .iter()
+                        .filter(|h| h.0 == id)
+                        .map(|h| {
+                            assert!((h.1 - f64::from(t)).abs() < 1e-10);
+                            h.2
+                        })
+                        .sum::<f64>();
+                    assert!((impulse - j).abs() < 1e-10);
+                }
+                let expected = [
+                    -(3. * left + right) / 8.,
+                    -(left + 3. * right) / 8.,
+                    -(left + right) / 2.,
+                    left - 1.,
+                    right - f64::from(speed),
+                ];
+                for ((id, i), vz) in [(0, 0), (0, 1), (0, 2), (a, 0), (b, 0)]
+                    .into_iter()
+                    .zip(expected)
+                {
+                    let n = &w.vehicles[id].nodes[i];
+                    assert!(
+                        n.vel.distance(Vec3::Z * vz as f32) < 1e-6,
+                        "id {id} node {i} speed {speed} expected {vz}, actual {:?} hits {hits:?}",
+                        n.vel
+                    );
+                    assert!((n.pos.z - (STEP - t) * vz as f32).abs() < 1e-9);
+                }
+                assert!(w.ledger.as_ref().unwrap().w_continuous.abs() < 1e-6);
+            }
+        }
+    }
+    if let Some(folder) = std::env::var_os("RUBBLE_LAB_OUT") {
+        let out = std::path::PathBuf::from(folder);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("taps.json"),
+            serde_json::to_vec(&recordings).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+// Eight symmetric witnesses around the centroid load the pane uniformly.
+// The three support nodes translate together. With unit masses the two
+// groups act as 8 kg hitting 3 kg. An elastic rebound requires separation
+// at 1 m/s even though every node still travels in the incident direction.
+#[test]
+fn eight_points_drive_a_free_pane() {
+    let face = [
+        Vec3::new(-1., -1., 0.),
+        Vec3::new(1., -1., 0.),
+        2. * Vec3::Y,
+    ];
+    let mut bodies = vec![body(&face.map(|p| (p, Vec3::ZERO)), 1.)];
+    for x in [-0.25, -0.125, 0.125, 0.25] {
+        for y in [-0.25, 0.25] {
+            bodies.push(body(&[(Vec3::new(x, y, STEP * 0.5), -Vec3::Z)], 1.));
+        }
+    }
+    for v in &mut bodies {
+        v.settings.drag = false;
+    }
+    let mut dat = Dat::new(0.08, 0.85);
+    dat.velocity = true;
+    dat.surface_impacts = true;
+    dat.point_particles = true;
+    dat.velocity_restitution = 1.;
+    dat.curved_contact = Some(ProbeContact::new(
+        &bodies,
+        0,
+        0,
+        vec![face.map(|p| p.as_dvec3())],
+    ));
+    let mut w = ExplicitBeamsWorld::new(bodies);
+    w.continuous = Some(dat);
+    w.enable_ledger();
+    w.step();
+    let hits = w
+        .continuous
+        .as_ref()
+        .unwrap()
+        .curved_contact
+        .as_ref()
+        .unwrap()
+        .impacts();
+    assert_eq!(hits.len(), 8);
+    for &(_, t, j) in hits {
+        assert!((t - f64::from(STEP) * 0.5).abs() < 1e-10 && (j - 6. / 11.).abs() < 1e-10);
+    }
+    for (i, v) in w.vehicles.iter().enumerate() {
+        let vz = if i == 0 { -16. / 11. } else { -5. / 11. };
+        for n in &v.nodes {
+            assert!(n.vel.distance(Vec3::Z * vz) < 1e-6);
+            assert!((n.pos.z - vz * STEP * 0.5).abs() < 1e-9);
+        }
+    }
+    assert!(w.ledger.as_ref().unwrap().w_continuous.abs() < 1e-6);
+}

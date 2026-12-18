@@ -49,6 +49,7 @@ pub mod jbeam_fixture;
 pub mod layout;
 pub mod metrics;
 pub mod model;
+mod normal_system;
 pub mod pack;
 pub mod procedural;
 pub mod reference_cars;

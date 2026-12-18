@@ -1,8 +1,9 @@
 //! Successive impacts of isolated points against an outward oriented, curved
-//! patch. The rest facets are bounded by the normal prism of a carrier.
+//! patch. Up to eight independent probes can strike together. The rest
+//! facets are bounded by the normal prism of a carrier.
 //! Intersect then clip the witness, avoiding a second tessellation.
-//! The carrier may turn and stretch during drift. Simultaneous impacts
-//! and sustained pressure require a separate coupled solve.
+//! The carrier may turn and stretch during drift. Sustained pressure
+//! requires a separate solve.
 mod joined;
 mod sweep;
 use super::{frame, SkinPoint};
@@ -24,6 +25,8 @@ impl ProbeContact {
     /// Register a single patch in world coordinates at rest. Supply
     /// consistently wound triangles. Only its outer side is active.
     /// For an isolated drop test with free points and one carrier.
+    /// Use zero-radius point particles for contact on the carrier plane.
+    /// More than eight simultaneous contacts and sustained loads are unsupported.
     pub fn new(
         bodies: &[ExplicitBeams],
         carrier: usize,
@@ -113,6 +116,7 @@ fn solve<const N: usize>(
     vs: &mut [Vec<Vec3>],
     first: impl Fn([DVec3; N], [DVec3; N], DVec3, DVec3, f64) -> Option<(f64, super::NormalRow<N>)>,
 ) {
+    use crate::normal_system::{active, LIMIT};
     let v = &bodies[c];
     let mut points: Vec<_> = bodies
         .iter()
@@ -156,34 +160,64 @@ fn solve<const N: usize>(
             })
             .collect();
         hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let Some(&(dt, k, row)) = hits.first() else {
+        let Some(&(dt, _, _)) = hits.first() else {
             break;
         };
         assert!(
-            hits.get(1).is_none_or(|q| q.0 > dt) && (events.is_empty() || elapsed + dt > elapsed),
-            "simultaneous skin impacts require a coupled solve"
+            events.is_empty() || elapsed + dt > elapsed,
+            "sustained skin contact"
         );
+        // Only group roots indistinguishable at the precision of the sweep.
+        // Later hits have to be swept again against the recoiling carrier.
+        let count = hits.partition_point(|h| h.0 - dt <= 64. * f64::EPSILON * remaining);
+        let group = &hits[..count];
+        assert!(count <= LIMIT, "more than {LIMIT} simultaneous skin probes");
+        let mut impulses = [0.; LIMIT];
+        if let &[(_, k, row)] = group {
+            let (_, _, vp, mp) = points[k];
+            impulses[0] = row.elastic_impulse(row.speed(vp, velocity), mp, m).unwrap();
+        } else {
+            // Elastic reflection on the loaded normals. Distinct free probes
+            // couple only through the shared carrier nodes. A contact that
+            // opens under the others' impulses must never pull on its probe.
+            let mut a = [[0.; LIMIT]; LIMIT];
+            let mut rhs = [0.; LIMIT];
+            for (i, &(_, k, row)) in group.iter().enumerate() {
+                let (_, _, vp, mp) = points[k];
+                rhs[i] = -2. * row.speed(vp, velocity);
+                for (j, &(_, _, other)) in group[..=i].iter().enumerate() {
+                    let shared = (0..N)
+                        .map(|u| row.reaction[u].dot(other.reaction[u]) / m[u])
+                        .sum::<f64>();
+                    a[i][j] = shared + if i == j { 1. / mp } else { 0. };
+                    a[j][i] = a[i][j];
+                }
+            }
+            impulses = active(&a, &rhs[..count]).expect("uncertified skin reaction");
+        }
         elapsed += dt;
         for (_, p, speed, _) in &mut points {
             *p += dt * *speed
         }
-        let (probe, _, vp, mp) = &mut points[k];
-        let j = row
-            .elastic_impulse(row.speed(*vp, velocity), *mp, m)
-            .unwrap();
-        let mut apply = |body: usize, i: usize, dv: DVec3| {
-            x1[body][i] += ((STEP as f64 - elapsed) * dv).as_vec3();
-        };
-        let dv = j * row.outward / *mp;
-        *vp += dv;
-        apply(*probe, 0, dv);
+        let mut carrier_dv = [DVec3::ZERO; N];
+        for (&(_, k, row), j) in group.iter().zip(impulses) {
+            if j == 0. {
+                continue;
+            }
+            let (probe, _, vp, mp) = &mut points[k];
+            let dv = j * row.outward / *mp;
+            *vp += dv;
+            x1[*probe][0] += ((STEP as f64 - elapsed) * dv).as_vec3();
+            for i in 0..N {
+                carrier_dv[i] += j * row.reaction[i] / m[i];
+            }
+            events.push((*probe, elapsed, j));
+        }
         for i in 0..N {
             x[i] += dt * velocity[i];
-            let dv = j * row.reaction[i] / m[i];
-            velocity[i] += dv;
-            apply(c, ids[i], dv);
+            velocity[i] += carrier_dv[i];
+            x1[c][ids[i]] += ((STEP as f64 - elapsed) * carrier_dv[i]).as_vec3();
         }
-        events.push((*probe, elapsed, j));
     }
     if !events.is_empty() {
         for (i, _, vp, _) in points {

@@ -98,7 +98,7 @@ pub struct Dat {
     /// drift crosses the surface. A pressed pair never receives a bounce.
     /// Requires velocity contact. The default impact law is unchanged.
     pub surface_impacts: bool,
-    /// CPU trial for a single free point striking an authored curved patch.
+    /// CPU trial for free points striking an authored curved patch.
     pub curved_contact: Option<crate::skin_point::ProbeContact>,
     /// In surface impact mode, treat unattached point bodies (no beams
     /// or triangles) as zero-radius particles. A swept clearance proof
