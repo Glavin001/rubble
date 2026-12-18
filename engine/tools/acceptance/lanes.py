@@ -194,23 +194,29 @@ def walk(shots):
     cases = [(.4,False),(.44,False),(.44,True),(.46,True)]
     require([(s["height"],s["lane"],s["speed"],s["braced"]) for s in shots] ==
             [(h,l,24,True) for h,_ in cases for l in (-1,1)], "changed walk controls")
+    return [problem for i, shot in enumerate(shots)
+            for problem in walk_case(shot, *cases[i//2])]
+
+
+def walk_case(shot, h, reinforced):
+    """Same gate for one diagnostic and the full, ordered walk matrix."""
+    require(shot["height"] == h and shot["lane"] in (-1, 1) and
+            shot["speed"] == 24 and shot["braced"] is True, "changed walk controls")
     issues = []
-    for i, shot in enumerate(shots):
-        h, reinforced = cases[i//2]
-        ties = {tuple(sorted(e)) for e in shot["ties"]}
-        require(ties == (TIES if reinforced else set()) and len(ties)==len(shot["ties"]),
-                "wrong reinforcement or missing jamb tie")
-        measure(shot, True)
-        label = f"{6*h:.2f} m wall, lane {shot['lane']}, {'reinforced' if reinforced else 'plain'}"
-        if reinforced and any(not b["anchored"] for f in shot["frames"]
-                              for b in f["boxes"] if b["id"][0] == 0 and b["id"][1] in TOP):
-            issues.append(f"{label}: lintel lost support")
-        shot["passages"] = [passage(shot,start) for start in (400,2600)]
-        for result in shot["passages"]:
-            problem = verdict(result, h == .44 and not reinforced)
-            if problem:
-                issues.append(f"{label}, {result['start']} ms: {problem}")
-            elif result["state"] == "blocked":
-                print(f"BLOCKED control · {label} · first contact at {result['step']} ms "
-                      f"with loose top block(s) {result['looseTop']}")
+    ties = {tuple(sorted(e)) for e in shot["ties"]}
+    require(ties == (TIES if reinforced else set()) and len(ties)==len(shot["ties"]),
+            "wrong reinforcement or missing jamb tie")
+    measure(shot, True)
+    label = f"{6*h:.2f} m wall, lane {shot['lane']}, {'reinforced' if reinforced else 'plain'}"
+    if reinforced and any(not b["anchored"] for f in shot["frames"]
+                          for b in f["boxes"] if b["id"][0] == 0 and b["id"][1] in TOP):
+        issues.append(f"{label}: lintel lost support")
+    shot["passages"] = [passage(shot,start) for start in (400,2600)]
+    for result in shot["passages"]:
+        problem = verdict(result, h == .44 and not reinforced)
+        if problem:
+            issues.append(f"{label}, {result['start']} ms: {problem}")
+        elif result["state"] == "blocked":
+            print(f"BLOCKED control · {label} · first contact at {result['step']} ms "
+                  f"with loose top block(s) {result['looseTop']}")
     return issues

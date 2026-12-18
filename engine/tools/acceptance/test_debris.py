@@ -68,3 +68,21 @@ class DebrisTests(unittest.TestCase):
         shot["frames"][-1]["boxes"].pop(6)
         with self.assertRaises(ValueError):
             audit(shot)
+
+
+class HeldOutReaderTests(unittest.TestCase):
+    def test_lintel_controls_cannot_be_substituted(self):
+        from lintel import reports
+        from lanes import TIES
+        shot = dict(lane=-1, speed=24, braced=True, height=.46, ties=list(TIES), frames=[])
+        for changes, message in [
+            (dict(height=.4), "walk controls"), (dict(speed=.1), "walk controls"),
+            (dict(lane=0), "walk controls"), (dict(braced=False), "walk controls"),
+            (dict(ties=[]), "jamb tie"), (dict(), "wall frames"),
+        ]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                reports(dict(shot, **changes))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            reports([shot, shot])
+        with self.assertRaisesRegex(ValueError, "expected one"):
+            reports([])

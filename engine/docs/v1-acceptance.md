@@ -337,15 +337,15 @@ The player clearing the opening can still mask a joint error. At 3 s the interse
 
 **B2-9** isolates what happens when previously crushed corners rock flat. The [recoil test](../stress-oracle/crates/stress-ref/src/world_crush_rebound.rs) predicts a sinusoidal compression with angular frequency √(k/μ) for reduced mass μ. With 200 mm blocks the experimental `finite_volume_crush` reaches 1.667 and 2.000 mm at the two speeds. The surface-only response reaches 3.428 and 4.330 mm over the same window. Check the held-out 160 mm blocks, half-step convergence and the work bias from endpoint sampling. This establishes recoil after a prescribed crush history. Switch the pressure selector to compare the spatial method against the same predictions. Both methods still need full wall validation.
 
-To repeat just this long diagnostic from `engine/`, use a fresh directory for each method. The recorder only saves the run. The [debris reader](../tools/acceptance/debris.py) reports sampled penetration independently. Run the regular B2 row for the complete route checks.
+To repeat just this long diagnostic from `engine/`, use a fresh directory for each method. The recorder only saves the run. The [lintel reader](../tools/acceptance/lintel.py) reuses both player sweeps and the loose debris check from the full matrix. It exits nonzero on failure. The [debris reader](../tools/acceptance/debris.py) lists every overlapping pair. Use `STRESS_METHODS=spatial_bearing` to repeat the experimental comparison. Run the regular B2 row for the complete controls.
 
 ```sh
 export RUBBLE_LAB_OUT="$(mktemp -d)"
 STRESS_METHODS=finite_surface_crush CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
-  cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes \
+  cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes \
   loaded_lintel_ -- --ignored --test-threads=2 --nocapture
-python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel.json" --json
-python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel-right.json" --json
+python3 -B tools/acceptance/lintel.py "$RUBBLE_LAB_OUT/lintel.json"
+python3 -B tools/acceptance/lintel.py "$RUBBLE_LAB_OUT/lintel-right.json"
 ```
 
 **B2-15 and B2-16** isolate an alternative pressure law in tests. Equal volume rates must yield the same pressure force and moment. The 100 ms tilted release checks the energy balance. The [three-second results](measurements/destruction-scorecard.md) reject that alternative for settlement. Keep the distributed pressure control and its original late-speed limit.
