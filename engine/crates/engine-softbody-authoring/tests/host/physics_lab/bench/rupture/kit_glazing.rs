@@ -18,6 +18,9 @@ mod kit_corner_fixture;
 #[path = "curvature.rs"]
 mod curvature;
 
+#[path = "curved.rs"]
+mod curved;
+
 fn load() -> (ExplicitBeams, ShowcaseVisual) {
     let name = "kit_midsize";
     let files = if std::env::var_os("KIT_CORNER_RIG").is_some() {
@@ -247,6 +250,7 @@ fn intact_openings() {
         let raw = serde_json::to_string_pretty(&measurements).unwrap();
         std::fs::write(dir.join("panes.json"), &raw).unwrap();
         curvature::measure(&car, &vis, Some(&dir));
+        curved::measure(&car, &vis, Some(&dir));
         std::fs::write(
             dir.join("index.html"),
             include_str!("kit_glazing.html").replace("__PANES__", &raw),
@@ -287,6 +291,12 @@ fn ray(p: Vec3, dir: Vec3, [a, b, c]: [Vec3; 3]) -> Option<Ray> {
 }
 
 fn hit(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBeamsWorld {
+    let mut w = launch(car, point, normal, speed);
+    w.step();
+    w
+}
+
+fn launch(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBeamsWorld {
     let mut tip = node(point + 0.001 * normal, 0.005, NODE_CONTACTER);
     tip.vel = normal * speed;
     let mut w = world(vec![car.clone(), system(vec![tip], vec![])], Quat::IDENTITY);
@@ -295,6 +305,5 @@ fn hit(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBe
     // Resolve the actual offset vertices used by the ray oracle.
     d.paint = true;
     d.velocity_restitution = 1.;
-    w.step();
     w
 }
