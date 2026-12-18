@@ -1,0 +1,127 @@
+//! A stationary tray and a stationary point have zero reach initially.
+//! A striker drives the tray into the point in the same step. A
+//! fresh point–tray contact cannot replace the original striker–tray pair.
+use engine_softbody::explicit_beams::{
+    ExplicitBeams, ExplicitBeamsSettings, Node, Triangle, NODE_CONTACTER, NODE_NO_GROUND, STEP,
+};
+use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
+use glam::Vec3;
+
+fn body(points: &[Vec3], speed: f32) -> ExplicitBeams {
+    let mut b = ExplicitBeams::empty(ExplicitBeamsSettings {
+        fast_inv_sqrt: false,
+        drag: false,
+        turbulence: false,
+        ..Default::default()
+    });
+    for &pos in points {
+        b.nodes.push(Node {
+            pos,
+            vel: Vec3::Z * speed,
+            force: Vec3::ZERO,
+            mass: 3. / points.len() as f32,
+            friction: 1.,
+            flags: NODE_CONTACTER | NODE_NO_GROUND,
+        });
+    }
+    if points.len() == 3 {
+        // Choose mass shares equal to the origin's barycentric weights.
+        // With dyadic weights the tray translates exactly, even in f32.
+        if points[2].y == 1. {
+            for (node, fraction) in b.nodes.iter_mut().zip([0.25, 0.25, 0.5]) {
+                node.mass = 3. * fraction;
+            }
+        }
+        b.triangles.push(Triangle {
+            nodes: [0, 1, 2],
+            wait: 0,
+            idle: 0,
+        });
+    }
+    b.surface_contact = true;
+    b.edge_contact = true;
+    b.finish();
+    b
+}
+
+fn strike(rounds: u32, clearance: f32, top: f32) {
+    let mut dat = Dat::new(0.08, 0.85);
+    dat.velocity = true;
+    dat.measure_energy = true;
+    dat.ccd_rounds = rounds;
+    assert!(dat.relist && dat.velocity_restitution == 0.);
+    let gap = dat.min_gap;
+    let tray = body(
+        &[
+            Vec3::new(-1., -1., 0.),
+            Vec3::new(1., -1., 0.),
+            Vec3::new(0., top, 0.),
+        ],
+        0.,
+    );
+    let striker = body(&[Vec3::Z * gap], -12.);
+    let catcher = body(&[-Vec3::Z * (gap + clearance)], 0.);
+    let mut w = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
+    w.continuous = Some(dat);
+    w.enable_ledger();
+    w.step();
+
+    // Three equal effective masses: a central impulse is shared in
+    // proportion to the masses. The plastic projection onto the two
+    // non-closing constraints has common v = -36/9 = -4 m/s. With 4 mm
+    // of extra room the tray moves just 3 mm and only two masses share
+    // the initial momentum. No external work. K0 = 216 J.
+    let (common, target, loss) = if clearance == 0. {
+        (-4., -4., 144.)
+    } else {
+        (-6., 0., 108.)
+    };
+    let d = w.continuous.as_ref().unwrap();
+    let work = d.total.contact_work;
+    let a = &w.vehicles[1].nodes[0];
+    let b = &w.vehicles[2].nodes[0];
+    let p = &w.vehicles[0].nodes;
+    let minimum = |f: fn(&Node) -> f32| p.iter().map(f).fold(f32::INFINITY, f32::min);
+    let front = a.pos.z + minimum(|x| -x.pos.z);
+    let back = minimum(|x| x.pos.z) - b.pos.z;
+    println!(
+        "{rounds} rounds, top {top} m, clearance {clearance} m, signed gaps {front} and {back} m, speeds {} {} {} m/s, contact work {work} J",
+        a.vel.z, p[0].vel.z, b.vel.z
+    );
+    assert_eq!(d.last.ccd.unresolved, 0);
+    // Parallel supporting planes at each endpoint certify the whole drift.
+    assert!(
+        front >= 0.99 * gap && back >= 0.99 * gap,
+        "striker gap {front}, catcher gap {back}"
+    );
+    let dv = 0.01 * gap / STEP;
+    for n in p.iter().chain([a]) {
+        assert!(n.vel.distance(common * Vec3::Z) <= dv);
+    }
+    assert!(b.vel.distance(target * Vec3::Z) <= dv);
+    let momentum: Vec3 = p.iter().chain([a, b]).map(|n| n.mass * n.vel).sum();
+    assert!(momentum.distance(-36. * Vec3::Z) <= 8. * f32::EPSILON * 36.);
+    // At fixed total momentum, velocity scatter adds at most M dv²/2.
+    let tol = 4.5 * f64::from(dv).powi(2) + 8. * f64::from(f32::EPSILON) * 216.;
+    let ledger = w.ledger.as_ref().unwrap();
+    assert!((work + loss).abs() <= tol);
+    assert!((ledger.kinetic + loss - 216.).abs() <= tol);
+    assert!((ledger.w_continuous - work).abs() <= tol);
+}
+
+#[test]
+#[ignore = "V1 relist diagnostic. Compare DAT_RELIST_ENVELOPE=1 with legacy coverage"]
+fn stationary_pair_joins_striker_without_losing_first_contact() {
+    for rounds in [8, 1] {
+        strike(rounds, 0., 2.);
+        strike(rounds, 0., 1.);
+    }
+}
+
+#[test]
+fn unreachable_catcher_stays_at_rest() {
+    for rounds in [8, 1] {
+        strike(rounds, 0.004, 2.);
+        strike(rounds, 0.004, 1.);
+    }
+}

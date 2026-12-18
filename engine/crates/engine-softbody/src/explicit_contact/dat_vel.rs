@@ -44,7 +44,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         // requires more moving constraints on this path.
         let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
         if walls.active() {
-            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, pairs.len(), &[], &walls, st);
+            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, pairs.len(), &[], None, &walls, st);
         }
         return;
     }
@@ -80,7 +80,11 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.support_axes.clear();
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (dat.support_projection && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
-    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, &walls, st);
+    let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
+        refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
+        travel: travel(x0, x1),
+    });
+    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, envelope, &walls, st);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
     }
@@ -174,6 +178,20 @@ pub(super) fn ccd_pairs(surf: &[Surface], recs: &[Rec], q: &[Vec<f32>], dat: &Da
     pairs
 }
 
+// A redirected body can translate without changing shape. Test its
+// relative reach against the *original* first-node displacement. Along
+// with the per-node maximum drift, this only expands either list within
+// a step. Otherwise a striker matching a tray's speed can disappear
+// just when a newly reached catcher slows that tray again.
+struct Envelope {
+    refs: Vec<(Vec3, Vec3)>,
+    travel: Vec<Vec<f32>>,
+}
+
+fn travel(x0: &[Vec<Vec3>], x1: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
+    x1.iter().zip(x0).map(|(a, b)| a.iter().zip(b).map(|(p, o)| (*p - *o).length()).collect()).collect()
+}
+
 /// Contact moves nodes by impulses, which can carry a node farther than the reach its
 /// pairs and records were listed for (a bounce, a push from its neighbours' rows; and the records
 /// are listed relative to each vehicle's first node, which the response may move too): it could
@@ -181,7 +199,7 @@ pub(super) fn ccd_pairs(surf: &[Surface], recs: &[Rec], q: &[Vec<f32>], dat: &Da
 /// the pairs the final reach adds are listed, and the response runs again from here, until the
 /// listing covers the motion (four rounds plus the zone budget for wall reactions).
 #[allow(clippy::too_many_arguments)]
-fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], listed: usize, extra: &[super::super::ccd::CcdPair], walls: &super::walls::Walls, st: &mut DatStats) {
+fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], listed: usize, extra: &[super::super::ccd::CcdPair], mut envelope: Option<Envelope>, walls: &super::walls::Walls, st: &mut DatStats) {
     if !dat.relist {
         // No budget for checking the moving contacts after a wall reaction.
         if walls.constrain(x0, x1, vs, st) {
@@ -199,7 +217,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         let wall = walls.constrain(x0, x1, vs, st);
         if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
-            let r0 = x1[v][0] - x0[v][0];
+            let r0 = envelope.as_ref().map_or_else(|| x1[v][0] - x0[v][0], |e| e.refs[v].0);
             s.external.iter().map(|&i| ((x1[v][i as usize] - x0[v][i as usize]) - r0).length()).fold(0.0f32, f32::max)
         }).collect();
         let mut grew = false;
@@ -212,16 +230,31 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         // A wall may arrest the reference node itself. Even if the car's
         // relative reach did not grow, its motion relative to a peer can.
         if grew || (wall && !dat.velocity) {
-            let refs_l: Vec<(Vec3, Vec3)> = (0..surf.len()).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect();
+            let current;
+            let refs_l = match &envelope {
+                Some(e) => &e.refs,
+                None => {
+                    current = (0..surf.len()).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect();
+                    &current
+                }
+            };
             let mut own_l = vec![0.0f32; surf.len()];
-            *recs = list_pairs(dat, &x0[..surf.len()], surf, off, &reach_l, &refs_l, &mut own_l, st);
+            *recs = list_pairs(dat, &x0[..surf.len()], surf, off, &reach_l, refs_l, &mut own_l, st);
             for (o, l) in own_reach.iter_mut().zip(own_l) {
                 *o = o.max(l);
             }
         }
-        let q: Vec<Vec<f32>> = x1.iter().zip(x0).map(|(a, b)| a.iter().zip(b).map(|(p, o)| (*p - *o).length()).collect()).collect();
+        let current = travel(x0, x1);
+        let q = if let Some(e) = &mut envelope {
+            for (peak, now) in e.travel.iter_mut().flatten().zip(current.iter().flatten()) {
+                *peak = peak.max(*now);
+            }
+            &e.travel
+        } else {
+            &current
+        };
         let share = if dat.velocity { 1.0 } else { super::xi_share() };
-        let mut more = ccd_pairs(surf, recs, &q, dat, share);
+        let mut more = ccd_pairs(surf, recs, q, dat, share);
         more.extend(extra.iter().cloned());
         if !wall && !grew && more.len() <= n {
             return;
