@@ -105,7 +105,9 @@ TESTS = {
            ("lib", "skin_point::tests::projection_and_flat_limit"),
            ("lib", "skin_point::tests::oblique_transfer_matches_motion_and_conserves_moment"),
            ("host", RUPTURE + "kit_glazing::curvature::affine_and_bowed_controls"),
-           ("lib", "skin_point::contact::live_owner_and_earliest_surface")],
+           ("lib", "skin_point::contact::live_owner_and_earliest_surface"),
+           ("lib", "skin_point::contact::moving::tilting_and_stretching_carrier"),
+           ("lib", "skin_point::contact::moving::interior_crossing_and_near_miss")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -117,7 +119,9 @@ TESTS = {
            ("host", RUPTURE + "uniform::retained::moving::moving_lips"),
            ("host", RUPTURE + "puncture::rim_probe::gentle_control"),
            ("host", RUPTURE + "puncture::rim_probe::live_diagonal"),
-           ("host", RUPTURE + "puncture::rim_probe::pressure_on_live_diagonal")],
+           ("host", RUPTURE + "puncture::rim_probe::pressure_on_live_diagonal"),
+           ("host", RUPTURE + "uniform::retained::bent_probe"),
+           ("lib", "torn_patch::flight::bend::tests::offset_rotating_plane")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -134,7 +138,9 @@ TESTS = {
            ("stress_lib", RECOIL),
            ("stress_lib", SETTLEMENT),
            ("stress_lib", "world::crush::settlement::falling_corner_cannot_spend_more_than_gravity_supplies"),
-           ("wall_lanes", BEARING)],
+           ("wall_lanes", BEARING),
+           ("stress_lib", "world::crush::wedge::distributed_pressure_uses_the_patch_centroid"),
+           ("wall_lanes", "volume::transported_core_is_inside_the_measured_start_pose")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -245,7 +251,7 @@ def run(folder, target, name, label, settings):
         del data["samples"]
         template = (ENGINE / "tools/physics-lab/withdrawal.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "wall_lanes" and name != BEARING and passed:
+    if target == "wall_lanes" and name in ("wall_lanes", "walk_through_breach") and passed:
         import lanes
         output = folder / label
         walking = name == "walk_through_breach"
