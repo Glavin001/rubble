@@ -31,6 +31,7 @@ pub mod contact;
 pub mod crush;
 pub mod drive;
 pub mod engine;
+pub mod fracture_fx;
 pub mod hull;
 pub mod impact_local;
 pub mod impact_response;
