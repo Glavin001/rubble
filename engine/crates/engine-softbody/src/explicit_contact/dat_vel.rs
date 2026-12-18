@@ -96,7 +96,7 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let reach = (c1 - c0).length() + t.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::super::closest_on_triangle(c0, p0[0], p0[1], p0[2]).distance(c0);
             if near < b.r + gap + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { k: [(nv + i, 0), (v, t[0]), (v, t[1]), (v, t[2])], nn: 1, xi: b.r + gap });
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(nv + i, 0), (v, t[0]), (v, t[1]), (v, t[2])], nn: 1, xi: b.r + gap });
             }
         }
         // And against the surface's edges (a window frame's members border no triangle on the
@@ -108,7 +108,7 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let reach = (c1 - c0).length() + e.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::closest_segments(p, q, c0, c0).0.distance(c0);
             if near < b.r + gap + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r + gap });
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r + gap });
             }
         }
     }
@@ -120,15 +120,19 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
 /// at least `min_gap`): `xi_share` (half) where the speculative pass holds the rest, the whole of
 /// it for velocity contact, which has none (with half, the paint stood 107 mm into the other car
 /// at head 100; with all of it 0.8 mm, contact at the drawn surface the authored offsets give).
-pub(super) fn ccd_pairs(recs: &[Rec], q: &[Vec<f32>], min_gap: f32, penalty: f32, share: f32) -> Vec<super::super::ccd::CcdPair> {
+pub(super) fn ccd_pairs(surf: &[Surface], recs: &[Rec], q: &[Vec<f32>], min_gap: f32, penalty: f32, share: f32) -> Vec<super::super::ccd::CcdPair> {
     let side = |r: &Rec, neg: bool| {
         let js = if neg { 0..r.nn } else { r.nn..r.len };
         js.map(|j| q[r.k[j].0][r.k[j].1 as usize]).fold(0.0f32, f32::max)
     };
-    recs.iter()
+    let mut pairs: Vec<_> = recs.iter()
         .filter(|r| r.len == 4 && r.g - r.d < 2.0 * (side(r, true) + side(r, false)))
-        .map(|r| super::super::ccd::CcdPair { k: r.k, nn: r.nn, xi: if penalty > 0.0 { min_gap } else { (share * r.d).max(min_gap) } })
-        .collect()
+        .map(|r| super::super::ccd::CcdPair { covered: 0, k: r.k, nn: r.nn, xi: if penalty > 0.0 { min_gap } else { (share * r.d).max(min_gap) } })
+        .collect();
+    if surf.iter().any(Surface::has_struts) {
+        super::super::ccd::strut::mark(&mut pairs, |v| surf[v].has_struts());
+    }
+    pairs
 }
 
 /// Contact moves nodes by impulses, which can carry a node farther than the reach its
@@ -178,7 +182,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         }
         let q: Vec<Vec<f32>> = x1.iter().zip(x0).map(|(a, b)| a.iter().zip(b).map(|(p, o)| (*p - *o).length()).collect()).collect();
         let share = if dat.velocity { 1.0 } else { super::xi_share() };
-        let mut more = ccd_pairs(recs, &q, dat.min_gap, dat.penalty, share);
+        let mut more = ccd_pairs(surf, recs, &q, dat.min_gap, dat.penalty, share);
         more.extend(extra.iter().cloned());
         if !wall && !grew && more.len() <= n {
             return;

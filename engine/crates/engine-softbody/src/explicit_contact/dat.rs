@@ -252,37 +252,9 @@ impl Dat {
     }
 }
 
-/// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
-/// their edges, each once.
-pub(crate) struct Surface {
-    pub tris: Vec<[u32; 3]>,
-    pub edges: Vec<[u32; 2]>,
-    pub nodes: Vec<u32>,
-    /// Live vertices plus authored contact points when another vehicle exists.
-    /// The self-clearance invariant applies to the live skin alone.
-    pub external: Vec<u32>,
-}
-
-pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
-    let mut tris = Vec::new();
-    for (t, tri) in v.triangles.iter().enumerate() {
-        let dead = v.tri_torn(t) || v.tri_anti_only(t);
-        if !dead && !tri.nodes.iter().any(|&i| v.is_retired(i as usize)) {
-            tris.push(tri.nodes);
-        }
-    }
-    let mut edges: Vec<[u32; 2]> = tris
-        .iter()
-        .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
-        .map(|[a, b]| [a.min(b), a.max(b)])
-        .collect();
-    edges.sort_unstable();
-    edges.dedup();
-    let mut nodes: Vec<u32> = tris.iter().flatten().copied().collect();
-    nodes.sort_unstable();
-    nodes.dedup();
-    Surface { tris, edges, external: nodes.clone(), nodes }
-}
+#[path = "dat_surface.rs"]
+mod skin;
+pub(crate) use skin::{surface, Surface};
 
 /// A uniform grid of primitives' boxes (cell `h`), each primitive in every cell its box
 /// grown by `grow` touches.
@@ -517,14 +489,7 @@ impl ExplicitBeamsWorld {
             }).sum::<f64>();
         }
         let cap = 0.5 * dat.gamma * dat.r_q;
-        let mut surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
-        if surf.len() > 1 {
-            for (s, v) in surf.iter_mut().zip(&self.vehicles) {
-                s.external.extend(v.contact_points.iter().copied().filter(|&i| !v.is_retired(i as usize)));
-                s.external.sort_unstable();
-                s.external.dedup();
-            }
-        }
+        let surf = skin::world_surfaces(&self.vehicles);
         for (v, s) in surf.iter().enumerate() {
             for &i in s.external.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
                 st.over_step += 1;
@@ -622,7 +587,7 @@ impl ExplicitBeamsWorld {
         if dat.ccd_rounds > 0 {
             // The physical guarantee: CCD with inelastic impulses, then impact zones.
             let q = reach(&x1, &zero);
-            let pairs = ccd_pairs(&recs, &q, dat.min_gap, dat.penalty, if dat.velocity { 1.0 } else { xi_share() });
+            let pairs = ccd_pairs(&surf, &recs, &q, dat.min_gap, dat.penalty, if dat.velocity { 1.0 } else { xi_share() });
             st.pairs_ccd = pairs.len() as u64;
             let m: Vec<Vec<f32>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.mass).collect()).collect();
             let mut vs: Vec<Vec<Vec3>> = (0..x1.len())
@@ -780,7 +745,7 @@ impl ExplicitBeamsWorld {
                     let (lo, hi) = bounds(tri.map(|i| x[b][i as usize]));
                     grid.insert(k as u32, lo, hi);
                 }
-                for e in &surf[a].edges {
+                for e in surf[a].contact_edges(false) {
                     let [p, q] = e.map(|i| x[a][i as usize]);
                     let (lo, hi) = bounds([p, q]);
                     grid.query(lo, hi, &mut found);
@@ -942,16 +907,16 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 continue;
             }
             let mut grid = Grid::new((r_q + mo_a + mo_b).max(0.15));
-            for (k, e) in sb.edges.iter().enumerate() {
+            for (k, e) in sb.contact_edges(own).iter().enumerate() {
                 let (lo, hi) = bounds(e.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
             }
-            for (ke, e) in sa.edges.iter().enumerate() {
+            for (ke, e) in sa.contact_edges(own).iter().enumerate() {
                 let [p1, q1] = e.map(|i| x0[a][i as usize]);
                 let (lo, hi) = bounds([p1, q1]);
                 grid.query(lo, hi, &mut found);
                 for &k in &found {
-                    let f = sb.edges[k as usize];
+                    let f = sb.contact_edges(own)[k as usize];
                     if own && (k as usize <= ke || f.iter().any(|x| e.contains(x))) {
                         continue;
                     }

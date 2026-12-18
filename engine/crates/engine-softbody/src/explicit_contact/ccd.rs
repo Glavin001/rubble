@@ -13,6 +13,8 @@
 pub(super) mod road;
 #[path = "ccd_slide.rs"]
 mod slide;
+#[path = "ccd_strut.rs"]
+pub(super) mod strut;
 use glam::{DVec3, Vec3};
 
 use crate::explicit_beams::{to_fixed_shift, SHIFT_FIXED};
@@ -230,6 +232,8 @@ impl FixedSums {
 /// A pair for the response: its four nodes (vehicle, node), the first `nn` one side.
 #[derive(Clone)]
 pub(super) struct CcdPair {
+    /// Wire endpoints with matching point-face sweeps (bit per node).
+    pub covered: u8,
     pub k: [(usize, u32); 4],
     pub nn: usize,
     /// The gap the response keeps (m).
@@ -389,7 +393,7 @@ pub(super) fn resolve(
     let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
     let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
         let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-        slide::detect(pr, a, b, vel_only, turn)
+        slide::detect(pr, a, b, vel_only, turn).filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
     };
     let collide = |x1: &[Vec<Vec3>]| -> Vec<(usize, f32)> {
         pairs.iter().enumerate().filter_map(|(q, pr)| impact(x1, pr).map(|t| (q, t))).collect()

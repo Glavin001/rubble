@@ -256,3 +256,83 @@ fn internal_points_do_not_require_own_skin_clearance() {
     world.frame(1);
     assert_eq!(world.continuous.unwrap().total.pairs_vt, 0);
 }
+
+#[test]
+fn free_strut_sweeps_panel_edge_only_while_intact() {
+    // The tilted strut crosses the rim at z = -150 mm halfway through a
+    // 20 mm step. Neither endpoint approaches the panel. Its signed gap
+    // along the common normal must not invert. Check independently of CCD.
+    for reverse in [false, true] {
+        let mut wire = panel(0.);
+        wire.triangles.clear();
+        wire.nodes.truncate(2);
+        for (n, dy) in wire.nodes.iter_mut().zip([-0.1, 0.1]) {
+            n.pos = Vec3::new(0., 0.01 + dy, -0.15 + 2. * dy);
+            n.vel = -40. * Vec3::Y;
+            n.flags = NODE_CONTACTER | NODE_NO_GROUND;
+        }
+        let rest = wire.nodes[0].pos.distance(wire.nodes[1].pos);
+        wire.beams.push(Beam::new(
+            0,
+            1,
+            ExplicitKind::JbeamPlain,
+            ExplicitType::Deformable,
+            1000.,
+            0.,
+            rest,
+            f32::INFINITY,
+            f32::INFINITY,
+            0.,
+        ));
+        wire.finish();
+        for mode in ["intact", "broken", "retired", "off", "point only"] {
+            let mut v = wire.clone();
+            match mode {
+                "broken" => v.beams[0].broken = true,
+                "retired" => v.retired = vec![false, true],
+                "off" => v.edge_contact = false,
+                "point only" => v.nodes[1].flags = NODE_NO_GROUND,
+                _ => {}
+            }
+            v.finish();
+            let mut bodies = vec![panel(0.), v];
+            if reverse {
+                bodies.reverse();
+            }
+            let mut w = ExplicitBeamsWorld::new(bodies);
+            let mut dat = Dat::new(0.08, 0.85);
+            dat.velocity = true;
+            dat.measure_energy = true;
+            w.continuous = Some(dat);
+            let momentum = |w: &ExplicitBeamsWorld| -> Vec3 {
+                w.vehicles
+                    .iter()
+                    .flat_map(|v| &v.nodes)
+                    .map(|n| n.mass * n.vel)
+                    .sum()
+            };
+            let initial = momentum(&w);
+            w.frame(1);
+            let [a, b] = [
+                &w.vehicles[reverse as usize],
+                &w.vehicles[!reverse as usize],
+            ];
+            let edge = |v: &ExplicitBeams| v.nodes[1].pos - v.nodes[0].pos;
+            let normal = edge(b).cross(edge(a)).normalize();
+            let gap = normal.dot(b.nodes[0].pos - a.nodes[0].pos);
+            let stats = &w.continuous.as_ref().unwrap().total;
+            if mode == "intact" {
+                assert!(gap >= 0., "strut crossed by {} m", -gap);
+                assert_eq!(w.mesh_crossings(), 0);
+                assert!(stats.ccd.hits > 0 && stats.ccd.unresolved == 0);
+                assert!(momentum(&w).distance(initial) < 1e-4);
+                // At midpoint each side has effective mass 2 kg, so
+                // normal relative energy is 1/2 * 1 kg * (40 * 2/sqrt(5))².
+                assert!((-640.001..=0.001).contains(&stats.contact_work));
+            } else {
+                assert!(gap < 0., "{mode}");
+                assert_eq!(stats.ccd.hits, 0, "{mode}");
+            }
+        }
+    }
+}

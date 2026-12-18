@@ -68,7 +68,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 4 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
+| V1 | 5 | Edges | 2 / 6 | Prove powered withdrawal from contact against coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
 | V3 | 4 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |

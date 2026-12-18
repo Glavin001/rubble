@@ -760,9 +760,11 @@ impl Ctx<'_> {
             st.hits += hit.len() as u64;
             let mut fresh = 0usize;
             let mut relin = 0usize;
+            let tips = (round_no == 0 && rounds > 1).then(|| super::ccd::strut::active_tips(self.pairs, &hit));
             for &(q, t) in &hit {
                 let pr = &self.pairs[q];
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
+                if tips.as_ref().is_some_and(|tips| pr.waits_for_tip(tips)) { continue; }
                 // A pair already a row that ends at least (1 − ROW_GAP_SHARE) of what it may
                 // close to (its gap, or its start distance when it began inside the gap) keeps
                 // its row; one closer is linearised again at its impact now (its normal turns

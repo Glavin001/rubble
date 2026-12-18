@@ -506,6 +506,10 @@ fn crush_box(record: bool, parts: usize, tilt: f32) -> Report {
         r.s.beams[4..].iter().filter(|b| b.rest != b.rest0).count(),
         0,
     );
+    release_crush_box(r)
+}
+
+fn release_crush_box(mut r: Run) -> Report {
     // Reload inside the elastic range. Disconnect all four drivers
     // under load. Each chord must find its own permanent stroke.
     for i in 1..=900 {

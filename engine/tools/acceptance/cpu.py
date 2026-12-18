@@ -17,6 +17,7 @@ MATRIX = LAB + "specimen_matrix"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
 TESTS = {
     "V1": [("host", RUPTURE + "orthogonal_edges_between_steps"),
+           ("continuous_points", "free_strut_sweeps_panel_edge_only_while_intact"),
            ("lib", "explicit_contact::ccd::slide::tests::sliding_hood_does_not_pass_through_the_other_lamp"),
            ("continuous_backs_apart", "backs_apart_velocity_contact"),
            ("continuous_backs_apart", "backs_apart_offset_velocity_contact")],
@@ -64,7 +65,7 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    if target in ("host", "soft", "lib", "continuous_backs_apart"):
+    if target in ("host", "soft", "lib", "continuous_points", "continuous_backs_apart"):
         crate = "engine-softbody-authoring" if target in ("host", "continuous_backs_apart") else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
         cmd += ["--lib"] if target == "lib" else ["--test", "host" if target == "soft" else target]

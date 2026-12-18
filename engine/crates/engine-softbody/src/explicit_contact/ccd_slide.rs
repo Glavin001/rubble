@@ -233,6 +233,7 @@ mod tests {
 
     fn patch() -> (CcdPair, [Vec3; 4]) {
         let p = CcdPair {
+            covered: 0,
             k: [(0, 0), (0, 1), (0, 2), (1, 0)],
             nn: 3,
             xi: 0.002,
@@ -351,6 +352,7 @@ mod tests {
     #[test]
     fn sliding_hood_does_not_pass_through_the_other_lamp() {
         let pair = CcdPair {
+            covered: 0,
             k: [(0, 0), (0, 1), (1, 0), (1, 1)],
             nn: 2,
             xi: 0.0005,
