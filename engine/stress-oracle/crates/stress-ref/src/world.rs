@@ -1719,7 +1719,11 @@ impl World {
             // stiffness: k''_t A and k''_t J are the joint's G A / L and G J / L), on the
             // pair's first chunk; Coulomb's cap applies at the contact's next step, where
             // any excess slips. Never more energy than the joint stored.
-            let mut stick = Stick { indent, inherited: true, ..Default::default() };
+            // Match the joint's force and stored energy first. Its permanent
+            // indentation already consumes part of the crush stroke. Never
+            // reduce it to fit a cap, which would inject energy on a split.
+            let crushed = if self.scene.sim.methods.finite_surface_crush { indent } else { 0.0 };
+            let mut stick = Stick { indent, crushed, joint_area: Some(h.area), ..Default::default() };
             let mut friction = 0.0;
             if let Some(pe) = at(indent) {
                 if let Some(lc) = pe.contact {
@@ -2659,8 +2663,8 @@ enum ContactKey {
 /// contact plane of `normal`) and its torsion about the normal.
 #[derive(Clone, Debug, Default)]
 struct Stick {
-    /// Continuous compression inherited from a joint. Ends on separation.
-    inherited: bool,
+    /// Original patch area until the failed joint exhausts its material.
+    joint_area: Option<f64>,
     shear: Layer<Vec3>,
     torque: Layer<f64>,
     /// The contact normal the shear layer was last carried in.
@@ -2947,7 +2951,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed, inherited } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, joint_area } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -3000,7 +3004,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, inherited }, stored, dissipated }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, joint_area }, stored, dissipated }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3080,17 +3084,26 @@ fn pair_layer_contact_with(
         if through {
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            if scene.sim.methods.finite_surface_crush && !stick.inherited {
-                // A fresh pair has a finite crushable surface. Following the
-                // deepest point forever lets entire blocks pass through
-                // each other once that surface fails. Keep the indentation
-                // and let further compression load the elastic bulk.
-                grow = grow.min((d_u - stick.crushed).max(0.0));
-                stick.crushed += grow;
+            if scene.sim.methods.finite_surface_crush {
+                // A rocking joint closes on a wedge. Its deepest corner
+                // does not represent the average compression of the whole
+                // joint. Use the original area times the full crush stroke
+                // as a bound on the volume lost to overlap. A parallel
+                // face consumes its budget exactly at the axial stroke.
+                if let Some(area) = stick.joint_area {
+                    let volume = overlap.mass_properties().map_or(0.0, |p| p.volume);
+                    if volume >= area * d_u {
+                        // The exhausted surface cannot grow again when
+                        // the patch shrinks. Further closure loads the bulk.
+                        stick.joint_area = None;
+                        grow = grow.min((d_u - stick.crushed).max(0.0));
+                    }
+                    stick.crushed = d_u;
+                } else {
+                    grow = grow.min((d_u - stick.crushed).max(0.0));
+                    stick.crushed += grow;
+                }
             } else {
-                // The joint law remains active during continuous handover
-                // (including rocking on a failed edge). Once the shapes
-                // separate their next contact is a fresh pair.
                 stick.crushed = stick.crushed.max(d_u);
             }
         } else {
@@ -3756,6 +3769,68 @@ mod tests {
 
     fn cube(center: Vec3, rotation: Mat3, half: Vec3) -> OBox {
         OBox { center, rotation, half, hull: None, parts: None }
+    }
+
+    /// At a tilted interface the depth at one corner is not the closure
+    /// of the whole patch. The overlap is a triangular prism. Once the
+    /// available volume is spent, shrinking the contact cannot renew it.
+    #[test]
+    fn a_rocking_edge_has_one_finite_crush_budget() {
+        use crate::builders::*;
+        let mut scene = new_scene("rocking joint", "crushed wedge");
+        scene.gravity = [0.; 3];
+        scene.sim.methods = crate::scene::Methods::proven();
+        scene.sim.methods.set("finite_surface_crush", true).unwrap();
+        let m = oracle_concrete(None);
+        let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+        let side = 0.2;
+        let area = side * side;
+        scene.materials.insert("wall".into(), m);
+        let half = Vec3::splat(side / 2.);
+        for (label, sign) in [("bottom", -1.), ("top", 1.)] {
+            let c = chunk(Vec3::Z * (sign * half.z), half, "wall");
+            scene.bodies.push(body(label, vec![c], vec![]));
+        }
+        let w = World::new(&scene);
+        let base = cube(-Vec3::Z * half.z, Mat3::IDENTITY, half);
+        let pa = polytope_of(&base, OWNER_A);
+        let slope = 8. * du / side;
+        let r = Quat::from_axis_angle(Vec3::Y, -slope.atan()).to_mat3();
+        let key = ContactKey::Pair(0, 0, 1, 0);
+        let step = |h: f64, stick| {
+            let edge = Vec3::new(-half.x, 0., -h);
+            let top = cube(edge + r * Vec3::new(half.x, 0., half.z), r, half);
+            let pb = polytope_of(&top, OWNER_B);
+            let volume = pa.intersect(&pb).mass_properties().unwrap().volume;
+            assert!((volume - side * h * h / (2. * slope)).abs() < 1e-12);
+            pair_layer_contact(&w.solver, &scene, key, stick, (&base, Some(&pa)), (&top, Some(&pb)), w.substep_dt()).unwrap().2
+        };
+        // The tip has softened completely. 3 du at the tip consumes
+        // 9/16 of the available volume, 5 du would consume 25/16.
+        let tip = Stick { joint_area: Some(area), crushed: du, ..Default::default() };
+        let partial = step(3. * du, tip);
+        assert!(partial.stick.indent > du);
+        // Increase wedge depth in hundredths of a stroke. V = A du
+        // at h = 4 du. The bulk must engage at that crossing, within
+        // one increment. Shift the steps off the boundary to avoid a tie.
+        let mut tip = partial.stick;
+        let mut first_loaded = None;
+        for i in 300..500 {
+            let h = (i as f64 + 0.5) * du / 100.;
+            let out = step(h, tip);
+            if out.stored > 1e-12 {
+                first_loaded.get_or_insert(h);
+            }
+            tip = out.stick;
+        }
+        assert!((first_loaded.unwrap() - 4. * du).abs() < du / 100.);
+        let full = step(5. * du, tip);
+        assert!(full.stored > 0.);
+        let spent = full.stick.indent;
+        let reduced = step(3.5 * du, full.stick);
+        let reloaded = step(5. * du, reduced.stick);
+        assert_eq!(reloaded.stick.indent, spent);
+        assert_eq!(reloaded.stored, full.stored);
     }
 
     /// How far `analytic` is from the derivative at 0 of `e`, in units of its

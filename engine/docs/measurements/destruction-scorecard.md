@@ -952,3 +952,73 @@ end-of-frame row). Passage only (these lines carry no damage class). Kept as mea
 | | blast_gpu_section | through | 40.1 (+4.5) | 886 (+1.02) | 313 (+1.99) | 6.9 / 69.4 / 8.1 | 89 |
 | | threshold_ccd | **stops** | 2.5 (-33.1) | 9 (-5.45) | 3 (-4.30) | 3.5 / 97.6 / 4.2 | 4 |
 | | impact_local_ccd | **stops** | 2.5 (-33.1) | 9 (-5.45) | 3 (-4.30) | 2.7 / 96.6 / 3.8 | 4 |
+
+## B2 CPU addendum · compressed joints after a breach
+
+This 2026-12-18 investigation concerns the explicit `stress-ref` CPU reference.
+It does not change the historical GPU scores above. **B2 remains open.**
+
+The held-out wall is 2.76 m tall, with a tied lintel above two lanes. A 1,000 kg
+ram strikes the left lane at 24 m/s. The player tries to cross at 400–800 ms
+and again at 2,600–3,000 ms. A separate geometry check reconstructs the support
+graph and tests independent loose blocks at recorded poses from 400 ms onward.
+The largest translation needed to separate two blocks and the deepest centre
+inside a neighbour can occur on different pairs. The reader samples every
+millisecond during each attempt and every 50 ms between attempts.
+
+| Historical contact method at `9775bd62c` | Player attempts | Peak box overlap | Deepest centre intrusion | Contact dissipation through 3 s |
+|---|---|---|---|---|
+| Default | Clear, then blocked by 33 at 2,940 ms | 207.76 mm, 15 and 33 at 637 ms | 69.04 mm, 31 into 26 at 2,915 ms | 300.08 kJ |
+| Finite crush on fresh pairs only | Both clear | 213.70 mm, 22 and 28 at 2,300 ms | 90.26 mm, 22 into 28 at 2,300 ms | 297.25 kJ |
+
+The fresh-pair change reduced the overlap of 15 and 33 at 637 ms to 1.69 mm.
+It left a failure in a different pair. The joint between 22 and 28 was broken
+by 10 ms. Their recorded overlap reached 22.57 mm at 400 ms and 111.04 mm at
+2,000 ms. Their first recorded separation was at 2,919 ms. An exemption
+lasting until separation can therefore leave the entire crossing unprotected.
+The lintel stayed supported in both runs. The work totals include the fall
+under gravity after the initial 288 kJ strike.
+
+### Component checks for the revised opt-in method
+
+The finite crush law now carries the joint's permanent indentation into
+contact. A rocking edge can close on a wedge. Use the original joint area
+times the material's crush travel as a limit on the volume of overlap during
+surface collapse. When that limit is reached, further compression loads the
+elastic bulk. A smaller patch cannot reset an exhausted surface during the
+same contact. This is a model for the compressed layer. It does not resolve
+individual concrete chips or track wear across separation and a fresh strike.
+
+- In the [press test](../../stress-oracle/crates/stress-ref/tests/crushed_contact.rs),
+  two 200 mm concrete cubes start bonded. The bottom is fixed. Normal loading
+  breaks the joint at 1.335 mm travel. The predicted fracture travel is
+  `2 Gc / fc = 1.333 mm` and the joint dissipates `Gc A = 800 J`.
+  The old exemption allowed more than 4 mm travel by 1.2952 ms.
+- With the revised method, 45 and 7.5 MPa holds give 1.632 and 1.385 mm total
+  closure. Both the support reaction and an independent integral of the
+  compressed square sections match the applied force within 0.1% over the
+  final 0.5 ms of each hold. The damped contact reports another 1,467.75 J
+  of dissipation during this externally driven press.
+- A triangular wedge of width `L`, depth `h` and slope `s` has volume
+  `L h² / (2s)`. The [rocking test](../../stress-oracle/crates/stress-ref/src/world.rs)
+  checks the onset of bulk resistance within one depth increment and reloads
+  the same edge. Simply limiting the deepest corner to the axial travel
+  failed the high-pressure panel calibration. Its fragment speed was
+  2.052 m/s. The area-aware method gave 2.653 m/s against 3.453 m/s in
+  OpenCourant, within the existing 30% band.
+
+Run the short checks from `engine/`.
+
+```sh
+export CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test crushed_contact -- --nocapture
+cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib a_rocking_edge_has_one_finite_crush_budget
+STRESS_METHODS=finite_surface_crush cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test goldens pressure_panel_matches_opencourant -- --nocapture
+```
+
+To reproduce the historical table use revision `9775bd62c` and the
+[single-lane trace command](../v1-acceptance.md#compressed-joints-after-failure)
+in separate output directories with `STRESS_METHODS` unset and with
+`STRESS_METHODS=finite_surface_crush`. Use the reader's `--json` option for
+the deepest centre. Repeat on the new revision to assess the revised method.
+The full wall and the complete B2 controls have yet to qualify this change.

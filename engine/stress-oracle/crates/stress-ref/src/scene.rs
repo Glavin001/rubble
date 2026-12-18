@@ -505,8 +505,9 @@ pub struct Methods {
     /// strength, so hinges between fragments never crush (over-strong arching).
     pub contact_crushing: bool,
     /// With layer contact and contact crushing, limit irreversible compression
-    /// of a fresh pair to the surface fracture travel (2 G_c / f_c). Contacts
-    /// still carrying a broken joint's load retain its law until separation.
+    /// of fresh surfaces to the fracture travel (2 G_c / f_c). A broken
+    /// joint uses the same travel over its original patch area so a rocking
+    /// corner consumes only the overlap volume of its compressed wedge.
     pub finite_surface_crush: bool,
     /// A static (quasi-static and settling) solve that the secant iteration leaves
     /// unconverged is solved again from the same start by a globalised Newton: steps with

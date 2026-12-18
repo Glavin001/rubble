@@ -75,3 +75,107 @@ fn crushed_faces_do_not_let_whole_blocks_cross() {
         assert!((end.energy.kinetic + work - kinetic).abs() < 0.005 * kinetic);
     }
 }
+
+/// A fixed footing and one cube of concrete. The applied pressure breaks the
+/// joint through compression alone. The closed faces must carry a sustained
+/// load and unload elastically, without consuming a second fracture budget.
+#[test]
+fn failed_joint_supports_a_sustained_press() {
+    use stress_ref::{
+        scene::{LoadDesc, Support, TimeFunction},
+        snapshot::BondStatus,
+    };
+    let side = 0.2;
+    let area = side * side;
+    let m = oracle_concrete(None);
+    let mass = m.density * area * side;
+    let capacity = m.compressive_strength * area;
+    let fracture = m.fracture_energy.compression * area;
+    let stroke = 2. * fracture / capacity;
+    let k = m.youngs_modulus * area / (side * (1. - m.poisson_ratio.powi(2)));
+    let dt = 1e-7;
+    let peak = 1.5 * capacity;
+    let residual = 0.25 * capacity;
+    let mut s = new_scene("closed joint", "Compression and partial unloading");
+    s.gravity = [0.; 3];
+    s.sim.gravity_prestress = false;
+    s.sim.frame_dt = dt;
+    s.sim.methods = stress_ref::scene::Methods::proven();
+    s.sim.methods.set("finite_surface_crush", true).unwrap();
+    s.materials.insert("wall".into(), m);
+    let mut blocks = grid(Vec3::ZERO, [1, 1, 2], Vec3::splat(side), "wall");
+    blocks[0].support = Support::Fixed;
+    let bonds = auto_bonds(&blocks, |_, _| "wall".into());
+    s.bodies.push(body("stack", blocks, bonds));
+    s.loads.push(LoadDesc::PointForce {
+        body: "stack".into(),
+        chunk: 1,
+        direction: [0., 0., -1.],
+        point: None,
+        magnitude: TimeFunction::Table {
+            points: vec![
+                [0., 0.],
+                [0.001, peak],
+                [0.004, peak],
+                [0.005, residual],
+                [0.008, residual],
+            ],
+        },
+    });
+    let mut w = World::new(&s);
+    let mut split = None;
+    for step in 1..=80000 {
+        w.step_frame();
+        let z = w.solver.chunk_position(0, 1).z;
+        let depth = 1.5 * side - z;
+        if split.is_none() && !w.solver.bonds[0][0].alive {
+            let snap = w.snapshot();
+            let bond = &snap.bonds[0];
+            println!(
+                "split at {} us, depth {depth}, crush {}, dissipation {} J",
+                step as f64 * dt * 1e6,
+                bond.crush,
+                snap.energy.bond_dissipation
+            );
+            assert_eq!(bond.status, BondStatus::Broken);
+            assert_eq!(bond.crush, 1.);
+            assert!((snap.energy.bond_dissipation - fracture).abs() < 0.01 * fracture);
+            // The measured split may trail the continuous event by two
+            // substeps. A velocity bound follows from peak force times travel.
+            let v = (2. * peak * stroke / mass).sqrt();
+            assert!((depth - stroke).abs() < 2. * v * dt);
+            split = Some(depth);
+        }
+        if split.is_some() {
+            assert!(
+                depth > 0. && depth < 3. * stroke,
+                "lost contact at step {step}, depth {depth}"
+            );
+        }
+        if (35000..=40000).contains(&step) || step >= 75000 {
+            let force = if step <= 40000 { peak } else { residual };
+            let inherited = split.expect("compression did not break joint");
+            // Integrate the square sections of the overlap at depth z.
+            // Their area is (side - 2 z)^2 until we reach the opposite face.
+            // Express the integral as a divided difference to avoid
+            // subtracting two nearly equal cubes.
+            let mean_fraction = 1. - 2. * (depth + inherited) / side
+                + 4. * (depth * depth + depth * inherited + inherited * inherited) / (3. * area);
+            let reaction = k * (depth - inherited) * mean_fraction;
+            let measured = w.solver.reaction_world(0, 0).0.z;
+            assert!(
+                (measured - force).abs() < 0.001 * force,
+                "step {step} measured reaction {measured} N, expected {force} N"
+            );
+            if step == 35000 || step == 75000 {
+                println!("held at {force} N, closure {depth}, inferred {reaction} N, measured {measured} N");
+            }
+            assert!(
+                (reaction - force).abs() < 0.001 * force,
+                "step {step} closure {depth}, reaction {reaction}, expected {force}"
+            );
+        }
+    }
+    let snap = w.snapshot();
+    println!("contact dissipation {} J", snap.energy.contact_dissipation);
+}

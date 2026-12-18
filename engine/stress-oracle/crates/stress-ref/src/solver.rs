@@ -298,6 +298,8 @@ pub struct Handover {
     pub structure: usize,
     pub a: usize,
     pub b: usize,
+    /// Original contact patch area for the fracture removal budget (m²).
+    pub area: f64,
     /// The joint's elastic compressive normal force at the split (N, >= 0).
     pub compression: f64,
     /// The joint's stored elastic energy at the split (J).
@@ -2112,6 +2114,7 @@ impl ReferenceSolver {
                         structure: s,
                         a: g.a,
                         b: g.b,
+                        area: g.area,
                         compression: (-e.lin.z).max(0.0),
                         stored: b.stored,
                         force: rot * g.to_body(e.lin),
