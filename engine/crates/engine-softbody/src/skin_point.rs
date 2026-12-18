@@ -3,9 +3,11 @@
 //! face. A shared node normal or a constant shell thickness cannot express
 //! that curvature. The point has no mass or degrees of freedom of its own.
 //!
-//! CPU reference only. The caller supplies the actual surface witness,
-//! checks support ownership after fracture and handles time of impact.
-//! This module neither performs collision detection nor modifies the world.
+//! CPU reference only. [ProbeContact] exercises a first impact against a
+//! finite authored patch. Other callers supply the actual surface witness,
+//! check support ownership after fracture and handle time of impact.
+mod contact;
+pub use contact::ProbeContact;
 use glam::DVec3;
 
 #[derive(Debug, Clone, Copy)]
