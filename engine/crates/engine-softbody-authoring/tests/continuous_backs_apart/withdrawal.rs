@@ -3,6 +3,7 @@
 //! either driver to change input. The other two tests retain the crashes.
 use super::*;
 use serde_json::{json, Value};
+use std::io::{BufWriter, Write};
 
 const PRELOAD: usize = 2500;
 const STEPS: usize = 1000;
@@ -12,6 +13,7 @@ const DT: f64 = 0.0005;
 #[derive(Default)]
 struct Trial {
     frames: Vec<Value>,
+    hold: Vec<(f64, f64, f32)>,
     samples: Vec<Value>,
     min_gap: f64,
     work: [f64; 2],
@@ -46,7 +48,18 @@ fn observe(w: &ExplicitBeamsWorld) -> [[f64; 3]; 2] {
     [state(&w.vehicles[0], 1.), state(&w.vehicles[1], -1.)]
 }
 
-fn trial(w: &mut ExplicitBeamsWorld, steps: usize, input: f32, record: bool) -> Trial {
+// Stream the full collision vertices, independently of the 50 Hz
+// replay. Include both copies of the fork so a reader can verify them.
+type Trace = BufWriter<std::fs::File>;
+fn trial(
+    w: &mut ExplicitBeamsWorld,
+    steps: usize,
+    input: f32,
+    record: bool,
+    mut skin: Option<&mut Trace>,
+) -> Trial {
+    let settling = skin.is_some() && input > 0.;
+    let mut held = 0;
     let mut t = Trial {
         min_gap: f64::INFINITY,
         min_load: f32::INFINITY,
@@ -98,7 +111,32 @@ fn trial(w: &mut ExplicitBeamsWorld, steps: usize, input: f32, record: bool) -> 
         t.min_gap = t.min_gap.min(t.gap);
         t.contact = d.total.contact_work - baseline;
         let load = d.retained_impulse_between(0, 1);
-        if i + 200 > steps {
+        if let Some(writer) = skin.as_mut() {
+            for car in &w.vehicles {
+                assert!((0..car.triangles.len()).all(|i| !car.tri_torn(i)));
+                for p in engine_softbody::explicit_contact::contact_surface_positions(car) {
+                    for x in (p + car.origin).to_array() {
+                        writer.write_all(&x.to_le_bytes()).unwrap();
+                    }
+                }
+            }
+        }
+        if settling && i > 0 {
+            t.hold.push((a[0][1], a[1][1], load));
+            if a[0][1].abs().max(a[1][1].abs()) < 0.005 && load > 0. {
+                held += 1;
+            } else {
+                held = 0;
+            }
+            if held == 200 {
+                for &(a, b, j) in &t.hold[t.hold.len() - held..] {
+                    t.quiet_speed = t.quiet_speed.max(a.abs()).max(b.abs());
+                    t.min_load = t.min_load.min(j);
+                }
+                break;
+            }
+        }
+        if !settling && i + 200 > steps {
             t.quiet_speed = t.quiet_speed.max(a[0][1].abs()).max(a[1][1].abs());
             t.min_load = t.min_load.min(load);
         }
@@ -149,7 +187,17 @@ fn trial(w: &mut ExplicitBeamsWorld, steps: usize, input: f32, record: bool) -> 
     t
 }
 
+#[test]
+#[ignore = "Run with the independent swept-surface grader in tools/acceptance/cpu.py"]
+fn loaded_bumpers() {
+    execute(true);
+}
+
 pub(super) fn run() {
+    execute(false);
+}
+
+fn execute(skin: bool) {
     assert_eq!(engine_softbody::STEP_DIV, 1);
     assert_eq!(engine_softbody::explicit_beams::STEP, DT as f32);
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
@@ -157,14 +205,36 @@ pub(super) fn run() {
     if std::env::var("DAT_SURFACE").as_deref() == Ok("paint") {
         w.continuous.as_mut().unwrap().paint = true;
     }
-    let approach = trial(&mut w, PRELOAD, 0.08, false);
+    let mut trace = skin.then(|| {
+        let dat = w.continuous.as_mut().unwrap();
+        dat.paint = true;
+        dat.pressure = true;
+        let dir = out
+            .as_ref()
+            .expect("RUBBLE_LAB_OUT required for swept proof");
+        std::fs::create_dir_all(dir).unwrap();
+        BufWriter::new(std::fs::File::create(dir.join("skin.f32")).unwrap())
+    });
+    // Keep the original fixed-duration control. In the contact-skin
+    // variant, fork on the first 100 ms of quiet sustained reaction,
+    // with a hard 3 s timeout. Never wait for a favourable withdrawal.
+    let approach = trial(
+        &mut w,
+        if skin { 6000 } else { PRELOAD },
+        0.08,
+        false,
+        trace.as_mut(),
+    );
     assert!(w
         .vehicles
         .iter()
         .all(|s| !s.tri_dead.iter().any(|dead| *dead)));
     let mut coast = w.clone();
-    let powered = trial(&mut w, STEPS, -1., out.is_some());
-    let idle = trial(&mut coast, STEPS, 0., out.is_some());
+    let powered = trial(&mut w, STEPS, -1., out.is_some(), trace.as_mut());
+    let idle = trial(&mut coast, STEPS, 0., out.is_some(), trace.as_mut());
+    if let Some(mut writer) = trace {
+        writer.flush().unwrap();
+    }
     if let Some(path) = out {
         std::fs::create_dir_all(&path).unwrap();
         let faces: Vec<_> = w
@@ -188,7 +258,16 @@ pub(super) fn run() {
                     .collect::<Vec<_>>()
             })
             .collect();
-        let data = json!({"outer":outer,"mass":masses,"samples":[powered.samples,idle.samples],"faces":faces,"powered":powered.frames,"coast":idle.frames,"preload":approach.contact,"min_gap":[approach.min_gap,powered.min_gap,idle.min_gap]});
+        let live: Vec<_> = w
+            .vehicles
+            .iter()
+            .map(|car| {
+                (0..car.triangles.len())
+                    .filter(|&i| !car.tri_anti_only(i) && !car.tri_torn(i))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let data = json!({"live":live,"hold":approach.hold,"outer":outer,"mass":masses,"samples":[powered.samples,idle.samples],"faces":faces,"powered":powered.frames,"coast":idle.frames,"preload":approach.contact,"min_gap":[approach.min_gap,powered.min_gap,idle.min_gap]});
         std::fs::write(path.join("withdrawal.json"), data.to_string()).unwrap();
     }
     for trial in [&w, &coast] {
@@ -199,7 +278,22 @@ pub(super) fn run() {
     }
     // At rest to 0.5 mm per 100 ms window, still carrying real
     // inter-car impulses. Neither a fly-by nor a missed contact qualifies.
-    assert!(approach.quiet_speed < 0.005 && approach.min_load > 0. && approach.gap <= RESOLUTION);
+    if skin {
+        let n = approach.hold.len();
+        assert!(
+            n >= 200
+                && approach.hold[n - 200..]
+                    .iter()
+                    .all(|(a, b, j)| a.abs().max(b.abs()) < 0.005 && *j > 0.)
+        );
+        println!("surface preload settled at step {n}");
+        // Fork proximity is checked against the actual triangles in
+        // bumper_sweep.py. Structural nodes still need a separating axis.
+    } else {
+        assert!(
+            approach.quiet_speed < 0.005 && approach.min_load > 0. && approach.gap <= RESOLUTION
+        );
+    }
     for t in [&approach, &powered, &idle] {
         assert!(t.min_gap > 0., "lost separating axis");
     }

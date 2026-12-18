@@ -76,7 +76,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 7 | Edges | 2 / 6 | Extend the [pressure check](engine/docs/v1-acceptance.md#sustained-pressure-and-release) to both cars. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
+| V1 | 8 | Edges | 2 / 6 | The [loaded bumper test](engine/docs/v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 4 | Wall | 2 / 5 | Resolve the peak discrepancy. Measure light recovery above the gauge resolution, then heavy set and rebound after unloading. |
 | V3 | 7 | Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Verify the complete exported corner, loaded scrape and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |

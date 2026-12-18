@@ -18,7 +18,7 @@ header,footer{padding:9px 16px;justify-content:space-between;font-variant-numeri
 canvas{display:block;width:100%;height:clamp(145px,18vw,215px);cursor:grab;touch-action:none}
 footer,aside{color:#c1d9dc;font-size:14px}
 b{color:#8eefda}.gain{color:#ffb28e;font-weight:700}strong{color:#ffc18a}
-aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:650}
+aside{margin-top:14px}#proof{margin:0 0 12px}details{padding:14px 0}summary{cursor:pointer;font-weight:650}
 @media(max-width:650px){main{padding:10px}body{margin-top:12px}button{font-size:14px;padding:5px 10px}header,footer{padding:8px;font-size:13px}}
 </style>
 <small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; V1 &nbsp; · &nbsp; CPU REPLAY</small>
@@ -26,6 +26,7 @@ aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:
 <p>Two sedans press nose to nose under gentle throttle. From the same loaded state, both drivers either reverse or release the throttle. Compare each car’s outward travel. A springy bumper could move the cars even with no reverse power.</p>
 <main>
 <aside id="warning" class="gain" hidden></aside>
+<aside id="proof" hidden></aside>
 <nav>
 <button id="play">▶ Play</button><button id="start">Contact</button><button id="finish">End</button>
 <button data-focus="both">Both</button><button data-focus="0">Car A</button><button data-focus="1">Car B</button>
@@ -39,7 +40,7 @@ aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:
 <aside>Drag to orbit both recordings. Blue is A, orange is B. The dotted line marks the original meeting point. Grid spacing is 0.5 m. Gap uses the physical nodes. Toggle Offset surface to see the exterior triangles moved by their authored offsets. Red outlines mark intersecting pairs through the mesh. This proxy approximates the exterior.</aside>
 </main>
 <details><summary>What counts as pulling free?</summary>
-<p>For the last 100 ms of preload, each centre must move slower than 5 mm/s along the road and the cars must exchange impulses every step. At the start of withdrawal their longitudinal gap must be within 1 mm. Both cars must supply positive reverse work at loaded wheels. Each car and the gap must beat coasting by more than 1 mm.</p>
+<p>For the last 100 ms of preload, each centre must move slower than 5 mm/s along the road and the cars must exchange impulses every step. At withdrawal the tested gap must be within 1 mm. The fixed-time test uses the node limits. The swept test uses the actual bumper triangles. Both cars must supply positive reverse work at loaded wheels. Each car and the gap must beat coasting by more than 1 mm.</p>
 <p>Gap is the distance along the road between the two nearest node limits. Positive gaps keep the two structures on opposite sides for this straight approach. Travel uses mass-weighted centres. Reverse work integrates actual reverse motor torque against wheel rotation. Contact work covers all continuous contacts including self-contact.</p>
 <p id="checks"></p></details>
 <script>
@@ -52,9 +53,19 @@ if(run.diagnostic || run.pressure || run.motionPassed===false){
     (run.pressure?'Diagnostic · sustained pressure enabled. ':'')+
     (run.motionPassed===false?'Motion control failed. Check preload, travel and wheel work in the run log.':'');
 }
-let skin=false,yaw=0,pitch=.38,focus='both',playing=false,epoch=0;
+const proof=run.sweep;
+if(proof){
+  $('#proof').hidden=false;
+  $('#proof').textContent='Loaded after '+proof.settle/2+' ms · bumper gap ≤ '+mm(proof.upper_m)+
+    ' · nodes '+mm(run.powered[0].gap)+' apart. '+proof.steps.toLocaleString('en-US')+
+    ' intervals checked at 2 kHz, including approach. '+(proof.edges?'Gold tracks the two nearby edges at release.':'');
+}else if(run.sweepError){
+  $('#warning').textContent='Sweep failed · '+run.sweepError;
+}
+function mm(x){return (x*1000).toFixed(2)+' mm'}
+let skin=!!proof,yaw=0,pitch=proof ? .12 : .38,focus=proof?'nose':'both',playing=false,epoch=0;
 slider.max=run.powered.length-1;
-const mm=x=>(x*1000).toFixed(2)+' mm',joules=x=>x.toFixed(2)+' J';
+const joules=x=>x.toFixed(2)+' J';
 $('#checks').textContent='Preload contact work '+joules(run.preload)+'. Minimum gap across all 2,000 Hz samples '+mm(Math.min(...run.min_gap))+'. Images recorded every 20 ms.';
 const gains=tracks.filter(key=>run[key].at(-1).contact>.0001);
 if(gains.length){
@@ -108,6 +119,12 @@ function draw(canvas,f){
     const light=Math.max(0,Math.min(1,(a[2]+b[2]+c[2])/4+.35));
     g.fillStyle='hsl('+(k?24:201)+' 65% '+(42+light*20)+'%)';
     g.fill();g.strokeStyle=k?'#713b22':'#174d70';g.stroke();
+  }
+  if(skin && proof?.edges){
+    for(const [color,width] of [['#17343b',5],['#ffd04b',2.5]]){
+      g.strokeStyle=color;g.lineWidth=width;
+      proof.edges.forEach(([a,b],k)=>line(f.surface[k][a],f.surface[k][b]));
+    }
   }
   for(const [color,width] of [['#fff',3.4],['#df003d',1.8]]){
     g.strokeStyle=color;g.lineWidth=width;

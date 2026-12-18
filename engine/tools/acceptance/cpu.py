@@ -11,6 +11,7 @@ import tempfile
 from contracts import CHECKS
 from replay import glazing, read, rim, uniform
 import withdrawal
+import bumper_sweep
 
 ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
@@ -24,7 +25,8 @@ TESTS = {
            ("continuous_backs_apart", "backs_apart_velocity_contact"),
            ("continuous_backs_apart", "backs_apart_offset_velocity_contact"),
            ("continuous_backs_apart", withdrawal.TEST),
-           ("host", RUPTURE + "pressure::slow_pressure_and_release")],
+           ("host", RUPTURE + "pressure::slow_pressure_and_release"),
+           ("continuous_backs_apart", bumper_sweep.TEST)],
     "V2": [("host", LAB + "sections::section_controls"),
            ("host", LAB + "sections::punch::straddle_fold_yield"),
            ("crush_rails", "crush_rails"),
@@ -89,7 +91,7 @@ def run(folder, target, name, label, settings):
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
-    if target == "sedan_crush":
+    if target in ("sedan_crush", "continuous_backs_apart"):
         env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
     if target in ("kit_mounts", "bumper_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
@@ -109,12 +111,12 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, withdrawal.TEST) or target in (
+    if name in (MATRIX, withdrawal.TEST, bumper_sweep.TEST) or target in (
             "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts")
-    if long_test or name == "sedan_crush":
+    if long_test or name in ("sedan_crush", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
@@ -122,10 +124,19 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
-    if name == withdrawal.TEST and (passed or (folder / label / "withdrawal.json").is_file()):
+    if name in (withdrawal.TEST, bumper_sweep.TEST) and (passed or (folder / label / "withdrawal.json").is_file()):
         output = folder / label
         data = json.loads((output / "withdrawal.json").read_text())
-        if passed:
+        if passed and name == bumper_sweep.TEST:
+            try:
+                data["sweep"] = bumper_sweep.verify(data, output / "skin.f32")
+                (output / "sweep.json").write_text(json.dumps(data["sweep"]))
+            except ValueError as exc:
+                data["sweepError"] = str(exc)
+                (output / "issues.json").write_text(json.dumps([str(exc)]))
+                print("FAIL", exc)
+                passed = False
+        elif passed:
             withdrawal.measure(data)
         data["diagnostic"] = settings.get("DAT_SURFACE") == "paint"
         data["pressure"] = settings.get("DAT_PRESSURE") == "1"

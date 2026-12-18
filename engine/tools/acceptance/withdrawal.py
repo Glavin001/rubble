@@ -6,10 +6,10 @@ from contracts import require, validate
 TEST = "powered_withdrawal_beats_coast"
 
 
-def measure(data):
+def measure(data, *, surface_gap=None):
     power, coast = data["powered"], data["coast"]
     require(power[0] == coast[0] and power[0]["load"] > 0, "different or unloaded starts")
-    require(0 < power[0]["gap"] <= .001, "not in contact at fork")
+    require(0 < (power[0]["gap"] if surface_gap is None else surface_gap) <= .001, "not in contact at fork")
     require(len(data["samples"]) == 2, "need both runs")
     powered_steps, coast_steps = data["samples"]
     require(powered_steps and coast_steps and powered_steps[0] == coast_steps[0],

@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "withdrawal::loaded_bumpers": ("Can touching bumpers drive apart?", "Inspect the loaded edges, 2 kHz sweep and coast from the same fork."),
     "powered_withdrawal_beats_coast": ("Can the cars pull apart?", "Compare bumper intersections at preload, coasting and powered reverse."),
     "support_release_can_overload_a_surviving_joint": ("What breaks after a support is cut?", "Step to the first break and check the surviving joint."),
     "floor_bays": ("Where does the floor lose support?", "Compare the last held frame with the first break."),

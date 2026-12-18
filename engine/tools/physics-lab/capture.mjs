@@ -458,12 +458,15 @@ recording: try {
     break recording;
   }
   if (existsSync(join(dir,'withdrawal.json'))) {
+    const sweep=existsSync(join(dir,'sweep.json'));
+    if(sweep && !await evaluate('!!run.sweep && !document.querySelector("#proof").hidden && run.sweep.upper_m>0 && run.sweep.upper_m<=.001 && run.sweep.steps===run.sweep.settle+2000'))
+      throw Error('Missing loaded bumper verification');
     for(const button of ['start','finish']){
       const gaps=await evaluate(`(()=>{
         document.querySelector('#${button}').click();
         return [...document.querySelectorAll('header b')].map(b=>Number(b.textContent.split(' ')[1]));
       })()`);
-      if(gaps.length!==2||!(button==='start'?gaps[0]===gaps[1]&&gaps[0]>0&&gaps[0]<=1:gaps[0]>gaps[1]+1))
+      if(gaps.length!==2||!(button==='start'?gaps[0]===gaps[1]&&gaps[0]>0&&(sweep||gaps[0]<=1):gaps[0]>gaps[1]+1))
         throw Error('Wrong withdrawal comparison '+gaps);
       await capture('withdrawal-'+button);
     }
