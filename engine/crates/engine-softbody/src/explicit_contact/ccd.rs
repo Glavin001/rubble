@@ -451,6 +451,14 @@ pub(super) fn resolve(
             finish(st, x1, vel);
             return;
         }
+        if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure
+            && std::env::var("DAT_ZONE_NORMAL").as_deref() == Ok("1")
+            && normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm)
+        {
+            st.work_zones += shadow(vel) - f_rows;
+            finish(st, x1, vel);
+            return;
+        }
     } else
     // (DAT_RESPONSE=rows: the rows' response, `ccd_rows`, in place of these rounds.)
     if std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "rows") {
@@ -813,3 +821,6 @@ mod rotation;
 #[cfg(test)]
 #[path = "ccd_rotation_tests.rs"]
 mod rotation_tests;
+
+#[path = "ccd_normal_zone.rs"]
+mod normal_zone;
