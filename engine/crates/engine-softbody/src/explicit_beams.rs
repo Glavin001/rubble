@@ -1075,6 +1075,7 @@ pub struct ExplicitBeams {
     /// RoR's rule that a beam's strength falls by k × its plastic stretch (true, the RoR profile and the solver's JBeam rule until §36).
     /// The BeamNG profile: false (BeamNG documents no such rule; its `deformLimitStress` and deform limits are the documented plastic caps).
     pub plastic_strength_drop: bool,
+    brittle_impulses: Vec<bool>,
     /// The friction law's exponentials exact ([`exact_exp`], [`exact_pow`]) in
     /// ground, static-shape, self- and vehicle contact (the BeamNG profile, §36).
     pub exact_friction: bool,
@@ -1804,6 +1805,7 @@ impl ExplicitBeams {
             ground_lift: Vec::new(),
             relax: crate::explicit_relax::Relax::from_env(),
             plastic_strength_drop: true,
+            brittle_impulses: Vec::new(),
             exact_friction: false,
             contact_acc: Vec::new(),
             slide_hold: Vec::new(),
@@ -4163,10 +4165,7 @@ impl ExplicitBeams {
         if !self.tri_breaks.is_empty() {
             self.triangle_breaks();
         }
-        let fire = self
-            .contact_force
-            .as_ref()
-            .is_some_and(|l| l.pending.contains(&1));
+        let fire = self.contact_force.as_ref().is_some_and(|l| l.pending.contains(&1));
         self.torn.begin(&self.beams);
         for j in 0..self.beams.len() {
             self.torn.at = j as u32;
@@ -4281,7 +4280,7 @@ impl ExplicitBeams {
             if cascade {
                 self.cascade(beam.group);
             }
-            if integrate_break {
+            if integrate_break || self.brittle_impulses.get(j) == Some(&true) {
                 f = brittle_impulse::average(&beam, &out, &na, &nb, f);
             }
             let push = out.d * (f * out.inv);

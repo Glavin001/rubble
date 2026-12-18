@@ -572,6 +572,8 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         vec![s, probe(Vec3::new(0., 0., 0.05 + phase * STEP * 5.))],
         Quat::from_rotation_z(angle),
     );
+    let integrate = glazing_impact::configure(&mut w, &roles);
+    let mut peak_gain = 0.0_f64;
     let mut r = recorder(
         &w,
         Scene {
@@ -612,7 +614,6 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
     let mut first_failure = 0_f32;
     let mut expected_broken = [false; 6];
     let mut broken_at = [None; 6];
-    let integrate = std::env::var("RUBBLE_BRITTLE_IMPULSE").as_deref() == Ok("1");
     let mut previous = [0.; 6];
     let mut forecast = [false; 6];
     let mut peak_load = [0_f32; 6];
@@ -633,7 +634,9 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         };
         let live_before = glazing_impact::live_mask(&w.vehicles[0]);
         let before = probe_pz(&w);
+        let prior_work = total_contact_work(&w);
         w.step();
+        peak_gain = peak_gain.max(total_contact_work(&w) - prior_work);
         let s = &w.vehicles[0];
         // After the first tie opens the fragment can rotate, so hub
         // displacement no longer determines the load on a surviving tie.
@@ -750,6 +753,7 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         r.band("Passage", -point * 1000., 10., 450., "mm");
     }
     check_probe(&mut r, &w, false);
+    r.band("Peak contact gain", peak_gain as f32, 0., 0.0001, "J");
     if r.report.checks.iter().any(|c| !c.pass) {
         let held: Vec<_> = (0..6)
             .filter(|&i| broken_at[i].is_none())

@@ -1,13 +1,29 @@
-//! Distinguish impact from the push of a compressed probe. Run also with
-//! DAT_RESTITUTE=surface to exercise the experimental elastic bound.
+//! Distinguish impact from the push of a compressed probe. The
+//! controlled comparison exercises both contact laws on the same rig.
 use super::*;
+
+// All springs are undamped. Model an ideal frictionless collision,
+// with the irreversible energy cost in the brittle links. A unit
+// rebound coefficient is the elastic limit for this isolated rig,
+// not a measured coefficient for automotive glass or steel panels.
+fn elastic_pane(w: &mut ExplicitBeamsWorld, roles: &[&str]) {
+    let d = w.continuous.as_mut().unwrap();
+    d.surface_impacts = true;
+    d.velocity_restitution = 1.;
+    for (j, &role) in roles.iter().enumerate() {
+        if role == "Glass" {
+            w.vehicles[0].enable_brittle_impulse(j).unwrap();
+        }
+    }
+}
 
 #[test]
 fn compressed_tip_against_mobile_centre() {
-    let reflect = std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface");
-    for incoming in [0., 5.] {
-        for compression in [0., 0.003] {
-            check(incoming, compression, reflect);
+    for reflect in [false, true] {
+        for incoming in [0., 5.] {
+            for compression in [0., 0.003] {
+                check(incoming, compression, reflect);
+            }
         }
     }
 }
@@ -29,7 +45,9 @@ fn check(incoming: f32, compression: f32, reflect: bool) {
         }
     }
     let mut w = world(vec![glass, tool], Quat::IDENTITY);
-    w.continuous.as_mut().unwrap().velocity_restitution = if reflect { 1. } else { 0. };
+    let d = w.continuous.as_mut().unwrap();
+    d.surface_impacts = reflect;
+    d.velocity_restitution = if reflect { 1. } else { 0. };
     // The first drift puts the tip at clearance and assembles spring
     // forces for the next kick. Require unimpeded approach.
     w.step();
@@ -99,4 +117,46 @@ pub(super) fn report_loss(w: &ExplicitBeamsWorld, before: u8, tick: usize) {
          (bit 0 central) · largest loss {:?}",
         ccd.largest_loss
     );
+}
+
+// A crossing predicted on the *next* step is still the first impact
+// if the previous impulse merely reduced approach to the clearance.
+#[test]
+fn clearance_then_surface_impact() {
+    for mass in [0.005, 0.010] {
+        let (mut pane, roles) = glazing_pane(false);
+        for n in &mut pane.nodes {
+            n.flags |= NODE_IMMOVABLE;
+        }
+        let mut tip = node(0.00275 * Vec3::Z, mass, NODE_CONTACTER);
+        tip.vel = -5. * Vec3::Z;
+        let mut w = world(vec![pane, system(vec![tip], vec![])], Quat::IDENTITY);
+        elastic_pane(&mut w, &roles);
+        // Free drift 2.75 -> 0.25 mm would only enter the 0.5 mm
+        // clearance. Stopping at clearance requires −4.5 m/s.
+        // Next drift would reach −1.75 mm, so reflect once. On the
+        // last step the tip is separating and must coast.
+        let lost = 0.5 * mass * (5. * 5. - 4.5 * 4.5);
+        for (depth, speed) in [(0.0005, -4.5), (0.00275, 4.5), (0.005, 4.5)] {
+            w.step();
+            let tip = &w.vehicles[1].nodes[0];
+            assert!(
+                (tip.vel.z - speed).abs() < 0.0002,
+                "tip at {depth} m: {tip:?}"
+            );
+            assert!((tip.pos.z - depth).abs() < 3e-7);
+            assert!((total_contact_work(&w) as f32 + lost).abs() < 1e-5);
+            assert_eq!(w.continuous.as_ref().unwrap().last.ccd.unresolved, 0);
+        }
+    }
+}
+
+// Preserve the old sampled-law experiment as a comparison. Its response
+// is inelastic by default. Legacy global trials may override either law.
+pub(super) fn configure(w: &mut ExplicitBeamsWorld, roles: &[&str]) -> bool {
+    if std::env::var("RUBBLE_LAB_GLASS").as_deref() == Ok("sampled") {
+        return std::env::var("RUBBLE_BRITTLE_IMPULSE").as_deref() == Ok("1");
+    }
+    elastic_pane(w, roles);
+    true
 }

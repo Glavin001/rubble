@@ -157,11 +157,17 @@ impl Rig {
 #[test]
 #[ignore = "offline convergence diagnostic"]
 fn convergence() {
+    for mass in [0.005, 0.010] {
+        convergence_at(mass);
+    }
+}
+
+fn convergence_at(mass: f64) {
     for ratio in [16, 64] {
         let h = 0.0005 / ratio as f64;
         for film in [false, true] {
             for k in 0..8 {
-                let mut rig = Rig::new(film, k as f64 / 8., k as f64 * 0.73, 0.01);
+                let mut rig = Rig::new(film, k as f64 / 8., k as f64 * 0.73, mass);
                 let (mut release, mut separated, mut post, mut last) = (0., 0., 0., 0.);
                 let mut ruptures = [0.; 6];
                 for tick in 1..=180 * ratio {
@@ -195,7 +201,7 @@ fn convergence() {
                     .collect();
                 assert!(held.is_empty() && release > 0. && separated >= release);
                 assert!(!film || post > separated);
-                println!("V6 ref {ratio}x film={film} k={k} release={release:.3} separated={separated:.3} post={post:.3} last={last:.3} held={held:.2?} ties={ruptures:.3?}");
+                println!("V6 ref {ratio}x {mass} kg film={film} k={k} release={release:.3} separated={separated:.3} post={post:.3} last={last:.3} held={held:.2?} ties={ruptures:.3?}");
             }
         }
     }

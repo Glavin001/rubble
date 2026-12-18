@@ -12,15 +12,39 @@
 //! default change.
 use super::*;
 
+impl ExplicitBeams {
+    /// CPU experiment for a brittle member under monotone loading near
+    /// fracture. Integrate its last force sample over the intact fraction
+    /// of the kick. Select after building the system, before stepping.
+    /// The caller must verify that near-threshold loading does not reverse.
+    pub fn enable_brittle_impulse(&mut self, i: usize) -> Result<(), String> {
+        let beam = self
+            .beams
+            .get(i)
+            .ok_or_else(|| format!("missing beam {i}"))?;
+        if !eligible(beam) || beam.broken || self.ext_of.get(i).is_some_and(|j| *j != 0) {
+            return Err(format!(
+                "beam {i} must be an intact, ungrouped, undamped brittle JBeam spring"
+            ));
+        }
+        self.brittle_impulses.resize(self.beams.len(), false);
+        self.brittle_impulses[i] = true;
+        Ok(())
+    }
+}
+
+fn eligible(beam: &Beam) -> bool {
+    beam.kind == ExplicitKind::JbeamPlain
+        && beam.c == 0.
+        && beam.strength < beam.tc.min(beam.tt)
+        && beam.group == 0
+        && beam.strength > 0.
+        && beam.k > 0.
+        && beam.rest == beam.rest0
+}
+
 pub(super) fn average(beam: &Beam, out: &BeamOut, a: &Node, b: &Node, normal: f32) -> f32 {
-    if beam.kind != ExplicitKind::JbeamPlain
-        || beam.c != 0.
-        || beam.strength >= beam.tc.min(beam.tt)
-        || beam.group != 0
-        || beam.strength <= 0.
-        || beam.k <= 0.
-        || beam.rest != beam.rest0
-    {
+    if !eligible(beam) {
         return normal;
     }
     let prev = (out.d - (a.vel - b.vel) * STEP).length();
@@ -68,6 +92,57 @@ fn terminal(previous: f32, current: f32, strength: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_selected_brittle_links_integrate_the_last_kick() {
+        // Two identical members. A 1/2048 m drift raises load from 256
+        // to 320 N. The centred kick starts at 288 N and rupture at
+        // 304 N leaves one quarter of the kick, hence 74 N on average.
+        let mut body = ExplicitBeams::empty(ExplicitBeamsSettings {
+            fast_inv_sqrt: false,
+            ..Default::default()
+        });
+        let node = |x, speed| Node {
+            pos: Vec3::X * x,
+            vel: Vec3::X * speed,
+            force: Vec3::ZERO,
+            mass: 1.,
+            friction: 0.,
+            flags: 0,
+        };
+        for i in [0, 2] {
+            body.nodes.push(node(0., 0.));
+            body.nodes
+                .push(node(0.25 + 5. / 2048., 1. / (STEP * 2048.)));
+            let mut beam = Beam::new(
+                i,
+                i + 1,
+                ExplicitKind::JbeamPlain,
+                ExplicitType::Deformable,
+                131072.,
+                0.,
+                0.25,
+                f32::INFINITY,
+                304.,
+                0.,
+            );
+            beam.gate = 304.;
+            body.beams.push(beam);
+        }
+        body.finish();
+        let mut sibling = body.clone();
+        assert!(body.enable_brittle_impulse(2).is_err());
+        body.enable_brittle_impulse(0).unwrap();
+        body.beam_pass();
+        sibling.beam_pass();
+        assert!(body.beams.iter().all(|b| b.broken));
+        assert_eq!(body.beams, sibling.beams);
+        assert!((body.nodes[0].force.x - 74.).abs() < 0.0001);
+        assert_eq!(body.nodes[1].force, -body.nodes[0].force);
+        assert_eq!(body.nodes[2..], sibling.nodes[2..]);
+        assert_eq!(sibling.nodes[0].force, Vec3::ZERO);
+        assert!(body.enable_brittle_impulse(0).is_err());
+    }
 
     #[test]
     fn signed_trapezoids_match_fracture_work() {
