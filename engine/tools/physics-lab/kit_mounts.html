@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V3 · Mirror release</title>
+<style>
+body{max-width:880px;margin:4vh auto;padding:0 14px;font:17px/1.5 system-ui;color:#143339;background:#f2f6f5}
+h1{margin:.25em 0;font-size:clamp(24px,4vw,40px);line-height:1.2}
+small{color:#35686a;letter-spacing:.08em;font-weight:700}
+nav{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+button,select{border:1px solid #819eaa;border-radius:8px;background:#fff;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover,#play{background:#77efcf}
+main{margin-top:12px;padding:14px;background:#112f38;color:white;border-radius:14px}
+svg,input{display:block;width:100%;accent-color:#77efcf}output{margin-left:auto;font:bold 17px monospace;color:#81ffda}
+input{margin:13px 0}a{color:#005e57}
+</style>
+<small>V3 · GENERATED KIT MIDSIZE / CPU</small>
+<h1>Will the mirror fold or come off?</h1>
+<p>Follow the physical housing from above. The vehicle points up. The camera follows a door anchor. Blue triangles belong to the housing. Each line connects to a door anchor and disappears when its fastener breaks.</p>
+<nav><label>Test <select id="mode"><option>Post miss · 50 km/h</option><option selected>Post graze · 50 km/h</option><option>Outward pull · stopped</option></select></label>
+<select id="side" aria-label="Vehicle side"><option>Left</option><option>Right</option></select></nav>
+<main>
+<nav><button id="play">Play ⅒×</button><button id="start">Start</button><button id="prev">−</button><button id="next">+</button><button id="first">First break</button><button id="peak">Peak fold</button><button id="end">End</button><output id="ms"></output></nav>
+<svg viewBox="0 0 820 350" role="img" aria-label="Physical housing and attachments viewed from above"></svg>
+<div id="status"></div>
+<input type="range" id="step" min="0" aria-label="Physics step">
+<div id="note"></div></main>
+<p>Gold marks the post or pull target. The pink detent holds the mirror open. Green and violet mark the two hinge pins and their associated links. A full release requires both pins, the stop and the friction link to let go. <a href="kit_mounts.json">Raw motion</a></p>
+<script>
+const runs=__RUNS__,el=id=>document.getElementById(id),step=el('step'),play=el('play');
+let run,frame=0,scale,base,first;
+function yaw(p){
+ const axis=(a,b)=>Math.atan2(p[a][2]-p[b][2],p[a][0]-p[b][0]);
+ return axis(3,1)-axis(7,8);
+}
+function draw(j){
+ step.value=j;
+ const {p,broken}=run.frames[j],sgn=run.side==='l'?1:-1;
+ const map=([x,y,z])=>[410-scale*(x-p[6][0]-sgn*.31),175-scale*(z-p[6][2]-base)];
+ const pt=p.map(map);
+ const circle=([x,y],r,color)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'"/>';
+ const line=(a,b,c)=>'<polyline points="'+a+' '+b+'" stroke="'+c+'" stroke-width="2.5"/>';
+ let html='';
+ if(run.post)html+=circle(map(run.post),.127*scale,'#f6bf53');
+ else if(j<=200){
+    const [x,y,z]=run.frames[0].p[3],target=map([x+sgn*.35*j/200,y,z]);
+    html+=line(pt[3],target,'#ffd16f')+circle(target,7,'#ffd16f');
+ }
+ for(const face of run.faces)html+='<polygon points="'+face.map(i=>pt[i]).join(' ')+'" fill="#318acccc" stroke="#94d4ff"/>';
+ let pins=[0,0],detent=false;
+ run.links.forEach(([a,b],i)=>{
+   if(broken.includes(i))return;
+   if(a<2)pins[a]++;
+   if(a===3&&b===8)detent=true;
+   html+=line(pt[a],pt[b],a===3&&b===8?'#ff819b':a===1?'#c5abff':'#81fdda');
+ });
+ pt.forEach((xy,i)=>html+=circle(xy,i<6?4:6,i<6?'#94d4ff':'white'));
+ document.querySelector('svg').innerHTML=html;
+ el('ms').textContent=(j/2).toFixed(1)+' ms';
+ el('status').textContent='Detent '+(detent?'held':'open')+' · Lower pin '+pins[0]+'/4 · Upper pin '+pins[1]+'/4 · '+(11-broken.length)+'/11 links live';
+ const delta=sgn*(yaw(run.frames[0].p)-yaw(p));
+ const angle=Math.atan2(Math.sin(delta),Math.cos(delta))*180/Math.PI;
+ el('status').textContent+=run.post?' · Rearward fold '+angle.toFixed(1)+'°':' · Tip to door '+Math.hypot(...p[3].map((x,i)=>x-p[7][i])).toFixed(3)+' m';
+ el('note').textContent=run.post?'Post offset '+Math.abs(run.post[0]).toFixed(2)+' m · 127 mm radius':j<=200?'Tool moving outward · 350 mm over 100 ms':'Tool released · free motion';
+}
+function stop(){cancelAnimationFrame(frame);frame=0;play.textContent='Play ⅒×'}
+function jump(j){stop();draw(Math.max(0,Math.min(j,+step.max)))}
+function setup(){
+ run=runs[el('side').selectedIndex*3+el('mode').selectedIndex];step.max=run.frames.length-1;
+ el('peak').hidden=!run.post;
+ const rest=yaw(run.frames[0].p);
+ const fold=run.frames.map(f=>{const d=rest-yaw(f.p);return Math.atan2(Math.sin(d),Math.cos(d))*(run.side==='l'?1:-1)});
+ el('peak').onclick=()=>jump(fold.indexOf(Math.max(...fold)));
+ first=run.frames.findIndex(f=>f.broken.length);el('first').disabled=first<0;
+ base=run.frames[0].p[0][2]-run.frames[0].p[6][2];
+ scale=540;
+ for(const {p} of run.frames)for(const [x,y,z] of p)scale=Math.min(scale,158/Math.abs(z-p[6][2]-base),390/Math.abs(x-p[6][0]-(run.side==='l' ? .31 : -.31)));
+ jump(first<0?0:first);
+}
+play.onclick=()=>{
+ if(frame)return stop();
+ const start=performance.now(),j=+step.value%step.max;
+ function tick(t){const n=Math.min(+step.max,j+Math.max(0,Math.floor((t-start)/5)));draw(n);if(n===+step.max)stop();else frame=requestAnimationFrame(tick)}
+ frame=requestAnimationFrame(tick);
+};
+el('start').onclick=()=>jump(0);el('prev').onclick=()=>jump(+step.value-1);el('next').onclick=()=>jump(+step.value+1);
+el('first').onclick=()=>jump(first);el('end').onclick=()=>jump(+step.max);
+step.oninput=()=>jump(+step.value);el('side').onchange=el('mode').onchange=setup;setup();
+</script></html>
