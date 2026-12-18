@@ -95,7 +95,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | B6 | 3 | Fracture Fx | 2 / 7 | Verify [chip timing and state parity](engine/docs/v1-acceptance.md#fracture-effects) on the production path. Inspect cut faces and shadows on both sides. |
 | B7 | 3 | Storeys | 2 / 7 | Repeat the three-level cascade at building scale. Verify lean at play distance, survival and complete collapse. |
 | B8 | 5 | — | 2 / 12 | Scale the [two-building transfer and player route](engine/docs/v1-acceptance.md#materials-and-secondary-damage) from two moving wall sections to 10,000 simultaneously active bodies during collapse. |
-| X1 | 1 | — | 2 / 6 | Close the [first impulse](engine/docs/v1-acceptance.md#rail-and-support) energy balance. Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
+| X1 | 2 | — | 2 / 6 | Extend the [centred elastic hit](engine/docs/v1-acceptance.md#rail-and-support) to the production coupling. Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
 | G1 | 1 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
 | G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
 

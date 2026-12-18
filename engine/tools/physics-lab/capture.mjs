@@ -430,6 +430,36 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'rail.json'))) {
+    for(const trial of ['Weak','Strong','Slow','Miss']){
+      const ok=await evaluate(`(()=>{
+        const el=id=>document.getElementById(id);
+        [...el('runs').children].find(b=>b.textContent==='${trial}').click();
+        const end=el('time').value;
+        if(el('state').textContent!==('${trial}'==='Weak'?'Released':'Held'))return false;
+        el('time').value=0;
+        el('time').dispatchEvent(new Event('input'));
+        if(el('clock').textContent!=='0 µs'||el('state').textContent!=='Held')return false;
+        el('time').value=end;
+        el('time').dispatchEvent(new Event('input'));
+        return el('work').textContent.includes('J')&&!document.body.textContent.includes('NaN');
+      })()`);
+      if(!ok)throw Error('Check first impulse replay '+trial);
+      if(trial==='Weak'||trial==='Strong')await capture('rail-'+trial);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'panes.json'))) {
+    const ok=await evaluate(`(()=>{
+      const panels=[...document.querySelectorAll('article')];
+      return panels.length===6 && panels.every(card=>
+        card.querySelectorAll('circle').length===4 && card.textContent.includes('Impulse')
+        && card.textContent.includes('Point') && !card.innerHTML.includes('NaN'));
+    })()`);
+    if(!ok)throw Error('Check glazing sample cards');
+    await capture('panes');
+    break recording;
+  }
   if (existsSync(join(dir,'reload.json'))) {
     const valid=await evaluate(`(()=>{
       const el=id=>document.getElementById(id);

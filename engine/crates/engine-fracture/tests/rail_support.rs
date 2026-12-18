@@ -9,6 +9,9 @@
 //! The resulting contact work deficit is a limitation of serial coupling,
 //! not an energy target for a future simultaneous contact solver.
 //! The stress response clock starts when the solver receives J.
+//! The moving-face variant instead resolves a centred elastic impulse
+//! with the free middle mass. It checks the same shear equations and
+//! the entire first impulse energy balance. Both are single-hit tests.
 //! Set RUBBLE_LAB_OUT to export this same run as an interactive replay.
 use engine_softbody::{
     explicit_beams::{
@@ -58,7 +61,7 @@ fn support(cohesion: f64) -> EngineCoupledSolver {
     engine
 }
 
-fn strike(engine: &EngineCoupledSolver, x: f32, speed: f32) -> (Option<ContactImpulse>, f32, f32) {
+fn rail(x: f32, speed: f32) -> ExplicitBeams {
     let mut rail = ExplicitBeams::empty(ExplicitBeamsSettings {
         fast_inv_sqrt: false,
         drag: false,
@@ -89,6 +92,11 @@ fn strike(engine: &EngineCoupledSolver, x: f32, speed: f32) -> (Option<ContactIm
         90_000.,
         0.,
     ));
+    rail
+}
+
+fn strike(engine: &EngineCoupledSolver, x: f32, speed: f32) -> (Option<ContactImpulse>, f32, f32) {
+    let mut rail = rail(x, speed);
     rail.finish();
     assert_eq!(engine.clusters().len(), 1);
     assert!(engine.clusters()[0].anchored);
@@ -184,6 +192,18 @@ fn strike(engine: &EngineCoupledSolver, x: f32, speed: f32) -> (Option<ContactIm
 
 #[test]
 fn rail_impulse_shears_only_the_weak_support() {
+    benchmark(false);
+}
+
+#[path = "rail_support/moving.rs"]
+mod moving;
+
+#[test]
+fn moving_face_exchanges_energy_before_shear() {
+    benchmark(true);
+}
+
+fn benchmark(mobile: bool) {
     // 200 mm cube, rho=2000, E=1 GPa, nu=0.25. The two opposing
     // moments cancel, leaving a single translation with k = 2 G A/L.
     let m = 16.;
@@ -195,12 +215,20 @@ fn rail_impulse_shears_only_the_weak_support() {
         ("Slow", 0.3e6, 0., 2.),
         ("Miss", 0.3e6, 0.4, 8.),
     ] {
-        let j = f64::from(M * speed);
+        let j = if mobile {
+            2. * f64::from(speed) / (1. / f64::from(M) + 1. / m)
+        } else {
+            f64::from(M * speed)
+        };
         let peak = j * omega / (2. * 0.04);
         let mut frames = vec![serde_json::json!([0, 0., 0., 0., 0., false])];
         let mut engine = support(cohesion);
         assert!(engine.solver.stable_dt() > DT);
-        let (hit, set, loss) = strike(&engine, offset, speed);
+        let (hit, set, loss) = if mobile {
+            moving::strike(&engine, offset, speed)
+        } else {
+            strike(&engine, offset, speed)
+        };
         let impulse = hit.as_ref().map_or(0., |h| h.impulse.z);
         let mut input = FrameInput {
             dt: DT,
@@ -208,6 +236,7 @@ fn rail_impulse_shears_only_the_weak_support() {
             ..Default::default()
         };
         let delivered = if offset == 0. { j } else { 0. };
+        assert!((impulse - delivered).abs() < 2e-5);
         let should_split = offset == 0. && cohesion < peak;
         let mut received = 0.;
         let mut reaction = 0.;
@@ -229,7 +258,7 @@ fn rail_impulse_shears_only_the_weak_support() {
                 * (engine.solver.reaction_world(0, 0).0.z + engine.solver.reaction_world(0, 2).0.z);
             let momentum = m * engine.solver.chunk_velocity(0, 1).0.z;
             assert!(
-                (momentum - reaction - delivered).abs() < 1e-8,
+                (momentum - reaction - impulse).abs() < 1e-8,
                 "{n}: p {momentum} R {reaction} J {delivered}"
             );
             let reports = engine.bond_reports(0);
@@ -238,12 +267,14 @@ fn rail_impulse_shears_only_the_weak_support() {
             assert!((reports[0].shear - reports[1].shear).abs() < 1e-5);
             if n == 1 {
                 received = momentum * momentum / (2. * m);
-                assert!(
-                    (received - delivered * delivered / (2. * m)).abs() < 1e-7
-                        && received <= f64::from(loss)
-                );
+                assert!((received - impulse * impulse / (2. * m)).abs() < 1e-7);
                 let deficit = f64::from(loss) - received;
-                eprintln!("{label}: support received {received} J. Serial contact work deficit {deficit} J before beam work (diagnostic only).");
+                if mobile {
+                    assert!(deficit.abs() < 1e-4, "contact imbalance {deficit} J");
+                } else {
+                    assert!(deficit >= 0.);
+                }
+                eprintln!("{label}: support received {received} J. Contact work deficit {deficit} J before beam work.");
             }
             frames.push(serde_json::json!([
                 n,
@@ -298,7 +329,7 @@ fn rail_impulse_shears_only_the_weak_support() {
             assert!((max_shear - delivered * omega / (2. * 0.04)).abs() < 10.);
         }
         runs.push(serde_json::json!({
-            "name":label, "strength":cohesion/1e6, "speed":speed, "offset":offset,
+            "mobile":mobile,"name":label, "strength":cohesion/1e6, "speed":speed, "offset":offset,
             "rail_set":set*1000., "impulse":impulse, "rail_ke_drop":loss, "support_ke":received,
             "elastic_peak":delivered*omega/(2.*0.04)/1e6, "frames":frames
         }));

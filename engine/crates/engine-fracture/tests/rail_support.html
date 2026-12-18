@@ -31,7 +31,7 @@ a{color:#176b61}
 <g id="centre"><rect x="124" y="82" width="104" height="104" fill="#85ebd5"/>
 <text id="state" x="176" y="140" fill="#102b30"></text></g>
 <path id="arrow" d="M176 222V190m-9 9 9-9 9 9" fill="none" stroke="#ffc16d" stroke-width="5"/>
-<text x="176" y="248">Block travel ×300</text>
+<text x="176" y="248">Block travel ×200</text>
 <text x="546" y="27">Joint shear · MPa</text>
 <path d="M380 48V215H706" stroke="#6a8c90" fill="none"/>
 <path id="limit" stroke="#ffc16d" stroke-width="2" stroke-dasharray="5 4"/>
@@ -45,18 +45,21 @@ a{color:#176b61}
 <div id="balance"></div>
 </main>
 <p id="prediction"></p>
-<p><b>Contact work discrepancy</b> · <span id="work"></span> The rail sees a fixed surface. Only afterwards does the support receive that impulse. The difference precedes beam work and cannot be credited as crush energy.</p>
+<p><b>Energy at first contact</b> · <span id="work"></span> <span id="method"></span></p>
 <p>The rail solver supplies one impulse over a 0.5 ms step. The support solver applies it once and records motion every microsecond until fracture or 500 µs. The arrow marks the incoming impulse. The rail set is its permanent shortening. Later contacts and falling debris are outside this test.</p>
 <a href="rail.json" download>Download observations</a>
 <script>
 const data=__RAIL__, $=id=>document.getElementById(id);
 let run, timer;
+$('method').textContent=data[0].mobile
+  ? 'The rail and the 16 kg block exchange momentum in a single elastic collision. The stress solver receives the measured impulse once. The allowed energy difference is 100 µJ.'
+  : 'The rail sees a fixed surface. Only afterwards does the support receive that impulse. The difference precedes beam work and cannot be credited as crush energy.';
 const digits=v=>v.toFixed(3);
 function pause(){clearInterval(timer);timer=null;$('play').textContent='Replay'}
 function draw(){
   const i=+$('time').value, [us,mm,tau,r,p,split]=run.frames[i];
   $('clock').textContent=us+' µs';
-  $('centre').setAttribute('transform','translate(0 '+(-156*mm)+')');
+  $('centre').setAttribute('transform','translate(0 '+(-104*mm)+')');
   $('centre').firstElementChild.setAttribute('fill',split?'#ff977b':'#85ebd5');
   $('state').textContent=split?'Released':'Held';
   $('reading').textContent='Travel '+digits(mm)+' mm  ·  '+(split?'Both joints broke':'Joint shear '+digits(tau)+' MPa');
@@ -72,9 +75,9 @@ function choose(item){
   $('time').max=item.frames.length-1;
   $('time').value=$('time').max;
   $('last').textContent=$('time').max+' µs';
-  $('event').textContent=item.speed+' m/s  ·  '+(item.offset?'400 mm offset':'Centre hit')+'  ·  Rail set '+digits(item.rail_set)+' mm  ·  '+item.impulse+' N·s delivered';
+  $('event').textContent=item.speed+' m/s  ·  '+(item.offset?'400 mm offset':'Centre hit')+'  ·  Rail set '+digits(item.rail_set)+' mm  ·  '+digits(item.impulse)+' N·s delivered';
   $('prediction').textContent='Predicted peak if the joints hold · '+digits(item.elastic_peak)+' MPa. '+(item.elastic_peak>item.strength?'Above the limit, so both joints should break.':'Below the limit, so the block should stay attached.');
-  $('work').textContent=digits(item.rail_ke_drop)+' J lost by rail motion − '+digits(item.support_ke)+' J transferred = '+digits(item.rail_ke_drop-item.support_ke)+' J deficit.';
+  $('work').textContent=digits(item.rail_ke_drop)+' J lost by rail motion − '+digits(item.support_ke)+' J transferred = '+(item.mobile?((item.rail_ke_drop-item.support_ke)*1e6).toFixed(2)+' µJ difference.':digits(item.rail_ke_drop-item.support_ke)+' J deficit.');
   $('arrow').style.display=item.impulse?'':'none';
   const y=215-100*item.strength;
   $('limit').setAttribute('d','M380 '+y+'H706');
