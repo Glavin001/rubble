@@ -76,7 +76,8 @@ TESTS = {
            ("spread", "falling_panel_crosses_gap")],
 }
 LIMITS = {
-    "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
+    "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
+           "phases": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
     "V7": {"range": {"RUBBLE_LAB_FAST_RIM": "1"}, "sheet": {"RUBBLE_LAB_PLAIN_SHEET": "1"}},
 }
 
@@ -230,7 +231,10 @@ def controls(row):
     for i, (target, name) in enumerate(TESTS.get(row, ())):
         yield target, name, f"{row}-{i}", {"RUBBLE_ROUTE_TRACE": "1"} if name == "route_controls" else {}
     for label, settings in LIMITS.get(row, {}).items():
-        yield "host", MATRIX, f"{row}-{label}", settings
+        # The matrix records the centred hit only. A heavy tip must
+        # also satisfy the existing substep and orientation controls.
+        test = RUPTURE+"glazing_rotated_and_between_steps" if label == "phases" else MATRIX
+        yield "host", test, f"{row}-{label}", settings
 
 
 def output(rows, prefix):

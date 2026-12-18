@@ -715,7 +715,7 @@ fn glazing_rotated_and_between_steps() {
             for c in r.checks {
                 if !c.pass {
                     failed.push(format!(
-                        "{} at {angle} rad +{phase} step: {} {}",
+                        "FAIL {} at {angle} rad +{phase} step: {} {}",
                         r.scene.name, c.label, c.value
                     ));
                 }
