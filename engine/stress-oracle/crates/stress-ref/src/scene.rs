@@ -509,6 +509,10 @@ pub struct Methods {
     /// joint uses the same travel over its original patch area so a rocking
     /// corner consumes only the overlap volume of its compressed wedge.
     pub finite_surface_crush: bool,
+    /// Includes finite_surface_crush. Also require the intact bulk to
+    /// resist closure beyond the joint's available crush volume when
+    /// rocking back onto a broader patch with a shallower tip.
+    pub finite_volume_crush: bool,
     /// A static (quasi-static and settling) solve that the secant iteration leaves
     /// unconverged is solved again from the same start by a globalised Newton: steps with
     /// each joint's consistent tangent (`JointModel::tangent`: the intact share elastic,
@@ -669,6 +673,7 @@ impl Methods {
             exact_frame_transfer: false,
             contact_crushing: false,
             finite_surface_crush: false,
+            finite_volume_crush: false,
             tangent_statics: false,
             true_step: false,
             lattice_contact_step: false,
@@ -702,7 +707,7 @@ impl Methods {
     }
 
     /// Names of every switch, in declaration order.
-    pub const NAMES: [&'static str; 19] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
+    pub const NAMES: [&'static str; 20] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "finite_volume_crush", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
 
     /// Set a switch by name.
     pub fn set(&mut self, name: &str, on: bool) -> Result<(), String> {
@@ -716,6 +721,7 @@ impl Methods {
             "exact_frame_transfer" => &mut self.exact_frame_transfer,
             "contact_crushing" => &mut self.contact_crushing,
             "finite_surface_crush" => &mut self.finite_surface_crush,
+            "finite_volume_crush" => &mut self.finite_volume_crush,
             "tangent_statics" => &mut self.tangent_statics,
             "true_step" => &mut self.true_step,
             "lattice_contact_step" => &mut self.lattice_contact_step,

@@ -27,6 +27,8 @@ use crate::scene::{
 use crate::solver::{Activity, ChunkLoads, ReferenceSolver};
 use crate::statics::StaticOptions;
 
+#[path = "world_crush.rs"]
+mod crush;
 #[path = "world_coupling.rs"]
 mod coupling;
 pub use coupling::{cluster_signature, tiered_impact_speed};
@@ -1722,8 +1724,16 @@ impl World {
             // Match the joint's force and stored energy first. Its permanent
             // indentation already consumes part of the crush stroke. Never
             // reduce it to fit a cap, which would inject energy on a split.
-            let crushed = if self.scene.sim.methods.finite_surface_crush { indent } else { 0.0 };
-            let mut stick = Stick { indent, crushed, joint_area: Some(h.area), ..Default::default() };
+            let methods = self.scene.sim.methods;
+            let finite = methods.finite_surface_crush || methods.finite_volume_crush;
+            let crushed = if finite { indent } else { 0.0 };
+            let budget = finite.then(|| {
+                // Already closed at the split? Engaging the bulk cannot
+                // add stored energy, even if handover follows overshoot.
+                let volume = if methods.finite_volume_crush { overlap.mass_properties().map_or(0., |p| p.volume) } else { 0. };
+                crush::Budget::new(h.area, volume)
+            });
+            let mut stick = Stick { indent, crushed, budget, ..Default::default() };
             let mut friction = 0.0;
             if let Some(pe) = at(indent) {
                 if let Some(lc) = pe.contact {
@@ -2663,8 +2673,8 @@ enum ContactKey {
 /// contact plane of `normal`) and its torsion about the normal.
 #[derive(Clone, Debug, Default)]
 struct Stick {
-    /// Original patch area until the failed joint exhausts its material.
-    joint_area: Option<f64>,
+    /// Compression budget inherited while this broken joint stays closed.
+    budget: Option<crush::Budget>,
     shear: Layer<Vec3>,
     torque: Layer<f64>,
     /// The contact normal the shear layer was last carried in.
@@ -2951,7 +2961,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed, joint_area } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, budget } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -3004,7 +3014,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, joint_area }, stored, dissipated }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget }, stored, dissipated }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3084,18 +3094,17 @@ fn pair_layer_contact_with(
         if through {
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            if scene.sim.methods.finite_surface_crush {
+            if scene.sim.methods.finite_surface_crush || scene.sim.methods.finite_volume_crush {
                 // A rocking joint closes on a wedge. Its deepest corner
                 // does not represent the average compression of the whole
                 // joint. Use the original area times the full crush stroke
                 // as a bound on the volume lost to overlap. A parallel
                 // face consumes its budget exactly at the axial stroke.
-                if let Some(area) = stick.joint_area {
-                    let volume = overlap.mass_properties().map_or(0.0, |p| p.volume);
-                    if volume >= area * d_u {
+                if let Some(budget) = &mut stick.budget {
+                    if budget.spent || overlap.mass_properties().is_some_and(|p| p.volume >= budget.limit(d_u)) {
                         // The exhausted surface cannot grow again when
                         // the patch shrinks. Further closure loads the bulk.
-                        stick.joint_area = None;
+                        budget.spent = true;
                         grow = grow.min((d_u - stick.crushed).max(0.0));
                     }
                     stick.crushed = d_u;
@@ -3112,6 +3121,11 @@ fn pair_layer_contact_with(
         if grow > 0.0 {
             stick.indent += grow;
             pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?;
+        }
+        if scene.sim.methods.finite_volume_crush {
+            if let Some(budget) = &mut stick.budget {
+                budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
+            }
         }
     }
     // The indentation (crushed material) stays while the pair overlaps, and is forgotten
@@ -3807,7 +3821,7 @@ mod tests {
         };
         // The tip has softened completely. 3 du at the tip consumes
         // 9/16 of the available volume, 5 du would consume 25/16.
-        let tip = Stick { joint_area: Some(area), crushed: du, ..Default::default() };
+        let tip = Stick { budget: Some(crush::Budget::new(area, 0.)), crushed: du, ..Default::default() };
         let partial = step(3. * du, tip);
         assert!(partial.stick.indent > du);
         // Increase wedge depth in hundredths of a stroke. V = A du

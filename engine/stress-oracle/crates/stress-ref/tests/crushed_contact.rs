@@ -83,6 +83,15 @@ fn crushed_faces_do_not_let_whole_blocks_cross() {
 /// load and unload elastically, without consuming a second fracture budget.
 #[test]
 fn failed_joint_supports_a_sustained_press() {
+    sustained_press("finite_surface_crush");
+}
+
+#[test]
+fn volume_bearing_preserves_the_axial_press() {
+    sustained_press("finite_volume_crush");
+}
+
+fn sustained_press(method: &str) {
     use stress_ref::{
         scene::{LoadDesc, Support, TimeFunction},
         snapshot::BondStatus,
@@ -103,7 +112,7 @@ fn failed_joint_supports_a_sustained_press() {
     s.sim.gravity_prestress = false;
     s.sim.frame_dt = dt;
     s.sim.methods = stress_ref::scene::Methods::proven();
-    s.sim.methods.set("finite_surface_crush", true).unwrap();
+    s.sim.methods.set(method, true).unwrap();
     s.materials.insert("wall".into(), m);
     let mut blocks = grid(Vec3::ZERO, [1, 1, 2], Vec3::splat(side), "wall");
     blocks[0].support = Support::Fixed;
@@ -129,7 +138,7 @@ fn failed_joint_supports_a_sustained_press() {
     });
     let mut w = World::new(&s);
     let mut split = None;
-    let mut trace = press::Trace::new(&w, side);
+    let mut trace = (method == "finite_surface_crush").then(|| press::Trace::new(&w, side));
     let mut first_hold = None;
     for step in 1..=120000 {
         let load_time = w.solver.time;
@@ -138,7 +147,9 @@ fn failed_joint_supports_a_sustained_press() {
         let depth = 1.5 * side - z;
         let just_failed = split.is_none() && !w.solver.bonds[0][0].alive;
         if step % 100 == 0 || just_failed {
-            trace.record(&mut w, load_time, depth);
+            if let Some(trace) = &mut trace {
+                trace.record(&mut w, load_time, depth);
+            }
         }
         if just_failed {
             let snap = w.snapshot();
@@ -200,5 +211,7 @@ fn failed_joint_supports_a_sustained_press() {
     assert_eq!(snap.bonds[0].status, BondStatus::Broken);
     assert!((snap.energy.bond_dissipation - fracture).abs() < 0.01 * fracture);
     println!("contact dissipation {} J", snap.energy.contact_dissipation);
-    trace.write(program, stroke, fracture, dt);
+    if let Some(trace) = trace {
+        trace.write(program, stroke, fracture, dt);
+    }
 }
