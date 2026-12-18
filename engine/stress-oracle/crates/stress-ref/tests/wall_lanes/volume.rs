@@ -131,3 +131,17 @@ pub fn bearing(
     let required = 0.5 * k * (volume / area - stroke).max(0.).powi(2);
     (required, volume * 1000. / area)
 }
+
+/// Mean closure over the original bed joint. A tipped pair can have
+/// much deeper corners and a correspondingly smaller contact patch.
+pub fn course_closure_mm(frame: &Value, a: usize) -> f64 {
+    let boxes = &frame["boxes"];
+    assert_eq!(boxes[a]["id"], serde_json::json!([0, a]));
+    assert_eq!(boxes[a + 6]["id"], serde_json::json!([0, a + 6]));
+    assert!(frame["breaks"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!([a, a + 6])));
+    let intersection = shape(&boxes[a], 1).intersect(&shape(&boxes[a + 6], 2));
+    intersection.mass_properties().map_or(0., |p| p.volume) * 1000. / (0.4 * 0.2)
+}

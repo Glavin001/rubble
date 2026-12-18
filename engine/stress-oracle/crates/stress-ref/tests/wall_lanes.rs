@@ -449,3 +449,55 @@ fn loaded_bearing_early() {
         }
     }
 }
+
+/// Re-read either fresh prefixes or the same window in archived 3 s runs.
+#[test]
+#[ignore = "set RUBBLE_LAB_OUT to a directory with left and right traces"]
+fn measure_first_crossings() {
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
+    for (lane, short, long) in [
+        (-1, "first-left.json", "lintel.json"),
+        (1, "first-right.json", "lintel-right.json"),
+    ] {
+        let path = if dir.join(short).exists() {
+            dir.join(short)
+        } else {
+            dir.join(long)
+        };
+        println!("Reading {}", path.display());
+        let shot: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(shot["lane"], lane);
+        assert_eq!(shot["speed"], 24.);
+        assert_eq!(shot["height"], 0.46);
+        assert_eq!(shot["ties"].as_array().unwrap().len(), 7);
+        let i = usize::from(lane > 0);
+        let window = shot["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| (400..=800).contains(&f["step"].as_u64().unwrap()));
+        let mut samples = 0;
+        for frame in window {
+            assert_eq!(frame["step"], 400 + samples);
+            assert_eq!(frame["boxes"].as_array().unwrap().len(), 55);
+            assert!(frame["hits"][i].as_array().unwrap().is_empty());
+            assert!(!frame["hits"][1 - i].as_array().unwrap().is_empty());
+            if samples > 0 {
+                assert_eq!(frame["transit"], json!([]));
+            }
+            for k in 36..42 {
+                assert_eq!(frame["boxes"][k]["id"], json!([0, k]));
+                assert_eq!(frame["boxes"][k]["anchored"], true);
+            }
+            if samples == 400 {
+                let a = 21 - i;
+                let depth = volume::course_closure_mm(frame, a);
+                let lost = frame["energy"]["contact_dissipation"].as_f64().unwrap();
+                println!("lane {lane} · {a}/{} · 800 ms closure {depth:.6} mm · contact dissipation {lost:.3} J",a+6);
+            }
+            samples += 1;
+        }
+        assert_eq!(samples, 401);
+    }
+}

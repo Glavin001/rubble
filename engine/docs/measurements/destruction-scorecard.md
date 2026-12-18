@@ -1026,3 +1026,70 @@ in separate output directories with `STRESS_METHODS` unset and with
 `STRESS_METHODS=finite_surface_crush`. Use the reader's `--json` option for
 the deepest centre. Repeat on the new revision to assess the revised method.
 The full wall and the complete B2 controls have yet to qualify this change.
+
+### B2 · the first crossing with finite-volume bearing
+
+A rotating block can rock back onto a larger part of an already crushed
+joint. A single indentation depth remembered from the corner can then let
+the whole face sink. Both 3 s shots with `finite_surface_crush` cleared both
+crossings, but the worst broken joints ended at about 4.9 mm and 4.8 mm
+of overlap volume divided by original area. The concrete has only
+1.333 mm of permanent crush travel. Any additional compression needs
+elastic work. The opt-in [volume bearing law](../../stress-oracle/crates/stress-ref/src/world_crush.rs)
+adds resistance when the existing contact field cannot supply that work.
+It preserves the closure already present at fracture and takes the greater
+of the two stored energies to avoid double counting.
+
+**Run the short mechanical check first.** The [loaded wall test](../../stress-oracle/crates/stress-ref/tests/wall_lanes.rs)
+uses the actual 2.76 m wall and both 24 m/s strikes. It follows blocks
+21 and 27 on the left shot and 20 and 26 on the mirror. It checks 81–100 ms,
+when the missing resistance already shows up. The [reader](../../stress-oracle/crates/stress-ref/tests/wall_lanes/volume.rs)
+shrinks each isolated box by a conservative bound on its last substep
+motion so its overlap volume is a lower bound at the time the forces were
+evaluated. Given that volume V, original area A, travel d, block diagonal L
+and plane-strain modulus E′, uniform compression requires at least
+`½ (E′ A / L) max(V/A − d, 0)²` joules. A single joint cannot require
+more than the elastic energy stored by **all** contacts combined.
+
+Surface-only bearing exceeded the available energy by up to 1,838 J on
+the left and 3,469 J on the right. Volume bearing passed all 40 samples
+and exercised the bulk on both sides. This necessary condition catches
+gross sinking. The isolated [loaded and freely rotating cases](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+check reaction and recovery more directly. The unchanged OpenCourant pressure
+panel calibration passed all eight low and high load checks. High-load
+fragment speed was 2.663 m/s versus 3.453 m/s, a 22.89% difference.
+
+| CPU method and lane | Mean closure of tracked joint at 800 ms | Peak loose box overlap, 400–800 ms | Contact dissipation through 800 ms |
+|---|---:|---:|---:|
+| Surface · left | 2.898 mm | 10.540 mm | 277.28 kJ |
+| Volume · left | 1.334 mm | 7.603 mm | 272.52 kJ |
+| Surface · right | 3.629 mm | 7.574 mm | 273.49 kJ |
+| Volume · right | 1.336 mm | 5.270 mm | 269.93 kJ |
+
+In all four prefixes the player cleared all 400 movement intervals, the
+adjacent lane stayed blocked and the lintel stayed supported. No sampled
+loose centre entered another loose component. Peak overlap is the shortest
+translation separating a pair, including compressed corners. Its worst
+pair can differ from the tracked bed joint. At 800 ms the volume runs
+still had 16.55 and 17.08 kJ of kinetic energy. **Settlement and the
+second crossing remain unverified for this method.** The other wall
+heights, weak and overload controls, and production backends still need
+the same checks before adopting a default.
+
+Run from `engine/`. The first command after setup compares both methods
+in one run. The trace commands record only the first crossing. Repeat
+with `finite_surface_crush` and a fresh directory to compare. For existing
+3 s traces the same reader accepts `lintel.json` and `lintel-right.json`.
+
+```sh
+export CARGO_INCREMENTAL=0
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes loaded_bearing_early -- --ignored --nocapture
+STRESS_METHODS=finite_volume_crush cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test goldens pressure_panel_matches_opencourant -- --nocapture
+mkdir -p out
+export RUBBLE_LAB_OUT="$(mktemp -d "$PWD/out/b2-bearing-XXXXXXXX")"
+STRESS_METHODS=finite_volume_crush cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes first_bearing_ -- --ignored --test-threads=2 --nocapture
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes measure_first_crossings -- --ignored --nocapture
+for trace in "$RUBBLE_LAB_OUT"/first-*.json; do
+  python3 -B tools/acceptance/debris.py "$trace" --json
+done
+```
