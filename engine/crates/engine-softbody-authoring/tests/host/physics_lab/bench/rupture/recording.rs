@@ -62,6 +62,13 @@ pub(super) fn capture(
         display.rest = actual.rest;
         display.broken = actual.broken;
     }
+    if r.record {
+        r.contact = Some(ContactSample {
+            work_j: total_contact_work(w),
+            zones: w.continuous.as_ref().unwrap().last.ccd.zones,
+            intersections: r.sheet.as_ref().map(|skin| puncture::tool_crossings(w, skin)),
+        });
+    }
     r.tick = tick;
 
     let input = if tick == 0 {

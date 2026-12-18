@@ -73,6 +73,10 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 #renderInfo{font-size:12px;margin-left:auto;color:#bcd6dc;padding:4px}
 .stage[data-view=realistic] :is(.legend span,.diagnostic),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
 #skinNote{flex:1}
+#contact:not([hidden]){display:flex;gap:6px 18px;align-items:center;flex-wrap:wrap;background:#09242b;color:#c4dcdf;padding:9px 14px;font-size:12px;font-variant-numeric:tabular-nums}
+#contact b{color:#91f1d9}
+#contact b.warn{color:#ffae8d}
+#contact span{white-space:nowrap}
 #command{background:#0c252d;border-bottom:1px solid #35575d;padding:11px 15px 9px;font-variant-numeric:tabular-nums}
 #signals{display:grid;grid-template-columns:minmax(155px,1fr) minmax(96px,1.2fr) minmax(155px,1fr);gap:16px;align-items:center}
 #signals small{display:block;font-size:10px;color:#abc4c9;letter-spacing:.08em}
@@ -127,6 +131,12 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 </div>
 <div id="phase"><div><b id="stageName"></b><span id="stageText"></span></div><strong id="live"></strong></div>
 <canvas id="view" aria-label="Orbit the recorded specimen by dragging. Scroll to zoom."></canvas>
+<div id="contact" hidden>
+<span title="Signed change in energy due to all contact in the world over this step">Step work <b id="stepWork"></b></span>
+<span title="Cumulative signed work due to contact only. Compare with the final allowance below.">Contact so far <b id="contactWork"></b></span>
+<span title="Number of rigid impact zones used this step when contact iterations did not settle">Rigid zones <b id="zones"></b></span>
+<span title="Tool struts intersecting live sheet faces at this sample. This cannot exclude a crossing between samples.">Intersections <b id="intersections"></b></span>
+</div>
 <div class="legend"><div id="skinNote">Recorded motion · Illustrative finishes and hardware</div><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
 <span style="--c:#ff7058">Broken ends</span><span style="--c:#c293fd">Backing film</span>
 <span style="--c:#fafbff">Held or driven</span><div id="stats"></div></div></div>
@@ -303,6 +313,14 @@ function choose(i,prior=false) {
   mark('Start',0,scene.frames[0].input?'Gold arrows show the commanded direction.':'Gold arrows show initial directions only. Length is illustrative.');
   const work=info.unit==='J'&&scene.checks.find(c=>c.label==='Later contact work');
   const exceed=work?scene.frames.findIndex(f=>f.value<work.min||f.value>work.max):-1;
+  const frames=scene.frames;
+  if(frames.every((f,j)=>f.contact && f.step===j)){
+    const delta=j=>j?frames[j].contact.work_j-frames[j-1].contact.work_j:0;
+    const worst=frames.reduce((best,_,j)=>delta(j)<delta(best)?j:best,0);
+    const fallback=frames.findIndex(f=>f.contact.zones>0);
+    if(worst)mark('Largest loss',worst,'Largest energy loss to contact in one step across the scene. Energy spent bending or breaking the material is counted separately.');
+    if(fallback>=0)mark('First rigid zone',fallback,'The contact solve used a rigid fallback here. Check whether the tool and sheet still move independently.');
+  }
   let plastic=false,broken=0,peak=0;
   scene.frames.forEach((f,j)=>{
     if(Math.abs(f.value)>Math.abs(scene.frames[peak].value))peak=j;
@@ -422,6 +440,7 @@ function draw(){
     txt('#stageText',text||(!f.grips.length?'Follow the free motion.':f.grips.length===start.grips.length?
       (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The drive is disconnected. Watch the part settle.'));
   }
+  drawContact(scene,index);
   Actuation.draw(scene.frames,index);
   const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*.37/radius;
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
@@ -513,6 +532,23 @@ function draw(){
   }
   plot();
 }
+function drawContact(scene,j){
+  const f=scene.frames[j], d=f.contact, prev=scene.frames[j-1];
+  $('#contact').hidden=!d;
+  if(!d)return;
+  const step=j===0?0:prev.contact&&prev.step+1===f.step?d.work_j-prev.contact.work_j:null;
+  const energy=x=>Math.abs(x)<0.001?(x*1000).toFixed(2)+' mJ':x.toFixed(3)+' J';
+  txt('#stepWork',step==null?'—':energy(step));
+  const total=scene.checks.find(c=>c.label==='Total contact work');
+  const limit=total&&total.min<0?' / −'+energy(-total.min)+' limit':'';
+  txt('#contactWork',energy(d.work_j)+limit);
+  $('#contactWork').classList.toggle('warn',!!total&&(d.work_j<total.min||d.work_j>total.max));
+  txt('#zones',String(d.zones));
+  $('#zones').classList.toggle('warn',d.zones>0);
+  $('#intersections').parentElement.hidden=d.intersections==null;
+  txt('#intersections',String(d.intersections??''));
+  $('#intersections').classList.toggle('warn',d.intersections>0);
+}
 // Measure the original material belonging to live triangles, independent of
 // the viewing angle, momentary stretch and display magnification.
 function drawSheet(g,w,h,s,initial,realistic){
@@ -530,7 +566,7 @@ function drawSheet(g,w,h,s,initial,realistic){
   if(!realistic){
     const pct=(100*s.contact_mm2/initial.kept_mm2).toFixed(2);
     const note=pending?'   ·   '+pending+' pending removal':'';
-    const body='Contact   '+s.contact.length+'/'+initial.contact.length+' faces   ·   '+pct+' of sheet'+note;
+    const body='Contact   '+s.contact.length+'/'+initial.contact.length+' faces   ·   '+pct+'% of sheet'+note;
     if(w<550)g.font='600 11px system-ui';
     tag(body,h-31,pending?'#ffb4a5':'#a0f9eb');
   }

@@ -289,11 +289,12 @@ def pierces(start, end, a, b, c):
     return min(u,v,1-u-v,w,1-w) > 0
 
 
-def first_crossing(c, frames):
+def first_crossing(c, frames, *, intact=True):
     struts = [(a,b) for a,b,k in c["links"] if k == "Probe"]
     for f in frames:
         live = f["sheet"]["contact"]
-        require(sorted(live) == list(range(72)), "lost collision faces before fracture")
+        if intact:
+            require(sorted(live) == list(range(72)), "lost collision faces before fracture")
         p = f["positions"]
         for face in live:
             triangle = [p[k] for k in c["faces"][face]]
@@ -303,7 +304,7 @@ def first_crossing(c, frames):
                        for x,y,(lo,hi) in zip(p[i],p[j],bounds)):
                     continue
                 if pierces(p[i],p[j],*triangle):
-                    return f"step {f['step']} · strut {i}–{j} through intact face {face}"
+                    return f"step {f['step']} · strut {i}–{j} through live face {face}"
 
 
 def intact_crossings(cases):
@@ -338,6 +339,11 @@ def uniform(cases):
             require(counts[0] == 72, "missing initial surface")
             if min(counts) / 72 < .99:
                 failures.append(f"{name} {layer} {min(counts)}/72")
+        # Continue through release. A missing cell must not conceal a
+        # crossing of another live face. Ignore the displayed counters.
+        hit = first_crossing(c, frames, intact=False)
+        if hit:
+            failures.append(f"{name} {hit}")
         if first:
             for j in first["broken"]:
                 a,b,role = c["links"][j]

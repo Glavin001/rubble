@@ -412,8 +412,8 @@ impl Ctx<'_> {
                 }
             }
         }
-        // The clusters APGD left unsettled, solved exactly (`ccd_exact`; `DAT_EXACT=1`, off).
-        if !ok && exact_on() {
+        // The clusters APGD left unsettled, solved exactly (all or only small anchored clusters).
+        if !ok && (exact_on() || self.try_anchored(rows)) {
             // Kept only when it settles: a cluster too big, or a dependent row held bound, can
             // leave a row closing, and then APGD's answer stays for the zones.
             let mut lx = l.clone();

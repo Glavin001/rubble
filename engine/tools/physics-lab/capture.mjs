@@ -229,6 +229,26 @@ recording: try {
         console.log(await evaluate(`(()=>{
           choose(data.cases.findIndex(c=>c.scene.name==='Uniform sheet · hard left'));
           setMode('engineering');
+          const largest=milestones.find(m=>m.label==='Largest loss');
+          const zone=milestones.find(m=>m.label==='First rigid zone');
+          const {frames}=scene;
+          if(frames[0].contact){
+            if(frames.some((f,j)=>f.step!==j||!Number.isFinite(f.contact.work_j)))throw Error('Contact trace incomplete');
+            const delta=frames.map((f,j)=>j?f.contact.work_j-frames[j-1].contact.work_j:0);
+            if(Math.min(...delta)<0){
+              largest.b.click();
+              if(delta[index]!==Math.min(...delta)||$('#contact').hidden||!$('#stepWork').textContent.includes('J'))
+                throw Error('Wrong contact loss event');
+            }
+            if(frames.some(f=>f.contact.zones)){
+              zone.b.click();
+              if(index!==frames.findIndex(f=>f.contact.zones)||!$('#zones').classList.contains('warn'))
+                throw Error('Wrong zone marker');
+            }
+            const last=frames.at(-1).contact.work_j;
+            if(Math.abs(last-scene.checks.find(c=>c.label==='Total contact work').value)>1e-4)
+              throw Error('Trace does not match final contact ledger');
+          }
           const first=milestones.find(m=>m.label==='Area lost');
           seek(first?.j??scene.frames.length-1);
           return [scene.scene.name,scene.frames[index].step,$('#reading').textContent];
@@ -257,8 +277,9 @@ recording: try {
             [...document.querySelectorAll('#seamShots button')].find(b=>b.textContent==='${name}').click();
             if(scene.frames[index].step!==step)throw Error('Step changed');
             const first=milestones.find(m=>m.label==='Outside budget');
-            if(!pass(scene)&&!first)throw Error('Missing first work violation');
+            if(scene.checks.some(c=>c.label==='Later contact work'&&!c.pass)&&!first)throw Error('Missing first work violation');
             if(first)seek(first.j);
+            else if(!pass(scene))seek(scene.frames.length-1);
           }else seek(scene.frames.length-1);
           if(!guide || SpecimenSurface.error || $('#result').classList.contains('failed')===pass(scene))
             throw Error('Unexpected diagnostic state '+scene.scene.name);

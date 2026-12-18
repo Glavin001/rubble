@@ -86,6 +86,14 @@ class RoadmapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay.first_crossing(c, [start, end])
 
+    def test_post_break_crossing_uses_surviving_faces_despite_zero_display_count(self):
+        c = dict(links=[[3,4,"Probe"]], faces=[[0,1,2], [0,1,5]])
+        f = dict(step=62, sheet=dict(contact=[1]), contact=dict(intersections=0),
+                 positions=[(0,0,0),(1,0,0),(0,1,0),(.25,.25,1),(.25,.25,-1),(0,-1,0)])
+        self.assertIsNone(replay.first_crossing(c, [f], intact=False))
+        f["sheet"]["contact"] = [0]
+        self.assertIn("face 0", replay.first_crossing(c, [f], intact=False))
+
     def test_crossing_is_strict_and_order_independent(self):
         a,b,c = (0,0,0), (1,0,0), (0,1,0)
         for x,y,hit in [(.25,.25,True), (.5,.5,False), (.5,.6,False), (0,0,False)]:

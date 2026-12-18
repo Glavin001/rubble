@@ -75,8 +75,20 @@ struct Scene {
     unit: &'static str,
 }
 
+// Cumulative work across the whole world. Differencing adjacent samples
+// gives a single step only when both steps were actually recorded.
+#[derive(Serialize)]
+struct ContactSample {
+    work_j: f64,
+    zones: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intersections: Option<usize>,
+}
+
 #[derive(Serialize)]
 struct Frame {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contact: Option<ContactSample>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sheet: Option<rupture::Skin>,
     input: Input,
@@ -121,6 +133,7 @@ struct Report {
 }
 
 struct Run {
+    contact: Option<ContactSample>,
     sheet: Option<rupture::Skin>,
     s: ExplicitBeams,
     report: Report,
@@ -169,6 +182,7 @@ impl Run {
             record,
             tick: 0,
             sheet: None,
+            contact: None,
             last_grips: None,
             pending: None,
             peak: None,
@@ -261,6 +275,7 @@ impl Run {
         };
         let frame = Frame {
             sheet: self.sheet.take(),
+            contact: self.contact.take(),
             input,
             step: self.tick,
             value,
@@ -310,6 +325,7 @@ impl Run {
         }
         if changed
             || frame.sheet.is_some()
+            || frame.contact.is_some()
             || last_frame
             || self.tick % 20 == 0
             || (matches!(self.report.scene.protocol, Protocol::Springback { .. })

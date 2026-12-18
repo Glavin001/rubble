@@ -88,7 +88,7 @@ Slide one edge laterally past the other by 5 mm for the near-miss control. Both 
 
 **V7 release requirement.** A contributor supplies a panel, material, attachments and loading. For ordinary panels the impact location must be unknown to the authoring step. Engineered seams and real fasteners warrant explicit representation where they exist. A passing seam, clip or designed plug cannot qualify load-selected tearing.
 
-Run `python3 -B engine/tools/acceptance/cpu.py V7` from the repository root. Open the printed **V7-sheet** page. Select **Uniform sheet · hard left** in Engineering. Compare **First intersection** and **Area lost**. Toggle **Hard right** at the same step and then the light controls. With Original on, coral on the undeformed grid marks material that stopped being drawn. See the live contact count separately. The **V7-range** page isolates recontact on a different, deliberately patterned sheet.
+Run `python3 -B engine/tools/acceptance/cpu.py V7` from the repository root. Open the printed **V7-sheet** page. Select **Uniform sheet · hard left** in Engineering. Compare **Largest loss**, **First rigid zone** and **Area lost**. A **First intersection** button appears only when the probe pierces a live triangle at a sampled step. Toggle **Hard right** at the same step and then the light controls. With Original on, coral on the undeformed grid marks material that stopped being drawn. See the live contact count separately. The **V7-range** page isolates recontact on a different, deliberately patterned sheet.
 
 The [CPU test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/uniform.rs) builds one 600 × 600 mm sheet before choosing an impact. Each launch clones all 49 nodes, 120 links, 72 triangles and the clamped perimeter. The alternating diagonals mirror across the centre. Every link uses the same tensile law as the plug fixture. This is a single skin. The original prescribed indentation experiment uses a double skin with webs. Neither fixture represents a measured steel grade.
 
@@ -96,15 +96,19 @@ Only the launch changes. The 1 kg tool coasts toward x = ±135 mm from 10 ms awa
 
 | CPU observation | Light left and right · 0.6 m/s | Hard left · 15 m/s | Hard right · 15 m/s |
 |---|---:|---:|---:|
-| First sampled intersection | None | 25 ms | 25 ms |
-| First broken link | None | 28.5 ms | 28.5 ms |
-| Minimum original faces kept, paint and contact | 72/72 | 65/72 | 68/72 |
-| Contact loss / 5% limit | 0.00476 / 0.009 J | 21.70 / 5.625 J | 21.47 / 5.625 J |
+| First sampled intersection | None | None | None |
+| First broken link | None | 28 ms | 28 ms |
+| Minimum original faces kept, paint and contact | 72/72 | 69/72 | 69/72 |
+| Contact loss / 5% limit | 0.00476 / 0.009 J | 21.145 / 5.625 J | 21.112 / 5.625 J |
+
+**Contact regression.** Before `648ed31c9`, both hard shots first pierced intact faces at step 50 (25 ms). Over the entire run the left and right shots recorded 387 and 234 segment/face intersections respectively. Both now record zero. The independent [replay check](../tools/acceptance/replay.py) re-tests the positions against live faces, including after rupture. Counts describe sampled states. The [single-step test](../crates/engine-softbody/tests/continuous_points.rs) separately challenges a strut crossing with both endpoints clear. The standard test also repeats both lanes with rotated, fractional-step arrivals.
+
+The CPU solver sweeps live axial members of triangle-free bodies with edge contact enabled and both endpoints flagged for contact. Internal braces of a skinned vehicle stay internal. A torn skin never turns into a wireframe. When an endpoint also hits a face, solve that point first and sweep again. A [whole-step bound](../crates/engine-softbody/src/explicit_contact/ccd_strut.rs) proves when the closest point stays at the endpoint and an existing face sweep already covers the edge. Using the endpoint at just the start and end can miss a rotating strut. Counting every incident member separately can pin the tip against the sheet.
 
 **Investigate in order.**
 
-1. At step 50 all sheet faces still exist. Left strut 49–53 intersects faces 38 and 39. Right strut 49–52 intersects faces 44 and 45. Check the tool's actual contact primitives and pair eligibility first. Audit signed work by pair. A geometric intersection alone cannot identify which contact removed energy.
-2. At step 57 the first failure mirrors between the outer clamps. The midpoint is 115 mm from the lane. The one-grid-pitch (100 mm) criterion asks whether this fixture exercised a local tear. It is a **coverage requirement**. A stressed clamp can fail legitimately. Establish the load path before diagnosing material strength. Do not weaken links at the aim point.
+1. In each overload the biggest single-step contact loss is about 7.35 J at 18 ms, already beyond the entire allowance. It precedes the first rigid fallback. Isolate the closing velocities and impulses before attributing that loss to the fallback or fracture. The viewer reports signed work over all contacts in the world. It cannot identify a specific pair.
+2. At step 56 the first failure mirrors between the outer clamps. The midpoint is 115 mm from the lane. The one-grid-pitch (100 mm) criterion asks whether this fixture exercised a local tear. It is a **coverage requirement**. A stressed clamp can fail legitimately. Establish the load path before diagnosing material strength. Do not weaken links at the aim point.
 3. One original triangle is 5,000 mm², or 1.39% of the sheet. Deleting even one fails the ≥99% retention requirement. Here entire faces vanish with failed links. Splitting the surviving surface needs matching contact, fragment ownership and conserved mass. A denser painted overlay alone cannot recover collision coverage.
 4. Before claiming release, use an independent off-grid location and direction, a second triangulation, a no-hit control and a repeated strike on the actual exported vehicle panel. Derive both lip probes and the gap from the resulting crack. Verify no spurious bridges, no unearned passage, no energy creation and unchanged physical results under visual refinement. A through-hole requires the whole tool to clear through separated material. These last cases remain open.
 
@@ -126,3 +130,17 @@ RUBBLE_LAB_FAST_RIM=1 cargo test --locked --profile fast -p engine-softbody-auth
 The nominal 0.5 kg witness hits at 0.6 m/s on both sides in separate runs. Run `python3 -B engine/tools/acceptance/cpu.py V7` from the checkout root for the 5 m/s diagnostic. The replay includes both sides and the same punch without a witness. **Left rim**, **Right rim** and **Punch alone** keep the same step and camera. The graph accumulates whole-world continuous work after step 80 (40 ms) through step 180 (90 ms). **Outside budget** goes to the first sample beyond the final allowance.
 
 At `ffbf6a72f` both probes first react at step 91. Work passes the −0.3125 J lower limit on the left at step 111 and on the right at step 124. Final later work is −2.03421 J and −2.92191 J respectively. With the punch alone it is 0 J. Total contact work also fails on both sides. These are observations for debugging. Keep the 5% allowance and identify the individual pairs before attributing the entire loss to one contact.
+
+### Small anchored contact clusters
+
+From `engine/`, compare the normal **V7-range** run with this experimental CPU run. It is expected to return nonzero. Both runs keep the same launch, material, contact width and assertions.
+
+```sh
+DAT_EXACT=anchored RUBBLE_LAB_FAST_RIM=1 RUBBLE_LAB_OUT="$PWD/out/anchored-rim" \
+  cargo test --locked --profile fast -p engine-softbody-authoring --test host \
+  physics_lab::bench::specimen_matrix -- --exact --nocapture
+```
+
+A rigid fallback containing an immovable node pins all its members. The experiment first tries the active-set normal solve on unsettled clusters of up to eight rows touching an immovable support. It keeps the original settling requirements. For a 1 kg slider closing at 5 m/s between two frictionless faces with normals (±0.6, 0.8, 0), each normal impulse must be 3.125 N s. The 3 m/s tangent component must survive. The unit test checks this in both row orders.
+
+The later left and right work improves to −0.09127 and −0.09429 J. **Full punch clearance still fails** at −21.48 and −17.56 mm against a minimum +10 mm. A bent rim corner now reaches farther down the launch axis than the rear of the punch. This compares extrema anywhere on the wall and punch. It does not prove intersection. Keep the original check and measure closest 3D distance as a separate diagnostic before enabling this by default.

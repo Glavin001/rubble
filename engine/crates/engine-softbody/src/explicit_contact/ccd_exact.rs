@@ -30,6 +30,18 @@ pub(super) const EXACT_MAX_ROWS: usize = 2048;
 pub(super) const EXACT_PIVOT: f64 = 1e-6;
 
 impl Ctx<'_> {
+    // A rigid zone containing a fixed support arrests every moving
+    // member. Try a bounded normal-only solve before that fallback.
+    // Opt-in until the later-strike clearance control also passes.
+    pub(super) fn try_anchored(&self, rows: &[VRow]) -> bool {
+        std::env::var("DAT_EXACT").as_deref() == Ok("anchored")
+            && rows.iter().any(|r| self.anchored(r))
+    }
+
+    fn anchored(&self, r: &VRow) -> bool {
+        (0..4).any(|j| r.w[j] != 0. && self.mi(r.k[j]) == 0.)
+    }
+
     /// Each row's cluster id: rows joined through a shared moving node.
     pub(super) fn clusters(&self, rows: &[VRow]) -> Vec<usize> {
         let mut parent: Vec<usize> = (0..rows.len()).collect();
@@ -70,6 +82,12 @@ impl Ctx<'_> {
             }
             done.push(c);
             let idx: Vec<usize> = (0..rows.len()).filter(|&i| comp[i] == c).collect();
+            // Bound the dense solve per connected cluster. Unrelated
+            // simultaneous hits must not decide whether this one fits.
+            if !super::exact_on() && (idx.len() > 8 || !idx.iter().any(|&i| self.anchored(&rows[i]))) {
+                all = false;
+                continue;
+            }
             if idx.len() > EXACT_MAX_ROWS {
                 st.exact_big += 1;
                 all = false;
@@ -204,4 +222,42 @@ fn chol_solve(am: &[f64], p: usize, f: &[usize], c: &[f64]) -> Result<Vec<f64>, 
         y[i] = s / lo[i * n + i];
     }
     Ok(y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::explicit_contact::ccd::{CcdPair, CcdStats};
+
+    #[test]
+    fn supported_crease_preserves_tangent_and_splits_normal_impulse() {
+        // A 1 kg slider closes on two frictionless faces. Their normals
+        // (±3,4,0)/5 require equal impulses 5/(2·4/5) = 3.125 N s.
+        // The shared tangent speed is unconstrained. Rigid arrest would
+        // incorrectly remove its 4.5 J along with the 12.5 J of closing.
+        for order in [1., -1.] {
+            let pairs = [0u32,3].map(|i| CcdPair {
+                k: [(0,i),(0,i+1),(0,i+2),(1,0)], nn:3, xi:0.0005, covered:0,
+            });
+            let mut rows = [0,1].map(|q| VRow {
+                q, k:pairs[q].k, w:[-0.25,-0.25,-0.5,1.],
+                n:Vec3::new([order,-order][q]*0.6,0.8,0.),
+                b:0., l:0., s0:0.0005, imp:true,
+            });
+            let ctx = Ctx {pairs:&pairs, x0:&[], im:&[vec![0.;6],vec![1.]],
+                h:0.0005, iters:32, newton_e:0.};
+            let mut v = vec![vec![Vec3::ZERO;6],vec![Vec3::new(0.,-5.,3.)]];
+            let mut l = [0.,0.];
+            let mut stats = CcdStats::default();
+            assert!(ctx.exact(&rows, &mut l, &v, &mut stats));
+            assert_eq!(stats.exact_rows,2);
+            assert!(l.iter().all(|x| (x-3.125).abs()<1e-6));
+            ctx.velocities(&rows, &l, 1., &v.clone(), &mut v);
+            assert!(ctx.settled(&rows,&l,&v));
+            assert!(v[1][0].distance(3.*Vec3::Z) < 1e-6);
+            assert!(v[0].iter().all(|&u| u == Vec3::ZERO));
+            rows[0].w = [0.,0.,0.,1.];
+            assert!(!ctx.anchored(&rows[0]));
+        }
+    }
 }

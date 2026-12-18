@@ -190,15 +190,20 @@ fn projected_gap(w: &ExplicitBeamsWorld, incoming: bool) -> f32 {
     gap
 }
 
+fn total_contact_work(w: &ExplicitBeamsWorld) -> f64 {
+    let ledger = w.ledger.as_ref().unwrap();
+    ledger.w_continuous
+        + ledger.w_contact_normal
+        + ledger.w_contact_friction
+        + ledger.w_contact_shift
+        + ledger.w_self_contact
+}
+
 fn check_contact(r: &mut Run, w: &ExplicitBeamsWorld, open: bool, incident: f32) {
     let stats = &w.continuous.as_ref().unwrap().total;
     let ledger = w.ledger.as_ref().unwrap();
     r.count("Unresolved CCD", stats.ccd.unresolved as usize, 0);
-    let work = ledger.w_continuous
-        + ledger.w_contact_normal
-        + ledger.w_contact_friction
-        + ledger.w_contact_shift
-        + ledger.w_self_contact;
+    let work = total_contact_work(w);
     r.band(
         "Tip mass",
         w.vehicles.last().unwrap().nodes[0].mass * 1000.,

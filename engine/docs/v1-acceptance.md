@@ -151,7 +151,7 @@ The standard suite protects the supported range. The roadmap runner includes the
 
 ### V7 · load-selected tearing comes first
 
-Run `python3 -B engine/tools/acceptance/cpu.py V7`. Inspect **V7-sheet** before changing a material law. Its [four free impacts](lab-rupture.md#uniform-sheet) use one immutable sheet. Resolve the first intersections and account for contact loss before interpreting fracture. The 1 kg punch carries 0.18 J or 112.5 J. Apply the 5% limit to each launch separately. The positional check is a fixture coverage goal. Never tune the sheet to make the first link fail at a chosen location.
+Run `python3 -B engine/tools/acceptance/cpu.py V7`. Inspect **V7-sheet** before changing a material law. Its [four free impacts](lab-rupture.md#uniform-sheet) use one immutable sheet. Preserve zero sampled intersections. Use **Largest loss** and **First rigid zone** to distinguish excessive early contact loss from fallback before interpreting fracture. The 1 kg punch carries 0.18 J or 112.5 J. Apply the 5% limit to each launch separately. The positional check is a fixture coverage goal. Never tune the sheet to make the first link fail at a chosen location.
 
 V7 also runs **V7-range** on the designed plug. Keep its separate energy budget and recontact assertions. Neither a passing second probe nor a passing uniform coupon alone certifies tearing on an exported panel.
 

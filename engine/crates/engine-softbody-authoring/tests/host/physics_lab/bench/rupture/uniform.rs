@@ -146,3 +146,45 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
     check_contact(&mut r, &w, false, 0.5 * speed * speed);
     r.report
 }
+
+// Keep this independent of the limits run. Its open material-loss failures
+// must not conceal a regression in wire coverage in the standard suite.
+#[test]
+fn intact_stock_stops_the_whole_truss_through_first_yield() {
+    let stock = sheet();
+    for x in [-0.135, 0.135] {
+        for (angle, phase) in [(0., 0.), (0.73, 0.25), (-1.3, 0.75)] {
+            let mut tool = puncture::punch(x, 0.026, 15.);
+            for node in &mut tool.nodes {
+                node.pos.z += phase * 15. * STEP;
+            }
+            let mut w = world(vec![stock.clone(), tool], Quat::from_rotation_z(angle));
+            let mut audit = skin::Audit::with_area(&stock, 360_000.);
+            let mut first_yield = None;
+            let mut first_break = None;
+            for tick in 1..=180 {
+                w.step();
+                let s = &w.vehicles[0];
+                let live = audit.observe(s);
+                if s.beams.iter().any(|b| b.broken) {
+                    first_break = Some(tick);
+                    break;
+                }
+                assert_eq!(live.contact.len(), 72);
+                assert_eq!(
+                    puncture::tool_crossings(&w, &live),
+                    0,
+                    "{x} at {angle} rad +{phase} step, tick {tick}"
+                );
+                if s.beams.iter().any(|b| b.rest > b.rest0 + 1e-6) {
+                    first_yield.get_or_insert(tick);
+                }
+            }
+            // A miss, a deleted panel or an early break before the old
+            // witness at step 50 cannot earn a pass.
+            assert!(matches!((first_yield,first_break), (Some(y),Some(b)) if y < b && b > 50));
+            assert_eq!(w.continuous.as_ref().unwrap().total.ccd.unresolved, 0);
+            eprintln!("Lane {x} m, angle {angle}, phase {phase}, first break {first_break:?}, signed contact work {} J of 112.5 J", total_contact_work(&w));
+        }
+    }
+}
