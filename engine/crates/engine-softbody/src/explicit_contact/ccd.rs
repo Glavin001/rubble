@@ -452,7 +452,6 @@ pub(super) fn resolve(
             return;
         }
         if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure
-            && std::env::var("DAT_ZONE_NORMAL").as_deref() == Ok("1")
             && normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm)
         {
             st.work_zones += shadow(vel) - f_rows;

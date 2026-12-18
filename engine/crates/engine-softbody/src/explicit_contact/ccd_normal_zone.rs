@@ -1,4 +1,4 @@
-//! CPU experiment DAT_ZONE_NORMAL=1. A residual single-pair zone need
+//! A residual single-pair zone need
 //! not become rigid. Project only the approach, conserving its transverse
 //! deformation. A fixed supporting plane certifies the entire straight
 //! drift. Leave the regular impact-zone solver untouched if any test fails.
@@ -44,6 +44,7 @@ pub(super) fn project(
     let (mut end, mut post) = (x1.to_vec(), vel.to_vec());
     let mut used = HashSet::new();
     let mut certified = HashSet::new();
+    let mut impulses = Vec::with_capacity(hits.len());
     for &(q, _) in &hits {
         let p = &pairs[q];
         if !(2..=3).contains(&p.nn)
@@ -81,7 +82,7 @@ pub(super) fn project(
         let eff_inv = (0..4).map(|i| w[i] * w[i] / m[i]).sum::<f64>();
         // Stop exactly at the existing gap, never increase a short gap.
         let impulse = -(speed + (arm.length() - gap) / f64::from(h)) / eff_inv;
-        if !impulse.is_finite() || impulse <= 0. {
+        if !(impulse as f32).is_finite() || impulse <= 0. {
             return false;
         }
         let (mut dk, mut work) = (0., 0.);
@@ -119,6 +120,7 @@ pub(super) fn project(
             return false;
         }
         certified.insert(q);
+        impulses.push((p.k, impulse as f32));
     }
     if collide(&end).iter().any(|(q, _)| !certified.contains(q))
         || shadow(&post, pre, mass, &warm.vf) > shadow(vel, pre, mass, &warm.vf)
@@ -129,6 +131,13 @@ pub(super) fn project(
     st.zone_nodes += used.len() as u64;
     warm.touched_next
         .extend(hits.iter().map(|&(q, _)| pairs[q].k));
+    // As for the ordinary rows, retain the solved impulse as a
+    // warm-start seed only after the entire proposal has passed.
+    if std::env::var("DAT_NOWARM").is_err() {
+        for (k, impulse) in impulses {
+            *warm.next.entry(k).or_default() += impulse;
+        }
+    }
     x1.clone_from_slice(&end);
     vel.clone_from_slice(&post);
     true

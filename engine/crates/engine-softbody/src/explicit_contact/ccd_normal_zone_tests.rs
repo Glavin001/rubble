@@ -93,9 +93,8 @@ fn spinning_edges_lose_only_approach() {
 }
 
 // Zero row rounds deliberately route the entire collision to the
-// fallback. Run with DAT_ZONE_NORMAL=1 to exercise resolve end to end.
+// fallback. Exercise the default CPU response end to end.
 #[test]
-#[ignore = "requires DAT_ZONE_NORMAL=1"]
 fn normal_fallback_preserves_angular_momentum() {
     let (x, pre, free) = rods();
     let mut end = [drift(&x, &free)];
@@ -130,6 +129,9 @@ fn normal_fallback_preserves_angular_momentum() {
         st.zones, st.ke, st.work_zones, st.dp, st.dl
     );
     assert_eq!((st.zones, st.zone_nodes, st.unresolved), (1, 4, 0));
+    if std::env::var("DAT_NOWARM").is_err() {
+        assert_eq!(warm.next.get(&pair(2).k), Some(&4.));
+    }
     assert_eq!((st.ke, st.work_zones), (-8., -8.));
     assert_eq!((st.dp, st.dl), (0., 0.));
     check_rods(&x, &pre, &free, &end[0], &post[0]);
