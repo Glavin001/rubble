@@ -79,6 +79,8 @@ struct Scene {
 // gives a single step only when both steps were actually recorded.
 #[derive(Serialize)]
 struct ContactSample {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    loss: Option<serde_json::Value>,
     work_j: f64,
     zones: u64,
     #[serde(skip_serializing_if = "Option::is_none")]

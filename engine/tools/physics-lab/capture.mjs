@@ -243,11 +243,33 @@ recording: try {
           const {frames}=scene;
           if(frames[0].contact){
             if(frames.some((f,j)=>f.step!==j||!Number.isFinite(f.contact.work_j)))throw Error('Contact trace incomplete');
+            for(const [j,f] of frames.entries()){
+              const row=f.contact.loss;
+              if(!row)continue;
+              // Reconstruct the incoming velocity from the two preceding
+              // poses. Later impulses can change the outgoing velocity.
+              const {normal,weights,ids,nodes,split}=row;
+              if(j<2||ids.length!==4||![1,2,3].includes(split)||
+                 ids.some((i,k)=>i!==nodes[k][0]*49+nodes[k][1])||
+                 !(Math.abs(Math.hypot(...normal)-1)<1e-5)||
+                 ![weights.slice(0,split),weights.slice(split)].every((w,i)=>
+                   Math.abs(w.reduce((a,b)=>a+b,0)-(i?1:-1))<1e-5))
+                throw Error('Bad contact geometry at '+j);
+              const speed=ids.reduce((v,i,k)=>v+weights[k]*normal.reduce((s,n,a)=>
+                s+2000*n*(frames[j-1].positions[i][a]-frames[j-2].positions[i][a]),0),0);
+              // f32 position subtraction over 0.5 ms for this metre-scale fixture.
+              if(!(Math.abs(speed-row.pre)<0.0005 && row.impulse>0 && row.work<0 &&
+                 Math.abs(row.work-row.impulse*(speed+row.post+row.prior)/2)<row.impulse*0.00025))
+                throw Error('Bad compression work at '+j);
+            }
             const delta=frames.map((f,j)=>j?f.contact.work_j-frames[j-1].contact.work_j:0);
             if(Math.min(...delta)<0){
               largest.b.click();
               if(delta[index]!==Math.min(...delta)||$('#contact').hidden||!$('#stepWork').textContent.includes('J'))
                 throw Error('Wrong contact loss event');
+              const hit=frames[index].contact.loss;
+              if(hit&&($('#pairWork').hidden||!$('#pairWork').textContent.includes(fmt(hit.impulse)+' N·s')))
+                throw Error('Wrong compression loss marker');
             }
             if(frames.some(f=>f.contact.zones)){
               zone.b.click();
@@ -258,10 +280,18 @@ recording: try {
             if(Math.abs(last-scene.checks.find(c=>c.label==='Total contact work').value)>1e-4)
               throw Error('Trace does not match final contact ledger');
           }
-          const first=milestones.find(m=>m.label==='Area lost');
-          seek(first?.j??scene.frames.length-1);
           return [scene.scene.name,scene.frames[index].step,$('#reading').textContent];
         })()`));
+        if(await evaluate("milestones.some(m=>m.label==='Largest loss')")){
+          await evaluate("milestones.find(m=>m.label==='Largest loss').b.click()");
+          await capture('hard-left-loss');
+        }
+        await evaluate(`(()=>{
+          seek(0);
+          if(!$('#pairWork').hidden)throw Error('Stale compression loss marker');
+          const first=milestones.find(m=>m.label==='Area lost');
+          seek(first?.j??scene.frames.length-1);
+        })()`);
         for(const label of ['Hard left','Hard right','Light right','Light left']){
           console.log(await evaluate(`(()=>{
             const step=scene.frames[index].step;

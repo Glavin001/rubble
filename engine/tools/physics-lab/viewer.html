@@ -77,6 +77,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 #contact b{color:#91f1d9}
 #contact b.warn{color:#ffae8d}
 #contact span{white-space:nowrap}
+#contact #pairWork{flex-basis:100%;white-space:normal;color:#ffbc99;line-height:1.45}
 #command{background:#0c252d;border-bottom:1px solid #35575d;padding:11px 15px 9px;font-variant-numeric:tabular-nums}
 #signals{display:grid;grid-template-columns:minmax(155px,1fr) minmax(96px,1.2fr) minmax(155px,1fr);gap:16px;align-items:center}
 #signals small{display:block;font-size:10px;color:#abc4c9;letter-spacing:.08em}
@@ -136,6 +137,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <span title="Cumulative signed work due to contact only. Compare with the final allowance below.">Contact so far <b id="contactWork"></b></span>
 <span title="Number of rigid impact zones used this step when contact iterations did not settle">Rigid zones <b id="zones"></b></span>
 <span title="Tool struts intersecting live sheet faces at this sample. This cannot exclude a crossing between samples.">Intersections <b id="intersections"></b></span>
+<span id="pairWork" hidden title="Largest individual loss during compression at this step. Speeds along the normal before the step and after compression. Other contacts, rebound and rigid zones can change the total."></span>
 </div>
 <div class="legend"><div id="skinNote">Recorded motion · Illustrative finishes and hardware</div><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
 <span style="--c:#ff7058">Broken ends</span><span style="--c:#c293fd">Backing film</span>
@@ -527,10 +529,28 @@ function draw(){
   if(gain!==1){g.fillStyle=mode==='beams'?'#ffcd7b':'#713001';g.font='bold 13px system-ui';g.fillText('Displacement ×'+gain,16,18);}
   if(guided){
     drawGuide(g,w,h,p,project,line,realistic);
+    if(f.contact?.loss)drawLoss(g,p,line,f.contact.loss);
     if(f.sheet)drawSheet(g,w,h,f.sheet,start.sheet,realistic);
     if(!realistic && guide.section && w>=570)drawSection(g,w,h,f,start);
   }
   plot();
+}
+// Outline the two features at the recorded pose. Their weighted centres
+// can differ after motion or rotation during the step.
+function drawLoss(g,p,line,hit){
+  g.save();
+  g.lineJoin='round';
+  for(const [start,end] of [[0,hit.split],[hit.split,4]]){
+    const points=hit.ids.slice(start,end).map(i=>p[i]);
+    const centre=[0,1].map(k=>points.reduce((s,q,i)=>s+q[k]*Math.abs(hit.weights[start+i]),0));
+    for(const [color,width] of [['#271722',4],['#ffad7e',2]]){
+      for(let i=1;i<points.length;i++)line(points[i-1],points[i],color,width);
+      if(points.length===3)line(points[2],points[0],color,width);
+      g.beginPath();g.arc(...centre,start===0?9:5,0,2*Math.PI);
+      g.lineWidth=width;g.strokeStyle=color;g.stroke();
+    }
+  }
+  g.restore();
 }
 function drawContact(scene,j){
   const f=scene.frames[j], d=f.contact, prev=scene.frames[j-1];
@@ -538,6 +558,17 @@ function drawContact(scene,j){
   if(!d)return;
   const step=j===0?0:prev.contact&&prev.step+1===f.step?d.work_j-prev.contact.work_j:null;
   const energy=x=>Math.abs(x)<0.001?(x*1000).toFixed(2)+' mJ':x.toFixed(3)+' J';
+  const hit=d.loss;
+  $('#pairWork').hidden=!hit;
+  if(hit){
+    const feature=nodes=>{
+      const body=['Panel','Tool','Witness'][nodes[0][0]];
+      return body+' '+['','node','edge','face'][nodes.length]+' '+nodes.map(n=>n[1]).join('/');
+    };
+    const pair=feature(hit.nodes.slice(0,hit.split))+' ↔ '+feature(hit.nodes.slice(hit.split));
+    txt('#pairWork','Largest compression loss · '+pair+' · '+energy(hit.work)+' · '+
+      fmt(hit.impulse)+' N·s · Normal speed '+hit.pre.toFixed(2)+' → '+hit.post.toFixed(2)+' m/s');
+  }
   txt('#stepWork',step==null?'—':energy(step));
   const total=scene.checks.find(c=>c.label==='Total contact work');
   const limit=total&&total.min<0?' / −'+energy(-total.min)+' limit':'';

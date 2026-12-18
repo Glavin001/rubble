@@ -240,8 +240,26 @@ pub(super) struct CcdPair {
     pub xi: f32,
 }
 
+/// Largest individual loss in an accepted velocity compression solve.
+/// Other rows, expansion and rigid fallback can also contribute to step work.
+#[derive(Clone, Copy, Debug)]
+pub struct ContactLoss {
+    pub nodes: [(usize, u32); 4],
+    pub weights: [f32; 4],
+    pub split: usize,
+    /// Unit normal from the first group towards the second.
+    pub normal: [f32; 3],
+    /// Relative normal speed change from earlier passes this step.
+    pub prior: f64,
+    pub pre: f32,
+    pub post: f32,
+    pub impulse: f32,
+    pub work: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CcdStats {
+    pub largest_loss: Option<ContactLoss>,
     /// Pair impacts found (summed over rounds), rounds run, impact zones formed and their
     /// nodes, and pairs still colliding when the zones' cap was reached (an error: counted).
     pub hits: u64,

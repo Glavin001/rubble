@@ -195,6 +195,11 @@ impl DatStats {
         self.pairs_ee += o.pairs_ee;
         self.pairs_dat += o.pairs_dat;
         self.pairs_ccd += o.pairs_ccd;
+        if let Some(loss) = o.ccd.largest_loss {
+            if loss.work < self.ccd.largest_loss.map_or(0., |l| l.work) {
+                self.ccd.largest_loss = Some(loss);
+            }
+        }
         self.ccd.hits += o.ccd.hits;
         self.ccd.rounds += o.ccd.rounds;
         self.ccd.zones += o.ccd.zones;
@@ -474,6 +479,7 @@ impl ExplicitBeamsWorld {
         let mut t: Vec<Vec<f32>> = x0.iter().map(|x| vec![1.0; x.len()]).collect();
         let mut st = DatStats { steps: 1, min_t: 1.0, min_gap: f32::MAX, ..Default::default() };
         if dat.velocity {
+            dat.warm.measure_rows = dat.measure_energy;
             dat.warm.prev = std::mem::take(&mut dat.warm.next);
             if !dat.warm_starts {
                 dat.warm.prev.clear();

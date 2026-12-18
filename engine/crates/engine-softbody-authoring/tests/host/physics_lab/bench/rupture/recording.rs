@@ -63,7 +63,18 @@ pub(super) fn capture(
         display.broken = actual.broken;
     }
     if r.record {
+        let loss = w.continuous.as_ref().unwrap().last.ccd.largest_loss.map(|hit| {
+            // Same concatenation as the display copy above. Keep both
+            // the body-local indices and the four projected vertices.
+            let ids = hit.nodes.map(|(body, i)| {
+                w.vehicles[..body].iter().map(|v| v.nodes.len()).sum::<usize>() + i as usize
+            });
+            json!({"ids":ids, "nodes":hit.nodes, "split":hit.split, "weights":hit.weights,
+                "normal":hit.normal, "prior":hit.prior,
+                "pre":hit.pre, "post":hit.post, "impulse":hit.impulse, "work":hit.work})
+        });
         r.contact = Some(ContactSample {
+            loss,
             work_j: total_contact_work(w),
             zones: w.continuous.as_ref().unwrap().last.ccd.zones,
             intersections: r.sheet.as_ref().map(|skin| puncture::tool_crossings(w, skin)),
