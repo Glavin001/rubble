@@ -1,6 +1,8 @@
 //! Reuse the stock launch and evaluate an independent finite-difference
 //! prediction for each reaction. Keep the unmodified car as the control.
 use super::*;
+#[path = "curved_sequence.rs"]
+mod sequence;
 use engine_softbody::skin_point::ProbeContact;
 
 #[test]
@@ -82,6 +84,7 @@ pub(super) fn measure(car: &ExplicitBeams, vis: &ShowcaseVisual, dir: Option<&st
             pitched["stretch_rate"] = json!(0.25);
             record[kind] = pitched;
         }
+        record["sequence"] = sequence::run(car, &test, lane, point, centre);
         records.push(record);
     }
     if let Some(dir) = dir {
@@ -113,6 +116,16 @@ fn clearance(
     ids: [usize; 3],
     mesh: &[[DVec3; 3]],
 ) -> [f32; 2] {
+    clearance_for(w, x, ids, mesh, 1)
+}
+
+fn clearance_for(
+    w: &ExplicitBeamsWorld,
+    x: [DVec3; 3],
+    ids: [usize; 3],
+    mesh: &[[DVec3; 3]],
+    probe: usize,
+) -> [f32; 2] {
     let car = &w.vehicles[0];
     let y = ids.map(|i| (car.origin + car.nodes[i].pos).as_dvec3());
     let transform = basis(y) * basis(x).inverse();
@@ -120,7 +133,7 @@ fn clearance(
         .iter()
         .map(|f| f.map(|p| y[0] + transform * (p - x[0])))
         .collect();
-    let p = w.vehicles[1].origin + w.vehicles[1].nodes[0].pos;
+    let p = w.vehicles[probe].origin + w.vehicles[probe].nodes[0].pos;
     let [inside, outside] = crossings(p, &moved);
     let local = basis(y).inverse() * ((p + outside.t * Vec3::Z).as_dvec3() - y[0]);
     assert!(local.x > 0. && local.y > 0. && local.x + local.y < 1.);
@@ -249,6 +262,19 @@ impl Trial<'_> {
                 actual.step();
                 stock.step();
             }
+            let hits = actual
+                .continuous
+                .as_ref()
+                .unwrap()
+                .curved_contact
+                .as_ref()
+                .unwrap()
+                .impacts();
+            assert_eq!(
+                hits.len(),
+                usize::from(tick == 1),
+                "isolated hit must release"
+            );
             let g = clearance(&actual, x, ids, mesh);
             let flat = clearance(&stock, x, ids, mesh);
             // At every recorded endpoint, the point is outside the moving

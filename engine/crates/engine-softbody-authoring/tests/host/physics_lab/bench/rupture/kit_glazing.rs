@@ -297,9 +297,17 @@ fn hit(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBe
 }
 
 fn launch(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBeamsWorld {
-    let mut tip = node(point + 0.001 * normal, 0.005, NODE_CONTACTER);
-    tip.vel = normal * speed;
-    let mut w = world(vec![car.clone(), system(vec![tip], vec![])], Quat::IDENTITY);
+    launch_points(car, &[(point + 0.001 * normal, normal * speed)])
+}
+
+fn launch_points(car: &ExplicitBeams, particles: &[(Vec3, Vec3)]) -> ExplicitBeamsWorld {
+    let mut bodies = vec![car.clone()];
+    for &(pos, vel) in particles {
+        let mut tip = node(pos, 0.005, NODE_CONTACTER);
+        tip.vel = vel;
+        bodies.push(system(vec![tip], vec![]));
+    }
+    let mut w = world(bodies, Quat::IDENTITY);
     let d = w.continuous.as_mut().unwrap();
     d.surface_impacts = true;
     // Resolve the actual offset vertices used by the ray oracle.

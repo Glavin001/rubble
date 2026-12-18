@@ -14,21 +14,51 @@ select{font:inherit;border:1px solid #a3bfbe;border-radius:8px;padding:6px;margi
 </style>
 <header>V6 · Midsize windshield · Experimental CPU contact</header>
 <h1>Can a free point pass through intact glass?</h1>
-<p>A 5 g point travels 1 mm at 5 m/s toward the windshield’s predicted position at 0.2 ms. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
+<div id="single"><p>A 5 g point travels 1 mm at 5 m/s toward the windshield’s predicted position at 0.2 ms. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
 <p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the stock path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
-<p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p>
-<label>Pane motion <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option></select></label>
+<p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p></div>
+<p id="sequence" hidden>Both 5 g probes launch at 5 m/s at the same time. One starts 1 mm from the glass and the other 4.5 mm away on the opposite side of the centreline. The pane is already moving when the second probe arrives. The diamonds mark both impacts, with zero distance at the moving outer surface.</p>
+<label>Experiment <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option><option value="sequence">Two successive impacts</option></select></label>
 <label>Inspect step <input type="range" min="0" step="1"><output></output></label>
 <main></main>
-<p>The trial covers the first isolated impact on a moving, deforming support triangle. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
+<p>The trial covers successive impacts on one moving, deforming support triangle. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
 <a href="curved.json" download>Download measured trajectories</a>
 <script>
 const records=__DATA__;
 const slider=document.querySelector('input'),out=document.querySelector('output'),motion=document.querySelector('select');
+function pair(record,step){
+ const r=record.sequence,sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>288-42000*d;
+ const line=(key,ms,color)=>{
+  const points=r.path.map(p=>[x(p.ms),y(p.gaps[key])]);
+  points.splice(r.path.findIndex(p=>p.ms>ms),0,[x(ms),y(0)]);
+  return `<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="2"/>
+   ${r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p.gaps[key])}" r="${i===step?6:3}" fill="${color}"/>`).join('')}
+   <path d="M${x(ms)} 281l7 7-7 7-7-7z" fill="${color}"/>`;
+ };
+ const lane=Math.round(record.lane*1000);
+ return `<article><h2>${lane} mm first · ${-lane} mm second</h2>
+ <svg viewBox="0 0 520 330" role="img" aria-label="Two probes approaching and leaving the moving windshield">
+  ${[0,1,2,3,4,5,6].map(v=>`<path d="M58 ${y(v/1000)}H438" stroke="${v===0?'#cee6ea':'#39606b'}"/><text x="44" y="${y(v/1000)+5}" text-anchor="end">${v}</text>`).join('')}
+  <text x="19" y="19">mm</text><text x="453" y="292">Glass</text>
+  <path d="M${x(sample.ms)} 36V288" stroke="white" opacity=".65"/>
+  ${line(0,r.firstMs,'#59e4c6')}${line(1,r.secondMs,'#ffae71')}
+  ${r.path.map(p=>`<text x="${x(p.ms)}" y="310" text-anchor="middle">${p.ms.toFixed(1)}</text>`).join('')}
+  <text x="454" y="310">ms</text>
+ </svg>
+ <footer><b>First ${(1000*sample.gaps[0]).toFixed(3)} mm</b> · <b class="stock">Second ${(1000*sample.gaps[1]).toFixed(3)} mm</b><br>
+ First hit at ${r.firstMs.toFixed(4)} ms · ${(r.first*1000).toFixed(4)} mN s<br>
+ Second hit at ${r.secondMs.toFixed(4)} ms · ${(r.second*1000).toFixed(4)} mN s<br>
+ Predicted second impulse ${(r.expected*1000).toFixed(4)} mN s</footer></article>`;
+}
+
 function draw(){
+ const sequence=motion.value==='sequence';
+ document.querySelector('#single').hidden=sequence;
+ document.querySelector('#sequence').hidden=!sequence;
  const step=+slider.value;
  out.textContent=records[0].path[step].ms.toFixed(1)+' ms';
  document.querySelector('main').innerHTML=records.map(record=>{
+  if(sequence)return pair(record,step);
   const r=motion.value?record[motion.value]:record;
   const sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>162-15750*d;
   const dots=(key,color)=>r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p[key][0])}" r="${i===step?6:3}" fill="${color}"/>`).join('');
