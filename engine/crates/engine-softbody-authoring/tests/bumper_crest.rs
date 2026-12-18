@@ -111,6 +111,7 @@ fn step(bodies: Vec<ExplicitBeams>, paint: bool) -> ExplicitBeamsWorld {
     let mut d = Dat::new(0.08, 0.85);
     d.measure_energy = true;
     d.velocity = true;
+    d.certify_offset_clearance = true;
     d.paint = paint;
     assert!(d.self_contact && d.velocity_restitution == 0. && d.min_gap == GAP);
     w.continuous = Some(d);
@@ -264,7 +265,6 @@ fn sloped(distance: f32) -> Vec<ExplicitBeams> {
 /// other body. All triangle interiors and intermediate times obey the
 /// same bound by convexity. Gravity is common and parallel to this plane.
 #[test]
-#[ignore = "V2 projected contact offsets can act across a certified gap"]
 fn sloping_crest_clearance() {
     let bodies = sloped(0.0055);
     let normal = Vec3::new(-0.18, 0., 1.).normalize();
@@ -282,7 +282,7 @@ fn sloping_crest_clearance() {
         gap += margin;
     }
     // First confirm the actual outer vertices miss one another. Then
-    // require the production projection to respect this same separation.
+    // require the experimental guarded projection to respect this same separation.
     for paint in [true, false] {
         let w = step(bodies.clone(), paint);
         let d = w.continuous.unwrap();

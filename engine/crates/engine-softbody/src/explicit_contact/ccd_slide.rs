@@ -76,6 +76,62 @@ pub(super) fn frame(
     (weights, gap.normalize_or_zero())
 }
 
+// A single separating axis at both ends certifies every convex
+// combination on each side during linear drift. Closest supplies only
+// a candidate direction. The support test itself uses f64 throughout.
+fn clear_on_axis(nn: usize, a: [Vec3; 4], b: [Vec3; 4], gap: f32, at: [Vec3; 4]) -> bool {
+    let axis = closest(nn, at).1.as_dvec3().normalize_or_zero();
+    let clear = |p: [Vec3; 4]| {
+        (0..nn).all(|i| {
+            (nn..4).all(|j| (p[j].as_dvec3() - p[i].as_dvec3()).dot(axis) > f64::from(gap))
+        })
+    };
+    clear(a) && clear(b)
+}
+
+/// Projecting the two offsets on the bare closest normal discards
+/// tangential displacement. On a tilted crease this can report a hit
+/// even when both surfaces miss. Require proof for the bare supports
+/// AND the offset vertices with the step's held offsets. The proposed
+/// end positions can change in each round, so never cache this result.
+pub(super) fn clear_offset_pair(
+    pair: &CcdPair,
+    a: [Vec3; 4],
+    b: [Vec3; 4],
+    offsets: &[Vec<Vec3>],
+    gap: f32,
+) -> bool {
+    if pair.xi <= gap || pair.k[0].0 == pair.k[pair.nn].0 {
+        return false;
+    }
+    let mut x = a;
+    let mut y = b;
+    for (j, &(v, i)) in pair.k.iter().enumerate() {
+        // Rigid sphere proxies have no offset array.
+        let Some(&o) = offsets.get(v).and_then(|body| body.get(i as usize)) else {
+            return false;
+        };
+        x[j] += o;
+        y[j] += o;
+    }
+    // The same plane must also separate the entire thickness between
+    // the two representations, including cross terms (bare vs offset).
+    [x, y].into_iter().any(|at| {
+        let axis = closest(pair.nn, at).1.as_dvec3().normalize_or_zero();
+        [(a, x), (b, y)].into_iter().all(|(bare, skin)| {
+            (0..pair.nn).all(|i| {
+                (pair.nn..4).all(|j| {
+                    [bare[i], skin[i]].into_iter().all(|p| {
+                        [bare[j], skin[j]]
+                            .into_iter()
+                            .all(|q| (q.as_dvec3() - p.as_dvec3()).dot(axis) > f64::from(gap))
+                    })
+                })
+            })
+        })
+    })
+}
+
 pub(super) fn detect(
     pr: &CcdPair,
     a: [Vec3; 4],
@@ -98,32 +154,24 @@ pub(super) fn detect(
     // projected gap is affine over the step. If positive beyond xi at
     // both ends, every convex combination stays clear over the sweep.
     // Test this only on prospective hits, with f64 differences and dots.
-    let separated = || {
-        let axis = closest(pr.nn, a).1.as_dvec3().normalize_or_zero();
-        let clear = |p: [Vec3; 4]| {
-            (0..pr.nn).all(|i| {
-                (pr.nn..4).all(|j| {
-                    (p[j].as_dvec3() - p[i].as_dvec3()).dot(axis) > f64::from(pr.xi)
-                })
-            })
-        };
-        clear(a) && clear(b)
-    };
-    accd(pr.nn, a, dp, pr.xi).filter(closing).filter(|_| !separated()).or_else(|| {
-        // A pair that starts inside its gap and parts there can
-        // still turn and pass through later in the step; it is an impact when it
-        // comes within half its start distance (head 100: a node 0.05 mm from its
-        // own triangle ended 0.1 mm through it, 2026-11-27).
-        let d0 = closest(pr.nn, a).1.length();
-        if check_turn && pr.nn == 2 && d0 <= pr.xi && d0 > 0. {
-            if let Some(t) = recross(a, b) {
-                return Some(t);
+    accd(pr.nn, a, dp, pr.xi)
+        .filter(closing)
+        .filter(|_| !clear_on_axis(pr.nn, a, b, pr.xi, a))
+        .or_else(|| {
+            // A pair that starts inside its gap and parts there can
+            // still turn and pass through later in the step; it is an impact when it
+            // comes within half its start distance (head 100: a node 0.05 mm from its
+            // own triangle ended 0.1 mm through it, 2026-11-27).
+            let d0 = closest(pr.nn, a).1.length();
+            if check_turn && pr.nn == 2 && d0 <= pr.xi && d0 > 0. {
+                if let Some(t) = recross(a, b) {
+                    return Some(t);
+                }
             }
-        }
-        ((velocity || check_turn) && d0 <= pr.xi && d0 > 0.0)
-            .then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing))
-            .flatten()
-    })
+            ((velocity || check_turn) && d0 <= pr.xi && d0 > 0.0)
+                .then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing))
+                .flatten()
+        })
 }
 
 /// If all four proposed endpoints round back to themselves, advance the

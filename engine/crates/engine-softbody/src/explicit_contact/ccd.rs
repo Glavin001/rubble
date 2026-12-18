@@ -387,6 +387,7 @@ pub(super) fn resolve(
     e: f32,
     warm: Option<&mut super::ccd_vel::Warm>,
     road: Option<&mut road::Road>,
+    clearance: Option<(&[Vec<Vec3>], f32)>,
 ) {
     let vel_only = warm.is_some();
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
@@ -411,7 +412,9 @@ pub(super) fn resolve(
     let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
     let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
         let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-        slide::detect(pr, a, b, vel_only, turn).filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
+        slide::detect(pr, a, b, vel_only, turn)
+            .filter(|_| !clearance.is_some_and(|(offsets, gap)| slide::clear_offset_pair(pr, a, b, offsets, gap)))
+            .filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
     };
     let collide = |x1: &[Vec<Vec3>]| -> Vec<(usize, f32)> {
         pairs.iter().enumerate().filter_map(|(q, pr)| impact(x1, pr).map(|t| (q, t))).collect()
