@@ -1,8 +1,9 @@
 //! First impact of an isolated point against an outward oriented, curved
 //! patch. The rest facets are bounded by the normal prism of a carrier.
 //! Intersect then clip the witness, avoiding a second tessellation.
-//! The carrier can translate until first contact. The reaction can rotate
-//! and deform it, so subsequent contact needs a coupled moving-patch solve.
+//! The carrier may turn and stretch during drift. Only the first isolated
+//! impact is supported. Ongoing contact requires a coupled solve.
+mod sweep;
 use super::{frame, SkinPoint};
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
 use glam::{DVec3, Vec3};
@@ -49,32 +50,6 @@ impl ProbeContact {
         self.impact
     }
 
-    fn first(&self, tip: DVec3, relative: DVec3) -> Option<(f64, SkinPoint, DVec3)> {
-        let n = frame(self.rest)?.0;
-        self.facets
-            .iter()
-            .filter_map(|&[a, b, c]| {
-                let normal = (b - a).cross(c - a).try_normalize()?;
-                let closing = -normal.dot(relative);
-                if closing <= 0. || normal.dot(n) <= 0. {
-                    return None;
-                }
-                let time = (tip - a).dot(normal) / closing;
-                if !(0.0..=STEP as f64).contains(&time) {
-                    return None;
-                }
-                let p = tip + time * relative;
-                if ![(a, b), (b, c), (c, a)]
-                    .into_iter()
-                    .all(|(u, v)| (v - u).cross(p - u).dot(normal) >= 0.)
-                {
-                    return None;
-                }
-                Some((time, SkinPoint::bind(self.rest, p)?, normal))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-    }
-
     pub(crate) fn respond(
         &mut self,
         bodies: &[ExplicitBeams],
@@ -116,19 +91,11 @@ impl ProbeContact {
         );
         let x = self.ids.map(|i| x0[c][i].as_dvec3());
         let velocity = self.ids.map(|i| vs[c][i].as_dvec3());
-        let translation = x[0] - self.rest[0];
-        assert!(
-            (0..3).all(|i| velocity[i] == velocity[0]
-                && (x[i] - self.rest[i] - translation).length() < 1e-6),
-            "first impact supports translating carriers only: {velocity:?} {x:?} {:?}",
-            self.rest
-        );
-        let tip = x0[probe][0].as_dvec3() - translation;
+        let tip = x0[probe][0].as_dvec3();
         let vp = vs[probe][0].as_dvec3();
-        let Some((time, sample, normal)) = self.first(tip, vp - velocity[0]) else {
+        let Some((time, row)) = sweep::first(self.rest, &self.facets, x, velocity, tip, vp) else {
             return;
         };
-        let row = sample.normal_row(x, normal).unwrap();
         let m = self.ids.map(|i| v.nodes[i].mass as f64);
         let mp = b.nodes[0].mass as f64;
         let j = row.elastic_impulse(row.speed(vp, velocity), mp, m).unwrap();
@@ -174,8 +141,18 @@ fn live_owner_and_earliest_surface() {
     let [a, b, c] = patch(0.1005);
     let sensor = ProbeContact::new(&bodies, 1, 0, vec![patch(0.0995), [a, c, b], patch(0.1)]);
     let speed = -4. * DVec3::Z;
-    assert!(sensor.first(DVec3::new(0.6, 0.6, 0.101), speed).is_none());
-    assert!(sensor.first(DVec3::new(0.3, 0.3, 0.103), speed).is_none());
+    let first = |p| {
+        sweep::first(
+            sensor.rest,
+            &sensor.facets,
+            sensor.rest,
+            [DVec3::ZERO; 3],
+            p,
+            speed,
+        )
+    };
+    assert!(first(DVec3::new(0.6, 0.6, 0.101)).is_none());
+    assert!(first(DVec3::new(0.3, 0.3, 0.103)).is_none());
     let q = Vec3::new(0.5, -0.25, 0.125);
     let drift = Vec3::new(1., 2., 3.);
     let x = bodies
@@ -205,3 +182,6 @@ fn live_owner_and_earliest_surface() {
         }
     }
 }
+
+#[cfg(test)]
+mod moving;
