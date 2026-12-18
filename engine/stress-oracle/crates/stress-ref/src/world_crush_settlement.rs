@@ -112,7 +112,7 @@ fn trial(height: f64, courses: usize, sign: f64, method: &str) -> Value {
         if n < end - 2 * samples {
             continue;
         }
-        if courses == 2 && method == "finite_volume_crush" {
+        if courses == 2 && matches!(method, "finite_volume_crush" | "spatial_bearing") {
             // Intact seam above the break transmits only the top weight.
             let upper = (height - z(&w, 2) + z(&w, 1)) * intact_k;
             assert!(w.solver.bonds[0][1].alive && (upper / weight - 1.).abs() < 0.001);
@@ -129,7 +129,7 @@ fn trial(height: f64, courses: usize, sign: f64, method: &str) -> Value {
     // Apply the same 0.1% tolerance as the loose stack throughout the
     // last two periods. The length tolerance applies to elastic travel
     // alone, measured in nanometres, not the much larger prior damage.
-    if method == "finite_volume_crush" {
+    if matches!(method, "finite_volume_crush" | "spatial_bearing") {
         assert!(max_force < 0.001 && max_depth < 0.001 && max_speed < 0.001);
     }
     json!({"method":method,"height":height,"courses":courses,"load":load,
@@ -172,7 +172,7 @@ fn equivalent_depth(top: &OBox, base: &OBox) -> f64 {
 /// required by the observed intersection can never exceed that amount.
 #[test]
 fn falling_corner_cannot_spend_more_than_gravity_supplies() {
-    falling_corner(10_000, false, false);
+    falling_corner(10_000, false, false, false);
 }
 
 /// Continue the same release through the late B2 crossing under gravity
@@ -182,36 +182,50 @@ fn falling_corner_cannot_spend_more_than_gravity_supplies() {
 #[test]
 #[ignore = "long B2 diagnostic, run explicitly with --release"]
 fn falling_corner_late_settlement() {
-    falling_corner(300_000, false, false);
+    falling_corner(300_000, false, false, false);
 }
 
 #[test]
 fn bulk_pressure_tilted_release() {
-    falling_corner(10_000, true, false);
+    falling_corner(10_000, true, false, false);
 }
 
 #[test]
 #[ignore = "3 second CPU trial, use --release"]
 fn bulk_pressure_late_settlement() {
-    falling_corner(300_000, true, false);
+    falling_corner(300_000, true, false, false);
 }
 
 #[test]
 fn geometric_tilted_release() {
-    falling_corner(10_000, false, true);
+    falling_corner(10_000, false, true, false);
 }
 
 #[test]
 #[ignore = "3 second CPU trial, use --release"]
 fn geometric_late_settlement() {
-    falling_corner(300_000, false, true);
+    falling_corner(300_000, false, true, false);
 }
 
-fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
+#[test]
+#[ignore = "three seconds of free settlement at 10 microseconds per step"]
+fn spatial_late_settlement() {
+    falling_corner(300_000, false, false, true);
+}
+
+#[test]
+fn spatial_dead_load() {
+    for (height, courses, sign) in [(0.46, 1, 1.), (0.46, 2, 1.), (0.44, 2, -1.)] {
+        trial(height, courses, sign, "spatial_bearing");
+    }
+}
+
+fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool, spatial: bool) {
     let mut s = new_scene("rocking", "Tilted release under gravity");
     s.sim.gravity_prestress = false;
     s.sim.methods = crate::scene::Methods::proven();
     s.sim.methods.set("finite_volume_crush", true).unwrap();
+    s.sim.methods.spatial_bearing = spatial;
     s.sim.methods.bulk_pressure_rate = pressure_rate;
     s.sim.methods.geometric_rocking = geometric;
     let size = Vec3::new(0.4, 0.2, 0.46);
@@ -234,6 +248,8 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
     // 3/8 of the face width and height three strokes.
     assert!((equivalent_depth(&initial, &base) - 9. / 16. * stroke).abs() < 1e-12);
     let mut peak = 0_f64;
+    let mut early_edge = 0_f64;
+    let mut worst_tip_speed = 0_f64;
     let mut cohorts = 0;
     let mass = weight / (-s.gravity[2]);
     let omega = (k / mass).sqrt();
@@ -245,7 +261,7 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
     let mut frames = Vec::new();
     assert_eq!(w.substep_dt(), s.sim.frame_dt);
     for n in 1..=steps {
-        let audit = (!pressure_rate && n % 10_000 == 0)
+        let audit = (!pressure_rate && !spatial && n % 10_000 == 0)
             .then(|| (w.chunk_box(0, 1), w.solver.chunk_velocity(0, 1).1));
         w.step_frame();
         if let Some((prior, spin)) = audit {
@@ -255,7 +271,40 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
         let top = w.chunk_box(0, 1);
         let d = equivalent_depth(&top, &base);
         let work = weight * (initial.center.z - top.center.z);
-        let stored = 0.5 * k * (d - stroke).max(0.).powi(2);
+        let mut stored = 0.5 * k * (d - stroke).max(0.).powi(2);
+        if spatial {
+            // Reconstruct all eight transverse first moments from the poses.
+            // At release the most loaded region has mean depth below stroke.
+            let props = polytope_of(&top, OWNER_B)
+                .intersect(&polytope_of(&base, OWNER_A))
+                .mass_properties()
+                .unwrap();
+            let mut field = 0.;
+            for b in [&base, &top] {
+                let local = b.rotation.transpose() * (props.centroid - b.center);
+                for i in [0, 1] {
+                    for sign in [-1., 1.] {
+                        let depth = d * (1. + sign * local[i] / b.half[i]);
+                        field += k / 16. * (depth - stroke).max(0.).powi(2);
+                        if n <= 10_000 {
+                            early_edge = early_edge.max(depth);
+                        }
+                    }
+                }
+            }
+            stored = stored.max(field);
+            if n == 10_000 {
+                assert!(
+                    early_edge > stroke
+                        && top.rotation.col(2).x.abs() < initial.rotation.col(2).x.abs()
+                );
+                println!(
+                    "First 100 ms. Peak weighted depth {:.6} mm, peak mean {:.6} mm",
+                    1000. * early_edge,
+                    1000. * peak.max(d)
+                );
+            }
+        }
         assert!(
             d > 0. && stored <= work,
             "depth {d} m, gravity work {work} J"
@@ -281,6 +330,9 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
             drift = drift.max((top.center - *start).norm());
             worst_load = worst_load.max((reaction / weight - 1.).abs());
             worst_speed = worst_speed.max(v.norm() / reference_speed);
+            // Bound every point speed, including corners of a spinning block.
+            worst_tip_speed =
+                worst_tip_speed.max((v.norm() + spin.norm() * size.norm() * 0.5) / reference_speed);
         }
         if steps > 10_000 && n % 100 == 0 {
             frames.push(json!([
@@ -311,7 +363,9 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
         if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let name = if geometric {
+            let name = if spatial {
+                "spatial.json"
+            } else if geometric {
                 "geometric.json"
             } else if pressure_rate {
                 "pressure-rate.json"
@@ -319,14 +373,31 @@ fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool) {
                 "rocking.json"
             };
             let file = std::fs::File::create_new(dir.join(name)).unwrap();
-            let record = json!({
+            let mut record = json!({
                 "columns":["ms","centerM","topNormal","velocityMps","angularRadps",
                     "reactionN","closureM","gravityWorkJ","contactDissipationJ",
                     "kineticJ","minimumBulkEnergyJ"],
-                "geometricRocking":geometric,"uniformPressureRate":pressure_rate,"frames":frames,"strokeM":stroke,"weightN":weight,
+                "spatialBearing":spatial,"geometricRocking":geometric,"uniformPressureRate":pressure_rate,"frames":frames,"strokeM":stroke,"weightN":weight,
                 "referenceSpeedMps":reference_speed
             });
+            if spatial {
+                record["audit"] = json!({
+                    "sizeM":size.to_array(),"dt":w.substep_dt(),"peakLocal100msM":early_edge,
+                    "lateDriftM":drift,"lateLoadError":worst_load,"latePointSpeedRatio":worst_tip_speed,
+                    "predictedDepthM":stroke + weight / k
+                });
+            }
             serde_json::to_writer(file, &record).unwrap();
+        }
+        if spatial {
+            assert!(
+                worst_tip_speed < 0.001,
+                "late point speed ratio {worst_tip_speed}"
+            );
+            assert!(
+                ((equivalent_depth(&w.chunk_box(0, 1), &base) - stroke) * k / weight - 1.).abs()
+                    < 0.001
+            );
         }
         assert!(drift < 0.001, "late drift {drift} m");
         assert!(worst_load < 0.001, "late relative load error {worst_load}");
@@ -408,71 +479,19 @@ fn check_transient_moment(
     assert!((observed - expected).abs() < 1e-6);
 }
 
-/// Counterexample for the scalar volume potential, not an acceptance
-/// criterion for a replacement material. A wide, fixed pedestal supports a
-/// narrower box whose entire underside is submerged. Holding mean closure d
-/// fixed, V = A(h - z / cos(theta)), so z = (h - d) cos(theta). The normal
-/// load acts at x = -(h-d) sin(theta) relative to the COM. Its torque points
-/// *with* the tilt. This is why adjusting only a dashpot cannot make this
-/// potential stable at rest. The mirrored and flat cases isolate geometry.
+/// Fully seated bearing on a wider pedestal. The pressure resultant
+/// acts at −(h−d) sin θ relative to the centre, amplifying the tilt.
+/// This pins a limitation of uniform pressure, even at zero velocity.
 #[test]
 fn fully_seated_volume_potential_has_negative_rolling_stiffness() {
-    let mut s = new_scene("pedestal", "Rolling on a fully seated crushed joint");
-    s.sim.methods = crate::scene::Methods::proven();
-    s.sim.methods.set("finite_volume_crush", true).unwrap();
-    let m = oracle_concrete(None);
-    let h = Vec3::new(0.2, 0.1, 0.23);
-    let support = h + Vec3::new(0.025, 0.025, 0.);
-    let area = 4. * h.x * h.y;
-    let load = 2. * h.z * area * m.density * (-s.gravity[2]);
-    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
-    let k =
-        m.youngs_modulus * area / ((1. - m.poisson_ratio.powi(2)) * (h.norm() + support.norm()));
-    let d = stroke + load / k;
-    s.materials.insert("wall".into(), m);
-    let mut lower = chunk(-Vec3::Z * support.z, support, "wall");
-    lower.support = Support::Fixed;
-    s.bodies.push(body("support", vec![lower], vec![]));
-    s.bodies
-        .push(body("block", vec![chunk(Vec3::Z * h.z, h, "wall")], vec![]));
-    let w = World::new(&s);
-    let a = w.chunk_box(0, 0);
-    let pa = polytope_of(&a, OWNER_A);
-    for angle in [-0.002_f64, 0., 0.002] {
-        let b = OBox {
-            center: Vec3::Z * ((h.z - d) * angle.cos()),
-            rotation: Quat::from_axis_angle(Vec3::Y, angle).to_mat3(),
-            ..w.chunk_box(1, 0)
-        };
-        let pb = polytope_of(&b, OWNER_B);
-        let volume = pa.intersect(&pb).mass_properties().unwrap().volume;
-        assert!((volume / area - d).abs() < 1e-12);
-        // Previously crushed corner is clear. Only the bulk carries load.
-        let tip = Stick {
-            budget: Some(Budget::new(area, 0.)),
-            crushed: stroke,
-            indent: 3. * stroke,
-            ..Default::default()
-        };
-        let (_, p, out, _) = pair_layer_contact(
-            &w.solver,
-            &s,
-            ContactKey::Pair(0, 0, 1, 0),
-            tip,
-            (&a, Some(&pa)),
-            (&b, Some(&pb)),
-            w.substep_dt(),
-        )
-        .unwrap();
-        let torque = -((p - b.center).cross(out.force) + out.moment);
-        // The immersed prism cuts the horizontal surface over A/cos θ.
-        let normal_load = load / angle.cos();
-        let expected = normal_load * (h.z - d) * angle.sin();
-        println!(
-            "Tilt {angle} rad. Predicted uniform pressure moment {expected} N m, observed {}",
-            torque.y
-        );
-        assert!((out.force + Vec3::Z * normal_load).norm() < 1e-5);
-        assert!((torque - Vec3::Y * expected).norm() < 1e-7);
-    }
+    pedestal(false);
 }
+
+#[test]
+fn spatial_pressure_restores_both_tilts() {
+    pedestal(true);
+}
+
+#[path = "world_crush_pedestal.rs"]
+mod pedestal;
+use pedestal::pedestal;

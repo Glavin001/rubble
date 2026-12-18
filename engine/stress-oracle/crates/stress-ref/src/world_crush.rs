@@ -1,6 +1,9 @@
 //! Compression history of a joint whose bearing patch moves.
 use super::*;
 
+#[path = "world_crush_spatial.rs"]
+mod spatial;
+
 /// A broken joint has one finite volume of compressible material. Track
 /// the amount already closed at handover so activating this model never
 /// injects a force at the split.
@@ -8,7 +11,23 @@ use super::*;
 pub(super) struct Budget {
     area: f64,
     initial_volume: f64,
+    footprint: Option<spatial::Footprint>,
     pub(super) spent: bool,
+    pub(super) normal_energy: f64,
+}
+
+impl World {
+    /// Normal strain energy in one broken joint at the last force evaluation
+    /// (joules). Excludes friction, other contacts and all intact bonds.
+    /// Missing when the blocks no longer share a crush history.
+    pub fn bearing_energy(&self, body: usize, a: usize, b: usize) -> Option<f64> {
+        let key = ContactKey::Pair(body, a.min(b), body, a.max(b));
+        self.sticks
+            .get(&key)?
+            .budget
+            .as_ref()
+            .map(|x| x.normal_energy)
+    }
 }
 
 impl Budget {
@@ -16,7 +35,9 @@ impl Budget {
         Self {
             area,
             initial_volume,
+            footprint: None,
             spent: false,
+            normal_energy: 0.,
         }
     }
 
@@ -47,6 +68,31 @@ impl Budget {
             return None;
         };
         let q = props.volume - self.limit(stroke);
+        if let Some(patch) = self.footprint.as_ref() {
+            let (kn, kt) = layer_moduli(ma, a.half.norm(), mb, b.half.norm(), scale);
+            // The two energies bound the same material. Use only the larger.
+            if let Some(result) =
+                patch.pressure(a, b, overlap, &props, kn / self.area, self.limit(stroke), q)
+            {
+                self.spent |= q >= 0.;
+                let (energy, force, moment) = result;
+                if energy <= pe.elastic.stored {
+                    return None;
+                }
+                let magnitude = force.norm();
+                let contact = LayerContact::with_normal(overlap, force / magnitude)?;
+                pe.elastic = Elastic {
+                    force: magnitude,
+                    moment,
+                    stored: energy,
+                };
+                pe.k_n = kn;
+                pe.k_t = kt;
+                pe.contact = Some(contact);
+                // Directional secant for the scalar pressure diagnostic.
+                return Some(magnitude * magnitude / (2. * energy));
+            }
+        }
         if q <= 0. || self.area <= 0. {
             return None;
         }
@@ -190,6 +236,15 @@ mod tests {
     /// translation of B and rotation of B about its own centre.
     #[test]
     fn bearing_pressure_is_the_gradient_of_stored_energy() {
+        gradient(false)
+    }
+
+    #[test]
+    fn spatial_gradient_and_handover() {
+        gradient(true)
+    }
+
+    fn gradient(spatial: bool) {
         let mut scene = new_scene("bearing", "oblique pressure against a rocking ledge");
         scene.gravity = [0.; 3];
         scene.sim.methods = crate::scene::Methods::proven();
@@ -216,9 +271,24 @@ mod tests {
             rotation: Quat::from_axis_angle(Vec3::Y, 0.005).to_mat3(),
             ..a.clone()
         };
-        let p = |b: &OBox, inherited: f64| {
+        let evaluate = |a: &OBox, b: &OBox, inherited: f64| {
+            let mut budget = Budget::new(area, inherited);
+            let pa = polytope_of(a, OWNER_A);
+            if spatial {
+                // Rotate the joint normal with the material. For the
+                // unloaded handover use a shallow, centred patch.
+                let n = a.rotation.col(2);
+                let flat = OBox {
+                    center: a.center + n * (2. * half.z - du / 2.),
+                    rotation: a.rotation,
+                    ..b.clone()
+                };
+                let start = if inherited > 0. { b } else { &flat };
+                budget.capture(a, start, &pa.intersect(&polytope_of(start, OWNER_B)), n);
+                assert!(budget.footprint.is_some());
+            }
             let stick = Stick {
-                budget: Some(Budget::new(area, inherited)),
+                budget: Some(budget),
                 crushed: du,
                 indent: 3. * du,
                 ..Default::default()
@@ -229,7 +299,7 @@ mod tests {
                 &scene,
                 key,
                 stick,
-                (&a, Some(&polytope_of(&a, OWNER_A))),
+                (a, Some(&pa)),
                 (b, Some(&polytope_of(b, OWNER_B))),
                 w.substep_dt(),
             )
@@ -240,8 +310,27 @@ mod tests {
                 out.moment + (point - b.center).cross(out.force),
             )
         };
+        let p = |b: &OBox, inherited| evaluate(&a, b, inherited);
         let (e, f, m) = p(&b, 0.);
         assert!(e > 0. && f.norm() > 0. && m.norm() > 0.);
+        if spatial {
+            // Swapping owners must reverse both wrenches at a common
+            // origin. A rigid change of frame must rotate them together.
+            let (energy, force, moment) = evaluate(&b, &a, 0.);
+            assert!((energy - e).abs() < 1e-9 * e);
+            assert!((force + f).norm() < 1e-9 * f.norm());
+            assert!((moment + (a.center - b.center).cross(force) + m).norm() < 1e-9 * m.norm());
+            let r = Quat::from_rotation_vector(Vec3::new(0.35, -1.7, 0.4)).to_mat3();
+            let transform = |x: &OBox| OBox {
+                center: r * x.center + Vec3::new(1., -2., 3.),
+                rotation: r * x.rotation,
+                ..x.clone()
+            };
+            let (energy, force, moment) = evaluate(&transform(&a), &transform(&b), 0.);
+            assert!((energy - e).abs() < 1e-9 * e);
+            assert!((force - r * f).norm() < 1e-9 * f.norm());
+            assert!((moment - r * m).norm() < 1e-9 * m.norm());
+        }
         // A split already at this closure must not acquire stored energy
         // as the bearing law takes over. The bulk only sees further travel.
         let closed = polytope_of(&a, OWNER_A)

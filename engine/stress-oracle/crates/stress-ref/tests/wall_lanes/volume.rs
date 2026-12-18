@@ -81,12 +81,13 @@ pub fn report(shot: &Value) {
 }
 
 /// The two inner bearings that sank in the earlier wall runs. Test a
-/// necessary condition for the WHOLE contact ledger, not a calibrated
+/// necessary condition on this joint’s normal strain energy, not a calibrated
 /// target displacement. If the blocks separate this check is inconclusive.
 pub fn bearing(
     w: &stress_ref::world::World,
     s: &stress_ref::snapshot::Snapshot,
     lane: i32,
+    spatial: bool,
 ) -> (f64, f64) {
     let m = oracle_concrete(None);
     let a = if lane < 0 { 21 } else { 20 };
@@ -126,15 +127,42 @@ pub fn bearing(
             .intersect(&core(b, 2, refine))
             .mass_properties()
             .expect("check requires the fractured bearing to remain loaded")
-            .volume
     };
     // Retain the previous bound even if the refinement is less informative.
-    let volume = lower(false).max(lower(true));
+    let inner = lower(true);
+    let volume = lower(false).volume.max(inner.volume);
     let area = 0.4 * 0.2;
     let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
     let modulus = m.youngs_modulus / (1. - m.poisson_ratio.powi(2));
     let k = area * modulus / (2. * half.norm());
-    let required = 0.5 * k * (volume / area - stroke).max(0.).powi(2);
+    let mut required = 0.5 * k * (volume / area - stroke).max(0.).powi(2);
+    if spatial {
+        // The transverse weights are nonnegative in each original box.
+        // Integrating over the transported inner overlap therefore gives
+        // a lower bound even if the whole face has not yet seated. Charge
+        // the nominal fracture stroke on each of the eight material regions.
+        let mut local = 0.;
+        for id in [a, b] {
+            let dt = w.substep_dt();
+            let (v, omega) = w.solver.chunk_velocity(0, id);
+            let angle = dt * ratio * omega.norm();
+            let error = half.norm() * (2. * angle * angle + 64. * f64::EPSILON);
+            let center = Vec3::from_array(s.chunks[id].center) - v * dt;
+            let rot = stress_ref::math::Quat::from_rotation_vector(-omega * dt).to_mat3()
+                * Mat3 {
+                    m: s.chunks[id].rotation,
+                };
+            let x = rot.transpose() * (inner.centroid - center);
+            for axis in [0, 1] {
+                for sign in [-1., 1.] {
+                    let weight = 1. + (sign * x[axis] - error) / half[axis];
+                    let over = (inner.volume / area * weight - stroke).max(0.);
+                    local += k / 16. * over * over;
+                }
+            }
+        }
+        required = required.max(local);
+    }
     (required, volume * 1000. / area)
 }
 

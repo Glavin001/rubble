@@ -1728,13 +1728,17 @@ impl World {
             // indentation already consumes part of the crush stroke. Never
             // reduce it to fit a cap, which would inject energy on a split.
             let methods = self.scene.sim.methods;
-            let finite = methods.finite_surface_crush || methods.finite_volume_crush;
+            let finite = methods.finite_surface_crush || methods.volume_bearing();
             let crushed = if finite { indent } else { 0.0 };
             let budget = finite.then(|| {
                 // Already closed at the split? Engaging the bulk cannot
                 // add stored energy, even if handover follows overshoot.
-                let volume = if methods.finite_volume_crush { overlap.mass_properties().map_or(0., |p| p.volume) } else { 0. };
-                crush::Budget::new(h.area, volume)
+                let volume = if methods.volume_bearing() { overlap.mass_properties().map_or(0., |p| p.volume) } else { 0. };
+                let mut budget = crush::Budget::new(h.area, volume);
+                if methods.spatial_bearing {
+                    budget.capture(&ba, &bb, &overlap, full.contact.as_ref().expect("positive split pressure requires a contact normal").normal);
+                }
+                budget
             });
             let mut stick = Stick { indent, crushed, budget, ..Default::default() };
             let mut friction = 0.0;
@@ -3139,7 +3143,7 @@ fn pair_layer_contact_with(
         if through {
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            if scene.sim.methods.finite_surface_crush || scene.sim.methods.finite_volume_crush {
+            if scene.sim.methods.finite_surface_crush || scene.sim.methods.volume_bearing() {
                 // A rocking joint closes on a wedge. Its deepest corner
                 // does not represent the average compression of the whole
                 // joint. Use the original area times the full crush stroke
@@ -3167,13 +3171,16 @@ fn pair_layer_contact_with(
             stick.indent += grow;
             pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?;
         }
-        if scene.sim.methods.finite_volume_crush {
+        if scene.sim.methods.volume_bearing() {
             if let Some(budget) = &mut stick.budget {
                 let _stiffness = budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
                 #[cfg(test)]
                 { bulk_stiffness = _stiffness; }
             }
         }
+    }
+    if let Some(budget) = &mut stick.budget {
+        budget.normal_energy = if pe.contact.is_some() { pe.elastic.stored } else { 0. };
     }
     // The indentation (crushed material) stays while the pair overlaps, and is forgotten
     // when they part (the pair then has no contact state): lowering it while they touch
@@ -3214,7 +3221,7 @@ fn pair_layer_contact_with(
         bulk_stiffness: if scene.sim.methods.bulk_pressure_rate { bulk_stiffness } else { None },
         #[cfg(not(test))]
         bulk_stiffness: None,
-        coupled_rocking: scene.sim.methods.finite_volume_crush && stick.budget.is_some(),
+        coupled_rocking: scene.sim.methods.volume_bearing() && stick.budget.is_some(),
         k_n: pe.k_n,
         k_t: pe.k_t,
         restitution: scene.sim.contact_restitution,

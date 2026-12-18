@@ -33,7 +33,7 @@ summary{cursor:pointer;font-weight:bold;margin-bottom:6px}
 </style>
 <header>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; CPU TEST <a href="rebound.json" download>Save JSON ↓</a></header>
 <h1>When should a crushed face push back?</h1>
-<p>One corner had already crushed 4 mm. Now two 200 mm concrete cubes meet flat, closing at equal and opposite speeds. The earlier method lets the whole face sink as far as the corner. The new method makes the solid concrete beneath resist once the average reaches 1.33 mm.</p>
+<p>One corner had already crushed 4 mm. Now two 200 mm concrete cubes meet flat, closing at equal and opposite speeds. The earlier method lets the whole face sink as far as the corner. Compare uniform and spatial pressure. Both should resist at 1.33 mm on this flat face.</p>
 <main>
 <section></section>
 <div class="row">
@@ -45,6 +45,7 @@ summary{cursor:pointer;font-weight:bold;margin-bottom:6px}
 <nav>
 <button id="play">▶ Play</button><button id="start">Start</button><button id="peak">Predicted peak</button><button id="release">Rebound</button><button id="end">End</button>
 <output></output>
+<label>Pressure <select id="pressure"><option value="spatial">Spatial</option><option value="volume">Uniform</option></select></label>
 <label>Closing speed <select id="speed" aria-label="Initial closing speed"></select></label>
 </nav>
 </main>
@@ -95,9 +96,9 @@ function gauge(name,run){
 }
 function layout(){
   pair=data.cases[+speed.value];
-  const a=pair.surface,b=pair.volume;
+  const a=pair.surface,b=pair[$('#pressure').value];
   $('section').replaceChildren();
-  const draws=[gauge('Corner depth',a),gauge('Volume limit',b)];
+  const draws=[gauge('Corner depth',a),gauge($('#pressure').selectedOptions[0].text+' pressure',b)];
   const X=i=>55+865*i/end,Y=v=>210-34*(v+1);
   const curve=(r,key)=>r.frames.map((f,i)=>[X(i),Y(f[key])].join(',')).join(' ');
   $('#graph').innerHTML=`<svg viewBox="0 0 955 245" role="img" aria-label="Distance history and independent prediction">
@@ -109,8 +110,8 @@ function layout(){
     ${[0,1,2,3,4].map(j=>`<text x="${X(end*j/4)}" y="236" text-anchor="middle">${Math.round(b.frames[end*j/4].us)} µs</text>`).join('')}
     <circle id="prior" r="6" fill="#ffac88" stroke="#07191e"/><circle id="current" r="6" fill="#8ceacf" stroke="#07191e"/>
   </svg>`;
-  $('#result').textContent='Predicted peak '+b.frames[end/4].expectedMm.toFixed(3)+' mm. The volume limit reached '+b.peakMm.toFixed(3)+' mm. The earlier method reached '+a.peakMm.toFixed(3)+' mm in the same time window.';
-  $('#loss').textContent='The volume model started with '+b.incidentJ.toFixed(2)+' J. Contact work sampled at step ends reports '+b.contactJ.toFixed(4)+' J dissipated. The sampling bias is '+b.quadratureJ.toFixed(4)+' J and the measured kinetic energy loss is '+b.kineticLossJ.toExponential(2)+' J.';
+  $('#result').textContent='Predicted peak '+b.frames[end/4].expectedMm.toFixed(3)+' mm. The selected model reached '+b.peakMm.toFixed(3)+' mm. The earlier method reached '+a.peakMm.toFixed(3)+' mm in the same time window.';
+  $('#loss').textContent='The selected model started with '+b.incidentJ.toFixed(2)+' J. Contact work sampled at step ends reports '+b.contactJ.toFixed(4)+' J dissipated. The sampling bias is '+b.quadratureJ.toFixed(4)+' J and the measured kinetic energy loss is '+b.kineticLossJ.toExponential(2)+' J.';
   pair.draw=i=>{
     draws.forEach(draw=>draw(i));
     $('output').textContent=b.frames[i].us.toFixed(1)+' µs';
@@ -134,6 +135,7 @@ play.onclick=()=>{
   animation=requestAnimationFrame(tick);
 };
 speed.onchange=layout;
+$('#pressure').onchange=layout;
 for(const [button,i] of [['start',0],['peak',end/4],['release',end/2],['end',end]]){
   $('#'+button).onclick=()=>{stop();show(i)};
 }

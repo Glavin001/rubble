@@ -24,8 +24,14 @@ fn precondition(w: &World, half: Vec3, du: f64) -> Stick {
         rotation: r,
         ..a.clone()
     };
+    let mut budget = Budget::new(side * side, 0.);
+    if w.scene.sim.methods.spatial_bearing {
+        let overlap = polytope_of(&a, OWNER_A).intersect(&polytope_of(&b, OWNER_B));
+        budget.capture(&a, &b, &overlap, Vec3::Z);
+        assert!(budget.footprint.is_some());
+    }
     let tip = Stick {
-        budget: Some(Budget::new(side * side, 0.)),
+        budget: Some(budget),
         crushed: du,
         ..Default::default()
     };
@@ -122,7 +128,7 @@ fn trial(method: &str, side: f64, stroke_fraction: f64, n: usize) -> Value {
             .max(((speed - u) / closing).abs());
         worst = worst.max(error);
         peak = peak.max(compression);
-        if method == "finite_volume_crush" {
+        if w.scene.sim.methods.volume_bearing() {
             assert!(
                 error < tol,
                 "step {step} depth {compression} expected {expected}, speed {speed} expected {u}"
@@ -140,7 +146,7 @@ fn trial(method: &str, side: f64, stroke_fraction: f64, n: usize) -> Value {
             }));
         }
     }
-    if method == "finite_volume_crush" {
+    if w.scene.sim.methods.volume_bearing() {
         assert!(w.contact.dissipated.abs() < tol * incident);
         let lost = incident - w.solver.kinetic_energy();
         assert!(w.contact.stored < 1e-10 * incident);
@@ -165,17 +171,24 @@ pub(super) fn verify() {
         let prior = trial("finite_surface_crush", 0.2, amplitude, N);
         let coarse = trial("finite_volume_crush", 0.2, amplitude, N / 2);
         let revised = trial("finite_volume_crush", 0.2, amplitude, N);
+        // A spatially uniform reload must keep the same analytical
+        // oscillator even after the weak corner was crushed.
+        let spatial_coarse = trial("spatial_bearing", 0.2, amplitude, N / 2);
+        let spatial = trial("spatial_bearing", 0.2, amplitude, N);
         // Endpoint work and velocity staggering are both first order.
         for key in ["quadratureJ", "maxError"] {
+            assert!(spatial[key].as_f64().unwrap() < 0.51 * spatial_coarse[key].as_f64().unwrap());
             assert!(revised[key].as_f64().unwrap() < 0.51 * coarse[key].as_f64().unwrap());
         }
         for k in ["approachMS", "indentMm", "incidentJ"] {
             assert_eq!(prior[k], revised[k]);
+            assert_eq!(prior[k], spatial[k]);
         }
-        cases.push(json!({"surface":prior,"volume":revised,"coarse":coarse}));
+        cases.push(json!({"surface":prior,"volume":revised,"coarse":coarse,"spatial":spatial}));
     }
     // Change the face area and inertia together. The period scales
     // linearly with cube side, so this exercises a new release time.
+    trial("spatial_bearing", 0.16, 0.375, N / 2);
     trial("finite_volume_crush", 0.16, 0.375, N / 2);
     if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
         let dir = std::path::PathBuf::from(path);

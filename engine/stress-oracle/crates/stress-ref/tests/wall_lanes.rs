@@ -410,13 +410,22 @@ fn first_bearing(lane: i32, name: &str) {
 #[test]
 #[ignore = "full-size impact through first 100 ms, use --release"]
 fn loaded_bearing_early() {
+    check_bearing(&["finite_surface_crush", "finite_volume_crush"]);
+}
+
+#[test]
+#[ignore = "spatial pressure on both full-height wall lanes, use --release"]
+fn spatial_bearing_early() {
+    check_bearing(&["spatial_bearing"]);
+}
+
+fn check_bearing(methods: &[&str]) {
     for lane in [-1, 1] {
         // The prior contact law is diagnostic. Never require it to stay wrong.
-        for method in ["finite_surface_crush", "finite_volume_crush"] {
+        for &method in methods {
             let (mut scene, _, _) = wall_scene(lane, 24., true, 0.46, true);
             scene.sim.methods = stress_ref::scene::Methods::proven();
-            scene.sim.methods.finite_volume_crush = method == "finite_volume_crush";
-            scene.sim.methods.finite_surface_crush = method == "finite_surface_crush";
+            scene.sim.methods.set(method, true).unwrap();
             let mut w = World::new(&scene);
             let mut worst = f64::NEG_INFINITY;
             let mut loaded = 0;
@@ -425,21 +434,26 @@ fn loaded_bearing_early() {
                 if ms <= 80 {
                     continue;
                 }
-                let (minimum, depth) = volume::bearing(&w, &w.snapshot(), lane);
+                let (minimum, depth) =
+                    volume::bearing(&w, &w.snapshot(), lane, method == "spatial_bearing");
                 assert!(minimum.is_finite() && w.contact.stored.is_finite());
-                worst = worst.max(minimum - w.contact.stored);
+                // Stored work elsewhere in the wall cannot pay for this joint.
+                let lower = if lane < 0 { 21 } else { 20 };
+                let energy = w.bearing_energy(0, lower, lower + 6).unwrap_or(0.);
+                assert!(energy.is_finite() && energy >= 0. && energy <= w.contact.stored);
+                worst = worst.max(minimum - energy);
                 if minimum > 0. {
                     loaded += 1;
                 }
                 if ms == 100 {
                     println!(
-                        "{method} lane {lane} · closure at least {depth:.5} mm · storage {:.6} J · \
+                        "{method} lane {lane} · closure at least {depth:.5} mm · joint storage {:.6} J · \
                          maximum deficit {:.6} J · {loaded} samples beyond stroke",
-                        w.contact.stored, worst.max(0.)
+                        energy, worst.max(0.)
                     );
                 }
             }
-            if method == "finite_volume_crush" {
+            if matches!(method, "finite_volume_crush" | "spatial_bearing") {
                 assert!(
                     worst <= 0.,
                     "joint exceeds available contact energy by {worst} J"
