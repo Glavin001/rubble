@@ -151,7 +151,8 @@ TESTS = {
            ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage"),
            ("host", RUPTURE + "uniform::base::first_rear_strike_matches_reduced_mass"),
            ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel")],
-    "V8": [("sedan_crush", "pileup::opening")],
+    "V8": [("sedan_crush", "pileup::opening"),
+           ("sedan_crush", "pileup::follower::additional_hit")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -216,6 +217,23 @@ LIMITS = {
            "second": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
     "V7": {"range": {"RUBBLE_LAB_FAST_RIM": "1"}, "sheet": {"RUBBLE_LAB_PLAIN_SHEET": "1"}},
 }
+
+
+def follower_issues(runs):
+    if [(r["side"], round(1000*r["gap"], 3)) for r in runs] != [(0,100), (1,100), (0,150), (1,150)]:
+        raise ValueError("incomplete follower trials")
+    issues = []
+    for trial in runs:
+        frames = trial["frames"]
+        if [f["step"] for f in frames] != list(range(37)):
+            raise ValueError("missing follower samples")
+        if not all(isinstance(f["hits"], list) for f in frames):
+            raise ValueError("missing offset crossing audit")
+        hits = [f for f in frames if f["hits"]]
+        if hits:
+            issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
+                          f'offset crossings on {len(hits)} samples, first at {hits[0]["step"]/2:g} ms')
+    return issues
 
 
 def run(folder, target, name, label, settings):
@@ -331,6 +349,17 @@ def run(folder, target, name, label, settings):
             raw = (output / "projection.json").read_text()
             template = (ENGINE / "tools/physics-lab/projection.html").read_text()
             (output / "index.html").write_text(template.replace("__RUN__", raw))
+    if name == "pileup::follower::additional_hit" and passed:
+        # Rust checks the opening, load, work and permanent set. An
+        # independent release gate keeps offset crossings visible even
+        # when the structural triangles stay clear.
+        output = folder / label
+        runs = json.loads((output / "follow.json").read_text())["runs"]
+        issues = follower_issues(runs)
+        (output / "issues.json").write_text(json.dumps(issues))
+        for issue in issues:
+            print("FAIL", issue)
+        passed = not issues
     if name == "sedan_crush" and passed:
         import sedan_crush
         output = folder / label

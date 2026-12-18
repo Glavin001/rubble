@@ -437,6 +437,14 @@ The first 50 mm gap closes in 1.8 ms, in step four at 2 kHz. Require a retained 
 
 This short test ends before the third car hits. The V8 scene still needs the complete isolated prefix through third-car involvement, all eight participants in causal order, a later strike increasing permanent damage and a trapping check. A peak retained row alone cannot reconstruct that event history.
 
+**V8-1** isolates the next impact with three cars. Open `V8-1/index.html` after running the roadmap even if the grade is red. Use **Rear impact** and **First crossing**. Switch leader and initial gap. Compare the same sedan with and without the rear strike. Both views face right. Only the bottom view includes the follower.
+
+A 100 km/h follower closes on either leader. Run the isolated head-on pair and the free follower separately. Require equality of all three trajectories up to the first retained rear impulse. Its step must coincide with the first strict intersection of the two unimpeded offset meshes. Overlap of the longitudinal extents alone can occur earlier. Increasing the initial gap from 100 to 150 mm at a closing speed of 50 km/h should delay contact by 3.6 ms within one sample. The two mirrored runs give 8 and 11.5 ms.
+
+Check incremental momentum against both free runs on that first step. Require the follower to slow, the struck car to gain forward momentum and the three changes to sum to zero within f32 epsilon times the sum of momentum magnitudes and within 0.1% of the follower’s change. After the strike the two trajectories have different external forces. Require existing front set before the rear impact, then at least 1 mm extra summed permanent change in surviving rear beam lengths at 18 ms relative to the head-on pair. This resolves a change well above rounding. It is not a calibration target for bumper travel.
+
+The Rust test also checks the work budget and structural crossings. The CPU runner separately fails on any sampled offset crossing at the new interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.

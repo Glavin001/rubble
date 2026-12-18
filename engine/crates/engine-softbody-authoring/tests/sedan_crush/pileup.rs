@@ -174,3 +174,6 @@ fn opening() {
     assert!(work >= -0.05 * incident && work <= 0.001 * incident);
     assert_eq!(differences, 0);
 }
+
+#[path = "follower.rs"]
+mod follower;

@@ -509,6 +509,26 @@ recording: try {
     await capture('rebound');
     break recording;
   }
+  if (existsSync(join(dir,'follow.json'))) {
+    const valid=await evaluate(`(()=>{
+      if(data.runs.length!==4)return false;
+      for(let i=3;i>=0;i--){
+        $('case').selectedIndex=i;
+        $('case').dispatchEvent(new Event('change'));
+        const r=run(),hit=r.frames.find(f=>f.hits.length);
+        if(hit && (+$('step').value!==hit.step || !$('hits').textContent.startsWith(hit.hits.length+' offset')))return false;
+        $('impact').click();
+        if($('prediction').textContent!==$('measured').textContent || +$('step').value!==r.first)return false;
+        seek(36);
+        if(!(parseFloat($('extra').textContent)>1))return false;
+        crossing();
+      }
+      return true;
+    })()`);
+    if(!valid)throw Error('Check the additional rear impact, offset witnesses and change in rear set');
+    await capture('rear-impact');
+    break recording;
+  }
   if (existsSync(join(dir,'opening.json'))) {
     const valid=await evaluate(`(()=>{
       const el=id=>document.getElementById(id);
