@@ -99,3 +99,95 @@ fn loose_stack_transmits_weight_after_impact() {
         assert!(peak_speed < 0.001 * omega * weight / k);
     }
 }
+
+/// A loose block straddling a support edge. In one layout its centre is
+/// 75 mm inside the edge, in the other 50 mm beyond it. Reverse both
+/// offsets to check the sign of the contact moment.
+#[test]
+fn a_loose_block_tips_only_beyond_the_support_edge() {
+    for x in [0.025_f64, -0.025, 0.15, -0.15] {
+        let mut s = new_scene("debris edge", "A concrete block on a ledge");
+        s.sim.methods = Methods::proven();
+        s.sim.methods.set("finite_surface_crush", true).unwrap();
+        s.sim.gravity_prestress = false;
+        let g = -s.gravity[2];
+        let side = 0.2_f64;
+        let h = side / 2.;
+        let m = oracle_concrete(None);
+        let weight = m.density * side.powi(3) * g;
+        let k = m.youngs_modulus * side / (1. - m.poisson_ratio.powi(2));
+        let d = x.abs() - h;
+        let duration = 0.04;
+        // Weight moment / inertia about the edge (parallel-axis theorem).
+        let alpha = g * d / (side.powi(2) / 6. + d * d + h * h);
+        let theta = 0.5 * alpha * duration * duration;
+        if d > 0. {
+            // Sticking is possible: |a_x| < mu (g + a_z) at release.
+            assert!(alpha * h < m.friction * (g - alpha * d));
+        }
+        s.sim.frame_dt = 1e-5;
+        s.materials.insert("wall".into(), m);
+        let mut base = chunk(Vec3::ZERO, Vec3::splat(h), "wall");
+        base.support = Support::Fixed;
+        let top = chunk(Vec3::new(x, 0., side), Vec3::splat(h), "wall");
+        s.bodies.push(body("footing", vec![base], vec![]));
+        s.bodies.push(body("block", vec![top], vec![]));
+        let mut w = World::new(&s);
+        let mut samples = Vec::new();
+        let interval = duration / 10.;
+        let span = (interval / s.sim.frame_dt).round() as usize;
+        for i in 1..=10 * span {
+            w.step_frame();
+            if i >= 8 * span && i % span == 0 {
+                let state = w.snapshot();
+                let b = &state.chunks[1];
+                let angle = x.signum() * b.rotation[0][2].atan2(b.rotation[2][2]);
+                samples.push((angle, b.center));
+            }
+        }
+        let state = w.snapshot();
+        let b = &state.chunks[1];
+        let angle = samples[2].0;
+        let dx = x.signum() * (b.center[0] - x);
+        let dz = side - b.center[2];
+        println!(
+            "x {x}, angle {angle}, dx {dx}, dz {dz}, contact dissipation {} J",
+            state.energy.contact_dissipation
+        );
+        if d < 0. {
+            // Resultant inside middle third, the whole footprint can bear.
+            let width = side - x.abs();
+            let e = x.abs() / 2.;
+            assert!(e < width / 6.);
+            // Linear pressure distribution on a rectangular patch. Its
+            // second area moment times stiffness per area resists W e.
+            let area_k = k / side.powi(2);
+            let tilt = weight * e / (area_k * side * width.powi(3) / 12.);
+            let drop = weight / (area_k * side * width) + tilt * e;
+            for &(a, p) in &samples {
+                assert!((a / tilt - 1.).abs() < 0.001);
+                assert!(((side - p[2]) / drop - 1.).abs() < 0.001);
+            }
+            // Bound motion by four static compressions at the centre.
+            assert!(h * angle.abs() < 4. * weight / k);
+            assert!(dx.abs() < 4. * weight / k);
+            assert!(dz > 0. && dz < 4. * weight / k);
+        } else {
+            // Independent late-time moment balance about the pivot.
+            // Allow 2% for finite contact width and the 4 ms difference.
+            let p = samples[1].1;
+            let lever = x.signum() * p[0] - h;
+            let r2 = lever.powi(2) + (p[2] - h).powi(2);
+            let expected = g * lever / (side.powi(2) / 6. + r2);
+            let observed = (angle - 2. * samples[1].0 + samples[0].0) / interval.powi(2);
+            println!("angular acceleration {observed} rad/s², rigid pivot {expected} rad/s²");
+            assert!((observed / expected - 1.).abs() < 0.02);
+            // The rigid-pivot estimate is local. The lever increases by
+            // h theta (<5%) and the compliant contact patch also contributes
+            // an initial moment as it narrows to the edge. Allow 10%.
+            assert!((angle / theta - 1.).abs() < 0.1);
+            assert!((dx / (h * theta) - 1.).abs() < 0.1);
+            assert!((dz / (d * theta) - 1.).abs() < 0.1);
+        }
+    }
+}
