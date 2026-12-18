@@ -17,6 +17,7 @@ ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
 RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
+TAPS = "skin_point::contact::moving::simultaneous_probes_share_recoil"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 BEARING = "loaded_bearing_early"
@@ -123,7 +124,9 @@ TESTS = {
            ("lib", "skin_point::contact::moving::interior_crossing_and_near_miss"),
            ("lib", "skin_point::contact::moving::successive_impacts_follow_recoil"),
            ("lib", "skin_point::contact::joined::shared_edge_force_couple_at_touch"),
-           ("lib", "skin_point::contact::joined::both_sides_track_the_same_moving_ridge")],
+           ("lib", "skin_point::contact::joined::both_sides_track_the_same_moving_ridge"),
+           ("lib", TAPS),
+           ("lib", "skin_point::contact::moving::eight_points_drive_a_free_pane")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -237,7 +240,7 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, RECOIL, SETTLEMENT, SECOND, KIT_GLASS, REDIRECT,
+    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, SECOND, KIT_GLASS, REDIRECT,
                 "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
@@ -292,6 +295,11 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
+    if name == TAPS and passed:
+        output = folder / label
+        raw = (output / "taps.json").read_text()
+        template = (ENGINE / "tools/physics-lab/taps.html").read_text()
+        (output / "index.html").write_text(template.replace("__TAPS__", raw))
     if name in (RELOAD, CONTINUED, FAN, FOLD, PROGRESSIVE):
         output = folder / label
         if passed or (output / "reload.json").is_file():

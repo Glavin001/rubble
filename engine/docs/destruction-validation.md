@@ -19,6 +19,10 @@ Use the [CPU test assignments](v1-acceptance.md) to choose a failing behavior or
 
 Stages apply per dependency. A passing clip can go into a bracket while glazing remains open. Port a proven mechanism early if that exposes a production constraint. Do not combine unverified parts and then try to deduce which constant was wrong from a whole crash.
 
+## Borrow test ideas from other engines
+
+Use open source tests to find missing controls. For example, [Jolt’s torque and elastic impact tests](https://github.com/jrouwe/JoltPhysics/blob/master/UnitTests/Physics/PhysicsTests.cpp#L500-L595) compare predicted motion across several ways of grouping fixed substeps. In Rubble, keep the physical step fixed, move the instant of contact within it and reverse the input order. Derive the answer from the masses, geometry and impact law. The [shared recoil tests](../crates/engine-softbody/src/skin_point/contact/moving.rs) include both a zero-impulse control and a separating contact where neither body reverses direction. Keep other engines’ outputs out of the expected values.
+
 ## From CPU proof to GPU parity
 
 For accuracy work, start with one CPU experiment. As soon as its controls pass, run the same case on the production path before building more assemblies on it. For a GPU-only regression, start from the failing GPU state and compare the first differing step with the CPU reference.

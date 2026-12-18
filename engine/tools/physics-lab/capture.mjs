@@ -487,6 +487,25 @@ recording: try {
     await capture('panes');
     break recording;
   }
+  if (existsSync(join(dir,'taps.json'))) {
+    const valid=await evaluate(`(()=>{
+      const click=id=>document.getElementById(id).click();
+      const heights=()=>[...document.querySelectorAll('circle')].map(c=>Number(c.getAttribute('cy')));
+      click('start');
+      const before=heights();
+      click('touch');
+      const touch=heights();
+      click('end');
+      const after=heights();
+      return touch.length===4 && touch.every((y,i)=>before[i]<y && Math.abs(y-165)<0.001)
+        && after.slice(0,3).every(y=>y<165) && after[3]>165
+        && document.querySelector('tbody tr:last-child td:last-child').textContent==='1.1429'
+        && document.querySelector('article:last-child tbody tr:last-child td:last-child').textContent==='0.0000';
+    })()`);
+    if(!valid)throw Error('Check pane contact, recoil and impulse readouts');
+    await capture('taps');
+    break recording;
+  }
   if (existsSync(join(dir,'reload.json'))) {
     const valid=await evaluate(`(()=>{
       const el=id=>document.getElementById(id);

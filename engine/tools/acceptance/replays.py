@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "skin_point::contact::moving::simultaneous_probes_share_recoil": (
+        "Do both probes bounce?", "Watch the pane recoil. Compare two equal taps with one slower arrival."),
     "stationary_pair_joins_striker_without_losing_first_contact": ("Can one hit move all three bodies?", "Move the catcher 4 mm. Compare travel, gaps and work against momentum sharing in one step."),
     "independent_normal_impulses": ("Can the load keep sliding?", "Follow a 19 kg load when the tray tip meets a wall. Compare vertical impact alone with 26 m/s of slide."),
     "final_round_keeps_tangential_motion": ("One round · Experimental", "Check whether a final sweep preserves the same slide and work after just one solver round."),

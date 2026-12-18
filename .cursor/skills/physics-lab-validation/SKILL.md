@@ -70,6 +70,8 @@ For multiple impacts, grade each new projectile against its own incident energy.
 
 When adding a case, follow the [guide contract](../../../engine/docs/physics-lab.md#adding-a-guided-experiment). Distinguish force, imposed displacement, launch, hold, controlled unloading and an actual constraint release. Score permanent set only after settling. Track material-space area, mass, live contact and fragment ownership for a tear. Releasing hardware alone must preserve the sheet. State explicitly when geometry selects the possible crack path.
 
+For simultaneous taps run `(cd engine && cargo test --locked --profile fast -p engine-softbody --lib skin_point::contact::moving)`. In the V6 report compare `V6-20/index.html` at Contact and End. Use relative speed at the witness. Two objects moving the same way can be separating. Check the final state and work even when event impulses match. The ordinary carrier can respond again if a point on its plane uses finite-band contact. Test zero-radius points with `point_particles` and keep finite-band trials separate. See the [shared recoil predictions](../../../engine/docs/v1-acceptance.md#exported-glazing).
+
 ## Decide and hand off
 
 - For accuracy work, [start on CPU and qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.
