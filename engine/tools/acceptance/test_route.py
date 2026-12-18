@@ -79,6 +79,26 @@ class RouteTests(unittest.TestCase):
             self.assertFalse(lanes.supports(edges,base|jamb,n) & panel)
             self.assertEqual(lanes.supports(edges,base-{(0,6)}|jamb,n) & panel, panel)
 
+    def test_exit_occupied_ahead_of_moving_player(self):
+        import lanes
+        from lintel import obstructions
+        # The ram occupies the far exit for 70 ms. Once clear, a
+        # stationary player path is clear too until a block drops in.
+        frames = [dict(step=t, observed=[1,-.01,.01,90], occupied=[], certified=True,
+                       blocked=[[[0,6]],[]]) for t in range(400,801)]
+        for f in frames[:70]:
+            f["observed"][2] = -.01
+            f["blocked"][1] = [[1,0]]
+        shot = dict(lane=1, frames=[dict(step=0,observed=[-1,-.1,-.1,100]),*frames])
+        passage = lanes.passage(shot,400)
+        self.assertEqual(passage["state"], "clear")
+        self.assertEqual(lanes.verdict(passage,False), "struck lane lost clearance")
+        expected = [dict(first_ms=400,last_ms=469,ids=[[1,0]])]
+        self.assertEqual(obstructions(shot,400), expected)
+        frames[-1]["blocked"][1] = [[0,36]]
+        self.assertEqual(obstructions(shot,400),
+                         expected + [dict(first_ms=800,last_ms=800,ids=[[0,36]])])
+
     def test_blocked_control_requires_actual_contact_with_loose_top(self):
         import lanes
         frames = [dict(step=step, observed=[1,.01,-.1,90], occupied=[], certified=True)

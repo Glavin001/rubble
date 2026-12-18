@@ -356,9 +356,11 @@ export RUBBLE_LAB_OUT="$(mktemp -d)"
 STRESS_METHODS=finite_surface_crush CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
   cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes \
   loaded_lintel_ -- --ignored --test-threads=2 --nocapture
-python3 -B tools/acceptance/lintel.py "$RUBBLE_LAB_OUT/lintel.json"
-python3 -B tools/acceptance/lintel.py "$RUBBLE_LAB_OUT/lintel-right.json"
+python3 -B tools/acceptance/lintel.py "$RUBBLE_LAB_OUT/lintel.json" \
+  "$RUBBLE_LAB_OUT/lintel-right.json" --replay "$RUBBLE_LAB_OUT/review"
 ```
+
+Open `review/index.html` even when the grader returns 1. For one lane, pass only its trace. To repeat the [spatial pressure trial](measurements/destruction-scorecard.md#b2--spatial-pressure-in-the-276-m-breach), set `STRESS_METHODS=spatial_bearing` in the recording command. **First crossing** and **Late crossing** inspect the first player contact, or the end of the first full-route obstruction if the moving player clears. The JSON lists inclusive millisecond intervals by body and block ID. Body 1 is the ram.
 
 **B2-15 and B2-16** isolate an alternative pressure law in tests. Equal volume rates must yield the same pressure force and moment. The 100 ms tilted release checks the energy balance. The [three-second results](measurements/destruction-scorecard.md) reject that alternative for settlement. Keep the distributed pressure control and its original late-speed limit.
 

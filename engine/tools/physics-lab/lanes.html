@@ -47,13 +47,19 @@ const runs=__RUNS__;
 const $=s=>document.querySelector(s),range=$('input[type=range]'),views=[...document.querySelectorAll('canvas')];
 const walking=runs[0].frames.some(f=>f.transit!=null);
 const identity=[[1,0,0],[0,1,0],[0,0,1]];
-let selected=walking?2:6, angles, animation, inspect=false;
+const diagnostic=walking && runs.length<=2;
+let selected=diagnostic?0:walking?2:6, angles, animation, inspect=false;
 const names=walking?runs.map(r=>(6*r.height).toFixed(2)+' m · '+(r.ties.length?'Tied':'Plain')+' '+(r.lane<0?'L':'R')):['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
 if(walking){
   range.max=runs[0].frames.length-1;
   range.value=runs[0].frames.findIndex(f=>f.step===600);
   $('h1').textContent='Can the player cross while debris falls?';
   $('p').textContent='Compare Plain L and Tied L at 2.64 m. The same one-tonne ram hits at 24 m/s. The small outline moves through the opening at 2 m/s. A red block touches the player. The teal top row has steel ties to both jambs.';
+  if(diagnostic){
+    $('p').textContent='The 1,000 kg ram strikes at 24 m/s. The player crosses at 2 m/s. A red block touches the player. The full route must also stay clear ahead of the player. Select a crossing to inspect the obstruction.';
+    const r=runs[0].passages[0];
+    range.value=runs[0].frames.findIndex(f=>f.step===(r.step??r.obstructions?.[0]?.last_ms??600));
+  }
   $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Six courses are 400, 440 or 460 mm high. A tied wall models four 20 mm steel bars across all seven top joints, with finite strength. The ram reaches 2.2 m. It hits the top row only in the 2.4 m wall. Both crossings use the same path without pushing debris. A late crossing does not prove that all debris has stopped. Peak overlap finds the largest sampled overlap between separate loose pieces from 400 ms onward. Compression can contribute to overlap. Centre inside flags a deeper failure. Scrub to follow the same two blocks, even before separation. A positive axis gap is a lower bound on their distance.';
 }
 const color=['#21424a','#307eac','#879aa2','#e77b36'];
@@ -163,8 +169,11 @@ function show(){
   $('#energy').textContent='Cumulative contact dissipation '+(f.energy.contact_dissipation/1000).toFixed(3)+' kJ · Bond dissipation '+(f.energy.bond_dissipation/1000).toFixed(3)+' kJ';
   [...$('#crossings').children].forEach((button,i)=>{
     const r=shot.passages[i];
+    const span=r.obstructions?.[0];
+    const cause=span?.ids.map(([b,k])=>b?'ram':'block '+k).join(' + ');
+    const note=span?'Route occupied by '+cause+' at '+span.first_ms+'–'+span.last_ms+' ms':'Route failed';
     button.textContent=(i?'Late crossing':'First crossing')+' · '+(r.state==='blocked'?'Blocked at '+r.step+' ms':
-      r.state==='uncertain'?'Uncertain at '+r.step+' ms':r.open&&r.localized?'Clear for 400 ms':'Route failed');
+      r.state==='uncertain'?'Uncertain at '+r.step+' ms':r.open&&r.localized?'Clear for 400 ms':note);
     button.style.color=r.state==='clear'&&r.open&&r.localized?'#88eed5':'#ffb28e';
   });
   [...$('#choices').children].forEach((b,i)=>b.setAttribute('aria-pressed',selected===i));
@@ -177,7 +186,7 @@ if(walking)for(const i of [0,1]){
   b.onclick=()=>{
     inspect=false;
     const shot=runs[selected],r=shot.passages[i];
-    seek(shot.frames.findIndex(f=>f.step===(r.step??r.start+200)));
+    seek(shot.frames.findIndex(f=>f.step===(r.step??r.obstructions?.[0]?.last_ms??r.start+200)));
   };
   $('#crossings').append(b);
 }

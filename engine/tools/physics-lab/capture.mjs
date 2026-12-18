@@ -797,6 +797,25 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'lintel-review.json'))) {
+    const count=await evaluate('runs.length');
+    for(let i=0;i<count;i++)for(const t of [600,2800]){
+      const valid=await evaluate(`(()=>{
+        $('#choices').children[${i}].click();
+        const b=$('#cross${t}');
+        b.click();
+        const r=runs[selected].passages[${t===600?0:1}];
+        const f=runs[selected].frames[+range.value];
+        if(selected!==${i} || $('output').textContent!==f.step+' ms')return false;
+        if(r.state==='blocked')return r.step===f.step && $('#result').textContent.startsWith('Blocked');
+        if(!r.open)return b.textContent.includes('Route occupied') && f.blocked[Number(runs[selected].lane>0)].length>0;
+        return f.step===r.start+200 && $('#result').textContent.toLowerCase().startsWith(r.state);
+      })()`);
+      if(!valid)throw Error('Check the diagnostic crossing and obstruction time');
+      await capture('lintel-'+i+'-'+t);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'walk.json'))) {
     const states=await evaluate('runs.map(r=>r.passages.map(p=>p.state))');
     if(states.length!==8)throw Error('Missing wall variants');

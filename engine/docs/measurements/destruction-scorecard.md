@@ -1304,3 +1304,28 @@ python3 -B tools/acceptance/cpu.py B2 --only B2-9 B2-21 B2-22 B2-23 B2-24 B2-25 
 
 Open `B2-9/index.html` for the two pressure laws and `B2-24/index.html`
 for the free tilted release.
+
+### B2 · Spatial pressure in the 2.76 m breach
+
+Both reinforced lanes ran for 3 s at 1 ms per step. The same grader as B2-4
+checked all loose pieces and the player at 2 m/s. The recording tests
+succeeded. The route requirement failed in three windows.
+
+| Shot | Player at 400–800 ms | Player at 2,600–3,000 ms | Greatest sampled overlap between loose pieces | Cumulative contact dissipation at 3 s |
+|---|---|---|---|---|
+| Left | Block 8 at 728 ms | Block 8 at 2,929 ms | 7.70 mm at 710 ms | 295.44 kJ |
+| Right | Clear, but the ram occupies the route through 469 ms | Clear, route open | 6.10 mm at 730 ms | 291.81 kJ |
+
+No loose centre entered another independent loose piece in 837 sampled
+frames per shot. This leaves shallow overlaps and intervals between
+samples unqualified. Final maximum compressed volume per original area
+was 1.315 and 1.322 mm against a nominal 1.333 mm stroke. Left kinetic
+energy was still 3.395 J at 3 s. The dissipation totals include the falling
+wall. Comparing them with only the 288 kJ launch cannot establish the
+energy balance. Keep this law experimental.
+
+Reproduce with the [long diagnostic](../v1-acceptance.md#compressed-joints-after-failure)
+using `STRESS_METHODS=spatial_bearing`. The grade includes the whole
+corridor and the moving player. A loose block on a route can be a physical
+obstruction even with correct contact. Trace block 8's initial release,
+collisions and final support before changing any joint strengths.

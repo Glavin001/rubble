@@ -95,27 +95,32 @@ def audit(shot, start=400):
                        for pair, (d, t) in results])
 
 
+def annotate(shot, report):
+    hit = report["deepest"]
+    shot["debrisHit"] = hit
+    # The most compressed pair need not contain the deepest centre.
+    # Follow the same IDs through the run, even before their joints fail.
+    peak = next(iter(report["peaks"]), None)
+    shot["debrisPeak"] = None
+    if peak:
+        i, j = peak["pair"]
+        shot["debrisPeak"] = dict(peak, source=i, target=j)
+    for event in (hit, shot["debrisPeak"]):
+        if event:
+            margins = []
+            for frame in shot["frames"]:
+                boxes = {b["id"][1]: b for b in frame["boxes"] if b["id"][0] == 0}
+                margins.append(1000 * separation(boxes[event["source"]], boxes[event["target"]]))
+            event["margin_mm"] = margins
+
+
 def check_walk(shots):
     """Require the centres of separate loose pieces to stay outside each other."""
     issues = []
     for shot in shots:
         report = audit(shot)
+        annotate(shot, report)
         hit = report["deepest"]
-        shot["debrisHit"] = hit
-        # The most compressed pair need not contain the deepest centre.
-        # Follow the same IDs through the run, even before their joints fail.
-        peak = next(iter(report["peaks"]), None)
-        shot["debrisPeak"] = None
-        if peak:
-            i, j = peak["pair"]
-            shot["debrisPeak"] = dict(peak, source=i, target=j)
-        for event in (hit, shot["debrisPeak"]):
-            if event:
-                margins = []
-                for frame in shot["frames"]:
-                    boxes = {b["id"][1]: b for b in frame["boxes"] if b["id"][0] == 0}
-                    margins.append(1000 * separation(boxes[event["source"]], boxes[event["target"]]))
-                event["margin_mm"] = margins
         if hit:
             issues.append(f"{6*shot['height']:.2f} m wall, lane {shot['lane']}, "
                           f"{len(shot['ties'])} ties: block {hit['source']} centre "
