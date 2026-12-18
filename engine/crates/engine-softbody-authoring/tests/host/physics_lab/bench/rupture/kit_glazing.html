@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glazing · first contact</title>
+<style>
+body{background:#edf4f3;color:#142e36;font:16px/1.5 system-ui;max-width:1140px;padding:20px;margin:auto}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px}
+article{border-radius:14px;overflow:hidden;background:white;border:1px solid #c7d8d7}
+h2,footer{padding:14px 18px;font-size:16px;margin:0}b{color:#007569}.bad{color:#a6392e}
+svg{display:block;background:#102730;width:100%}a{color:#076a61}
+</style>
+<h1>What stops the first tap?</h1>
+<p>Stock midsize · A free 5 g point approaches at 5 m/s. Each card shows a 0.5 ms tap on the collision skin of an intact window. A second independent point starts 1 mm outside the visible pane. A matching shot away from the window checks that it can leave freely.</p>
+<p>The yellow dot marks the strike on a collision triangle. The labels show how the three nodes share the impulse. The gap measures the triangle relative to visible glass along the glass normal. A negative gap puts contact behind the glass.</p>
+<main></main>
+<p>This tests elastic contact on the exported frame skin with offset vertices. It does not test glass breakage or a second strike.</p>
+<a href="panes.json" download>Download measurements</a>
+<script>
+const trials=__PANES__;
+for(const t of trials){
+ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+ const pts=t.reactions.map(r=>r.position),sub=(a,b)=>a.map((x,i)=>x-b[i]);
+ const e=sub(pts[1],pts[0]),norm=Math.hypot(...e),u=e.map(x=>x/norm),n=t.normal;
+ const v=u.map((_,i)=>u[(i+1)%3]*n[(i+2)%3]-u[(i+2)%3]*n[(i+1)%3]);
+ const coords=pts.map(p=>[dot(p,u),dot(p,v)]),extent=i=>Math.max(...coords.map(p=>p[i]))-Math.min(...coords.map(p=>p[i]));
+ const zoom=Math.min(248/extent(0),130/extent(1));
+ const project=p=>[u,v].map((axis,i)=>(i?105:177)+zoom*(dot(p,axis)-Math.min(...coords.map(q=>q[i]))-extent(i)/2));
+ document.querySelector('main').insertAdjacentHTML('beforeend',`<article><h2>${t.name.replace('glass_','').replaceAll('_',' ')} · ${Math.round(t.lane*1000)} mm</h2>
+ <svg viewBox="0 0 354 210"><polygon points="${pts.map(project).join(' ')}" stroke="#68e5d5" fill="#25505a" stroke-width="2"/>
+ ${t.reactions.map(r=>{const [x,y]=project(r.position);return `<circle cx="${x}" cy="${y}" r="4" fill="white"/><text x="${x}" y="${y+(y>105?23:-12)}" fill="white" text-anchor="middle">${(-100*dot(r.impulse,n)/t.expected).toFixed(1)}%</text>`}).join('')}
+ <circle cx="${project(t.position)[0]}" cy="${project(t.position)[1]}" r="6" fill="#ffcf65"/></svg>
+ <footer><b class="${t.valid?'':'bad'}">${t.valid?'Impulse passed':'Impulse failed'}</b><br><b class="${t.aligned&&t.contacted&&t.energy_ok?'':'bad'}">${t.aligned?'Aligned':'Outside pane'} · ${t.contacted?'Point hit':'Point missed'}${t.energy_ok?'':' · Contact check failed'}</b><br>Gap ${(t.depth*1000).toFixed(1)} mm · Glass ${(t.thickness*1000).toFixed(1)} mm<br>Exit speed along normal ${t.separation_speed.toFixed(2)} m/s<br>Impulse ${(dot(t.observed,n)*1000).toFixed(3)} mN·s<br>Predicted ${(t.expected*1000).toFixed(3)} mN·s<br>Contact work ${(t.work*1e6).toFixed(2)} µJ</footer></article>`);
+}
+</script></html>

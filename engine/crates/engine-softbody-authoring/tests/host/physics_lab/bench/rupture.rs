@@ -4,6 +4,7 @@ use super::*;
 mod glazing_impact;
 mod glazing_reference;
 mod glazing_second;
+mod kit_glazing;
 mod pressure;
 mod puncture;
 mod recording;

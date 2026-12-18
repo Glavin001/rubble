@@ -1,0 +1,296 @@
+//! Low-energy contact on exported glazing before any damage.
+//! The tap targets each *actual offset triangle*. It cannot certify
+//! alignment with the glass. The separate free point starts outside the
+//! visible pane and must meet an obstacle before traversing its thickness.
+//! This is the elastic limit, not a measured restitution for glass.
+use super::*;
+use engine_softbody_authoring::{
+    authoring::{
+        fe_import::kit_car,
+        skin::{self, unit_kind, ShowcaseVisual},
+    },
+    crash_templates, flexmesh, flexskin, glb,
+};
+
+#[path = "../../../../kit_corner_fixture/mod.rs"]
+mod kit_corner_fixture;
+
+fn load() -> (ExplicitBeams, ShowcaseVisual) {
+    let name = "kit_midsize";
+    let files = if std::env::var_os("KIT_CORNER_RIG").is_some() {
+        kit_corner_fixture::files()
+    } else {
+        let work = std::env::temp_dir().join(format!("kit-glazing-{}", std::process::id()));
+        let built = kit_car::build(name, "{}", &work);
+        let _ = std::fs::remove_dir_all(&work);
+        built.unwrap().files
+    };
+    let file = |ext: &str| {
+        files
+            .iter()
+            .find(|(p, _)| p.ends_with(ext))
+            .unwrap()
+            .1
+            .as_slice()
+    };
+    let t = crash_templates::template_from_files(name, &files).unwrap();
+    let (car, _) =
+        ExplicitBeams::from_desc_jbeam_raycast(&t.desc, Vec3::ZERO, Vec3::ZERO, t.settings)
+            .unwrap();
+    let refs: Vec<_> = files
+        .iter()
+        .filter(|(p, _)| p.ends_with(".jbeam"))
+        .map(|(p, b)| (p.as_str(), std::str::from_utf8(b).unwrap()))
+        .collect();
+    let pc = std::str::from_utf8(file(".pc")).unwrap();
+    let flex = engine_softbody::jbeam::assembled_rows(&refs, Some(pc), "flexbodies").unwrap();
+    let g = glb::read(file(".glb")).unwrap();
+    let meshes: Vec<_> = g.meshes.iter().map(|m| flexskin::glb_mesh(&g, m)).collect();
+    let sk = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let (vis, _) = flexmesh::jbeam_visual_skin(
+        &flex,
+        &[],
+        &t.desc,
+        &car,
+        &meshes,
+        &Default::default(),
+        [0.5, 0.1, 0.1],
+        Some(flexskin::SkinRef::Bytes(&sk)),
+    )
+    .unwrap();
+    (car, vis)
+}
+
+#[test]
+#[ignore = "builds the stock kit midsize"]
+fn intact_openings() {
+    let (car, vis) = load();
+    let mut panes = 0;
+    let mut measurements = vec![];
+    let mut failures = vec![];
+    let surface = engine_softbody::explicit_contact::contact_surface_positions(&car);
+    for (i, u) in vis.units.iter().enumerate() {
+        let screen = u.name.contains("windshield");
+        if !screen && !u.name.contains("glass_door_front") {
+            continue;
+        }
+        assert_eq!(
+            u.kind,
+            if screen {
+                unit_kind::LAMINATED
+            } else {
+                unit_kind::TEMPERED
+            }
+        );
+        assert!(!u.beams.is_empty());
+        panes += 1;
+        let samples: Vec<_> = vis
+            .positions
+            .iter()
+            .zip(&vis.unit)
+            .filter(|(_, j)| **j == i as u32)
+            .map(|(p, _)| Vec3::from(*p))
+            .collect();
+        let center = samples.iter().copied().sum::<Vec3>() / samples.len() as f32;
+        let (dir, across) = if screen {
+            (Vec3::Z, Vec3::X)
+        } else {
+            (Vec3::X * center.x.signum(), Vec3::Z)
+        };
+        for lane in [-0.075, 0.075] {
+            let p = center + across * lane;
+            let mut intersections: Vec<_> = vis
+                .indices
+                .chunks_exact(3)
+                .filter(|t| t.iter().all(|&j| vis.unit[j as usize] == i as u32))
+                .filter_map(|t| {
+                    ray(
+                        p,
+                        dir,
+                        [0, 1, 2].map(|k| vis.positions[t[k] as usize].into()),
+                    )
+                })
+                .collect();
+            intersections.sort_by(|a, b| a.t.total_cmp(&b.t));
+            let glass = *intersections.last().unwrap();
+            let inside = intersections[0];
+            assert_eq!(intersections.len(), 2, "expected two glass surfaces");
+            let thickness = (glass.t - inside.t) * glass.n.dot(dir);
+            assert!(thickness > 0.);
+            let (r, ids) = car
+                .triangles
+                .iter()
+                .enumerate()
+                .filter(|(j, t)| {
+                    !car.tri_torn(*j)
+                        && !car.tri_anti_only(*j)
+                        && t.nodes.iter().all(|&v| !car.is_retired(v as usize))
+                })
+                .filter_map(|(_, t)| {
+                    let ids = t.nodes.map(|j| j as usize);
+                    ray(p, dir, ids.map(|j| car.origin + surface[j])).map(|h| (h, ids))
+                })
+                .max_by(|a, b| a.0.t.total_cmp(&b.0.t))
+                .unwrap();
+            let pos = p + dir * r.t;
+            let delta = (r.t - glass.t) * glass.n.dot(dir);
+            println!(
+                "{} x={lane} depth={delta} ids={ids:?} ray={r:?} glass={glass:?}",
+                u.name
+            );
+            let control = hit(&car, pos, r.n, 5.);
+            let actual = hit(&car, pos, r.n, -5.);
+            let probe = |w: &ExplicitBeamsWorld| w.vehicles[1].nodes[0];
+            let mass = probe(&control).mass;
+            // A point moving normally into the triangle changes its relative
+            // velocity by J (1/m + sum w_i²/m_i). Reflection adds 10 m/s.
+            // The outward run subtracts the gravitational kick and verifies
+            // there is no adhesive impulse on withdrawal.
+            let mut inv = 1. / mass;
+            for (j, weight) in ids.into_iter().zip(r.w) {
+                inv += weight * weight / car.nodes[j].mass;
+            }
+            let expected = 10. / inv;
+            let observed = (probe(&actual).vel - probe(&control).vel + 10. * r.n) * mass;
+            println!(
+                "expected {} observed {:?} err={} work={} control={} unresolved={}",
+                expected,
+                observed,
+                (observed - expected * r.n).length(),
+                total_contact_work(&actual),
+                total_contact_work(&control),
+                actual.continuous.as_ref().unwrap().total.ccd.unresolved
+            );
+            let mut reactions = vec![];
+            let mut err = (observed - expected * r.n).length();
+            for (j, weight) in ids.into_iter().zip(r.w) {
+                let impulse = (actual.vehicles[0].nodes[j].vel - control.vehicles[0].nodes[j].vel)
+                    * car.nodes[j].mass;
+                err = err.max((impulse + expected * weight * r.n).length());
+                let on_ring = u.beams.iter().any(|&k| {
+                    let b = &car.beams[k as usize];
+                    b.a as usize == j || b.b as usize == j
+                });
+                reactions.push(json!({"node":j,"mass":car.nodes[j].mass,"position":surface[j].to_array(),"weight":weight,"impulse":impulse.to_array(),"frame":on_ring}));
+                println!(
+                    "reaction {j} impulse={impulse} err={}",
+                    (impulse + expected * weight * r.n).length()
+                );
+            }
+            let work = total_contact_work(&actual);
+            let states: Vec<_> = actual.vehicles[0]
+                .beams
+                .iter()
+                .map(|b| skin::BeamState {
+                    broken: b.broken,
+                    rest: b.rest,
+                })
+                .collect();
+            let held = !skin::unit_states(&vis, &states)[i].broken;
+            let outward = (probe(&control).vel - 5. * r.n).length();
+            let valid = held
+                && outward < 1e-5
+                && err < 1e-5
+                && work.abs() < 1e-4
+                && total_contact_work(&control).abs() < 1e-4
+                && actual.continuous.as_ref().unwrap().total.ccd.unresolved == 0
+                && reactions.iter().any(|r| r["frame"] == true);
+            if !valid {
+                failures.push(format!(
+                    "{} lane={lane} error={err} work={work} held={held} outward={outward}",
+                    u.name
+                ));
+            }
+            // Require the offset skin to lie in the physical pane.
+            // 10 µm accounts for f32 intersection roundoff. Cast a real
+            // point too. Gravity has no component along either test axis.
+            let aligned = delta >= -thickness - 1e-5 && delta <= 1e-5;
+            let mut free = hit(&car, p + dir * glass.t, dir, -5.);
+            let mut travel = vec![];
+            for tick in 1..=(((glass.t - inside.t) + 0.002) / (STEP * 5.)).ceil() as usize {
+                if tick > 1 {
+                    free.step();
+                }
+                let n = probe(&free);
+                travel.push([
+                    (n.pos + free.vehicles[1].origin - p).dot(dir) - inside.t,
+                    n.vel.dot(dir),
+                ]);
+            }
+            // An oblique reflection may still advance along the shot
+            // axis. Require separation from the *moving* triangle.
+            let v_face: Vec3 = ids
+                .into_iter()
+                .zip(r.w)
+                .map(|(j, w)| free.vehicles[0].nodes[j].vel * w)
+                .sum();
+            let leaving = (probe(&free).vel - v_face).dot(r.n);
+            let contacted = leaving > 0. && travel.iter().any(|q| q[1] > -5. + 1e-5);
+            let energy_ok = total_contact_work(&free).abs() < 1e-4
+                && free.continuous.as_ref().unwrap().total.ccd.unresolved == 0;
+            println!(
+                "{} aligned={aligned} contacted={contacted} path={travel:?} work={}",
+                u.name,
+                total_contact_work(&free)
+            );
+            if !aligned || !contacted || !energy_ok {
+                failures.push(format!("{} lane {lane} m, signed offset {delta} m vs glass thickness {thickness} m, contacted={contacted} energy_ok={energy_ok}",u.name));
+            }
+            measurements.push(json!({"name":u.name,"lane":lane,"position":pos.to_array(),"glass":(p+dir*glass.t).to_array(),"normal":r.n.to_array(),"depth":delta,"reactions":reactions,"expected":expected,"observed":observed.to_array(),"error":err,"work":work,"held":held,"valid":valid,"aligned":aligned,"thickness":thickness,"contacted":contacted,"travel":travel,"separation_speed":leaving,"energy_ok":energy_ok,"free_work":total_contact_work(&free)}));
+        }
+    }
+    if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&dir).unwrap();
+        let raw = serde_json::to_string_pretty(&measurements).unwrap();
+        std::fs::write(dir.join("panes.json"), &raw).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            include_str!("kit_glazing.html").replace("__PANES__", &raw),
+        )
+        .unwrap();
+    }
+    for failure in &failures {
+        println!("FAIL {failure}");
+    }
+    assert_eq!(panes, 3);
+    assert!(failures.is_empty(), "{failures:?}");
+}
+#[derive(Clone, Copy, Debug)]
+struct Ray {
+    t: f32,
+    n: Vec3,
+    w: [f32; 3],
+}
+
+fn ray(p: Vec3, dir: Vec3, [a, b, c]: [Vec3; 3]) -> Option<Ray> {
+    let cross = (b - a).cross(c - a);
+    let det = cross.dot(dir);
+    if det.abs() < 1e-10 {
+        return None;
+    }
+    let t = (a - p).dot(cross) / det;
+    let w = [
+        (b - p).cross(c - p),
+        (c - p).cross(a - p),
+        (a - p).cross(b - p),
+    ]
+    .map(|v| v.dot(dir) / det);
+    (w.iter().all(|&x| x >= 0.)).then_some(Ray {
+        t,
+        n: det.signum() * cross.normalize(),
+        w,
+    })
+}
+
+fn hit(car: &ExplicitBeams, point: Vec3, normal: Vec3, speed: f32) -> ExplicitBeamsWorld {
+    let mut tip = node(point + 0.001 * normal, 0.005, NODE_CONTACTER);
+    tip.vel = normal * speed;
+    let mut w = world(vec![car.clone(), system(vec![tip], vec![])], Quat::IDENTITY);
+    let d = w.continuous.as_mut().unwrap();
+    d.surface_impacts = true;
+    // Resolve the actual offset vertices used by the ray oracle.
+    d.paint = true;
+    d.velocity_restitution = 1.;
+    w.step();
+    w
+}
