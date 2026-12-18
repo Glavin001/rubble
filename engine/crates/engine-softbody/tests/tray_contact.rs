@@ -101,6 +101,7 @@ fn simultaneous(rounds: Option<u32>, slide: f32) -> Value {
     d.min_gap = GAP;
     assert_eq!(d.velocity_restitution, 0.);
     if let Some(n) = rounds {
+        d.verify_final_sweep(true);
         d.ccd_rounds = n;
     }
     world.continuous = Some(d);
@@ -215,6 +216,7 @@ fn final_round_rechecks_redirected_tray() {
         d.velocity = true;
         d.measure_energy = true;
         d.min_gap = GAP;
+        d.verify_final_sweep(true);
         d.ccd_rounds = 1;
         assert_eq!(d.velocity_restitution, 0.);
         world.continuous = Some(d);

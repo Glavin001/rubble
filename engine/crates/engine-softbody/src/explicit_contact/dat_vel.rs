@@ -8,6 +8,13 @@ use glam::Vec3;
 use super::super::ccd_vel::support::Geometry;
 
 impl Dat {
+    /// Experimental CPU verification of the last settled velocity solve
+    /// before the rigid fallback. Keep off for vehicle baselines while
+    /// offset crashes still lose excess contact energy.
+    pub fn verify_final_sweep(&mut self, enabled: bool) {
+        self.warm.verify_last = enabled;
+    }
+
     // Roll over impulse history once per time step. A relist is still
     // part of the same step and must not convert pressure into a bounce.
     pub(super) fn begin_velocity_step(&mut self) {

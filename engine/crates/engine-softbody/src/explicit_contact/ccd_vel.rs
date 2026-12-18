@@ -56,6 +56,7 @@ pub struct Warm {
     pub point_particles: Vec<bool>,
     pub pressure: bool,
     pub fixed_face_first: bool,
+    pub verify_last: bool,
     /// Directions to retest on relisting this step. No cached decisions.
     pub(super) support_axes: Vec<Vec3>,
     /// Only pairs that carried an impulse count as prior contacts.
@@ -927,7 +928,7 @@ impl Ctx<'_> {
             }
         }
         // The last solve has no next round to verify its swept motion.
-        let done = settled && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        let done = settled && warm.verify_last && self.certified(&collide(x1), &listed, &rows, x1, warm);
         finish(rows, warm, vel, st, out, done)
     }
 }
