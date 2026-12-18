@@ -72,6 +72,10 @@ def write(destination, folders):
                 title, tip = title_for(check["test"], label)
                 linked = [check] + [item for item in checks
                                     if item["test"].startswith(check["test"]+" / ")]
+                # Older reports name both withdrawal observers by row.
+                if check["test"] == "powered_withdrawal_beats_coast":
+                    linked.extend(item for item in checks if item["test"] in
+                                  {"V1 / withdrawal contact work", "V1 / offset surface intersections"})
                 state = escape(status(linked))
                 reason = escape(next((d for item in linked for d in item["details"]), ""))
                 cards.append(f"""<article><small>{escape(label)} · <b class="{state}">{state}</b></small>

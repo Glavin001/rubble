@@ -67,7 +67,7 @@ impl Audit {
             "step":d.total.steps,"contact":d.total.contact_work,
             "ledger":e.w_continuous,"beam":e.w_beams,"stored":e.elastic,
             "rows":c.work_rows,"zones":c.work_zones,"zone_count":c.zones,
-            "unresolved":c.unresolved,"largest":loss
+            "zone_spin":c.zone_spin,"unresolved":c.unresolved,"largest":loss
         }));
     }
 

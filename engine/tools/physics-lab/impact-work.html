@@ -96,7 +96,7 @@ function show(step){
  const n=Math.max(1,Math.min(frames.length,step)),i=n-1,f=frames[i],r=f.largest;
  seek.value=n;el('step').textContent='Step '+n+' · '+(n/2).toFixed(1)+' ms';
  el('delta').textContent=joules(work[i])+' this step';el('delta').className=work[i]>.0001?'hot':'';
- el('parts').textContent='Rows '+joules(f.rows)+'  ·  '+f.zone_count+' rigid zones '+joules(f.zones);
+ el('parts').textContent='Rows '+joules(f.rows)+'  ·  '+f.zone_count+' rigid zones '+joules(f.zones)+(f.zone_spin?' · '+f.zone_spin+' skipped rotations':'');
  el('sum').textContent='Net contact work so far '+(f.contact/1000).toFixed(3)+' kJ';
  el('note').textContent=r?'Largest losing row  ·  '+joules(r.work)+'  ·  '+r.impulse.toFixed(3)+' N·s  ·  '+r.nodes.map(([k,n])=>'AB'[k]+n).join(' / '):'No losing constraint recorded for this step.';
  drawCars(i);drawChart(i);

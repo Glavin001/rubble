@@ -10,7 +10,7 @@ def audit(data, speed, offset):
             or not 0 < data["incident"] < math.inf or len(data["steps"]) != 1200):
         raise ValueError("wrong crash or incomplete pre-drive interval")
     previous = 0.
-    gains, losses, unresolved = [], [], []
+    gains, losses, unresolved, skipped = [], [], [], []
     rows = zones = 0.
     for index, frame in enumerate(data["steps"], 1):
         if (frame["step"] != index or any(not math.isfinite(frame[k]) for k in
@@ -20,6 +20,13 @@ def audit(data, speed, offset):
         delta = frame["contact"] - previous
         previous = frame["contact"]
         (gains if delta > 0 else losses).append((delta, index))
+        for key in ("unresolved", "zone_count", "zone_spin"):
+            if type(frame[key]) is not int or frame[key] < 0:
+                raise ValueError(f"invalid {key} at step {index}")
+        if frame["zone_spin"] > frame["zone_count"]:
+            raise ValueError(f"more skipped rotations than zones at step {index}")
+        if frame["zone_spin"]:
+            skipped.append(index)
         if frame["unresolved"]:
             unresolved.append(index)
         rows += frame["rows"]
@@ -35,7 +42,7 @@ def audit(data, speed, offset):
         raise ValueError("missing impact response")
     return dict(largestGain=max(gains, default=(0., 0)), largestLoss=min(losses),
                 added=sum(v for v,_ in gains), removed=-sum(v for v,_ in losses),
-                rows=rows, zones=zones, unresolved=unresolved)
+                rows=rows, zones=zones, unresolved=unresolved, skipped=skipped)
 
 
 def check(folder, name, initial, final):
@@ -50,6 +57,8 @@ def check(folder, name, initial, final):
     if gain > .0001:
         issues.append(f"contact added {gain:.6f} J at step {step} ({step/2:g} ms), "
                       f"{report['added']:.6f} J across all positive increments")
+    if report["skipped"]:
+        issues.append(f"impact zone rotation skipped at step {report['skipped'][0]}")
     if report["unresolved"]:
         issues.append(f"unresolved contact at step {report['unresolved'][0]}")
     return issues

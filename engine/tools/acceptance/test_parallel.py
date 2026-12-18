@@ -73,3 +73,14 @@ class ReplayTests(unittest.TestCase):
             self.assertIn('a%20run/V2-2/index.html', index)
             self.assertIn('V2</a> FAIL', index)
             self.assertIn('>PASS</b>', index)
+
+            page.parent.rename(run / "V1-5")
+            (run / "results.json").write_text(json.dumps({"V1": [
+                dict(log="V1-5.log", test="powered_withdrawal_beats_coast", status="PASS", details=[]),
+                dict(test="V1 / offset surface intersections", status="FAIL", details=["crossing"]),
+            ]}))
+            write(root / "withdrawal.html", [run])
+            withdrawal = (root / "withdrawal.html").read_text()
+            self.assertIn('>FAIL</b>', withdrawal)
+            self.assertIn('crossing', withdrawal)
+            self.assertNotIn('>PASS</b>', withdrawal)

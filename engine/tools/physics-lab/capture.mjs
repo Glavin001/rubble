@@ -217,6 +217,10 @@ recording: try {
   if(await evaluate("!!document.querySelector('#impact-work')")){
     for(const key of ['loss','zone','gain']){
       const valid=await evaluate(`(()=>{
+        const missing='${key}'==='gain'?Math.max(...work)<=0:
+          '${key}'==='zone'?!frames.some(f=>f.zone_count>0):false;
+        if(el('${key}').disabled!==missing)return false;
+        if(missing)return 'skip';
         el('${key}').click();
         const i=+seek.value-1;
         if('${key}'==='zone')return frames[i].zone_count>0 && frames.slice(0,i).every(f=>!f.zone_count);
@@ -224,11 +228,15 @@ recording: try {
         return work[i]===target && el('delta').textContent.startsWith(joules(target));
       })()`);
       if(!valid)throw Error('Incorrect work marker '+key);
-      await capture('impact-'+key);
+      if(valid!=='skip')await capture('impact-'+key);
     }
     if(!await evaluate(`(()=>{
-      el('back').click();el('next').click();
-      return +seek.value===peak[1] && stride*frames.length===bytes.length;
+      el('loss').click();
+      const n=+seek.value;
+      el(n===1?'next':'back').click();
+      if(+seek.value!==(n===1?2:n-1))return false;
+      el(n===1?'back':'next').click();
+      return +seek.value===trough[1] && stride*frames.length===bytes.length;
     })()`))throw Error('Incorrect step selection');
     break recording;
   }

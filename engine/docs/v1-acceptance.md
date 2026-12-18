@@ -226,6 +226,10 @@ At step size h = 20 µs, let `cos θ = 1 − h²k/(2m)`. After n unsupported inc
 
 Check every recorded force to 1 µN, speed to 10⁻¹⁰ m/s and extension to 10⁻¹² m for this double-precision axial reference. The latter is under 0.1% of the first 1.962 nm increment. Reconstruct the fixed blocks and active edges at each sample. Sample every step around the cut and every millisecond elsewhere. Six altered recordings must fail even with final poses preserved. All four comparisons go to `observations.json`. This checks transfer in the small CPU model. Real building layouts and the live scale requirement remain separate.
 
+### Impact zone rotation
+
+Two [CPU controls](../crates/engine-softbody/src/explicit_contact/ccd_rotation_tests.rs) isolate the rigid projection used when several contact constraints remain. Uniform translation and spin require zero internal impulse. The first test checks the rotated position against a double-precision quaternion at 0.5 ms and the velocity against the incoming rigid velocity. It includes a small plate, a tilted rod and coincident points. For a line, only the two transverse spin components are observable. The second test adds inward motion to four unequal-mass points. They must lose exactly the axial energy, 300/4096 J within 1 µJ, while preserving the transverse velocities. A rotation above the solver’s one-radian step bound is counted separately. The sedan reader rejects skipped rotations even when no unresolved inter-group pairs remain.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
