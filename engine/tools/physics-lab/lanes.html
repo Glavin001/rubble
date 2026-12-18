@@ -32,7 +32,7 @@ b{color:#8eefda}strong{color:#ffb28e}aside{margin:10px 0}
 <article><header>Wall face <b id="mass"></b></header><canvas aria-label="Orbit view of recorded wall"></canvas><footer id="support"></footer></article>
 <article><header><span id="camera">Overhead</span> <b id="rear"></b></header><canvas aria-label="Overhead view of both routes"></canvas><footer id="gaps"></footer></article>
 </section>
-<nav><button id="play">▶ Play</button><button id="start">Start</button><button id="break">First break</button><button id="end">End</button><button id="overlap" hidden>Loose blocks</button><button id="reset">Reset views</button><label><input style="width:auto" id="paths" type="checkbox" checked> Player sweep</label><output></output></nav>
+<nav><button id="play">▶ Play</button><button id="start">Start</button><button id="break">First break</button><button id="end">End</button><button id="peakPair" hidden>Peak overlap</button><button id="overlap" hidden>Loose blocks</button><button id="reset">Reset views</button><label><input style="width:auto" id="paths" type="checkbox" checked> Player sweep</label><output></output></nav>
 <input type="range" min="0" max="80" value="80" aria-label="Frame">
 <div id="result"></div>
 <aside>Drag either view to orbit. Blue blocks still have a path to a support. Grey blocks are loose. The dark frame is fixed. A red outline means something obstructs the path. Green means clear.</aside>
@@ -54,7 +54,7 @@ if(walking){
   range.value=runs[0].frames.findIndex(f=>f.step===600);
   $('h1').textContent='Can the player cross while debris falls?';
   $('p').textContent='Compare Plain L and Tied L at 2.64 m. The same one-tonne ram hits at 24 m/s. The small outline moves through the opening at 2 m/s. A red block touches the player. The teal top row has steel ties to both jambs.';
-  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Six courses are 400, 440 or 460 mm high. A tied wall models four 20 mm steel bars across all seven top joints, with finite strength. The ram reaches 2.2 m. It hits the top row only in the 2.4 m wall. Both crossings use the same path without pushing debris. A late crossing does not prove that all debris has stopped.';
+  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Six courses are 400, 440 or 460 mm high. A tied wall models four 20 mm steel bars across all seven top joints, with finite strength. The ram reaches 2.2 m. It hits the top row only in the 2.4 m wall. Both crossings use the same path without pushing debris. A late crossing does not prove that all debris has stopped. Peak overlap finds the largest sampled overlap between separate loose pieces from 400 ms onward. Compression can contribute to overlap. Centre inside flags a deeper failure. Scrub to follow the same two blocks, even before separation. A positive axis gap is a lower bound on their distance.';
 }
 const color=['#21424a','#307eac','#879aa2','#e77b36'];
 function render(el,frame,[yaw,pitch]){
@@ -63,7 +63,7 @@ function render(el,frame,[yaw,pitch]){
   const g=el.getContext('2d'); g.scale(d,d);
   g.fillStyle='#e4edee';g.fillRect(0,0,w,h);
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
-  const hit=inspect && runs[selected].debrisHit;
+  const hit=inspect && runs[selected][inspect];
   const pair=hit?[hit.source,hit.target].map(id=>frame.boxes.find(b=>b.id[0]===0&&b.id[1]===id)):[];
   const detail=hit && el===views[1];
   const k=detail?Math.min(w,h)/(.8+Math.hypot(...pair[0].center.map((x,i)=>x-pair[1].center[i]))):Math.min(w/4.6,h/(3.8+2*v));
@@ -146,14 +146,19 @@ function show(){
     const state=f.occupied.length?'Blocked by '+f.occupied.map(id=>id[0]?'ram':'block '+id[1]).join(', '):f.certified?'Clear for this step':'Uncertain during this step';
     $('#result').textContent=state+' · '+$('#result').textContent;
   }
-  const hit=shot.debrisHit;
-  $('#overlap').hidden=!hit;
-  $('#overlap').textContent=inspect?'Return to wall':'Loose blocks · '+hit?.step_ms+' ms';
+  const hit=shot[inspect];
+  $('#peakPair').hidden=!shot.debrisPeak;
+  $('#peakPair').textContent=inspect==='debrisPeak'?'Return to wall':'Peak overlap · '+shot.debrisPeak?.step_ms+' ms';
+  $('#overlap').hidden=!shot.debrisHit;
+  $('#overlap').textContent=inspect==='debrisHit'?'Return to wall':'Centre inside · '+shot.debrisHit?.step_ms+' ms';
   $('#camera').textContent=inspect?'Loose blocks · drag to orbit':'Overhead';
   if(inspect){
-    $('#rear').textContent='Blocks '+hit.source+' and '+hit.target;
+    const margin=hit.margin_mm[+range.value];
+    $('#rear').textContent=Math.abs(margin).toFixed(2)+' mm '+(margin<0?'overlap':'axis gap');
     $('#gaps').textContent='Orange dot = centre of '+hit.source+' · blue box = '+hit.target;
-    if(f.step===hit.step_ms)$('#result').textContent='Block '+hit.source+' centre is '+hit.inside_mm.toFixed(2)+' mm inside loose block '+hit.target+' at '+f.step+' ms';
+    if(inspect==='debrisPeak' && f.step===hit.step_ms)
+      $('#result').textContent='Largest sampled overlap between loose pieces · blocks '+hit.source+' and '+hit.target+' · '+hit.depth_mm.toFixed(2)+' mm at '+f.step+' ms';
+    if(inspect==='debrisHit' && f.step===hit.step_ms)$('#result').textContent='Block '+hit.source+' centre is '+hit.inside_mm.toFixed(2)+' mm inside loose block '+hit.target+' at '+f.step+' ms';
   }
   $('#energy').textContent='Cumulative contact dissipation '+(f.energy.contact_dissipation/1000).toFixed(3)+' kJ · Bond dissipation '+(f.energy.bond_dissipation/1000).toFixed(3)+' kJ';
   [...$('#crossings').children].forEach((button,i)=>{
@@ -180,10 +185,10 @@ names.forEach((name,i)=>{
   const b=document.createElement('button');
   b.textContent=name;b.onclick=()=>{stop();inspect=false;selected=i;show()};$('#choices').append(b);
 });
-$('#overlap').onclick=()=>{
-  inspect=!inspect;
+for(const [button,key] of [['#overlap','debrisHit'],['#peakPair','debrisPeak']])$(button).onclick=()=>{
+  inspect=inspect===key?false:key;
   const shot=runs[selected];
-  seek(inspect?shot.frames.findIndex(f=>f.step===shot.debrisHit.step_ms):range.value);
+  seek(inspect?shot.frames.findIndex(f=>f.step===shot[inspect].step_ms):range.value);
 };
 $('#start').onclick=()=>seek(0);
 $('#end').onclick=()=>seek(range.max);

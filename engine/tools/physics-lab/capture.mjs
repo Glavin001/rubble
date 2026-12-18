@@ -563,6 +563,14 @@ recording: try {
       await capture('walk-'+i+'-'+t);
       if(t===2800){
         const overlap=await evaluate(`(()=>{
+          if(!$('#peakPair').hidden){
+            $('#peakPair').click();
+            if(!$('#result').textContent.includes('Largest sampled overlap') ||
+               !$('#rear').textContent.endsWith('mm overlap'))throw Error('Missing peak overlap');
+            $('#start').click();
+            if(!$('#rear').textContent.includes('mm'))throw Error('Pair lost while scrubbing');
+            $('#peakPair').click();
+          }
           if($('#overlap').hidden)return false;
           $('#overlap').click();
           if(!$('#result').textContent.includes('inside loose block'))throw Error('Missing overlap measurement');
