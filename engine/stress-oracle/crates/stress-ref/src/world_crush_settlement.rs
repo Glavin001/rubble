@@ -1,0 +1,219 @@
+//! B2 service load on a broken wall joint, after the previously loaded
+//! corner has come back flat. The inclined damage and reseating are given
+//! initial conditions. Gravity alone drives the actual settlement.
+use super::*;
+use crate::builders::*;
+use serde_json::{json, Value};
+use std::f64::consts::TAU;
+
+fn cut_inclined(w: &mut World, size: Vec3, stroke: f64, sign: f64) {
+    let original = w.solver.chunk_position(0, 1);
+    let angle = -sign * (8. * stroke / size.x).atan();
+    let r = Quat::from_axis_angle(Vec3::Y, angle);
+    let corner = Vec3::new(-sign * size.x / 2., 0., 0.);
+    let lever = Vec3::Z * (size.z / 2.) - corner;
+    let tilted = corner - Vec3::Z * (3. * stroke) + r.rotate(lever);
+    // Tilt all upper courses together so no other joint opens.
+    let origin = original - Vec3::Z * (size.z / 2.);
+    for i in 1..w.solver.chunks[0].len() {
+        let p = w.solver.chunk_position(0, i);
+        let ch = &mut w.solver.chunks[0][i];
+        ch.u = origin + tilted + r.rotate(p - original) - p;
+        ch.th = Vec3::Y * angle;
+    }
+    // The edge is 3 strokes deep, the other side is clear. Under
+    // rectangular projection the wedge consumes at most 9/16 stroke.
+    // Use the real handover. Do not prescribe its indentation or budget.
+    assert_eq!(w.solver.bonds[0][0].geometry.a, 0);
+    assert_eq!(w.solver.bonds[0][0].geometry.b, 1);
+    w.break_bond(0, 0);
+    assert!(!w.solver.bonds[0][0].alive);
+    let key = ContactKey::Pair(0, 0, 0, 1);
+    let memory = &w.sticks[&key];
+    assert!(memory.indent > 2. * stroke, "corner {}", memory.indent);
+    let budget = memory.budget.as_ref().unwrap();
+    assert!((budget.limit(stroke) / (size.x * size.y * stroke) - 1.).abs() < 1e-10);
+}
+
+fn place_flat(w: &mut World, stroke: f64) {
+    // Place the unloaded specimen at the end of permanent travel.
+    // Initial geometry and pose only. No rewind or scripted loads.
+    let ci = w.solver.chunks[0][1].cluster;
+    let upper = &mut w.solver.clusters[ci];
+    assert!(!upper.anchored);
+    upper.pose = Pose::new(-Vec3::Z * stroke, Quat::IDENTITY);
+    for c in &mut w.solver.chunks[0][1..] {
+        c.th = Vec3::ZERO;
+        c.u = Vec3::ZERO;
+    }
+    assert!(w.solver.kinetic_energy() < 1e-15);
+}
+
+fn trial(height: f64, courses: usize, sign: f64, method: &str) -> Value {
+    let mut s = new_scene("service", "Tilted fracture followed by dead load");
+    s.sim.gravity_prestress = false;
+    s.sim.methods = crate::scene::Methods::proven();
+    s.sim.methods.set(method, true).unwrap();
+    let g = -s.gravity[2];
+    let size = Vec3::new(0.4, 0.2, height);
+    let area = size.x * size.y;
+    let m = oracle_concrete(None);
+    let mass = area * height * m.density;
+    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let weight = mass * g;
+    let load = weight * courses as f64;
+    let modulus = m.youngs_modulus / (1. - m.poisson_ratio.powi(2));
+    let k = area * modulus / (0.4_f64.powi(2) + 0.2_f64.powi(2) + height.powi(2)).sqrt();
+    // Volume bearing uses the original footprint and the maximum
+    // series layer thickness, one body diagonal. Under one or two
+    // supported weights, restoring force is k * (depth - stroke).
+    let dx = load / k;
+    let intact_k = m.youngs_modulus * area / height;
+    // The two-course intact bond is stiffer than k. Replacing it by
+    // k gives a lower bound on the slow frequency (two equal masses).
+    assert!(intact_k > k);
+    let omega = if courses == 1 {
+        (k / mass).sqrt()
+    } else {
+        ((3. - 5_f64.sqrt()) / 2. * k / mass).sqrt()
+    };
+    let samples = 512;
+    s.sim.frame_dt = TAU / (omega * samples as f64);
+    s.materials.insert("wall".into(), m);
+    let mut chunks = grid(
+        Vec3::new(-0.2, -0.1, -height),
+        [1, 1, courses + 1],
+        size,
+        "wall",
+    );
+    chunks[0].support = Support::Fixed;
+    let bonds = auto_bonds(&chunks, |_, _| "wall".into());
+    s.bodies.push(body("wall", chunks, bonds));
+    let mut w = World::new(&s);
+    cut_inclined(&mut w, size, stroke, sign);
+    place_flat(&mut w, stroke);
+    let mut frames = Vec::new();
+    let z = |w: &World, i| w.solver.chunk_position(0, i).z;
+    let mut max_force = 0_f64;
+    let mut max_depth = 0_f64;
+    let mut max_speed = 0_f64;
+    // Keep running long enough for the comparison method even if it
+    // drops as far as three strokes. Never require that it remain wrong.
+    let fall = (2. * (2. * stroke) / g).sqrt();
+    let end = 64 * samples + (fall / s.sim.frame_dt).ceil() as usize;
+    for n in 1..=end {
+        w.step_frame();
+        let depth = height - z(&w, 1) + z(&w, 0);
+        let reaction = w.solver.reaction_world(0, 0).0.z - weight;
+        let speed = w.solver.chunk_velocity(0, 1).0.norm();
+        if n == 1 || n % 32 == 0 || n == end {
+            frames.push(json!([w.solver.time * 1000., depth * 1e3, reaction, speed]));
+        }
+        if n < end - 2 * samples {
+            continue;
+        }
+        if courses == 2 && method == "finite_volume_crush" {
+            // Intact seam above the break transmits only the top weight.
+            let upper = (height - z(&w, 2) + z(&w, 1)) * intact_k;
+            assert!(w.solver.bonds[0][1].alive && (upper / weight - 1.).abs() < 0.001);
+            assert!(w.solver.chunk_velocity(0, 2).0.norm() < 0.001 * omega * dx);
+        }
+        assert!(reaction.is_finite() && depth.is_finite() && speed.is_finite());
+        max_force = max_force.max((reaction / load - 1.).abs());
+        max_depth = max_depth.max(((depth - stroke) / dx - 1.).abs());
+        max_speed = max_speed.max(speed / (omega * dx));
+        if n == end {
+            println!("{method} {courses} × {height} m. Rest target {:.8} mm, final {:.8} mm. Load {load:.3} N, final reaction {reaction:.3} N. Relative force, travel, speed errors {max_force:.3e}, {max_depth:.3e}, {max_speed:.3e}",1e3*(stroke+dx),1e3*depth);
+        }
+    }
+    // Apply the same 0.1% tolerance as the loose stack throughout the
+    // last two periods. The length tolerance applies to elastic travel
+    // alone, measured in nanometres, not the much larger prior damage.
+    if method == "finite_volume_crush" {
+        assert!(max_force < 0.001 && max_depth < 0.001 && max_speed < 0.001);
+    }
+    json!({"method":method,"height":height,"courses":courses,"load":load,
+        "stroke":stroke*1000.,"expected":(stroke+dx)*1e3,"frames":frames})
+}
+
+#[test]
+fn broken_wall_bears_dead_load_after_a_tilt() {
+    let mut cases = vec![];
+    for (height, courses, sign) in [(0.46, 1, 1.), (0.46, 2, 1.), (0.44, 2, -1.)] {
+        let current = trial(height, courses, sign, "finite_volume_crush");
+        let prior = trial(height, courses, sign, "finite_surface_crush");
+        cases.push(json!({"volume":current,"surface":prior}));
+    }
+    if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
+        let dir = std::path::PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = serde_json::to_string(&cases).unwrap();
+        std::fs::write(dir.join("settlement.json"), &record).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            include_str!("world_crush_settlement.html").replace("__TRACE__", &record),
+        )
+        .unwrap();
+    }
+}
+
+// A tilted face will not in general stay in-plane. Recover the volume
+// from the two measured 3-D poses, without reading the material history,
+// contact forces, elastic energy or the effective contact area.
+fn equivalent_depth(top: &OBox, base: &OBox) -> f64 {
+    let a = polytope_of(base, OWNER_A);
+    let b = polytope_of(top, OWNER_B);
+    let volume = b.intersect(&a).mass_properties().unwrap().volume;
+    volume / (4. * base.half.x * base.half.y)
+}
+
+/// No prescribed flattening. An inclined corner rests initially without
+/// stored energy. Gravity can supply at most W Δz, so the elastic energy
+/// required by the observed intersection can never exceed that amount.
+#[test]
+fn falling_corner_cannot_spend_more_than_gravity_supplies() {
+    let mut s = new_scene("rocking", "Tilted release under gravity");
+    s.sim.gravity_prestress = false;
+    s.sim.methods = crate::scene::Methods::proven();
+    s.sim.methods.set("finite_volume_crush", true).unwrap();
+    let size = Vec3::new(0.4, 0.2, 0.46);
+    let area = size.x * size.y;
+    let m = oracle_concrete(None);
+    let weight = area * size.z * m.density * (-s.gravity[2]);
+    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let k = area * m.youngs_modulus / ((1. - m.poisson_ratio.powi(2)) * size.norm());
+    s.sim.frame_dt = 1e-5;
+    s.materials.insert("wall".into(), m);
+    let mut chunks = grid(Vec3::new(-0.2, -0.1, -size.z), [1, 1, 2], size, "wall");
+    chunks[0].support = Support::Fixed;
+    let bonds = auto_bonds(&chunks, |_, _| "wall".into());
+    s.bodies.push(body("wall", chunks, bonds));
+    let mut w = World::new(&s);
+    cut_inclined(&mut w, size, stroke, 1.);
+    let initial = w.chunk_box(0, 1);
+    let base = w.chunk_box(0, 0);
+    // Independent initial wedge. Triangle, with base
+    // 3/8 of the face width and height three strokes.
+    assert!((equivalent_depth(&initial, &base) - 9. / 16. * stroke).abs() < 1e-12);
+    let mut peak = 0_f64;
+    let mut cohorts = 0;
+    for _ in 0..10000 {
+        w.step_frame();
+        let top = w.chunk_box(0, 1);
+        let d = equivalent_depth(&top, &base);
+        let work = weight * (initial.center.z - top.center.z);
+        assert!(
+            d > 0. && 0.5 * k * (d - stroke).max(0.).powi(2) <= work,
+            "depth {d} m, gravity work {work} J"
+        );
+        peak = peak.max(d);
+        cohorts = cohorts.max(w.sticks[&ContactKey::Pair(0, 0, 0, 1)].shear.cohorts.len());
+    }
+    let top = w.chunk_box(0, 1);
+    assert!(peak > stroke && top.rotation.col(2).x.abs() < initial.rotation.col(2).x.abs());
+    println!(
+        "Free tilted release. Peak shear cohorts {cohorts}. Peak {:.6} mm, final {:.6} mm after 100 ms",
+        peak * 1e3,
+        equivalent_depth(&top, &base) * 1e3
+    );
+}

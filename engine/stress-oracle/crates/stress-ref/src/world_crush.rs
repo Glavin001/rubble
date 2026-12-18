@@ -277,3 +277,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "world_crush_settlement.rs"]
+mod settlement;
