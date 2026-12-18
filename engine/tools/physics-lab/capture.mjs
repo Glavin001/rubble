@@ -206,6 +206,15 @@ recording: try {
     if(await evaluate('document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'release.json'))) {
+    for(const [button,states] of [['start','Held,Held,Held'],['event','Broken,Held,Held'],['finish','Broken,Held,Held']]){
+      const visible=await evaluate(`document.getElementById("${button}").click();
+        Array.from(document.querySelectorAll('article .state'),s=>s.textContent).join(',')`);
+      if(visible!==states) throw Error('Unexpected supports after '+button+': '+visible);
+      await capture('support-'+button);
+    }
+    break recording;
+  }
   console.log(await evaluate('document.querySelector("#summary").textContent'));
   if(webgpu && !await evaluate('typeof SpecimenSurface!=="undefined"'))
     throw Error('This recording has no WebGPU surface');

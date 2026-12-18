@@ -116,6 +116,16 @@ Run `python3 -B engine/tools/acceptance/roadmap.py B1 B2 B4 B5 G1`. The same fix
 - **B5** compares sliding acceleration against g(sin θ − μ cos θ) and stopping distance against v²/(2μg). At 1 m/s, μ = 0.5 and g = 9.81 m/s² the continuous answer is 0.10194 m. [The bench](../stress-oracle/crates/stress-ref/tests/principles.rs) checks the actual last forward position against the semi-implicit Euler error bound and checks the preceding samples against the discrete solution. Repeating across density and substep size exposes accidental mass dependence. A resting pile and a second strike remain separate tests.
 - **G1** checks that the seeded pressure panel actually fractures and replays identically twice for each CPU solve mode. Different backends still need paired histories.
 
+### Support transfer
+
+Run `python3 -B engine/tools/acceptance/cpu.py B1` from the repository root. Open the printed **Inspect** link. **First break** shows two milliseconds around the transfer. **End** shows all 300 ms. The replay uses the CPU test’s own force and displacement samples in `B1-2/release.json`. The amber arrow depicts the prescribed support force. The diagram shows a vertical section at true displacement scale.
+
+The [hanger test](../stress-oracle/crates/stress-ref/tests/support_release.rs) reverses the compressive benchmark. Gravity preloads two equal springs. Removing the lower prop transfers half the weight to a brittle upper joint. A slow ramp should approach 19.62 N. For sudden loss, the predicted intact peak is `W × (1 + 0.5 × exp(−πζ/√(1−ζ²)))`, about 28.83 N at 2% damping. Peak error must stay within 1% of the weight.
+
+- A 24.525 N joint must hold during the 100 ms ramp and fail on sudden loss. A 34.335 N joint must survive sudden loss.
+- The sudden runs must agree before overload. The weak joint must unload when the strong control first exceeds the weaker capacity. The final fragment IDs, free-fall distance and speed must corroborate separation. The surviving joints must settle at the static extension and weight.
+- This synthetic connection tests transfer, fracture and subsequent motion together. It does not establish the strength of a construction material or prove the neighboring bay survives. The B1 scene remains open.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.

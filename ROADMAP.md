@@ -76,7 +76,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | V6 | 1 + range | Glazing | 2 / 8 | Resolve the 10 g failure. Check a second strike and localized damage on both kinds of glazing. |
 | V7 | 3 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
-| B1 | 2 | — | 2 / 6 | Measure support paths, sag and supported mass in the intact, infill, critical and neighboring bays. |
+| B1 | 3 | — | 2 / 6 | Extend the [hanger test and replay](engine/docs/v1-acceptance.md#support-transfer) to measure support paths, sag and supported mass in the intact, infill, critical and neighboring bays. |
 | B2 | 3 | — | 2 / 6 | Sweep a player through the struck lane and test the adjacent lane. Separate projectile transit from usable clearance and collapse. |
 | B3 | 2 | — | 2 / 6 | Follow one span onto weak and strong floors, check mass and impulse balance and simultaneous impacts on both seats. |
 | B4 | 4 | — | 2 / 8 | Verify the imported assembly under ordered loading and near, displaced and distant blasts. |

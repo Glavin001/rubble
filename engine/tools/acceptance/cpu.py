@@ -37,7 +37,8 @@ TESTS = {
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
-           ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not")],
+           ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
+           ("support_release", "support_release_can_overload_a_surviving_joint")],
     "B2": [("transfer", "moving_the_strike_moves_the_break"),
            ("transfer", "contact_alone_does_not_require_failure"),
            ("transfer", "route_controls")],
@@ -75,7 +76,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name == MATRIX:
+    if name == MATRIX or target == "support_release":
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     with log.open("w") as stream:
@@ -84,6 +85,10 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
+    if target == "support_release" and passed:
+        output = folder / label
+        template = (ENGINE / "tools/physics-lab/support.html").read_text()
+        (output / "index.html").write_text(template.replace("__RUNS__", (output / "release.json").read_text()))
     if name == MATRIX:
         try:
             cases = read(folder / label / "specimens.json")
