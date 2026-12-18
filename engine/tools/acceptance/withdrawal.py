@@ -64,3 +64,80 @@ def gains(data):
         if work > .0001:
             issues.append(f"{name} contact added {work:.6f} J after fork (limit 0.0001 J)")
     return issues
+
+
+def crossings(vertices, topology, outer):
+    """Strict crossings of the two offset contact surfaces at one sample."""
+    from replay import pierces
+
+    def bounds(points):
+        return [(min(d), max(d)) for d in zip(*points)]
+
+    def overlaps(a,b):
+        return all(x <= v and u <= y for (x,y),(u,v) in zip(a,b))
+
+    def candidates(k):
+        other = bounds(vertices[1-k])
+        for i in outer[k]:
+            tri = [vertices[k][j] for j in topology[k][i]]
+            box = bounds(tri)
+            if overlaps(box, other):
+                yield i,tri,box
+
+    def cuts(a,b):
+        return any(pierces(a[i-1],a[i],*b) for i in range(3))
+
+    second = list(candidates(1))
+    return [[i,j] for i,a,ba in candidates(0) for j,b,bb in second
+            if overlaps(ba,bb) and (cuts(a,b) or cuts(b,a))]
+
+
+def surfaces(data):
+    """Annotate raw recordings without trusting precomputed clash counts."""
+    issues = []
+    faces, outer = data["faces"], data["outer"]
+    require(len(faces) == len(outer) == 2, "missing car topology")
+    for ids,tris in zip(outer,faces):
+        require(ids and sorted(set(ids)) == ids and 0 <= ids[0] <= ids[-1] < len(tris),
+                "invalid exterior face list")
+        require(all(len(t) == len(set(t)) == 3 and min(t) >= 0 for t in tris),
+                "invalid contact triangle")
+    for name in ("powered","coast"):
+        peak = 0
+        for frame in data[name]:
+            points = frame["surface"]
+            require(len(points) == 2, "missing offset surface")
+            for car,t,raw in zip(points,faces,frame["cars"]):
+                require(len(car) == len(raw) and max(map(max,t)) < len(car) and
+                        all(len(p)==3 and all(map(isfinite,p)) for p in car),
+                        "missing offset vertex")
+            frame["cuts"] = crossings(points, faces, outer)
+            if len(frame["cuts"]) > peak:
+                peak = len(frame["cuts"])
+                step = frame["step"]
+        if peak:
+            issues.append(f"{name} offset surfaces cross at step {step} ({peak} face pairs)")
+    return issues
+
+
+
+if __name__ == "__main__":
+    # Hold all inputs and assertions constant. This diagnostic must
+    # never substitute for the default comparison in roadmap.py.
+    import argparse
+    import json
+    import cpu
+    parser = argparse.ArgumentParser(description="Record offset-surface withdrawal as a diagnostic.")
+    parser.add_argument("--paint", action="store_true", required=True)
+    parser.parse_args()
+    folder = cpu.output(["V1"], "withdrawal-surface-")
+    passed = cpu.run(folder, "continuous_backs_apart", TEST, "paint", {"DAT_SURFACE": "paint"})
+    file = folder / "paint/withdrawal.json"
+    if file.exists():
+        data = json.loads(file.read_text())
+        issues = surfaces(data) + gains(data)
+        for issue in issues:
+            print("FAIL", issue)
+        print("Offset surface and work observations", "FAIL" if issues else "PASS")
+        passed = passed and not issues
+    raise SystemExit(0 if passed else 1)

@@ -120,6 +120,8 @@ def run(rows, folder):
             if control[1] == withdrawal.TEST:
                 controls[row].append(observe("V1 / withdrawal contact work", lambda:
                     withdrawal.gains(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
+                controls[row].append(observe("V1 / offset surface intersections", lambda:
+                    withdrawal.surfaces(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
             elif control[0] == "continuous_backs_apart":
                 controls[row].append(observe(control[1]+" / contact budget", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))

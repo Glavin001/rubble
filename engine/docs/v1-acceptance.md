@@ -166,9 +166,17 @@ Start two generated sedans 50 mm apart from rest, nose to nose, at 8% throttle f
 | Full reverse | 446.51 mm | 446.26 mm | 885.58 mm | 🔴 +1.841 mJ |
 | Coast | 6.22 mm | 6.25 mm | 6.34 mm | 🔴 +11.016 mJ |
 
-The motion check passes. The fork gap was 0.609 mm. A longitudinal separating plane exists between **all** nodes at both ends of every step, which also separates their linear swept triangles. That proof applies only to this square-on control. It does not test painted offsets, self-crossings or a damaged offset pair. The forks share a cloned state and matching initial replay poses. A complete state-word comparison for the release scene remains open.
+The motion check passes. The fork gap was 0.609 mm. A longitudinal separating plane exists between **all** nodes at both ends of every step, which also separates their linear swept triangles. That proof applies only to this square-on control. Offsets need a [separate surface test](#bumper-surfaces). Self-crossings and a damaged offset pair remain open. The forks share a cloned state and matching initial replay poses. A complete state-word comparison for the release scene remains open.
 
 The roadmap checks each branch against the lab's +0.1 mJ work limit independently of the −50.356 J preload. Investigate the small positive balance before accepting. Keep the withdrawal window distinct from the high-speed crash energy budgets.
+
+### Bumper surfaces
+
+Open **Bumpers** in `V1-5/index.html`. Select **Contact** and **End**. The red outlines come from testing segments of each triangle against the other triangle’s strict interior, in both directions. Toggle **Offset surface** to compare the underlying nodes with the same exterior faces at their authored offsets. At contact the 0.609 mm node gap coexists with 30 intersecting exterior face pairs. At 500 ms, full reverse has cleared the sampled crossings and coast has 38 pairs. The [reader](../tools/acceptance/withdrawal.py) recomputes the pairs from the recorded points. It ignores prior counts. This test samples every 20 ms and excludes grazing, coplanar contact and internal faces. A positive count witnesses a problem on this contact proxy. Zero gives no guarantee about intervening steps or the dense rendered mesh.
+
+**Diagnostic.** Run `python3 -B engine/tools/acceptance/withdrawal.py --paint`. This uses the existing offset-vertex contact mode instead of projecting offsets onto each contact normal. The result is deliberately separate from the default grade. In the measured run, no recorded exterior face pair crossed, and neither withdrawal branch gained contact energy. The setup still fails because preload speed reached 14.97 mm/s against 5 mm/s and the underlying node gap was 35.32 mm. Preserve the original control. Distinguish node spacing from distance between the actual contacting surfaces before using an alternative configuration. Measure the active faces and loads at each step, including any change in offset direction as the panel turns.
+
+**Solver check.** Run `cargo test --locked --profile fast -p engine-softbody --lib pressure` from `engine/`. For an independent point against a fixed plane, a 1.953125 N load for 0.5 ms needs exactly 1/1024 N·s of reaction to stay at rest. Both zero and twice that reaction used to fit the stopping tolerances. The CPU solver now solves these independent fixture rows analytically. It also verifies release, dissimilar masses and a shared fixed support. Sharing a moving node requires the coupled solver. Extending the same initialization to free impacts raised head-on contact loss from 10.60% to 11.48% in a trial, so the change is limited to fixed supports.
 
 ## Assign work now
 

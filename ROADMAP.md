@@ -57,7 +57,7 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 
 | Current result | Assignment |
 |---|---|
-| 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork. |
+| 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork and [offset bumper faces intersect](engine/docs/v1-acceptance.md#bumper-surfaces). |
 | 🔴 FAIL · V6 | Keep the backing effective and continuous contact loss ≤0.3125 J with the 10 g tip. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. Check the later strike on both rims separately. |
 | ⚪ MISSING · remaining 16 | Assign the missing scene or measurement in the table below before assigning a solver fix. Partial evidence stays on the release board. |
@@ -68,7 +68,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
-| V1 | 6 | Edges | 2 / 6 | Resolve contact work in [powered withdrawal and coast](engine/docs/v1-acceptance.md#powered-withdrawal). Check each intact surface throughout the impact, including self-contact. |
+| V1 | 6 | Edges | 2 / 6 | Prevent [bumper crossings](engine/docs/v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
 | V2 | 2 | Wall | 2 / 5 | Compare both cars with a matched wall strike. Check light recovery, heavy residual crush, rebound and the first loaded rail under reflection. |
 | V3 | 4 | Mounts | 2 / 8 | Verify staged release on the exported corner, free motion after the final break and unchanged sheet area. Repeat for mirror and latch. |
 | V4 | 3 | — | 2 / 9 | Measure live paint depth and duration against intact faces. Check the damaged export for missing panels and bridges. |

@@ -245,6 +245,15 @@ recording: try {
       }
       return true;
     })()`))throw Error('Cannot focus on a sedan');
+    for(const button of ['start','finish']){
+      if(!await evaluate(`(()=>{
+        document.querySelector('#${button}').click();
+        document.querySelector('[data-focus="nose"]').click();
+        return document.querySelector('#skin').getAttribute('aria-pressed')==='true' &&
+          [...document.querySelectorAll('header b')].every(b=>b.textContent.includes('crossing pairs'));
+      })()`))throw Error('Missing offset surface comparison');
+      await capture('bumpers-'+button);
+    }
     break recording;
   }
   if (existsSync(join(dir,'release.json'))) {

@@ -129,7 +129,17 @@ fn trial(w: &mut ExplicitBeamsWorld, steps: usize, input: f32, record: bool) -> 
                         .collect::<Vec<_>>()
                 })
                 .collect();
-            t.frames.push(json!({"step":i,"cars":cars,"gap":t.gap,"travel":t.travel,"work":t.work,"reverse":t.reverse_work,"contact":t.contact,"load":load}));
+            let surface: Vec<_> = w
+                .vehicles
+                .iter()
+                .map(|car| {
+                    engine_softbody::explicit_contact::contact_surface_positions(car)
+                        .into_iter()
+                        .map(|p| (car.origin + p).to_array())
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            t.frames.push(json!({"surface":surface,"step":i,"cars":cars,"gap":t.gap,"travel":t.travel,"work":t.work,"reverse":t.reverse_work,"contact":t.contact,"load":load}));
         }
     }
     let d = w.continuous.as_ref().unwrap();
@@ -144,6 +154,9 @@ pub(super) fn run() {
     assert_eq!(engine_softbody::explicit_beams::STEP, DT as f32);
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
     let mut w = pair(0., true, 0.);
+    if std::env::var("DAT_SURFACE").as_deref() == Ok("paint") {
+        w.continuous.as_mut().unwrap().paint = true;
+    }
     let approach = trial(&mut w, PRELOAD, 0.08, false);
     assert!(w
         .vehicles
@@ -164,7 +177,18 @@ pub(super) fn run() {
             .iter()
             .map(|s| s.nodes.iter().map(|n| n.mass).collect::<Vec<_>>())
             .collect();
-        let data = json!({"mass":masses,"samples":[powered.samples,idle.samples],"faces":faces,"powered":powered.frames,"coast":idle.frames,"preload":approach.contact,"min_gap":[approach.min_gap,powered.min_gap,idle.min_gap]});
+        let outer: Vec<_> = w
+            .vehicles
+            .iter()
+            .map(|car| {
+                (0..car.triangles.len())
+                    .filter(|&i| {
+                        !car.tri_anti_only(i) && car.tri_outer.get(i).copied().unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let data = json!({"outer":outer,"mass":masses,"samples":[powered.samples,idle.samples],"faces":faces,"powered":powered.frames,"coast":idle.frames,"preload":approach.contact,"min_gap":[approach.min_gap,powered.min_gap,idle.min_gap]});
         std::fs::write(path.join("withdrawal.json"), data.to_string()).unwrap();
     }
     for trial in [&w, &coast] {

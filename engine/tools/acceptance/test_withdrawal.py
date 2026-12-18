@@ -60,3 +60,24 @@ class WithdrawalTests(unittest.TestCase):
         self.assertEqual(withdrawal.gains(d), [])
         d["powered"][-1]["contact"] = .000101
         self.assertEqual(len(withdrawal.gains(d)), 1)
+
+    def test_offset_contact_can_cross_with_separated_nodes(self):
+        # Face 0 is horizontal in XY at z=0, face 1 has an edge that
+        # straddles it strictly at (.25,.25,0). Raw nodes are apart.
+        a = [[0,0,0],[1,0,0],[0,1,0]]
+        b = [[.25,.25,-1],[.25,.25,1],[.5,.25,1]]
+        raw = [a, [[x,y,z+2] for x,y,z in b]]
+        f = dict(step=40, cars=raw, surface=[a,b], cuts=[])
+        data = dict(outer=[[0],[0]], faces=[[[0,1,2]],[[0,1,2]]],
+                    powered=[f],coast=[dict(f,surface=raw)])
+        self.assertEqual(len(withdrawal.surfaces(data)),1)
+        self.assertEqual(f["cuts"],[[0,0]])
+        # Tangency, no interior cut.
+        f["surface"] = [a, [[x,y,z+1] for x,y,z in b]]
+        self.assertFalse(withdrawal.surfaces(data))
+        # An overlap of axial extents alone does not prove a crossing.
+        f["surface"] = [a, [[x+.6,y+.6,z] for x,y,z in b]]
+        self.assertFalse(withdrawal.surfaces(data))
+        data["outer"][1] = []
+        with self.assertRaises(ValueError):
+            withdrawal.surfaces(data)

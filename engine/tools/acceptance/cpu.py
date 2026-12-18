@@ -89,10 +89,14 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
-    if name == withdrawal.TEST and passed:
+    if name == withdrawal.TEST and (passed or (folder / label / "withdrawal.json").is_file()):
         output = folder / label
         data = json.loads((output / "withdrawal.json").read_text())
-        withdrawal.measure(data)
+        if passed:
+            withdrawal.measure(data)
+        data["diagnostic"] = settings.get("DAT_SURFACE") == "paint"
+        data["motionPassed"] = passed
+        withdrawal.surfaces(data)
         del data["samples"]
         template = (ENGINE / "tools/physics-lab/withdrawal.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))

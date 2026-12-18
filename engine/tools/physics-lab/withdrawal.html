@@ -25,16 +25,18 @@ aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:
 <h1>Do both cars drive free?</h1>
 <p>Two sedans press nose to nose under gentle throttle. From the same loaded state, both drivers either reverse or release the throttle. Compare each car’s outward travel. A springy bumper could move the cars even with no reverse power.</p>
 <main>
+<aside id="warning" class="gain" hidden></aside>
 <nav>
 <button id="play">▶ Play</button><button id="start">Contact</button><button id="finish">End</button>
 <button data-focus="both">Both</button><button data-focus="0">Car A</button><button data-focus="1">Car B</button>
+<button data-focus="nose">Bumpers</button><button id="skin" aria-pressed="false">Offset surface</button>
 <button id="reset">Reset view</button>
 <output></output>
 </nav>
 <input type="range" min="0" value="0" aria-label="Replay frame">
 <section></section>
 <aside id="energy"></aside>
-<aside>Drag to orbit both recordings. Blue is A, orange is B. The dotted line marks the original meeting point. Grid spacing is 0.5 m. The mesh shows the actual collision triangles.</aside>
+<aside>Drag to orbit both recordings. Blue is A, orange is B. The dotted line marks the original meeting point. Grid spacing is 0.5 m. Gap uses the physical nodes. Toggle Offset surface to see the exterior triangles moved by their authored offsets. Red outlines mark intersecting pairs through the mesh. This proxy approximates the exterior.</aside>
 </main>
 <details><summary>What counts as pulling free?</summary>
 <p>For the last 100 ms of preload, each centre must move slower than 5 mm/s along the road and the cars must exchange impulses every step. At the start of withdrawal their longitudinal gap must be within 1 mm. Both cars must supply positive reverse work at loaded wheels. Each car and the gap must beat coasting by more than 1 mm.</p>
@@ -44,7 +46,12 @@ aside{margin-top:14px}details{padding:14px 0}summary{cursor:pointer;font-weight:
 const run=__RUNS__;
 const $=s=>document.querySelector(s), slider=$('input');
 const tracks=['powered','coast'];
-let yaw=0,pitch=.38,focus='both',playing=false,epoch=0;
+if(run.diagnostic || run.motionPassed===false){
+  $('#warning').hidden=false;
+  $('#warning').textContent=(run.diagnostic?'Diagnostic · offset surfaces used for contact. ':'')+
+    (run.motionPassed===false?'Motion control failed. Check preload, travel and wheel work in the run log.':'');
+}
+let skin=false,yaw=0,pitch=.38,focus='both',playing=false,epoch=0;
 slider.max=run.powered.length-1;
 const mm=x=>(x*1000).toFixed(2)+' mm',joules=x=>x.toFixed(2)+' J';
 $('#checks').textContent='Preload contact work '+joules(run.preload)+'. Minimum gap across all 2,000 Hz samples '+mm(Math.min(...run.min_gap))+'. Images recorded every 20 ms.';
@@ -66,8 +73,8 @@ function draw(canvas,f){
   const g=canvas.getContext('2d');g.scale(d,d);
   g.fillStyle='#dce9e9';g.fillRect(0,0,w,h);
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
-  const scale=Math.min(w/(focus==='both'?11.8:5.7),h/(2+Math.abs(v)*(2+Math.abs(s)*(focus==='both'?9:4))));
-  const target=focus==='both'?0:(+focus?1:-1)*(2.35+f.travel[focus]);
+  const scale=focus==="nose"?Math.min(w/2.1,h/0.95):Math.min(w/(focus==='both'?11.8:5.7),h/(2+Math.abs(v)*(2+Math.abs(s)*(focus==='both'?9:4))));
+  const target=focus==='both'||focus==='nose'?0:(+focus?1:-1)*(2.35+f.travel[focus]);
   function project([x,y,z]){
     z-=target; y-=.64;
     const depth=z*s+x*c;
@@ -82,9 +89,16 @@ function draw(canvas,f){
   }
   g.strokeStyle='#38646a';g.setLineDash([4,4]);line([-8,0,0],[8,0,0]);g.setLineDash([]);
   const tris=[];
-  f.cars.forEach((nodes,k)=>{
+  const highlights=[];
+  (skin?f.surface:f.cars).forEach((nodes,k)=>{
     const p=nodes.map(project);
-    for(const [a,b,c] of run.faces[k])tris.push([p[a],p[b],p[c],k,p[a][2]+p[b][2]+p[c][2]]);
+    const visible=skin?run.outer[k]:run.faces[k].keys();
+    const marked=new Set(f.cuts.map(pair=>pair[k]));
+    for(const i of visible){
+      const [a,b,c]=run.faces[k][i].map(j=>p[j]);
+      tris.push([a,b,c,k,a[2]+b[2]+c[2]]);
+      if(skin&&marked.has(i))highlights.push([a,b,c]);
+    }
   });
   tris.sort((a,b)=>a[4]-b[4]);
   g.lineWidth=.7;
@@ -94,13 +108,20 @@ function draw(canvas,f){
     g.fillStyle='hsl('+(k?24:201)+' 65% '+(42+light*20)+'%)';
     g.fill();g.strokeStyle=k?'#713b22':'#174d70';g.stroke();
   }
+  for(const [color,width] of [['#fff',3.4],['#df003d',1.8]]){
+    g.strokeStyle=color;g.lineWidth=width;
+    for(const face of highlights){
+      g.beginPath();face.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.stroke();
+    }
+  }
 }
 function render(){
   const i=+slider.value;
+  $('#skin').setAttribute('aria-pressed',skin);
   $('output').textContent=run.powered[i].step/2+' ms';
   for(const key of tracks){
     const card=$('#'+key),f=run[key][i];
-    card.querySelector('b').textContent='Gap '+mm(f.gap);
+    card.querySelector('b').textContent='Nodes '+mm(f.gap)+(skin?' · '+f.cuts.length+' crossing pairs':'');
     card.querySelector('footer').innerHTML=f.travel.map((x,k)=>'<span>Car '+(k?'B':'A')+' &nbsp; <b>'+mm(x)+'</b> · reverse work '+joules(f.reverse[k])+'</span>').join('')+'<span>Contact '+(f.contact*1000).toFixed(3)+' mJ</span>';
     draw(card.querySelector('canvas'),f);
   }
@@ -124,8 +145,9 @@ $('#play').onclick=()=>{
   requestAnimationFrame(tick);
 };
 slider.oninput=()=>seek(slider.value);
-$('#reset').onclick=()=>{focus='both';yaw=0;pitch=.38;render()};
-document.querySelectorAll('[data-focus]').forEach(b=>b.onclick=()=>{focus=b.dataset.focus;render()});
+$('#skin').onclick=()=>{skin=!skin;render()};
+$('#reset').onclick=()=>{skin=false;focus='both';yaw=0;pitch=.38;render()};
+document.querySelectorAll('[data-focus]').forEach(b=>b.onclick=()=>{focus=b.dataset.focus;if(focus==='nose'){skin=true;yaw=0;pitch=.12}render()});
 document.querySelectorAll('canvas').forEach(el=>{
   el.onpointerdown=e=>el.setPointerCapture(e.pointerId);
   el.onpointermove=e=>{
