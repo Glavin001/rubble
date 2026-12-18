@@ -388,7 +388,7 @@ pub(super) fn resolve(
     warm: Option<&mut super::ccd_vel::Warm>,
     road: Option<&mut road::Road>,
     clearance: Option<(&[Vec<Vec3>], f32)>,
-    support: Option<(&[Vec<Vec3>], f32)>,
+    support: Option<super::ccd_vel::support::Geometry<'_>>,
 ) {
     let vel_only = warm.is_some();
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
@@ -439,8 +439,8 @@ pub(super) fn resolve(
     let mut f_rows = f_in;
     if let Some(warm) = warm {
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
-        let projected = e == 0. && rounds > 0 && support.is_some_and(|(off, gap)|
-            super::ccd_vel::support::project(pairs, x0, x1, vel, im, h, st, &collide, vpre, warm, off, gap));
+        let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
+            super::ccd_vel::support::project(pairs, x0, x1, vel, im, h, st, &collide, vpre, warm, geometry));
         let done = projected || super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
         f_rows = shadow(vel);
         st.work_rows += f_rows - f_in;

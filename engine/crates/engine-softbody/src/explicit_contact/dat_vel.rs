@@ -5,6 +5,7 @@
 use super::{list_pairs, Dat, DatStats, Rec, Surface, STEP};
 use crate::explicit_beams::ExplicitBeams;
 use glam::Vec3;
+use super::super::ccd_vel::support::Geometry;
 
 impl Dat {
     // The motion envelope starts at the contact boundary. Even a
@@ -54,7 +55,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
     dat.warm.support_axes.clear();
-    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (dat.support_projection && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some((off, dat.min_gap)));
+    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (dat.support_projection && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
     relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, all.len(), &extra, &walls, st);
     if std::env::var("DAT_MISS").is_ok() {
@@ -205,7 +206,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         n = more.len();
         st.relisted += 1;
         let z0 = st.ccd.zones;
-        let support = (!dat.warm.support_axes.is_empty()).then_some((off, dat.min_gap));
+        let support = (!dat.warm.support_axes.is_empty()).then_some(Geometry { off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(walls.vehicles) });
         let (e, warm) = if dat.velocity { (dat.velocity_restitution, Some(&mut dat.warm)) } else { (dat.restitution, None) };
         let plane = |v, i| walls.plane(v, i);
         let mut road = walls.ground.then_some(super::super::ccd::road::Road {

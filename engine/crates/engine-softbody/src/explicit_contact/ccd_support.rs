@@ -12,6 +12,32 @@ use std::collections::HashSet;
 type Node = (usize, u32);
 type State = [Vec<Vec3>];
 
+pub(in super::super) struct Geometry<'a> {
+    pub off: &'a State,
+    pub gap: f32,
+    pub rotating: Option<&'a [crate::explicit_beams::ExplicitBeams]>,
+}
+
+impl Geometry<'_> {
+    // Use the same local coordinates as the final position write and
+    // the same live triangles as the next contact pass. The intermediate
+    // iterates do not integrate forces, break links or update any node.
+    fn rotated(&self, end: &State) -> Option<Vec<Vec<Vec3>>> {
+        Some(
+            self.rotating?
+                .iter()
+                .enumerate()
+                .map(|(v, car)| {
+                    if car.contact_offset.is_empty() {
+                        return self.off[v].clone();
+                    }
+                    super::super::edge::contact_offsets_at(car, |i| end[v][i] - car.origin)
+                })
+                .collect(),
+        )
+    }
+}
+
 fn at(x: &State, (v, i): Node) -> Vec3 {
     x[v][i as usize]
 }
@@ -67,7 +93,7 @@ impl Ctx<'_> {
         };
         let s0 = (0..4).map(|j| w[j] * n.dot(a[j] - a[0])).sum::<f32>();
         let width = -(0..4).map(|j| w[j] * n.dot(at(off, k[j]))).sum::<f32>();
-        if width <= gap || s0 < width || !supported(p, self.x0, off, n, gap) {
+        if width <= gap || !supported(p, self.x0, off, n, gap) {
             return None;
         }
         let mut r = VRow {
@@ -75,7 +101,7 @@ impl Ctx<'_> {
             k,
             w,
             n,
-            b: (s0 - width) / self.h,
+            b: (s0 - width).max(0.) / self.h,
             l: 0.,
             s0,
             imp: true,
@@ -98,9 +124,9 @@ pub(in super::super) fn project(
     collide: &dyn Fn(&State) -> Vec<(usize, f32)>,
     pre: &State,
     warm: &mut Warm,
-    off: &State,
-    gap: f32,
+    geometry: Geometry,
 ) -> bool {
+    let Geometry { off, gap, .. } = geometry;
     if pre.is_empty()
         || pairs.is_empty()
         || !pairs.iter().any(|p| p.xi > gap && p.k[0].0 != p.k[p.nn].0)
@@ -119,21 +145,24 @@ pub(in super::super) fn project(
     let hits = collide(x1);
     // A response can enlarge the swept bounds. Retest all new candidates
     // on these paths before accepting a relist, including after a wall hit.
-    let certified = |q: usize, end: &State, axes: &[Vec3]| {
+    let certified = |q: usize, end: &State, axes: &[Vec3], rotated: Option<&State>| {
         let p = &pairs[q];
         p.k[0].0 != p.k[p.nn].0
             && p.k.iter().all(|&(v, _)| v < off.len())
             && p.xi > gap
             && axes.iter().any(|&axis| {
-                [axis, -axis]
-                    .into_iter()
-                    .any(|n| supported(p, x0, off, n, gap) && supported(p, end, off, n, gap))
+                [axis, -axis].into_iter().any(|n| {
+                    supported(p, x0, off, n, gap)
+                        && supported(p, end, off, n, gap)
+                        && rotated.is_none_or(|o| supported(p, end, o, n, gap))
+                })
             })
     };
     if !warm.support_axes.is_empty() {
+        let rotated = geometry.rotated(x1);
         return hits
             .iter()
-            .all(|&(q, _)| certified(q, x1, &warm.support_axes));
+            .all(|&(q, _)| certified(q, x1, &warm.support_axes, rotated.as_deref()));
     }
     let mut rows = Vec::new();
     let mut used = HashSet::new();
@@ -162,12 +191,54 @@ pub(in super::super) fn project(
         return false;
     }
     let mut post = vel.to_vec();
-    let l = rows.iter().map(|r| r.l).collect::<Vec<_>>();
-    ctx.velocities(&rows, &l, 1., vel, &mut post);
     let mut end = x1.to_vec();
-    for &(v, i) in &used {
-        end[v][i as usize] += (at(&post, (v, i)) - at(vel, (v, i))) * h;
-    }
+    let mut attempts = 0;
+    let rotated = loop {
+        let l = rows.iter().map(|r| r.l).collect::<Vec<_>>();
+        ctx.velocities(&rows, &l, 1., vel, &mut post);
+        for &(v, i) in &used {
+            let key = (v, i);
+            end[v][i as usize] = at(x1, key) + (at(&post, key) - at(vel, key)) * h;
+        }
+        let Some(o) = geometry.rotated(&end) else {
+            break None;
+        };
+        // Include outward rotation before the next step recomputes
+        // normals. Retain the held-offset bound. Outward rotation
+        // can require a receding *node* to keep the surface stationary.
+        // Decline if that would add kinetic energy or centred work.
+        let mut converged = true;
+        for r in &mut rows {
+            let width = |skin: &State| {
+                -(0..4)
+                    .map(|j| r.w[j] * r.n.dot(at(skin, r.k[j])))
+                    .sum::<f32>()
+            };
+            let target = width(&o).max(width(off));
+            let allowance = r.s0.max(width(off)) - target;
+            if allowance < h * Ctx::normal(r, pre).max(Ctx::normal(r, vel)) {
+                return false;
+            }
+            if (allowance - r.b * h).abs() > f32::EPSILON * 0.25 {
+                let inv = (0..4)
+                    .map(|j| ctx.mi(r.k[j]) * r.w[j] * r.w[j])
+                    .sum::<f32>();
+                r.b = allowance / h;
+                r.l = -(Ctx::normal(r, vel) + r.b) / inv;
+                if !r.l.is_finite() || r.l <= 0. {
+                    return false;
+                }
+                converged = false;
+            }
+        }
+        if converged {
+            break Some(o);
+        }
+        attempts += 1;
+        if attempts >= 8 {
+            return false;
+        }
+    };
     // Test the complete drift including all newly redirected paths.
     // Projection on any fixed axis is affine over the step.
     let next = collide(&end);
@@ -175,7 +246,7 @@ pub(in super::super) fn project(
     if !hits
         .iter()
         .chain(&next)
-        .all(|&(q, _)| certified(q, &end, &axes))
+        .all(|&(q, _)| certified(q, &end, &axes, rotated.as_deref()))
     {
         return false;
     }
@@ -229,8 +300,21 @@ mod tests {
         let mut st = CcdStats::default();
         let detected = |_: &State| vec![(0, 0.5)];
         let ok = project(
-            &pairs, &x, &mut end, &mut vel, &im, h, &mut st, &detected, &base, &mut warm, &o,
-            0.0005,
+            &pairs,
+            &x,
+            &mut end,
+            &mut vel,
+            &im,
+            h,
+            &mut st,
+            &detected,
+            &base,
+            &mut warm,
+            Geometry {
+                off: &o,
+                gap: 0.0005,
+                rotating: None,
+            },
         );
         if slide || obstruction {
             assert!(!ok);
@@ -253,8 +337,21 @@ mod tests {
         // A changed path on relisting must be tested from scratch.
         end[0][0] += n * 0.001;
         assert!(!project(
-            &pairs, &x, &mut end, &mut vel, &im, h, &mut st, &detected, &base, &mut warm, &o,
-            0.0005
+            &pairs,
+            &x,
+            &mut end,
+            &mut vel,
+            &im,
+            h,
+            &mut st,
+            &detected,
+            &base,
+            &mut warm,
+            Geometry {
+                off: &o,
+                gap: 0.0005,
+                rotating: None
+            }
         ));
     }
 
@@ -303,8 +400,11 @@ mod tests {
                 &|_| vec![(0, 0.)],
                 &pre,
                 &mut warm,
-                &o,
-                0.0005
+                Geometry {
+                    off: &o,
+                    gap: 0.0005,
+                    rotating: None
+                }
             ));
             assert_eq!(warm.next[&p.k], 3.);
             assert_eq!(v[0], [t + step as f32 * n, t]);

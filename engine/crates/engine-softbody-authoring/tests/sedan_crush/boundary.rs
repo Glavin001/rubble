@@ -188,3 +188,114 @@ fn supported_split_wall() {
 fn supported_pair() {
     project(false, true, false, true)
 }
+
+// The active points are determined by the free path. A frictionless
+// plane permits no tangential impulse. A point receiving normal impulse
+// must end at the plane (held layer or the next live surface), never
+// short. These checks use the geometry after the solver writes positions,
+// without consulting its contact rows, normals or zone counters.
+fn turning(pair: bool) {
+    let t = template("sedan").unwrap();
+    let spawn = launcher(&t, 50., true);
+    let mut w = approach(spawn(1.).0, if pair { spawn(-1.).0 } else { face(0) });
+    let d = w.continuous.as_mut().unwrap();
+    d.support_projection = true;
+    d.support_rotation = true;
+    let count = 1 + usize::from(pair);
+    let dv = 2. * 4. * f32::EPSILON / STEP;
+    for step in 4..=5 {
+        let mut free = w.clone();
+        free.vehicles[1].origin.z += 100.;
+        let before = &free.vehicles[0];
+        let start = contact_surface_positions(before)
+            .into_iter()
+            .map(|p| p + before.origin)
+            .collect::<Vec<_>>();
+        let bare = before
+            .nodes
+            .iter()
+            .map(|n| n.pos + before.origin)
+            .collect::<Vec<_>>();
+        let pre = before.nodes.iter().map(|n| n.vel).collect::<Vec<_>>();
+        let work = w.continuous.as_ref().unwrap().total.contact_work;
+        free.step();
+        w.step();
+        let d = w.continuous.as_ref().unwrap();
+        let loss = (work - d.total.contact_work) / count as f64;
+        assert_eq!(d.total.ccd.unresolved, 0);
+        assert_eq!(free.continuous.as_ref().unwrap().total.contact_work, work);
+        let mut predicted = 0.;
+        let mut budget = 0.;
+        let mut points = Vec::new();
+        let mut errors = Vec::new();
+        for (car, b) in w.vehicles[..count].iter().enumerate() {
+            let flip = Vec3::new(1., 1., 1. - 2. * car as f32);
+            let skin = contact_surface_positions(b);
+            let mut loaded = 0;
+            for (i, a) in free.vehicles[0].nodes.iter().enumerate() {
+                let p = start[i];
+                let actual = b.nodes[i].vel * flip;
+                let u = a.vel;
+                let live = (skin[i] + b.origin) * flip;
+                let held = p + STEP * actual;
+                let end = (b.nodes[i].pos + b.origin) * flip;
+                assert!(
+                    end.distance(bare[i] + actual * STEP) <= dv * STEP,
+                    "drift {car}/{i}"
+                );
+                let turn = (live.z - end.z) - (p.z - bare[i].z);
+                let mut expected = u;
+                assert!(p.z <= dv * STEP && live.is_finite() && held.is_finite() && u.is_finite());
+                if p.z + STEP * u.z > 0. {
+                    loaded += 1;
+                    expected.z = -(p.z + turn.max(0.)) / STEP;
+                    assert!(expected.z < u.z);
+                    // The staggered work is impulse times the mean of
+                    // incoming and outgoing speeds, not raw kinetic loss.
+                    let scale = 0.5 * f64::from(a.mass) / count as f64;
+                    predicted +=
+                        scale * f64::from(u.z - expected.z) * f64::from(pre[i].z + expected.z);
+                    budget += scale
+                        * f64::from(dv * (pre[i].z.abs() + u.z.abs() + 2. * expected.z.abs() + dv));
+                }
+                if actual.distance(expected) > dv || live.z.max(held.z) > dv * STEP {
+                    errors.push((car, &t.desc.nodes[i].name, actual, expected, live.z));
+                }
+                points.push(
+                    json!({"car":car,"id":t.desc.nodes[i].name,"start":p.to_array(),
+                    "free":u.to_array(),"actual":actual.to_array(),"turn":turn}),
+                );
+            }
+            assert_eq!(loaded, step - 2);
+        }
+        println!(
+            "step {step} removed {loss:.6} J/car, expected {predicted:.6} ± {budget:.6} J/car"
+        );
+        if step == 5 {
+            if let Some(folder) = std::env::var_os("RUBBLE_LAB_OUT") {
+                std::fs::create_dir_all(&folder).unwrap();
+                let data = json!({"pair":pair,"split":!pair,"support":true,"turning":true,
+                    "points":points,"dt":STEP,"tolerance":dv,"predicted":predicted,"budget":budget,"loss":loss});
+                std::fs::write(
+                    std::path::PathBuf::from(folder).join("projection.json"),
+                    serde_json::to_vec(&data).unwrap(),
+                )
+                .unwrap();
+            }
+        }
+        assert!(
+            errors.is_empty() && (predicted - loss).abs() <= budget,
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn turning_wall() {
+    turning(false)
+}
+
+#[test]
+fn turning_pair() {
+    turning(true)
+}
