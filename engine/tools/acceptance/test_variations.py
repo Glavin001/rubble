@@ -6,6 +6,7 @@ import unittest
 from contracts import CHECKS, validate
 from cpu import LIMITS, TESTS
 from replay import COMPONENTS
+from roadmap import SCENES
 from test_contracts import trials
 from test_integrity import faults as audit_faults
 
@@ -93,7 +94,10 @@ class VariationTests(unittest.TestCase):
             with self.subTest(row=row):
                 controls = str(len(TESTS.get(row, [])))
                 self.assertEqual(cpu, " + ".join([controls, *LIMITS.get(row, {})]))
-                self.assertEqual(replay, COMPONENTS[row].__name__.title() if row in COMPONENTS else "—")
+                expected = COMPONENTS[row].__name__.title() if row in COMPONENTS else "—"
+                if row in SCENES:
+                    expected = SCENES[row].__module__.split(".")[-1].title()
+                self.assertEqual(replay, expected)
                 self.assertEqual(graders, f"{valid[row]} / {rejected[row]}")
                 self.assertTrue(gap)
 

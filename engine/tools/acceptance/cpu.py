@@ -42,7 +42,8 @@ TESTS = {
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
-           ("support_release", "support_release_can_overload_a_surviving_joint")],
+           ("support_release", "support_release_can_overload_a_surviving_joint"),
+           ("floor_bays", "floor_bays")],
     "B2": [("transfer", "moving_the_strike_moves_the_break"),
            ("transfer", "contact_alone_does_not_require_failure"),
            ("transfer", "route_controls"),
@@ -81,7 +82,7 @@ def run(folder, target, name, label, settings):
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, withdrawal.TEST) or target in ("support_release", "wall_lanes"):
+    if name in (MATRIX, withdrawal.TEST) or target in ("support_release", "wall_lanes", "floor_bays"):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     with log.open("w") as stream:
@@ -113,6 +114,22 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
+    if target == "floor_bays" and passed:
+        import bays
+        output = folder / label
+        raw = (output / "bays.json").read_text()
+        runs = json.loads(raw)
+        try:
+            records = bays.measure(runs)
+        except ValueError as exc:
+            (output / "issues.json").write_text(json.dumps([str(exc)]))
+            print("FAIL", exc)
+            passed = False
+        else:
+            bays.challenge(runs)
+            (output / "observations.json").write_text(json.dumps(records))
+            template = (ENGINE / "tools/physics-lab/bays.html").read_text()
+            (output / "index.html").write_text(template.replace("__BAYS__", raw))
     if target == "support_release" and passed:
         output = folder / label
         template = (ENGINE / "tools/physics-lab/support.html").read_text()

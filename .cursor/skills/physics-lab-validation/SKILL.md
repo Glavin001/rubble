@@ -13,6 +13,8 @@ Use the [CPU assignments and row tests](../../../engine/docs/v1-acceptance.md) b
 
 For V1, select **Bumpers** in `V1-5/index.html`. Distinguish the node gap, the sampled offset triangle intersections and the rendered skin. Run `python3 -B engine/tools/acceptance/withdrawal.py --paint` for the offset-vertex diagnostic. Inspect the preload even when the surface check passes. For creep, run the [pressure cycle](../../../engine/docs/v1-acceptance.md#sustained-pressure-and-release) first. Check both broad-phase filters at slow speeds, then the solver reaction and release. Compare withdrawal with and without `--pressure`. Keep the unchanged impact controls.
 
+For B1, compare the [floor bays](../../../engine/docs/v1-acceptance.md#floor-bays) in `B1-3/index.html`. Check **Last held** before **First break**. The tension sample uses the previous extension. Keep both depths, mirrored cuts and the infill control.
+
 For B2, open `B2-3/index.html` after the roadmap run. Compare the ram’s trailing point, the full player sweep including loose blocks and the surviving path to the base or jambs. Use **No jambs** to check that ram passage alone cannot certify a usable route. A frozen opening at 400 ms needs a separate check after debris settles.
 
 For new mechanisms, share one fixture, prediction, controls, assertions and optional 3D recording across simulator factories. Start with CPU. Keep GPU implementation separate unless requested. See the [paired example](../../../engine/docs/physics-lab.md#one-experiment-on-two-solvers). Show the actual forces or launch, first failure, control and measured response. Challenge the grader with a plausible wrong trace and rerun the unchanged approved checks against the candidate.

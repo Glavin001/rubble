@@ -8,6 +8,7 @@ import re
 from subprocess import TimeoutExpired
 import sys
 
+import bays
 import cpu
 import replay
 import route
@@ -37,7 +38,7 @@ def execute(folder, target, name, label, settings):
         lines = (folder / result["log"]).read_text().splitlines()
         if passed:
             result["status"] = "PASS"
-        elif target == "wall_lanes" and (folder / label / "issues.json").is_file():
+        elif target in ("wall_lanes", "floor_bays") and (folder / label / "issues.json").is_file():
             result["details"] = json.loads((folder / label / "issues.json").read_text())
             if result["details"]:
                 result["status"] = "FAIL"
@@ -65,7 +66,7 @@ def observe(name, measure):
 # Register a reviewed driver only when it runs the actual scene, verifies
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
-SCENES = {}
+SCENES = {"B1": bays.scene}
 
 
 def scene(row, folder, goal):
@@ -156,7 +157,10 @@ def run(rows, folder):
 
     for row in rows:
         checks = controls[row]
-        checks.append(scene(row, folder, goals[row]))
+        # A failed measurement is already reported by its control. Do
+        # not reclassify missing downstream files as a second error.
+        if row not in SCENES or all(r["status"] == "PASS" for r in checks):
+            checks.append(scene(row, folder, goals[row]))
         print(f"{row:2} {status(checks):7} · {sum(r['status']=='PASS' for r in checks)} passed")
         for r in checks:
             if r["status"] != "PASS":

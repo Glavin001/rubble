@@ -101,7 +101,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 | MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
 | PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
 
-The first applicable result in this table sets the exit code. The report retains every other result. All 19 full-scene drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1 and G2 also lack selected CPU controls.
+The first applicable result in this table sets the exit code. The report retains every other result. The B1 CPU scene is wired. The other 18 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. V8, B6, X1 and G2 also lack selected CPU controls.
 
 **V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
@@ -142,7 +142,17 @@ The [hanger test](../stress-oracle/crates/stress-ref/tests/support_release.rs) r
 
 - A 24.525 N joint must hold during the 100 ms ramp and fail on sudden loss. A 34.335 N joint must survive sudden loss.
 - The sudden runs must agree before overload. The weak joint must unload when the strong control first exceeds the weaker capacity. The final fragment IDs, free-fall distance and speed must corroborate separation. The surviving joints must settle at the static extension and weight.
-- This synthetic connection tests transfer, fracture and subsequent motion together. It does not establish the strength of a construction material or prove the neighboring bay survives. The B1 scene remains open.
+- This synthetic connection tests transfer, fracture and subsequent motion together. It does not establish the strength of a construction material or prove the neighboring bay survives. Use the paired bays below to test that additional requirement.
+
+### Floor bays
+
+Run `python3 -B engine/tools/acceptance/roadmap.py B1`. Open `B1-3/index.html` beside the printed results. **Last held** shows the sag and load before fracture. **First break** shows the lost joint, then **End** shows free fall at true scale. Switch the affected side and the floor weight. All four controls use one [CPU assembly](../stress-oracle/crates/stress-ref/tests/floor_bays.rs) per size. The frame holds two floors and the central infill between fixed props and a common fixed header. Only the selected block is removed. Gravity and joint forces determine the rest.
+
+The [independent calculation](../tools/acceptance/bays.py) uses a synthetic undamped joint with stiffness `k = EA/L`, modulus 1 GPa and length 0.1 m. The 0.4 m wide floors weigh 32 or 48 kg at depths 0.4 or 0.6 m. The prop and hanger each carry half the weight W. A sudden transfer after 10 ms would reach 1.5 W. A hanger rated for 1.25 W should fail only after load transfer begins.
+
+At step size h = 20 µs, let `cos θ = 1 − h²k/(2m)`. After n unsupported increments on the hanger, downward extension is `W/k × (1 − cos((n + ½)θ)/(2 cos(θ/2)))`. The first over-capacity extension occurs at n = 15. The next force evaluation releases the joint at 10.32 ms. Thereafter use gravity alone with the velocity at release. Both depths have the same k/m. The expected drop from the initial prestressed position at 200 ms is 176.643 mm.
+
+Check every recorded force to 1 µN, speed to 10⁻¹⁰ m/s and extension to 10⁻¹² m for this double-precision axial reference. The latter is under 0.1% of the first 1.962 nm increment. Reconstruct the fixed blocks and active edges at each sample. Sample every step around the cut and every millisecond elsewhere. Six altered recordings must fail even with final poses preserved. All four comparisons go to `observations.json`. This checks transfer in the small CPU model. Real building layouts and the live scale requirement remain separate.
 
 ### Sedan contact work
 
@@ -226,7 +236,7 @@ These investigations can run in parallel. One person should own any shared conta
 ### Other independent assignments
 
 * **Vehicle authoring** can wire V3 and V4 to one exported corner. Reuse the tested connections. Reject an invisible backup tether and a steel member with no live faces. Do not change global contact to solve an export failure.
-* **Building fixtures** can wire B1 and B2 to one bay. Instrument support paths and clearances before changing fracture. Reuse the bay for B3 and then B7 and B8.
+* **Building fixtures** can extend B1 to a building and B2 through settling. Preserve the support and clearance measurements before changing fracture. Reuse the bay for B3 and then B7 and B8.
 * **Recording** can add the missing measurement for one row without touching the solver. Extend the loaded V1 pair with a survivable offset strike and a complete fork comparison. Use the [existing scenario pack](../../ROADMAP.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
 * **Backend integration** comes after an accepted CPU behavior. Preserve the fixture, scorer, controls, timestep and recording. A missing operation stays unsupported until the backend implements it. G1 and G2 are independent release gates.
 

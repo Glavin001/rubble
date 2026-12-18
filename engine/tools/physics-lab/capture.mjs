@@ -212,6 +212,21 @@ recording: try {
     if(await evaluate('document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'bays.json'))) {
+    for(const [button,size,side] of [['start',0,0],['sag',0,0],['event',0,0],['finish',0,0],['finish',1,1]]){
+      const read=await evaluate(`(()=>{
+        $('#size').value=${size}; $('#side').value=${side}; choose();
+        $('#${button}').click();
+        return [...document.querySelectorAll('article')].map(el=>el.textContent)
+      })()`);
+      const mass=size?48:32, cut=['event','finish'].includes(button);
+      if(read.length!==3 || read.some((label,i)=>!label.includes((i===2&&cut?mass:2*mass)+' kg held')) ||
+          (button==='sag'&&!read[2].includes('155.5 nm')) ||
+          (button==='finish'&&!read[2].includes('176.643 mm')))throw Error('Bad bay display '+read);
+      await capture('bays-'+button+(side?'-mirror':''));
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'lanes.json'))) {
     for (const [i,button,state,name] of [
       [6,'start','Both paths blocked','start'],[6,'break','Partial support loss','first'],
