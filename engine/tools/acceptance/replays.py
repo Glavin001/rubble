@@ -14,11 +14,15 @@ TITLES = {
     "wall_lanes": ("Did the ram open a route?", "Compare the 12 and 24 m/s shots in one lane."),
     "walk_through_breach": ("Can a player cross?", "Switch wall heights at First crossing. Red pieces intersect the player."),
     "slab_lands_on_both_seats": ("Which floor catches the slab?", "Watch both seats between first contact and first break."),
+    "facade_capacity_and_locality": ("Which joint breaks first?", "Compare glazing, infill and steel under the same pull. Move the pressure source between supports."),
     "floors_fail_in_sequence": ("Can one cut bring down three floors?", "Follow each impact from the top floor to the base."),
     "crush_rails": ("What stays bent?", "Compare peak shortening with the rails after rebound."),
     "sedan_crush": ("Wall versus two sedans", "Compare rail shortening at equal speed per car. Loaded values cannot establish rebound."),
     "attachment_release": ("What holds the cover after the clips fail?", "Step through clip break, unloading and free flight."),
     "kit_mounts": ("When does a mirror fold or detach?", "Compare a miss, a glancing hit and an outward pull."),
+    "bumper_mounts": ("Which bumper clips let go?", "Compare a corner pull with a distributed pull. Check whether the sheet itself tears."),
+    "hub_drive": ("Can a broken shaft still drive a wheel?", "Follow both hubs through the strike, then compare drive with braking."),
+    "falling_panel_crosses_gap": ("Can debris damage a second building?", "Follow the panel across the gap. Move the receiving structure out of reach and compare."),
 }
 
 

@@ -34,12 +34,14 @@ TESTS = {
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
            ("host", RUPTURE + "skin::a_failed_fitting_does_not_own_sheet_area"),
            ("attachments", "attachment_release"),
-           ("kit_mounts", "kit_mounts")],
+           ("kit_mounts", "kit_mounts"),
+           ("bumper_mounts", "bumper_mounts")],
     "V4": [("host", "physics_lab::export::" + test) for test in (
         "reject_loss_of_intent_before_returning_a_truck", "both_skins_survive_physical_release",
         "paint_follows_each_fold_face")],
     "V5": [("soft", "explicit_wheels2_shocks2::shocks2_force_at_set_rates"),
-           ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight")],
+           ("soft", "explicit_jbeam_ext::pressure_wheel_car_rolls_straight"),
+           ("hub_drive", "hub_drive")],
     "V6": [("host", RUPTURE + "glazing_rotated_and_between_steps")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
@@ -59,7 +61,8 @@ TESTS = {
     "B4": [("analytic_benchmarks", "b1_bond_tension_failure_force_and_fracture_energy"),
            ("analytic_benchmarks", "b1_bond_shear_mohr_coulomb_failure_force"),
            ("failure_laws", "rebar_holds_cracked_concrete_together_until_it_ruptures"),
-           ("failure_laws", "steel_absorbs_its_large_fracture_energy_brick_shatters_cheaply")],
+           ("failure_laws", "steel_absorbs_its_large_fracture_energy_brick_shatters_cheaply"),
+           ("facade", "facade_capacity_and_locality")],
     "B5": [("principles", "a_box_set_down_flat_rests_at_the_exact_static_equilibrium"),
            ("principles", "a_block_below_the_friction_angle_sticks_without_creep"),
            ("principles", "a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration"),
@@ -68,7 +71,8 @@ TESTS = {
     "B7": [("topple", "hinge_line_and_kerb"), ("topple", "charges_cut_the_tower_free_to_tip"),
            ("storeys", "floors_fail_in_sequence")],
     "B8": [("transfer", "outside_reach_there_is_no_transfer"),
-           ("transfer", "moving_the_strike_moves_the_break")],
+           ("transfer", "moving_the_strike_moves_the_break"),
+           ("spread", "falling_panel_crosses_gap")],
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
@@ -79,14 +83,19 @@ LIMITS = {
 def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "DAT_", "BARS_"))}
     cmd = ["cargo", "test"]
-    components = ("crush_rails", "attachments", "kit_mounts")
-    structures = ("floor_bays", "landing", "storeys")
+    components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "hub_drive")
+    structures = ("floor_bays", "landing", "storeys", "spread", "facade")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", *components)
     if target == "sedan_crush":
         env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
-    if target == "kit_mounts":
+    if target in ("kit_mounts", "bumper_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
-        env["FE_MIRRORS"] = "1"
+        if target == "kit_mounts":
+            env["FE_MIRRORS"] = "1"
+        else:
+            env.update(FE_COVER_SITE="front", FE_COVER_RELEASE="1", FE_COVER_SEAMS="1",
+                       FE_COVER_TAB="patch", FE_COVER_BACKING="1", FE_LAMP_TAB="1",
+                       FE_FENDER_TAB="1", FE_COVER_FIT="1", FE_COVER_TEAR="1")
     if target in (*authoring, "soft", "lib", "continuous_points"):
         crate = "engine-softbody-authoring" if target in authoring else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
@@ -101,7 +110,7 @@ def run(folder, target, name, label, settings):
             "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name in ("walk_through_breach", "kit_mounts")
+    long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts")
     if long_test or name == "sedan_crush":
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -148,14 +157,13 @@ def run(folder, target, name, label, settings):
         elif observations["invalid"]:
             raise ValueError("Incomplete comparison: " + ", ".join(observations["invalid"]))
     if target in components and passed:
-        import attachments
-        import crush
-        import kit_mounts
+        from importlib import import_module
         output = folder / label
+        module, method = {"crush_rails": ("crush", "review"),
+                          "hub_drive": ("hub_drive", "review")}.get(target, (target, "render"))
+        render = getattr(import_module(module), method)
         try:
-            render = {"attachments": attachments.render, "crush_rails": crush.review,
-                      "kit_mounts": kit_mounts.render}
-            render[target](output)
+            render(output)
         except ValueError as exc:
             (output / "issues.json").write_text(json.dumps([str(exc)]))
             print("FAIL", exc)
@@ -164,7 +172,10 @@ def run(folder, target, name, label, settings):
         import bays
         import landing
         import storeys
-        grader = {"floor_bays": bays, "landing": landing, "storeys": storeys}[target]
+        import spread
+        import facade
+        grader = {"floor_bays": bays, "landing": landing, "storeys": storeys,
+                  "spread": spread, "facade": facade}[target]
         stem = grader.__name__
         output = folder / label
         raw = (output / f"{stem}.json").read_text()

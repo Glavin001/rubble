@@ -9,6 +9,7 @@ from subprocess import TimeoutExpired
 import sys
 
 import bays
+import facade
 import landing
 import storeys
 import cpu
@@ -69,7 +70,7 @@ def observe(name, measure):
 # Register a reviewed driver only when it runs the actual scene, verifies
 # the controls and all remaining row-specific assertions, and extracts the
 # necessary comparison for contracts.validate. No supplied verdict files.
-SCENES = {"B1": bays.scene, "B3": landing.scene, "B7": storeys.scene}
+SCENES = {"B1": bays.scene, "B3": landing.scene, "B4": facade.scene, "B7": storeys.scene}
 
 
 def scene(row, folder, goal):

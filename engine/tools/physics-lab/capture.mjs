@@ -214,6 +214,74 @@ recording: try {
     if(await evaluate('document.readyState==="complete" && document.URL!=="about:blank" && document.querySelector("main")?.hidden===false'))break;
     await sleep(50);
   }
+  if (existsSync(join(dir,'facade.json'))) {
+    for(let i=0;i<3;i++){
+      const valid=await evaluate(`(()=>{
+        const mode=document.querySelector('#mode');
+        mode.selectedIndex=${i};mode.dispatchEvent(new Event('change'));
+        document.querySelector('#start').click();
+        const start=document.querySelector('output').textContent;
+        document.querySelector('#event').click();
+        return document.querySelectorAll('section svg').length===3 &&
+          start!==document.querySelector('output').textContent;
+      })()`);
+      if(!valid)throw Error('Missing facade event '+i);
+      await capture('facade-'+i);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'hub.json'))) {
+    let coast;
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+      const hubs=await evaluate(`(()=>{
+        const trial=document.querySelector('#trial'),mode=document.querySelector('#mode');
+        trial.selectedIndex=${i};mode.selectedIndex=${j};
+        mode.dispatchEvent(new Event('change'));
+        return Array.from(document.querySelectorAll('#hubs tr'),row=>
+          [parseFloat(row.cells[1].textContent),parseFloat(row.cells[2].textContent)]);
+      })()`);
+      if(j===0)coast=hubs;
+      // The motor stops driving during braking. Test the separate brake
+      // by comparing measured spin with the coast branch.
+      if(hubs.length!==2||!hubs.every(([motor,spin],k)=>
+        (j===1&&i!==k+1?motor>0:motor===0) && (j!==2||spin<coast[k][1])))
+        throw Error('Unexpected hub readout '+hubs);
+      if(j===1)await capture('hub-'+i);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'spread.json'))) {
+    for(const i of [0,2,4]){
+      const valid=await evaluate(`(()=>{
+        const mode=document.querySelector('#level');
+        mode.value=${i};mode.dispatchEvent(new Event('change'));
+        const hit=document.querySelector('#hit');
+        hit.click();
+        return document.querySelectorAll('section svg').length===(${i}===4?1:2)
+          && hit.disabled===(${i}===4)
+          && (${i}===4 || document.querySelector('#note').textContent.includes('just hit'));
+      })()`);
+      if(!valid)throw Error('Cross-building contact replay '+i);
+      await capture('spread-'+i);
+      await evaluate("document.querySelector('#finish').click()");
+      if(!i)await capture('spread-route');
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'bumper_mounts.json'))) {
+    for(let i=0;i<6;i++){
+      const status=await evaluate(`(()=>{
+        const mode=document.querySelector('#case'),step=document.querySelector('#step');
+        mode.selectedIndex=${i};mode.dispatchEvent(new Event('change'));
+        step.value=400;step.dispatchEvent(new Event('input'));
+        return document.querySelector('#status').textContent;
+      })()`);
+      if(!status.includes('tensile links live')||(i===5&&!status.startsWith('0 tensile links live · 12 faces')))
+        throw Error('Bumper replay '+status);
+      if([0,3,5].includes(i))await capture('bumper-'+i);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'sedan.json'))) {
     for (let i=0;i<6;i++){
       const rows=await evaluate(`(()=>{
