@@ -130,6 +130,10 @@ Only the launch changes. The 1 kg tool coasts toward x = ±135 mm from 10 ms awa
 
 The CPU solver sweeps live axial members of triangle-free bodies with edge contact enabled and both endpoints flagged for contact. Internal braces of a skinned vehicle stay internal. A torn skin never turns into a wireframe. When an endpoint also hits a face, solve that point first and sweep again. A [whole-step bound](../crates/engine-softbody/src/explicit_contact/ccd_strut.rs) proves when the closest point stays at the endpoint and an existing face sweep already covers the edge. Using the endpoint at just the start and end can miss a rotating strut. Counting every incident member separately can pin the tip against the sheet.
 
+**What strikes the sheet?** V7-15 identifies the 18 ms collision as a 248.75 g rear corner following the 5 g tip. A free sweep reaches the sheet even at zero thickness. The coupled impulse calculation predicts 7.348 J removed for each lane, within 0.001 J of the ledger. The original tool remains a multiple-contact test. For a tip-only experiment, separately verify that the rear and struts stay clear throughout the stroke. Keep the same stock and both lanes.
+
+**What tears first?** V7-16 measures 33.649 mm extension at 28 ms on links 21–22 and 26–27 in opposite lanes. The 32 mm plastic travel and 0.659 mm elastic extension are exhausted at the clamps. This explains the observed break under the fixture law. It does not demonstrate local tearing at the impact.
+
 **Investigate in order.**
 
 1. Select **Largest loss** in Engineering with Guide enabled. At 18 ms all 72 faces still exist. The left tool's node 4 loads face 22/30/29. Normal speed changes from −11.16 to −0.36 m/s under 1.276 N·s. That one impulse accounts for −7.348 J, already beyond the entire 5.625 J allowance. On the right, node 3 loads 26/33/32. Both precede the first rigid fallback. At 17.5 ms a candidate with zero impulse on the left had incorrectly marked that pair as already loaded. Only positive impulses now count for impact history. This matters for restitution. The default zero-restitution response still loses the energy.

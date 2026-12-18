@@ -190,6 +190,8 @@ Keep both flags off by default. Before the coupled rotation change, on the longe
 
 **V2-28 and V2-29** isolate the next failure. Open `V2-28/index.html` at 7 ms. Contact removes 165.84 J at the wall and 327.55 J per car in the reflected pair, including 103.96 and 269.95 J in group fallback. The velocity difference reaches 14.265 m/s at `hd_o33`. Separately, the exported sedan has 19 outer fascia points. Only `bf_o03` lacks a live, nondegenerate receiving triangle. Its two neighbours share an edge that bypasses it. This is a coverage defect, not proof of the cause of the velocity difference. Splitting both adjacent triangles at that existing point moved the first divergence earlier to 5.5 ms, so the generator change was rejected. Preserve V2-25 when repairing coverage.
 
+**V2-29-cover and V2-25-cover** repeat these checks with `RIG_COVER_EDGES=1` on the generated sedan. Split the two opposite faces of a shared edge at a nearby, mechanically linked bumper point. Preserve the original winding and break groups without changing mass or beams. Coverage passes for all 19 points. Compare `V2-25/index.html` with `V2-25-cover/index.html` at 5.5 ms. The new skin produces a 15.634 m/s difference at `bf_g1` against a 0.001907 m/s allowance. Both withdrawal tests separate, but head-on contact removes 116.15 of 1117.60 kJ (10.39%) and offset removes 36.59 of 402.34 kJ (9.09%, up from 7.15%). Both exceed 5%. Keep the split experimental. Inspect the first group fallback before changing beam strengths.
+
 #### Cover release
 
 **V3-4** imports a synthetic four-corner assembly. At 400 N the clip and backup share the load. After clip failure, the backup alone carries 800 N. Unload before the final pull and inspect the cover after the bolts let go. [Check both pulls](../tools/acceptance/attachments.py) for reaction balance, release order, unchanged sheet area and 120 ms of free flight. A torn face cannot substitute for a broken fastener. The synthetic export leaves production mounts open.
@@ -207,6 +209,8 @@ Keep both flags off by default. Before the coupled rotation change, on the longe
 **V6-15 and V6-16** check a tilting, stretching carrier and a crossing with both endpoints clear alongside a near miss. The same replay includes both signs of 1 rad/s pitch. Across all four motion settings the trial probe finishes 3.67–6.95 mm outside. Stock can reach 2.92 mm inside the glass. This covers one first impact on a single carrier. The stock test still grades the production geometry independently.
 
 **V6-17** checks successive strikes during a single drift and across a step boundary. Resolve the second hit against the recoiling carrier and test reversed order, withdrawal and retirement. The optional stock windscreen trial in `V6-10/curved.html` also taps the opposite lane. Ordinary exported contact remains a separate failing test.
+
+**V6-18 and V6-19** check an intact pair of carrier faces. An offset strike at their common edge must transfer the expected force *and couple*. While the faces tilt and stretch, sample 17 points along the edge at 101 times and three signed offsets. Both charts must agree on position and load transfer. The experimental curved windscreen catches ten approaching probes and leaves ten withdrawing probes alone. This does not cover a torn joint, simultaneous hits or ordinary stock contact.
 
 **V6-10** builds a fresh stock midsize kit and samples two lanes on each front side window and the windscreen. Open `V6-10/index.html`. The [fixture](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/kit_glazing.rs) compares a free point with both visible boundaries and the actual contact surface. An elastic tap at the collision triangle checks impulse transfer separately. An outward launch must remain free. A tap on the wrong surface can still give the right impulse. Both windscreen samples miss the intact glass with the contact skin about 44 mm behind the outer face. The four side-window shots rebound. This leaves breakage and subsequent strikes on exported glass open.
 
@@ -239,6 +243,8 @@ In the V7 run, open `V7-4/index.html` and compare **First break**, **Face loss**
 **V7-12 and V7-13** check a rotating surface and [probe the actual torn sheet](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/uniform/retained.rs) after 180 steps. Fire twelve 5 g probes at surviving material. Repeat with the probes travelling away and with retained contact disabled on the same state. The disabled probes travel over 1 mm through the missing faces. With retained contact the worst residual penetration is under 9 nm. Check the reactions at mobile supports and kinetic energy independently. These are isolated secondary hits. The original rupture, sustained contact and visible skin still need their own checks.
 
 **V7-14** runs the intact tool against both uniform coupons, then finds the opening from each torn surface. The measured spans were 13.06 and 13.17 mm. A 5 g point launched at 5 m/s from either side must match the unopposed trajectory at every step. The retained sectors are live in the CPU lab adapter. The stock tool struts stayed clear. A possible strut strike on a retained sector fails explicitly until a coupled solver exists.
+
+**V7-15 and V7-16** separate the [rear corner strike and the first tear](lab-rupture.md#uniform-sheet). Solve the two normal impulses from the incoming motion and inverse masses. Independently compare extension against plastic travel plus elastic extension at each clamp. Passing identifies the load path. The launch energy and tear locality limits still apply.
 
 #### Drive paths
 
@@ -341,6 +347,8 @@ python3 -B tools/acceptance/debris.py "$RUBBLE_LAB_OUT/lintel-right.json" --json
 **B2-15 and B2-16** isolate an alternative pressure law in tests. Equal volume rates must yield the same pressure force and moment. The 100 ms tilted release checks the energy balance. The [three-second results](measurements/destruction-scorecard.md) reject that alternative for settlement. Keep the distributed pressure control and its original late-speed limit.
 
 **B2-17** checks the distributed rolling resistance on a fully seated rectangular bearing. For a uniform dashpot with total coefficient c, a turn about the short axis at rate ω gives torque −cωL²/12. Turning about the long axis substitutes W for L. Require the same pressure force, the predicted torque and the corresponding energy loss for both directions, combined roll and pitch and a rotated footprint. This checks instantaneous resistance. The three-second settlement test still fails.
+
+**B2-18 to B2-20** check the moving edge of a wedge, 100 ms of tilted release and the static moment of the uniform pressure law. With zero angular velocity and a fully seated block tilted by ±0.002 rad, the predicted torque is ±0.39624 N·m in the direction of tilt. B2-20 is a diagnostic of this law's instability. A replacement needs a restoring moment, verified with the same two tilts and the level control. Increasing damping cannot change a static moment. Keep the three-second settlement check.
 
 #### Loose debris
 

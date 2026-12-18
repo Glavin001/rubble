@@ -121,7 +121,9 @@ TESTS = {
            ("lib", "skin_point::contact::live_owner_and_earliest_surface"),
            ("lib", "skin_point::contact::moving::tilting_and_stretching_carrier"),
            ("lib", "skin_point::contact::moving::interior_crossing_and_near_miss"),
-           ("lib", "skin_point::contact::moving::successive_impacts_follow_recoil")],
+           ("lib", "skin_point::contact::moving::successive_impacts_follow_recoil"),
+           ("lib", "skin_point::contact::joined::shared_edge_force_couple_at_touch"),
+           ("lib", "skin_point::contact::joined::both_sides_track_the_same_moving_ridge")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -136,7 +138,9 @@ TESTS = {
            ("host", RUPTURE + "puncture::rim_probe::pressure_on_live_diagonal"),
            ("host", RUPTURE + "uniform::retained::bent_probe"),
            ("lib", "torn_patch::flight::bend::tests::offset_rotating_plane"),
-           ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage")],
+           ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage"),
+           ("host", RUPTURE + "uniform::base::first_rear_strike_matches_reduced_mass"),
+           ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -158,7 +162,10 @@ TESTS = {
            ("wall_lanes", "volume::transported_core_is_inside_the_measured_start_pose"),
            ("stress_lib", "world::crush::wedge::uniform_pressure_resists_only_the_volume_rate"),
            ("stress_lib", "world::crush::settlement::bulk_pressure_tilted_release"),
-           ("stress_lib", "world::crush::wedge::rolling_at_constant_load_resists_both_axes")],
+           ("stress_lib", "world::crush::wedge::rolling_at_constant_load_resists_both_axes"),
+           ("stress_lib", "world::crush::wedge::rolling_wedge_uses_the_moving_edge_tangent"),
+           ("stress_lib", "world::crush::settlement::geometric_tilted_release"),
+           ("stress_lib", "world::crush::settlement::fully_seated_volume_potential_has_negative_rolling_stiffness")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -384,6 +391,8 @@ def exact_pass(text, name):
 def controls(row):
     for i, (target, name) in enumerate(TESTS.get(row, ())):
         yield target, name, f"{row}-{i}", {"RUBBLE_ROUTE_TRACE": "1"} if name == "route_controls" else {}
+        if row == "V2" and name in (FOLD, FASCIA):
+            yield target, name, f"{row}-{i}-cover", {"RIG_COVER_EDGES": "1"}
         if target == "tray_relist":
             yield target, name, f"{row}-{i}-envelope", {"DAT_RELIST_ENVELOPE":"1"}
     for label, settings in LIMITS.get(row, {}).items():

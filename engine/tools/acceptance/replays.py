@@ -66,6 +66,8 @@ TITLES = {
 def title_for(name, label):
     title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
                                    "Inspect the recording beside the test log."))
+    if label.endswith("-cover"):
+        title += " · experimental fascia"
     if label.endswith("-envelope"):
         title += " · experimental envelope"
     if name.endswith("::bare_passes_and_film_blocks"):
