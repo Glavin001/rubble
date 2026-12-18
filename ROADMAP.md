@@ -60,7 +60,7 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 | 🔴 FAIL · V1 | Reduce [sedan contact loss](engine/docs/v1-acceptance.md#sedan-contact-work) from 10.60% head-on and 7.15% offset to ≤5%. The [probe crossing regression](engine/docs/lab-rupture.md#uniform-sheet) passes. Both cars [reverse farther than coast](engine/docs/v1-acceptance.md#powered-withdrawal), but contact adds energy after the fork and [offset bumper faces intersect](engine/docs/v1-acceptance.md#bumper-surfaces). |
 | 🔴 FAIL · V2 | [Generated sedan](engine/docs/v1-acceptance.md#axial-crush) rail shortening in the pair is 47–48% below the wall result. The longer run confirms different permanent set and rebound. At [first contact](engine/docs/v1-acceptance.md#first-bumper-contact), the experimental projection fixes the recessed point and wall seam. It increases contact losses against partial walls. |
 | 🔴 FAIL · B2 | [The taller wall](engine/docs/v1-acceptance.md#full-height-wall) blocks a late crossing at 2.94 s. In six of eight runs a loose block’s centre enters a second block, even on clear routes. Preserve the blocked control and test [broken joints under continued compression](engine/docs/v1-acceptance.md#compressed-joints-after-failure). |
-| ⚪ MISSING · V6 | [Mounted glass](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) passes 32 first strikes and 12 follow-ups. The production scene still needs an exported windscreen and side window with localized visible damage and verified remaining contact. |
+| 🔴 FAIL · V6 | [Mounted glass](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) passes 32 first strikes and 12 follow-ups. A free point passes through the visible [stock windscreen](engine/docs/v1-acceptance.md#exported-glazing) at both sample sites. Both side windows stop it. Damage and remaining contact still need testing on the export. |
 | 🔴 FAIL · V7 | Preserve torn material and collision coverage on initially uniform sheets. An [isolated moving probe](engine/docs/v1-acceptance.md#moving-torn-edges) hits both lips in separate trials. The heavier probe and uniform-stock controls remain red. |
 | 🟢 CPU PASS · V3 | [Front corner](engine/docs/v1-acceptance.md#cover-release) passes the exported kit pulls, scrape, latch and mirrored miss controls. Transfer to the shipping car remains open. |
 | 🟢 CPU PASS · V4 | [Two-panel export](engine/docs/v1-acceptance.md#paint-after-release) preserves the paint through a partial and a complete release. Glazing, tears and the full sedan remain open. |
@@ -75,7 +75,7 @@ Run `python3 -B engine/tools/acceptance/roadmap.py` from the repository root, or
 
 ## Automated coverage
 
-See [current failures](#failing-tests). **19 rows have executable measurement rules. 16 have selected CPU tests. Fourteen have a registered component or scene replay in the Replay column. B1, B3, B4, B5, B6, B7, V3, V4 and V5 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
+See [current failures](#failing-tests). **19 rows have executable measurement rules. 17 have selected CPU tests. Fourteen have a registered component or scene replay in the Replay column. B1, B3, B4, B5, B6, B7, V3, V4 and V5 pass their CPU scenes. Zero have a complete automated release decision.** A row can have strong component evidence and still need a test for the player-visible outcome.
 
 | ID | CPU tests | Replay | Valid / rejected | Next proof needed before accepting the row |
 |---|---:|---|---:|---|
@@ -84,7 +84,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | V3 | 8 | Corner Mounts | 2 / 8 | [Kit mirrors](engine/docs/v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
 | V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](engine/docs/v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
 | V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](engine/docs/v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the generated vehicle. |
-| V6 | 10 + range + phases + second | Glazing | 2 / 8 | Repeat the [two strikes](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) on both exported panes. Check local loss of visibility, retained material and clear openings. |
+| V6 | 11 + range + phases + second | Glazing | 2 / 8 | Align contact with intact glass. Repeat the [two strikes](engine/docs/lab-rupture.md#mounted-glazing-and-a-second-strike) on both exported panes. Check local loss of visibility, retained material and clear openings. |
 | V7 | 11 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](engine/docs/lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
 | V8 | 0 | — | 2 / 7 | Record all eight cars in one time-ordered pileup. Verify the isolated opening, later damage, crossings and trapping. |
 | B1 | 4 | Bays | 2 / 6 | [CPU bays pass](engine/docs/v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
@@ -95,7 +95,7 @@ See [current failures](#failing-tests). **19 rows have executable measurement ru
 | B6 | 3 | Fracture Fx | 2 / 7 | Verify [chip timing and state parity](engine/docs/v1-acceptance.md#fracture-effects) on the production path. Inspect cut faces and shadows on both sides. |
 | B7 | 3 | Storeys | 2 / 7 | Repeat the three-level cascade at building scale. Verify lean at play distance, survival and complete collapse. |
 | B8 | 5 | — | 2 / 12 | Scale the [two-building transfer and player route](engine/docs/v1-acceptance.md#materials-and-secondary-damage) from two moving wall sections to 10,000 simultaneously active bodies during collapse. |
-| X1 | 0 | — | 2 / 6 | Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
+| X1 | 1 | — | 2 / 6 | Close the [first impulse](engine/docs/v1-acceptance.md#rail-and-support) energy balance. Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
 | G1 | 1 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
 | G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
 

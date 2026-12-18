@@ -17,6 +17,7 @@ ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
 RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
+KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
 RELOAD = "boundary::equivalence::turning_reload_equivalence"
@@ -83,7 +84,8 @@ TESTS = {
            ("host", RUPTURE + "glazing_impact::clearance_then_surface_impact"),
            ("lib", "explicit_contact::ccd_vel::work::tests::surface_impact_never_rebounds_twice_on_the_same_load"),
            ("lib", "explicit_contact::ccd_vel::work::surface::tests::reversal_reuses_one_impulse_and_requires_a_clear_sweep"),
-           ("host", SECOND)],
+           ("host", SECOND),
+           ("host", KIT_GLASS)],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -122,6 +124,7 @@ TESTS = {
            ("principles", "a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration"),
            ("principles", "a_sliding_block_stops_after_the_coulomb_distance"),
            ("aftermath", "rests_until_second_collision")],
+    "X1": [("rail_support", "rail_impulse_shears_only_the_weak_support")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
     "B6": [("fracture_fx", "contact_chips"),
            ("fracture_fx", "reject_missing_stale_or_skipped_contact_frames"),
@@ -161,7 +164,11 @@ def run(folder, target, name, label, settings):
         if target == "corner_mounts":
             env.update(FE_MIRRORS="1", FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
                        FE_HOOD_LATCH_TRAVEL="1")
-    if target in (*authoring, "soft", "lib", "continuous_points"):
+    if name == KIT_GLASS:
+        env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
+    if target == "rail_support":
+        cmd += ["--locked", "--profile", "fast", "-p", "engine-fracture", "--test", target]
+    elif target in (*authoring, "soft", "lib", "continuous_points"):
         crate = "engine-softbody-authoring" if target in authoring else "engine-softbody"
         cmd += ["--locked", "--profile", "fast", "-p", crate]
         cmd += ["--lib"] if target == "lib" else ["--test", "host" if target == "soft" else target]
@@ -172,14 +179,14 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, RECOIL, SECOND, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
+    if name in (MATRIX, RECOIL, SECOND, KIT_GLASS, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
-            "support_release", "wall_lanes", "sedan_crush", *structures, *components):
+            "rail_support", "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
+    long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if long_test or name in (CONTINUED, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")

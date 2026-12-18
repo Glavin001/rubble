@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "physics_lab::bench::rupture::kit_glazing::intact_openings": ("What stops the first tap?", "Compare the exported windscreen with both front windows. Follow the probe through the visible glass thickness."),
+    "rail_impulse_shears_only_the_weak_support": ("Will the shear joints hold?", "Compare the rail impulse against weak and strong supports, a slow tap and a miss."),
     "a_loose_block_tips_only_beyond_the_support_edge": ("Will the block tip?", "Move its centre across the edge of the footing. Compare both directions."),
     "boundary::turning_wall": ("Rotating bumper · Split wall", "Check the third contact point when the surface changes direction."),
     "boundary::equivalence::turning_reload_equivalence": ("Reload · Surface rotation", "Compare the rigid plane and the reflected sedan through 4 ms."),
