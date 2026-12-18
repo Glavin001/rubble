@@ -79,3 +79,55 @@ pub fn report(shot: &Value) {
         );
     }
 }
+
+/// The two inner bearings that sank in the earlier wall runs. Test a
+/// necessary condition for the WHOLE contact ledger, not a calibrated
+/// target displacement. If the blocks separate this check is inconclusive.
+pub fn bearing(
+    w: &stress_ref::world::World,
+    s: &stress_ref::snapshot::Snapshot,
+    lane: i32,
+) -> (f64, f64) {
+    let m = oracle_concrete(None);
+    let a = if lane < 0 { 21 } else { 20 };
+    let b = a + 6;
+    // Last contact ledger is from the start of the last explicit substep.
+    // Erode each singleton box by a bound on the most any point moved.
+    // The linear update uses the end velocity. Angular momentum is
+    // preserved during rotation so |omega_mid| <= I_max/I_min * |omega_end|.
+    let half = Vec3::new(0.2, 0.1, 0.23);
+    let ratio = (half.x.powi(2) + half.z.powi(2)) / (half.x.powi(2) + half.y.powi(2));
+    let core = |i: usize, owner: u8| {
+        let chunk = &s.chunks[i];
+        assert_eq!((chunk.body, chunk.chunk), (0, i));
+        assert_eq!(chunk.half_extents, half.to_array());
+        assert!(!chunk.anchored);
+        assert_eq!(
+            s.chunks
+                .iter()
+                .filter(|x| x.body == 0 && x.cluster == chunk.cluster)
+                .count(),
+            1
+        );
+        let (v, omega) = w.solver.chunk_velocity(0, i);
+        let dx = w.substep_dt() * (v.norm() + half.norm() * ratio * omega.norm());
+        assert!(dx < half.y);
+        Polytope::cuboid(
+            Vec3::from_array(chunk.center),
+            Mat3 { m: chunk.rotation },
+            half - Vec3::splat(dx),
+            owner,
+        )
+    };
+    let volume = core(a, 1)
+        .intersect(&core(b, 2))
+        .mass_properties()
+        .expect("check requires the fractured bearing to remain loaded")
+        .volume;
+    let area = 0.4 * 0.2;
+    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let modulus = m.youngs_modulus / (1. - m.poisson_ratio.powi(2));
+    let k = area * modulus / (2. * half.norm());
+    let required = 0.5 * k * (volume / area - stroke).max(0.).powi(2);
+    (required, volume * 1000. / area)
+}

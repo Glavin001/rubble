@@ -45,9 +45,13 @@ fn shot(lane: i32, speed: f64, braced: bool) -> Value {
     record(lane, speed, braced, None, false)
 }
 
-fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>, lintel: bool) -> Value {
-    let walk = course.is_some();
-    let height = course.unwrap_or(0.4);
+fn wall_scene(
+    lane: i32,
+    speed: f64,
+    braced: bool,
+    height: f64,
+    lintel: bool,
+) -> (stress_ref::scene::Scene, Vec<[usize; 2]>, f64) {
     let mut s = new_scene("wall lanes", "connected two-bay concrete wall");
     s.sim.frame_dt = 0.001;
     s.materials.insert("wall".into(), oracle_concrete(None));
@@ -120,11 +124,36 @@ fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>, lintel: bool
     s.bodies.push(source);
     assert_eq!(s.materials["wall"].density, 2400.);
     assert_eq!(s.materials["steel"].density, 7850.);
+    (s, ties, hy)
+}
+
+fn record(lane: i32, speed: f64, braced: bool, course: Option<f64>, lintel: bool) -> Value {
+    record_to(
+        lane,
+        speed,
+        braced,
+        course,
+        lintel,
+        if course.is_some() { 3000 } else { 400 },
+    )
+}
+
+fn record_to(
+    lane: i32,
+    speed: f64,
+    braced: bool,
+    course: Option<f64>,
+    lintel: bool,
+    end_ms: usize,
+) -> Value {
+    let walk = course.is_some();
+    let height = course.unwrap_or(0.4);
+    let (s, ties, hy) = wall_scene(lane, speed, braced, height, lintel);
     let mut w = World::new(&s);
     let mut frames = vec![];
     let mut previous = Vec::<ChunkView>::new();
     let started = std::time::Instant::now();
-    for step in 0..=if walk { 3000 } else { 400 } {
+    for step in 0..=end_ms {
         if step > 0 {
             w.step_frame();
         }
@@ -353,4 +382,70 @@ fn measure_recorded_lintel() {
         }
     }
     assert!(found, "missing traces at {}", dir.display());
+}
+
+/// The first crossing alone cannot qualify either the repeat crossing
+/// or long-term settlement. Preserve distinct filenames for this prefix.
+/// Use STRESS_METHODS=finite_volume_crush and RUBBLE_LAB_OUT=<new dir>.
+#[test]
+#[ignore = "diagnose the first crossing on the held-out wall"]
+fn first_bearing_left() {
+    first_bearing(-1, "first-left.json");
+}
+#[test]
+#[ignore = "mirror of first_bearing_left"]
+fn first_bearing_right() {
+    first_bearing(1, "first-right.json");
+}
+
+fn first_bearing(lane: i32, name: &str) {
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shot = record_to(lane, 24., true, Some(0.46), true, 800);
+    let file = std::fs::File::create_new(dir.join(name)).unwrap();
+    serde_json::to_writer(file, &shot).unwrap();
+}
+
+#[test]
+#[ignore = "full-size impact through first 100 ms, use --release"]
+fn loaded_bearing_early() {
+    for lane in [-1, 1] {
+        // The prior contact law is diagnostic. Never require it to stay wrong.
+        for method in ["finite_surface_crush", "finite_volume_crush"] {
+            let (mut scene, _, _) = wall_scene(lane, 24., true, 0.46, true);
+            scene.sim.methods = stress_ref::scene::Methods::proven();
+            scene.sim.methods.finite_volume_crush = method == "finite_volume_crush";
+            scene.sim.methods.finite_surface_crush = method == "finite_surface_crush";
+            let mut w = World::new(&scene);
+            let mut worst = f64::NEG_INFINITY;
+            let mut loaded = 0;
+            for ms in 1..=100 {
+                w.step_frame();
+                if ms <= 80 {
+                    continue;
+                }
+                let (minimum, depth) = volume::bearing(&w, &w.snapshot(), lane);
+                assert!(minimum.is_finite() && w.contact.stored.is_finite());
+                worst = worst.max(minimum - w.contact.stored);
+                if minimum > 0. {
+                    loaded += 1;
+                }
+                if ms == 100 {
+                    println!(
+                        "{method} lane {lane} · closure at least {depth:.5} mm · storage {:.6} J · \
+                         maximum deficit {:.6} J · {loaded} samples beyond stroke",
+                        w.contact.stored, worst.max(0.)
+                    );
+                }
+            }
+            if method == "finite_volume_crush" {
+                assert!(
+                    worst <= 0.,
+                    "joint exceeds available contact energy by {worst} J"
+                );
+                assert!(loaded > 0, "the shot must exercise bulk bearing");
+            }
+        }
+    }
 }
