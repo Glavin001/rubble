@@ -14,7 +14,7 @@ TITLES = {
     "a_loose_block_tips_only_beyond_the_support_edge": ("Will the block tip?", "Move its centre across the edge of the footing. Compare both directions."),
     "boundary::turning_wall": ("Rotating bumper · Split wall", "Check the third contact point when the surface changes direction."),
     "boundary::equivalence::turning_reload_equivalence": ("Reload · Surface rotation", "Compare the rigid plane and the reflected sedan through 4 ms."),
-    "boundary::equivalence::continued_reload_equivalence": ("Reload · The next half millisecond", "Locate the first mismatched velocities and compare contact work per car."),
+    "boundary::equivalence::continued_reload_equivalence": ("Reload · The next half millisecond", "Compare each bumper point and the contact work per car through 4.5 ms."),
     "boundary::turning_pair": ("Rotating bumpers · Reflected sedans", "Follow both sets of three contact points in the second loaded step."),
     "boundary::supported_pair": ("Reflected sedans · Experimental", "Compare the two leading corners with the standard reflected impact."),
     "boundary::supported_split_wall": ("Split wall · Experimental", "Check the first impulse against the one-triangle control."),

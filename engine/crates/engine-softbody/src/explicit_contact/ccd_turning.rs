@@ -14,6 +14,10 @@ fn pull(x: DVec3, g: DVec3) -> Option<DVec3> {
     Some((g - n * n.dot(g)) / x.length())
 }
 
+#[path = "ccd_sweep.rs"]
+mod sweep;
+pub(super) use sweep::swept;
+
 // Visit the live outer faces once for the whole group of contacts.
 type Fans = BTreeMap<Node, Vec<[Node; 3]>>;
 fn fans(geo: &Geometry<'_>, used: &HashSet<Node>) -> Option<Fans> {
@@ -203,6 +207,7 @@ pub(super) fn solve(
     // original free drift. The caller certifies every redirected pair.
     let mut impulse = vec![0.; rows.len()];
     let h = f64::from(ctx.h);
+    let mut withdraw = vec![false; rows.len()];
     let mut secant = vec![false; rows.len()];
     for _ in 0..24 {
         let mut dv = Column::new();
@@ -236,7 +241,26 @@ pub(super) fn solve(
             if !held.is_finite() || !turned.is_finite() {
                 return None;
             }
-            let gap = held.min(turned);
+            // A held normal can predict closure even when its live fan
+            // turns clear. Try releasing that constraint if its discrete
+            // reaction would inject energy. The caller must then certify
+            // the moving surface throughout the drift, including relists.
+            if secant[j]
+                && impulse[j] > 0.
+                && held < turned
+                && turned > 0.
+                && speed(&cols[j], pre) + speed(&cols[j], post) > 0.
+            {
+                withdraw[j] = true;
+            }
+            let gap = if withdraw[j] {
+                turned
+            } else {
+                held.min(turned)
+            };
+            if impulse[j] == 0. && gap >= 0. {
+                continue;
+            }
             // Near closure, re-evaluate an apparently active source of
             // energy with finite rotation. Use the new gradient for both
             // the applied reaction and work. Recheck the whole trial.
@@ -258,7 +282,19 @@ pub(super) fn solve(
             }
             if gap.abs() > 0.25 * f64::from(f32::EPSILON) {
                 converged = false;
-                impulse[j] -= gap / (h * inv[j]);
+                impulse[j] = (impulse[j] - gap / (h * inv[j])).max(0.);
+            } else if impulse[j] > 0.
+                && secant[j]
+                && speed(&cols[j], pre) + speed(&cols[j], post) > 0.
+            {
+                // Project residual positive work towards zero, with
+                // at least one relative f32 spacing so the stored
+                // velocity can change.
+                // Recheck both geometry and passivity on the next trial.
+                let correction = (speed(&cols[j], pre) + speed(&cols[j], post)) / inv[j];
+                impulse[j] =
+                    (impulse[j] - correction.max(impulse[j] * f64::from(f32::EPSILON))).max(0.);
+                converged = false;
             }
         }
         if !converged {
@@ -280,6 +316,10 @@ pub(super) fn solve(
             let u = speed(col, pre);
             let v = speed(col, post);
             let work = 0.5 * j * (u + v);
+            if j == 0. {
+                r.l = 0.;
+                continue;
+            }
             if !(j > 0. && j.is_finite() && work <= 0. && speed(col, base) + v <= 0.) {
                 return None;
             }

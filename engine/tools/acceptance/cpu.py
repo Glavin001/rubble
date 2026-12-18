@@ -189,7 +189,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (CONTINUED, RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:

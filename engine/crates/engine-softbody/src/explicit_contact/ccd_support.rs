@@ -118,7 +118,7 @@ impl Ctx<'_> {
         };
         let inv = (0..4).map(|j| self.mi(k[j]) * w[j] * w[j]).sum::<f32>();
         r.l = -(Self::normal(&r, base) + r.b) / inv;
-        (r.l.is_finite() && r.l > 0.).then_some(r)
+        r.l.is_finite().then_some(r)
     }
 }
 
@@ -163,8 +163,9 @@ pub(in super::super) fn project(
             && axes.iter().any(|&axis| {
                 [axis, -axis].into_iter().any(|n| {
                     supported(p, x0, off, n, gap)
-                        && supported(p, end, off, n, gap)
                         && rotated.is_none_or(|o| supported(p, end, o, n, gap))
+                        && (supported(p, end, off, n, gap)
+                            || (rotated.is_some() && turning::swept(&geometry, p, x0, end, n)))
                 })
             })
     };
@@ -182,7 +183,7 @@ pub(in super::super) fn project(
         if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || p.xi <= gap {
             return false;
         }
-        if let Some(mut r) = ctx.witness(q, off, vel, gap) {
+        if let Some(mut r) = ctx.witness(q, off, vel, gap).filter(|r| r.l > 0.) {
             let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
             if (0..4).any(|i| moving(i) && used.contains(&r.k[i])) {
                 continue;
@@ -208,6 +209,33 @@ pub(in super::super) fn project(
     let mut attempts = 0;
     let mut trial = *st;
     let rotated = if coupled {
+        // The free drift can miss on held offsets but hit as the
+        // surrounding fan turns. Add these witnesses to the same solve
+        // before applying any impulses. Include them in certification.
+        let Some(free) = geometry.rotated(x1) else {
+            return false;
+        };
+        for (q, p) in pairs.iter().enumerate() {
+            if p.k[0].0 == p.k[p.nn].0 || p.xi <= gap || p.k.iter().any(|k| k.0 >= off.len()) {
+                continue;
+            }
+            let Some(mut r) = ctx.witness(q, off, vel, gap) else {
+                continue;
+            };
+            let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
+            if (0..4).any(|i| moving(i) && used.contains(&r.k[i])) {
+                continue;
+            }
+            let sep = (0..4)
+                .map(|i| r.w[i] * r.n.dot(at(x1, r.k[i]) - at(x1, r.k[0]) + at(&free, r.k[i])))
+                .sum::<f32>();
+            if sep >= 0. {
+                continue;
+            }
+            r.imp = Ctx::normal(&r, pre) < 0. && !warm.touched_prev.contains(&r.k);
+            used.extend((0..4).filter(|&i| moving(i)).map(|i| r.k[i]));
+            rows.push(r);
+        }
         let Some(o) = turning::solve(
             &ctx, &geometry, &mut rows, &mut used, vel, x1, pre, &mut post, &mut end, &mut trial,
         ) else {
@@ -263,13 +291,15 @@ pub(in super::super) fn project(
         }
     };
     // Test the complete drift including all newly redirected paths.
-    // Projection on any fixed axis is affine over the step.
+    // Held projections are affine. Certify a retreating fan separately.
     let next = collide(&end);
     let axes = rows.iter().map(|r| r.n).collect::<Vec<_>>();
     if !hits
         .iter()
         .chain(&next)
-        .all(|&(q, _)| certified(q, &end, &axes, rotated.as_deref()))
+        .map(|&(q, _)| q)
+        .chain(rows.iter().map(|r| r.q))
+        .all(|q| certified(q, &end, &axes, rotated.as_deref()))
     {
         return false;
     }

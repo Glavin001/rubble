@@ -127,7 +127,6 @@ fn turning_reload_equivalence() {
 }
 
 #[test]
-#[ignore = "V2 rotating skin diverges from wall at the next reload"]
 fn continued_reload_equivalence() {
     check_reload(9);
 }
@@ -199,6 +198,7 @@ fn check_reload(last: usize) {
         compare(&t, "loaded", step, &wall, &pair);
         for (w, count) in [(&wall, 1), (&pair, 2)] {
             let s = w.continuous.as_ref().unwrap().last.ccd;
+            assert_eq!(s.zone_nodes, 0, "step {step} used group fallback");
             assert!(s.work_rows + s.work_zones <= 0., "step {step} added work");
             for (index, car) in w.vehicles.iter().take(count).enumerate() {
                 let sign = if index == 0 { 1. } else { -1. };
