@@ -28,7 +28,7 @@ a{color:#006c5d}p{max-width:90ch} @media(max-width:760px){.split{grid-template-c
 <section><header><h2>Film backed</h2><strong></strong></header><svg viewBox="0 0 600 340"></svg><footer></footer></section>
 </main>
 <nav class="row"><button id="play">Play</button><input type="range" id="time" min="0" max="180" value="160" aria-label="Elapsed time"><output></output></nav>
-<nav class="row"><button data-k="0">Launch</button><button data-k="20">First strike</button><button data-k="44">Release</button><button data-k="160">Frame crossing</button><button id="strike">Second impact</button><button data-k="180">End</button></nav>
+<nav class="row"><button data-k="0">Launch</button><button data-k="20">First strike</button><button id="release">Both released</button><button data-k="160">Frame crossing</button><button id="strike">Second impact</button><button data-k="180">End</button></nav>
 <p>Each strike has its own 5% contact loss limit. The second measurement begins at 80 ms. The solver's work ledger is checked against the motion and forces of the point and all three shard nodes. The drawing enlarges points for visibility.</p>
 <a href="strikes.json" download>Download 2 kHz recordings</a>
 <script>
@@ -62,6 +62,7 @@ play.onclick=()=>{if(anim)return pause();const start=performance.now(),from=+tim
  const next=t=>{let k=Math.min(180,from+Math.floor((t-start)*.032));show(k);if(k===180)pause();else anim=requestAnimationFrame(next)};anim=requestAnimationFrame(next)};
 time.oninput=()=>seek(+time.value);
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>seek(+b.dataset.k));
+q('#release').onclick=()=>seek(Math.max(trials[2*lane.value].release,trials[2*lane.value+1].release));
 q('#strike').onclick=()=>seek(trials[2*lane.value+1].hit??160);
 lane.onchange=q('#view').onchange=()=>{q('#strike').disabled=lane.value==='2';seek(+time.value)};
 show(160);

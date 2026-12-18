@@ -430,6 +430,60 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'strikes.json'))) {
+    for (const lane of [0,1,2]) {
+      const valid=await evaluate(`(()=>{
+        const el=id=>document.getElementById(id);
+        const labels=()=>Array.from(document.querySelectorAll('section header strong'),n=>n.textContent);
+        el('lane').selectedIndex=${lane};
+        el('lane').dispatchEvent(new Event('change'));
+        el('release').click();
+        if(labels().join('/')!=='Released/Released')return false;
+        if(el('strike').disabled!==(${lane}===2))return false;
+        document.querySelector('[data-k="180"]').click();
+        const end=labels();
+        if(end[0]!=='Through'||(${lane}===2?end[1]!=='Through':!end[1].startsWith('Contact at ')))return false;
+        el('strike').click();
+        return document.querySelectorAll('section svg circle').length>20 &&
+          !/NaN|Infinity|undefined/.test(document.body.innerText) &&
+          (${lane}===2||+el('time').value>160 && +el('time').value<180);
+      })()`);
+      if(!valid)throw Error('Second strike playback, lane '+lane);
+      if(lane)await capture('glass-lane-'+lane);
+    }
+    break recording;
+  }
+  if (existsSync(join(dir,'two_buildings.json'))) {
+    for (let i=0;i<5;i++) {
+      const valid=await evaluate(`(()=>{
+        const el=id=>document.getElementById(id), select=el('scene');
+        select.selectedIndex=${i}; select.dispatchEvent(new Event('change'));
+        const transfer=${i}===0||${i}===2;
+        if(el('touch').disabled===transfer || el('break').disabled===transfer ||
+           el('release').disabled!==(${i}===4))return false;
+        el('start').click();
+        if(+el('frame').value!==0)return false;
+        if(transfer){
+          const indices=['release','touch','break'].map(id=>{
+            el(id).click();return +el('frame').value;
+          });
+          if(!indices.every((x,j)=>x>(indices[j-1]||0)))return false;
+        }
+        el('end').click();
+        return document.querySelectorAll('#side polygon').length===40 &&
+          document.querySelectorAll('#plan polygon').length===8 &&
+          el('note').textContent.includes(transfer?'landing is clear':'blocks the route') &&
+          !/NaN|Infinity|undefined/.test(document.body.innerText);
+      })()`);
+      if(!valid)throw Error('Two-building transfer or clearance replay '+i);
+      if(i===0||i===1)await capture('street-route-'+i);
+      if(i===0){
+        await evaluate("document.querySelector('#touch').click()");
+        await capture('street-contact');
+      }
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'spread.json'))) {
     for(const i of [0,2,4]){
       const valid=await evaluate(`(()=>{

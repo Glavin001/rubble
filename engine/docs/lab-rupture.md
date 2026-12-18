@@ -51,32 +51,19 @@ With an earlier 10 g tip, the default position response failed the tighter momen
 A 0.3 kg triangular fragment connects to a fixed frame by six brittle links. After failure those links must release all six surrounding faces, leaving the central triangle collidable. Three additional 5 kN/m film ties in the second specimen retain the fragment. The nominal probe hits at 10 ms. Both specimens run for 90 ms.
 
 - A 300 N tie at 200 kN/m first fails at 1.5 mm extension. A centred normal displacement of a rigid triangle with 261.5 mm radial links gives approximately 28.05 mm at first failure by Pythagoras. Allow 6 mm, one step at the speed a single 0.1 kg node would reach if it took all 6.25 J. Check every tie against its actual extension every step. After onset the fragment can rotate and unload individual ties, invalidating the symmetric formula for the last failure.
-- Both nominal specimens release at 22 ms, at 29.34 mm bare and 29.26 mm backed. Frame displacement stays below 1 μm. Bare glass travels 400 mm and the probe tip finishes 117 mm beyond the frame. Film limits travel to 81 mm and reaches 125 N per most loaded tie, below its 250 N limit. A 120 mm tie would reach 250 N at 170 mm length, about 120.4 mm normal travel in symmetric motion. The fragment must clear the probe by over 3 mm, return to within 1 mm with fresh CCD contact and send the probe back out. All eight paired rotations and step phases pass for each construction.
-- Total contact work is −0.066 J bare and −0.237 J backed, including the return collision. These runs test release and retention of a predefined fragment. They do not solve free crack paths, the whole interlayer surface, glass optical effects or calibration to a specific laminate.
+- With the 5 g tip both nominal specimens release at 22 ms. First failures occur at 28.01 mm bare and 27.94 mm backed. The bare shard travels 399 mm and the probe finishes 116 mm beyond the frame. Film limits travel to 80 mm and carries up to 123 N per tie against a 250 N limit.
+- All eight paired rotations and launch offsets pass for each construction and each tip mass. At 5 g the bare and backed contact work is −0.05599 and −0.08764 J. At 10 g it is −0.05515 and −0.10865 J. Keep the total mass at 0.5 kg, the loss ceiling at 5% of 6.25 J and the maximum gain per step at 0.1 mJ.
+- The [independent second point](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_second.rs) approaches at 5 m/s, reaching the original frame at 80 ms. At ±25 mm the bare opening admits the point. The backed fragment returns it at 83.5–85 ms. At −180 mm both let it through. Compare the pane with a first-strike-only run until contact. Bound work against the second point’s **own** 0.0625 or 0.125 J. Verify the moving face stays on the correct side throughout every drift. These 12 trials test a predetermined glass fragment. Local cracks, appearance and exported vehicle glazing still need evidence.
 
-### Unresolved contact-mass sensitivity
+Run `python3 -B tools/acceptance/roadmap.py V6` from `engine/`. Open **V6-9** or **V6-second**, select the lane, then compare **Both released**, **Second impact** and **End**. The scene stays MISSING until the production evidence exists.
 
-Both fixtures use a 0.5 kg spring probe with 10 kN/m small-deflection axial stiffness. With inelastic stops at speeds v and 2v the leading contact-energy scale is (1 + 4) × tip mass / total mass. A 1% tip mass is the resolution target for a 5% loss budget. This sizing estimate cannot guarantee the result. The measured work still gates each run.
+### Contact mass and clearance
 
-Changing only the mass distribution to 10 g at the tip and 490 g at the base leaves mass and incident energy unchanged. The backed specimen loses **0.480 J (7.68%)**, exceeding the same 0.3125 J limit. This is a reproducible open failure of the coarser contact representation. Run the following diagnostic to see the failure with all normal assertions intact.
+The earlier sampled tie and inelastic stop lost 0.48005 J with the 10 g tip. At 44 ms the moving triangle received 0.080148 N·s. Stopping the tip cost 0.28344 J against 0.11494 J remaining. Reproduce that historical failure with `RUBBLE_LAB_GLASS=sampled RUBBLE_LAB_PROBE_TIP_G=10 cargo test --locked --profile fast -p engine-softbody-authoring --test host physics_lab::bench::specimen_matrix -- --exact --nocapture`.
 
-```sh
-RUBBLE_LAB_PROBE_TIP_G=10 cargo test --locked --offline --profile fast -p engine-softbody-authoring --test host physics_lab::bench::specimen_matrix -- --nocapture
-```
+The [one-step tests](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_impact.rs) distinguish approach from compression by the spring. The ideal elastic fixture reflects only incoming relative speed on a new crossing. A spring can reverse an outgoing tip within a step. Returning at the opposite speed gives zero centred work. Allow that return only when one axis separates every corner from the tip at both ends of the linear drift. The axis may come from either endpoint. Reusing the same material weights avoids a duplicate impulse on relisting.
 
-The [mobile centre test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_impact.rs) separates free approach from spring compression. At 44 ms the 10 g tip sees only the central live face before and after the step. The measured 0.080148 N·s equals the reduced mass times the free closing speed after the spring kick. Stopping it costs 0.28344 J against 0.11494 J remaining. The local inelastic law predicts this loss. The complete backed-pane experiment still fails. The alternative elastic bound misses three release or return controls.
-
-Repeat the four combinations of approach and compression with both masses and both responses from `engine/`.
-
-```sh
-for grams in 5 10; do
-  for law in default surface; do
-    RUBBLE_LAB_PROBE_TIP_G=$grams DAT_RESTITUTE=$law cargo test --locked --profile fast \
-      -p engine-softbody-authoring --test host \
-      physics_lab::bench::rupture::glazing_impact::compressed_tip_against_mobile_centre -- --exact --nocapture
-  done
-done
-```
+The separate zero-radius point has no spring. An impulse at the numerical clearance alone cost 0.06133 J of its 0.125 J before the second hit. With `Dat.point_particles` and `surface_impacts`, a body without beams or triangles can coast across the band only if the entire drift is certified clear. Every redirected path is checked again. Finite-band and point controls start at 2.75 mm. After one step the former reaches 0.5 mm at 4.5 m/s and the latter reaches 0.25 mm at 5 m/s. Both reflect on the next step. This does not change the default response, painted offsets, sphere radii or steel contact.
 
 ### Experimental final impulse for brittle ties
 
@@ -91,7 +78,7 @@ cargo test --offline --locked --profile fast -p engine-softbody --lib brittle_im
 cargo test --offline --locked --profile fast -p engine-softbody-authoring --test host \
   physics_lab::bench::rupture::glazing_reference::convergence -- --exact --ignored --nocapture
 for grams in 5 10; do
-  RUBBLE_LAB_PROBE_TIP_G=$grams DAT_RESTITUTE=surface DAT_E=1 RUBBLE_BRITTLE_IMPULSE=1 \
+  RUBBLE_LAB_PROBE_TIP_G=$grams \
     cargo test --offline --locked --profile fast -p engine-softbody-authoring --test host \
     physics_lab::bench::rupture::glazing_rotated_and_between_steps -- --exact --nocapture
 done
@@ -99,11 +86,11 @@ done
 
 The [independent calculation](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/glazing_reference.rs) uses 16× and 64× finer steps, Hooke springs and frictionless tip impacts on the central triangle. At 10 g it predicts six releases by 22.1 ms and late film recontact. Other collision pairs are outside this calculation. Use it for the event sequence only.
 
-All 32 World combinations passed in this trial. Nominal backed contact work measured −0.08577 J at 5 g and −0.10865 J at 10 g. Repeat the loop replacing the test name with `physics_lab::bench::specimen_matrix` for broader evidence. The separate wall punch still fails under these flags. Plug clearance is −11.66 and +4.12 mm respectively against the 10 mm minimum. **Keep this opt-in.** The default glazing failure above remains open.
+The glass fixture enables terminal integration for the six brittle links only. Applying the experimental law globally gave −11.66 and +4.12 mm steel plug clearance against a 10 mm minimum. Keep the material choice local. All 58 non-glazing standard recordings were unchanged.
 
 A preliminary one-node pane with two immovable corners per triangle also exhibited excessive contact loss during rigid impact-zone formation. Its support was directly inside the collision stencil. The mounted specimens instead isolate a finite moving fragment with separate perimeter supports. The simpler stencil remains an engine investigation.
 
-The return test requires a fresh CCD hit and at least 0.001 N s of positive normal impulse on the whole probe, after over 3 mm of separation. Check the 1 mm proximity condition on both the incoming unconstrained path and the actual endpoint. An elastic response can already be beyond that gap at the end of one step. Nominal peak return impulse is 0.113 N s. This measurement does not replay a solver step.
+The return test requires a fresh CCD hit and at least 0.001 N s of positive normal impulse on the whole probe, after over 3 mm of separation. Check the 1 mm proximity condition on both the incoming unconstrained path and the actual endpoint. An elastic response can already be beyond that gap at the end of one step. Nominal peak return impulse at 5 g is 0.234 N s. This measurement does not replay a solver step.
 
 ## Grazing and edge-only contact
 

@@ -13,6 +13,8 @@ TITLES = {
     "boundary::turning_pair": ("Rotating bumpers · Reflected sedans", "Follow both sets of three contact points in the second loaded step."),
     "boundary::supported_pair": ("Reflected sedans · Experimental", "Compare the two leading corners with the standard reflected impact."),
     "boundary::supported_split_wall": ("Split wall · Experimental", "Check the first impulse against the one-triangle control."),
+    "world::crush::tests::rocked_faces_rebound_on_the_bulk_period": ("Does a crushed joint carry load again?", "Compare measured recoil with the spring solution after rocking flat."),
+    "physics_lab::bench::rupture::glazing_second::bare_passes_and_film_blocks": ("Will a second probe get through?", "Try both centre lanes, then the outer opening. Each probe has its own work limit."),
     "failed_joint_supports_a_sustained_press": ("What carries compression after a break?", "Follow the platen through failure, unloading and reloading."),
     "physics_lab::bench::rupture::uniform::retained::moving::moving_lips": ("Do the moving edges still stop a probe?", "Compare both sides of the tear with a shot through the opening."),
     "contact_chips": ("Which impact sheds chips?", "Compare both pedestals, a light tap and a miss with the effects muted and enabled."),
@@ -43,6 +45,7 @@ TITLES = {
     "bumper_mounts": ("Which bumper clips let go?", "Compare a corner pull with a distributed pull. Check whether the sheet itself tears."),
     "hub_drive": ("Can a broken shaft still drive a wheel?", "Follow both hubs through the strike, then compare drive with braking."),
     "curb": ("Does the opposite wheel still drive?", "Compare a graze, two curb strikes and a miss. Inspect tyre loads before applying power."),
+    "street_transfer": ("Can a falling panel open a route across the street?", "Follow a hit on A through the failure of B. Compare a displaced building and a weak strike."),
     "falling_panel_crosses_gap": ("Can debris damage a second building?", "Follow the panel across the gap. Move the receiving structure out of reach and compare."),
 }
 
@@ -50,6 +53,8 @@ TITLES = {
 def title_for(name, label):
     title, tip = TITLES.get(name, (name.split("::")[-1].replace("_"," ").capitalize(),
                                    "Inspect the recording beside the test log."))
+    if name.endswith("::bare_passes_and_film_blocks"):
+        title += " · 10 g" if label == "V6-second" else " · 5 g"
     if "specimen_matrix" in name:
         title, tip = {
             "V6-range": ("Will the backing stop the probe?", "Compare glass with and without backing at 10 g."),

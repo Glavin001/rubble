@@ -15,7 +15,7 @@ Run `bash engine/tools/physics-lab/check.sh` from the root. Use the [CPU checkli
 
 - For a stubborn plain truck mount, inspect the reimported gate and strength. A gate above the break force can prevent release. Check local plain beam counts at both ends after the other fasteners fail. See [panel export controls](../../../engine/docs/lab-sections.md#checked-detachable-panel-export).
 - For rebound compare the [integrator energy and signed impulse work](../../../engine/docs/lab-impact.md) separately. The raw ledger samples staggered states. Use the axial rods for the continuum prediction and the independent lattice for the braced prism.
-- For a torn skin, probe intact, open and detached surfaces in the same run family. Keep [contact-mass sensitivity](../../../engine/docs/lab-rupture.md#unresolved-contact-mass-sensitivity) visible. Passing these CPU controls leaves GPU and vehicle tests outstanding.
+- For a torn skin, probe intact, open and detached surfaces in the same run family. Keep [contact-mass sensitivity](../../../engine/docs/lab-rupture.md#contact-mass-and-clearance) visible. Passing these CPU controls leaves GPU and vehicle tests outstanding.
 
 ## Establish the exact vehicle
 

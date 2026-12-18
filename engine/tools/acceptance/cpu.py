@@ -17,6 +17,9 @@ ENGINE = Path(__file__).resolve().parents[2]
 LAB = "physics_lab::bench::"
 RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
+SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
+RECOIL = "world::crush::tests::rocked_faces_rebound_on_the_bulk_period"
+RELOAD = "boundary::equivalence::turning_reload_equivalence"
 # (Rust test target, exact test name). A missing entry is an instrumentation task.
 TESTS = {
     "V1": [("host", RUPTURE + "orthogonal_edges_between_steps"),
@@ -49,7 +52,9 @@ TESTS = {
            ("lib", "explicit_contact::ccd_vel::support::tests::sliding_or_rotating_features_need_the_coupled_solver"),
            ("lib", "explicit_contact::ccd_vel::support::tests::sustained_corner_pressure"),
            ("sedan_crush", "boundary::turning_wall"),
-           ("sedan_crush", "boundary::turning_pair")],
+           ("sedan_crush", "boundary::turning_pair"),
+           ("sedan_crush", "boundary::equivalence::turning_reload_work_bound"),
+           ("sedan_crush", RELOAD)],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -69,7 +74,12 @@ TESTS = {
            ("host", RUPTURE + "glazing_impact::compressed_tip_against_mobile_centre"),
            ("lib", "explicit_beams::brittle_impulse::tests::signed_trapezoids_match_fracture_work"),
            ("lib", "explicit_beams::brittle_impulse::tests::reversals_and_nonterminal_kicks_keep_the_point_law"),
-           ("host", RUPTURE + "glazing_reference::convergence")],
+           ("host", RUPTURE + "glazing_reference::convergence"),
+           ("lib", "explicit_beams::brittle_impulse::tests::only_selected_brittle_links_integrate_the_last_kick"),
+           ("host", RUPTURE + "glazing_impact::clearance_then_surface_impact"),
+           ("lib", "explicit_contact::ccd_vel::work::tests::surface_impact_never_rebounds_twice_on_the_same_load"),
+           ("lib", "explicit_contact::ccd_vel::work::surface::tests::reversal_reuses_one_impulse_and_requires_a_clear_sweep"),
+           ("host", SECOND)],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -93,7 +103,8 @@ TESTS = {
            ("crushed_contact", "crushed_faces_do_not_let_whole_blocks_cross"),
            ("crushed_contact", "failed_joint_supports_a_sustained_press"),
            ("debris_rest", "loose_stack_transmits_weight_after_impact"),
-           ("debris_rest", "a_loose_block_tips_only_beyond_the_support_edge")],
+           ("debris_rest", "a_loose_block_tips_only_beyond_the_support_edge"),
+           ("stress_lib", RECOIL)],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -115,14 +126,14 @@ TESTS = {
            ("storeys", "floors_fail_in_sequence")],
     "B8": [("transfer", "outside_reach_there_is_no_transfer"),
            ("transfer", "moving_the_strike_moves_the_break"),
-           ("spread", "falling_panel_crosses_gap")],
+           ("spread", "falling_panel_crosses_gap"),
+           ("two_buildings", "street_transfer"),
+           ("two_buildings", "work_quadrature")],
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
            "phases": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
-           **{f"terminal-{mass}": {"DAT_RESTITUTE": "surface", "DAT_E": "1",
-                                  "RUBBLE_BRITTLE_IMPULSE": "1", "RUBBLE_LAB_PROBE_TIP_G": mass}
-              for mass in ("5", "10")}},
+           "second": {"RUBBLE_LAB_PROBE_TIP_G": "10"}},
     "V7": {"range": {"RUBBLE_LAB_FAST_RIM": "1"}, "sheet": {"RUBBLE_LAB_PLAIN_SHEET": "1"}},
 }
 
@@ -131,7 +142,7 @@ def run(folder, target, name, label, settings):
     env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "RUBBLE_BRITTLE_IMPULSE", "DAT_", "BARS_", "STRESS_METHODS"))}
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
-    structures = ("floor_bays", "landing", "storeys", "spread", "facade", "aftermath")
+    structures = ("floor_bays", "landing", "storeys", "spread", "two_buildings", "facade", "aftermath")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", "bumper_crest", *components)
     if target in ("sedan_crush", "continuous_backs_apart"):
         env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
@@ -154,9 +165,10 @@ def run(folder, target, name, label, settings):
             env["EDGE_CONTACT"] = "1"
     else:
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
-        cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref", "--test", target]
+        cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
+        cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
+    if name in (MATRIX, RECOIL, SECOND, "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
@@ -164,7 +176,7 @@ def run(folder, target, name, label, settings):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in ("walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (RUPTURE+"puncture::rim_probe::live_diagonal",
+    if long_test or name in (RELOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", "boundary::split_wall", "boundary::reflected_pair", bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -210,7 +222,7 @@ def run(folder, target, name, label, settings):
         passed = not issues
         template = (ENGINE / "tools/physics-lab/lanes.html").read_text()
         (output / "index.html").write_text(template.replace("__RUNS__", json.dumps(data)))
-    if target == "sedan_crush" and name.startswith("boundary::"):
+    if target == "sedan_crush" and name.startswith("boundary::") and not name.startswith("boundary::equivalence::"):
         output = folder / label
         if passed or (output / "projection.json").is_file():
             raw = (output / "projection.json").read_text()
@@ -242,15 +254,16 @@ def run(folder, target, name, label, settings):
             (output / "issues.json").write_text(json.dumps([str(exc)]))
             print("FAIL", exc)
             passed = False
-    if target in structures and passed:
+    if target in structures and passed and (target, name) != ("two_buildings", "work_quadrature"):
         import bays
         import landing
         import storeys
         import spread
+        import two_buildings
         import facade
         import aftermath
         grader = {"floor_bays": bays, "landing": landing, "storeys": storeys,
-                  "spread": spread, "facade": facade, "aftermath": aftermath}[target]
+                  "spread": spread, "two_buildings": two_buildings, "facade": facade, "aftermath": aftermath}[target]
         stem = grader.__name__
         output = folder / label
         raw = (output / f"{stem}.json").read_text()
@@ -305,7 +318,7 @@ def controls(row):
     for label, settings in LIMITS.get(row, {}).items():
         # The matrix records the centred hit only. A heavy tip must
         # also satisfy the existing substep and orientation controls.
-        test = RUPTURE+"glazing_rotated_and_between_steps" if label == "phases" or label.startswith("terminal-") else MATRIX
+        test = {"phases": RUPTURE+"glazing_rotated_and_between_steps", "second": SECOND}.get(label, MATRIX)
         yield "host", test, f"{row}-{label}", settings
 
 
