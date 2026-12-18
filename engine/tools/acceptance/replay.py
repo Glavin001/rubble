@@ -239,7 +239,7 @@ def glazing(cases, tip_g=5):
         incoming.append([p[2] for p in start["positions"][-5:]])
         observation[key + "_z"] = [v[2] for v in end["positions"][-5:]]
         observation[key + "_work"] = measured_work(c)
-        verify(c["frames"], tip_g, observation[key + "_work"], variant)
+        verify(c["frames"], tip_g, observation[key + "_work"], variant, c["links"])
     turn = min(f["positions"][-5][2] for f in cases["Glazing · retained"]["frames"])
     evidence.grade("V6", observation, dict(incoming_z=incoming, backed_turning_z=turn))
 

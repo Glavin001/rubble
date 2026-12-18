@@ -518,7 +518,7 @@ fn tear_rotated_and_between_steps() {
 
 // A finite central glass fragment on six brittle edge links. Film retains
 // that fragment with three separate elastic ties after the glass cracks.
-fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
+fn glazing_pane(film: bool) -> (ExplicitBeams, Vec<&'static str>) {
     let mut nodes = vec![json!(["id", "posX", "posY", "posZ"])];
     let mut beams = vec![json!(["id1:", "id2:"])];
     let mut triangles = vec![json!(["id1:", "id2:", "id3:"]), json!(["g0", "g1", "g2"])];
@@ -561,6 +561,11 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
     let s = spawn(
         &json!({"pane":{"slotType":"main","nodes":nodes,"beams":beams,"triangles":triangles}}),
     );
+    (s, roles)
+}
+
+fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
+    let (s, roles) = glazing_pane(film);
     let mut w = world(
         vec![s, probe(Vec3::new(0., 0., 0.05 + phase * STEP * 5.))],
         Quat::from_rotation_z(angle),
@@ -604,6 +609,11 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
     let mut return_impulse = 0_f32;
     let mut first_failure = 0_f32;
     let mut expected_broken = [false; 6];
+    let mut broken_at = [None; 6];
+    let mut peak_load = [0_f32; 6];
+    let mut separation_at = None;
+    let mut last_impulse = None;
+    let mut first_over = None;
     let mut mismatches = 0;
     let original = w.vehicles[0].nodes.clone();
     sample(&mut r, &w, 0, false);
@@ -621,13 +631,25 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         let s = &w.vehicles[0];
         // After the first tie opens the fragment can rotate, so hub
         // displacement no longer determines the load on a surviving tie.
-        for (broken, b) in expected_broken.iter_mut().zip(&s.beams[3..9]) {
+        for (i, (broken, b)) in expected_broken.iter_mut().zip(&s.beams[3..9]).enumerate() {
             let extension = s.nodes[b.a as usize]
                 .pos
                 .distance(s.nodes[b.b as usize].pos)
                 - b.rest0;
+            if !*broken {
+                peak_load[i] = peak_load[i].max(200000. * extension.abs());
+            }
+            if b.broken {
+                broken_at[i].get_or_insert(tick);
+            }
             *broken |= extension.abs() > 300. / 200000.;
             mismatches += usize::from(*broken != b.broken);
+        }
+        if probe_pz(&w) - before >= 0.001 {
+            last_impulse = Some(tick);
+        }
+        if total_contact_work(&w) < -0.05 * 6.25 {
+            first_over.get_or_insert(tick);
         }
         let gap = z_gap(&w);
         min_gap = min_gap.min(gap);
@@ -644,6 +666,7 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
                 exit_gap = exit_gap.max(gap);
             }
             if exit_gap > 0.003 {
+                separation_at.get_or_insert(tick);
                 separated = true;
             }
             if separated
@@ -701,6 +724,13 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
         r.band("Passage", -point * 1000., 10., 450., "mm");
     }
     check_probe(&mut r, &w, false);
+    if r.report.checks.iter().any(|c| !c.pass) {
+        let held: Vec<_> = (0..6)
+            .filter(|&i| broken_at[i].is_none())
+            .map(|i| (i, peak_load[i]))
+            .collect();
+        eprintln!("V6 {} phase={phase} broken_at={broken_at:?} held_peak_N={held:?} first_3mm_gap={separation_at:?} last_impulse={last_impulse:?} first_over_budget={first_over:?}", r.report.scene.name);
+    }
     r.report
 }
 
