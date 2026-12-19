@@ -940,7 +940,7 @@ pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec
     }
     // (`DAT_PASS_LOG=file`, a measurement: a line a pass, "rounds iterations", the products.)
     let (r0, i0) = (st.rounds, st.row_iters);
-    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure, precise: warm.precise, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
+    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure_required(), precise: warm.precise, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
     if let Ok(f) = std::env::var("DAT_PASS_LOG") {
         use std::io::Write;
         if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {

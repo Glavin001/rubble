@@ -304,6 +304,17 @@ fn run(moving: bool, pressed: bool) {
         assert!(frames
             .iter()
             .all(|f| f["crossings"] == 0 && f["unresolved"] == 0));
+        if pressed {
+            // Keep the first-compression guard through the second hit.
+            // Net dissipation can hide a positive step during a relist.
+            let mut prior = 0.;
+            for (step, frame) in frames.iter().enumerate() {
+                let current = frame["work"].as_f64().unwrap();
+                let added = current - prior;
+                assert!(added <= 0.0001, "frame {step} added {added} J");
+                prior = current;
+            }
+        }
         let work = last["work"].as_f64().unwrap() / run["incident"].as_f64().unwrap();
         assert!(work.is_finite() && work <= 0.001);
         // Resolve at least 1 mm more total rear set than in the identical

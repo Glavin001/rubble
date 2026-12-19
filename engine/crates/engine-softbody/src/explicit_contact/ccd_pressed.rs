@@ -19,6 +19,15 @@ impl crate::explicit_contact::Dat {
 }
 
 impl Warm {
+    // A relist after a load solves only for the *increment* of impulse.
+    // Its small impulse times slack cannot bound work on the full drift.
+    // For the refined solve require complementarity to velocity precision
+    // throughout the coupled system, including newly discovered rows.
+    // Contact history is independent of whether we seed warm starts.
+    pub(super) fn pressure_required(&self) -> bool {
+        self.pressure || (self.refine_pressed && !self.touched_next.is_empty())
+    }
+
     pub(super) fn refine_rows(&self, settled: bool, last: bool) -> bool {
         (self.refine_pressed && (settled || last))
             || (self.refine_stalled && !settled && last)
@@ -288,4 +297,58 @@ fn stalled_open_bounds_preserve_flight_and_forbid_local_gain() {
             assert_eq!(r.l, [3., 0.][r.q]);
         }
     }
+}
+
+#[test]
+fn relisted_pressure_rejects_a_small_redundant_impulse() {
+    // Two midpoints on four unit masses have unit inverse effective mass.
+    // A kick from rest to -5 m/s has already been stopped by 5 N s.
+    // A newly listed row with 0.5 micrometres to spare needs zero impulse.
+    let k = [(0, 0), (0, 1), (0, 2), (0, 3)];
+    let pairs = [super::CcdPair {
+        k,
+        nn: 2,
+        xi: 0.001,
+        covered: 0,
+    }];
+    let r = VRow {
+        q: 0,
+        k,
+        w: [-0.5, -0.5, 0.5, 0.5],
+        n: Vec3::Z,
+        b: 0.001,
+        l: 0.,
+        s0: 0.0010005,
+        imp: false,
+    };
+    let mut warm = Warm {
+        refine_pressed: true,
+        ..Default::default()
+    };
+    assert!(!warm.pressure_required());
+    warm.touched_next.insert([(0, 0), (0, 1), (0, 2), (0, 4)]);
+    let ctx = Ctx {
+        pairs: &pairs,
+        x0: &[],
+        im: &[],
+        h: 0.0005,
+        iters: 1,
+        newton_e: 0.,
+        pressure: warm.pressure_required(),
+        precise: false,
+        first_sphere: None,
+    };
+    let settled = |j: f32| {
+        let v = [r.w.map(|w| w * j * r.n).to_vec()];
+        ctx.row_settled(&r, j, &v, &[vec![f32::EPSILON; 4]])
+    };
+    // Incremental slack product looks negligible, but centred work
+    // (total impulse times the mean of pre- and post-step speeds) is positive.
+    let j = 0.00004;
+    assert!(j * (r.b + j) < super::PUSH_TOL);
+    assert!(0.5 * (5. + j) * j > 0.0001);
+    assert!(!settled(j));
+    assert!(settled(0.));
+    warm.refine_pressed = false;
+    assert!(!warm.pressure_required());
 }
