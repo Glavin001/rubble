@@ -1,7 +1,10 @@
-//! Generated sedan CPU diagnostic for V2. Fixed conditions per car, symmetric
+//! Stock Vehicle Kit midsize CPU diagnostic for V2. Fixed conditions per car, symmetric
 //! pair and rigid face under the same continuous contact rule. Also check
 //! a lighter wall arrival and a partial face reflected left and right.
 mod invariants_common;
+#[path = "sedan_crush/poses.rs"]
+mod poses;
+mod stock_kit;
 use engine_softbody::crash_reference::{metrics::graph::components, Template};
 use engine_softbody::explicit_beams::{ExplicitBeams, Triangle, NODE_IMMOVABLE};
 use engine_softbody::explicit_contact::{contact_surface_positions, Dat, ExplicitBeamsWorld};
@@ -33,71 +36,9 @@ fn face(side: i32) -> ExplicitBeams {
 }
 #[path = "sedan_crush/boundary.rs"]
 mod boundary;
-fn launcher(t: &Template, kmh: f32, mirror: bool) -> impl Fn(f32) -> (ExplicitBeams, f32) + '_ {
-    move |sign: f32| {
-        let mut desc = t.desc.clone();
-        for n in &mut desc.nodes {
-            if !mirror {
-                n.position[0] *= sign;
-            }
-            n.position[2] *= sign;
-        }
-        if mirror && sign < 0. {
-            // Reverse winding so paint offsets still point outwards.
-            // Swap edge bits 0 and 2 with their corresponding edges.
-            for tri in &mut desc.triangles {
-                tri.nodes.swap(1, 2);
-                let m = tri.break_sides;
-                tri.break_sides = ((m & 1) << 2) | (m & 2) | ((m & 4) >> 2);
-            }
-            let r = desc.refs.as_mut().unwrap();
-            let mut left = desc.nodes[r.left as usize].position;
-            // A reflection reverses handedness. Frame references on the
-            // longitudinal axis stay fixed, the lateral reference switches.
-            assert_eq!(desc.nodes[r.center as usize].position[0], 0.);
-            assert_eq!(desc.nodes[r.back as usize].position[0], 0.);
-            assert!(desc.elements.iter().all(|e| e.precompression_angle == 0.));
-            left[0] = -left[0];
-            r.left = desc.nodes.iter().position(|n| n.position == left).unwrap() as u32;
-        }
-        let (mut b, _) = ExplicitBeams::from_desc_jbeam_raycast(
-            &desc,
-            Vec3::ZERO,
-            Vec3::Z * (sign * kmh / 3.6),
-            t.settings,
-        )
-        .unwrap();
-        // Tyre clearance matters. The lowest body node is above the tyre bottom.
-        let bottom = b
-            .drive
-            .as_ref()
-            .unwrap()
-            .config
-            .wheels
-            .iter()
-            .map(|w| {
-                (b.nodes[w.node1 as usize].pos.y + b.nodes[w.node2 as usize].pos.y) * 0.5 - w.radius
-            })
-            .fold(f32::MAX, f32::min);
-        // Measure from the physical contact skin. The foremost beam node
-        // sits about 20 mm behind the leading bumper surface.
-        let front = |b: &ExplicitBeams| {
-            contact_surface_positions(b)
-                .iter()
-                .map(|p| sign * (p.z + b.origin.z))
-                .fold(f32::MIN, f32::max)
-        };
-        let shift = sign * (front(&b) + 0.025);
-        for n in &mut b.nodes {
-            n.pos.y += 0.02 - bottom;
-            n.pos.z -= shift;
-        }
-        b.surface_contact = true;
-        b.edge_contact = true;
-        let clearance = -front(&b);
-        (b, clearance)
-    }
-}
+#[path = "stock_kit/launch.rs"]
+mod launch;
+use launch::launcher;
 fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
     let spawn = launcher(t, kmh, mirror);
     let (first, gap) = spawn(1.);
@@ -117,26 +58,29 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
     w.enable_ledger();
     let b = &w.vehicles[0];
     let count = if pair { 2 } else { 1 };
+    // Stock kit physical stations, in driver-left/right order. The
+    // lower rail runs from the reinforcement mount to the firewall.
+    // Sill front/rear, bumper shoulder and inner hub are independent.
     let names = [
-        "sh_a1_dl",
-        "sh_a5_l",
-        "sh_c1_1ol",
-        "sh_c1_3ol",
-        "bf_o24",
-        "whefl_ai",
-        "sh_a1_dr",
-        "sh_a5_r",
-        "sh_c1_1or",
-        "sh_c1_3or",
-        "bf_o22",
-        "whefr_ai",
+        "b10l",
+        "b37l",
+        "b48l",
+        "b36l",
+        "bpfs2l",
+        "hub_fl_ai",
+        "b10r",
+        "b37r",
+        "b48r",
+        "b36r",
+        "bpfs2r",
+        "hub_fr_ai",
     ];
     let ids = names.map(|name| {
         t.desc
             .nodes
             .iter()
             .position(|n| n.name == name)
-            .expect("generated gauges")
+            .expect("stock midsize gauges")
     });
     assert_eq!(b.nodes.len(), t.desc.nodes.len());
     let topology = [b.nodes.len(), b.beams.len(), b.triangles.len()];
@@ -221,12 +165,12 @@ fn run(t: &Template, kmh: f32, pair: bool, side: i32, mirror: bool) -> Value {
         w.continuous.as_ref().unwrap().total.contact_work,
         w.continuous.as_ref().unwrap().total.ccd.unresolved
     );
-    json!({"mirror":mirror,"kmh":kmh,"pair":pair,"side":side,"gaps":gaps,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
+    json!({"design":"kit_midsize","mirror":mirror,"kmh":kmh,"pair":pair,"side":side,"gaps":gaps,"frames":frames,"names":names,"ids":ids,"kinetic":kinetic,"topology":topology})
 }
 #[test]
 #[ignore = "V2 full sedan diagnostic, run through tools/acceptance/sedan_crush.py"]
 fn sedan_crush() {
-    let t = template("sedan").unwrap();
+    let t = stock_kit::template();
     let dir =
         std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output directory"));
     std::fs::create_dir_all(&dir).unwrap();
