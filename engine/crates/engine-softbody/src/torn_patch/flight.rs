@@ -2,10 +2,12 @@
 //! Once DAT retires a face, each material sector has its own moving
 //! trajectory and the probe's normal impulse acts on its actual supports.
 mod bend;
+mod truss;
 use super::{coords, Point, Result, TornPatch, V};
 use crate::explicit_beams::{Node, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
 use crate::explicit_contact::ExplicitBeamsWorld;
 use std::collections::BTreeMap;
+pub use truss::TrussStrike;
 
 #[derive(Clone, Debug)]
 pub struct SectorStrike {
@@ -25,6 +27,7 @@ pub struct SectorStrike {
 /// isolated interior strike, no coupled constraints or contact offsets.
 pub struct TornProbe {
     patches: Vec<TornPatch>,
+    strikes: Vec<TrussStrike>,
     next: Option<u64>,
 }
 impl TornProbe {
@@ -67,6 +70,7 @@ impl TornProbe {
         }
         Ok(Self {
             patches,
+            strikes: vec![],
             next: Some(w.steps),
         })
     }
@@ -92,13 +96,18 @@ impl TornProbe {
         self.advance(w, false)
     }
 
-    /// Include the entire tool truss. Its links need no impulse if
-    /// separated over the full drift, including the result of intact DAT.
-    /// A possible link touch requires a coupled edge solve. An elastic
-    /// surface law can act on intact stock. After release neither an
-    /// impact on a retained face nor a split DAT drift is supported.
+    /// Include all tool vertices and links. After rupture, the zero
+    /// restitution path requires certified clearance. The elastic surface
+    /// path resolves isolated impacts in time order and rejects competing
+    /// DAT responses and any event without a passive separating impulse.
     pub fn step_truss(&mut self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
         self.advance(w, true)
+    }
+
+    /// Accepted truss events from the most recent step. Only active
+    /// once a sheet face has split. Intact stock initially uses DAT.
+    pub fn truss_strikes(&self) -> &[TrussStrike] {
+        &self.strikes
     }
 
     /// Visible and collidable material comes from these same bindings.
@@ -120,6 +129,7 @@ impl TornProbe {
         {
             return Err("expected uninterrupted DAT velocity trial");
         }
+        self.strikes.clear();
         let sheet = &w.vehicles[0];
         let mut rows = vec![];
         for patch in &mut self.patches {
@@ -167,6 +177,12 @@ impl TornProbe {
                         .map(|n| n.pos.as_dvec3() + b.origin.as_dvec3())
                         .collect()
                 }),
+                pre: w
+                    .vehicles
+                    .iter()
+                    .flat_map(|b| b.nodes.iter().map(|n| n.vel.as_dvec3()))
+                    .collect(),
+                strikes: vec![],
                 result: Err("missing sector pass"),
             }));
         }
@@ -177,7 +193,7 @@ impl TornProbe {
             if dat.last.ccd.unresolved != 0 {
                 return Err("unresolved intact contact");
             }
-            if f.full_start.is_some() {
+            if f.full_start.is_some() && dat.velocity_restitution == 0. {
                 f.clear_truss(w)?;
             }
             // A surface rebound may split the drift. A chord through
@@ -189,6 +205,7 @@ impl TornProbe {
             {
                 return Err("simultaneous DAT contact requires coupled rows");
             }
+            self.strikes = f.strikes;
             if let Some(hit) = response {
                 return Ok(Some(hit));
             }
@@ -215,6 +232,8 @@ pub(crate) struct Flight {
     tips: Vec<(usize, V)>,
     sheet_start: Vec<V>,
     full_start: Option<Vec<V>>,
+    pre: Vec<V>,
+    strikes: Vec<TrussStrike>,
     result: Result<Option<SectorStrike>>,
 }
 
@@ -302,9 +321,13 @@ impl Flight {
         Ok(())
     }
 
-    fn resolve(&self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
+    fn resolve(&mut self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
         if self.full_start.is_some() {
-            self.clear_truss(w)?;
+            if w.continuous.as_ref().unwrap().velocity_restitution == 1. {
+                self.strikes = truss::solve(self, w)?;
+            } else {
+                self.clear_truss(w)?;
+            }
             return Ok(None);
         }
         let (s, b) = w.vehicles.split_at_mut(1);

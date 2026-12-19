@@ -202,3 +202,48 @@ fn light_control() {
 fn hard_trial() {
     paired(15.);
 }
+
+#[test]
+fn released_material_receives_two_impulses() {
+    let stock = sheet();
+    for x in [-0.135, 0.135] {
+        let mut w = launch(&stock, x, 15., None);
+        let mut probe = TornProbe::new(&w).unwrap();
+        let mut audit = skin::Audit::with_area(&stock, 360_000.);
+        let mut contacts = 0;
+        for tick in 1..=180 {
+            let prior = total_contact_work(&w);
+            assert!(probe.step_truss(&mut w).unwrap().is_none());
+            let s = &w.vehicles[0];
+            let skin = audit.with_patches(s, probe.patches());
+            assert_eq!(puncture::tool_crossings(&w, &skin), 0);
+            assert_eq!(sector_crossings(&w, &probe), 0);
+            for hit in probe.truss_strikes() {
+                eprintln!(
+                    "V7 x={x} tick {tick} face {} sector {:?} J={} N s, ΔK={} J, midpoint={} J",
+                    hit.face, hit.sector, hit.impulse_ns, hit.work_j, hit.midpoint_j
+                );
+                assert!(hit.work_j <= 1e-9 && hit.midpoint_j <= 1e-9);
+                assert!(hit.impulse_ns > 0. && (0.0..=1.0).contains(&hit.fraction));
+                if hit.sector.is_some() {
+                    assert!(s.tri_breaks[hit.face][..3]
+                        .iter()
+                        .any(|&j| s.beams[j as usize].broken));
+                    contacts += 1;
+                }
+            }
+            if !probe.truss_strikes().is_empty() {
+                let predicted = probe
+                    .truss_strikes()
+                    .iter()
+                    .map(|h| h.midpoint_j)
+                    .sum::<f64>();
+                assert!((total_contact_work(&w) - prior - predicted).abs() <= 0.0001);
+            }
+            if contacts >= 2 {
+                break;
+            }
+        }
+        assert!(contacts >= 2);
+    }
+}

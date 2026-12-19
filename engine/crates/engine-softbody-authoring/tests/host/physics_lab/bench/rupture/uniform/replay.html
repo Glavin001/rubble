@@ -67,6 +67,7 @@ function specimen(r,f,project,profile) {
   for(const [a,b] of truss)line([q[a],q[b]],mint,2.7);
   for(const v of q)dot(v,3.8,mint);
   dot(q[0],7,'#0b1726');dot(q[0],4.5,white);
+  for(const hit of f.strikes)dot(project(hit.point),9,white,true);
   for(const i of f.breaks){
     const [a,b]=edges[i],middle=p[a].map((z,j)=>(z+p[b][j])/2);
     dot(p[a],5,red);dot(p[b],5,red);dot(middle,11,red,true)
@@ -75,7 +76,7 @@ function specimen(r,f,project,profile) {
 function lane(r,index,k){
   g.save();g.translate(688*index,0);rect(0,0,672,475,'#102434');
   const f=at(r,k),done=f.step===r.frames.length-1,cut=f.breaks.length;
-  const status=cut?'Tensile break':Math.max(...f.plastic)>1e-5?'Plastic stretch':f.hits?'Contact':'Free flight';
+  const status=f.strikes.length?'Torn sheet contact':cut?'Tensile break':Math.max(...f.plastic)>1e-5?'Plastic stretch':f.hits?'Contact':'Free flight';
   text((index?'Right':'Left')+' lane   '+(r.lane>0?'+':'')+Math.round(1000*r.lane)+' mm',22,36,white,23);
   text(status,650,36,cut?red:f.hits?gold:mint,20,'right');
   text('FRONT',22,72,grey,14);text('SIDE  ·  DEPTH',356,72,grey,14);
@@ -94,7 +95,8 @@ function lane(r,index,k){
   const issue=done && r.stop;
   rect(14,414,644,47,issue?'#432b2c':'#1b3446',8);
   const links=f.breaks.map(i=>r.geometry.edges[i].join('–')).join(', ');
-  text(cut?'Link '+links+' broke at step '+f.step:'Peak plastic extension   '+(100*Math.max(...f.plastic)).toFixed(2)+'%',26,444,cut?red:grey,16);
+  const hit=f.strikes[0];
+  text(hit?'Face '+hit.face+' · '+hit.impulse_ns.toFixed(3)+' N·s · ΔK '+hit.kinetic_j.toFixed(3)+' J':cut?'Broken links   '+links:'Peak plastic extension   '+(100*Math.max(...f.plastic)).toFixed(2)+'%',26,444,cut?red:grey,16);
   if(issue)text('Stopped before step '+(f.step+1),638,444,red,16,'right');
   else text('Step '+f.step,638,444,white,16,'right');
   g.restore()

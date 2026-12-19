@@ -12,7 +12,7 @@
 
 mod flight;
 pub(crate) use flight::Flight;
-pub use flight::{SectorStrike, TornProbe};
+pub use flight::{SectorStrike, TornProbe, TrussStrike};
 
 use crate::explicit_beams::{ExplicitBeams, Node, NODE_IMMOVABLE};
 use glam::DVec3 as V;

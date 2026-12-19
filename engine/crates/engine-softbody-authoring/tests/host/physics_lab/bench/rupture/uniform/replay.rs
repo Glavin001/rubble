@@ -10,7 +10,13 @@ pub(super) struct Trace {
 }
 
 impl Trace {
-    pub(super) fn sample(&mut self, w: &ExplicitBeamsWorld, skin: &Skin, crossings: usize) {
+    pub(super) fn sample(
+        &mut self,
+        w: &ExplicitBeamsWorld,
+        skin: &Skin,
+        crossings: usize,
+        strikes: &[engine_softbody::torn_patch::TrussStrike],
+    ) {
         let s = &w.vehicles[0];
         let tool = &w.vehicles[1];
         if self.geometry.is_none() {
@@ -36,6 +42,10 @@ impl Trace {
             "tip_vz":tool.nodes[0].vel.z, "work_j": total_contact_work(w),
             "plastic":s.beams.iter().map(|b| b.rest/b.rest0-1.).collect::<Vec<_>>(),
             "breaks":s.beams.iter().enumerate().filter_map(|(i,b)| b.broken.then_some(i)).collect::<Vec<_>>(),
+            "strikes":strikes.iter().map(|h|json!({
+                "point":h.position.to_array(),"face":h.face,"sector":h.sector,"edge":h.edge,
+                "impulse_ns":h.impulse_ns,"fraction":h.fraction,"kinetic_j":h.work_j,"midpoint_j":h.midpoint_j
+            })).collect::<Vec<_>>(),
             "crossings":crossings, "hits": w.continuous.as_ref().unwrap().total.ccd.hits,
         }));
     }

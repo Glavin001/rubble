@@ -160,12 +160,12 @@ fn trial(
             }
         }
         let skin = audit.with_patches(s, flight.patches());
-        let count = puncture::tool_crossings(&w, &skin);
+        let count = puncture::tool_crossings(&w, &skin) + sector_crossings(&w, &flight);
         if count != 0 {
             first_crossing.get_or_insert(tick);
         }
         if let Some(capture) = trace.as_mut() {
-            capture.sample(&w, &skin, count);
+            capture.sample(&w, &skin, count, flight.truss_strikes());
         }
         crossings += count;
         r.sheet = Some(skin);
@@ -279,3 +279,42 @@ mod base;
 mod elastic;
 mod replay;
 mod stand_off;
+
+// Independent of root finding. The ordinary face check sees only DAT
+// triangles, so also intersect the final links with every split sector.
+fn sector_crossings(
+    w: &ExplicitBeamsWorld,
+    flight: &engine_softbody::torn_patch::TornProbe,
+) -> usize {
+    let (s, t) = (&w.vehicles[0], &w.vehicles[1]);
+    let mut count = 0;
+    for (i, p) in flight.patches().iter().enumerate() {
+        if !s.tri_breaks[i][..3]
+            .iter()
+            .any(|&k| s.beams[k as usize].broken)
+        {
+            continue;
+        }
+        for [a, b, c] in p.triangles(s).unwrap() {
+            let n = (b - a).cross(c - a);
+            let point = |k: u32| {
+                t.nodes[k as usize].pos.as_dvec3() + t.origin.as_dvec3() - s.origin.as_dvec3()
+            };
+            for e in t.beams.iter().filter(|e| !e.broken) {
+                let (u, v) = (point(e.a), point(e.b));
+                let (x, y) = (n.dot(u - a), n.dot(v - a));
+                if x * y >= 0. {
+                    continue;
+                }
+                let at = u.lerp(v, x / (x - y));
+                if [(a, b), (b, c), (c, a)]
+                    .iter()
+                    .all(|&(l, r)| (r - l).cross(at - l).dot(n) >= 0.)
+                {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
