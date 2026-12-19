@@ -25,8 +25,33 @@ starting with the candidate lock. Missing data or an incompatible API fails the 
 
 ### Compare velocity contact and painted damage
 
-Run the opening of V8 on its own, up to the follower arrival window. From the
-repo root with the pinned Node version, Chrome and ffmpeg installed, run
+The two-car opening is an independent V8 assignment. The dependency graph gates
+the full pileup. Start at the repository root with the CPU prerequisites.
+
+```sh
+git fetch origin main
+python3 -B engine/tools/acceptance/production_wall.py --velocity-only
+```
+
+1. Record the printed revisions and shared stock kit identity. The harness uses
+   committed sources. A HOLD returns 1. Retain the legacy car as a control.
+2. Find the first differing **signed step work** in the output. This exact
+   comparison is a locator only. Opposing impulses can cancel in a step.
+   Compare the incoming state, active contacts and contact order through that
+   step. If launch states differ, resolve that first.
+3. For attribution, capture contact IDs, normals, relative speeds, impulses and
+   rigid projection work on both builds. The summary and HTML contain no
+   per-contact impulses. Use the [V8-25 ledger](#stock-vehicle-triage) to check
+   the accounting. If a build lacks a required channel, instrument that interval
+   before assigning cause. Freeze a smaller control with an independent impulse
+   prediction and a counterexample. Stop triage there or escalate at the
+   [CPU checkpoints](destruction-validation.md#cpu-workflow).
+4. After a fix, repeat the same comparison and the original stock V8 scene.
+   Preserve the main regression checks, independent work requirements and
+   withdrawal checks. The opening alone cannot clear the full row.
+
+For a replay, append `--review engine/out/contact-review` to the short command.
+For painted video, use the pinned Node version, Chrome and ffmpeg in a fresh output path.
 
 ```sh
 nvm use
@@ -45,7 +70,7 @@ default position response's mechanical energy below.
 The test rejects mesh crossings at step ends and unresolved CCD. With equal
 launch energy, compare the largest positive step, the sum of positive steps
 and net removal independently. Any increase blocks. Matching production can
-still reproduce a bug. Check the absolute work limits separately.
+still reproduce a bug. Check the positive-work screen and independent energy balance separately.
 
 Open `kit_midsize.html` or `sedan.html` for the two histories and body
 measurements. The marker follows the same node on the left vehicle selected

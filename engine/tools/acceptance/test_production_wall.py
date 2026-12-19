@@ -163,6 +163,16 @@ class VelocityCheck(TestCase):
         with redirect_stdout(StringIO()):
             return " ".join(gate.contact_review.compare(*self.roots))
 
+    def test_first_work_difference_is_a_locator_only(self):
+        # Equal peak, positive sum and net loss. The first different step
+        # is dissipative and the two cumulative histories later rejoin.
+        self.record(self.roots[1], "kit_midsize", [1., -1., -8.])
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(gate.contact_review.compare(*self.roots), [])
+        self.assertIn("kit_midsize velocity first different work at step 2 (1 ms): -1.0 -> -2.0 J",
+                      out.getvalue())
+        self.assertEqual(out.getvalue().count("first different work"), 1)
+
     def test_positive_work_hidden_by_loss(self):
         self.assertEqual(self.issues(), "")
         self.record(self.roots[1], "kit_midsize", [-4., -2., -8.])

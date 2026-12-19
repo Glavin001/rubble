@@ -25,6 +25,13 @@ def compare(base, head):
         a, b = (trace(root, model) for root in (base, head))
         if a["initial"] != b["initial"]:
             issues.append(f"{model} velocity launch energy changed")
+        # Locate the first changed reading, including a change in dissipation.
+        # This does not identify an impulse or change the aggregate gate.
+        for step, (x, y) in enumerate(zip(a["delta"], b["delta"], strict=True)):
+            if x != y:
+                print(f"{model} velocity first different work at step {step} "
+                      f"({step * 0.5:g} ms): {x} -> {y} J")
+                break
         for key, name in (("peak", "worst step"), ("added", "sum of positive steps"),
                           ("net", "net removal")):
             x, y = ((max(0., -d[key][-1]) if key == "net" else d[key]) for d in (a, b))

@@ -12,6 +12,11 @@ control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
 Rerun the integrated default against main. Separate gain screens from physical
 work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
 
+For the [two-car V8 opening](../../../engine/docs/v1-acceptance.md#compare-velocity-contact-and-painted-damage),
+fetch `origin/main` and use `python3 -B engine/tools/acceptance/production_wall.py --velocity-only`.
+The first different work step localizes the search. Confirm the first changed
+contact and impulse from the ledger before assigning cause. The wider checks follow.
+
 For a production comparison, fetch `origin/main` and run
 `python3 -B engine/tools/acceptance/production_wall.py --pr` from the root.
 This checks the half-wall and eight offset crashes. Omit the flag for the
