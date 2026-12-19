@@ -16,11 +16,12 @@ article{flex:1;min-width:200px;background:white;border-radius:10px;padding:12px 
 strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#ffbd68}#hits{color:#ff9d93}
 </style>
 <main>
-<small>PHYSICS LAB &nbsp; / &nbsp; V8-1 &nbsp; / &nbsp; GENERATED SEDANS</small>
+<small>PHYSICS LAB &nbsp; / &nbsp; <span id="model"></span> &nbsp; / &nbsp; GENERATED SEDANS</small>
 <h1>What changes when a third car hits the rear?</h1>
 <p>The leader is already crumpling in a head-on collision. Compare that same sedan with a 100 km/h follower closing from the left. Orange beams have a permanent change in rest length.</p>
 <nav><select id="case" aria-label="Leader and initial gap"></select><button id="play">Play</button>
 <button id="impact">Rear impact</button><button id="cross">First crossing</button>
+<button id="gain">Peak gain</button>
 <input type="range" id="step" min="0" max="36" aria-label="Recorded step"><output id="time"></output></nav>
 <section>
 <header><span>Head-on collision alone · leader in teal</span><b id="base"></b></header>
@@ -28,6 +29,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 <header><span>With the follower in blue · red rings mark offset crossings</span><b id="struck"></b></header>
 <canvas id="view" width="2400" height="400" aria-label="Leader and striking follower"></canvas>
 <header><output id="hits"></output><span id="counts"></span></header>
+<header><span id="summary"></span><output id="delta"></output></header>
 </section>
 <aside>
 <article>Predicted free crossing<strong id="prediction"></strong></article>
@@ -35,12 +37,18 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 <article>Extra rear set at this step<strong id="extra"></strong></article>
 <article>Contact work · three cars<strong id="work"></strong></article>
 </aside>
+<p>A red work reading means that contact added more than 0.0001 J in this half-millisecond step. The moving rows contribute to this total. Peak gain jumps to the largest increase across all three cars, which can happen before the rear impact.</p>
 <p>Both side views face right. The opposing car is outside this view. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. The inset compares crossing counts at identical node positions using the previous and current offsets from the nodes to the collision surface. Only the updated surface determines the grade. It plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
 </main>
 <script>
 const data=__DATA__, $=id=>document.getElementById(id);
+$('model').textContent=data.moving?'V8-2 · MOVING SURFACE EXPERIMENT':'V8-1 · STANDARD CONTACT';
 data.runs.forEach((r,i)=>$('case').add(new Option('Leader '+(1+r.side)+' · '+Math.round(1000*r.gap)+' mm',i)));
 const run=()=>data.runs[+$('case').value];
+const change=(f,r)=>f.step ? f.work-r.frames[f.step-1].work : 0;
+function peak(r){
+  return r.frames.reduce((best,f)=>change(f,r)>change(best,r)?f:best);
+}
 function draw(name,f,r){
   const ctx=$(name).getContext('2d');
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,1200,200);
@@ -103,6 +111,11 @@ function show(){
   $('struck').textContent=f.live.plastic.length+' yielded · '+f.live.broken.length+' broken';
   $('hits').textContent=f.hits.length+' offset crossings at rear · '+f.crossings+' structural crossings';
   $('counts').textContent=r.frames.filter(x=>x.hits.length).length+' of '+r.frames.length+' samples with offset crossings';
+  const gain=change(f,r), worst=peak(r);
+  $('gain').disabled=change(worst,r)<=0;
+  $('summary').textContent=r.frames.reduce((n,x)=>n+x.hits.length,0)+' rear intersections across samples · peak gain '+change(worst,r).toFixed(5)+' J at '+ms(worst.step);
+  $('delta').textContent='Step work '+gain.toFixed(5)+' J'+(data.moving?' · moving rows '+f.moving_work.toFixed(5)+' J':'');
+  $('delta').style.color=gain>.0001?'#ff9d93':'#65e6cf';
   $('prediction').textContent=ms(r.overlap);
   $('measured').textContent=ms(r.first);
   $('extra').textContent=((f.set[1]-f.control[1])*1000).toFixed(2)+' mm';
@@ -114,6 +127,7 @@ function crossing(){
   const f=run().frames.find(x=>x.hits.length);
   $('cross').disabled=!f;seek(f?.step??run().first);
 }
+$('gain').onclick=()=>seek(peak(run()).step);
 $('case').onchange=crossing;$('cross').onclick=crossing;$('impact').onclick=()=>seek(run().first);
 $('step').oninput=()=>seek($('step').value);
 $('play').onclick=()=>{

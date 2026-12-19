@@ -519,6 +519,13 @@ recording: try {
         if(hit && (+$('step').value!==hit.step || !$('hits').textContent.startsWith(hit.hits.length+' offset')))return false;
         $('impact').click();
         if($('prediction').textContent!==$('measured').textContent || +$('step').value!==r.first)return false;
+        if(!$('model').textContent.includes(data.moving?'V8-2':'V8-1'))return false;
+        const gains=r.frames.map((f,j)=>j?f.work-r.frames[j-1].work:0);
+        const largest=Math.max(...gains);
+        if(largest>0){
+          $('gain').click();
+          if(+$('step').value!==gains.indexOf(largest)||!$('delta').textContent.includes(largest.toFixed(5)))return false;
+        }
         seek(36);
         if(!(parseFloat($('extra').textContent)>1))return false;
         crossing();

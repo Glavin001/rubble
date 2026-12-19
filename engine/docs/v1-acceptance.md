@@ -449,6 +449,31 @@ For each reported crossing, `xyz_m` holds the segment endpoints then the three t
 
 **Why the rear strike fails.** Compare `held_hits` with `hits` at the first failure. Both use the same final structural nodes and live faces. The former adds the previous sampled displacement from each node to its collision surface. The latter uses the actual updated displacement. In both 100 mm trials at 8.5 ms this changes zero crossings to six. The first failures at 150 mm also start clear with previous offsets. Later both variants can cross. This isolates the first discrepancy to the skin update at the recorded precision. It does not prove the cause of later crossings. The previous offsets are only a diagnostic and never affect forces or acceptance.
 
+### Moving surface contact
+
+Run `python3 -B tools/acceptance/roadmap.py V8` from `engine/`. Compare **V8-1** (standard) with **V8-2** (experimental). Each applies its own response to all three worlds, including the isolated controls. **Rear impact** locates the first retained impulse. **First crossing** selects the first sampled rear intersection. **Peak gain** jumps to the largest increase in cumulative contact work across the three cars. It can precede the rear hit.
+
+The experiment gives previously loaded pairs the first chance to carry pressure on the turning surface. Fresh impacts still go through ordinary CCD first. After the solve and each relist it checks the proposed drift again. When the same finite features switch sides, the impulse also loads the vertices that rotate the surface normal. The step start stays fixed. This is an endpoint check. Grazing, changing features, two crossings within a drift and conflicting simultaneous contacts still need a swept solution.
+
+Keep the [opening and rear-impact rules](#opening-pair). As in V1, cumulative continuous work must agree with the ledger to within 0.01 J at every sample and a step adding more than 0.0001 J fails. The moving row contribution is included in the step total. A local work check cannot certify the whole coupled step.
+
+| Generated sedan CPU trial, 18 ms at 2 kHz | Standard | Experimental |
+|---|---:|---:|
+| First rear impulse, 100 / 150 mm | 8 / 11.5 ms | 8 / 11.5 ms |
+| Samples with rear intersections, 100 mm, leaders 1 / 2 | 19 / 19 | 3 / 1 |
+| Samples with rear intersections, 150 mm, leaders 1 / 2 | 1 / 2 | 0 / 0 |
+| Edge–face intersections summed over 148 samples | 408 | 25 |
+| Net contact loss per trial, 838.2 kJ incident | 5.52–6.24 kJ | 5.28–5.56 kJ |
+| Largest positive step | 0.11749 J | 23.79367 J |
+
+Both responses fail. Keep the experiment disabled by default. A persistent pair counts once per sampled step. These counts describe the measured window only.
+
+**Mechanical controls.** Run `cargo test --locked --profile fast -p engine-softbody --lib turning::moving::tests`. The [three controls](../crates/engine-softbody/src/explicit_contact/ccd_moving_tests.rs) exercise the extra rows in isolation.
+
+* V8-3 sets the initial clearance from a known impulse. A point 0.25 m above a turning triangle loads a free plate at its centroid. With unit masses and impulse J = 0.25 N·s the moment requires opposite changes of J/4 in the transverse velocities. Each receiving vertex gets J/3 along the normal. Check the resulting drift, velocities and work, reversed winding, withdrawal, a short approach and an incompatible incoming velocity.
+* V8-4 checks both signs of the gap, both segment extents, parallel edges and a point beyond a triangle.
+* V8-5 gives two perpendicular edges two 1 kg end masses each. Their relative speed is 1 m/s and the gap permits 0.5 m/s over the step. Reduced mass is 1 kg, so the minimum closing impulse is 0.5 N·s. Each endpoint changes speed by 0.25 m/s. The four masses lose 0.375 J. Reverse an edge or translate the other beyond its reach to test ordering and a miss.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.

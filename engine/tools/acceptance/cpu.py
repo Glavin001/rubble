@@ -1,6 +1,7 @@
 """Run a roadmap row's existing CPU controls. Passing qualifies only the printed tests."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -153,7 +154,11 @@ TESTS = {
            ("host", RUPTURE + "uniform::base::first_rear_strike_matches_reduced_mass"),
            ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel")],
     "V8": [("sedan_crush", "pileup::opening"),
-           ("sedan_crush", "pileup::follower::additional_hit")],
+           ("sedan_crush", "pileup::follower::additional_hit"),
+           ("sedan_crush", "pileup::follower::moving_hit"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::moving::tests::turning_point_loads_free_face"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::moving::tests::finite_witnesses"),
+           ("lib", "explicit_contact::ccd_vel::support::turning::moving::tests::perpendicular_edges_share_impulse")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -228,7 +233,12 @@ def follower_issues(runs):
         frames = trial["frames"]
         if [f["step"] for f in frames] != list(range(37)):
             raise ValueError("missing follower samples")
+        if frames[0]["work"] != 0 or frames[0]["ledger"] != 0:
+            raise ValueError("nonzero initial follower work")
         for frame in frames:
+            if (not all(math.isfinite(frame[k]) for k in ("work", "ledger", "moving_work"))
+                    or abs(frame["work"] - frame["ledger"]) >= .01):
+                raise ValueError("inconsistent follower work")
             for key in ("hits", "held_hits"):
                 if not isinstance(frame.get(key), list):
                     raise ValueError("missing offset crossing audit")
@@ -239,6 +249,10 @@ def follower_issues(runs):
         if hits:
             issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
                           f'offset crossings on {len(hits)} samples, first at {hits[0]["step"]/2:g} ms')
+        gain, step = max((b["work"] - a["work"], -b["step"]) for a, b in zip(frames, frames[1:]))
+        if gain > .0001:
+            issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
+                          f'contact added {gain:.6f} J at {-step/2:g} ms')
     return issues
 
 
@@ -355,13 +369,15 @@ def run(folder, target, name, label, settings):
             raw = (output / "projection.json").read_text()
             template = (ENGINE / "tools/physics-lab/projection.html").read_text()
             (output / "index.html").write_text(template.replace("__RUN__", raw))
-    if name == "pileup::follower::additional_hit" and passed:
+    if name in ("pileup::follower::additional_hit", "pileup::follower::moving_hit") and passed:
         # Rust checks the opening, load, work and permanent set. An
         # independent release gate keeps offset crossings visible even
         # when the structural triangles stay clear.
         output = folder / label
-        runs = json.loads((output / "follow.json").read_text())["runs"]
-        issues = follower_issues(runs)
+        recording = json.loads((output / "follow.json").read_text())
+        if recording.get("moving") is not (name == "pileup::follower::moving_hit"):
+            raise ValueError("wrong follower contact model")
+        issues = follower_issues(recording["runs"])
         (output / "issues.json").write_text(json.dumps(issues))
         for issue in issues:
             print("FAIL", issue)

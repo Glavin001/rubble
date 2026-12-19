@@ -25,6 +25,12 @@ impl Dat {
         self.warm.moving_start.clear();
     }
 
+    /// Signed work in joules from just the supplemental rows in the last
+    /// velocity step. This is already included in the whole-step meter.
+    pub fn moving_surface_work(&self) -> f64 {
+        self.warm.moving_work
+    }
+
     pub(super) fn capture_surface(&mut self, cars: &[ExplicitBeams]) {
         if self.warm.moving_enabled {
             assert!(self.velocity && !self.paint && self.penalty == 0. && self.velocity_restitution == 0.,
@@ -53,6 +59,7 @@ impl Dat {
         self.warm.pressure = self.pressure;
         self.warm.fixed_face_first = self.fixed_face_first;
         self.warm.moving_rows.clear();
+        self.warm.moving_work = 0.;
         self.warm.prev = std::mem::take(&mut self.warm.next);
         if !self.warm_starts {
             self.warm.prev.clear();

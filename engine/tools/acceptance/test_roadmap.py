@@ -111,9 +111,20 @@ class RoadmapTests(unittest.TestCase):
         self.assertFalse(cpu.strict_crossing([(.5,.5,0),(.5,.5,2)]+[face[0]]*3))
 
     def test_follower_requires_all_mirrors_and_offset_samples(self):
-        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[]) for t in range(37)])
+        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[], work=0., ledger=0., moving_work=0.) for t in range(37)])
                 for g in (.100, .150) for i in (0,1)]
         self.assertEqual(cpu.follower_issues(runs), [])
+        samples = runs[0]["frames"]
+        samples[2].update(work=.0001, ledger=.0001)
+        samples[-1].update(work=-1., ledger=-1.)
+        self.assertEqual(cpu.follower_issues(runs), [])
+        samples[2].update(work=.0002, ledger=.0002)
+        self.assertIn("contact added 0.000200 J at 1 ms", cpu.follower_issues(runs)[0])
+        samples[2]["ledger"] = -1.
+        with self.assertRaisesRegex(ValueError, "inconsistent follower work"):
+            cpu.follower_issues(runs)
+        for f in (samples[2], samples[-1]):
+            f.update(work=0., ledger=0.)
         last = runs[-1]["frames"][-1]
         last["held_hits"] = [dict(xyz_m=[(.5,.5,-1), (.5,.5,1), (0,0,0), (2,0,0), (0,2,0)])]
         self.assertEqual(cpu.follower_issues(runs), [])  # diagnostic only

@@ -48,6 +48,7 @@ pub struct Warm {
     // Experimental moving skin. The starting positions precede any
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
+    pub moving_work: f64,
     pub moving_rows: Vec<Vec<(usize, u32)>>,
     pub moving_start: Vec<Vec<Vec3>>,
     pub prev: HashMap<[(usize, u32); 4], f32>,

@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "pileup::follower::moving_hit": ("Can turning surfaces carry the next load?", "Compare the experimental moving surface response with standard contact under the same four rear strikes."),
     "pileup::follower::additional_hit": ("What changes on the second strike?", "Compare the crumpling sedan with and without a 100 km/h follower."),
     "pileup::opening": ("Can the first pair feel the other six?", "Follow the leading bumpers over 12 ms and compare both cars with their isolated twins."),
     "physics_lab::bench::rupture::kit_glazing::skin_load::exported_skin": (

@@ -72,7 +72,7 @@ fn intersections(
     hits
 }
 
-fn trial(t: &Template, side: usize, gap: f32) -> Value {
+fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
     let spawn = launcher(t, 50., false);
     let leaders = vec![spawn(1.).0, spawn(-1.).0];
     let sign = if side == 0 { 1. } else { -1. };
@@ -86,9 +86,18 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
     let clearance = |a: &ExplicitBeams, b: &ExplicitBeams| -extent(a, -sign) - extent(b, sign);
     third.origin.z += sign * (clearance(&leaders[side], &third) - gap);
     assert!((clearance(&leaders[side], &third) - gap).abs() < 1e-5);
+    let world = |cars| {
+        let mut w = super::world(cars);
+        w.continuous
+            .as_mut()
+            .unwrap()
+            .moving_surface_contact(moving);
+        w
+    };
     let mut pair = world(leaders.clone());
     let mut single = world(vec![third.clone()]);
     let mut actual = world(vec![leaders[0].clone(), leaders[1].clone(), third]);
+    actual.enable_ledger();
     let incident = actual
         .vehicles
         .iter()
@@ -201,6 +210,8 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
             "step":step,"load":j,"diff":diff,"free_gap":predicted,"gap":clearance(live,other),
             "set":set,"control":control,"impulse":change.to_array(),"response":response.to_array(),
             "residual":residual,"crossings":crossings,"hits":hits,"held_hits":held_hits,
+            "ledger":actual.ledger.as_ref().unwrap().w_continuous,
+            "moving_work":d.moving_surface_work(),"zones":d.last.ccd.work_zones,
             "work":d.total.contact_work,"unresolved":d.total.ccd.unresolved,
             "live":profile(live),"free":profile(free),"third":profile(other)
         }));
@@ -219,10 +230,19 @@ fn trial(t: &Template, side: usize, gap: f32) -> Value {
 
 #[test]
 fn additional_hit() {
+    run(false);
+}
+
+#[test]
+fn moving_hit() {
+    run(true);
+}
+
+fn run(moving: bool) {
     let t = template("sedan").unwrap();
     let mut runs = vec![];
     for (side, gap) in [(0, 0.100), (1, 0.100), (0, 0.150), (1, 0.150)] {
-        runs.push(trial(&t, side, gap));
+        runs.push(trial(&t, side, gap, moving));
     }
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
         std::fs::create_dir_all(&dir).unwrap();
@@ -232,7 +252,8 @@ fn additional_hit() {
             .iter()
             .map(|b| [b.a, b.b])
             .collect::<Vec<_>>();
-        let raw = serde_json::to_string(&json!({"runs":runs,"edges":edges})).unwrap();
+        let raw =
+            serde_json::to_string(&json!({"moving":moving,"runs":runs,"edges":edges})).unwrap();
         std::fs::write(dir.join("follow.json"), &raw).unwrap();
         std::fs::write(
             dir.join("index.html"),
@@ -248,6 +269,9 @@ fn additional_hit() {
             "second hit must stop a free surface crossing"
         );
         assert!(frames[first - 1]["set"][0].as_f64().unwrap() > 0.);
+        assert!(frames.iter().all(|f| {
+            (f["work"].as_f64().unwrap() - f["ledger"].as_f64().unwrap()).abs() < 0.01
+        }));
         let last = frames.last().unwrap();
         assert!(frames
             .iter()
