@@ -163,29 +163,41 @@ fn record(t: Template, kit: bool, count: usize) {
     }
 }
 
-/// The last isolated sample in the 500 mm queue is step 132.
+/// Stock 500 mm queue first contacts a follower on step 144.
 /// Compare each impulse phase to the separately integrated ledger.
 #[test]
 #[ignore = "V8 work audit until the first follower"]
 fn before_followers() {
-    pair_work(false)
+    pair_work(false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with independent settled rows"]
 fn isolated_work() {
-    pair_work(true)
+    pair_work(true, false)
 }
 
-fn pair_work(isolate: bool) {
+#[test]
+#[ignore = "V8 work audit with zero-thickness surface returns"]
+fn surface_return_work() {
+    pair_work(false, true)
+}
+
+fn pair_work(isolate: bool, surface: bool) {
     let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
-    pair.continuous
-        .as_mut()
-        .unwrap()
-        .isolate_settled_contacts(isolate);
+    let dat = pair.continuous.as_mut().unwrap();
+    dat.isolate_settled_contacts(isolate);
+    dat.trace_rigid_zones(true);
+    dat.surface_impacts = surface;
+    if surface {
+        assert!(pair
+            .vehicles
+            .iter()
+            .all(|v| v.contact_offset.iter().all(|&x| x == 0.)));
+    }
     let incident: f64 = pair
         .vehicles
         .iter()
@@ -193,29 +205,48 @@ fn pair_work(isolate: bool) {
         .map(|n| 0.5 * n.mass as f64 * n.vel.as_dvec3().length_squared())
         .sum();
     let mut prev = 0.;
+    assert!(incident.is_finite() && incident > 0.);
+    let mut first_load = None;
     let mut peak = 0_f64;
-    for step in 1..=132 {
+    let mut minimum = 0_f64;
+    for step in 1..=143 {
         pair.step();
         let d = pair.continuous.as_ref().unwrap();
         let st = d.last.ccd;
         let w = d.total.contact_work;
         let gain = w - prev;
+        let load = d.retained_impulse_between(0, 1);
+        assert!(load.is_finite() && w.is_finite());
+        if load > 0. {
+            first_load.get_or_insert(step);
+        }
+        minimum = minimum.min(w);
+        let independent = pair.ledger.as_ref().unwrap().w_continuous;
+        let zones = d.rigid_zone_trace();
+        let rigid: f64 = zones.iter().map(|z| z.increment()).sum();
+        let biggest = zones
+            .iter()
+            .max_by(|a, b| a.increment().total_cmp(&b.increment()))
+            .map(|z| (z.round, z.members.len(), z.increment()));
+
         peak = peak.max(gain);
         let loss = st
             .largest_loss
             .map(|l| json!([l.nodes, l.weights, l.pre, l.post, l.work, l.impulse]));
         println!(
             "phase {}",
-            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss})
+            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"biggest":biggest,"exact":st.exact,"big":st.exact_big})
         );
         assert!(d.velocity && d.self_contact);
         assert_eq!((pair.mesh_crossings(), st.unresolved), (0, 0));
-        assert!((w - pair.ledger.as_ref().unwrap().w_continuous).abs() < 0.01);
+        assert!((w - independent).abs() < 0.01);
+        assert!((gain - st.work_rows - st.work_zones).abs() < 0.01);
         prev = w;
     }
+    assert!(first_load.is_some(), "no impulse exchanged between cars");
     assert!(
-        peak <= 0.0001 && prev >= -0.05 * incident,
-        "peak {peak} J; total {prev} J of {incident} J"
+        peak <= 0.0001 && minimum >= -0.05 * incident,
+        "peak {peak} J; minimum {minimum} J; total {prev} J of {incident} J"
     );
 }
 

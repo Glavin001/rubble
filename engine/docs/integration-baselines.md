@@ -2,7 +2,7 @@
 
 ## Vehicle Kit midsize sedan
 
-Use `kit_midsize` with stock parameters. All four films below draw the same exported GLB and
+The film measurements below use revision `19ad60b9a` with stock `kit_midsize` parameters. All four films below draw the same exported GLB and
 packed weights on CPU poses. Each sedan has 469 solver nodes, 3,993 assembled beams, 372
 collision triangles and about 1,457 kg. The painted body has 782,427 vertices, 1,163,991
 triangles, four bound wheels and zero unbound vertices. The 2 kHz solver advances physics.
@@ -24,6 +24,18 @@ net increase in total mechanical energy. The strict loss ceiling is 5% of launch
 The zero-offset kit cannot exercise nonzero-offset rotation. Preserve the dedicated legacy tests.
 No conclusion about unsampled intersections, all painted triangles, eight jittered repeats,
 multi-storey coupling, GPU parity or live frame time follows from the films.
+
+### Short contact diagnostics after the recordings
+
+The [stock opening](v1-acceptance.md#stock-vehicle-triage) repeats the pair through
+71.5 ms. With exact initialization of isolated normal constraints it still loses
+37.230 kJ of 281.010 kJ and gains up to 3.416 J in one step. The largest gain
+still involves rigid projection. The separate `pileup::chain::surface_return_work`
+trial loses 25.655 kJ and peaks at +0.242 J. Keeping independently settled groups
+out of the rigid projection in `pileup::chain::isolated_work` loses 31.864 kJ
+and peaks at +0.004033 J. All three fail both gates. The films still show
+the original full recordings. Use each phase log’s `rigid` and `biggest`
+fields to locate projection work, then check the complete step against the ledger.
 
 ### Rebuild the painted gallery
 

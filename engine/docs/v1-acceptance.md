@@ -26,6 +26,26 @@ the procedural sedan. Never use its node names, timing or pass labels to qualify
   measurements below describe the older generator.
 - X1-4 retains the original bracket thresholds. Inspect both outcomes even if
   neither releases. Test the isolated release mechanism separately.
+  X1-9 isolates the first two contacts. Solve the coupled normal equations
+  using free velocities and barycentric weights. Check the impulse at each
+  bumper and pier node, including the fixed footing, to 0.0001 N·s. Reject
+  a pinned cluster even if its total momentum balances. The experimental
+  `DAT_EXACT=impact` path passes first contact alone and fails the full
+  work and release checks. The acceptance runner always clears DAT overrides.
+
+### Stock vehicle triage
+
+From `engine/`, run `python3 -B tools/acceptance/cpu.py V8 --only V8-19 V8-20 V8-21 V8-22 V8-23 V8-24 V8-25`.
+The first three checks need no export. Keep V8-18 for full scene verification.
+
+| Control | Independent prediction and decision |
+|---|---|
+| V8-19, V8-20 | Two 2 kg rods return from 1.75 mm to 0.25 mm separation after a spring reverses their relative speed from +3 to −5 m/s. A 2 N·s normal impulse leaves −3 m/s and does zero centred work. Reverse the ordering and check weaker kicks. A swept crossing or a solid radius forbids this return. This tests the optional thin surface path. |
+| V8-21 | A free pair at the boundary with no other shared moving node has a scalar solution. Divide closing speed by summed inverse effective mass. A stale impulse must neither launch a resting pair nor impede separation. Preserve both tangential velocities. |
+| V8-22, V8-23 | Compare parallel bars of unequal area. Then compare airborne stock and a diagnostic redistribution of stiffness on the ground. The latter changes 1,122 springs and needs loaded stiffness and crash validation before consideration. |
+| V8-24 | Require zero links taking permanent set during 300 ms parked and coasting at 50 km/h on level ground. The stock export yielded 17 and 18 respectively. |
+| V8-25 | Check the first 143 steps of the stock pair against the independent impulse ledger. Reject any structural crossing, unresolved hit, step above +0.0001 J or net contact loss above 5% of the pair’s launch energy. Recheck the isolation endpoint against V8-18 when the vehicle changes. |
+
 
 ## What a passing test proves
 
@@ -449,7 +469,7 @@ Open `review/index.html` even when the grader returns 1. For one lane, pass only
 
 **B2-18 to B2-20** check the moving edge of a wedge, 100 ms of tilted release and the static moment of the uniform pressure law. With zero angular velocity and a fully seated block tilted by ±0.002 rad, the predicted torque is ±0.39624 N·m in the direction of tilt. B2-20 is a diagnostic of this law's instability. A replacement needs a restoring moment, verified with the same two tilts and the level control. Increasing damping cannot change a static moment. Keep the three-second settlement check.
 
-**B2-21 to B2-26** cover the experimental [spatial bearing](measurements/destruction-scorecard.md#b2--spatial-pressure-on-a-broken-joint) on box pairs. Keep the baseline tests above.
+**B2-21 to B2-32** cover the experimental [spatial bearing](measurements/destruction-scorecard.md#b2--spatial-pressure-on-a-broken-joint) on box pairs. Keep the baseline tests above.
 
 | Control | Independent prediction | What would fail |
 |---|---|---|
@@ -459,6 +479,9 @@ Open `review/index.html` even when the grader returns 1. For one lane, pass only
 | B2-24 | Release the tilted block under gravity for 3 s. Reconstruct kinetic and compression energy at each 10 µs step. | Energy exceeds gravity work, the joint never carries load, or a point can still move faster than 0.1% of the reference speed in the last 400 ms. Check drift below 1 mm, force and final elastic travel within 0.1%. |
 | B2-25 | Use the two full-height strikes from B2-12. Integrate edge-weighted closure over the inner overlap rebuilt from the poses. | Even one deficit at the specific bearing, or never exercising bulk compression on either side. |
 | B2-26 | Start inside the spent stroke, moving apart, stationary or closing at 2 m/s. Repeat in a translating frame. | Premature contact work, stale force after separation or a wrong first impulse on reload. |
+| B2-27, B2-28 | Seat a local edge with partial coverage or pure rocking. | Waiting for mean closure while a corner is already loaded. |
+| B2-29 to B2-31 | Separate, close and mirror a half-width patch with contact partway through the step. | Damping on a receding tip or integrated outside the loaded time interval. |
+| B2-32 | Measure every released bearing over 100 ms on both 2.76 m walls, including new contact after release. | Any missing geometric lower bound, missing late load or absent recontact. The fixed lane and 3 s settlement checks remain separate. |
 
 Open `B2-24/index.html` for the [recorded section](../tools/physics-lab/rocking.html). For a single reproduction run from `engine/`, the following command creates a fresh directory and builds the page from the same trace.
 
@@ -583,14 +606,14 @@ changing the default.
 
 For a separate work comparison, use the same command with
 `pileup::chain::before_followers` and `pileup::chain::isolated_work`.
-These two runs stop at 66 ms, before the first follower. The second
+These stock runs stop at 71.5 ms, before the first follower. The second
 keeps a group out of the rigid fallback only if all its rows settle and
 all opposing corner pairs retain a separating plane over the linear
 drift. A change in any of the four endpoints invalidates the certificate.
 The perpendicular rod test preserves transverse strain and the analytical
 338 J total loss with a remote axial chain in both orderings.
-For sedans, loss falls from 20.77 to 20.14 kJ of 279.40 kJ incident.
-Peak positive work drops from 0.797 to 0.749 J. Both runs fail both
+For the older procedural sedan at 66 ms, loss fell from 20.77 to 20.14 kJ of 279.40 kJ incident.
+Peak positive work dropped from 0.797 to 0.749 J. Both runs fail both
 work limits. Certifying rows individually lost 28.82 kJ and was discarded.
 
 Run `python3 -B tools/acceptance/roadmap.py V8` from `engine/`. Compare **V8-1** (standard), **V8-2** (moving surfaces) and **V8-13** (moving surfaces with refined normal loads). Each applies its own response to all three worlds, including the isolated controls. **Rear impact** locates the first retained impulse. **Front crossing** and **Rear crossing** select the first sampled intersection at each end. **Peak gain** jumps to the largest increase in cumulative contact work across the three cars. It can precede the rear hit.

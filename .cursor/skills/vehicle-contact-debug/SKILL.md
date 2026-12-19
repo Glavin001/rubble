@@ -13,6 +13,17 @@ beam order, intact faces at rest, recorded positions and broken flags. Exact nod
 surface position equality applies only to this zero-offset export. Keep a separate
 nonzero-offset regression and report sampled surface checks separately from all-step checks.
 
+From `engine/`, run `python3 -B tools/acceptance/cpu.py V8 --only V8-19 V8-20 V8-21 V8-22 V8-23 V8-24 V8-25`.
+V8-19 through V8-21 isolate reversal and stale pressure. If untouched followers
+yield, compare parked, rolling and airborne controls before attributing damage
+to impact. V8-23 changes stiffness on a private copy. V8-24 grades stock.
+In the V8-25 log, sort the JSON lines prefixed by `phase ` by `delta`. Compare
+`rows` and `zones` with `delta`. The traced `rigid` work is already included in
+`zones`. Use `biggest` to find the projection round, member count and increment.
+Recheck the 143-step isolation window against V8-18 after a model change.
+For a strike on a supported pier run X1-9 first. A balanced total impulse can
+still send the wrong share to the footing.
+
 Identify the two features, the obstacle, the frame and the intended behaviour. Example questions include whether a door actually crosses a fender, whether paint extends beyond its collider or whether the mirror has a load path that could tear away. A 2D overlap is a lead. Treat independent motion, contact, connection failure and the visible result as separate claims.
 
 ## Reuse matching evidence first

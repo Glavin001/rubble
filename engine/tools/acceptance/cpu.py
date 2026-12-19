@@ -208,7 +208,14 @@ TESTS = {
            ("sedan_crush", "pileup::chain::torn_skin_compression"),
            ("lib", "explicit_contact::ccd_vel::pressed::stalled_open_bounds_preserve_flight_and_forbid_local_gain"),
            ("sedan_crush", "pileup::chain::refined_skin_compression"),
-           ("sedan_crush", "pileup::chain::eight_sedans")],
+           ("sedan_crush", "pileup::chain::eight_sedans"),
+           ("lib", "explicit_contact::ccd_vel::work::surface::edge_return::free_edge_reversal_has_zero_centred_work"),
+           ("lib", "explicit_contact::ccd_vel::work::surface::edge_return::returning_edges_require_clear_corners_and_no_physical_radius"),
+           ("lib", "explicit_contact::ccd_vel::work::surface::edge_return::old_pressure_does_not_launch_free_edges"),
+           ("kit_unstruck", "parallel_rods_share_according_to_area"),
+           ("kit_unstruck", "suspension_load_control"),
+           ("kit_unstruck", "stock_unstruck"),
+           ("sedan_crush", "pileup::chain::before_followers")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -239,7 +246,13 @@ TESTS = {
            ("stress_lib", "world::crush::settlement::spatial_dead_load"),
            ("stress_lib", ROCKING),
            ("wall_lanes", EDGE_LOAD),
-           ("stress_lib", "world::crush::rebound::slack_until_reload")],
+           ("stress_lib", "world::crush::rebound::slack_until_reload"),
+           ("stress_lib", "world::crush::spatial::tests::first_loaded_region_sets_bearing_onset"),
+           ("stress_lib", "world::crush::spatial::tests::rocking_seats_an_edge_before_mean_closure"),
+           ("stress_lib", "world::crush::rebound::receded_tip_carries_no_damping"),
+           ("stress_lib", "world::crush::rebound::damping_starts_at_bulk_closure"),
+           ("stress_lib", "world::crush::rebound::half_width_press_integrates_only_the_engaged_interval"),
+           ("wall_lanes", "released_bearings")],
     "B3": [("skybridge", "walkway_hangs_on_its_bearings"),
            ("transfer", "both_simultaneous_strikes_transfer_load"),
            ("landing", "slab_lands_on_both_seats")],
@@ -261,7 +274,8 @@ TESTS = {
            ("sedan_crush", "crossover::brackets::bracket_overload_distinguishes_tension_and_compression"),
            ("sedan_crush", "crossover::brackets::stepped_bay_breaks_only_the_overloaded_bracket"),
            ("lib", "explicit_contact::ccd_vel::precise::many_small_hits_transfer_their_full_momentum"),
-           ("lib", "explicit_contact::ccd::rotation::translated_rod_preserves_momentum_about_a_sub_ulp_centre")],
+           ("lib", "explicit_contact::ccd::rotation::translated_rod_preserves_momentum_about_a_sub_ulp_centre"),
+           ("sedan_crush", "crossover::footing::first_strike")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
     "B6": [("fracture_fx", "contact_chips"),
            ("fracture_fx", "reject_missing_stale_or_skipped_contact_frames"),
@@ -343,8 +357,8 @@ def run(folder, target, name, label, settings):
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "two_buildings", "facade", "aftermath")
-    authoring = ("host", "continuous_backs_apart", "sedan_crush", "bumper_crest", *components)
-    if target in ("sedan_crush", "continuous_backs_apart"):
+    authoring = ("host", "continuous_backs_apart", "sedan_crush", "kit_unstruck", "bumper_crest", *components)
+    if target in ("sedan_crush", "kit_unstruck", "continuous_backs_apart"):
         env = {k:v for k,v in env.items() if not k.startswith(("RIG_", "FE_", "KIT_"))}
         import stock_vehicle
         env["KIT_CORNER_RIG"] = stock_vehicle.prepare(folder, env)
@@ -372,7 +386,7 @@ def run(folder, target, name, label, settings):
         if target == "continuous_backs_apart":
             env["EDGE_CONTACT"] = "1"
     else:
-        if target == "street_cascade" or name in (BEARING, ROCKING, EDGE_LOAD):
+        if target == "street_cascade" or name in (BEARING, ROCKING, EDGE_LOAD, "released_bearings"):
             cmd += ["--release", "--locked"]
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
@@ -393,10 +407,10 @@ def run(folder, target, name, label, settings):
     long_test = full_chain or name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if name in STREETS or name == ELASTIC + "hard_trial" or long_test or contact_record or name in (
             "crossover::sedan_under_canopy",
-            BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
+            BEARING, ROCKING, EDGE_LOAD, "released_bearings", RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")
-    elif target in ("continuous_backs_apart", "sedan_crush"):
+    elif target in ("continuous_backs_apart", "sedan_crush", "kit_unstruck"):
         cmd.append("--include-ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
