@@ -86,6 +86,8 @@ For a contact gap on weighted glass, run `python3 -B tools/acceptance/cpu.py V6 
 
 For simultaneous taps run `(cd engine && cargo test --locked --profile fast -p engine-softbody --lib skin_point::contact::moving)`. In the V6 report compare `V6-20/index.html` at Contact and End. Use relative speed at the witness. Two objects moving the same way can be separating. Check the final state and work even when event impulses match. The ordinary carrier can respond again if a point on its plane uses finite-band contact. Test zero-radius points with `point_particles` and keep finite-band trials separate. See the [shared recoil predictions](../../../engine/docs/v1-acceptance.md#exported-glazing).
 
+For an early CPU integration baseline, [record the four scenes](../../../engine/docs/integration-baselines.md) before changing the solver. Save raw data in fresh folders. Use `film.mjs` on a recorded viewer with `window.rubbleFilm` and build the portable comparison with `baselines.py`. Run `chain_baseline.py` separately. Recorder success says nothing about work limits. Distinguish offset geometry from structural counts, independent strikes from coupled damage, and authored chunks from simultaneous active bodies.
+
 ## Decide and hand off
 
 - For accuracy work, [start on CPU and qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.

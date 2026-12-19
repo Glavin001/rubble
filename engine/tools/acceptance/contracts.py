@@ -118,9 +118,8 @@ def tear(rest_area, lost_area, bridges, probe_z, later_work):
     work(later_work)
 
 
-def pileup(hits, isolated, opening, damage):
-    """Impulse events [step, car, car, normal impulse]. Damage is permanent set."""
-    matching_words(isolated, opening, minimum=2)
+def connected_impacts(hits):
+    """Return each car's history only for one causally connected pileup."""
     group = {0, 1}
     last = -1
     struck = {}
@@ -142,6 +141,13 @@ def pileup(hits, isolated, opening, damage):
         require(group == set(struck), "independent collision before pileup reached it")
         last = step
     require(group == set(struck) == set(range(8)), "eight vehicles must form one component")
+    return struck
+
+
+def pileup(hits, isolated, opening, damage):
+    """Impulse events [step, car, car, normal impulse]. Damage is permanent set."""
+    matching_words(isolated, opening, minimum=2)
+    struck = connected_impacts(hits)
     car, step, before, after = damage
     steps(car, step)
     require(car in struck and 0 < before < after and any(
