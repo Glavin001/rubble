@@ -6,6 +6,8 @@ use super::*;
 mod audit;
 #[path = "crossover_brackets.rs"]
 mod brackets;
+#[path = "crossover_footing.rs"]
+mod footing;
 #[path = "crossover_poses.rs"]
 mod paint;
 use engine_softbody::crash_reference::metrics::beams::can_yield;
@@ -224,7 +226,7 @@ fn sedan_under_canopy() {
                 .collect();
             let pre_work = w.continuous.as_ref().unwrap().total.contact_work;
             if i > 0 {
-                let free = audit::Free::observe(&w);
+                let free = audit::Free::observe(&w, first.is_none());
                 let brackets = brackets::pair(&w.vehicles[1]).to_vec();
                 w.step();
                 demand.push(brackets::check(name, i, &brackets, &w.vehicles[1]));

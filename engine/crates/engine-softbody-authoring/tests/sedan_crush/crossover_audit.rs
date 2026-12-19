@@ -7,11 +7,14 @@
 use super::*;
 use glam::DVec3;
 
-pub(super) struct Free(Vec<Vec<(DVec3, DVec3)>>);
+pub(super) struct Free(Vec<Vec<(DVec3, DVec3)>>, Option<footing::Prediction>);
 
 impl Free {
-    pub(super) fn observe(w: &ExplicitBeamsWorld) -> Self {
-        Self(
+    pub(super) fn speed(&self, b: usize, k: usize) -> f64 {
+        self.0[b][k].1.z
+    }
+    pub(super) fn observe(w: &ExplicitBeamsWorld, approaching: bool) -> Self {
+        let mut free = Self(
             w.vehicles
                 .iter()
                 .map(|b| {
@@ -27,11 +30,17 @@ impl Free {
                         .collect()
                 })
                 .collect(),
-        )
+            None,
+        );
+        if approaching {
+            free.1 = footing::predict(w, &free);
+        }
+        free
     }
 
     pub(super) fn read(self, w: &ExplicitBeamsWorld, pre_work: f64) -> Balance {
         let mut out = Balance::default();
+        out.footing = self.1.map(|p| (p, p.discrepancy(&self, w)));
         for (owner, body) in w.vehicles.iter().enumerate() {
             for (k, n) in body.nodes.iter().enumerate() {
                 let (incoming, free) = self.0[owner][k];
@@ -83,6 +92,7 @@ pub(super) struct Balance {
     pin_support: DVec3,
     anchor_work: f64,
     anchored: bool,
+    pub(super) footing: Option<(footing::Prediction, f64)>,
 }
 
 impl Balance {
@@ -100,6 +110,20 @@ impl Balance {
             && other.dot(axis) > 0.1
             && car.dot(axis) < 0.
             && (car + other).length() < 1e-4
+    }
+    pub(super) fn pier_strike(&self) -> bool {
+        // Enforce the same 0.1 mN s bound on each predicted axial
+        // reaction and on the complete three-dimensional exchange.
+        self.footing.is_some_and(|(p, err)| {
+            paired(self.errors())
+                && self.meter <= 1e-4
+                && self.impulse[1].z > 0.1
+                && self.impulse[0].z < 0.
+                && !self.anchored
+                && (self.row_support.z - p.pier[0]).abs() < 1e-4
+                && err < 1e-4
+                && (self.impulse[0] + self.impulse[1] + self.row_support).length() < 1e-4
+        })
     }
     fn errors(&self) -> (f64, f64) {
         (
@@ -144,6 +168,8 @@ impl Audit {
                 "pinnedZonesNs": r.pin_support.to_array(),
                 "anchoredJ": r.anchor_work,
                 "anchored": r.anchored,
+                "expectedPierNs": r.footing.map(|(p,_)| p.pier),
+                "maxMobileErrorNs":r.footing.map(|(_,e)|e),
                 "errors": r.errors()
             });
             writeln!(file, "{record}").unwrap();
@@ -216,7 +242,11 @@ impl Audit {
         // A cancelling impulse elsewhere in the interval cannot pay this bill.
         if let Some(i) = first {
             let r = &self.0[i - 1];
-            if !r.strike(1, DVec3::Z) {
+            println!(
+                "PIER {name} {i} predicted {:?}, measured fixed rows {:?}, pinned {:?}",
+                r.footing, r.row_support, r.pin_support
+            );
+            if !r.pier_strike() {
                 failed.push(format!("pier first impact at {i} unverified"));
             }
         }
@@ -255,4 +285,33 @@ fn free_kick_excludes_external_work_and_rejects_double_payment() {
     a.meter = -2.5;
     a.impulse[1] *= 2.;
     assert!(!paired(a.errors()));
+}
+
+#[test]
+fn pier_rejects_pinned_residual_even_with_zero_total_error() {
+    // A genuine reaction at the footing can coexist with a balanced
+    // exchange. Redirecting even part of it into the rigid fallback
+    // must not count, even if residual momentum and work stay zero.
+    let prediction = footing::Prediction {
+        point: [0, 1],
+        impulse: [4., 2.],
+        pier: [1., 2., 2., 1.],
+    };
+    let mut b = Balance {
+        impulse: [-6. * DVec3::Z, 5. * DVec3::Z, DVec3::ZERO],
+        row_support: DVec3::Z,
+        footing: Some((prediction, 0.)),
+        ..Default::default()
+    };
+    assert!(b.pier_strike());
+    b.row_support = DVec3::ZERO;
+    b.pin_support = DVec3::Z;
+    b.anchored = true;
+    assert!(paired(b.errors()));
+    assert!(!b.pier_strike());
+    b.pin_support = DVec3::ZERO;
+    b.anchored = false;
+    b.impulse[1] = 6. * DVec3::Z;
+    assert!(paired(b.errors()));
+    assert!(!b.pier_strike()); // ignores the fixed corner completely
 }
