@@ -18,8 +18,22 @@ fn pose_energy(w: &World) -> f64 {
     w.mechanical_energy() - w.solver.elastic_energy() + w.solver.elastic_energy_at_pose()
 }
 
+#[path = "street_cascade/facing.rs"]
+mod facing;
+
 fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
-    let dt = DT;
+    simulate(name, offset, speed, reinforced, None)
+}
+
+fn simulate(
+    name: &str,
+    offset: f64,
+    speed: f64,
+    reinforced: bool,
+    facing_refinement: Option<usize>,
+) -> Value {
+    let refinement = facing_refinement.unwrap_or(1);
+    let dt = DT / refinement as f64;
     let level = 4;
     let mut s = new_scene(
         "two-buildings",
@@ -130,7 +144,12 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
         "this control checks the elastic layer ledger"
     );
     assert_eq!(s.bodies.len(), 2);
+    if facing_refinement.is_some() {
+        facing::install(&mut s, id);
+    }
+    let count_a = s.bodies[0].chunks.len();
     let mut w = World::new(&s);
+    let mut debris = facing::Debris::default();
     assert!(matches!(
         s.sim.solve_mode,
         stress_ref::scene::SolveMode::Explicit
@@ -153,7 +172,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     let mut initial_z = [0.; 6];
     let mut moving = [0; 6];
     let mut delivered = [0.; 6];
-    for n in 0..=LAST {
+    for n in 0..=LAST * refinement {
         let mut event = false;
         if n > 0 {
             let mut ids = [vec![], vec![]];
@@ -167,13 +186,15 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
                 activity.push((n, ids.clone()));
                 last_moving = ids;
             }
-            let velocities = std::array::from_fn::<_, 52, _>(|i| {
-                if i < 20 {
-                    w.solver.chunk_velocity(0, i)
-                } else {
-                    w.solver.chunk_velocity(1, i - 20)
-                }
-            });
+            let velocities: Vec<_> = (0..count_a + s.bodies[1].chunks.len())
+                .map(|i| {
+                    if i < count_a {
+                        w.solver.chunk_velocity(0, i)
+                    } else {
+                        w.solver.chunk_velocity(1, i - count_a)
+                    }
+                })
+                .collect();
             let LoadDesc::PointForce { magnitude, .. } = &s.loads[0] else {
                 unreachable!()
             };
@@ -183,6 +204,9 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
             drive += 0.5 * pulse * (velocities[id].0.x + w.solver.chunk_velocity(0, id).0.x);
             assert_eq!(w.solver.substeps, n as u64);
             let bins = w.learned_bins.take().unwrap();
+            if facing_refinement.is_some() {
+                event |= debris.observe(n, &w, &bins);
+            }
             let mut net = Vec3::ZERO;
             let mut struck = vec![];
             for i in 0..2 {
@@ -199,7 +223,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
                         continue;
                     }
                     let (v, r) = w.solver.chunk_velocity(i, j);
-                    let (v0, r0) = velocities[20 * i + j];
+                    let (v0, r0) = velocities[count_a * i + j];
                     work += 0.5 * (impulse.dot(v + v0) + bins.impulse_torque[0][i][j].dot(r + r0));
                     shift += 0.5 * (impulse.dot(v - v0) + bins.impulse_torque[0][i][j].dot(r - r0));
                     struck.push((i, j, impulse.to_array()));
@@ -244,7 +268,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
                 event = true;
             }
         }
-        if n % 500 == 0 || event {
+        if n % (500 * refinement) == 0 || event {
             let snap = w.snapshot();
             let boxes: Vec<_> = snap
                 .chunks
@@ -281,7 +305,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     let energy_ok = loss_j.abs() < budget && residual.abs() < budget;
     println!("{name}: midpoint loss {loss_j}, residual {residual}, budget {budget}, energy pass {energy_ok}");
     let data = json!({
-        "name":name,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
+        "name":name,"facing":debris,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
         "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work
@@ -300,6 +324,13 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
 #[test]
 fn through_the_street() {
     let run = trial("cascade", 0., 28., false);
+    check_progression(&run, 20);
+    assert_eq!(
+        run["energy_ok"], true,
+        "check late rebound after the last landing"
+    );
+}
+fn check_progression(run: &Value, count_a: usize) {
     let hit = |i: usize| run["hit"][i].as_u64().unwrap();
     let release = |i: usize| run["release"][i].as_u64().unwrap();
     assert!(0 < release(0) && release(0) < hit(1));
@@ -314,16 +345,12 @@ fn through_the_street() {
             .find(|f| f["n"] == hit(i + 1))
             .unwrap();
         // Each deck loses support and drops more than half a storey.
-        let index = 43 + 3 * (i - 2);
+        let index = count_a + 23 + 3 * (i - 2);
         let deck = &frame["boxes"][index];
         assert_eq!(deck["anchored"], false);
         assert!(9.12 - 3. * (i - 2) as f64 - deck["center"][2].as_f64().unwrap() > 1.5);
     }
     assert_eq!(release(5), 0);
-    assert_eq!(
-        run["energy_ok"], true,
-        "check late rebound after the last landing"
-    );
 }
 
 #[test]
