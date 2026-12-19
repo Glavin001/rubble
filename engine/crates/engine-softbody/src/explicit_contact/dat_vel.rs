@@ -141,8 +141,13 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         // Let ordinary CCD handle an intervening frame. Test the prefix up
         // to the candidate tap, not the full free flight through the carrier.
         let blocked = |point, remaining: f64, end: &[Vec<Vec3>], speed: &[Vec<Vec3>]| {
-            all.iter().any(|pair| pair.k.iter().any(|&(body, _)| body == point)
-                && pair.blocks_tap(&x0e, end, speed, remaining as f32, dat.paint))
+            // Use the actual skin offset from the contact record. The
+            // minimum search gap on a CCD candidate is not material.
+            recs.iter().filter(|r| r.len == 4 && r.k.iter().any(|&(body, _)| body == point))
+                .any(|r| {
+                    let frame = CcdPair { covered: 0, k: r.k, nn: r.nn, xi: r.d };
+                    frame.blocks_tap(&x0e, end, speed, remaining as f32)
+                })
         };
         crate::skin_point::WeightedContact::imported(vehicles, &x0e, &mut x1e, &mut vse, offsets, &mut dat.laminate_hits, blocked);
     }

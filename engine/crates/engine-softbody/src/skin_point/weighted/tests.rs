@@ -293,10 +293,10 @@ fn shared_recoil() {
 // coordinate is (1/4,1/4,1/2), hence J=2/(1+1/16+1/16+1/4)=16/11 N s.
 // Translate through the same plane under gravity in either insertion order.
 fn imported_scene(
-    reverse: bool,
+    (reverse, paint): (bool, bool),
     heights: &[f64],
     broken: bool,
-    frame: bool,
+    frame: Option<f32>,
     start: f64,
 ) -> crate::explicit_contact::ExplicitBeamsWorld {
     use crate::explicit_beams::Triangle;
@@ -310,7 +310,8 @@ fn imported_scene(
         .map(|&z| std::sync::Arc::new(plane(DVec3::Z * z, reverse)))
         .collect();
     car.beams[0].broken = broken;
-    if frame {
+    if let Some(offset) = frame {
+        car.contact_offset = vec![offset; 3];
         car.triangles.push(Triangle {
             nodes: [0, 1, 2],
             wait: 0,
@@ -334,7 +335,7 @@ fn imported_scene(
     let mut w = ExplicitBeamsWorld::new(bodies);
     let mut d = Dat::new(0.08, 0.85);
     d.velocity = true;
-    d.paint = true;
+    d.paint = paint;
     d.surface_impacts = true;
     d.velocity_restitution = 1.;
     w.continuous = Some(d);
@@ -344,14 +345,14 @@ fn imported_scene(
 
 #[test]
 fn imported_earliest_and_release() {
-    for reverse in [false, true] {
+    for (reverse, paint) in [(false, false), (false, true), (true, false), (true, true)] {
         let car = usize::from(reverse);
         let point = 1 - car;
         let mut depths = [0.0099, 0.0100];
         if reverse {
             depths.reverse()
         }
-        let mut w = imported_scene(reverse, &depths, false, false, 0.0102);
+        let mut w = imported_scene((reverse, paint), &depths, false, None, 0.0102);
         let hits = &w.continuous.as_ref().unwrap().laminate_hits;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, point);
@@ -362,7 +363,7 @@ fn imported_earliest_and_release() {
         }
         w.step();
         assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
-        let free = imported_scene(reverse, &depths, true, false, 0.0102);
+        let free = imported_scene((reverse, paint), &depths, true, None, 0.0102);
         assert!(free.continuous.as_ref().unwrap().laminate_hits.is_empty());
         assert_eq!(free.vehicles[point].nodes[0].vel.z, -1.);
     }
@@ -372,10 +373,10 @@ fn imported_earliest_and_release() {
 fn imported_nearer_frame_wins() {
     // The unconstrained path crosses the frame at 0.1 ms then the pane
     // at 0.3 ms. The frame must intercept it before the pane can respond.
-    for reverse in [false, true] {
+    for (reverse, paint) in [(false, false), (false, true), (true, false), (true, true)] {
         let point = usize::from(!reverse);
-        let bare = imported_scene(reverse, &[], false, true, 0.0001);
-        let w = imported_scene(reverse, &[-0.0002], false, true, 0.0001);
+        let bare = imported_scene((reverse, paint), &[], false, Some(0.), 0.0001);
+        let w = imported_scene((reverse, paint), &[-0.0002], false, Some(0.), 0.0001);
         assert!(bare.vehicles[point].nodes[0].vel.z > 0.);
         assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
         for (a, b) in bare.vehicles.iter().zip(&w.vehicles) {
@@ -390,14 +391,26 @@ fn imported_nearer_frame_wins() {
 fn imported_nearer_pane_wins() {
     // Both free-flight sweeps cross. Testing the entire unconstrained step
     // against the frame first would bury the pane behind its own supports.
-    for reverse in [false, true] {
+    for (reverse, paint) in [(false, false), (false, true), (true, false), (true, true)] {
         let point = usize::from(!reverse);
-        let w = imported_scene(reverse, &[0.0002], false, true, 0.0003);
+        let w = imported_scene((reverse, paint), &[0.0002], false, Some(0.), 0.0003);
         let hits = &w.continuous.as_ref().unwrap().laminate_hits;
         assert_eq!(hits.len(), 1);
         assert!((hits[0].1.time - 0.0001).abs() < 1e-9);
         assert!((w.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
         assert!(w.vehicles[point].nodes[0].pos.z > 0.0002);
+        // Moving only the frame's paint must not move the material
+        // bindings with it. The same pane still wins at 0.1 ms.
+        let shifted = imported_scene((reverse, paint), &[0.0002], false, Some(0.0001), 0.0003);
+        let first = &shifted.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(first.len(), 1);
+        assert!((first[0].1.time - 0.0001).abs() < 1e-9);
+        assert!((shifted.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
+        // Move the frame through the pane. The bare nodes still sit
+        // behind the pane, but the physical surface now shields it.
+        let shield = imported_scene((reverse, paint), &[0.0002], false, Some(0.00025), 0.0003);
+        assert!(shield.continuous.as_ref().unwrap().laminate_hits.is_empty());
+        assert!(shield.vehicles[point].nodes[0].vel.z > 0.);
     }
 }
 
@@ -415,9 +428,9 @@ fn imported_approach_still_clear_after_one_step() {
     // The point is well inside the candidate search radius. At 1 m/s
     // the first drift covers 0.5 of the 0.6 mm gap. Only the next
     // drift can transfer momentum. Compare every state to free flight.
-    for reverse in [false, true] {
-        let mut w = imported_scene(reverse, &[0.001], false, true, 0.0016);
-        let bare = imported_scene(reverse, &[], false, true, 0.0016);
+    for (reverse, paint) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut w = imported_scene((reverse, paint), &[0.001], false, Some(0.), 0.0016);
+        let bare = imported_scene((reverse, paint), &[], false, Some(0.), 0.0016);
         assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
         for (a, b) in bare.vehicles.iter().zip(&w.vehicles) {
             for (p, q) in a.nodes.iter().zip(&b.nodes) {
