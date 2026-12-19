@@ -265,7 +265,7 @@ fn pressed_hit() {
 }
 
 fn run(moving: bool, pressed: bool) {
-    let t = template("sedan").unwrap();
+    let t = stock_kit::template();
     let mut runs = vec![];
     for (side, gap) in [(0, 0.100), (1, 0.100), (0, 0.150), (1, 0.150)] {
         runs.push(trial(&t, side, gap, moving, pressed));
@@ -279,7 +279,7 @@ fn run(moving: bool, pressed: bool) {
             .map(|b| [b.a, b.b])
             .collect::<Vec<_>>();
         let raw = serde_json::to_string(
-            &json!({"moving":moving,"pressed":pressed,"runs":runs,"edges":edges}),
+            &json!({"design":"kit_midsize","moving":moving,"pressed":pressed,"runs":runs,"edges":edges}),
         )
         .unwrap();
         std::fs::write(dir.join("follow.json"), &raw).unwrap();
@@ -321,7 +321,7 @@ fn run(moving: bool, pressed: bool) {
 
 #[test]
 fn first_compression() {
-    let t = template("sedan").unwrap();
+    let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
     let mut pair = super::world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.continuous

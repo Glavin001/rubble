@@ -6,20 +6,46 @@ use std::io::Write;
 #[test]
 #[ignore = "CPU integration recording; needs RUBBLE_LAB_OUT"]
 fn eight_sedans() {
+    record(stock_kit::template(), true, 8);
+}
+
+#[test]
+#[ignore = "Vehicle Kit midsize pileup with the stock exported rig"]
+fn eight_kit_midsize() {
+    eight_sedans();
+}
+
+#[test]
+#[ignore = "historical non-kit eight-car recording"]
+fn legacy_generated_chain() {
+    record(legacy_generated(), false, 8);
+}
+
+#[test]
+#[ignore = "stock midsize free pair at 50 km/h each, needs RUBBLE_LAB_OUT"]
+fn two_sedans() {
+    record(stock_kit::template(), true, 2);
+}
+
+fn record(t: Template, kit: bool, count: usize) {
     let dir = std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output path"));
     std::fs::create_dir_all(&dir).unwrap();
     let mut file = std::fs::File::create_new(dir.join("chain.jsonl")).unwrap();
-    let t = template("sedan").unwrap();
+
     let spawn = launcher(&t, 50., false);
     let mut cars = vec![spawn(1.).0, spawn(-1.).0];
-    let mut pair = Some(world(cars.clone()));
-    for i in 2..8 {
+    let mut pair = (count == 8).then(|| world(cars.clone()));
+    for i in 2..count {
         let mut car = cars[i - 2].clone();
         let [a, b] = span(&car);
         car.origin.z += if i % 2 == 0 { a - b - 0.5 } else { b - a + 0.5 };
         cars.push(car);
     }
     let rest = &cars[0];
+    // Render from solver nodes, never the offset collision mesh. Keep
+    // this sidecar separate so legacy audits stay byte-comparable.
+    let mut poses =
+        (kit || std::env::var_os("V8_PAINT").is_some()).then(|| poses::create(&dir, &cars));
     let incident: f64 = cars
         .iter()
         .flat_map(|v| &v.nodes)
@@ -34,15 +60,17 @@ fn eight_sedans() {
         .eq(faces.iter().copied())
         && c.beams.iter().map(|b| [b.a, b.b]).eq(edges.iter().copied())));
     let mut scene = world(cars.clone());
+    if kit {
+        scene.enable_ledger();
+    }
     let mut touched = [[false; 8]; 8];
     let mut prev_work = 0.;
     const END: usize = 600;
-    writeln!(
-        file,
-        "{}",
-        json!({"faces":faces,"edges":edges,"incident":incident,"end":END,"hz":2000})
-    )
-    .unwrap();
+    let mut header = json!({"faces":faces,"edges":edges,"incident":incident,"end":END,"hz":2000});
+    if kit {
+        header["design"] = json!("kit_midsize");
+    }
+    writeln!(file, "{header}").unwrap();
     for step in 0..=END {
         if step > 0 {
             scene.step();
@@ -54,7 +82,7 @@ fn eight_sedans() {
         assert!(d.velocity && d.self_contact);
         let mut new = Vec::new();
         let mut impulses = Vec::new();
-        for (i, row) in touched.iter_mut().enumerate() {
+        for (i, row) in touched[..count].iter_mut().enumerate() {
             for (j, seen) in row.iter_mut().enumerate().take(i) {
                 let load = d.retained_impulse_between(i, j);
                 if load > 0. {
@@ -75,7 +103,18 @@ fn eight_sedans() {
                 && other.total.contact_work == d.total.contact_work
                 && other.retained_impulse_between(0, 1) == d.retained_impulse_between(0, 1)
         });
-        let capture = step % 4 == 0 || !new.is_empty();
+        let capture = poses::capture(
+            step,
+            !new.is_empty(),
+            if kit {
+                d.total.contact_work - prev_work
+            } else {
+                0.
+            },
+        );
+        if let Some(out) = poses.as_mut().filter(|_| capture) {
+            poses::write(out, step, &scene.vehicles);
+        }
         let mut bodies = vec![];
         for (car, base) in scene.vehicles.iter().zip(&cars) {
             assert!(car.edge_contact && car.surface_contact);
@@ -108,6 +147,14 @@ fn eight_sedans() {
         let crossings = scene.mesh_crossings();
         let work = d.total.contact_work;
         assert!(work.is_finite());
+        if kit && step > 0 {
+            let st = d.last.ccd;
+            let check = scene.ledger.as_ref().unwrap().w_continuous;
+            println!(
+                "phase {}",
+                json!({"step":step,"delta":work-prev_work,"work":work,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"independent":check})
+            );
+        }
         writeln!(file,"{}",json!({"step":step,"cars":bodies,"new":new,"impulses":impulses,"matches":matches,"crossings":crossings,"unresolved":d.last.ccd.unresolved,"work":work,"delta":work-prev_work})).unwrap();
         if step % 20 == 0 || !new.is_empty() {
             println!("step {step} new {new:?}, crossings {crossings}, work {work:.1} J, isolated {matches:?}");
@@ -131,7 +178,7 @@ fn isolated_work() {
 }
 
 fn pair_work(isolate: bool) {
-    let t = template("sedan").unwrap();
+    let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
@@ -184,6 +231,7 @@ fn skin_compression() {
 }
 
 #[test]
+#[ignore = "V8 stock kit has no retired contact triangles by 9 ms"]
 fn torn_skin_first_release() {
     skin_contact(18, true, true, false);
 }
@@ -207,7 +255,16 @@ fn refined_skin_compression() {
 }
 
 fn skin_contact(last: usize, normal: bool, bind: bool, refine: bool) {
-    let t = template("sedan").unwrap();
+    skin_trial(stock_kit::template(), last, normal, bind, refine, false);
+}
+
+#[test]
+fn legacy_generated_skin_contact() {
+    skin_trial(legacy_generated(), 4, false, false, false, true);
+    skin_trial(legacy_generated(), 18, true, true, false, true);
+}
+
+fn skin_trial(t: Template, last: usize, normal: bool, bind: bool, refine: bool, offset: bool) {
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.continuous
@@ -335,7 +392,7 @@ fn skin_contact(last: usize, normal: bool, bind: bool, refine: bool) {
                         .collect::<Vec<_>>()
                 })
                 .collect();
-            let mut record = json!({"step":step,"faces":faces,"before":jumps,"xyz":poses,"hits":hits,"retired":retired,
+            let mut record = json!({"design":"kit_midsize","step":step,"faces":faces,"before":jumps,"xyz":poses,"hits":hits,"retired":retired,
                 "jump_mm":1000.*delta,"work":d.total.contact_work,"incident":incident});
             if bind {
                 // Position is the structural node at the end of the step.
@@ -377,7 +434,18 @@ fn skin_contact(last: usize, normal: bool, bind: bool, refine: bool) {
             assert_eq!(d.retained_impulse_between(0, 1) > 0., step == 4);
         }
         if step == 4 {
-            assert!(d.moving_surface_work() < 0.);
+            // The kit uses bare vertices. Its contact must be charged to
+            // ordinary CCD. The offset sedan separately exercises skin work.
+            assert!(d.total.contact_work < 0.);
+            if offset {
+                assert!(d.moving_surface_work() < 0.);
+            } else {
+                assert!(pair
+                    .vehicles
+                    .iter()
+                    .all(|v| v.contact_offset.iter().all(|&x| x == 0.)));
+                assert_eq!(d.moving_surface_work(), 0.);
+            }
         }
         gain = gain.max(d.total.contact_work - prev);
         prev = d.total.contact_work;

@@ -14,7 +14,7 @@ button{border:1px solid #425d71;border-radius:8px;padding:8px 12px;background:#1
 button:enabled:hover,button:first-child{background:#75edd3;color:#081725}button:disabled{opacity:.5}
 input{flex:1;accent-color:#75edd3;min-width:150px}
 </style>
-<small>RUBBLE &nbsp; / &nbsp; <span id="trial"></span> &nbsp; / &nbsp; TWO GENERATED SEDANS &nbsp; / &nbsp; CPU</small>
+<small>RUBBLE &nbsp; / &nbsp; <span id="trial"></span> &nbsp; / &nbsp; <span id="design"></span> &nbsp; / &nbsp; CPU</small>
 <header><h1>Where does the impact energy go?</h1><output id="clock"></output></header>
 <p>50 km/h each. When contact constraints remain unresolved, the solver can move a group of nodes as one rigid body. Watch the yellow nodes lose relative motion.</p>
 <canvas width="2040" height="840" aria-label="Overhead view of the two front ends and cumulative contact loss over 18 milliseconds"></canvas>
@@ -27,6 +27,7 @@ input{flex:1;accent-color:#75edd3;min-width:150px}
 const frames=/*frames*/;
 const c=document.querySelector('canvas').getContext('2d'), el=id=>document.getElementById(id);
 c.scale(1.5,1.5);
+el('design').textContent=frames[0].design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
 el('trial').textContent=frames[0].refined?'V8 · 17   /   Direct refinement + higher precision':'V8 · 15   /   Moving skin';
 let timer,wide=false;
 const ink='#eef7ff', muted='#b2c8d9', gold='#ffcf68', blue='#77caff', mint='#75edd3', red='#ff8e78', bg='#102434';

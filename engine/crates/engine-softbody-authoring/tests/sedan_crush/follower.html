@@ -17,7 +17,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 #zone{color:#102e36;max-width:100%}#zones{margin-bottom:16px}
 </style>
 <main>
-<small>PHYSICS LAB &nbsp; / &nbsp; <span id="model"></span> &nbsp; / &nbsp; GENERATED SEDANS</small>
+<small>PHYSICS LAB &nbsp; / &nbsp; <span id="model"></span> &nbsp; / &nbsp; <span id="design"></span></small>
 <h1>What changes when a third car hits the rear?</h1>
 <p>The leader is already crumpling in a head-on collision. Compare that same sedan with a 100 km/h follower closing from the left. Orange beams have a permanent change in rest length.</p>
 <nav><select id="case" aria-label="Leader and initial gap"></select><button id="play">Play</button>
@@ -50,6 +50,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 </main>
 <script>
 const data=__DATA__, $=id=>document.getElementById(id);
+$('design').textContent=data.design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
 $('model').textContent=data.pressed?'V8-13 · REFINED NORMAL LOAD':data.moving?'V8-2 · MOVING SURFACE EXPERIMENT':'V8-1 · STANDARD CONTACT';
 data.runs.forEach((r,i)=>$('case').add(new Option('Leader '+(1+r.side)+' · '+Math.round(1000*r.gap)+' mm',i)));
 let front=false;

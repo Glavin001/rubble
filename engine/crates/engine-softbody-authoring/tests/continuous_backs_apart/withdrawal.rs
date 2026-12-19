@@ -190,18 +190,17 @@ fn trial(
 #[test]
 #[ignore = "Run with the independent swept-surface grader in tools/acceptance/cpu.py"]
 fn loaded_bumpers() {
-    execute(true);
+    execute(true, pair(0., true, 0.));
 }
 
-pub(super) fn run() {
-    execute(false);
+pub(super) fn run(w: ExplicitBeamsWorld) {
+    execute(false, w);
 }
 
-fn execute(skin: bool) {
+fn execute(skin: bool, mut w: ExplicitBeamsWorld) {
     assert_eq!(engine_softbody::STEP_DIV, 1);
     assert_eq!(engine_softbody::explicit_beams::STEP, DT as f32);
     let out = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
-    let mut w = pair(0., true, 0.);
     let mut trace = skin.then(|| {
         let dat = w.continuous.as_mut().unwrap();
         dat.paint = true;

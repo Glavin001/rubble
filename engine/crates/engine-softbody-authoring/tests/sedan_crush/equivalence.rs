@@ -79,7 +79,7 @@ fn compare(
 // It does not require any particular fallback or license energy creation.
 #[test]
 fn turning_reload_work_bound() {
-    let t = template("sedan").unwrap();
+    let t = legacy_generated();
     let (mut wall, mut pair) = setup(&t);
     for step in 4..=6 {
         let b = &wall.vehicles[0];
@@ -135,7 +135,7 @@ fn continued_reload_equivalence() {
 fn check_reload(last: usize) {
     let output = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from);
     let mut frames = Vec::new();
-    let t = template("sedan").unwrap();
+    let t = legacy_generated();
     let (mut wall, mut pair) = setup(&t);
     let mut measured_loss = false;
     for step in 4..=last {
@@ -250,7 +250,7 @@ mod fascia;
 #[test]
 #[ignore = "lower fascia has a point with no receiving surface"]
 fn fascia_receives_contact() {
-    let t = template("sedan").unwrap();
+    let t = legacy_generated();
     let car = launcher(&t, 50., true)(1.).0;
     let mut counts = vec![0; car.nodes.len()];
     for (j, tri) in car.triangles.iter().enumerate() {
@@ -282,4 +282,39 @@ fn fascia_receives_contact() {
         "FAIL fascia points without a live receiving face: {missing:?}"
     );
     fascia::lower_lip(&t, &launcher(&t, 0., true)(1.).0);
+}
+
+// The kit's front skin is the physical triangle mesh. Both sides of its
+// central fold must carry a normal impulse with the predicted weights.
+#[test]
+fn kit_fascia_receives_contact() {
+    let t = stock_kit::template();
+    let car = launcher(&t, 0., false)(1.).0;
+    let id = |name| t.desc.nodes.iter().position(|n| n.name == name).unwrap() as u32;
+    let tip = id("bpfs0c");
+    let spine = id("bpfs5c");
+    for side in ["bpfs1l", "bpfs1r"] {
+        let shoulder = id(side);
+        let mut found = car.triangles.iter().enumerate().filter(|(k, face)| {
+            !car.tri_torn(*k)
+                && !car.tri_anti_only(*k)
+                && [tip, spine, shoulder]
+                    .iter()
+                    .all(|i| face.nodes.contains(i))
+        });
+        let n = found.next().expect("missing front triangle").1.nodes;
+        assert!(found.next().is_none());
+        let [a, b, c] = n.map(|i| car.nodes[i as usize].pos);
+        let normal = (b - a).cross(c - a).normalize();
+        assert!(normal.z > 0.5);
+        assert!(car.contact_offset.iter().all(|&o| o == 0.));
+        let weights = n.map(|i| if i == tip { 0.5 } else { 0.25 });
+        let mut at = car.origin + normal * 0.0005;
+        for (i, w) in n.into_iter().zip(weights) {
+            at += w * car.nodes[i as usize].pos;
+        }
+        for speed in [4., 16.] {
+            fascia::fire(&car, n, weights, at, normal, speed);
+        }
+    }
 }

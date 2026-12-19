@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>V2 · Generated sedan</title>
+<title>V2 · Axial crush</title>
 <style>
 body{background:#0d1822;color:#dfebf4;max-width:980px;margin:4% auto;padding:0 4%;font:16px/1.5 system-ui}strong,output{color:#83ebd4}h1{line-height:1.1;margin:.35em 0}p{color:#b6ced7}
 section{background:#142836;border-radius:14px;padding:2%}nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -14,7 +14,7 @@ td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 .band{position:absolute;top:-3px;bottom:-3px;background:#ffffff29;border-inline:1px solid white}
 #compare button{font-size:14px}#compare output{text-align:right}
 </style>
-<strong>V2 · CPU · GENERATED SEDAN · 2,000 STEPS/S</strong>
+<strong>V2 · CPU · <span id="design"></span> · 2,000 STEPS/S</strong>
 <h1>Do the front rails crush equally?</h1>
 <p>Same 50 km/h per car. Compare a rigid wall with a second car moving the other way. The peak rail shortening of each car should agree with the wall within 5%.</p>
 <p id="flags"></p>
@@ -48,6 +48,7 @@ td:first-child,th:first-child{text-align:left}#flags{color:#ffbb78}
 </main><script>
 const report=__REPORT__,runs=__RUNS__;
 const el=id=>document.getElementById(id),time=el('time'),trial=el('trial');
+el('design').textContent=runs[0].design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDAN';
 el('flags').textContent=[...report.issues,...report.invalid].join(' · ')||'Screen passed';
 const ctx=document.querySelector('canvas').getContext('2d');ctx.scale(2,2);
 function row(id,values){const line=el(id).insertRow();for(const value of values)line.insertCell().textContent=value}

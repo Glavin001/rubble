@@ -36,5 +36,8 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 
 #[allow(dead_code)] // The visual exporter uses files() directly.
 pub fn template() -> Template {
-    crash_templates::template_from_files("kit_midsize", &files()).unwrap()
+    static STOCK: std::sync::OnceLock<Template> = std::sync::OnceLock::new();
+    STOCK
+        .get_or_init(|| crash_templates::template_from_files("kit_midsize", &files()).unwrap())
+        .clone()
 }

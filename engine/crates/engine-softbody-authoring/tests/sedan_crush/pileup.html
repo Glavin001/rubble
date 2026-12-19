@@ -16,7 +16,7 @@ article{background:white;border-radius:10px;padding:12px 16px;font-size:15px}
 strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#ffbd68}em{font-style:normal;color:#ff7469}
 </style>
 <main>
-<small>PHYSICS LAB &nbsp; / &nbsp; V8-0 &nbsp; / &nbsp; GENERATED SEDANS</small>
+<small>PHYSICS LAB &nbsp; / &nbsp; V8-0 &nbsp; / &nbsp; <span id="design"></span></small>
 <h1>Can the first pair feel the other six?</h1>
 <p>Two lines of cars approach at 50 km/h each. The front cars should crumple exactly as they do alone while the others are out of reach. Scrub the first 12 ms to check when and where the beams yield.</p>
 <nav><button id="play">Play</button><button id="start">Start</button><button id="hit">First contact</button><input type="range" id="tick" min="0" max="24" value="24" aria-label="Step"><output id="time"></output><button id="end">End</button></nav>
@@ -37,6 +37,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 </main>
 <script>
 const data=__DATA__, $=id=>document.getElementById(id);
+$('design').textContent=data.design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
 function canvas(name){
   const c=$(name).getContext('2d');
   c.setTransform(2,0,0,2,0,0);

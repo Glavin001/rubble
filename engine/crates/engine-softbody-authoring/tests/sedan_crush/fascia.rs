@@ -56,7 +56,14 @@ pub(super) fn lower_lip(t: &Template, car: &ExplicitBeams) {
     }
 }
 
-fn fire(car: &ExplicitBeams, n: [u32; 3], weights: [f32; 3], at: Vec3, normal: Vec3, speed: f32) {
+pub(super) fn fire(
+    car: &ExplicitBeams,
+    n: [u32; 3],
+    weights: [f32; 3],
+    at: Vec3,
+    normal: Vec3,
+    speed: f32,
+) {
     let mass = 0.1;
     let gap = 0.004;
     let mut probe = ExplicitBeams::empty(exact());

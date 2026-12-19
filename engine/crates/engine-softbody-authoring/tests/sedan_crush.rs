@@ -8,7 +8,14 @@ mod stock_kit;
 use engine_softbody::crash_reference::{metrics::graph::components, Template};
 use engine_softbody::explicit_beams::{ExplicitBeams, Triangle, NODE_IMMOVABLE};
 use engine_softbody::explicit_contact::{contact_surface_positions, Dat, ExplicitBeamsWorld};
-use engine_softbody_authoring::crash_templates::template;
+// The offset, turning-surface regressions require the historical generator.
+// Reuse one immutable source within this test binary.
+fn legacy_generated() -> Template {
+    static LEGACY: std::sync::OnceLock<Template> = std::sync::OnceLock::new();
+    LEGACY
+        .get_or_init(|| engine_softbody_authoring::crash_templates::template("sedan").unwrap())
+        .clone()
+}
 use glam::Vec3;
 use invariants_common::{exact, node};
 use serde_json::{json, Value};

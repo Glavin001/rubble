@@ -13,7 +13,7 @@ button{background:#75e4cb;color:#102b34;border:0;padding:.6em 1.1em;font:inherit
 output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a6266}
 </style>
 <main id="projection">
-<header>Rubble · Generated sedan / <span id="kmh">50</span> km/h per car / <span id="step">Step 4</span></header>
+<header>Rubble · <span id="design"></span> / <span id="kmh">50</span> km/h per car / <span id="step">Step 4</span></header>
 <h1 id="which"></h1>
 <p id="why"></p>
 <section>
@@ -29,18 +29,20 @@ output{font:1rem monospace}b{color:#75e4cb}.warn{color:#ffb473}small{color:#4a62
 </main>
 <script>
 const run=__RUN__, $=id=>document.getElementById(id);
+$('design').textContent=run.clearance>0?'Kit midsize':'Legacy generated sedan';
 const title=run.pair?'Reflected sedans':run.split?'Two triangles · '+(run.ordered?'face first':run.support?'split wall':'standard order'):'One flat triangle';
 const step=run.step??(run.turning?5:4), startMs=(step-1)*0.5;
 $('kmh').textContent=run.kmh??50;
 $('step').textContent='Step '+step;
 if(run.turning)$('step').textContent='Step 5 · Rotating surface';
 $('which').textContent=title+(run.support?' · independent projection (experimental)':'');
-$('why').textContent='Only the two leading points of each bumper should slow down. '+(run.pair?'The cars approach as mirror images. Both are shown facing right towards their common symmetry plane.':'An internal diagonal on a flat wall should have no influence on the impact.');
+$('why').textContent=(run.kmh===8?'Only the leading point should slow down. ':'Only the two leading points of each bumper should slow down. ')+(run.pair?'The cars approach as mirror images. Both are shown facing right towards their common symmetry plane.':'An internal diagonal on a flat wall should have no influence on the impact.');
 if(run.turning)$('why').textContent='The two corners are already loaded. A third point arrives between them. The bare nodes can move slightly back as the surface turns forward. Watch the white rings for the travel limit.';
 $('predicted').textContent=run.predicted.toFixed(3)+' ± '+run.budget.toFixed(3)+' J';
 $('loss').textContent=run.loss.toFixed(3)+' J';
 if(Math.abs(run.loss-run.predicted)>run.budget)$('loss').className='warn';
 $('method').textContent='The slider follows the linear drift from '+startMs.toFixed(1)+' to '+(startMs+0.5).toFixed(1)+' ms with the surface offsets held fixed. Free motion comes from the same car with the obstacle out of reach. The prediction limits only normal travel. Velocity tolerance '+(1000*run.tolerance).toFixed(2)+' mm/s.';
+if(run.clearance>0)$('method').textContent+=' Zero on this chart is the solver limit, '+(run.clearance*1000).toFixed(2)+' mm before the plane.';
 if(run.turning)$('method').textContent='From 2.0 to 2.5 ms the chart follows the initial surface along each node’s path. The travel limit includes the measured change in outward offset. Work is checked against the incoming and outgoing speeds. Velocity tolerance '+(1000*run.tolerance).toFixed(2)+' mm/s.';
 const rows=run.points.map(p=>{
  const z=p.start[2],v=p.free,limit=Math.min(v[2],-(z+Math.max(0,p.turn??0))/run.dt);
@@ -50,6 +52,11 @@ const rows=run.points.map(p=>{
 const count=rows.filter(p=>p.bad).length;
 $('errors').textContent=count?count+' unexpected velocity changes':'All point velocities within tolerance';
 $('errors').className=count?'warn':'';
+if(run.preflight?.length){
+ $('errors').textContent='Mirror mismatch before impact at '+run.preflight.length+' nodes';
+ $('errors').className='warn';
+ $('why').textContent='The two cars already move differently before impact. The calculated loss assumes mirror symmetry and cannot grade contact in this run.';
+}
 const left=Math.min(-10,...rows.map(p=>p.z*1000))-2,right=5;
 const x=z=>170+626*(z-left)/(right-left),h=95+rows.length*66;
 $('chart').setAttribute('viewBox','0 0 980 '+h);
