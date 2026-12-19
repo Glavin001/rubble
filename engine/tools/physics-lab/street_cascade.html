@@ -52,6 +52,18 @@ a{color:inherit}
 .masonry .stats div{padding:7px 12px}
 .masonry .stats b{font-size:20px}
 .masonry #story{font-size:17px}
+.audit{position:absolute;top:12px;right:12px;border-radius:9px;padding:10px 14px;
+  background:#102f39ee;font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
+.audit strong{font-size:16px}.audit div{display:flex;justify-content:space-between;gap:24px;margin-top:4px}
+.audit .separate{color:#95eedb;border-bottom:1px solid #527079;padding-bottom:4px}
+#impact{position:absolute;bottom:14px;left:14px;border:2px solid #f9608e;border-radius:8px;
+  padding:8px 12px;background:#152734ef;font-size:14px;pointer-events:none}
+#impact b{color:#ff9fbe;font-size:16px}
+nav select,nav #largest{border-color:#688e9b;background:#203f4b;max-width:100%}
+nav #largest{color:#ffb5cb}
+@media(max-width:1050px){.audit{top:auto;bottom:10px;font-size:12px}.audit strong{font-size:13px}
+  #impact{top:50px;right:10px;left:auto;bottom:auto;font-size:12px}}
+@media(max-width:640px){.audit,#impact{position:static;margin:5px}.tag{font-size:11px}}
 @media(max-width:1250px) and (min-width:951px){.masonry #steps button{flex-direction:column;padding:4px;font-size:13px}}
 @media(max-width:1250px){#inset canvas{width:114px;height:114px}#inset{font-size:11px}}
 @media(max-width:640px){#inset{display:none}.masonry #steps button{flex-direction:column}}
@@ -66,7 +78,14 @@ a{color:inherit}
 <span id="counts">Two 5-storey frames &nbsp; · &nbsp; 52 pieces &nbsp; · &nbsp; 71 joints</span></div>
 <div class="grid">
 <div class="view"><canvas id="overview"></canvas><div class="tag">Cutaway · Near columns and piers faded · Drag to orbit</div>
-<div id="inset" hidden><canvas id="faceView"></canvas>A · Fixed rear view</div></div>
+<div id="inset" hidden><canvas id="faceView"></canvas>A · Fixed rear view</div>
+<div id="audit" class="audit" hidden>
+<strong>Final contact loss</strong>
+<div>Modeled <b id="model"></b></div>
+<div class="separate">↳ Distinct patches <b id="separate"></b></div>
+<div>Unexplained <b id="gap"></b></div>
+</div>
+<div id="impact" hidden><b id="pair"></b><div id="onset"></div><div id="patch"></div></div></div>
 <div class="side">
 <div id="steps"></div>
 <div class="stats">
@@ -83,7 +102,8 @@ a{color:inherit}
 <div><div id="story"></div><div id="detail"></div></div>
 </div></div>
 <input id="scrub" type="range" min="0" aria-label="Frame">
-<nav><button id="play">▶ Play</button><button id="start">Before</button><button id="end">End</button><button id="reset">Reset view</button><output></output></nav>
+<nav><button id="play">▶ Play</button><button id="start">Before</button><button id="end">End</button><button id="reset">Reset view</button>
+<button id="largest" hidden>Largest crush</button><select id="crush" hidden aria-label="Inspect crush episode"></select><output></output></nav>
 </article>
 <footer><span id="method">Reduced structures · 110,000 steps · 0.25× playback · 20 ms samples plus event poses · No terrain beyond the footings</span><a id="raw">Raw CPU data ↓</a></footer>
 <p style="font-size:14px;color:#47616a" id="energy"></p>
@@ -105,7 +125,53 @@ if(masonry){
   el('fourth').textContent='Facing blocks released';
   for(const id of ['brickKey','ledger','inset'])el(id).hidden=false;
 }
-let run,idx,frames,events,timer;
+let run,idx,frames,events,timer,episodes=[],highlight;
+const joules=j=>j.toFixed(Math.abs(j)<1?3:1)+' J';
+function part([body,j]){
+  if(!body)return j>=20?'Brick '+(j-19):j===15?'Panel A':'A #'+j;
+  return ({15:'Panel B',20:'Footing',23:'L4',26:'L3',29:'L2'})[j]??'B #'+j;
+}
+const pairLabel=e=>e.pair.map(part).join(' + ');
+function inspect(e){
+  stop();
+  show(frames.findIndex(f=>f.n>e.front.first),e);
+}
+function prepareEvidence(end){
+  const audit=run.footprints;
+  el('audit').hidden=!audit;
+  episodes=audit?.episodes??[];
+  for(const id of ['largest','crush'])el(id).hidden=!episodes.length;
+  if(!audit)return;
+  el('model').textContent=joules(end.modelled_loss);
+  el('gap').textContent=joules(end.loss-end.modelled_loss);
+  el('separate').textContent=joules(audit.disjoint);
+  el('audit').querySelector('strong').textContent='Final loss · '+joules(end.loss);
+  if(!episodes.length)return;
+  const biggest=episodes.reduce((a,b)=>a.front.work>b.front.work?a:b);
+  el('largest').textContent='Largest crush · '+joules(biggest.front.work);
+  el('largest').onclick=()=>inspect(biggest);
+  el('crush').replaceChildren(new Option('Inspect '+episodes.length+' impacts',''),
+    ...episodes.map((e,i)=>new Option(time(e.front.first)+' · '+pairLabel(e)+' · '+joules(e.front.work),i)));
+  el('crush').onchange=()=>{
+    const id=el('crush').value;
+    if(id!=='')inspect(episodes[+id]);
+  };
+}
+function markCrush(f,selected){
+  // Keep the last event visible briefly for playback. The badge gives
+  // its true onset and whole-episode work, never a force at this pose.
+  highlight=selected;
+  if(!highlight)for(const e of episodes){
+    const age=(f.n-e.front.first)*run.dt;
+    if(age>0 && age<=.055 && (!highlight || e.front.work>highlight.front.work))highlight=e;
+  }
+  el('impact').hidden=!highlight;
+  el('crush').value=highlight?String(episodes.indexOf(highlight)):'';
+  if(!highlight)return;
+  el('pair').textContent=pairLabel(highlight)+' · '+joules(highlight.front.work);
+  el('onset').textContent='Crush began at '+time(highlight.front.first);
+  el('patch').textContent=highlight.disjoint?'Distinct material':'Overlap possible';
+}
 const add=(a,b)=>a.map((v,i)=>v+b[i]), dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 const view={c:el('overview')};
 function reset(){
@@ -136,9 +202,19 @@ function render(view,i){
     path([[n,-18,0],[n,18,0]].map(pt),null,'#c6d5d7');
     path([[-18,n,0],[18,n,0]].map(pt),null,'#c6d5d7');
   }
-  const faces=[];
+  const faces=[],markers=[];
   for(const box of f.boxes){
     const [building,j]=box.id;
+    const hit=highlight?.pair.findIndex(([b,id])=>building===b && j===id)??-1;
+    if(hit>=0){
+      const bounds=highlight.front.bounds[hit];
+      if(bounds){
+        // Centre of the whole event's material-space bounds on the
+        // current pose. The saved evidence does not resolve a crack edge.
+        const local=bounds[0].map((v,k)=>(v+bounds[1][k])/2);
+        markers.push(pt(add(box.center,box.rotation.map(row=>dot(row,local)))));
+      }
+    }
     const brick=building===0 && j>=20;
     if(view.inset && !brick && !(building===0 && j===idx))continue;
     const accent=j===idx;
@@ -151,15 +227,21 @@ function render(view,i){
     for(let k=0;k<3;k++){
       const pos=dot(eye,box.rotation.map(r=>r[k]))>0, m=pos?1<<k:0, u=1<<((k+1)%3),v=1<<((k+2)%3);
       const vertices=[m,m|u,m|u|v,m|v].map(h=>corners[h]);
-      faces.push({cutaway,xy:vertices.map(pt),depth:vertices.reduce((s,x)=>s+dot(eye,x)/4,0),color:colors[k===2?0:k===0?1:2]});
+      faces.push({hit,cutaway,xy:vertices.map(pt),depth:vertices.reduce((s,x)=>s+dot(eye,x)/4,0),color:colors[k===2?0:k===0?1:2]});
     }
   }
   faces.sort((l,r)=>l.depth-r.depth);
   for(const h of faces){
-    g.globalAlpha=h.cutaway ? .13 : 1;
-    path(h.xy,h.color,'#1938434d',.8);
+    g.globalAlpha=h.cutaway && h.hit<0 ? .13 : 1;
+    if(h.hit>=0)path(h.xy,h.color,'#8f164f',2);
+    path(h.xy,h.hit>=0?'#ff528687':h.color,'#1938434d',.8);
   }
   g.globalAlpha=1;
+  for(const [x,y] of markers){
+    for(const [width,color] of [[6,'white'],[3,'#c31663']]){
+      g.beginPath();g.arc(x,y,9,0,Math.PI*2);g.strokeStyle=color;g.lineWidth=width;g.stroke();
+    }
+  }
   if(view.inset)return;
   for(const k of [0,1]){
     const track=frames.slice(0,i+1).map(frame=>pt(frame.boxes[k*countA+idx].center));
@@ -194,7 +276,7 @@ function drawLedger(f){
   const values=series.flatMap(r=>r.timeline.flatMap(t=>t.slice(1)));
   const hi=Math.max(run.budget,...values)*1.1,lo=Math.min(-run.budget,...values)*1.1;
   const y=v=>top+(hi-v)*(bottom-top)/(hi-lo);
-  el('lossNow').textContent='Loss  '+fmt(f.loss);
+  el('lossNow').textContent='Net loss  '+fmt(f.loss);
   el('balance').textContent='Balance error  '+fmt(f.residual);
   g.font='12px system-ui';g.textAlign='right';
   for(const v of [0,Math.ceil(hi*factor-1)/factor]){
@@ -229,8 +311,9 @@ el('plot').onclick=e=>{
   const t=Math.min(1,Math.max(0,(e.offsetX-40)/(el('plot').clientWidth-48)));
   show(frames.findLastIndex(f=>f.n<=t*frames.at(-1).n));
 };
-function show(i){
+function show(i,selected){
   const f=frames[i];el('scrub').value=i;
+  markCrush(f,selected);
   render(view,i);
   if(masonry){
     render({c:el('faceView'),yaw:-Math.PI/2,pitch:0,inset:true},i);
@@ -259,6 +342,7 @@ function choose(){
   el('scrub').max=frames.length-1;
   el('raw').href=run.name+'.json';
   const end=frames.at(-1);
+  prepareEvidence(end);
   el('energy').textContent='Final energy check · '+(run.energy_ok?'Pass':'Failed')+' · Midpoint contact loss '+end.loss.toFixed(3)+' J · Balance error '+end.residual.toFixed(3)+' J · Limit ±'+run.budget.toFixed(3)+' J each';
   el('energy').style.color=run.energy_ok?'#317076':'#ad3f1e';
   events=[run.release[0],...run.hit.slice(1)];
@@ -290,7 +374,7 @@ el('trial').onchange=()=>{
 };
 const current=()=>+el('scrub').value;
 el('scrub').oninput=()=>{stop();show(current())};
-el('reset').onclick=()=>{reset();show(current())};
+el('reset').onclick=()=>{reset();show(current(),highlight)};
 el('play').onclick=()=>{
   if(timer)return stop();
   const time=performance.now(),start=current()===frames.length-1?0:frames[current()].n;
@@ -308,16 +392,17 @@ el('play').onclick=()=>{
   v.c.onpointerdown=e=>{v.c.setPointerCapture(e.pointerId)};
   v.c.onpointermove=e=>{
     if(!v.c.hasPointerCapture(e.pointerId))return;
-    v.yaw+=e.movementX*.008;v.pitch=Math.max(-.9,Math.min(.9,v.pitch+e.movementY*.007));show(current());
+    v.yaw+=e.movementX*.008;v.pitch=Math.max(-.9,Math.min(.9,v.pitch+e.movementY*.007));show(current(),highlight);
   };
 }
-window.onresize=()=>show(current());
+window.onresize=()=>show(current(),highlight);
 const query=new URLSearchParams(location.search);
 const trial=Number(query.get('trial'));
 if(Number.isInteger(trial)&&runs[trial])el('trial').selectedIndex=trial;
 choose();
 const ms=Number(query.get('ms'));
 if(ms>0)show(frames.findLastIndex(f=>Math.round(f.n*run.dt*1e6)<=ms*1000));
+if(query.has('largest')&&episodes.length)el('largest').click();
 window.rubbleFilm={get count(){return frames.length},show:i=>{stop();show(i)}};
 </script>
 </html>

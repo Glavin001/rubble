@@ -14,6 +14,7 @@ energy assertions currently fail after recording. Then render masonry.html:
 """
 import argparse
 import json
+from math import isclose, isfinite
 from pathlib import Path
 import sys
 
@@ -21,6 +22,56 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "acceptance"))
 from contracts import require
 from two_buildings import margin
+
+
+def check_footprints(run):
+    """Check the raw local-coordinate evidence before rendering any highlights."""
+    recorded = run.get("footprints")
+    if recorded is None:  # Older replays predate contact histories.
+        return []
+    frames = run["frames"]
+    require(all(isfinite(f["modelled_loss"]) for f in frames), "missing modeled loss")
+    sizes = {tuple(b["id"]): b["half"] for b in frames[0]["boxes"]}
+    episodes = recorded["episodes"]
+    patches = []
+    poses = []
+    for event in episodes:
+        front = event["front"]
+        pair = [tuple(key) for key in event["pair"]]
+        require(len(pair) == len(front["bounds"]) == 2 and pair[0] < pair[1] and
+                all(key in sizes for key in pair), "unknown crush pair")
+        first = front["first"]  # Number of completed steps before the episode.
+        require(type(first) is int and 0 <= first < frames[-1]["n"] and
+                front["work"] > 0 and front["peak_area"] > 0, "invalid crush episode")
+        # Keep the first pose recorded after onset. Do not invent an exact pose.
+        poses.append(next(f["n"] for f in frames if f["n"] > first))
+        patch = {}
+        for key, bounds in zip(pair, front["bounds"]):
+            if bounds is None:
+                continue
+            lo, hi = bounds
+            require(len(lo) == len(hi) == 3 and all(
+                -h-1e-9 <= a <= b <= h+1e-9 for a, b, h in zip(lo, hi, sizes[key])),
+                "crush bounds outside material")
+            patch[key] = bounds
+        require(patch, "no material reached strength")
+        patches.append(patch)
+
+    # A shared piece can change partners. A gap on any local axis
+    # separates two boxes. Overlap means the history is inconclusive.
+    distinct = [True] * len(patches)
+    for i, a in enumerate(patches):
+        for j, b in enumerate(patches[:i]):
+            for key in a.keys() & b.keys():
+                if all(max(l, u) - min(h, v) <= 1e-9 for l, h, u, v in zip(*a[key], *b[key])):
+                    distinct[i] = distinct[j] = False
+    require(distinct == [e["disjoint"] for e in episodes], "wrong disjoint classification")
+    work = [e["front"]["work"] for e in episodes]
+    for key, value in [("total", sum(work)),
+                       ("disjoint", sum(w for w, ok in zip(work, distinct) if ok))]:
+        require(isclose(recorded[key], value, abs_tol=1e-9), "wrong crush total")
+    require(recorded["total"] <= frames[-1]["modelled_loss"] + 1e-9, "unfunded crush work")
+    return poses
 
 
 def build(folder, masonry=False, single=None):
@@ -69,6 +120,7 @@ def build(folder, masonry=False, single=None):
             run["timeline"] = [[f["n"], f["loss"], f["residual"]] for f in frames]
             facing = run["facing"]
             events.update(facing[key] for key in ("first_free", "first_recontact", "peak_step"))
+            events.update(check_footprints(run))
             require({f["n"] for f in frames}.issuperset(events - {None}), "missing release pose")
             require(facing["peak_moving"] == (70 if direct else 0), "wrong release control")
         run["frames"] = [f for f in frames if f["n"] % (steps // 110) == 0 or f["n"] in events]
