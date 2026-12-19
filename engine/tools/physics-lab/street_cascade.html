@@ -96,7 +96,9 @@ if(masonry){
   document.body.classList.add('masonry');
   document.title='Masonry release · Rubble B7/B8';
   document.querySelector('h1').textContent='Masonry release and rebound';
-  el('trial').replaceChildren(...['Heavy pulse · 20 µs','Heavy pulse · 10 µs','Light pulse · 20 µs'].map(t=>new Option(t)));
+  const labels={facing:'Heavy pulse · 20 µs',refined:'Heavy pulse · 10 µs',light_facing:'Light pulse · 20 µs'};
+  el('trial').replaceChildren(...runs.map(r=>new Option(labels[r.name])));
+  el('trial').disabled=runs.length===1;
   el('intro').textContent='A gets one 8 ms push. Watch its 70 bonded masonry blocks separate, then follow the impact across the street and down B’s gallery.';
   el('counts').textContent='Two 5-storey frames · 122 pieces · 141 joints';
   el('awakeLabel').textContent='Awake at step start · peak';

@@ -6,6 +6,9 @@ The gallery contains viewer data. Retain the separate raw files to regrade.
 
 | Scene | What to watch | What remains open |
 |---|---|---|
+| V8 · first release | Compare the same edge and face at 7.5 ms with the original moving-surface experiment, impact normal and additional sheet binding. | The combined trial has zero recorded cuts in 18 ms. Contact removes 5.90% of incident kinetic energy. |
+| B8 · bonded masonry | An 8 ms pulse releases 70 facing blocks. Follow the wall through the three decks and compare the light control. | 79 active bodies at peak. Both heavy runs fail on rebound. |
+| V6 · exported glass | At 16 ms the 500 g spring tip is 11.26 mm behind the windscreen. Compare the free point, second strike and miss. | All twelve trials retain their panes. They leave the damaged-pane question open. |
 | X1 · coupled bay | At 28.8 km/h the generated sedan hits the pier at 3.5 ms. Weak brackets release at 71 and 73 ms. The hinged one-tonne canopy hits the same sedan at 470.5 ms. The stronger control holds. | **Fails** the 5% work limit in both runs at 56 ms, before release. The bay uses beams throughout. A multi-storey rigid building remains open. |
 | B7–B8 · coupled street | A single pulse on A releases a wall that strikes B. Three decks in B release in sequence at 639.34, 1038.86 and 1429.42 ms. Reinforcing the first deck prevents the cascade. | Nine simultaneously active bodies out of 52 chunks. No exterior ground beyond the footings. Full scale, settled debris and a late route check remain open. |
 | V8 · eight generated sedans | First contact at 2 ms. The isolated pair matched all 133 states before the first followers hit at 66.5 ms. Seven positive pair impulses connected all eight by 235 ms. | **Fails** the step gain limit at 6 ms (peak +22.45 J at 199 ms) and the 5% work limit at 174 ms. At 300 ms contact work was −95.77 kJ out of 1.118 MJ incident (8.57%). The first 240 ms matched a separate run byte for byte, excluding the duration header. |
@@ -37,9 +40,11 @@ links. Zero changed in the stronger control. The car and canopy exchange about
 1,772 N·s vertically during the return. The independent work audit compares
 the observed kick to a contact-free prediction for each node. Contact removes
 4,021 J (8.68%) and 3,960 J (8.54%) out of 46,349 J. Groups containing fixed
-nodes account for 2,087 J and 2,150 J of those losses. The moving bodies alone
-cannot close the impulse balance where fixed supports take reaction. Inspect
-the exchange files at 0.5 ms intervals. Keep both the impulse and work failures.
+nodes account for 2,087 J and 2,150 J of those losses. Choose **Ledger** for the fixed support and projection reactions at 0.5 ms
+intervals. The strong run balances within 100 µN·s at all 1,200 steps. In the
+weak run 59 steps exceed that bound after the roof hit. The largest residual
+is 631.1 µN·s at 591.5 ms. The replay samples meshes every 3 ms. Keep the
+impulse and work failures separate.
 
 **Street.** The original rebound lost 44,997 J by 2.2 s against a 548.8 J
 budget. The first foundation impact was at 1.6972 s. On rebound two newly
@@ -53,6 +58,34 @@ and with different strain formulas. Computing the same corotational
 potential at each recorded pose leaves 0.00072 J of imbalance. The raw
 caches remain in the recording for an independent cross-check.
 The route check is at 400 ms, before the decks land.
+
+**Masonry.** The nine-body result uses the lighter scene. Adding a bonded
+facing over the same wall changes the rebound. The heavy runs lose 4,134 J
+at 20 µs and 3,539 J at 10 µs, both above 548.8 J. The light control holds.
+The 400 ms route check passes. Clearance at 2.2 s changes sign between
+the two timesteps. The separate 10,000-box search measures candidate
+selection only. Neither test demonstrates 10,000 active bodies in a collapse.
+
+**First release.** Use the white square to locate the section. All three
+runs track the same material IDs. An orange edge through a blue segment
+indicates a crossing only if the finite triangle contains the intersection.
+The audit enumerates both directions independently from the recorded live
+triangles. It rejects omitted, extra and duplicate hits using exact arithmetic
+on the recorded binary coordinates. It cannot detect an unrecorded triangle
+or a crossing that disappears between samples.
+
+| Two-car trial through 18 ms | Directed cuts | Peak step gain | Net loss |
+|---|---:|---:|---:|
+| A · Moving surface with finite entry | 150 | 4.29 J | 3.68% |
+| B · Apply normal load at the swept edge hit | 420 | 9.66 J | 5.73% |
+| C · Also carry the offset with the surviving sheet | 0 | 0 J | 5.90% |
+
+B and C first retire six faces at 7.5 ms. Re-evaluating the surviving
+surface on identical node positions before and after retirement gives
+a maximum jump of 42.42 mm in B and zero in C. This is the largest change
+across the whole skin. The square shows one of the affected corners.
+All three trials fail at least one check. The eight-car recording uses
+the original production contact settings.
 
 ## Reproduce
 
@@ -112,3 +145,30 @@ recorded frames, stop playback when seeking and draw the simulated clock,
 inputs and measured response. Read [the acceptance guide](v1-acceptance.md)
 for the physical checks and [the roadmap](../../ROADMAP.md#scale-targets)
 for what each scene must still demonstrate.
+
+## Additional diagnostic recordings
+
+Run the following from `engine/` with the fresh `run` directory above.
+Run commands individually. The physical failures exit nonzero after writing
+their evidence. B8-5 through B8-7 and X1-4 also produce standalone replays
+through `tools/acceptance/cpu.py`. Use the combined runs for comparison.
+
+```sh
+RUBBLE_LAB_OUT="$run/masonry" cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test street_cascade facing:: -- --ignored
+python3 -B tools/physics-lab/observe_street_cascade.py "$run/masonry" --masonry --check-energy
+V8_SKIN_OUT="$run/skin" cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush -- --ignored --test-threads=1 pileup::chain::skin_compression pileup::chain::edge_normal_compression pileup::chain::torn_skin_compression
+python3 -B tools/physics-lab/skin_compare.py "$run/skin"
+python3 -B tools/acceptance/cpu.py V6 --only V6-34
+```
+
+Set `glass` to the printed V6-34 replay directory. The independent skin
+audit must complete before recording the three-way view. Its success means
+the observations agree. The two-car grade remains in the Rust tests.
+
+```sh
+nvm use
+node tools/physics-lab/film.mjs "$run/masonry/masonry.html" --fps 16
+node tools/physics-lab/film.mjs "$run/skin/index.html" --fps 5
+node tools/physics-lab/film.mjs "$glass/index.html"
+python3 -B tools/physics-lab/baselines.py "$run/expanded" --cars "$run/cars" --floors "$floors" --buildings "$run/buildings" --support "$run/support" --cascade "$run/cascade" --crossover "$run/crossover" --masonry "$run/masonry" --skin "$run/skin" --glass "$glass"
+```

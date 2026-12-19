@@ -96,3 +96,11 @@ For an early CPU integration baseline, [record the integration scenes](../../../
 - For release sign-off, [prove scale](../../../ROADMAP.md#proving-scale). Match the isolated control to its event in the full scene. Link damage, active workload and worst-step timing to the same live run. Check that a later vehicle or falling member caused the next failure. Leave the scale row open when only the smaller case passed.
 - Reject a change that breaks another guard. If the next trial cannot distinguish causes, stop sweeping. Save the negative result, missing measurement and next independent test. Continue other authorized work.
 - Use the [decision record](../../../engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). Update the dated checklist when evidence changes. If a release decision changes, update the roadmap evidence and recount the board by track. Commit reusable source and tests. Leave generated captures local.
+
+### Inspect integration failures before changing the solver
+
+Use [the CPU gallery recipe](../../../engine/docs/integration-baselines.md) to preserve both the baseline and control. Capture the recorded samples with `film.mjs`. Read simulated time from the clock because some replays add frames at events. Keep the original raw streams for independent grading.
+
+- For a sudden surface cut, compare old and new live faces at the **same post-drift node positions**. A neighbouring face retiring can move a normal-based offset without metal moving. Use `skin_compare.py` to enumerate every recorded edge against the other car’s finite triangles in both directions. Check the live mesh, jump and per-step work together. A clean sample cannot rule out tunnelling within the step.
+- In X1-4 inspect **Ledger**. Include fixed-support reaction, then isolate rigid projection and rounding. The canopy hitting back can explain a late impulse error but cannot explain a work failure before bracket release.
+- In B8-5 through B8-7 compare the bonded light control, heavy shot and half timestep. Keep the clearance clock separate from the rebound energy budget. A broad-phase candidate count never proves active body scale.

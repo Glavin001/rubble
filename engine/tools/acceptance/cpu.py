@@ -176,7 +176,9 @@ TESTS = {
            ("lib", "explicit_contact::ccd::zone_work::tests::repeated_projection_counts_only_incremental_work"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::independent::pressed_chain_keeps_transverse_strain"),
            ("sedan_crush", "pileup::follower::first_compression"),
-           ("sedan_crush", "pileup::follower::pressed_hit")],
+           ("sedan_crush", "pileup::follower::pressed_hit"),
+           ("sedan_crush", "pileup::chain::torn_skin_first_release"),
+           ("sedan_crush", "pileup::chain::torn_skin_compression")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -224,7 +226,8 @@ TESTS = {
     "X1": [("rail_support", "rail_impulse_shears_only_the_weak_support"),
            ("rail_support", "moving_face_exchanges_energy_before_shear"),
            ("rail_support", "landing::rigid_strike_records_the_panel_reaction_once"),
-           ("rail_support", "landing::offset::mirrored_dents_follow_the_point_of_contact")],
+           ("rail_support", "landing::offset::mirrored_dents_follow_the_point_of_contact"),
+           ("sedan_crush", "crossover::sedan_under_canopy")],
     "G1": [("determinism", "repeated_runs_are_bit_identical")],
     "B6": [("fracture_fx", "contact_chips"),
            ("fracture_fx", "reject_missing_stale_or_skipped_contact_frames"),
@@ -235,7 +238,10 @@ TESTS = {
            ("transfer", "moving_the_strike_moves_the_break"),
            ("spread", "falling_panel_crosses_gap"),
            ("two_buildings", "street_transfer"),
-           ("two_buildings", "work_quadrature")],
+           ("two_buildings", "work_quadrature"),
+           ("street_cascade", "facing::light_facing"),
+           ("street_cascade", "facing::street_facing"),
+           ("street_cascade", "facing::refined_facing")],
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
@@ -309,7 +315,7 @@ def follower_issues(runs):
 
 
 def run(folder, target, name, label, settings):
-    env = {k: v for k,v in os.environ.items() if not k.startswith(("RUBBLE_LAB_", "RUBBLE_BRITTLE_IMPULSE", "DAT_", "BARS_", "STRESS_METHODS"))}
+    env = {k: v for k,v in os.environ.items() if not k.startswith(("V8_SKIN_OUT", "RUBBLE_LAB_", "RUBBLE_BRITTLE_IMPULSE", "DAT_", "BARS_", "STRESS_METHODS"))}
     cmd = ["cargo", "test"]
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "two_buildings", "facade", "aftermath")
@@ -340,7 +346,7 @@ def run(folder, target, name, label, settings):
         if target == "continuous_backs_apart":
             env["EDGE_CONTACT"] = "1"
     else:
-        if name in (BEARING, ROCKING, EDGE_LOAD):
+        if target == "street_cascade" or name in (BEARING, ROCKING, EDGE_LOAD):
             cmd += ["--release", "--locked"]
         env.update(CARGO_PROFILE_TEST_DEBUG="0", CARGO_INCREMENTAL="0")
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
@@ -351,11 +357,13 @@ def run(folder, target, name, label, settings):
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
             "continuous_backs_apart",
-            "rail_support", "support_release", "wall_lanes", "sedan_crush", *structures, *components):
+            "rail_support", "support_release", "wall_lanes", "sedan_crush", "street_cascade", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if long_test or name in (BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
+    if target == "street_cascade" or long_test or name in (
+            "crossover::sedan_under_canopy", "pileup::chain::torn_skin_compression",
+            BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")
     with log.open("w") as stream:
@@ -465,6 +473,18 @@ def run(folder, target, name, label, settings):
         except ValueError as exc:
             (output / "issues.json").write_text(json.dumps([str(exc)]))
             print("FAIL", exc)
+            passed = False
+    if target == "street_cascade":
+        case = {"facing::street_facing": "facing", "facing::refined_facing": "refined",
+                "facing::light_facing": "light_facing"}[name]
+        output = folder / label
+        if (output / (case + ".json")).is_file():
+            with log.open("a") as stream:
+                check = subprocess.run([sys.executable, "-B", "tools/physics-lab/observe_street_cascade.py",
+                                        str(output), "--masonry", "--single", case, "--check-energy"],
+                                       cwd=ENGINE, stdout=stream, stderr=subprocess.STDOUT, timeout=60)
+            passed &= check.returncode == 0
+        else:
             passed = False
     if target in structures and passed and (target, name) != ("two_buildings", "work_quadrature"):
         import bays

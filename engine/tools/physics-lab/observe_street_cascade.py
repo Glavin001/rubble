@@ -23,10 +23,13 @@ from contracts import require
 from two_buildings import margin
 
 
-def build(folder, masonry=False):
+def build(folder, masonry=False, single=None):
     runs = []
     names = (("facing", "refined", "light_facing") if masonry else
              ("cascade", "reinforced", "miss", "light"))
+    if single is not None:
+        require(masonry and single in names, "unknown masonry case")
+        names = (single,)
     for name in names:
         run = json.loads((folder / f"{name}.json").read_text())
         frames = run["frames"]
@@ -81,7 +84,7 @@ def build(folder, masonry=False):
         require(runs[0]["hit"][1:3] == runs[1]["hit"][1:3], "reinforced impact differs")
     payload = json.dumps(runs, separators=(",", ":"), allow_nan=False)
     template = Path(__file__).with_name("street_cascade.html").read_text()
-    output = folder / ("masonry.html" if masonry else "scene.html")
+    output = folder / ("index.html" if single else "masonry.html" if masonry else "scene.html")
     output.write_text(template.replace("__CASCADE__", payload))
     print(output)
     return all(r["energy_ok"] for r in runs)
@@ -92,6 +95,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--check-energy", action="store_true")
     parser.add_argument("--masonry", action="store_true")
+    parser.add_argument("--single", choices=("facing", "refined", "light_facing"))
     args = parser.parse_args()
-    if not build(args.folder, args.masonry) and args.check_energy:
+    if not build(args.folder, args.masonry, args.single) and args.check_energy:
         sys.exit("Final energy budget exceeded")

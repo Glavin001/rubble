@@ -495,6 +495,25 @@ For each reported crossing, `xyz_m` holds the segment endpoints then the three t
 
 ### Moving surface contact
 
+**V8-14 and V8-15** use the same pair of generated sedans at 50 km/h each.
+They enable moving surfaces, feature entry, normal edge impulses and material
+offsets on release. Both require a positive retained impulse first at step 4,
+a real face retirement, less than 1 µm of jump on surviving outer faces at
+the same nodal pose, zero structural and offset intersections at the sampled
+steps, zero unresolved contacts, work meters agreeing within 0.01 J, step
+gain ≤0.0001 J and net loss ≤5% of incident kinetic energy. At 9 ms the
+check passes. By 18 ms the contact loss reaches 5.90%. Keep both tests.
+
+For the separate [diagnostic replay](integration-baselines.md), the edge
+experiment applies normal load at the material points found by bracketing
+the crossing. Two lines of action can differ at the start of the step.
+The free nodes supply a compensating couple with no change in each body’s
+resultant force. The perpendicular-rod control shifts the second rod 2 m in
+X. A unit Z impulse then requires a +2 N·m·s moment about Y. Equal and
+opposite Z impulses at ±1 m on the X rod supply it. Test unequal masses
+and translation too. This construction does not certify a degenerate
+patch, or exclude a crossing and return within one step.
+
 For the [recorded chain](integration-baselines.md), compare the first 2 ms
 with the opt-in finite-feature trial. Run the following from `engine/`.
 

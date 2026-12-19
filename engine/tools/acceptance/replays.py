@@ -70,6 +70,10 @@ TITLES = {
     "bumper_mounts": ("Which bumper clips let go?", "Compare a corner pull with a distributed pull. Check whether the sheet itself tears."),
     "hub_drive": ("Can a broken shaft still drive a wheel?", "Follow both hubs through the strike, then compare drive with braking."),
     "curb": ("Does the opposite wheel still drive?", "Compare a graze, two curb strikes and a miss. Inspect tyre loads before applying power."),
+    "crossover::sedan_under_canopy": ("Will the canopy strike back?", "Compare the weak and strong brackets. Jump to the roof hit and inspect the impulse and energy budgets."),
+    "facing::street_facing": ("Street · Bonded masonry", "Follow all 70 blocks and the foundation rebound at 20 µs per step."),
+    "facing::refined_facing": ("Street · Half timestep", "Check whether the energy error persists at 10 µs per step."),
+    "facing::light_facing": ("Street · Light control", "The facing and both frames should stay attached."),
     "street_transfer": ("Can a falling panel open a route across the street?", "Follow a hit on A through the failure of B. Compare a displaced building and a weak strike."),
     "falling_panel_crosses_gap": ("Can debris damage a second building?", "Follow the panel across the gap. Move the receiving structure out of reach and compare."),
 }
