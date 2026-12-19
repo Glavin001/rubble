@@ -136,6 +136,30 @@ fn damage(
     (changed, late, retired)
 }
 
+fn coupled_world(sedan: ExplicitBeams, structure: ExplicitBeams) -> ExplicitBeamsWorld {
+    let mut w = ExplicitBeamsWorld::new(vec![sedan, structure]);
+    let mut d = Dat::new(0.08, 0.85);
+    d.measure_energy = true;
+    d.velocity = true;
+    d.precise_velocity(std::env::var("DAT_PRECISE").as_deref() == Ok("1"));
+    d.trace_rigid_zones(true);
+    w.continuous = Some(d);
+    w.enable_ledger();
+    w
+}
+
+fn replay_meshes(w: &ExplicitBeamsWorld) -> Vec<Value> {
+    w.vehicles
+        .iter()
+        .map(|c| {
+            json!({
+                "faces": c.triangles.iter().map(|t|t.nodes).collect::<Vec<_>>(),
+                "beams": c.beams.iter().map(|b|[b.a,b.b]).collect::<Vec<_>>()
+            })
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "X1 coupled CPU crossover"]
 fn sedan_under_canopy() {
@@ -160,25 +184,9 @@ fn sedan_under_canopy() {
     for (name, strength) in [("weak", 3. * static_load), ("strong", 30. * static_load)] {
         let structure = bay(strength);
         let mut file = std::fs::File::create(dir.join(format!("{name}.jsonl"))).unwrap();
-        let mut w = ExplicitBeamsWorld::new(vec![sedan.clone(), structure]);
-        let mut d = Dat::new(0.08, 0.85);
-        d.measure_energy = true;
-        d.velocity = true;
-        d.precise_velocity(std::env::var("DAT_PRECISE").as_deref() == Ok("1"));
-        d.trace_rigid_zones(true);
+        let mut w = coupled_world(sedan.clone(), structure);
         let mut audit = audit::Audit::default();
-        w.continuous = Some(d);
-        w.enable_ledger();
-        let meshes: Vec<_> = w
-            .vehicles
-            .iter()
-            .map(|c| {
-                json!({
-                    "faces": c.triangles.iter().map(|t|t.nodes).collect::<Vec<_>>(),
-                    "beams": c.beams.iter().map(|b|[b.a,b.b]).collect::<Vec<_>>()
-                })
-            })
-            .collect();
+        let meshes = replay_meshes(&w);
         writeln!(file, "{}", json!({"meshes":meshes,"strength":strength})).unwrap();
         let incident = w.ledger.as_ref().unwrap().kinetic;
         let shot = dir.join(name);
