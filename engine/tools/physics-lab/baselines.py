@@ -19,20 +19,33 @@ def cards(args):
         def work(run):
             return -100 * run["samples"][-1]["work"] / run["incident"]
         second = weak["second"]
+        exchange = ''
+        if (args.crossover / 'weak-exchange.jsonl').is_file():
+            exchange = (' Inspect impulses · <a href="X1-bay/weak-exchange.jsonl" download>Weak ↓</a>'
+                        ' · <a href="X1-bay/strong-exchange.jsonl" download>Strong ↓</a>')
         event = "No secondary strike" if second is None else f'Canopy strike at {second/2:g} ms'
         yield ("X1-bay", args.crossover, "index.html", "end", "Coupled bay", "The canopy hits back",
                f'{event} · {late(weak)} vs {late(strong)} late beam changes',
                f'Compare the same sedan strike with weak and strong brackets. Contact loss '
                f'is {work(weak):.2f}% and {work(strong):.2f}% against a 5% limit. '
-               'This bay uses beams for the canopy. Multi-storey rigid coupling remains open.')
+               'This bay uses beams for the canopy. Multi-storey rigid coupling remains open.' + exchange)
 
     if args.cascade:
         run = read(args.cascade, "cascade.json")
         floors = sum(t > 0 for t in run["release"][2:5])
+        failures = [name for name in ("cascade", "light", "reinforced", "miss")
+                    if not read(args.cascade, name + ".json")["energy_ok"]]
+        status = "Failed energy checks · " + ", ".join(failures) if failures else "All four energy checks pass"
+        earlier = ""
+        if args.original:
+            prior = read(args.original, "cascade.json")
+            earlier = (f' <a href="B7-B8/original/scene.html">Original rebound</a>'
+                       f' · {prior["frames"][-1]["loss"]:,.1f} J.')
         yield ("B7-B8", args.cascade, "scene.html", "middle", "Coupled street", "One strike across two buildings",
                f'{floors} decks released · {run["peak"]:,} active bodies at peak · 10,000 required',
                'Follow the wall from A into B. Switch to reinforced supports to isolate the cascade. '
-               f'Final energy loss {run["frames"][-1]["loss"]:,.1f} J against a {run["budget"]:,.1f} J limit.')
+               f'Final loss {run["frames"][-1]["loss"]:,.1f} J against a {run["budget"]:,.1f} J limit. '
+               f'{status}.' + earlier)
 
     cars = read(args.cars, "summary.json")
     loss = -100 * cars["contact_work_j"] / cars["incident_j"]
@@ -40,9 +53,12 @@ def cards(args):
     if (args.cars / "offset-crossings.json").is_file():
         audit = read(args.cars, "offset-crossings.json")
         skin = (f'Offset surfaces cross in {audit["crossed_samples"]} of {audit["samples"]} samples. '
-                '<a href="V8/offset-crossings.json">Inspect cuts ↓</a>')
+                '<a href="V8/offset-crossings.json" download>Data ↓</a>')
+        if audit["first"]:
+            skin += (' <a href="V8/index.html#first">First cut</a> · '
+                     '<a href="V8/index.html#largest">Largest straddle</a>.')
     yield ("V8", args.cars, "index.html", "end", "Live chain", "Eight-car pileup",
-           f'{len(cars["participants"])} cars involved by {cars["recorded_step"]/2:g} ms · '
+           f'{len(cars["participants"])} cars involved by {max((h[0] for h in cars["hits"]), default=0)/2:g} ms · '
            f'{loss:.2f}% contact loss · 5% limit',
            f'{cars["crossed_steps"]} steps with structural crossings. {skin} '
            f'Peak contact gain in one step {cars["peak_gain_j"]:.2f} J.')
@@ -77,9 +93,15 @@ def build(args):
             "V8": ["summary.json"]}
     if (args.cars / "offset-crossings.json").is_file():
         data["V8"].append("offset-crossings.json")
+    if args.crossover and (args.crossover / "weak-exchange.jsonl").is_file():
+        data["X1-bay"].extend(["weak-exchange.jsonl", "strong-exchange.jsonl"])
     for key, folder, page, still, scope, title, metric, note in cards(args):
         target = args.output / key
         target.mkdir(parents=True)
+        if key == "B7-B8" and args.original:
+            (target / "original").mkdir()
+            for name in (page, "replay.mp4", *data[key]):
+                shutil.copyfile(args.original / name, target / "original" / name)
         for name in (page, "replay.mp4", "start.png", "middle.png", "end.png", *data.get(key, [])):
             if not (folder / name).stat().st_size:
                 raise ValueError(f"Empty capture {folder / name}")
@@ -103,6 +125,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
-    for option in ("cascade", "crossover"):
+    for option in ("cascade", "crossover", "original"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())

@@ -6,20 +6,53 @@ The gallery contains viewer data. Retain the separate raw files to regrade.
 
 | Scene | What to watch | What remains open |
 |---|---|---|
-| V8 · eight generated sedans | First contact at 2 ms. The isolated pair matched all 133 states before the first followers hit at 66.5 ms. Seven positive pair impulses connected all eight by 235 ms. | **Fails** the 5% work limit at 174 ms. At 300 ms contact work was −95.77 kJ out of 1.118 MJ incident (8.57%). The first 240 ms matched a separate run byte for byte, excluding the duration header. |
+| X1 · coupled bay | At 28.8 km/h the generated sedan hits the pier at 3.5 ms. Weak brackets release at 71 and 73 ms. The hinged one-tonne canopy hits the same sedan at 470.5 ms. The stronger control holds. | **Fails** the 5% work limit in both runs at 56 ms, before release. The bay uses beams throughout. A multi-storey rigid building remains open. |
+| B7–B8 · coupled street | A single pulse on A releases a wall that strikes B. Three decks in B release in sequence at 639.34, 1038.86 and 1429.42 ms. Reinforcing the first deck prevents the cascade. | Nine simultaneously active bodies out of 52 chunks. No exterior ground beyond the footings. Full scale, settled debris and a late route check remain open. |
+| V8 · eight generated sedans | First contact at 2 ms. The isolated pair matched all 133 states before the first followers hit at 66.5 ms. Seven positive pair impulses connected all eight by 235 ms. | **Fails** the step gain limit at 6 ms (peak +22.45 J at 199 ms) and the 5% work limit at 174 ms. At 300 ms contact work was −95.77 kJ out of 1.118 MJ incident (8.57%). The first 240 ms matched a separate run byte for byte, excluding the duration header. |
 | B8 · two five-storey frames | The released wall travels across the street, hits the second building at 150.94 ms and releases its wall at 151.40 ms. Compare the offset miss and light shot. The primary route opens by 400 ms. | Two active chunks at peak out of 40. The street test repeated byte for byte. Integrate the cascade and the 10,000 active bodies in the same scene. |
 | B7 · three floors | Watch a falling floor overload the one below. Infill, middle and top cuts leave three, one and zero floors held. | Reduced single bay with 80 mm gaps. This test runs independently of B8. |
-| X1 · support and panel controls | Same 28.44 N·s strike. The weak support releases at 87 µs and the strong one holds. Compare the independent panel strike on the right. | Support motion after release is extrapolated at release velocity. The panel gets a separate impact. Couple a generated car to the bay and demonstrate falling debris causing new damage. |
+| X1 · support and panel controls | Same 28.44 N·s strike. The weak support releases at 87 µs and the strong one holds. Compare the independent panel strike on the right. | Support motion after release is extrapolated at release velocity. The panel gets a separate impact. See the coupled bay for causal damage. |
 
 These are CPU observations. Playback duration depends on the recording
 cadence. B7 and B8 include event samples, so use the simulated clock for
 timing. V8 records geometry every 2 ms and at new hits. The film uses just the
 regular samples for 1/20 speed. Inspect the extra events in the interactive
-viewer. The coloured surfaces use collision offsets, with coordinates rounded
-to 0.01 mm for display. The crossing counter uses structural positions at
+viewer. The coloured surfaces use collision offsets. The structural counter uses node positions at
 0.5 ms intervals. Zero there cannot exclude crossings of the offset surfaces,
 a crossing between samples, or trapping. Also check the independent damage
 control and withdrawal before qualifying V8.
+
+## Reading the evidence
+
+**V8.** Select **First**, **First ≥1 mm** or **Largest straddle**. Drag to orbit,
+then toggle **Show initial gap** to compare the same edge and triangle before
+contact. The independent audit found 14,357 directed edge cuts in 154 of 155
+saved geometries. Excluding triangles awaiting retirement left the count
+unchanged. The smaller absolute endpoint distance to the triangle plane reached
+134.58 mm at 86 ms. This measures how the edge spans the plane. It cannot
+measure solid-body intrusion or count unique collisions.
+
+**X1.** The 23 late beam changes include further yield on previously damaged
+links. Zero changed in the stronger control. The car and canopy exchange about
+1,772 N·s vertically during the return. The independent work audit compares
+the observed kick to a contact-free prediction for each node. Contact removes
+4,021 J (8.68%) and 3,960 J (8.54%) out of 46,349 J. Groups containing fixed
+nodes account for 2,087 J and 2,150 J of those losses. The moving bodies alone
+cannot close the impulse balance where fixed supports take reaction. Inspect
+the exchange files at 0.5 ms intervals. Keep both the impulse and work failures.
+
+**Street.** The original rebound lost 44,997 J by 2.2 s against a 548.8 J
+budget. The first foundation impact was at 1.6972 s. On rebound two newly
+crushed surfaces lost their full compressed depths. Bounding recession by
+the material's fracture work reduces the loss to 396 J with the same deck
+release sequence. Compare the reinforced, displaced and light controls.
+All four budgets pass with the opt-in fresh surface model. The light
+control initially appeared to miss its 0.007 J budget. Static prestress
+and the first dynamic kick had cached potentials at different states
+and with different strain formulas. Computing the same corotational
+potential at each recorded pose leaves 0.00072 J of imbalance. The raw
+caches remain in the recording for an independent cross-check.
+The route check is at 400 ms, before the decks land.
 
 ## Reproduce
 
@@ -35,14 +68,20 @@ run=$(mktemp -d "$PWD/out/baselines-XXXXXXXX")
 git rev-parse HEAD > "$run/revision.txt"
 git status --short >> "$run/revision.txt"
 RUBBLE_LAB_OUT="$run/cars" cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush pileup::chain::eight_sedans -- --exact --ignored --nocapture
+V8_OFFSET_REPORT="$run/cars/offset-crossings.json" V8_CHAIN="$run/cars/chain.jsonl" V8_ENFORCE_OFFSET=1 cargo test --locked --profile fast -p engine-softbody-authoring --test chain_surface -- --include-ignored --nocapture
 python3 -B tools/physics-lab/chain.py "$run/cars"
 python3 -B tools/acceptance/chain_baseline.py "$run/cars"
 ```
 
-The audit currently exits 1. A partial JSONL stream can be replayed with
+Run the commands individually. Both V8 audits currently exit nonzero. The
+offset audit writes its observations before failing. Rebuild the replay
+afterwards to verify witness coordinates and enable inspection. A partial JSONL stream can be replayed with
 `chain.py`. Only a complete 601-state stream can pass the audit.
 
 ```sh
+RUBBLE_LAB_OUT="$run/cascade" cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test street_cascade
+python3 -B tools/physics-lab/observe_street_cascade.py "$run/cascade" --check-energy
+RUBBLE_LAB_OUT="$run/crossover" cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush crossover:: -- --include-ignored --nocapture
 RUBBLE_LAB_OUT="$run/buildings" cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test two_buildings street_transfer
 python3 -B tools/physics-lab/observe_two_buildings.py "$run/buildings"
 RUBBLE_LAB_OUT="$run/support" cargo test --locked --profile fast -p engine-fracture --test rail_support landing::film::independent_impact_windows -- --exact
@@ -60,8 +99,13 @@ node tools/physics-lab/film.mjs "$run/cars/index.html" --fps 25
 node tools/physics-lab/film.mjs "$run/buildings/scene.html"
 node tools/physics-lab/film.mjs "$floors/index.html" --frames 160
 node tools/physics-lab/film.mjs "$run/support/index.html"
-python3 -B tools/physics-lab/baselines.py "$run/gallery" --cars "$run/cars" --floors "$floors" --buildings "$run/buildings" --support "$run/support"
+node tools/physics-lab/film.mjs "$run/cascade/scene.html"
+node tools/physics-lab/film.mjs "$run/crossover/index.html"
+python3 -B tools/physics-lab/baselines.py "$run/gallery" --cars "$run/cars" --floors "$floors" --buildings "$run/buildings" --support "$run/support" --cascade "$run/cascade" --crossover "$run/crossover"
 ```
+
+Optionally add `--original` pointing at the street recording from revision
+`24a6c2cd8` to retain its rebound and raw data alongside the revision.
 
 To add a replay, expose `window.rubbleFilm = {count, show(index)}` for the
 recorded frames, stop playback when seeking and draw the simulated clock,

@@ -495,6 +495,35 @@ For each reported crossing, `xyz_m` holds the segment endpoints then the three t
 
 ### Moving surface contact
 
+For the [recorded chain](integration-baselines.md), compare the first 2 ms
+with the opt-in finite-feature trial. Run the following from `engine/`.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody --lib turning::moving::tests
+cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush pileup::chain::first_skin_contact
+cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush pileup::chain::skin_compression -- --ignored --nocapture
+```
+
+The trial brackets entry into the triangle or segment during the drift.
+The generated pair still first exchanges impulse on step four. The 20
+initial offset cuts fall to zero. At 2.5 ms four cuts are back. Over
+36 steps there are 150 directed cuts and peak gain is 4.29 J. The
+compression check stays red. Bracketing sign changes can miss tangency
+or multiple roots. Check sliding friction and the whole drift before
+changing the default.
+
+For a separate work comparison, use the same command with
+`pileup::chain::before_followers` and `pileup::chain::isolated_work`.
+These two runs stop at 66 ms, before the first follower. The second
+keeps a group out of the rigid fallback only if all its rows settle and
+all opposing corner pairs retain a separating plane over the linear
+drift. A change in any of the four endpoints invalidates the certificate.
+The perpendicular rod test preserves transverse strain and the analytical
+338 J total loss with a remote axial chain in both orderings.
+For sedans, loss falls from 20.77 to 20.14 kJ of 279.40 kJ incident.
+Peak positive work drops from 0.797 to 0.749 J. Both runs fail both
+work limits. Certifying rows individually lost 28.82 kJ and was discarded.
+
 Run `python3 -B tools/acceptance/roadmap.py V8` from `engine/`. Compare **V8-1** (standard), **V8-2** (moving surfaces) and **V8-13** (moving surfaces with refined normal loads). Each applies its own response to all three worlds, including the isolated controls. **Rear impact** locates the first retained impulse. **Front crossing** and **Rear crossing** select the first sampled intersection at each end. **Peak gain** jumps to the largest increase in cumulative contact work across the three cars. It can precede the rear hit.
 
 The experiment gives previously loaded pairs the first chance to carry pressure on the turning surface. Fresh impacts still go through ordinary CCD first. After the solve and each relist it checks the proposed drift again. When the same finite features switch sides, the impulse also loads the vertices that rotate the surface normal. The step start stays fixed. This is an endpoint check. Grazing, changing features, two crossings within a drift and conflicting simultaneous contacts still need a swept solution.

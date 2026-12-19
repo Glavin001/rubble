@@ -37,7 +37,7 @@ const run=__RECORDING__, rows=run.frames,$=id=>document.getElementById(id);
 const c=$('frames'), g=c.getContext('2d'), order=[6,4,2,0,1,3,5,7];
 const accent='#7de3ce', pale='#ddebfa', muted='#a1bbcf', amber='#ffc06b', red='#ff706c';
 let frame=0,yaw=.17,pitch=.52,zoom=1,playing=false,overlay=true;
-let cut=null,before=false;
+let cut=null,before=false,chainCamera;
 const report=run.offsets;
 const text=(s,x,y,size=18,color=pale,align='left',weight=550)=>{
   g.fillStyle=color;g.font=weight+' '+size+'px system-ui';g.textAlign=align;g.fillText(s,x,y)
@@ -83,6 +83,22 @@ function render(row,ids,scale,x,y,a,b,focus,small){
     g.stroke();g.globalAlpha=1
   }
 }
+// Choose a readable view once at the hit. Keep it through the before/after
+// toggle, so an edge viewed end-on cannot hide the intersection by default.
+function cutView(hit){
+  const {edge_xyz,face_xyz}=hit.at_hit;
+  let best=-1;
+  for(let i=0;i<32;i++)for(let j=-7;j<=7;j++){
+    const a=i*Math.PI/16,b=j*Math.PI/16,project=camera(1,0,0,a,b,hit.point);
+    const [p,q,r]=face_xyz.map(project),[u,v]=edge_xyz.map(project);
+    const area=Math.abs((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]));
+    const length=Math.hypot(v[0]-u[0],v[1]-u[1]);
+    const span=Math.max(...[p,q,r].map(([x,y])=>Math.abs((v[0]-u[0])*(y-u[1])-(v[1]-u[1])* (x-u[0]))));
+    const score=area*length*span;
+    if(score>best){best=score;yaw=a;pitch=b}
+  }
+  zoom=1
+}
 function inspection(row){
   const geom=before?cut.step0:cut.at_hit, mm=v=>v.toFixed(Math.abs(v)<1?4:2)+' mm';
   const center=before?geom.closest_xyz[0].map((x,i)=>(x+geom.closest_xyz[1][i])/2):cut.point;
@@ -110,10 +126,12 @@ function inspection(row){
   render(row,[cut.from,cut.to],...args,true);
   g.fillStyle='#07132088';g.fillRect(0,236,580,274);mark(camera(...args));g.restore();
   const features=[...geom.edge_xyz,...geom.face_xyz];
-  const radius=Math.max(...features.map(p=>Math.hypot(...p.map((v,i)=>v-center[i]))));
+  const projected=features.map(camera(1,0,0,yaw,pitch,center));
+  const bounds=i=>[Math.min(...projected.map(p=>p[i])),Math.max(...projected.map(p=>p[i]))];
+  const [x0,x1]=bounds(0),[y0,y1]=bounds(1);
   g.save();g.beginPath();g.rect(580,236,410,274);g.clip();g.fillStyle='#142739';g.fillRect(580,236,410,274);
-  const factor=112*zoom/radius;
-  mark(camera(factor,785,373,yaw,pitch,center));
+  const factor=zoom*Math.min(348/Math.max(1e-6,x1-x0),190/Math.max(1e-6,y1-y0));
+  mark(camera(factor,785-factor*(x0+x1)/2,350-factor*(y0+y1)/2,yaw,pitch,center));
   const ruler=10**Math.floor(Math.log10(100000/factor));
   g.beginPath();path([600,490],[600+factor*ruler/1000,490]);g.strokeStyle=pale;g.lineWidth=2;g.stroke();
   text(ruler+' mm',600,481,14);g.restore();
@@ -170,15 +188,18 @@ function draw(i){
 }
 function pause(){playing=false;$('play').textContent='Play'}
 function mode(hit=null,initial=false){
+  if(!hit&&cut)[yaw,pitch,zoom]=chainCamera;
   cut=hit;before=initial;
   $('compare').hidden=$('close').hidden=!hit;
   $('compare').textContent=before?'Return to cut':'Show initial gap';
   $('damage').hidden=$('view').hidden=!!hit;
-  $('status').textContent=hit?'Drag to orbit · Straddle measures the edge across a plane, not solid penetration depth.':
+  $('status').textContent=hit?'Drag to orbit · Straddle measures how far the nearer endpoint lies beyond the face plane.':
     'Drag to orbit · Scroll to zoom · Playback 1/20× · Geometry sampled every 2 ms and at new hits';
 }
 function show(i){pause();mode();draw(Math.min(rows.length-1,Math.max(i,0)))}
 function inspect(hit,initial=false){
+  if(!cut)chainCamera=[yaw,pitch,zoom];
+  if(hit!==cut)cutView(hit);
   pause();mode(hit,initial);
   draw(rows.findIndex(r=>r.step===(initial?0:hit.step)))
 }
@@ -198,7 +219,7 @@ $('seek').max=rows.length-1;$('seek').oninput=e=>show(+e.target.value);
 $('back').onclick=()=>show(frame-1);$('next').onclick=()=>show(frame+1);
 $('view').onchange=()=>draw(frame);
 $('damage').onclick=()=>{$('damage').classList.toggle('on',overlay=!overlay);draw(frame)};
-$('reset').onclick=()=>{yaw=.17;pitch=.52;zoom=1;draw(frame)};
+$('reset').onclick=()=>{if(cut)cutView(cut);else{yaw=.17;pitch=.52;zoom=1}draw(frame)};
 $('play').onclick=()=>{
   if(playing)return pause();
   if(cut)show(frame);
