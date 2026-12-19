@@ -1,8 +1,8 @@
 //! Unilateral contact on the moving, offset surface. Only a velocity
 //! proposal is changed. Keep the original drift start throughout.
-//! Only handle a sign change with both witnesses inside the same
-//! finite primitives. Tangencies, double crossings and changes of
-//! closest feature require a separate swept test. Isolated impulses
+//! The entry experiment also brackets finite contacts whose projection
+//! starts or ends outside. Tangencies and double crossings without a
+//! sign change still require a separate swept test. Isolated impulses
 //! are bracketed on the actual f32 endpoint. The iteration limits
 //! bound work for coupled contacts, they do not certify separation.
 use super::*;
@@ -29,6 +29,74 @@ fn frame(nn: usize, [a, b, c, p]: [DVec3; 4]) -> Option<(DVec3, f64, [f32; 4])> 
         [s - 1., -s, 1. + t, -t]
     };
     Some((n, n.dot(r), weights.map(|w| w as f32)))
+}
+
+// An impact can enter a finite feature during the drift. A change
+// in plane side is only a bracket. The root itself must be on the
+// triangle or both finite segments, even if the endpoint lies inside.
+fn plane(nn: usize, [a, b, c, d]: [DVec3; 4]) -> Option<(DVec3, f64)> {
+    let (v, r) = if nn == 3 {
+        (c - a, d - a)
+    } else {
+        (d - c, c - a)
+    };
+    let n = (b - a).cross(v).try_normalize()?;
+    Some((n, n.dot(r)))
+}
+
+struct Entry {
+    axis: DVec3,
+    initial: f64,
+    final_gap: f64,
+    n: Vec3,
+    w: [f32; 4],
+}
+
+// This tests the root itself, including the case where neither
+// endpoint projects onto the finite feature. It is a witness for a
+// closing constraint, not a no-crossing proof for multiple roots.
+fn entry(
+    nn: usize,
+    start: [DVec3; 4],
+    finish: [DVec3; 4],
+    at: impl Fn(f32) -> [DVec3; 4],
+) -> Option<Entry> {
+    let (axis, initial) = plane(nn, start)?;
+    let (normal, last) = plane(nn, finish)?;
+    if initial * last >= 0. || axis.dot(normal) <= 0. {
+        return None;
+    }
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..24 {
+        let t = (lo + hi) * 0.5;
+        let (n, d) = plane(nn, at(t))?;
+        if n.dot(axis) <= 0. {
+            return None;
+        }
+        if initial * d > 0. {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    // Both sides of the final bracket must have a finite witness.
+    // A near miss entering just after the crossing must not count.
+    frame(nn, at(lo))?;
+    frame(nn, at(hi))?;
+    // Apply the impulse to the closest finite material points at
+    // the kick. A line joining them preserves total angular momentum.
+    let (w, sep) = crate::explicit_contact::ccd::closest(nn, start.map(|v| v.as_vec3()));
+    let n = sep.try_normalize()?;
+    if n.dot((axis * initial.signum()).as_vec3()) <= 0. {
+        return None;
+    }
+    Some(Entry {
+        axis,
+        initial,
+        final_gap: last,
+        n,
+        w,
+    })
 }
 
 // Match the actual local-coordinate write, including the fact that
@@ -134,6 +202,42 @@ fn centered(
     Some(grad)
 }
 
+fn work_island(
+    ctx: &Ctx<'_>,
+    warm: &Warm,
+    col: &Column,
+    vel: &State,
+) -> std::collections::BTreeSet<Node> {
+    // Include earlier impulses connected through loaded nodes.
+    // A separate collision cannot fund this one's work.
+    let mut island = col
+        .iter()
+        .filter(|(k, d)| ctx.mi(**k) > 0. && d.length_squared() > 0.)
+        .map(|(&k, _)| k)
+        .collect::<std::collections::BTreeSet<_>>();
+    loop {
+        let len = island.len();
+        for keys in warm
+            .touched_next
+            .iter()
+            .map(|k| k.as_slice())
+            .chain(warm.moving_rows.iter().map(Vec::as_slice))
+        {
+            if keys.iter().any(|k| island.contains(k)) {
+                island.extend(
+                    keys.iter()
+                        .copied()
+                        .filter(|&k| ctx.mi(k) > 0. && at(vel, k) != at(&warm.vf, k)),
+                );
+            }
+        }
+        if len == island.len() {
+            break;
+        }
+    }
+    island
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::explicit_contact) fn constrain(
     pairs: &[CcdPair],
@@ -171,19 +275,46 @@ pub(in crate::explicit_contact) fn constrain(
                 continue;
             }
             let start = pair.k.map(|k| at(&warm.moving_start, k).as_dvec3());
-            let Some((axis, initial, w)) = frame(pair.nn, start) else {
+            let first = frame(pair.nn, start);
+            if first.is_none() && !warm.feature_entry {
                 continue;
-            };
+            }
             let finish = pair
                 .k
                 .map(|k| surface(&geo, &ring, k, |i| (at(end, i), at(vel, i))));
-            let Some((normal, final_gap, _)) = frame(pair.nn, finish) else {
+            let last = frame(pair.nn, finish);
+            let bracket = first.is_none() || last.is_none();
+            let Entry {
+                axis,
+                initial,
+                n,
+                w,
+                final_gap,
+            } = if let (Some((axis, initial, w)), Some((normal, final_gap, _))) = (first, last) {
+                if initial == 0. || initial * final_gap >= 0. || normal.dot(axis) <= 0. {
+                    continue;
+                }
+                Entry {
+                    axis,
+                    initial,
+                    n: (initial.signum() * axis).as_vec3(),
+                    w,
+                    final_gap,
+                }
+            } else if warm.feature_entry {
+                let Some(hit) = entry(pair.nn, start, finish, |t| {
+                    pair.k.map(|k| {
+                        surface(&geo, &ring, k, |i| {
+                            (at(x0, i).lerp(at(end, i), t), at(vel, i))
+                        })
+                    })
+                }) else {
+                    continue;
+                };
+                hit
+            } else {
                 continue;
             };
-            if initial == 0. || initial * final_gap >= 0. || normal.dot(axis) <= 0. {
-                continue;
-            }
-            let n = (initial.signum() * axis).as_vec3();
             let mut row = VRow {
                 q,
                 k: pair.k,
@@ -214,7 +345,11 @@ pub(in crate::explicit_contact) fn constrain(
                 };
                 let clear = |j: f64| {
                     let x = pair.k.map(|k| surface(&geo, &ring, k, |i| proposal(i, j)));
-                    frame(pair.nn, x).is_some_and(|(n, d, _)| n.dot(axis) > 0. && initial * d >= 0.)
+                    plane(pair.nn, x).is_some_and(|(n, d)| {
+                        n.dot(axis) > 0.
+                            && initial * d >= 0.
+                            && (bracket || frame(pair.nn, x).is_some())
+                    })
                 };
                 let mut hi = final_gap.abs() / (f64::from(h) * inv);
                 let mut lo = 0.;
@@ -237,33 +372,7 @@ pub(in crate::explicit_contact) fn constrain(
                     }
                 }
                 let j = hi;
-                // Include earlier impulses connected through loaded nodes.
-                // A separate collision cannot fund this one's work.
-                let mut island = col
-                    .iter()
-                    .filter(|(k, d)| ctx.mi(**k) > 0. && d.length_squared() > 0.)
-                    .map(|(&k, _)| k)
-                    .collect::<std::collections::BTreeSet<_>>();
-                loop {
-                    let len = island.len();
-                    for keys in warm
-                        .touched_next
-                        .iter()
-                        .map(|k| k.as_slice())
-                        .chain(warm.moving_rows.iter().map(Vec::as_slice))
-                    {
-                        if keys.iter().any(|k| island.contains(k)) {
-                            island.extend(
-                                keys.iter()
-                                    .copied()
-                                    .filter(|&k| ctx.mi(k) > 0. && at(vel, k) != at(&warm.vf, k)),
-                            );
-                        }
-                    }
-                    if len == island.len() {
-                        break;
-                    }
-                }
+                let island = work_island(&ctx, warm, &col, vel);
                 let work = |j: f64, kinetic: bool| {
                     island
                         .iter()

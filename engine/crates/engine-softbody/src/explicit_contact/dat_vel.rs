@@ -36,6 +36,11 @@ impl Dat {
         self.warm.moving_start.clear();
     }
 
+    /// Include witnesses that enter an edge or triangle during the step.
+    /// Used only by the moving surface experiment.
+    pub fn track_feature_entry(&mut self, enabled: bool) {
+        self.warm.feature_entry = enabled;
+    }
     /// Opt-in CPU experiment. Resolve a stalled compressive load using
     /// a direct normal solve and verify even the last round against CCD.
     /// Keep the moving surface experiment independently selectable.

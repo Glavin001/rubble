@@ -29,7 +29,7 @@ fn damage(car: &ExplicitBeams, initial: &ExplicitBeams, sign: f32) -> [f64; 2] {
 
 // Project a copy of each free mesh to its contact surface. Detect an
 // impossible free trajectory independently of the solver's impulse rows.
-fn intersections(
+pub(super) fn intersections(
     a: &ExplicitBeams,
     b: &ExplicitBeams,
     held: Option<&[Vec<Vec3>; 2]>,

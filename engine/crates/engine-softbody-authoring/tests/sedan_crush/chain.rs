@@ -115,3 +115,105 @@ fn eight_sedans() {
         prev_work = work;
     }
 }
+
+/// The last isolated sample in the 500 mm queue is step 132.
+/// Compare each impulse phase to the separately integrated ledger.
+#[test]
+#[ignore = "V8 work audit until the first follower"]
+fn before_followers() {
+    let t = template("sedan").unwrap();
+    let spawn = launcher(&t, 50., false);
+    let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
+    pair.enable_ledger();
+    pair.continuous.as_mut().unwrap().trace_rigid_zones(true);
+    let incident: f64 = pair
+        .vehicles
+        .iter()
+        .flat_map(|v| &v.nodes)
+        .map(|n| 0.5 * n.mass as f64 * n.vel.as_dvec3().length_squared())
+        .sum();
+    let mut prev = 0.;
+    let mut peak = 0_f64;
+    for step in 1..=132 {
+        pair.step();
+        let d = pair.continuous.as_ref().unwrap();
+        let st = d.last.ccd;
+        let w = d.total.contact_work;
+        let gain = w - prev;
+        peak = peak.max(gain);
+        let loss = st
+            .largest_loss
+            .map(|l| json!([l.nodes, l.weights, l.pre, l.post, l.work, l.impulse]));
+        println!(
+            "phase {}",
+            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss})
+        );
+        assert!(d.velocity && d.self_contact);
+        assert_eq!((pair.mesh_crossings(), st.unresolved), (0, 0));
+        assert!((w - pair.ledger.as_ref().unwrap().w_continuous).abs() < 0.01);
+        prev = w;
+    }
+    assert!(
+        peak <= 0.0001 && prev >= -0.05 * incident,
+        "peak {peak} J; total {prev} J of {incident} J"
+    );
+}
+
+#[test]
+fn first_skin_contact() {
+    skin_contact(4);
+}
+
+#[test]
+#[ignore = "V8 offset checks beyond first contact"]
+fn skin_compression() {
+    skin_contact(36);
+}
+
+fn skin_contact(last: usize) {
+    let t = template("sedan").unwrap();
+    let spawn = launcher(&t, 50., false);
+    let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
+    pair.continuous
+        .as_mut()
+        .unwrap()
+        .moving_surface_contact(true);
+    pair.continuous.as_mut().unwrap().track_feature_entry(true);
+    pair.enable_ledger();
+    let mut cuts = 0;
+    let mut prev = 0.;
+    let mut gain = 0_f64;
+    for step in 1..=last {
+        pair.step();
+        let d = pair.continuous.as_ref().unwrap();
+        let hits = super::follower::intersections(&pair.vehicles[0], &pair.vehicles[1], None);
+        cuts += hits.len();
+        println!(
+            "step {step} · {} cuts · {} J including {} J moving · largest {:?}",
+            hits.len(),
+            d.total.contact_work,
+            d.moving_surface_work(),
+            d.last.ccd.largest_loss
+        );
+        for hit in hits.iter().take(4) {
+            println!(
+                "edge {} {} face {} mm {}",
+                hit["edge_car"], hit["edge"], hit["face"], hit["plane_mm"]
+            );
+        }
+        if step <= 4 {
+            assert_eq!(d.retained_impulse_between(0, 1) > 0., step == 4);
+        }
+        if step == 4 {
+            assert!(d.moving_surface_work() < 0.);
+        }
+        gain = gain.max(d.total.contact_work - prev);
+        prev = d.total.contact_work;
+        assert_eq!((pair.mesh_crossings(), d.last.ccd.unresolved), (0, 0));
+        assert!((d.total.contact_work - pair.ledger.as_ref().unwrap().w_continuous).abs() < 0.01);
+    }
+    assert!(
+        cuts == 0 && gain <= 0.0001,
+        "{cuts} cuts, peak gain {gain} J"
+    );
+}

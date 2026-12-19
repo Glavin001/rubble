@@ -226,3 +226,66 @@ fn perpendicular_edges_share_impulse() {
         }
     }
 }
+
+// The plane crossing is exactly halfway through the drift. The point
+// starts outside the face and finishes inside in both trials.
+#[test]
+fn finite_entry_is_decided_at_the_root() {
+    for reverse in [false, true] {
+        for (start, hit) in [(-0.125, true), (-0.5, false)] {
+            let trajectory = |t: f32| {
+                let u = f64::from(t);
+                let p = DVec3::new(start + (0.25 - start) * u, 0.25, 1. - 2. * u);
+                let mut x = [DVec3::ZERO, DVec3::X, DVec3::Y, p];
+                if reverse {
+                    x.swap(1, 2);
+                }
+                x
+            };
+            let x = trajectory(0.);
+            assert!(frame(3, x).is_none() && frame(3, trajectory(1.)).is_some());
+            let event = entry(3, x, trajectory(1.), trajectory);
+            assert_eq!(event.is_some(), hit);
+            if let Some(e) = event {
+                assert_eq!(e.initial.abs(), 1.);
+                let mut force = DVec3::ZERO;
+                let mut torque = DVec3::ZERO;
+                for (p, w) in x.into_iter().zip(e.w) {
+                    let f = e.n.as_dvec3() * f64::from(w);
+                    force += f;
+                    torque += p.cross(f);
+                }
+                assert!(force.length() < 1e-7 && torque.length() < 1e-7);
+            }
+        }
+    }
+}
+
+// Two line segments meet at x=0 at t=1/2 only in the first trial.
+// Both endpoint projections are outside. Reversing either edge
+// must leave the normal impulse direction unchanged.
+#[test]
+fn edge_traverses_entire_feature() {
+    for start in [-2., -6.] {
+        for reverse in 0..4 {
+            let trajectory = |t: f32| {
+                let u = f64::from(t);
+                let p = DVec3::new(start + (2. - start) * u, 0., 1. - 2. * u);
+                let mut x = [-DVec3::X, DVec3::X, p - DVec3::Y, p + DVec3::Y];
+                if reverse & 1 != 0 {
+                    x.swap(0, 1);
+                }
+                if reverse & 2 != 0 {
+                    x.swap(2, 3);
+                }
+                x
+            };
+            assert!(frame(2, trajectory(0.)).is_none() && frame(2, trajectory(1.)).is_none());
+            let event = entry(2, trajectory(0.), trajectory(1.), trajectory);
+            assert_eq!(event.is_some(), start == -2.);
+            if let Some(e) = event {
+                assert!(e.n.distance((Vec3::Z - Vec3::X).normalize()) < 1e-7);
+            }
+        }
+    }
+}
