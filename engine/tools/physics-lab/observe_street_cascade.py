@@ -5,6 +5,11 @@ From engine:
   cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test street_cascade
   python3 tools/physics-lab/observe_street_cascade.py "$RUBBLE_LAB_OUT" --check-energy
 
+For the 70-block extension, also run the ignored facing tests. Their heavy
+energy assertions currently fail after recording. Then render masonry.html:
+  cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test street_cascade facing:: -- --ignored
+  python3 tools/physics-lab/observe_street_cascade.py "$RUBBLE_LAB_OUT" --masonry
+
 --check-energy fails after writing the replay if any final budget is missed.
 """
 import argparse
@@ -18,19 +23,27 @@ from contracts import require
 from two_buildings import margin
 
 
-def build(folder):
+def build(folder, masonry=False):
     runs = []
-    for name in ("cascade", "reinforced", "miss", "light"):
+    names = (("facing", "refined", "light_facing") if masonry else
+             ("cascade", "reinforced", "miss", "light"))
+    for name in names:
         run = json.loads((folder / f"{name}.json").read_text())
         frames = run["frames"]
-        require(frames[-1]["n"] == 110000 and run["name"] == name, "incomplete trace")
+        steps = 220000 if name == "refined" else 110000
+        samples = [f["n"] for f in frames]
+        require(frames[-1]["n"] == steps and run["name"] == name and
+                run["dt"] == 2.2 / steps and samples == sorted(set(samples)) and
+                set(samples).issuperset(range(0, steps + 1, steps // 220)),
+                "incomplete or unordered 10 ms trace")
         # B8 player clearance remains a separate check at its original time.
-        direct = name in ("cascade", "reinforced")
-        f = next(f for f in frames if f["n"] == 20000)
+        direct = name in ("cascade", "reinforced", "facing", "refined")
+        f = next(f for f in frames if f["n"] == steps * 2 // 11)
         clearance = margin(f, 4, run["offset"])
         require(clearance > .01 if direct else clearance < 0, "wrong crossing at 400 ms")
         require(margin(f, 5, run["offset"]) < 0, "upper opening unblocked")
-        speed = .1 if name == "light" else 28
+        speed = .1 if name in ("light", "light_facing") else 28
+        require(run["speed"] == speed, "incorrect pulse control")
         budget = .001 * .5 * 1400 * speed * speed
         # Static prestress caches linear strain energy. Dynamic steps
         # cache the energy at the kick start. Cross-check the endpoint
@@ -46,18 +59,31 @@ def build(folder):
         print(name, "route at 400 ms (m)", clearance, "energy", "PASS" if ok else "FAIL")
         # Drop alternate regular samples only for film. Keep all event poses.
         events = set(run["hit"] + run["release"] + run["moving"])
-        run["frames"] = [f for f in frames if f["n"] % 1000 == 0 or f["n"] in events]
+        count_a = 90 if masonry else 20
+        if masonry:
+            # The masonry proof has its own time step and a larger body A.
+            # Keep the full energy series even when the film drops poses.
+            run["timeline"] = [[f["n"], f["loss"], f["residual"]] for f in frames]
+            facing = run["facing"]
+            events.update(facing[key] for key in ("first_free", "first_recontact", "peak_step"))
+            require({f["n"] for f in frames}.issuperset(events - {None}), "missing release pose")
+            require(facing["peak_moving"] == (70 if direct else 0), "wrong release control")
+        run["frames"] = [f for f in frames if f["n"] % (steps // 110) == 0 or f["n"] in events]
         for f in run["frames"]:
-            require(len(f["boxes"]) == 52, "missing geometry")
+            require([b["id"] for b in f["boxes"]] ==
+                    [[0, i] for i in range(count_a)] + [[1, i] for i in range(32)],
+                    "missing or reordered geometry")
             for box in f["boxes"]:
                 box["center"] = [round(x, 6) for x in box["center"]]
                 box["rotation"] = [[round(x, 6) for x in row] for row in box["rotation"]]
         runs.append(run)
-    require(runs[0]["hit"][1:3] == runs[1]["hit"][1:3], "reinforced impact differs")
+    if not masonry:
+        require(runs[0]["hit"][1:3] == runs[1]["hit"][1:3], "reinforced impact differs")
     payload = json.dumps(runs, separators=(",", ":"), allow_nan=False)
     template = Path(__file__).with_name("street_cascade.html").read_text()
-    (folder / "scene.html").write_text(template.replace("__CASCADE__", payload))
-    print(folder / "scene.html")
+    output = folder / ("masonry.html" if masonry else "scene.html")
+    output.write_text(template.replace("__CASCADE__", payload))
+    print(output)
     return all(r["energy_ok"] for r in runs)
 
 
@@ -65,6 +91,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--check-energy", action="store_true")
+    parser.add_argument("--masonry", action="store_true")
     args = parser.parse_args()
-    if not build(args.folder) and args.check_energy:
+    if not build(args.folder, args.masonry) and args.check_energy:
         sys.exit("Final energy budget exceeded")

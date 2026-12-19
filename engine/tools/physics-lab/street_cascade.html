@@ -38,40 +38,76 @@ output{margin-left:auto;font:700 21px monospace;color:#8be3cf}
 footer{font-size:14px;color:#47616a;margin-top:12px}
 a{color:inherit}
 @media(max-width:950px){main{padding:12px}.grid{grid-template-columns:1fr}#overview{height:320px}.stats{grid-template-columns:1fr 1fr}}
+#inset{position:absolute;left:10px;top:54px;background:#15343e;border:2px solid #15343e;border-radius:8px;overflow:hidden;color:#fcfaf8;text-align:center;font-size:13px;padding-bottom:2px}
+#inset canvas{width:176px;height:158px;cursor:default}
+#plot{cursor:crosshair;height:121px;margin-top:3px}
+#ledger{padding:7px 12px;border-radius:8px;background:#09232c}
+#ledger strong{font-size:14px;font-variant-numeric:tabular-nums}
+#balance{color:#8be3cf;float:right}
+.masonry .side{gap:7px}
+.masonry #steps{grid-template-columns:1fr 1fr;gap:5px}
+.masonry #steps button{font-size:14px;padding:9px;gap:4px;align-items:center}
+.masonry #steps button span{font-size:12px;font-variant-numeric:tabular-nums}
+.masonry #steps button.active{background:#8be3cf}
+.masonry .stats div{padding:7px 12px}
+.masonry .stats b{font-size:20px}
+.masonry #story{font-size:17px}
+@media(max-width:1250px) and (min-width:951px){.masonry #steps button{flex-direction:column;padding:4px;font-size:13px}}
+@media(max-width:1250px){#inset canvas{width:114px;height:114px}#inset{font-size:11px}}
+@media(max-width:640px){#inset{display:none}.masonry #steps button{flex-direction:column}}
 </style>
 <main>
 <header><div><small>RUBBLE &nbsp; / &nbsp; B7 + B8 &nbsp; / &nbsp; CPU DEMONSTRATION</small>
 <h1>From wall to floor</h1></div>
 <select id="trial" aria-label="Experiment"><option>Direct hit · Shear joints</option><option>Direct hit · Reinforced gallery</option><option>Building B shifted 5 m</option><option>Light pulse</option></select></header>
-<p>Only A receives an 8 ms push. Watch the wall cross the street and strike B. Can the second wall bring down the gallery behind it?</p>
+<p id="intro">Only A receives an 8 ms push. Watch the wall cross the street and strike B. Can the second wall bring down the gallery behind it?</p>
 <article>
-<div class="row"><strong><span class="orange">● A · 1,400 kg panel</span> &nbsp; <span class="mint">● B · 3,072 kg panel</span> &nbsp; <span style="color:#f3d561">● Gallery decks</span></strong>
-<span>Two 5-storey frames &nbsp; · &nbsp; 52 pieces &nbsp; · &nbsp; 71 joints</span></div>
+<div class="row"><strong><span class="orange">● A · 1,400 kg panel</span> &nbsp; <span class="mint">● B · 3,072 kg panel</span> &nbsp; <span style="color:#f3d561">● Gallery decks</span><span id="brickKey" hidden style="color:#ff9e94"> &nbsp; ● Masonry</span></strong>
+<span id="counts">Two 5-storey frames &nbsp; · &nbsp; 52 pieces &nbsp; · &nbsp; 71 joints</span></div>
 <div class="grid">
-<div class="view"><canvas id="overview"></canvas><div class="tag">Cutaway · Near columns and piers faded · Drag to orbit</div></div>
+<div class="view"><canvas id="overview"></canvas><div class="tag">Cutaway · Near columns and piers faded · Drag to orbit</div>
+<div id="inset" hidden><canvas id="faceView"></canvas>A · Fixed rear view</div></div>
 <div class="side">
 <div id="steps"></div>
 <div class="stats">
-<div>Awake · peak<b id="awake"></b></div>
+<div><span id="awakeLabel">Awake · peak</span><b id="awake"></b></div>
 <div>Broken joints<b id="broken"></b></div>
 <div>Impulse into B<b id="impulse"></b></div>
-<div>Contact loss<b id="loss"></b></div>
-</div><div><div id="story"></div><div id="detail"></div></div>
+<div><span id="fourth">Contact loss</span><b id="loss"></b></div>
+</div>
+<div id="ledger" hidden>
+<strong class="orange" id="lossNow"></strong>
+<strong id="balance"></strong>
+<canvas id="plot" aria-label="Contact loss and energy balance error from zero to 2.2 seconds. Click to seek."></canvas>
+</div>
+<div><div id="story"></div><div id="detail"></div></div>
 </div></div>
 <input id="scrub" type="range" min="0" aria-label="Frame">
 <nav><button id="play">▶ Play</button><button id="start">Before</button><button id="end">End</button><button id="reset">Reset view</button><output></output></nav>
 </article>
-<footer><span>Reduced structures · 110,000 steps · 0.25× playback · 20 ms samples plus event poses · No terrain beyond the footings</span><a id="raw">Raw CPU data ↓</a></footer>
+<footer><span id="method">Reduced structures · 110,000 steps · 0.25× playback · 20 ms samples plus event poses · No terrain beyond the footings</span><a id="raw">Raw CPU data ↓</a></footer>
 <p style="font-size:14px;color:#47616a" id="energy"></p>
 </main>
 <script>
 const runs=__CASCADE__;
 const el=id=>document.getElementById(id), panels=['#ee853b','#139880'];
+const masonry=!!runs[0].timeline, countA=masonry?90:20;
+if(masonry){
+  document.body.classList.add('masonry');
+  document.title='Masonry release · Rubble B7/B8';
+  document.querySelector('h1').textContent='Masonry release and rebound';
+  el('trial').replaceChildren(...['Heavy pulse · 20 µs','Heavy pulse · 10 µs','Light pulse · 20 µs'].map(t=>new Option(t)));
+  el('intro').textContent='A gets one 8 ms push. Watch its 70 bonded masonry blocks separate, then follow the impact across the street and down B’s gallery.';
+  el('counts').textContent='Two 5-storey frames · 122 pieces · 141 joints';
+  el('awakeLabel').textContent='Awake at step start · peak';
+  el('fourth').textContent='Facing blocks released';
+  for(const id of ['brickKey','ledger','inset'])el(id).hidden=false;
+}
 let run,idx,frames,events,timer;
 const add=(a,b)=>a.map((v,i)=>v+b[i]), dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 const view={c:el('overview')};
 function reset(){
-  view.yaw=.24; view.pitch=.2
+  view.yaw=masonry?-.34:.24; view.pitch=.2
 }
 function render(view,i){
   const {c,yaw,pitch}=view,f=frames[i], W=c.clientWidth,H=c.clientHeight;
@@ -82,9 +118,10 @@ function render(view,i){
   g.fillStyle=bg;g.fillRect(0,0,W,H);
   const a=Math.cos(yaw),b=Math.sin(yaw),p=Math.cos(pitch),q=Math.sin(pitch);
   const right=[a,b,0],up=[-b*q,a*q,p],eye=[b*p,-a*p,q];
-  const centre=[6.7,run.offset/2,7.5];
-  const scale=Math.min(W/21,H/18);
-  const pt=x=>[W/2+scale*(dot(right,x)-dot(right,centre)),H/2-scale*(dot(up,x)-dot(up,centre))];
+  const centre=view.inset?[-.3,0,10.6]:[6.7,run.offset/2,7.5];
+  const scale=view.inset?Math.min(W,H)/2.1:Math.min(W/21,H/18);
+  const shift=masonry && !view.inset && W>600 ? 45 : 0;
+  const pt=x=>[W/2+shift+scale*(dot(right,x)-dot(right,centre)),H/2-scale*(dot(up,x)-dot(up,centre))];
   function path(xys,fill,line,width=1){
     g.beginPath();xys.forEach(([x,y],j)=>j?g.lineTo(x,y):g.moveTo(x,y));
     if(fill){g.closePath();g.fillStyle=fill;g.fill()}
@@ -100,11 +137,13 @@ function render(view,i){
   const faces=[];
   for(const box of f.boxes){
     const [building,j]=box.id;
+    const brick=building===0 && j>=20;
+    if(view.inset && !brick && !(building===0 && j===idx))continue;
     const accent=j===idx;
     const gallery=building===1 && j>=21;
-    const cutaway=gallery ? (j-21)%3===(eye[1]<0?0:1) : j%4===(eye[1]<0?1:2);
+    const cutaway=brick ? false : gallery ? (j-21)%3===(eye[1]<0?0:1) : j%4===(eye[1]<0?1:2);
     const deck=gallery && (j-23)%3===0;
-    const colors=deck?['#ffdf73','#e1ad36','#af6318']:accent?(building?['#67dbc1','#18a88b','#147b71']:['#ffc282','#ed8b40','#be5927']):
+    const colors=brick?['#ffb4a5','#d25242','#a4352d']:deck?['#ffdf73','#e1ad36','#af6318']:accent?(building?['#67dbc1','#18a88b','#147b71']:['#ffc282','#ed8b40','#be5927']):
       j%4===0?['#a5bec8','#58798a','#385764']:j%4===3?['#c4d4da','#96afb9','#8099a3']:['#88a6b3','#527686','#3d5b69'];
     const corners=Array.from({length:8},(_,n)=>add(box.center,box.rotation.map(r=>dot(r,box.half.map((h,k)=>n&(1<<k)?h:-h)))));
     for(let k=0;k<3;k++){
@@ -119,8 +158,9 @@ function render(view,i){
     path(h.xy,h.color,'#1938434d',.8);
   }
   g.globalAlpha=1;
+  if(view.inset)return;
   for(const k of [0,1]){
-    const track=frames.slice(0,i+1).map(frame=>pt(frame.boxes[k*20+idx].center));
+    const track=frames.slice(0,i+1).map(frame=>pt(frame.boxes[k*countA+idx].center));
     path(track,null,panels[k],2.5);
     const [x,y]=track.at(-1);
     g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fillStyle=panels[k];g.fill();
@@ -129,31 +169,87 @@ function render(view,i){
     g.beginPath();g.arc(labelX,labelY-5,12,0,Math.PI*2);g.fillStyle='#fff';g.fill();
     text(labelX,labelY,k?'B':'A',k?'#044939':'#7c330c',15);
   }
-  if(f.n>0 && f.n*run.dt<=.01){
+  if(f.n>0 && f.n*run.dt<=.008){
     const [x,y]=pt(f.boxes[idx].center);
     path([[x-90,y],[x-17,y]],null,'#bc4d1c',5);
     path([[x-8,y],[x-24,y-9],[x-24,y+9]],'#bc4d1c');
   }
-  for(const [j,label] of [[43,'L4'],[46,'L3'],[49,'L2']]){
+  for(const [j,label] of [[countA+23,'L4'],[countA+26,'L3'],[countA+29,'L2']]){
     const [x,y]=pt(f.boxes[j].center);
     text(x,y-10,label);
   }
 }
 const time=n=>(1000*n*run.dt).toFixed(2)+' ms';
+function drawLedger(f){
+  const c=el('plot'), W=c.clientWidth,H=c.clientHeight,g=c.getContext('2d');
+  c.width=2*W;c.height=2*H;g.scale(2,2);
+  const light=run.speed<1, unit=light?'mJ':'kJ', factor=light?1000:.001;
+  const fmt=j=>(j*factor).toFixed(2)+' '+unit;
+  const left=40,right=W-8,bottom=H-22,top=10;
+  const x=n=>left+(right-left)*n/frames.at(-1).n;
+  // Match the two heavy plots. Magnify the light control in millijoules.
+  const series=light?[run]:runs.slice(0,2);
+  const values=series.flatMap(r=>r.timeline.flatMap(t=>t.slice(1)));
+  const hi=Math.max(run.budget,...values)*1.1,lo=Math.min(-run.budget,...values)*1.1;
+  const y=v=>top+(hi-v)*(bottom-top)/(hi-lo);
+  el('lossNow').textContent='Loss  '+fmt(f.loss);
+  el('balance').textContent='Balance error  '+fmt(f.residual);
+  g.font='12px system-ui';g.textAlign='right';
+  for(const v of [0,Math.ceil(hi*factor-1)/factor]){
+    g.fillStyle='#49646a';g.fillRect(left,y(v),right-left,1);
+    g.fillStyle='#bececf';g.fillText((v*factor).toFixed(0),left-6,y(v)+4);
+  }
+  g.fillStyle='#8be3cf25';
+  g.fillRect(left,y(run.budget),right-left,y(-run.budget)-y(run.budget));
+  g.setLineDash([3,4]);g.strokeStyle='#cededf';
+  g.beginPath();g.moveTo(left,y(run.budget));g.lineTo(right,y(run.budget));g.stroke();
+  g.setLineDash([]);
+  g.fillStyle='#cfe0df';g.textAlign='left';
+  g.fillText('Limit ±'+fmt(run.budget),left+48,top+10);
+  if(run.hit[5]){
+    const u=x(run.hit[5]);
+    g.fillStyle='#ffd68133';g.fillRect(u,top,right-u,bottom-top);
+    g.fillStyle='#ffde9f';g.textAlign='right';g.fillText('Foundation',u-4,top+10);
+  }
+  for(const [k,color] of [[1,'#ffb368'],[2,'#8be3cf']]){
+    g.strokeStyle=color;g.lineWidth=2;
+    g.beginPath();for(const p of run.timeline)g.lineTo(x(p[0]),y(p[k]));g.stroke();
+  }
+  g.fillStyle='white';g.fillRect(x(f.n)-1,top-4,2,bottom-top+5);
+  g.fillStyle='#bececf';
+  for(const t of [0,1,2.2]){
+    g.textAlign=t===0?'left':t===1?'center':'right';
+    g.fillText(t+' s',x(t/run.dt),H-4);
+  }
+}
+el('plot').onclick=e=>{
+  stop();
+  const t=Math.min(1,Math.max(0,(e.offsetX-40)/(el('plot').clientWidth-48)));
+  show(frames.findLastIndex(f=>f.n<=t*frames.at(-1).n));
+};
 function show(i){
   const f=frames[i];el('scrub').value=i;
   render(view,i);
+  if(masonry){
+    render({c:el('faceView'),yaw:-Math.PI/2,pitch:0,inset:true},i);
+    drawLedger(f);
+  }
   document.querySelector('output').textContent=time(f.n);
   el('awake').textContent=f.awake+' · '+run.peak;
-  el('broken').textContent=f.broken.length+' / 71';
+  el('broken').textContent=f.broken.length+' / '+(masonry?141:71);
   el('impulse').textContent=(f.impulse/1000).toFixed(2)+' kN·s';
-  el('loss').textContent=(f.loss/1000).toFixed(2)+' kJ';
+  el('loss').textContent=masonry?f.broken.filter(([a,b,j])=>a===0 && b===15 && j>=20).length+' / 70':(f.loss/1000).toFixed(2)+' kJ';
   const active=events.findLastIndex(n=>n>0 && n<=f.n);
   Array.from(el('steps').children).forEach((b,j)=>b.classList.toggle('active',active===j));
   el('story').textContent=run.speed<1?'All joints hold under a light push.':
     run.offset?'The wall misses B. All its decks hold.':
     run.reinforced && active>=2?'The reinforced gallery holds.':
     ['Both panels start on supports.','A travels under gravity.','A drives B out of its frame.','B strikes the highest deck.','Level 4 falls onto level 3.','Level 3 falls onto level 2.','The bottom deck hits the foundation.'][active+1];
+  if(masonry && run.speed>=1)el('story').textContent=[
+    'Each block hangs from its own bond.','The masonry pulls away from A.','The bare panel crosses the street.',
+    'A strikes B’s fourth floor.','Loose masonry makes contact again.',
+    'B’s panel strikes the top deck.','Level 4 falls onto level 3.','Level 3 falls onto level 2.','The decks rebound above the foundation.'
+  ][active+1];
   el('detail').textContent='Gallery releases · '+run.release.slice(2,5).filter(n=>n>0 && n<=f.n).length+' of 3 decks';
 }
 function choose(){
@@ -164,8 +260,16 @@ function choose(){
   el('energy').textContent='Final energy check · '+(run.energy_ok?'Pass':'Failed')+' · Midpoint contact loss '+end.loss.toFixed(3)+' J · Balance error '+end.residual.toFixed(3)+' J · Limit ±'+run.budget.toFixed(3)+' J each';
   el('energy').style.color=run.energy_ok?'#317076':'#ad3f1e';
   events=[run.release[0],...run.hit.slice(1)];
+  const labels=['A releases','A hits B','B hits gallery L4','L4 hits L3','L3 hits L2','L2 hits foundation'];
+  if(masonry) {
+    el('method').textContent=end.n.toLocaleString('en-US')+' steps · 0.25× · 20 ms poses + events · 10 ms energy samples · No terrain beyond the footings';
+    labels.unshift('Blocks release');
+    events.unshift(run.facing.first_free);
+    labels.splice(3,0,'Debris contact');
+    events.splice(3,0,run.facing.first_recontact);
+  }
   el('steps').replaceChildren();
-  ['A releases','A hits B','B hits gallery L4','L4 hits L3','L3 hits L2','L2 hits foundation'].forEach((title,j)=>{
+  labels.forEach((title,j)=>{
     const b=document.createElement('button'),n=events[j];
     b.disabled=!n;
     b.innerHTML=title+'<span>'+(n?time(n):'—')+'</span>';
@@ -177,7 +281,11 @@ function choose(){
   show(0);
 }
 function stop(){cancelAnimationFrame(timer);timer=0;el('play').textContent='▶ Play'}
-el('trial').onchange=choose;
+el('trial').onchange=()=>{
+  const t=frames[current()].n*run.dt;
+  choose();
+  if(masonry)show(frames.findLastIndex(f=>f.n*run.dt<=t));
+};
 const current=()=>+el('scrub').value;
 el('scrub').oninput=()=>{stop();show(current())};
 el('reset').onclick=()=>{reset();show(current())};
@@ -206,6 +314,8 @@ const query=new URLSearchParams(location.search);
 const trial=Number(query.get('trial'));
 if(Number.isInteger(trial)&&runs[trial])el('trial').selectedIndex=trial;
 choose();
+const ms=Number(query.get('ms'));
+if(ms>0)show(frames.findLastIndex(f=>Math.round(f.n*run.dt*1e6)<=ms*1000));
 window.rubbleFilm={get count(){return frames.length},show:i=>{stop();show(i)}};
 </script>
 </html>
