@@ -43,6 +43,8 @@ mod barrier;
 mod active;
 #[path = "ccd_sphere.rs"]
 mod sphere;
+#[path = "ccd_separated.rs"]
+mod separated;
 
 /// Warm starts (`Dat::warm`): each pair's impulse at the end of the last step, keyed by its four
 /// nodes, as the first iterate of the next step's solve (Box2D's and PhysX's accumulated
@@ -54,6 +56,8 @@ pub struct Warm {
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
     pub feature_entry: bool,
+    pub isolate_settled: bool,
+    pub(super) separated: Vec<(usize, [Vec3; 4])>,
     pub refine_pressed: bool,
     pub moving_work: f64,
     pub moving_rows: Vec<Vec<(usize, u32)>>,
@@ -566,6 +570,9 @@ impl Ctx<'_> {
         // 100 at e = 1, 2026-11-27.)
         let mut rows = Vec::new();
         let done = self.rounds_inner(x1, vel, rounds, st, collide, vpre, warm, &mut rows);
+        if !done && e == 0. && warm.isolate_settled && !self.pressure && self.first_sphere.is_none() {
+            self.separate_settled(&rows, x1, vel, warm);
+        }
         if !done || e <= 0.0 || self.newton_e > 0.0 {
             return done;
         }

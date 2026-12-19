@@ -121,11 +121,21 @@ fn eight_sedans() {
 #[test]
 #[ignore = "V8 work audit until the first follower"]
 fn before_followers() {
+    pair_work(false)
+}
+
+#[test]
+#[ignore = "V8 work audit with independent settled rows"]
+fn isolated_work() {
+    pair_work(true)
+}
+
+fn pair_work(isolate: bool) {
     let t = template("sedan").unwrap();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
-    pair.continuous.as_mut().unwrap().trace_rigid_zones(true);
+    pair.continuous.as_mut().unwrap().isolate_settled_contacts(isolate);
     let incident: f64 = pair
         .vehicles
         .iter()

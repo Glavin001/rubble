@@ -472,6 +472,7 @@ pub(super) fn resolve(
     let mut trace = None;
     let mut certified = normal_zone::independent::Certified::default();
     if let Some(warm) = warm {
+        warm.separated.clear();
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
         let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
             super::ccd_vel::support::project(pairs, x0, x1, vel, im, h, st, &collide, vpre, warm, geometry));
@@ -493,6 +494,9 @@ pub(super) fn resolve(
             }
             if warm.moving_enabled {
                 certified = normal_zone::independent::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm);
+            }
+            for (q, end) in warm.separated.drain(..) {
+                certified.entry(q).or_insert(end);
             }
         }
         if vf.len() == vel.len() && vpre.len() == vel.len() {

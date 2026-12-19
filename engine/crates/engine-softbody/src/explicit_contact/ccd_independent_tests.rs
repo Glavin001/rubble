@@ -6,6 +6,15 @@ use super::*;
 // Its presence cannot make the perpendicular pair lose free strain.
 #[test]
 fn independent_chain_does_not_erase_strain() {
+    check_free_strain(false);
+}
+
+#[test]
+fn settled_rods_keep_strain_when_a_distant_chain_stalls() {
+    check_free_strain(true);
+}
+
+fn check_free_strain(isolate_settled: bool) {
     for reverse in [false, true] {
         let (mut x, mut pre, mut v) = rods();
         let mut pairs = vec![pair(2)];
@@ -32,7 +41,8 @@ fn independent_chain_does_not_erase_strain() {
         let mut post = [v.clone()];
         let mut warm = Warm {
             vf: post.to_vec(),
-            moving_enabled: true,
+            moving_enabled: !isolate_settled,
+            isolate_settled,
             zone_trace: Some(vec![]),
             ..Default::default()
         };
@@ -46,7 +56,7 @@ fn independent_chain_does_not_erase_strain() {
             &m,
             &m,
             H,
-            0,
+            u32::from(isolate_settled),
             0,
             16,
             &mut st,
@@ -58,12 +68,18 @@ fn independent_chain_does_not_erase_strain() {
             None,
         );
         // Chain loss 2*(1+9+25+49+81)=330 J, isolated pair 8 J.
-        assert_eq!((st.ke, st.work_zones), (-338., -338.));
+        assert!((st.ke + 338.).abs() < 1e-4);
+        assert!((st.work_zones + st.work_rows + 338.).abs() < 1e-4);
+        if !isolate_settled {
+            assert_eq!((st.ke, st.work_zones), (-338., -338.));
+        }
         let trace = warm.zone_trace.unwrap();
         assert_eq!(trace.len(), 1);
         assert_eq!(trace[0].members.len(), 20);
         assert!(trace[0].members.iter().all(|m| m.body == 0 && m.node >= 4));
-        assert_eq!(trace[0].increment(), -330.);
+        if !isolate_settled {
+            assert_eq!(trace[0].increment(), -330.);
+        }
         check_rods(&x, &pre, &v, &end[0][..4], &post[0][..4]);
         assert_eq!(&post[0][4..], &[Vec3::ZERO; 20]);
         assert_eq!(&end[0][4..], &x[4..]);

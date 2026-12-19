@@ -41,6 +41,11 @@ impl Dat {
     pub fn track_feature_entry(&mut self, enabled: bool) {
         self.warm.feature_entry = enabled;
     }
+
+    /// Experimental CPU path. Keep proven separated rows out of rigid impact zones.
+    pub fn isolate_settled_contacts(&mut self, enabled: bool) {
+        self.warm.isolate_settled = enabled;
+    }
     /// Opt-in CPU experiment. Resolve a stalled compressive load using
     /// a direct normal solve and verify even the last round against CCD.
     /// Keep the moving surface experiment independently selectable.
