@@ -1,0 +1,133 @@
+//! Two crossed, freely moving 2 kg rods. At +3 m/s relative speed
+//! they moved from 0.25 to 1.75 mm in a step. An internal spring kick
+//! reverses the speed. At -5 m/s, the reduced mass is 1 kg, so 2 N s
+//! brings them to -3 m/s and back to the same clearance. The centred
+//! work is zero. Stopping at the search gap would create 0.625 J.
+use super::*;
+use crate::explicit_contact::ccd::{resolve, CcdPair, CcdStats};
+
+fn edges() -> CcdPair {
+    CcdPair {
+        k: [(0, 0), (0, 1), (1, 0), (1, 1)],
+        nn: 2,
+        xi: 0.0005,
+        covered: 0,
+    }
+}
+
+fn start() -> [Vec<Vec3>; 2] {
+    let z = Vec3::Z * 0.000875;
+    [
+        vec![-Vec3::X - z, Vec3::X - z],
+        vec![-Vec3::Y + z, Vec3::Y + z],
+    ]
+}
+
+#[test]
+fn free_edge_reversal_has_zero_centred_work() {
+    let x = start();
+    let h = 0.0005;
+    let masses = [vec![1.; 2], vec![1.; 2]];
+    let speed = |v: f32| [vec![Vec3::Z * (-0.5 * v); 2], vec![Vec3::Z * (0.5 * v); 2]];
+    for swap in [false, true] {
+        let mut pair = edges();
+        if swap {
+            pair.k.rotate_left(2);
+        }
+        for free in [-5., -3., -2.] {
+            let mut v = speed(free);
+            let mut end = x.clone();
+            for b in 0..2 {
+                for i in 0..2 {
+                    end[b][i] += h * v[b][i];
+                }
+            }
+            let mut warm = Warm {
+                surface_impacts: true,
+                surface_gap: Some(pair.xi),
+                vf: v.to_vec(),
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            resolve(
+                std::slice::from_ref(&pair),
+                &x,
+                &mut end,
+                &mut v,
+                &masses,
+                &masses,
+                h,
+                8,
+                0,
+                16,
+                &mut st,
+                &speed(3.),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            let expected = speed(free.max(-3.));
+            for b in 0..2 {
+                for i in 0..2 {
+                    assert!(v[b][i].distance(expected[b][i]) < 1e-6, "{v:?}");
+                    assert!(end[b][i].distance(x[b][i] + h * expected[b][i]) < 1e-9);
+                }
+            }
+            assert_eq!((st.zones, st.unresolved), (0, 0));
+            assert!(st.work_rows.abs() < 2e-6);
+            assert!(st.dp < 1e-6 && st.dl < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn returning_edges_require_clear_corners_and_no_physical_radius() {
+    let x = start();
+    let pairs = [edges()];
+    let masses = [vec![1.; 2], vec![1.; 2]];
+    let mut ctx = Ctx {
+        pairs: &pairs,
+        x0: &x,
+        im: &masses,
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    let mut warm = Warm {
+        surface_gap: Some(pairs[0].xi),
+        ..Default::default()
+    };
+    let pre = [vec![Vec3::ZERO; 2], vec![3. * Vec3::Z; 2]];
+    let mut r = VRow {
+        q: 0,
+        k: pairs[0].k,
+        n: Vec3::Z,
+        w: [-0.5, -0.5, 0.5, 0.5],
+        s0: 0.00175,
+        b: 2.5,
+        l: 0.,
+        imp: false,
+    };
+    assert!(ctx.return_bound(&mut r, &pre, &warm));
+    let a = r.k.map(|(b, i)| x[b][i as usize]);
+    let mut b = a;
+    for v in &mut b[2..] {
+        v.z -= 0.0015;
+    }
+    assert!(ctx.sweep_passes(&r, a, b, 0.00025, &warm));
+    // The midpoints keep their signed separation, but one endpoint
+    // passes through the opposite rod with the rods now parallel.
+    b[2] = b[0] - Vec3::Z * 0.00025;
+    b[3] = b[1] + Vec3::Z * 0.00075;
+    assert!(!ctx.sweep_passes(&r, a, b, 0.00025, &warm));
+    ctx.first_sphere = Some(1);
+    assert!(!ctx.return_bound(&mut r, &pre, &warm));
+    ctx.first_sphere = None;
+    warm.surface_gap = None;
+    assert!(!ctx.return_bound(&mut r, &pre, &warm));
+}

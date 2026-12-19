@@ -1,7 +1,7 @@
-//! Energy-neutral return after a spring reverses a separating point.
+//! Energy-neutral return after a spring reverses separating features.
 //! A normal impulse J does centred work J (u + v) / 2. Clamping an
 //! outgoing point (u > 0) to the numerical gap can add energy. On a
-//! zero-thickness face allow v = -u only for a proven positive sweep.
+//! zero-thickness surface allow v = -u only for a proven positive sweep.
 //! This changes neither the candidate set nor any material thickness.
 use super::super::{closest, relin_share};
 use super::{Ctx, VRow, Warm};
@@ -48,14 +48,17 @@ impl Ctx<'_> {
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
         if warm.surface_gap == Some(pair.xi)
-            && pair.nn == 3
-            && r.k[..3].iter().all(|k| k.0 != r.k[3].0)
+            && !self.sphere_row(r)
+            && matches!(pair.nn, 2 | 3)
+            && r.k[..pair.nn]
+                .iter()
+                .all(|k| r.k[pair.nn..].iter().all(|other| k.0 != other.0))
         {
             // On reversal the same material points must be used for
             // both drifts and all relists. Refitting at each proposed
             // impact can give the same impulse a second time.
             let a = r.k.map(|(b, i)| self.x0[b][i as usize]);
-            let (w, gap) = closest(3, a);
+            let (w, gap) = closest(pair.nn, a);
             let n = gap.normalize_or_zero();
             let u: f32 = (0..4)
                 .map(|j| w[j] * n.dot(pre[r.k[j].0][r.k[j].1 as usize]))
@@ -73,7 +76,7 @@ impl Ctx<'_> {
         false
     }
 
-    // For a zero-thickness face the target on return is the previous
+    // For a zero-thickness surface the target on return is the previous
     // plane gap. Require a common strict separating axis throughout
     // the affine drift in addition to the usual signed endpoint test.
     pub(in super::super) fn sweep_passes(
@@ -91,7 +94,8 @@ impl Ctx<'_> {
         }
         let target = r.s0 - r.b * self.h;
         if warm.surface_gap != Some(pair.xi)
-            || pair.nn != 3
+            || self.sphere_row(r)
+            || !matches!(pair.nn, 2 | 3)
             || !(target > 0. && target < limit && end >= relin_share() * target)
         {
             return false;
@@ -102,12 +106,14 @@ impl Ctx<'_> {
         // BOTH endpoints. Never combine two endpoint-only tests.
         let separates = |axis: Vec3| {
             [a, b].iter().all(|x| {
-                x[..3]
-                    .iter()
-                    .all(|p| (x[3].as_dvec3() - p.as_dvec3()).dot(axis.as_dvec3()) > 0.)
+                x[..pair.nn].iter().all(|p| {
+                    x[pair.nn..]
+                        .iter()
+                        .all(|q| (q.as_dvec3() - p.as_dvec3()).dot(axis.as_dvec3()) > 0.)
+                })
             })
         };
-        separates(r.n) || separates(closest(3, b).1)
+        separates(r.n) || separates(closest(pair.nn, b).1)
     }
 }
 
@@ -199,3 +205,7 @@ mod tests {
         assert!(!ctx.return_bound(&mut row, &speed(4.), &warm));
     }
 }
+
+#[cfg(test)]
+#[path = "ccd_edge_return_tests.rs"]
+mod edge_return;
