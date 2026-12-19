@@ -173,6 +173,29 @@ pub struct Cluster {
     pub settled_load_norm: f64,
 }
 
+/// Torque-free drift following the torque kick. Body angular momentum
+/// obeys m' = m × I^-1 m. For the midpoint u = (m0 + m1)/2 this gives
+/// u - m0 = (dt/2) u × I^-1 u. The change is orthogonal both to u and
+/// to I^-1 u so neither |m|² nor rotational kinetic energy changes.
+/// The corresponding body turn is Cayley(dt [I^-1 u]x), whose inverse
+/// takes m0 to m1. This local algebraic solve never repeats a world step.
+fn midpoint_spin(cl: &Cluster, momentum: Vec3, dt: f64) -> Quat {
+    let m0 = cl.rotation().transpose() * momentum;
+    let inv = cl.inertia.inverse().expect("cluster inertia invertible");
+    let h = dt * 0.5;
+    let mut u = m0;
+    for _ in 0..10 {
+        let v = (inv * u) * h;
+        let residual = u - m0 - u.cross(v);
+        if residual.norm2() <= (16. * f64::EPSILON).powi(2) * m0.norm2() {
+            return (cl.pose.rotation * Quat::from_wxyz([1., v.x, v.y, v.z])).normalized();
+        }
+        let jac = Mat3::IDENTITY + Mat3::skew(v) - Mat3::skew(u) * inv * h;
+        u -= jac.inverse().expect("singular free-spin midpoint") * residual;
+    }
+    panic!("free-spin midpoint did not converge at dt={dt}");
+}
+
 impl Cluster {
     pub fn com_world(&self) -> Vec3 {
         self.pose.transform_point(self.com)
@@ -1665,8 +1688,11 @@ impl ReferenceSolver {
         cl.velocity += a * dt;
         let new_com = com_world + cl.velocity * dt;
         // Rotate with the momentum-consistent angular velocity, then refresh it.
-        let w_mid = iw.inverse().expect("invertible") * l;
-        cl.pose.rotation = cl.pose.rotation.integrate(w_mid, dt);
+        cl.pose.rotation = if self.config.methods.midpoint_spin {
+            midpoint_spin(cl, l, dt)
+        } else {
+            cl.pose.rotation.integrate(iw.inverse().expect("invertible") * l, dt)
+        };
         cl.pose.position = new_com - cl.pose.rotation.rotate(cl.com);
         cl.angular_velocity = cl.world_inertia().inverse().expect("invertible") * l;
     }

@@ -513,6 +513,10 @@ pub struct Methods {
     /// contact, limit the most loaded spring's work per area to Gc.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh_crush_work: bool,
+    /// Integrate the free rigid drift with the body-frame Euler midpoint
+    /// equation after the external torque kick. Conserves spin energy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub midpoint_spin: bool,
     /// Includes finite_surface_crush. Also require the intact bulk to
     /// resist closure beyond the joint's available crush volume when
     /// rocking back onto a broader patch with a shallower tip.
@@ -695,6 +699,7 @@ impl Methods {
             contact_crushing: false,
             finite_surface_crush: false,
             fresh_crush_work: false,
+            midpoint_spin: false,
             finite_volume_crush: false,
             spatial_bearing: false,
             bearing_onset: false,
@@ -743,7 +748,7 @@ impl Methods {
     }
 
     /// Names of every switch, in declaration order.
-    pub const NAMES: [&'static str; 23] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "fresh_crush_work", "finite_volume_crush", "spatial_bearing", "bearing_onset", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
+    pub const NAMES: [&'static str; 24] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "fresh_crush_work", "midpoint_spin", "finite_volume_crush", "spatial_bearing", "bearing_onset", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
 
     /// Set a switch by name.
     pub fn set(&mut self, name: &str, on: bool) -> Result<(), String> {
@@ -758,6 +763,7 @@ impl Methods {
             "contact_crushing" => &mut self.contact_crushing,
             "finite_surface_crush" => &mut self.finite_surface_crush,
             "fresh_crush_work" => &mut self.fresh_crush_work,
+            "midpoint_spin" => &mut self.midpoint_spin,
             "finite_volume_crush" => &mut self.finite_volume_crush,
             "spatial_bearing" => &mut self.spatial_bearing,
             "bearing_onset" => &mut self.bearing_onset,

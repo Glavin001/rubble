@@ -43,6 +43,7 @@ fn simulate(
     // Reaching the compressive strength exhausts a finite layer, not
     // the entire depth compressed elastically before that event.
     s.sim.methods.fresh_crush_work = true;
+    s.sim.methods.midpoint_spin = facing_refinement.is_some();
     s.sim.contact_restitution = 1.;
     s.sim.contact_friction = Some(0.);
     // Same illustrative shear joint as spread.rs, with full-height
@@ -308,7 +309,8 @@ fn simulate(
         "name":name,"facing":debris,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
-        "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work
+        "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work,
+        "midpoint_spin":s.sim.methods.midpoint_spin
     });
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
         std::fs::create_dir_all(&dir).unwrap();
