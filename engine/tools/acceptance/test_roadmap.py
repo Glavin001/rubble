@@ -110,11 +110,29 @@ class RoadmapTests(unittest.TestCase):
             self.assertFalse(cpu.strict_crossing(ends+face))
         self.assertFalse(cpu.strict_crossing([(.5,.5,0),(.5,.5,2)]+[face[0]]*3))
 
+    def test_incremental_work_is_independent_of_the_whole_step_grade(self):
+        cars = [dict(nodes=[(0, 0)]) for _ in range(3)]
+        v = [[0, s, 0] for s in (1, 5, 3, 0)]
+        member = [2, 0, 2., v]
+        cpu.check_projection(dict(work=3., members=[member]), cars)
+        # Neither final work (-5 J) nor kinetic change (-9 J) is the increment.
+        for wrong in (-5., -9., float("nan")):
+            with self.assertRaisesRegex(ValueError, "projection work"):
+                cpu.check_projection(dict(work=wrong, members=[member]), cars)
+        for members in ([member, member], [[3,0,2.,v]], [[0,1,2.,v]], [[0,0,-1.,v]],
+                        [[0,0,2.,v[:3]]], [[0,0,2.,v[:3]+[[0,float("nan"),0]]]]):
+            with self.assertRaisesRegex(ValueError, "projection member"):
+                cpu.check_projection(dict(work=3., members=members), cars)
+
     def test_follower_requires_all_mirrors_and_offset_samples(self):
-        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[], work=0., ledger=0., moving_work=0.) for t in range(37)])
+        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[], groups=[], work=0., ledger=0., moving_work=0.) for t in range(37)])
                 for g in (.100, .150) for i in (0,1)]
         self.assertEqual(cpu.follower_issues(runs), [])
         samples = runs[0]["frames"]
+        del samples[1]["groups"]
+        with self.assertRaisesRegex(ValueError, "missing projection audit"):
+            cpu.follower_issues(runs)
+        samples[1]["groups"] = []
         samples[2].update(work=.0001, ledger=.0001)
         samples[-1].update(work=-1., ledger=-1.)
         self.assertEqual(cpu.follower_issues(runs), [])

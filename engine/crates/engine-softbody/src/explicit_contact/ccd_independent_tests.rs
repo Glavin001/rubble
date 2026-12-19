@@ -33,6 +33,7 @@ fn independent_chain_does_not_erase_strain() {
         let mut warm = Warm {
             vf: post.to_vec(),
             moving_enabled: true,
+            zone_trace: Some(vec![]),
             ..Default::default()
         };
         let m = [vec![1.; x.len()]];
@@ -58,6 +59,11 @@ fn independent_chain_does_not_erase_strain() {
         );
         // Chain loss 2*(1+9+25+49+81)=330 J, isolated pair 8 J.
         assert_eq!((st.ke, st.work_zones), (-338., -338.));
+        let trace = warm.zone_trace.unwrap();
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0].members.len(), 20);
+        assert!(trace[0].members.iter().all(|m| m.body == 0 && m.node >= 4));
+        assert_eq!(trace[0].increment(), -330.);
         check_rods(&x, &pre, &v, &end[0][..4], &post[0][..4]);
         assert_eq!(&post[0][4..], &[Vec3::ZERO; 20]);
         assert_eq!(&end[0][4..], &x[4..]);

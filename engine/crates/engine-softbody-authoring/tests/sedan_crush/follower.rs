@@ -98,6 +98,7 @@ fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
     let mut single = world(vec![third.clone()]);
     let mut actual = world(vec![leaders[0].clone(), leaders[1].clone(), third]);
     actual.enable_ledger();
+    actual.continuous.as_mut().unwrap().trace_rigid_zones(true);
     let incident = actual
         .vehicles
         .iter()
@@ -206,7 +207,27 @@ fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
             }
             json!({"nodes":nodes,"plastic":plastic,"broken":broken})
         };
+        let groups = d
+            .rigid_zone_trace()
+            .iter()
+            .map(|g| {
+                let members = g
+                    .members
+                    .iter()
+                    .map(|m| {
+                        json!([
+                            m.body,
+                            m.node,
+                            f64::from(m.mass),
+                            m.velocities.map(|v| v.as_dvec3().to_array())
+                        ])
+                    })
+                    .collect::<Vec<_>>();
+                json!({"members":members,"work":g.increment(),"round":g.round})
+            })
+            .collect::<Vec<_>>();
         frames.push(json!({
+            "groups":groups,"opponent":profile(&actual.vehicles[1-side]),
             "step":step,"load":j,"diff":diff,"free_gap":predicted,"gap":clearance(live,other),
             "set":set,"control":control,"impulse":change.to_array(),"response":response.to_array(),
             "residual":residual,"crossings":crossings,"hits":hits,"held_hits":held_hits,

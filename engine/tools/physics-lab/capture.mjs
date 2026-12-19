@@ -526,6 +526,19 @@ recording: try {
           $('gain').click();
           if(+$('step').value!==gains.indexOf(largest)||!$('delta').textContent.includes(largest.toFixed(5)))return false;
         }
+        const groups=r.frames[+$('step').value].groups;
+        if($('zone').disabled!==!groups.length)return false;
+        if(groups.length){
+          if($('zone').options.length!==groups.length)return false;
+          if(groups[+$('zone').value].work!==Math.max(...groups.map(g=>g.work)))return false;
+          for(const index of [0,groups.length-1]){
+            $('zone').value=String(index);
+            $('zone').dispatchEvent(new Event('change'));
+            if(!$('increment').textContent.includes(groups[index].work.toFixed(5)))return false;
+          }
+        }
+        seek(0);
+        if(!$('zone').disabled || $('increment').textContent)return false;
         seek(36);
         if(!(parseFloat($('extra').textContent)>1))return false;
         crossing();
@@ -534,6 +547,8 @@ recording: try {
     })()`);
     if(!valid)throw Error('Check the additional rear impact, offset witnesses and change in rear set');
     await capture('rear-impact');
+    await evaluate("$('gain').click()");
+    await capture('peak-work');
     break recording;
   }
   if (existsSync(join(dir,'opening.json'))) {

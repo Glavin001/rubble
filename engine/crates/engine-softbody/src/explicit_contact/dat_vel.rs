@@ -18,6 +18,16 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
+    /// Record the rigid projections in each velocity step, across relists.
+    /// The subsequent road response is separate.
+    pub fn trace_rigid_zones(&mut self, enabled: bool) {
+        self.warm.zone_trace = enabled.then(Vec::new);
+    }
+
+    pub fn rigid_zone_trace(&self) -> &[super::super::ZoneWork] {
+        self.warm.zone_trace.as_deref().unwrap_or_default()
+    }
+
     /// Experimental extra velocity rows for inter-body contacts on
     /// rotating offset skins. Also recognize two identical shared-edge
     /// loads in the normal fallback. Endpoint tests do not certify a full sweep.
@@ -59,6 +69,7 @@ impl Dat {
         self.warm.measure_rows = self.measure_energy;
         self.warm.pressure = self.pressure;
         self.warm.fixed_face_first = self.fixed_face_first;
+        if let Some(log) = &mut self.warm.zone_trace { log.clear(); }
         self.warm.moving_rows.clear();
         self.warm.moving_work = 0.;
         self.warm.prev = std::mem::take(&mut self.warm.next);

@@ -162,7 +162,8 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::shared_diagonal_transmits_one_load"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::coincident_support_requires_identical_load_and_both_clearances"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::independent::independent_chain_does_not_erase_strain"),
-           ("lib", "explicit_contact::ccd::normal_zone::tests::independent::redirected_load_requires_a_new_group")],
+           ("lib", "explicit_contact::ccd::normal_zone::tests::independent::redirected_load_requires_a_new_group"),
+           ("lib", "explicit_contact::ccd::zone_work::tests::repeated_projection_counts_only_incremental_work")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -229,6 +230,27 @@ LIMITS = {
 }
 
 
+def check_projection(group, profiles):
+    """Recompute both cumulative works separately from absolute velocities."""
+    seen, changes = set(), []
+    for body, node, mass, velocities in group["members"]:
+        if (type(body) is not int or type(node) is not int or not 0 <= body < 3
+                or not 0 <= node < len(profiles[body]["nodes"]) or (body, node) in seen
+                or not math.isfinite(mass) or mass <= 0 or len(velocities) != 4
+                or any(len(v) != 3 or not all(map(math.isfinite, v)) for v in velocities)):
+            raise ValueError("invalid projection member")
+        seen.add((body, node))
+        pre, free, before, after = velocities
+
+        def work(v):
+            return .5 * mass * math.fsum((x-b)*(a+x) for a,b,x in zip(pre, free, v))
+
+        changes.append(work(after) - work(before))
+    if (not seen or not math.isfinite(group["work"])
+            or not math.isclose(group["work"], math.fsum(changes), rel_tol=1e-10, abs_tol=1e-8)):
+        raise ValueError("inconsistent rigid projection work")
+
+
 def follower_issues(runs):
     if [(r["side"], round(1000*r["gap"], 3)) for r in runs] != [(0,100), (1,100), (0,150), (1,150)]:
         raise ValueError("incomplete follower trials")
@@ -243,6 +265,13 @@ def follower_issues(runs):
             if (not all(math.isfinite(frame[k]) for k in ("work", "ledger", "moving_work"))
                     or abs(frame["work"] - frame["ledger"]) >= .01):
                 raise ValueError("inconsistent follower work")
+            if not isinstance(frame.get("groups"), list):
+                raise ValueError("missing projection audit")
+            for group in frame["groups"]:
+                cars = [frame["live"], frame["opponent"], frame["third"]]
+                if trial["side"]:
+                    cars[0], cars[1] = cars[1], cars[0]
+                check_projection(group, cars)
             for key in ("hits", "held_hits"):
                 if not isinstance(frame.get(key), list):
                     raise ValueError("missing offset crossing audit")
