@@ -46,3 +46,10 @@ cat out/bench/tower-*/result.json   # seconds, dropped (the tower check), breaks
 `seconds` is the whole bake as a user waits for it (Rubble's includes the export, the
 engine and writing the keys back; `timings` splits them). Report each with its `dropped`
 count: a faster bake that fails the check is not a result.
+
+Measured reference, Blender's own bake (Bullet), full tower, Blender 4.5.9, 4 Linux CPUs
+(2026-12-19): 528 s for 144 frames, and **7,174 of 20,175 pieces dropped more than 1 m by
+frame 20**, before the first ball arrives. This matches the 7,174 Physika's README reports
+for Blender, so the export reproduces their scene. The correct answer is 0: nothing has
+hit the tower yet, and its welds are rated far above the weight they carry. Rubble must
+reach 0 as well as a shorter time.
