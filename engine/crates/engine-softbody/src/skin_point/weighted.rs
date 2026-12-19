@@ -151,11 +151,17 @@ impl WeightedContact {
             return;
         };
         let car = &bodies[carrier];
-        if bodies.len() < 2
-            || bodies
+        // Only independent points can use this reaction law. An unrelated
+        // beam assembly still participates in ordinary CCD and cannot make
+        // a pane invisible to those points. Multiple carriers would need
+        // joint earliest-hit selection and remain outside this adapter.
+        if !bodies
+            .iter()
+            .enumerate()
+            .any(|(i, b)| i != carrier && free_point(b))
+            || bodies[carrier + 1..]
                 .iter()
-                .enumerate()
-                .any(|(i, b)| i != carrier && !free_point(b))
+                .any(|b| !b.laminates.is_empty())
         {
             return;
         }
@@ -223,7 +229,7 @@ fn solve(
         // well below one f32 ulp of the 0.5 ms step.
         const TIE: f64 = 1e-12;
         for point in 0..bodies.len() {
-            if point == carrier {
+            if point == carrier || !free_point(&bodies[point]) {
                 continue;
             }
             let relative = |q: &[Vec<DVec3>]| {

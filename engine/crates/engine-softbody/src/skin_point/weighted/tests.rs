@@ -446,3 +446,33 @@ fn imported_approach_still_clear_after_one_step() {
         assert!((w.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
     }
 }
+
+// A separate spring never enters the pane's support or the probe path.
+// Its presence must not send the free point straight through the glass.
+#[test]
+fn imported_probe_with_separate_spring() {
+    use crate::explicit_contact::ExplicitBeamsWorld;
+    for reverse in [false, true] {
+        let mut original = imported_scene((reverse, true), &[0.01], false, None, 0.0107);
+        let mut bodies = original.vehicles.clone();
+        let mut spring = fixture(&[4. * DVec3::X, 6. * DVec3::X], -DVec3::Z);
+        spring.ground = -1000.;
+        spring.settings.drag = false;
+        spring.surface_contact = true;
+        spring.two_body_contact = true;
+        spring.finish();
+        bodies.insert(1, spring);
+        let mut mixed = ExplicitBeamsWorld::new(bodies);
+        mixed.continuous = original.continuous.clone();
+        mixed.step();
+        original.step();
+        let taps = &mixed.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(taps.len(), 1);
+        assert_eq!(taps[0].0, if reverse { 0 } else { 2 });
+        assert!((taps[0].1.time - 0.0002).abs() < 1e-9);
+        for (k, other) in [0, 2].into_iter().enumerate() {
+            assert_eq!(mixed.vehicles[other].nodes, original.vehicles[k].nodes);
+        }
+        assert_eq!(mixed.vehicles[1].nodes[0].vel.z, -1.);
+    }
+}
