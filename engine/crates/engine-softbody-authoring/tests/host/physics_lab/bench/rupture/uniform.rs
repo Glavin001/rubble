@@ -42,31 +42,73 @@ fn sheet() -> ExplicitBeams {
 }
 
 pub(super) fn cases(record: bool) -> Vec<Report> {
-    if std::env::var("RUBBLE_LAB_PLAIN_SHEET").as_deref() != Ok("1") {
+    let compare = std::env::var("RUBBLE_LAB_LONG_PUNCH").as_deref() == Ok("1");
+    if !compare && std::env::var("RUBBLE_LAB_PLAIN_SHEET").as_deref() != Ok("1") {
         return vec![];
     }
     let stock = sheet();
-    [
+    let mut cases: Vec<_> = [
         ("Uniform sheet · light left", -0.135, 0.6),
         ("Uniform sheet · light right", 0.135, 0.6),
         ("Uniform sheet · hard left", -0.135, 15.),
         ("Uniform sheet · hard right", 0.135, 15.),
     ]
-    .map(|(name, x, speed)| shot(stock.clone(), record, name, x, speed))
-    .into()
+    .map(|(name, x, speed)| shot(stock.clone(), record, name, x, speed, false))
+    .into();
+    if compare {
+        cases.extend(
+            [
+                ("Uniform sheet · light long left", -0.135, 0.6),
+                ("Uniform sheet · light long right", 0.135, 0.6),
+                ("Uniform sheet · hard long left", -0.135, 15.),
+                ("Uniform sheet · hard long right", 0.135, 15.),
+            ]
+            .map(|(name, x, speed)| shot(stock.clone(), record, name, x, speed, true)),
+        );
+    }
+    cases
 }
 
-fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) -> Report {
+fn shot(
+    s: ExplicitBeams,
+    record: bool,
+    name: &'static str,
+    x: f32,
+    speed: f32,
+    long: bool,
+) -> Report {
     let mut audit = skin::Audit::with_area(&s, 360_000.);
     let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
-    let tool = puncture::punch(x, 0.026, speed);
+    let tool = if long {
+        stand_off::extended(x, speed)
+    } else {
+        puncture::punch(x, 0.026, speed)
+    };
+    let mut monitor = stand_off::Monitor::default();
     let mut w = world(vec![s, tool], Quat::IDENTITY);
     let mut flight = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
-    let mut r=recorder(&w,Scene{
-        protocol: Protocol::Launch, name, group:"Interactions", method:"Free impact · uniform grid",
-        description:"Same clamped sheet for every launch. The triangular grid limits where links can fail. No square plug or weakened links. Synthetic tensile law, without a calibrated steel perforation speed.",
-        signal:"Punch tip Z",unit:"mm",
-    },vec!["Sheet";120],record);
+    let mut r = recorder(
+        &w,
+        Scene {
+            protocol: Protocol::Launch,
+            name,
+            group: "Interactions",
+            method: if long {
+                "300 mm punch · isolated tip"
+            } else {
+                "Free impact · uniform grid"
+            },
+            description: if long {
+                "The same 1 kg punch has a 300 mm stand-off instead of 100 mm. Watch the 5 g tip load the sheet while the four heavy rear nodes stay clear. Initial axial stiffness stays at 10 kN/m. Lateral stiffness changes."
+            } else {
+                "Same clamped sheet for every launch. The triangular grid limits where links can fail. No square plug or weakened links. Synthetic tensile law, without a calibrated steel perforation speed."
+            },
+            signal: "Punch tip Z",
+            unit: "mm",
+        },
+        vec!["Sheet"; 120],
+        record,
+    );
     let mass = totals(&w).0;
     let mut crossings = 0;
     let mut first_crossing = None;
@@ -76,7 +118,11 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
     let mut yielded = None;
     for tick in 0..=180 {
         if tick > 0 {
+            let free = long.then(|| stand_off::free_motion(&w));
             assert!(flight.step_truss(&mut w).unwrap().is_none());
+            if let Some(free) = free {
+                monitor.observe(&w, &free);
+            }
         }
         let s = &w.vehicles[0];
         assert_eq!(mass, totals(&w).0);
@@ -104,6 +150,9 @@ fn shot(s: ExplicitBeams, record: bool, name: &'static str, x: f32, speed: f32) 
     }
     let hard = speed > 1.;
     audit.check_retention(&mut r, hard, 72);
+    if long {
+        monitor.check(&mut r);
+    }
     // Exercise a rupture on both sides before granting any location credit.
     // These are fixture coverage requirements, not steel material predictions.
     r.count(
@@ -195,3 +244,4 @@ mod retained;
 
 #[cfg(test)]
 mod base;
+mod stand_off;

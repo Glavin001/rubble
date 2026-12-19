@@ -234,7 +234,9 @@ impl Flight {
         for row in &self.rows {
             let mut lower = V::splat(f64::INFINITY);
             let mut upper = -lower;
-            for (point, from) in row.points.iter().copied().zip(row.start) {
+            let mut ends = [V::ZERO; 3];
+            let mut error = 0_f64;
+            for ((point, from), dest) in row.points.iter().copied().zip(row.start).zip(&mut ends) {
                 let path = bend::Path {
                     point,
                     from: point.ids.map(|i| self.sheet_start[i as usize]),
@@ -244,11 +246,48 @@ impl Flight {
                 };
                 let travel = V::splat(path.acceleration()? / 8.);
                 let to = point.mapped(path.to)?;
+                *dest = to;
+                error = error.max(travel.x);
                 lower = lower.min(from.min(to) - travel);
                 upper = upper.max(from.max(to) + travel);
             }
             if (lower - hi).max(lo - upper).max_element() <= gap {
-                return Err("truss may touch retained material; coupled edge sweep required");
+                // An axis-aligned overlap can be an empty corner. A
+                // fixed plane separating both endpoint hulls (expanded
+                // by the mapped sector's chord error) proves clearance
+                // for all intermediate times, including every tool link.
+                let end = |i: usize| tool.nodes[i].pos.as_dvec3() + tool.origin.as_dvec3();
+                let clear = |i: usize, j: usize| {
+                    let segment = [start[i], start[j], end(i), end(j)];
+                    let separate = |axis: V| {
+                        let Some(n) = axis.try_normalize() else {
+                            return false;
+                        };
+                        let bound = row
+                            .start
+                            .into_iter()
+                            .chain(ends)
+                            .map(|p| p.dot(n))
+                            .fold(f64::NEG_INFINITY, f64::max);
+                        segment.into_iter().all(|p| p.dot(n) > bound + gap + error)
+                    };
+                    let splits = |axis: V| separate(axis) || separate(-axis);
+                    [row.start, ends].into_iter().any(|tri| {
+                        let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+                        splits(normal)
+                            || (0..3).any(|k| {
+                                let edge = tri[(k + 1) % 3] - tri[k];
+                                [normal, start[j] - start[i], end(j) - end(i)]
+                                    .into_iter()
+                                    .any(|d| splits(d.cross(edge)))
+                            })
+                    })
+                };
+                if !(0..tool.nodes.len()).all(|i| clear(i, i))
+                    || !tool.beams.iter().all(|b| clear(b.a as usize, b.b as usize))
+                {
+                    return Err("truss may touch retained material; coupled edge sweep required");
+                }
             }
         }
         Ok(())
