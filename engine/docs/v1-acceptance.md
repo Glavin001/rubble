@@ -31,6 +31,17 @@ There are three distinct questions.
    wheel speeds, inventory, obstacle and reported maxima must agree for an
    unchanged result. A difference holds the change for investigation. It can
    be a genuine improvement. These samples cannot exclude a substep crossing.
+
+   Run the stock Kit twice on **each** revision, first with the imported
+   defaults and then with the opposite wall setting. Compare both traces by
+   setting. The new stock export asks for Vehicle Lab wall contact
+   (`rubbleWallContact`) in crash scenarios with static obstacles. This
+   combines the continuous static guard, weighted split and energy-budgeted
+   shift. The candidate must use all three without a test override. Older
+   importers ignore this metadata. Their guarded control must reproduce the
+   new stock run and their unguarded run must reproduce its negative control.
+   Only the default must pass the absolute wall limits. The control exposes
+   what the guard prevents and cannot substitute for the stock result.
 2. **Did the new default get worse?** Compare the production generated sedan
    with the proposed kit for each approach. Positive node penetration must
    never increase. Keep the signed contact window [−10, 1) mm even for matching
@@ -64,8 +75,18 @@ On approach 1, compare the clearance test in `ccd_slide` (step 30) and
 the upper left crash-box point `sh_a1_ul` of the second car (step 41).
 In a diagnostic build, restoring both production choices reproduced the
 production position and velocity hashes through all 2,000 steps. This
-isolates the divergence on this approach. Removing point contact would
-allow unskinned collision points to pass through the other car.
+isolates the divergence on this approach. Older candidates also fail
+the new default-setting check.
+
+The older generated rig now declares `rubbleProjectedShell`. Its offset
+triangles define the exterior for position CCD. Counting its internal braces
+again as collision points changes the load path. Use conservative advancement
+for this shell, including self-contact, and retain the rotating-edge check.
+Unskinned points remain active on unmarked rigs including the Kit. An explicit
+all-node request takes precedence. Check a mixed pair in `continuous_points`
+before changing either rule. Matching production does not certify zero energy
+creation, nor does it establish that an internal brace can arrest a collision
+after the shell tears.
 
 Treat any nonzero exit as a merge hold. Recheck the actual integration tree
 after resolving conflicts with main. These CPU checks cover vehicle contact.

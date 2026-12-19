@@ -403,6 +403,26 @@ pub(super) fn accd(nn: usize, p: [Vec3; 4], dp: [Vec3; 4], xi: f32) -> Option<f3
     Some(t)
 }
 
+// Linear and angular momentum (about the origin, at the step's end positions).
+fn momentum(x: &[Vec<Vec3>], vel: &[Vec<Vec3>], m: &[Vec<f32>]) -> (DVec3, DVec3) {
+    let (mut p, mut l) = (DVec3::ZERO, DVec3::ZERO);
+    for v in 0..vel.len() {
+        for i in 0..vel[v].len() {
+            let q = vel[v][i].as_dvec3() * m[v][i] as f64;
+            p += q;
+            l += x[v][i].as_dvec3().cross(q);
+        }
+    }
+    (p, l)
+}
+
+/// Which geometry is sufficient to rule out a conservative near hit.
+#[derive(Clone, Copy)]
+pub(super) enum Clearance<'a> {
+    Position(&'a [super::dat::Surface]),
+    Offset(&'a [Vec<Vec3>], f32),
+}
+
 /// The response over the step: `x0` the start, `x1` the end (moved by the impulses), `vel`
 /// the velocities (changed with them: a position change h·Δv), `im` inverse masses.
 #[allow(clippy::too_many_arguments)]
@@ -422,7 +442,7 @@ pub(super) fn resolve(
     e: f32,
     warm: Option<&mut super::ccd_vel::Warm>,
     road: Option<&mut road::Road>,
-    clearance: Option<(&[Vec<Vec3>], f32)>,
+    clearance: Option<Clearance<'_>>,
     support: Option<super::ccd_vel::support::Geometry<'_>>,
 ) {
     let vel_only = warm.is_some();
@@ -430,20 +450,8 @@ pub(super) fn resolve(
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
         vel.iter().zip(m).map(|(v, m)| v.iter().zip(m).map(|(v, &m)| 0.5 * m as f64 * v.length_squared() as f64).sum::<f64>()).sum()
     };
-    // Linear and angular momentum (about the origin, at the step's end positions).
-    let mom = |x: &[Vec<Vec3>], vel: &[Vec<Vec3>]| -> (DVec3, DVec3) {
-        let (mut p, mut l) = (DVec3::ZERO, DVec3::ZERO);
-        for v in 0..vel.len() {
-            for i in 0..vel[v].len() {
-                let q = vel[v][i].as_dvec3() * m[v][i] as f64;
-                p += q;
-                l += x[v][i].as_dvec3().cross(q);
-            }
-        }
-        (p, l)
-    };
     let ke0 = ke(vel);
-    let (p0, l0) = mom(x1, vel);
+    let (p0, l0) = momentum(x1, vel, m);
     let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
     // The pairs that collide over the current paths, with their time of impact.
     let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
@@ -451,12 +459,14 @@ pub(super) fn resolve(
     let particles = warm.as_ref().map(|w| w.point_particles.clone()).unwrap_or_default();
     let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
         let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-        slide::detect(pr, a, b, vel_only, turn)
+        let projected = |v: usize| matches!(clearance, Some(Clearance::Position(s)) if s.get(v).is_some_and(|body| body.projected_shell));
+        let shell = projected(pr.k[0].0) || projected(pr.k[pr.nn].0);
+        slide::detect_surface(pr, a, b, vel_only, turn, shell)
             .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
                 && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
                 && particles.get(pr.k[3].0) == Some(&true)
                 && slide::clear_face_flight(a, b)))
-            .filter(|_| !clearance.is_some_and(|(offsets, gap)| slide::clear_offset_pair(pr, a, b, offsets, gap)))
+            .filter(|_| !matches!(clearance, Some(Clearance::Offset(offsets, gap)) if slide::clear_offset_pair(pr, a, b, offsets, gap)))
             .filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
     };
     let collide = |x1: &[Vec<Vec3>]| -> Vec<(usize, f32)> {
@@ -464,7 +474,7 @@ pub(super) fn resolve(
     };
     let finish = |st: &mut CcdStats, x1: &[Vec<Vec3>], vel: &[Vec<Vec3>]| {
         st.ke += ke(vel) - ke0;
-        let (p, l) = mom(x1, vel);
+        let (p, l) = momentum(x1, vel, m);
         st.dp = st.dp.max((p - p0).length());
         st.dl = st.dl.max((l - l0).length());
     };
@@ -599,7 +609,7 @@ pub(super) fn resolve(
     }
     if let (Some(r), Some((p, l))) = (road, before) {
         st.ke += ke(vel) - ke0;
-        let (p1, l1) = mom(x1, vel);
+        let (p1, l1) = momentum(x1, vel, m);
         st.dp = st.dp.max((p1 - p0 + (*r.reaction - p)).length());
         st.dl = st.dl.max((l1 - l0 + (r.torque - l)).length());
     } else {

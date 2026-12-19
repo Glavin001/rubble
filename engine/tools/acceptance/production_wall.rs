@@ -35,7 +35,11 @@ fn production_wall() {
     );
     assert_eq!(mesh.pos.len(), verts.len());
     assert!(!lens.is_empty() && !mesh.tris.is_empty());
-    for model in ["sedan", "kit_midsize"] {
+    for (model, alternate) in [
+        ("sedan", false),
+        ("kit_midsize", false),
+        ("kit_midsize", true),
+    ] {
         let kit = model == "kit_midsize";
         let name = if kit {
             "local:kit_midsize_new/kit_midsize/kit_midsize.pc"
@@ -75,7 +79,22 @@ fn production_wall() {
                 .build(&templates, Jitter::run(run), Contact::Edge)
                 .unwrap();
             assert_eq!(built.fleet.len(), 1);
-            built.fleet[0].series_bar = true;
+            // Record the real default untouched, plus its opposite for the
+            // same rig. Compare like settings even across an import change.
+            let car = &mut built.fleet[0];
+            car.series_bar = true;
+            assert_eq!(car.static_guard, car.weighted_split);
+            assert_eq!(car.static_guard, car.budgeted_shift);
+            if alternate {
+                let enabled = !car.static_guard;
+                (car.static_guard, car.weighted_split, car.budgeted_shift) =
+                    (enabled, enabled, enabled);
+            }
+            let model = if kit && !car.static_guard {
+                "kit_unguarded"
+            } else {
+                model
+            };
             let (centre, half) = built.layout.boxes[0];
             let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
             let mut runner = CpuRunner::new(&built);
@@ -138,6 +157,8 @@ fn production_wall() {
             trace.flush().unwrap();
             let body = &built.fleet[0];
             let mut metrics = serde_json::json!({"model":model,"seed":run,"nodes":body.nodes.len(),"beams":body.beams.len(),"triangles":body.triangles.len(),"wall":[centre.to_array(),half.to_array()],"depth_mm":worst*1000.});
+            metrics["wall_contact"] = body.static_guard.into();
+            metrics["stock_settings"] = (!alternate).into();
             if kit && run == 0 {
                 metrics["lens_mm"] = (glass * 1000.).into();
                 metrics["stretch"] = stretch.into();

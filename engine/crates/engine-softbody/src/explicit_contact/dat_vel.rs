@@ -6,7 +6,7 @@ use super::{list_pairs, Dat, DatStats, Rec, Surface, STEP};
 use crate::explicit_beams::ExplicitBeams;
 use glam::Vec3;
 use super::super::ccd_vel::support::Geometry;
-use super::super::ccd::CcdPair;
+use super::super::ccd::{CcdPair, Clearance};
 
 // Broad phase and the post-impulse coverage check must use the same bound.
 pub(super) fn relative_travel(refs: &[(Vec3, Vec3)], a: usize, b: usize) -> f32 {
@@ -115,7 +115,7 @@ impl Dat {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], refs: &[(Vec3, Vec3)], pairs: &[CcdPair], offsets: &[Vec<Vec3>], st: &mut DatStats) {
     if !dat.velocity {
-        super::super::ccd::resolve(pairs, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.restitution, None, None, None, None);
+        super::super::ccd::resolve(pairs, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, dat.restitution, None, None, Some(Clearance::Position(surf)), None);
         // The speculative pass and the moving CCD rows can both redirect a
         // node after the node pass tested the wall. Only a new wall reaction
         // requires more moving constraints on this path.
@@ -181,7 +181,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     let project = dat.support_projection || (!dat.fixed_face_first && !dat.support_rotation);
 
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
-    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
+    super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
@@ -420,7 +420,12 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         let mut road = walls.ground.then_some(super::super::ccd::road::Road {
             plane: &plane, reaction: &mut st.road_impulse, work: &mut st.road_ke, torque: glam::DVec3::ZERO,
         });
-        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm, road.as_mut(), (dat.velocity && dat.certify_offset_clearance).then_some((off, dat.min_gap)), support);
+        let clearance = if dat.velocity {
+            dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap))
+        } else {
+            Some(Clearance::Position(surf))
+        };
+        super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm, road.as_mut(), clearance, support);
         moving(dat, walls.vehicles, recs, off, x0, x1, vs, im, vpre, st, false);
         st.ccd.zones_relist += st.ccd.zones - z0;
     }

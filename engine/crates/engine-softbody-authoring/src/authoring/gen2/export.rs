@@ -87,7 +87,7 @@ fn rows(header: Value, rows: Vec<Value>) -> String {
 }
 
 /// The main part: the slots and the reference nodes.
-fn main_part(car: &Car, subs: &[(Part, String)], out: &mut Vec<(String, String)>) {
+fn main_part(car: &Car, projected_shell: bool, subs: &[(Part, String)], out: &mut Vec<(String, String)>) {
     let slots: Vec<Value> = Part::ALL
         .iter()
         .map(|p| p.name().to_string())
@@ -97,6 +97,9 @@ fn main_part(car: &Car, subs: &[(Part, String)], out: &mut Vec<(String, String)>
     let mut main = String::new();
     main += "{\n\"gen2\": {\n";
     main += "    \"information\": {\"authors\": \"Rubble (generated: engine_softbody_authoring::authoring::gen2)\", \"name\": \"Rubble gen2 sedan\", \"value\": 0},\n";
+    if projected_shell {
+        main += "    \"rubbleProjectedShell\": true,\n";
+    }
     main += "    \"slotType\": \"main\",\n";
     main += &format!(
         "    \"slots\": {},\n",
@@ -141,10 +144,18 @@ pub fn jbeam_files(
     flex: &[(Part, Flex)],
     deform_groups: &[(String, Vec<usize>, f32)],
 ) -> Vec<(String, String)> {
+    jbeam_files_with_shell(car, flex, deform_groups, false)
+}
+
+pub(super) fn jbeam_files_with_shell(
+    car: &Car,
+    flex: &[(Part, Flex)],
+    deform_groups: &[(String, Vec<usize>, f32)],
+    projected_shell: bool,
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    // Main part: slots and the reference nodes.
     let subs = subs(car);
-    main_part(car, &subs, &mut out);
+    main_part(car, projected_shell, &subs, &mut out);
     let n = |i: usize| car.nodes[i].name.clone();
 
     let units: Vec<(Part, Option<&str>)> = Part::ALL

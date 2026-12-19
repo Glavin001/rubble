@@ -140,6 +140,17 @@ pub(super) fn detect(
     velocity: bool,
     check_turn: bool,
 ) -> Option<f32> {
+    detect_surface(pr, a, b, velocity, check_turn, false)
+}
+
+pub(super) fn detect_surface(
+    pr: &CcdPair,
+    a: [Vec3; 4],
+    b: [Vec3; 4],
+    velocity: bool,
+    check_turn: bool,
+    projected_shell: bool,
+) -> Option<f32> {
     let dp = [0, 1, 2, 3].map(|j| b[j] - a[j]);
     // An impact only while the pair still closes there (one inside its gap and
     // parting is not).
@@ -157,7 +168,9 @@ pub(super) fn detect(
     // Test this only on prospective hits, with f64 differences and dots.
     accd(pr.nn, a, dp, pr.xi)
         .filter(closing)
-        .filter(|_| !clear_on_axis(pr.nn, a, b, pr.xi, a))
+        // Bare supports do not certify the whole projected envelope.
+        // Retain its conservative advance, including for its own folds.
+        .filter(|_| projected_shell || !clear_on_axis(pr.nn, a, b, pr.xi, a))
         .or_else(|| {
             // A pair that starts inside its gap and parts there can
             // still turn and pass through later in the step; it is an impact when it

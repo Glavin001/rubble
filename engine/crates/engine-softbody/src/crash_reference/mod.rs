@@ -394,6 +394,11 @@ impl CrashScenario {
             let lift = 0.02 - e.wheel_low.map_or(e.lo.y, |w| w.min(e.lo.y));
             let (mut s, _) = ExplicitBeams::from_desc_jbeam_raycast(&d, b.at + Vec3::Y * lift, b.velocity(), t.settings)?;
             s.surface_contact = true;
+            // Match Vehicle Lab wallContact for rigs that request it. A free
+            // vehicle pair has no wall and keeps its own self-contact rules.
+            if d.wall_contact && !layout.boxes.is_empty() {
+                (s.weighted_split, s.static_guard, s.budgeted_shift) = (true, true, true);
+            }
             s.edge_contact = contact != Contact::Discrete;
             if b.carrier {
                 crate::crash_rigs::on_carrier(&mut s);

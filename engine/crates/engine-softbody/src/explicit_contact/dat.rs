@@ -524,7 +524,7 @@ impl ExplicitBeamsWorld {
             }).sum::<f64>();
         }
         let cap = 0.5 * dat.gamma * dat.r_q;
-        let surf = skin::world_surfaces(&self.vehicles);
+        let surf = skin::world_surfaces(&self.vehicles, dat);
         for (v, s) in surf.iter().enumerate() {
             for &i in s.external.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
                 st.over_step += 1;

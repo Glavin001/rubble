@@ -1303,11 +1303,11 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
         ..Default::default()
     };
     desc.warnings.append(&mut db.warnings);
-    if let Some(n) = db.parts[&parts[0].name]
-        .get("information")
-        .and_then(|i| i.get("name"))
-        .and_then(Value::as_str)
-    {
+    let root = &db.parts[&parts[0].name];
+    let flag = |key: &str| root.get(key).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| format!("{key} must be boolean")));
+    desc.projected_shell = flag("rubbleProjectedShell")?;
+    desc.wall_contact = flag("rubbleWallContact")?;
+    if let Some(n) = root.get("information").and_then(|i| i.get("name")).and_then(Value::as_str) {
         desc.name = n.to_string();
     }
 

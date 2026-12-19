@@ -11,7 +11,7 @@ import tempfile
 import stock_vehicle
 
 ENGINE = stock_vehicle.ENGINE
-WALL = ("sedan", "kit_midsize")
+WALL = ("sedan", "kit_midsize", "kit_unguarded")
 PAIRS = ("head100", "head130", "side90", "offset100", "pressed_head60", "pressed_side60",
          "head60", "side30", "side60", "pressed_head30", "ball100")
 SAMPLES = 126  # -100 through +400 ms inclusive, every 4 ms
@@ -29,7 +29,9 @@ def read_case(root, model, seed):
         nodes, beams, triangles = (record[k] for k in ("nodes", "beams", "triangles"))
         if not all(type(n) is int and n > 0 for n in (nodes, beams, triangles)):
             raise ValueError(f"invalid vehicle inventory in {stem}")
-        if model == "kit_midsize" and seed == 0:
+        if record["wall_contact"] is not (model == "kit_midsize") or type(record["stock_settings"]) is not bool:
+            raise ValueError(f"invalid wall settings in {stem}")
+        if model != "sedan" and seed == 0:
             fields.extend(("lens_mm", "stretch"))
         centre, half = record["wall"]
         if any(len(v) != 3 or not all(map(math.isfinite, v)) for v in (centre, half)) or min(half) <= 0:
@@ -62,13 +64,25 @@ def compare(before, after, pairs=PAIRS):
             for i, run in enumerate((old, new)):
                 peaks[i] = max(peaks[i], run["depth_mm"])
             if model in WALL:
+                # Production main predates the Kit wall policy. Both modes
+                # must match across revisions and the actual candidate
+                # default must be the protected run, with no test override.
+                was_stock = old.pop("stock_settings")
+                is_stock = new.pop("stock_settings")
+                if is_stock != (model != "kit_unguarded") or (model == "sedan" and not was_stock):
+                    issues.append(f"{case} wrong default wall settings")
                 if a == b and old == new:
                     identical += 1
                 else:
                     issues.append(f"{case} changed same-car trace or measurements")
+                if model == "kit_unguarded":
+                    continue  # Negative control. Its actual trace still has to match.
                 if not -10 <= new["depth_mm"] < 1:
                     issues.append(f'{case} wall depth {new["depth_mm"]:.3f} mm outside [-10, 1)')
                 if model == "kit_midsize":
+                    alternate, _ = read_case(before, "kit_unguarded", seed)
+                    if was_stock == alternate["stock_settings"]:
+                        issues.append(f"{case} missing unique production default")
                     production, _ = read_case(before, "sedan", seed)
                     if max(0, new["depth_mm"]) > max(0, production["depth_mm"]):
                         issues.append(f'{case} default penetration {max(0, production["depth_mm"]):.3f}'

@@ -411,3 +411,53 @@ fn near_contact_requires_closure() {
         }
     }
 }
+
+#[test]
+fn projected_envelope_never_masks_a_partner_or_explicit_point_contacts() {
+    // Two parallel sheets, one free point crossing the lower sheet.
+    // The projected envelope owns the sheet, never the partner's point.
+    for (owner, velocity, full, offset, expected_hit) in [
+        (0, false, false, true, true),
+        (1, false, false, false, true),
+        (1, false, true, true, true),
+        (1, true, false, true, true),
+        (1, false, false, true, false),
+    ] {
+        let mut world = approach(NODE_CONTACTER, false, full, velocity, true);
+        let shell = &mut world.vehicles[owner];
+        shell.projected_shell = true;
+        if offset {
+            shell.contact_offset = vec![0.001; shell.nodes.len()];
+        }
+        assert!(world.vehicles[1].contact_points.contains(&3));
+        world.frame(1);
+        let stats = world.continuous.as_ref().unwrap().total;
+        assert_eq!(gap(&world) >= 0., expected_hit);
+        assert_eq!(stats.pairs_vt > 0, expected_hit);
+        assert!(stats.contact_de <= 0.001);
+        assert_eq!(stats.ccd.unresolved, 0);
+    }
+}
+
+#[test]
+fn projected_shell_is_explicit_and_validated() {
+    let load = |option: &str| {
+        let source = format!(
+            r#"{{"sample":{{"slotType":"main", {option}
+            "nodes":[["id","posX","posY","posZ"],["a",0,0,0,{{"rubbleContactOffset":0.02}}]]
+            }}}}"#
+        );
+        engine_softbody::jbeam::load_jbeam(&[("sample.jbeam", &source)], None)
+    };
+    assert!(!load("").unwrap().projected_shell);
+    assert!(!load("").unwrap().wall_contact);
+    let wall = load(r#""rubbleWallContact":true,"#).unwrap();
+    assert!(wall.wall_contact && !wall.projected_shell);
+    assert!(load(r#""rubbleWallContact":1,"#).is_err());
+    assert!(
+        load(r#""rubbleProjectedShell":true,"#)
+            .unwrap()
+            .projected_shell
+    );
+    assert!(load(r#""rubbleProjectedShell":"false","#).is_err());
+}

@@ -15,7 +15,10 @@ faces and the painted offsets before changing response. Keep the unskinned
 point control in `continuous_points`. Compare each committed revision on
 the same car first, then compare the two shipped defaults. Identical traces
 for the imported kit can coexist with a worse default. Keep those verdicts
-separate in the PR. See [the merge checks](../../../engine/docs/v1-acceptance.md#compare-vehicle-changes-with-production).
+separate in the PR. Compare the guarded and unguarded Kit independently.
+Check that the guarded run came from the stock import. Preserve the legacy
+projected-shell declaration and never apply it to unskinned Kit points.
+See [the merge checks](../../../engine/docs/v1-acceptance.md#compare-vehicle-changes-with-production).
 
 Start with the [stock midsize pair and pileup](../../../engine/docs/integration-baselines.md).
 Compare the isolated pair until the first follower impulse. Check signed work on every

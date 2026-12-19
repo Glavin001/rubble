@@ -985,6 +985,8 @@ pub struct ExplicitBeams {
     /// Outward paint offset (m) along each live outer vertex normal.
     /// After a tear the optional material binding carries it with the surviving sheet.
     pub contact_offset: Vec<f32>,
+    /// Position CCD geometry from the authored model. See SoftVehicleDesc.
+    pub projected_shell: bool,
     pub(crate) torn_skin: Option<std::collections::BTreeMap<u32, crate::explicit_contact::skin_frame::Binding>>,
     /// Per collision triangle: on the outer skin (air on it, `dragCoef` > 0) or a face
     /// inside the car (a floor pan, a seat's solid). Edge contact takes the outer skin's
@@ -1780,6 +1782,7 @@ impl ExplicitBeams {
             outward_tris: Vec::new(),
             edge_contact: false,
             contact_offset: Vec::new(),
+            projected_shell: false,
             torn_skin: None,
             tri_outer: Vec::new(),
             self_edge_excl: None,
@@ -3023,7 +3026,8 @@ impl ExplicitBeams {
             })
             .collect();
         s.grid_cell = s.default_grid_cell();
-        s.contact_offset = desc_contact_offsets(desc);
+        s.contact_offset = crate::desc::desc_contact_offsets(desc);
+        s.projected_shell = desc.projected_shell;
         if !desc.node_groups.is_empty() {
             s.self_groups = (0..s.nodes.len())
                 .map(|i| desc.nodes.get(i).map_or(0, |n| n.self_group))
@@ -5785,11 +5789,4 @@ impl TriFrame {
             None
         }
     }
-}
-
-/// The contact surface's offsets (`rubbleContactOffset`), when the desc has any.
-fn desc_contact_offsets(desc: &SoftVehicleDesc) -> Vec<f32> {
-    // (`CONTACT_OFFSET_SCALE=s`, a measurement: every offset times s; 0 puts contact on the node triangles.)
-    let s = std::env::var("CONTACT_OFFSET_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
-    if s > 0.0 && desc.nodes.iter().any(|n| n.contact_offset > 0.0) { desc.nodes.iter().map(|n| n.contact_offset * s).collect() } else { Vec::new() }
 }

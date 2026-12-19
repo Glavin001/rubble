@@ -22,7 +22,9 @@ class ProductionCheck(TestCase):
                     row = dict(model=model, seed=seed, depth_mm=0.)
                     if model in gate.WALL:
                         row.update(nodes=3, beams=3, triangles=1, wall=[[0, 1, 2], [1, 2, .5]])
-                        if model == "kit_midsize" and seed == 0:
+                        row.update(wall_contact=model == "kit_midsize",
+                                   stock_settings=model == "sedan" or (folder == self.head) == (model == "kit_midsize"))
+                        if model != "sedan" and seed == 0:
                             row.update(lens_mm=12., stretch=1.2)
                         stem.with_suffix(".bin").write_bytes(bytes(28 * 4 * gate.SAMPLES))
                     else:
@@ -41,6 +43,18 @@ class ProductionCheck(TestCase):
 
     def test_same_good_runs(self):
         self.assertEqual(self.verdict(), "")
+
+    def test_forced_options_cannot_substitute_for_a_stock_pass(self):
+        self.change(self.head, "kit_midsize-3", stock_settings=False)
+        self.assertIn("kit_midsize-3 wrong default", self.verdict())
+
+    def test_production_default_cannot_be_missing(self):
+        self.change(self.base, "kit_unguarded-2", stock_settings=False)
+        self.assertIn("kit_midsize-2 missing unique production default", self.verdict())
+
+    def test_alternate_settings_must_also_match(self):
+        self.change(self.head, "kit_unguarded-4", depth_mm=3.)
+        self.assertIn("kit_unguarded-4 changed", self.verdict())
 
     def test_worse_seed_hidden_by_improved_peak(self):
         self.change(self.base, "head100-1", depth_mm=45.)

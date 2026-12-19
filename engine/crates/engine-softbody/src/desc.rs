@@ -619,6 +619,13 @@ impl SoftRigidPart {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SoftVehicleDesc {
+    /// Gen2 projected skin. The live triangle mesh defines the entire
+    /// continuous position surface. Internal supports still hit the ground.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub projected_shell: bool,
+    /// Use the Vehicle Lab wall rules for authored static obstacle crashes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wall_contact: bool,
     pub name: String,
     pub nodes: Vec<SoftNode>,
     pub beams: Vec<SoftBeam>,
@@ -840,4 +847,11 @@ impl SoftVehicleDesc {
             }
         }
     }
+}
+
+/// The contact surface's offsets (`rubbleContactOffset`), when the desc has any.
+pub(crate) fn desc_contact_offsets(desc: &SoftVehicleDesc) -> Vec<f32> {
+    // (`CONTACT_OFFSET_SCALE=s`, a measurement: every offset times s; 0 puts contact on the node triangles.)
+    let s = std::env::var("CONTACT_OFFSET_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+    if s > 0.0 && desc.nodes.iter().any(|n| n.contact_offset > 0.0) { desc.nodes.iter().map(|n| n.contact_offset * s).collect() } else { Vec::new() }
 }

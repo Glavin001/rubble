@@ -11,6 +11,7 @@ pub(crate) struct Surface {
     /// Live vertices plus authored contact points when another vehicle exists.
     /// The self-clearance invariant applies to the live skin alone.
     pub external: Vec<u32>,
+    pub projected_shell: bool,
 }
 
 pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
@@ -50,6 +51,7 @@ pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
         edges,
         struts,
         external: nodes.clone(),
+        projected_shell: false,
         nodes,
     }
 }
@@ -70,19 +72,29 @@ impl Surface {
     }
 }
 
-pub(super) fn world_surfaces(vehicles: &[ExplicitBeams]) -> Vec<Surface> {
+pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Vec<Surface> {
     let mut surf: Vec<Surface> = vehicles.iter().map(surface).collect();
-    if surf.len() > 1 {
-        for (s, v) in surf.iter_mut().zip(vehicles) {
-            s.external.extend(
-                v.contact_points
-                    .iter()
-                    .copied()
-                    .filter(|&i| !v.is_retired(i as usize)),
-            );
-            s.external.sort_unstable();
-            s.external.dedup();
+    for (s, v) in surf.iter_mut().zip(vehicles) {
+        // A projected envelope and its internal construction nodes
+        // must not both resist the same impact. Keep mixed worlds
+        // per body. An explicit full-contact request takes priority.
+        s.projected_shell = v.projected_shell
+            && !v.contact_every_node
+            && !v.contact_offset.is_empty()
+            && !v.triangles.is_empty()
+            && !dat.velocity
+            && !dat.paint;
+        if s.projected_shell || vehicles.len() == 1 {
+            continue;
         }
+        s.external.extend(
+            v.contact_points
+                .iter()
+                .copied()
+                .filter(|&i| !v.is_retired(i as usize)),
+        );
+        s.external.sort_unstable();
+        s.external.dedup();
     }
     surf
 }
