@@ -457,6 +457,26 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'offset.json'))) {
+    for(const phase of [0,1]){
+      const ok=await evaluate(`(()=>{
+        const phase=document.getElementById('phase'),speed=document.getElementById('speed');
+        phase.selectedIndex=${phase};
+        phase.dispatchEvent(new Event('change'));
+        for(let i=2;i>=0;i--){
+          speed.selectedIndex=i;
+          speed.dispatchEvent(new Event('change'));
+          const sets=[...document.querySelectorAll('.set')].map(e=>Number(e.textContent));
+          const dent=phase.selectedIndex===0 ? .75 : 0;
+          if(sets.join()!==[dent,0,0,0,dent,0].join()||document.body.textContent.includes('NaN'))return false;
+        }
+        return true;
+      })()`);
+      if(!ok)throw Error('Check mirrored dent and timing controls');
+      await capture('offset-'+phase);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'strike.json'))) {
     for(const [i,j,set] of [[0,128,2.5],[1,32,0],[2,64,.5],[3,0,0],[4,16,0]]){
       const ok=await evaluate(`(()=>{
