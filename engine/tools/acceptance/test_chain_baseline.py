@@ -33,3 +33,20 @@ class ChainAudit(unittest.TestCase):
         self.rows[4]["matches"] = None
         with self.assertRaisesRegex(ValueError, "isolated comparison"):
             audit(self.header, self.rows)
+
+    def test_step_gain_hidden_by_net_loss(self):
+        self.rows[-3]["work"] = -4.
+        self.rows[-2]["work"] = -3.9998
+        self.rows[-1]["work"] = -4.5
+        with self.assertRaisesRegex(ValueError, "peak 0.0002 J at 299.5 ms"):
+            audit(self.header, self.rows)
+
+    def test_accumulated_and_local_failures_reported_together(self):
+        self.rows[40]["work"] = -5.01
+        with self.assertRaisesRegex(ValueError, "5% loss.*step gain"):
+            audit(self.header, self.rows)
+
+    def test_initial_work_offset(self):
+        self.rows[0]["work"] = -1.
+        with self.assertRaisesRegex(ValueError, "before launch"):
+            audit(self.header, self.rows)
