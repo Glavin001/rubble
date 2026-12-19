@@ -177,3 +177,6 @@ fn opening() {
 
 #[path = "follower.rs"]
 mod follower;
+
+#[path = "chain.rs"]
+mod chain;

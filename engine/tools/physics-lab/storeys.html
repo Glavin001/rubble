@@ -102,6 +102,7 @@ $('#mode').onchange=()=>{
 };
 for(const [id,n] of Object.entries({start:0,cut:1501,upper:hits[0],lower:hits[1],base:hits[2],finish:48000}))
   $('#'+id).onclick=()=>{stop();draw(steps.indexOf(n))};
+window.rubbleFilm={count:steps.length,show(i){stop();draw(i)}};
 draw(steps.length-1);
 </script>
 </html>
