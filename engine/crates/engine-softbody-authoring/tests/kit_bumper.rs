@@ -19,7 +19,7 @@ fn skin_stretch(
     mesh: &engine_softbody_authoring::flexmesh::DaeMesh,
     verts: &[flexskin::Vert],
     samples: &[(i32, Vec<Vec3>)],
-) {
+) -> Result<(), String> {
     assert_eq!(mesh.pos.len(), verts.len());
     let mut worst = (0., 0, 0, 0);
     let mut pos = vec![Vec3::ZERO; verts.len()];
@@ -48,11 +48,10 @@ fn skin_stretch(
         "{}: max stretch {ratio:.3} at {ms} ms, edge {a}-{b}",
         mesh.name
     );
-    assert!(
-        ratio <= 1.6,
-        "{}: V9 stretch {ratio} at {ms} ms on {a}-{b}",
-        mesh.name
-    );
+    if ratio > 1.6 {
+        return Err(format!("{}: V9 stretch {ratio} exceeds 1.6 at {ms} ms on {a}-{b}", mesh.name));
+    }
+    Ok(())
 }
 
 // S01 variation 5 swings the unmodified upper depth point into the barrier
@@ -332,6 +331,7 @@ fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
     for ms in (-100..=400).step_by(4) {
         let frame = runner.sample().unwrap();
         let nodes: Vec<_> = ids.iter().map(|&j| frame.pos[0][j]).collect();
+        assert!(nodes.iter().all(|p| p.is_finite()), "non-finite skin node at {ms} ms");
         samples.push((ms, nodes));
         if ms < 400 {
             runner.frame(cr::SAMPLE_STEPS).unwrap();
@@ -341,16 +341,22 @@ fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
         Some(joules) => println!("contact removed {joules} J"),
         None => println!("contact work unavailable for this contact mode"),
     }
-    let node_peak = samples
+    let (node_peak, time, node) = samples
         .iter()
-        .flat_map(|(_, p)| p.iter())
-        .map(|&p| depth(p))
-        .fold(f32::NEG_INFINITY, f32::max);
-    assert!(
-        (-0.01..0.001).contains(&node_peak),
-        "expected contact with negligible node penetration, signed depth {node_peak} m"
-    );
+        .flat_map(|(ms, p)| p.iter().enumerate().map(move |(i, &p)| (depth(p), ms, i)))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("recorded skin nodes");
     let mut failures = Vec::new();
+    // A virtual brace may enter the wall without taking the paint with it.
+    // Keep the all-node requirement and report the drawing independently.
+    if !(-0.01..0.001).contains(&node_peak) {
+        let message = format!(
+            "expected node depth in [-10, 1) mm, got {:.3} mm at {time} ms on {}",
+            node_peak * 1000., skin.nodes[node]
+        );
+        println!("{message}");
+        failures.push(message);
+    }
     const COVER: &str = "bumper_cover_front_c";
     for name in [
         COVER,
@@ -376,7 +382,9 @@ fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
         {
             let model = drawing.meshes.iter().find(|m| m.name == mesh.name).unwrap();
-            skin_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples);
+            if let Err(failure) = skin_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples) {
+                failures.push(failure);
+            }
         }
         let amp = verts.iter().map(flexskin::amplification).fold(0., f64::max);
         let mut peak = (0., 0, 0);
@@ -496,7 +504,7 @@ fn cover_stretch_matrix() {
                 runner.contact_removed()
             );
             for (mesh, verts) in &skins {
-                skin_stretch(mesh, verts, &samples);
+                skin_stretch(mesh, verts, &samples).unwrap();
             }
         }
     }
