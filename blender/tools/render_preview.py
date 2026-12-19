@@ -1,7 +1,7 @@
 """Render a baked scene to PNG frames: a fixed camera, a sun, flat colours by object name.
 
     blender -b BAKED.blend --python-exit-code 1 -P blender/tools/render_preview.py -- \
-        OUT_DIR [--label TEXT] [--frames A-B] [--size WxH] [--samples N]
+        OUT_DIR [--label TEXT] [--frames A-B] [--step N] [--camera-frame F] [--size WxH] [--samples N]
 
 A quick look, not a film: Cycles on the CPU at low samples. Colours: concrete grey (deck,
 pier, wall), iron dark, ground sand. Works for a Blender bake (the rigid body point cache)
@@ -22,6 +22,7 @@ scene = bpy.context.scene
 if "--frames" in opt:
     a, b = (int(x) for x in opt["--frames"].split("-"))
     scene.frame_start, scene.frame_end = a, b
+scene.frame_step = int(opt.get("--step", "1"))
 
 
 def material(name, rgb, rough=0.8, metal=0.0):
@@ -50,8 +51,9 @@ for o in scene.objects:
             o.data.materials.append(m)
             break
 
-# Frame the dynamic pieces as they stand at the first frame.
-scene.frame_set(scene.frame_start)
+# Frame the dynamic pieces as they stand at the first frame (or --camera-frame, so that
+# renders of single frames share one camera).
+scene.frame_set(int(opt.get("--camera-frame", scene.frame_start)))
 pts = [o.matrix_world.translation for o in scene.objects if o.type == "MESH" and not o.name.startswith(("ground", "iron"))]
 lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
 hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))

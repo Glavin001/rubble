@@ -4,8 +4,12 @@
 //! ```sh
 //! cd engine
 //! cargo run --release -p engine-world-lab --example blender_bake -- SCENE.json OUT_DIR \
-//!   [--frames N] [--steps-per-frame N] [--iterations N]
+//!   [--frames N] [--steps-per-frame N] [--iterations N] [--model welds|blast_gpu|...]
 //! ```
+//!
+//! `--model welds` (the default) makes each constraint a breakable rigid weld between two
+//! bodies, as Blender does. A stress model (`blast_gpu`, `load_path`, `threshold`,
+//! `impact_local`) makes the bonded bodies one destructible instead (`stress.rs`).
 //!
 //! What it reads from the scene, as Blender's own bake does: the frame range, fps,
 //! substeps per frame (Rubble steps at `fps * substeps`), solver iterations, gravity; each
@@ -28,6 +32,8 @@ use rubble::*;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Instant;
+
+mod stress;
 
 fn to_rubble(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.z, -v.y)
@@ -170,52 +176,9 @@ fn write_bake(out: &std::path::Path, record: &[f32], report: &Value) -> Result<(
     Ok(())
 }
 
-fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
-    let scene_path = args.next().context("usage: blender_bake SCENE.json OUT_DIR")?;
-    let out = std::path::PathBuf::from(args.next().context("no OUT_DIR")?);
-    let (mut frames_cap, mut spf_arg, mut iters_arg) = (None, None, None);
-    while let Some(a) = args.next() {
-        let mut num = || -> Result<u32> { Ok(args.next().context("a number")?.parse()?) };
-        match a.as_str() {
-            "--frames" => frames_cap = Some(num()?),
-            "--steps-per-frame" => spf_arg = Some(num()?),
-            "--iterations" => iters_arg = Some(num()?),
-            _ => bail!("unknown argument {a}"),
-        }
-    }
-    std::fs::create_dir_all(&out)?;
-    let t0 = Instant::now();
-    let scene: Value = serde_json::from_slice(&std::fs::read(&scene_path)?)?;
-    ensure!(scene["format"] == "rubble-blender-scene", "not a rubble-blender-scene");
-    let fps = f(&scene, "fps")?;
-    let first = scene["frames"][0].as_i64().context("frames")?;
-    let mut last = scene["frames"][1].as_i64().context("frames")?;
-    if let Some(n) = frames_cap {
-        last = last.min(first + n as i64 - 1);
-    }
-    let spf = spf_arg.unwrap_or(scene["substeps_per_frame"].as_u64().context("substeps")? as u32);
-    let iterations = iters_arg.unwrap_or(scene["solver_iterations"].as_u64().context("iterations")? as u32);
-    let time_scale = f(&scene, "time_scale")?;
-    let g = scene["gravity"].as_array().context("gravity")?;
-    let gravity = to_rubble(Vec3::new(g[0].as_f64().unwrap() as f32, g[1].as_f64().unwrap() as f32, g[2].as_f64().unwrap() as f32));
-    ensure!(gravity.x.abs() < 1e-6 && gravity.z.abs() < 1e-6, "Rubble takes gravity along Blender's Z only");
-    let dt = time_scale / (fps * spf as f32);
-
-    let bodies = scene["bodies"].as_array().context("bodies")?;
-    let joints = scene["joints"].as_array().context("joints")?;
-    let sleep = bodies.iter().any(|b| b["deactivation"].as_bool() == Some(true));
-
-    let mut def = WorldDef::default();
-    def.capacity = WorldCapacity::default();
-    def.gravity = [0.0, gravity.y, 0.0];
-    def.enable_sleep = sleep;
-    def.solver.dt = dt;
-    def.solver.iterations = iterations;
-    let mut world = World::new(GpuContext::Default, &def)?;
-
-    // Bodies: one Rubble body per Blender rigid body, in the scene's order.
-    let mut ids = Vec::with_capacity(bodies.len());
+/// Each body's definition, pose (Rubble's frame), name lookup, and the kinematic ones.
+#[allow(clippy::type_complexity)]
+fn body_defs(bodies: &[Value]) -> Result<(Vec<BodyDef>, Vec<(Vec3, Quat)>, HashMap<&str, usize>, Vec<usize>)> {
     let mut by_name: HashMap<&str, usize> = HashMap::new();
     let mut kinematic = Vec::new();
     let mut poses = Vec::with_capacity(bodies.len());
@@ -245,10 +208,101 @@ fn main() -> Result<()> {
             ..BodyDef::default()
         });
     }
-    ids.extend(world.create_bodies(&defs)?);
-    let dynamic = add_shapes(&mut world, bodies, &ids, &defs)?;
+    Ok((defs, poses, by_name, kinematic))
+}
 
-    let breakable = add_joints(&mut world, joints, &ids, &by_name, &poses)?;
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let scene_path = args.next().context("usage: blender_bake SCENE.json OUT_DIR")?;
+    let out = std::path::PathBuf::from(args.next().context("no OUT_DIR")?);
+    let (mut frames_cap, mut spf_arg, mut iters_arg, mut model) = (None, None, None, None);
+    while let Some(a) = args.next() {
+        let mut num = || -> Result<u32> { Ok(args.next().context("a number")?.parse()?) };
+        match a.as_str() {
+            "--frames" => frames_cap = Some(num()?),
+            "--steps-per-frame" => spf_arg = Some(num()?),
+            "--iterations" => iters_arg = Some(num()?),
+            "--model" => {
+                let m = args.next().context("a model")?;
+                model = match m.as_str() {
+                    "welds" => None,
+                    _ => Some(StrengthModel::parse(&m).filter(|m| m.is_stress()).with_context(|| format!("unknown model {m}"))?),
+                };
+            }
+            _ => bail!("unknown argument {a}"),
+        }
+    }
+    std::fs::create_dir_all(&out)?;
+    let t0 = Instant::now();
+    let scene: Value = serde_json::from_slice(&std::fs::read(&scene_path)?)?;
+    ensure!(scene["format"] == "rubble-blender-scene", "not a rubble-blender-scene");
+    let fps = f(&scene, "fps")?;
+    let first = scene["frames"][0].as_i64().context("frames")?;
+    let mut last = scene["frames"][1].as_i64().context("frames")?;
+    if let Some(n) = frames_cap {
+        last = last.min(first + n as i64 - 1);
+    }
+    let spf = spf_arg.unwrap_or(scene["substeps_per_frame"].as_u64().context("substeps")? as u32);
+    let iterations = iters_arg.unwrap_or(scene["solver_iterations"].as_u64().context("iterations")? as u32);
+    let time_scale = f(&scene, "time_scale")?;
+    let g = scene["gravity"].as_array().context("gravity")?;
+    let gravity = to_rubble(Vec3::new(g[0].as_f64().unwrap() as f32, g[1].as_f64().unwrap() as f32, g[2].as_f64().unwrap() as f32));
+    ensure!(gravity.x.abs() < 1e-6 && gravity.z.abs() < 1e-6, "Rubble takes gravity along Blender's Z only");
+    let dt = time_scale / (fps * spf as f32);
+
+    let bodies = scene["bodies"].as_array().context("bodies")?;
+    let joints = scene["joints"].as_array().context("joints")?;
+    let sleep = bodies.iter().any(|b| b["deactivation"].as_bool() == Some(true));
+
+    let (defs, poses, by_name, kinematic) = body_defs(bodies)?;
+    let mut def = WorldDef::default();
+    def.capacity = WorldCapacity::default();
+    def.gravity = [0.0, gravity.y, 0.0];
+    def.enable_sleep = sleep;
+    def.solver.dt = dt;
+    def.solver.iterations = iterations;
+    // Under a stress model the bonded bodies are one destructible; the rest are bodies.
+    let structure = model.map(|_| stress::structure(bodies, joints, &by_name, &poses)).transpose()?;
+    let mut member = vec![false; bodies.len()];
+    for &i in structure.iter().flat_map(|s| &s.members) {
+        member[i] = true;
+    }
+    let keep: Vec<usize> = (0..bodies.len()).filter(|&i| !member[i]).collect();
+    // Under a stress model a bonded cluster that reaches a support is one static body, and
+    // Rubble makes no contacts between kinematic and static bodies, nor takes a kinematic body
+    // as a projectile (strike prediction needs a dynamic one): a kinematic body would pass
+    // through the structure without loading it. Refuse rather than bake that.
+    if let (Some(m), Some(&k)) = (model, kinematic.first()) {
+        bail!(
+            "{}: a kinematic body cannot load a {} structure yet (no kinematic-static contact, no kinematic projectile); bake with --model welds",
+            bodies[k]["name"].as_str().unwrap_or("?"),
+            m.name()
+        );
+    }
+    let asset = match (model, &structure) {
+        (Some(m), Some(st)) => Some(stress::prepare(m, st, &mut def, keep.len())?),
+        _ => None,
+    };
+    let mut world = World::new(GpuContext::Default, &def)?;
+    let kept_bodies: Vec<Value> = keep.iter().map(|&i| bodies[i].clone()).collect();
+    let kept_defs: Vec<BodyDef> = keep.iter().map(|&i| defs[i].clone()).collect();
+    let kept_ids = world.create_bodies(&kept_defs)?;
+    let mut ids: Vec<Option<BodyId>> = vec![None; bodies.len()];
+    for (k, &i) in keep.iter().enumerate() {
+        ids[i] = Some(kept_ids[k]);
+    }
+    let mut dynamic = add_shapes(&mut world, &kept_bodies, &kept_ids, &kept_defs)?;
+    let (placed, breakable) = match (model, structure, &asset) {
+        (Some(m), Some(st), Some(asset)) => {
+            eprintln!("structure: {} bodies, {} bonds ({} without a touching face)", st.members.len(), joints.len(), st.untouching);
+            dynamic += st.members.iter().filter(|&&i| bodies[i]["type"] == "ACTIVE").count();
+            (Some(stress::place(&mut world, m, st, asset, &poses)?), joints.len())
+        }
+        _ => {
+            let ids: Vec<BodyId> = ids.iter().map(|x| x.unwrap()).collect();
+            (None, add_joints(&mut world, joints, &ids, &by_name, &poses)?)
+        }
+    };
     let built = t0.elapsed().as_secs_f64();
     eprintln!(
         "scene: {} bodies ({dynamic} dynamic, {} kinematic), {} joints ({breakable} breakable); \
@@ -287,8 +341,10 @@ fn main() -> Result<()> {
         }
         let frame = (fr.step / spf as u64 + 1) as usize;
         for e in &fr.destruction_events {
-            if matches!(e, DestructionEvent::JointBroke { .. }) {
-                breaks[frame.min(breaks.len() - 1)] += 1;
+            match e {
+                DestructionEvent::JointBroke { .. } => breaks[frame.min(breaks.len() - 1)] += 1,
+                DestructionEvent::BondsBroken { bonds, .. } => breaks[frame.min(breaks.len() - 1)] += bonds.len() as u32,
+                _ => {}
             }
         }
     };
@@ -297,7 +353,7 @@ fn main() -> Result<()> {
     for s in 0..total_steps {
         let time_frames = (s + 1) as f64 / spf as f64;
         for (k, &i) in kinematic.iter().enumerate() {
-            world.body_set_target_transform(ids[i], target(&paths[k], first as f64 + time_frames))?;
+            world.body_set_target_transform(ids[i].unwrap(), target(&paths[k], first as f64 + time_frames))?;
         }
         world.step()?;
         // Frame boundaries wait for their step (poses must be that step's).
@@ -307,6 +363,9 @@ fn main() -> Result<()> {
             apply(fr, &mut current, &mut breaks_per_frame);
         }
         if boundary {
+            if let Some(p) = &placed {
+                p.update(&world, &mut current)?;
+            }
             push(&mut record, &current);
             if last_report.elapsed().as_secs_f64() > 5.0 {
                 last_report = Instant::now();
@@ -326,7 +385,7 @@ fn main() -> Result<()> {
     let report = serde_json::json!({
         "format": "rubble-blender-bake", "version": 1, "frames": [first, last], "bodies": names,
         "layout": "frame-major; per body: location xyz, quaternion wxyz (Blender frame)",
-        "steps": total_steps, "dt": dt, "iterations": iterations, "breaks": breaks,
+        "model": model.map_or("welds", |m| m.name()), "steps": total_steps, "dt": dt, "iterations": iterations, "breaks": breaks,
         "breaks_per_frame": breaks_per_frame, "timings": { "build": built, "engine": stepped },
     });
     write_bake(&out, &record, &report)?;
