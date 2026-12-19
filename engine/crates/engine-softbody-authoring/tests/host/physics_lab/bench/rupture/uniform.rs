@@ -77,7 +77,7 @@ fn shot(
     speed: f32,
     long: bool,
 ) -> Report {
-    trial(s, record, name, x, speed, long, false).unwrap()
+    trial(s, record, name, x, speed, long, false, None).unwrap()
 }
 
 fn trial(
@@ -88,6 +88,7 @@ fn trial(
     speed: f32,
     long: bool,
     elastic: bool,
+    mut trace: Option<&mut replay::Trace>,
 ) -> Result<Report, String> {
     let mut audit = skin::Audit::with_area(&s, 360_000.);
     let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
@@ -162,6 +163,9 @@ fn trial(
         let count = puncture::tool_crossings(&w, &skin);
         if count != 0 {
             first_crossing.get_or_insert(tick);
+        }
+        if let Some(capture) = trace.as_mut() {
+            capture.sample(&w, &skin, count);
         }
         crossings += count;
         r.sheet = Some(skin);
@@ -273,4 +277,5 @@ mod retained;
 mod base;
 #[cfg(test)]
 mod elastic;
+mod replay;
 mod stand_off;

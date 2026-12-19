@@ -148,9 +148,15 @@ fn local_tensile_onset() {
 
 fn paired(speed: f32) {
     let stock = sheet();
+    let folder = std::env::var_os("RUBBLE_LAB_OUT")
+        .filter(|_| speed > 1.)
+        .map(std::path::PathBuf::from);
+    let mut lanes = vec![];
     let mut failures = vec![];
     for x in [-0.135, 0.135] {
-        match trial(
+        let start = failures.len();
+        let mut trace = folder.as_ref().map(|_| replay::Trace::default());
+        let result = trial(
             stock.clone(),
             false,
             "Elastic surface trial",
@@ -158,9 +164,11 @@ fn paired(speed: f32) {
             speed,
             false,
             true,
-        ) {
+            trace.as_mut(),
+        );
+        match &result {
             Ok(r) => {
-                for c in r.checks {
+                for c in &r.checks {
                     if c.label == "Total contact work" {
                         eprintln!("V7 lane {x}, {speed} m/s, work {} J", c.value);
                     }
@@ -171,6 +179,12 @@ fn paired(speed: f32) {
             }
             Err(err) => failures.push(format!("{x} m, {err}")),
         }
+        if let Some(trace) = trace {
+            lanes.push(trace.finish(x, result.as_ref().err(), &failures[start..]));
+        }
+    }
+    if let Some(folder) = folder {
+        replay::save(&folder, lanes, speed);
     }
     for failure in &failures {
         println!("FAIL V7 {failure}");
