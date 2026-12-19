@@ -130,6 +130,9 @@ pub(crate) fn import(
         let beams: Vec<_> = (0..desc.beams.len())
             .filter(|&i| desc.beam_group_names(i).0.contains(&group))
             .collect();
+        if beams.is_empty() || mesh.tris.is_empty() {
+            return Err(format!("{name} ({asset}): {} faces, {} supports in {group}", mesh.tris.len(), beams.len()));
+        }
         // The visual unit also releases the entire tempered pane on
         // its first broken support or on exceeding the minimum trigger.
         let tempered = !laminated(name);

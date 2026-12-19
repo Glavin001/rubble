@@ -84,7 +84,14 @@ pub fn template_from_files(design: &str, files: &[(String, Vec<u8>)]) -> Result<
     let pc = files.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
     let refs: Vec<(&str, &str)> = txt.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let mut desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref())?;
-    crate::pane_contact::import(&mut desc, files, &refs, pc.as_deref())?;
+    // The legacy rigger uses visual glass triggers (gen2/body2), including
+    // deform groups with no physical supports on the truck. Only apply this
+    // exception to registered legacy models, never to a caller's display name.
+    let config = pc.as_deref().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let model = config.as_ref().and_then(|v| v.get("model")?.as_str());
+    if !model.is_some_and(|name| engine_vehiclegen::design_names().contains(&name)) {
+        crate::pane_contact::import(&mut desc, files, &refs, pc.as_deref())?;
+    }
     let zones = match files.iter().find(|(p, _)| p.ends_with("crash.json")) {
         Some((_, b)) => serde_json::from_slice(b).map_err(|e| format!("{design}: crash.json: {e}"))?,
         None => ZoneMap::default(),

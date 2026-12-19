@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { KIT } from '../vehicle-default.mjs';
 
 const page = readFileSync(new URL('../vehicle-lab.html', import.meta.url), 'utf8');
 const jbeam = { jbeam: [] };
@@ -13,7 +14,7 @@ const profiled = { truck: 'sedan\r\nrubble_beamng_profile\r\nend\r\n' };
 function setup(query = '') {
   const input = { id: 'centred', type: 'checkbox', checked: false, parentElement: {} };
   const status = {}, label = {};
-  const elements = { centred: input, dampingStatus: status, dampingLabel: label };
+  const elements = { car: { id: 'car', type: 'select-one' }, centred: input, dampingStatus: status, dampingLabel: label };
   let link;
   function section(start, end) {
     const a = page.indexOf(start), b = page.indexOf(end, a);
@@ -26,11 +27,12 @@ function setup(query = '') {
     section('function showDamping(', 'const outs ='),
     '({showDamping, syncUrl, get})',
   ].join('\n'), {
-    controls: [input], $: id => elements[id], mode: 'drive',
+    KIT, controls: [elements.car, input], $: id => elements[id], mode: 'drive',
     URLSearchParams, qs: new URLSearchParams(query), RECORD: false, PLAY: false, REVIEW: false,
     location: { pathname: '/vehicle-lab.html' },
     history: { replaceState: (_, __, url) => { link = new URL(url, 'https://localhost'); } },
   });
+  assert.equal(controls.get('car'), 'kit_midsize');
   function build(...vehicles) {
     const spec = vehicles.length === 1 ? { vehicle: vehicles[0] } : { vehicles };
     controls.showDamping(Object.freeze({ ...spec, centredDamping: controls.get('centred') }));

@@ -18,6 +18,27 @@ fn fnv(text: &str) -> String {
     format!("{h:016x}")
 }
 
+/// Check the additions to the legacy fleet separately, then compare every
+/// original field to the original platform digests. gen2/export.rs specifies
+/// hubRadius = hubWidth = 0.2 m. A missing or changed rim must also fail.
+fn legacy_snapshot(mut text: String, fleet: &[engine_softbody::explicit_beams::ExplicitBeams]) -> String {
+    let drives: Vec<_> = fleet.iter().filter_map(|v| v.drive.as_ref()).collect();
+    let wheels = drives.iter().map(|d| d.config.wheels.len()).sum::<usize>();
+    for (field, count) in [
+        (", laminates: []", fleet.len()),
+        (", torn_skin: None", fleet.len()),
+        (", brittle_impulses: []", fleet.len()),
+        (", passive_groups: {}", fleet.len()),
+        (", rim: Some(Rim { radius: 0.2, half: 0.1 })", wheels),
+        (", motor_torque: 0.0", wheels),
+        (", tyre_wall: None, rim_wall: None, pressure_wall: None, rim_ground: None, shafts: None", drives.len()),
+    ] {
+        assert_eq!(text.matches(field).count(), count, "legacy fleet changed at {field}");
+        text = text.replace(field, "");
+    }
+    text
+}
+
 /// `<id>/<contact>/<run>` to the digest of its layout and its fleet.
 fn digests() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -26,7 +47,7 @@ fn digests() -> BTreeMap<String, String> {
         for c in Contact::ALL {
             for run in 0..cr::RUNS {
                 let b = s.build(&templates, Jitter::run(run), c).expect("build");
-                let text = format!("{:?}|{:?}", b.layout, b.fleet);
+                let text = legacy_snapshot(format!("{:?}|{:?}", b.layout, b.fleet), &b.fleet);
                 out.insert(format!("{}/{}/{run}", s.id, c.name()), fnv(&text));
             }
         }
