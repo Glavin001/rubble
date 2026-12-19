@@ -241,6 +241,9 @@ fn progressive_reload_equivalence() {
     check_reload(14);
 }
 
+#[path = "fascia.rs"]
+mod fascia;
+
 // On the generated sedan the outer fascia grid is physical skin. Each
 // vertex must receive a returning point as well as strike a plane. Test
 // the exported topology, after hole capping and collision filtering.
@@ -278,4 +281,5 @@ fn fascia_receives_contact() {
         missing.is_empty(),
         "FAIL fascia points without a live receiving face: {missing:?}"
     );
+    fascia::lower_lip(&t, &launcher(&t, 0., true)(1.).0);
 }
