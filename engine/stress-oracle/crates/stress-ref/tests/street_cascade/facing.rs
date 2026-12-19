@@ -19,6 +19,7 @@ const STRENGTH: f64 = 0.3e6;
 pub(super) struct Layout {
     pub(super) refinement: usize,
     pub(super) both: bool,
+    pub(super) endpoint: bool,
 }
 
 pub(super) fn install(s: &mut stress_ref::scene::Scene, id: usize, body: usize) {
@@ -145,6 +146,7 @@ fn street_facing() {
         Some(Layout {
             refinement: 1,
             both: false,
+            endpoint: false,
         }),
     );
     check_facing(&run);
@@ -161,6 +163,7 @@ fn refined_facing() {
         Some(Layout {
             refinement: 2,
             both: false,
+            endpoint: false,
         }),
     );
     check_facing(&run);
@@ -176,6 +179,7 @@ fn light_facing() {
         Some(Layout {
             refinement: 1,
             both: false,
+            endpoint: false,
         }),
     );
     assert_eq!(run["energy_ok"], true);

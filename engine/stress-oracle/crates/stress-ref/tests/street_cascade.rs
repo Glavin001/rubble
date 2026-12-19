@@ -158,6 +158,7 @@ fn simulate(
     }
     let count_a = s.bodies[0].chunks.len();
     let mut w = World::new(&s);
+    w.solver.endpoint_fracture = facing_layout.is_some_and(|layout| layout.endpoint);
     let mut debris = [facing::Debris::default(), facing::Debris::default()];
     let mut simultaneous = (0, [0usize; 2]);
     let mut footprints = footprints::Footprints::default();
@@ -183,6 +184,7 @@ fn simulate(
     let mut last_moving = [vec![], vec![]];
     let mut initial_z = [0.; 6];
     let mut moving = [0; 6];
+    let mut landing = std::collections::VecDeque::new();
     let mut delivered = [0.; 6];
     for n in 0..=LAST * refinement {
         let mut event = false;
@@ -308,6 +310,21 @@ fn simulate(
             if n == 0 {
                 initial_z[p] = z;
             }
+            if p == 2
+                && facing_layout.is_some_and(|layout| layout.both)
+                && (loss[p] == 0 || n <= loss[p] + 10 * refinement)
+            {
+                // Fixed time window straddling support loss. Preserve both
+                // world and frame displacement to expose a spurious jump
+                // at the transition from the anchored to the free frame.
+                if loss[p] == 0 && landing.len() >= 10 * refinement {
+                    landing.pop_front();
+                }
+                let hid = w.solver.chunks[i][j].u;
+                let (v, _) = w.solver.chunk_velocity(i, j);
+                landing.push_back(json!({"n":n,"anchored":c.anchored,
+                    "depth":initial_z[p]-z, "hidden_z":hid.z,"vz":v.z}));
+            }
             if !c.anchored && loss[p] == 0 {
                 loss[p] = n;
                 event = true;
@@ -364,7 +381,7 @@ fn simulate(
     let data = json!({
         "name":name,"facing":debris[0],"receiver_facing":debris[1],"simultaneous_facing":simultaneous,
         "speed":speed,"offset":offset,"reinforced":reinforced,"level":level,"donors":donors,
-        "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
+        "endpoint":w.solver.endpoint_fracture,"landing":landing, "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
         "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work,
         "midpoint_spin":s.sim.methods.midpoint_spin,"crush_front":s.sim.methods.crush_front,

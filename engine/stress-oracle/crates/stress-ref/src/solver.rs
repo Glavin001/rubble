@@ -450,6 +450,9 @@ pub struct ReferenceSolver {
     f_int: Vec<Vec<(Vec3, Vec3)>>,
     /// Set when a bond disconnects during a substep.
     pending_split: Vec<usize>,
+    /// CPU experiment. Resolve rate-independent brittle separations
+    /// at the end of an explicit drift, before presenting its state.
+    pub endpoint_fracture: bool,
     /// Substep count, for diagnostics.
     pub substeps: u64,
     /// Largest bond failure index seen so far (meaningful with fracture disabled too).
@@ -542,6 +545,7 @@ impl ReferenceSolver {
             next_cluster_id: 0,
             f_int: Vec::new(),
             pending_split: Vec::new(),
+            endpoint_fracture: false,
             substeps: 0,
             max_utilization: 0.0,
             true_steps: Vec::new(),
@@ -1205,6 +1209,10 @@ impl ReferenceSolver {
     /// Elastic energy of bond `bi` at the current chunk state, from its committed joint
     /// state (nothing is committed).
     fn bond_stored_now(&self, s: usize, bi: usize) -> f64 {
+        self.bond_at_pose(s, bi, false).stored
+    }
+
+    fn bond_at_pose(&self, s: usize, bi: usize, fracture: bool) -> JointResponse {
         let b = &self.bonds[s][bi];
         let (sa, sb) = (self.chunks[s][b.geometry.a], self.chunks[s][b.geometry.b]);
         let d = if self.config.methods.corotational_bonds {
@@ -1212,7 +1220,45 @@ impl ReferenceSolver {
         } else {
             b.geometry.kinematics(sa.u, sa.th, sb.u, sb.th)
         };
-        b.model().evaluate(&b.joint, &d, 0.0, false).stored
+        b.model().evaluate(&b.joint, &d, 0.0, fracture)
+    }
+
+    // The kick used the entering deformation. At the end of the drift a
+    // brittle joint may have opened past its final displacement. Commit
+    // only those new disconnections now. The next kick must see the two
+    // free bodies and their actual contact, not a joint one interval late.
+    // This is a zero-time constitutive evaluation. No second impulse,
+    // no advance of rate history, no modification of an unbroken bond.
+    fn release_at_endpoint(&mut self, explicit: &[usize]) {
+        for &ci in explicit {
+            let s = self.clusters[ci].structure;
+            for index in 0..self.clusters[ci].bonds.len() {
+                let bi = self.clusters[ci].bonds[index];
+                let b = &self.bonds[s][bi];
+                if !b.connected() || b.strength.kind != crate::material::BondKind::Brittle
+                    || b.rebar.is_some() || b.strength.dif.is_some() || b.strength.static_fatigue.is_some()
+                {
+                    continue;
+                }
+                let r = self.bond_at_pose(s, bi, true);
+                if !r.disconnected {
+                    continue;
+                }
+                let b = &mut self.bonds[s][bi];
+                self.max_utilization = self.max_utilization.max(r.state.utilization);
+                self.energy.softening_overshoot += r.overshoot;
+                self.energy.bond_dissipation += r.dissipated;
+                let previous = std::mem::replace(&mut b.joint, r.state);
+                b.observe_utilization();
+                b.force = r.force;
+                b.elastic = r.force;
+                b.measures = r.measures;
+                b.stored = r.stored;
+                if self.record_bond_events(ci, bi, &previous, true, self.time) {
+                    self.pending_split.push(ci);
+                }
+            }
+        }
     }
 
     /// `rayleigh_damping`: fit each anchored structure's damping to the two-frequency
@@ -1503,6 +1549,10 @@ impl ReferenceSolver {
 
     /// Advance every cluster by one explicit substep under the given external loads.
     pub fn substep(&mut self, dt: f64, loads: &ChunkLoads) {
+        if self.endpoint_fracture && self.config.fracture {
+            assert!(self.config.mode == SolveMode::Explicit && !self.multirate.open(),
+                "endpoint fracture requires single-rate explicit stepping");
+        }
         let t_mid = self.time + dt;
         // Clusters integrated explicitly this substep. Their bond responses and chunk
         // loads depend only on the state at the start of the substep, so all of them
@@ -1579,6 +1629,9 @@ impl ReferenceSolver {
         self.substeps += 1;
         if self.multirate.open() {
             self.multirate.tick += 1;
+        }
+        if self.endpoint_fracture && fracture {
+            self.release_at_endpoint(&explicit);
         }
         if !self.pending_split.is_empty() {
             let _t = crate::profile::time(crate::profile::Stage::Splits);
