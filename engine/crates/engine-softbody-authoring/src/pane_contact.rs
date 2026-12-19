@@ -3,7 +3,7 @@ use crate::authoring::skin::{unit_kind, ShowcaseVisual};
 use engine_softbody::skin_point::{WeightedContact, WeightedVertex};
 use glam::Vec3;
 
-/// Experimental CPU reference for a single elastic point impact. The
+/// Experimental CPU reference for isolated elastic point impacts. The
 /// caller must keep the same ordering of nodes and beams as the export.
 pub fn intact_laminate(v: &ShowcaseVisual, unit: usize) -> Option<WeightedContact> {
     let pane = v.units.get(unit)?;

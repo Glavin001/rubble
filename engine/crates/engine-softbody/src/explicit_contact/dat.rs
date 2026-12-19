@@ -99,7 +99,7 @@ pub struct Dat {
     pub surface_impacts: bool,
     /// CPU trial for free points striking an authored curved patch.
     pub curved_contact: Option<crate::skin_point::ProbeContact>,
-    /// Isolated elastic free point vs one intact weighted pane, CPU only.
+    /// Isolated elastic free points vs one intact weighted pane, CPU only.
     pub weighted_contact: Option<crate::skin_point::WeightedContact>,
     /// In surface impact mode, treat unattached point bodies (no beams
     /// or triangles) as zero-radius particles. A swept clearance proof

@@ -62,7 +62,9 @@ impl Motion {
     }
 
     fn eval(&self, time: f64) -> (DVec3, DVec3) {
-        let [p, u, b] = std::array::from_fn(|k| self.x[k] + time * self.v[k]);
+        let [p, u0, b0] = self.x;
+        let u = u0 + time * self.v[1];
+        let b = b0 + time * self.v[2];
         let [dp, du, db] = self.v;
         let t = u.normalize();
         let n = u.cross(b).normalize();
@@ -70,7 +72,8 @@ impl Motion {
         let dn = unit_rate(u.cross(b), du.cross(b) + u.cross(db));
         let o = self.offset;
         (
-            p + o.x * t + o.y * n.cross(t) + o.z * n,
+            // Cancel the rest offset before adding the small drift.
+            p + o.x * t + o.y * n.cross(t) + o.z * n + time * dp,
             dp + o.x * dt + o.y * (dn.cross(t) + n.cross(dt)) + o.z * dn,
         )
     }
@@ -156,7 +159,10 @@ impl Triangle {
 }
 
 impl WeightedContact {
-    pub(super) fn first(&self, x: &[DVec3], v: &[DVec3], h: f64) -> Option<Hit> {
+    pub(super) fn first(&self, x: &[DVec3], v: &[DVec3], start: f64, h: f64) -> Option<Hit> {
+        if start >= h {
+            return None;
+        }
         let motion: Vec<_> = self
             .vertices
             .iter()
@@ -171,7 +177,7 @@ impl WeightedContact {
             {
                 continue;
             }
-            if let Some(hit) = Triangle([*a, *b, *c]).search(face, 0., end, 0) {
+            if let Some(hit) = Triangle([*a, *b, *c]).search(face, start, end, 0) {
                 end = hit.time;
                 first = Some(hit);
             }
