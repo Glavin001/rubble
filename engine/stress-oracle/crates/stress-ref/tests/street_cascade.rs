@@ -44,6 +44,7 @@ fn simulate(
     // the entire depth compressed elastically before that event.
     s.sim.methods.fresh_crush_work = true;
     s.sim.methods.midpoint_spin = facing_refinement.is_some();
+    s.sim.methods.crush_front = facing_refinement.is_some();
     s.sim.contact_restitution = 1.;
     s.sim.contact_friction = Some(0.);
     // Same illustrative shear joint as spread.rs, with full-height
@@ -290,6 +291,7 @@ fn simulate(
             frames.push(json!({
                 "n":n, "boxes":boxes, "broken":broken, "work":work,
                 "loss":w.contact.dissipated+shift, "stored":w.contact.stored, "drive":drive,
+                "modelled_loss":w.contact.modelled,
                 "cached_residual":w.mechanical_energy()-cached_initial+w.dissipated_energy()+shift-drive,
                 "bond_cached":w.solver.elastic_energy(),"bond_pose":w.solver.elastic_energy_at_pose(),
                 "residual":pose_energy(&w)-initial+w.dissipated_energy()+shift-drive,
@@ -305,12 +307,13 @@ fn simulate(
     let residual = pose_energy(&w) - initial + w.dissipated_energy() + shift - drive;
     let energy_ok = loss_j.abs() < budget && residual.abs() < budget;
     println!("{name}: midpoint loss {loss_j}, residual {residual}, budget {budget}, energy pass {energy_ok}");
+    println!("{name}: modelled loss {} J, unaccounted {} J", w.contact.modelled, loss_j - w.contact.modelled);
     let data = json!({
         "name":name,"facing":debris,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
         "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work,
-        "midpoint_spin":s.sim.methods.midpoint_spin
+        "midpoint_spin":s.sim.methods.midpoint_spin,"crush_front":s.sim.methods.crush_front
     });
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
         std::fs::create_dir_all(&dir).unwrap();

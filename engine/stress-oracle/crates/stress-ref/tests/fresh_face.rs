@@ -2,7 +2,7 @@
 //! spring compressed behind it. A square contact has an analytic edge term.
 use stress_ref::{builders::*, material::Material, math::Vec3, world::World};
 
-fn press(mode: &str, ratio: f64, steps: usize) -> (f64, f64, f64) {
+fn press(mode: &str, ratio: f64, steps: usize) -> (f64, f64, f64, f64) {
     let mut s = new_scene("fresh", "Two unbonded square faces at known compression");
     s.gravity = [0.; 3];
     s.sim.gravity_prestress = false;
@@ -41,7 +41,7 @@ fn press(mode: &str, ratio: f64, steps: usize) -> (f64, f64, f64) {
         force = (v(1).z - prior.z) * mass / s.sim.frame_dt;
     }
     assert_eq!(w.solver.substeps, steps as u64);
-    (w.contact.stored, force, depth_before)
+    (w.contact.stored, force, depth_before, w.contact.modelled)
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn fresh_slab_pressure_at_failure() {
         for steps in [1, 2, 4] {
             // Recoil during steps 2 and 4 must use the original indentation.
             // Computing it from the receding pressure again would add damage.
-            let (stored, reaction, now) = press("fresh_crush_work", ratio, steps);
+            let (stored, reaction, now, _) = press("fresh_crush_work", ratio, steps);
             let h = now - d;
             let energy = k * h * h * (a * a / 2. - 2. * a * h / 3. + h * h / 3.);
             let force = k * h * (a * a - 2. * a * h + 4. * h * h / 3.);
@@ -86,7 +86,7 @@ fn fresh_slab_pressure_at_failure() {
             assert!((reaction - force).abs() < 1e-9 * force);
             if steps == 1 {
                 for prior in ["", "finite_surface_crush"] {
-                    let (old, _, _) = press(prior, ratio, 1);
+                    let (old, _, _, _) = press(prior, ratio, 1);
                     // Counterexamples: an unlimited surface erases all the
                     // elastic work, the stroke-only model removes too much.
                     if ratio > 1. {
@@ -95,6 +95,49 @@ fn fresh_slab_pressure_at_failure() {
                         assert_eq!(old, stored);
                     }
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn fracture_work_only_follows_the_loaded_section() {
+    // At the critical depth t below a cube face the nearest-face cells
+    // expose a square of width a. For overlap h>t the four side faces
+    // contribute strips of width h-t. Each cube contributes half.
+    let side: f64 = 0.24;
+    let k = 1e9 / (1. - 0.25 * 0.25) / side;
+    let t = 1e8 / k;
+    let a = side - 2. * t;
+    let energy = |depth: f64, recession: f64| {
+        let r = side - 2. * recession;
+        let h = depth - recession;
+        k * h * h * (r * r / 2. - 2. * r * h / 3. + h * h / 3.)
+    };
+    for ratio in [0.99, 1.01, 1.2] {
+        let initial = t * ratio;
+        let area = if ratio > 1. {
+            a * a + 4. * a * (initial - t)
+        } else {
+            0.
+        };
+        let budget = 5000. * area;
+        let d = budget / (k * side * side * initial);
+        let exact = energy(initial, 0.) - energy(initial, d);
+        assert!(exact <= budget);
+        for steps in [1, 2, 4] {
+            let (stored, _, depth, modelled) = press("crush_front", ratio, steps);
+            let expected = energy(depth, d);
+            assert!((stored - expected).abs() < 1e-9 * expected);
+            // Unloading changes the potential but cannot spend the same
+            // patch twice. The physical loss remains in the raw ledger.
+            assert!(
+                (modelled - exact).abs() < 1e-7,
+                "{ratio}, {steps}: {modelled} vs {exact}"
+            );
+            if steps == 1 && ratio > 1. {
+                let (_, _, _, old) = press("fresh_crush_work", ratio, steps);
+                assert!(old > budget && modelled > 0.);
             }
         }
     }

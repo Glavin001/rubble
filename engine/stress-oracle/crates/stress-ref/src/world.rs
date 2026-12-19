@@ -1651,10 +1651,11 @@ impl World {
                 self.contact_hits[sa][ca] += out.force.norm();
                 self.contact_hits[sb][cb] += out.force.norm();
                 self.contact.stored += out.stored;
-                self.contact.modelled += out.dissipated;
+                self.contact.modelled += out.dissipated + out.recession_work;
+                self.contact.crush += out.recession_work;
                 self.contact.pair_work += work;
                 self.contact.kinds[KIND_PAIR].stored += out.stored;
-                self.contact.kinds[KIND_PAIR].modelled += out.dissipated;
+                self.contact.kinds[KIND_PAIR].modelled += out.dissipated + out.recession_work;
                 self.applied.push(Applied { kind: KIND_PAIR, a: Party::Chunk(sa, ca), ra: p - center_a, b: Party::Chunk(sb, cb), rb: p - center_b, force: out.force, moment: out.moment });
                 self.sticks.insert(key, out.stick);
             }
@@ -2680,6 +2681,8 @@ enum ContactKey {
 /// contact plane of `normal`) and its torsion about the normal.
 #[derive(Clone, Debug, Default)]
 struct Stick {
+    /// Greatest area of the fresh contact reaching compressive strength.
+    front: f64,
     /// Compression budget inherited while this broken joint stays closed.
     budget: Option<crush::Budget>,
     shear: Layer<Vec3>,
@@ -2861,6 +2864,8 @@ struct LayerOutcome {
     stick: Stick,
     stored: f64,
     dissipated: f64,
+    /// Irreversible surface work, separate from damping and friction.
+    recession_work: f64,
 }
 
 /// The layer moduli per unit area of two half-thicknesses along the normal.
@@ -2900,6 +2905,7 @@ fn ball_elastic(b: &OBox, mat_chunk: &Material, center: Vec3, r: f64, mat_ball: 
     let geometry = LayerContact::with_ball(&body, center, r)?;
     Some(PairElastic {
         peaks: Vec::new(),
+        recession_gradient: kv,
         elastic: Elastic { force: f_el, moment: moment - point.cross(force), stored },
         k_n: kv / vol,
         k_t: ktv / vol,
@@ -3008,7 +3014,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed, budget } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, budget, front } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -3061,7 +3067,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget }, stored, dissipated }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget, front }, stored, dissipated, recession_work: 0. }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3095,6 +3101,9 @@ fn pair_layer_contact(
     })
 }
 
+#[path = "world_crush_front.rs"]
+mod crush_front;
+
 /// `pair_layer_contact` on the pair's (non-empty) overlap.
 #[allow(clippy::too_many_arguments)]
 fn pair_layer_contact_with(
@@ -3112,6 +3121,7 @@ fn pair_layer_contact_with(
     let mut pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), material(sa, ca), material(sb, cb), scene.sim.stiffness_scale, stick.indent, true)?;
     let mut stick = stick;
     let mut loaded_fraction = 1.;
+    let mut recession_work = 0.;
     #[cfg(test)]
     let mut bulk_stiffness = None;
     if scene.sim.methods.contact_crushing {
@@ -3159,6 +3169,17 @@ fn pair_layer_contact_with(
                         grow = grow.min((d_u - stick.crushed).max(0.0));
                     }
                     stick.crushed = d_u;
+                } else if scene.sim.methods.crush_front && (stick.front > 0.0 ||
+                    (stick.indent == 0.0 && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * s > f_c)))
+                {
+                    // The patch can continue to advance after the first
+                    // spring snaps. Cap both the new area and the most
+                    // loaded spring, counting prior recession only once.
+                    let allowed = crush_front::advance(&mut stick.front, &pe, overlap,
+                        (ba, pa, ma), (bb, pb, mb), scene.sim.stiffness_scale, (f_c, g_c));
+                    let limit = crush::brittle_recession(&pe.peaks, 0., g_c, d_u);
+                    grow = allowed.min(limit - stick.indent).max(0.);
+                    stick.crushed = d_u;
                 } else if scene.sim.methods.fresh_crush_work && stick.crushed == 0.0
                     && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * (s - stick.indent) > f_c)
                 {
@@ -3181,6 +3202,7 @@ fn pair_layer_contact_with(
             stick.crushed += grow;
         }
         if grow > 0.0 {
+            let before = pe.elastic.stored;
             stick.indent += grow;
             // Re-clipping at the exact peak can leave a roundoff sliver
             // and engage the dashpot over the original overlap's shadow.
@@ -3191,6 +3213,11 @@ fn pair_layer_contact_with(
             } else {
                 pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?
             };
+            // Diagnostic only. At one pose the drop in the normal
+            // potential is precisely the irreversible surface work.
+            if stick.budget.is_none() && (scene.sim.methods.fresh_crush_work || scene.sim.methods.crush_front) {
+                recession_work = before - pe.elastic.stored;
+            }
         }
         if scene.sim.methods.volume_bearing() {
             if let Some(budget) = &mut stick.budget {
@@ -3218,7 +3245,7 @@ fn pair_layer_contact_with(
     // when they part (the pair then has no contact state): lowering it while they touch
     // would raise the stored energy without work.
     let Some(lc) = pe.contact else {
-        let none = LayerOutcome { force: Vec3::ZERO, moment: Vec3::ZERO, stick: Stick { shear: Layer::default(), torque: Layer::default(), ..stick }, stored: 0.0, dissipated: 0.0 };
+        let none = LayerOutcome { force: Vec3::ZERO, moment: Vec3::ZERO, stick: Stick { shear: Layer::default(), torque: Layer::default(), ..stick }, stored: 0.0, dissipated: 0., recession_work };
         return Some((key, ba.center, none, 0.0));
     };
     let inertia = |s: usize, c: usize| {
@@ -3267,6 +3294,7 @@ fn pair_layer_contact_with(
     let _t_law = crate::profile::time(crate::profile::Stage::PairLaw);
     let (va, vb) = (solver.point_velocity(sa, ca, p), solver.point_velocity(sb, cb, p));
     let mut out = layer_force(&law, &lc, va - vb, wa - wb, stick, dt * loaded_fraction);
+    out.recession_work = recession_work;
     // The integrator uses a mean wrench over dt. The layer's work and
     // shear history already cover just the engaged part of the interval.
     out.force = out.force * loaded_fraction;
@@ -3290,6 +3318,7 @@ fn pair_layer_contact_with(
 /// moments friction uses are the overlap's shadow along the normal.
 #[derive(Default)]
 struct PairElastic {
+    recession_gradient: f64,
     elastic: Elastic,
     /// Per field cell: its deepest point below the original surface (indentation
     /// included) and its layer modulus `k''_f`: the layer's peak pressure is `k''_f s`.
@@ -3376,11 +3405,11 @@ fn pair_elastic_with(
     let point = kvc / kv;
     let elastic = Elastic { force: f_el, moment: moment - point.cross(force), stored };
     if !geometry {
-        return Some(PairElastic { elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: 0.0, contact: None });
+        return Some(PairElastic { recession_gradient: kv, elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: 0.0, contact: None });
     }
     let (lo, hi) = overlap.faces().flat_map(|f| f.vertices.iter()).map(|v| v.dot(n)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
     let geometry = LayerContact::with_normal(overlap, n)?;
-    Some(PairElastic { elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: (hi - lo).max(0.0), contact: Some(geometry.about(point)) })
+    Some(PairElastic { recession_gradient: kv, elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: (hi - lo).max(0.0), contact: Some(geometry.about(point)) })
 }
 
 /// A facade shedding many fragments can put every interval on the same X
