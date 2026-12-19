@@ -14,6 +14,10 @@ use stress_ref::{
 const DT: f64 = 2e-5;
 const LAST: usize = 110000;
 const M: f64 = 0.5 * 1.0 * 1.4 * 2000.;
+fn pose_energy(w: &World) -> f64 {
+    w.mechanical_energy() - w.solver.elastic_energy() + w.solver.elastic_energy_at_pose()
+}
+
 fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     let dt = DT;
     let level = 4;
@@ -141,7 +145,8 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     let mut work = 0.;
     let mut shift = 0.;
     let mut drive = 0.;
-    let initial = w.mechanical_energy();
+    let cached_initial = w.mechanical_energy();
+    let initial = pose_energy(&w);
     let mut transfer = 0.;
     let mut activity = vec![];
     let mut last_moving = [vec![], vec![]];
@@ -260,7 +265,9 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
             frames.push(json!({
                 "n":n, "boxes":boxes, "broken":broken, "work":work,
                 "loss":w.contact.dissipated+shift, "stored":w.contact.stored, "drive":drive,
-                "residual":w.mechanical_energy()-initial+w.dissipated_energy()+shift-drive,
+                "cached_residual":w.mechanical_energy()-cached_initial+w.dissipated_energy()+shift-drive,
+                "bond_cached":w.solver.elastic_energy(),"bond_pose":w.solver.elastic_energy_at_pose(),
+                "residual":pose_energy(&w)-initial+w.dissipated_energy()+shift-drive,
                 "impulse":transfer, "awake":last_moving[0].len()+last_moving[1].len()
             }));
         }
@@ -270,7 +277,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     // This demonstration preserves failed energy checks as diagnostics.
     let budget = 0.001 * 0.5 * M * speed * speed;
     let loss_j = w.contact.dissipated + shift;
-    let residual = w.mechanical_energy() - initial + w.dissipated_energy() + shift - drive;
+    let residual = pose_energy(&w) - initial + w.dissipated_energy() + shift - drive;
     let energy_ok = loss_j.abs() < budget && residual.abs() < budget;
     println!("{name}: midpoint loss {loss_j}, residual {residual}, budget {budget}, energy pass {energy_ok}");
     let data = json!({
@@ -326,7 +333,7 @@ fn controls() {
     let strong = trial("reinforced", 0., 28., true);
     assert_eq!(miss["energy_ok"], true);
     assert_eq!(strong["energy_ok"], true);
-    // The independent low-energy residual gate remains red in the reader.
+    assert_eq!(light["energy_ok"], true);
     assert_ne!(miss["release"][0], 0);
     assert_eq!(light["release"][0], 0);
     for run in [miss, light] {

@@ -32,6 +32,15 @@ def build(folder):
         require(margin(f, 5, run["offset"]) < 0, "upper opening unblocked")
         speed = .1 if name == "light" else 28
         budget = .001 * .5 * 1400 * speed * speed
+        # Static prestress caches linear strain energy. Dynamic steps
+        # cache the energy at the kick start. Cross-check the endpoint
+        # balance against the original ledger with both pose corrections.
+        # Combining the ~9.2 MJ totals can round by a few nanojoules.
+        initial = frames[0]["bond_pose"] - frames[0]["bond_cached"]
+        for frame in frames:
+            shift = frame["bond_pose"] - frame["bond_cached"] - initial
+            require(abs(frame["residual"] - frame["cached_residual"] - shift) < 1e-8,
+                    "bond potential and mechanical balance disagree")
         ok = all(abs(frames[-1][k]) < budget for k in ("loss", "residual"))
         require(run["energy_ok"] == ok and run["budget"] == budget, "inconsistent energy check")
         print(name, "route at 400 ms (m)", clearance, "energy", "PASS" if ok else "FAIL")

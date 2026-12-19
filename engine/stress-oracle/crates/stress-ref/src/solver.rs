@@ -756,6 +756,22 @@ impl ReferenceSolver {
         e
     }
 
+    /// Recoverable bond energy at the recorded pose using the dynamic
+    /// kinematics, without advancing any joint history. The static solve
+    /// caches linear strain energy and explicit steps cache their starting
+    /// pose. Use this for comparing two snapshots on one consistent basis.
+    pub fn elastic_energy_at_pose(&self) -> f64 {
+        let mut energy = 0.;
+        for (s, bonds) in self.bonds.iter().enumerate() {
+            for (bi, b) in bonds.iter().enumerate() {
+                if b.alive {
+                    energy += self.bond_stored_now(s, bi);
+                }
+            }
+        }
+        energy
+    }
+
     /// Gravitational potential energy `-m g . x` of all active chunks.
     pub fn gravity_potential(&self) -> f64 {
         let g = self.config.gravity;
