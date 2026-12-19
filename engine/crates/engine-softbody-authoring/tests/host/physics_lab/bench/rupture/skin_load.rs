@@ -239,3 +239,6 @@ fn exported_skin() {
         .unwrap();
     }
 }
+
+#[path = "damaged_laminate.rs"]
+mod damaged;
