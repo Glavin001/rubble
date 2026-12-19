@@ -143,3 +143,40 @@ class ProductionCheck(TestCase):
         (self.head / "pressed_head30-4.json").unlink()
         with self.assertRaises(FileNotFoundError):
             self.verdict()
+
+
+class VelocityCheck(TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.roots = [Path(temp.name) / k for k in ("base", "head")]
+        for root in self.roots:
+            root.mkdir()
+            for model in gate.contact_review.MODELS:
+                self.record(root, model, [1., 0., -8.])
+
+    def record(self, root, model, work, initial=100.):
+        row = dict(model=model, initial_ke_j=initial, work_j=work+[work[-1]]*(143-len(work)))
+        (root / f"velocity-{model}.json").write_text(json.dumps(row))
+
+    def issues(self):
+        with redirect_stdout(StringIO()):
+            return " ".join(gate.contact_review.compare(*self.roots))
+
+    def test_positive_work_hidden_by_loss(self):
+        self.assertEqual(self.issues(), "")
+        self.record(self.roots[1], "kit_midsize", [-4., -2., -8.])
+        self.assertIn("kit_midsize velocity worst step", self.issues())
+        self.record(self.roots[1], "sedan", [.75, 0., .75, -7.])
+        self.assertIn("sedan velocity sum of positive steps", self.issues())
+
+    def test_launch_and_excess_removal(self):
+        self.record(self.roots[1], "kit_midsize", [-9.], initial=120.)
+        self.assertIn("net removal", self.issues())
+        self.assertIn("launch energy changed", self.issues())
+
+    def test_invalid_history(self):
+        for work in ([0.] * 144, [float("nan")]):
+            self.record(self.roots[1], "kit_midsize", work)
+            with self.assertRaises(ValueError):
+                self.issues()

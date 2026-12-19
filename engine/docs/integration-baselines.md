@@ -37,6 +37,29 @@ and peaks at +0.004033 J. All three fail both gates. The films still show
 the original full recordings. Use each phase log’s `rigid` and `biggest`
 fields to locate projection work, then check the complete step against the ledger.
 
+### Stock front assembly after the recordings
+
+The current export places all nine nodes of each lamp on its housing and
+lens, including three lens corners with collision faces. The cover, grille and
+louvres share a local deformation fit. The hood keeps its exposed lip over
+the recessed lamp. The inventory still has 469 nodes and 372 faces. Matching
+counts alone cannot identify a recording. Regenerate the physical rig, skin,
+CPU poses and films together before comparing with the historical trials.
+
+The stock main part carries `rubbleWallContact`. The CPU crash reference
+reads it when a scenario includes a wall. The experimental front assembly
+in `tools/vehicle-kit/front-trial.sh` has its own contact controls.
+Run the two checks below from `engine/` with a freshly exported
+`KIT_CORNER_RIG` as in the next section. The S11 test measures all nodes
+every 0.5 ms for eight approaches and the complete raw drawing every 4 ms
+for the nominal approach. The lifted control checks that the new surface
+does not yield under free flight. Its loaded case uses a diagnostic copy.
+
+```bash
+cargo test --locked --profile fast -p engine-softbody-authoring --test kit_bumper midsize_visual -- --nocapture
+cargo test --locked --profile fast -p engine-softbody-authoring --test kit_unstruck suspension_load_control -- --nocapture
+```
+
 ### Rebuild the painted gallery
 
 From `engine/`, in a clean shell with no FE, KIT, RIG or DAT overrides, run `nvm use`.

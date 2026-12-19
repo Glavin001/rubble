@@ -5,6 +5,7 @@ on:
       - 'engine/crates/engine-softbody*/**'
       - 'engine/crates/engine-vehiclegen/**'
       - 'engine/tools/acceptance/production_wall.*'
+      - 'engine/tools/acceptance/contact_review.*'
       - 'engine/tools/acceptance/test_production_wall.py'
       - 'engine/tools/acceptance/stock_vehicle.py'
       - 'engine/Cargo.*'

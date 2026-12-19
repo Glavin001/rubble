@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
+import contact_review
 import stock_vehicle
 
 ENGINE = stock_vehicle.ENGINE
@@ -135,7 +136,11 @@ def stage(ref, directory):
     tree = directory / "engine"
     probe = tree / "crates/engine-softbody-authoring/tests/production_wall.rs"
     shutil.copyfile(Path(__file__).with_suffix(".rs"), probe)
-    return tree
+    launch = probe.parent / "production_launch"
+    launch.mkdir()
+    shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/stock_kit/launch.rs", launch / "mod.rs")
+    shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/sedan_crush/poses.rs", launch / "poses.rs")
+    return tree, sha[:9]
 
 
 def main():
@@ -145,21 +150,30 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--wall-only", action="store_true", help="omit the 88 legacy crash approaches")
     scope.add_argument("--pr", action="store_true", help="half-wall and all eight offset100 approaches")
+    scope.add_argument("--velocity-only", action="store_true", help="just the two V8 openings")
+    parser.add_argument("--review", type=Path, help="save both standalone V8 HTML replays here")
+    parser.add_argument("--paint", action="store_true", help="also package the weighted Kit body with --review")
     args = parser.parse_args()
-    pairs = () if args.wall_only else PR_PAIRS if args.pr else PAIRS
+    if args.paint and not args.review:
+        parser.error("--paint needs --review DIR")
+    if args.wall_only and args.review:
+        parser.error("--review needs the velocity test")
+    pairs = () if args.wall_only or args.velocity_only else PR_PAIRS if args.pr else PAIRS
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("DAT_", "BARS_", "FE_", "RIG_", "KIT_", "RUBBLE_", "CC_", "CONTACT_", "CARGO_TARGET_DIR"))}
     out = ENGINE / "out"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         root = Path(tmp)
-        base = stage(args.base, root / "base")
-        candidate = stage(args.candidate, root / "candidate")
+        base, old = stage(args.base, root / "base")
+        candidate, new = stage(args.candidate, root / "candidate")
         rig = root / "kit_midsize_new"
         subprocess.run(["cargo", "run", "--locked", "--release", "-p", "engine-softbody-lab",
                         "--example", "vehicle_gen_rig", "--", "kit_midsize", "--out", rig],
                        cwd=candidate, env=env, check=True)
         stock_vehicle.verify(rig)
+        if args.review:
+            env["CONTACT_REPLAY"] = "1"
         for tree in (base, candidate):
             dest = tree.parent / "results"
             dest.mkdir()
@@ -173,11 +187,30 @@ def main():
                 shutil.copyfile(candidate / "Cargo.lock", tree / "Cargo.lock")
             # Each pair already spawns eight independent CPU workers.
             cmd.extend(["--", "--test-threads=1"])
-            if pairs != PAIRS:
+            if args.velocity_only:
+                cmd.extend(["--exact", "production_velocity"])
+            elif pairs != PAIRS:
                 cmd.extend(["--exact", "production_wall", *pairs])
+                if not args.wall_only:
+                    cmd.append("production_velocity")
             subprocess.run(cmd, cwd=tree, check=True,
                            env=dict(env, DAT_ENERGY="1", KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
-        issues = compare(base.parent / "results", candidate.parent / "results", pairs)
+        roots = (base.parent / "results", candidate.parent / "results")
+        issues = [] if args.velocity_only else compare(*roots, pairs)
+        if not args.wall_only:
+            issues.extend(contact_review.compare(*roots))
+        if args.review:
+            for model in contact_review.MODELS:
+                contact_review.write_review(roots, (old, new), args.review, model)
+        if args.paint:
+            skin = root / "skin"
+            subprocess.run(["cargo", "test", "--locked", "--release", "--no-default-features",
+                            "-p", "engine-softbody-authoring", "--test", "sedan_flex",
+                            "export_kit_skin", "--", "--ignored", "--exact", "--nocapture"],
+                           cwd=candidate, check=True,
+                           env=dict(env, KIT_CORNER_RIG=str(rig), RUBBLE_LAB_OUT=str(skin)))
+            for directory, side, sha in zip(roots, ("base", "candidate"), (old, new)):
+                contact_review.paint(directory, skin, args.review / side / "index.html", f"{side} · {sha}")
     for issue in issues:
         print("HOLD", issue)
     return int(bool(issues))

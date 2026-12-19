@@ -6,16 +6,20 @@ use engine_softbody_authoring::{crash_templates, flexskin, glb};
 use glam::Vec3;
 use std::{fs, io::Write, path::PathBuf};
 
-#[test]
-fn production_wall() {
+fn kit_files() -> Vec<(String, Vec<u8>)> {
     let dir = PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
-    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
     let paths: Vec<String> =
         serde_json::from_slice(&fs::read(dir.join("files.json")).unwrap()).unwrap();
-    let files: Vec<_> = paths
+    paths
         .into_iter()
         .map(|p| (p.clone(), fs::read(dir.join(p)).unwrap()))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn production_wall() {
+    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
+    let files = kit_files();
     let file = |ext: &str| {
         files
             .iter()
@@ -227,3 +231,84 @@ legacy!(side60, "side", 60., false, 1.);
 legacy!(head60, "head", 60., false, 1.);
 legacy!(pressed_head30, "head", 30., true, 2.);
 legacy!(ball100, "ball", 100., false, 0.5);
+
+// The V8 opening before the first follower. Run the same authored geometry
+// on both revisions. Keep the per-step signed work so a net loss cannot
+// hide a newly energetic step. This is a velocity-mode check only.
+#[path = "production_launch/mod.rs"]
+mod launch;
+use engine_softbody::explicit_beams::ExplicitBeams;
+#[allow(dead_code)]
+#[path = "production_launch/poses.rs"]
+mod poses;
+
+#[test]
+fn production_velocity() {
+    use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
+    assert_eq!(std::env::var("DAT_ENERGY").as_deref(), Ok("1"));
+    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
+    let files = kit_files();
+    for model in ["sedan", "kit_midsize"] {
+        let car = if model == "sedan" {
+            crash_templates::template(model)
+        } else {
+            crash_templates::template_from_files(model, &files)
+        }
+        .unwrap();
+        let spawn = launch::launcher(&car, 50., false);
+        let mut pair = ExplicitBeamsWorld::new(vec![spawn(1.).0, spawn(-1.).0]);
+        let mut d = Dat::new(0.08, 0.85);
+        d.velocity = true;
+        assert!(d.self_contact);
+        pair.continuous = Some(d);
+        let initial: f64 = pair
+            .vehicles
+            .iter()
+            .flat_map(|v| &v.nodes)
+            .map(|n| 0.5 * f64::from(n.mass) * n.vel.as_dvec3().length_squared())
+            .sum();
+        let capture = std::env::var_os("CONTACT_REPLAY").is_some();
+        let mut poses =
+            (capture && model == "kit_midsize").then(|| poses::create(&out, &pair.vehicles));
+        let mut frames = Vec::new();
+        let mut sample = |pair: &ExplicitBeamsWorld| {
+            if let Some(writer) = poses.as_mut() {
+                poses::write(writer, frames.len(), &pair.vehicles);
+            }
+            if capture {
+                frames.push(pair.vehicles.iter().map(|v| serde_json::json!({
+                    "xyz":v.nodes.iter().map(|n|(n.pos + v.origin).to_array()).collect::<Vec<_>>(),
+                    "dead":v.tri_dead.iter().enumerate().filter_map(|(i,&b)|b.then_some(i)).collect::<Vec<_>>(),
+                    "failed":v.beams.iter().enumerate().filter_map(|(i,b)|b.broken.then_some(i)).collect::<Vec<_>>(),
+                    "broken":v.beams.iter().filter(|b|b.broken).count(),
+                })).collect::<Vec<_>>());
+            }
+        };
+        sample(&pair);
+        let mut work = Vec::new();
+        for step in 1..=143 {
+            pair.step();
+            let d = pair.continuous.as_ref().unwrap();
+            assert_eq!(d.last.ccd.unresolved, 0, "{model} step {step}");
+            assert_eq!(pair.mesh_crossings(), 0, "{model} step {step}");
+            work.push(d.total.contact_work);
+            sample(&pair);
+        }
+        if capture {
+            let cars = pair.vehicles.iter().map(|v| serde_json::json!({
+                "edges": v.beams.iter().map(|b|[b.a,b.b]).collect::<Vec<_>>(),
+                "faces": v.triangles.iter().map(|t|t.nodes).collect::<Vec<_>>(),
+                "mass": v.nodes.iter().map(|n|n.mass).collect::<Vec<_>>(),
+                "wheels": v.drive.as_ref().unwrap().config.wheels.iter().map(|w|(w.node1,w.node2,w.radius)).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>();
+            let replay = serde_json::json!({"cars":cars,"frames":frames,"names":car.desc.nodes.iter().map(|n|&n.name).collect::<Vec<_>>()});
+            fs::write(out.join(format!("replay-{model}.json")), replay.to_string()).unwrap();
+        }
+        let record = serde_json::json!({"model":model, "initial_ke_j":initial,"work_j":work});
+        fs::write(
+            out.join(format!("velocity-{model}.json")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+}

@@ -76,9 +76,11 @@ def frames(folder, baseline, skin):
     return meta, timeline
 
 
-def pack(folder, baseline, view, skin=None):
+def pack(folder, baseline, view, skin=None, *, review=None, target=None):
     skin = skin or folder
     visual, timeline = frames(folder, baseline, skin)
+    if review is not None:
+        visual["review"] = review
     names = ("panel-detail", "fragment-skin-wgsl", "rim-tear", "fragment-skin",
              "fx-particles", "vehicle-lab-film", "crash-facility", "showcase-car-render")
     modules = [[n+".mjs", (RENDER / (n+".mjs")).read_text()] for n in names]
@@ -90,7 +92,7 @@ def pack(folder, baseline, view, skin=None):
         base = skin if key == "__SKIN__" else folder
         blob = gzip.compress((base / name).read_bytes(), compresslevel=1, mtime=0)
         page = page.replace(key, base64.b64encode(blob).decode())
-    target = folder / view / "index.html"
+    target = target or folder / view / "index.html"
     target.parent.mkdir(exist_ok=True)
     target.write_text(page)
     print(target)

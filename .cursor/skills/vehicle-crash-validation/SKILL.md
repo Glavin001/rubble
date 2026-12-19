@@ -9,6 +9,17 @@ Use the kit twin guidance for fitting and layout variation. This workflow starts
 
 For a new fidelity goal, choose a [scope and stopping condition](../../../engine/docs/destruction-validation.md#choose-one-result-worth-changing) first. Use [physics-lab-validation](../physics-lab-validation/SKILL.md) for the smallest independent test. Before repeating a paired capture, check the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md). A roof marker is a projected landmark. Powered travel from an existing gap only proves mobility.
 
+## Compare the same stock crash across commits
+
+Use [the velocity contact replay](../../../engine/docs/v1-acceptance.md#compare-velocity-contact-and-painted-damage)
+for the first pair of V8. Run `production_wall.py --velocity-only --review DIR --paint`
+then `bash engine/tools/acceptance/film_contact.sh DIR` even on an energy HOLD.
+Verify both revision IDs, the peak step and the last pose. The lower panel uses
+the same camera and draw as the paint above. Rear-facing edges show through.
+Use step-end mesh checks to establish crossings. Compare positive work separately
+from net loss. If the states diverge before the peak, the film cannot isolate
+that peak as the cause. The default position response has a different ledger.
+
 ## Isolate a physical mechanism first
 
 Run `bash engine/tools/physics-lab/check.sh` from the root. Use the [CPU checklist](../../../engine/docs/physics-lab-checklist.md) to find the smallest experiment and [record it](../../../engine/docs/physics-lab.md#visual-specimen-bench) before changing a vehicle. Keep the reference prediction independent of the generated result.

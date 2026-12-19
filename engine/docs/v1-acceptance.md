@@ -13,13 +13,55 @@ python3 -B engine/tools/acceptance/production_wall.py --pr
 python3 -B engine/tools/acceptance/production_wall.py --base origin/main --candidate HEAD
 ```
 
-The PR check runs the half-wall and eight legacy offset approaches (40% overlap,
+The PR check runs the half-wall, the two velocity openings below and eight legacy offset approaches (40% overlap,
 100 km/h per car, 0–7 mm lateral perturbations, one second). Use `--wall-only`
 to isolate the default change. The full command covers all 88 legacy approaches
 before integration. Both print the commit IDs,
 build separate CPU binaries from Git archives and remove temporary recordings
 on exit. For a baseline without a lockfile, Cargo reconciles its manifests
 starting with the candidate lock. Missing data or an incompatible API fails the run.
+
+### Compare velocity contact and painted damage
+
+Run the opening of V8 on its own, up to the follower arrival window. From the
+repo root with the pinned Node version, Chrome and ffmpeg installed, run
+
+```sh
+nvm use
+python3 -B engine/tools/acceptance/production_wall.py --velocity-only --review engine/out/contact-review --paint
+# A HOLD returns 1. Review the evidence even when the physics fails.
+bash engine/tools/acceptance/film_contact.sh engine/out/contact-review
+```
+
+Use a fresh output path for a different A/B. Pass `--base` and `--candidate`
+to pin commits. The same launcher, stock Kit export, 50 km/h per car, self
+contact, 50 mm skin separation and 143 half-millisecond CPU steps apply to
+both. The legacy generated sedan provides a second control. This is the
+experimental velocity solver. Keep its contact work separate from the
+default position response's mechanical energy below.
+
+The test rejects mesh crossings at step ends and unresolved CCD. With equal
+launch energy, compare the largest positive step, the sum of positive steps
+and net removal independently. Any increase blocks. Matching production can
+still reproduce a bug. Check the absolute work limits separately.
+
+Open `kit_midsize.html` or `sedan.html` for the two histories and body
+measurements. The marker follows the same node on the left vehicle selected
+for largest final displacement between builds. The plotted positive steps
+are net across contacts in each step. Differences in damage can also follow
+different contact order or energy loss. The movie alone cannot establish
+that a specific positive step caused the difference.
+
+With `--paint`, open `base/index.html` and `candidate/index.html` in hardware
+Chrome for the Kit. Cycle the lower panel between paint with active triangle
+edges, triangles alone and paint alone. The wireframe includes far-side faces.
+It is an X-ray view. The comparison uses one renderer and one weighted Kit
+skin for both runs. The packer checks topology, positions and failed beam IDs
+against the per-step record. `matched.mp4` places base left and candidate
+right at 1/100 speed with a two-second final hold. Keep generated files in
+`engine/out/`.
+
+### Default vehicle and position contact
 
 There are three distinct questions.
 
