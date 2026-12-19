@@ -14,5 +14,5 @@ case "$row" in
 esac
 # shellcheck disable=SC2086
 exec target/fast/examples/vehicle_lab --mode gpu --measure mountain-perf --rockslide 0 --self-split 1 \
-  --timing step --bit-exact 1 --car out/gen/sedan_new $args \
-  --from-fixture "out/scenario-matrix/$row.fx" --ab-switch perf=0 --ab-frames 1 --ab-ablate "$masks" "$@"
+  --timing step --bit-exact 1 --car out/gen/kit_midsize_new $args \
+  --from-fixture "out/scenario-matrix/kit_midsize/$row.fx" --ab-switch perf=0 --ab-frames 1 --ab-ablate "$masks" "$@"

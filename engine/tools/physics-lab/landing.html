@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slab landing · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:165px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B3 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Can the next floor catch the falling slab?</h1>
+<p>A 38.4 kg slab falls onto two seats. Each seat hangs between two fixed anchors. Only the shear strength of the four joints changes between runs.</p>
+<main>
+<nav>
+<button id="play">▶ Play</button><button id="start">Release</button><button id="hit">First contact</button>
+<button id="event">First break</button><button id="finish">End</button>
+<select id="size" aria-label="Drop height"><option value="0">200 mm drop</option><option value="1">125 mm drop</option></select>
+<output></output></nav>
+<input aria-label="Frame" type="range" min="0" step="1">
+<section></section>
+<aside><span style="color:#8bd6ff">■ Connected slab</span><span style="color:#87ebd2">● Supported seat</span>
+<span style="color:#ffb36c">× Broken joint</span><span>Dashed line · original seat level</span></aside>
+<p id="note"></p>
+</main>
+<p>Front view at true scale. The dots mark the two joints on each seat, one in front and one behind. Playback slows around contact. The impulses show the downward momentum each seat received from the slab.</p>
+<p>Each weak joint can carry 8 kN in shear. The stronger control lets us predict when the weak joints should fail. Its seats reach 0.1 mm deflection, the weak limit, one step before release.</p>
+<script>
+const runs=__LANDING__, $=s=>document.querySelector(s), slider=$('input');
+let pair,frames,hit,loss,timer;
+const time=f=>(f.step/100).toFixed(2)+' ms';
+function card(run,j){
+  const f=run.frames[j], color=f.broken.length?'#ffb36c':'#87ebd2';
+  const x=i=>200+500*f.xyz[i][0], y=i=>268-500*f.xyz[i][2];
+  let svg='<path d="M20 268H380" stroke="#ccdce1" stroke-dasharray="5 5"/>';
+  for(const i of [0,1,2]){
+    svg+=`<rect x="${x(i)-50}" y="${y(i)-50}" width="100" height="100" rx="3" fill="#4999cd" stroke="#8bd6ff"/>`;
+  }
+  const speed=f.vel.slice(0,3).reduce((a,v)=>a+v[2],0)/3;
+  const text=(x,y,t,fill='white')=>`<text x="${x}" y="${y}" text-anchor="middle" fill="${fill}">${t}</text>`;
+  svg+=text(200,y(1)+5,(speed<0?'↓ ':speed>0?'↑ ':'')+Math.abs(speed).toFixed(2)+' m/s');
+  for(const [a,i] of [[0,4],[1,7]]){
+    svg+=`<rect x="${x(i)-50}" y="${y(i)-50}" width="100" height="100" rx="3" fill="${color}" fill-opacity=".22" stroke="${color}"/>`;
+    for(const [k,dx] of [[0,-12],[1,12]]){
+      const gone=f.broken.some(([b,p])=>b===a+1&&p===k);
+      svg+=gone?`<path d="M${x(i)+dx-5} 263l10 10m0 -10l-10 10" stroke="${color}" stroke-width="3"/>`:
+        `<circle cx="${x(i)+dx}" cy="268" r="5" fill="${color}"/>`;
+    }
+    svg+=text(x(i),384,(a?'R':'L')+' ↓ '+f.seats[a].toFixed(2)+' N·s',color);
+  }
+  return `<article><header>${run.weak?'Weak · 0.2 MPa':'Strong · 100 MPa'}<span style="color:${color}">${f.broken.length} / 4 broken</span></header>
+    <svg viewBox="0 0 400 400">${svg}</svg>
+    <footer>Seat drop <b>${(1000*(run.frames[0].xyz[4][2]-f.xyz[4][2])).toFixed(3)} mm</b></footer></article>`;
+}
+function draw(j){
+  slider.value=j;
+  $('output').textContent=time(frames[j]);
+  $('section').innerHTML=pair.map(run=>card(run,j)).join('');
+  $('#note').textContent=j<hit?'Gravity accelerates the slab. Both seats still carry only their own weight.':
+    j<loss?'Both seats are taking load. Watch the impulses rise together.':
+    'Both weak seats broke free at '+time(frames[loss])+', '+((frames[loss].step-frames[hit].step)/100).toFixed(2)+' ms after contact. The stronger seats stay attached.';
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+function choose(){
+  stop();
+  pair=runs[+$('#size').value];
+  frames=pair[0].frames;
+  hit=frames.findIndex(f=>f.span>0);
+  loss=frames.findIndex(f=>f.broken.length);
+  slider.max=frames.length-1;
+  draw(frames.length-1);
+}
+$('#play').onclick=()=>{
+  if(timer)return stop();
+  if(+slider.value===frames.length-1)draw(0);
+  $('#play').textContent='Pause';
+  timer=setInterval(()=>{
+    const j=+slider.value;
+    draw(Math.min(frames.length-1,j+(j>=hit-8&&j<=loss+8?1:4)));
+    if(+slider.value===frames.length-1)stop();
+  },28);
+};
+slider.oninput=()=>{stop();draw(+slider.value)};
+$('#size').onchange=choose;
+for(const [id,jump] of Object.entries({start:()=>0,hit:()=>hit,event:()=>loss,finish:()=>frames.length-1}))
+  $('#'+id).onclick=()=>{stop();draw(jump())};
+choose();
+</script>
+</html>

@@ -7,7 +7,7 @@
 //! run with sleep off.
 //!
 //! cargo run --release -p engine-softbody-lab --example sleep_distance --
-//!     [car=sedan|fixture|fixture_raycast|etkk] [secs=12] [d=0,30,60,100,500,1000,2000,4000]
+//!     [car=kit_midsize|sedan|fixture|fixture_raycast|etkk] [secs=12] [d=0,30,60,100,500,1000,2000,4000]
 //!     [spawn=local]
 //!
 //! sedan: the repo sedan (RoR profile, beam tyres); fixture: the JBeam fixture car on
@@ -22,7 +22,10 @@ use engine_softbody::explicit_sleep::VehicleSleep;
 use glam::Vec3;
 
 fn car(kind: &str) -> ExplicitBeams {
-    let mut s = if kind == "etkk" {
+    let mut s = if kind == "kit_midsize" {
+        let t = engine_softbody_authoring::crash_templates::template(kind).expect("stock kit_midsize");
+        ExplicitBeams::from_desc_jbeam_raycast(&t.desc, Vec3::ZERO, Vec3::ZERO, t.settings).unwrap().0
+    } else if kind == "etkk" {
         // The ETK K-series kr6 (community JBeam, BeamNG profile) on raycast wheels, as the
         // vehicle-compare harness spawns it; RUBBLE_ETK: the `vehicles` directory.
         let dir = std::env::var("RUBBLE_ETK").unwrap_or_else(|_| {
@@ -89,6 +92,7 @@ fn car(kind: &str) -> ExplicitBeams {
         .unwrap()
         .0
     } else {
+        assert_eq!(kind, "sedan", "unknown sleep probe vehicle");
         let text = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
@@ -115,7 +119,7 @@ fn main() {
         args.iter()
             .find_map(|a| a.strip_prefix(&format!("{k}=")).map(str::to_string))
     };
-    let kind = get("car").unwrap_or_else(|| "sedan".into());
+    let kind = get("car").unwrap_or_else(|| "kit_midsize".into());
     let secs: f32 = get("secs").map_or(12.0, |s| s.parse().unwrap());
     let ds: Vec<f32> = get("d").map_or(
         vec![0.0, 30.0, 60.0, 100.0, 500.0, 1000.0, 2000.0, 4000.0],
@@ -125,8 +129,9 @@ fn main() {
     let tail = 240;
     let trace = std::env::var("SD_TRACE").is_ok();
     println!("{kind}, {secs} s: d (m) | asleep at (s) | creep over the last 2 s, sleep off: CoM (mm), largest node (mm), node box (um)");
+    let vehicle = car(&kind);
     for d in ds {
-        let base = car(&kind);
+        let base = vehicle.clone();
         let mass: f32 = base.nodes.iter().map(|n| n.mass).sum();
         let at = Vec3::new(d, 0.0, d * 0.5);
         // spawn=local: the origin at the placement and the nodes as built (exact);

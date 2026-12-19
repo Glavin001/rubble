@@ -648,14 +648,21 @@ pub fn crash_mode_with_witness(scene: &str, kmh: f32, secs: f32, runs: usize, ed
                 // (a car's own crossings past those it was built with: the sedan has none)
                 let own_x: usize = w.self_crossings().iter().zip(&self_x0).map(|(a, b)| a.saturating_sub(*b)).sum();
                 self_max = self_max.max(own_x);
-                if k == 0 && own_x > 0 && std::env::var("DAT_OWN").is_ok() {
+                let c = if pole { 0 } else { w.mesh_crossings() } + own_x;
+                let witness = late_limit.is_some() && c > crossed_max;
+                if own_x > 0 && (witness || (k == 0 && std::env::var("DAT_OWN").is_ok())) {
                     for v in 0..w.vehicles.len() {
                         for (e, t, g) in w.own_crossings_at(v) {
-                            println!("DAT_OWN t {:.2} car {v}: edge {:?} through {:?}, {:.1} mm apart at the start", s as f32 / 2000.0, e.map(|i| d.nodes[i as usize].name.clone()), t.map(|i| d.nodes[i as usize].name.clone()), g * 1e3);
+                            println!("DAT_OWN run {k} step {s} t {:.2} car {v}: edge {:?} through {:?}, {:.1} mm apart at the start", s as f32 / 2000.0, e.map(|i| d.nodes[i as usize].name.clone()), t.map(|i| d.nodes[i as usize].name.clone()), g * 1e3);
                         }
                     }
                 }
-                let c = if pole { 0 } else { w.mesh_crossings() } + own_x;
+                if witness && c > own_x {
+                    w.visit_mesh_crossings(|a, e, b, t| {
+                        let name = |i: u32| d.nodes[i as usize].name.as_str();
+                        println!("DAT_PAIR run {k} step {s} car {a} edge {:?} through car {b} face {:?}", e.map(name), t.map(name));
+                    });
+                }
                 crossed_max = crossed_max.max(c);
                 crossed_steps += (c > 0) as usize;
                 if k == 0 && s == steps - steps % check && std::env::var("DAT_CHECK").is_ok() { println!("DAT {scene} {kmh}: crossings max {crossed_max} (own {self_max}), checks with any {crossed_steps} of {}; {:?}", steps / check, w.continuous.as_ref().map(|d| d.total));

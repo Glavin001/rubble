@@ -10,7 +10,7 @@ strips the executables and writes OUT_DIR/archive.tar.gz holding only:
                     binaries have baked in (/repo/..., and their build scripts'
                     generated WGSL under the target dir), plus OUT/stage/** (files
                     from outside the repo that gpu_run.sh staged, e.g. the sedan's
-                    JBeam export at /scenarios/sedan_new),
+                    JBeam export at /scenarios/kit_midsize_new),
 * manifest.json     what to run, in which directory, and with what.
 
 No source tree, no credentials: the data list is explicit (DATA below, the target

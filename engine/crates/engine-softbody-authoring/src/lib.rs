@@ -16,3 +16,4 @@ pub mod flexskin;
 pub mod fragment_skin;
 pub mod glb;
 pub mod vehicle_compare;
+pub mod pane_contact;

@@ -1,5 +1,7 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-19 · Product baseline.** Use [stock kit_midsize](../integration-baselines.md) for demos, acceptance and benchmarks. Keep the optional NHTSA variants below separate. Record all overrides with their results.
+
 **2026-12-15 · Hood and grille controls for the midsize offset pair.**
 The optional `FE_HOOD_LOCAL_FOLD=1` keeps each resolved hinge on the plate
 nearest its authored point. `FE_HOOD_LATCH_TRAVEL=1` with
@@ -100,9 +102,7 @@ What follows from it:
   mesh, the collision skin, nodes, beams, strengths from real sections and materials, and
   fastening, with the rules applied without the writer asking, and a check that says what is
   still wrong and where.
-- **It does not have to be the current generated sedan**, which has known faults. The old
-  sedan design is not a base to preserve; it stays shipped only until something better is
-  confirmed.
+- **The flagship is the Vehicle Kit midsize sedan.** Keep the earlier procedural and hand-authored cars for explicit historical comparisons.
 - **Realism is judged against the reference cars** (the converted government cars and the
   ETK): by generator rules only, parts fastened and deforming as theirs do, the front
   crumpling and the cabin holding up to 80 km/h into a wall, offset block and side pole;

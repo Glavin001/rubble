@@ -1,5 +1,6 @@
-//! CPU experiment. DAT_TURN=1 checks for a second approach inside
-//! the initial gap. DAT_SLIDE=N tries N sequential normal sweeps on
+//! Position CCD checks interior edge recrossings inside the initial gap.
+//! DAT_TURN=1 also checks second approaches and enables the experiment
+//! for velocity CCD. DAT_SLIDE=N tries N sequential normal sweeps on
 //! residual impacts before the rigid fallback. Both default off.
 //! They change different parts of the solve and can run independently.
 //! A normal impulse rounded to zero in world space must
@@ -76,6 +77,62 @@ pub(super) fn frame(
     (weights, gap.normalize_or_zero())
 }
 
+// A single separating axis at both ends certifies every convex
+// combination on each side during linear drift. Closest supplies only
+// a candidate direction. The support test itself uses f64 throughout.
+fn clear_on_axis(nn: usize, a: [Vec3; 4], b: [Vec3; 4], gap: f32, at: [Vec3; 4]) -> bool {
+    let axis = closest(nn, at).1.as_dvec3().normalize_or_zero();
+    let clear = |p: [Vec3; 4]| {
+        (0..nn).all(|i| {
+            (nn..4).all(|j| (p[j].as_dvec3() - p[i].as_dvec3()).dot(axis) > f64::from(gap))
+        })
+    };
+    clear(a) && clear(b)
+}
+
+/// Projecting the two offsets on the bare closest normal discards
+/// tangential displacement. On a tilted crease this can report a hit
+/// even when both surfaces miss. Require proof for the bare supports
+/// AND the offset vertices with the step's held offsets. The proposed
+/// end positions can change in each round, so never cache this result.
+pub(super) fn clear_offset_pair(
+    pair: &CcdPair,
+    a: [Vec3; 4],
+    b: [Vec3; 4],
+    offsets: &[Vec<Vec3>],
+    gap: f32,
+) -> bool {
+    if pair.xi <= gap || pair.k[0].0 == pair.k[pair.nn].0 {
+        return false;
+    }
+    let mut x = a;
+    let mut y = b;
+    for (j, &(v, i)) in pair.k.iter().enumerate() {
+        // Rigid sphere proxies have no offset array.
+        let Some(&o) = offsets.get(v).and_then(|body| body.get(i as usize)) else {
+            return false;
+        };
+        x[j] += o;
+        y[j] += o;
+    }
+    // The same plane must also separate the entire thickness between
+    // the two representations, including cross terms (bare vs offset).
+    [x, y].into_iter().any(|at| {
+        let axis = closest(pair.nn, at).1.as_dvec3().normalize_or_zero();
+        [(a, x), (b, y)].into_iter().all(|(bare, skin)| {
+            (0..pair.nn).all(|i| {
+                (pair.nn..4).all(|j| {
+                    [bare[i], skin[i]].into_iter().all(|p| {
+                        [bare[j], skin[j]]
+                            .into_iter()
+                            .all(|q| (q.as_dvec3() - p.as_dvec3()).dot(axis) > f64::from(gap))
+                    })
+                })
+            })
+        })
+    })
+}
+
 pub(super) fn detect(
     pr: &CcdPair,
     a: [Vec3; 4],
@@ -92,21 +149,32 @@ pub(super) fn detect(
         let n = gv.normalize_or_zero();
         (0..4).map(|j| w[j] * dp[j].dot(n)).sum::<f32>() < 0.0
     };
-    accd(pr.nn, a, dp, pr.xi).filter(closing).or_else(|| {
-        // A pair that starts inside its gap and parts there can
-        // still turn and pass through later in the step; it is an impact when it
-        // comes within half its start distance (head 100: a node 0.05 mm from its
-        // own triangle ended 0.1 mm through it, 2026-11-27).
-        let d0 = closest(pr.nn, a).1.length();
-        if check_turn && pr.nn == 2 && d0 <= pr.xi && d0 > 0. {
-            if let Some(t) = recross(a, b) {
-                return Some(t);
+    // ACCD can stop early on its safety margin or iteration limit. The
+    // pressure from even one such false hit can launch a spurious wave.
+    // Project every cross-pair of vertices onto ONE fixed axis. Each
+    // projected gap is affine over the step. If positive beyond xi at
+    // both ends, every convex combination stays clear over the sweep.
+    // Test this only on prospective hits, with f64 differences and dots.
+    accd(pr.nn, a, dp, pr.xi)
+        .filter(closing)
+        .filter(|_| !clear_on_axis(pr.nn, a, b, pr.xi, a))
+        .or_else(|| {
+            // A pair that starts inside its gap and parts there can
+            // still turn and pass through later in the step; it is an impact when it
+            // comes within half its start distance (head 100: a node 0.05 mm from its
+            // own triangle ended 0.1 mm through it, 2026-11-27).
+            let d0 = closest(pr.nn, a).1.length();
+            // A separating derivative at zero only rules out the first
+            // approach. The two finite edges can still exchange sides.
+            if (!velocity || check_turn) && pr.nn == 2 && d0 <= pr.xi {
+                if let Some(t) = recross(a, b) {
+                    return Some(t);
+                }
             }
-        }
-        ((velocity || check_turn) && d0 <= pr.xi && d0 > 0.0)
-            .then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing))
-            .flatten()
-    })
+            ((velocity || check_turn) && d0 <= pr.xi && d0 > 0.0)
+                .then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing))
+                .flatten()
+        })
 }
 
 /// If all four proposed endpoints round back to themselves, advance the
@@ -206,9 +274,45 @@ pub(super) fn refine(
     }
 }
 
+/// A separating plane must work for the entire drift. A strict
+/// projection for every corner at BOTH endpoints proves the same
+/// inequality for their affine paths. Recheck after each redirection.
+pub(super) fn clear_face_flight(a: [Vec3; 4], b: [Vec3; 4]) -> bool {
+    [a, b].iter().any(|x| {
+        let y = x.map(|p| p.as_dvec3());
+        let n = (y[1] - y[0]).cross(y[2] - y[0]);
+        let axis = n * (y[3] - y[0]).dot(n).signum();
+        [a, b].iter().all(|end| {
+            end[..3].iter().all(|p| {
+                let d = end[3].as_dvec3() - p.as_dvec3();
+                // Reject unresolved coplanarity in the projected dot product.
+                d.dot(axis) > 8. * f64::EPSILON * d.abs().dot(axis.abs())
+            })
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_must_be_clear_on_one_axis_for_the_whole_step() {
+        let (_, a) = patch();
+        let mut b = a;
+        b[3].y = 4.0001;
+        assert!(clear_face_flight(a, b));
+        b[3].y = 4.;
+        assert!(!clear_face_flight(a, b));
+        b[3].y = 3.999;
+        assert!(!clear_face_flight(a, b));
+        // Both endpoints are on the same oriented side after a flip,
+        // but the vertex crosses the sheet halfway through the step.
+        b.swap(0, 1);
+        assert!(!clear_face_flight(a, b));
+        b.fill(Vec3::ZERO);
+        assert!(!clear_face_flight(a, b));
+    }
 
     fn impact(p: &CcdPair, a: [Vec3; 4], b: [Vec3; 4], turn: bool) -> Option<f32> {
         detect(p, a, b, false, turn)
@@ -216,6 +320,7 @@ mod tests {
 
     fn patch() -> (CcdPair, [Vec3; 4]) {
         let p = CcdPair {
+            covered: 0,
             k: [(0, 0), (0, 1), (0, 2), (1, 0)],
             nn: 3,
             xi: 0.002,
@@ -229,6 +334,58 @@ mod tests {
                 Vec3::new(0., 4.001, 0.),
             ],
         )
+    }
+
+    #[test]
+    fn conservative_advance_cannot_stop_a_certifiably_clear_slide() {
+        let (p, mut a) = patch();
+        a[3].y = 4.003;
+        let mut b = a;
+        b[3] += Vec3::new(0.25, -0.0009, 0.);
+        let motion = [0, 1, 2, 3].map(|j| b[j] - a[j]);
+        assert!(accd(p.nn, a, motion, p.xi).is_some());
+        for vel in [false, true] {
+            assert!(detect(&p, a, b, vel, false).is_none());
+            let mut hit = b;
+            hit[3].y = 3.999;
+            assert!(detect(&p, a, hit, vel, false).is_some());
+        }
+    }
+
+    #[test]
+    fn rotating_edges_cross_after_initially_opening() {
+        let pair = CcdPair {
+            covered: 0,
+            k: [(0, 0), (0, 1), (0, 2), (0, 3)],
+            nn: 2,
+            xi: 0.001,
+        };
+        // At y=0 the moving edge is at z = (0.5 + 0.5t - 3t²) mm.
+        // It starts opening, then crosses the x axis at t = 1/2.
+        let start = [
+            -Vec3::X,
+            Vec3::X,
+            Vec3::new(0., -1., 0.0005),
+            Vec3::new(0., 1., 0.0005),
+        ];
+        let mut end = start;
+        end[2] += Vec3::new(0., 0.5, -0.0055);
+        end[3] += Vec3::new(0., 0.5, 0.0065);
+        let t = impact(&pair, start, end, false).expect("interior crossing");
+        assert!(t > 0.45 && t <= 0.5, "{t}");
+        // Same rotation but no slide. The height at the axis only increases.
+        end[2].y = -1.;
+        end[3].y = 1.;
+        assert!(impact(&pair, start, end, false).is_none());
+        // The supporting lines cross outside the finite edge.
+        let beyond = |mut p: [Vec3; 4]| {
+            p[2].x = 1.1;
+            p[3].x = 1.1;
+            p
+        };
+        end[2].y += 0.5;
+        end[3].y += 0.5;
+        assert!(impact(&pair, beyond(start), beyond(end), false).is_none());
     }
 
     #[test]
@@ -318,6 +475,7 @@ mod tests {
     #[test]
     fn sliding_hood_does_not_pass_through_the_other_lamp() {
         let pair = CcdPair {
+            covered: 0,
             k: [(0, 0), (0, 1), (1, 0), (1, 1)],
             nn: 2,
             xi: 0.0005,
@@ -335,8 +493,8 @@ mod tests {
             Vec3::new(0.492864877, 0.558023751, 0.41212818),
         ];
 
-        assert!(impact(&pair, before, after, false).is_none());
-        let hit = impact(&pair, before, after, true).expect("re-closing edges");
+        let hit = impact(&pair, before, after, false).expect("re-closing edges");
+        assert_eq!(Some(hit), impact(&pair, before, after, true));
         assert!(hit > 0. && hit < 0.31);
         let signed = |x: [Vec3; 4]| {
             let [a, b, c, d] = x.map(|v| v.as_dvec3());

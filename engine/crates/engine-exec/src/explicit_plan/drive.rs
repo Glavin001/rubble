@@ -121,6 +121,7 @@ pub fn records(d: Option<&Drive>, stride: u32) -> Vec<[u32; 4]> {
     let Some(d) = d else {
         return r;
     };
+    assert!(!d.has_drive_paths(), "breakable drive paths require the CPU reference");
     let c = &d.config;
     r[0] = input_words(d.input);
     r[1] = f4(d.smoothed[0], d.smoothed[1], d.smoothed[2], d.smoothed[3]);

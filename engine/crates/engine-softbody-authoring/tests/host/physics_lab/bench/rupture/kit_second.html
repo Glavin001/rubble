@@ -1,0 +1,117 @@
+<!doctype html><html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Second strike · Exported glazing</title>
+<style>
+*{box-sizing:border-box}body{background:#101d29;color:#eef6ff;font:16px/1.38 system-ui;max-width:1250px;margin:auto;padding:18px 20px}
+small{color:#64e1cf;letter-spacing:.12em;font-weight:bold}h1{margin:.1em 0;font-size:clamp(24px,3vw,34px)}p{color:#b3cadb;margin:5px 0}
+nav,header{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0}header{justify-content:space-between;margin:0}
+select,button{padding:6px 11px;color:inherit;font:inherit;background:#1a3347;border:1px solid #425b6f;border-radius:7px}
+button:hover,#play{background:#70e2c8;color:#10252b}input{flex:1;accent-color:#70e2c8}
+canvas{background:#142b3c;width:100%;border-radius:14px;display:block}
+#issues{color:#ffc480}output{font-weight:bold;font-variant-numeric:tabular-nums;font-size:27px;color:#70e2c8}
+</style>
+<small>V6 / CPU · EXPORTED MIDSIZE · DIAGNOSTIC</small>
+<header><h1>Does the glass stop both strikes?</h1><output id="clock"></output></header>
+<p>The first probe carries 6.25 J. A 5 g point arrives at 80 ms or passes one metre above. Both start at 5 m/s. No pane released.</p>
+<nav><select id="pane" aria-label="Pane"></select>
+<select id="tool" aria-label="First tool"><option>Spring probe · 500 g</option><option>Point · 500 g</option></select>
+<select id="lane" aria-label="Follow-up"><option>Second strike</option><option>High miss</option></select></nav>
+<canvas id="chart" width="1200" height="547" aria-label="Recorded probe motion, glass cross-section, measured gap and launch-axis plot"></canvas>
+<nav><button id="play">Play</button><input type="range" min="0" max="180" value="0" id="time" aria-label="Step">
+<button data-step="0">Start</button><button data-step="32">16 ms</button><button data-step="160">80 ms</button><button data-step="180">90 ms</button></nav>
+<div id="issues"></div>
+<p>Left shows recorded motion against the original pane. The inset slices the moving glass through the probe at 16 ms or 90 ms. It measures distance normal to the outer face. The plot follows the launch axis, so an upward deflection can clear a sloped pane even below zero.</p>
+<script>
+const runs=__DATA__, $=id=>document.getElementById(id),g=$('chart').getContext('2d');
+for(const name of new Set(runs.map(r=>r.pane)))$('pane').add(new Option(name,name));
+const row=()=>runs.find(r=>r.pane===$('pane').value&&r.spring===!$('tool').selectedIndex&&r.miss===!!$('lane').selectedIndex);
+let timer;
+const colors=['#ffc577','#72ead1'],white='#ecf5fe',grey='#abc4d9',blue='#84ccff',red='#ff9088';
+function label(s,x,y,color=white,size=17){g.fillStyle=color;g.font='550 '+size+'px system-ui';g.fillText(s,x,y)}
+function line(points,color,width=2){
+ g.strokeStyle=color;g.lineWidth=width;g.beginPath();
+ for(const p of points)g.lineTo(...p);
+ g.stroke()
+}
+function dot(p,r,color){g.fillStyle=color;g.beginPath();g.arc(...p,r,0,Math.PI*2);g.fill()}
+function pane(segments,project,width){
+ g.beginPath();
+ for(const [a,b] of segments){g.moveTo(...project(a));g.lineTo(...project(b))}
+ g.lineWidth=width;g.strokeStyle=blue;g.stroke()
+}
+function clip(x,width){
+ g.save();g.beginPath();g.rect(x,43,width,220);g.clip()
+}
+function view(r,o,x,y,scale){
+ // Orthographic along the transverse axis. Right is outside the car.
+ return p=>[x+scale*r.axis.reduce((s,v,k)=>s+v*(p[k]-o[k]),0),y-scale*(p[1]-o[1])]
+}
+function profile(r,i){
+ const f=r.frames[i],scale=r.miss?178:680;
+ const project=view(r,r.origin,350,r.miss?232:208,scale);
+ label('SIDE VIEW    /    RECORDED MOTION',22,28,grey,15);
+ label('Original pane',610,28,blue,16);
+ clip(0,755);
+ g.fillStyle='#0e2231';g.fillRect(0,43,755,220);
+ pane(r.original,project,2);
+ const tip=project(f.particles[0].xyz), rear=f.rear.map(project);
+ for(const p of rear)line([p,tip],'#ffd28fab',1.8);
+ for(let j=0;j<rear.length;j++){
+   line([rear[j],rear[(j+1)%rear.length]],colors[0]);dot(rear[j],3,colors[0])
+ }
+ for(let j=0;j<2;j++){
+   const trail=r.frames.slice(0,i+1).map(q=>project(q.particles[j].xyz));
+   line(trail,colors[j]+'95',2);dot(trail.at(-1),8,'#0e2231');dot(trail.at(-1),5.5,colors[j]);
+ }
+ line([[22,247],[22+.1*scale,247]],white,2);label('100 mm',22,236,white,14);
+ g.restore();
+ // Fixed inspection samples only. Never interpolate the measured pose.
+ const j=i>=160&&!r.miss?1:0, k=j?180:32, sample=r.frames[k].sample;
+ const point=r.frames[k].particles[j],gap=point.outer_gap;
+ const foot=point.xyz.map((v,n)=>v-gap*sample.normal[n]);
+ const mid=foot.map((v,n)=>(v+point.xyz[n])/2);
+ const zoom=Math.min(6200,108/Math.abs(gap));
+ const detail=view(r,mid,988,148,zoom);
+ label('MEASURED   /   '+k/2+' ms   /   '+(j?'SECOND POINT':'FIRST TIP'),784,28,colors[j],15);
+ clip(760,440);
+ g.fillStyle='#0b1b29';g.fillRect(760,43,440,220);
+ pane(sample.segments,detail,2.5);
+ const p=detail(point.xyz),q=detail(foot);
+ line([p,q],gap<0?red:white,2);dot(q,3,white);dot(p,8,'#0b1b29');dot(p,5.5,colors[j]);
+ g.fillStyle='#0b1b29ed';g.fillRect(760,218,440,45);
+ const mm=zoom>4000?5:10;
+ line([[785,246],[785+zoom*mm/1000,246]],white);label(mm+' mm',783,237,grey,13);
+ label((Math.abs(gap)*1000).toFixed(2)+' mm '+(gap<0?'behind':'outside')+' outer face',860,248,gap<0?red:white,19);
+ g.restore();
+}
+function draw(i){
+ const r=row(),f=r.frames[i],x=t=>80+t*3.6,y=m=>409-202*m;
+ $('clock').textContent=(i/2).toFixed(1)+' ms';$('time').value=i;
+ g.clearRect(0,0,1200,547);
+ profile(r,i);
+ label('LAUNCH AXIS    /    mm FROM ORIGINAL GLASS',22,296,grey,15);
+ for(const mm of [400,200,0,-200,-400]){
+   const v=y(mm/1000);label(mm,22,v+5,grey,14);g.fillStyle=mm?'#29465b':'#688695';g.fillRect(80,v,648,1)
+ }
+ for(let t=0;t<=180;t+=20)label(t/2+' ms',x(t)-12,520,grey,14);
+ for(const j of [0,1]){
+   const color=colors[j],p=f.particles[j],t=r.hit[j],top=300+j*85;
+   line(r.frames.slice(0,i+1).map((v,k)=>[x(k),y(v.particles[j].distance)]),color,2.5);
+   dot([x(i),y(p.distance)],5,color);
+   label(j?'SECOND POINT':'FIRST TOOL',784,top,color,15);
+   label((p.impulse*1000).toFixed(2)+' mN·s axial impulse',784,top+24);
+   label(t&&i>=t?'First response at '+t/2+' ms':'No response yet',784,top+47,grey);
+ }
+ g.fillStyle='#d2e0ec88';g.fillRect(x(i),320,1,178);
+ label('Contact work   '+(f.work*1000).toFixed(3)+' mJ',784,482);
+ label('Frame strain   '+(100*f.strain).toFixed(3)+'%',784,508,grey);
+ $('issues').textContent='Whole run · '+(r.issues.join(' · ')||'No release observed. Damaged-pane check remains open.');
+}
+function show(i){clearInterval(timer);timer=null;$('play').textContent='Play';draw(i)}
+$('play').onclick=()=>{let i=+$('time').value;if(timer)return show(i);if(i===180)i=0;$('play').textContent='Pause';timer=setInterval(()=>i===180?show(i):draw(++i),33)};
+$('time').oninput=e=>show(+e.target.value);
+for(const b of document.querySelectorAll('[data-step]'))b.onclick=()=>show(+b.dataset.step);
+for(const s of document.querySelectorAll('select'))s.onchange=()=>show(+$('time').value);
+window.rubbleFilm={count:181,show};show(32);
+</script>
+</html>

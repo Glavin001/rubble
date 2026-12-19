@@ -5,10 +5,10 @@
 //! ```bash
 //! RUBBLE_COMPARE_MODS=~/Development/rubble-artifacts/sedan-live/mods SURFACE_CONTACT=1 \
 //!   cargo run --release -p engine-softbody-lab --example frontal_compare -- \
-//!   --cars sedan_new,etkk [--out DIR] [--scenes wall,offset,pole] [--secs 0.6]
+//!   --cars kit_midsize_new,etkk [--out DIR] [--scenes wall,offset,pole] [--secs 0.6]
 //! ```
 //! A name that is not in the manifest is taken as a mod folder holding a
-//! vehicle `sedan` (`<name>/sedan/sedan.pc`: a generated car's export) or, with
+//! vehicle `kit_midsize` for kit_midsize_new, otherwise legacy `sedan` (`<name>/sedan/sedan.pc`: a generated car's export) or, with
 //! `name=mod:vehicle:pc`, any mod. Prints one markdown table per scene and
 //! writes `<out>/<car>.<scene>.json` (everything `vehicle_compare::scene_front`
 //! measures). `engine/docs/crash-reference-targets.md` has the real cars' bands
@@ -26,7 +26,7 @@ fn main() -> Result<(), String> {
             .position(|x| x == k)
             .and_then(|i| a.get(i + 1).cloned())
     };
-    let cars = opt("--cars").unwrap_or_else(|| "sedan_new,etkk".into());
+    let cars = opt("--cars").unwrap_or_else(|| "kit_midsize_new,etkk".into());
     let scenes = opt("--scenes").unwrap_or_else(|| "wall,offset,pole".into());
     let secs: f32 = opt("--secs").and_then(|x| x.parse().ok()).unwrap_or(0.6);
     let out = opt("--out").map(PathBuf::from);
@@ -77,7 +77,6 @@ fn main() -> Result<(), String> {
                 std::fs::write(f, bytes).map_err(|e| e.to_string())?;
             }
         }
-        // (read by `Car::load` below)
         unsafe { std::env::set_var("RUBBLE_COMPARE_MODS", &tmp) };
     }
     let mut loaded: Vec<(String, Car)> = Vec::new();
@@ -92,6 +91,7 @@ fn main() -> Result<(), String> {
                 let folder = rest.replace(':', "_");
                 let (md, vehicle, pc) = match v[..] {
                     _ if rigged => (folder.as_str(), design.as_str(), format!("{design}.pc")),
+                    ["kit_midsize_new"] => (rest, "kit_midsize", "kit_midsize.pc".to_string()),
                     [md, vehicle, pc] => (md, vehicle, pc.to_string()),
                     _ => (rest, "sedan", "sedan.pc".to_string()),
                 };

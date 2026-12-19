@@ -1,0 +1,65 @@
+import unittest
+
+from chain_work import audit
+
+
+class ChainWork(unittest.TestCase):
+    def setUp(self):
+        self.header = dict(incident=100., hz=2000, end=600)
+        self.rows = [dict(step=t, cars=[{}]*8, impulses=[[2, 1, 1.]] if t == 3 else [],
+                          matches=True if t < 3 else None, work=-min(t, 2), delta=-int(t in (1, 2)))
+                     for t in range(601)]
+        self.phases = [dict(step=t, work=-t, delta=-1, rows=-4, zones=3) for t in (1, 2)]
+
+    def test_phase_restitution_is_not_step_gain(self):
+        result = audit(self.header, self.rows, self.phases)
+        self.assertTrue(result['work_pass'])
+        self.assertEqual(result['whole_step']['positive_J'], 0.)
+        self.assertEqual(result['isolated_phases']['zones']['positive_J'], 6.)
+        self.assertEqual(result['isolated_phases']['rows']['negative_J'], -8.)
+
+    def test_early_excursion_and_recovered_loss(self):
+        self.rows[3].update(work=-6, delta=-4)
+        self.rows[4].update(delta=4)
+        result = audit(self.header, self.rows, self.phases)
+        self.assertFalse(result['work_pass'])
+        self.assertEqual(result['final_J'], -2)
+        self.assertEqual(result['whole_step']['negative_J'], -6)
+        self.assertEqual(result['first_loss_over_5_pct'], (3, -6))
+        self.assertEqual(result['steps_above_1e_4_J'], [(4, 4)])
+        self.assertEqual(result['followers']['positive_J'], 4)
+
+    def test_mismatched_prefix(self):
+        with self.assertRaisesRegex(ValueError, 'prefix'):
+            audit(self.header, self.rows, self.phases[:1])
+        self.phases[-1]['work'] += 1e-10
+        with self.assertRaisesRegex(ValueError, 'different run'):
+            audit(self.header, self.rows, self.phases)
+
+    def test_bad_work_or_delta(self):
+        self.phases[0]['zones'] += .02
+        with self.assertRaisesRegex(ValueError, 'unbalanced'):
+            audit(self.header, self.rows, self.phases)
+        self.rows[3]['delta'] = .0002
+        with self.assertRaisesRegex(ValueError, 'bad delta'):
+            audit(self.header, self.rows)
+
+    def test_threshold_checked_on_whole_step(self):
+        self.rows[-1].update(work=-1.999, delta=-1.999 + 2)
+        result = audit(self.header, self.rows)
+        self.assertFalse(result['work_pass'])
+        self.assertIsNone(result['first_gain_over_0_1_pct'])
+        self.assertIsNone(result['first_loss_over_5_pct'])
+
+    def test_follower_steps_and_independent_meter(self):
+        phases = [dict(step=r["step"], work=r["work"], delta=r["delta"],
+                       rows=r["delta"], zones=0., independent=r["work"]) for r in self.rows[1:]]
+        with self.assertRaisesRegex(ValueError, 'vehicle'):
+            audit(self.header, self.rows, phases, full=True)
+        self.header["design"] = "kit_midsize"
+        self.assertTrue(audit(self.header, self.rows, phases, full=True)["work_pass"])
+        with self.assertRaisesRegex(ValueError, '600 phases'):
+            audit(self.header, self.rows, phases[:-1], full=True)
+        phases[-1]["independent"] += .01
+        with self.assertRaisesRegex(ValueError, 'ledger mismatch at 600'):
+            audit(self.header, self.rows, phases, full=True)

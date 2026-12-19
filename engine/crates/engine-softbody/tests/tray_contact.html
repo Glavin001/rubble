@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A sliding load · Rubble Physics Lab</title>
+<style>
+body{background:#eff5f4;color:#14323a;max-width:980px;margin:3vh auto;padding:0 3%;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{color:#476974;font-size:14px;font-weight:650}
+a{color:#086955}
+h1{font-size:clamp(24px,4vw,32px);margin-bottom:0;line-height:1.15}
+h2{font-size:17px;margin:0}
+main{background:#0d2830;color:#e7f5f3;padding:2%;border-radius:16px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+article{padding:3%;border-radius:10px;background:#193942}
+svg{display:block;width:100%;font:600 15px system-ui;fill:currentColor;text-anchor:middle}
+button{padding:7px 12px;background:#1c3b48;color:inherit;border-radius:8px;border:1px solid #698e94;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#94ebd6;color:#102e35}
+small{display:block;font-size:14px;color:#c1d3d9}
+table{border-collapse:collapse;width:100%}
+th,td{padding:5px;text-align:right;border-bottom:1px solid #c1d3d9}
+th:first-child{text-align:left}
+@media(max-width:650px){section{grid-template-columns:1fr}body,button{font-size:14px}}
+</style>
+<header>RUBBLE · CPU CONTACT <span id="rounds"></span><a href="__RECORD__" download>Save measurements ↓</a></header>
+<h1>Should a wall stop everything on the tray?</h1>
+<p>A load presses down on a tray beside a fixed wall. With forward motion, only the tray’s tip should stop moving towards the wall. Switch to downward only to isolate the vertical impact.</p>
+<main>
+<nav><div><button id="moving">Moving forward</button> <button id="still">Downward only</button></div><span id="duration"></span></nav>
+<section></section>
+<small>Side view · Schematic sizes and gaps · Position changes ×10 · Arrows show measured velocities. The two rear corners coincide in this view.</small>
+</main>
+<p id="result"></p>
+<table><thead><tr><th>After contact</th><th>Expected</th><th>Measured</th></tr></thead><tbody></tbody></table>
+<p>Each tray corner has a mass of 1 kg. The 19 kg load pushes equally on all three, so 22 kg shares its downward momentum. Dividing 76 kg·m/s by 22 kg gives 3.45 m/s. Contact work measures the change in kinetic energy as those relative motions stop.</p>
+<p id="limits"></p>
+<script>
+const runs=__TRACE__, $=id=>document.getElementById(id);
+function panel(run,key){
+  const [tray,[load],[wall]]=run[key], tip=tray[0],rear=tray[1];
+  const xy=(node,b,i)=>{
+    const p=node.position,o=run.before[b][i].position;
+    return [360+210*(o[2]+10*(p[2]-o[2])),130-210*(o[1]+10*(p[1]-o[1]))]
+  };
+  const [x,y]=xy(load,1,0),[tx,ty]=xy(tip,0,0),[rx,ry]=xy(rear,0,1),[wx]=xy(wall,2,0);
+  const gold='#ffcd78',mint='#83f1d6';
+  function arrow(x,y,v,c){
+    const length=4.5*Math.hypot(v[1],v[2]);
+    if(length<1)return '';
+    return `<g transform="translate(${x} ${y}) rotate(${Math.atan2(-v[1],v[2])*180/Math.PI})" fill="${c}">
+    <path d="M0 0H${length-8}" stroke="${c}" stroke-width="3"/><path d="M${length} 0l-10 -5v10z"/></g>`
+  }
+  return `<article><h2>${key==='before'?'Before contact':'After contact'}</h2>
+  <svg viewBox="0 0 425 220" role="img" aria-label="The front tip touches the fixed wall. Gold shows the load. Green shows the tray.">
+  <path d="M${wx+7} 40v142" stroke="#97abad" stroke-width="13"/>
+  <text x="${wx}" y="28">Fixed wall</text>
+  <path d="M${rx} ${ry}L${tx} ${ty}" stroke="${mint}" stroke-width="7"/>
+  <circle cx="${rx}" cy="${ry}" r="6" fill="${mint}"/><circle cx="${tx}" cy="${ty}" r="6" fill="${mint}"/>
+  <rect x="${x-43}" y="${y-46}" width="86" height="40" rx="7" fill="${gold}"/>
+  <text x="${x}" y="${y-21}" fill="#102c32">${run.mass} kg</text>
+  ${arrow(x,y-78,load.velocity,gold)}
+  ${arrow(rx,ry+18,rear.velocity,mint)}
+  ${arrow(tx-7-tip.velocity[2]*4.5,ty-28,tip.velocity,mint)}
+  <text x="${rx+14}" y="193">Rear</text><text x="226" y="193">Tray</text><text x="${tx}" y="204">Tip</text>
+  </svg></article>`
+}
+function select(i){
+  const r=runs[i], [tray,[load]]=r.after, e=r.expected;
+  $('moving').setAttribute('aria-pressed',i===0);$('still').setAttribute('aria-pressed',i===1);
+  $('rounds').textContent=r.rounds+' collision round'+(r.rounds===1?'':'s');
+  $('duration').textContent='One step · '+(1000*r.step).toFixed(1)+' ms';
+  document.querySelector('section').innerHTML=panel(r,'before')+panel(r,'after');
+  $('result').textContent='Initial speed · '+r.before[1][0].velocity[2]+' m/s forward and '+(-r.before[1][0].velocity[1])+' m/s down. The load travelled '+((load.position[2]-r.before[1][0].position[2])*1000).toFixed(2)+' mm forward this step.';
+  $('limits').textContent='The test allows a velocity error of '+r.speedTolerance.toFixed(4)+' m/s per node, equivalent to 1% of the initial gap over one step. It also checks contact work within '+r.workTolerance.toFixed(5)+' J.';
+  const rows=[
+    ['Load forward',e.forward,load.velocity[2]],['Rear forward',e.forward,tray[1].velocity[2]],
+    ['Tip forward',e.tip,tray[0].velocity[2]],['Load downward',-e.vertical,-load.velocity[1]],
+    ['Tray tip downward',-e.vertical,-tray[0].velocity[1]],['Contact work',e.work,r.work,'J']];
+  document.querySelector('tbody').innerHTML=rows.map(([name,a,b,u='m/s'])=>`<tr><th scope="row">${name}</th><td>${a.toFixed(4)} ${u}</td><td>${b.toFixed(4)} ${u}</td></tr>`).join('')
+}
+$('moving').onclick=()=>select(0);$('still').onclick=()=>select(1);select(0)
+</script>
+</html>

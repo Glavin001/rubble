@@ -1,0 +1,240 @@
+use super::*;
+
+// A remote nine-contact chain exceeds the direct solver's size.
+// Its endpoints close axially, with no strain or angular momentum,
+// so rigid motion and the exact normal solution coincide for it.
+// Its presence cannot make the perpendicular pair lose free strain.
+#[test]
+fn independent_chain_does_not_erase_strain() {
+    check_free_strain(false);
+}
+
+#[test]
+fn settled_rods_keep_strain_when_a_distant_chain_stalls() {
+    check_free_strain(true);
+}
+
+fn check_free_strain(isolate_settled: bool) {
+    for reverse in [false, true] {
+        let (mut x, mut pre, mut v) = rods();
+        let mut pairs = vec![pair(2)];
+        for i in 0..10 {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            let dz = i as f32 - 4.5;
+            for side in [-1., 1.] {
+                x.push(5. * Vec3::X + side * dir + dz * GAP * Vec3::Z);
+                let speed = -2. * dz * Vec3::Z;
+                pre.push(speed);
+                v.push(speed);
+            }
+            if i < 9 {
+                pairs.push(CcdPair {
+                    k: [4, 5, 6, 7].map(|j| (0, 2 * i + j)),
+                    ..pair(2)
+                });
+            }
+        }
+        if reverse {
+            pairs.reverse();
+        }
+        let mut end = [drift(&x, &v)];
+        let mut post = [v.clone()];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            moving_enabled: !isolate_settled,
+            isolate_settled,
+            zone_trace: Some(vec![]),
+            ..Default::default()
+        };
+        let m = [vec![1.; x.len()]];
+        let mut st = CcdStats::default();
+        resolve(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            u32::from(isolate_settled),
+            0,
+            16,
+            &mut st,
+            std::slice::from_ref(&pre),
+            0.,
+            Some(&mut warm),
+            None,
+            None,
+            None,
+        );
+        // Chain loss 2*(1+9+25+49+81)=330 J, isolated pair 8 J.
+        assert!((st.ke + 338.).abs() < 1e-4);
+        assert!((st.work_zones + st.work_rows + 338.).abs() < 1e-4);
+        if !isolate_settled {
+            assert_eq!((st.ke, st.work_zones), (-338., -338.));
+        }
+        let trace = warm.zone_trace.unwrap();
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0].members.len(), 20);
+        assert!(trace[0].members.iter().all(|m| m.body == 0 && m.node >= 4));
+        if !isolate_settled {
+            assert_eq!(trace[0].increment(), -330.);
+        }
+        check_rods(&x, &pre, &v, &end[0][..4], &post[0][..4]);
+        assert_eq!(&post[0][4..], &[Vec3::ZERO; 20]);
+        assert_eq!(&end[0][4..], &x[4..]);
+        assert_eq!((st.dp, st.dl, st.unresolved), (0., 0., 0));
+    }
+}
+
+// Two symmetric impacts accelerate the middle rods towards each
+// other at 6 m/s. In H they close 3 mm. Test one and two units of
+// available travel (1.953125 and 3.90625 mm). Center the rods so the
+// two initial contacts and both final gaps are exactly representable.
+#[test]
+fn redirected_load_requires_a_new_group() {
+    for room in [GAP, 2. * GAP] {
+        let mut x = vec![];
+        let mut free = vec![];
+        let z = (GAP + room) * 0.5;
+        for (i, (center, speed)) in [(-z - GAP, 6.), (-z, 0.), (z, 0.), (z + GAP, -6.)]
+            .into_iter()
+            .enumerate()
+        {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            for sign in [-1., 1.] {
+                x.push(sign * dir + center * Vec3::Z);
+                free.push(speed * Vec3::Z);
+            }
+        }
+        let pairs = [0, 2, 4].map(|offset| CcdPair {
+            k: [0, 1, 2, 3].map(|i| (0, i + offset)),
+            ..pair(2)
+        });
+        let collide = |end: &State| {
+            pairs
+                .iter()
+                .enumerate()
+                .filter_map(|(q, p)| detect(p, &x, end).first().map(|&(_, t)| (q, t)))
+                .collect::<Vec<_>>()
+        };
+        let mut post = [free.clone()];
+        let mut end = [drift(&x, &free)];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            moving_enabled: true,
+            ..Default::default()
+        };
+        let m = [vec![1.; 8]];
+        let mut st = CcdStats::default();
+        assert_eq!(
+            collide(&end).iter().map(|p| p.0).collect::<Vec<_>>(),
+            vec![0, 2]
+        );
+        let clear = super::super::independent::project(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            &mut st,
+            &collide,
+            std::slice::from_ref(&free),
+            &mut warm,
+        );
+        if room < 6. * H {
+            assert!(clear.is_empty());
+            assert_eq!(post[0], free);
+            assert_eq!(end[0], drift(&x, &free));
+            assert_eq!((st.zones, st.zone_nodes), (0, 0));
+            assert!(warm.touched_next.is_empty() && warm.next.is_empty());
+        } else {
+            assert_eq!(clear.into_keys().collect::<Vec<_>>(), vec![0, 2]);
+            assert_eq!((st.zones, st.zone_nodes), (2, 8));
+            for (i, v) in post[0].iter().enumerate() {
+                assert_eq!(*v, Vec3::Z * if i < 4 { 3. } else { -3. });
+            }
+        }
+    }
+}
+
+// Ten free 2 kg rods in a line. A compressive force kick turns on a
+// closing speed of 2 m/s at each interface. An independent transverse
+// oscillation reverses speed, -3 to +3 m/s. No normal impulse may arrest
+// this oscillation. Contact does zero centred work on initially resting
+// normals, and loses only the 330 J of axial kinetic energy.
+#[test]
+fn pressed_chain_keeps_transverse_strain() {
+    for reverse in [false, true] {
+        let (mut x, mut pre, mut free, mut pairs) = (vec![], vec![], vec![], vec![]);
+        for i in 0..10 {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            let z = i as f32 - 4.5;
+            for sign in [-1., 1.] {
+                let stretch = 3. * sign * dir;
+                x.push(sign * dir + z * GAP * Vec3::Z);
+                pre.push(-stretch);
+                free.push(stretch - 2. * z * Vec3::Z);
+            }
+            if i < 9 {
+                pairs.push(CcdPair {
+                    k: [0, 1, 2, 3].map(|j| (0, 2 * i + j)),
+                    ..pair(2)
+                });
+            }
+        }
+        if reverse {
+            pairs.reverse();
+        }
+        let mut end = [drift(&x, &free)];
+        let mut post = [free.clone()];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            refine_pressed: true,
+            ..Default::default()
+        };
+        let m = [vec![1.; x.len()]];
+        let mut st = CcdStats::default();
+        resolve(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            8,
+            0,
+            16,
+            &mut st,
+            std::slice::from_ref(&pre),
+            0.,
+            Some(&mut warm),
+            None,
+            None,
+            None,
+        );
+        assert_eq!((st.dp, st.dl, st.unresolved), (0., 0., 0));
+        assert_eq!((st.ke, st.work_rows + st.work_zones), (-330., 0.));
+        for (i, v) in post[0].iter().enumerate() {
+            assert_eq!(*v, -pre[i]);
+            assert_eq!(end[0][i], x[i] + H * *v);
+        }
+        for p in pairs {
+            let i = p.k[0].1 as usize / 2 + 1;
+            // Measure the impulse at each cut from both sides' momenta.
+            // Cached multipliers alone omit the rounded unit normal.
+            let gained =
+                |range: std::ops::Range<usize>| range.map(|k| post[0][k] - free[k]).sum::<Vec3>();
+            let expected = (2 * i * (10 - i)) as f32 * Vec3::Z;
+            assert_eq!(gained(0..2 * i), -expected);
+            assert_eq!(gained(2 * i..20), expected);
+            assert!(warm.touched_next.contains(&p.k));
+            if std::env::var("DAT_NOWARM").is_err() {
+                assert!((warm.next[&p.k] - expected.z).abs() <= f32::EPSILON * expected.z);
+            }
+        }
+    }
+}

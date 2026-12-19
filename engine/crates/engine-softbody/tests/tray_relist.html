@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two contacts in one step · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:3vh 3%;max-width:1240px;background:#f1f6f5;color:#122f35;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,footer,article>div{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+header,footer{font-size:14px;color:#46646b}
+a{color:#006a5c}h1{font-size:clamp(26px,3vw,38px);line-height:1.14;margin:.55em 0 .25em}
+p{margin:.5em 0 1em}h2{font-size:20px;margin:0}
+main{background:#09242c;color:#f2fbfa;border-radius:18px;padding:2%}
+nav{justify-content:flex-start;gap:1em;padding:0 0 1em;color:#bedaDF}
+select{padding:6px;border:1px solid #64828a;background:#183a45;border-radius:7px;color:white;font:inherit}
+label{display:flex;gap:.5em;align-items:center}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:14px}
+article{background:#143640;border-radius:12px;padding:4%}article>div{color:#bad5d9;font-size:14px}article b{color:#fcffff}
+article>p{color:#bdd9de;font-size:15px}
+svg{display:block;width:100%;font-size:15px;font-weight:580;fill:#d6edee}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:15px}
+th,td{padding:.46em 0;border-bottom:1px solid #35535c}
+th:first-child{text-align:left}thead{font-size:13px;color:#b8cfd4}
+article>div:last-child{margin-top:12px}
+strong{font-size:21px;color:#86f1d6}
+aside{margin-top:1em;font-size:14px;color:#bdd6dc}
+footer{margin:1rem 0}small{letter-spacing:.1em;font-weight:720}
+</style>
+<header><small>RUBBLE　/　PHYSICS LAB　·　V1</small><span id="label"></span></header>
+<h1>Can one hit move all three bodies?</h1>
+<p>A striker closes on a triangular tray at 12 m/s. Each body weighs 3 kg. Move the catcher back by just 4 mm and the tray should miss it.</p>
+<main id="redirect">
+<nav>
+<label>Common velocity <select id="boost"><option>0</option><option>6</option><option>4</option><option>-2</option></select> m/s</label>
+<label>Tray mass split <select id="top"><option value="2">Equal thirds</option><option value="1">¼ · ¼ · ½</option></select></label>
+<label>Solver rounds <select id="rounds"><option>8</option><option>1</option></select></label>
+</nav>
+<section><article id="hit"></article><article id="miss"></article></section>
+<aside>Open rings show the start. Solid dots show the measured end of one step. Arrows show travel along the impact axis, with negative z to the right. The three rows separate objects on the same line. The tray dot follows its first vertex. Both gaps use all three vertices.</aside>
+</main>
+<p><b>Why these numbers?</b> With zero bounce and no external force, the engaged bodies share momentum. In the catcher’s starting frame they keep 72 J together or 108 J as a pair from the original 216 J. Changing every starting speed by the same amount must preserve the gaps and energy loss.</p>
+<footer><span>CPU · 2,000 steps/s · minimum permitted gap 0.495 mm</span><a href="contacts.json" download>Download measurements ↓</a></footer>
+<script>
+const data=__RECORD__;
+const el=id=>document.getElementById(id);
+const names=['Striker','Tray','Catcher'],colors=['#ffbe76','#79ebd5','#c3b2ff'];
+const fmt=(n,d=3)=>Number(n.toFixed(d)).toFixed(d).replace('-','−');
+el('label').textContent=(data.envelope?'Experimental envelope':'Default solver')+' · '+(1000*data.step).toFixed(1)+' ms';
+function draw(id,row){
+  const hit=id==='hit';
+  const x=z=>243-43500*z;
+  const axis=Array.from({length:9},(_,i)=>{
+    const z=3-i,X=x(z/1000);
+    return '<path stroke="#38555d" d="M'+X+' 16v144"/><text x="'+X+'" y="181" text-anchor="middle">'+z+'</text>';
+  }).join('');
+  const paths=names.map((name,i)=>{
+    const a=x(row.start[i]),b=x(row.end[i]),y=37+50*i,c=colors[i],d=Math.sign(b-a);
+    return `<g transform="translate(0 ${y})" fill="${c}">
+      <text y="5">${name}</text>
+      <path d="M99 0H478" stroke="#496571" stroke-dasharray="2 4"/>
+      <path d="M${a} 0H${b}" stroke="${c}" stroke-width="3"/>
+      ${Math.abs(a-b)>22?`<path d="M${b-18*d} -6l${9*d} 6 l${-9*d} 6" fill="none" stroke="${c}" stroke-width="3"/>`:''}
+      <circle cx="${a}" r="9" fill="#143640" stroke="${c}" stroke-width="2"/>
+      <circle class="end" cx="${b}" r="5.5"/></g>`;
+  }).join('');
+  el(id).innerHTML=`<h2>${hit?'A　Catcher at the tray':'B　Catcher 4 mm farther back'}</h2>
+    <p>${hit?'Both gaps should hold as the three move together.':'The catcher should keep its incoming velocity.'}</p>
+    <svg viewBox="0 0 490 200" role="img" aria-label="Start and end positions in millimetres">${axis}${paths}<text y="181">z · mm</text></svg>
+    <table><thead><tr><th>Speed · m/s</th><th>Start</th><th>Predicted</th><th>Measured</th></tr></thead>
+    <tbody>${names.map((n,i)=>`<tr><th style="color:${colors[i]}">${n}</th><td>${fmt(row.before[i],1)}</td><td>${fmt(row.prediction[i],1)}</td><td>${fmt(row.after[i])}</td></tr>`).join('')}</tbody></table>
+    <div><span>Front gap　<b>${fmt(row.gaps[0]*1000)} mm</b></span><span>Rear gap　<b>${fmt(row.gaps[1]*1000)} mm</b></span></div>
+    <div><span>Predicted loss　<b>${row.loss} J</b></span><strong>${fmt(-row.work,2)} J lost</strong></div>`;
+}
+function render(){
+  for(const id of ['hit','miss']){
+    draw(id,data[id].find(r=>['boost','top','rounds'].every(k=>r[k]===+el(k).value)));
+  }
+}
+document.querySelector('nav').addEventListener('change',render);
+render();
+</script>
+</html>

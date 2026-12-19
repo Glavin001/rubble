@@ -1,3 +1,4 @@
+import { applyKit } from './vehicle-default.mjs';
 // What the crash lab page's URL asks for (crash-lab.html): a reference crash or scenario
 // family (?crashRef=, ?crashFamily=, their ?f.<key>= values, ?run=, ?contact=), a one-click
 // preset (?preset=), an explicit scene (?xscene=, or a soft scene's name in ?scene=) and its
@@ -67,6 +68,7 @@ export async function readConfig(page) {
     qs.set('xscene', p.xscene);
     for (const [k, v] of Object.entries(p.params)) if (!qs.has(k)) qs.set(k, String(v));
   }
+  if (!page.crash) applyKit(qs);
   // The soft scene's name (?scene=: its spawn offsets and the World's scene), and the
   // explicit scene: ?xscene=, else the soft scene's nearest.
   const scene = qs.get('scene') || 'yard';

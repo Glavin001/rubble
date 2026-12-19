@@ -5,6 +5,37 @@ description: Investigate apparent penetration, missing contact, impossible attac
 
 # Trace the reported contact
 
+For a production comparison, fetch `origin/main` and run
+`python3 -B engine/tools/acceptance/production_wall.py --pr` from the root.
+This checks the half-wall and eight offset crashes. Omit the flag for the
+full legacy crash matrix. Check both CCD kinetic loss and mechanical change
+across contact. A negative CCD reading can hide a gain in stored energy.
+For an offset divergence, inspect contact-enabled points without incident
+faces and the painted offsets before changing response. Keep the unskinned
+point control in `continuous_points`. Compare each committed revision on
+the same car first, then compare the two shipped defaults. Identical traces
+for the imported kit can coexist with a worse default. Keep those verdicts
+separate in the PR. See [the merge checks](../../../engine/docs/v1-acceptance.md#compare-vehicle-changes-with-production).
+
+Start with the [stock midsize pair and pileup](../../../engine/docs/integration-baselines.md).
+Compare the isolated pair until the first follower impulse. Check signed work on every
+0.5 ms step against +0.0001 J even when net work is negative. Inspect the independent
+ledger before attributing a gain to a solver phase. The painted replay checks node and
+beam order, intact faces at rest, recorded positions and broken flags. Exact node to
+surface position equality applies only to this zero-offset export. Keep a separate
+nonzero-offset regression and report sampled surface checks separately from all-step checks.
+
+From `engine/`, run `python3 -B tools/acceptance/cpu.py V8 --only V8-19 V8-20 V8-21 V8-22 V8-23 V8-24 V8-25`.
+V8-19 through V8-21 isolate reversal and stale pressure. If untouched followers
+yield, compare parked, rolling and airborne controls before attributing damage
+to impact. V8-23 changes stiffness on a private copy. V8-24 grades stock.
+In the V8-25 log, sort the JSON lines prefixed by `phase ` by `delta`. Compare
+`rows` and `zones` with `delta`. The traced `rigid` work is already included in
+`zones`. Use `biggest` to find the projection round, member count and increment.
+Recheck the 143-step isolation window against V8-18 after a model change.
+For a strike on a supported pier run X1-9 first. A balanced total impulse can
+still send the wrong share to the footing.
+
 Identify the two features, the obstacle, the frame and the intended behaviour. Example questions include whether a door actually crosses a fender, whether paint extends beyond its collider or whether the mirror has a load path that could tear away. A 2D overlap is a lead. Treat independent motion, contact, connection failure and the visible result as separate claims.
 
 ## Reuse matching evidence first

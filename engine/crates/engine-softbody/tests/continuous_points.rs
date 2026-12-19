@@ -256,3 +256,158 @@ fn internal_points_do_not_require_own_skin_clearance() {
     world.frame(1);
     assert_eq!(world.continuous.unwrap().total.pairs_vt, 0);
 }
+
+#[test]
+fn free_strut_sweeps_panel_edge_only_while_intact() {
+    // The tilted strut crosses the rim at z = -150 mm halfway through a
+    // 20 mm step. Neither endpoint approaches the panel. Its signed gap
+    // along the common normal must not invert. Check independently of CCD.
+    for reverse in [false, true] {
+        let mut wire = panel(0.);
+        wire.triangles.clear();
+        wire.nodes.truncate(2);
+        for (n, dy) in wire.nodes.iter_mut().zip([-0.1, 0.1]) {
+            n.pos = Vec3::new(0., 0.01 + dy, -0.15 + 2. * dy);
+            n.vel = -40. * Vec3::Y;
+            n.flags = NODE_CONTACTER | NODE_NO_GROUND;
+        }
+        let rest = wire.nodes[0].pos.distance(wire.nodes[1].pos);
+        wire.beams.push(Beam::new(
+            0,
+            1,
+            ExplicitKind::JbeamPlain,
+            ExplicitType::Deformable,
+            1000.,
+            0.,
+            rest,
+            f32::INFINITY,
+            f32::INFINITY,
+            0.,
+        ));
+        wire.finish();
+        for mode in ["intact", "broken", "retired", "off", "point only"] {
+            let mut v = wire.clone();
+            match mode {
+                "broken" => v.beams[0].broken = true,
+                "retired" => v.retired = vec![false, true],
+                "off" => v.edge_contact = false,
+                "point only" => v.nodes[1].flags = NODE_NO_GROUND,
+                _ => {}
+            }
+            v.finish();
+            let mut bodies = vec![panel(0.), v];
+            if reverse {
+                bodies.reverse();
+            }
+            let mut w = ExplicitBeamsWorld::new(bodies);
+            let mut dat = Dat::new(0.08, 0.85);
+            dat.velocity = true;
+            dat.measure_energy = true;
+            w.continuous = Some(dat);
+            let momentum = |w: &ExplicitBeamsWorld| -> Vec3 {
+                w.vehicles
+                    .iter()
+                    .flat_map(|v| &v.nodes)
+                    .map(|n| n.mass * n.vel)
+                    .sum()
+            };
+            let initial = momentum(&w);
+            w.frame(1);
+            let [a, b] = [
+                &w.vehicles[reverse as usize],
+                &w.vehicles[!reverse as usize],
+            ];
+            let edge = |v: &ExplicitBeams| v.nodes[1].pos - v.nodes[0].pos;
+            let normal = edge(b).cross(edge(a)).normalize();
+            let gap = normal.dot(b.nodes[0].pos - a.nodes[0].pos);
+            let stats = &w.continuous.as_ref().unwrap().total;
+            if mode == "intact" {
+                assert!(gap >= 0., "strut crossed by {} m", -gap);
+                assert_eq!(w.mesh_crossings(), 0);
+                assert!(stats.ccd.hits > 0 && stats.ccd.unresolved == 0);
+                assert!(momentum(&w).distance(initial) < 1e-4);
+                // At midpoint each side has effective mass 2 kg, so
+                // normal relative energy is 1/2 * 1 kg * (40 * 2/sqrt(5))².
+                assert!((-640.001..=0.001).contains(&stats.contact_work));
+            } else {
+                assert!(gap < 0., "{mode}");
+                assert_eq!(stats.ccd.hits, 0, "{mode}");
+            }
+        }
+    }
+}
+
+// A candidate in the proximity band is not necessarily a collision.
+// The free point starts 10 mm above the centroid. In one 0.5 ms step
+// it can approach to 1 mm, coast parallel, withdraw, or cross. Uniform
+// gravity cancels from the relative motion. Reverse the winding and
+// boost both bodies so a test of absolute velocity cannot pass.
+#[test]
+fn near_contact_requires_closure() {
+    for velocity in [false, true] {
+        for reverse in [false, true] {
+            for boost in [0., 32.] {
+                for speed in [-40., -18., 0., 18.] {
+                    let mut w = approach(NODE_CONTACTER, false, false, velocity, true);
+                    if reverse {
+                        w.vehicles[0].triangles[0].nodes.swap(0, 1);
+                    }
+                    for car in &mut w.vehicles {
+                        for p in &mut car.nodes {
+                            p.vel = Vec3::new(4., boost, -2.);
+                        }
+                    }
+                    w.vehicles[1].nodes[3].vel.y += speed;
+                    let mut free = w.clone();
+                    free.continuous = None;
+                    free.step();
+                    w.step();
+                    let work = w.continuous.as_ref().unwrap().total.contact_work;
+                    let predicted = 0.01 + speed * STEP;
+                    assert!((gap(&free) - predicted).abs() < 1e-7);
+                    if predicted > 0. {
+                        assert_eq!(work, 0.);
+                        for (a, b) in w.vehicles.iter().zip(&free.vehicles) {
+                            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                                assert_eq!(p.vel, q.vel);
+                                assert_eq!(p.pos, q.pos);
+                            }
+                        }
+                    } else {
+                        // A positive control excludes simply ignoring this pair.
+                        // The 1 kg tip sees three equal 1 kg vertices at the
+                        // centroid. At most 1/2 (3/4 kg) (40 m/s)^2 can be lost.
+                        let dy = w.vehicles[1].positions()[3].y - w.vehicles[0].positions()[0].y;
+                        eprintln!("near impact velocity={velocity} reversed={reverse} boost={boost} gap={dy} work={work} J");
+                        assert!(dy >= -1e-7 && dy <= 0.01 + 1e-7);
+                        let impulse = w.vehicles[1].nodes[3].vel - free.vehicles[1].nodes[3].vel;
+                        // Relative speed must rise from -40 to at least -20
+                        // to avoid a crossing. No restitution is requested.
+                        // A two-ulp transverse error on the 0.3 m triangle,
+                        // divided by the initial gap, tilts the normal.
+                        let tilt = 2. * f32::EPSILON * 0.3 / 0.01;
+                        assert!((15. - 1e-4..=30. + 1e-4).contains(&impulse.y));
+                        assert!(impulse.reject_from_normalized(Vec3::Y).length() <= 30. * tilt);
+                        for (p, q) in w.vehicles[0].nodes.iter().zip(&free.vehicles[0].nodes) {
+                            assert!((p.vel - q.vel + impulse / 3.).length() < 1e-4);
+                        }
+                        assert!((-600.001..0.).contains(&work), "{work}");
+                        let mut momentum = Vec3::ZERO;
+                        let mut loss = 0.;
+                        for (a, b) in w.vehicles.iter().zip(&free.vehicles) {
+                            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                                momentum += p.mass * (p.vel - q.vel);
+                                loss += 0.5
+                                    * f64::from(p.mass)
+                                    * (p.vel.as_dvec3().length_squared()
+                                        - q.vel.as_dvec3().length_squared());
+                            }
+                        }
+                        assert!(momentum.length() < 1e-4);
+                        assert!((work - loss).abs() < 1e-3);
+                    }
+                }
+            }
+        }
+    }
+}

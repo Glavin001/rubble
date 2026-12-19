@@ -124,8 +124,8 @@
       <div class="row">
         <label class="muted" for="car">Car</label><select id="car" data-opt="build"></select>
         <span id="vehiclesRow" style="display:none"><label class="muted" for="vehicles" title="Single: every car is the one chosen under Car. Mixed: the cars take turns through every generated vehicle design this build has (car 1 the first, car 2 the next, and so on round again), each its own soft body, in the derby and on the mountain. Rebuilds the lab in place.">Vehicles</label><select id="vehicles" data-opt="build"><option value="single">Single</option><option value="mixed">Mixed</option></select></span>
-        <label class="muted" for="res" title="The authored sedan's model detail: how many nodes and beams its body has (low is the fastest; high the finest crumpling). The generated sedan has one version. Rebuilds the simulation in place.">Detail</label><select id="res" data-opt="build"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select>
-        <label class="muted" for="visual" title="The generated sedan's drawn mesh (car detail): full, or a lighter render of the same design (its body meshed coarser, about half the vertices and skin entries, bound to the same nodes; the physics is the same car). Auto: full, unless this device's memory or GPU limits cannot hold it (then the lighter one, and the status line says why). Rebuilds the lab in place.">Car detail</label><select id="visual" data-opt="build"><option value="auto">auto</option><option value="full">full</option><option value="lite">lighter</option></select>
+        <label class="muted" for="res" title="The authored sedan's model detail: how many nodes and beams its body has (low is the fastest; high the finest crumpling). The Vehicle Kit sedan has one version. Rebuilds the simulation in place.">Detail</label><select id="res" data-opt="build"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select>
+        <label class="muted" for="visual" title="Rendered mesh detail for vehicles with a lighter model available. Both bind to the same physical nodes. Auto: full, unless this device's memory or GPU limits cannot hold it (then the lighter one, and the status line says why). Rebuilds the lab in place.">Car detail</label><select id="visual" data-opt="build"><option value="auto">auto</option><option value="full">full</option><option value="lite">lighter</option></select>
         <label class="muted" for="cam">Camera</label><select id="cam" data-opt="live"></select>
         <span id="followRow"><label class="muted" for="follow" title="Which car the camera follows (V cycles). The readouts are the first car's. Applies as it runs.">follows</label><select id="follow" data-opt="live"><option value="0">car 1</option></select></span>
       </div>
@@ -232,7 +232,7 @@
         <label title="Car-to-car contact, with any number of touching cars and the throttles across the fleet: the hits are applied level by level as GPU threads across the whole fleet instead of one GPU core per group of touching cars (the same results bit for bit). Applies as it runs."><input type="checkbox" id="fleetLevels" data-opt="live" /> contact levels across the fleet</label>
         <label title="Car-to-car contact, with any number of touching cars: a group's hits of one level run on its GPU core's lanes side by side whatever car owns them, and each hit's contact geometry is worked out once for its three correction passes instead of three times (the same results bit for bit). Applies as it runs."><input type="checkbox" id="fleetHitLat" data-opt="live" checked /> contact hits worked out once</label>
         <label title="Car-to-car contact, with the hits worked out once: each hit's contact geometry, its force and its correction passes' values are worked out once a step before its group's levels, and each level only adds them up; a level's last correction pass runs beside the next level's hits (the same results bit for bit). Applies as it runs."><input type="checkbox" id="levelsOnce" data-opt="live" checked /> contact levels' hits worked out ahead</label>
-        <label title="Car-to-car contact of cars with contact offsets (the generated sedan): resolved with the hits worked out ahead as for cars without offsets, instead of the slower schedule they had before (the same results bit for bit; needs 'contact levels' hits worked out ahead'). On by default; off to bisect. Applies as it runs."><input type="checkbox" id="levelsOnceOffsets" data-opt="live" checked /> contact levels ahead, cars with contact offsets</label>
+        <label title="Car-to-car contact of cars with contact offsets: resolved with the hits worked out ahead as for cars without offsets, instead of the slower schedule they had before (the same results bit for bit; needs 'contact levels' hits worked out ahead'). On by default; off to bisect. Applies as it runs."><input type="checkbox" id="levelsOnceOffsets" data-opt="live" checked /> contact levels ahead, cars with contact offsets</label>
         <label title="Car-to-car contact, with the tests across the fleet: two of each step's short GPU passes are folded into the passes beside them (the same results bit for bit). Applies as it runs."><input type="checkbox" id="fleetFuse" data-opt="live" checked /> fewer contact passes</label>
         <label title="Car-to-car contact, with the tests across the fleet: the list of triangle and point pairs to test is kept from one step to the next and built again only when the cars have moved further than its margin, instead of being searched for every step (the same results bit for bit). Applies as it runs."><input type="checkbox" id="fleetKeep" data-opt="live" checked /> contact candidates kept between steps</label>
         <label title="Each car's next-step coupling and wheels (rays, anti-roll bars) on a GPU core of their own, beside its self-collision list's work instead of on the same core (the same results bit for bit). Applies as it runs."><input type="checkbox" id="aheadApart" data-opt="live" checked /> wheels apart from the list</label>
@@ -373,6 +373,7 @@
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
     import { createCrashLabRenderer } from './crash-lab-render.mjs';
     import { createNodeBlend } from './node-blend.mjs';
+    import { KIT, selectCar } from './vehicle-default.mjs';
     import { loadMod, modFromFiles, modModelSizesOf, modVisual, modVisualApart, modModels, releaseModels, modTextures, modModelSizes, modFootprint, footprintCheck } from './beamng-mod.mjs';
     import { createDesignPanel } from './vehicle-design-ui.mjs';
     import { trackGpuAllocations, gpuErrorText, gpuPhase } from './gpu-errors.mjs';
@@ -412,27 +413,21 @@
     for (const s of SCRIPTS) $('script').add(new Option(s, s));
     const CAMS = { overhead: 'Overhead chase', orbit: 'Orbit (drag)', chase: 'Chase', tumble: 'Tumble', side: 'Side', top: 'Top' };
     for (const [k, v] of Object.entries(CAMS)) $('cam').add(new Option(v, k));
-    // The cars: the generated sedan (__mods/sedan_new, which build-web.sh makes by running
-    // the generator: missing only where the page is served without that build), the
-    // BeamNG community ETK (a community mod, never shipped: local only), the repo's
-    // authored sedan always.
     const MODS = {
-      gen: { base: './__mods/sedan_new', pc: 'sedan/sedan.pc', design: 'sedan', name: 'Generated sedan', missing: 'not generated: run engine/scripts/build-web.sh' },
+      [KIT.id]: KIT,
       etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series', missing: 'community mod: local only' },
     };
-    // Every generated design this build made (__mods/designs.json, from the registry:
-    // build-web.sh); the generated sedan is `gen` above, the others each a car of their own.
-    const GENERATED = ['gen'];
+    const GENERATED = [KIT.id];
     try {
       const list = await (await fetch('./__mods/designs.json')).json();
       for (const d of list) {
         const base = `./__mods/${d.folder}`;
-        if (base === MODS.gen.base) continue;
-        const key = d.name in MODS || d.name === 'sedan' ? `design-${d.name}` : d.name;
-        MODS[key] = { base, pc: d.pc, design: d.name, name: d.title, missing: 'not generated: run engine/scripts/build-web.sh' };
+        if (d.name === KIT.id || base === KIT.base) continue;
+        const key = d.name === 'sedan' ? 'gen' : d.name in MODS ? `design-${d.name}` : d.name;
+        MODS[key] = { base, pc: d.pc, design: d.name, name: key === 'gen' ? 'Legacy procedural sedan' : d.title, missing: 'not generated: run engine/scripts/build-web.sh' };
         GENERATED.push(key);
       }
-    } catch { /* an older build: the generated sedan only */ }
+    } catch { /* no optional designs on this server */ }
     // This server's converted local vehicles (__mods/index.json, the crash lab's list:
     // community_cache's BeamNG cars, engine/tools/fe-import/web_view.sh's cars converted
     // from a finite-element model; local only, never shipped): each configuration a car
@@ -451,6 +446,7 @@
     const controls = [...document.querySelectorAll('[data-opt]')];
     const get = (id) => { const c = $(id); return c.type === 'checkbox' ? c.checked : c.type === 'number' || c.type === 'range' ? (c.value === '' ? null : Number(c.value)) : c.value; };
     const put = (id, v) => { const c = $(id); if (!c || v == null) return; if (c.type === 'checkbox') c.checked = v === true || v === '1' || v === 'true'; else c.value = v; };
+    put('car', KIT.id);
     const defaults = Object.fromEntries(controls.map((c) => [c.id, get(c.id)]));
     let mode = 'shoot';
     const hallEnabled = qs.get('facility') !== '0';
@@ -464,11 +460,9 @@
     const kindsOf = () => (mixedOn() ? available() : [get('car')]);
     // The followed car from the URL, kept until the build lists the cars.
     let followWant = qs.get('follow');
-    // The URL first; then what the URL leaves open: the car (the generated sedan when it
-    // is there) and surface contact (on for generated cars).
     for (const c of controls) if (qs.has(c.id)) put(c.id, qs.get(c.id));
     if (MODES[qs.get('mode')]) mode = qs.get('mode');
-    if (!qs.has('car') || $('car').selectedOptions[0]?.disabled) put('car', have.gen ? 'gen' : 'sedan');
+    try { put('car', selectCar(qs, MODS, have)); } catch (e) { fail(e); throw e; }
     // Keep a released panel in the world after the small-debris timeout.
     // Respect an explicit URL setting and the live lab control.
     if ((PLAY || REVIEW) && mode === 'crash' && get('car') === 'kit_midsize' && !qs.has('debris')) put('debris', false);
@@ -528,7 +522,7 @@
       startKmh: (v) => `${v} km/h`, kmh: (v) => `${v} km/h`, overlap: (v) => `${(100 * v).toFixed(0)} %`, offset: (v) => `${v.toFixed(2)} m`, angle: (v) => `${v}°` };
     const showOuts = () => { for (const [k, f] of Object.entries(outs)) $(`${k}Out`).textContent = f(get(k)); };
     const shapeUi = () => {
-      // The model detail is the authored sedan's; the generated sedan and the mods have one version.
+      // The model detail is the authored sedan's; the Vehicle Kit sedan and the mods have one version.
       $('pairHelp').hidden = !pairKind();
       $('cars').disabled = $('parked').disabled = !!pairKind();
       $('res').disabled = get('car') !== 'sedan';
@@ -691,7 +685,7 @@
         // The model files (a generated car's glb and rskin, ~140 MB) are dropped once a
         // visual is built and fetched again (the HTTP cache) for another paint.
         // Each visual is built in a worker of its own (modVisualApart): the wasm heap
-        // the build grows (~530 MB for the generated sedan) goes with the worker.
+        // the build grows goes with the worker.
         // (A design of the Design panel is painted its own colour, the first paint.)
         const make = async (paint) => {
           if (survey && kind === 'kit_midsize') paint = paint === PAINTS[0] ? [.40,.023,.022] : [.017,.14,.36];

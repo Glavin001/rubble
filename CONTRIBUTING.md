@@ -5,6 +5,21 @@ and test it, and the rules every change follows. For using the engine from a
 game or simulation, see the [README](README.md) and
 [engine/docs/public-api.md](engine/docs/public-api.md).
 
+## Working on destruction fidelity
+
+Pick an outcome above the cut in the [v1 destruction roadmap](ROADMAP.md).
+For buildings, start with the [recorded scenes](engine/docs/demo-scenarios.md)
+and [destruction scorecard](engine/docs/measurements/destruction-scorecard.md).
+For vehicles, follow [how we develop vehicle destruction](engine/docs/destruction-validation.md).
+Choose a [capability and evidence gap](engine/docs/physics-lab-checklist.md), then
+[run or add a Physics Lab experiment](engine/docs/physics-lab.md). Define a measurable
+prediction and a stopping condition before tuning a vehicle.
+
+For release claims, [prove scale](ROADMAP.md#proving-scale) in the live scene.
+Tie the active workload, visible damage and peak step time to the same run.
+When evidence changes a release decision, update the roadmap row and its track total
+in the same PR. Link the result and name the remaining gap.
+
 ## Ground rules
 
 These apply to every change, by people and by coding agents alike
@@ -133,22 +148,17 @@ into `engine/web-dist/`. `demo.html` takes `?scene=`: `ring110k`, `wall`, `joint
 
 ### Local BeamNG vehicles (`__mods/`)
 
-Some soft-body pages can also drive a converted BeamNG vehicle: `brick-ring-drive.html`
-and `one-world.html` (`?car=etk`, their default), `crash-lab.html` (`?mod=<folder>` and
-its converted-vehicles menu), `showcase-car.html?mod=` and `crash-orbit.html` (ETK
-snapshots). These vehicles are other people's content: they are **never committed or
-deployed**. They live only in your checkout, in the gitignored
-`engine/crates/engine-webgpu/__mods/`, and the site build does not copy that folder.
-Without it (the deployed site, a fresh clone) the pages fall back to Rubble's own
-soft-body sedan and say so (`crash-lab.html`, the car menu), or, where no stand-in makes
-sense (`showcase-car.html?mod=`, an ETK snapshot in `crash-orbit.html`), show an
-on-page message.
+The default vehicle is Rubble’s **Vehicle Kit midsize sedan** (`kit_midsize`).
+`engine/scripts/build-web.sh` generates and verifies its configuration, physics and
+weighted mesh under `__mods/kit_midsize_new`. With a local `web-dist/__mods` symlink,
+populate the linked folder first. From `engine/` run
+`cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/web-dist/__mods/kit_midsize_new"`.
+Missing kit assets stop the run. See [CPU trials and films](engine/docs/integration-baselines.md).
 
-Rubble's own generated sedan is different: `build-web.sh` makes it in every build (its
-step "Generated sedan" runs the generator and rigger, `vehicle_gen_rig`, cached by their
-sources) and writes it to the site's `__mods/sedan_new`, so the deployed site and its
-previews have it. Its output is never committed. If your `engine/web-dist/__mods` is a
-symlink to your own mods folder, the build keeps that link and uses it instead.
+Converted community vehicles are optional local comparisons. Use `?car=etk` on
+`brick-ring-drive.html` or `one-world.html`, or select a local folder on `crash-lab.html`
+or `showcase-car.html`. Keep these files in the ignored `engine/crates/engine-webgpu/__mods/`
+folder. Never commit or deploy community content.
 
 To make one locally, point `community_cache` at an unpacked BeamNG `vehicles` folder
 (the vehicle's folder and `common/` side by side, for example unzipped from your own

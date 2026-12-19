@@ -57,7 +57,7 @@ to ask".
 - **Meaningful, not just measurable**: quantify an error against a reference and show it
   (video, stills, numbers: crush, permanent set, rebound, beams broken), then judge.
 - **Be explicit about compromises**: every report lists each one with its number.
-- Measure on the generated sedan, 8 runs a crash.
+- Measure on the stock Vehicle Kit midsize sedan (`kit_midsize`), 8 runs a crash.
 
 ## Visual against physical
 

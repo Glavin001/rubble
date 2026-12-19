@@ -63,6 +63,7 @@
     import { createLoading } from './load-progress.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
+    import { KIT, selectCar } from './vehicle-default.mjs';
     import { loadMod, modVisual, modTextures } from './beamng-mod.mjs';
     import { createSceneRenderer } from './one-world-render.mjs';
 
@@ -73,17 +74,14 @@
       twoway: { label: 'Two-way', title: 'Rigid on soft', sub: (car) => `a 3 t slab and a 4.5 t wrecking ball on a parked ${car}` },
       convoy: { label: 'Convoy', title: 'Convoy', sub: (car, n, cars) => `${['', '', 'two', 'three', 'four'][n]} ${cars} side by side, each into its own house` },
     };
-    // The cars (?car=): a converted BeamNG community vehicle in __mods (community_cache;
-    // never committed) on its JBeam pressure wheels in JBeam mode, or ?car=sedan
-    // Rubble's authored sedan. ?pc= another configuration. A missing vehicle folder
-    // falls back to the sedan. (The Hirochi CCF does not fit: into a house it meets more
-    // than a vehicle's 1,024 proxy shapes, CouplingCapacity's limit.)
+    // ?car=kit_midsize (default) | sedan (authored) | etk (a local community mod).
     // `strength`: the houses' bond capacity scale for these cars. The authored sedan's
     // houses have ShowcaseHouses::showcase()'s lime mortar (0.25, 75 kPa in tension);
     // a 1.3 t ETK at 120 km/h goes through that wall whole and out of sight (and at the
     // cuboid house's own 0.3 MPa nearly so), so its houses have a cement mortar's
     // 0.45 MPa (1.5): it stops with its front in the wall.
     const MODS = {
+      [KIT.id]: KIT,
       etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series', strength: 1.5 },
     };
     const PRESET = PRESETS[qs.get('preset')] ? qs.get('preset') : 'house';
@@ -136,14 +134,15 @@
     await loadWasm();
     // The car, and each one's paint (a convoy's cars differ; visual only).
     const PAINTS = [[0.6, 0.04, 0.03], [0.02, 0.12, 0.42], [0.85, 0.55, 0.05], [0.05, 0.3, 0.12]];
-    let kind = MODS[qs.get('car')] || qs.get('car') === 'sedan' ? qs.get('car') : 'etk';
+    let kind;
+    try { kind = selectCar(qs, MODS); } catch (e) { fail(e); throw e; }
     let mod = null;
     if (kind !== 'sedan') {
       statusEl.textContent = `loading the ${MODS[kind].name}…`;
       loading.stage(`Loading the ${MODS[kind].name}`);
-      try { mod = await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc }); } catch (e) { console.warn(`${e.message} The sedan instead.`); kind = 'sedan'; }
+      try { mod = await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc }); } catch (e) { loading.fail({ detail: errorText(e) }); fail(e); throw e; }
     }
-    const NAMES = { sedan: ['soft-body sedan', 'soft-body sedans'], etk: ['ETK K-series', 'ETK K-series cars'] };
+    const NAMES = { sedan: ['soft-body sedan', 'soft-body sedans'], [KIT.id]: [KIT.name, KIT.name + 's'], etk: ['ETK K-series', 'ETK K-series cars'] };
     document.getElementById('capSub').textContent = PRESETS[PRESET].sub(NAMES[kind][0], N, NAMES[kind][1]);
     // Each car's visual: the sedan's (wasm showcaseCar) or the vehicle's flexbodies
     // bound to its solver nodes (wasm jbeamVisual), in its paint.
@@ -163,7 +162,7 @@
     if (qs.has('speed')) spec.speed = Number(qs.get('speed'));
     if (qs.has('runUp')) spec.runUp = Number(qs.get('runUp'));
     if (qs.has('strength')) spec.strength = Number(qs.get('strength'));
-    else if (mod) spec.strength = MODS[kind].strength;
+    else if (mod && MODS[kind].strength != null) spec.strength = MODS[kind].strength;
     if (qs.has('supportLoss')) spec.supportLoss = qs.get('supportLoss') === '1';
     statusEl.textContent = 'building the scene…';
     loading.stage('Opening the GPU');

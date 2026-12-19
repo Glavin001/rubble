@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windscreen · carrier geometry</title>
+<style>
+body{font:16px/1.5 system-ui;color:#162f39;background:#f3f7f6;margin:0 auto;padding:clamp(12px,3vw,40px);max-width:960px}
+small{color:#8a4631;font-weight:750;letter-spacing:.09em}h1{font-size:clamp(25px,4vw,40px);letter-spacing:-.035em;margin:.15em 0}
+svg{width:100%;display:block;background:#102830;color:#dae6eb;border-radius:12px}
+text{fill:currentColor;font-weight:550}
+aside{border-left:4px solid #006655;padding:14px 20px;background:white}a{color:#006655}
+</style>
+<small>PHYSICS LAB · STOCK MIDSIZE · AT REST</small>
+<h1>Can one flat face follow this glass?</h1>
+<p id="intro"></p>
+<svg viewBox="0 0 860 390" role="img" aria-label="Glass section and the plane through the limits of all three corner heights"></svg>
+<p id="bound"></p>
+<aside><strong>What a curved patch could transfer</strong><div id="trial"></div></aside>
+<p><a href="curvature.json" download>Download geometry and impulse measurements</a></p>
+<script>
+const d=__DATA__,q=s=>document.querySelector(s),mm=m=>(1000*m).toFixed(2);
+q('#intro').textContent='The middle collision triangle covers '+d.projected_area_m2.toFixed(3)+' m². Across its footprint, glass heights range from '+d.range_m.map(mm).join(' to ')+' mm along the face normal. The section below follows the triangle’s median. Height is exaggerated.';
+const c=d.corners_m, h=t=>c[0][1]*(1-t)+(c[1][1]+c[2][1])*0.5*t;
+const x=t=>88+t*730,y=m=>328-m*3650;
+let svg='';
+for(const u of [0,20,40,60]){
+ svg+='<path d="M88 '+y(u/1000)+'h730" stroke="#47636d"/><text text-anchor="end" x="73" y="'+(6+y(u/1000))+'">'+u+' mm</text>';
+}
+const section=i=>d.profile_m.map((v,k)=>[x(k/(d.profile_m.length-1)),y(v[i])]);
+const gap=(d.mid_m[0]-h(0.5));
+q('svg').innerHTML=svg+'<polygon points="'+section(0).concat(section(1).reverse()).join(' ')+'" fill="#72e3cd"/>'+
+ '<path d="M88 '+y(h(0))+' L818 '+y(h(1))+'" stroke="#ffcd75" stroke-width="3" stroke-dasharray="8 5"/>'+
+ '<path d="M453 '+y(d.mid_m[0])+'V'+y(h(0.5))+'" stroke="white" stroke-width="2"/>'+
+ '<text x="463" y="'+y(d.mid_m[0]-0.004)+'">'+mm(gap)+' mm</text>'+
+ '<text x="88" y="38" style="fill:#72e3cd">Glass section</text><text x="312" y="38" style="fill:#ffcd75">Highest plane inside glass at all three corners</text>'+
+ '<text x="88" y="358">Header</text><text x="453" y="358" text-anchor="middle">Current collision face</text><text x="818" y="358" text-anchor="end">Cowl</text>';
+q('#bound').textContent='Halfway down, the inner glass sits '+mm(gap)+' mm above the highest plane allowed at the three corners. Allowing each corner to overshoot by ε only raises the middle by ε. Even allowing the same miss at the middle, one point must be off by at least '+mm(d.plane_error_lower_bound_m)+' mm.';
+q('#trial').textContent='At the two measured lanes, a 5 g point arriving at 5 m/s transfers '+d.isolated_contacts.map(h=>(1000*h.impulse_ns).toFixed(3)).join(' and ')+' mN·s in an isolated elastic calculation. The three supporting nodes take the reaction and torque. This calculation starts at touch. The running car still uses the flat face.';
+</script></html>

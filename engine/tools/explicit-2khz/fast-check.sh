@@ -5,7 +5,7 @@
 #
 #   tools/explicit-2khz/fast-check.sh --make [CARS ...]     (from engine/; once, and again
 #       after a change of the buffers' layout)  saves the fixtures: CARS cars (default
-#       1 2 4 8) driven to the moments below, into out/fixtures/cars<N>_t<T>.fx (EXTRA:
+#       1 2 4 8) driven to the moments below, into out/fixtures/kit_midsize/cars<N>_t<T>.fx (EXTRA:
 #       more vehicle_lab options for the run, e.g. EXTRA="--wheels-bodies 1")
 #   tools/explicit-2khz/fast-check.sh SWITCH [FIXTURE ...]
 #       SWITCH: a `vehicle_lab --ab-switch` value (perf=<mask>, groupsplit, wide, sleep,
@@ -25,9 +25,9 @@
 # Chrome validation or the whole runs: see AGENTS.md, "Checking a kernel change".
 here="$(cd "$(dirname "$0")" && pwd)"
 engine="$(cd "$here/../.." && pwd)"
-fixtures="${FIXTURES:-$engine/out/fixtures}"
+fixtures="${FIXTURES:-$engine/out/fixtures/kit_midsize}"
 profile="${PROFILE:-fast}"
-car="${CAR:-$engine/out/gen/sedan_new}"
+car="${CAR:-$engine/out/gen/kit_midsize_new}"
 cd "$engine" || exit 1
 export RUBBLE_BIT_EXACT="${BIT_EXACT:-1}"
 [ "$profile" = release ] && flag="--release" || flag="--profile $profile"
@@ -35,6 +35,10 @@ export RUBBLE_BIT_EXACT="${BIT_EXACT:-1}"
 bin="${LAB_BIN:-$engine/target/$profile/examples/vehicle_lab}"
 # The machine's one GPU job at a time: the whole check under one hold of the lock (a hold
 # a fixture would wait behind another job's minutes each time), the build before it.
+if [ "$1" = --make ] && { [ ! -s "$car/files.json" ] || [ ! -s "$car/kit_midsize/kit_midsize.pc" ]; }; then
+  echo "Missing Vehicle Kit midsize export at $car. Re-export kit_midsize with vehicle_gen_rig." >&2
+  exit 1
+fi
 if [ -z "$FAST_CHECK_LOCKED" ]; then
   cargo build $flag -p engine-world-lab --example vehicle_lab 2>&1 | grep -E "^error" -A12
   # The kernels compiled for the current sources before the GPU lock is taken (with the

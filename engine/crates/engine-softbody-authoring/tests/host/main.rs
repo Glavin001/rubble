@@ -12,6 +12,7 @@ mod fe_summary;
 mod free_flight;
 mod invariants_small;
 mod own_travel_reach;
+mod physics_lab;
 mod sedan_hinges;
 mod sedan_parts_collide;
 mod shell_lattice;

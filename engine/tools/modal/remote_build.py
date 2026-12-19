@@ -308,13 +308,13 @@ def _build(spec: dict, dirty: dict) -> dict:
     web = spec.get("mode") == "web"
     if web:
         # The release web build's kernels and World parts (kernels embedded, as the
-        # pages ship) and the generated sedan from this tree's code (AGENTS.md: the car
+        # pages ship) and the Vehicle Kit midsize sedan from this tree's code (AGENTS.md: the car
         # for every benchmark), for the Dawn runner.
         env["RUBBLE_TOOLS"] = "/kernels/rubble-tools"
         env["RUBBLE_WEB_PARTS"] = "kernels world"
         cmd = ["bash", "-c", "set -e; bash scripts/build-web.sh; "
-               "cargo run --release -q -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out /tmp/out/car"]
-        print(f"[remote_build] {key}: web build (kernels, world) and the generated sedan on {cores} cores", flush=True)
+               "cargo run --release -q -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out /tmp/out/car"]
+        print(f"[remote_build] {key}: web build (kernels, world) and the Vehicle Kit midsize sedan on {cores} cores", flush=True)
     else:
         cmd = ["python3", "/repo/engine/tools/modal/gpu_run_pack.py", str(out), *spec.get("pack_opts", []),
                "--", *spec["selection"]]
@@ -412,7 +412,8 @@ def _web_key(spec: dict) -> str:
     docs no web build reads, and the ENGINE_* settings. The same key, the same bundle:
     the client reuses it and calls no build (a web build reruns wasm-opt and Asyncify
     each time, about 6 minutes, even with nothing changed)."""
-    h = hashlib.sha256()
+    # Changing the exported car only edits this tool, excluded from the source key.
+    h = hashlib.sha256(b"vehicle_gen_rig:kit_midsize\n")
     for path, digest in sorted(spec.get("manifest", {}).items()):
         if path.startswith(("engine/tools/", "engine/docs/")) or path.endswith(".md"):
             continue

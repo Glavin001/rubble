@@ -12,8 +12,10 @@ description: Decide whether physics behaviour is actually wrong before changing 
 
 Tuning would have broken correct physics.
 
+For deformable vehicle mechanisms, use [physics-lab-validation](../physics-lab-validation/SKILL.md) and the [comparison and evidence guide](../../../engine/docs/physics-lab-checklist.md#comparison-with-reality-and-beamng). Decide which claim the data can settle before sweeping parameters. Keep implementation checks, calibrated ratings and vehicle acceptance separate.
+
 ## Order of trust (strongest first)
-1. **Closed forms and maths:** small analytic cases (`engine-softbody/tests/invariants_small.rs`).
+1. **Closed forms and maths:** small analytic cases (`engine/crates/engine-softbody-authoring/tests/host/invariants_small.rs`).
 2. **Conservation and invariants:**
    - momentum and angular momentum;
    - an energy ledger that never rises (`energy_ledger.rs`);

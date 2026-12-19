@@ -1,5 +1,7 @@
 # Intersection-free contact for node-beam bodies (design, 2026-11-26; revised from the literature)
 
+See the [CPU elastic impact results](lab-impact.md) for the updated bar tests and the limits of that response.
+
 > **Revision (after `contact-literature.md`):** the guarantee comes from Planar Divide and Truncate
 > (Chen, Hsu, Ayman, Macklin, SIGGRAPH 2026, arXiv:2604.15513; in NVIDIA's open-source Newton engine),
 > not from CCD rounds and impact zones. Per step:
@@ -731,9 +733,7 @@ Open:
   The default mode's speculative pass held the half the CCD's half-gap left. Velocity contact
   has no speculative pass, so with the half gap the paint stood 107 mm into the other car at
   head 100. With the full gap it is 0.8 mm.
-- **Spheres as bodies.** A rigid proxy's sphere joins the solve as a body of its own: its centre
-  against the car's collision triangles, the gap grown by its radius. The node pass's and
-  surface contact's rules for it are off. Ball 100: paint 139 → 44 mm during the hit, 0 after.
+- **Spheres as bodies.** On CPU a centred moving sphere enters velocity contact as an extra point body. List each triangle first and its sphere centre last (three vertices against one). The reverse order used to run the segment–segment query and miss a direct face hit. Keep the search allowance in candidate selection only. The physical distance is the sphere radius. Enforce normal velocity to rounding because a fraction of the radius can exceed a slow tap’s entire travel. For a fresh closing hit, solve compression to zero relative speed before restitution. The ordinary node and surface passes skip the sphere. After relisting, accumulate the resolved momentum change on its source shape, including its moment about the window start. The body already received the velocity change. No second force is due. See [X1-2](v1-acceptance.md#rail-and-support) for the CPU controls. The measurements below predate this correction.
 
 **Acceptance suite** (8 runs a scene, generated sedan, e = 1). Every scene has 0 crossings.
 

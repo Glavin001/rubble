@@ -10,7 +10,7 @@
 //   wasm-pack build crates/engine-world-wasm --release --target web \
 //     --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
 //   node brick-ring-drive-record.mjs [--out dir] [--stills dir] [--query 'car=etk'] [name]
-//   node brick-ring-drive-record.mjs --probe [--secs 14] [--query 'car=sedan&timing=phases']
+//   node brick-ring-drive-record.mjs --probe [--secs 14] [--query 'car=kit_midsize&timing=phases']
 //   node brick-ring-drive-record.mjs etk-v3:car=etk --inspect [--inspectSecs 12]
 //
 // --inspect (a flag: put it after the runs): the page's inspect orbit (key I) around each
@@ -18,7 +18,7 @@
 //
 // --probe: the page's own real-time loop (its FramePacer, ?auto=1) for --secs seconds,
 // its readout every second (World steps/s, FPS, GPU ms split, awake bodies, broken beams).
-// Runs: name[:query] (default `etk:car=etk`, `sedan:car=sedan`). Needs Chrome and ffmpeg.
+// Runs: name[:query] (default `kit_midsize`). Needs Chrome and ffmpeg.
 // A hard time limit (--limit, minutes) bounds every run.
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -109,7 +109,7 @@ const grabTo = async (file, quality = 90) => {
 const parse = (run) => { const [name, ...q] = run.split(':'); return { name, query: q.join(':') || `car=${name}` }; };
 
 if (PROBE) {
-  for (const run of runs.length ? runs : ['sedan']) {
+  for (const run of runs.length ? runs : ['kit_midsize']) {
     const { name, query } = parse(run);
     const built = await open(`${query}&auto=1&clean=1`);
     console.log(`${name}: ready in ${built.toFixed(1)} s`);
@@ -130,7 +130,7 @@ if (PROBE) {
 
 const FPS = 60;
 const videos = [];
-for (const run of runs.length ? runs : ['etk']) {
+for (const run of runs.length ? runs : ['kit_midsize']) {
   const { name, query } = parse(run);
   // Frames beside the videos (a restart wipes the temporary directory).
   mkdirSync(join(OUT, 'frames'), { recursive: true });

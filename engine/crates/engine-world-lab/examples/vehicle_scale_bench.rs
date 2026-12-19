@@ -1,6 +1,6 @@
 //! Scaling benchmark of explicit soft-body vehicles in the World (large maps,
 //! `engine/docs/large-maps.md`: a step's cost should follow awake bodies and active
-//! destruction, never totals). Repo sedans on their beam tyres, World steps of 1/120 s
+//! destruction, never totals). Stock midsizes on raycast wheels, World steps of 1/120 s
 //! (17 or 16 explicit steps each), every step's span from its submit to its completion
 //! (the bench waits for each step, so the GPU is idle at each submit: the GPU time plus
 //! the submit latency and the readback, an upper bound).
@@ -21,17 +21,18 @@
 //! Environment: VS_WARM (steps before the measured ones, default 120), VS_STEPS (measured,
 //! 120), VS_SETTLE (steps parked cars settle before the measured ones, 480), VS_HZ (120),
 //! VS_SLEEP=0 (vehicle sleep off; the World's default is on), VS_LABEL (a CSV column),
-//! VS_CAR (sedan, etkk or fixture: [`template`]).
+//! VS_CAR (kit_midsize, sedan, etkk or fixture: [`template`]).
 //!
 //! cargo run --release -p engine-world-lab --example vehicle_scale_bench -- fleet 64 128
 //! (one run at a time; bounded: perl -e 'alarm 900; exec @ARGV' ...).
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 use glam::Vec3;
 use rubble::explicit_scene::place_vehicle;
 use rubble::*;
 
-/// The template car: VS_CAR=sedan (the repo sedan, RoR profile, beam tyres: default),
+/// The template car: VS_CAR=kit_midsize (default), sedan (repo RoR beam tyres),
 /// etkk (the ETK K-series kr6, community JBeam, BeamNG profile, raycast wheels, as the
 /// vehicle-compare harness spawns it; RUBBLE_ETK: its `vehicles` directory, default
 /// ~/Downloads/jbeams/etkk_lucasbe/vehicles) or fixture (the JBeam fixture car, BeamNG
@@ -78,23 +79,11 @@ fn template() -> ExplicitBeams {
             .unwrap()
             .0
         }
-        _ => sedan(),
+        Err(std::env::VarError::NotPresent) | Ok(vehicle::STOCK) =>
+            vehicle::stock(vehicle::lab_settings()).expect("kit_midsize"),
+        Ok("sedan") => vehicle::legacy_sedan(ExplicitBeamsSettings::default()).expect("sedan"),
+        other => panic!("unknown VS_CAR {other:?} (kit_midsize, sedan, etkk, fixture)"),
     }
-}
-
-fn sedan() -> ExplicitBeams {
-    let text = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-    ))
-    .expect("sedan");
-    ExplicitBeams::from_truck(
-        &text,
-        Vec3::ZERO,
-        Vec3::ZERO,
-        ExplicitBeamsSettings::default(),
-    )
-    .unwrap()
 }
 
 fn env<T: std::str::FromStr>(k: &str, d: T) -> T {

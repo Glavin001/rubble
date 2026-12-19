@@ -15,7 +15,11 @@ The lab changes no solver or kernel behaviour. It places bodies, reads state and
 
 Build the World wasm (CONTRIBUTING.md), serve `engine/crates/engine-webgpu` (or the built site) and open `vehicle-lab.html`.
 
-**Cars.** The generated sedan at `__mods/sedan_new` (default; `build-web.sh` makes it in every build by running the generator, so the deployed site has it), the BeamNG community ETK when it is at `__mods/etkk_tex` (a community mod: local only, never committed or deployed), and the repo's authored sedan always. A car that is not there is greyed out in the menu with the reason ("not generated: run engine/scripts/build-web.sh", "community mod: local only").
+**Cars.** The default is the Vehicle Kit midsize sedan (`car=kit_midsize`). The build ships
+the configuration, physics, GLB and skin together in `__mods/kit_midsize_new`. Missing assets
+stop the run. Explicit legacy comparisons use `car=gen` for the procedural design when listed
+and `car=sedan` for the hand-authored one. The ETK is local only. Historical measurements
+labelled “generated sedan” below refer to the old procedural model.
 
 **Modes.**
 
@@ -43,7 +47,7 @@ Build the World wasm (CONTRIBUTING.md), serve `engine/crates/engine-webgpu` (or 
 | restart | Restarts the test in place: the car back to its rest shape at the new start, the scene laid out again. No device, pipeline, download or page load | Mode, scenario, crash sliders, mountain settings, start speed |
 | build | Rebuilds the simulation in place, with progress shown; parsed cars are kept in memory | Car, surface contact, second car, air drag, centred damping, rigid sleep, GPU timing, the coupling's room |
 
-The build options need other kernels or another World definition, which is why they rebuild. Surface contact defaults to on for the generated sedan and off otherwise. The recorder uses `?record=1` for frame-locked playback.
+The build options need other kernels or another World definition, which is why they rebuild. Generated designs including the kit default to surface contact except in mountain and derby modes. Set `surface=1` explicitly for full contact. The recorder uses `?record=1` for frame-locked playback.
 
 Centred damping is always on for JBeam vehicles and for trucks with the
 `rubble_beamng_profile` directive. Vehicle Lab shows a fixed status for these
@@ -343,7 +347,7 @@ Chunks are made 8 ahead of the car's chunk (192 m, beyond the fog) and removed 2
 
 ## The derby
 
-`vehicle-lab.html?mode=derby&cars=4` (the Derby mode button): a demolition derby of the generated sedan in a walled arena, one car driven by the player and the rest by an AI. The scene, the AI and the round are Rust (`vehicle_lab/derby.rs`, `engine_softbody::drive_ai`) so another host can reuse them; the page forwards keys and draws.
+`vehicle-lab.html?mode=derby&cars=4` (the Derby mode button): a demolition derby of Vehicle Kit midsize sedans in a walled arena, one car driven by the player and the rest by an AI. The scene, the AI and the round are Rust (`vehicle_lab/derby.rs`, `engine_softbody::drive_ai`) so another host can reuse them; the page forwards keys and draws.
 
 - **Arena** (`derby::arena_fixtures`): a 70 m floor (the flat arena's ground) closed by eight 5 m walls in an octagon, and two ramps pointing at the middle. Walls and ramps are the cars' own static shapes (the raycast wheels see them, the nodes get the solver's static contact) and fixture bodies in the World (the props collide with them, the renderer draws them). No ceiling. The Derby is a build of its own: its cars' static shapes are other ones than the flat arena's, so switching to or from it rebuilds in place.
 - **Obstacles** (`derby::arena_props`, the "obstacles" control, a restart): two brick walls (6 × 5 blocks of 1 × 0.5 × 0.5 m) that break apart when rammed, tyre stacks, barrels, crates and two 2.3 t concrete blocks, all ordinary dynamic rigid bodies. Off, the props are not made and the ramps go far under the floor (the same layout, so it is a restart, not a rebuild).

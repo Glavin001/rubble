@@ -40,16 +40,17 @@
 #   --asset PATH         a large repo-relative file (a baked GLB) the archive does not
 #                        carry: kept on Modal by SHA-256 (volume rubble-gpu-run-assets),
 #                        uploaded only when it changed, linked at /repo/PATH (repeatable)
-#   --sedan DIR          the generated sedan's JBeam export (default
-#                        engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md));
-#                        shipped when an argument says @sedan, which becomes its
-#                        path in the container (/scenarios/sedan_new)
+#   --sedan DIR          the Vehicle Kit midsize sedan's JBeam export (default
+#                        engine/out/gen/kit_midsize_new (the Vehicle Kit midsize sedan from the current code, AGENTS.md));
+#                        shipped for the default car in benchmarks or when an
+#                        argument says @sedan, which becomes its
+#                        path in the container (/scenarios/kit_midsize_new)
 #   --fanout             one container per executable of the selection (each test
 #                        binary), all at once; one summary and exit code
 #   --fanout-tests       one container per test (names listed at build time), all
 #                        at once: the shortest wall time for a suite
 #   --matrix-cuda        the same on CUDA: engine-cuda's explicit_replay from each row's
-#                        portable fixture (engine/out/scenario-matrix/portable/ROW.pfx,
+#                        portable fixture (engine/out/scenario-matrix/kit_midsize/portable/ROW.pfx,
 #                        matrix.py --make-portable); the modules the fixtures need only
 #   --matrix             the scenario matrix, one container per row (what
 #                        tools/scenario-matrix/run.sh calls): the arguments after
@@ -76,7 +77,7 @@ repo="$(cd "$here/../../.." && pwd)"
 
 gpu=T4 cpus="" mem="" pack="" allow_cold=0 warm=1 cap=600 queue=300 monitor=30 shader_cache=1 repeat=1 timing=0 build_only=0 keep=0
 fanout=""
-sedan="$repo/engine/out/gen/sedan_new"
+sedan="$repo/engine/out/gen/kit_midsize_new"
 envs=() variants=() data=() pack_opts=() assets=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -168,7 +169,7 @@ if [ "$fanout" = matrix ]; then
     v="$(printenv "$k" || true)"
     if [ -n "$v" ]; then envs+=("$k=$v"); fi
   done
-  mkdir -p "$repo/engine/out/scenario-matrix"
+  mkdir -p "$repo/engine/out/scenario-matrix/kit_midsize"
   if [ -n "${matrix_cuda:-}" ]; then
     envs+=("MATRIX_CUDA=1")
     # The device code the rows' fixtures may launch (their layouts' modules, listed by
@@ -178,7 +179,7 @@ if [ "$fanout" = matrix ]; then
       # this machine compiles nothing.
       RB_MODULES_FROM=""
       for r in "${matrix_rows[@]}"; do
-        f="engine/out/scenario-matrix/portable/$r.pfx"
+        f="engine/out/scenario-matrix/kit_midsize/portable/$r.pfx"
         [ -f "$repo/$f" ] || { echo "gpu_run: --matrix-cuda: no portable fixture $f (matrix.py --make-portable)" >&2; exit 2; }
         RB_MODULES_FROM="$RB_MODULES_FROM$f
 "
@@ -186,7 +187,7 @@ if [ "$fanout" = matrix ]; then
       export RB_MODULES_FROM
     elif [ -z "${ENGINE_CUDA_EXPLICIT_MODULES:-}" ]; then
       pfx=()
-      for r in "${matrix_rows[@]}"; do pfx+=("$repo/engine/out/scenario-matrix/portable/$r.pfx"); done
+      for r in "${matrix_rows[@]}"; do pfx+=("$repo/engine/out/scenario-matrix/kit_midsize/portable/$r.pfx"); done
       ENGINE_CUDA_EXPLICIT_MODULES="$(cd "$repo/engine" && ENGINE_CUDA_EXPLICIT_MODULES=none cargo run -q --profile fast -p engine-cuda --example explicit_replay -- --modules "${pfx[@]}")" || {
         echo "gpu_run: --matrix-cuda: no portable fixtures for the rows (matrix.py --make-portable)" >&2; exit 2; }
       export ENGINE_CUDA_EXPLICIT_MODULES
@@ -235,16 +236,33 @@ done
 # .glb/.rskin) at the container path, and point the arguments there.
 args=()
 need_sedan=0
+# Native examples resolve the stock alias through SEDAN in gpu_run.py.
+# Leave non-vehicle selections and explicitly selected legacy controls alone.
+case " $* " in
+  *" --car kit_midsize "*) need_sedan=1 ;;
+  *" --car "*) ;;
+  *)
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = --example ] || [[ "$a" == --example=* ]]; then
+        case "${a#--example=}" in
+          explicit_ab|vehicle_lab|brick_ring_drive_probe|showcase_probe|car_step_ladder|vehicle_scale_bench|vehicle_broadphase_bench|explicit_vehicles_bench|explicit_frame_dump|explicit_frame_probe|coupling_wall_gpu|ccd_cannonball|door_orbit|skin_spike_probe|hinge_breaks)
+            need_sedan=1 ;;
+        esac
+      fi
+      prev="$a"
+    done ;;
+esac
 for a in "$@"; do
-  case "$a" in *@sedan*) need_sedan=1; a="${a//@sedan//scenarios/sedan_new}" ;; esac
+  case "$a" in *@sedan*) need_sedan=1; a="${a//@sedan//scenarios/kit_midsize_new}" ;; esac
   args+=("$a")
 done
 for e in ${envs[@]+"${envs[@]}"} ${variants[@]+"${variants[@]}"}; do
   case "$e" in *@sedan*) need_sedan=1 ;; esac
 done
 if [ "$need_sedan" = 1 ]; then
-  [ -f "$sedan/files.json" ] || { echo "gpu_run: no JBeam export at $sedan (--sedan DIR)" >&2; exit 2; }
-  dest="$run/stage/scenarios/sedan_new"
+  [ -s "$sedan/files.json" ] && [ -s "$sedan/kit_midsize/kit_midsize.pc" ] || { echo "gpu_run: no Vehicle Kit midsize export at $sedan (--sedan DIR)" >&2; exit 2; }
+  dest="$run/stage/scenarios/kit_midsize_new"
   mkdir -p "$dest"
   cp "$sedan/files.json" "$dest/"
   (cd "$sedan" && find . -type f \( -name '*.jbeam' -o -name '*.pc' \) -print0 \
@@ -304,7 +322,7 @@ if [ -n "${base_ref:-}${head_ref:-}" ]; then
     # too: their surface contact needs modules the default rows do not): the library's
     # key covers the fixtures, so a build serves any selection of rows.
     for r in $(python3 "$matrix_py" --rows --two-builds all); do
-      [ -f "$repo/engine/out/scenario-matrix/portable/$r.pfx" ] && fx+=("$repo/engine/out/scenario-matrix/portable/$r.pfx")
+      [ -f "$repo/engine/out/scenario-matrix/kit_midsize/portable/$r.pfx" ] && fx+=("$repo/engine/out/scenario-matrix/kit_midsize/portable/$r.pfx")
     done
   fi
   BUILD_REF_EXAMPLE="$refs_example" "$here/build_ref.sh" "$base_ref" "$run/refs/base_replay" ${fx[@]+"${fx[@]}"}
@@ -390,7 +408,7 @@ def kv(spec):
         k, eq, v = part.partition("=")
         if not eq or not k:
             raise SystemExit(f"gpu_run: {part!r} is not K=V")
-        d[k] = v.replace("@sedan", "/scenarios/sedan_new")
+        d[k] = v.replace("@sedan", "/scenarios/kit_midsize_new")
     return d
 env = {}
 for e in rest[:n]:
@@ -466,7 +484,7 @@ trap 'exit 130' INT TERM
 # The matrix's saved states (read to upload by hash; --make writes the new ones back).
 states_mount=()
 if [ "$fanout" = matrix ]; then
-  states_mount=(-v "$repo/engine/out/scenario-matrix:/run-dir/states")
+  states_mount=(-v "$repo/engine/out/scenario-matrix/kit_midsize:/run-dir/states")
 fi
 if [ -n "$profile_tag" ]; then
   states_mount+=(-v "$repo/out/modal-profile:/run-dir/profile")

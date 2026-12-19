@@ -77,8 +77,3 @@ continuous_contact::continuous_energy_ball_100
 # that changed the default (daf821701), so it comes from the softer front, not from later work.
 # To fix in the generator (the collision skin's fit to the paint), not by the guard.
 continuous_contact::continuous_ball_100
-
-# Contact against known physics (tests/contact_known_solutions.rs, 2026-11-26): two elastic bars
-# head on part at 0.40 of their arrival speed (elastic theory: 1.0); their energy is kept (the
-# rest rings in the bars), so this is the rebound's form, not a loss.
-contact_known_solutions::bars_head_on_rebound

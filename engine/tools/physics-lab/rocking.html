@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How does a tilted block settle? · Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2ef;color:#112e36;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:32px 22px}h1{margin:.12em 0;font-size:clamp(27px,4vw,42px);letter-spacing:-.04em}
+p{margin:.3em 0 1em}small{font-size:13px;letter-spacing:.1em;font-weight:750;text-transform:uppercase;color:#42636b}
+section{padding:20px;border-radius:16px;color:#e6f2f6;background:#102b34}
+svg{display:block;width:100%;font-size:16px;fill:#deeaef;font-weight:550}
+.controls,.metrics{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.metrics{justify-content:space-between;gap:8px 20px}
+strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;color:#8aecd5}
+button{font:inherit;font-weight:650;background:#1e414d;color:inherit;border:1px solid #54707b;padding:8px 13px;border-radius:9px;cursor:pointer}
+button:hover,button:first-child{background:#84e4cd;color:#112e36}
+input{accent-color:#84e4cd;width:100%;margin:1em 0;cursor:ew-resize}
+output{margin-left:auto;font:600 19px monospace;color:#ffe09c}h2{margin:1em 0 .4em;font-size:20px}
+footer{color:#48636c;margin-top:16px}.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+article{padding:14px 16px;background:white;border-radius:10px}article strong{color:#006e61}
+</style>
+<main>
+<small>Physics Lab · B2-24 · CPU · Experimental</small>
+<h1>How does a tilted block settle?</h1>
+<p>A concrete block rests on a broken joint. Release it under gravity. The compressed edge should turn it back toward level, then the bed should carry its full weight.</p>
+<section>
+<div class="metrics">
+<div>Time<strong id="time"></strong></div><div>Block tilt<strong id="tilt"></strong></div>
+<div>Mean compression<strong id="depth"></strong></div><div>Upward reaction<strong id="reaction"></strong></div>
+<div>Contact loss<strong id="loss"></strong></div></div>
+<svg viewBox="0 0 1060 348" role="img" aria-label="Side section of the joint with the lower edge of the block moving over the fixed bed. Vertical distances enlarged ten times.">
+<defs>
+<pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V9" stroke="#ffc76a" stroke-width="5"/></pattern>
+<clipPath id="under"><rect x="130" y="200" width="800" height="147"/></clipPath>
+</defs>
+<rect x="130" y="200" width="800" height="130" fill="#215361"/>
+<path id="block" fill="#617e91" stroke="#b4cad7" stroke-width="2"/>
+<path id="compressed" clip-path="url(#under)" fill="url(#hatch)"/>
+<path d="M105 200H955" stroke="#fff" stroke-dasharray="7 6" stroke-width="1.5"/>
+<path id="edge" stroke="#ffcb72" stroke-width="4"/>
+<path d="M530 82v56m-10 -11l10 11 10 -11" stroke-width="4" fill="none" stroke="#ffe09c"/>
+<text x="530" y="70" text-anchor="middle" id="weight" fill="#fff3d6"/>
+<text x="12" y="205">Bed level</text><text x="158" y="309">Fixed bed</text>
+<text x="902" y="309" text-anchor="end">Joint detail · vertical ×10</text>
+<text x="130" y="34" fill="#ffcb72">Lower edge of block</text>
+<text x="930" y="34" text-anchor="end">Hatching marks compression</text>
+<path d="M955 120h10v160h-10M955 200h10" stroke="#9cb8c2" fill="none"/>
+<text x="973" y="126">+4 mm</text><text x="973" y="286">−4 mm</text>
+</svg>
+<div class="controls"><button id="play">Play</button><button data-ms="1">Release</button><button data-ms="100">100 ms</button><button data-ms="1100">1.1 s</button><button data-ms="2600">Late window</button><button data-ms="3000">End</button><output id="phase"></output></div>
+<input type="range" min="1" max="3000" value="100" id="seek" aria-label="Time in milliseconds">
+<svg viewBox="0 0 1060 164" role="img" aria-label="Mean compression in millimetres compared with the expected static depth over three seconds">
+<rect x="880" y="33" width="120" height="99" fill="#28515a"/>
+<text x="100" y="21" fill="#8aecd5">Mean compression</text><text x="460" y="21" fill="#ffcb72" id="target"/>
+<text x="940" y="21" text-anchor="middle">Late window</text>
+<path d="M100 33V132H1000" fill="none" stroke="#73909e"/>
+<path id="reference" stroke="#ffcb72" stroke-width="2" stroke-dasharray="6 5"/>
+<path id="curve" fill="none" stroke="#8aecd5" stroke-width="3"/>
+<path id="cursor" stroke="white" stroke-width="2"/><circle id="point" r="5" fill="white"/>
+<text x="33" y="40">1.5 mm</text><text x="76" y="136">0</text>
+<text x="100" y="156">0 s</text><text x="390" y="156">1 s</text><text x="690" y="156">2 s</text><text x="975" y="156">3 s</text>
+</svg></section>
+<h2>What the test checks</h2>
+<p id="explain"></p>
+<div class="checks" id="checks"></div>
+<footer>Side section through the block centre. Mean compression is the overlap volume divided by the original joint area. The replay samples every millisecond, starting 1 ms after release. The solver checks motion and energy every 10 µs. This experiment covers a single joint.</footer>
+</main>
+<script>
+const {frames,weightN,strokeM,audit,referenceSpeedMps}=__RUN__;
+const el=id=>document.getElementById(id), mm=n=>(1000*n).toFixed(4)+' mm';
+const X=t=>100+.3*t,Y=d=>132-66000*d;
+el('weight').textContent='Gravity · '+weightN.toFixed(1)+' N';
+el('curve').setAttribute('d',frames.map(([t,,,,,,d],i)=>(i?'L':'M')+X(t)+' '+Y(d)).join(' '));
+el('reference').setAttribute('d','M100 '+Y(audit.predictedDepthM)+'H1000');
+el('target').textContent='Rest prediction · '+mm(audit.predictedDepthM);
+el('explain').textContent='In the first 100 ms the edge-weighted depth reaches '+mm(audit.peakLocal100msM)+
+  ' against a crush stroke of '+mm(strokeM)+'. The mean can still be below that stroke. From 2.6 to 3 seconds we check the worst motion and force error, then compare the final depth with the stroke plus elastic compression.';
+const sci=n=>n.toExponential(2);
+for(const [label,value,limit] of [
+  ['Centre drift',sci(audit.lateDriftM*1000)+' mm','Below 1 mm'],
+  ['Load error',sci(audit.lateLoadError*100)+'%','Below 0.1% of weight'],
+  ['Point speed bound',sci(audit.latePointSpeedRatio*referenceSpeedMps*1000)+' mm/s','Below '+sci(referenceSpeedMps)+' mm/s'],
+  ['Final depth',mm(frames.at(-1)[6]),'Predicted '+mm(audit.predictedDepthM)]
+])el('checks').insertAdjacentHTML('beforeend','<article>'+label+'<strong>'+value+'</strong>'+limit+'</article>');
+function show(t){
+  el('seek').value=t;
+  const [ms,[cx,,cz],[s,,c],,,reaction,d,,loss]=frames[t-1];
+  const [width,,height]=audit.sizeM;
+  const end=u=>[530+2000*(cx+u*c-height*s/2),200-20000*(cz-u*s-height*c/2)];
+  const l=end(-width/2),r=end(width/2);
+  const line='M'+l+'L'+r,shape=line+'V49H'+l[0]+'Z';
+  el('edge').setAttribute('d',line);
+  for(const id of ['block','compressed'])el(id).setAttribute('d',shape);
+  el('time').textContent=ms+' ms';
+  el('tilt').textContent=(Math.atan2(s,c)*180/Math.PI).toFixed(3)+'°';
+  el('depth').textContent=mm(d);
+  el('reaction').textContent=reaction.toFixed(1)+' N';
+  el('loss').textContent=loss.toFixed(4)+' J';
+  el('phase').textContent=ms<101?'Early load':ms<2600?'Free motion':'Late window';
+  el('cursor').setAttribute('d','M'+X(ms)+' 33V132');
+  el('point').setAttribute('cx',X(ms));el('point').setAttribute('cy',Y(d));
+}
+let timer;
+function pause(){cancelAnimationFrame(timer);timer=null;el('play').textContent='Play'}
+el('play').onclick=()=>{
+  if(timer)return pause();
+  const from=+el('seek').value===3000?1:+el('seek').value, start=performance.now();
+  el('play').textContent='Pause';
+  function tick(now){
+    const t=Math.min(3000,from+Math.floor(Math.max(0,now-start)));
+    show(t);
+    if(t===3000)pause();else timer=requestAnimationFrame(tick);
+  }
+  timer=requestAnimationFrame(tick);
+};
+el('seek').oninput=e=>{pause();show(+e.target.value)};
+for(const b of document.querySelectorAll('[data-ms]'))b.onclick=()=>{pause();show(+b.dataset.ms)};
+show(100);
+</script></html>

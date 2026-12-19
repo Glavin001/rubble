@@ -2,6 +2,9 @@
 /target
 engine/target/
 Cargo.lock
+# The CPU acceptance and site generators run Cargo with --locked.
+!/engine/Cargo.lock
+!/engine/stress-oracle/Cargo.lock
 *.spv
 .claude/*
 # Project agent skills are shared between Claude Code (.claude/skills) and Cursor

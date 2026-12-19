@@ -3,7 +3,7 @@
 //
 //   LIMIT=600 bash engine/tools/vehicle-lab/run.sh --probe --secs 1 --limit 10 \
 //     --eval engine/tools/vehicle-lab/skin-batch.js --out engine/out/skin-batch \
-//     "derby8:mode=derby&car=gen&surface=0&derbyCars=8&timing=step"
+//     "derby8:mode=derby&car=kit_midsize&surface=0&derbyCars=8&timing=step"
 //
 // At each of SAMPLES (simulated seconds) it pauses the World and, on that one state,
 // skins with every setting of "skin cars of one model" (one by one, wide, loop, one by
