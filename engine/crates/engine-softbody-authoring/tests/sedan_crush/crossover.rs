@@ -312,16 +312,36 @@ fn sedan_under_canopy() {
         let view = json!({"name":name,"meshes":meshes,"strength":strength,"wheels":wheels,"incident":incident,"first":first,"second":second,"release":releases,"residual":residual,"secondWork":second.map(|_|work-roof_work),"samples":samples});
         views.push(view);
     }
-    let data = serde_json::to_string(&views).unwrap();
-    std::fs::write(dir.join("results.json"), &data).unwrap();
-    std::fs::write(
-        dir.join("index.html"),
-        include_str!("crossover.html").replace("__DATA__", &data),
-    )
-    .unwrap();
-
+    replay(&views, &dir);
     for s in &faults {
         println!("FAIL {s}");
     }
     assert!(faults.is_empty(), "{faults:?}");
+}
+
+fn replay(views: &[Value], dir: &std::path::Path) {
+    let data = serde_json::to_string(&views).unwrap();
+    std::fs::write(dir.join("results.json"), &data).unwrap();
+    // Bundle per-step evidence beside the coarser mesh samples. The
+    // replay also runs from file:// without fetch or a local server.
+    let mut exchange = json!({});
+    for v in views {
+        let name = v["name"].as_str().unwrap();
+        let raw = std::fs::read_to_string(dir.join(format!("{name}-exchange.jsonl"))).unwrap();
+        let rows: Vec<Value> = raw
+            .lines()
+            .map(|r| serde_json::from_str(r).unwrap())
+            .collect();
+        assert_eq!(
+            rows.len(),
+            v["samples"].as_array().unwrap().last().unwrap()["i"]
+                .as_u64()
+                .unwrap() as usize
+        );
+        exchange[name] = Value::Array(rows);
+    }
+    let html = include_str!("crossover.html")
+        .replace("/*__EXCHANGE__*/{}", &exchange.to_string())
+        .replace("__DATA__", &data);
+    std::fs::write(dir.join("index.html"), html).unwrap();
 }
