@@ -56,6 +56,7 @@ pub struct Warm {
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
     pub feature_entry: bool,
+    pub normal_edge_impulse: bool,
     pub isolate_settled: bool,
     pub(super) separated: Vec<(usize, [Vec3; 4])>,
     pub refine_pressed: bool,

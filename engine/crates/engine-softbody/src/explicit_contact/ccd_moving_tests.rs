@@ -244,7 +244,7 @@ fn finite_entry_is_decided_at_the_root() {
             };
             let x = trajectory(0.);
             assert!(frame(3, x).is_none() && frame(3, trajectory(1.)).is_some());
-            let event = entry(3, x, trajectory(1.), trajectory);
+            let event = entry(3, x, trajectory(1.), false, trajectory);
             assert_eq!(event.is_some(), hit);
             if let Some(e) = event {
                 assert_eq!(e.initial.abs(), 1.);
@@ -281,10 +281,13 @@ fn edge_traverses_entire_feature() {
                 x
             };
             assert!(frame(2, trajectory(0.)).is_none() && frame(2, trajectory(1.)).is_none());
-            let event = entry(2, trajectory(0.), trajectory(1.), trajectory);
+            let event = entry(2, trajectory(0.), trajectory(1.), false, trajectory);
             assert_eq!(event.is_some(), start == -2.);
             if let Some(e) = event {
                 assert!(e.n.distance((Vec3::Z - Vec3::X).normalize()) < 1e-7);
+                let normal = entry(2, trajectory(0.), trajectory(1.), true, trajectory).unwrap();
+                assert_eq!(normal.n, Vec3::Z);
+                assert_eq!(normal.w, [-0.5, -0.5, 0.5, 0.5]);
             }
         }
     }

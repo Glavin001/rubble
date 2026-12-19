@@ -982,12 +982,10 @@ pub struct ExplicitBeams {
     /// (2) the partner's nodes are kept off this skin's convex edges (node against edge, in each edge's wedge), and
     /// (3) the pair's residual pass may take back force (the accumulated clamp), which halves the edges' energy rise.
     pub edge_contact: bool,
-    /// Per node, its outward contact offset (m; empty: none): in vehicle contact this
-    /// vehicle's triangles and skin edges are at the nodes pushed out along their vertex
-    /// normals (the outer skin's live triangles) by this much, so the contact surface is its
-    /// paint, which bulges past the straight triangles between the nodes (authored from the
-    /// render skin: `authoring::contact_offset`). A partner's nodes stay where they are.
+    /// Outward paint offset (m) along each live outer vertex normal.
+    /// After a tear the optional material binding carries it with the surviving sheet.
     pub contact_offset: Vec<f32>,
+    pub(crate) torn_skin: Option<std::collections::BTreeMap<u32, crate::explicit_contact::skin_frame::Binding>>,
     /// Per collision triangle: on the outer skin (air on it, `dragCoef` > 0) or a face
     /// inside the car (a floor pan, a seat's solid). Edge contact takes the outer skin's
     /// edges (its winding is the lint's `skin_winding`; inner faces' is not checked).
@@ -1782,6 +1780,7 @@ impl ExplicitBeams {
             outward_tris: Vec::new(),
             edge_contact: false,
             contact_offset: Vec::new(),
+            torn_skin: None,
             tri_outer: Vec::new(),
             self_edge_excl: None,
             own_travel_reach: false,
@@ -4013,6 +4012,7 @@ impl ExplicitBeams {
             self.groups_last.clone(),
             self.tri_breaks.clone(),
             self.tri_dead.clone(),
+            self.torn_skin.clone(),
             self.deform_state.clone(),
             self.key_input,
             self.contact_force.clone(),
@@ -4031,6 +4031,7 @@ impl ExplicitBeams {
             self.groups_last,
             self.tri_breaks,
             self.tri_dead,
+            self.torn_skin,
             self.deform_state,
             self.key_input,
             self.contact_force,

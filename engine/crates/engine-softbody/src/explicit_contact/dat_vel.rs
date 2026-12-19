@@ -42,6 +42,12 @@ impl Dat {
         self.warm.feature_entry = enabled;
     }
 
+    /// Use the normal at swept edge contact, with a balanced reaction at the kick.
+    /// Only applies with moving surfaces and finite entry enabled.
+    pub fn normal_edge_impulse(&mut self, enabled: bool) {
+        self.warm.normal_edge_impulse = enabled;
+    }
+
     /// Experimental CPU path. Keep proven separated rows out of rigid impact zones.
     pub fn isolate_settled_contacts(&mut self, enabled: bool) {
         self.warm.isolate_settled = enabled;

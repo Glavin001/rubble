@@ -97,6 +97,10 @@ pub(in super::super) fn swept(
     let Some(cars) = geo.rotating else {
         return false;
     };
+    // The normalized fan bound cannot certify a material frame after a tear.
+    if p.k.iter().any(|&(v, i)| cars[v].skin_binding(i).is_some()) {
+        return false;
+    }
     let Some(faces) = fans(geo, &p.k.into_iter().collect()) else {
         return false;
     };
@@ -152,7 +156,9 @@ pub(super) fn interior(
             }
             let mut p = pos(k, t);
             let offset = f64::from(*cars[v].contact_offset.get(i as usize).unwrap_or(&0.));
-            if offset != 0. {
+            if let Some(binding) = cars[v].skin_binding(i) {
+                p += binding.offset(|k| pos((v, k), t))?;
+            } else if offset != 0. {
                 let mut sum = DVec3::ZERO;
                 for tri in fans.get(&k)? {
                     let [a, b, c] = tri.map(|id| pos(id, t));

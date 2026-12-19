@@ -88,13 +88,22 @@ impl ExplicitBeams {
     /// beam pass.
     pub(crate) fn triangle_breaks(&mut self) {
         use crate::explicit_jbeam_ext::NO_BEAM;
+        let mut prior = None;
         for t in 0..self.tri_breaks.len() {
             if self.tri_dead[t] {
                 continue;
             }
-            self.tri_dead[t] = self.tri_breaks[t]
+            if self.tri_breaks[t]
                 .iter()
-                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken);
+                .any(|&j| j != NO_BEAM && self.beams[j as usize].broken) {
+                if self.torn_skin.is_some() && prior.is_none() {
+                    prior = Some(self.before_tear());
+                }
+                self.tri_dead[t] = true;
+            }
+        }
+        if let Some(state) = prior {
+            self.after_tear(state);
         }
     }
 

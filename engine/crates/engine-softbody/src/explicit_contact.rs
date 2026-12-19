@@ -24,6 +24,7 @@ use crate::explicit_beams::{
 use glam::Vec3;
 
 mod edge;
+pub(crate) mod skin_frame;
 mod ledger;
 use ledger::NodeWork;
 mod residual;

@@ -668,7 +668,14 @@ pub(super) fn contact_offsets_at(v: &ExplicitBeams, pos: impl Fn(usize) -> Vec3)
     }
     n.iter()
         .enumerate()
-        .map(|(i, s)| s.normalize_or_zero() * v.contact_offset.get(i).copied().unwrap_or(0.0))
+        .map(|(i, s)| {
+            if let Some(bind) = v.skin_binding(i as u32) {
+                if let Some(d) = bind.offset(|k| pos(k as usize).as_dvec3()) {
+                    return d.as_vec3();
+                }
+            }
+            s.normalize_or_zero() * v.contact_offset.get(i).copied().unwrap_or(0.0)
+        })
         .collect()
 }
 

@@ -135,7 +135,10 @@ fn pair_work(isolate: bool) {
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
-    pair.continuous.as_mut().unwrap().isolate_settled_contacts(isolate);
+    pair.continuous
+        .as_mut()
+        .unwrap()
+        .isolate_settled_contacts(isolate);
     let incident: f64 = pair
         .vehicles
         .iter()
@@ -171,16 +174,33 @@ fn pair_work(isolate: bool) {
 
 #[test]
 fn first_skin_contact() {
-    skin_contact(4);
+    skin_contact(4, false, false);
 }
 
 #[test]
 #[ignore = "V8 offset checks beyond first contact"]
 fn skin_compression() {
-    skin_contact(36);
+    skin_contact(36, false, false);
 }
 
-fn skin_contact(last: usize) {
+#[test]
+fn torn_skin_first_release() {
+    skin_contact(18, true, true);
+}
+
+#[test]
+#[ignore = "V8 beyond first release, check edge reactions alone"]
+fn edge_normal_compression() {
+    skin_contact(36, true, false);
+}
+
+#[test]
+#[ignore = "V8 beyond first release, check the complete offset surface"]
+fn torn_skin_compression() {
+    skin_contact(36, true, true);
+}
+
+fn skin_contact(last: usize, normal: bool, bind: bool) {
     let t = template("sedan").unwrap();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
@@ -189,15 +209,125 @@ fn skin_contact(last: usize) {
         .unwrap()
         .moving_surface_contact(true);
     pair.continuous.as_mut().unwrap().track_feature_entry(true);
+    pair.continuous
+        .as_mut()
+        .unwrap()
+        .normal_edge_impulse(normal);
+    if bind {
+        for car in &mut pair.vehicles {
+            car.follow_torn_skin();
+        }
+    }
+    let incident: f64 = pair
+        .vehicles
+        .iter()
+        .flat_map(|v| &v.nodes)
+        .map(|n| 0.5 * n.mass as f64 * n.vel.as_dvec3().length_squared())
+        .sum();
+    let mut capture = std::env::var_os("V8_SKIN_OUT")
+        .filter(|_| last == 36)
+        .map(|path| {
+            let dir = std::path::PathBuf::from(path);
+            std::fs::create_dir_all(&dir).unwrap();
+            let name = if bind {
+                "bound"
+            } else if normal {
+                "normal"
+            } else {
+                "entry"
+            };
+            std::fs::File::create_new(dir.join(format!("{name}.jsonl"))).unwrap()
+        });
+    let mut retirements = 0;
+    let mut jump = 0_f32;
     pair.enable_ledger();
     let mut cuts = 0;
     let mut prev = 0.;
     let mut gain = 0_f64;
     for step in 1..=last {
+        let old = (bind || capture.is_some()).then(|| pair.vehicles.clone());
         pair.step();
+        // Change topology only. Evaluate both skins on the same nodal pose
+        // after this drift, when the beam pass processes the break.
+        let mut retired = 0;
+        let mut jumps = Vec::new();
+        let mut delta = 0_f32;
+        if let Some(mut old) = old {
+            for (i, (before, after)) in old.iter_mut().zip(&pair.vehicles).enumerate() {
+                if before.tri_dead == after.tri_dead {
+                    continue;
+                }
+                retired += before
+                    .tri_dead
+                    .iter()
+                    .zip(&after.tri_dead)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                before.nodes.clone_from(&after.nodes);
+                before.origin = after.origin;
+                let a = contact_surface_positions(before);
+                let b = contact_surface_positions(after);
+                let mut sampled = std::collections::BTreeSet::new();
+                for (t, face) in after.triangles.iter().enumerate() {
+                    if after.tri_dead[t]
+                        || after.tri_anti_only(t)
+                        || !after.tri_outer.get(t).copied().unwrap_or(true)
+                    {
+                        continue;
+                    }
+                    for k in face.nodes {
+                        let (from, to) = (a[k as usize], b[k as usize]);
+                        delta = delta.max(from.distance(to));
+                        if capture.is_some() && from != to && sampled.insert(k) {
+                            jumps.push((i, k, (from + after.origin).to_array()));
+                        }
+                    }
+                }
+            }
+            if retired > 0 {
+                retirements += retired;
+                jump = jump.max(delta);
+                println!("retirement {step}, {retired} faces, jump {delta} m");
+            }
+        }
         let d = pair.continuous.as_ref().unwrap();
         let hits = super::follower::intersections(&pair.vehicles[0], &pair.vehicles[1], None);
         cuts += hits.len();
+        if let Some(file) = &mut capture {
+            let poses: Vec<_> = pair
+                .vehicles
+                .iter()
+                .map(|car| {
+                    contact_surface_positions(car)
+                        .into_iter()
+                        .map(|p| (p + car.origin).to_array())
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let faces: Vec<_> = pair
+                .vehicles
+                .iter()
+                .map(|car| {
+                    car.triangles
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(t, tri)| {
+                            (!car.tri_torn(t)
+                                && !car.tri_anti_only(t)
+                                && tri.nodes.iter().all(|&k| !car.is_retired(k as usize)))
+                            .then_some(tri.nodes)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            writeln!(
+                file,
+                "{}",
+                json!({"step":step,"faces":faces,"before":jumps,"xyz":poses,"hits":hits,"retired":retired,
+                "jump_mm":1000.*delta,"work":d.total.contact_work,"incident":incident})
+            )
+            .unwrap();
+        }
         println!(
             "step {step} · {} cuts · {} J including {} J moving · largest {:?}",
             hits.len(),
@@ -222,8 +352,14 @@ fn skin_contact(last: usize) {
         assert_eq!((pair.mesh_crossings(), d.last.ccd.unresolved), (0, 0));
         assert!((d.total.contact_work - pair.ledger.as_ref().unwrap().w_continuous).abs() < 0.01);
     }
+    if bind {
+        assert!(
+            retirements > 0 && jump < 1e-6,
+            "{retirements} releases, max jump {jump} m"
+        );
+    }
     assert!(
-        cuts == 0 && gain <= 0.0001,
-        "{cuts} cuts, peak gain {gain} J"
+        cuts == 0 && gain <= 0.0001 && prev >= -0.05 * incident,
+        "{cuts} cuts, peak gain {gain} J, work {prev} J of {incident} J"
     );
 }

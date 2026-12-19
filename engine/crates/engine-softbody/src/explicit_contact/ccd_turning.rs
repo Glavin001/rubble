@@ -14,10 +14,10 @@ fn pull(x: DVec3, g: DVec3) -> Option<DVec3> {
     Some((g - n * n.dot(g)) / x.length())
 }
 
-#[path = "ccd_sweep.rs"]
-mod sweep;
 #[path = "ccd_moving.rs"]
 pub(in crate::explicit_contact) mod moving;
+#[path = "ccd_sweep.rs"]
+mod sweep;
 pub(super) use sweep::swept;
 
 // Visit the live outer faces once for the whole group of contacts.
@@ -55,6 +55,13 @@ fn column(ctx: &Ctx<'_>, geo: &Geometry<'_>, r: &VRow, fans: &Fans) -> Option<Co
         let axis = r.n.as_dvec3() * f64::from(w);
         *col.entry(key).or_default() += axis;
         let car = &geo.rotating?[v];
+        if let Some(binding) = car.skin_binding(i) {
+            let reaction = binding.reaction(|k| at(ctx.x0, (v, k)).as_dvec3(), axis)?;
+            for (id, d) in binding.nodes.into_iter().zip(reaction) {
+                *col.entry((v, id)).or_default() += d;
+            }
+            continue;
+        }
         let offset = f64::from(*car.contact_offset.get(i as usize).unwrap_or(&0.));
         if offset == 0. {
             continue;
@@ -131,6 +138,9 @@ fn discrete(
         let d = |id| at(pre, id).as_dvec3() + at(post, id).as_dvec3();
         let faces = fans.get(&key)?;
         let turned = |velocity: &State, dt: f64| -> Option<DVec3> {
+            if let Some(binding) = geo.rotating?[v].skin_binding(k) {
+                return binding.offset(|i| x((v, i)) + dt * at(velocity, (v, i)).as_dvec3());
+            }
             let mut sum = DVec3::ZERO;
             for tri in faces {
                 let [a, b, c] = tri.map(|id| x(id) + dt * at(velocity, id).as_dvec3());

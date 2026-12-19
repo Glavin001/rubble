@@ -52,6 +52,22 @@ struct Entry {
     w: [f32; 4],
 }
 
+impl Entry {
+    fn row(&self, q: usize, k: [Node; 4], h: f32) -> VRow {
+        let s0 = self.initial.abs() as f32;
+        VRow {
+            q,
+            k,
+            n: self.n,
+            w: self.w,
+            l: 0.,
+            b: s0 / h,
+            s0,
+            imp: true,
+        }
+    }
+}
+
 // This tests the root itself, including the case where neither
 // endpoint projects onto the finite feature. It is a witness for a
 // closing constraint, not a no-crossing proof for multiple roots.
@@ -59,6 +75,7 @@ fn entry(
     nn: usize,
     start: [DVec3; 4],
     finish: [DVec3; 4],
+    normal_at_hit: bool,
     at: impl Fn(f32) -> [DVec3; 4],
 ) -> Option<Entry> {
     let (axis, initial) = plane(nn, start)?;
@@ -82,11 +99,15 @@ fn entry(
     // Both sides of the final bracket must have a finite witness.
     // A near miss entering just after the crossing must not count.
     frame(nn, at(lo))?;
-    frame(nn, at(hi))?;
-    // Apply the impulse to the closest finite material points at
-    // the kick. A line joining them preserves total angular momentum.
-    let (w, sep) = crate::explicit_contact::ccd::closest(nn, start.map(|v| v.as_vec3()));
-    let n = sep.try_normalize()?;
+    let (hit_axis, _, toi_w) = frame(nn, at(hi))?;
+    let (w, n) = if nn == 2 && normal_at_hit {
+        (toi_w, (initial.signum() * hit_axis).as_vec3())
+    } else {
+        // The line between the closest finite points at the kick
+        // preserves angular momentum without a compensating couple.
+        let (w, sep) = crate::explicit_contact::ccd::closest(nn, start.map(|v| v.as_vec3()));
+        (w, sep.try_normalize()?)
+    };
     if n.dot((axis * initial.signum()).as_vec3()) <= 0. {
         return None;
     }
@@ -119,6 +140,11 @@ fn surface(
         }
     };
     let car = &cars[key.0];
+    if let Some(binding) = car.skin_binding(key.1) {
+        if let Some(d) = binding.offset(|k| pos((key.0, k)).as_dvec3()) {
+            return (car.origin + (pos(key) + d.as_vec3())).as_dvec3();
+        }
+    }
     let mut d = Vec3::ZERO;
     let scale = car
         .contact_offset
@@ -153,6 +179,10 @@ fn centered(
         let mut points = [DVec3::ZERO; 4];
         for (p, &id) in points.iter_mut().zip(&r.k) {
             *p = y(id);
+            if let Some(binding) = geo.rotating?[id.0].skin_binding(id.1) {
+                *p += binding.offset(|k| y((id.0, k)))?;
+                continue;
+            }
             let scale = f64::from(
                 *geo.rotating?[id.0]
                     .contact_offset
@@ -201,6 +231,10 @@ fn centered(
     }
     Some(grad)
 }
+
+#[path = "ccd_edge_couple.rs"]
+mod couple;
+use couple::balance;
 
 fn work_island(
     ctx: &Ctx<'_>,
@@ -275,7 +309,14 @@ pub(in crate::explicit_contact) fn constrain(
                 continue;
             }
             let start = pair.k.map(|k| at(&warm.moving_start, k).as_dvec3());
-            let first = frame(pair.nn, start);
+            // A sliding edge can have a valid witness at both ends
+            // but a different material point at contact.
+            let normal_at_hit = warm.feature_entry && warm.normal_edge_impulse && pair.nn == 2;
+            let first = if normal_at_hit {
+                None
+            } else {
+                frame(pair.nn, start)
+            };
             if first.is_none() && !warm.feature_entry {
                 continue;
             }
@@ -284,50 +325,45 @@ pub(in crate::explicit_contact) fn constrain(
                 .map(|k| surface(&geo, &ring, k, |i| (at(end, i), at(vel, i))));
             let last = frame(pair.nn, finish);
             let bracket = first.is_none() || last.is_none();
+            let event =
+                if let (Some((axis, initial, w)), Some((normal, final_gap, _))) = (first, last) {
+                    if initial == 0. || initial * final_gap >= 0. || normal.dot(axis) <= 0. {
+                        continue;
+                    }
+                    Entry {
+                        axis,
+                        initial,
+                        n: (initial.signum() * axis).as_vec3(),
+                        w,
+                        final_gap,
+                    }
+                } else if warm.feature_entry {
+                    let Some(hit) = entry(pair.nn, start, finish, warm.normal_edge_impulse, |t| {
+                        pair.k.map(|k| {
+                            surface(&geo, &ring, k, |i| {
+                                (at(x0, i).lerp(at(end, i), t), at(vel, i))
+                            })
+                        })
+                    }) else {
+                        continue;
+                    };
+                    hit
+                } else {
+                    continue;
+                };
+            let mut row = event.row(q, pair.k, h);
             let Entry {
                 axis,
                 initial,
-                n,
-                w,
                 final_gap,
-            } = if let (Some((axis, initial, w)), Some((normal, final_gap, _))) = (first, last) {
-                if initial == 0. || initial * final_gap >= 0. || normal.dot(axis) <= 0. {
-                    continue;
-                }
-                Entry {
-                    axis,
-                    initial,
-                    n: (initial.signum() * axis).as_vec3(),
-                    w,
-                    final_gap,
-                }
-            } else if warm.feature_entry {
-                let Some(hit) = entry(pair.nn, start, finish, |t| {
-                    pair.k.map(|k| {
-                        surface(&geo, &ring, k, |i| {
-                            (at(x0, i).lerp(at(end, i), t), at(vel, i))
-                        })
-                    })
-                }) else {
-                    continue;
-                };
-                hit
-            } else {
+                ..
+            } = event;
+            let Some(mut tangent) = column(&ctx, &geo, &row, &ring) else {
                 continue;
             };
-            let mut row = VRow {
-                q,
-                k: pair.k,
-                n,
-                w,
-                l: 0.,
-                b: initial.abs() as f32 / h,
-                s0: initial.abs() as f32,
-                imp: true,
-            };
-            let Some(tangent) = column(&ctx, &geo, &row, &ring) else {
+            if normal_at_hit && !balance(&ctx, &mut tangent) {
                 continue;
-            };
+            }
             let mut col = tangent.clone();
             for attempt in 0..6 {
                 let inv: f64 = col
