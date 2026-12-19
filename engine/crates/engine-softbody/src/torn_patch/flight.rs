@@ -94,7 +94,9 @@ impl TornProbe {
 
     /// Include the entire tool truss. Its links need no impulse if
     /// separated over the full drift, including the result of intact DAT.
-    /// A possible link touch requires a coupled edge solve.
+    /// A possible link touch requires a coupled edge solve. An elastic
+    /// surface law can act on intact stock. After release neither an
+    /// impact on a retained face nor a split DAT drift is supported.
     pub fn step_truss(&mut self, w: &mut ExplicitBeamsWorld) -> Result<Option<SectorStrike>> {
         self.advance(w, true)
     }
@@ -108,10 +110,13 @@ impl TornProbe {
         if self.next.take() != Some(w.steps)
             || w.vehicles.len() != 2
             || !w.contact
-            || !w
-                .continuous
-                .as_ref()
-                .is_some_and(|d| d.velocity && d.self_contact && d.velocity_restitution == 0.)
+            || !w.continuous.as_ref().is_some_and(|d| {
+                let elastic_truss = truss
+                    && !w.vehicles[1].beams.is_empty()
+                    && d.surface_impacts
+                    && d.velocity_restitution == 1.;
+                d.velocity && d.self_contact && (d.velocity_restitution == 0. || elastic_truss)
+            })
         {
             return Err("expected uninterrupted DAT velocity trial");
         }
@@ -174,9 +179,13 @@ impl TornProbe {
             }
             if f.full_start.is_some() {
                 f.clear_truss(w)?;
-            } else if dat.last.ccd.hits != 0
-                || dat.last.spec_ke != 0.
-                || dat.retained_impulse_between(0, 1) > 0.
+            }
+            // A surface rebound may split the drift. A chord through
+            // the endpoints then cannot prove continuous clearance.
+            if (f.full_start.is_none() || dat.surface_impacts)
+                && (dat.last.ccd.hits != 0
+                    || dat.last.spec_ke != 0.
+                    || dat.retained_impulse_between(0, 1) > 0.)
             {
                 return Err("simultaneous DAT contact requires coupled rows");
             }

@@ -77,6 +77,18 @@ fn shot(
     speed: f32,
     long: bool,
 ) -> Report {
+    trial(s, record, name, x, speed, long, false).unwrap()
+}
+
+fn trial(
+    s: ExplicitBeams,
+    record: bool,
+    name: &'static str,
+    x: f32,
+    speed: f32,
+    long: bool,
+    elastic: bool,
+) -> Result<Report, String> {
     let mut audit = skin::Audit::with_area(&s, 360_000.);
     let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
     let tool = if long {
@@ -86,7 +98,10 @@ fn shot(
     };
     let mut monitor = stand_off::Monitor::default();
     let mut w = world(vec![s, tool], Quat::IDENTITY);
-    let mut flight = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
+    if elastic {
+        elastic_surface(&mut w);
+    }
+    let mut flight = engine_softbody::torn_patch::TornProbe::new(&w)?;
     let mut r = recorder(
         &w,
         Scene {
@@ -119,7 +134,11 @@ fn shot(
     for tick in 0..=180 {
         if tick > 0 {
             let free = long.then(|| stand_off::free_motion(&w));
-            assert!(flight.step_truss(&mut w).unwrap().is_none());
+            let prior = total_contact_work(&w);
+            let strike = flight.step_truss(&mut w).map_err(|err| {
+                format!("{err} at step {tick}, contact work before step {prior} J")
+            })?;
+            assert!(strike.is_none());
             if let Some(free) = free {
                 monitor.observe(&w, &free);
             }
@@ -194,7 +213,15 @@ fn shot(
         "J",
     );
     check_contact(&mut r, &w, false, 0.5 * speed * speed);
-    r.report
+    Ok(r.report)
+}
+
+// Opt-in frictionless elastic law on the actual intact surface. The
+// original stock launch, material law and all grading rules stay fixed.
+fn elastic_surface(w: &mut ExplicitBeamsWorld) {
+    let dat = w.continuous.as_mut().unwrap();
+    dat.surface_impacts = true;
+    dat.velocity_restitution = 1.;
 }
 
 // Keep this independent of the limits run. Its open material-loss failures
@@ -244,4 +271,6 @@ mod retained;
 
 #[cfg(test)]
 mod base;
+#[cfg(test)]
+mod elastic;
 mod stand_off;
