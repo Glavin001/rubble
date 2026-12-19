@@ -3383,10 +3383,36 @@ fn pair_elastic_with(
     Some(PairElastic { elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: (hi - lo).max(0.0), contact: Some(geometry.about(point)) })
 }
 
+/// A facade shedding many fragments can put every interval on the same X
+/// coordinate. Count the visits of each possible sweep before enumerating
+/// pairs. Each lower endpoint overlaps every later start up to and including
+/// the current upper endpoint. Only the search order changes.
+fn least_overlap_axis(boxes: &[(Vec3, Vec3)], indices: &[usize]) -> (usize, Vec<usize>, u64) {
+    let mut best = (0, Vec::new(), u64::MAX);
+    let mut order = Vec::with_capacity(indices.len());
+    for axis in 0..3 {
+        order.clear();
+        order.extend_from_slice(indices);
+        order.sort_unstable_by(|&p, &q| boxes[p].0[axis].total_cmp(&boxes[q].0[axis]).then(p.cmp(&q)));
+        let mut visits = 0_u64;
+        for (i, &a) in order.iter().enumerate() {
+            visits += order[i+1..].partition_point(|&b| boxes[b].0[axis] <= boxes[a].1[axis]) as u64;
+            if visits >= best.2 { break; }
+        }
+        if visits < best.2 {
+            best.0 = axis;
+            std::mem::swap(&mut order, &mut best.1);
+            best.2 = visits;
+            if visits == 0 { break; }
+        }
+    }
+    best
+}
+
 /// The cluster pairs `(ca, cb)`, `ca < cb`, whose boxes (`boxes[c]`: min, max corner)
 /// overlap, in the order of the all-pairs loop over `ca` then `cb`, decided by exactly
-/// its test (skip when `a1[i] < b0[i] || b1[i] < a0[i]` on some axis). A sweep along x
-/// (boxes sorted by min x) only skips pairs that test rejects on x. A cluster with no
+/// its test (skip when `a1[i] < b0[i] || b1[i] < a0[i]` on some axis). A sweep along one
+/// axis only skips pairs rejected on that axis. A cluster with no
 /// active chunk keeps the empty box `(+inf, -inf)` and overlaps nothing; any other
 /// non-finite box falls back to the all-pairs loop.
 fn aabb_pairs(boxes: &[(Vec3, Vec3)]) -> Vec<(usize, usize)> {
@@ -3407,13 +3433,12 @@ fn aabb_pairs(boxes: &[(Vec3, Vec3)]) -> Vec<(usize, usize)> {
         }
         return out;
     }
-    let mut order: Vec<usize> = (0..boxes.len()).filter(|&c| !empty(&boxes[c])).collect();
-    order.sort_by(|&p, &q| boxes[p].0.x.total_cmp(&boxes[q].0.x).then(p.cmp(&q)));
+    let indices: Vec<usize> = (0..boxes.len()).filter(|&c| !empty(&boxes[c])).collect();
+    let (axis, order, _) = least_overlap_axis(boxes, &indices);
     for (i, &ca) in order.iter().enumerate() {
-        let a1x = boxes[ca].1.x;
+        let end = boxes[ca].1[axis];
         for &cb in &order[i + 1..] {
-            // Every later box starts at or after this one: past `a1.x` none overlaps on x.
-            if boxes[cb].0.x > a1x {
+            if boxes[cb].0[axis] > end {
                 break;
             }
             if overlap(ca, cb) {
@@ -4210,6 +4235,34 @@ mod tests {
         fn coord(&mut self, grid: bool) -> f64 {
             let x = self.next() * 4.0 - 2.0;
             if grid { (x * 8.0).round() / 8.0 } else { x }
+        }
+    }
+
+    #[test]
+    fn facade_sweep_preserves_edge_and_corner_contacts() {
+        // A 100 × 100 plane of touching unit cubes. Each cube meets its
+        // horizontal, vertical and diagonal neighbours, including exact ties.
+        let indices: Vec<usize> = (0..10000).collect();
+        let mut expected = Vec::new();
+        for &a in &indices {
+            for b in [a+1, a+99, a+100, a+101] {
+                if b < indices.len() && (a%100).abs_diff(b%100) <= 1 {
+                    expected.push((a,b));
+                }
+            }
+        }
+        assert_eq!(expected.len(), 2*100*99 + 2*99*99);
+        for normal in 0..3 {
+            let boxes: Vec<_> = indices.iter().map(|i| {
+                let mut p = Vec3::ZERO;
+                p[(normal+1)%3] = (i%100) as f64;
+                p[(normal+2)%3] = (i/100) as f64;
+                (p, p+Vec3::splat(1.))
+            }).collect();
+            let (axis, _, visits) = least_overlap_axis(&boxes, &indices);
+            assert_ne!(axis, normal);
+            assert_eq!(visits, 100*4950 + 99*100*100);
+            assert_eq!(aabb_pairs(&boxes), expected);
         }
     }
 
