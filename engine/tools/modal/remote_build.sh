@@ -10,7 +10,7 @@
 #   --stage DIR    files from outside the repo to ship, laid out at their container paths
 #                  (gpu_run.sh's OUT/stage: the car's JBeam export)
 #   --result FILE  where to write the result (archive key, manifest, timings) as JSON
-#   --web          the release web build's kernels and World parts and the generated sedan,
+#   --web          the release web build's kernels and World parts and the Vehicle Kit midsize sedan,
 #                  packed for the Dawn runner (engine/tools/dawn): no cargo selection
 #
 # ENGINE_* variables reach the build (ENGINE_CUDA_SASS, ENGINE_CUDA_FMAD,

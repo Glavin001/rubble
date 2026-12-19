@@ -7,7 +7,7 @@ into a node-beam barrier; a loaded truss alone). A row replays its state with th
 under test on and off (`vehicle_lab --from-fixture FILE --ab-switch SWITCH`: one process,
 one state, the same build), compares every state word and times each frame apart.
 
-    matrix.py --make [ROW ...]          save the states into out/scenario-matrix/
+    matrix.py --make [ROW ...]          save the states into out/scenario-matrix/kit_midsize/
     matrix.py SWITCH [ROW ...]          the A/B table and the verdict
     matrix.py --baseline [ROW ...]      each row's ms a frame against its target
     matrix.py --world [ROW ...]         the World's own cost a step (the rigid step, the
@@ -17,11 +17,11 @@ one state, the same build), compares every state word and times each frame apart
         a scenario file by default (the mountain rows drive for seconds first: name them).
     matrix.py --rows ARGS...            the row names ARGS pick (for the Modal runner)
     matrix.py --make-world [ROW ...]    each row's World at its moment as a portable World
-        (out/scenario-matrix/world/ROW.wfx) for the CUDA replay of --world (engine-cuda's
+        (out/scenario-matrix/kit_midsize/world/ROW.wfx) for the CUDA replay of --world (engine-cuda's
         world_replay; run.sh --world --cuda). The row's scene run to its moment: no saved
         state needed. WORLD_INPUTS (default 30) steps of drive inputs recorded with it.
     matrix.py --make-portable [ROW ...] each row's saved state as a portable fixture
-        (out/scenario-matrix/portable/ROW.pfx) for the CUDA replay (REPLAY_BIN=explicit_replay
+        (out/scenario-matrix/kit_midsize/portable/ROW.pfx) for the CUDA replay (REPLAY_BIN=explicit_replay
         runs the rows on it: tools/modal/gpu_run.sh --matrix-cuda -- SWITCH [ROW ...])
     matrix.py --two-builds [ROW ...]    two builds against each other on CUDA (BASE_BIN and
         REPLAY_BIN, explicit_replay --run): each row's fixture replayed by one build's
@@ -67,7 +67,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.abspath(os.path.join(HERE, "..", ".."))
 SCENES = os.path.join(HERE, "scenes")
-STATES = os.environ.get("STATES", os.path.join(ENGINE, "out", "scenario-matrix"))
+STATES = os.environ.get("STATES", os.path.join(ENGINE, "out", "scenario-matrix", "kit_midsize"))
 BIN = os.environ.get("LAB_BIN", os.path.join(ENGINE, "target", "fast", "examples", "vehicle_lab"))
 # CUDA: engine-cuda's explicit_replay replays each row from its portable fixture
 # (STATES/portable/ROW.pfx, `--make-portable`) in place of vehicle_lab (gpu_run.sh
@@ -76,9 +76,9 @@ REPLAY = os.environ.get("REPLAY_BIN")
 # Two builds (`--two-builds`): the base's explicit_replay, compared with REPLAY_BIN (the
 # head) process by process (gpu_run.sh --base REF builds and ships both).
 BASE = os.environ.get("BASE_BIN")
-# The generated sedan from the current code (AGENTS.md: the car every benchmark uses):
-# cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out out/gen/sedan_new
-CAR = os.environ.get("CAR", os.path.join(ENGINE, "out", "gen", "sedan_new"))
+# The Vehicle Kit midsize sedan from the current code (AGENTS.md: the car every benchmark uses):
+# cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out out/gen/kit_midsize_new
+CAR = os.environ.get("CAR", os.path.join(ENGINE, "out", "gen", "kit_midsize_new"))
 # Where a row's "vehicles" names its designs' mod folders (<design>_new).
 MODS = os.environ.get("MODS", os.path.join(ENGINE, "out", "gen"))
 FRAMES = int(os.environ.get("FRAMES", "10"))
@@ -161,7 +161,7 @@ GOAL = (
                          "events": [{"t": 0, "obstacle": {"kind": "bricks", "ahead": 5, "cols": 6, "rows": 5, "deep": 2}}]},
          [], 0.7, "the bricks row with surface contact on"),
         ("pile8_s", 8, mountain(8), [], 8.0, "8 cars piling up on the mountain's ledges, surface contact on"),
-        # The peaks of whole 20 s runs with the generated sedan (perf doc §8.60): the
+        # Historical sample times from 20 s runs of the previous sedan (perf doc §8.60): the
         # saved moment a little before the worst vehicle step, so the timed frames span it.
         ("derby20_peak", 20, derby(20), [], 13.5, "the derby's worst vehicle step of a 20 s run (t 13.58), 20 cars"),
         ("mountain20_peak", 20, mountain(20), [], 14.95, "the mountain's worst whole step of a 20 s run (t 15.02), 20 cars"),
@@ -232,6 +232,21 @@ def world_file(row):
     return os.path.join(STATES, "world", row[0] + ".wfx")
 
 
+def check_vehicle(row):
+    """Fail before fixture generation, leaving existing states untouched."""
+    if "--car" in row[3]:  # non-vehicle fixture such as the bridge truss
+        return
+    import json
+    files = []
+    for rel in ("files.json", "kit_midsize/kit_midsize.pc", "kit_midsize/kit_midsize.jbeam"):
+        path = os.path.join(ENGINE, CAR, rel)
+        if (rel != "files.json" and rel not in files) or not os.path.isfile(path) or not os.path.getsize(path):
+            sys.exit(f"Missing Vehicle Kit midsize file {path}. Re-export kit_midsize with vehicle_gen_rig.")
+        if rel == "files.json":
+            with open(path) as manifest:
+                files = json.load(manifest)
+
+
 def make_world(rows):
     """Each row's World at its moment as a portable World (STATES/world/ROW.wfx: the
     rigid scene, the coupling's carried state, the vehicles' portable state and the drive
@@ -242,6 +257,7 @@ def make_world(rows):
     n = os.environ.get("WORLD_INPUTS", "30")
     failed = False
     for row in rows:
+        check_vehicle(row)
         cmd = lab_args(row)
         i = cmd.index("--timing")
         del cmd[i:i + 2]
@@ -293,6 +309,7 @@ def pick(names):
 def make(rows):
     os.makedirs(STATES, exist_ok=True)
     for row in rows:
+        check_vehicle(row)
         t0 = time.time()
         d = os.path.join(STATES, row[0] + ".d")
         os.makedirs(d, exist_ok=True)

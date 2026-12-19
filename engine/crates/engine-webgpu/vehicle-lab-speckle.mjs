@@ -2,7 +2,7 @@
 // that show which part of the drawing puts dark pixels into the paint.
 //
 //   engine/scripts/with-gpu-lock.py --limit 900 -- \
-//     node vehicle-lab-speckle.mjs [--out dir] [--secs 60 | --secs '20,40,60'] [--query 'mode=mountain&car=gen&cars=1'] \
+//     node vehicle-lab-speckle.mjs [--out dir] [--secs 60 | --secs '20,40,60'] [--query 'mode=mountain&car=kit_midsize&cars=1'] \
 //       [--views 'yaw,pitch,dist;…'] [--variants a,b,…] [--size 1920x1080] [--realtime] [--root dir] [--take files]
 //       [--locked] [--kitRig path]  (absolute orbit views, sample and image hashes)
 //
@@ -36,7 +36,7 @@ const OUT = opt('--out', join(HERE, '..', '..', '..', 'out', 'speckle'));
 const [W, H] = opt('--size', '1920x1080').split('x').map(Number);
 // --secs '20,40,60': stills at each of these simulated times of the one run.
 const TIMES = opt('--secs', '60').split(',').map(Number);
-const QUERY = opt('--query', 'mode=mountain&car=gen&cars=1');
+const QUERY = opt('--query', 'mode=mountain&car=kit_midsize&cars=1');
 const VIEWS = opt('--views', '0.9,0.45,6;2.5,0.7,5;4.0,0.25,6;5.4,1.1,5').split(';').map((v) => v.split(',').map(Number));
 // --realtime: the page's own real-time loop (no `?record=1`), as a visitor runs it.
 const REALTIME = args.includes('--realtime');

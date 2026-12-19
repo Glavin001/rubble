@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The vehicle lab's real-time check, each mode in turn (headless Chrome, one GPU job at a
 # time): World steps/s, FPS, frame p50/p95 and the GPU split, then the lab's table.
-#   engine/tools/vehicle-lab/probe-modes.sh [extra query, e.g. car=sedan]
+#   engine/tools/vehicle-lab/probe-modes.sh [extra query, e.g. car=kit_midsize]
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXTRA="${1:+&$1}"

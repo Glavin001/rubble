@@ -1,3 +1,4 @@
+import { KIT, checkKitFiles } from './vehicle-default.mjs';
 // A converted BeamNG vehicle folder (engine-softbody's community_cache writes them to
 // engine-webgpu/__mods/<folder>, each with a files.json of its files' paths): fetched
 // for the wasm, which parses and builds everything (the JBeam vehicle, its flexbody
@@ -57,11 +58,12 @@ export function modModelNames(list, detail = 'full') {
 export async function loadMod(base, { pc = null, detail = 'full' } = {}) {
   base = base.replace(/\/$/, '');
   const r = await fetch(`${base}/files.json`);
-  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${LOCAL_MODS}`);
+  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${base.endsWith(KIT.mod) ? KIT.missing : LOCAL_MODS}`);
   const list = await r.json();
   const text = async (f) => [f, new TextDecoder().decode(await fetchFile(`${base}/${f}`))];
   const bin = async (f) => (f ? await fetchFile(`${base}/${f}`) : null);
-  const pcName = pc ?? list.find((f) => f.endsWith('.pc'));
+  const pcName = pc ?? (base.endsWith(KIT.mod) ? KIT.pc : list.find((f) => f.endsWith('.pc')));
+  checkKitFiles(base, list, pcName);
   const names = modModelNames(list, detail);
   const { skinName, glbName } = names;
   const [files, pcText, meshes, materials, glb, skin] = await Promise.all([
@@ -156,7 +158,7 @@ export function footprintCheck(fp, { deviceMemory, limits, name }) {
 export async function modModelSizes(base, detail = 'full') {
   base = base.replace(/\/$/, '');
   const r = await fetch(`${base}/files.json`);
-  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${LOCAL_MODS}`);
+  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${base.endsWith(KIT.mod) ? KIT.missing : LOCAL_MODS}`);
   const names = modModelNames(await r.json(), detail);
   const size = async (f) => (f ? Number((await fetch(`${base}/${f}`, { method: 'HEAD' })).headers.get('Content-Length')) || 0 : 0);
   const [glb, skin] = await Promise.all([size(names.glbName), size(names.skinName)]);

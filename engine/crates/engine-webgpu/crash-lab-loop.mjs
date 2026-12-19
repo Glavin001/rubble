@@ -11,13 +11,11 @@ const XRATE = 2000;
 export function createLoop(page) {
   const { el, qs } = page;
   const fs = page.frameStats;
-  // ?car=buggy: the buggy has rigid parts, the sedan runs here.
-  const xnote = page.vehicle.carKind === 'buggy' ? '<br>(the buggy has rigid parts: the sedan runs here)' : '';
   page.updateHud = () => {
     const d = page.damage?.[0], pacer = page.pacer;
     const pace = !page.manual && pacer.speed() < 0.97 ? ` · <b>${Math.round(pacer.speed() * 100)} % pace</b> (GPU behind)` : '';
     el.xstats.innerHTML = `explicit 2 kHz · ${fs.lastSteps} steps/frame${page.layout.wide ? ' · wide' : ''}${pace}<br>GPU ${fs.gpuMs == null ? '…' : (fs.gpuApprox ? '≈' : '') + fs.gpuMs.toFixed(2)} ms/frame`
-      + (d ? `<br>${d.broken} broken · ${d.yielded} bent / ${d.beams} beams` : '') + xnote;
+      + (d ? `<br>${d.broken} broken · ${d.yielded} bent / ${d.beams} beams` : '');
     if (page.lastPlayer) el.speed.innerHTML = `${(Math.hypot(...page.lastPlayer.v) * 3.6).toFixed(0)} <small>km/h</small>`;
     page.damageTick();
     const damage = page.damage;

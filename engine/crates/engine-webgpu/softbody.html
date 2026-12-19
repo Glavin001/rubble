@@ -82,7 +82,8 @@
     // importers and the procedural vehicles (engine-vehicle-wasm via soft.mjs) are Rust
     // that only describe vehicles, which the page spawns through World.
     import { createScene, sceneFromQuery, pollFrame as poll, drain, macrotask, saveState, errorText } from './rubble-world.mjs';
-    import { loadMod, LOCAL_MODS } from './beamng-mod.mjs';
+    import { KIT, applyKit } from './vehicle-default.mjs';
+    import { loadMod } from './beamng-mod.mjs';
     import { L, WHEEL_RIM_MATERIAL } from './vehicle.mjs';
     import { loadTruck, loadJbeam, proceduralCarVisual, SOFT } from './soft.mjs';
     import { createBuggyRenderer } from './buggy-render.mjs';
@@ -108,6 +109,7 @@
     addEventListener('error', (e) => fail(e.error || e.message));
 
     const qs = new URLSearchParams(location.search);
+    applyKit(qs);
     // What a scene or preset change keeps: the solver, the vehicle (built-in car,
     // .truck, imported mod and configuration, wheels, JBeam mode) and the view and
     // contact options.
@@ -153,29 +155,26 @@
       // (its files' paths): its .jbeam parts, a .pc (?pc= its name, else the
       // first) and its .dae meshes (the crash lab draws its flexbodies), or a
       // glTF render model with weighted skins (beamng-mod.mjs).
-      try { importSrc = await loadMod(qs.get('mod'), { pc: qs.get('pc') }); } catch (e) { console.warn(`${e.message} The sedan instead.`); const note = document.createElement('div'); note.className = 'panel'; note.style.cssText = 'bottom: 80px; left: 10px; max-width: 60ch; font: 12px system-ui, sans-serif'; note.textContent = `?mod=${qs.get('mod')} not found: the sedan instead. ${LOCAL_MODS}`; errEl.before(note); }
+      importSrc = await loadMod(qs.get('mod'), { pc: qs.get('pc') });
     } else if (qs.get('car') === 'import') {
       try { importSrc = JSON.parse(sessionStorage.getItem(IMPORT_KEY) || 'null'); } catch { importSrc = null; }
     }
     const CARS = { sedan: 'Car: procedural sedan (soft body)', buggy: 'Car: dune buggy (soft frame + rigid parts)', hires: 'Car: hi-res JBeam test car (1,110 nodes)' };
-    const carKind = importSrc ? 'import' : CARS[qs.get('car')] ? qs.get('car') : 'sedan';
+    const carKind = importSrc ? 'import' : qs.get('car');
+    if (!importSrc && !Object.hasOwn(CARS, carKind)) throw new Error(`Vehicle unavailable: ${carKind}`);
     const buggy = carKind === 'buggy';
     const carSel = document.getElementById('carSel');
     for (const [id, t] of Object.entries(CARS)) carSel.add(new Option(t, id, false, id === carKind));
-    // Rubble's generated sedan (the vehicle lab's default car, at __mods/sedan_new:
-    // build-web.sh makes it by running the generator): listed when it is there, loaded
-    // as that folder on the explicit solver with raycast wheels (the crash lab's page).
-    const GEN = { mod: '/__mods/sedan_new', pc: 'sedan/sedan.pc' };
-    fetch(`${GEN.mod}/files.json`, { method: 'HEAD' }).then((r) => {
+    fetch(`${KIT.mod}/files.json`, { method: 'HEAD' }).then((r) => {
       if (!r.ok) return;
-      carSel.add(new Option('Car: Rubble generated sedan', 'gen', false, qs.get('mod') === GEN.mod));
-      if (qs.get('mod') === GEN.mod) for (const o of [...carSel.options]) if (o.value === 'import') o.remove();
+      carSel.add(new Option('Car: ' + KIT.name, KIT.id, false, qs.get('mod') === KIT.mod));
+      if (qs.get('mod') === KIT.mod) for (const o of [...carSel.options]) if (o.value === 'import') o.remove();
     }).catch(() => {});
     carSel.onchange = () => {
       const u = new URL(location.href);
-      if (carSel.value === 'gen') {
+      if (carSel.value === KIT.id) {
         for (const k of ['car', 'truck', 'jbeamMode']) u.searchParams.delete(k);
-        u.pathname = u.pathname.replace(/softbody\.html$/, 'crash-lab.html'); u.searchParams.set('mod', GEN.mod); u.searchParams.set('pc', GEN.pc); u.searchParams.set('wheels', 'raycast');
+        u.pathname = u.pathname.replace(/softbody\.html$/, 'crash-lab.html'); u.searchParams.set('mod', KIT.mod); u.searchParams.set('pc', KIT.pc); u.searchParams.set('wheels', 'raycast');
         location.href = u.href; return;
       }
       u.searchParams.set('car', carSel.value); if (carSel.value !== 'import') for (const k of ['truck', 'mod', 'pc', 'wheels']) u.searchParams.delete(k); location.href = u.href; };

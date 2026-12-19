@@ -358,7 +358,7 @@ def _run_impl(archive_key: str, spec: dict) -> dict:
         "WGPU_BACKEND": "vulkan",
         "VK_ICD_FILENAMES": "/etc/vulkan/icd.d/nvidia_icd.json",
         "XDG_RUNTIME_DIR": "/tmp",
-        "SEDAN": "/scenarios/sedan_new",
+        "SEDAN": "/scenarios/kit_midsize_new",
         **cache_env,
         **spec["env"],
     }
@@ -490,7 +490,7 @@ def _matrix_row(spec: dict, shard: dict, runs: list[dict], base: dict, deadline:
                 return 1, [], []
             (states / ("portable" if cuda else "") / f"{r['row']}{'.pfx' if cuda else '.fx'}").symlink_to(src)
     env = {**base, "LAB_BIN": lab["exec"], "STATES": str(states),
-           "CAR": base.get("CAR", "/scenarios/sedan_new")}
+           "CAR": base.get("CAR", "/scenarios/kit_midsize_new")}
     nsight = spec["matrix_args"][:1] == ["--nsight"]
     if nsight:
         # Profile mode: matrix.py --nsight writes each row under the profiles Volume.
@@ -580,7 +580,7 @@ def _shards(s: dict, manifest: dict, run_dir: Path) -> list[dict]:
                 local = run_dir / "states" / f"{rel}{row}{ext}"
                 if not local.is_file():
                     raise SystemExit(f"[gpu_run] no saved state for row {row} "
-                                     f"(engine/out/scenario-matrix/{rel}{row}{ext}): run.sh --make {row}"
+                                     f"(engine/out/scenario-matrix/kit_midsize/{rel}{row}{ext}): run.sh --make {row}"
                                      + (", then matrix.py --make-portable" if cuda else ""))
                 sh["state"] = _sha256(local) + ext
                 sh["local"] = str(local)
@@ -873,7 +873,7 @@ def _matrix_report(s: dict, done: list[tuple[dict, dict | None]], run_dir: Path)
                 (out_dir / f"{row}.fx").write_bytes(blob)
                 states_volume.remove_file(where, recursive=True)
                 made += 1
-        print(f"[gpu_run] matrix: {made} state(s) written to engine/out/scenario-matrix/", flush=True)
+        print(f"[gpu_run] matrix: {made} state(s) written to engine/out/scenario-matrix/kit_midsize/", flush=True)
         return
     header, rows, bad = [], [], []
     for sh, o in done:
