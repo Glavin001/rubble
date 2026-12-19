@@ -12,6 +12,12 @@ article{border-radius:14px;background:#0e2730;color:white;overflow:hidden;--ink:
 article+article{--ink:#74e9cb}header{justify-content:space-between;padding:16px 20px;background:#17353f}
 strong{color:var(--ink);font-variant-numeric:tabular-nums}svg{width:100%;display:block}
 footer{color:#c9dddf;padding:12px 20px;font-size:15px}aside{background:white;border:1px solid #cedeDB;border-radius:12px;padding:15px 20px}
+#pair{--ink:#74e9cb;margin-bottom:16px}
+#pair select{color:#122f34;font-size:15px;padding:5px}
+#pair section{margin:0;align-items:center}
+#delta{padding:12px 22px;color:#c9dddf;font-variant-numeric:tabular-nums}
+#delta strong{display:block;font-size:22px}
+#pair footer{border-top:1px solid #294650}
 aside p{margin:4px 0;font-size:16px}label{margin-right:6px}
 @media(max-width:820px){section,aside{grid-template-columns:1fr}main{padding:16px}nav input{flex-basis:50%}}
 </style>
@@ -33,11 +39,43 @@ aside p{margin:4px 0;font-size:16px}label{margin-right:6px}
 <div><b>What the drawing shows</b><p id="scene"></p></div>
 <div><b>Where did the impulse go?</b><p id="work"></p></div>
 </aside>
-<p>Only the trial uses the exported surface for contact. This checks a single elastic hit. It cannot qualify sustained pressure, cracked glass or a vehicle crash. <a href="weighted.json">Recorded samples</a></p>
+<article id="pair">
+<header><b>Two hits in one step · Does the first change the second?</b>
+<select id="trial" aria-label="Paired probe locations and insertion order"></select></header>
+<section>
+<svg id="events" viewBox="0 0 560 135" role="img" aria-label="Measured arrival times in one half-millisecond step"></svg>
+<div id="delta" aria-live="polite"></div>
+</section>
+<footer>Both points weigh 5 g and approach at 5 m/s, 25 mm apart. The first starts 0.5 mm from the pane and the second starts 2 mm away. The control fires the second point alone. Reversing insertion order keeps both launches the same.</footer>
+</article>
+<p>The trial uses the exported surface for contact. These elastic taps leave the pane intact. Cracked glass, sustained pressure and crash loads need separate tests. <a href="weighted.json">Single hits</a> · <a href="paired.json">Paired hits</a></p>
 </main>
 <script>
 const records=__DATA__;
 const $=id=>document.getElementById(id);
+const pairs=__PAIRED__;
+pairs.forEach((r,i)=>$('trial').add(new Option((r.hits[0].lane<0?'Left':'Right')+' · '+(r.reverse?'reversed':'original')+' order',i)));
+function showPair(){
+  const r=pairs[+$('trial').value],second=r.hits[1];
+  const marks=r.hits.map((hit,i)=>{
+    const x=40+480*hit.time/0.0005;
+    return `<g transform="translate(${x} 0)" fill="${i?'#74e9cb':'#ffbc7d'}">
+      <text y="27">${i?'Second':'First'} · ${Math.round(Math.abs(hit.lane)*1000)} mm</text>
+      <text y="51" font-weight="bold">${(hit.time*1e6).toFixed(2)} µs</text>
+      <path d="M0 60 V80" stroke="currentColor"/><circle cy="80" r="6"/>
+    </g>`;
+  }).join('');
+  $('events').innerHTML=`<g font-size="16" text-anchor="middle" fill="#c9dddf">
+    <path d="M40 80 H520" stroke="#87a2aa" stroke-width="2"/>
+    <text x="40" y="112">0</text><text x="280" y="112">250 µs</text><text x="520" y="112">500 µs</text>${marks}</g>`;
+  const impulse=(second.impulse-r.alone)*1e6, delay=(second.time-r.soloTime)*1e9;
+  $('delta').innerHTML=`<strong>${Math.abs(impulse).toFixed(2)} µN·s ${impulse<0?'less':'more'} impulse on the second point</strong>
+    The pane moves away after the first hit. The second point reaches it ${Math.abs(delay).toFixed(0)} ns ${delay>0?'later':'earlier'}.
+    Its impulse is ${(second.impulse*1000).toFixed(5)} mN·s, compared with ${(r.alone*1000).toFixed(5)} mN·s alone.
+    The largest error across both points and all supports is ${(r.error*1e6).toFixed(3)} µN·s against a 1 µN·s limit.`;
+}
+$('trial').onchange=showPair;
+showPair();
 records.forEach((r,i)=>$('lane').add(new Option((r.lane>0?'Right ':'Left ')+Math.round(Math.abs(r.lane)*1000)+' mm',i)));
 function render(){
   const r=records[+$('lane').value], i=+$('tick').value, sample=r.path[i];

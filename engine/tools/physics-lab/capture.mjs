@@ -2,7 +2,7 @@
 // From engine/ after recording: node tools/physics-lab/capture.mjs [out/physics-lab]
 import { checkGraph, checkSkins } from './verify-sheet.mjs';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -599,6 +599,8 @@ recording: try {
     break recording;
   }
   if (existsSync(join(dir,'weighted.json'))) {
+    const paired=join(dir,'paired.json');
+    const measurements=existsSync(paired)?JSON.parse(readFileSync(paired,'utf8')):null;
     const valid=await evaluate(`(()=>{
       const lane=document.getElementById('lane');
       const dots=()=>[...document.querySelectorAll('.tip')].map(p=>['cx','cy'].map(k=>Number(p.getAttribute(k))));
@@ -613,6 +615,24 @@ recording: try {
         const [stock,trial]=dots();
         if(!(stock[0]>a[0] && trial[1]<b[1] && trial[0]<stock[0]))return false;
         if(!document.querySelector('#weighted strong').textContent.includes('outside'))return false;
+      }
+      const trial=document.getElementById('trial');
+      const measured=${JSON.stringify(measurements)};
+      if(measured){
+        if(!trial || trial.options.length!==4 || measured.length!==4)return false;
+        if(getComputedStyle(trial).color===getComputedStyle(trial).backgroundColor)return false;
+        for(let i=3;i>=0;i--){
+          trial.selectedIndex=i;
+          trial.dispatchEvent(new Event('change'));
+          const r=measured[i], nodes=document.querySelectorAll('#events circle');
+          if(nodes.length!==2 || r.hits.length!==2 || r.reverse!==(i%2===1))return false;
+          for(const [j,hit] of r.hits.entries()){
+            if(hit.gap<=0 || Math.abs(nodes[j].parentNode.transform.baseVal[0].matrix.e-(40+480*hit.time/0.0005))>1e-4)return false;
+          }
+          const text=document.getElementById('delta').textContent;
+          if(!text.includes((1e6*(r.alone-r.hits[1].impulse)).toFixed(2)+' µN·s less')
+            || !text.includes((r.error*1e6).toFixed(3)+' µN·s'))return false;
+        }
       }
       return document.getElementById('time').textContent==='3.0 ms'
         && document.getElementById('work').textContent.includes('nN·s');

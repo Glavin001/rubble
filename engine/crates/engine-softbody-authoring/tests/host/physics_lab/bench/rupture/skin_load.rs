@@ -1,5 +1,7 @@
 //! Strike the exported laminate without selecting a patch or a carrier face.
 use super::*;
+#[path = "paired.rs"]
+mod paired;
 use engine_softbody_authoring::pane_contact::intact_laminate;
 
 fn intersections(p: Vec3, faces: &[[usize; 3]], pose: &[Vec3]) -> [(Ray, [usize; 3]); 2] {
@@ -21,6 +23,7 @@ fn prediction(
     hit: Ray,
     ids: [usize; 3],
     mass: f64,
+    recoil: Option<&[DVec3]>,
 ) -> (DVec3, Vec<DVec3>) {
     let n = hit.n.as_dvec3().normalize();
     let mut x = car
@@ -62,7 +65,11 @@ fn prediction(
         }
         inv += forces[i].length_squared() / car.nodes[i].mass as f64;
     }
-    let j = 10. * n.z / inv;
+    let mut closing = 5. * n.z;
+    if let Some(v) = recoil {
+        closing -= forces.iter().zip(v).map(|(r, u)| r.dot(*u)).sum::<f64>();
+    }
+    let j = 2. * closing / inv;
     (j * n, forces.into_iter().map(|r| j * r).collect())
 }
 
@@ -117,7 +124,7 @@ fn exported_skin() {
         };
         let tip = |w: &ExplicitBeamsWorld| w.vehicles[1].nodes[0];
         let mass = tip(&actual).mass as f64;
-        let (expected, reactions) = prediction(&car, &vis, glass, ids, mass);
+        let (expected, reactions) = prediction(&car, &vis, glass, ids, mass, None);
         let measure = |w: &ExplicitBeamsWorld| {
             let nodes = w.vehicles[0]
                 .nodes
@@ -200,13 +207,18 @@ fn exported_skin() {
         }
         records.push(json!({"lane":lane,"path":path,"time":time,"error":error,"work":work,"supports":supports,"thickness":(glass.t-inside.t)*glass.n.z}));
     }
+    let pairs = paired::measure(&car, &vis, &pane, &faces, &rest, centre);
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
         std::fs::create_dir_all(&dir).unwrap();
         let raw = serde_json::to_string_pretty(&records).unwrap();
         std::fs::write(dir.join("weighted.json"), &raw).unwrap();
+        let data = serde_json::to_string_pretty(&pairs).unwrap();
+        std::fs::write(dir.join("paired.json"), &data).unwrap();
         std::fs::write(
             dir.join("index.html"),
-            include_str!("skin_load.html").replace("__DATA__", &raw),
+            include_str!("skin_load.html")
+                .replace("__DATA__", &raw)
+                .replace("__PAIRED__", &data),
         )
         .unwrap();
     }
