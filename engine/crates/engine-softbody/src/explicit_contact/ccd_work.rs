@@ -83,6 +83,20 @@ impl Ctx<'_> {
             return;
         }
         for r in rows.iter().filter(|r| r.l > 0.) {
+            // A fixed node receives its Jacobian share even though it
+            // cannot accelerate. Sum accepted rows, including relists,
+            // without inferring the load from mobile momentum errors.
+            for (&k, &w) in r.k.iter().zip(&r.w) {
+                if w == 0. {
+                    continue;
+                }
+                let mi = self.mi(k);
+                if mi == 0. {
+                    st.fixed_row_impulse += r.n.as_dvec3() * f64::from(w) * f64::from(r.l);
+                } else {
+                    st.measure_rounding(r.n * (w * mi * r.l), mi);
+                }
+            }
             let u = Self::normal(r, pre);
             let v = Self::normal(r, post);
             let prior = Self::normal(r, base) as f64 - Self::normal(r, &warm.vf) as f64;
@@ -187,6 +201,7 @@ pub(in super::super) fn guarded_rounds(
             warm.next.clone(),
             warm.touched_next.clone(),
             st.largest_loss,
+            (st.fixed_row_impulse, st.row_rounding, st.row_rounding_bound),
         )
     });
     // The general pass guard allows 1 mJ. A light surface hit can be
@@ -205,7 +220,8 @@ pub(in super::super) fn guarded_rounds(
         if e_now == 0.0 || warm.vf.is_empty() || g(vel) - g_in <= guard {
             return done;
         }
-        if let Some((next, touched, loss)) = &saved {
+        if let Some((next, touched, loss, fixed)) = &saved {
+            (st.fixed_row_impulse, st.row_rounding, st.row_rounding_bound) = *fixed;
             st.largest_loss = *loss;
             warm.next.clone_from(next);
             warm.touched_next.clone_from(touched);
@@ -455,7 +471,7 @@ mod tests {
         let ctx = Ctx {
             pairs: &[pair],
             x0: &[],
-            im: &[],
+            im: &[vec![0.; 3], vec![0.5]],
             h: 0.0005,
             iters: 32,
             newton_e: 0.,
@@ -472,6 +488,7 @@ mod tests {
         // (2² - 1²) J. Charging against -3 again would double count.
         r.l = 2.;
         ctx.record_work(&[r], &speed(-3.), &speed(-2.), &speed(-1.), &warm, &mut st);
+        assert_eq!(st.fixed_row_impulse, -2. * glam::DVec3::Z);
         let loss = st.largest_loss.unwrap();
         assert_eq!(
             (loss.pre, loss.post, loss.impulse, loss.work),

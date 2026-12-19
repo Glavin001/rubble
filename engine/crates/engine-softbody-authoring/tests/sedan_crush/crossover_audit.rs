@@ -47,14 +47,20 @@ impl Free {
         }
         let d = w.continuous.as_ref().unwrap();
         out.meter = d.total.contact_work - pre_work;
+        assert_eq!(d.velocity_restitution, 0.);
         out.rows = d.last.ccd.work_rows;
+        out.row_support = d.last.ccd.fixed_row_impulse;
+        out.rounding = d.last.ccd.row_rounding;
+        out.bound = d.last.ccd.row_rounding_bound;
         out.zones = d.rigid_zone_trace().iter().map(|z| z.increment()).sum();
         for z in d.rigid_zone_trace() {
-            let fixed = z
-                .members
-                .iter()
-                .any(|m| w.vehicles[m.body].nodes[m.node as usize].has(NODE_IMMOVABLE));
-            if fixed {
+            out.zone_error += z.support_impulse();
+            for m in &z.members {
+                out.zone_error +=
+                    f64::from(m.mass) * (m.velocities[3].as_dvec3() - m.velocities[2].as_dvec3());
+            }
+            if z.members.iter().any(|m| m.fixed) {
+                out.pin_support += z.support_impulse();
                 out.anchor_work += z.increment();
                 out.anchored = true;
             }
@@ -70,6 +76,11 @@ pub(super) struct Balance {
     meter: f64,
     rows: f64,
     zones: f64,
+    rounding: DVec3,
+    bound: f64,
+    zone_error: DVec3,
+    row_support: DVec3,
+    pin_support: DVec3,
     anchor_work: f64,
     anchored: bool,
 }
@@ -92,7 +103,7 @@ impl Balance {
     }
     fn errors(&self) -> (f64, f64) {
         (
-            self.impulse.iter().sum::<DVec3>().length(),
+            (self.impulse.iter().sum::<DVec3>() + self.row_support + self.pin_support).length(),
             (self.work.iter().sum::<f64>() - self.meter).abs(),
         )
     }
@@ -126,6 +137,11 @@ impl Audit {
                 "meterJ": r.meter,
                 "zonesJ": r.zones,
                 "rowsJ": r.rows,
+                "fixedRowsNs": r.row_support.to_array(),
+                "roundingNs":r.rounding.to_array(),
+                "roundingBoundNs": r.bound,
+                "zoneErrorNs": r.zone_error.to_array(),
+                "pinnedZonesNs": r.pin_support.to_array(),
                 "anchoredJ": r.anchor_work,
                 "anchored": r.anchored,
                 "errors": r.errors()
@@ -160,6 +176,11 @@ impl Audit {
                 a.meter += r.meter;
                 a.zones += r.zones;
                 a.rows += r.rows;
+                a.rounding += r.rounding;
+                a.zone_error += r.zone_error;
+                a.bound += r.bound;
+                a.row_support += r.row_support;
+                a.pin_support += r.pin_support;
                 a.anchor_work += r.anchor_work;
                 a.anchored |= r.anchored;
                 if !paired(r.errors()) {

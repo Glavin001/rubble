@@ -179,8 +179,7 @@ pub struct DatStats {
     /// Guard work in J (already in ccd.ke) and opposite impulse in N s.
     pub road_ke: f64,
     pub road_impulse: glam::DVec3,
-    /// The smallest fraction taken, the kinetic energy (J) and momentum (N·s, summed
-    /// magnitudes) the cuts removed.
+    /// Shortest fraction taken, kinetic energy lost (J) and sum of impulse magnitudes (N·s).
     pub min_t: f32,
     pub ke_removed: f64,
     pub p_removed: f64,
@@ -218,10 +217,8 @@ impl DatStats {
         self.pairs_ee += o.pairs_ee;
         self.pairs_dat += o.pairs_dat;
         self.pairs_ccd += o.pairs_ccd;
-        if let Some(loss) = o.ccd.largest_loss {
-            if loss.work < self.ccd.largest_loss.map_or(0., |l| l.work) {
-                self.ccd.largest_loss = Some(loss);
-            }
+        if let Some(loss) = o.ccd.largest_loss.filter(|loss| loss.work < self.ccd.largest_loss.map_or(0., |l| l.work)) {
+            self.ccd.largest_loss = Some(loss);
         }
         self.ccd.hits += o.ccd.hits;
         self.ccd.rounds += o.ccd.rounds;
@@ -235,6 +232,9 @@ impl DatStats {
         self.ccd.exact_big += o.ccd.exact_big;
         self.ccd.exact_left += o.ccd.exact_left;
         self.ccd.work_rows += o.ccd.work_rows;
+        self.ccd.fixed_row_impulse += o.ccd.fixed_row_impulse;
+        self.ccd.row_rounding += o.ccd.row_rounding;
+        self.ccd.row_rounding_bound += o.ccd.row_rounding_bound;
         self.ccd.work_zones += o.ccd.work_zones;
         self.ccd.e_scaled += o.ccd.e_scaled;
         self.ccd.restituted += o.ccd.restituted;

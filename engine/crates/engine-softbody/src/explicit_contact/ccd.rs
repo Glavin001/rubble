@@ -322,6 +322,15 @@ pub struct CcdStats {
     /// by the impact zones after it (`f(v) = m(v·v⁻ + ½|v|²)/2` summed, its change).
     pub work_rows: f64,
     pub work_zones: f64,
+    /// Signed N s into zero inverse-mass vertices, from accepted measured
+    /// velocity rows only. Excludes Poisson expansion, rigid projections
+    /// and supplemental contact paths. See ZoneWork for a pinned zone.
+    pub fixed_row_impulse: DVec3,
+    /// Fixed-point velocity rounding alone in measured ordinary rows.
+    /// Signed momentum error and triangle-inequality upper bound in N s,
+    /// using each solver inverse mass. Diagnostics only, never reactions.
+    pub row_rounding: DVec3,
+    pub row_rounding_bound: f64,
     /// Velocity contact's passes solved again with a smaller e by the impact law's guard.
     pub e_scaled: u64,
     /// Rows given Poisson's restitution impulse (velocity contact).
@@ -657,7 +666,7 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             let entry = trace.as_ref().map(|_| nodes.iter().map(|&(b,i)| vel[b][i as usize]).collect::<Vec<_>>());
             let spun = !rigid_zone(nodes, x0, x1, vel, m, im, h);
             if let (Some(log), Some(before)) = (&mut trace, entry) {
-                log.record(round, nodes, m, &before, vel);
+                log.record(round, nodes, m, im, &before, vel);
             }
             if let Some(r) = road.as_deref_mut() {
                 if !spun { r.apply(nodes, x0, x1, vel, m, h); }
