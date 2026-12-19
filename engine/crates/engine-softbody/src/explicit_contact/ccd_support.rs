@@ -8,6 +8,7 @@
 //! No velocity changes until the whole candidate has been certified.
 #[path = "ccd_turning.rs"]
 mod turning;
+pub(in crate::explicit_contact) use turning::moving::constrain;
 
 use super::{CcdPair, CcdStats, Ctx, VRow, Vec3, Warm};
 use std::collections::HashSet;

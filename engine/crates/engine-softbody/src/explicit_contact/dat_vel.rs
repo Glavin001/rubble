@@ -18,6 +18,23 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
+    /// Experimental extra velocity rows for inter-body contacts on
+    /// rotating offset skins. Endpoint tests do not certify a full sweep.
+    pub fn moving_surface_contact(&mut self, enabled: bool) {
+        self.warm.moving_enabled = enabled;
+        self.warm.moving_start.clear();
+    }
+
+    pub(super) fn capture_surface(&mut self, cars: &[ExplicitBeams]) {
+        if self.warm.moving_enabled {
+            assert!(self.velocity && !self.paint && self.penalty == 0. && self.velocity_restitution == 0.,
+                "moving surfaces require inelastic velocity contact on structural nodes");
+            self.warm.moving_start = cars.iter().map(|v| {
+                super::super::edge::contact_surface_positions(v).into_iter().map(|x| v.origin + x).collect()
+            }).collect();
+        }
+    }
+
     /// Experimental CPU verification of the last settled velocity solve
     /// before the rigid fallback. Keep off for vehicle baselines while
     /// offset crashes still lose excess contact energy.
@@ -35,6 +52,7 @@ impl Dat {
         self.warm.measure_rows = self.measure_energy;
         self.warm.pressure = self.pressure;
         self.warm.fixed_face_first = self.fixed_face_first;
+        self.warm.moving_rows.clear();
         self.warm.prev = std::mem::take(&mut self.warm.next);
         if !self.warm_starts {
             self.warm.prev.clear();
@@ -104,7 +122,9 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.support_axes.clear();
     let project = dat.support_projection || (!dat.fixed_face_first && !dat.support_rotation);
 
+    moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some((off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
+    moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
     let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
@@ -322,6 +342,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
             plane: &plane, reaction: &mut st.road_impulse, work: &mut st.road_ke, torque: glam::DVec3::ZERO,
         });
         super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, vpre, e, warm, road.as_mut(), (dat.velocity && dat.certify_offset_clearance).then_some((off, dat.min_gap)), support);
+        moving(dat, walls.vehicles, recs, off, x0, x1, vs, im, vpre, st, false);
         st.ccd.zones_relist += st.ccd.zones - z0;
     }
     // The last moving constraint can press into a box again. Charge an
@@ -330,6 +351,22 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         st.wall_limit += 1;
         st.ccd.unresolved += 1;
     }
+}
+
+// Give a reloaded contact its actual moving normal before the held
+// offset solve. New impacts go through ordinary CCD first. Recheck
+// all listed contacts after that solve and after each relist.
+#[allow(clippy::too_many_arguments)]
+fn moving(dat: &mut Dat, vehicles: &[ExplicitBeams], recs: &[Rec], off: &[Vec<Vec3>], x0: &[Vec<Vec3>],
+          end: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], im: &[Vec<f32>], pre: &[Vec<Vec3>],
+          st: &mut DatStats, reloading_only: bool) {
+    if !dat.warm.moving_enabled { return; }
+    let candidates: Vec<_> = recs.iter()
+        .filter(|r| r.len == 4 && r.k[0].0 != r.k[3].0)
+        .filter(|r| !reloading_only || dat.warm.touched_prev.contains(&r.k))
+        .map(|r| CcdPair { covered: 0, k: r.k, nn: r.nn, xi: r.d }).collect();
+    let geo = Geometry { fresh_only: false, off, gap: dat.min_gap, rotating: Some(vehicles) };
+    super::super::ccd_vel::support::constrain(&candidates, geo, x0, end, vel, im, STEP, pre, &mut dat.warm, &mut st.ccd);
 }
 
 /// A measurement (`DAT_MISS=1`): each vehicle node that ends the step on the other side of one of

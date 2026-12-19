@@ -466,7 +466,7 @@ pub(super) type DatStart = (Vec<Vec<Vec3>>, Vec<Vec<Vec3>>, Vec<Vec<(Vec3, Vec3)
 
 impl ExplicitBeamsWorld {
     pub(super) fn dat_start(&mut self) -> Option<DatStart> {
-        let dat = self.continuous.as_ref()?;
+        let dat = self.continuous.as_mut()?;
         // Both continuous modes already solve self-contact. A second
         // finite-range pass pushes compressed but still separated slices
         // of an elastic member apart. Keep the continuous self sweep.
@@ -474,8 +474,8 @@ impl ExplicitBeamsWorld {
         for v in &mut self.vehicles {
             v.no_position_steps = velocity || (self.contact && dat.self_contact && dat.elastic(v));
         }
-        let dat = self.continuous.as_ref()?;
         (self.contact && (self.vehicles.len() > 1 || dat.self_contact)).then(|| {
+            dat.capture_surface(&self.vehicles);
             let x = world_positions(&self.vehicles);
             // On the contact surface: each node's offset to the paint, as at the step's start
             // (held through the step, so the surface's vertices move as their nodes do).

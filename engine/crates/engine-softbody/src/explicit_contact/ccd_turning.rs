@@ -16,6 +16,8 @@ fn pull(x: DVec3, g: DVec3) -> Option<DVec3> {
 
 #[path = "ccd_sweep.rs"]
 mod sweep;
+#[path = "ccd_moving.rs"]
+pub(in crate::explicit_contact) mod moving;
 pub(super) use sweep::swept;
 
 // Visit the live outer faces once for the whole group of contacts.

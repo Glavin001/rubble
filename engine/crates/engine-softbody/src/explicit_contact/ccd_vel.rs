@@ -45,6 +45,11 @@ mod active;
 /// impulses): a contact a crush presses for many steps starts near its answer.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
+    // Experimental moving skin. The starting positions precede any
+    // drift, and the loaded fan nodes stay linked across relists.
+    pub moving_enabled: bool,
+    pub moving_rows: Vec<Vec<(usize, u32)>>,
+    pub moving_start: Vec<Vec<Vec3>>,
     pub prev: HashMap<[(usize, u32); 4], f32>,
     pub next: HashMap<[(usize, u32); 4], f32>,
     /// The step's kicked velocities before any response (a measurement's reference: the
