@@ -346,3 +346,66 @@ fn shot(
     println!("{} {kmh} normal={normal} release={release:?} fell_back={dropped} hit={hit:?} peak={peak} last={last_gap} work={work} gain={gain} errors={errors:?}",u.name);
     json!({"pane":u.name,"screen":screen,"normal":normal,"kmh":kmh,"work":work,"gain":gain,"energy_ok":energy_ok,"incident":incident,"worst":edge,"peak":peak,"threshold":if screen {skin::LAMINATED_CRACK_STRAIN}else{u.strain},"release":release,"hit":hit,"frames":frames,"errors":errors})
 }
+
+// The striker and carrier both fall freely until impact. The moving
+// supports receive a beam kick. An identical non-impacting clone gives
+// their free velocities. Compare against an independent centered ledger.
+#[test]
+#[ignore = "stock kit windscreen impact at the launch-end step"]
+fn windscreen_work() {
+    let (car, vis) = load();
+    let i = vis
+        .units
+        .iter()
+        .position(|u| u.name.contains("windshield"))
+        .unwrap();
+    let rest: Vec<_> = vis.positions.iter().copied().map(Vec3::from).collect();
+    let (pane, lane) = geometry(&vis, i, true, &rest);
+    let dir = pane.dir;
+    let p = pane.center + lane * 0.075;
+    let hit = pane.surface(p, &rest).unwrap();
+    for (kmh, t) in [(100., 4), (50., 8)] {
+        for aim in [hit.n, dir] {
+            let start = p + dir * hit.t;
+            let mut w = launch(&car, start, aim, kmh / 3.6, start + Vec3::Y, dir);
+            let mut miss = launch(&car, start + Vec3::Y, aim, kmh / 3.6, start + Vec3::Y, dir);
+            for _ in 1..t {
+                w.step();
+                miss.step();
+                assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
+            }
+            let saved = w.vehicles.clone();
+            let work = total_contact_work(&w);
+            w.step();
+            miss.step();
+            let dat = w.continuous.as_ref().unwrap();
+            assert_eq!(dat.laminate_hits.len(), 1);
+            assert_eq!(dat.last.ccd.hits, 0);
+            assert!(miss.continuous.as_ref().unwrap().laminate_hits.is_empty());
+            let mut centered = 0.;
+            let mut kinetic = 0.;
+            let mut momentum = DVec3::ZERO;
+            for b in 0..2 {
+                for (i, q) in w.vehicles[b].nodes.iter().enumerate() {
+                    let v0 = saved[b].nodes[i].vel.as_dvec3();
+                    let free = miss.vehicles[b].nodes[i].vel.as_dvec3();
+                    let end = q.vel.as_dvec3();
+                    let j = (end - free) * q.mass as f64;
+                    momentum += j;
+                    centered += j.dot((v0 + end) * 0.5);
+                    kinetic += j.dot((free + end) * 0.5);
+                }
+            }
+            let work = total_contact_work(&w) - work;
+            println!("kmh={kmh} aim={aim} centered={centered} kinetic={kinetic} ledger={work} dp={momentum}");
+            // Bound both momentum and contact losses. A solver that
+            // absorbs the incoming load would also show no positive gain.
+            let p = 5. * kmh as f64 / 3.6;
+            let limit = 0.05 * p * p / 10.;
+            assert!(momentum.length() < 2. * f32::EPSILON as f64 * p);
+            for energy in [work, centered, kinetic] {
+                assert!((-limit..=0.0001).contains(&energy), "{energy}");
+            }
+        }
+    }
+}

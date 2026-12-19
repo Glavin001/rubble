@@ -110,3 +110,106 @@ fn imported_spring_reversal() {
         }
     }
 }
+
+// The point has no spring. A uniform 4 kN load on each 1 kg support
+// accelerates the glass by +2 m/s in one step. With the point approaching
+// at 1 m/s, closing changes from 1 to 3 m/s. Full post-kick restitution
+// would generate centered work of 48/11 J. The passive impulse is 32/11.
+#[test]
+fn loaded_pane_against_free_point() {
+    use crate::explicit_contact::ExplicitBeamsWorld;
+    for reverse in [false, true] {
+        for gap in [0.00075, 0.002] {
+            let original = imported_scene((reverse, true), &[0.01], false, None, 0.0117);
+            let mut w = ExplicitBeamsWorld::new(original.vehicles);
+            w.continuous = original.continuous;
+            let carrier = usize::from(reverse);
+            let point = 1 - carrier;
+            w.vehicles[point].nodes[0].pos.z = 0.01 + gap;
+            for q in &mut w.vehicles[carrier].nodes {
+                q.force.z = 4000.;
+            }
+            w.enable_ledger();
+            w.step();
+            let taps = &w.continuous.as_ref().unwrap().laminate_hits;
+            let q = w.vehicles[point].nodes[0];
+            let j = if gap < 0.0015 {
+                assert_eq!(taps.len(), 1);
+                assert!((taps[0].1.time - 0.00025).abs() < 1e-9);
+                assert!((taps[0].1.impulse.z - 32. / 11.).abs() < 1e-6);
+                32. / 11.
+            } else {
+                assert!(taps.is_empty());
+                0.
+            };
+            assert!((q.vel.z - (-1. + j)).abs() < 1e-6);
+            let mut sep = q.pos.z - 0.01;
+            let mut rel = q.vel.z;
+            for (node, w) in w.vehicles[carrier].nodes.iter().zip([0.25, 0.25, 0.5]) {
+                assert!((node.vel.z - (2. - w * j)).abs() < 1e-6);
+                sep -= w * node.pos.z;
+                rel -= w * node.vel.z;
+            }
+            if j > 0. {
+                assert!((rel - 1.).abs() < 1e-6);
+                assert!((sep - 0.00025).abs() < 1e-8);
+            } else {
+                assert!((sep - 0.0005).abs() < 1e-8);
+            }
+            assert!(w.ledger.as_ref().unwrap().w_continuous.abs() < 1e-6);
+        }
+    }
+}
+
+// A horizontal point strike at 50 m/s. The exact impulse is
+// 100 / (1/10 + 3/8) = 4000/19 N s. Independent nearest rounding of
+// all four final velocities adds 0.502 mJ. Check actual f32 kinetic
+// energy, centered contact work, the recoil on each node, and flight.
+#[test]
+fn rounded_impulse_is_passive() {
+    use crate::explicit_contact::ExplicitBeamsWorld;
+    for reverse in [false, true] {
+        let original = imported_scene((reverse, true), &[0.], false, None, 0.1);
+        let mut bodies = original.vehicles;
+        let c = usize::from(reverse);
+        let tip = &mut bodies[1 - c].nodes[0];
+        // The fixture already holds the previous step's gravity.
+        tip.force *= 10.;
+        tip.mass = 10.;
+        tip.pos.z = 0.0125;
+        tip.vel.z = -50.;
+        bodies[1 - c].finish();
+        let mut w = ExplicitBeamsWorld::new(bodies);
+        w.continuous = original.continuous;
+        w.enable_ledger();
+        w.step();
+        let [(_, tap)] = w.continuous.as_ref().unwrap().laminate_hits.as_slice() else {
+            panic!("expected one tap")
+        };
+        let j = 4000. / 19.;
+        let eps = f32::EPSILON as f64;
+        assert!((tap.time - 0.00025).abs() < 1e-10);
+        assert!(
+            (tap.impulse.z - j).abs() <= 2. * eps * j,
+            "{tap:?} expected {j}"
+        );
+        let tip = w.vehicles[1 - c].nodes[0];
+        let v = tip.vel.z as f64;
+        let mut work = 5. * (v * v - 2500.);
+        let mut momentum = 10. * (v + 50.);
+        let mut clearance = tip.pos.z as f64;
+        for (n, r) in w.vehicles[c].nodes.iter().zip([0.25, 0.25, 0.5]) {
+            let q = n.vel.z as f64;
+            assert!((q + j * r).abs() < 3. * eps * j * r);
+            work += 0.5 * q * q;
+            momentum += q;
+            clearance -= r * n.pos.z as f64;
+        }
+        assert!(momentum.abs() <= eps * 500.);
+        assert!((clearance - 0.0125).abs() < 1e-8);
+        // At most two downward f32 neighbors and velocity rounding.
+        let allowance = 3. * eps * j * 50.;
+        assert!((-allowance..=0.).contains(&work), "{work}");
+        assert!((-allowance..=0.).contains(&w.ledger.as_ref().unwrap().w_continuous));
+    }
+}

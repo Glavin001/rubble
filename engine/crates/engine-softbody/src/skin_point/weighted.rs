@@ -3,6 +3,7 @@
 //! Account for the turning frame as well as the translation of each vertex.
 mod aperture;
 mod load;
+mod publication;
 mod sweep;
 mod tempered;
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
@@ -397,7 +398,7 @@ fn solve(
                 (points[point], hit, row)
             })
             .collect();
-        let impulses = reactions(carrier, bodies, &v, pre, &rows);
+        let impulses = reactions(carrier, bodies, &v, pre, events.is_empty(), &rows);
         let mut delta = vec![DVec3::ZERO; x[carrier].len()];
         let mut kick = |body: usize, i: usize, dv: DVec3| {
             v[body][i] += dv;
@@ -442,6 +443,7 @@ fn reactions(
     bodies: &[ExplicitBeams],
     v: &[Vec<DVec3>],
     pre: Option<&[Vec<Vec3>]>,
+    first: bool,
     rows: &[((usize, usize), sweep::Hit, Vec<DVec3>)],
 ) -> crate::normal_system::Vector {
     use crate::normal_system::{active, LIMIT};
@@ -463,7 +465,13 @@ fn reactions(
         }
         assert!(closing > 0.);
         rhs[i] = 2. * closing;
-        if let Some(pre) = pre.filter(|_| connected(&bodies[*point], *node)) {
+        // A kick can increase closing speed on either side, including
+        // a loaded pane struck by a free point. For the first impact,
+        // centered work is J·(A J - incoming - closing)/2. Cap the
+        // elastic target by the incoming speed on the same material row.
+        // After a prior impulse the step's initial velocity is no longer
+        // the incident velocity for a free point.
+        if let Some(pre) = pre.filter(|_| first || connected(&bodies[*point], *node)) {
             let incoming = -pre[*point][*node].as_dvec3().dot(hit.normal)
                 - row
                     .iter()
@@ -473,7 +481,11 @@ fn reactions(
             rhs[i] = closing + incoming.clamp(0., closing);
         }
     }
-    active(&a, &rhs[..rows.len()]).expect("uncertified weighted tap reaction")
+    let mut impulses = active(&a, &rhs[..rows.len()]).expect("uncertified weighted tap reaction");
+    if let (true, Some(pre), [row]) = (first, pre, rows) {
+        impulses[0] = publication::passive(impulses[0], carrier, bodies, v, pre, row);
+    }
+    impulses
 }
 
 #[cfg(test)]
