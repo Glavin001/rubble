@@ -799,3 +799,6 @@ fn coincident_support_requires_identical_load_and_both_clearances() {
     assert_eq!(post[0], v);
     assert!(warm.next.is_empty() && warm.touched_next.is_empty());
 }
+
+#[path="ccd_independent_tests.rs"]
+mod independent;

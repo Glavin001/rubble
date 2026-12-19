@@ -308,3 +308,6 @@ pub(super) fn project(
 #[cfg(test)]
 #[path = "ccd_normal_zone_tests.rs"]
 mod tests;
+
+#[path = "ccd_independent.rs"]
+pub(super) mod independent;

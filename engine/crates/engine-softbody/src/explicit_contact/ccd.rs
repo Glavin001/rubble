@@ -456,6 +456,7 @@ pub(super) fn resolve(
     let shadow = |vel: &[Vec<Vec3>]| super::ccd_vel::shadow(vel, vpre, m, &vf);
     let f_in = if vel_only { shadow(vel) } else { 0.0 };
     let mut f_rows = f_in;
+    let mut certified = normal_zone::independent::Certified::default();
     if let Some(warm) = warm {
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
         let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
@@ -470,12 +471,15 @@ pub(super) fn resolve(
             finish(st, x1, vel);
             return;
         }
-        if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure
-            && normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm)
-        {
-            st.work_zones += shadow(vel) - f_rows;
-            finish(st, x1, vel);
-            return;
+        if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure {
+            if normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm) {
+                st.work_zones += shadow(vel) - f_rows;
+                finish(st, x1, vel);
+                return;
+            }
+            if warm.moving_enabled {
+                certified = normal_zone::independent::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm);
+            }
         }
     } else
     // (DAT_RESPONSE=rows: the rows' response, `ccd_rows`, in place of these rounds.)
@@ -549,7 +553,14 @@ pub(super) fn resolve(
     }
     let mut road = road;
     let before = road.as_ref().map(|r| (*r.reaction, r.torque));
-    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &collide, road.as_deref_mut());
+    let residual = |end: &[Vec<Vec3>]| {
+        let mut hits = collide(end);
+        if !certified.is_empty() {
+            hits.retain(|&(q, _)| certified.get(&q) != Some(&pos(end, &pairs[q].k)));
+        }
+        hits
+    };
+    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &residual, road.as_deref_mut());
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
