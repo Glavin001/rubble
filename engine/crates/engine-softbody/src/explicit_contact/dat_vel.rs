@@ -170,7 +170,16 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             let impulse = b.m * (vse[nv + i][0] - b.v);
             let shape = &mut r.shapes[b.shape];
             shape.impulse += impulse;
-            shape.moment += (b.c - shape.reference).cross(impulse);
+            // Use the accepted drift, including any relist. Ordinary rows
+            // integrate the kick for h, so the difference is zero. A strike
+            // after free flight t contributes -t Δv. Its moment about the
+            // start centre is (-t Δv) × m v_out = t v_in × J.
+            let outgoing = vse[nv + i][0];
+            let full = (b.c + b.v * STEP) + (outgoing - b.v) * STEP;
+            let split = if dat.surface_impacts { x1e[nv + i][0] - full } else { Vec3::ZERO };
+            shape.moment += (b.c - shape.reference).cross(impulse) + split.cross(b.m * outgoing);
+            // end_step will add one full drift at the outgoing speed.
+            r.bodies[b.body].pos += split;
             shape.peak = shape.peak.max(impulse.length() / STEP);
             r.bodies[b.body].vel = vse[nv + i][0];
         }

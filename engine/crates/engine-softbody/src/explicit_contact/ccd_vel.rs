@@ -41,6 +41,8 @@ mod work;
 mod barrier;
 #[path = "ccd_active.rs"]
 mod active;
+#[path = "ccd_sphere.rs"]
+mod sphere;
 
 /// Warm starts (`Dat::warm`): each pair's impulse at the end of the last step, keyed by its four
 /// nodes, as the first iterate of the next step's solve (Box2D's and PhysX's accumulated
@@ -776,6 +778,7 @@ impl Ctx<'_> {
                 return finish(rows, warm, vel, st, out, true);
             }
             st.hits += hit.len() as u64;
+            let mut flight = None;
             let mut fresh = 0usize;
             let mut relin = 0usize;
             let first = (round_no == 0 && rounds > 1).then(|| FirstRound::new(self.pairs, &hit, self.im, warm.fixed_face_first));
@@ -850,27 +853,19 @@ impl Ctx<'_> {
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
+                if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
+                    && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
+                    if let Some((time, weights, normal)) = sphere::interior(pr, a, b) {
+                        flight = Some(time * self.h);
+                        w = weights;
+                        n = normal;
+                    }
+                }
                 if n == Vec3::ZERO {
                     continue;
                 }
-                // Torque-free rows (`DAT_LEVER=1`, a measurement): the step applies an impulse
-                // from the start positions (x1 = x0 + h·v), so a row's torque is its start gap
-                // g₀ = Σ wⱼ·x0ⱼ crossed with λn; along g₀ it is none (frictionless contact's line
-                // of action through both points), taken where g₀ is within 60° of the impact's n.
-                // Torque-free by the weights (`DAT_LEVER=2`, a measurement; Fable's design,
-                // 2026-11-28, `active::shift_weights`): the natural normal kept, the weights moved
-                // to the start feature's point under the node along it, so Σ wⱼ·x0ⱼ ∥ n (the
-                // discrete Noether condition); the turned normal where that point does not exist.
-                let shifted = if lever_shift() { active::shift_weights(pr.nn, a, n) } else { None };
-                if let Some(ws) = shifted {
-                    w = ws;
-                    st.lever_shifted += 1;
-                } else if lever() || lever_shift() {
-                    let g0: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
-                    let d = g0.normalize_or_zero();
-                    if d.dot(n) > 0.5 {
-                        n = d;
-                    }
+                if flight.is_none() {
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, st);
                 }
                 if !quiet {
                     fresh += 1;
@@ -913,9 +908,12 @@ impl Ctx<'_> {
             if warm.refine_pressed && (settled || round_no + 1 == rounds) {
                 settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
             }
+            // Preserve the incoming flight. The new velocities act only
+            // over the time left after impact, including on the rigid proxy.
+            let drift = self.h - flight.filter(|_| settled && rows.len() == 1 && rows[0].imp && rows[0].l > 0.).unwrap_or(0.);
             for v in 0..x1.len() {
                 for i in 0..x1[v].len() {
-                    x1[v][i] = xb[v][i] + (vel[v][i] - vb[v][i]) * self.h;
+                    x1[v][i] = xb[v][i] + (vel[v][i] - vb[v][i]) * drift;
                 }
             }
         }

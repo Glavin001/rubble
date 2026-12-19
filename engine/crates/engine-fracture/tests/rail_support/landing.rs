@@ -224,3 +224,6 @@ fn rigid_strike_records_the_panel_reaction_once() {
         .unwrap();
     }
 }
+
+#[path = "offset.rs"]
+mod offset;
