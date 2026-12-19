@@ -33,20 +33,21 @@ def baker():
     return here.parents[2] / "engine" / "target" / "release" / "examples" / "blender_bake"
 
 
-def _action_curves(obj, name):
-    """An action on `obj` with location and quaternion curves (Blender 4.4+ slotted actions)."""
-    obj.animation_data_create()
-    action = bpy.data.actions.new(name)
-    action[TAG] = True
-    obj.animation_data.action = action
-    slot = obj.animation_data.action_slot or action.slots.new(id_type="OBJECT", name=obj.name)
-    obj.animation_data.action_slot = slot
-    layer = action.layers[0] if action.layers else action.layers.new("Layer")
-    strip = layer.strips[0] if layer.strips else layer.strips.new(type="KEYFRAME")
-    bag = strip.channelbag(slot, ensure=True)
-    curves = [bag.fcurves.new("location", index=k) for k in range(3)]
-    curves += [bag.fcurves.new("rotation_quaternion", index=k) for k in range(4)]
-    return curves
+def _template():
+    """An action with one object slot and the seven curves every body needs.
+
+    Each body gets a copy of it: `action.slots.new` costs time in proportion to the whole
+    scene (about 2 ms a call with 20,000 objects), while copying an action that already has
+    its slot does not.
+    """
+    action = bpy.data.actions.new(f"{TAG}:template")
+    slot = action.slots.new(id_type="OBJECT", name="body")
+    bag = action.layers.new("Layer").strips.new(type="KEYFRAME").channelbag(slot, ensure=True)
+    for k in range(3):
+        bag.fcurves.new("location", index=k)
+    for k in range(4):
+        bag.fcurves.new("rotation_quaternion", index=k)
+    return action
 
 
 def install(scene, names, frames, poses):
@@ -55,13 +56,23 @@ def install(scene, names, frames, poses):
     n, count = len(names), last - first + 1
     keyed = 0
     xs = array("f", [float(f) for f in range(first, last + 1)])
+    objects = {o.name: o for o in scene.objects}  # objects.get is a linear search
+    template = _template()
     for i, name in enumerate(names):
-        o = scene.objects.get(name)
+        o = objects.get(name)
         if o is None or o.rigid_body is None or o.rigid_body.type != "ACTIVE" or o.rigid_body.kinematic:
             continue
         o.rotation_mode = "QUATERNION"
-        for k, curve in enumerate(_action_curves(o, f"{TAG}:{name}")):
-            ys = array("f", (poses[(fr * n + i) * 7 + k] for fr in range(count)))
+        action = template.copy()
+        action.name = f"{TAG}:{name}"
+        action[TAG] = True
+        o.animation_data_create()
+        o.animation_data.action = action
+        slot = action.slots[0]
+        o.animation_data.action_slot = slot
+        curves = action.layers[0].strips[0].channelbag(slot).fcurves
+        for k, curve in enumerate(curves):
+            ys = array("f", poses[i * 7 + k :: n * 7])  # this body's value at every frame
             pts = curve.keyframe_points
             pts.add(count)
             co = array("f", [0.0]) * (2 * count)
@@ -70,6 +81,7 @@ def install(scene, names, frames, poses):
             pts.foreach_set("interpolation", [1] * count)  # enum index 1: LINEAR
             curve.update()
         keyed += 1
+    bpy.data.actions.remove(template)
     return keyed
 
 
