@@ -72,7 +72,7 @@ fn intersections(
     hits
 }
 
-fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
+fn trial(t: &Template, side: usize, gap: f32, moving: bool, pressed: bool) -> Value {
     let spawn = launcher(t, 50., false);
     let leaders = vec![spawn(1.).0, spawn(-1.).0];
     let sign = if side == 0 { 1. } else { -1. };
@@ -88,10 +88,9 @@ fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
     assert!((clearance(&leaders[side], &third) - gap).abs() < 1e-5);
     let world = |cars| {
         let mut w = super::world(cars);
-        w.continuous
-            .as_mut()
-            .unwrap()
-            .moving_surface_contact(moving);
+        let contact = w.continuous.as_mut().unwrap();
+        contact.moving_surface_contact(moving);
+        contact.refine_pressed_contacts(pressed);
         w
     };
     let mut pair = world(leaders.clone());
@@ -227,6 +226,7 @@ fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
             })
             .collect::<Vec<_>>();
         frames.push(json!({
+            "front_hits":intersections(live, &actual.vehicles[1-side], None),
             "groups":groups,"opponent":profile(&actual.vehicles[1-side]),
             "step":step,"load":j,"diff":diff,"free_gap":predicted,"gap":clearance(live,other),
             "set":set,"control":control,"impulse":change.to_array(),"response":response.to_array(),
@@ -251,19 +251,24 @@ fn trial(t: &Template, side: usize, gap: f32, moving: bool) -> Value {
 
 #[test]
 fn additional_hit() {
-    run(false);
+    run(false, false);
 }
 
 #[test]
 fn moving_hit() {
-    run(true);
+    run(true, false);
 }
 
-fn run(moving: bool) {
+#[test]
+fn pressed_hit() {
+    run(true, true);
+}
+
+fn run(moving: bool, pressed: bool) {
     let t = template("sedan").unwrap();
     let mut runs = vec![];
     for (side, gap) in [(0, 0.100), (1, 0.100), (0, 0.150), (1, 0.150)] {
-        runs.push(trial(&t, side, gap, moving));
+        runs.push(trial(&t, side, gap, moving, pressed));
     }
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
         std::fs::create_dir_all(&dir).unwrap();
@@ -273,8 +278,10 @@ fn run(moving: bool) {
             .iter()
             .map(|b| [b.a, b.b])
             .collect::<Vec<_>>();
-        let raw =
-            serde_json::to_string(&json!({"moving":moving,"runs":runs,"edges":edges})).unwrap();
+        let raw = serde_json::to_string(
+            &json!({"moving":moving,"pressed":pressed,"runs":runs,"edges":edges}),
+        )
+        .unwrap();
         std::fs::write(dir.join("follow.json"), &raw).unwrap();
         std::fs::write(
             dir.join("index.html"),
@@ -310,4 +317,66 @@ fn run(moving: bool) {
             runs[side + 2]["first"].as_f64().unwrap() - runs[side]["first"].as_f64().unwrap();
         assert!((ticks * 0.5 - 3.6).abs() <= 0.5);
     }
+}
+
+#[test]
+fn first_compression() {
+    let t = template("sedan").unwrap();
+    let spawn = launcher(&t, 50., false);
+    let mut pair = super::world(vec![spawn(1.).0, spawn(-1.).0]);
+    pair.continuous
+        .as_mut()
+        .unwrap()
+        .moving_surface_contact(true);
+    pair.continuous
+        .as_mut()
+        .unwrap()
+        .refine_pressed_contacts(true);
+    pair.enable_ledger();
+    let original = pair.vehicles.clone();
+    let incident: f64 = pair
+        .vehicles
+        .iter()
+        .flat_map(|c| &c.nodes)
+        .map(|n| 0.5 * f64::from(n.mass) * n.vel.as_dvec3().length_squared())
+        .sum();
+    let mut prev = 0.;
+    // Monitor every step until the last sample before a 100 mm follower
+    // arrives (8 ms). Yield need not start on the same tick on each side.
+    // A pass here covers work and structural contact only. The full
+    // pressed_hit recording also grades both offset surfaces in Python.
+    for step in 1..=15 {
+        pair.step();
+        let d = pair.continuous.as_ref().unwrap();
+        let work = d.total.contact_work;
+        let delta = work - prev;
+        println!(
+            "step {step} contact {delta} J, rows {} J, zones {} J, moving {} J",
+            d.last.ccd.work_rows,
+            d.last.ccd.work_zones,
+            d.moving_surface_work()
+        );
+        assert!(
+            d.self_contact
+                && d.velocity
+                && pair
+                    .vehicles
+                    .iter()
+                    .all(|v| v.surface_contact && v.edge_contact)
+        );
+        assert_eq!((pair.mesh_crossings(), d.last.ccd.unresolved), (0, 0));
+        assert!((work - pair.ledger.as_ref().unwrap().w_continuous).abs() < 0.01);
+        assert!(delta <= 0.0001, "step {step} added {delta} J");
+        prev = work;
+    }
+    let d = pair.continuous.as_ref().unwrap();
+    assert!(d.retained_impulse_between(0, 1) > 0.);
+    for (car, fresh) in pair.vehicles.iter().zip(&original) {
+        assert!(car
+            .beams
+            .iter()
+            .zip(&fresh.beams)
+            .any(|(b, f)| !b.broken && b.rest != f.rest));
+    }
+    assert!((-0.05..0.).contains(&(prev / incident)));
 }

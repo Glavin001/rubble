@@ -163,7 +163,10 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::coincident_support_requires_identical_load_and_both_clearances"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::independent::independent_chain_does_not_erase_strain"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::independent::redirected_load_requires_a_new_group"),
-           ("lib", "explicit_contact::ccd::zone_work::tests::repeated_projection_counts_only_incremental_work")],
+           ("lib", "explicit_contact::ccd::zone_work::tests::repeated_projection_counts_only_incremental_work"),
+           ("lib", "explicit_contact::ccd::normal_zone::tests::independent::pressed_chain_keeps_transverse_strain"),
+           ("sedan_crush", "pileup::follower::first_compression"),
+           ("sedan_crush", "pileup::follower::pressed_hit")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -272,16 +275,20 @@ def follower_issues(runs):
                 if trial["side"]:
                     cars[0], cars[1] = cars[1], cars[0]
                 check_projection(group, cars)
-            for key in ("hits", "held_hits"):
+            for key in ("hits", "held_hits", "front_hits"):
                 if not isinstance(frame.get(key), list):
                     raise ValueError("missing offset crossing audit")
                 for hit in frame[key]:
                     if not strict_crossing(hit["xyz_m"]):
                         raise ValueError("reported crossing misses the finite triangle")
+        front = [f for f in frames if f["front_hits"]]
+        if front:
+            issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
+                          f'front offset crossings in {len(front)} of {len(frames)} samples, first at {front[0]["step"]/2:g} ms')
         hits = [f for f in frames if f["hits"]]
         if hits:
             issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
-                          f'offset crossings on {len(hits)} samples, first at {hits[0]["step"]/2:g} ms')
+                          f'rear offset crossings in {len(hits)} of {len(frames)} samples, first at {hits[0]["step"]/2:g} ms')
         gain, step = max((b["work"] - a["work"], -b["step"]) for a, b in zip(frames, frames[1:]))
         if gain > .0001:
             issues.append(f'Leader {1+trial["side"]}, {trial["gap"]*1000:.0f} mm gap: '
@@ -402,13 +409,17 @@ def run(folder, target, name, label, settings):
             raw = (output / "projection.json").read_text()
             template = (ENGINE / "tools/physics-lab/projection.html").read_text()
             (output / "index.html").write_text(template.replace("__RUN__", raw))
-    if name in ("pileup::follower::additional_hit", "pileup::follower::moving_hit") and passed:
+    follower_modes = {"pileup::follower::additional_hit": (False, False),
+                      "pileup::follower::moving_hit": (True, False),
+                      "pileup::follower::pressed_hit": (True, True)}
+    if name in follower_modes and passed:
         # Rust checks the opening, load, work and permanent set. An
         # independent release gate keeps offset crossings visible even
         # when the structural triangles stay clear.
         output = folder / label
         recording = json.loads((output / "follow.json").read_text())
-        if recording.get("moving") is not (name == "pileup::follower::moving_hit"):
+        moving, pressed = follower_modes[name]
+        if recording.get("moving") is not moving or recording.get("pressed") is not pressed:
             raise ValueError("wrong follower contact model")
         issues = follower_issues(recording["runs"])
         (output / "issues.json").write_text(json.dumps(issues))

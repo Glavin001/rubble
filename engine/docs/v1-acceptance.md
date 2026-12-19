@@ -437,13 +437,13 @@ The first 50 mm gap closes in 1.8 ms, in step four at 2 kHz. Require a retained 
 
 This short test ends before the third car hits. The V8 scene still needs the complete isolated prefix through third-car involvement, all eight participants in causal order, a later strike increasing permanent damage and a trapping check. A peak retained row alone cannot reconstruct that event history.
 
-**V8-1** isolates the next impact with three cars. Open `V8-1/index.html` after running the roadmap even if the grade is red. Use **Rear impact** and **First crossing**. Switch leader and initial gap. Compare the same sedan with and without the rear strike. Both views face right. Only the bottom view includes the follower.
+**V8-1** isolates the next impact with three cars. Open `V8-1/index.html` after running the roadmap even if the grade is red. Use **Rear impact**, **Front crossing** and **Rear crossing**. Switch leader and initial gap. Compare the same sedan with and without the rear strike. Both views face right. Only the bottom view includes the follower.
 
 A 100 km/h follower closes on either leader. Run the isolated head-on pair and the free follower separately. Require equality of all three trajectories up to the first retained rear impulse. Its step must coincide with the first strict intersection of the two unimpeded offset meshes. Overlap of the longitudinal extents alone can occur earlier. Increasing the initial gap from 100 to 150 mm at a closing speed of 50 km/h should delay contact by 3.6 ms within one sample. The two mirrored runs give 8 and 11.5 ms.
 
 Check incremental momentum against both free runs on that first step. Require the follower to slow, the struck car to gain forward momentum and the three changes to sum to zero within f32 epsilon times the sum of momentum magnitudes and within 0.1% of the follower’s change. After the strike the two trajectories have different external forces. Require existing front set before the rear impact, then at least 1 mm extra summed permanent change in surviving rear beam lengths at 18 ms relative to the head-on pair. This resolves a change well above rounding. It is not a calibration target for bumper travel.
 
-The Rust test also checks the work budget and structural crossings. The CPU runner separately fails on any sampled offset crossing at the new interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
+The Rust test also checks the work budget and structural crossings. The CPU runner separately fails on any sampled offset crossing at either the front or rear interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
 
 For each reported crossing, `xyz_m` holds the segment endpoints then the three triangle corners in metres. The runner rechecks those binary coordinates with rational arithmetic. It intersects the plane then solves for the two triangle coordinates. Both must be positive with sum strictly below one and the segment must straddle the plane. This catches false positives including hits outside the finite face. It cannot detect a pair omitted by the mesh search.
 
@@ -451,22 +451,24 @@ For each reported crossing, `xyz_m` holds the segment endpoints then the three t
 
 ### Moving surface contact
 
-Run `python3 -B tools/acceptance/roadmap.py V8` from `engine/`. Compare **V8-1** (standard) with **V8-2** (experimental). Each applies its own response to all three worlds, including the isolated controls. **Rear impact** locates the first retained impulse. **First crossing** selects the first sampled rear intersection. **Peak gain** jumps to the largest increase in cumulative contact work across the three cars. It can precede the rear hit.
+Run `python3 -B tools/acceptance/roadmap.py V8` from `engine/`. Compare **V8-1** (standard), **V8-2** (moving surfaces) and **V8-13** (moving surfaces with refined normal loads). Each applies its own response to all three worlds, including the isolated controls. **Rear impact** locates the first retained impulse. **Front crossing** and **Rear crossing** select the first sampled intersection at each end. **Peak gain** jumps to the largest increase in cumulative contact work across the three cars. It can precede the rear hit.
 
 The experiment gives previously loaded pairs the first chance to carry pressure on the turning surface. Fresh impacts still go through ordinary CCD first. After the solve and each relist it checks the proposed drift again. When the same finite features switch sides, the impulse also loads the vertices that rotate the surface normal. The step start stays fixed. This is an endpoint check. Grazing, changing features, two crossings within a drift and conflicting simultaneous contacts still need a swept solution.
 
 Keep the [opening and rear-impact rules](#opening-pair). As in V1, cumulative continuous work must agree with the ledger to within 0.01 J at every sample and a step adding more than 0.0001 J fails. The moving row contribution is included in the step total. A local work check cannot certify the whole coupled step.
 
-| Generated sedan CPU trial, 18 ms at 2 kHz | Standard | Experimental |
-|---|---:|---:|
-| First rear impulse, 100 / 150 mm | 8 / 11.5 ms | 8 / 11.5 ms |
-| Samples with rear intersections, 100 mm, leaders 1 / 2 | 19 / 19 | 3 / 1 |
-| Samples with rear intersections, 150 mm, leaders 1 / 2 | 1 / 2 | 0 / 0 |
-| Edge–face intersections summed over 148 samples | 408 | 25 |
-| Net contact loss per trial, 838.2 kJ incident | 5.52–6.24 kJ | 5.28–5.56 kJ |
-| Largest positive step | 0.11749 J | 23.79367 J |
+| Generated sedan CPU trial, 18 ms at 2 kHz | Standard | Moving | Moving + refined |
+|---|---:|---:|---:|
+| First rear impulse, 100 / 150 mm | 8 / 11.5 ms | 8 / 11.5 ms | 8 / 11.5 ms |
+| Samples with rear intersections, 100 mm, leaders 1 / 2 | 19 / 19 | 3 / 1 | 1 / 2 |
+| Samples with rear intersections, 150 mm, leaders 1 / 2 | 1 / 2 | 0 / 0 | 0 / 0 |
+| Rear edge–face intersections over 148 samples | 408 | 25 | 39 |
+| Front edge–face intersections over 148 samples | 4,630 | 3,152 | 5,583 |
+| Samples with front intersections | 132 | 132 | 132 |
+| Net contact loss per trial, 838.2 kJ incident | 5.52–6.24 kJ | 5.28–5.56 kJ | 6.32–9.78 kJ |
+| Largest positive step | 0.11749 J | 23.79367 J | 9.61828 J |
 
-Both responses fail. Keep the experiment disabled by default. A persistent pair counts once per sampled step. These counts describe the measured window only.
+All three responses fail. Keep both experiments disabled by default. Front intersections start at 2 ms, before any rear impulse. A persistent pair counts once per sampled step. Counts describe this window only.
 
 **Mechanical controls.** Run `cargo test --locked --profile fast -p engine-softbody --lib turning::moving::tests`. The [three controls](../crates/engine-softbody/src/explicit_contact/ccd_moving_tests.rs) exercise the extra rows in isolation.
 
@@ -489,6 +491,14 @@ V8-9 tests when separation into groups would be wrong. Two symmetric hits propel
 The follower replays record incoming, free, entry and exit velocities for each rigid projection before road response. The Rust trace uses the factored difference. The Python check independently subtracts the two absolute readings. **Peak gain** jumps to the worst step. The selector orders projections by signed change. A later group can contain some of the same nodes. Only the whole-step work across all three cars determines the grade.
 
 For example, at 17 ms in V8-2 (leader 1, 100 mm), select #8. The 68 front nodes go from −101.50909 to +0.00025 J. At the rear, #3 already enters at +69.8238 J and leaves at +70.7180 J. The 16 projections change the reading by +179.30981 J in total, while the whole step adds +23.79367 J. Group readings exclude other nodes carrying the reaction. These are diagnostic values only. They do not establish which contact created the gain.
+
+### Pressed contact
+
+**V8-11** starts ten 2 kg rods with zero axial speed. A force step gives them free speeds of 9, 7, …, −9 m/s. The frictionless compressive solution stops all ten. Summing the free momentum on the first i rods gives the impulse across cut i as 2i(10−i) N·s. Check both sides of each cut in both row orders. Axial kinetic energy falls by 330 J. The 90 J in transverse motion must survive. Centred contact work is zero because both initial and resolved axial velocities are zero. Run `cargo test --locked --profile fast -p engine-softbody --lib pressed` from `engine/`. The separate two-pair control rejects a local +8 J gain even when a distant −8 J cancels it.
+
+**V8-12** isolates two generated sedans approaching at 50 km/h each. Run `cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush pileup::follower::first_compression -- --exact --nocapture`. Check all 15 steps through 7.5 ms, the last sample before the closest follower arrives. At 4 ms a 30-node rigid projection in the moving-surface trial left +0.07554 J for the step. With refined loads the step removes 374.69 J with no rigid projection. Both cars develop permanent set. The test covers initial compression, structural crossings and work. The full trial separately checks offset geometry.
+
+**V8-13** enables `Dat::refine_pressed_contacts(true)` alongside moving surfaces. For a connected group with a closed normal constraint and excess residual, retry the existing direct normal solve from free velocities. Check the rounded result for settlement and reject gains in kinetic energy or centred work in each changed group. Recheck swept motion on the last round. This local test cannot bound the sum of all later corrections. Using the direct solve broadly (`DAT_EXACT=1`) produced 308 rear intersections and a 211.46 J peak gain in the exploratory run. Even the selective version increases both front and rear counts over V8-2. Keep the first front crossing and later work gain as separate failures.
 
 ### Sedan contact work
 

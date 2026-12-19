@@ -21,7 +21,7 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 <h1>What changes when a third car hits the rear?</h1>
 <p>The leader is already crumpling in a head-on collision. Compare that same sedan with a 100 km/h follower closing from the left. Orange beams have a permanent change in rest length.</p>
 <nav><select id="case" aria-label="Leader and initial gap"></select><button id="play">Play</button>
-<button id="impact">Rear impact</button><button id="cross">First crossing</button>
+<button id="impact">Rear impact</button><button id="front">Front crossing</button><button id="cross">Rear crossing</button>
 <button id="gain">Peak gain</button>
 <input type="range" id="step" min="0" max="36" aria-label="Recorded step"><output id="time"></output></nav>
 <section>
@@ -46,12 +46,13 @@ strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#f
 </section>
 <p>When contacts remain unresolved, the solver can make a group of nodes move together. Select a projection to see how it changed contact work on those nodes. The same node can appear again. The subtotal adds only the changes. The step total above includes all other contact responses too.</p>
 <p>A red work reading means that contact added more than 0.0001 J in this half-millisecond step. The moving rows contribute to this total. Peak gain jumps to the largest increase across all three cars, which can happen before the rear impact.</p>
-<p>The top two panels follow the leader facing right. The lower view includes the opposing car. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. The inset compares crossing counts at identical node positions using the previous and current offsets from the nodes to the collision surface. Only the updated surface determines the grade. It plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
+<p>The top two panels follow the leader facing right. The lower view includes the opposing car. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. Select Front crossing to inspect the opposing car or Rear crossing to inspect the follower. At the rear, the inset compares crossing counts at identical node positions using the previous and current offsets from the nodes to the collision surface. Only the updated surface determines the grade. It plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
 </main>
 <script>
 const data=__DATA__, $=id=>document.getElementById(id);
-$('model').textContent=data.moving?'V8-2 · MOVING SURFACE EXPERIMENT':'V8-1 · STANDARD CONTACT';
+$('model').textContent=data.pressed?'V8-13 · REFINED NORMAL LOAD':data.moving?'V8-2 · MOVING SURFACE EXPERIMENT':'V8-1 · STANDARD CONTACT';
 data.runs.forEach((r,i)=>$('case').add(new Option('Leader '+(1+r.side)+' · '+Math.round(1000*r.gap)+' mm',i)));
+let front=false;
 const run=()=>data.runs[+$('case').value];
 const change=(f,r)=>f.step ? f.work-r.frames[f.step-1].work : 0;
 function peak(r){
@@ -79,19 +80,21 @@ function draw(name,f,r){
   if(name==='control'){
     ctx.fillStyle='#173742';ctx.fillRect(18,12,490,176);
     ctx.font='bold 15px system-ui';ctx.fillStyle='#e1f0f0';
-    ctx.fillText('Previous offsets  '+f.held_hits.length+'     ·     Updated offsets  '+f.hits.length,36,182);
-    const h=f.hits[0];
+    ctx.fillText(front?'Leader and opponent · '+f.front_hits.length+' front crossings':
+      'Previous offsets  '+f.held_hits.length+'     ·     Updated offsets  '+f.hits.length,36,182);
+    const h=(front?f.front_hits:f.hits)[0];
     if(!h){
-      ctx.fillText('No rear surface crossing at this step',36,48);
-      ctx.font='15px system-ui';ctx.fillText('Select First crossing to see the edge detail.',36,80);
+      ctx.fillText('No '+(front?'front':'rear')+' crossing at this step',36,48);
+      ctx.font='15px system-ui';ctx.fillText('Select a crossing above to inspect the edge.',36,80);
     }else{
       const [a,b]=h.plane_mm, k=44/Math.max(Math.abs(a),Math.abs(b));
-      const ink=h.edge_car?'#89b9ff':'#65e6cf',face=h.edge_car?'#65e6cf':'#89b9ff';
-      ctx.fillText('Rear strike detail · first crossing in this frame',36,37);
+      const peer=front?'Opponent':'Follower',color=front?'#d7b9ff':'#89b9ff';
+      const ink=h.edge_car?color:'#65e6cf',face=h.edge_car?'#65e6cf':color;
+      ctx.fillText((front?'Front':'Rear')+' strike · first crossing in this frame',36,37);
       ctx.font='14px system-ui';ctx.fillStyle=ink;
-      ctx.fillText((h.edge_car?'Follower':'Leader')+' edge '+h.edge.join('–'),36,61);
+      ctx.fillText((h.edge_car?peer:'Leader')+' edge '+h.edge.join('–'),36,61);
       ctx.fillStyle=face;
-      ctx.fillText((h.edge_car?'Leader':'Follower')+' face '+h.face.join('–'),251,61);
+      ctx.fillText((h.edge_car?'Leader':peer)+' face '+h.face.join('–'),251,61);
       ctx.lineWidth=2;ctx.strokeStyle=face;
       ctx.beginPath();ctx.moveTo(117,119);ctx.lineTo(403,119);ctx.stroke();
       ctx.lineWidth=3;ctx.strokeStyle=ink;
@@ -104,7 +107,7 @@ function draw(name,f,r){
       ctx.fillStyle='#ff7369';ctx.fill();
     }
   }
-  if(name==='view')for(const {point:[x,y,z]} of f.hits){
+  if(name==='view')for(const {point:[x,y,z]} of [...f.hits,...f.front_hits]){
     const p=xy([r.side?-z:z,y]);
     ctx.beginPath();ctx.arc(...p,8,0,Math.PI*2);
     ctx.lineWidth=5;ctx.strokeStyle='#0d2630';ctx.stroke();
@@ -132,6 +135,10 @@ function drawZone(){
     });
     ctx.stroke();ctx.globalAlpha=1;
   });
+  for(const {point:[x,y,z]} of [...f.hits,...f.front_hits]){
+    ctx.beginPath();ctx.arc(...xy([r.side?-z:z,y]),7,0,Math.PI*2);
+    ctx.lineWidth=3;ctx.strokeStyle='#ff7366';ctx.stroke();ctx.lineWidth=1;
+  }
   $('before').textContent='No rigid projection at this step';
   $('increment').textContent='';
   if(!g)return;
@@ -164,12 +171,12 @@ function show(){
   $('time').textContent=ms(f.step);
   $('base').textContent=f.free.plastic.length+' yielded · '+f.free.broken.length+' broken';
   $('struck').textContent=f.live.plastic.length+' yielded · '+f.live.broken.length+' broken';
-  $('hits').textContent=f.hits.length+' offset crossings at rear · '+f.crossings+' structural crossings';
-  $('hits').style.color=f.hits.length||f.crossings?'#ff9d93':'#65e6cf';
-  $('counts').textContent=r.frames.filter(x=>x.hits.length).length+' of '+r.frames.length+' samples with offset crossings';
+  $('hits').textContent=f.hits.length+' offset crossings at rear · '+f.front_hits.length+' at front · '+f.crossings+' structural crossings';
+  $('hits').style.color=f.hits.length||f.front_hits.length||f.crossings?'#ff9d93':'#65e6cf';
+  $('counts').textContent='Samples with crossings · rear '+r.frames.filter(x=>x.hits.length).length+' / 37 · front '+r.frames.filter(x=>x.front_hits.length).length+' / 37';
   const gain=change(f,r), worst=peak(r);
   $('gain').disabled=change(worst,r)<=0;
-  $('summary').textContent=r.frames.reduce((n,x)=>n+x.hits.length,0)+' rear intersections across samples · peak gain '+change(worst,r).toFixed(5)+' J at '+ms(worst.step);
+  $('summary').textContent=r.frames.reduce((n,x)=>n+x.hits.length,0)+' rear · '+r.frames.reduce((n,x)=>n+x.front_hits.length,0)+' front intersections · peak gain '+change(worst,r).toFixed(5)+' J at '+ms(worst.step);
   $('delta').textContent='Step work '+gain.toFixed(5)+' J'+(data.moving?' · moving rows '+f.moving_work.toFixed(5)+' J':'');
   $('delta').style.color=gain>.0001?'#ff9d93':'#65e6cf';
   $('prediction').textContent=ms(r.overlap);
@@ -179,15 +186,21 @@ function show(){
 }
 let timer;
 function seek(i){clearInterval(timer);timer=null;$('play').textContent='Play';$('step').value=i;show()}
-function crossing(){
-  const f=run().frames.find(x=>x.hits.length);
-  $('cross').disabled=!f;seek(f?.step??run().first);
+function crossing(atFront=false){
+  const firstRear=run().frames.find(x=>x.hits.length);
+  const firstFront=run().frames.find(x=>x.front_hits.length);
+  $('front').disabled=!firstFront;
+  $('cross').disabled=!firstRear;
+  front=atFront;
+  seek((front?firstFront:firstRear)?.step??run().first);
 }
 $('zone').onchange=()=>{
   clearInterval(timer);timer=null;$('play').textContent='Play';drawZone();
 };
 $('gain').onclick=()=>seek(peak(run()).step);
-$('case').onchange=crossing;$('cross').onclick=crossing;$('impact').onclick=()=>seek(run().first);
+$('case').onchange=()=>crossing();$('cross').onclick=()=>crossing();
+$('front').onclick=()=>crossing(true);
+$('impact').onclick=()=>{front=false;seek(run().first)};
 $('step').oninput=()=>seek($('step').value);
 $('play').onclick=()=>{
   if(timer)return seek($('step').value);

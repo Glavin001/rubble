@@ -125,7 +125,7 @@ class RoadmapTests(unittest.TestCase):
                 cpu.check_projection(dict(work=3., members=members), cars)
 
     def test_follower_requires_all_mirrors_and_offset_samples(self):
-        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[], groups=[], work=0., ledger=0., moving_work=0.) for t in range(37)])
+        runs = [dict(side=i, gap=g, frames=[dict(step=t, hits=[], held_hits=[], front_hits=[], groups=[], work=0., ledger=0., moving_work=0.) for t in range(37)])
                 for g in (.100, .150) for i in (0,1)]
         self.assertEqual(cpu.follower_issues(runs), [])
         samples = runs[0]["frames"]
@@ -149,6 +149,16 @@ class RoadmapTests(unittest.TestCase):
         last["hits"] = [dict(xyz_m=[(5,5,-1), (5,5,1), (0,0,0), (2,0,0), (0,2,0)])]
         with self.assertRaisesRegex(ValueError, "misses the finite triangle"):
             cpu.follower_issues(runs)
+        last["front_hits"] = last.pop("hits")
+        last["hits"] = []
+        with self.assertRaisesRegex(ValueError, "misses the finite triangle"):
+            cpu.follower_issues(runs)
+        last["front_hits"] = last["held_hits"]
+        self.assertIn("front offset crossings in 1 of 37 samples, first at 18 ms", cpu.follower_issues(runs)[0])
+        del last["front_hits"]
+        with self.assertRaisesRegex(ValueError, "missing offset crossing audit"):
+            cpu.follower_issues(runs)
+        last["front_hits"] = []
         last["hits"] = last["held_hits"]
         self.assertIn("first at 18 ms", cpu.follower_issues(runs)[0])
         with self.assertRaises(ValueError):

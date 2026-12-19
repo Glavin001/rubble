@@ -517,9 +517,15 @@ recording: try {
         $('case').dispatchEvent(new Event('change'));
         const r=run(),hit=r.frames.find(f=>f.hits.length);
         if(hit && (+$('step').value!==hit.step || !$('hits').textContent.startsWith(hit.hits.length+' offset')))return false;
+        const head=r.frames.find(f=>f.front_hits.length);
+        if($('front').disabled!==!head || $('cross').disabled!==!hit)return false;
+        if(head){
+          $('front').click();
+          if(+$('step').value!==head.step || !$('hits').textContent.includes(head.front_hits.length+' at front'))return false;
+        }
         $('impact').click();
         if($('prediction').textContent!==$('measured').textContent || +$('step').value!==r.first)return false;
-        if(!$('model').textContent.includes(data.moving?'V8-2':'V8-1'))return false;
+        if(!$('model').textContent.includes(data.pressed?'V8-13':data.moving?'V8-2':'V8-1'))return false;
         const gains=r.frames.map((f,j)=>j?f.work-r.frames[j-1].work:0);
         const largest=Math.max(...gains);
         if(largest>0){
@@ -549,6 +555,10 @@ recording: try {
     await capture('rear-impact');
     await evaluate("$('gain').click()");
     await capture('peak-work');
+    if(await evaluate("!$('front').disabled")){
+      await evaluate("$('front').click()");
+      await capture('front-crossing');
+    }
     break recording;
   }
   if (existsSync(join(dir,'opening.json'))) {
