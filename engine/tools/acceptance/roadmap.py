@@ -119,10 +119,23 @@ def crash_energy(log):
 
 def crash_budget(log):
     initial, work = crash_energy(log)
-    if not -.05 * initial <= work <= .0001:
+    if work > .0001:
         return [f"contact work {work:.3f} J of {initial:.3f} J ({work/initial:.2%}) "
-                f"outside [{-.05*initial:.3f}, 0.0001] J"]
+                "exceeds the 0.0001 J gain screen"]
     return []
+
+
+# A pass on the narrower controls is insufficient. Remove an entry only
+# alongside a reviewed, executed work prediction for that scene and its controls.
+NEEDS_ORACLE = {
+    "V1": "Impact before reverse, including self-contact and withdrawal work",
+    "V2": "Full sedan wall and opposed pair beyond the axial nose stop",
+    "V5": "Curb impulse, tyre storage and subsequent motor work",
+    "V6": "Glass release, backing and second strike",
+    "V7": "Torn sheet, moving lips and second strike",
+    "V8": "Eight-car contact and stored energy through successive impacts",
+    "X1": "Pier strike, roof return and gravity across both solvers",
+}
 
 
 def collect(folder, plans, jobs):
@@ -163,7 +176,7 @@ def run(rows, folder, jobs=1):
                 controls[row].append(observe("V1 / offset surface intersections", lambda:
                     withdrawal.surfaces(json.loads((folder / control[2] / "withdrawal.json").read_text()))))
             elif control[1] in impact_work.CASES:
-                controls[row].append(observe(control[1]+" / contact budget", lambda:
+                controls[row].append(observe(control[1]+" / signed gain", lambda:
                     crash_budget((folder / measurement["log"]).read_text())))
                 controls[row].append(observe(control[1]+" / step work", lambda:
                     impact_work.replay(folder / control[2], control[1],
@@ -200,6 +213,15 @@ def run(rows, folder, jobs=1):
         # not reclassify missing downstream files as a second error.
         if row not in SCENES or all(r["status"] == "PASS" for r in checks):
             checks.append(scene(row, folder, goals[row]))
+        # Keep running all readers on successful recordings. Mark limited
+        # evidence only after downstream failures have had a chance to surface.
+        if row in NEEDS_ORACLE:
+            for entry in checks:
+                if (entry["status"] == "PASS" and entry.get("log")
+                        and cpu.needs_work_prediction(entry["test"])):
+                    entry.update(status="UNVERIFIED", details=["Control passed · loss needs oracle"])
+            checks.append(dict(test=row+" / physical work balance", status="UNVERIFIED",
+                               details=[NEEDS_ORACLE[row]+" · needs independent loss oracle"]))
         print(f"{row:2} {status(checks):7} · {sum(r['status']=='PASS' for r in checks)} passed")
         for r in checks:
             if r["status"] != "PASS":
@@ -209,7 +231,7 @@ def run(rows, folder, jobs=1):
     (folder / "results.json").write_text(json.dumps(controls, indent=2, ensure_ascii=False)+"\n")
     print(folder / "results.json")
     write_replays(folder / "index.html", [folder])
-    return {"PASS": 0, "FAIL": 1, "MISSING": 2, "ERROR": 3}[status(sum(controls.values(), []))]
+    return {"PASS": 0, "FAIL": 1, "MISSING": 2, "UNVERIFIED": 2, "ERROR": 3}[status(sum(controls.values(), []))]
 
 
 if __name__ == "__main__":

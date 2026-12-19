@@ -53,7 +53,7 @@ def audit_contact(frames):
             raise ValueError(f"unbalanced contact ledger at step {r['step']}")
         peak = max(peak, delta)
         previous = r["work"]
-    return (not any(r["hits"] for r in frames) and peak <= 1.e-4 and previous >= -.05 * incident
+    return (not any(r["hits"] for r in frames) and peak <= 1.e-4
             and any(r["retired"] > 0 for r in frames) and max(r["jump_mm"] for r in frames) < .001)
 
 

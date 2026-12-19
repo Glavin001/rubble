@@ -7,7 +7,11 @@ game or simulation, see the [README](README.md) and
 
 ## Working on destruction fidelity
 
-Pick an outcome above the cut in the [v1 destruction roadmap](ROADMAP.md).
+Start with the [CPU scorecard](ROADMAP.md#cpu-scorecard) and
+[CPU workflow and worked command](engine/docs/destruction-validation.md#cpu-workflow).
+Use the [acceptance guide](engine/docs/v1-acceptance.md) to freeze a failure,
+independent prediction, controls and stopping condition. GPU implementation,
+parity and timing are deferred for this phase.
 For buildings, start with the [recorded scenes](engine/docs/demo-scenarios.md)
 and [destruction scorecard](engine/docs/measurements/destruction-scorecard.md).
 For vehicles, follow [how we develop vehicle destruction](engine/docs/destruction-validation.md).

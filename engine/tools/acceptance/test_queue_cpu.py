@@ -42,6 +42,18 @@ class ParallelQueueTests(unittest.TestCase):
         self.assertEqual(result["Parallel CPU work"][0][2], "UNRUN")
         self.assertEqual(result["Waiting on evidence"][0][-1], "V1")
 
+    def test_old_green_scene_needs_new_work_evidence(self):
+        with TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
+            folder = Path(temp)
+            (folder/"revision.txt").write_text("old\nV5\n")
+            checks = [dict(log=label+".log", test=name, status="PASS")
+                      for _,name,label,_ in controls("V5")]
+            checks.append(dict(test=scene_name("V5"), status="PASS"))
+            for expected in ("RERUN", "UNVERIFIED"):
+                (folder/"results.json").write_text(json.dumps({"V5":checks}))
+                self.assertEqual(observations([folder], ["V5"])["V5"], expected)
+                checks.append(dict(test="V5 / physical work balance", status="UNVERIFIED"))
+
     def test_disjoint_selections_and_current_controls(self):
         with TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
             folder = Path(temp)

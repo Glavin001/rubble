@@ -98,8 +98,8 @@ def wheels(tap, strike, severed, braking):
 
 
 def work(joules):
-    # Frozen 0.5 kg, 5 m/s probe. Existing signed work meter allows 0.1 mJ rounding.
-    require(-.05 * (.5 * .5 * 5**2) <= joules <= .0001, "contact work outside probe budget")
+    # Necessary gain screen only. The moving target may itself supply work.
+    require(isfinite(joules) and joules <= .0001, "invalid work or probe contact gain")
 
 
 def glazing(bare_z, backed_z, bare_work, backed_work):

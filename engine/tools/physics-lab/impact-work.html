@@ -25,7 +25,7 @@ button{background:#204753;border:1px solid #6a8e96;color:white;border-radius:7px
 <footer><span id="parts"></span><span id="sum"></span><div id="note"></div></footer>
 </main>
 <p>Drag to orbit, scroll over the cars to zoom, or click the graph to inspect a step. The two scales differ so small energy gains stay visible. The mesh shows active collision faces after each step. White dots mark nodes in the single most dissipative constraint, when recorded. They do not identify the cause of a gain.</p>
-<details><summary>How to read this measurement</summary><p>The step value is the change in cumulative contact work, including self-contact. Positive work above 0.0001 J fails. The 5% loss limit applies to the net work over 600 ms before reverse. Rows are individual contact constraints. Rigid zones group remaining conflicts. Their estimates can differ slightly from the ledger because of floating-point rounding. Beam deformation is measured separately.</p></details>
+<details><summary>How to read this measurement</summary><p>The step value is the change in cumulative contact work, including self-contact. Positive steps above 0.0001 J fail the regression screen. Loss requires an independent work balance. Rows are individual contact constraints. Rigid zones group remaining conflicts. Their estimates can differ slightly from the ledger because of floating-point rounding. Beam deformation is measured separately.</p></details>
 <script>
 const run=__RUN__, report=__REPORT__;
 const bytes=Uint8Array.from(atob('__GEOMETRY__'),ch=>ch.charCodeAt(0)),view=new DataView(bytes.buffer);
@@ -34,7 +34,7 @@ const stride=run.topology.reduce((sum,t)=>sum+t.nodes*12+t.faces.length,0);
 const work=frames.map((f,i)=>f.contact-(frames[i-1]?.contact??0)),peak=report.largestGain,trough=report.largestLoss;
 const joules=x=>(x>0?'+':'')+x.toFixed(Math.abs(x)<.01?6:2)+' J';
 const pct=-100*frames.at(-1).contact/run.incident;
-el('case').textContent=run.kmh+' km/h per car · '+(run.offset?run.offset.toFixed(1)+' m offset':'Head-on')+' · '+pct.toFixed(2)+'% net contact loss over 600 ms · 5% limit';
+el('case').textContent=run.kmh+' km/h per car · '+(run.offset?run.offset.toFixed(1)+' m offset':'Head-on')+' · '+pct.toFixed(2)+'% net contact loss over 600 ms · loss unverified';
 let yaw=.23,pitch=.62,zoom=1,timer=0,drag;
 function drawCars(i){
  const c=cars.getContext('2d'),w=cars.width,h=cars.height;

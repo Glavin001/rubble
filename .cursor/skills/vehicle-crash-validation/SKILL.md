@@ -5,6 +5,13 @@ description: Evaluate crash realism and prioritize Rubble Vehicle Kit fixes agai
 
 # Establish what failed and where
 
+Start with the [CPU workflow](../../../engine/docs/destruction-validation.md#cpu-workflow)
+and [current scorecard](../../../ROADMAP.md#cpu-scorecard). Freeze the failure,
+player consequence and severity, inputs, independent prediction and bound,
+control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
+Rerun the integrated default against main. Separate gain screens from physical
+work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
+
 Use the kit twin guidance for fitting and layout variation. This workflow starts with a generated design or export. Read the relevant [front assembly notes](../../../engine/docs/handoff/vehicle-kit.md#one-export-for-the-front-assembly-trial), [physical constraints](../deciding-tradeoffs/SKILL.md) and [physics evidence workflow](../physics-evidence-first/SKILL.md) before changing the model.
 
 For a new fidelity goal, choose a [scope and stopping condition](../../../engine/docs/destruction-validation.md#choose-one-result-worth-changing) first. Use [physics-lab-validation](../physics-lab-validation/SKILL.md) for the smallest independent test. Before repeating a paired capture, check the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md). A roof marker is a projected landmark. Powered travel from an existing gap only proves mobility.

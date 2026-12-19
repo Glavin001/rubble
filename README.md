@@ -1,5 +1,7 @@
 # rubble
 
+For destruction work start with the [CPU scorecard](ROADMAP.md#cpu-scorecard) and [contributor workflow](engine/docs/destruction-validation.md#cpu-workflow).
+
 GPU rigid-body physics with destruction, in Rust and [Slang](https://shader-slang.org/).
 One Slang source for the solver compiles to Metal, WebGPU (native wgpu and the browser)
 and CUDA. The engine lives in [`engine/`](engine/README.md).

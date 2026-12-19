@@ -13,7 +13,7 @@ class ChainWork(unittest.TestCase):
 
     def test_phase_restitution_is_not_step_gain(self):
         result = audit(self.header, self.rows, self.phases)
-        self.assertTrue(result['work_pass'])
+        self.assertEqual(result['work_status'], 'UNVERIFIED')
         self.assertEqual(result['whole_step']['positive_J'], 0.)
         self.assertEqual(result['isolated_phases']['zones']['positive_J'], 6.)
         self.assertEqual(result['isolated_phases']['rows']['negative_J'], -8.)
@@ -22,7 +22,7 @@ class ChainWork(unittest.TestCase):
         self.rows[3].update(work=-6, delta=-4)
         self.rows[4].update(delta=4)
         result = audit(self.header, self.rows, self.phases)
-        self.assertFalse(result['work_pass'])
+        self.assertEqual(result['work_status'], 'FAIL')
         self.assertEqual(result['final_J'], -2)
         self.assertEqual(result['whole_step']['negative_J'], -6)
         self.assertEqual(result['first_loss_over_5_pct'], (3, -6))
@@ -47,7 +47,7 @@ class ChainWork(unittest.TestCase):
     def test_threshold_checked_on_whole_step(self):
         self.rows[-1].update(work=-1.999, delta=-1.999 + 2)
         result = audit(self.header, self.rows)
-        self.assertFalse(result['work_pass'])
+        self.assertEqual(result['work_status'], 'FAIL')
         self.assertIsNone(result['first_gain_over_0_1_pct'])
         self.assertIsNone(result['first_loss_over_5_pct'])
 
@@ -57,7 +57,7 @@ class ChainWork(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'vehicle'):
             audit(self.header, self.rows, phases, full=True)
         self.header["design"] = "kit_midsize"
-        self.assertTrue(audit(self.header, self.rows, phases, full=True)["work_pass"])
+        self.assertEqual(audit(self.header, self.rows, phases, full=True)["work_status"], "UNVERIFIED")
         with self.assertRaisesRegex(ValueError, '600 phases'):
             audit(self.header, self.rows, phases[:-1], full=True)
         phases[-1]["independent"] += .01

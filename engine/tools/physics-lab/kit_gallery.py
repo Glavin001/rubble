@@ -56,7 +56,7 @@ poster="{quote(os.path.relpath(poster,output.parent))}" src="{quote(os.path.relp
     page = page.replace('Destruction baselines','Vehicle Kit midsize sedan').replace(
         'Each clock shows simulated time. These experiments measure different parts of the release goals.',
         'All films play at 1/20 speed. Red marks flag contact gains over 0.0001 J per step. '
-        'The limit for contact loss is 5% of launch energy. Orbit uses hardware WebGPU for drawing.')
+        'Contact loss is diagnostic. Impact work remains unverified. Orbit uses hardware WebGPU for drawing.')
     output.write_text(page.replace('<!--cards-->', '\n'.join(cards)))
 
 

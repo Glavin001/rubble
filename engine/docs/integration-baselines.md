@@ -1,5 +1,7 @@
 # CPU integration recordings
 
+**Historical vehicle evidence.** The current [defaults and blockers](../../ROADMAP.md#cpu-scorecard) supersede these exports. Rebuild before comparison. Percentages and old failure labels below preserve the original observations. Apply the [CPU workflow](destruction-validation.md#cpu-workflow) for new verdicts.
+
 ## Vehicle Kit midsize sedan
 
 The film measurements below use revision `19ad60b9a` with stock `kit_midsize` parameters. All four films below draw the same exported GLB and
@@ -20,7 +22,7 @@ Contact work includes self-contact. Positive work above the meter allowance is a
 when net work is negative. At step 109 in the pileup the contact rows remove 101.366 J and the
 rigid groups add 104.782 J. The separate impulse ledger reconciles with cumulative work to
 within 0.000001 J over all 600 steps. This locates a contact error. It does not establish a
-net increase in total mechanical energy. The strict loss ceiling is 5% of launch kinetic energy.
+net increase in total mechanical energy. The former 5% marker is diagnostic only.
 The zero-offset kit cannot exercise nonzero-offset rotation. Preserve the dedicated legacy tests.
 No conclusion about unsampled intersections, all painted triangles, eight jittered repeats,
 multi-storey coupling, GPU parity or live frame time follows from the films.
@@ -118,7 +120,7 @@ The gallery contains viewer data. Retain the separate raw files to regrade.
 |---|---|---|
 | B8 · both walls faced | Jump to **First L4 hit** at 434.86 ms. Pink rings in the inset identify eight pieces from B that first loaded the upper deck. Select **L4 releases** and compare with the light control. | 271 active bodies at peak. Upper deck release and the first 1 mm of travel share a step. Contact removes 903.73 J against 548.8 J allowed. |
 | V6 · pane release | Choose a door at 100 km/h along the vehicle axis. After release the support strain drops back below threshold. The second probe still passes. Switch to the windscreen to see the second point separate from the moving pane. Its axial velocity can still be inward. | Nine coverage trials pass. Eight violated the step gain or net loss limit in this gallery. With the revised carrier impulse all three windscreen shots pass and the six door shots still fail. The slice shows the opening and the retained surface. It does not predict a crack pattern. |
-| V7 · uniform sheet | Use **Work limit** and **First tear** on two identical sheets struck at opposite offsets. Loss crosses the limit at 18 ms, before local tensile failure at 26 ms. | The solver rejects the next step at 26.5 ms. No complete perforation is claimed. |
+| V7 · uniform sheet | Use **Historical 5%** and **First tear** on two identical sheets struck at opposite offsets. Loss crosses the historical marker at 18 ms, before local tensile failure at 26 ms. | The solver rejects the next step at 26.5 ms. No complete perforation is claimed. |
 | V8 · contact work | Jump to the first rigid group at 3 ms and the largest net rigid loss at 18 ms. Switch to Whole cars for the rear. | Rigid groups remove 12.64 kJ out of 16.47 kJ net contact loss. |
 | V8 · refined contact | Compare First cut at 9.5 ms with the same time in the contact work replay. The inset shows one edge crossing the other car’s face. | 4.28% contact loss, zero step gain, 272 directed cuts over 18 ms. |
 | V6 · paired doors | At 16 ms compare the yellow point in both runs. Try Right door, then jump to 90 ms for the second point. | The original left tap still travels inward at 0.65 m/s. The revised one moves outward at 2.37 m/s. These are launch-axis speeds. Use the measured normal gap to check clearance. |

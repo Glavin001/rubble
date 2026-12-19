@@ -25,10 +25,10 @@ def cards(args):
     if args.impact:
         runs = read(args.impact, 'impact.json')
         released = sum(r["release"] is not None for r in runs)
-        failed = sum(not r["energy_ok"] for r in runs)
+        failed = sum(r["gain"] > .0001 for r in runs)
         yield ("V6-impact", args.impact, "index.html", "middle", "Kit windows",
                "Does the window stay open after recoil?",
-               f'{released} releases · {failed} of {len(runs)} energy checks failed',
+               f'{released} releases · {failed} of {len(runs)} gain screens failed · loss unverified',
                'Compare the 5 kg strike at 50 and 100 km/h. Follow the second 5 g probe through '
                'the opening, then try the laminated windscreen. The strain graph shows why the '
                'window must remember that it broke even after the frame unloads.')
@@ -39,8 +39,8 @@ def cards(args):
         yield ("V7-tear", args.tear, "index.html", "end", "Uniform sheet",
                "Does the tear follow the punch?",
                f'{trial["speed"]:g} m/s · last common pose {end * trial["step_ms"]:g} ms',
-               'Compare the two impact points on identical stock. Use Work limit and First tear to '
-               'separate excess contact loss from local rupture. '
+               'Compare the two impact points on identical stock. Use Historical 5% and First tear to '
+               'separate contact loss from local rupture. '
                f'Runs stopped before completion · {sum(r["stop"] is not None for r in lanes)} of {len(lanes)}.')
     if args.door:
         a, b = read(args.door, "paired.json")[0]
@@ -57,7 +57,7 @@ def cards(args):
                f'Rigid groups remove {-rigid/1000:.2f} kJ of {-frames[-1]["work"]/1000:.2f} kJ lost to contact',
                'Watch the yellow nodes move together. Each arrow shows the horizontal velocity change '
                'during one projection. Open Whole cars to check for groups behind the front ends. '
-               f'Loss at 18 ms · {-100 * frames[-1]["work"]/frames[0]["incident"]:.2f}% against a 5% limit.')
+               f'Loss at 18 ms · {-100 * frames[-1]["work"]/frames[0]["incident"]:.2f}% (loss unverified).')
 
     if args.refined:
         frames = [json.loads(line) for line in (args.refined / "bound.jsonl").read_text().splitlines()]
@@ -80,7 +80,7 @@ def cards(args):
                f'Directed cuts in 18 ms · {a[0]} original · {b[0]} normal · {c[0]} with sheet binding',
                'Choose First release. The white square follows the same front corner. The lower view '
                'slices through one orange edge and the other sedan’s blue triangle. '
-               f'Contact removes {c[1]:.2f}% in the combined experiment. The limit is 5%.')
+               f'Contact removes {c[1]:.2f}% in the combined experiment. Loss remains unverified.')
 
     if args.masonry:
         run = read(args.masonry, "facing.json")
@@ -119,7 +119,7 @@ def cards(args):
         yield ("X1-bay", args.crossover, "index.html", "end", "Coupled bay", "Does the canopy hit back?",
                f'{event} · {late(weak)} vs {late(strong)} late beam changes',
                f'Compare the same sedan strike with weak and strong brackets. Contact loss '
-               f'is {work(weak):.2f}% and {work(strong):.2f}% against a 5% limit. '
+               f'is {work(weak):.2f}% and {work(strong):.2f}% (loss unverified). '
                'This bay uses beams for the canopy. Multi-storey rigid coupling remains open.' + exchange)
 
     if args.cascade:
@@ -151,7 +151,7 @@ def cards(args):
                      '<a href="V8/index.html#largest">Largest straddle</a>.')
     yield ("V8", args.cars, "index.html", "end", cars.get("design", "Legacy procedural sedan"), "Eight-car pileup",
            f'{len(cars["participants"])} cars involved by {max((h[0] for h in cars["hits"]), default=0)/2:g} ms · '
-           f'{loss:.2f}% contact loss · 5% limit',
+           f'{loss:.2f}% contact loss · unverified',
            f'{cars["crossed_steps"]} steps with structural crossings. {skin} '
            f'Peak contact gain in one step {cars["peak_gain_j"]:.2f} J.')
 

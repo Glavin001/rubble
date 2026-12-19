@@ -74,7 +74,8 @@ def main():
         rim = test("rim-5mps", RIM, RUBBLE_LAB_FAST_RIM="1")
         sheet = test("uniform-sheet", MATRIX, RUBBLE_LAB_PLAIN_SHEET="1",
                      RUBBLE_LAB_OUT=str(folder / "uniform-sheet"))
-        return int(not (ok and recorded and tip and rim and sheet))
+        print("UNVERIFIED · contact loss requires independent predictions for the range trials.")
+        return 2 if ok and recorded and tip and rim and sheet else 1
     print("Range diagnostics skipped. Use --limits to run them.")
     return int(not (ok and recorded))
 

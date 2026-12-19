@@ -54,7 +54,7 @@ def audit(header, records, phases=None, *, full=False):
                   prefix_end_step=end, isolated=split(steps[:end]), followers=split(steps[end:]),
                   final_J=previous, final_pct=100 * previous / energy,
                   steps_above_1e_4_J=gains, first_loss_over_5_pct=loss,
-                  first_gain_over_0_1_pct=gain, work_pass=not (gains or gain or loss))
+                  first_gain_over_0_1_pct=gain, work_status="FAIL" if gains or gain else "UNVERIFIED")
     if phases is not None:
         if full:
             require(len(phases) == len(steps), 'need all 600 phases')
@@ -96,4 +96,4 @@ if __name__ == '__main__':
     with (args.folder / 'chain.jsonl').open() as recording:
         report = audit(json.loads(next(recording)), map(json.loads, recording), phases, full=bool(args.full_phases))
     print(json.dumps(report, indent=2, allow_nan=False))
-    raise SystemExit(0 if report['work_pass'] else 1)
+    raise SystemExit(1 if report['work_status'] == 'FAIL' else 2)

@@ -114,7 +114,7 @@ pub(super) fn report_loss(w: &ExplicitBeamsWorld, before: u8, tick: usize) {
     let after = live_mask(s);
     let ccd = &w.continuous.as_ref().unwrap().last.ccd;
     eprintln!(
-        "V6 over budget step {tick} · live face masks {before:07b} → {after:07b} \
+        "V6 historical 5% marker step {tick} · live face masks {before:07b} → {after:07b} \
          (bit 0 central) · largest loss {:?}",
         ccd.largest_loss
     );

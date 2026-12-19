@@ -218,7 +218,7 @@ fn sector_impulse_matches_three_weight_plate() {
 // Repeat the stock hard launches, then place one independent incident
 // point over each sector of the face with two failed links. Keep the
 // sheet's shape, masses, beam history and velocity. This exercises
-// single-strike response, not the spring-backed probe's 5% work gate.
+// single-strike response, not the spring-backed probe's coupled response.
 #[test]
 fn bent_probe() {
     use engine_softbody::explicit_beams::Node;

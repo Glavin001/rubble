@@ -91,7 +91,7 @@ pub(super) fn punch(x: f32, y: f32, speed: f32) -> ExplicitBeams {
 
 fn launch(s: ExplicitBeams, tool: ExplicitBeams, rim: f32) -> (ExplicitBeamsWorld, f32) {
     // Optional second tool reaches the surviving rim after separation.
-    // The diagnostic keeps the same incident-work fraction for a faster hit.
+    // The diagnostic repeats the test at a higher witness speed.
     let witness_speed = if rim != 0. && std::env::var("RUBBLE_LAB_FAST_RIM").as_deref() == Ok("1") {
         5.
     } else {
@@ -288,7 +288,7 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
         r.band(
             "Later contact work",
             (ledger.w_continuous - before_rim) as f32,
-            -0.05 * witness_energy,
+            -(0.5 * speed * speed + witness_energy),
             0.0001,
             "J",
         );

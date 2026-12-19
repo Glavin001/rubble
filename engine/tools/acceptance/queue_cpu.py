@@ -7,7 +7,7 @@ from pathlib import Path
 from cpu import ENGINE, controls
 from dependencies import graph
 from replays import status
-from roadmap import SCENES, scene_name
+from roadmap import NEEDS_ORACLE, SCENES, scene_name
 
 
 def observations(folders, rows, baseline=None):
@@ -23,13 +23,13 @@ def observations(folders, rows, baseline=None):
         for row, checks in report.items():
             if row not in rows or row in states:
                 raise ValueError(f"unknown or duplicate row {row} in {folder}")
-            if not checks or any(c["status"] not in {"ERROR","FAIL","MISSING","PASS"} for c in checks):
+            if not checks or any(c["status"] not in {"ERROR","FAIL","UNVERIFIED","MISSING","PASS"} for c in checks):
                 raise ValueError(f"bad observations for {row}")
             expected = {(label+".log", name) for _,name,label,_ in controls(row)}
             observed = {(c.get("log"), c["test"]) for c in checks}
             result = status(checks)
             if not expected <= observed or (result == "PASS" and
-                    (row not in SCENES or (None,scene_name(row)) not in observed)):
+                    (row in NEEDS_ORACLE or row not in SCENES or (None,scene_name(row)) not in observed)):
                 result = "RERUN"
             states[row] = result
         print(folder.name, revision[:10], "dirty" if changes else "clean", selection)
@@ -56,7 +56,8 @@ def plan(incoming, states):
             group, action = "CPU scene passed", "Keep as a regression"
         else:
             group = "Parallel CPU work"
-            action = {"MISSING":"Implement scene or measurement", "FAIL":"Investigate failed check",
+            action = {"UNVERIFIED":"Supply independent work prediction",
+                      "MISSING":"Implement scene or measurement", "FAIL":"Investigate failed check",
                       "ERROR":"Repair execution"}.get(local, "Run current controls")
         groups[group].append((rank,row,local,action))
     return groups

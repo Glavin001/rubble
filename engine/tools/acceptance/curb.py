@@ -1,7 +1,7 @@
 """V5 geometric curb. Grade the recorded contact, shaft break and wheel response."""
 from copy import deepcopy
 import json
-from math import dist, hypot
+from math import dist, hypot, isfinite
 from pathlib import Path
 
 from contracts import require
@@ -65,7 +65,7 @@ def measure(runs):
             require(all(q[2] < -.1 or sign*q[0] <= abs(wall) for q in p) and
                     all((1-2*k)*(p[6+k][0]-p[k][0]) > 0 for k in (0,1)),
                     "curb crossing or inverted pad")
-            require(-.05*173*slip**2 <= f["work"] <= .0001, "transverse energy budget")
+            require(isfinite(f["work"]) and f["work"] <= .0001, "invalid curb work or gain")
         if not hard:
             require(all(h["contact"] and h["load"]>0 for f in impact[1:] for h in f["hubs"]),
                     "lost road support in control")

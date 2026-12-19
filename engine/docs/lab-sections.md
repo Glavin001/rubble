@@ -59,7 +59,7 @@ The [corrugation test](../crates/engine-softbody-authoring/tests/host/physics_la
 
 Each half-fold is a 130 mm arm spanning 120 mm horizontally with 50 mm initial depth. Its axial law has k = 500 N/m, yield force 1.5 N and no damping. With arm length ℓ, force F and fold depth d, the total restoring load is 2Fd/ℓ. Two elastic arms store k(ℓ−ℓ₀)² up to **4.5 mJ**. Above this, each additional metre of permanent extension consumes twice the yield force in joules. Solve for maximum arm length and its permanent extension, then use Pythagoras for both peak depth and first unloaded depth.
 
-Bracket these predictions with 95–100% of incident energy and 0.05 mm for discrete sampling (one approach step at maximum speed is 0.018 mm). Require a compressive-side gap ≥0, free withdrawal past 3 mm, no unresolved contact, force errors below 1% of arm proof load and the two adjacent valleys within 0.01 mm of rest. Compare final kinetic plus elastic energy and calculated plastic work with incident energy plus measured contact work within 1%. Reject energy gain beyond 0.1% and contact losses above 5%.
+The centred 48 kg punch and 1 kg valley share speed at capture. Momentum predicts a loss of 1/49 of incident energy. Bracket the retained 48/49 with the existing ±1% integration allowance and 0.05 mm for discrete sampling (one approach step at maximum speed is 0.018 mm). Require a compressive-side gap ≥0, free withdrawal past 3 mm, no unresolved contact, force errors below 1% of arm proof load and the two adjacent valleys within 0.01 mm of rest. Compare final kinetic plus elastic energy and calculated plastic work with incident energy plus measured contact work within 1%. Reject energy gain beyond 0.1% and check contact against capture work. This model assumes no additional dissipative recontact. Confirm its numerical allowance by refinement before wider use.
 
 | Input | Added depth at peak | Added depth at first unload | Contact energy removed |
 |---|---:|---:|---:|
@@ -67,7 +67,7 @@ Bracket these predictions with 95–100% of incident energy and 0.05 mm for disc
 | 30 mJ | 24.551 mm | 18.695 mm | 2.13% |
 | 30 mJ, mirrored end bay | 24.556 mm | 18.701 mm | 2.09% |
 
-Controls straddling yield at 4 and 5 mJ also passed. At 30 mJ the removal sits slightly above the 2% target. The localized load path follows from the pinned crests. The test covers a predefined fold under both orientations. Predicting a new crease location and width in continuous sheet metal or reversing load on an already damaged panel requires further evidence.
+Controls straddling yield at 4 and 5 mJ also passed. At 30 mJ the historical removal was near the capture prediction. The localized load path follows from the pinned crests. The test covers a predefined fold under both orientations. Predicting a new crease location and width in continuous sheet metal or reversing load on an already damaged panel requires further evidence.
 
 ## Checked detachable-panel export
 

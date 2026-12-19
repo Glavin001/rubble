@@ -27,10 +27,10 @@ def trials():
     yield "V5", dict(tap=[4, 4], strike=[0, 2], severed=[0], braking=[0, -4]), [
         dict(strike=[1, 2]), dict(severed=[]), dict(braking=[0, 0])]
     yield "V6", dict(bare_z=[-.1]*5, backed_z=[.1]*5, bare_work=-.06, backed_work=-.3), [
-        dict(backed_work=-.48005), dict(bare_z=[.12]*5), dict(backed_z=[])]
+        dict(backed_work=.48005), dict(bare_z=[.12]*5), dict(backed_z=[])]
     yield "V7", dict(rest_area=.12, lost_area=.0008, bridges=[], probe_z=[.1, -.3, .15],
                      later_work=-.06), [dict(lost_area=.04), dict(bridges=[4]),
-                                         dict(probe_z=[.1, -.3, -.3]), dict(later_work=-2.03421)]
+                                         dict(probe_z=[.1, -.3, -.3]), dict(later_work=2.03421)]
     hits = [[i+1, i, i+1, 400] for i in range(7)]
     yield "V8", dict(hits=hits, isolated=[[0], [1]], opening=[[0], [1]],
                      damage=[1, 2, .05, .08]), [dict(hits=hits[::2]), dict(opening=[[0], [2]]),

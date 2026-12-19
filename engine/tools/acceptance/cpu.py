@@ -438,7 +438,7 @@ def run(folder, target, name, label, settings):
         import pane_work
         try:
             failed = pane_work.audit(json.loads((folder / label / "impact.json").read_text()))
-            print(label, "energy failures", failed, flush=True)
+            print(label, "gain screen failures", failed, flush=True)
             if name == IMPACT + "strike_energy" and failed:
                 passed = False
         except (OSError, KeyError, TypeError, ValueError) as exc:
@@ -604,7 +604,8 @@ def run(folder, target, name, label, settings):
         except (OSError, ValueError, KeyError, IndexError) as e:
             print("Range observation failed", e)
             passed = False
-    print(label, "PASS" if passed else "FAIL", name, settings, flush=True)
+    success = "CONTROL ONLY" if needs_work_prediction(name) else "PASS"
+    print(label, success if passed else "FAIL", name, settings, flush=True)
     if (folder / label / "index.html").is_file():
         print("Inspect", (folder / label / "index.html").as_uri())
     if not passed:
@@ -646,6 +647,17 @@ def output(rows, prefix):
     return folder
 
 
+def needs_work_prediction(name):
+    """These controls used the retired fraction or feed an incomplete impact ledger."""
+    return (name in {
+        MATRIX, SECOND, STOCK_STRIKES, "curb", "sedan_crush", "crossover::sedan_under_canopy",
+        "backs_apart_velocity_contact", "backs_apart_offset_velocity_contact",
+        RUPTURE+"glazing_rotated_and_between_steps", RUPTURE+"tear_rotated_and_between_steps",
+        RUPTURE+"orthogonal_edges_between_steps",
+    } or name.startswith((IMPACT, RUPTURE+"puncture::", RUPTURE+"uniform::retained::moving::",
+                          "pileup::")))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", nargs="+", choices=CHECKS)
@@ -669,7 +681,11 @@ def main():
         for control in controls(row):
             if args.only and control[2] not in args.only:
                 continue
-            failed |= not run(folder, *control)
+            if not run(folder, *control):
+                failed = True
+            elif needs_work_prediction(control[1]):
+                print(control[2], "UNVERIFIED · independent contact-loss prediction required")
+                missing = True
     print("Component controls only. No full-scene verdict.")
     return 1 if failed else 2 if missing else 0
 

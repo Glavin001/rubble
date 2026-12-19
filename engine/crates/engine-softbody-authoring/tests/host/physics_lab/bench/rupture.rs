@@ -216,7 +216,9 @@ fn check_contact(r: &mut Run, w: &ExplicitBeamsWorld, open: bool, incident: f32)
         10.,
         "g",
     );
-    let allowance = if open { 0.0001 } else { 0.05 * incident };
+    // Open path predicts zero. For a closed launch the entire available
+    // input is only a conservation bound. Loss remains unverified.
+    let allowance = if open { 0.0001 } else { incident };
     r.band("Total contact work", work as f32, -allowance, 0.0001, "J");
     r.band(
         "Work meter disagreement",
@@ -761,7 +763,7 @@ fn glazing(record: bool, film: bool, angle: f32, phase: f32) -> Report {
             .filter(|&i| broken_at[i].is_none())
             .map(|i| (i, peak_load[i]))
             .collect();
-        eprintln!("V6 {} phase={phase} broken_at={broken_at:?} held_peak_N={held:?} first_3mm_gap={separation_at:?} last_impulse={last_impulse:?} first_over_budget={first_over:?}", r.report.scene.name);
+        eprintln!("V6 {} phase={phase} broken_at={broken_at:?} held_peak_N={held:?} first_3mm_gap={separation_at:?} last_impulse={last_impulse:?} historical_5pct_step={first_over:?}", r.report.scene.name);
     }
     r.report
 }

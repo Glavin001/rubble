@@ -39,8 +39,8 @@ function draw(i){
  const r=trial(),f=r.frames[i],q=f.probes[1];
  $('clock').textContent=(i/2).toFixed(1)+' ms';
  const pct=v=>(v*100).toFixed(2)+'%';
- $('grade').textContent=(r.errors.length?'Coverage failed':'Coverage passed')+' · '+(r.energy_ok?'Energy passed':'Energy failed');
- $('grade').style.color=r.errors.length||!r.energy_ok?red:teal;
+ $('grade').textContent=(r.errors.length?'Coverage failed':'Coverage passed')+' · '+(r.gain_ok?'Gain screen passed · loss unverified':'Gain screen failed');
+ $('grade').style.color=r.errors.length||!r.gain_ok?red:teal;
  ctx.clearRect(0,0,1200,500);
  text('Cross-section · outside on right',24,33);
  text('5 kg striker',24,64,gold);text('5 g probe',158,64,teal);text(f.open?'Opening':'Glass',285,64,blue);
@@ -68,8 +68,8 @@ function draw(i){
  if(r.release!==null)line([[tx(r.release),177],[tx(r.release),344]],red,2,true);
  line([[tx(i),177],[tx(i),344]],white);for(const k of [0,60,120,180])text(k/2+' ms',tx(k)-10,370,grey,15);
  text('Contact work  ·  '+f.work.toFixed(3)+' J',552,420,white,20);
- text('Final loss '+pct(-r.work/r.incident)+'  ·  Largest step gain '+(r.gain*1000).toFixed(4)+' mJ',552,458,r.energy_ok?teal:red);
- $('status').textContent='Contact limits are 5% loss and 0.1 mJ gain in any step.'+(r.worst?' Largest recorded contact row at '+r.worst.tick/2+' ms, '+r.worst.work.toFixed(3)+' J.':'')+r.errors.join(' · ');
+ text('Final loss '+pct(-r.work/r.incident)+'  ·  Largest step gain '+(r.gain*1000).toFixed(4)+' mJ',552,458,r.gain_ok?teal:red);
+ $('status').textContent='Step gain screen 0.1 mJ. Loss needs an independent prediction.'+(r.worst?' Largest recorded contact row at '+r.worst.tick/2+' ms, '+r.worst.work.toFixed(3)+' J.':'')+r.errors.join(' · ');
 }
 function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
 function seek(n){stop();draw(n)}

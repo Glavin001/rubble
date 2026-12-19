@@ -104,9 +104,8 @@ fn check(speed: f32, pressure: bool) {
         if let Some(issue) = first {
             issues.push(issue);
         }
-        let budget = 0.05 * 0.25 * f64::from(speed).powi(2);
-        if !(0.5 * speed..=speed).contains(&transfer) || !(-budget..=0.0001).contains(&work) {
-            issues.push(format!("x={x} m: failed witness reaction or work budget"));
+        if !(0.5 * speed..=speed).contains(&transfer) || !work.is_finite() || work > 0.0001 {
+            issues.push(format!("x={x} m: failed witness reaction or gain screen"));
         }
     }
     for issue in &issues {

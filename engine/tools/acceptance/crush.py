@@ -13,13 +13,13 @@ def measure(run, speed, phase, pair, near=0):
             (speed, phase, pair, near), "wrong experiment")
     frames = run["frames"]
     count = 2 if pair else 1
+    # Two tips per sled at 125 g each, stopped against the symmetry plane.
+    nose_loss = count * 0.125 * speed ** 2
     require([f["step"] for f in frames] == list(range(401)), "missing step")
     for f in frames:
         require(len(f["cars"]) == count, "missing sled")
-        require(-0.05 * count * 10.125 * speed ** 2 <= f["work"] <= 1e-5, "contact work")
+        require(-1.05 * nose_loss <= f["work"] <= 1e-5, "contact work")
         require(f["total"] <= 1e-4 * count * 10.125 * speed ** 2, "energy gain")
-    # Two tips per sled at 125 g each, stopped against the symmetry plane.
-    nose_loss = count * 0.125 * speed ** 2
     require(abs(frames[-1]["work"] + nose_loss) < nose_loss * .05, "nose stop")
     elastic_v = min(speed, sqrt(2.5))
     permanent = (speed ** 2 - elastic_v ** 2) / 100

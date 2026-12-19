@@ -1,6 +1,6 @@
 # Vehicle destruction capability checklist
 
-**Stock midsize CPU review · 2026-12-19** · [Replay and repeat the trials](integration-baselines.md)
+**Pre-mirror CPU evidence · 2026-12-19** · [Current defaults and open work predictions](../../ROADMAP.md#cpu-scorecard) · [Replay and repeat the trials](integration-baselines.md)
 
 | Outcome | Evidence | Blocker |
 |---|---|---|
@@ -18,6 +18,8 @@ The [roadmap test](v1-acceptance.md#run-the-roadmap) also checks actual sedan co
 
 ## Evidence and reproduction
 
+Use the [current CPU workflow](destruction-validation.md#cpu-workflow) and [scorecard](../../ROADMAP.md#cpu-scorecard) for grading. The figures below are historical. The range audit exits 1 for failed checks and 2 if only unverified impact loss remains. A passing component does not qualify the whole interaction.
+
 From the checkout root, run [the audit](../tools/physics-lab/audit.py) with Python 3 and the regular Rust toolchain. It saves the revision, working tree status, logs, replay and JSON under a fresh `engine/out/lab-audit-*/` directory. Keep these generated files out of Git.
 
 ```sh
@@ -26,11 +28,11 @@ python3 engine/tools/physics-lab/audit.py
 python3 engine/tools/physics-lab/audit.py --limits
 ```
 
-For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The audit repeats one matrix test to [record](physics-lab.md#visual-specimen-bench) **60 experiments with 558 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
+For just the standard selection, [check.sh](../tools/physics-lab/check.sh) writes no replays. The earlier audit repeated one matrix test to [record](physics-lab.md#visual-specimen-bench) **60 experiments with 558 passing checks**. These are nested assertions. Do not add them or the repeat to the test totals. Recompute counts and update this snapshot when a claim changes.
 
 The [independent replay checks](../tools/acceptance/replay.py) remeasure edge contact, [sustained pressure and release](v1-acceptance.md#sustained-pressure-and-release), dent recovery, load sharing, glazing and seam integrity from positions and topology. They also test altered copies with the original pass flags. The [unequal mount test](../crates/engine-softbody-authoring/tests/host/physics_lab/transfer.rs) follows the load through both releases and a free flight. The [three-mass chain](v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer) adds an exact change in load path and separate impulse and energy checks.
 
-**211 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
+**Historical standard run · 211 test executions passed, zero failed, five ignored**. The three impact tests each run under two response modes. The three range diagnostics are separate from the standard selection. Ignored tests include two generated hood pulls, two CSV exports and a sedan chord diagnostic. Other suites are outside this selection. No GPU run or current production asset certification is implied.
 
 | CPU selection | Passed | Failed | Ignored |
 |---|---:|---:|---:|
@@ -51,7 +53,7 @@ The [independent replay checks](../tools/acceptance/replay.py) remeasure edge co
 
 The axial rods return within 3% of the ideal prediction. The braced lattice differs by 8.8% from ideal and about 2.2% from its independent discrete prediction. Keep those comparisons separate.
 
-**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#contact-mass-and-clearance) now passes with the scoped glass response. The [fast second rim strike](lab-rupture.md#wall-punch-and-second-strike) records −2.034 J on the left and −2.922 J on the right in its later interval against a −0.3125 J lower bound. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. The separate [free recovery check](physics-lab.md#free-recovery-and-permanent-set) includes a damped carriage. Neither a synthetic rating nor a passing test on a single joint validates a production material.
+**Limits outside the standard run.** The [10 g glazing probe](lab-rupture.md#contact-mass-and-clearance) now passes with the scoped glass response. The [fast second rim strike](lab-rupture.md#wall-punch-and-second-strike) records −2.034 J on the left and −2.922 J on the right in its later interval against a historical −0.3125 J marker. Exact-vertex grazing and immovable corners also need work. A [short steel coupon](lab-materials.md) is unsuitable for free motion at this timestep. Its measured flow check uses prescribed travel. The separate [free recovery check](physics-lab.md#free-recovery-and-permanent-set) includes a damped carriage. Neither a synthetic rating nor a passing test on a single joint validates a production material.
 
 ## Minimum scope for credible vehicle destruction
 
@@ -74,7 +76,7 @@ The axial rods return within 3% of the ideal prediction. The braced lattice diff
 | 13 P0 | Brittle and laminated glazing · engine + authoring | 🟡 [Mounted glazing](lab-rupture.md) releases six ties, retains the backed pane and passes 32 launches plus 12 independent second strikes. The [imported CPU windscreen](v1-acceptance.md#exported-glazing) stops elastic point taps at the visible glass. Paired probes measure recoil on both sides. [Loaded kit glazing](integration-baselines.md) releases the side panes and retains the windscreen. Eight energy checks fail | Test deformation, local damage and visible cracks on exported panes |
 | 14 P0 | Static and sliding friction · engine | 🟢 Incline, stick/slide threshold, stopping distance, resting reaction and frictionless oblique impulse pass | Check spin and tangential impulse together in a frictional impact |
 | 15 P0 | Continuous contact and self-contact · engine | 🟡 [Face, grazing, edge and self-contact](lab-rupture.md) include near misses, eight launch phases and separation. Same-body contact uses disconnected pieces. The [intact sheet](lab-rupture.md#uniform-sheet) passes both lanes and rotated phase controls. The [redirected tray](v1-acceptance.md#redirected-contacts) passes hit and miss checks in four inertial frames and six orderings. Sedan contact loss remains over budget | Check connected folds and singular corner loads before promoting to vehicle withdrawal |
-| 16 P0 | Energy, impulse and rebound in impact · engine | 🟢 [Elastic impacts](lab-impact.md) pass both responses, equal and unequal rods, rotated axes, two resolutions, fixed and tangential controls. 🔴 [Two sedan collisions](v1-acceptance.md#sedan-contact-work) exceed the 5% continuous work limit | Verify coupled rows and production contact with the same budgets |
+| 16 P0 | Energy, impulse and rebound in impact · engine | 🟢 [Elastic impacts](lab-impact.md) pass both responses, equal and unequal rods, rotated axes, two resolutions, fixed and tangential controls. 🔴 [Two sedan collisions](v1-acceptance.md#sedan-contact-work) need an independent work prediction | Verify coupled rows and production contact with independent predictions |
 | 17 P0 | Detached bodies and subsequent damage · engine + authoring | 🟡 [Detached face](lab-rupture.md) supports a subsequent strike in flight with mass and momentum checks. 🔴 A 5 m/s follow-up strike on the wall rim exceeds its work budget | Isolate later work, then check landing, secondary damage and released fracture energy |
 | 18 P1 | Wheel, tyre, suspension and powertrain · engine + authoring | 🟡 Pressure, tread, rolling, shocks and anti-roll controls pass | Curb strike and suspension pull. Check upright travel, pressure loss, broken steering, drive torque through surviving links and mount failure. Verify engine block cannot cross a live firewall |
 | 19 P0 | Manufacturing intent through export · authoring | 🟢 [Checked panel export](lab-sections.md#checked-detachable-panel-export) verifies mass properties, collision faces, attachments and binding. Eighteen invalid mutations rejected | Apply the strict contract to appropriate kit parts. Shared seams and wheels need separate rules |
@@ -83,7 +85,7 @@ The axial rods return within 3% of the ideal prediction. The braced lattice diff
 
 ## Compound sequence and stopping rules
 
-1. **Investigate the measured P0s first.** At the rim, isolate the later interval against an otherwise identical launch without a second probe. For glazing, hold total mass and launch energy fixed and vary the tip share. Record the first divergent contact, work and release order. Preserve the original work limit and lower-load controls.
+1. **Investigate the measured P0s first.** At the rim, isolate the later interval against an otherwise identical launch without a second probe. For glazing, hold total mass and launch energy fixed and vary the tip share. Record the first divergent contact, work and release order. Keep the original readings and lower-load controls. Require an independent work prediction.
 2. **Compose the passing range.** Use the [bumper corner example](destruction-validation.md#a-bumper-corner-example) to combine the bracket, crush, fitting and skin checks. A narrow range can progress independently of an unrelated failure.
 3. **Promote to impacts.** Try a half-front structure, then an oblique pair. Record cabin intrusion, force history, both centres of mass, peak and settled crush, separation and powered withdrawal. Follow the [vehicle acceptance rules](destruction-validation.md#vehicle-and-visual-acceptance).
 4. **Stop or narrow the claim.** Require all controls, the holdout and unchanged lower-level guards for that use. When evidence runs out, [record the decision](destruction-validation.md#leave-a-decision-others-can-reuse) and move to an independent question.

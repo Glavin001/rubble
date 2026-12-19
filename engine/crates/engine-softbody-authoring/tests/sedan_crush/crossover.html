@@ -58,7 +58,7 @@ for(const v of run)if(v.bracketLoads){
 const bracketPeak=run[0].bracketPeaks?.at(-1);
 const events=[
  [bracketPeak?.step,'Bracket demand'],
- [run[0].first,'Pier hit'],[worstLoss?.step,'Peak loss'],[budget,'Over 5%'],[run[0].release[0],'Release'],
+ [run[0].first,'Pier hit'],[worstLoss?.step,'Peak loss'],[budget,'Historical 5%'],[run[0].release[0],'Release'],
  [worstGain?.meterJ>limit?worstGain.step:null,'Energy gain'],[run[0].second,'Roof hit'],
  [worstError?.errors[0]>=limit?worstError.step:null,'Impulse peak']
 ].filter(([i])=>Number.isInteger(i)&&i>=0).sort((a,b)=>a[0]-b[0]);
@@ -80,8 +80,8 @@ function spark(v,left,top,key,ceil,threshold,tint){
 }
 function traces(v,left){
  const q=v.trace[tick],x=left+24,right=left+642;
- text('Contact loss   /   5% limit',x,535,19,soft,620);
- text((-q.work/1000).toFixed(2)+' kJ    '+q.loss.toFixed(2)+'%',right,535,21,q.loss>5?amber:mint,710,'right');
+ text('Contact loss · unverified',x,535,19,soft,620);
+ text((-q.work/1000).toFixed(2)+' kJ    '+q.loss.toFixed(2)+'%',right,535,21,soft,710,'right');
  spark(v,left,548,'loss',maxLoss,5,amber);
  text('Largest energy gain',x,624,17,soft);
  text('+'+q.gain.toFixed(2)+' J in one step',right,624,18,q.gain>limit?amber:white,610,'right');
@@ -119,7 +119,7 @@ function ledger(){
  item(618,'This step',r=>r.meterJ.toFixed(5)+' J',r=>r?.meterJ>limit);
  item(653,'Of which fixed projections',r=>r.anchoredJ.toFixed(5)+' J');
  item(688,'Work reconstruction error',r=>(r.errors[1]*1e6).toFixed(3)+' µJ',r=>r?.errors[1]>=limit);
- item(723,'Net loss since launch   /   5% limit',(_,j)=>run[j].trace[tick].loss.toFixed(2)+'%',(_,j)=>run[j]?.trace[tick]?.loss>5);
+ item(723,'Net loss since launch · unverified',(_,j)=>run[j].trace[tick].loss.toFixed(2)+'%',()=>false);
 }
 function text(s,x,y,size,color=white,weight=500,align='left'){
  g.fillStyle=color;g.textAlign=align;g.font=weight+' '+size+'px system-ui';g.fillText(s,x,y);
@@ -196,7 +196,7 @@ function pane(v,i,left){
  value('Yielded or broken lengths',a.changed.length,594);
  value('Changed since weak roof hit',a.late.length,633,a.late.length?'#ff8096':white);
  value('Contact work',(a.work/1000).toFixed(2)+' kJ',672);
- value('Contact loss / initial car energy',(-a.work*100/v.incident).toFixed(2)+'%',711,-a.work>0.05*v.incident?amber:mint);
+ value('Contact loss / initial car energy',(-a.work*100/v.incident).toFixed(2)+'%',711,soft);
 }
 let step=0,playing=false,stamp=0,tick=0;
 let details=false;
@@ -217,8 +217,8 @@ function caption(){
  }
  if(v.second!==null&&tick>=v.second)return 'The falling canopy hits the same car. Pink links changed after this strike. Check both impulse traces.';
  if(v.release.length&&tick>=v.release[0])return 'The weaker connections release under load. The stronger bay stays intact under the same strike.';
- if(budget>=0&&tick>=budget)return (run[1].trace[budget].loss>5?'Both bays exceeded':'The weak bay exceeded')+' the energy budget at '+ms(budget)+'. Compare that time with bracket release.';
- if(tick>=worstLoss.step&&worstLoss.anchoredJ<0)return 'At '+ms(worstLoss.step)+' a projection tied to fixed supports removes '+(-worstLoss.anchoredJ).toFixed(1)+' J. The loss counts against the budget.';
+ if(budget>=0&&tick>=budget)return (run[1].trace[budget].loss>5?'Both bays exceeded':'The weak bay exceeded')+' the historical 5% marker at '+ms(budget)+'. Compare that time with bracket release.';
+ if(tick>=worstLoss.step&&worstLoss.anchoredJ<0)return 'At '+ms(worstLoss.step)+' a projection tied to fixed supports removes '+(-worstLoss.anchoredJ).toFixed(1)+' J. Check the support reaction.';
  return design+' at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
 }
 function seek(t){
@@ -233,7 +233,7 @@ function seek(t){
  text(ms(tick),1394,100,36,mint,680,'right');
  text(caption(),46,140,20,soft);
  if(details)ledger();else{pane(run[0],step,44);pane(run[1],step,729);}
- text(details?'Each step spans 0.5 ms. Use the scene view to locate each impact and the ledger to check the reaction.':measured?'Orange marks damaged areas. The impulse check includes the fixed supports. Select Ledger to inspect one step.':'Orange shows damaged areas. Pink marks links changed since the weak canopy hit. The 5% contact loss limit still applies.',44,804,19,soft);
+ text(details?'Each step spans 0.5 ms. Use the scene view to locate each impact and the ledger to check the reaction.':measured?'Orange marks damaged areas. The impulse check includes the fixed supports. Select Ledger to inspect one step.':'Orange shows damaged areas. Pink marks links changed since the weak canopy hit. Contact loss remains unverified.',44,804,19,soft);
 }
 function show(i){seek(run[0].samples[i].i)}
 function pause(){playing=false;btn.textContent='▶ Play'}

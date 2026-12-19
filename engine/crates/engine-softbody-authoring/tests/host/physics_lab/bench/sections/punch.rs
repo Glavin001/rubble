@@ -184,8 +184,14 @@ pub(super) fn dent(record: bool, energy: f32, offset: bool, sign: f32) -> Report
             break;
         }
     }
-    let (lo, lo_set) = prediction(energy * 0.95);
-    let (hi, hi_set) = prediction(energy);
+    // A 1 kg valley and the centred tool share normal speed at capture.
+    // Momentum gives v' = M v / (M + 1), hence loss E / (M + 1).
+    // Resolve the interval with the same integration allowance used by
+    // the independent kinetic + elastic + plastic balance below.
+    let capture = energy / (MASS + 1.);
+    let resolution = energy * 0.01;
+    let (lo, lo_set) = prediction(energy - capture - resolution);
+    let (hi, hi_set) = prediction(energy - capture + resolution);
     let ledger = world.ledger.as_ref().unwrap();
     let contact = ledger.w_continuous
         + ledger.w_contact_normal
@@ -195,8 +201,8 @@ pub(super) fn dent(record: bool, energy: f32, offset: bool, sign: f32) -> Report
     r.band(
         "Contact work",
         contact as f32 * 1000.,
-        -0.05 * energy * 1000.,
-        0.0001,
+        -(capture + resolution) * 1000.,
+        -(capture - resolution) * 1000.,
         "mJ",
     );
     let plastic_work = 2. * PROOF * (SPAN.hypot(max_depth + DEPTH) - L - PROOF / K).max(0.);

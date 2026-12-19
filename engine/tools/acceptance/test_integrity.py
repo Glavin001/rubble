@@ -15,7 +15,7 @@ def faults():
     yield "V3", dict(links=[links[0]*2, links[1], []])
     yield "V4", dict(depth_mm=[0]*600 + [nextafter(30., inf)] + [0]*399)
     yield "V5", dict(severed=[0.0])
-    yield "V6", dict(bare_work=nextafter(-.3125, -inf))
+    yield "V6", dict(bare_work=-inf)
     yield "V7", dict(later_work=nextafter(.0001, inf))
     yield "V8", dict(damage=[1., 2, .05, .08])
     yield "B1", dict(critical=[[.3,400],[.03,400],[.2,0]])

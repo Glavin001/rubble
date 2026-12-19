@@ -5,6 +5,13 @@ description: Decide whether physics behaviour is actually wrong before changing 
 
 # Evidence before physics changes
 
+Start with the [CPU workflow](../../../engine/docs/destruction-validation.md#cpu-workflow)
+and [current scorecard](../../../ROADMAP.md#cpu-scorecard). Freeze the failure,
+player consequence and severity, inputs, independent prediction and bound,
+control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
+Rerun the integrated default against main. Separate gain screens from physical
+work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
+
 "It looks wrong" is a hypothesis, not a bug report. On this project the ETK was called "too strong" (15 cm of crush at 113 km/h through a brick wall). Measurement showed:
 - the coupling was correct;
 - the importer matched an independent parse of all 2,767 beams;
@@ -18,7 +25,7 @@ For deformable vehicle mechanisms, use [physics-lab-validation](../physics-lab-v
 1. **Closed forms and maths:** small analytic cases (`engine/crates/engine-softbody-authoring/tests/host/invariants_small.rs`).
 2. **Conservation and invariants:**
    - momentum and angular momentum;
-   - an energy ledger that never rises (`energy_ledger.rs`);
+   - a balanced ledger including external work and physical losses (`energy_ledger.rs`);
    - Newton III across every coupling;
    - frame, rebase and timestep invariance.
 3. **Implementations agree:** CPU reference against WebGPU, Metal and CUDA, bit-exact or bounded.

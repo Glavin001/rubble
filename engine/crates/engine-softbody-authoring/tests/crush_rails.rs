@@ -91,6 +91,9 @@ fn run(speed: f32, pair: bool, near: i32, phase: f32) -> Value {
     w.enable_ledger();
     let count = if pair { 2 } else { 1 };
     let initial = (MASS + TIP) * speed * speed * count as f32;
+    // Only the two tips per sled stop at the symmetry plane. Apply the
+    // existing end-point tolerance to that energy throughout the run.
+    let nose_loss = initial * TIP / (MASS + TIP);
     let mut frames = Vec::new();
     let mut peaks = [[0_f32; 2]; 2];
     let mut first = [usize::MAX; 2];
@@ -126,7 +129,7 @@ fn run(speed: f32, pair: bool, near: i32, phase: f32) -> Value {
             cars.push(json!({"p":p,"v":v,"rest":rest,"load":load}));
         }
         let ledger = w.ledger.as_ref().unwrap();
-        assert!(ledger.w_continuous <= 1e-5 && ledger.w_continuous >= -0.05 * initial as f64);
+        assert!(ledger.w_continuous <= 1e-5 && ledger.w_continuous >= -1.05 * nose_loss as f64);
         assert!(ledger.mechanical() - ledger.start < 1e-4 * initial as f64);
         frames.push(json!({"step":step,"cars":cars,"work":ledger.w_continuous,"total":ledger.mechanical()-ledger.start}));
     }
@@ -137,7 +140,6 @@ fn run(speed: f32, pair: bool, near: i32, phase: f32) -> Value {
     let elastic = elastic_speed * (MASS / K).sqrt();
     let plastic = MASS * (speed * speed - elastic_speed * elastic_speed) / (2. * PROOF);
     let outgoing = elastic_speed * MASS / (MASS + TIP);
-    let nose_loss = initial * TIP / (MASS + TIP);
     assert!((work + nose_loss as f64).abs() < 0.05 * nose_loss as f64);
     for (i, b) in w.vehicles[..count].iter().enumerate() {
         let sign = if i == 0 { 1. } else { -1. };

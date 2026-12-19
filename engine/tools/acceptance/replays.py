@@ -106,7 +106,7 @@ def title_for(name, label):
 
 
 def status(results):
-    return next(s for s in ("ERROR", "FAIL", "MISSING", "PASS")
+    return next(s for s in ("ERROR", "FAIL", "UNVERIFIED", "MISSING", "PASS")
                 if any(r["status"] == s for r in results))
 
 
@@ -153,9 +153,9 @@ span a{color:inherit}
 main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:28px}
 article{background:white;border:1px solid #dce6e4;border-radius:14px;padding:22px;display:flex;flex-direction:column}
 a{color:#005f57;text-underline-offset:.18em}h2{font-size:21px}p{margin:.5em 0}
-footer{margin-top:auto;padding-top:22px;font-size:13px}strong,.FAIL,.ERROR{color:#a83522}.PASS{color:#00745d}
+footer{margin-top:auto;padding-top:22px;font-size:13px}strong,.FAIL,.ERROR{color:#a83522}.PASS{color:#00745d}.UNVERIFIED{color:#935900}
 </style><small>RUBBLE · PHYSICS LAB</small><h1>CPU replays</h1>
-<p>Row results cover the CPU checks only. Select a row for its evidence. Missing means the complete experiment is still open.</p>
+<p>Row results cover the CPU checks only. Select a row for its evidence. Missing means the complete experiment is still open. Unverified means a required independent prediction is missing.</p>
 <nav>"""+"".join(rows)+"""</nav><h2>Recorded experiments</h2>
 <p>Each card shows one test. It can pass while another check on the same row fails.</p>
 <main>"""+"".join(cards)+"</main></html>")

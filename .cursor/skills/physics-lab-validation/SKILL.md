@@ -5,6 +5,13 @@ description: Plan, implement or review Rubble destruction experiments and qualif
 
 # Qualify a mechanism for its next use
 
+Start with the [CPU workflow](../../../engine/docs/destruction-validation.md#cpu-workflow)
+and [current scorecard](../../../ROADMAP.md#cpu-scorecard). Freeze the failure,
+player consequence and severity, inputs, independent prediction and bound,
+control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
+Rerun the integrated default against main. Separate gain screens from physical
+work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
+
 For stock vehicle work use `kit_midsize`. From `engine/`, start with
 `python3 -B tools/acceptance/cpu.py V2 --only V2-7 V2-30`. Then run
 `python3 -B tools/acceptance/cpu.py V8 --only V8-18` for the full pileup.
@@ -83,7 +90,7 @@ python3 engine/tools/physics-lab/audit.py --limits
 
 For a status review run the last command alone. It includes the standard suite. Read each status and failure, including ignored and filtered tests. The two extra diagnostics intentionally exercise the [heavier tip](../../../engine/docs/lab-rupture.md#contact-mass-and-clearance) and [fast second strike](../../../engine/docs/lab-rupture.md#wall-punch-and-second-strike). A nonzero result requires investigation. Verify the actual failed assertion before calling it a known limit. Never suppress it to report a green run.
 
-For multiple impacts, grade each new projectile against its own incident energy. Compare with an identical run without that projectile, reconstruct impulse from momentum and log contact work per step. A positive total can hide behind earlier losses. Run `python3 -B engine/tools/acceptance/roadmap.py V6` for the free point, finite-band control and release variants. In a reflected collision compare the unopposed drift first, then split the response into row work and rigid-zone work. See [the sedan reload](../../../engine/docs/v1-acceptance.md#first-bumper-contact).
+For multiple impacts, record each projectile’s incident energy and account for moving target work. Treat missing predictions as UNVERIFIED. Compare with an identical run without that projectile, reconstruct impulse from momentum and log contact work per step. A positive total can hide behind earlier losses. Run `python3 -B engine/tools/acceptance/roadmap.py V6` for the free point, finite-band control and release variants. In a reflected collision compare the unopposed drift first, then split the response into row work and rigid-zone work. See [the sedan reload](../../../engine/docs/v1-acceptance.md#first-bumper-contact).
 
 When adding a case, follow the [guide contract](../../../engine/docs/physics-lab.md#adding-a-guided-experiment). Distinguish force, imposed displacement, launch, hold, controlled unloading and an actual constraint release. Score permanent set only after settling. Track material-space area, mass, live contact and fragment ownership for a tear. Releasing hardware alone must preserve the sheet. State explicitly when geometry selects the possible crack path.
 
@@ -97,7 +104,7 @@ For an early CPU integration baseline, [record the integration scenes](../../../
 
 ## Decide and hand off
 
-- For accuracy work, [start on CPU and qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.
+- In the deferred backend phase, [qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.
 - [Choose the recording path](../../../engine/docs/physics-lab.md#choose-a-recording-path) by the solver being investigated. Identify solver and renderer separately. Compare timings only for matching workloads and measurement boundaries.
 - Stop when the frozen scope passes including the holdout and lower-level regressions. Promote only the tested range. Apply [vehicle controls](../vehicle-crash-validation/SKILL.md) at integration. A CPU replay rendered by WebGPU establishes no GPU solver parity or frame budget.
 - For release sign-off, [prove scale](../../../ROADMAP.md#proving-scale). Match the isolated control to its event in the full scene. Link damage, active workload and worst-step timing to the same live run. Check that a later vehicle or falling member caused the next failure. Leave the scale row open when only the smaller case passed.

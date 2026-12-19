@@ -51,7 +51,7 @@ def audit(header, rows):
     print("Connected impacts (ms)", [(t/2, a+1, b+1) for t, a, b, _ in hits])
     errors = []
     if first_loss is not None:
-        errors.append(f"5% loss exceeded at {first_loss/2:g} ms, final loss {-100*work/energy:.2f}%")
+        print(f"Historical 5% marker at {first_loss/2:g} ms, final loss {-100*work/energy:.2f}%")
     if first_gain is not None:
         errors.append(f"step gain above 0.0001 J at {first_gain/2:g} ms, peak {peak:g} J at {peak_step/2:g} ms")
     if errors:
@@ -67,4 +67,4 @@ if __name__ == "__main__":
             audit(json.loads(next(f)), map(json.loads, f))
         except ValueError as error:
             parser.exit(1, f"FAIL · {error}\n")
-    print("PASS · chain, prefix, structural crossings and step and cumulative contact work only")
+    parser.exit(2, "UNVERIFIED · chain controls passed, contact loss needs an independent prediction\n")

@@ -29,7 +29,7 @@ a{color:#006c5d}p{max-width:90ch} @media(max-width:760px){.split{grid-template-c
 </main>
 <nav class="row"><button id="play">Play</button><input type="range" id="time" min="0" max="180" value="160" aria-label="Elapsed time"><output></output></nav>
 <nav class="row"><button data-k="0">Launch</button><button data-k="20">First strike</button><button id="release">Both released</button><button data-k="160">Frame crossing</button><button id="strike">Second impact</button><button data-k="180">End</button></nav>
-<p>Each strike has its own 5% contact loss limit. The second measurement begins at 80 ms. The solver's work ledger is checked against the motion and forces of the point and all three shard nodes. The drawing enlarges points for visibility.</p>
+<p>Loss is unverified for each strike. The second measurement begins at 80 ms. The solver's work ledger is checked against the motion and forces of the point and all three shard nodes. The drawing enlarges points for visibility.</p>
 <a href="strikes.json" download>Download 2 kHz recordings</a>
 <script>
 const trials=__TRIALS__;
@@ -52,7 +52,7 @@ function draw(card,trial,k){
  card.querySelector('svg').innerHTML=g;
  card.querySelector('header strong').textContent=k<trial.release?'Mounted':k<160?'Released':T&&k>=T?'Contact at '+(T/2)+' ms':k===180?'Through':'In flight';
  const pct=100*trial.loss/trial.incident;
- card.querySelector('footer').innerHTML='Point Z '+(1000*tip[2]).toFixed(1)+' mm · Impulse '+(1000*f.impulse).toFixed(1)+' mN·s<strong class="'+(pct>5?'fail':'pass')+'">Full second strike · '+Math.max(0,pct).toFixed(2)+'% lost '+(pct>5?' · over limit':'')+'</strong>';
+ card.querySelector('footer').innerHTML='Point Z '+(1000*tip[2]).toFixed(1)+' mm · Impulse '+(1000*f.impulse).toFixed(1)+' mN·s<strong>Full second strike · '+pct.toFixed(2)+'% signed loss '+'</strong>';
 }
 function show(k){time.value=k;q('output').textContent=(k/2).toFixed(1)+' ms';document.querySelectorAll('section').forEach((card,i)=>draw(card,trials[2*lane.value+i],k));}
 let anim;

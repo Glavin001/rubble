@@ -106,4 +106,4 @@ def verify(frames, tip_g, total, variant, links):
                   f"{balance['post']:+.5f} after contact · probe {balance['kicks']['Probe']:+.5f}, "
                   f"film {balance['kicks']['Film']:+.5f}")
             print(f"  reconstructed {balance['impulse_ns']:.6f} N s · stop work {stop_text} "
-                  f"· remaining before step {.3125+ledger[j-1]:+.5f} J")
+                  f"· work before step {ledger[j-1]:+.5f} J")

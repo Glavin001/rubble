@@ -5,6 +5,13 @@ description: Investigate apparent penetration, missing contact, impossible attac
 
 # Trace the reported contact
 
+Start with the [CPU workflow](../../../engine/docs/destruction-validation.md#cpu-workflow)
+and [current scorecard](../../../ROADMAP.md#cpu-scorecard). Freeze the failure,
+player consequence and severity, inputs, independent prediction and bound,
+control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
+Rerun the integrated default against main. Separate gain screens from physical
+work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
+
 For a production comparison, fetch `origin/main` and run
 `python3 -B engine/tools/acceptance/production_wall.py --pr` from the root.
 This checks the half-wall and eight offset crashes. Omit the flag for the

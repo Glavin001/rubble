@@ -1,5 +1,17 @@
 # AGENTS.md
 
+**Current destruction phase** · Follow the [CPU workflow](engine/docs/destruction-validation.md#cpu-workflow)
+and [scorecard](ROADMAP.md#cpu-scorecard) before choosing work. Start with the
+failure, player consequence and priority, frozen fixture, independent answer
+and bound, negative control, command and stop condition. Apply the 15/30/60/120
+minute checkpoints there. Test stock defaults through the integrated scene.
+Keep the baseline replayable and show convergence when changing discretization.
+A slower CPU method is allowed. The former universal contact-loss percentages
+are retired. Keep signed step data and production comparisons. Without a
+physical work prediction, mark loss UNVERIFIED. Performance and backend
+instructions below apply to the later shared WebGPU, Apple Metal and Linux
+CUDA implementation and qualification, or explicit backend work.
+
 - Assume our target is 10,000+ active rigid bodies when calculating performance at scale
 - **The real-time target (owner, 2026-12-01): one physics step of 1/60 s simulated time costs
   at most 8 ms of GPU at its PEAK, in WebGPU in Chrome.** Physics runs at 60 steps a second;

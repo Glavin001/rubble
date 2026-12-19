@@ -24,9 +24,9 @@ class ChainAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "independent collision"):
             audit(self.header, self.rows)
 
-    def test_hidden_loss(self):
+    def test_step_gain_after_large_loss(self):
         self.rows[40]["work"] = -5.01
-        with self.assertRaisesRegex(ValueError, "20 ms"):
+        with self.assertRaisesRegex(ValueError, "20.5 ms"):
             audit(self.header, self.rows)
 
     def test_missing_prefix(self):
@@ -41,10 +41,11 @@ class ChainAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "peak 0.0002 J at 299.5 ms"):
             audit(self.header, self.rows)
 
-    def test_accumulated_and_local_failures_reported_together(self):
+    def test_historical_loss_marker_is_diagnostic_only(self):
         self.rows[40]["work"] = -5.01
-        with self.assertRaisesRegex(ValueError, "5% loss.*step gain"):
-            audit(self.header, self.rows)
+        for row in self.rows[41:]:
+            row["work"] = -5.01
+        audit(self.header, self.rows)
 
     def test_initial_work_offset(self):
         self.rows[0]["work"] = -1.

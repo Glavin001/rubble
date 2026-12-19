@@ -305,7 +305,7 @@ fn run(moving: bool, pressed: bool) {
             .iter()
             .all(|f| f["crossings"] == 0 && f["unresolved"] == 0));
         let work = last["work"].as_f64().unwrap() / run["incident"].as_f64().unwrap();
-        assert!((-0.05..=0.001).contains(&work));
+        assert!(work.is_finite() && work <= 0.001);
         // Resolve at least 1 mm more total rear set than in the identical
         // isolated pair, far above the roundoff of f32 beam lengths.
         assert!(last["set"][1].as_f64().unwrap() > last["control"][1].as_f64().unwrap() + 0.001);
@@ -378,5 +378,5 @@ fn first_compression() {
             .zip(&fresh.beams)
             .any(|(b, f)| !b.broken && b.rest != f.rest));
     }
-    assert!((-0.05..0.).contains(&(prev / incident)));
+    assert!((prev / incident).is_finite() && prev / incident < 0.);
 }

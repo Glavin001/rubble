@@ -18,7 +18,7 @@ button:disabled{opacity:.4;cursor:auto}p{color:#aac1d0;font-size:14px;margin:10p
 <nav>
 <button id="play">▶ Play</button><button id="prev">−1 step</button><button id="next">+1 step</button>
 <input type="range" id="seek" aria-label="Recorded step" min="0" value="0">
-<button id="hit">Impact</button><button id="limit">Work limit</button><button id="tear">First tear</button><a href="trial.json" download>Save data ↓</a>
+<button id="hit">Impact</button><button id="limit">Historical 5%</button><button id="tear">First tear</button><a href="trial.json" download>Save data ↓</a>
 </nav>
 <p>Two independent launches on identical 600 × 600 mm clamped sheets. The punch travels freely after launch. Its links stay visible through the sheet. The side view projects all nodes onto the X–Z plane. Synthetic material law, no calibrated steel perforation claim.</p>
 </main>
@@ -91,7 +91,7 @@ function lane(r,index,k){
   text('Tip Z   '+(1000*f.tool[0][2]).toFixed(1)+' mm',356,364,white,16);
   text('Set   '+(100*Math.max(...f.plastic)).toFixed(1)+'%',642,364,gold,16,'right');
   text('Kept   '+(100*f.skin.kept_mm2/r.frames[0].skin.kept_mm2).toFixed(1)+'%',22,401,mint);
-  text('Work   '+f.work_j.toFixed(4)+' J',650,401,-f.work_j>data.budget_j?red:blue,18,'right');
+  text('Work   '+f.work_j.toFixed(4)+' J',650,401,blue,18,'right');
   const issue=done && r.stop;
   rect(14,414,644,47,issue?'#432b2c':'#1b3446',8);
   const links=f.breaks.map(i=>r.geometry.edges[i].join('–')).join(', ');
@@ -105,10 +105,10 @@ function work(k){
   rect(0,488,1360,128,'#102434');
   const bound=Math.max(data.budget_j,...lanes.flatMap(r=>r.frames.map(f=>-f.work_j)))*1.16;
   const x=i=>316+1014*i/last,y=j=>507-j*88/bound;
-  text('Contact work',22,522,white,19); text('5% loss limit   −'+data.budget_j.toFixed(3)+' J',22,550,red,16);
+  text('Contact work',22,522,white,19); text('Historical 5%   −'+data.budget_j.toFixed(3)+' J',22,550,white,16);
   text('Left',22,589,blue);text('Right',89,589,gold);text('0 J',302,513,grey,14,'right');
   line([[x(0),507],[x(last),507]],'#456074',1);
-  line([[x(0),y(-data.budget_j)],[x(last),y(-data.budget_j)]],red,1.8,[6,6]);
+  line([[x(0),y(-data.budget_j)],[x(last),y(-data.budget_j)]],white,1.8,[6,6]);
   for(const [i,r] of lanes.entries()){
     const c=i?gold:blue,points=r.frames.map(f=>[x(f.step),y(f.work_j)]);
     line(points,c+'4d',i?2:4,i?[6,6]:[]);

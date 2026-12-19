@@ -8,7 +8,7 @@ from contracts import CHECKS
 from cpu import ENGINE, controls
 from dependencies import handoff
 from evidence import COMPANIONS, grade
-from roadmap import requirements
+from roadmap import NEEDS_ORACLE, requirements
 
 
 def brief(row):
@@ -31,6 +31,10 @@ def brief(row):
         companion_rule,
         "CPU controls", *(names or ["No selected component control"]),
         f"python3 -B engine/tools/acceptance/roadmap.py {row}",
+        "Start with engine/docs/destruction-validation.md#cpu-workflow.",
+        "Name the player consequence, P0–P3, failure, independent prediction and justified error bound.",
+        "Freeze a counterexample, command and stop condition. Rerun the integrated default against main.",
+        *(["UNVERIFIED · needs independent work prediction · "+NEEDS_ORACLE[row]] if row in NEEDS_ORACLE else []),
         "FAIL · reproduce the recorded failure and preserve all controls.",
         "MISSING · build the experiment first. ERROR · repair the measurement.",
         "Freeze the fixture, units, resolution, observation window and held-out case before implementation.",

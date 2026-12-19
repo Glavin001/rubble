@@ -41,7 +41,7 @@ pub(super) fn checked(reports: &[Report]) -> Value {
                 g["compare"] = "Wall punch · left rim".into();
             } else {
                 g["setup"] = "Launch a 1 kg punch and a 0.5 kg probe at 5 m/s. The probe starts further back and hits the rim about 45 ms after launch.".into();
-                g["expect"] = "The rim should stop the second probe. Losing more than 0.3125 J to contact exceeds 5% of its incoming energy.".into();
+                g["expect"] = "The rim should stop the second probe. Compare signed work with the punch alone. Loss is unverified.".into();
                 g["driver"] = serde_json::json!({"node":17,"label":"Second probe"});
                 g["check"] = "Later contact work".into();
                 g["compare"] = "Wall punch · punch alone".into();

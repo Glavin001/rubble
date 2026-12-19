@@ -134,7 +134,7 @@ tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
 <canvas id="view" aria-label="Orbit the recorded specimen by dragging. Scroll to zoom."></canvas>
 <div id="contact" hidden>
 <span title="Signed change in energy due to all contact in the world over this step">Step work <b id="stepWork"></b></span>
-<span title="Cumulative signed work due to contact only. Compare with the final allowance below.">Contact so far <b id="contactWork"></b></span>
+<span title="Cumulative signed work due to contact only. The loss fraction alone cannot certify impact physics.">Contact so far <b id="contactWork"></b></span>
 <span title="Number of rigid impact zones used this step when contact iterations did not settle">Rigid zones <b id="zones"></b></span>
 <span title="Tool struts intersecting live sheet faces at this sample. This cannot exclude a crossing between samples.">Intersections <b id="intersections"></b></span>
 <span id="pairWork" hidden title="Largest individual loss during compression at this step. Speeds along the normal before the step and after compression. Other contacts, rebound and rigid zones can change the total."></span>
@@ -242,8 +242,10 @@ function explain(info){
   if(info.name.startsWith('Glazing ·')){
     const tip=scene.checks.find(c=>c.label==='Tip mass');
     if(tip)txt('#setup',guide.setup+' The 500 g probe carries a '+fmt(tip.value)+' g tip.');
-    txt('#expect',guide.expect+' Contact can remove at most 0.3125 J of the incoming 6.25 J.');
+    txt('#expect',guide.expect+' The probe carries 6.25 J.');
   }
+  if(scene.checks.some(c=>c.label==='Total contact work'))
+    txt('#expect',$('#expect').textContent+' Contact loss is unverified. The checks cover motion and conservation bounds.');
   // Show a real failure ahead of a passing headline measurement.
   const key=scene.checks.find(c=>!c.pass)||q;
   txt('#highlight',key.label);
@@ -585,7 +587,7 @@ function drawContact(scene,j){
   }
   txt('#stepWork',step==null?'—':energy(step));
   const total=scene.checks.find(c=>c.label==='Total contact work');
-  const limit=total&&total.min<0?' / −'+energy(-total.min)+' limit':'';
+  const limit=total?' · loss unverified':'';
   txt('#contactWork',energy(d.work_j)+limit);
   $('#contactWork').classList.toggle('warn',!!total&&(d.work_j<total.min||d.work_j>total.max));
   txt('#zones',String(d.zones));

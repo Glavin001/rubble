@@ -20,7 +20,7 @@ input{flex:1;accent-color:#75edd3;min-width:140px}
 <canvas id="view" width="2040" height="855" aria-label="Three synchronized collision sections and contact measurements"></canvas>
 <nav><button id="play">Play</button><button id="back">−0.5 ms</button><button id="next">+0.5 ms</button>
 <input id="time" type="range" min="0" max="35" aria-label="Time sample">
-<button id="failure">First cut</button><button id="tear">First release</button><button id="loss">Over 5%</button></nav>
+<button id="failure">First cut</button><button id="tear">First release</button><button id="loss">Historical 5%</button></nav>
 <p>Each red dot marks a verified crossing in the overhead view. Counts include both cars and repeat contacts. The jump measures the largest change on surviving outer faces at fixed node positions. The work limit applies to each run.</p>
 <script>
 const data=/*records*/;
@@ -100,14 +100,14 @@ function card(series,k,title){
     ['Cuts now  /  cumulative',r.hits.length+'  /  '+total,total?red:mint],
     ['Largest surface jump',jump.toFixed(2)+' mm',jump>0.001?red:mint],
     ['Peak step gain',peak.toFixed(3)+' J',peak>0.0001?red:mint],
-    ['Contact loss  /  5% limit',spent.toFixed(2)+'%',spent>5?red:mint]
+    ['Loss · unverified',spent.toFixed(2)+'%',mint]
   ];
   rows.forEach(([label,value,color],j)=>{
     text(label,18,404+j*35,muted);
     c.textAlign='right';text(value,420,404+j*35,color,20,true);c.textAlign='left';
   });
   c.fillStyle='#395166';c.fillRect(18,534,404,6);
-  c.fillStyle=spent>5?red:mint;c.fillRect(18,534,Math.min(404,Math.max(0,spent*60)),6);
+  c.fillStyle=mint;c.fillRect(18,534,Math.min(404,Math.max(0,spent*60)),6);
   line([318,527],[318,547],ink,2);
 }
 const time=document.getElementById('time'),play=document.getElementById('play');

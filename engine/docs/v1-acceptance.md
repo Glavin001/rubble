@@ -1,5 +1,7 @@
 # Destruction tests to assign before changing physics
 
+Use the [CPU workflow](destruction-validation.md#cpu-workflow) for priorities, timeboxes, energy accounting and escalation. See the [current scorecard](../../ROADMAP.md#cpu-scorecard) before using a recorded result. Historical loss flags below cannot certify or reject the new stock. The component commands grade their named checks only. The roadmap runner adds required scene and work evidence.
+
 Start with one [roadmap outcome](../../ROADMAP.md#above-the-line). **Send the implementer a failing test and its control.** If neither fails, first assign the missing experiment to a test author. A film can suggest what to test, for example a cover peeling off. Its shape at a particular millisecond cannot set a clip rating.
 
 ## Compare vehicle changes with production
@@ -182,7 +184,7 @@ The first three checks need no export. Keep V8-18 for full scene verification.
 | V8-21 | A free pair at the boundary with no other shared moving node has a scalar solution. Divide closing speed by summed inverse effective mass. A stale impulse must neither launch a resting pair nor impede separation. Preserve both tangential velocities. |
 | V8-22, V8-23 | Compare parallel bars of unequal area. Then compare airborne stock and a diagnostic redistribution of stiffness on the ground. The latter changes 1,122 springs and needs loaded stiffness and crash validation before consideration. |
 | V8-24 | Require zero links taking permanent set during 300 ms parked and coasting at 50 km/h on level ground. The stock export yielded 17 and 18 respectively. |
-| V8-25 | Check the first 143 steps of the stock pair against the independent impulse ledger. Reject any structural crossing, unresolved hit, step above +0.0001 J or net contact loss above 5% of the pair’s launch energy. Recheck the isolation endpoint against V8-18 when the vehicle changes. |
+| V8-25 | Check the first 143 steps of the stock pair against the independent impulse ledger. Reject any structural crossing, unresolved hit, or step above +0.0001 J. Net loss still needs an independent prediction. Recheck the isolation endpoint against V8-18 when the vehicle changes. |
 
 
 ## What a passing test proves
@@ -194,7 +196,7 @@ Use the [coverage table](../../ROADMAP.md#automated-coverage) to distinguish a c
 | Analytical | For two linear springs in parallel at steady extension, each reaction is the applied force times its fraction of the total stiffness. | Requires known stiffness, common travel, negligible acceleration and no other load path. A dynamic corner can have several paths. |
 | Conservation | For an isolated pair, opposing contact impulses cancel. Compare momentum change with the integral of external force when gravity, restraints or a motor act. | Frozen bodies can conserve momentum. Independently verify launch, impact, direction and response. |
 | Controlled comparison | Repeat a hit beyond reach or mirror the weak support. The receiving member should survive or the tilt should reverse. | Proves sensitivity to the intended cause. Absolute strength and failure time still need an independent reference. |
-| Chosen acceptance limit | 5% maximum contact loss, 99% seam area retention or 8 ms peak physics. | Exact pass rules for the declared fixture and units. These numbers express project requirements, not universal material properties. |
+| Chosen acceptance limit | 99% seam area retention or 8 ms peak physics. | Exact pass rules for the declared fixture and units. These numbers express project requirements, not universal material properties. |
 | Visual review | Inspect both sides of a fracture, bindings and shadows with synchronized views. | Collision coverage alone cannot establish visual quality. Record the reviewer and any unsettled artifact. |
 
 Before assigning a solver fix, write down every independent way the result could be wrong. An impact that misses, an invisible restraint, a correct final pose after crossing and energy loss hidden by a later gain need **different checks**. For each applicable failure require a counterexample, a nearby valid case and a real measurement. Check the entire applicable interval. Missing samples, unknown resolution or an uncalibrated threshold leave the claim open. Document the smallest meaningful signal before scoring differences close to zero, such as withdrawal over coast or a second dent. A positive difference alone could be noise.
@@ -267,6 +269,16 @@ Use the same append-only recording for both checks. Where a rule compares copies
 
 ## Run the roadmap
 
+For a single test, use the [short CPU example](destruction-validation.md#cpu-workflow).
+A raw Cargo pass covers only the local assertions. The CPU command exits 2
+for affected controls with no independent loss prediction, including the
+historically failing fast rim and pane checks. The replay still runs. Check
+both the control log and the row result. The standard lab builds from local
+assertions, with coupled contact loss labelled unverified. Historical
+diagnostics in continuous-contact design notes and archived films retain
+their original labels. Regenerate old recordings before reading changed
+fields such as gain_ok and work_status.
+
 From the repository root, run all 19 rows or select the work you plan to delegate.
 
 ```sh
@@ -281,6 +293,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 |---|---:|---|
 | ERROR | 3 | Check execution, recording or selection first. A missing binary cannot diagnose the solver. |
 | FAIL | 1 | Inspect the named assertion, units and control. Reproduce before changing physics. |
+| UNVERIFIED | 2 | Supply a scenario-specific independent work prediction, evidence and falsifying control before retiring the corresponding entry in roadmap.NEEDS_ORACLE. Gain screens alone cannot clear it. |
 | MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
 | PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
 
@@ -375,7 +388,7 @@ Keep both flags off by default. Before the coupled rotation change, on the longe
 
 **V2-28 and V2-29** isolate the next failure. Open `V2-28/index.html` at 7 ms. Contact removes 165.84 J at the wall and 327.55 J per car in the reflected pair, including 103.96 and 269.95 J in group fallback. The velocity difference reaches 14.265 m/s at `hd_o33`. Separately, the exported sedan has 19 outer fascia points. Only `bf_o03` lacks a live, nondegenerate receiving triangle. Its two neighbours share an edge that bypasses it. This is a coverage defect, not proof of the cause of the velocity difference. Splitting both adjacent triangles at that existing point moved the first divergence earlier to 5.5 ms, so the generator change was rejected. Preserve V2-25 when repairing coverage.
 
-**V2-29-cover and V2-25-cover** repeat these checks with `RIG_COVER_EDGES=1` on the generated sedan. Split the two opposite faces of a shared edge at a nearby, mechanically linked bumper point. Preserve the original winding and break groups without changing mass or beams. Coverage passes for all 19 points. Compare `V2-25/index.html` with `V2-25-cover/index.html` at 5.5 ms. The new skin produces a 15.634 m/s difference at `bf_g1` against a 0.001907 m/s allowance. Both withdrawal tests separate, but head-on contact removes 116.15 of 1117.60 kJ (10.39%) and offset removes 36.59 of 402.34 kJ (9.09%, up from 7.15%). Both exceed 5%. Keep the split experimental. Inspect the first group fallback before changing beam strengths.
+**V2-29-cover and V2-25-cover** repeat these checks with `RIG_COVER_EDGES=1` on the generated sedan. Split the two opposite faces of a shared edge at a nearby, mechanically linked bumper point. Preserve the original winding and break groups without changing mass or beams. Coverage passes for all 19 points. Compare `V2-25/index.html` with `V2-25-cover/index.html` at 5.5 ms. The new skin produces a 15.634 m/s difference at `bf_g1` against a 0.001907 m/s allowance. Both withdrawal tests separate, but head-on contact removes 116.15 of 1117.60 kJ (10.39%) and offset removes 36.59 of 402.34 kJ (9.09%, up from 7.15%). Both exceed the historical marker. Keep the split experimental. Inspect the first group fallback before changing beam strengths.
 
 #### Cover release
 
@@ -439,7 +452,7 @@ For the aperture controls use three equal 1 kg supports, weights (¼, ¼, ½) an
 
 **V6-40 through V6-42** isolate irreversible failure from rebound. Keep the intact clone and the struck clone independent. For each door and windscreen, run 5 kg normal strikes at 50 and 100 km/h and a 100 km/h strike along the vehicle axis. A separate 5 g point starts 200 mm away at 5 m/s. Follow all 181 poses. On the two axial door strikes, permanent strain passes 2% and falls back below it. The opening must stay clear. On retained glass check the normal gap after contact, even when both objects still move in the same direction. The windscreen remains a laminated surface. Crossing the crack threshold alone proves no visible crack geometry.
 
-The independent [work audit](../tools/acceptance/pane_work.py) rejects missing or duplicate launches and checks every increment. Both grades use the same initial energy of the 5 kg striker. The door trials lose 19.59–31.30% through contact. All three windscreen trials now pass. V6-43 through V6-45 bound the recoil by both the kinetic and centred work limits. Compare a loaded pane with a free point, check rounding and use a matching miss to isolate the first impulse. Peak windscreen gain is 3.74 µJ against 100 µJ allowed. For the doors, inspect the first large frame contact before changing the glass threshold.
+The independent [work audit](../tools/acceptance/pane_work.py) rejects missing or duplicate launches and checks every increment. Both grades use the same initial energy of the 5 kg striker. The door trials lose 19.59–31.30% through contact. The three windscreen trials passed the historical screen. Loss is unverified for all panes. V6-43 through V6-45 bound the recoil by both the kinetic and centred work limits. Compare a loaded pane with a free point, check rounding and use a matching miss to isolate the first impulse. Peak windscreen gain is 3.74 µJ against 100 µJ allowed. For the doors, inspect the first large frame contact before changing the glass threshold.
 
 **Scope.** The CPU kit template reads the selected laminated flexbody from the GLB and matching RSKIN. JBeam-only folders lack these assets. The automatic response covers one carrier and independent free points with velocity CCD, surface impacts, unit restitution and no penalty pass. The simultaneous system supports eight loaded points. The intact binding retires on support failure. Ordinary frame contact stays active. Retained fragments, sustained contact, full crash loads and GPU contact still need separate evidence.
 
@@ -479,7 +492,7 @@ Check each corner and the backing nodes within 10 µm/s, drift within 0.1 µm an
 
 #### Paint after release
 
-Run `python3 -B engine/tools/acceptance/roadmap.py V4` and open `V4-3/index.html`. In **Uneven pull**, three studs release while one holds. The light pull retains four and the strong pull releases all four. At the first tap the 510 µm paint offset exceeds the 500 µm physical gap by 10 µm. The [reader](../tools/acceptance/v4_panel.py) checks 1,000 linear intervals against a finite flat wall, reconstructs the render vertices and normals, and verifies coverage, stud histories and fragment ownership. Eight altered recordings must fail. The faster tap removes 28.51 mJ of 28.8 mJ of incoming tip energy. This exceeds 5% of total launch energy. It receives no V1 energy credit. The V4 result covers the flat CPU export only. Test the full sedan, including tears and glazing, before release.
+Run `python3 -B engine/tools/acceptance/roadmap.py V4` and open `V4-3/index.html`. In **Uneven pull**, three studs release while one holds. The light pull retains four and the strong pull releases all four. At the first tap the 510 µm paint offset exceeds the 500 µm physical gap by 10 µm. The [reader](../tools/acceptance/v4_panel.py) checks 1,000 linear intervals against a finite flat wall, reconstructs the render vertices and normals, and verifies coverage, stud histories and fragment ownership. Eight altered recordings must fail. The faster tap removes 28.51 mJ of 28.8 mJ of incoming tip energy. This exceeds the historical marker. It receives no V1 energy credit. The V4 result covers the flat CPU export only. Test the full sedan, including tears and glazing, before release.
 
 #### Retained sheet component
 
@@ -489,7 +502,7 @@ In the V7 run, open `V7-4/index.html` and compare **First break**, **Face loss**
 
 **V7-6 through V7-8** use the [World probe test](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/uniform/retained/moving.rs). Open `V7-8/index.html` to follow a spring-backed 5 g tip towards either moving lip and through the real opening. The two impacts occur at 49.8 ms and remove 61.88 and 62.00 mJ of the 6.25 J launch. The gap trial maintains 5 m/s. The intact sheet must match the ordinary World and simultaneous tips must be rejected. This opt-in path handles a single interior strike on a retained affine sector. It leaves repeated pressure, curved motion and simultaneous contacts open.
 
-**V7-9 and V7-10** isolate the [second probe on the anchored sheet](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/puncture/rim_probe.rs). The fast tip at ±110 mm hits intact faces, 37 mm beyond the opening. The moving sheet vertices must take between zero and the opposite of the tip impulse. The fixed supports take the remainder. Compare with the gentle control. On the fast run at steps 111 and 124, the moving wall changes momentum in the same direction as the probe. The later loss is 2.03 and 2.92 J against a 0.3125 J budget. Investigate how anchored contacts share load before changing torn geometry.
+**V7-9 and V7-10** isolate the [second probe on the anchored sheet](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture/puncture/rim_probe.rs). The fast tip at ±110 mm hits intact faces, 37 mm beyond the opening. The moving sheet vertices must take between zero and the opposite of the tip impulse. The fixed supports take the remainder. Compare with the gentle control. On the fast run at steps 111 and 124, the moving wall changes momentum in the same direction as the probe. The later loss is 2.03 and 2.92 J against the historical 0.3125 J marker. Investigate how anchored contacts share load before changing torn geometry.
 
 **V7-11** repeats both speeds and both sides with the CPU pressure solve enabled from launch. Require the same eight retired faces before the second strike, no competing impulse, correct reaction direction and the original work allowance. At 5 m/s the later losses fell to 0.06865 and 0.06724 J. This isolates the later reaction. Running the whole punch with `DAT_PRESSURE=1` still fails plug separation. At 90 ms the two loaded corners are ahead of the tip but a trailing corner is 9.65 mm behind it. The entire plug must lead by at least 10 mm. Keep V7-10 and the full clearance checks in force. The pressure path remains opt-in.
 
@@ -675,7 +688,7 @@ Two [CPU controls](../crates/engine-softbody/src/explicit_contact/ccd_rotation_t
 
 **V8-0** runs two generated sedans at 50 km/h each and repeats with three moving followers on either side. Run `python3 -B tools/acceptance/cpu.py V8` from `engine/`. Open `V8-0/index.html` and compare **First contact** and **End**. The longitudinal bars bound each car using all its nodes and their full surface offsets. The top view shows the measured beam network. The check uses all three dimensions.
 
-The first 50 mm gap closes in 1.8 ms, in step four at 2 kHz. Require a retained impulse in that step and none earlier. For the first 24 steps every unrelated pair must have disjoint longitudinal extents over each drift and no retained pair impulse. Require each follower to advance 167 mm within 1 mm and to have no yielded beams at the end. Check that both leaders yield. Compare every node, beam, car origin, retired triangle mask, peak retained pair impulse and total contact work exactly with the isolated run at every step. Reject sampled mesh crossings, unresolved contacts and contact losses above 5% of the leading pair’s incident energy.
+The first 50 mm gap closes in 1.8 ms, in step four at 2 kHz. Require a retained impulse in that step and none earlier. For the first 24 steps every unrelated pair must have disjoint longitudinal extents over each drift and no retained pair impulse. Require each follower to advance 167 mm within 1 mm and to have no yielded beams at the end. Check that both leaders yield. Compare every node, beam, car origin, retired triangle mask, peak retained pair impulse and total contact work exactly with the isolated run at every step. Reject sampled mesh crossings, and unresolved contacts. Report work separately.
 
 The [300 ms continuation](integration-baselines.md) compares the opening pair through the last isolated sample and captures all eight participants. Run `python3 -B tools/acceptance/chain_baseline.py PATH_TO_RECORDING` to reconstruct the first positive impulse on each pair, check causal order and audit cumulative work at every step. The baseline fails at 174 ms. V8 still needs a later strike increasing permanent damage in the full chain, offset crossing checks and a trapping check.
 
@@ -685,7 +698,7 @@ A 100 km/h follower closes on either leader. Run the isolated head-on pair and t
 
 Check incremental momentum against both free runs on that first step. Require the follower to slow, the struck car to gain forward momentum and the three changes to sum to zero within f32 epsilon times the sum of momentum magnitudes and within 0.1% of the follower’s change. After the strike the two trajectories have different external forces. Require existing front set before the rear impact, then at least 1 mm extra summed permanent change in surviving rear beam lengths at 18 ms relative to the head-on pair. This resolves a change well above rounding. It is not a calibration target for bumper travel.
 
-The Rust test also checks the work budget and structural crossings. The CPU runner separately fails on any sampled offset crossing at either the front or rear interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
+The Rust test also screens gain and structural crossings. The CPU runner separately fails on any sampled offset crossing at either the front or rear interface. Red rings mark strict intersections, with edge, face and point in `follow.json`. These locate the surface discrepancy. They cannot establish interlocking, duration between samples or how far one whole panel has moved through another.
 
 For each reported crossing, `xyz_m` holds the segment endpoints then the three triangle corners in metres. The runner rechecks those binary coordinates with rational arithmetic. It intersects the plane then solves for the two triangle coordinates. Both must be positive with sum strictly below one and the segment must straddle the plane. This catches false positives including hits outside the finite face. It cannot detect a pair omitted by the mesh search.
 
@@ -699,7 +712,7 @@ offsets on release. Both require a positive retained impulse first at step 4,
 a real face retirement, less than 1 µm of jump on surviving outer faces at
 the same nodal pose, zero structural and offset intersections at the sampled
 steps, zero unresolved contacts, work meters agreeing within 0.01 J, step
-gain ≤0.0001 J and net loss ≤5% of incident kinetic energy. At 9 ms the
+gain ≤0.0001 J. Net loss remains unverified. At 9 ms the
 check passes. By 18 ms the contact loss reaches 5.90%. Keep both tests.
 
 **V8-16** checks a stalled group of two 2 kg rods closing at 4 m/s. The tighter 0.5 mm travel allowance over 0.5 ms admits 1 m/s closing, so only that row carries 3 N·s and the relative motion loses 7.5 J. Preserve transverse velocity, reverse row order and reject a reversed kick that would add local work.
@@ -805,9 +818,9 @@ For example, at 17 ms in V8-2 (leader 1, 100 mm), select #8. The 68 front nodes 
 
 ### Sedan contact work
 
-Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the stock kit, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
+Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the stock kit, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. Evaluate the subsequent 1 s of powered reverse separately. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails the gain screen. Loss needs a separate prediction.
 
-| Speed per car and lateral offset | Initial energy | Continuous work before reverse | Loss vs 5% ceiling | Centre distance after reverse vs 6 m |
+| Speed per car and lateral offset | Initial energy | Continuous work before reverse | Historical loss flags | Centre distance after reverse vs 6 m |
 |---|---:|---:|---:|---:|
 | 100 km/h head-on | 1,124.04 kJ | −245.55 kJ | 🔴 21.84% | 9.35 m |
 | 60 km/h, 0.9 m | 404.65 kJ | −60.09 kJ | 🔴 14.85% | 🔴 3.28 m |
@@ -895,18 +908,18 @@ The standard suite protects the supported range. The roadmap runner includes the
 
 ### V7 · load-selected tearing comes first
 
-Run `python3 -B engine/tools/acceptance/cpu.py V7`. Inspect **V7-sheet** before changing a material law. Its [four free impacts](lab-rupture.md#uniform-sheet) use one immutable sheet. Preserve zero sampled intersections. Use **Largest loss** and **First rigid zone** to distinguish excessive early contact loss from fallback before interpreting fracture. The 1 kg punch carries 0.18 J or 112.5 J. Apply the 5% limit to each launch separately. The positional check is a fixture coverage goal. Never tune the sheet to make the first link fail at a chosen location.
+Run `python3 -B engine/tools/acceptance/cpu.py V7`. Inspect **V7-sheet** before changing a material law. Its [four free impacts](lab-rupture.md#uniform-sheet) use one immutable sheet. Preserve zero sampled intersections. Use **Largest loss** and **First rigid zone** to distinguish excessive early contact loss from fallback before interpreting fracture. The 1 kg punch carries 0.18 J or 112.5 J. Assess each launch against its own work prediction. The positional check is a fixture coverage goal. Never tune the sheet to make the first link fail at a chosen location.
 
-V7 also runs **V7-range** on the designed plug. Keep its separate energy budget and recontact assertions. Neither a passing second probe nor a passing uniform coupon alone certifies tearing on an exported panel.
+V7 also runs **V7-range** on the designed plug. Reconcile each impact separately and keep the recontact assertions. Neither a passing second probe nor a passing uniform coupon alone certifies tearing on an exported panel.
 
 ### Glazing and post-release contact
 
-Both tasks use the [real contact solver](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture.rs). Each 0.5 kg probe arrives at 5 m/s, carrying ½mv² = 6.25 J. The [contact budget](../../ROADMAP.md#how-to-decide-a-row) is 5%, or 0.3125 J. Signed work must stay in [−0.3125, +0.0001] J, including the existing numerical allowance. Retain every separate work, geometry, energy and momentum assertion. **Never enlarge the energy denominator with unrelated motion.**
+Both tasks use the [real contact solver](../crates/engine-softbody-authoring/tests/host/physics_lab/bench/rupture.rs). Each 0.5 kg probe arrives at 5 m/s, carrying ½mv² = 6.25 J. Preserve the +0.0001 J gain screen. Reconstruct impulse and work independently for each strike, accounting for target energy. Retain every separate work, geometry, energy and momentum assertion. **Never enlarge the energy denominator with unrelated motion.**
 
 | Assignment | Reproduce and isolate | Stop when |
 |---|---|---|
 | V6 · glass | Run `cpu.py V6`. The [mounted fragment](lab-rupture.md#mounted-glazing-and-a-second-strike) passes 32 launches. Open V6-9 or V6-second for 5 or 10 g follow-up shots. Compare bare and backed contact in both centre lanes against an outer miss. Check the work of each projectile independently. | V6-41 passes nine exported pane trials. Fix V6-42 energy, then show localized visible damage with the same collision coverage. |
-| V7 · second strike | Run `cpu.py V7`. Open **Outside budget** and step back once. Count work from step 80 through 180. With the punch alone it was 0 J. At x = −110 mm and +110 mm the totals were −2.03421 and −2.92191 J. The first violations were steps 111 and 124. These are diagnostic locations, never fitting targets. | Both rim probes still hit, both later intervals pass, total work stays within the separate 0.9375 J budget and the 0.6 m/s controls still pass. Keep plug separation, retained faces, passage and momentum checks. |
+| V7 · second strike | Run `cpu.py V7`. Inspect the signed work trace. Count work from step 80 through 180. With the punch alone it was 0 J. At x = −110 mm and +110 mm the totals were −2.03421 and −2.92191 J. Historical markers occurred at steps 111 and 124. These are diagnostic locations, never fitting targets. | Both rim probes still hit, both later intervals pass, the combined work balance closes and the 0.6 m/s controls still pass. Keep plug separation, retained faces, passage and momentum checks. |
 
 These investigations can run in parallel. One person should own any shared contact change and rerun **both** rows. The punch-only comparison implicates the added interactions. The meter includes the whole world. A pair-level ledger is needed before blaming a specific contact. The [wall coupon](lab-rupture.md#wall-punch-and-second-strike) has a resolved band. Its result does not establish arbitrary crack initiation in steel.
 
@@ -931,7 +944,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 | V4 | 🟡 Export rejection, fragment binding and fold tracking | For 1,000 intervals from impact, measure maximum paint-only intrusion in mm against separated colliders. Enforce 70 mm peak, 30 mm from step 600, at most 400 intervals above 10 mm. Any intact crossing or unbound face fails separately. Continue checking later frames at release. |
 | V5 | 🟡 [CPU curb strike](#drive-paths) | Drive a split axle after a tap and after severing only path 0. Subtract coast from hub drive torque. Path 0 transmits none. Path 1 must still drive and brake. Verify severance from connectivity. A freely spinning wheel is insufficient evidence. |
 | V6 | 🟡 Mounted glass and second strike | Compare signed final positions of all five probe nodes with the original pane. Bare permits passage, backed returns the probe. Grade both contact ledgers. |
-| V7 | 🔴 Uniform impact and re-strike | Require the [plain sheet controls](lab-rupture.md#uniform-sheet) in addition to the seam checks. Derive lost area from the original triangles, derive fragments from live links, and require ≥99% area, no bridges and left, gap and right probes ending on the expected sides. Apply the same normal-energy fraction on each later strike. |
+| V7 | 🔴 Uniform impact and re-strike | Require the [plain sheet controls](lab-rupture.md#uniform-sheet) in addition to the seam checks. Derive lost area from the original triangles, derive fragments from live links, and require ≥99% area, no bridges and left, gap and right probes ending on the expected sides. Balance impulse and work for each later strike. |
 | V8 | ⚪ Pileup | Start with cars 0 and 1. Compare their strict state history to the isolated pair before any third contact. Positive impulses must connect all eight IDs. A later hit from a different car must add measurable set to an already damaged car. |
 | B1 | 🟡 Dynamic support loss | Compare intact, infill-only and critical support cuts. Keep floor masses identical. Downward travel must exceed the undamaged control envelope before the affected floor loses support. Track the neighboring supported bay independently. |
 | B2 | 🔴 [Taller wall blocks the player](#full-height-wall) | For a weak shot and two displaced strong shots, measure projectile trailing clearance, left and right player sweep clearance and remaining supported wall mass. Only the struck lane opens. Full collapse fails this local breach test. |

@@ -20,7 +20,7 @@ input{flex:1;accent-color:#75edd3;min-width:150px}
 <canvas width="2040" height="840" aria-label="Overhead view of the two front ends and cumulative contact loss over 18 milliseconds"></canvas>
 <nav><button id="play">Play</button><button id="back">−0.5 ms</button><button id="next">+0.5 ms</button>
 <input aria-label="Recorded step" type="range" min="0" max="35" id="scrub">
-<button id="first">First rigid group</button><button id="peak">Largest rigid loss</button><button id="limit">Over 5%</button>
+<button id="first">First rigid group</button><button id="peak">Largest rigid loss</button><button id="limit">Historical 5%</button>
 <button id="cut">First cut</button><button id="wide">Whole cars</button></nav>
 <p>Yellow arrows show horizontal velocity changes in the highlighted group. Coral rings mark verified edge crossings on the collision surfaces. One intersection can cut multiple edges. The inset shows signed distances to the opposite face’s plane.</p>
 <script>
@@ -129,8 +129,8 @@ function chart(k,r){
     dot(x(k+1),y(key(r)),col,6);
   }
   line(x(0),y(0),x(36),y(0),'#647785');
-  c.setLineDash([5,4]);line(x(0),y(budget),x(36),y(budget),red,2);c.setLineDash([]);
-  txt('5% limit   ·   '+(budget/1000).toFixed(2)+' kJ',x(0),y(budget)-10,red,16,700);
+  c.setLineDash([5,4]);line(x(0),y(budget),x(36),y(budget),muted,2);c.setLineDash([]);
+  txt('Historical 5%   ·   '+(budget/1000).toFixed(2)+' kJ',x(0),y(budget)-10,muted,16,700);
   line(x(k+1),200,x(k+1),420,'#ffffff99',1.5);
   for(const i of [0,12,24,36])txt(i/2+' ms',x(i),448,muted,16,500,'center');
   txt('Verified cuts this step',800,498,muted);

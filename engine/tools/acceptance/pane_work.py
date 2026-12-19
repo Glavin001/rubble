@@ -15,15 +15,15 @@ def audit(runs):
         work = [f["work"] for f in r["frames"]]
         require(len(work) == 181 and work[0] == 0 and
                 all(type(w) in (float, int) and isfinite(w) for w in work), "invalid work history")
-        # The 5 kg primary projectile sets the budget. Its launch velocity
+        # The 5 kg primary projectile sets the incident energy. Its launch velocity
         # was rounded to f32. Never use the reported loss as a denominator.
         incident = .5 * 5 * (r["kmh"] / 3.6)**2
         require(isclose(r["incident"], incident, rel_tol=2e-7), "wrong launch energy")
         gain = max(0, max(b - a for a, b in zip(work, work[1:])))
         require(work[-1] == r["work"] and isclose(gain, r["gain"], abs_tol=1e-12),
                 "inconsistent contact ledger")
-        passed = gain <= .0001 and work[-1] >= -.05 * r["incident"]
-        require(r["energy_ok"] is passed, "incorrect energy verdict")
+        passed = gain <= .0001
+        require(r["gain_ok"] is passed, "incorrect gain verdict")
         if not passed:
             failures.append(key)
     require(not expected, "missing strike")

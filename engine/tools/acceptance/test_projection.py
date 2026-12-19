@@ -14,13 +14,13 @@ def samples():
 
 
 class RecordedWork(unittest.TestCase):
-    def test_excess_work_and_instantaneous_gain(self):
-        self.assertTrue(audit_contact(samples()))  # Exactly 5%.
+    def test_loss_is_diagnostic_and_instantaneous_gain_fails(self):
+        self.assertTrue(audit_contact(samples()))  # Ledger consistency only.
         for work in (-10.001, -9.999):
             frames = samples()
             frames[-1]["work"] = work
             frames[-1]["contact"]["rows"] = work + 10.
-            self.assertFalse(audit_contact(frames))
+            self.assertEqual(audit_contact(frames), work < -10.)
 
     def test_sample_or_load_missing(self):
         with self.assertRaises(ValueError):

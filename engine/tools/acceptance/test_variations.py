@@ -27,10 +27,10 @@ def variations():
         dict(depth_mm=[70.001]+[0]*999), dict(live_crossings=None), dict(unbound_faces=None)]
     yield "V5", dict(tap=[1, 4], strike=[0, 3]), [
         dict(strike=[0, 0]), dict(tap=[0, 2]), dict(severed=[1])]
-    yield "V6", dict(bare_work=.0001, backed_work=-.3125), [
-        dict(bare_work=nextafter(.0001, inf)), dict(backed_work=nextafter(-.3125, -inf)),
+    yield "V6", dict(bare_work=.0001, backed_work=-.48005), [
+        dict(bare_work=nextafter(.0001, inf)), dict(backed_work=nextafter(.0001, inf)),
         dict(backed_z=[.1]*4+[-.001]), dict(bare_z=[-.1]*4+[0])]
-    yield "V7", dict(lost_area=.0012, later_work=-.3125), [
+    yield "V7", dict(lost_area=.0012, later_work=-2.03421), [
         dict(lost_area=nextafter(.0012, inf)), dict(probe_z=[-.1, -.3, .15]),
         dict(probe_z=[.1, 0, .15]), dict(later_work=.001)]
     # Multiple impacts during one solver step have no guaranteed enumeration order.

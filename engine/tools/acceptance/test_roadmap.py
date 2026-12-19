@@ -62,10 +62,11 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertEqual([r["status"] for r in checks["B3"]], ["PASS"] * len(cpu.TESTS["B3"]) + ["MISSING"])
             self.assertEqual([r["status"] for r in checks["B6"]], ["PASS"] * len(cpu.TESTS["B6"]) + ["MISSING"])
-            self.assertEqual([r["status"] for r in checks["V8"]], ["PASS"] * len(cpu.TESTS["V8"]) + ["MISSING"])
+            self.assertEqual([r["status"] for r in checks["V8"]], ["PASS"] * len(cpu.TESTS["V8"]) + ["MISSING", "UNVERIFIED"])
             self.assertEqual(checks["G2"][0]["status"], "MISSING")
             for row, tests in checks.items():
-                self.assertIn(roadmap.requirements()[row], tests[-1]["details"])
+                missing, = (t for t in tests if t["status"] == "MISSING")
+                self.assertIn(roadmap.requirements()[row], missing["details"])
 
     def test_driver_must_satisfy_the_shared_rule(self):
         # Synthetic examples exercise the dispatch and grading, never a real driver.
@@ -91,7 +92,7 @@ class RoadmapTests(unittest.TestCase):
             code, checks = self.run_rows(Path(root), ["B1", "V8", "G2"])
             self.assertEqual(code, 1)
             self.assertEqual([r["status"] for r in checks["B1"]], ["FAIL"] * len(cpu.TESTS["B1"]) + ["MISSING"])
-            self.assertEqual([r["status"] for r in checks["V8"]], ["FAIL"] * len(cpu.TESTS["V8"]) + ["MISSING"])
+            self.assertEqual([r["status"] for r in checks["V8"]], ["FAIL"] * len(cpu.TESTS["V8"]) + ["MISSING", "UNVERIFIED"])
             self.assertEqual(roadmap.status(checks["G2"]), "MISSING")
 
     def test_strict_crossing_of_finite_triangle(self):
@@ -177,12 +178,30 @@ class RoadmapTests(unittest.TestCase):
         with TemporaryDirectory() as root, patch.object(cpu, "run", empty):
             self.assertEqual(self.run_rows(Path(root), ["B1"])[0], 3)
 
+    def test_single_control_cannot_clear_an_unknown_loss(self):
+        with TemporaryDirectory() as root, patch.object(cpu, "output", return_value=Path(root)), \
+                patch.object(cpu, "run", return_value=True), redirect_stdout(StringIO()):
+            for row, label, code in (("V6", "V6-42", 2), ("V7", "V7-range", 2),
+                                     ("V8", "V8-25", 2), ("V3", "V3-4", 0)):
+                with patch("sys.argv", ["cpu.py", row, "--only", label]):
+                    self.assertEqual(cpu.main(), code)
+
+    def test_missing_work_prediction_blocks_even_an_otherwise_green_scene(self):
+        ok = dict(test="control", status="PASS", details=[])
+        with TemporaryDirectory() as root, patch.object(roadmap, "execute", return_value=ok), \
+                patch.object(roadmap, "scene", return_value=ok):
+            code, checks = self.run_rows(Path(root), ["V8"])
+            self.assertEqual(code, 2)
+            self.assertEqual(roadmap.status(checks["V8"]), "UNVERIFIED")
+            for state in ("FAIL", "ERROR"):
+                self.assertEqual(roadmap.status(checks["V8"]+[dict(status=state)]), state)
+
     def test_crash_budget_uses_only_the_pre_drive_interval(self):
         def entry(incident, work):
             return f"crash before reverse · incident_j={incident} signed_contact_j={work}\n"
-        for work in (-5, 0, .0001):
+        for work in (-5.001, -5, 0, .0001):
             self.assertFalse(roadmap.crash_budget(entry(100, work)))
-        for work in (-5.001, .0002):
+        for work in (.0002,):
             self.assertTrue(roadmap.crash_budget(entry(100, work) + "later work 0"))
         for bad in ("", entry(0, 0), entry(100, "NaN"), entry(100, 0)*2):
             with self.assertRaises(ValueError):

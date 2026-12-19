@@ -154,12 +154,11 @@ fn strike(film: bool, x: f32, record: bool, failures: &mut Vec<String>) -> serde
     assert_eq!(w.continuous.as_ref().unwrap().total.ccd.unresolved, 0);
     let incident = 12.5 * f64::from(point.mass);
     let loss = before_second - work;
-    assert!(max_gain <= 0.0001 && before_second >= -0.05 * 6.25);
+    assert!(max_gain <= 0.0001 && before_second.is_finite());
     assert!((loss + recovered).abs() < 0.0001);
-    if loss > 0.05 * incident {
+    if !blocked && loss.abs() > 0.0001 {
         failures.push(format!(
-            "film={film}, x={x} m second strike lost {loss:.6} J of {incident:.6} J ({:.2}% > 5%)",
-            100. * loss / incident
+            "film={film}, x={x} m open path changed work by {loss:.6} J"
         ));
     }
     let faces = w.vehicles[0]

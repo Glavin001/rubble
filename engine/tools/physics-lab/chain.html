@@ -182,8 +182,8 @@ function draw(i){
   const pairs=events.filter(e=>e[0]===latest[0]).map(([,a,b])=>(a+1)+' ↔ '+(b+1)).join('   /   ');
   text(latest?'New contact   '+pairs+'   ·   '+latest[0]/2+' ms':'Approach   ·   50 mm front gap',24,538,17,accent);
   const loss=-100*r.work/run.incident;
-  text('Contact loss   '+loss.toFixed(2)+'% of launch energy   /   5% limit',1416,538,17,loss>5?red:pale,'right');
-  const values=[['CONTACT WORK',(r.work/1000).toFixed(2)+' kJ',loss>5?red:pale],['STRUCTURAL CROSSINGS',r.crossings,r.crossings?red:pale],['UNRESOLVED',r.unresolved,r.unresolved?red:pale],['ISOLATED PAIR',r.matches===null?'Follower arrived':r.matches?'Matches this step':'Differs',r.matches===false?red:pale]];
+  text('Contact loss   '+loss.toFixed(2)+'% of launch energy   ·   unverified',1416,538,17,pale,'right');
+  const values=[['CONTACT WORK',(r.work/1000).toFixed(2)+' kJ',pale],['STRUCTURAL CROSSINGS',r.crossings,r.crossings?red:pale],['UNRESOLVED',r.unresolved,r.unresolved?red:pale],['ISOLATED PAIR',r.matches===null?'Follower arrived':r.matches?'Matches this step':'Differs',r.matches===false?red:pale]];
   if(report){
     const n=report.steps[i].offset_hits;
     values.splice(2,0,['OFFSET EDGE / FACE CUTS',n,n?red:pale])

@@ -50,7 +50,7 @@ function panel(run,k,i){
   const speed=f.particles[0].speed;
   text('500 g  /  LAUNCH AXIS',20,441,grey,15,700);text('NET CONTACT WORK',347,441,grey,15,700);
   text(Math.abs(speed).toFixed(2)+' m/s '+(speed<0?'inward':'outward'),20,483,white,24,700);
-  text(f.work.toFixed(5)+' J',347,483,f.work<-.3125?coral:white,24,700);
+  text(f.work.toFixed(5)+' J · unverified',347,483,white,24,700);
   text('First response  ·  '+(run.hit[0]!==null&&i>=run.hit[0]?run.hit[0]/2+' ms':'—'),20,517,grey);
   text('Second  ·  '+(run.hit[1]!==null&&i>=run.hit[1]?run.hit[1]/2+' ms':'—'),347,517,grey);
   c.restore();
