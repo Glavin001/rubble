@@ -22,6 +22,27 @@ blender -b --factory-startup --python-exit-code 1 -P blender/tools/run_scene.py 
 Supported so far: box, sphere and convex-hull shapes; active, passive and kinematic
 bodies; FIXED constraints with breaking and `disable_collisions`.
 
-Known gap: Rubble's rigid joints start at a fixed penalty (`kStart`), so welds between
-heavy bodies (tonnes at 240 Hz) barely act: the tower's concrete falls freely. Contacts
-already start at a mass-scaled penalty; joints need the same.
+Rigid joints between heavy bodies: a hard joint row starts each step no softer than the
+lighter body's mass (or inertia) over dt², as contacts do. Without that floor a weld between
+tonne-scale pieces barely acted and the tower sagged like jelly
+(`engine/crates/engine-world/tests/weld_statics.rs`: a welded body must not move, whatever its
+mass, and the weld carries exactly its weight).
+
+## Benchmark: Rubble against Blender's own bake
+
+On a machine with a GPU (Rubble times nothing meaningful on a software GPU), from the
+repository root, with Physika's examples checked out beside it (`inspiration/physika`):
+
+```sh
+cd engine && cargo build --release -p engine-world-lab --example blender_bake && cd ..
+SCENE=inspiration/physika/examples/tower-split/scene.py
+for engine in rubble blender; do
+  blender -b --factory-startup --python-exit-code 1 -P blender/tools/run_scene.py -- \
+    "$SCENE" out/bench/tower-$engine $engine
+done
+cat out/bench/tower-*/result.json   # seconds, dropped (the tower check), breaks
+```
+
+`seconds` is the whole bake as a user waits for it (Rubble's includes the export, the
+engine and writing the keys back; `timings` splits them). Report each with its `dropped`
+count: a faster bake that fails the check is not a result.

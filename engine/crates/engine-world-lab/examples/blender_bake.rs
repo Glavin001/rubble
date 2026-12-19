@@ -65,6 +65,111 @@ fn tf(p: Vec3, q: Quat) -> Transform {
     Transform::new(p.to_array(), q.to_array())
 }
 
+/// Every FIXED constraint as a rigid weld between its two bodies, at the constraint's frame.
+/// Returns how many may break.
+fn add_joints(
+    world: &mut World,
+    joints: &[Value],
+    ids: &[BodyId],
+    by_name: &HashMap<&str, usize>,
+    poses: &[(Vec3, Quat)],
+) -> Result<usize> {
+    let mut breakable = 0;
+    for j in joints {
+        let name = j["name"].as_str().unwrap_or("?");
+        ensure!(j["type"] == "FIXED", "{name}: constraint type {} is not supported yet", j["type"]);
+        let a = *by_name.get(j["a"].as_str().unwrap()).with_context(|| format!("{name}: object1 not in the world"))?;
+        let b = *by_name.get(j["b"].as_str().unwrap()).with_context(|| format!("{name}: object2 not in the world"))?;
+        let (jp, jq) = pose(&j["matrix"])?;
+        let local = |k: usize| {
+            let (p, q) = poses[k];
+            let inv = q.inverse();
+            Transform::new((inv * (jp - p)).to_array(), (inv * jq).normalize().to_array())
+        };
+        let mut base = JointBase::new(ids[a], ids[b]);
+        base.local_frame_a = local(a);
+        base.local_frame_b = local(b);
+        base.collide_connected = j["collide"].as_bool() == Some(true);
+        if j["breakable"].as_bool() == Some(true) {
+            let force = f(j, "break_force")?;
+            base.break_force = force;
+            base.break_torque = force;
+            breakable += 1;
+        }
+        world.create_joint(&JointDef::Weld(WeldJointDef { base, ..WeldJointDef::default() }))?;
+    }
+    Ok(breakable)
+}
+
+/// Each kinematic body's pose at every frame, in Rubble's frame.
+fn kinematic_paths(scene: &Value, bodies: &[Value], kinematic: &[usize]) -> Result<Vec<Vec<(Vec3, Quat)>>> {
+    kinematic
+        .iter()
+        .map(|&i| {
+            let name = bodies[i]["name"].as_str().unwrap();
+            scene["kinematic_paths"][name].as_array().context("path").and_then(|ms| ms.iter().map(pose).collect())
+        })
+        .collect()
+}
+
+/// Each body's collision shape, and Blender's mass on every dynamic body (the shape's
+/// inertia scaled to it). Returns how many are dynamic.
+fn add_shapes(world: &mut World, bodies: &[Value], ids: &[BodyId], defs: &[BodyDef]) -> Result<usize> {
+    let mut dynamic = 0;
+    for (i, b) in bodies.iter().enumerate() {
+        let name = b["name"].as_str().unwrap();
+        let shape = ShapeDef {
+            material: SurfaceMaterial {
+                friction: f(b, "friction")?,
+                restitution: f(b, "restitution")?,
+                ..SurfaceMaterial::default()
+            },
+            density: 1.0,
+            ..ShapeDef::default()
+        };
+        let mass = f(b, "mass")?;
+        match b["shape"].as_str() {
+            Some("BOX") => {
+                let d = b["dimensions"].as_array().context("dimensions")?;
+                let d = [0, 1, 2].map(|k| d[k].as_f64().unwrap() as f32);
+                // Blender dimensions are along the object's own axes: x, y, z -> x, z, y.
+                world.create_box_shape(ids[i], &shape, [0.5 * d[0], 0.5 * d[2], 0.5 * d[1]])?;
+            }
+            Some("SPHERE") => {
+                world.create_sphere_shape(ids[i], &shape, [0.0; 3], f(b, "radius")?)?;
+            }
+            Some("CONVEX_HULL") => {
+                let pts: Vec<Vec3> = b["vertices"]
+                    .as_array()
+                    .context("vertices")?
+                    .iter()
+                    .map(|v| to_rubble(Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)))
+                    .collect();
+                let hull = ConvexHull::from_points(&pts).map_err(|e| anyhow::anyhow!("{name}: hull: {e:?}"))?;
+                world.create_hull_shape(ids[i], &shape, &hull)?;
+            }
+            s => bail!("{name}: collision shape {s:?} is not supported yet"),
+        }
+        if defs[i].body_type == BodyType::Dynamic {
+            dynamic += 1;
+            // Blender's mass, Rubble's distribution: the shape's inertia scaled to it.
+            let m = world.body_mass_data(ids[i])?.context("mass data")?;
+            let k = mass / m.mass;
+            let mut scaled = m;
+            scaled.mass = mass;
+            scaled.rotational_inertia = m.rotational_inertia.map(|r| r.map(|x| x * k));
+            world.body_set_mass_data(ids[i], scaled)?;
+        }
+    }
+    Ok(dynamic)
+}
+
+fn write_bake(out: &std::path::Path, record: &[f32], report: &Value) -> Result<()> {
+    std::fs::write(out.join("poses.bin"), bytemuck::cast_slice(record))?;
+    std::fs::write(out.join("bake.json"), serde_json::to_vec_pretty(report)?)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let scene_path = args.next().context("usage: blender_bake SCENE.json OUT_DIR")?;
@@ -141,78 +246,9 @@ fn main() -> Result<()> {
         });
     }
     ids.extend(world.create_bodies(&defs)?);
-    let mut dynamic = 0;
-    for (i, b) in bodies.iter().enumerate() {
-        let name = b["name"].as_str().unwrap();
-        let shape = ShapeDef {
-            material: SurfaceMaterial {
-                friction: f(b, "friction")?,
-                restitution: f(b, "restitution")?,
-                ..SurfaceMaterial::default()
-            },
-            density: 1.0,
-            ..ShapeDef::default()
-        };
-        let mass = f(b, "mass")?;
-        match b["shape"].as_str() {
-            Some("BOX") => {
-                let d = b["dimensions"].as_array().context("dimensions")?;
-                let d = [0, 1, 2].map(|k| d[k].as_f64().unwrap() as f32);
-                // Blender dimensions are along the object's own axes: x, y, z -> x, z, y.
-                world.create_box_shape(ids[i], &shape, [0.5 * d[0], 0.5 * d[2], 0.5 * d[1]])?;
-            }
-            Some("SPHERE") => {
-                world.create_sphere_shape(ids[i], &shape, [0.0; 3], f(b, "radius")?)?;
-            }
-            Some("CONVEX_HULL") => {
-                let pts: Vec<Vec3> = b["vertices"]
-                    .as_array()
-                    .context("vertices")?
-                    .iter()
-                    .map(|v| to_rubble(Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)))
-                    .collect();
-                let hull = ConvexHull::from_points(&pts).map_err(|e| anyhow::anyhow!("{name}: hull: {e:?}"))?;
-                world.create_hull_shape(ids[i], &shape, &hull)?;
-            }
-            s => bail!("{name}: collision shape {s:?} is not supported yet"),
-        }
-        if defs[i].body_type == BodyType::Dynamic {
-            dynamic += 1;
-            // Blender's mass, Rubble's distribution: the shape's inertia scaled to it.
-            let m = world.body_mass_data(ids[i])?.context("mass data")?;
-            let k = mass / m.mass;
-            let mut scaled = m;
-            scaled.mass = mass;
-            scaled.rotational_inertia = m.rotational_inertia.map(|r| r.map(|x| x * k));
-            world.body_set_mass_data(ids[i], scaled)?;
-        }
-    }
+    let dynamic = add_shapes(&mut world, bodies, &ids, &defs)?;
 
-    // Joints.
-    let (mut breakable, mut joint_ids) = (0, Vec::with_capacity(joints.len()));
-    for j in joints {
-        let name = j["name"].as_str().unwrap_or("?");
-        ensure!(j["type"] == "FIXED", "{name}: constraint type {} is not supported yet", j["type"]);
-        let a = *by_name.get(j["a"].as_str().unwrap()).with_context(|| format!("{name}: object1 not in the world"))?;
-        let b = *by_name.get(j["b"].as_str().unwrap()).with_context(|| format!("{name}: object2 not in the world"))?;
-        let (jp, jq) = pose(&j["matrix"])?;
-        let local = |k: usize| {
-            let (p, q) = poses[k];
-            let inv = q.inverse();
-            Transform::new((inv * (jp - p)).to_array(), (inv * jq).normalize().to_array())
-        };
-        let mut base = JointBase::new(ids[a], ids[b]);
-        base.local_frame_a = local(a);
-        base.local_frame_b = local(b);
-        base.collide_connected = j["collide"].as_bool() == Some(true);
-        if j["breakable"].as_bool() == Some(true) {
-            let force = f(j, "break_force")?;
-            base.break_force = force;
-            base.break_torque = force;
-            breakable += 1;
-        }
-        joint_ids.push(world.create_joint(&JointDef::Weld(WeldJointDef { base, ..WeldJointDef::default() }))?);
-    }
+    let breakable = add_joints(&mut world, joints, &ids, &by_name, &poses)?;
     let built = t0.elapsed().as_secs_f64();
     eprintln!(
         "scene: {} bodies ({dynamic} dynamic, {} kinematic), {} joints ({breakable} breakable); \
@@ -222,14 +258,7 @@ fn main() -> Result<()> {
         joints.len()
     );
 
-    // Kinematic paths, per frame, in Rubble's frame.
-    let paths: Vec<Vec<(Vec3, Quat)>> = kinematic
-        .iter()
-        .map(|&i| {
-            let name = bodies[i]["name"].as_str().unwrap();
-            scene["kinematic_paths"][name].as_array().context("path").and_then(|ms| ms.iter().map(pose).collect())
-        })
-        .collect::<Result<_>>()?;
+    let paths = kinematic_paths(&scene, bodies, &kinematic)?;
     let target = |path: &Vec<(Vec3, Quat)>, frame: f64| {
         let k = (frame - first as f64).clamp(0.0, (path.len() - 1) as f64);
         let (i0, s) = (k.floor() as usize, (k - k.floor()) as f32);
@@ -293,22 +322,14 @@ fn main() -> Result<()> {
     }
     let stepped = t1.elapsed().as_secs_f64();
     let breaks: u32 = breaks_per_frame.iter().sum();
-    std::fs::write(out.join("poses.bin"), bytemuck::cast_slice(&record))?;
     let names: Vec<&str> = bodies.iter().map(|b| b["name"].as_str().unwrap()).collect();
     let report = serde_json::json!({
-        "format": "rubble-blender-bake",
-        "version": 1,
-        "frames": [first, last],
-        "bodies": names,
+        "format": "rubble-blender-bake", "version": 1, "frames": [first, last], "bodies": names,
         "layout": "frame-major; per body: location xyz, quaternion wxyz (Blender frame)",
-        "steps": total_steps,
-        "dt": dt,
-        "iterations": iterations,
-        "breaks": breaks,
-        "breaks_per_frame": breaks_per_frame,
-        "timings": { "build": built, "engine": stepped },
+        "steps": total_steps, "dt": dt, "iterations": iterations, "breaks": breaks,
+        "breaks_per_frame": breaks_per_frame, "timings": { "build": built, "engine": stepped },
     });
-    std::fs::write(out.join("bake.json"), serde_json::to_vec_pretty(&report)?)?;
+    write_bake(&out, &record, &report)?;
     eprintln!("DONE {} frames, {total_steps} steps in {stepped:.1} s, {breaks} breaks", frames);
     Ok(())
 }
