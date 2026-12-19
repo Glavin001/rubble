@@ -1728,7 +1728,7 @@ impl World {
             // indentation already consumes part of the crush stroke. Never
             // reduce it to fit a cap, which would inject energy on a split.
             let methods = self.scene.sim.methods;
-            let finite = methods.finite_surface_crush || methods.volume_bearing();
+            let finite = methods.finite_surface();
             let crushed = if finite { indent } else { 0.0 };
             let budget = finite.then(|| {
                 // Already closed at the split? Engaging the bulk cannot
@@ -3145,7 +3145,7 @@ fn pair_layer_contact_with(
         if through {
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            if scene.sim.methods.finite_surface_crush || scene.sim.methods.volume_bearing() {
+            if scene.sim.methods.finite_surface() {
                 // A rocking joint closes on a wedge. Its deepest corner
                 // does not represent the average compression of the whole
                 // joint. Use the original area times the full crush stroke
@@ -3158,6 +3158,14 @@ fn pair_layer_contact_with(
                         budget.spent = true;
                         grow = grow.min((d_u - stick.crushed).max(0.0));
                     }
+                    stick.crushed = d_u;
+                } else if scene.sim.methods.fresh_crush_work && stick.crushed == 0.0
+                    && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * (s - stick.indent) > f_c)
+                {
+                    // Snap-back. Receding the entire softening stroke
+                    // at fixed displacement can do nearly twice G_c.
+                    // Exhaust the surface once, keeping the bulk elastic.
+                    grow = crush::brittle_recession(&pe.peaks, stick.indent, g_c, d_u);
                     stick.crushed = d_u;
                 } else {
                     grow = grow.min((d_u - stick.crushed).max(0.0));

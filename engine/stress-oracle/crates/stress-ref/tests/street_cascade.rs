@@ -22,6 +22,9 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
         "Gravity, floor landings and two separate frames",
     );
     s.sim.frame_dt = dt;
+    // Reaching the compressive strength exhausts a finite layer, not
+    // the entire depth compressed elastically before that event.
+    s.sim.methods.fresh_crush_work = true;
     s.sim.contact_restitution = 1.;
     s.sim.contact_friction = Some(0.);
     // Same illustrative shear joint as spread.rs, with full-height
@@ -274,7 +277,7 @@ fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
         "name":name,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
-        "budget":budget,"energy_ok":energy_ok
+        "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work
     });
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
         std::fs::create_dir_all(&dir).unwrap();
@@ -310,6 +313,10 @@ fn through_the_street() {
         assert!(9.12 - 3. * (i - 2) as f64 - deck["center"][2].as_f64().unwrap() > 1.5);
     }
     assert_eq!(release(5), 0);
+    assert_eq!(
+        run["energy_ok"], true,
+        "check late rebound after the last landing"
+    );
 }
 
 #[test]
@@ -317,6 +324,9 @@ fn controls() {
     let miss = trial("miss", 5., 28., false);
     let light = trial("light", 0., 0.1, false);
     let strong = trial("reinforced", 0., 28., true);
+    assert_eq!(miss["energy_ok"], true);
+    assert_eq!(strong["energy_ok"], true);
+    // The independent low-energy residual gate remains red in the reader.
     assert_ne!(miss["release"][0], 0);
     assert_eq!(light["release"][0], 0);
     for run in [miss, light] {

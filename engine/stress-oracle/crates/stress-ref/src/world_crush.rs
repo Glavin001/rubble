@@ -169,6 +169,25 @@ impl Budget {
     }
 }
 
+/// Fresh faces share one recession across all field cells. At spring
+/// compression x, removing d releases k*d*(x-d/2) per unit area until
+/// d reaches x. Bound that work by Gc on every spring using each cell's
+/// peak. The smaller quadratic root uses a cancellation-free expression.
+/// Cells storing less than Gc cannot constrain d. This is a bound for
+/// nonuniform loading, exact on a uniform patch. No stored energy is
+/// added or reclassified. The new overlap is integrated in the usual way.
+pub(super) fn brittle_recession(peaks: &[(f64, f64)], indent: f64, gc: f64, stroke: f64) -> f64 {
+    let mut d = stroke;
+    for &(depth, k) in peaks {
+        let pressure = k * (depth - indent);
+        let disc = pressure * pressure - 2. * k * gc;
+        if pressure > 0. && disc >= 0. {
+            d = d.min(2. * gc / (pressure + disc.sqrt()));
+        }
+    }
+    d
+}
+
 #[cfg(test)]
 #[path = "world_crush_rebound.rs"]
 mod rebound;
@@ -177,6 +196,23 @@ mod rebound;
 mod tests {
     use super::*;
     use crate::builders::*;
+
+    #[test]
+    fn crush_work_is_bounded_on_every_field_cell() {
+        // The deepest point need not carry the largest pressure.
+        let mut peaks = [(0.040, 2e9), (0.025, 5e9), (0.005, 1e8)];
+        for _ in 0..peaks.len() {
+            let d = brittle_recession(&peaks, 0., 5000., 1e-4);
+            let mut peak = 0_f64;
+            for (x, k) in peaks {
+                let after = (x - d).max(0.);
+                let work = k * (x * x - after * after) / 2.;
+                peak = peak.max(work);
+            }
+            assert!((peak - 5000.).abs() < 1e-8);
+            peaks.rotate_left(1);
+        }
+    }
 
     #[test]
     fn rocked_faces_rebound_on_the_bulk_period() {
