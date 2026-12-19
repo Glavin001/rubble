@@ -476,3 +476,6 @@ fn imported_probe_with_separate_spring() {
         assert_eq!(mixed.vehicles[1].nodes[0].vel.z, -1.);
     }
 }
+
+#[path = "spring.rs"]
+mod spring;

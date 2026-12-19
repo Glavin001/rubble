@@ -1,6 +1,7 @@
 //! Elastic point tap on a complete weighted flexbody. CPU experiment for
 //! isolated, transverse strikes on intact material. The skin has no mass.
 //! Account for the turning frame as well as the translation of each vertex.
+mod load;
 mod sweep;
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
 use glam::{DVec3, Vec3};
@@ -62,6 +63,8 @@ pub struct Tap {
     pub time: f64,
     pub impulse: DVec3,
     pub face: usize,
+    /// Index of the contact point in the striking body.
+    pub node: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -117,9 +120,17 @@ impl WeightedContact {
             self.intact(&bodies[0]),
             "weighted tap requires an intact pane"
         );
-        solve(&[self], 0, bodies, x0, x1, vs, &mut events, |_, _, _, _| {
-            false
-        });
+        solve(
+            &[self],
+            0,
+            bodies,
+            x0,
+            x1,
+            vs,
+            None,
+            &mut events,
+            |_, _, _, _| false,
+        );
         self.events = events;
     }
 
@@ -136,32 +147,27 @@ impl WeightedContact {
             })
     }
 
-    /// A single carrier and independent free particles. Retire a fractured
+    #[allow(clippy::too_many_arguments)]
+    /// A single carrier and point contacts on particle or beam probes. Retire a fractured
     /// pane before the sweep. Ordinary frame contact remains active.
     pub(crate) fn imported(
         bodies: &[ExplicitBeams],
         x0: &[Vec<Vec3>],
         x1: &mut [Vec<Vec3>],
         vs: &mut [Vec<Vec3>],
+        pre: &[Vec<Vec3>],
         offsets: &[Vec<Vec3>],
         events: &mut Vec<(usize, Tap)>,
-        blocked: impl Fn(usize, f64, &[Vec<Vec3>], &[Vec<Vec3>]) -> bool,
+        blocked: impl Fn((usize, usize), f64, &[Vec<Vec3>], &[Vec<Vec3>]) -> bool,
     ) {
         let Some(carrier) = bodies.iter().position(|b| !b.laminates.is_empty()) else {
             return;
         };
         let car = &bodies[carrier];
-        // Only independent points can use this reaction law. An unrelated
-        // beam assembly still participates in ordinary CCD and cannot make
-        // a pane invisible to those points. Multiple carriers would need
-        // joint earliest-hit selection and remain outside this adapter.
-        if !bodies
+        // Multiple carriers would need joint earliest-hit selection.
+        if bodies[carrier + 1..]
             .iter()
-            .enumerate()
-            .any(|(i, b)| i != carrier && free_point(b))
-            || bodies[carrier + 1..]
-                .iter()
-                .any(|b| !b.laminates.is_empty())
+            .any(|b| !b.laminates.is_empty())
         {
             return;
         }
@@ -182,8 +188,24 @@ impl WeightedContact {
                 *p -= *shift;
             }
         }
-        solve(&panes, carrier, bodies, &nodes, x1, vs, events, blocked);
+        solve(
+            &panes,
+            carrier,
+            bodies,
+            &nodes,
+            x1,
+            vs,
+            Some(pre),
+            events,
+            blocked,
+        );
     }
+}
+
+fn connected(b: &ExplicitBeams, i: usize) -> bool {
+    b.beams
+        .iter()
+        .any(|beam| !beam.broken && (beam.a as usize == i || beam.b as usize == i))
 }
 
 fn free_point(b: &ExplicitBeams) -> bool {
@@ -204,10 +226,31 @@ fn solve(
     x0: &[Vec<Vec3>],
     x1: &mut [Vec<Vec3>],
     vs: &mut [Vec<Vec3>],
+    pre: Option<&[Vec<Vec3>]>,
     events: &mut Vec<(usize, Tap)>,
-    blocked: impl Fn(usize, f64, &[Vec<Vec3>], &[Vec<Vec3>]) -> bool,
+    blocked: impl Fn((usize, usize), f64, &[Vec<Vec3>], &[Vec<Vec3>]) -> bool,
 ) {
     let car = &bodies[carrier];
+    // Beam forces have already kicked the nodes. During this drift
+    // each eligible point has its own inverse mass. A triangle shell
+    // also needs edge contact and a joint solve, outside this adapter.
+    let points: Vec<_> = bodies
+        .iter()
+        .enumerate()
+        .filter(|(b, body)| *b != carrier && body.triangles.is_empty())
+        .flat_map(|(b, body)| {
+            body.nodes.iter().enumerate().filter_map(move |(i, n)| {
+                (n.has(NODE_CONTACTER)
+                    && !n.has(NODE_IMMOVABLE)
+                    && !body.is_retired(i)
+                    && n.mass > 0.)
+                    .then_some((b, i))
+            })
+        })
+        .collect();
+    if points.is_empty() {
+        return;
+    }
     // Preserve sub-step recoil in f64. x1 already includes free drift.
     let promote = |q: &[Vec<Vec3>]| {
         q[..bodies.len()]
@@ -219,7 +262,7 @@ fn solve(
     let mut v = promote(vs);
     let h = f64::from(STEP);
     let mut elapsed = 0.;
-    let mut departing = vec![false; bodies.len()];
+    let mut departing = vec![false; points.len()];
     while elapsed < h {
         // Every kick invalidates all outstanding times of impact.
         let mut hits = vec![];
@@ -228,14 +271,11 @@ fn solve(
         // an ulp of time. Resolve roots to 1 ps (5 pm at 5 m/s),
         // well below one f32 ulp of the 0.5 ms step.
         const TIE: f64 = 1e-12;
-        for point in 0..bodies.len() {
-            if point == carrier || !free_point(&bodies[point]) {
-                continue;
-            }
+        for (point, &(body, node)) in points.iter().enumerate() {
             let relative = |q: &[Vec<DVec3>]| {
                 q[carrier]
                     .iter()
-                    .map(|p| *p - q[point][0])
+                    .map(|p| *p - q[body][node])
                     .collect::<Vec<_>>()
             };
             // Do not count roundoff on the just-resolved two-sided root
@@ -250,7 +290,7 @@ fn solve(
                 })
                 .min_by(|a, b| a.1.time.total_cmp(&b.1.time))
             {
-                if blocked(point, h - elapsed - hit.time, x1, vs) {
+                if blocked((body, node), h - elapsed - hit.time, x1, vs) {
                     continue;
                 }
                 dt = dt.min(hit.time);
@@ -265,6 +305,52 @@ fn solve(
             elapsed == 0. || elapsed + dt > elapsed,
             "unresolved repeated tap"
         );
+        if let (Some(pre), [(slot, pane, hit)]) = (pre, hits.as_slice()) {
+            let (body, node) = points[*slot];
+            let probe = &bodies[body];
+            if elapsed == 0. && events.is_empty() && connected(probe, node) {
+                let relative = |q: &[Vec<DVec3>]| {
+                    q[carrier]
+                        .iter()
+                        .map(|p| *p - q[body][node])
+                        .collect::<Vec<_>>()
+                };
+                let mass = probe.nodes[node].mass as f64;
+                if let Some((face, impulse, recoil)) = pane.loaded(
+                    hit,
+                    car,
+                    mass,
+                    &relative(&x),
+                    &relative(&v),
+                    pre,
+                    carrier,
+                    (body, node),
+                    panes,
+                ) {
+                    let mut kick = |b: usize, i: usize, dv: DVec3| {
+                        v[b][i] += dv;
+                        vs[b][i] = v[b][i].as_vec3();
+                        x1[b][i] += (dv * h).as_vec3();
+                    };
+                    kick(body, node, impulse / mass);
+                    for (i, dv) in recoil.into_iter().enumerate() {
+                        if dv != DVec3::ZERO {
+                            kick(carrier, i, dv);
+                        }
+                    }
+                    events.push((
+                        body,
+                        Tap {
+                            time: 0.,
+                            impulse,
+                            face,
+                            node,
+                        },
+                    ));
+                    continue;
+                }
+            }
+        }
         elapsed += dt;
         for (body, speeds) in x.iter_mut().zip(&v) {
             for (p, speed) in body.iter_mut().zip(speeds) {
@@ -283,22 +369,22 @@ fn solve(
                     let vertex = &pane.vertices[j];
                     vertex.scatter(vertex.basis(&x[carrier]), -hit.normal * w, &mut row);
                 }
-                (point, hit, row)
+                (points[point], hit, row)
             })
             .collect();
-        let impulses = reactions(carrier, bodies, &v, &rows);
+        let impulses = reactions(carrier, bodies, &v, pre, &rows);
         let mut delta = vec![DVec3::ZERO; x[carrier].len()];
         let mut kick = |body: usize, i: usize, dv: DVec3| {
             v[body][i] += dv;
             vs[body][i] = v[body][i].as_vec3();
             x1[body][i] += (dv * (h - elapsed)).as_vec3();
         };
-        for ((point, hit, row), j) in rows.into_iter().zip(impulses) {
+        for (((point, node), hit, row), j) in rows.into_iter().zip(impulses) {
             if j == 0. {
                 continue;
             }
             let impulse = hit.normal * j;
-            kick(point, 0, impulse / bodies[point].nodes[0].mass as f64);
+            kick(point, node, impulse / bodies[point].nodes[node].mass as f64);
             for (total, r) in delta.iter_mut().zip(row) {
                 *total += r * j;
             }
@@ -308,6 +394,7 @@ fn solve(
                     time: elapsed,
                     impulse,
                     face: hit.face,
+                    node,
                 },
             ));
         }
@@ -325,15 +412,16 @@ fn reactions(
     carrier: usize,
     bodies: &[ExplicitBeams],
     v: &[Vec<DVec3>],
-    rows: &[(usize, sweep::Hit, Vec<DVec3>)],
+    pre: Option<&[Vec<Vec3>]>,
+    rows: &[((usize, usize), sweep::Hit, Vec<DVec3>)],
 ) -> crate::normal_system::Vector {
     use crate::normal_system::{active, LIMIT};
     assert!(rows.len() <= LIMIT, "too many simultaneous weighted taps");
     let mut a = [[0.; LIMIT]; LIMIT];
     let mut rhs = [0.; LIMIT];
-    for (i, (point, hit, row)) in rows.iter().enumerate() {
-        a[i][i] = 1. / bodies[*point].nodes[0].mass as f64;
-        let mut closing = -v[*point][0].dot(hit.normal);
+    for (i, ((point, node), hit, row)) in rows.iter().enumerate() {
+        a[i][i] = 1. / bodies[*point].nodes[*node].mass as f64;
+        let mut closing = -v[*point][*node].dot(hit.normal);
         for (k, &r) in row.iter().enumerate() {
             if r == DVec3::ZERO {
                 continue;
@@ -346,6 +434,15 @@ fn reactions(
         }
         assert!(closing > 0.);
         rhs[i] = 2. * closing;
+        if let Some(pre) = pre.filter(|_| connected(&bodies[*point], *node)) {
+            let incoming = -pre[*point][*node].as_dvec3().dot(hit.normal)
+                - row
+                    .iter()
+                    .zip(&pre[carrier])
+                    .map(|(j, w)| j.dot(w.as_dvec3()))
+                    .sum::<f64>();
+            rhs[i] = closing + incoming.clamp(0., closing);
+        }
     }
     active(&a, &rhs[..rows.len()]).expect("uncertified weighted tap reaction")
 }

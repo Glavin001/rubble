@@ -62,6 +62,13 @@ fn exported() {
             "a fracture requires an opening/retention oracle, not the intact control"
         );
         if hit["screen"] == true {
+            assert_eq!(hit["laminate"][0], hit["hit"][0]);
+            assert!(hit["first_tip"].as_u64().is_some_and(|t| t <= 32));
+            assert!(
+                hit["issues"].as_array().unwrap().is_empty(),
+                "{:?}",
+                hit["issues"]
+            );
             assert_eq!(hit["laminate"][1], t);
         }
         for k in 0..t {
@@ -172,12 +179,11 @@ fn record_pane(
             .iter()
             .filter_map(|f| ray(p, dir, f.map(|id| pose[id])))
             .max_by(|a, b| a.t.total_cmp(&b.t))
-            .unwrap()
     };
     let rest: Vec<_> = vis.positions.iter().map(|&p| Vec3::from(p)).collect();
     let start = |x: f32| {
         let p = center + x * lane;
-        p + surface(p, &rest).t * dir
+        p + surface(p, &rest).unwrap().t * dir
     };
     let origin = start(0.075);
     let original = section(origin, &rest, lane, &faces);
@@ -189,6 +195,8 @@ fn record_pane(
             let mut broke = None;
             let mut hit = [None; 2];
             let mut laminate = [None; 2];
+            let mut first_tip = None;
+            let mut crossed = false;
             for tick in 0..=180 {
                 if tick > 0 {
                     w.step();
@@ -206,12 +214,16 @@ fn record_pane(
                 if unit.broken {
                     broke.get_or_insert(tick);
                 }
-                for &(b, _) in &w.continuous.as_ref().unwrap().laminate_hits {
+                for &(b, tap) in &w.continuous.as_ref().unwrap().laminate_hits {
+                    if b == 1 && tap.node == 0 {
+                        first_tip.get_or_insert(tick);
+                    }
                     laminate[b - 1].get_or_insert(tick);
                 }
                 // The windscreen is oblique. Recast from the moving point against
                 // deformed visual vertices, not the original launch Z coordinate.
-                let pose = if tick == 32 || tick == 180 && !miss {
+                let inset = tick == 32 || tick == 180 && !miss;
+                let pose = if inset || screen && spring {
                     let nodes = body
                         .nodes
                         .iter()
@@ -221,10 +233,10 @@ fn record_pane(
                 } else {
                     None
                 };
-                let sample = pose.as_ref().map(|vertices| {
+                let sample = pose.as_ref().filter(|_| inset).map(|vertices| {
                     let v = &w.vehicles[if tick == 32 { 1 } else { 2 }];
                     let p = v.nodes[0].pos + v.origin;
-                    let outer = surface(p, vertices);
+                    let outer = surface(p, vertices).unwrap();
                     json!({
                         "segments": section(p, vertices, lane,&faces),
                         "outer": (p + dir * outer.t).to_array(),
@@ -232,6 +244,28 @@ fn record_pane(
                     })
                 });
                 let tool = &w.vehicles[1];
+                // A rear corner can touch the sloped glass before the tip.
+                // Measure every point over the whole strike. A ray beyond
+                // the finite pane has no measured clearance.
+                let gaps = pose.as_ref().map(|vertices| {
+                    tool.nodes
+                        .iter()
+                        .map(|n| {
+                            let p = tool.origin + n.pos;
+                            surface(p, vertices).map(|face| -face.t * face.n.dot(dir))
+                        })
+                        .collect::<Vec<_>>()
+                });
+                if screen && spring {
+                    let observed = gaps.as_ref().unwrap();
+                    if tick <= 32 {
+                        assert!(
+                            observed.iter().all(Option::is_some),
+                            "missing strike lane at {tick}"
+                        );
+                    }
+                    crossed |= observed.iter().flatten().any(|&d| d < -1e-5);
+                }
                 let rear: Vec<_> = tool
                     .nodes
                     .iter()
@@ -252,7 +286,7 @@ fn record_pane(
                     let p = v.nodes[0].pos + v.origin;
                     let measure = b == 1 && tick == 32 || b == 2 && tick == 180 && !miss;
                     let gap = if measure && (screen || broke.is_none()) {
-                        let face = surface(p, pose.as_ref().unwrap());
+                        let face = surface(p, pose.as_ref().unwrap()).unwrap();
                         Some(-face.t * face.n.dot(dir))
                     } else {
                         None
@@ -263,7 +297,7 @@ fn record_pane(
                     })
                 });
                 frames.push(json!({
-                    "rear": rear, "sample": sample,
+                    "rear": rear, "sample": sample, "tool_gaps": gaps,
                     "particles": particles, "work": total_contact_work(&w), "strain": unit.strain
                 }));
             }
@@ -283,6 +317,9 @@ fn record_pane(
             if first_gap.is_some_and(|g| g < -1e-5) {
                 issues.push("First tip inside visible pane at 16 ms");
             }
+            if crossed {
+                issues.push("Spring point inside windscreen during the run");
+            }
             if peak > 0.0001 {
                 issues.push("Contact gained over 0.1 mJ in one step");
             }
@@ -298,7 +335,7 @@ fn record_pane(
             runs.push(json!({
                 "original": original,
                 "pane": u.name, "screen": screen, "spring": spring, "miss": miss,
-                "hit": hit, "laminate": laminate, "broken": broke, "threshold": u.strain,
+                "hit": hit, "first_tip": first_tip, "laminate": laminate, "broken": broke, "threshold": u.strain,
                 "origin": origin.to_array(), "target": target.to_array(), "axis": dir.to_array(),
                 "work": work, "frames": frames, "issues": issues, "peak_gain": peak
             }));

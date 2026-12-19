@@ -156,16 +156,16 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     } else if dat.curved_contact.is_none() && dat.surface_impacts && dat.velocity_restitution == 1. && dat.penalty == 0. {
         // Let ordinary CCD handle an intervening frame. Test the prefix up
         // to the candidate tap, not the full free flight through the carrier.
-        let blocked = |point, remaining: f64, end: &[Vec<Vec3>], speed: &[Vec<Vec3>]| {
+        let blocked = |(point, node): (usize, usize), remaining: f64, end: &[Vec<Vec3>], speed: &[Vec<Vec3>]| {
             // Use the actual skin offset from the contact record. The
             // minimum search gap on a CCD candidate is not material.
-            recs.iter().filter(|r| r.len == 4 && r.k.iter().any(|&(body, _)| body == point))
+            recs.iter().filter(|r| r.len == 4 && r.k.iter().any(|&(body, j)| body == point && j as usize == node))
                 .any(|r| {
                     let frame = CcdPair { covered: 0, k: r.k, nn: r.nn, xi: r.d };
                     frame.blocks_tap(&x0e, end, speed, remaining as f32)
                 })
         };
-        crate::skin_point::WeightedContact::imported(vehicles, &x0e, &mut x1e, &mut vse, offsets, &mut dat.laminate_hits, blocked);
+        crate::skin_point::WeightedContact::imported(vehicles, &x0e, &mut x1e, &mut vse, &vpe, offsets, &mut dat.laminate_hits, blocked);
     }
     if let Some(patch) = dat.curved_contact.as_mut() {
         patch.respond(vehicles, &x0e, &mut x1e, &mut vse);
