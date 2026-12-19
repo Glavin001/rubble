@@ -7,7 +7,7 @@ Rubble only replaces the solver.
 
 - `rubble_bake/export.py`: the world as plain JSON (bodies, shapes, constraints,
   breaking as force = threshold x substep rate, kinematic paths).
-- `engine/crates/engine-world-lab/examples/blender_bake.rs`: the baker (a separate
+- `engine/crates/engine-world-lab/examples/blender_bake/`: the baker (a separate
   process; `PROGRESS` / `DONE` lines on stderr; anything it cannot honour is an error).
 - `rubble_bake/bake.py`: `bake()` runs the baker and keys every active body;
   `clear()` removes the keys.
