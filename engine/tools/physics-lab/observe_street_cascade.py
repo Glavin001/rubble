@@ -74,9 +74,38 @@ def check_footprints(run):
     return poses
 
 
-def build(folder, masonry=False, single=None):
+DUAL = ("both_street", "both_light")
+
+
+def check_transfer(run):
+    """Verify first-contact attribution before drawing it. Several donors may share a step."""
+    evidence = run.get("donors", [])
+    if run["name"] == "both_light":
+        require(not evidence and not any(run["hit"]) and not any(run["release"])
+                and not run["peak"], "light pulse triggered damage")
+        return []
+    require({r[0] for r in evidence} == set(range(1, 6)), "missing first-contact pair")
+    for i, receiver in enumerate((15, 23, 26, 29, 20), 1):
+        pairs = [r for r in evidence if r[0] == i]
+        for _, n, src, dst, impulse in pairs:
+            valid = src == [[0, 15], [1, 15], [1, 23], [1, 26], [1, 29]][i-1]
+            if i == 2 and src[0] == 1 and 32 <= src[1] < 224:
+                valid = True
+            require(n == run["hit"][i] and dst == [1, receiver] and valid and
+                    len(impulse) == 3 and all(map(isfinite, impulse)) and any(impulse),
+                    "invalid first-contact pair")
+        load = sum(r[-1][0] if i == 1 else -r[-1][2] for r in pairs)
+        require(load > 0 and isclose(load, run["delivered"][i], abs_tol=1e-12),
+                "first-contact impulse mismatch")
+    hit, release, motion = run["hit"], run["release"], run["moving"]
+    return [6-i for i in range(2, 5) if not hit[i] < release[i] < motion[i] < hit[i+1]]
+
+
+def build(folder, masonry=False, single=None, both=False):
+    both = both or single in DUAL
+    masonry = masonry or both
     runs = []
-    names = (("facing", "refined", "light_facing") if masonry else
+    names = DUAL if both else (("facing", "refined", "light_facing") if masonry else
              ("cascade", "reinforced", "miss", "light"))
     if single is not None:
         require(masonry and single in names, "unknown masonry case")
@@ -91,12 +120,12 @@ def build(folder, masonry=False, single=None):
                 set(samples).issuperset(range(0, steps + 1, steps // 220)),
                 "incomplete or unordered 10 ms trace")
         # B8 player clearance remains a separate check at its original time.
-        direct = name in ("cascade", "reinforced", "facing", "refined")
+        direct = name in ("cascade", "reinforced", "facing", "refined", "both_street")
         f = next(f for f in frames if f["n"] == steps * 2 // 11)
         clearance = margin(f, 4, run["offset"])
         require(clearance > .01 if direct else clearance < 0, "wrong crossing at 400 ms")
         require(margin(f, 5, run["offset"]) < 0, "upper opening unblocked")
-        speed = .1 if name in ("light", "light_facing") else 28
+        speed = .1 if name in ("light", "light_facing", "both_light") else 28
         require(run["speed"] == speed, "incorrect pulse control")
         budget = .001 * .5 * 1400 * speed * speed
         # Static prestress caches linear strain energy. Dynamic steps
@@ -119,6 +148,22 @@ def build(folder, masonry=False, single=None):
             # Keep the full energy series even when the film drops poses.
             run["timeline"] = [[f["n"], f["loss"], f["residual"]] for f in frames]
             facing = run["facing"]
+            if both:
+                run["order_errors"] = check_transfer(run)
+                if run["order_errors"]:
+                    print("Release before 1 mm FAIL on levels", run["order_errors"])
+                other = run["receiver_facing"]
+                events.update(other[k] for k in ("first_free", "first_recontact", "peak_step"))
+                peak, counts = run["simultaneous_facing"]
+                events.add(peak)
+                require(counts == ([70, 192] if direct else [0, 0]), "wrong simultaneous count")
+                if direct:
+                    pose = next(f for f in frames if f["n"] == peak)
+                    for body, lo in enumerate((20, 32)):
+                        free = {b["cluster"] for b in pose["boxes"] if not b["anchored"]
+                                and b["id"][0] == body and b["id"][1] >= lo}
+                        require(len(free) == counts[body], "shared or anchored facing")
+                    require(run["hit"][1] < other["first_free"] <= peak, "premature release on B")
             events.update(facing[key] for key in ("first_free", "first_recontact", "peak_step"))
             events.update(check_footprints(run))
             require({f["n"] for f in frames}.issuperset(events - {None}), "missing release pose")
@@ -126,7 +171,7 @@ def build(folder, masonry=False, single=None):
         run["frames"] = [f for f in frames if f["n"] % (steps // 110) == 0 or f["n"] in events]
         for f in run["frames"]:
             require([b["id"] for b in f["boxes"]] ==
-                    [[0, i] for i in range(count_a)] + [[1, i] for i in range(32)],
+                    [[0, i] for i in range(count_a)] + [[1, i] for i in range(224 if both else 32)],
                     "missing or reordered geometry")
             for box in f["boxes"]:
                 box["center"] = [round(x, 6) for x in box["center"]]
@@ -136,10 +181,10 @@ def build(folder, masonry=False, single=None):
         require(runs[0]["hit"][1:3] == runs[1]["hit"][1:3], "reinforced impact differs")
     payload = json.dumps(runs, separators=(",", ":"), allow_nan=False)
     template = Path(__file__).with_name("street_cascade.html").read_text()
-    output = folder / ("index.html" if single else "masonry.html" if masonry else "scene.html")
+    output = folder / ("index.html" if single else "both.html" if both else "masonry.html" if masonry else "scene.html")
     output.write_text(template.replace("__CASCADE__", payload))
     print(output)
-    return all(r["energy_ok"] for r in runs)
+    return all(r["energy_ok"] and not r.get("order_errors") for r in runs)
 
 
 if __name__ == "__main__":
@@ -147,7 +192,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--check-energy", action="store_true")
     parser.add_argument("--masonry", action="store_true")
-    parser.add_argument("--single", choices=("facing", "refined", "light_facing"))
+    parser.add_argument("--both", action="store_true", help="Masonry on both buildings")
+    parser.add_argument("--single", choices=("facing", "refined", "light_facing", *DUAL))
     args = parser.parse_args()
-    if not build(args.folder, args.masonry, args.single) and args.check_energy:
-        sys.exit("Final energy budget exceeded")
+    if not build(args.folder, args.masonry, args.single, args.both) and args.check_energy:
+        sys.exit("Energy or release order failed")

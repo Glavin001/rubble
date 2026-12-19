@@ -78,7 +78,7 @@ nav #largest{color:#ffb5cb}
 <span id="counts">Two 5-storey frames &nbsp; · &nbsp; 52 pieces &nbsp; · &nbsp; 71 joints</span></div>
 <div class="grid">
 <div class="view"><canvas id="overview"></canvas><div class="tag">Cutaway · Near columns and piers faded · Drag to orbit</div>
-<div id="inset" hidden><canvas id="faceView"></canvas>A · Fixed rear view</div>
+<div id="inset" hidden><canvas id="faceView"></canvas><span id="crop">A · Fixed rear view</span></div>
 <div id="audit" class="audit" hidden>
 <strong>Final contact loss</strong>
 <div>Modeled <b id="model"></b></div>
@@ -112,23 +112,33 @@ nav #largest{color:#ffb5cb}
 const runs=__CASCADE__;
 const el=id=>document.getElementById(id), panels=['#ee853b','#139880'];
 const masonry=!!runs[0].timeline, countA=masonry?90:20;
+const both=!!runs[0].receiver_facing;
 if(masonry){
   document.body.classList.add('masonry');
   document.title='Masonry release · Rubble B7/B8';
   document.querySelector('h1').textContent='Masonry release and rebound';
   const labels={facing:'Heavy pulse · 20 µs',refined:'Heavy pulse · 10 µs',light_facing:'Light pulse · 20 µs'};
+  labels.both_street=labels.facing;
+  labels.both_light=labels.light_facing;
   el('trial').replaceChildren(...runs.map(r=>new Option(labels[r.name])));
   el('trial').disabled=runs.length===1;
   el('intro').textContent='A gets one 8 ms push. Watch its 70 bonded masonry blocks separate, then follow the impact across the street and down B’s gallery.';
   el('counts').textContent='Two 5-storey frames · 122 pieces · 141 joints';
+  if(both){
+    document.querySelector('h1').textContent='Which pieces hit the floor first?';
+    el('counts').textContent='Two 5-storey frames · 314 pieces · 333 joints';
+    el('intro').textContent='Only A gets a push. Follow the red blocks on A and the blue blocks on B. Pink circles track the pieces that first load the top deck.';
+    el('brickKey').innerHTML=' &nbsp; ● A blocks <span style="color:#89c6ff">● B blocks</span>';
+  }
   el('awakeLabel').textContent='Awake at step start · peak';
   el('fourth').textContent='Facing blocks released';
   for(const id of ['brickKey','ledger','inset'])el(id).hidden=false;
 }
-let run,idx,frames,events,timer,episodes=[],highlight;
+let run,idx,frames,events,timer,episodes=[],highlight,donors;
 const joules=j=>j.toFixed(Math.abs(j)<1?3:1)+' J';
 function part([body,j]){
   if(!body)return j>=20?'Brick '+(j-19):j===15?'Panel A':'A #'+j;
+  if(j>=32)return 'B brick '+(j-31);
   return ({15:'Panel B',20:'Footing',23:'L4',26:'L3',29:'L2'})[j]??'B #'+j;
 }
 const pairLabel=e=>e.pair.map(part).join(' + ');
@@ -186,8 +196,8 @@ function render(view,i){
   g.fillStyle=bg;g.fillRect(0,0,W,H);
   const a=Math.cos(yaw),b=Math.sin(yaw),p=Math.cos(pitch),q=Math.sin(pitch);
   const right=[a,b,0],up=[-b*q,a*q,p],eye=[b*p,-a*p,q];
-  const centre=view.inset?[-.3,0,10.6]:[6.7,run.offset/2,7.5];
-  const scale=view.inset?Math.min(W,H)/2.1:Math.min(W/21,H/18);
+  const centre=view.inset?(view.receiver?f.boxes[countA+idx].center:[-.3,0,10.6]):[6.7,run.offset/2,7.5];
+  const scale=view.inset?Math.min(W,H)/(view.receiver?3.1:2.1):Math.min(W/21,H/18);
   const shift=masonry && !view.inset && W>600 ? 45 : 0;
   const pt=x=>[W/2+shift+scale*(dot(right,x)-dot(right,centre)),H/2-scale*(dot(up,x)-dot(up,centre))];
   function path(xys,fill,line,width=1){
@@ -215,13 +225,14 @@ function render(view,i){
         markers.push(pt(add(box.center,box.rotation.map(row=>dot(row,local)))));
       }
     }
-    const brick=building===0 && j>=20;
-    if(view.inset && !brick && !(building===0 && j===idx))continue;
+    const brick=building?j>=32:j>=20;
+    if(view.inset && (building!==Number(!!view.receiver) || (!brick && j!==idx)))continue;
+    if(view.receiver && donors.has(j))markers.push(pt(box.center));
     const accent=j===idx;
-    const gallery=building===1 && j>=21;
+    const gallery=building===1 && j>=21 && !brick;
     const cutaway=brick ? false : gallery ? (j-21)%3===(eye[1]<0?0:1) : j%4===(eye[1]<0?1:2);
     const deck=gallery && (j-23)%3===0;
-    const colors=brick?['#ffb4a5','#d25242','#a4352d']:deck?['#ffdf73','#e1ad36','#af6318']:accent?(building?['#67dbc1','#18a88b','#147b71']:['#ffc282','#ed8b40','#be5927']):
+    const colors=brick&&building?['#91d4ff','#277acd','#225496']:brick?['#ffb4a5','#d25242','#a4352d']:deck?['#ffdf73','#e1ad36','#af6318']:accent?(building?['#67dbc1','#18a88b','#147b71']:['#ffc282','#ed8b40','#be5927']):
       j%4===0?['#a5bec8','#58798a','#385764']:j%4===3?['#c4d4da','#96afb9','#8099a3']:['#88a6b3','#527686','#3d5b69'];
     const corners=Array.from({length:8},(_,n)=>add(box.center,box.rotation.map(r=>dot(r,box.half.map((h,k)=>n&(1<<k)?h:-h)))));
     for(let k=0;k<3;k++){
@@ -239,7 +250,7 @@ function render(view,i){
   g.globalAlpha=1;
   for(const [x,y] of markers){
     for(const [width,color] of [[6,'white'],[3,'#c31663']]){
-      g.beginPath();g.arc(x,y,9,0,Math.PI*2);g.strokeStyle=color;g.lineWidth=width;g.stroke();
+      g.beginPath();g.arc(x,y,view.receiver?4:9,0,Math.PI*2);g.strokeStyle=color;g.lineWidth=view.receiver?width/2:width;g.stroke();
     }
   }
   if(view.inset)return;
@@ -272,7 +283,7 @@ function drawLedger(f){
   const left=40,right=W-8,bottom=H-22,top=10;
   const x=n=>left+(right-left)*n/frames.at(-1).n;
   // Match the two heavy plots. Magnify the light control in millijoules.
-  const series=light?[run]:runs.slice(0,2);
+  const series=light||both?[run]:runs.slice(0,2);
   const values=series.flatMap(r=>r.timeline.flatMap(t=>t.slice(1)));
   const hi=Math.max(run.budget,...values)*1.1,lo=Math.min(-run.budget,...values)*1.1;
   const y=v=>top+(hi-v)*(bottom-top)/(hi-lo);
@@ -316,12 +327,14 @@ function show(i,selected){
   markCrush(f,selected);
   render(view,i);
   if(masonry){
-    render({c:el('faceView'),yaw:-Math.PI/2,pitch:0,inset:true},i);
+    const receiver=both && (!run.hit[1] || f.n>=run.hit[1]);
+    el('crop').textContent=receiver?'B · Rear view':'A · Fixed rear view';
+    render({c:el('faceView'),yaw:(receiver?1:-1)*Math.PI/2,pitch:0,inset:true,receiver},i);
     drawLedger(f);
   }
   document.querySelector('output').textContent=time(f.n);
   el('awake').textContent=f.awake+' · '+run.peak;
-  el('broken').textContent=f.broken.length+' / '+(masonry?141:71);
+  el('broken').textContent=f.broken.length+' / '+(both?333:masonry?141:71);
   el('impulse').textContent=(f.impulse/1000).toFixed(2)+' kN·s';
   el('loss').textContent=masonry?f.broken.filter(([a,b,j])=>a===0 && b===15 && j>=20).length+' / 70':(f.loss/1000).toFixed(2)+' kJ';
   const active=events.findLastIndex(n=>n>0 && n<=f.n);
@@ -336,6 +349,18 @@ function show(i,selected){
     'B’s panel strikes the top deck.','Level 4 falls onto level 3.','Level 3 falls onto level 2.','The decks rebound above the foundation.'
   ][active+1];
   el('detail').textContent='Gallery releases · '+run.release.slice(2,5).filter(n=>n>0 && n<=f.n).length+' of 3 decks';
+  if(both){
+    el('loss').textContent=f.broken.filter(([a,b,j])=>b===15 && j>=(a?32:20)).length+' / 262';
+    if(run.speed>=1)el('story').textContent=[
+      'Both walls start fully bonded.','The red blocks separate.','A travels under gravity.',
+      'A strikes B’s fourth floor.','The blue blocks on B separate.',
+      donors.size+' pieces from B hit the top deck.','The upper deck loses support.',
+      'Level 4 falls onto level 3.','Level 3 falls onto level 2.','The decks rebound above the foundation.'
+    ][active+1];
+    el('detail').style.color=run.order_errors.length?'#ffc399':'';
+    if(run.order_errors.length)el('detail').textContent='Order failed · '+run.order_errors.map(l=>
+      'L'+l+' release '+time(run.release[6-l])+' · 1 mm drop '+time(run.moving[6-l])).join(' / ');
+  }
 }
 function choose(){
   stop();run=runs[el('trial').selectedIndex];frames=run.frames;idx=15;reset();
@@ -343,6 +368,7 @@ function choose(){
   el('raw').href=run.name+'.json';
   const end=frames.at(-1);
   prepareEvidence(end);
+  donors=new Set((run.donors??[]).filter(([p])=>p===2).map(r=>r[2][1]));
   el('energy').textContent='Final energy check · '+(run.energy_ok?'Pass':'Failed')+' · Midpoint contact loss '+end.loss.toFixed(3)+' J · Balance error '+end.residual.toFixed(3)+' J · Limit ±'+run.budget.toFixed(3)+' J each';
   el('energy').style.color=run.energy_ok?'#317076':'#ad3f1e';
   events=[run.release[0],...run.hit.slice(1)];
@@ -351,8 +377,13 @@ function choose(){
     el('method').textContent=end.n.toLocaleString('en-US')+' steps · 0.25× · 20 ms poses + events · 10 ms energy samples · No terrain beyond the footings';
     labels.unshift('Blocks release');
     events.unshift(run.facing.first_free);
-    labels.splice(3,0,'Debris contact');
-    events.splice(3,0,run.facing.first_recontact);
+    if(both){
+      labels.splice(3,1,'B blocks free','First L4 hit','L4 releases');
+      events.splice(3,1,run.receiver_facing.first_free,run.hit[2],run.release[2]);
+    }else{
+      labels.splice(3,0,'Debris contact');
+      events.splice(3,0,run.facing.first_recontact);
+    }
   }
   el('steps').replaceChildren();
   labels.forEach((title,j)=>{
