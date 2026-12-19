@@ -6,6 +6,9 @@ use crate::mesh::closed_lathe;
 
 mod aperture;
 
+// Station, height (mm) and reflector radius (mm) on the front cover.
+const PROJECTORS: [(f64, f64, f64); 2] = [(0.496, 686., 44.), (0.630, 707., 46.)];
+
 #[derive(Clone, Copy)]
 struct End {
     rear: bool,
@@ -179,7 +182,7 @@ impl End {
         }
         point(t.signum() * (w + k * relief), h, d) + self.dir() * (relief * (1. - 0.7 * k) * 0.001)
     }
-    fn cover(self, parts: &mut Parts, lamp_apertures: bool) {
+    fn cover(self, parts: &mut Parts) {
         let name = if self.rear {
             "bumper_cover_rear_c"
         } else {
@@ -201,7 +204,9 @@ impl End {
             };
             self.skin(t, mix(bottom, y, v), 0.)
         });
-        if !self.rear && lamp_apertures {
+        // The independently mounted headlamps sit in through-openings.
+        // An uncut cover can fold through the lenses as the mounts yield.
+        if !self.rear {
             m = aperture::cut(m, COLUMNS, self);
         }
         // Return under the bottom edge instead of ending in a wafer at the arch.
@@ -379,7 +384,7 @@ impl End {
             }
             let mut bezel = Mesh::new();
             let mut lights = Mesh::new();
-            for (t, h, r) in [(0.496, 686., 44.), (0.630, 707., 46.)] {
+            for (t, h, r) in PROJECTORS {
                 let mut ring = closed_lathe(
                     &[
                         (r * 0.49, 11.),
@@ -475,10 +480,7 @@ impl End {
 pub(super) fn draw(parts: &mut Parts) {
     for rear in [true, false] {
         let end = End { rear };
-        end.cover(
-            parts,
-            std::env::var("FE_LAMP_APERTURES").as_deref() == Ok("1"),
-        );
+        end.cover(parts);
         end.trim(parts);
         for (side, s) in [("l", 1.), ("r", -1.)] {
             end.lamp(parts, side, s)

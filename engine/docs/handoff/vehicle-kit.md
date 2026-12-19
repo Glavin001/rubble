@@ -2,6 +2,13 @@
 
 **2026-12-19 · Product baseline.** Use [stock kit_midsize](../integration-baselines.md) for demos, acceptance and benchmarks. Keep the optional NHTSA variants below separate. Record all overrides with their results.
 
+**2026-12-19 · Front lamp openings.** The stock midsize front cover now uses
+the existing through-cut around each headlamp. A continuous panel behind the
+lamp could fold over the lens during the V8 opening. The stock drawing test
+checks both projector pairs and the closed rims. Replay identical poses and
+look from both sides at 36 ms. Occlusion after further crush is still possible.
+The change affects the GLB and packed weights only.
+
 **2026-12-15 · Hood and grille controls for the midsize offset pair.**
 The optional `FE_HOOD_LOCAL_FOLD=1` keeps each resolved hinge on the plate
 nearest its authored point. `FE_HOOD_LATCH_TRAVEL=1` with

@@ -13,7 +13,7 @@ else
   rig="$root/rig"
   export HOOD_REQUIRE_PATCHES=1
   FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
-  FE_COVER_FIT=1 FE_LAMP_APERTURES=1 \
+  FE_COVER_FIT=1 \
   FE_HOOD_PATCHES=1 FE_HOOD_BUCKLE=1 FE_HOOD_FIT=1 FE_HOOD_FRACTURE=1 \
     cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- \
       kit_midsize --out "$rig" --audit 2>&1 | tee "$root/export.log"

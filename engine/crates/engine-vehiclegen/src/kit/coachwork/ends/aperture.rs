@@ -104,7 +104,8 @@ fn front_cover_has_two_closed_through_openings() {
     use std::collections::HashSet;
     let end = End { rear: false };
     let mut parts = vec![];
-    end.cover(&mut parts, true);
+    // Exercise the stock path. Calling the clipper directly hid a solid stock cover.
+    super::draw(&mut parts);
     let m = &parts
         .iter()
         .find(|(n, _)| n == "bumper_cover_front_c")
@@ -115,8 +116,16 @@ fn front_cover_has_two_closed_through_openings() {
     let mut used = HashSet::new();
     let mut rays = vec![];
     for s in [-1., 1.] {
-        let (t, h) = end.lamp_profile(0.5, 0.5);
-        rays.push(end.skin(s * t, h, 0.));
+        // Projectors are circular in front elevation. Check their centres
+        // and clear optical discs on both sides, away from the seating lip.
+        for (t, h, radius) in super::PROJECTORS {
+            let center = end.skin(s * t, h, 0.);
+            rays.push(center);
+            for j in 0..8 {
+                let (y, x) = (std::f64::consts::TAU * j as f64 / 8.).sin_cos();
+                rays.push(center + V::new(x, y, 0.) * radius * 0.00049);
+            }
+        }
     }
     for &[a, b, c] in &tris {
         used.extend([a, b, c]);

@@ -526,9 +526,10 @@ script and keep the other settings fixed.
   See [local support](fe-import-rules.md#experimental-local-support-for-virtual-sheet-ties)
   and [tensile calibration](hood-calibration.md).
 * `FE_COVER_FIT=1` changes the front cover skin weights around the wrap
-  and lower return. `FE_LAMP_APERTURES=1` cuts through the bumper drawing
-  around the headlamps. Compare the JBeam files byte for byte with these
-  two switches off, then check the lamp view and bumper stretch separately.
+  and lower return. The stock midsize front cover has two through-openings
+  around the headlamps. Earlier exports needed `FE_LAMP_APERTURES=1`.
+  Rebuild the GLB and packed skin together. Compare JBeam files byte for
+  byte and check the lamp view and bumper stretch separately.
 
 For a matched rendering comparison keep the same export and use separate
 review folders with `KIT_PANEL_DETAIL=off` (default), `normals` and `folds`.
