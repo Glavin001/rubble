@@ -58,6 +58,7 @@ pub struct Warm {
     // Experimental moving skin. The starting positions precede any
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
+    pub search_skin: bool,
     pub feature_entry: bool,
     pub normal_edge_impulse: bool,
     pub isolate_settled: bool,

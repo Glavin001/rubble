@@ -428,6 +428,9 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     }
 }
 
+#[path = "dat_envelope.rs"]
+mod envelope;
+
 // Give a reloaded contact its actual moving normal before the held
 // offset solve. New impacts go through ordinary CCD first. Recheck
 // all listed contacts after that solve and after each relist.
@@ -436,10 +439,13 @@ fn moving(dat: &mut Dat, vehicles: &[ExplicitBeams], recs: &[Rec], off: &[Vec<Ve
           end: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], im: &[Vec<f32>], pre: &[Vec<Vec3>],
           st: &mut DatStats, reloading_only: bool) {
     if !dat.warm.moving_enabled { return; }
-    let candidates: Vec<_> = recs.iter()
+    let mut candidates: Vec<_> = recs.iter()
         .filter(|r| r.len == 4 && r.k[0].0 != r.k[3].0)
         .filter(|r| !reloading_only || dat.warm.touched_prev.contains(&r.k))
         .map(|r| CcdPair { covered: 0, k: r.k, nn: r.nn, xi: r.d }).collect();
+    if !reloading_only && dat.warm.search_skin {
+        envelope::extend(vehicles, x0, end, off, &mut candidates);
+    }
     let geo = Geometry { fresh_only: false, off, gap: dat.min_gap, rotating: Some(vehicles) };
     super::super::ccd_vel::support::constrain(&candidates, geo, x0, end, vel, im, STEP, pre, &mut dat.warm, &mut st.ccd);
 }

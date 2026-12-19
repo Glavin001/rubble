@@ -209,6 +209,7 @@ fn skin_contact(last: usize, normal: bool, bind: bool) {
         .unwrap()
         .moving_surface_contact(true);
     pair.continuous.as_mut().unwrap().track_feature_entry(true);
+    pair.continuous.as_mut().unwrap().search_moving_skin(bind);
     pair.continuous
         .as_mut()
         .unwrap()
