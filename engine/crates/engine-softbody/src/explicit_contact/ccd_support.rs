@@ -190,6 +190,7 @@ pub(in super::super) fn project(
         iters: 0,
         newton_e: 0.,
         pressure: false,
+        first_sphere: None,
     };
     let hits = collide(x1);
     // Retest enlarged sweeps, including new candidates after a wall hit.

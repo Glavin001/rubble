@@ -114,7 +114,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     }
     // The spheres the vehicles' rigid proxies carry are bodies of the solve too (a
     // fast rigid body into a car): one node each after the vehicles', its centre
-    // against the vehicle's collision triangles with the gap grown by its radius.
+    // against the vehicle's collision triangles at its physical radius.
     let balls = sphere_bodies(vehicles);
     let nv = x0.len();
     let (mut x0e, mut x1e, mut vse, mut me, mut ime, mut vpe) = (x0.to_vec(), x1.clone(), vs.clone(), m.to_vec(), im.to_vec(), vpre.to_vec());
@@ -128,6 +128,8 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             vpe.push(vec![b.v]);
         }
     }
+    dat.warm.first_sphere = (!balls.is_empty()).then_some(nv);
+    // Keep the broad-phase search allowance out of the physical radius.
     let extra = sphere_pairs(&balls, surf, &x0e, &x1e, nv, dat.min_gap.max(0.002));
     let all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
@@ -162,6 +164,14 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     }
     for (i, b) in balls.iter().enumerate() {
         if let Some(r) = vehicles[b.veh].rigid.as_mut() {
+            // The velocity solve already applied this impulse. Report it once
+            // to the fracture window, outside end_step's pending force sums.
+            // A frictionless sphere takes its resultant through the centre.
+            let impulse = b.m * (vse[nv + i][0] - b.v);
+            let shape = &mut r.shapes[b.shape];
+            shape.impulse += impulse;
+            shape.moment += (b.c - shape.reference).cross(impulse);
+            shape.peak = shape.peak.max(impulse.length() / STEP);
             r.bodies[b.body].vel = vse[nv + i][0];
         }
     }
@@ -174,6 +184,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
 /// A sphere a vehicle's rigid proxies carry, as a body of velocity contact.
 struct Ball {
     veh: usize,
+    shape: usize,
     body: usize,
     r: f32,
     c: Vec3,
@@ -185,9 +196,9 @@ fn sphere_bodies(vehicles: &[ExplicitBeams]) -> Vec<Ball> {
     let mut out = Vec::new();
     for (veh, v) in vehicles.iter().enumerate() {
         if let Some(rs) = v.rigid.as_ref() {
-            for (_, body, r) in rs.row_spheres() {
+            for (shape, body, r) in rs.row_spheres() {
                 let b = &rs.bodies[body];
-                out.push(Ball { veh, body, r, c: b.pos, v: b.vel, m: 1.0 / (b.inv_mass * b.share.max(1.0)) });
+                out.push(Ball { veh, shape, body, r, c: b.pos, v: b.vel, m: 1.0 / (b.inv_mass * b.share.max(1.0)) });
             }
         }
     }
@@ -195,8 +206,8 @@ fn sphere_bodies(vehicles: &[ExplicitBeams]) -> Vec<Ball> {
 }
 
 /// Each sphere's centre (node `nv + i`) against its vehicle's collision triangles near its
-/// path: a point-against-triangle pair whose gap is the radius and `gap`.
-fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, gap: f32) -> Vec<super::super::ccd::CcdPair> {
+/// path: a point-against-triangle pair whose gap is the radius.
+fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, search: f32) -> Vec<super::super::ccd::CcdPair> {
     let mut out = Vec::new();
     for (i, b) in balls.iter().enumerate() {
         let (c0, c1) = (x0[nv + i][0], x1[nv + i][0]);
@@ -205,8 +216,8 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let p0 = t.map(|k| x0[v][k as usize]);
             let reach = (c1 - c0).length() + t.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::super::closest_on_triangle(c0, p0[0], p0[1], p0[2]).distance(c0);
-            if near < b.r + gap + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(nv + i, 0), (v, t[0]), (v, t[1]), (v, t[2])], nn: 1, xi: b.r + gap });
+            if near < b.r + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, t[0]), (v, t[1]), (v, t[2]), (nv + i, 0)], nn: 3, xi: b.r });
             }
         }
         // And against the surface's edges (a window frame's members border no triangle on the
@@ -217,8 +228,8 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let (p, q) = (x0[v][e[0] as usize], x0[v][e[1] as usize]);
             let reach = (c1 - c0).length() + e.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::closest_segments(p, q, c0, c0).0.distance(c0);
-            if near < b.r + gap + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r + gap });
+            if near < b.r + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r });
             }
         }
     }

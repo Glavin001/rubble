@@ -252,6 +252,7 @@ mod tests {
             iters: 0,
             newton_e: 0.,
             pressure: false,
+            first_sphere: None,
         };
         let row = VRow {
             q: 0,

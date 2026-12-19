@@ -158,6 +158,7 @@ fn reject_local_gain_before_committing_any_impulses() {
         iters: 32,
         newton_e: 0.,
         pressure: false,
+        first_sphere: None,
     };
     let base = [[2. * Vec3::Z, 2. * Vec3::Z, -2. * Vec3::Z, -2. * Vec3::Z].repeat(2)];
     let warm = Warm {

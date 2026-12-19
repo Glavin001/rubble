@@ -329,6 +329,9 @@ impl Ctx<'_> {
                 return false;
             }
             let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+            if self.sphere_row(r) && !self.row_settled(r, l, vel, prec) {
+                return false;
+            }
             if g < 0.0 || (g > super::push_share() * r.b.abs() && g > rounding) {
                 work += 0.5 * l as f64 * g as f64;
             }

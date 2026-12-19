@@ -121,7 +121,16 @@ impl Ctx<'_> {
         }
         let u = Self::normal(r, pre);
         r.imp = u < 0. && !warm.touched_prev.contains(&r.k);
-        if warm.surface_impacts {
+        // Extra bodies are rigid spheres. Their centre never reaches
+        // the panel plane. Once the swept surface hits, compression must
+        // stop relative closing before Poisson returns the impulse.
+        let sphere = self.sphere_row(r);
+        if sphere {
+            r.imp &= !warm.touched_next.contains(&r.k);
+            if r.imp {
+                r.b = 0.;
+            }
+        } else if warm.surface_impacts {
             // Keep the impact classification even if the energy guard
             // reduces restitution to zero on this pass.
             // A loaded pair can separate and return within consecutive
@@ -142,7 +151,7 @@ impl Ctx<'_> {
         if self.newton_e == 0. {
             return;
         }
-        if !warm.surface_impacts && std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface") {
+        if !sphere && !warm.surface_impacts && std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface") {
             r.imp = crosses_surface(u, Self::normal(r, free), self.h, r.s0);
         }
         if r.imp && (std::env::var("DAT_E_SELF").is_err() || r.k.iter().all(|k| k.0 == r.k[0].0)) {
@@ -250,6 +259,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            first_sphere: None,
         };
         r.s0 = ctx.pairs[0].xi;
         r.b = 0.;
@@ -289,6 +299,7 @@ mod tests {
             iters: 1, // exercise the local coupled solve
             newton_e: 0.,
             pressure: true,
+            first_sphere: None,
         };
         let initial: Vec<_> = [-1., 2., 4.].map(|x| vec![Vec3::X * x; 3]).into();
         for order in [[0, 1], [1, 0]] {
@@ -337,6 +348,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            first_sphere: None,
         };
         let free = vec![vec![Vec3::ZERO; 3], vec![-Vec3::Z, -Vec3::Z]];
         // Two separate points approaching at 1 m/s. One stops.
@@ -385,6 +397,7 @@ mod tests {
             iters: 32,
             newton_e: 1.,
             pressure: false,
+            first_sphere: None,
         };
         let mut warm = Warm {
             surface_impacts: true,
@@ -422,6 +435,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            first_sphere: None,
         };
         let mut warm = Warm::default();
         Ctx::keep(std::slice::from_ref(&r), &mut warm, true);
@@ -446,6 +460,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            first_sphere: None,
         };
         let warm = Warm {
             vf: speed(-3.),

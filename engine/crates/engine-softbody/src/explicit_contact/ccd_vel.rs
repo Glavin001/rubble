@@ -62,6 +62,7 @@ pub struct Warm {
     pub measure_rows: bool,
     pub surface_impacts: bool,
     pub surface_gap: Option<f32>,
+    pub first_sphere: Option<usize>,
     pub point_particles: Vec<bool>,
     pub pressure: bool,
     pub fixed_face_first: bool,
@@ -185,6 +186,7 @@ struct Ctx<'a> {
     /// on a row that is a true impact ([`VRow::imp`]), in place of Poisson's form; 0: off.
     newton_e: f32,
     pressure: bool,
+    first_sphere: Option<usize>,
 }
 
 impl Ctx<'_> {
@@ -243,6 +245,10 @@ impl Ctx<'_> {
         rows.iter().zip(l).all(|(r, &l)| self.row_settled(r, l, vel, &prec))
     }
 
+    fn sphere_row(&self, r: &VRow) -> bool {
+        self.first_sphere.is_some_and(|first| r.k[3].0 >= first)
+    }
+
     fn row_settled(&self, r: &VRow, l: f32, vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
         let g = Self::normal(r, vel) + r.b;
         // Closing past the bound by at most ROW_GAP_SHARE of what it may close to: its gap, or its
@@ -253,7 +259,9 @@ impl Ctx<'_> {
         // In sustained contact, even a small allowed closing speed compounds
         // every step. Require Signorini complementarity to velocity precision
         // as well as the ordinary geometric and impulse-work guards.
-        if self.pressure && (g < -rounding || (l > 0. && g > rounding)) {
+        // A sphere's radius is physical material. Using a fraction of it
+        // as solver slack can accept a slow hit with zero impulse.
+        if (self.pressure || self.sphere_row(r)) && (g < -rounding || (l > 0. && g > rounding)) {
             return false;
         }
         -g * self.h <= gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) && (l * g <= push_tol() || g <= push_share() * r.b.abs() || g <= rounding)
@@ -935,7 +943,7 @@ pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec
     }
     // (`DAT_PASS_LOG=file`, a measurement: a line a pass, "rounds iterations", the products.)
     let (r0, i0) = (st.rounds, st.row_iters);
-    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
+    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
     if let Ok(f) = std::env::var("DAT_PASS_LOG") {
         use std::io::Write;
         if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {

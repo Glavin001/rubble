@@ -155,6 +155,7 @@ pub(in crate::explicit_contact) fn constrain(
         iters: 0,
         newton_e: 0.,
         pressure: false,
+        first_sphere: None,
     };
     if pairs.is_empty() {
         return;
