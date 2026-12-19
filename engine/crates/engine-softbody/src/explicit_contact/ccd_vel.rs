@@ -724,26 +724,6 @@ impl Ctx<'_> {
         ok
     }
 
-    /// The rows' impulses into the next step's warm starts: pressed contacts only (an impact's
-    /// impulse, b < 0, is no guess for the next step: seeded there, a node shared by many such
-    /// rows started past 476 m/s and its fixed-point sums overflowed, head-on 100).
-    fn keep(rows: &[VRow], warm: &mut Warm, done: bool) -> bool {
-        // An impulse that only limits travel into the numerical gap
-        // seeds the next solve without suppressing impact. Allow travel back
-        // to the surface from a separated start, ending old pressure.
-        for r in rows.iter().filter(|r| r.l > 0.) {
-            if !warm.surface_impacts || r.imp || r.b <= 0. {
-                warm.touched_next.insert(r.k);
-            }
-        }
-        // (`DAT_NOWARM=1`: no impulse seeds, independent of impact history.)
-        let none = std::env::var("DAT_NOWARM").is_ok();
-        for r in rows.iter().filter(|r| !none && r.l > 0.0 && r.b >= 0.0) {
-            warm.next.insert(r.k, r.l);
-        }
-        done
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn rounds_inner(&self, x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], warm: &mut Warm, out: &mut Vec<VRow>) -> bool {
         let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
@@ -914,6 +894,10 @@ impl Ctx<'_> {
             }
             // Every pair still meeting its gap is a row the last solve settled: resolved.
             if fresh == 0 && settled {
+                return finish(rows, warm, vel, st, out, true);
+            }
+            if round_no == 0 && self.settled_edge(&hit, &listed, &rows, x1, vel, warm) {
+                rows[0].l = 0.;
                 return finish(rows, warm, vel, st, out, true);
             }
             if std::env::var("DAT_VDBG").is_ok() {

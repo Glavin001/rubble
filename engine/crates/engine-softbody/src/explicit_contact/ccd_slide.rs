@@ -1,5 +1,6 @@
-//! CPU experiment. DAT_TURN=1 checks for a second approach inside
-//! the initial gap. DAT_SLIDE=N tries N sequential normal sweeps on
+//! Position CCD checks interior edge recrossings inside the initial gap.
+//! DAT_TURN=1 also checks second approaches and enables the experiment
+//! for velocity CCD. DAT_SLIDE=N tries N sequential normal sweeps on
 //! residual impacts before the rigid fallback. Both default off.
 //! They change different parts of the solve and can run independently.
 //! A normal impulse rounded to zero in world space must
@@ -163,7 +164,9 @@ pub(super) fn detect(
             // comes within half its start distance (head 100: a node 0.05 mm from its
             // own triangle ended 0.1 mm through it, 2026-11-27).
             let d0 = closest(pr.nn, a).1.length();
-            if check_turn && pr.nn == 2 && d0 <= pr.xi && d0 > 0. {
+            // A separating derivative at zero only rules out the first
+            // approach. The two finite edges can still exchange sides.
+            if (!velocity || check_turn) && pr.nn == 2 && d0 <= pr.xi {
                 if let Some(t) = recross(a, b) {
                     return Some(t);
                 }
@@ -350,6 +353,42 @@ mod tests {
     }
 
     #[test]
+    fn rotating_edges_cross_after_initially_opening() {
+        let pair = CcdPair {
+            covered: 0,
+            k: [(0, 0), (0, 1), (0, 2), (0, 3)],
+            nn: 2,
+            xi: 0.001,
+        };
+        // At y=0 the moving edge is at z = (0.5 + 0.5t - 3t²) mm.
+        // It starts opening, then crosses the x axis at t = 1/2.
+        let start = [
+            -Vec3::X,
+            Vec3::X,
+            Vec3::new(0., -1., 0.0005),
+            Vec3::new(0., 1., 0.0005),
+        ];
+        let mut end = start;
+        end[2] += Vec3::new(0., 0.5, -0.0055);
+        end[3] += Vec3::new(0., 0.5, 0.0065);
+        let t = impact(&pair, start, end, false).expect("interior crossing");
+        assert!(t > 0.45 && t <= 0.5, "{t}");
+        // Same rotation but no slide. The height at the axis only increases.
+        end[2].y = -1.;
+        end[3].y = 1.;
+        assert!(impact(&pair, start, end, false).is_none());
+        // The supporting lines cross outside the finite edge.
+        let beyond = |mut p: [Vec3; 4]| {
+            p[2].x = 1.1;
+            p[3].x = 1.1;
+            p
+        };
+        end[2].y += 0.5;
+        end[3].y += 0.5;
+        assert!(impact(&pair, beyond(start), beyond(end), false).is_none());
+    }
+
+    #[test]
     fn sliding_point_can_start_parting_and_cross_a_rotating_triangle() {
         let (p, a) = patch();
         let mut b = a;
@@ -454,8 +493,8 @@ mod tests {
             Vec3::new(0.492864877, 0.558023751, 0.41212818),
         ];
 
-        assert!(impact(&pair, before, after, false).is_none());
-        let hit = impact(&pair, before, after, true).expect("re-closing edges");
+        let hit = impact(&pair, before, after, false).expect("re-closing edges");
+        assert_eq!(Some(hit), impact(&pair, before, after, true));
         assert!(hit > 0. && hit < 0.31);
         let signed = |x: [Vec3; 4]| {
             let [a, b, c, d] = x.map(|v| v.as_dvec3());

@@ -8,6 +8,48 @@ use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
 impl Ctx<'_> {
+    /// The rows' impulses into the next step's warm starts: pressed contacts only (an impact's
+    /// impulse, b < 0, is no guess for the next step: seeded there, a node shared by many such
+    /// rows started past 476 m/s and its fixed-point sums overflowed, head-on 100).
+    pub(in super::super) fn keep(rows: &[VRow], warm: &mut Warm, done: bool) -> bool {
+        // An impulse that only limits travel into the numerical gap
+        // seeds the next solve without suppressing impact. Allow travel back
+        // to the surface from a separated start, ending old pressure.
+        for r in rows.iter().filter(|r| r.l > 0.) {
+            if !warm.surface_impacts || r.imp || r.b <= 0. {
+                warm.touched_next.insert(r.k);
+            }
+        }
+        // (`DAT_NOWARM=1`: no impulse seeds, independent of impact history.)
+        let none = std::env::var("DAT_NOWARM").is_ok();
+        for r in rows.iter().filter(|r| !none && r.l > 0.0 && r.b >= 0.0) {
+            warm.next.insert(r.k, r.l);
+        }
+        done
+    }
+
+    // An isolated edge hit rotates its own normal under an off-centre
+    // impulse. A wider search can rediscover that same hit in this step.
+    // Require both a certified sweep and a settled velocity with zero
+    // additional impulse before accepting the drift. Always solve new or
+    // coupled hits, even if one of their edges was previously loaded.
+    pub(in super::super) fn settled_edge(
+        &self,
+        hits: &[(usize, f32)],
+        listed: &std::collections::HashMap<usize, usize>,
+        rows: &[VRow],
+        x1: &[Vec<Vec3>],
+        vel: &[Vec<Vec3>],
+        warm: &Warm,
+    ) -> bool {
+        let [row] = rows else { return false };
+        self.pairs[row.q].nn == 2
+            && warm.touched_next.len() == 1
+            && warm.touched_next.contains(&row.k)
+            && self.certified(hits, listed, rows, x1, warm)
+            && self.settled(rows, &[0.], vel)
+    }
+
     // A rotating feature may cross even if the original material points
     // stay separated. Test both with the signed normal of the solved row.
     pub(in super::super) fn end_gaps(&self, r: &VRow, b: [Vec3; 4]) -> (f32, Vec3, f32) {

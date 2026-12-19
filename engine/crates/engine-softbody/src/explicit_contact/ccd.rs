@@ -533,7 +533,9 @@ pub(super) fn resolve(
             .filter_map(|&(q, t)| {
                 let pr = &pairs[q];
                 let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-                let (w, n) = slide::frame(pr, a, b, t, turn);
+                // Position response. An interior recrossing can be much
+                // closer than the precision of the world-space endpoints.
+                let (w, n) = slide::frame(pr, a, b, t, true);
                 // Relative normal closing over the path (Δx / h) and of the velocities: the
                 // velocities' closing is cancelled by an impulse; the rest (the contact's
                 // position shifts) by a position change alone: no speed added.
