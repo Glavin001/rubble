@@ -148,22 +148,17 @@ into `engine/web-dist/`. `demo.html` takes `?scene=`: `ring110k`, `wall`, `joint
 
 ### Local BeamNG vehicles (`__mods/`)
 
-Some soft-body pages can also drive a converted BeamNG vehicle: `brick-ring-drive.html`
-and `one-world.html` (`?car=etk`, their default), `crash-lab.html` (`?mod=<folder>` and
-its converted-vehicles menu), `showcase-car.html?mod=` and `crash-orbit.html` (ETK
-snapshots). These vehicles are other people's content: they are **never committed or
-deployed**. They live only in your checkout, in the gitignored
-`engine/crates/engine-webgpu/__mods/`, and the site build does not copy that folder.
-Without it (the deployed site, a fresh clone) the pages fall back to Rubble's own
-soft-body sedan and say so (`crash-lab.html`, the car menu), or, where no stand-in makes
-sense (`showcase-car.html?mod=`, an ETK snapshot in `crash-orbit.html`), show an
-on-page message.
+The default vehicle is Rubble’s **Vehicle Kit midsize sedan** (`kit_midsize`).
+`engine/scripts/build-web.sh` generates and verifies its configuration, physics and
+weighted mesh under `__mods/kit_midsize_new`. With a local `web-dist/__mods` symlink,
+populate the linked folder first. From `engine/` run
+`cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/web-dist/__mods/kit_midsize_new"`.
+Missing kit assets stop the run. See [CPU trials and films](engine/docs/integration-baselines.md).
 
-Rubble's own generated sedan is different: `build-web.sh` makes it in every build (its
-step "Generated sedan" runs the generator and rigger, `vehicle_gen_rig`, cached by their
-sources) and writes it to the site's `__mods/sedan_new`, so the deployed site and its
-previews have it. Its output is never committed. If your `engine/web-dist/__mods` is a
-symlink to your own mods folder, the build keeps that link and uses it instead.
+Converted community vehicles are optional local comparisons. Use `?car=etk` on
+`brick-ring-drive.html` or `one-world.html`, or select a local folder on `crash-lab.html`
+or `showcase-car.html`. Keep these files in the ignored `engine/crates/engine-webgpu/__mods/`
+folder. Never commit or deploy community content.
 
 To make one locally, point `community_cache` at an unpacked BeamNG `vehicles` folder
 (the vehicle's folder and `common/` side by side, for example unzipped from your own

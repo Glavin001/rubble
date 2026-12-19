@@ -1,4 +1,4 @@
-import { KIT, checkKitFiles } from './vehicle-default.mjs';
+import { KIT, checkKitFiles, modModelNames, verifyKitSelection } from './vehicle-default.mjs';
 // A converted BeamNG vehicle folder (engine-softbody's community_cache writes them to
 // engine-webgpu/__mods/<folder>, each with a files.json of its files' paths): fetched
 // for the wasm, which parses and builds everything (the JBeam vehicle, its flexbody
@@ -36,24 +36,7 @@ export async function fetchFile(url) {
   }
 }
 
-/**
- * A vehicle folder's render model files for a detail: `'full'` its art (`<x>.glb`,
- * `<x>.rskin`), `'lite'` the lighter render beside it (`<x>.lite.glb`, `.lite.rskin`:
- * the vehicle generator's same design meshed coarser and bound to the same lattice; the
- * physics files are the same), or the art when the folder has no lighter one.
- * `{ glbName, skinName, detail (the one found), hasLite }`.
- */
-export function modModelNames(list, detail = 'full') {
-  const lite = (f) => /\.lite\.(glb|rskin)$/.test(f);
-  const pick = (want) => {
-    const skinName = list.find((f) => f.endsWith('.rskin') && lite(f) === want);
-    const glbName = skinName && list.find((f) => f.endsWith('.glb') && f.includes('/') && lite(f) === want);
-    return { glbName, skinName };
-  };
-  const hasLite = !!pick(true).skinName;
-  const useLite = detail === 'lite' && hasLite;
-  return { ...pick(useLite), detail: useLite ? 'lite' : 'full', hasLite };
-}
+export { modModelNames };
 
 export async function loadMod(base, { pc = null, detail = 'full' } = {}) {
   base = base.replace(/\/$/, '');
@@ -74,6 +57,7 @@ export async function loadMod(base, { pc = null, detail = 'full' } = {}) {
     bin(glbName),
     bin(skinName),
   ]);
+  verifyKitSelection(base, pcName, pcText, names, list);
   return { kind: 'jbeam', files, pc: pcText, pcName, meshes, materials, base, list, label: base.split('/').pop(), glb, skin, glbName, skinName, detail: names.detail, hasLite: names.hasLite,
     modelBytes: (glb?.length ?? 0) + (skin?.length ?? 0) };
 }

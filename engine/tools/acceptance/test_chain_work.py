@@ -50,3 +50,16 @@ class ChainWork(unittest.TestCase):
         self.assertFalse(result['work_pass'])
         self.assertIsNone(result['first_gain_over_0_1_pct'])
         self.assertIsNone(result['first_loss_over_5_pct'])
+
+    def test_follower_steps_and_independent_meter(self):
+        phases = [dict(step=r["step"], work=r["work"], delta=r["delta"],
+                       rows=r["delta"], zones=0., independent=r["work"]) for r in self.rows[1:]]
+        with self.assertRaisesRegex(ValueError, 'vehicle'):
+            audit(self.header, self.rows, phases, full=True)
+        self.header["design"] = "kit_midsize"
+        self.assertTrue(audit(self.header, self.rows, phases, full=True)["work_pass"])
+        with self.assertRaisesRegex(ValueError, '600 phases'):
+            audit(self.header, self.rows, phases[:-1], full=True)
+        phases[-1]["independent"] += .01
+        with self.assertRaisesRegex(ValueError, 'ledger mismatch at 600'):
+            audit(self.header, self.rows, phases, full=True)

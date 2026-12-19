@@ -11,6 +11,7 @@
 //! which might remain collidable through the next tick. This eight-car
 //! fixture has no node retirement pass. For new recordings prefer live().
 mod invariants_common;
+mod stock_kit;
 #[path = "sedan_crush/chain_surface.rs"]
 mod surface;
 use engine_softbody::explicit_beams::{ExplicitBeams, Triangle};
@@ -70,7 +71,11 @@ fn replay() {
     let mut lines = BufReader::new(file).lines();
     let head: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
     let faces: Vec<[u32; 3]> = serde_json::from_value(head["faces"].clone()).unwrap();
-    let t = template("sedan").unwrap();
+    let t = match head.get("design").and_then(Value::as_str) {
+        Some("kit_midsize") => stock_kit::template(),
+        Some("sedan") | None => template("sedan").unwrap(),
+        other => panic!("unknown recording design {other:?}"),
+    };
     assert!(t
         .desc
         .triangles

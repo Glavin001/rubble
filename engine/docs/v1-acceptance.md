@@ -2,6 +2,31 @@
 
 Start with one [roadmap outcome](../../ROADMAP.md#above-the-line). **Send the implementer a failing test and its control.** If neither fails, first assign the missing experiment to a test author. A film can suggest what to test, for example a cover peeling off. Its shape at a particular millisecond cannot set a clip rating.
 
+## Stock vehicle and historical evidence
+
+V1, V2, V8 and X1 use the [Vehicle Kit midsize sedan](integration-baselines.md#vehicle-kit-midsize-sedan).
+The runner builds one clean stock export per invocation and shares it across workers.
+Direct Rust probes may set `KIT_CORNER_RIG` to reuse a verified export. Keep experimental
+corner builds and film-matching parameters separate. Earlier gen2 numbers below document
+the procedural sedan. Never use its node names, timing or pass labels to qualify the kit.
+
+- V1-3 and V1-4 measure separation after reverse. The stock offset pair fails. Establish the
+  cause with wheel work and surviving geometry before concluding that it interlocked.
+- V2-3 uses paired b10–b37 rail gauges. At 50 km/h the 25 mm gap closes during step four.
+  Peak shortening reaches 269.86 mm against the wall and 280.64 / 308.01 mm in the pair.
+  The second is outside 5%. The reflected preflight differs before contact. The 8 km/h
+  recovery control resolves motion that the 2 km/h case cannot. V2-7 predicts 83.288252
+  ± 0.039592 J from the loaded kit masses and observes 83.288254 J. V2-30 predicts
+  0.764405 N·s for front fascia contact and zero for a miss. Both sides pass.
+- V8-0 detects eight rest changes per unstruck follower by 12 ms. The full V8-18
+  [chain audit](integration-baselines.md) tests the isolated prefix, retained impulses,
+  connectivity, structural crossings, unresolved contacts and work. Run
+  `python3 -B tools/acceptance/cpu.py V8 --only V8-18` from `engine/`.
+  The kit has no face retirement through 18 ms. The earlier sheet and projection
+  measurements below describe the older generator.
+- X1-4 retains the original bracket thresholds. Inspect both outcomes even if
+  neither releases. Test the isolated release mechanism separately.
+
 ## What a passing test proves
 
 Use the [coverage table](../../ROADMAP.md#automated-coverage) to distinguish a checked rule, a real solver run and an independently checked recording. The [control inputs](../tools/acceptance/test_contracts.py) and [variations](../tools/acceptance/test_variations.py) exercise the rules. They cannot prove the solver produced those inputs or that an exporter included every affected part.
@@ -103,7 +128,7 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 
 The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B5, B6, B7, V3, V4 and V5 CPU scenes are wired. The other 10 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. Only G2 lacks selected CPU controls.
 
-**V1 example.** The head-on and offset generated sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
+**V1 example.** The head-on and offset kit sedans must finish over 6 m apart by centre after reversing. Each test runs alone with edge and self-contact enabled and compares the continuous work meter with the impulse ledger. These controls can pass on rebound. A [separate low-speed experiment](#powered-withdrawal) tests powered separation against coasting. Separately, the runner reads the [uniform sheet](lab-rupture.md#uniform-sheet) recording even when V7 fails. It checks each sampled state before the first broken link and reports a strict interior strut crossing with its step and face. A tangency does not count. This witness cannot exclude a crossing between samples. Use the identical four launches for the control. Never fix the crossing by tearing early.
 
 **Adding a driver.** A reviewer owns the test and its counterexamples. Register the scene in `roadmap.SCENES` only when it covers the ranked outcome, controls and held-out cases. It takes a fresh output directory, runs the simulator, checks the full interval and identities, writes raw evidence and returns a dictionary with `primary` and `companion` for `evidence.grade`. Keep [replay.py](../tools/acceptance/replay.py) as the example for independent reconstruction. Use the same checks on both backends. A minimum rule alone cannot cover an entire row. Leave incomplete drivers as component checks. Add a regression that breaks each invariant and verify the report distinguishes invalid recordings from measured failures.
 
@@ -129,13 +154,15 @@ For a focused rerun, use `python3 -B engine/tools/acceptance/queue_cpu.py --base
 
 **V2-2** compares two longitudinal rails with a wall, a mirrored sled and a stepped wall. Switch the near rail and watch first load switch sides. The [reader](../tools/acceptance/crush.py) checks the elastic energy ½kx² up to yield and constant yield force times extra shortening beyond it. Only stored spring energy is available for rebound. Account separately for contact at the light nose. Compare the 1 m rail at 3 m/s with the predicted 115 mm peak and 65 mm permanent shortening. This isolates axial response. Buckling and wheel or cabin movement require other measurements.
 
-**V2-3** repeats the comparison on the generated sedan. Regrade with `python3 -B engine/tools/acceptance/sedan_crush.py --review PATH_TO_V2-3`. Track mean left and right 3D rail shortening from launch. Set each leading collision surface 25 mm from the centre plane. Using the foremost beam node left only 4.8 mm of clearance. At 50 km/h per car the wall and pair must first load on step four (2 ms). The wall reached 234.1 mm and the pair reached 122.7 and 119.0 mm. Both miss the existing 5% envelope. Over the original 400 ms, continuous contact removed 8.741 kJ against the wall and 27.017 kJ in the half-turn pair. Over 800 ms it removed 8.742 of 139.700 kJ against the wall and 29.610 of 279.400 kJ in the half-turn pair. A rigid face and a rotating copy of the sedan can differ in tangential constraint and contact geometry. Establish symmetry before assigning the cause to the rail model. The reflected half walls switched first response. The 2 km/h hit stayed below 1 mm resolution and the pair still carried impulse during 350–400 ms. Neither light recovery nor unloaded rebound can be inferred from these windows.
+**V2-3** repeats the comparison on the stock kit. The following figures are the historical procedural run. Regrade with `python3 -B engine/tools/acceptance/sedan_crush.py --review PATH_TO_V2-3`. Track mean left and right 3D rail shortening from launch. Set each leading collision surface 25 mm from the centre plane. Using the foremost beam node left only 4.8 mm of clearance. At 50 km/h per car the wall and pair must first load on step four (2 ms). The wall reached 234.1 mm and the pair reached 122.7 and 119.0 mm. Both miss the existing 5% envelope. Over the original 400 ms, continuous contact removed 8.741 kJ against the wall and 27.017 kJ in the half-turn pair. Over 800 ms it removed 8.742 of 139.700 kJ against the wall and 29.610 of 279.400 kJ in the half-turn pair. A rigid face and a rotating copy of the sedan can differ in tangential constraint and contact geometry. Establish symmetry before assigning the cause to the rail model. The reflected half walls switched first response. The 2 km/h hit stayed below 1 mm resolution and the pair still carried impulse during 350–400 ms. Neither light recovery nor unloaded rebound can be inferred from these windows.
 
 **Follow-up.** The 8 km/h single-car trial resolves the light response. The 800 ms run has no contact impulse in the final 50 ms and the cabin-connected components clear one another. Exclude detached pieces only from this specific clearance measurement. Both cars retain about 53% less rail shortening than the wall control. Their rebound is about 0.74 m/s against 3.03 m/s. The new reflected pair also misses the peak envelope. The discrepancy starts before tearing.
 
 **V2-4 and V2-5** isolate one 0.5 ms step with initially unstressed beams. [The crest tests](../crates/engine-softbody-authoring/tests/bumper_crest.rs) compare 24 launches against normal impulse and effective mass. In the tilted miss, project the outer vertices on the normal proportional to (−0.18, 0, 1). The two skins stay ≥1.14 mm apart. The ordinary projected offset loses 11.5 J. The opt-in CPU guard requires a common separating axis for both thickness hulls throughout the linear drift and removes zero. Two closer tilted hits still transmit an impulse. This is a component result. With `DAT_CERTIFY_CLEARANCE=1` the head-on and offset sedan losses increase to 10.81% and 11.65%. Keep it off by default. Reproduce from `engine/` with `DAT_CERTIFY_CLEARANCE=1 cargo test --locked --profile fast -p engine-softbody-authoring --test continuous_backs_apart -- backs_apart_ --nocapture`.
 
 #### First bumper contact
+
+The table below is historical. The [stock predictions](#stock-vehicle-and-historical-evidence) use the assembled kit’s masses.
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V2` and compare the six [boundary controls](../crates/engine-softbody-authoring/tests/sedan_crush/boundary.rs) at 1.5–2.0 ms. Each replay follows the actual step with the offsets held fixed. A free-flight control supplies the velocity after the force kick. Only vertices whose free path reaches the symmetry plane need a correction. With zero restitution the nearest feasible normal speed is `min(vz, −z/h)`. Leave both tangential components unchanged. Use the change in kinetic energy of the arriving masses as the prediction. The allowance comes from two 4 m single-precision rounding errors over one step. The reflected cars must agree before contact. This prediction does not apply to the half-turn pair or the later crush.
 
@@ -617,18 +644,20 @@ For example, at 17 ms in V8-2 (leader 1, 100 mm), select #8. The 68 front nodes 
 
 ### Sedan contact work
 
-Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
+Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the stock kit, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.
 
 | Speed per car and lateral offset | Initial energy | Continuous work before reverse | Loss vs 5% ceiling | Centre distance after reverse vs 6 m |
 |---|---:|---:|---:|---:|
-| 100 km/h head-on | 1,117.60 kJ | −118.42 kJ | 🔴 10.60% | 16.06 m |
-| 60 km/h, 0.9 m | 402.34 kJ | −28.78 kJ | 🔴 7.15% | 10.62 m |
+| 100 km/h head-on | 1,124.04 kJ | −245.55 kJ | 🔴 21.84% | 9.35 m |
+| 60 km/h, 0.9 m | 404.65 kJ | −60.09 kJ | 🔴 14.85% | 🔴 3.28 m |
 
 Open `V1-3/index.html` or `V1-4/index.html` to orbit the two recorded collision meshes. Compare **Largest gain**, **Largest loss** and **First rigid zone**. At 21 ms in the offset run, individual constraints remove 54.64 J while rigid zones add 112.05 J. In the head-on case at 12.5 ms the zones remove 26.99 kJ. Resolve both directions of error. White markers locate the biggest losing row and do not attribute the zone contribution.
 
 The meter includes self-contact. [The step reader](../tools/acceptance/impact_work.py) checks all 1,200 pre-drive samples against the ledger. It rejects a gain above 0.0001 J even when later losses hide it. Read `V1-3/work.json` and `V1-4/work.json` beside the traces. The largest head-on drop is 27.56 kJ at 12.5 ms. The offset run adds 57.41 J in one step at 21 ms. Check the largest losing constraint with `J × (pre + post + prior) / 2`, including velocity changes from earlier passes. The largest row alone cannot explain the step. Constraint and impact-zone subtotals use different floating point reductions from the work ledger. Use them for attribution only. Never charge these losses to beam deformation.
 
 ### Powered withdrawal
+
+The stock approach currently fails the 5 mm/s settling condition at 16.6 mm/s. The measurements below document the previous procedural design.
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1` from the checkout root. Open `V1-5/index.html` in the printed output directory. Play both trials together at quarter speed, drag to orbit or select either car. The viewer uses recorded node positions and physical faces at 20 ms intervals. The [CPU control](../crates/engine-softbody-authoring/tests/continuous_backs_apart/withdrawal.rs) checks all 0.5 ms steps. The [independent observer](../tools/acceptance/withdrawal.py) recomputes travel from masses and positions, checks the gap against the displayed geometry and integrates loaded reverse wheel torque from the full spin history.
 

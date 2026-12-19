@@ -5,6 +5,14 @@ description: Investigate apparent penetration, missing contact, impossible attac
 
 # Trace the reported contact
 
+Start with the [stock midsize pair and pileup](../../../engine/docs/integration-baselines.md).
+Compare the isolated pair until the first follower impulse. Check signed work on every
+0.5 ms step against +0.0001 J even when net work is negative. Inspect the independent
+ledger before attributing a gain to a solver phase. The painted replay checks node and
+beam order, intact faces at rest, recorded positions and broken flags. Exact node to
+surface position equality applies only to this zero-offset export. Keep a separate
+nonzero-offset regression and report sampled surface checks separately from all-step checks.
+
 Identify the two features, the obstacle, the frame and the intended behaviour. Example questions include whether a door actually crosses a fender, whether paint extends beyond its collider or whether the mirror has a load path that could tear away. A 2D overlap is a lead. Treat independent motion, contact, connection failure and the visible result as separate claims.
 
 ## Reuse matching evidence first

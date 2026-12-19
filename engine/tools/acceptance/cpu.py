@@ -103,7 +103,8 @@ TESTS = {
            ("sedan_crush", "boundary::light_split_wall"),
            ("lib", "explicit_contact::ccd_vel::support::turning::sweep::tests::grazing_arc_predicts_the_tangent_speed"),
            ("sedan_crush", PROGRESSIVE),
-           ("sedan_crush", FASCIA)],
+           ("sedan_crush", FASCIA),
+           ("sedan_crush", "boundary::equivalence::kit_fascia_receives_contact")],
     "V3": [("host", "physics_lab::transfer::release_follows_extension_and_surviving_load_path"),
            ("host", "physics_lab::transfer::breakaway_chain_modes_and_scale"),
            ("host", LAB + "assemblies::bracket_reflection_and_subdivision_are_independent"),
@@ -206,7 +207,8 @@ TESTS = {
            ("sedan_crush", "pileup::chain::torn_skin_first_release"),
            ("sedan_crush", "pileup::chain::torn_skin_compression"),
            ("lib", "explicit_contact::ccd_vel::pressed::stalled_open_bounds_preserve_flight_and_forbid_local_gain"),
-           ("sedan_crush", "pileup::chain::refined_skin_compression")],
+           ("sedan_crush", "pileup::chain::refined_skin_compression"),
+           ("sedan_crush", "pileup::chain::eight_sedans")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -343,7 +345,9 @@ def run(folder, target, name, label, settings):
     structures = ("floor_bays", "landing", "storeys", "spread", "two_buildings", "facade", "aftermath")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", "bumper_crest", *components)
     if target in ("sedan_crush", "continuous_backs_apart"):
-        env = {k:v for k,v in env.items() if not k.startswith("RIG_")}
+        env = {k:v for k,v in env.items() if not k.startswith(("RIG_", "FE_", "KIT_"))}
+        import stock_vehicle
+        env["KIT_CORNER_RIG"] = stock_vehicle.prepare(folder, env)
     if target in ("kit_mounts", "bumper_mounts", "corner_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
         if target == "kit_mounts":
@@ -385,18 +389,40 @@ def run(folder, target, name, label, settings):
     if contact_record:
         env["V8_SKIN_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
+    full_chain = name == "pileup::chain::eight_sedans"
+    long_test = full_chain or name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if name in STREETS or name == ELASTIC + "hard_trial" or long_test or contact_record or name in (
             "crossover::sedan_under_canopy",
             BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")
+    elif target in ("continuous_backs_apart", "sedan_crush"):
+        cmd.append("--include-ignored")
     with log.open("w") as stream:
         print("Command from engine/", cmd, settings, file=stream, flush=True)
         result = subprocess.run(cmd, cwd=ENGINE, env={**env, **settings, "CARGO_TERM_COLOR": "never"},
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
+    if full_chain and passed:
+        import chain_baseline
+        import chain_work
+        directory = folder / label
+        if subprocess.run([sys.executable, "-B", str(ENGINE / "tools/physics-lab/chain.py"),
+                           str(directory)]).returncode:
+            raise ValueError(f"incomplete pileup replay in {directory}")
+        phases = [json.loads(l[6:]) for l in text.splitlines() if l.startswith("phase ")]
+        with (directory / "chain.jsonl").open() as recording:
+            header = json.loads(next(recording))
+            report = chain_work.audit(header, map(json.loads, recording), phases, full=True)
+            (directory / "audit.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+        with (directory / "chain.jsonl").open() as recording:
+            try:
+                chain_baseline.audit(json.loads(next(recording)), map(json.loads, recording))
+            except ValueError as error:
+                (directory / "issues.json").write_text(json.dumps([str(error)]))
+                print("FAIL", error)
+                passed = False
     if name in (IMPACT + "live_release", IMPACT + "strike_energy"):
         import pane_work
         try:

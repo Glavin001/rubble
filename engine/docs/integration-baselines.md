@@ -1,5 +1,78 @@
 # CPU integration recordings
 
+## Vehicle Kit midsize sedan
+
+Use `kit_midsize` with stock parameters. All four films below draw the same exported GLB and
+packed weights on CPU poses. Each sedan has 469 solver nodes, 3,993 assembled beams, 372
+collision triangles and about 1,457 kg. The painted body has 782,427 vertices, 1,163,991
+triangles, four bound wheels and zero unbound vertices. The 2 kHz solver advances physics.
+Hardware Chrome renders the moving skin. Playback at 25 frames/s with one image per 2 ms
+slows the action 20 times. Orbit views also include the intermediate steps with excess gain.
+The canopy is its measured surface mesh with illustrative bracket strokes.
+
+| Stock CPU trial | Observed | Open decision |
+|---|---|---|
+| Pair, 50 km/h each | First impulse at 2 ms. Contact removes 38.494 of 281.010 kJ by 300 ms. | 13.70% loss. The peak step adds 3.41575 J at 54.5 ms. The pair alone reproduces the pileup issue. |
+| Eight, 50 km/h each | Identical histories in three runs and byte-identical poses in both runs with pose capture. Opening pair identical to isolation through step 143. New contacts at 2, 72, 159.5, 259.5 and 261.5 ms connect all eight. Zero structural crossings at 600 steps and zero surface crossings in 175 samples. | 25 steps above +0.0001 J. Loss exceeds 5% at 137.5 ms and ends at 81.250 of 1,124.039 kJ (7.23%). Check pre-impact yielding, further damage and powered separation. |
+| Pier, 28.8 km/h | First impact at 3.5 ms. Maximum bracket demand 11.04 kN at 45 ms. Both the 16.47 and 164.74 kN variants hold. Net contact loss 2.95% for each. | No release or return strike. The mobile pier receives 0.33 N·s and the fixed supports 11.63 N·s at first impact. Investigate that load path. Both runs peak at +0.0099 J of step work. |
+
+Contact work includes self-contact. Positive work above the meter allowance is a blocker even
+when net work is negative. At step 109 in the pileup the contact rows remove 101.366 J and the
+rigid groups add 104.782 J. The separate impulse ledger reconciles with cumulative work to
+within 0.000001 J over all 600 steps. This locates a contact error. It does not establish a
+net increase in total mechanical energy. The strict loss ceiling is 5% of launch kinetic energy.
+The zero-offset kit cannot exercise nonzero-offset rotation. Preserve the dedicated legacy tests.
+No conclusion about unsampled intersections, all painted triangles, eight jittered repeats,
+multi-storey coupling, GPU parity or live frame time follows from the films.
+
+### Rebuild the painted gallery
+
+From `engine/`, in a clean shell with no FE, KIT, RIG or DAT overrides, run `nvm use`.
+Each capture must use a fresh output directory. The two X1 controls deliberately run to
+completion before failing their mechanical checks. Keep their log and inspect it. A missing
+or truncated capture is an execution error. The packaging command checks topology and every
+saved position and damage flag against the numerical recording. For a modified design with
+nonzero surface offsets, record the transform before using this exact-position check.
+
+```bash
+mkdir -p out
+run=$(mktemp -d "$PWD/out/kit-demo-XXXXXXXX")
+export KIT_CORNER_RIG="$run/kit_midsize_new"
+cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$KIT_CORNER_RIG"
+python3 -B tools/acceptance/stock_vehicle.py "$KIT_CORNER_RIG"
+trial() { RUBBLE_LAB_OUT="$run/$1" cargo test --locked --profile fast -p engine-softbody-authoring --test "$2" "$3" -- --ignored --exact --nocapture >"$run/$1.log" 2>&1; }
+trial pile sedan_flex export_kit_skin
+trial pair sedan_crush pileup::chain::two_sedans
+trial pile sedan_crush pileup::chain::eight_sedans
+trial repeat sedan_crush pileup::chain::eight_sedans
+trial bay sedan_crush crossover::sedan_under_canopy
+```
+
+Run each audit separately so its exit status is visible. The work and chain checks currently
+fail. A Rust recorder completing successfully only confirms that it wrote the observation.
+
+```bash
+V8_OFFSET_REPORT="$run/pile/offset-crossings.json" V8_CHAIN="$run/pile/chain.jsonl" V8_ENFORCE_OFFSET=1 cargo test --locked --profile fast -p engine-softbody-authoring --test chain_surface -- --include-ignored --nocapture
+python3 -B tools/physics-lab/chain.py "$run/pile"
+python3 -B tools/acceptance/chain_baseline.py "$run/pile"
+python3 -B tools/acceptance/chain_work.py "$run/pile" --full-phases "$run/pile.log" > "$run/pile/audit.json"
+bash tools/physics-lab/film_chain.sh "$run/pile" "$run/repeat/chain.jsonl"
+for dir in "$run/pair" "$run/bay/weak" "$run/bay/strong"; do
+  python3 -B tools/physics-lab/flex_chain.py "$dir" --skin "$run/pile" &&
+  node tools/physics-lab/film.mjs "$dir/impact/index.html" --fps 25
+done
+python3 -B tools/physics-lab/kit_gallery.py "$run/index.html" "$run/pair" "$run/pile" "$run/bay"
+```
+
+Open `$run/index.html`. Keep the linked folders together. The gallery indexes files in
+place. The old procedural sedan (`sedan_new`, `car=gen`), hand-authored sedan (`car=sedan`)
+and NHTSA experiments with physical overrides have independent baselines.
+
+## Earlier recordings and building controls
+
+Vehicle results in the historical gallery and analysis below predate the switch unless
+explicitly marked as kit. Running the commands again now selects the kit.
+
 Open `index.html` in the output directory from `baselines.py`. Play an MP4, open a
 standalone interactive replay, or inspect a still. Each folder is portable.
 The gallery contains viewer data. Retain the separate raw files to regrade.
@@ -167,7 +240,7 @@ python3 -B tools/physics-lab/chain.py "$run/cars"
 python3 -B tools/acceptance/chain_baseline.py "$run/cars"
 ```
 
-Run the commands individually. Both V8 audits currently exit nonzero. The
+Run the commands individually. The stock work audit fails. The sampled surface audit passes. The
 offset audit writes its observations before failing. Rebuild the replay
 afterwards to verify witness coordinates and enable inspection. A partial JSONL stream can be replayed with
 `chain.py`. Only a complete 601-state stream can pass the audit.

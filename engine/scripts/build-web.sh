@@ -302,7 +302,7 @@ step "Generated vehicles (the generator and rigger, run: every registered design
 # Rubble's generated vehicles are built here from their code (engine-vehiclegen's registry,
 # engine-softbody-lab's rigger: the vehicle_gen_rig example), never committed: one BeamNG mod
 # folder per design, __mods/<design>_new (JBeam, .pc, .glb, .rskin and files.json; the sedan
-# is __mods/sedan_new), and __mods/designs.json (name, title, folder, pc) which the vehicle
+# defaults to __mods/kit_midsize_new), and __mods/designs.json (name, title, folder, pc) which the vehicle
 # lab lists its "Vehicles" choices from. A local $OUT/__mods that is a link to one's own
 # mods folder (which may hold community cars, local only) is kept as it is and used instead.
 MODS_LINK=""
@@ -350,6 +350,13 @@ else
   else
     gen_lane "${DESIGNS[@]}"
   fi
+fi
+
+# Check the primary kit before replacing any existing build, including local links.
+if [[ -n "$MODS_LINK" ]]; then
+  python3 -B tools/acceptance/stock_vehicle.py "$OUT/__mods/kit_midsize_new"
+else
+  python3 -B tools/acceptance/stock_vehicle.py "$MODS_TMP/kit_midsize_new"
 fi
 
 step "vibe-city scene packs (engine/scenes/vibe-city, bun)"

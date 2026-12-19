@@ -1,3 +1,4 @@
+//! Defaults to the stock Vehicle Kit midsize sedan (kit_midsize).
 //! Rigs a vehicle design with crash physics (`authoring::rig`, the vehicle
 //! rigger): builds the lattice on the design's render model, binds every render vertex
 //! (`.rskin`) and writes a BeamNG mod folder (JBeam parts, `.pc`, the `.glb`,
@@ -19,7 +20,8 @@
 //! in memory from its parameters (`--params`, JSON; the designer page's);
 //! the others read a Python build's `.glb` and `rig.json` from `--in`,
 //! default `engine/tools/vehicle-gen/out/<design>` when it holds a build,
-//! else `engine/scenes/vehicles/<design>`. `--out` defaults to
+//! else `engine/scenes/vehicles/<design>`. The stock midsize goes to
+//! `engine/crates/engine-webgpu/__mods/kit_midsize_new`. Other designs default to
 //! `engine/crates/engine-webgpu/__mods/<design>` (gitignored), which the page
 //! loads as `crash-lab.html?mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
 //! Guide: `engine/docs/generated-vehicles.md`.
@@ -41,7 +43,11 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     let kit = engine_vehiclegen::kit::wholes::SHIPPED;
-    let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    let design = a.first().filter(|s| !s.starts_with("--")).cloned().unwrap_or_else(|| "kit_midsize".into());
+    if a.iter().any(|x| x == "--defaults") && kit.contains(&design.as_str()) {
+        println!("{{}}"); // no overrides to the committed whole
+        return Ok(());
+    }
     if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
         a.iter()
@@ -56,7 +62,10 @@ fn main() -> Result<(), String> {
     }
     let out: PathBuf = opt("--out")
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("crates/engine-webgpu/__mods").join(&design));
+        .unwrap_or_else(|| {
+            let folder = if design == "kit_midsize" { "kit_midsize_new" } else { &design };
+            root.join("crates/engine-webgpu/__mods").join(folder)
+        });
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
     if kit.contains(&design.as_str()) {
         return kit_design(&design, params.as_deref().unwrap_or("{}"), &out, audit);
@@ -232,7 +241,8 @@ fn main() -> Result<(), String> {
 /// that order: the generated designs, then the vehicle kit's shipped designs (built by
 /// `fe_import::kit_car`). True when it listed.
 fn list(a: &[String]) -> bool {
-    let all = engine_vehiclegen::vehicles();
+    let mut all = engine_vehiclegen::vehicles();
+    all.sort_by_key(|v| v.name != "kit_midsize");
     if a.iter().any(|x| x == "--list") {
         for v in &all {
             println!("{}", v.name);

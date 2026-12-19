@@ -40,6 +40,15 @@ class KitSelection(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'kit_midsize.pc'):
                 matrix.check_vehicle(row)
             Path(root, 'files.json').write_text('["kit_midsize/kit_midsize.pc", "kit_midsize/kit_midsize.jbeam"]')
+            with self.assertRaisesRegex(SystemExit, 'mismatched'):
+                matrix.check_vehicle(row)
+            (folder / 'kit_midsize.pc').write_text('{"model":"kit_midsize","mainPartName":"kit_midsize","parts":{"kit_midsize_body":"kit_midsize_body"}}')
+            files = ['kit_midsize/kit_midsize.' + ext for ext in ('pc','jbeam','glb','rskin')]
+            files.append('kit_midsize/kit_midsize_body.jbeam')
+            import json
+            Path(root, 'files.json').write_text(json.dumps(files))
+            for name in files[2:]:
+                Path(root, name).write_text('fixture')
             matrix.check_vehicle(row)
             matrix.check_vehicle(matrix.pick(['truss'])[0])
 

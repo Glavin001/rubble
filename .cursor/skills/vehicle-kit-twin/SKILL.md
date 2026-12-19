@@ -5,6 +5,11 @@ description: Recreate a reference car as a kit twin (engine-vehiclegen kit, fitt
 
 # Kit twins: recreate a reference car and prove it
 
+Use the stock `kit_midsize` export for benchmarks and integrated demos. From `engine/` run
+`python3 -B tools/acceptance/stock_vehicle.py out/gen/kit_midsize_new` to check the exported inventory.
+Keep experimental overrides in separate directories. Matching names alone cannot prove stock
+parameters. The [CPU runner](../../../engine/docs/v1-acceptance.md) generates a fresh shared export.
+
 A twin is a vehicle written with the kit (`engine-vehiclegen/src/kit/`) whose every part is
 fitted from a reference car by `tools/vehicle-kit/fit.py`, then reduced by the same route the
 reference takes (`fe_import`) and crashed beside it. Read first: `engine/docs/handoff/vehicle-kit.md`

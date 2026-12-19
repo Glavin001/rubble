@@ -1,5 +1,13 @@
 # Vehicle destruction capability checklist
 
+**Stock midsize CPU review · 2026-12-19** · [Replay and repeat the trials](integration-baselines.md)
+
+| Outcome | Evidence | Blocker |
+|---|---|---|
+| Pair at 50 km/h each | Reproduces the opening of the pileup | Positive step work and 13.70% contact loss |
+| Eight cars | All eight exchange impulses, three identical histories | Positive step work and 7.23% loss |
+| Pier and canopy | Both strengths receive load | Neither releases, so the return strike is missing |
+
 Use the [v1 roadmap](../../ROADMAP.md) to rank work across vehicles and buildings.
 The marks here describe individual physics checks. A passing mechanism can still
 have an open release row until the exported, rendered assembly passes in Chrome.

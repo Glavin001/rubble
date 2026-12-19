@@ -53,7 +53,7 @@ def pack(folder, output=None):
     if offsets:
         check_offsets(offsets, header, frames)
     last = frames[-1]["step"]
-    summary = dict(last=last, hits=hits, participants=sorted({i for _, *ids in hits for i in ids}),
+    summary = dict(design=header.get("design", "Legacy procedural sedan"), last=last, hits=hits, participants=sorted({i for _, *ids in hits for i in ids}),
                    isolated_steps=sum(row["matches"] is True for row in rows),
                    mismatches=[r["step"] for r in rows if r["matches"] is False],
                    crossed_steps=sum(r["crossings"] > 0 for r in rows),

@@ -96,6 +96,7 @@ try {
   if (result.errorText) throw Error(result.errorText);
   const count=await evaluate(`(async()=>{
     for(let i=0;i<100;i++){
+      if(window.filmError)throw Error(window.filmError);
       if(document.readyState==='complete' && typeof window.rubbleFilm?.show==='function'){
         await document.fonts.ready;
         return window.rubbleFilm.count;

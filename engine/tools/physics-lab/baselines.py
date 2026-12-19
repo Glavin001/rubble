@@ -116,7 +116,7 @@ def cards(args):
             exchange = (' Inspect impulses · <a href="X1-bay/weak-exchange.jsonl" download>Weak ↓</a>'
                         ' · <a href="X1-bay/strong-exchange.jsonl" download>Strong ↓</a>')
         event = "No secondary strike" if second is None else f'Canopy strike at {second/2:g} ms'
-        yield ("X1-bay", args.crossover, "index.html", "end", "Coupled bay", "The canopy hits back",
+        yield ("X1-bay", args.crossover, "index.html", "end", "Coupled bay", "Does the canopy hit back?",
                f'{event} · {late(weak)} vs {late(strong)} late beam changes',
                f'Compare the same sedan strike with weak and strong brackets. Contact loss '
                f'is {work(weak):.2f}% and {work(strong):.2f}% against a 5% limit. '
@@ -149,7 +149,7 @@ def cards(args):
         if audit["first"]:
             skin += (' <a href="V8/index.html#first">First cut</a> · '
                      '<a href="V8/index.html#largest">Largest straddle</a>.')
-    yield ("V8", args.cars, "index.html", "end", "Live chain", "Eight-car pileup",
+    yield ("V8", args.cars, "index.html", "end", cars.get("design", "Legacy procedural sedan"), "Eight-car pileup",
            f'{len(cars["participants"])} cars involved by {max((h[0] for h in cars["hits"]), default=0)/2:g} ms · '
            f'{loss:.2f}% contact loss · 5% limit',
            f'{cars["crossed_steps"]} steps with structural crossings. {skin} '

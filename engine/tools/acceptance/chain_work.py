@@ -23,7 +23,7 @@ def split(steps):
                 peak_positive=max(positive, key=lambda x: x[1], default=None))
 
 
-def audit(header, records, phases=None):
+def audit(header, records, phases=None, *, full=False):
     energy = header['incident']
     require(header['hz'] == 2000 and header['end'] == 600, 'need 300 ms at 2 kHz')
     require(math.isfinite(energy) and energy > 0, 'invalid launch energy')
@@ -56,7 +56,11 @@ def audit(header, records, phases=None):
                   steps_above_1e_4_J=gains, first_loss_over_5_pct=loss,
                   first_gain_over_0_1_pct=gain, work_pass=not (gains or gain or loss))
     if phases is not None:
-        require(len(phases) == end, 'need exactly the isolated phase prefix')
+        if full:
+            require(len(phases) == len(steps), 'need all 600 phases')
+            require(header.get('design') == 'kit_midsize', 'wrong vehicle')
+        else:
+            require(len(phases) == end, 'need exactly the isolated phase prefix')
         residuals = []
         for ((t, delta), (_, work), phase) in zip(steps, cumulative, phases):
             require((phase['step'], phase['delta'], phase['work']) == (t, delta, work),
@@ -65,10 +69,15 @@ def audit(header, records, phases=None):
             # Never substitute rounded phase sums for actual step work.
             residual = abs(delta - phase['rows'] - phase['zones'])
             require(residual < .01, f'unbalanced phase totals at {t}')
+            if full:
+                require(abs(phase['independent'] - work) < 1.e-6, f'ledger mismatch at {t}')
             residuals.append(residual)
-        result['isolated_phases'] = {
+        result['full_phases' if full else 'isolated_phases'] = {
             key: split([(p['step'], p[key]) for p in phases]) for key in ('rows', 'zones')
         }
+        if full:
+            result['max_ledger_residual_J'] = max(abs(p['independent'] - p['work']) for p in phases)
+            result['peak_step_phases'] = max(phases, key=lambda p: p['delta'])
         result['max_phase_residual_J'] = max(residuals)
     return result
 
@@ -76,13 +85,15 @@ def audit(header, records, phases=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
-    parser.add_argument('--phases', type=Path, help='pair_work log with phase JSON lines')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--full-phases', type=Path, help='stock eight-car recorder log with 600 phases')
+    group.add_argument('--phases', type=Path, help='pair_work log with phase JSON lines')
     args = parser.parse_args()
     phases = None
-    if args.phases:
-        with args.phases.open() as log:
+    if args.phases or args.full_phases:
+        with (args.phases or args.full_phases).open() as log:
             phases = [json.loads(line[6:]) for line in log if line.startswith('phase ')]
     with (args.folder / 'chain.jsonl').open() as recording:
-        report = audit(json.loads(next(recording)), map(json.loads, recording), phases)
+        report = audit(json.loads(next(recording)), map(json.loads, recording), phases, full=bool(args.full_phases))
     print(json.dumps(report, indent=2, allow_nan=False))
     raise SystemExit(0 if report['work_pass'] else 1)

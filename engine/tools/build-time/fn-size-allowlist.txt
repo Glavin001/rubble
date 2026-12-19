@@ -75,7 +75,6 @@ crates/engine-softbody-lab/examples/gen3_rest.rs::main 457
 crates/engine-softbody-lab/examples/glb_check.rs::main 625
 crates/engine-softbody-lab/examples/jbeam_accept.rs::main 750
 crates/engine-softbody-lab/examples/jbeam_idle.rs::main 379
-crates/engine-softbody-lab/examples/jgs2_probe.rs::main 202
 crates/engine-softbody-lab/examples/sedan_frontal.rs::main 592
 crates/engine-softbody-lab/examples/sedan_stiffness.rs::main 404
 crates/engine-softbody-lab/examples/sedan_stiffness.rs::modes 223

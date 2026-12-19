@@ -423,8 +423,8 @@
       for (const d of list) {
         const base = `./__mods/${d.folder}`;
         if (d.name === KIT.id || base === KIT.base) continue;
-        const key = d.name in MODS || d.name === 'sedan' ? `design-${d.name}` : d.name;
-        MODS[key] = { base, pc: d.pc, design: d.name, name: d.title, missing: 'not generated: run engine/scripts/build-web.sh' };
+        const key = d.name === 'sedan' ? 'gen' : d.name in MODS ? `design-${d.name}` : d.name;
+        MODS[key] = { base, pc: d.pc, design: d.name, name: key === 'gen' ? 'Legacy procedural sedan' : d.title, missing: 'not generated: run engine/scripts/build-web.sh' };
         GENERATED.push(key);
       }
     } catch { /* no optional designs on this server */ }

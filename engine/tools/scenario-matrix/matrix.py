@@ -236,15 +236,15 @@ def check_vehicle(row):
     """Fail before fixture generation, leaving existing states untouched."""
     if "--car" in row[3]:  # non-vehicle fixture such as the bridge truss
         return
-    import json
-    files = []
-    for rel in ("files.json", "kit_midsize/kit_midsize.pc", "kit_midsize/kit_midsize.jbeam"):
-        path = os.path.join(ENGINE, CAR, rel)
-        if (rel != "files.json" and rel not in files) or not os.path.isfile(path) or not os.path.getsize(path):
-            sys.exit(f"Missing Vehicle Kit midsize file {path}. Re-export kit_midsize with vehicle_gen_rig.")
-        if rel == "files.json":
-            with open(path) as manifest:
-                files = json.load(manifest)
+    from pathlib import Path
+    sys.path.insert(0, os.path.join(ENGINE, "tools", "acceptance"))
+    try:
+        from stock_vehicle import verify
+        verify(Path(ENGINE, CAR))
+    except (ValueError, OSError) as err:
+        sys.exit(f"Invalid Vehicle Kit midsize export: {err}. Re-export kit_midsize with vehicle_gen_rig.")
+    finally:
+        sys.path.pop(0)
 
 
 def make_world(rows):
