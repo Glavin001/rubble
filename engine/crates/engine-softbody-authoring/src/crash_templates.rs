@@ -83,7 +83,8 @@ pub fn template_from_files(design: &str, files: &[(String, Vec<u8>)]) -> Result<
     let txt: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
     let pc = files.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
     let refs: Vec<(&str, &str)> = txt.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref())?;
+    let mut desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref())?;
+    crate::pane_contact::import(&mut desc, files, &refs, pc.as_deref())?;
     let zones = match files.iter().find(|(p, _)| p.ends_with("crash.json")) {
         Some((_, b)) => serde_json::from_slice(b).map_err(|e| format!("{design}: crash.json: {e}"))?,
         None => ZoneMap::default(),

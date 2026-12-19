@@ -8,6 +8,8 @@
 //! check support ownership after fracture and handle time of impact.
 mod contact;
 mod weighted;
+mod laminate;
+pub use laminate::{Binding, Laminate};
 pub use weighted::{Tap, WeightedContact, WeightedVertex};
 pub use contact::ProbeContact;
 use glam::DVec3;

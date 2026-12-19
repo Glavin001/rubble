@@ -869,6 +869,7 @@ pub struct ExplicitBeams {
     pub nodes: Vec<Node>,
     pub beams: Vec<Beam>,
     pub triangles: Vec<Triangle>,
+    pub laminates: Vec<std::sync::Arc<crate::skin_point::WeightedContact>>,
     pub boxes: Vec<StaticBox>,
     /// Oriented boxes, cylinders, capsules and spheres, tested after `boxes` in
     /// order (Rubble only; see [`StaticShape`]).
@@ -1735,6 +1736,7 @@ impl ExplicitBeams {
             nodes: Vec::new(),
             beams: Vec::new(),
             triangles: Vec::new(),
+            laminates: Vec::new(),
             boxes: Vec::new(),
             shapes: Vec::new(),
             origin: Vec3::ZERO,
@@ -2831,14 +2833,12 @@ impl ExplicitBeams {
             ));
         }
         let mut warnings = desc.warnings.clone();
-        // Exact beam lengths: the fast inverse square root is a Rigs of Rods
-        // compatibility rule (its 0.2 % error strains stiff beams at rest).
-        // JBeam content runs the BeamNG profile (§36; exact beam lengths among
-        // its switches: the fast inverse square root is a Rigs of Rods rule whose
-        // 0.2 % error strains stiff beams at rest).
+        // JBeam §36 uses exact lengths. The RoR inverse square root's
+        // 0.2 % error strains stiff beams at rest.
         let settings = settings.beamng();
         let mut s = Self::spawn_nodes(desc, position, 0.0, velocity, settings);
         s.beamng_profile = true;
+        s.laminates = desc.laminates.iter().map(|p| p.compile(desc)).collect::<Result<_, _>>()?;
         for b in &desc.beams {
             s.push_jbeam_beam(b);
         }

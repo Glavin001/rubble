@@ -623,6 +623,9 @@ pub struct SoftVehicleDesc {
     pub nodes: Vec<SoftNode>,
     pub beams: Vec<SoftBeam>,
     pub triangles: Vec<SoftTriangle>,
+    /// Intact panes bound to the material frame of their supports.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub laminates: Vec<crate::skin_point::Laminate>,
     /// LBEAMs and torsion bars.
     pub elements: Vec<SoftElement>,
     pub rails: Vec<SoftRail>,

@@ -288,3 +288,122 @@ fn shared_recoil() {
         }
     }
 }
+
+// Free point against a unit-mass support at each corner. The material
+// coordinate is (1/4,1/4,1/2), hence J=2/(1+1/16+1/16+1/4)=16/11 N s.
+// Translate through the same plane under gravity in either insertion order.
+fn imported_scene(
+    reverse: bool,
+    heights: &[f64],
+    broken: bool,
+    frame: bool,
+    start: f64,
+) -> crate::explicit_contact::ExplicitBeamsWorld {
+    use crate::explicit_beams::Triangle;
+    use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
+    let mut car = fixture(
+        &[DVec3::new(-1., -1., 0.), DVec3::new(1., -1., 0.), DVec3::Y],
+        DVec3::ZERO,
+    );
+    car.laminates = heights
+        .iter()
+        .map(|&z| std::sync::Arc::new(plane(DVec3::Z * z, reverse)))
+        .collect();
+    car.beams[0].broken = broken;
+    if frame {
+        car.triangles.push(Triangle {
+            nodes: [0, 1, 2],
+            wait: 0,
+            idle: 0,
+        });
+    }
+    let point = fixture(&[DVec3::Z * start], -DVec3::Z);
+    let mut bodies = vec![car, point];
+    if reverse {
+        bodies.reverse();
+    }
+    for b in &mut bodies {
+        b.surface_contact = true;
+        b.two_body_contact = true;
+        b.ground = -1000.;
+        b.vehicle_contact_range = Some(0.0005);
+        b.finish();
+    }
+    let mut w = ExplicitBeamsWorld::new(bodies);
+    let mut d = Dat::new(0.08, 0.85);
+    d.velocity = true;
+    d.paint = true;
+    d.surface_impacts = true;
+    d.velocity_restitution = 1.;
+    w.continuous = Some(d);
+    w.step();
+    w
+}
+
+#[test]
+fn imported_earliest_and_release() {
+    for reverse in [false, true] {
+        let car = usize::from(reverse);
+        let point = 1 - car;
+        let mut depths = [0.0099, 0.0100];
+        if reverse {
+            depths.reverse()
+        }
+        let mut w = imported_scene(reverse, &depths, false, false, 0.0102);
+        let hits = &w.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, point);
+        assert!((hits[0].1.time - 0.0002).abs() < 1e-9);
+        assert!((w.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
+        for (n, expected) in w.vehicles[car].nodes.iter().zip([-4., -4., -8.]) {
+            assert!((n.vel.z - expected / 11.).abs() < 1e-6);
+        }
+        w.step();
+        assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
+        let free = imported_scene(reverse, &depths, true, false, 0.0102);
+        assert!(free.continuous.as_ref().unwrap().laminate_hits.is_empty());
+        assert_eq!(free.vehicles[point].nodes[0].vel.z, -1.);
+    }
+}
+
+#[test]
+fn imported_nearer_frame_wins() {
+    // The unconstrained path crosses the frame at 0.1 ms then the pane
+    // at 0.3 ms. The frame must intercept it before the pane can respond.
+    for reverse in [false, true] {
+        let point = usize::from(!reverse);
+        let bare = imported_scene(reverse, &[], false, true, 0.0001);
+        let w = imported_scene(reverse, &[-0.0002], false, true, 0.0001);
+        assert!(bare.vehicles[point].nodes[0].vel.z > 0.);
+        assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
+        for (a, b) in bare.vehicles.iter().zip(&w.vehicles) {
+            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                assert_eq!((p.pos, p.vel), (q.pos, q.vel));
+            }
+        }
+    }
+}
+
+#[test]
+fn imported_nearer_pane_wins() {
+    // Both free-flight sweeps cross. Testing the entire unconstrained step
+    // against the frame first would bury the pane behind its own supports.
+    for reverse in [false, true] {
+        let point = usize::from(!reverse);
+        let w = imported_scene(reverse, &[0.0002], false, true, 0.0003);
+        let hits = &w.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(hits.len(), 1);
+        assert!((hits[0].1.time - 0.0001).abs() < 1e-9);
+        assert!((w.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
+        assert!(w.vehicles[point].nodes[0].pos.z > 0.0002);
+    }
+}
+
+#[test]
+fn coplanar_sliding_is_not_a_strike() {
+    let x = [DVec3::ZERO, DVec3::X, DVec3::Y].map(|p| p - DVec3::new(0.25, 0.25, 0.));
+    for reverse in [false, true] {
+        let pane = plane(DVec3::ZERO, reverse);
+        assert!(pane.first(&x, &[DVec3::X; 3], 0., 0.1).is_none());
+    }
+}

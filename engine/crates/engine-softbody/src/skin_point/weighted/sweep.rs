@@ -117,6 +117,16 @@ impl Triangle {
             let (j, k) = ((i + 1) % 3, (i + 2) % 3);
             bound += acc[i] * len[j] * len[k] + 2. * v[i] * v[j] * len[k];
         }
+        // Under common translation both edges are constant, so signed
+        // volume is affine. In particular a coplanar slide has no root
+        // with an incoming velocity, even at nonzero tangential speed.
+        if self
+            .0
+            .iter()
+            .all(|m| m.v == [self.0[0].v[0], DVec3::ZERO, DVec3::ZERO])
+        {
+            bound = 0.;
+        }
         let (g, dg) = self.volume(mid);
         if g.abs() > dt * (dg.abs() + 0.5 * dt * bound) || (bound == 0. && dg == 0.) {
             return None;

@@ -4,8 +4,7 @@ use crate::authoring::skin::{shatters, unit_kind};
 use engine_softbody::crash_reference::metrics::beams::is_link;
 
 pub(super) fn kind(mesh: &str, materials: &[u8]) -> u8 {
-    let name = mesh.to_ascii_lowercase();
-    if name.contains("windshield") || name.contains("windscreen") {
+    if crate::pane_contact::laminated(mesh) {
         unit_kind::LAMINATED
     } else if materials.iter().any(|m| optical(*m)) {
         unit_kind::LAMP

@@ -57,3 +57,84 @@ pub fn intact_laminate(v: &ShowcaseVisual, unit: usize) -> Option<WeightedContac
         pane.beams.iter().map(|&i| i as usize).collect(),
     )
 }
+
+pub(crate) fn laminated(mesh: &str) -> bool {
+    let name = mesh.to_ascii_lowercase();
+    name.contains("windshield") || name.contains("windscreen")
+}
+
+/// Physics-only JBeam folders have no render bundle. For a complete kit,
+/// resolve the selected flexbodies and their own named material bindings.
+/// No renderer, camera, probe location or additional dynamic nodes required.
+pub(crate) fn import(
+    desc: &mut engine_softbody::SoftVehicleDesc,
+    files: &[(String, Vec<u8>)],
+    refs: &[(&str, &str)],
+    pc: Option<&str>,
+) -> Result<(), String> {
+    use engine_softbody::skin_point::{Binding, Laminate};
+    if !files.iter().any(|(p, _)| p.ends_with(".rskin")) {
+        return Ok(());
+    }
+    let file = |name: &str| {
+        files
+            .iter()
+            .find(|(p, _)| std::path::Path::new(p).ends_with(name))
+            .map(|(_, b)| b.as_slice())
+            .ok_or_else(|| format!("missing laminate asset {name}"))
+    };
+    let nodes = desc.node_index();
+    for (_, row) in engine_softbody::jbeam::assembled_rows(refs, pc, "flexbodies")? {
+        let get = |key: &str| row.get(key).and_then(|v| v.as_str());
+        let (Some(name), Some(asset), Some(group)) =
+            (get("mesh"), get("rubbleSkin"), get("deformGroup"))
+        else {
+            continue;
+        };
+        if !laminated(name) || group.is_empty() {
+            continue;
+        }
+        let stem = asset
+            .strip_suffix(".rskin")
+            .ok_or_else(|| format!("invalid laminate asset {asset}"))?;
+        let skin = crate::flexskin::SkinBytes::parse(file(asset)?)?;
+        let glb = crate::glb::read(file(&format!("{stem}.glb"))?)?;
+        let mesh = glb
+            .meshes
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("missing laminate mesh {name}"))?;
+        let mesh = crate::flexskin::glb_mesh(&glb, mesh);
+        let source = skin
+            .mesh(name)
+            .ok_or_else(|| format!("missing laminate skin {name}"))?;
+        let mut vertices = Vec::new();
+        for v in source.verts() {
+            let mut weights = Vec::new();
+            for (index, a, b, c) in v.w {
+                let node = skin
+                    .nodes
+                    .get(index as usize)
+                    .and_then(|key| nodes.get(key))
+                    .ok_or_else(|| format!("{name} missing support {index}"))?;
+                weights.push((*node, [a, b, c]));
+            }
+            vertices.push(Binding {
+                weights,
+                offset: v.off,
+            });
+        }
+        if mesh.pos.len() != vertices.len() {
+            return Err(format!("{name} laminate vertex count mismatch"));
+        }
+        let beams = (0..desc.beams.len())
+            .filter(|&i| desc.beam_group_names(i).0.contains(&group))
+            .collect();
+        desc.laminates.push(Laminate {
+            vertices,
+            faces: mesh.tris,
+            beams,
+        });
+    }
+    Ok(())
+}

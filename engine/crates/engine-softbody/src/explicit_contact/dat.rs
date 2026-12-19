@@ -43,16 +43,13 @@ pub struct Dat {
     pub r_q: f32,
     /// The fraction of the room to its plane a node may use (Newton's γ_r, 0.85).
     pub gamma: f32,
-    /// Pairs on the contact surface (`DAT_SURFACE=paint`: each node pushed out by its
-    /// offset as at the step's start; a measurement: the offsets' directions jump between
-    /// steps as panels crumple, and the node meshes then cross). Off (default): the
-    /// collision triangles, each pair's thickness its nodes' offsets along its normal.
+    /// `DAT_SURFACE=paint` uses step-start offset vertices. Offset directions
+    /// can jump across folds. Default uses offsets along the pair normal.
     pub paint: bool,
     /// Opt-in velocity CCD check for separating planes across bare and offset hulls.
     pub certify_offset_clearance: bool,
-    /// Apply the truncation (`DAT_ENFORCE=1`, a measurement: it scales a node's step and
-    /// speed, so it neither conserves momentum nor is physics). Off (default): the planes
-    /// only detect, and `truncated` counts the node steps that would have crossed one.
+    /// `DAT_ENFORCE=1` scales motion and loses momentum (diagnostic only).
+    /// Default counts would-be truncated steps without changing them.
     pub enforce: bool,
     /// The CCD response's impulse rounds and impact-zone rounds (`DAT_CCD`, `DAT_ZONES`; 0:
     /// no response), and the smallest gap it keeps (m, `DAT_MIN_GAP`; a pair's thickness
@@ -101,6 +98,8 @@ pub struct Dat {
     pub curved_contact: Option<crate::skin_point::ProbeContact>,
     /// Isolated elastic free points vs one intact weighted pane, CPU only.
     pub weighted_contact: Option<crate::skin_point::WeightedContact>,
+    /// Loaded elastic impacts on imported panes in the last step, by point body.
+    pub laminate_hits: Vec<(usize, crate::skin_point::Tap)>,
     /// In surface impact mode, treat unattached point bodies (no beams
     /// or triangles) as zero-radius particles. A swept clearance proof
     /// lets them fly freely through the numerical band up to contact.
@@ -287,7 +286,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, surface_impacts: false, curved_contact: None, weighted_contact: None, point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -467,6 +466,7 @@ pub(super) type DatStart = (Vec<Vec<Vec3>>, Vec<Vec<Vec3>>, Vec<Vec<(Vec3, Vec3)
 impl ExplicitBeamsWorld {
     pub(super) fn dat_start(&mut self) -> Option<DatStart> {
         let dat = self.continuous.as_mut()?;
+        dat.laminate_hits.clear();
         // Both continuous modes already solve self-contact. A second
         // finite-range pass pushes compressed but still separated slices
         // of an elastic member apart. Keep the continuous self sweep.

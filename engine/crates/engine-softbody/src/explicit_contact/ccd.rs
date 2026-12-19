@@ -241,6 +241,17 @@ pub(super) struct CcdPair {
 }
 
 impl CcdPair {
+    /// Swept frame up to a proposed material hit. On painted geometry
+    /// the point and triangle already lie on the physical surfaces. A
+    /// numerical search radius must not let a deeper triangle win.
+    pub(super) fn blocks_tap(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>], speed: &[Vec<Vec3>], remaining: f32, paint: bool) -> bool {
+        let a = self.k.map(|(b, i)| start[b][i as usize]);
+        let b = self.k.map(|(b, i)| end[b][i as usize] - remaining * speed[b][i as usize]);
+        let mut frame = self.clone();
+        if paint { frame.xi = 0.; }
+        slide::detect(&frame, a, b, true, true).is_some()
+    }
+
     // Conservative gate for newly listed pairs. The full response also
     // checks optional clearance and redundant endpoint certificates.
     pub(super) fn closes(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>]) -> bool {
