@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "cover.rs"]
+mod cover;
+
 /// The yield of the crush zones' body members (rails, cans, aprons, rear
 /// rails and their webs) as a multiple of the census's 1.15 %: 0.32 %, in
 /// the census's body band (p10 0.2-0.3 %, p50 1.0-1.3 %). Measured on the
@@ -569,6 +572,11 @@ pub(super) fn interior_skins(r: &mut Rig, inp: &dyn RigInput) {
     single_floor(r);
     fill_holes(r);
     cover_bare(r, inp);
+    // Experimental. Recheck V2-25 and the offset withdrawal energy before
+    // promoting a refinement: a new vertex also turns its neighbours' offsets.
+    if std::env::var("RIG_COVER_EDGES").is_ok_and(|v| v == "1") {
+        cover::refine(r);
+    }
 }
 
 /// The least share of an edge node's ties' directions along their weakest

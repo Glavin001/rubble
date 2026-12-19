@@ -1,0 +1,131 @@
+"""Counterexamples for the production comparison. No engine build required."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import tempfile
+from unittest import TestCase
+
+import production_wall as gate
+
+
+class ProductionCheck(TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base, self.head = (Path(temp.name) / k for k in ("base", "head"))
+        for folder in (self.base, self.head):
+            folder.mkdir()
+            for model in gate.WALL + gate.PAIRS:
+                for seed in range(8):
+                    stem = folder / f"{model}-{seed}"
+                    row = dict(model=model, seed=seed, depth_mm=0.)
+                    if model in gate.WALL:
+                        row.update(nodes=3, beams=3, triangles=1, wall=[[0, 1, 2], [1, 2, .5]])
+                        if model == "kit_midsize" and seed == 0:
+                            row.update(lens_mm=12., stretch=1.2)
+                        stem.with_suffix(".bin").write_bytes(bytes(28 * 4 * gate.SAMPLES))
+                    else:
+                        row.update(late_mm=0., over_ms=0., crossings=0, unresolved=0,
+                                   energy_j=-100., dp=0., dl=0., jitter=.4,
+                                   initial_ke_j=1e6, contact_de_j=-500.)
+                    stem.with_suffix(".json").write_text(json.dumps(row))
+
+    def change(self, root, case, **changes):
+        path = root / f"{case}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **changes}))
+
+    def verdict(self):
+        with redirect_stdout(StringIO()):
+            return "\n".join(gate.compare(self.base, self.head))
+
+    def test_same_good_runs(self):
+        self.assertEqual(self.verdict(), "")
+
+    def test_worse_seed_hidden_by_improved_peak(self):
+        self.change(self.base, "head100-1", depth_mm=45.)
+        self.change(self.head, "head100-3", depth_mm=2.)
+        self.assertIn("head100-3 depth_mm", self.verdict())
+
+    def test_same_kit_on_both_solvers_can_still_regress_as_default(self):
+        for root in (self.base, self.head):
+            self.change(root, "kit_midsize-2", depth_mm=.5)
+        self.assertIn("kit_midsize-2 default penetration", self.verdict())
+
+    def test_shared_failures_still_hit_absolute_limits(self):
+        for root in (self.base, self.head):
+            self.change(root, "kit_midsize-0", lens_mm=71.)
+            self.change(root, "side90-7", energy_j=1.)
+        issues = self.verdict()
+        self.assertIn("kit_midsize-0 lens", issues)
+        self.assertIn("side90-7 outside", issues)
+
+    def test_improved_existing_paint_failure_is_visible_but_does_not_block(self):
+        self.change(self.base, "ball100-2", depth_mm=110.)
+        self.change(self.head, "ball100-2", depth_mm=90.)
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(gate.compare(self.base, self.head), [])
+        self.assertIn("EXISTING ball100-2 depth_mm", log.getvalue())
+        self.change(self.head, "ball100-2", depth_mm=111.)
+        self.assertIn("ball100-2 depth_mm", self.verdict())
+
+    def test_same_maxima_different_trajectory(self):
+        path = self.head / "sedan-7.bin"
+        path.write_bytes(path.read_bytes()[:-4] + b"\x00\x00\x80\x3f")
+        self.assertIn("sedan-7 changed", self.verdict())
+
+    def test_less_overlap_cannot_buy_extra_energy_loss(self):
+        self.change(self.base, "head60-5", depth_mm=6.)
+        self.change(self.head, "head60-5", energy_j=-110.)
+        self.assertIn("head60-5 response KE removed", self.verdict())
+
+    def test_pr_catches_mechanical_gain_even_when_ccd_kinetic_energy_decreases(self):
+        self.change(self.base, "offset100-1", contact_de_j=4150.)
+        self.change(self.head, "offset100-1", contact_de_j=422617., energy_j=-90.)
+        with redirect_stdout(StringIO()):
+            issues = gate.compare(self.base, self.head, gate.PR_PAIRS)
+            self.assertEqual(gate.compare(self.base, self.head, ()), [])
+        self.assertEqual(len(issues), 1)
+        self.assertIn("offset100-1 contact mechanical energy added", issues[0])
+
+    def test_creation_and_dissipation_cannot_cancel_across_revisions(self):
+        self.change(self.base, "head60-2", contact_de_j=20000.)
+        self.change(self.head, "head60-2", contact_de_j=-100.)
+        self.assertIn("head60-2 contact mechanical energy removed", self.verdict())
+
+    def test_existing_mechanical_failure_reported_when_improved(self):
+        self.change(self.base, "offset100-1", contact_de_j=4000.)
+        self.change(self.head, "offset100-1", contact_de_j=2000.)
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(gate.compare(self.base, self.head), [])
+        self.assertIn("EXISTING offset100-1 contact mechanical energy added", log.getvalue())
+
+    def test_invalid_mechanical_ledger(self):
+        self.change(self.head, "offset100-1", contact_de_j=float("nan"))
+        with self.assertRaises(ValueError):
+            self.verdict()
+        self.change(self.head, "offset100-1", contact_de_j=0., initial_ke_j=0.)
+        with self.assertRaises(ValueError):
+            self.verdict()
+
+    def test_more_starting_energy_cannot_mask_a_larger_gain(self):
+        self.change(self.base, "offset100-1", contact_de_j=500.)
+        self.change(self.head, "offset100-1", contact_de_j=900., initial_ke_j=2e6)
+        self.assertIn("offset100-1 initial kinetic energy changed", self.verdict())
+
+    def test_truncation_even_if_both_traces_equal(self):
+        for root in (self.base, self.head):
+            (root / "sedan-0.bin").write_bytes(b"")
+        with self.assertRaises(ValueError):
+            self.verdict()
+
+    def test_nonfinite_or_wrong_vehicle(self):
+        for changes in [dict(depth_mm=float("nan")), dict(model="sedan", depth_mm=0.)]:
+            self.change(self.base, "kit_midsize-1", **changes)
+            with self.assertRaises(ValueError):
+                self.verdict()
+
+    def test_missing_run(self):
+        (self.head / "pressed_head30-4.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verdict()

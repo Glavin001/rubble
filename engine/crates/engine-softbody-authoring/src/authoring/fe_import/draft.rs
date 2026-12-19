@@ -43,6 +43,8 @@ pub struct DBeam {
 }
 
 pub struct DTri {
+    /// An inward-facing housing wall still collides but carries no exterior air load.
+    pub inner: bool,
     pub n: [usize; 3],
     pub group: usize,
     pub break_group: Option<String>,
@@ -55,7 +57,8 @@ pub struct Draft {
     pub beams: Vec<DBeam>,
     pub tris: Vec<DTri>,
     pub wheels: Vec<CoarseWheel>,
-    /// The closures' rigidifier nodes (behind the skin, not colliding).
+    /// Internal braces, separate from exterior skin nodes. Virtual braces
+    /// are non-contact. The optional rear web uses real contact points.
     pub rigid: HashSet<usize>,
     /// Per beam index: JBeam `beamPrecompression` (a gapped stop's 1 - gap / L).
     pub precomp: HashMap<usize, f64>,
@@ -200,6 +203,9 @@ impl Draft {
                     k: b.k,
                     deform_limit: None,
                     deform_limit_expansion: None,
+                    break_at_expansion: false,
+                    tension_yield_n: None,
+                    sheet_sites: None,
                     break_group: b.break_group.clone(),
                     deform_group: None,
                     precompression: self.precomp.get(&j).copied(),
@@ -208,7 +214,7 @@ impl Draft {
             triangles: self
                 .tris
                 .iter()
-                .map(|t| CoarseTri { nodes: t.n.map(nm), part: self.groups[t.group].name.clone(), inner: false, break_group: t.break_group.clone() })
+                .map(|t| CoarseTri { nodes: t.n.map(nm), part: self.groups[t.group].name.clone(), inner: t.inner, break_group: t.break_group.clone() })
                 .collect(),
             wheels: self.wheels.clone(),
             refs,
@@ -250,6 +256,7 @@ fn part_class(k: Kind) -> PartClass {
         Kind::Body | Kind::Frame => PartClass::Body,
         Kind::Door | Kind::Hood | Kind::Trunk => PartClass::Closure,
         Kind::Bumper => PartClass::Bumper,
+        Kind::Panel => PartClass::Other,
         Kind::Subframe | Kind::Lump => PartClass::Lump,
         Kind::Hub(_) => PartClass::Wheel,
     }

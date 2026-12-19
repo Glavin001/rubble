@@ -13,5 +13,7 @@ pub mod authoring;
 pub mod flexmesh;
 pub mod flexmesh_map;
 pub mod flexskin;
+pub mod fragment_skin;
 pub mod glb;
 pub mod vehicle_compare;
+pub mod pane_contact;

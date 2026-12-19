@@ -3,7 +3,7 @@
 # lock, the repo's flock, a hard time limit), with the repo's Node:
 #
 #   tools/webgpu-profile/run.sh --page vehicle-lab.html --query 'mode=mountain&cars=8&timing=step' --name lab8
-#   tools/webgpu-profile/run.sh --page brick-ring-drive.html --query 'car=sedan&timing=phases' --replay 15 --name ring
+#   tools/webgpu-profile/run.sh --page brick-ring-drive.html --query 'car=kit_midsize&timing=phases' --replay 15 --name ring
 #
 # Writes out/webgpu-profile/<name>/{summary.json,table.txt,trace.json} (see
 # crates/engine-webgpu/profile-webgpu.mjs for every option). Compare two runs with

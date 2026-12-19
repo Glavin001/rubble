@@ -1,0 +1,1334 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Midsize · Front assembly review</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #0c121a;
+      color: #eef4fa;
+      margin: 0;
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1230px;
+      margin: auto;
+      padding: 24px 32px 60px;
+    }
+    header,
+    nav,
+    .row,
+    .tools,
+    .cap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    small,
+    .label {
+      letter-spacing: 1.6px;
+      color: #92afc6;
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+    }
+    h1 {
+      font-size: clamp(25px, 2.75vw, 39px);
+      letter-spacing: -1.6px;
+      line-height: 1.12;
+      margin: 10px 0 6px;
+    }
+    h2 {
+      font-size: 22px;
+      margin: 4px 0 0;
+    }
+    h3 {
+      font-size: 17px;
+      margin: 0;
+    }
+    p {
+      color: #afc1d3;
+      max-width: 90ch;
+      margin: 6px 0 18px;
+    }
+    b {
+      color: #f0f6fa;
+    }
+    strong {
+      color: #6de2ca;
+    }
+    .heat {
+      color: #ff975c;
+    }
+    .score {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 33px;
+      font-weight: 650;
+      line-height: 1.15;
+      letter-spacing: -1px;
+    }
+    header {
+      border-bottom: 1px solid #334050;
+      padding-bottom: 15px;
+      margin-bottom: 16px;
+    }
+    button,
+    select {
+      background: #182330;
+      border: 1px solid #354457;
+      border-radius: 7px;
+      color: #cfdfef;
+      font: inherit;
+      font-weight: 550;
+      font-size: 13px;
+      padding: 9px 13px;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #b3cce6;
+    }
+    button[aria-pressed='true'],
+    #play {
+      background: #8aebd8;
+      color: #0c2828;
+      border-color: #8aebd8;
+    }
+    nav {
+      gap: 7px;
+      justify-content: start;
+      margin: 8px 0 18px;
+    }
+    .tools {
+      gap: 7px;
+    }
+    .duo {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    article {
+      min-width: 0;
+      border: 1px solid #2b3949;
+      border-radius: 12px;
+      background: #131e2a;
+      overflow: hidden;
+    }
+    .cap {
+      padding: 12px 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    video,
+    canvas,
+    img {
+      display: block;
+      width: 100%;
+    }
+    video {
+      aspect-ratio: 16/9;
+      background: black;
+      object-fit: contain;
+    }
+    canvas {
+      aspect-ratio: 2.5;
+      background: #0b151f;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .stat {
+      color: #b0c1d1;
+      font-size: 13px;
+      min-height: 42px;
+      padding: 10px 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar {
+      display: grid;
+      grid-template-columns: repeat(48, 1fr);
+      gap: 2px;
+      padding: 0 14px 14px;
+    }
+    .bar i {
+      cursor: pointer;
+      height: 11px;
+      border-radius: 2px;
+      background: #275b57;
+    }
+    .bar i.hit {
+      background: #fa8b48;
+    }
+    .bar i.current {
+      outline: 2px solid white;
+    }
+    input {
+      flex: 1;
+      accent-color: #7ce8d9;
+      min-width: 110px;
+      cursor: pointer;
+    }
+    #scrubber {
+      margin: 14px 0;
+    }
+    output {
+      font:
+        600 15px ui-monospace,
+        monospace;
+      min-width: 68px;
+      text-align: center;
+    }
+    #pairs {
+      font-size: 14px;
+      color: #d3deea;
+      margin: 5px 0 10px;
+    }
+    section {
+      border-top: 1px solid #354254;
+      padding-top: 18px;
+      margin-top: 22px;
+    }
+    img {
+      border-radius: 8px;
+      max-width: 1024px;
+    }
+    a {
+      color: #9ee6e3;
+    }
+    .axle {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .axle svg {
+      width: 100%;
+      display: block;
+      background: #0b151f;
+    }
+    .axle .cap {
+      font-size: 13px;
+    }
+    @media (max-width: 740px) {
+      .axle {
+        grid-template-columns: 1fr;
+      }
+      .axle svg {
+        max-height: 256px;
+      }
+      main {
+        padding: 14px 10px;
+      }
+      header {
+        align-items: end;
+      }
+      .score {
+        font-size: 26px;
+      }
+      nav button,
+      button,
+      select {
+        padding: 7px;
+        font-size: 12px;
+      }
+      .duo {
+        gap: 6px;
+      }
+      .cap {
+        padding: 8px;
+        gap: 3px;
+        font-size: 12px;
+      }
+      .stat {
+        padding: 7px;
+        font-size: 12px;
+      }
+      h3 {
+        font-size: 14px;
+      }
+      .bar {
+        padding: 0 7px 9px;
+        gap: 1px;
+      }
+      .bar i {
+        height: 8px;
+      }
+      canvas {
+        aspect-ratio: 1.55;
+      }
+      .row {
+        gap: 7px;
+      }
+      #scrubber input {
+        flex-basis: 100%;
+        order: 5;
+      }
+    }
+    #loupe {
+      font-variant-numeric: tabular-nums;
+    }
+    #question {
+      margin: 5px 0 10px;
+    }
+    #question h2 {
+      letter-spacing: -0.65px;
+      font-size: clamp(18px, 2vw, 24px);
+    }
+    #desk {
+      margin-bottom: 10px;
+    }
+    #loupe .tools {
+      justify-content: flex-start;
+      gap: 5px;
+    }
+    #loupe button {
+      font-size: 13px;
+      padding: 7px 11px;
+    }
+    #loupe button[hidden] {
+      display: none;
+    }
+    #loupe #modes button[aria-pressed='true'] {
+      background: #d5e5f6;
+      border-color: #d5e5f6;
+      color: #15232f;
+    }
+    #stages {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    #stages.single {
+      grid-template-columns: 1fr;
+    }
+    .panel {
+      position: relative;
+      overflow: hidden;
+      border-radius: 9px;
+      min-width: 0;
+      isolation: isolate;
+    }
+    .panel canvas {
+      aspect-ratio: 16/9;
+      width: 100%;
+      display: block;
+    }
+    #stages.single .panel canvas {
+      aspect-ratio: 2.4;
+    }
+    #stages.single .panel + .panel,
+    #badgeB {
+      display: none;
+    }
+    #stages.showB #badgeB {
+      display: block;
+    }
+    #stages.hideA #badgeA {
+      display: none;
+    }
+    .badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 5px 10px;
+      background: #07121de3;
+      color: #aff4e6;
+      pointer-events: none;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 5px;
+    }
+    #badgeA {
+      color: #ffb27b;
+    }
+    #badgeB {
+      right: 12px;
+      left: auto;
+    }
+    #blend:not([hidden]),
+    #flipInfo:not([hidden]) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin: 10px 0;
+      color: #a7baca;
+      font-size: 13px;
+    }
+    #readout {
+      padding: 10px 0;
+      color: #c6d7e6;
+      font-size: 15px;
+      min-height: 43px;
+    }
+    #readout .a {
+      color: #ffb27b;
+    }
+    #readout .b {
+      color: #87ebda;
+    }
+    #film {
+      border-block: 1px solid #283a4b;
+      padding: 11px 0;
+      gap: 12px;
+    }
+    #filmTrack {
+      position: relative;
+      flex: 1;
+      min-width: 140px;
+      padding: 0 0;
+    }
+    #events {
+      display: grid;
+      grid-template-columns: repeat(48, 1fr);
+      margin: 0 5px;
+      gap: 2px;
+      pointer-events: none;
+    }
+    #events i {
+      height: 7px;
+      background: #314559;
+      border-radius: 2px;
+    }
+    #events i.hit {
+      background: #fb9559;
+    }
+    #events i.now {
+      outline: 1.5px solid white;
+    }
+    #detailFrame {
+      width: 100%;
+      display: block;
+      margin: 4px 0 0;
+    }
+    #lensBar {
+      margin: 10px 0 16px;
+      font-size: 13px;
+      color: #c5d5e8;
+    }
+    #mag {
+      width: 135px;
+      flex: none;
+    }
+    #scale {
+      min-width: 45px;
+    }
+    #lensBar .hint {
+      color: #a5bbd0;
+      margin-right: 9px;
+    }
+    #metrics {
+      display: grid;
+      grid-template-columns: 1.4fr repeat(3, 1fr);
+      padding: 14px 0;
+      background: #121f2b;
+      border-radius: 9px;
+      align-items: center;
+    }
+    #metrics div {
+      padding: 0 18px;
+    }
+    #metrics div + div {
+      border-left: 1px solid #334659;
+    }
+    #metrics b {
+      display: block;
+      font-size: clamp(18px, 2vw, 24px);
+      letter-spacing: -0.6px;
+    }
+    #metrics span {
+      display: block;
+      font-size: 13px;
+      color: #adc2d6;
+    }
+    #explanation {
+      margin: 12px 0 7px;
+      color: #c2d3e5;
+    }
+    #detailNotes {
+      font-size: 14px;
+    }
+    #detailNotes p {
+      margin: 10px 0;
+    }
+    #wide {
+      margin-top: 22px;
+    }
+    #loupe button:focus-visible,
+    #loupe input:focus-visible {
+      outline: 2px solid #ffd880;
+      outline-offset: 3px;
+    }
+    @media (max-width: 840px) {
+      #filmTrack {
+        flex-basis: 100%;
+        order: 3;
+      }
+      #lensBar .hint {
+        display: none;
+      }
+      #loupe button {
+        padding: 7px 8px;
+        font-size: 12px;
+      }
+      #metrics div {
+        padding: 0 10px;
+      }
+    }
+    @media (max-width: 680px) {
+      #stages {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+      #stages.single .panel canvas {
+        aspect-ratio: 16/9;
+      }
+      .badge {
+        font-size: 12px;
+        top: 7px;
+        left: 7px;
+        padding: 4px 7px;
+      }
+      #desk,
+      #question {
+        gap: 6px;
+      }
+      #readout {
+        font-size: 14px;
+      }
+      #metrics {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 0;
+      }
+      #metrics div:nth-child(3) {
+        border: none;
+      }
+      #metrics span {
+        font-size: 12px;
+      }
+      #film {
+        gap: 7px;
+      }
+      #mag {
+        width: 110px;
+      }
+      #question small {
+        display: none;
+      }
+      #cases {
+        margin-bottom: 8px;
+      }
+      #desk {
+        margin-bottom: 6px;
+      }
+      #film .tools:last-child {
+        flex: 1;
+        flex-wrap: nowrap;
+      }
+      #film .tools:last-child button {
+        white-space: nowrap;
+      }
+      #filmTrack {
+        order: 1;
+      }
+      #film .tools:last-child {
+        order: 2;
+      }
+      #lensBar {
+        gap: 7px;
+      }
+      #events {
+        gap: 1px;
+      }
+      header {
+        margin-bottom: 9px;
+      }
+      #explanation {
+        font-size: 14px;
+      }
+      #loupe #clock {
+        font-size: 14px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>Rubble &nbsp; / &nbsp; Vehicle Lab</small>
+        <h1>What changes when panels collide?</h1>
+      </div>
+      <div>
+        <div class="score">
+          <span class="heat">HIT_COUNT</span>
+          →
+          <strong>0</strong>
+        </div>
+        <small>Collision mesh · poses with crossings / TOTAL_COUNT</small>
+      </div>
+    </header>
+    <div class="row">
+      <small>Nominal speed · km/h</small>
+      <small>Chrome WebGPU · single car · 2,000 steps/s</small>
+    </div>
+    <nav id="cases" aria-label="Select a crash"></nav>
+    <div id="loupe">
+      <div class="row" id="question">
+        <h2 id="focusTitle"></h2>
+        <small id="focusTime"></small>
+      </div>
+      <div id="desk" class="row">
+        <div class="tools" id="modes" aria-label="Comparison mode">
+          <button id="splitView" aria-pressed="true">Side by side</button>
+          <button id="wipeView" aria-pressed="false">Wipe</button>
+          <button id="switchView" aria-pressed="false">Flip A/B</button>
+        </div>
+        <div class="tools" id="layers">
+          <button id="wire" aria-pressed="true">X-ray</button>
+          <button id="dots" aria-pressed="false">Paint points</button>
+          <button id="plain" aria-pressed="false">Clean</button>
+        </div>
+      </div>
+      <div id="stages">
+        <div class="panel">
+          <canvas id="aDetail" aria-label="Ordinary contact detail. Drag to pan both views."></canvas>
+          <div id="badgeA" class="badge">A &nbsp; Ordinary</div>
+          <div id="badgeB" class="badge">B &nbsp; Continuous</div>
+        </div>
+        <div class="panel">
+          <canvas id="bDetail" aria-label="Continuous contact detail. Drag to pan both views."></canvas>
+          <div class="badge">B &nbsp; Continuous</div>
+        </div>
+      </div>
+      <div id="blend" hidden>
+        <small>Ordinary</small>
+        <input id="position" type="range" min="0" max="1000" value="500" aria-label="Wipe position" />
+        <small>Continuous</small>
+      </div>
+      <div id="flipInfo" hidden>
+        <button id="flip">Show B</button>
+        <span>Click the photo to alternate between the two runs.</span>
+      </div>
+      <div id="readout"></div>
+      <div class="row" id="film">
+        <div class="tools">
+          <button id="togglePlay">Play ¼×</button>
+          <button id="back1" aria-label="Back one frame">−1</button>
+          <button id="fwd1" aria-label="Forward one frame">+1</button>
+          <output id="clock"></output>
+        </div>
+        <div id="filmTrack">
+          <div id="events"></div>
+          <input id="detailFrame" type="range" min="1" max="48" step="1" aria-label="Detail frame" />
+        </div>
+        <div class="tools">
+          <button id="firstHit">First crossing</button>
+          <button id="best">Key frame</button>
+        </div>
+      </div>
+      <div id="lensBar" class="row">
+        <div class="tools">
+          <label for="mag">Zoom</label>
+          <input id="mag" type="range" min="1" max="5" step=".1" value="2.4" />
+          <output id="scale"></output>
+          <button id="center">Recenter</button>
+        </div>
+        <div class="tools">
+          <span class="hint">Drag an image to pan both</span>
+          <button id="angle" aria-pressed="false">Second angle</button>
+        </div>
+      </div>
+      <div id="metrics"></div>
+      <div id="explanation"></div>
+      <details id="detailNotes">
+        <summary>How to read the overlays and measurements</summary>
+        <p>
+          Each camera follows the same eight roof nodes in its own run. Fitting the cabin removes most of the
+          car’s travel and rotation. The roof can deform too. The numbers below show how closely those eight
+          points fit at this instant. No image was warped to match the other run.
+        </p>
+        <p>
+          <b>Paint points</b>
+          samples up to 120 vertices on the selected painted part. A dot appears when its projected depth is within
+          3 mm of the nearest opaque depth sample. A missing dot may be hidden or fall on a silhouette. A
+          white ring identifies one matching vertex when it passes the test in both views.
+        </p>
+        <p>
+          <b>X-ray</b>
+          draws a surviving triangle in cyan and an edge in yellow, even through other surfaces. Only an
+          orange dot confirms a 3D crossing at this sample. The guide follows one example from the selected
+          pair. When the pair is clear it shows the closest recorded example’s features at their current
+          positions if both survive. Other pairs appear in the full mesh below. The orange ticks on the upper
+          timeline apply only to the selected pair.
+        </p>
+        <p>
+          <b>Panel movement</b>
+          compares all painted vertices in the cabin frame. Center shift measures the separation of their
+          averages. Rotation is the best rigid fit between the painted parts. Shape difference is the distance
+          left over at the 95th percentile after that fit. The estimates replay the exported skin on the
+          recorded nodes. The reported edge gap is the shortest 3D distance between just the highlighted
+          segment and triangle. The chosen features can change between frames. Neither shape difference nor
+          camera depth measures penetration. Reflections, shadows and later changes in motion also affect the
+          images.
+        </p>
+        <p id="method"></p>
+      </details>
+    </div>
+    <!--MIRROR-->
+    <section id="wide">
+      <small>Whole car &nbsp; / &nbsp; Same instant</small>
+      <h2>Follow the contact through the rest of the car</h2>
+      <p>
+        These wider views follow the same timeline. Drag the meshes to look behind the paint. Their orange
+        marks cover every panel pair.
+      </p>
+    </section>
+    <div class="duo" id="cards"></div>
+    <div class="row" id="scrubber">
+      <button id="play">Play ¼×</button>
+      <button id="prev" aria-label="Previous frame">−1</button>
+      <button id="next" aria-label="Next frame">+1</button>
+      <output id="time"></output>
+      <input id="slider" type="range" min="1" max="48" value="12" aria-label="Simulation frame" />
+      <button id="jump">First crossing anywhere</button>
+      <button id="reset">Reset orbit</button>
+    </div>
+    <div id="pairs"></div>
+    <p>
+      Each bar marks a video frame.
+      <span class="heat">Orange</span>
+      marks a recorded edge piercing a surviving triangle. Drag either mesh to orbit both. The orange dots
+      show the 3D intersection points. The diagrams are centered on the car and use an orthographic
+      projection. A flat view can hide the gap between panels.
+    </p>
+    <p>
+      Both runs use the same car. These samples cannot rule out crossings between video frames, contacts with
+      obstacles, or clipping in the detailed render mesh.
+    </p>
+  </main>
+  <script>
+    const runs = RUN_DATA,
+      el = (s) => document.getElementById(s);
+    let test,
+      frame = 12,
+      yaw,
+      pitch,
+      timer;
+    const camera = {
+      corner50: [0.88, 0.34],
+      corner90: [1.98, 0.91],
+      corner130: [1.83, 0.46],
+      frontal56: [1.57, 0.19],
+      half108: [1.98, 0.91],
+    };
+    const labels = {
+      body: 'body',
+      bumper_F: 'front bumper',
+      door_FL: 'left front door',
+      door_FR: 'right front door',
+      door_RL: 'left rear door',
+      door_RR: 'right rear door',
+      fender_L: 'left fender',
+      fender_R: 'right fender',
+      headlamp_l: 'left lamp',
+      headlamp_r: 'right lamp',
+      hood: 'hood',
+    };
+    const pairName = ([a, b]) => (a === b ? 'within the ' + labels[a] : labels[a] + ' / ' + labels[b]);
+    const active = [0, 1].map((k) => {
+      const card = document.createElement('article');
+      el('cards').appendChild(card);
+      card.innerHTML =
+        '<div class="cap"><h3>' +
+        (k ? 'Continuous' : 'Ordinary') +
+        '</h3><b class="' +
+        (k ? '' : 'heat') +
+        '"></b></div><video muted playsinline preload="auto"></video><canvas aria-label="Drag to rotate collision mesh"></canvas><div class="stat"></div><div class="bar"></div>';
+      const q = (s) => card.querySelector(s),
+        canvas = q('canvas');
+      q('.bar').onclick = (e) => {
+        const x = Array.from(q('.bar').children).indexOf(e.target);
+        if (x >= 0) {
+          stop();
+          scrub(x + 1);
+        }
+      };
+      let down;
+      canvas.onpointerdown = (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        down = [e.clientX, e.clientY, yaw, pitch];
+      };
+      canvas.onpointermove = (e) => {
+        if (!down) return;
+        yaw = down[2] - 0.012 * (e.clientX - down[0]);
+        pitch = Math.max(-1.5, Math.min(1.5, down[3] + 0.01 * (e.clientY - down[1])));
+        draw();
+      };
+      canvas.onlostpointercapture = () => (down = null);
+      return { card, canvas, q, vid: q('video') };
+    });
+    for (const t of runs) {
+      const b = document.createElement('button');
+      b.textContent = t.title;
+      b.onclick = () => select(t);
+      t.button = b;
+      el('cases').appendChild(b);
+      for (const r of t.runs) {
+        let f;
+        for (const a of r.frames) {
+          if (a.faces) f = a.faces;
+          else a.faces = f;
+        }
+      }
+    }
+    function select(t) {
+      stop();
+      test = t;
+      [yaw, pitch] = camera[t.name];
+      for (const r of runs) r.button.setAttribute('aria-pressed', r === t);
+      active.forEach(({ q, vid }, i) => {
+        const a = test.runs[i];
+        q('b').textContent = a.count + ' / 49 poses';
+        vid.src = a.video;
+        vid.onloadedmetadata = () => scrub(frame);
+        q('.bar').innerHTML = a.frames
+          .map(
+            (f, j) =>
+              '<i title="' +
+              Math.round((1000 * (j + 1)) / 60) +
+              ' ms · ' +
+              f.hits.length +
+              ' hits" class="' +
+              (f.hits.length ? 'hit' : '') +
+              '"></i>',
+          )
+          .join('');
+      });
+      detail.reset();
+      scrub(detail.key());
+    }
+    function plot(c, s, k) {
+      const w = (c.width = Math.round(c.clientWidth * devicePixelRatio)),
+        h = (c.height = Math.round(c.clientHeight * devicePixelRatio)),
+        ctx = c.getContext('2d');
+      const Y = Math.sin(yaw),
+        C = Math.cos(yaw),
+        P = Math.sin(pitch),
+        Q = Math.cos(pitch);
+      let width = 2680,
+        height = 1180;
+      for (const run of test.runs) {
+        const sample = run.frames[frame - 1];
+        for (const index of sample.faces) {
+          const [x, y, z] = sample.vertices[index];
+          width = Math.max(width, Math.abs(C * x - Y * z));
+          height = Math.max(height, Math.abs(Q * y - P * (Y * x + C * z)));
+        }
+      }
+      const scale = Math.min(w / width, h / height) * 0.455;
+      const xy = ([x, y, z]) => [
+        w / 2 + scale * (C * x - Y * z),
+        h / 2 - scale * (Q * y - P * (Y * x + C * z)),
+        Q * (Y * x + C * z) + P * y,
+      ];
+      const pts = s.vertices.map(xy),
+        faces = [];
+      for (let j = 0; j < s.faces.length; j += 3) {
+        const p = [pts[s.faces[j]], pts[s.faces[j + 1]], pts[s.faces[j + 2]]];
+        faces.push([p[0][2] + p[1][2] + p[2][2], p]);
+      }
+      ctx.lineWidth = devicePixelRatio * 0.72;
+      ctx.strokeStyle = k ? '#6ed9cdb3' : '#9bbbd6ae';
+      for (const [depth, p] of faces.sort((a, b) => a[0] - b[0])) {
+        ctx.beginPath();
+        for (const [x, y] of p) ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fillStyle = k ? '#174041c0' : '#243f55c8';
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (const [pair, pos] of s.hits) {
+        const [x, y] = xy(pos);
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5 * devicePixelRatio, 0, 2 * Math.PI);
+        ctx.fillStyle = '#ff9144';
+        ctx.fill();
+        ctx.strokeStyle = '#ffd299';
+        ctx.stroke();
+      }
+    }
+    function draw() {
+      active.forEach(({ canvas }, i) => plot(canvas, test.runs[i].frames[frame - 1], i));
+    }
+    function scrub(n) {
+      frame = Math.max(1, Math.min(+n, 48));
+      el('time').textContent = Math.round((1000 * frame) / 60) + ' ms';
+      el('slider').value = frame;
+      active.forEach(({ q, vid }, i) => {
+        const a = test.runs[i].frames[frame - 1];
+        if (vid.readyState >= 1) vid.currentTime = (frame - 0.75) / 60;
+        q('.stat').textContent =
+          a.hits.length + ' hits · ' + a.beams + ' broken beams · ' + a.kg.toFixed(2) + ' kg loose';
+        q('i.current')?.classList.remove('current');
+        q('.bar').children[frame - 1].classList.add('current');
+      });
+      el('pairs').textContent =
+        'Crossings in ordinary mode   ·   ' +
+        ([...new Set(test.runs[0].frames[frame - 1].hits.map((h) => pairName(h[0])))].join('    ·    ') ||
+          'No crossing detected');
+      draw();
+      detail.update();
+    }
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+      el('togglePlay').textContent = el('play').textContent = 'Play ¼×';
+    }
+    el('slider').oninput = (e) => {
+      stop();
+      scrub(e.target.value);
+    };
+    el('jump').onclick = () => {
+      stop();
+      scrub(1 + test.runs[0].frames.findIndex((f) => f.hits.length));
+    };
+    el('reset').onclick = () => {
+      [yaw, pitch] = camera[test.name];
+      draw();
+    };
+    el('prev').onclick = () => {
+      stop();
+      scrub(frame - 1);
+    };
+    el('next').onclick = () => {
+      stop();
+      scrub(frame + 1);
+    };
+    el('play').onclick = () => {
+      if (timer) {
+        stop();
+        return;
+      }
+      if (frame === 48) scrub(1);
+      el('togglePlay').textContent = el('play').textContent = 'Pause';
+      timer = setInterval(() => {
+        scrub(frame + 1);
+        if (frame === 48) stop();
+      }, 1000 / 15);
+    };
+    const study = LOUPE_DATA;
+    const detail = (() => {
+      // Shot framing, in pixels of the original 1440 by 810 camera capture.
+      const config = {
+        corner50: { title: 'Door and fender', view: [741, 395, 2.4], alt: [728, 366, 2.4] },
+        corner90: { title: 'Door and fender', view: [808, 458, 2.4], alt: [787, 430, 2.1] },
+        corner130: { title: 'Door and fender', view: [791, 398, 2.05], alt: [759, 364, 2.2] },
+        frontal56: { title: 'Headlamp and fender', view: [355, 444, 3.6] },
+        half108: { title: 'Bumper and fender', view: [448, 512, 2.55], alt: [809, 446, 2.1] },
+      };
+      const cvs = [el('aDetail'), el('bDetail')],
+        colors = ['#ffac72', '#71f7da'],
+        ms = (f) => Math.round((f * 1000) / 60) + ' ms';
+      const videos = cvs.map(() => {
+        let v = document.createElement('video');
+        v.preload = 'auto';
+        v.muted = true;
+        v.playsInline = true;
+        return v;
+      });
+      const photos = [new Image(), new Image()];
+      let pack,
+        cfg,
+        mode = 0,
+        layer = 'wire',
+        arm = 0,
+        other = false,
+        zoom = 1,
+        cx,
+        cy,
+        mediaOK = false,
+        drag;
+      const pressed = (id, val) => el(id).setAttribute('aria-pressed', String(val));
+      const bound = (v, a, b) => Math.max(a, Math.min(v, b));
+      const info = () => (other ? pack.alt : pack.series[frame - 1]);
+      function fit() {
+        [cx, cy, zoom] = other ? cfg.alt : cfg.view;
+        el('mag').value = zoom;
+      }
+      function reset() {
+        pack = study[test.name];
+        cfg = config[test.name];
+        other = false;
+        arm = 0;
+        mediaOK = false;
+        fit();
+        el('angle').hidden = !pack.alt;
+        el('firstHit').disabled = !pack.first;
+        el('focusTitle').textContent = cfg.title;
+        el('events').innerHTML = pack.series
+          .map((s) => '<i class="' + (s.count ? 'hit' : '') + '"></i>')
+          .join('');
+        el('position').value = 500;
+        videos.forEach((v, k) => {
+          v.onloadedmetadata = () => seek(v);
+          v.onseeked = render;
+          v.onloadeddata = render;
+          v.src = pack.movies[k];
+          photos[k].onload = render;
+          if (pack.alt) photos[k].src = pack.photos[k];
+        });
+      }
+      function seek(v) {
+        if (v.readyState >= 1 && Math.abs(v.currentTime - (frame - 0.5) / 60) > 0.0001)
+          v.currentTime = (frame - 0.5) / 60;
+      }
+      function update() {
+        if (other && frame !== pack.key) {
+          other = false;
+          fit();
+        }
+        el('clock').textContent = ms(frame);
+        el('detailFrame').value = frame;
+        el('focusTime').textContent =
+          test.title.replace(' ·', ' km/h  ·') + '   /   ' + ms(frame) + ' from start';
+        el('events').querySelector('.now')?.classList.remove('now');
+        el('events').children[frame - 1].classList.add('now');
+        videos.forEach(seek);
+        render();
+      }
+      const edgeName = (id) =>
+        id.startsWith('dfl')
+          ? 'door'
+          : id.startsWith('bpf')
+            ? 'bumper'
+            : id.startsWith('headlamp')
+              ? 'lamp'
+              : id.startsWith('fender')
+                ? 'fender'
+                : 'collision';
+      function explain(s) {
+        const { pick: p, count } = s,
+          m = pack.metrics[frame - 1],
+          part = pack.part === 'fender_l' ? 'Left fender' : 'Bumper cover';
+        const delta = m.shape_p95_mm.toFixed(1);
+        el('metrics').innerHTML = [
+          [part, m.vertices.toLocaleString('en-US') + ' paint vertices'],
+          [Math.round(m.centroid_mm) + ' mm', 'Center shift'],
+          [m.angle_deg.toFixed(1) + '°', 'Rotation'],
+          [delta + ' mm', 'Shape difference · p95'],
+        ]
+          .map(([v, k]) => '<div><b>' + v + '</b><span>' + k + '</span></div>')
+          .join('');
+        const pair = pairName(pack.pair);
+        let note =
+          'At ' +
+          ms(frame) +
+          ', the ' +
+          pair +
+          ' pair has ' +
+          count +
+          ' recorded crossing point' +
+          (count === 1 ? '' : 's') +
+          ' in A and zero in B. Orange ticks mark this pair.';
+        el('explanation').textContent = note;
+        let caption;
+        if (layer === 'wire') {
+          caption = p
+            ? '<b style="color:#ffe16a">Yellow ' +
+              edgeName(p.nodes[0]) +
+              ' edge</b> and <b style="color:#71edff">cyan ' +
+              edgeName(p.nodes[2]) +
+              ' triangle.</b> ' +
+              (p.dot
+                ? '<b class="heat">Orange marks a 3D crossing in A.</b> ' +
+                  (p.behind > 3
+                    ? 'It lies about ' +
+                      Math.round(p.behind) +
+                      ' mm behind the visible surface along this camera view. '
+                    : '') +
+                  'The highlighted edge and triangle in B are ' +
+                  p.gaps[1].toFixed(2) +
+                  ' mm apart.'
+                : 'No crossing for this pair here. Tracking the same features as at ' + ms(p.source) + '.')
+            : 'No shared surviving edge and triangle to draw at this instant.';
+        } else if (layer === 'dots') {
+          caption =
+            '<b>' +
+            part +
+            ' paint samples</b> &nbsp;·&nbsp; <b class="a">A &nbsp;' +
+            s.visible[0].length +
+            '</b> &nbsp; / &nbsp; <b class="b">B &nbsp;' +
+            s.visible[1].length +
+            '</b> of ' + pack.ids.length + ' near the visible surface in the full view. ' +
+            (matched(s) ? 'White rings follow the same paint vertex.' : 'No shared visible sample.');
+        } else if (other)
+          caption =
+            'Second angle at ' +
+            ms(frame) +
+            '. The timeline returns to the side view. Try Paint points to see which part is visible.';
+        else
+          caption =
+            '<b>' +
+            pair +
+            '</b> &nbsp;·&nbsp; <b class="a">A &nbsp;' +
+            count +
+            '</b> crossing point' +
+            (count === 1 ? '' : 's') +
+            ' &nbsp; / &nbsp; <b class="b">B &nbsp;0</b> &nbsp;·&nbsp; ' +
+            (count
+              ? 'Select X-ray to locate a crossing.'
+              : 'Orange ticks mark frames with crossings for this pair.');
+        el('readout').innerHTML = caption;
+        el('method').textContent =
+          'At ' +
+          ms(frame) +
+          ' the roof fit RMS is ' +
+          s.roof[0] +
+          ' mm in A and ' +
+          s.roof[1] +
+          ' mm in B. ' +
+          (p
+            ? 'The edge joins ' +
+              p.nodes.slice(0, 2).join(' and ') +
+              '. The face uses ' +
+              p.nodes.slice(2).join(', ') +
+              '. '
+            : '') +
+          'Measurements compare the two runs at the same instant. They include the consequences of all prior contacts. A single dot cannot explain every difference.';
+      }
+      function matched(s) {
+        const both = s.visible[0].filter((a) => s.visible[1].some((b) => b[0] === a[0]));
+        return both.sort((a, b) => Math.hypot(a[1] - cx, a[2] - cy) - Math.hypot(b[1] - cx, b[2] - cy))[0];
+      }
+      function paint(canvas, k, source, s) {
+        const c = canvas.getContext('2d'),
+          W = canvas.clientWidth,
+          H = canvas.clientHeight;
+        if (!W || !H) return;
+        const density = Math.min(3, Math.max(devicePixelRatio, 1.8));
+        const w = Math.round(W * density),
+          h = Math.round(H * density);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        c.setTransform(w / W, 0, 0, h / H, 0, 0);
+        c.save();
+        const a = mode === 1 ? (W * el('position').value) / 1000 : 0;
+        if (mode === 1 && k) {
+          c.beginPath();
+          c.rect(a, 0, W - a, H);
+          c.clip();
+        }
+        const scale = Math.max(W / 1440, H / 810) * zoom,
+          sw = W / scale,
+          sh = H / scale;
+        const x = bound(cx - sw / 2, 0, Math.max(0, 1440 - sw)),
+          y = bound(cy - sh / 2, 0, Math.max(0, 810 - sh));
+        canvas.region = [x + sw / 2, y + sh / 2, scale];
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(source, x, y, sw, sh, 0, 0, W, H);
+        const px = ([u, v]) => [(u - x) * scale, (v - y) * scale];
+        const line = (pts, color, width, fill) => {
+          c.lineJoin = c.lineCap = 'round';
+          c.beginPath();
+          pts.forEach(([u, v], j) => (j ? c.lineTo(u, v) : c.moveTo(u, v)));
+          if (fill) {
+            c.closePath();
+            c.fillStyle = fill;
+            c.fill();
+          }
+          c.strokeStyle = '#061520d9';
+          c.lineWidth = width + 2.5;
+          c.stroke();
+          c.strokeStyle = color;
+          c.lineWidth = width;
+          c.stroke();
+        };
+        const dot = ([u, v], r, fill, border, width = 1.5) => {
+          c.beginPath();
+          c.arc(u, v, r, 0, 2 * Math.PI);
+          if (fill) {
+            c.fillStyle = fill;
+            c.fill();
+          }
+          c.strokeStyle = border;
+          c.lineWidth = width;
+          c.stroke();
+        };
+        if (layer === 'dots') {
+          const same = matched(s);
+          for (const [j, u, v] of s.visible[k]) {
+            let z = px([u, v]);
+            dot(z, 3, colors[k], '#001421', 1);
+            if (j === same?.[0]) {
+              dot(z, 9, null, '#061520', 4);
+              dot(z, 9, null, 'white', 2);
+            }
+          }
+        }
+        if (layer === 'wire' && s.pick) {
+          const p = s.pick,
+            pts = p.xy[k].map(px);
+          line(pts.slice(2), '#57efff', 2, '#28e8ff39');
+          line(pts.slice(0, 2), '#ffe05a', 2.8);
+          pts.forEach((z, j) => dot(z, 3.8, j < 2 ? '#ffe05a' : '#57efff', '#061520'));
+          if (!k && p.dot) {
+            const z = px(p.dot);
+            dot(z, 11, null, '#13161a', 4);
+            dot(z, 11, null, '#ff9735', 2.2);
+            dot(z, 5, '#ff6a00', 'white', 1.8);
+          }
+        }
+        c.restore();
+        if (mode === 1 && k) {
+          line(
+            [
+              [a, 0],
+              [a, H],
+            ],
+            'white',
+            2,
+          );
+          dot([a, H / 2], 14, '#0e202f', 'white');
+          c.fillStyle = 'white';
+          c.font = 'bold 17px system-ui';
+          c.textAlign = 'center';
+          c.fillText('↔', a, H / 2 + 5);
+        }
+      }
+      function render() {
+        if (!pack) return;
+        const s = info();
+        el('scale').textContent = zoom.toFixed(1) + '×';
+        el('stages').className =
+          (mode ? 'single ' : '') +
+          (mode === 1 || (mode === 2 && arm) ? 'showB ' : '') +
+          (mode === 2 && arm ? 'hideA' : '');
+        el('blend').hidden = mode !== 1;
+        el('flipInfo').hidden = mode !== 2;
+        el('flip').textContent = arm ? 'Show A' : 'Show B';
+        pressed('angle', other);
+        el('angle').textContent = other ? 'Side view' : 'Second angle';
+        ['splitView', 'wipeView', 'switchView'].forEach((id, i) => pressed(id, i === mode));
+        ['wire', 'dots', 'plain'].forEach((id) => pressed(id, id === layer));
+        mediaOK = other
+          ? photos.every((p) => p.complete && p.naturalWidth === 1440)
+          : videos.every(
+              (v) => !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - (frame - 0.5) / 60) < 0.001,
+            );
+        if (!mediaOK) {
+          el('stages').style.opacity = '.55';
+          el('readout').textContent = 'Aligning both views at ' + ms(frame) + '…';
+          return;
+        }
+        el('stages').style.opacity = '1';
+        const src = other ? photos : videos;
+        for (const k of mode === 2 ? [arm] : [0, 1]) paint(cvs[mode ? 0 : k], k, src[k], s);
+        explain(s);
+        el('stages').dataset.shown = test.name + '-' + frame + (other ? '-alt' : '');
+      }
+      function jump(i) {
+        stop();
+        scrub(i);
+      }
+      el('firstHit').onclick = () => {
+        layer = 'wire';
+        other = false;
+        fit();
+        const point = pack.series[pack.first - 1]?.pick?.dot;
+        if (point) [cx, cy] = point;
+        jump(pack.first);
+      };
+      el('best').onclick = () => {
+        layer = 'wire';
+        other = false;
+        fit();
+        jump(pack.key);
+      };
+      el('back1').onclick = () => jump(frame - 1);
+      el('fwd1').onclick = () => jump(frame + 1);
+      el('togglePlay').onclick = () => el('play').click();
+      el('detailFrame').oninput = (e) => jump(+e.target.value);
+      el('angle').onclick = () => {
+        other = !other;
+        fit();
+        jump(pack.key);
+      };
+      el('mag').oninput = (e) => {
+        zoom = +e.target.value;
+        render();
+      };
+      el('center').onclick = () => {
+        fit();
+        render();
+      };
+      el('position').oninput = render;
+      el('flip').onclick = () => {
+        arm = 1 - arm;
+        render();
+      };
+      ['splitView', 'wipeView', 'switchView'].forEach(
+        (id, i) =>
+          (el(id).onclick = () => {
+            if (mode === i && i === 2) arm = 1 - arm;
+            else arm = 0;
+            mode = i;
+            render();
+          }),
+      );
+      for (const id of ['wire', 'dots', 'plain'])
+        el(id).onclick = () => {
+          layer = id;
+          render();
+        };
+      for (const c of cvs) {
+        c.onpointerdown = (e) => {
+          if (!c.region || !mediaOK) return;
+          stop();
+          c.setPointerCapture(e.pointerId);
+          drag = {
+            x: e.clientX,
+            y: e.clientY,
+            origin: c.region,
+            moved: false,
+            split: mode === 1 && Math.abs(e.offsetX - (c.clientWidth * el('position').value) / 1000) < 30,
+          };
+        };
+        c.onpointermove = (e) => {
+          if (!drag || !c.hasPointerCapture(e.pointerId)) return;
+          const dx = e.clientX - drag.x,
+            dy = e.clientY - drag.y,
+            [a, b, z] = drag.origin;
+          if (Math.abs(dx) + Math.abs(dy) < 3 && !drag.moved) return;
+          drag.moved = true;
+          if (drag.split) el('position').value = (1000 * e.offsetX) / c.clientWidth;
+          else {
+            cx = bound(a - dx / z, 0, 1440);
+            cy = bound(b - dy / z, 0, 810);
+          }
+          render();
+        };
+        c.onpointerup = () => {
+          if (mode === 2 && drag && !drag.moved) el('flip').click();
+          drag = null;
+        };
+        c.onlostpointercapture = () => (drag = null);
+      }
+      return { reset, update, render, ready: () => mediaOK, key: () => pack.key };
+    })();
+
+    onresize = () => {
+      draw();
+      detail.render();
+    };
+    select(runs[0]);
+  </script>
+</html>

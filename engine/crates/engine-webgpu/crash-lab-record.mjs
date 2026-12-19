@@ -7,7 +7,7 @@
 //   cargo run --release -p engine-webgpu --no-default-features --bin wgsl_export
 //   wasm-pack build crates/engine-world-wasm --release --target web \
 //     --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
-//   node --experimental-websocket crash-lab-record.mjs [--car showcase] [--size 1920x1080] [--out file.mp4] [preset ...]
+//   node --experimental-websocket crash-lab-record.mjs [--car kit_midsize] [--size 1920x1080] [--out file.mp4] [preset ...]
 //
 // Presets: wall56, pole29, tbone80, drop15 (by default), headon50, tbone214,
 // overlap64, swipe50, mdb214, doorpull; name:strain for the beam-strain view. Needs Chrome and ffmpeg.
@@ -24,14 +24,14 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const OUT_FILE = opt('--out', join(ROOT, 'recordings', 'crash-lab', 'crash-lab.mp4'));
 const OUT = dirname(OUT_FILE);
-const CAR = opt('--car', 'showcase');
+const CAR = opt('--car', 'kit_midsize');
 // --size WxH: the window (screenshots) size; 1280x720 by default.
 const [W, H] = opt('--size', '1920x1080').split('x').map(Number);
 const only = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
-const CARS = { sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1',
+const CARS = { kit_midsize: 'car=kit_midsize', sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1',
   // Community BeamNG cars from a local conversion cache (community_cache: one LOD,
   // textures at 1K; engine-webgpu/__mods, never committed), on raycast wheels.
   etkk: 'mod=/__mods/etkk_tex&pc=etkk/kr6.pc&wheels=raycast', ccf: 'mod=/__mods/ccf_tex&pc=ccf/f4_sport_M.pc&wheels=raycast',

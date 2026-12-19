@@ -2,7 +2,7 @@
 // change" (showcase-car-render.mjs cutCheck): an expression for the recorder's --eval.
 //
 //   bash engine/tools/vehicle-lab/run.sh --probe --secs 1 --eval engine/tools/vehicle-lab/recut-check.js \
-//     --out engine/out/recut "m5:mode=mountain&car=gen&cars=5&renderScale=1"
+//     --out engine/out/recut "m5:mode=mountain&car=kit_midsize&cars=5&renderScale=1"
 //
 // Lets the cars crash for UNTIL simulated seconds (pieces come off: the lab's "mass on
 // the main body" falls below 100 %), pauses the World, reads the picture's pixels twice

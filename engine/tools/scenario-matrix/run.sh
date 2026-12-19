@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # The scenario matrix: the gate for every perf change (AGENTS.md, "Checking a kernel
 # change"). Saved states of a dozen use cases (one soft car driving, tumbling, into a
 # wall; piles of 2, 8 and 32; car against car; car into rigid bricks and under rocks; car
@@ -13,7 +13,7 @@
 #       step, the coupling's passes, the host) on the scenario rows: fails a row past
 #       WORLD_MS (default 2.5 ms; about 30 s). Needs no saved states.
 #   tools/scenario-matrix/run.sh --make [ROW ...]       (re)save the states into
-#       out/scenario-matrix/ (minutes; once, and after a change of the buffers' layout)
+#       out/scenario-matrix/kit_midsize/ (minutes; once, and after a change of the buffers' layout)
 #   tools/scenario-matrix/run.sh --metal-profile SWITCH [ROW ...]  each row's kernels on this
 #       Mac's GPU in profile mode's files: out/metal-profile/TAG/ (PROFILE_TAG), report.html,
 #       COMPARE=DIR against a CUDA profile run (tools/modal/README.md "Metal profile mode";
@@ -27,13 +27,13 @@
 #       (1 core, 2 GiB) on Modal, on CUDA (engine-cuda's explicit_replay; device code built
 #       locally with nvcc, so a kernel edit costs a local build, ~4 min, then ~30 s and half
 #       a cent on Modal; MODAL_OPTS="--pack N" spreads the rows over N containers). It
-#       replays each row's portable fixture (out/scenario-matrix/portable/ROW.pfx: run
+#       replays each row's portable fixture (out/scenario-matrix/kit_midsize/portable/ROW.pfx: run
 #       `python3 tools/scenario-matrix/matrix.py --make-portable` under the GPU lock once
 #       after --make). Bit for bit holds within CUDA (ENGINE_CUDA_FMAD=0 for strict floats
 #       when a switch runs other modules: nvcc fuses multiply-adds per module); timing is
 #       directional (a T4, this host's launch overheads).
 #   tools/scenario-matrix/run.sh --world --cuda [ROW ...]   the World's own cost a step on
-#       CUDA: every row's portable World (out/scenario-matrix/world/ROW.wfx: run
+#       CUDA: every row's portable World (out/scenario-matrix/kit_midsize/world/ROW.wfx: run
 #       `tools/scenario-matrix/run.sh --make-world` once, on the Mac under the GPU lock)
 #       replayed by engine-cuda's world_replay in one T4 container: the coupling's emit,
 #       the rigid step, the plan, the explicit frame and the loads on one CUDA stream.
@@ -67,10 +67,10 @@ if [ "$1" = "--cuda" ] && { [ "${2:-}" = "--base" ] || [ "${2:-}" = "--head" ]; 
 fi
 if [ "$1" = "--world" ] && [ "${2:-}" = "--cuda" ]; then
   shift 2
-  ls "$engine"/out/scenario-matrix/world/*.wfx >/dev/null 2>&1 || {
-    echo "no portable World in out/scenario-matrix/world: tools/scenario-matrix/run.sh --make-world"; exit 1; }
-  if [ $# -gt 0 ]; then files=""; for r in "$@"; do files="$files $engine/out/scenario-matrix/world/$r.wfx"; done
-  else files="$(ls "$engine"/out/scenario-matrix/world/*.wfx)"; fi
+  ls "$engine"/out/scenario-matrix/kit_midsize/world/*.wfx >/dev/null 2>&1 || {
+    echo "no portable World in out/scenario-matrix/kit_midsize/world: tools/scenario-matrix/run.sh --make-world"; exit 1; }
+  if [ $# -gt 0 ]; then files=""; for r in "$@"; do files="$files $engine/out/scenario-matrix/kit_midsize/world/$r.wfx"; done
+  else files="$(ls "$engine"/out/scenario-matrix/kit_midsize/world/*.wfx)"; fi
   # The explicit modules the rows' vehicles may launch (CPU only: no device code built).
   if [ -z "${ENGINE_CUDA_EXPLICIT_MODULES:-}" ]; then
     # shellcheck disable=SC2086
@@ -78,9 +78,9 @@ if [ "$1" = "--world" ] && [ "${2:-}" = "--cuda" ]; then
     export ENGINE_CUDA_EXPLICIT_MODULES
   fi
   data=""
-  for f in $files; do data="$data --data engine/out/scenario-matrix/world/$(basename "$f")"; done
+  for f in $files; do data="$data --data engine/out/scenario-matrix/kit_midsize/world/$(basename "$f")"; done
   # shellcheck disable=SC2086
-  exec "$engine/tools/modal/gpu_run.sh" --cpus 1 --mem 2 ${WORLD_MS:+--env WORLD_MS=$WORLD_MS} ${MODAL_OPTS:-} $data -- -p engine-cuda --example world_replay -- --dir out/scenario-matrix/world "$@"
+  exec "$engine/tools/modal/gpu_run.sh" --cpus 1 --mem 2 ${WORLD_MS:+--env WORLD_MS=$WORLD_MS} ${MODAL_OPTS:-} $data -- -p engine-cuda --example world_replay -- --dir out/scenario-matrix/kit_midsize/world "$@"
 fi
 if [ "$1" = "--cuda" ]; then
   shift

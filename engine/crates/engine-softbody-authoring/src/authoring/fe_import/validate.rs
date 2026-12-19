@@ -158,6 +158,7 @@ impl CoarseCar {
         parts: &HashMap<&str, &CoarsePart>,
         nodes: &HashMap<&str, usize>,
     ) -> Result<(), String> {
+        check_sheet_sites(&self.beams)?;
         let mut pairs: HashMap<(usize, usize), usize> = HashMap::new();
         for (j, b) in self.beams.iter().enumerate() {
             let what = format!("beam {j} ({}-{})", b.a, b.b);
@@ -181,6 +182,12 @@ impl CoarseCar {
             if let Some(k) = pairs.insert((a.min(c), a.max(c)), j) {
                 return Err(format!("{what}: the same pair as beam {k}"));
             }
+            if let Some(t) = b.tension_yield_n {
+                positive(&format!("{what} tension_yield_n"), t)?;
+                if b.kind != BeamKind::Normal || b.yield_n.is_none() {
+                    return Err(format!("{what}: tension yield needs a rated normal beam"));
+                }
+            }
             for (key, v) in [("yield_n", b.yield_n), ("break_n", b.break_n), ("k", b.k)] {
                 if let Some(x) = v {
                     positive(&format!("{what} {key}"), x)?;
@@ -197,6 +204,11 @@ impl CoarseCar {
                         ));
                     }
                 }
+            }
+            if b.break_at_expansion
+                && (b.kind != BeamKind::Normal || b.yield_n.is_none() || b.deform_limit_expansion.is_none())
+            {
+                return Err(format!("{what}: plastic rupture requires a yielding normal beam with an expansion limit"));
             }
             if let Some(x) = b.deform_limit {
                 if x >= 1.0 {
@@ -326,4 +338,31 @@ impl CoarseCar {
         }
         Ok(())
     }
+}
+
+fn check_sheet_sites(beams: &[CoarseBeam]) -> Result<(), String> {
+    let mut edges = HashMap::new();
+    for b in beams {
+        if b.sheet_sites.is_some() && (!b.break_at_expansion || b.break_group.is_some()) {
+            return Err(format!("{}–{}: sheet sites require tensile failure and no mount group", b.a, b.b));
+        }
+        if let Some(SheetSites::Edge(g)) = &b.sheet_sites {
+            if !ok_name(g) || edges.insert(g, &b.part).is_some() {
+                return Err(format!("invalid or duplicate sheet site {g}"));
+            }
+        }
+    }
+    for b in beams {
+        if let Some(SheetSites::Follows(sites)) = &b.sheet_sites {
+            if sites.is_empty() || sites.iter().enumerate().any(|(i,g)| {
+                edges.get(g).copied() != Some(&b.part) || sites[..i].contains(g)
+            }) {
+                return Err(format!("{}–{}: expected nonempty distinct sheet sites on {}", b.a, b.b, b.part));
+            }
+        }
+        if b.break_group.as_ref().is_some_and(|g| edges.contains_key(g)) {
+            return Err(format!("{}–{}: mount collides with a sheet site", b.a, b.b));
+        }
+    }
+    Ok(())
 }

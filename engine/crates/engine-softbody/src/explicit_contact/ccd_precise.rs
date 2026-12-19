@@ -1,0 +1,137 @@
+//! Higher precision CPU reference. Keep mass splitting and the ordinary
+//! contact law, changing only the arithmetic of row accumulation.
+use super::{Ctx, VRow, Vec3};
+use glam::DVec3;
+
+// A 2^-36 m/s unit is below one f32 ULP at ordinary impact speeds and
+// leaves 26 whole magnitude bits in the old 62-bit term range. Use checked
+// i128 sums on CPU to avoid reducing the supported velocity range.
+pub(super) const SCALE: f64 = (1u64 << 36) as f64;
+
+impl crate::explicit_contact::Dat {
+    /// CPU only, opt in. Increase velocity-row fixed-point precision and
+    /// compute free rigid-zone moments in f64. Node storage remains f32.
+    pub fn precise_velocity(&mut self, on: bool) {
+        self.warm.precise = on;
+    }
+}
+
+fn delta(r: &VRow, w: f32, mi: f32, l: f32, s: f32) -> DVec3 {
+    r.n.as_dvec3() * (f64::from(w) * f64::from(mi) * f64::from(l) * f64::from(s))
+}
+
+impl Ctx<'_> {
+    pub(super) fn wide_velocities(
+        &self,
+        rows: &[VRow],
+        lambda: &[f32],
+        s: f32,
+        base: &[Vec<Vec3>],
+        vel: &mut [Vec<Vec3>],
+    ) {
+        let mut sums: Vec<_> = base.iter().map(|v| vec![[0i128; 3]; v.len()]).collect();
+        for (r, &l) in rows.iter().zip(lambda) {
+            if l == 0. {
+                continue;
+            }
+            for (&k, &w) in r.k.iter().zip(&r.w) {
+                let mi = self.mi(k);
+                if mi <= 0. || w == 0. {
+                    continue;
+                }
+                let dv = delta(r, w, mi, l, s);
+                for (a, q) in sums[k.0][k.1 as usize].iter_mut().zip(dv.to_array()) {
+                    let f = (q * SCALE).round_ties_even();
+                    assert!(
+                        f.abs() < (1u128 << 127) as f64,
+                        "reference contact impulse outside fixed point range"
+                    );
+                    *a = a
+                        .checked_add(f as i128)
+                        .expect("reference impulse sum overflow");
+                }
+            }
+        }
+        for (b, body) in sums.iter().enumerate() {
+            for (i, s) in body.iter().enumerate() {
+                let dv = DVec3::from_array(s.map(|x| x as f64 / SCALE));
+                vel[b][i] = (base[b][i].as_dvec3() + dv).as_vec3();
+            }
+        }
+    }
+
+    pub(super) fn measure_impulse(&self, r: &VRow, st: &mut super::CcdStats) {
+        // Fixed nodes receive their Jacobian share even though they
+        // cannot accelerate. Sum accepted rows, including relists.
+        for (&k, &w) in r.k.iter().zip(&r.w) {
+            if w == 0. {
+                continue;
+            }
+            let mi = self.mi(k);
+            if mi == 0. {
+                st.fixed_row_impulse += r.n.as_dvec3() * f64::from(w) * f64::from(r.l);
+            } else if self.precise {
+                st.measure_rounding(delta(r, w, mi, r.l, 1.), mi, SCALE);
+            } else {
+                st.measure_rounding(
+                    (r.n * (w * mi * r.l)).as_dvec3(),
+                    mi,
+                    f64::from(super::VEL_FIXED),
+                );
+            }
+        }
+    }
+}
+
+/// Eight 1 kg tips come to the same speed as a 256 kg vertex. Each
+/// contribution to the plate is 2^-24 m/s, below half the 2^-22 unit.
+/// Losing all eight leaves 2^-13 N s unbalanced. Exercise only the
+/// accumulation of the exact impulses, independent of solver convergence.
+#[test]
+fn many_small_hits_transfer_their_full_momentum() {
+    let lambda = 1. / 65536.;
+    let final_speed = -8. * lambda / 256.;
+    let u = final_speed - lambda;
+    let im = [vec![1. / 256.; 3], vec![1.; 8]];
+    let ctx = Ctx {
+        pairs: &[],
+        x0: &[],
+        im: &im,
+        h: 0.0005,
+        iters: 0,
+        pressure: false,
+        newton_e: 0.,
+        first_sphere: None,
+        precise: true,
+    };
+    let mut rows: Vec<_> = (0..8)
+        .map(|i| VRow {
+            q: i,
+            k: [(0, 0), (0, 1), (0, 2), (1, i as u32)],
+            w: [-1., 0., 0., 1.],
+            n: Vec3::Z,
+            b: 0.,
+            l: lambda,
+            s0: 0.,
+            imp: true,
+        })
+        .collect();
+    let mut stats = super::CcdStats::default();
+    for row in &rows {
+        ctx.measure_impulse(row, &mut stats);
+    }
+    assert_eq!(stats.row_rounding, DVec3::ZERO);
+    assert_eq!(stats.fixed_row_impulse, DVec3::ZERO);
+    let base = [vec![Vec3::ZERO; 3], vec![Vec3::Z * u; 8]];
+    let mut output = base.clone();
+    for _ in 0..2 {
+        ctx.velocities(&rows, &[lambda; 8], 1., &base, &mut output);
+        assert_eq!(output[0], [Vec3::Z * final_speed, Vec3::ZERO, Vec3::ZERO]);
+        assert_eq!(output[1], [Vec3::Z * final_speed; 8]);
+        assert_eq!(
+            256. * output[0][0].z + output[1].iter().map(|v| v.z).sum::<f32>(),
+            8. * u
+        );
+        rows.reverse();
+    }
+}

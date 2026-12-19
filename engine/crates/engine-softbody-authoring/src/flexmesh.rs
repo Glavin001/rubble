@@ -24,6 +24,9 @@
 //! Collada `Z_UP`); they come out in Rubble's (+Y up, +Z forward), as the
 //! nodes do ([`engine_softbody::jbeam::to_rubble`]).
 
+#[path = "flexmesh_damage.rs"]
+mod damage;
+
 use crate::authoring::skin::{mat, ShowcaseVisual};
 use engine_softbody::desc::SoftVehicleDesc;
 use glam::{Mat4, Quat, Vec3};
@@ -1104,12 +1107,13 @@ pub fn jbeam_visual_skin(
                 add(&format!("{pname}:{mesh}"), m, xf, &pool, None, (pool.len() < 3).then_some(&wheel_pool[..]), &mut out, &mut rep);
             }
             if let Some(g) = deform_of(&row) {
-                let windshield = mesh.to_ascii_lowercase().contains("windshield") || mesh.to_ascii_lowercase().contains("windscreen");
-                let kind = if windshield { crate::authoring::skin::unit_kind::LAMINATED } else { crate::authoring::skin::unit_kind::TEMPERED };
+                let kind = damage::kind(mesh, &out.material[first..]);
                 let u = unit_kind_of(&g, kind, &mut out);
                 out.unit.resize(out.positions.len(), u32::MAX);
                 for k in first..out.positions.len() {
-                    out.unit[k] = u;
+                    if damage::affected(kind, out.material[k]) {
+                        out.unit[k] = u;
+                    }
                 }
             }
             rep.flexbodies += 1;
@@ -1184,46 +1188,7 @@ pub fn jbeam_visual_skin(
             }))
             .collect();
     }
-    // The units' beams: the desc beams in each deform group, as solver beams
-    // (by node pair), and the group's trigger ratio.
-    let mut by_pair: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
-    for (j, b) in sim.beams.iter().enumerate() {
-        by_pair.entry((b.a.min(b.b), b.a.max(b.b))).or_default().push(j as u32);
-    }
-    for (i, b) in desc.beams.iter().enumerate() {
-        let (deform, _) = desc.beam_group_names(i);
-        for g in deform {
-            let Some(&u) = unit_of.get(g) else { continue };
-            let (Some(a), Some(c)) = (sim_of[b.a as usize], sim_of[b.b as usize]) else { continue };
-            if let Some(js) = by_pair.get(&(a.min(c), a.max(c))) {
-                let un = &mut out.units[u as usize];
-                un.beams.extend(js.iter().copied());
-                let r = b.jbeam.map_or(f32::INFINITY, |j| j.deformation_trigger_ratio);
-                un.strain = un.strain.min(r);
-            }
-        }
-    }
-    for u in &mut out.units {
-        u.beams.sort_unstable();
-        u.beams.dedup();
-    }
-    // Shard seeds over the breaking units' glass and lenses.
-    out.shard = vec![0; out.positions.len()];
-    let mut acc = vec![0.0f32; out.units.len()];
-    for t in out.indices.chunks(3) {
-        let u = out.unit[t[0] as usize];
-        if u == u32::MAX || out.units[u as usize].kind == crate::authoring::skin::unit_kind::LAMINATED {
-            continue;
-        }
-        let p = |k: u32| Vec3::from_array(out.positions[k as usize]);
-        acc[u as usize] += 0.5 * (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length() * crate::authoring::skin::SHARD_DENSITY;
-        while acc[u as usize] >= 1.0 {
-            let Some(&v) = t.iter().find(|&&v| out.shard[v as usize] == 0) else { break };
-            out.shard[v as usize] = 1;
-            out.units[u as usize].shards += 1;
-            acc[u as usize] -= 1.0;
-        }
-    }
+    damage::bind(&mut out, &unit_of, &sim_of, desc, sim);
     // Per node its solver beams (no tyre beams), the beams' spawn lengths,
     // node materials; no skin node normals (flexbodies shade by their frames).
     let nn = sim_nodes.len();

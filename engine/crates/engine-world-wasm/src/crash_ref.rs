@@ -75,6 +75,10 @@ pub(super) struct CrashRun {
 }
 
 impl CrashRun {
+    fn continuous(&self) -> bool {
+        self.built.contact == Contact::Continuous
+    }
+
     fn push(&mut self, k: usize, x: Sample) {
         self.waiting.insert(k, x);
         while let Some(x) = self.waiting.remove(&self.pushed) {
@@ -208,13 +212,23 @@ pub(super) fn spawn(c: &serde_json::Value) -> Result<Spawn, String> {
     })
 }
 
+impl Spawn {
+    /// Match `configure` before the browser's first frame. Even a single
+    /// vehicle needs split group pipelines for continuous self-contact.
+    pub(super) fn compute_specs(&self) -> Vec<engine_webgpu::ComputeSpec> {
+        let sims: Vec<_> = self.vehicles.iter().map(|v| v.sim.clone()).collect();
+        let continuous = self.crash.as_ref().is_some_and(CrashRun::continuous);
+        engine_webgpu::ExplicitBeamsGpu::compute_specs_for_contact(&sims, None, true, continuous)
+    }
+}
+
 /// The GPU solver's settings for a run: as `engine-cuda`'s `CudaRunner` (vehicle contact
 /// on, the default; continuous contact for `Contact::Continuous`, on the split group path:
 /// group split on, self split and the wide passes off, as the vehicle lab's
 /// `continuous_on` sets it).
 pub(super) fn configure(gpu: &mut engine_webgpu::ExplicitBeamsGpu, run: &CrashRun) -> Result<(), String> {
     gpu.set_vehicle_contact(true);
-    if run.built.contact == Contact::Continuous {
+    if run.continuous() {
         gpu.set_continuous(true)?;
         gpu.set_group_split(true);
         gpu.set_self_split(false);
@@ -346,6 +360,30 @@ impl ExplicitSim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solo_crash_compiles_continuous_contact_before_the_first_step_only_when_requested() {
+        // Exercise the same folder loader and contact override as the page, without a device.
+        let panel = serde_json::json!({"panel": {
+            "slotType": "main",
+            "nodes": [["id", "posX", "posY", "posZ"], ["a", 0, 0, 0], ["b", 1, 0, 0], ["c", 0, 1, 1]],
+            "beams": [["id1:", "id2:"], ["a", "b"], ["b", "c"], ["c", "a"]],
+            "triangles": [["id1:", "id2:", "id3:"], ["a", "b", "c"]]
+        }});
+        for contact in [Contact::Edge, Contact::Continuous] {
+            let s = spawn(&serde_json::json!({
+                "id": "S11", "contact": contact.name(),
+                "designs": {"sedan": [["panel.jbeam", panel.to_string()]]}
+            })).unwrap();
+            assert_eq!(s.vehicles.len(), 1);
+            let specs = s.compute_specs();
+            for part in ["edges", "member", "tests", "group"] {
+                let module = format!("explicit_beams_split_{part}");
+                let ahead = specs.iter().any(|s| !s.deferred && s.module.starts_with(&module));
+                assert_eq!(ahead, contact == Contact::Continuous, "{module} for {contact:?}");
+            }
+        }
+    }
 
     /// The page lists exactly the suite: every scenario of `crash_reference::all()`, in
     /// order, with each one's criteria, cameras and moments.

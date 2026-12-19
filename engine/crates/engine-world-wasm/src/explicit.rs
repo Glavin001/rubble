@@ -824,8 +824,7 @@ impl WebWorld {
             let say = crate::hear_fn(progress);
             say("spawn".into());
             let spawn = ExplicitSim::spawn(&spec).map_err(err)?;
-            let sims: Vec<ExplicitBeams> = spawn.vehicles.iter().map(|v| v.sim.clone()).collect();
-            let specs = ExplicitBeamsGpu::compute_specs(&sims, None);
+            let specs = spawn.compute_specs();
             crate::warm_pipelines(&device, &specs, say).await.map_err(err)?;
             ExplicitSim::assemble(&device, &queue, &spec, spawn)
                 .map(JsValue::from)

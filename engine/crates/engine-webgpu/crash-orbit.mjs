@@ -1,10 +1,10 @@
 // The cars after the brick ring: snapshots, crush measurements and orbit videos.
 //
-//   node crash-orbit.mjs capture etk|sedan   the scripted drive (brick-ring-drive.html
+//   node crash-orbit.mjs capture kit_midsize|etk|sedan   the scripted drive (brick-ring-drive.html
 //       ?record=1, frame-locked) at rest for 1.5 s → <car>-rest.json; again through the
 //       wall until the car is still or 3 s past the break-out → <car>-crash.json, with
 //       a still from the drive's camera beside it (<car>-crash-drive.jpg).
-//   node crash-orbit.mjs measure etk|sedan   no browser: the crush of <car>-crash.json
+//   node crash-orbit.mjs measure kit_midsize|etk|sedan   no browser: the crush of <car>-crash.json
 //       against <car>-rest.json in the car's own frame, written into the crash snapshot.
 //   node crash-orbit.mjs record name snap[,snap] [--secs 12]   crash-orbit.html,
 //       frame-locked, one orbit at 60 fps → name.mp4 (H.264), stills at four angles.
@@ -42,7 +42,7 @@ mkdirSync(ART, { recursive: true });
 if (STILLS) mkdirSync(STILLS, { recursive: true });
 const LIMIT_MIN = Number(opt('--limit', '15'));
 setTimeout(() => { console.error(`time limit (${LIMIT_MIN} min)`); process.exit(9); }, LIMIT_MIN * 60_000).unref();
-const QUERY = { etk: 'car=etk', etk2: 'car=etk&n=2', sedan: 'car=sedan&drag=0' };
+const QUERY = { kit_midsize: 'car=kit_midsize', etk: 'car=etk', etk2: 'car=etk&n=2', sedan: 'car=sedan&drag=0' };
 const keep = (file) => { copyFileSync(file, join(ART, basename(file))); };
 
 // ---------------------------------------------------------------- measure (no browser)
@@ -58,7 +58,7 @@ function measure(name) {
   keep(crashFile);
   console.log(`${name}: ${JSON.stringify(metrics, null, 1)}`);
 }
-if (MODE === 'measure') { for (const c of REST.length ? REST : ['etk', 'sedan']) measure(c); process.exit(0); }
+if (MODE === 'measure') { for (const c of REST.length ? REST : ['kit_midsize']) measure(c); process.exit(0); }
 
 // ---------------------------------------------------------------- the browser
 // A static server over this directory (the vehicle folders in __mods may be a
@@ -133,7 +133,7 @@ if (MODE === 'capture') {
   // (whichever comes first; by default 3 s after the break-out or 0.5 s at rest).
   const AFTER = opt('--after', null);
   const outFor = AFTER == null ? 3 : Number(AFTER), restFor = AFTER == null ? 0 : Number(AFTER);
-  for (const run of REST.length ? REST : ['etk', 'sedan']) {
+  for (const run of REST.length ? REST : ['kit_midsize']) {
     const q = QUERY[run];
     if (!q) throw new Error(`no run ${run} (${Object.keys(QUERY).join(', ')})`);
     const n = /(^|&)n=2/.test(q) ? 2 : 1;

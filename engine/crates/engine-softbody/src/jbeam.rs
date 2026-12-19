@@ -1474,6 +1474,10 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             .trim_start_matches('|')
             .to_ascii_uppercase();
         let g = |k: &str, d: f32| f.get(k).and_then(as_f32).unwrap_or(d);
+        // Rubble's generated slack tie uses the existing JBeam rope law.
+        // A rope retains 10% of damping in compression. Require zero so
+        // neither motion nor a shrinking chord can load a loose sheet.
+        let tension = crate::jbeam_rupture::tension_only(&f, &ty)?;
         if ty == "LBEAM" {
             // Three nodes; the angle at the middle one (the plan's reading: BeamNG's
             // documentation does not name the vertex). A row without a third node
@@ -1495,6 +1499,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             continue;
         }
         let kind = match ty.as_str() {
+            _ if tension => BeamKind::Rope,
             "NORMAL" | "PRESSURED" | "" => BeamKind::Normal,
             "ANISOTROPIC" => BeamKind::Anisotropic,
             "SUPPORT" => BeamKind::Support,
@@ -1548,6 +1553,7 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
             },
             deform_limit_stress: g("deformLimitStress", f32::INFINITY).max(0.0),
             break_group_passive: g("breakGroupType", 0.0) as i32 == 1,
+            passive_break_groups: Vec::new(),
             limit_damp: 0.0,
             jbeam: None,
         };
@@ -1596,29 +1602,19 @@ pub fn load_jbeam(files: &[(&str, &str)], config: Option<&str>) -> Result<SoftVe
                 deform_limit_expansion,
                 ..Default::default()
             });
+            if let Some(Value::Array(names)) = f.get("breakGroup") {
+                crate::jbeam_rupture::groups(&mut beam, names, &mut groups, &mut jbeam_unsupported);
+            }
             let jb = beam.jbeam.as_mut().unwrap();
             // Part II (spec §17–§23).
             let opt = |k: &str| f.get(k).and_then(as_f32).filter(|x| x.is_finite());
-            if let Some(Value::Array(a)) = f.get("breakGroup") {
-                let names: Vec<&str> = a
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                for (k, name) in names.iter().skip(1).take(2).enumerate() {
-                    let n = groups.len() as u32 + 1;
-                    let gi = *groups.entry(name.to_string()).or_insert(n);
-                    if gi != beam.break_group {
-                        jb.extra_break_groups[k] = gi;
-                    }
-                }
-                if names.len() > 3 {
-                    *jbeam_unsupported
-                        .entry("breakGroup with more than three groups (first three used)")
-                        .or_default() += 1;
-                }
+            crate::jbeam_rupture::read_keys(jb, &f, &ty, beam.spring, rest)?;
+            if tension && (damp != 0.0 || !(beam.spring > 0.0 && beam.spring.is_finite())
+                || !(rest.is_finite() && rest > 0.0 && beam.precompression >= 1.0)
+                || jb.crush.is_some() || g("beamPrecompressionTime", 0.0) > 0.0)
+            {
+                return Err("rubbleTensionOnly requires beamDamp=0, positive spring, static rest at least the chord and no crush law".into());
             }
-            crate::explicit_crush::read_keys(jb, &f); // disableTriangleBreaking, Rubble's crush law
             let deform_names: Vec<String> = match f.get("deformGroup") {
                 Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
                 Some(Value::Array(a)) => a

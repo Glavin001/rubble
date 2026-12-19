@@ -17,6 +17,12 @@ use crate::explicit_beams::{dihedral, wrap_angle, Beam, ExplicitBeams, ExplicitK
 use crate::explicit_crush::{Cell, Crush, Curve};
 use glam::Vec3;
 
+/// Tensile rupture uses break groups to release embedded ties with their
+/// sheet. Count these links as structure for seam and mounting metrics.
+pub(super) fn is_fastening(b: &Beam) -> bool {
+    b.group != 0 && !(b.kind == ExplicitKind::JbeamPlain && b.long_bound < 0.)
+}
+
 /// A beam that is a length between two nodes (counted in the bent and broken fractions).
 pub fn is_length(k: ExplicitKind) -> bool {
     use ExplicitKind::*;

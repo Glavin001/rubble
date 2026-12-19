@@ -89,7 +89,7 @@ engine/tools/modal/gpu_run.sh --timeout 120 -- -p engine-world --test explicit_v
 | `--no-shader-cache` | Neither read nor write the shared shader cache |
 | `--data PATH` | An extra repo-relative file or directory to ship (32 MB cap, not counting the generated WGSL) |
 | `--asset PATH` | A large repo-relative file (a baked `.glb`), cached on Modal by SHA-256 and linked at `/repo/PATH` (repeatable; see "engine-world tests whose data is not shipped") |
-| `--sedan DIR` | The generated sedan's JBeam export (default `engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md)`). Shipped only when an argument, `--env` or `--variant` says `@sedan`, which becomes `/scenarios/sedan_new`; only `files.json`, `*.jbeam` and `*.pc` (under 1 MB), never the `.glb`/`.rskin` |
+| `--sedan DIR` | The Vehicle Kit midsize JBeam export (default `engine/out/gen/kit_midsize_new`). Shipped for stock benchmark examples and when an argument, `--env` or `--variant` says `@sedan`, which becomes `/scenarios/kit_midsize_new`; only `files.json`, `*.jbeam` and `*.pc` (under 1 MB), never the `.glb`/`.rskin` |
 | `--fanout` | One container per executable of the selection (each test binary), all at once (see Fan-out) |
 | `--fanout-tests` | One container per test, all at once |
 | `--matrix` | The scenario matrix, one container per row (`tools/scenario-matrix/run.sh` calls it) |
@@ -110,7 +110,7 @@ streams as it happens; examples and bins run in `engine/`. When the time cap kil
 binary, the runner names the test that was running and reprints its last 60 lines;
 the summary marks it KILLED and any binary after it NOT RUN (exit 124). The container sets
 `RUBBLE_GPU_LOCK=0` (one job per container), `WGPU_BACKEND=vulkan` and
-`SEDAN=/scenarios/sedan_new`.
+`SEDAN=/scenarios/kit_midsize_new`.
 
 ## Fan-out: many GPU containers from one build
 
@@ -148,14 +148,14 @@ its own pipelines. Never let every shard compile: 12 cold matrix rows would each
 the ~18-minute warm-up.
 
 The scenario matrix's own pieces: `--matrix` builds `-p engine-world-lab --example
-vehicle_lab`, ships `tools/scenario-matrix` (matrix.py, scenes) and the generated
-sedan (`CAR`, default `engine/out/gen/sedan_new (the generated sedan from the current code, AGENTS.md)`),
+vehicle_lab`, ships `tools/scenario-matrix` (matrix.py, scenes) and the Vehicle Kit midsize
+sedan (`CAR`, default `engine/out/gen/kit_midsize_new`),
 forwards `FRAMES ROUNDS RETRIES THRESHOLD NOISE_MS WARM_MS PROFILE_SPLIT`, and gives
-each row `engine/out/scenario-matrix/ROW.fx`, uploaded once by hash to the Volume
+each row `engine/out/scenario-matrix/kit_midsize/ROW.fx`, uploaded once by hash to the Volume
 `rubble-scenario-states`. Each container runs matrix.py for its row (both halves, the
 retries and the median in that one container, so the speed comparison is between
 runs on one GPU), and the local side prints one table and one verdict. `run.sh --make`
-saves new states on Modal and writes them back to `engine/out/scenario-matrix/`.
+saves new states on Modal and writes them back to `engine/out/scenario-matrix/kit_midsize/`.
 Options for gpu_run go in `MODAL_OPTS`, e.g. `MODAL_OPTS="--allow-cold-compile
 --timeout 1500"` for a kernel version new on Modal. This route is opt-in
 (`run.sh --modal`): on 2026-11-19 the warm-up for one kernel version hit the 1800 s cap
@@ -165,18 +165,29 @@ no states made. Kernel edits go to the CUDA route instead.
 
 ## The scenario matrix on CUDA
 
+Generate the stock Vehicle Kit midsize export and fresh states from the current tree.
+Run from `engine/` when setting up the matrix or after changing the car.
+
+```bash
+cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out out/gen/kit_midsize_new
+tools/scenario-matrix/run.sh --make
+tools/scenario-matrix/run.sh --make-portable
+```
+
+The native and portable fixtures live under `out/scenario-matrix/kit_midsize/`.
+Keep older sedan fixtures and measurements separate. The short kernel replay loop
+uses `tools/explicit-2khz/fast-check.sh --make` and `out/fixtures/kit_midsize/`.
+
 `tools/scenario-matrix/run.sh --cuda SWITCH [ROW ...]` (from `engine/`) runs every row in
 one T4 container, in turn (`gpu_run.sh --matrix-cuda`; `MODAL_OPTS="--pack N"` spreads them
 over N containers): engine-cuda's `explicit_replay`
 replays the row's portable fixture (`engine_exec::explicit_plan::portable`: every binding
 as the GPU held it, the layout, the planner's settings and the host's frame paths) with
 the switch on and off, and matrix.py prints the usual table and verdict. No World, scene
-or vehicle is built on Modal, so nothing compiles there; the device code is built locally
-(the 33 modules the rows need, listed by `explicit_replay --modules`).
-
-Once, after `run.sh --make` (on the Mac, under the GPU lock; reads each `ROW.fx` back as
-`portable/ROW.pfx`): `python3 scripts/with-gpu-lock.py -- env RUBBLE_GPU_LOCK=0 python3
-tools/scenario-matrix/matrix.py --make-portable`.
+or vehicle is built at replay time. The builder uses the modules identified by
+`explicit_replay --modules` for these fixtures. Use the same stock export for
+every machine that records states. The earlier timing examples below predate
+the switch to the Vehicle Kit midsize sedan.
 
 Bit for bit is exact within CUDA. A switch that runs other modules (the split paths)
 needs `ENGINE_CUDA_FMAD=0` for that: by default nvcc fuses multiply-adds per module, so two
@@ -262,7 +273,7 @@ has a CUDA form, with nothing compiled on Modal:
 
 ```bash
 # Once, on the Mac (under the GPU lock; about a minute): each --world row's scene run to
-# its moment and saved as a portable World, out/scenario-matrix/world/ROW.wfx. Needs no
+# its moment and saved as a portable World, out/scenario-matrix/kit_midsize/world/ROW.wfx. Needs no
 # saved .fx state. Again after a change of the buffers' layout or of the scenes.
 tools/scenario-matrix/run.sh --make-world
 # Any number of times, on Modal (a T4, one container, 1 core): engine-cuda's world_replay.
@@ -764,11 +775,11 @@ GPU host only runs it: no shader cache, no warm-up, no cold guard.
 export ENGINE_CUDA_EXPLICIT_MODULES="explicit_beams_wide_nosurf,explicit_beams_solo_wide_nosurf,explicit_beams_contact_wide_nosurf,explicit_beams_contact_big_wide_nosurf,explicit_beams_aero_wide_nosurf,explicit_beams_solo_aero_wide_nosurf,explicit_beams_contact_aero_wide_nosurf,explicit_beams_contact_big_aero_wide_nosurf,explicit_beams_vv_*,explicit_beams_wide_*"
 
 engine/tools/modal/gpu_run.sh -- -p engine-cuda --example explicit_ab -- \
-  --scenario contact --count 8 --frames 30 --a pair_reuse=0 --b pair_reuse=0.1
+  --scenario contact --count 8 --car @sedan --frames 30 --a pair_reuse=0 --b pair_reuse=0.1
 engine/tools/modal/gpu_run.sh -- -p engine-cuda --example explicit_ab -- \
   --scenario contact --count 2 --car @sedan --frames 30 --a vv_grid=0 --b vv_grid=1
 engine/tools/modal/gpu_run.sh -- -p engine-cuda --example explicit_ab -- \
-  --scenario tumble --at 0.3 --frames 30 --a wide=0 --b wide=1
+  --scenario tumble --car @sedan --at 0.3 --frames 30 --a wide=0 --b wide=1
 engine/tools/modal/gpu_run.sh -- -p engine-cuda --example explicit_ab -- --spec out/my-ab.json
 ```
 
@@ -780,7 +791,7 @@ run that needs a module left out stops and names it. Unset it to build everythin
 Scenarios: `parked`, `crash` (56 km/h into a wall), `tumble` (dropped, pitched, rolled,
 spinning), `apart` (N side by side), `contact` (N nose to tail, alternate ones driving
 into the next), `overlimit` (a chain larger than the small groups' limit: the big-group
-module). Cars: `procedural` (default), `repo`, a JBeam export directory, `@sedan`.
+module). Cars include `kit_midsize` (default, staged as `@sedan`), the explicit regression controls `procedural` and `repo`, and a JBeam export directory.
 `--at S` starts both hosts from the CPU reference's state at S seconds. Switches per
 variant (`--a`, `--b`, `--c`, `--d`, or JSON `{"scenario", "car", "count", "frames",
 "steps", "at", "variants": [{"name", "switches": {...}}]}`): `pair_reuse=M`,
@@ -836,9 +847,9 @@ engine/tools/modal/gpu_run.sh --timeout 1500 -- -p engine-webgpu --test explicit
 # mountain crash state at t = 2 s: 20 frames each way from one snapshot, every state
 # word compared ("state bit for bit: true"; the example fails if not).
 engine/tools/modal/gpu_run.sh --timeout 1500 -- -p engine-world-lab --example vehicle_lab -- \
-  --mode gpu --measure mountain-perf --secs 3 --ab 2 --ab-switch coupling
+  --mode gpu --measure mountain-perf --car @sedan --secs 3 --ab 2 --ab-switch coupling
 # --ab-switch fold | reuse | pieces | (none: surface culls); --ab T1,T2 for several times.
-# --car @sedan: the generated sedan's export instead of the showcase car.
+# @sedan stages the same Vehicle Kit midsize export used in the local lab.
 ```
 
 For a switch that is an environment variable, run the variants side by side (each is
@@ -876,12 +887,12 @@ new test that reads other sources needs its entry in `TARGET_DATA` in
 # Old and new in one container, interleaved three times
 engine/tools/modal/gpu_run.sh --repeat 3 \
   --variant old:RUBBLE_COUPLING_LIST=0 --variant new: \
-  -- -p engine-world-lab --example vehicle_lab -- --mode gpu --measure mountain-perf --secs 4
+  -- -p engine-world-lab --example vehicle_lab -- --mode gpu --measure mountain-perf --car @sedan --secs 4
 
-# fleet.sh's run (explicit_vehicles_bench with the generated sedan), "apart" mode;
+# fleet.sh's run (explicit_vehicles_bench with the Vehicle Kit midsize sedan), "apart" mode;
 # "town": drop EV_NO_CONTACT / EV_NO_VV. EV_VV_GRID=0 etc. as --variant.
 engine/tools/modal/gpu_run.sh --timing \
-  --env EV_ETK=@sedan:sedan/sedan.pc --env EV_SPAN=1 --env EV_SECS=3 \
+  --env EV_ETK=@sedan:kit_midsize/kit_midsize.pc --env EV_SPAN=1 --env EV_SECS=3 \
   --env EV_NO_CONTACT=1 --env EV_NO_VV=1 \
   -- -p engine-world-lab --example explicit_vehicles_bench -- 1 8 32
 ```

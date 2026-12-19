@@ -11,7 +11,7 @@
 //     --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
 //   node --experimental-websocket explicit-check.mjs [vehicle ...] [--out DIR]
 //
-// Vehicles: sedan (the procedural sedan, `.truck`), hires (the high-resolution test
+// Vehicles: kit_midsize (default), sedan (the procedural sedan, `.truck`), hires (the high-resolution test
 // car, generated JBeam), hires_truck (its committed `.truck`, the acceptance file),
 // and with CONTENT=<RigsOfRods/content folder> agora_s and agora_l
 // (agora/95bbUID-agoras.truck, -agoral.truck; not in this repository). The page
@@ -37,13 +37,14 @@ mkdirSync(OUT, { recursive: true });
 
 // Each vehicle: its query (?car= or ?truck=), and whether it can run here.
 const ALL = {
+  kit_midsize: { query: 'car=kit_midsize' },
   sedan: { query: 'car=sedan' },
   hires: { query: 'car=hires' },
   hires_truck: { query: 'truck=/__vehicles/rubble_hires_jbeam.truck' },
   agora_s: { query: 'truck=/__content/agora/95bbUID-agoras.truck', needs: CONTENT && join(CONTENT, 'agora/95bbUID-agoras.truck') },
   agora_l: { query: 'truck=/__content/agora/95bbUID-agoral.truck', needs: CONTENT && join(CONTENT, 'agora/95bbUID-agoral.truck') },
 };
-const names = only.length ? only : Object.keys(ALL);
+const names = only.length ? only : ['kit_midsize'];
 
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.wgsl': 'text/plain', '.wasm': 'application/wasm' };
 const serveFrom = (base, rel) => {

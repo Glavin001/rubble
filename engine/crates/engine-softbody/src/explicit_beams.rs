@@ -16,6 +16,8 @@
 //! fast approximations, its yield force, its break exception) form the compatible
 //! profile; [`ExplicitBeamsSettings`] switches the optional ones.
 
+#[path = "brittle_impulse.rs"]
+mod brittle_impulse;
 #[path = "explicit_beams_self_pass.rs"]
 mod self_pass;
 #[path = "explicit_beams_torn.rs"]
@@ -867,6 +869,7 @@ pub struct ExplicitBeams {
     pub nodes: Vec<Node>,
     pub beams: Vec<Beam>,
     pub triangles: Vec<Triangle>,
+    pub laminates: Vec<std::sync::Arc<crate::skin_point::WeightedContact>>,
     pub boxes: Vec<StaticBox>,
     /// Oriented boxes, cylinders, capsules and spheres, tested after `boxes` in
     /// order (Rubble only; see [`StaticShape`]).
@@ -979,12 +982,10 @@ pub struct ExplicitBeams {
     /// (2) the partner's nodes are kept off this skin's convex edges (node against edge, in each edge's wedge), and
     /// (3) the pair's residual pass may take back force (the accumulated clamp), which halves the edges' energy rise.
     pub edge_contact: bool,
-    /// Per node, its outward contact offset (m; empty: none): in vehicle contact this
-    /// vehicle's triangles and skin edges are at the nodes pushed out along their vertex
-    /// normals (the outer skin's live triangles) by this much, so the contact surface is its
-    /// paint, which bulges past the straight triangles between the nodes (authored from the
-    /// render skin: `authoring::contact_offset`). A partner's nodes stay where they are.
+    /// Outward paint offset (m) along each live outer vertex normal.
+    /// After a tear the optional material binding carries it with the surviving sheet.
     pub contact_offset: Vec<f32>,
+    pub(crate) torn_skin: Option<std::collections::BTreeMap<u32, crate::explicit_contact::skin_frame::Binding>>,
     /// Per collision triangle: on the outer skin (air on it, `dragCoef` > 0) or a face
     /// inside the car (a floor pan, a seat's solid). Edge contact takes the outer skin's
     /// edges (its winding is the lint's `skin_winding`; inner faces' is not checked).
@@ -1073,6 +1074,7 @@ pub struct ExplicitBeams {
     /// RoR's rule that a beam's strength falls by k × its plastic stretch (true, the RoR profile and the solver's JBeam rule until §36).
     /// The BeamNG profile: false (BeamNG documents no such rule; its `deformLimitStress` and deform limits are the documented plastic caps).
     pub plastic_strength_drop: bool,
+    brittle_impulses: Vec<bool>,
     /// The friction law's exponentials exact ([`exact_exp`], [`exact_pow`]) in
     /// ground, static-shape, self- and vehicle contact (the BeamNG profile, §36).
     pub exact_friction: bool,
@@ -1121,6 +1123,8 @@ pub struct ExplicitBeams {
     /// [`crate::explicit_jbeam_ext`]). All empty for vehicles that use none of it.
     /// Extension records, and per beam its record + 1 (0 none; empty: none).
     pub beam_ext: Vec<crate::explicit_jbeam_ext::BeamExt>,
+    /// Overflow memberships by solver beam index, for passive followers only.
+    pub passive_groups: std::collections::BTreeMap<usize, Vec<u32>>,
     pub ext_of: Vec<u32>,
     /// Per collision triangle the beams whose break kills it (u32::MAX none; §18)
     /// and whether it is dead (from the start of this step's beam pass).
@@ -1730,6 +1734,7 @@ impl ExplicitBeams {
             nodes: Vec::new(),
             beams: Vec::new(),
             triangles: Vec::new(),
+            laminates: Vec::new(),
             boxes: Vec::new(),
             shapes: Vec::new(),
             origin: Vec3::ZERO,
@@ -1775,6 +1780,7 @@ impl ExplicitBeams {
             outward_tris: Vec::new(),
             edge_contact: false,
             contact_offset: Vec::new(),
+            torn_skin: None,
             tri_outer: Vec::new(),
             self_edge_excl: None,
             own_travel_reach: false,
@@ -1800,6 +1806,7 @@ impl ExplicitBeams {
             ground_lift: Vec::new(),
             relax: crate::explicit_relax::Relax::from_env(),
             plastic_strength_drop: true,
+            brittle_impulses: Vec::new(),
             exact_friction: false,
             contact_acc: Vec::new(),
             slide_hold: Vec::new(),
@@ -1815,6 +1822,7 @@ impl ExplicitBeams {
             torn: Default::default(),
             grab: None,
             beam_ext: Vec::new(),
+            passive_groups: Default::default(),
             ext_of: Vec::new(),
             tri_breaks: Vec::new(),
             tri_dead: Vec::new(),
@@ -2824,14 +2832,12 @@ impl ExplicitBeams {
             ));
         }
         let mut warnings = desc.warnings.clone();
-        // Exact beam lengths: the fast inverse square root is a Rigs of Rods
-        // compatibility rule (its 0.2 % error strains stiff beams at rest).
-        // JBeam content runs the BeamNG profile (§36; exact beam lengths among
-        // its switches: the fast inverse square root is a Rigs of Rods rule whose
-        // 0.2 % error strains stiff beams at rest).
+        // JBeam §36 uses exact lengths. The RoR inverse square root's
+        // 0.2 % error strains stiff beams at rest.
         let settings = settings.beamng();
         let mut s = Self::spawn_nodes(desc, position, 0.0, velocity, settings);
         s.beamng_profile = true;
+        s.laminates = desc.laminates.iter().map(|p| p.compile(desc)).collect::<Result<_, _>>()?;
         for b in &desc.beams {
             s.push_jbeam_beam(b);
         }
@@ -3054,6 +3060,7 @@ impl ExplicitBeams {
         let (kind, ty) = match b.kind {
             BeamKind::Bounded => (ExplicitKind::JbeamBounded, ExplicitType::Actuator),
             BeamKind::Support => (ExplicitKind::JbeamSupport, ExplicitType::Deformable),
+            BeamKind::Rope if b.jbeam.is_some() => (ExplicitKind::JbeamRope, ExplicitType::Deformable),
             _ => (ExplicitKind::JbeamPlain, ExplicitType::Deformable),
         };
         let mut beam = Beam::new(
@@ -3075,8 +3082,10 @@ impl ExplicitBeams {
                 beam.tt = jb.damp_fast;
             }
             _ => {
-                // The yield and break tests start at the lower of deform and strength.
-                beam.gate = jb.deform.min(b.strength);
+                // A sheet can buckle below its tensile proof load. Both
+                // thresholds and strength must be able to open the gate.
+                beam.tt = jb.tension_yield.unwrap_or(beam.tc);
+                beam.gate = beam.tc.min(beam.tt).min(beam.strength);
                 beam.limit_k = b.deform_limit_stress;
                 // Rest-length limits and the support's break length, in metres.
                 beam.short_bound = if jb.deform_limit.is_finite() {
@@ -3087,9 +3096,13 @@ impl ExplicitBeams {
                 beam.long_bound = if kind == ExplicitKind::JbeamSupport {
                     (1.0 + jb.long_bound) * spawn
                 } else {
-                    (1.0 + jb.deform_limit_expansion) * rest
+                    jb.expansion_bound(rest)
                 };
             }
+        }
+        if !b.passive_break_groups.is_empty() {
+            assert!(beam.group < 0 && jb.extra_break_groups.iter().all(|&g| g != 0));
+            self.passive_groups.insert(self.beams.len(), b.passive_break_groups.clone());
         }
         self.beams.push(beam);
         if jb.needs_ext() || jb.long_extent.is_some() {
@@ -3560,11 +3573,10 @@ impl ExplicitBeams {
     }
 
     /// [`Self::step`]'s first part: the drive, the node update and the centred
-    /// damping's correction (every velocity change of the step). A world
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]) runs it on every vehicle,
-    /// then its contact work guard on the final velocities (spec §37.1), then
-    /// [`Self::step_rest`].
+    /// damping proposal, then optional tyre contact. The world runs this on every
+    /// vehicle before its contact work guard (§37.1) and [`Self::step_rest`].
     pub fn step_nodes(&mut self) {
+        let tyres = crate::explicit_drive::wall::start(self);
         if self.drive.is_some() {
             crate::explicit_drive::drive_pass(self);
         }
@@ -3580,8 +3592,8 @@ impl ExplicitBeams {
         } else {
             self.node_pass();
         }
+        crate::explicit_drive::wall::guard(self, tyres);
     }
-
     /// [`Self::step`]'s second part: everything after [`Self::step_nodes`].
     pub fn step_rest(&mut self) {
         if let Some(speed) = self.sleep.track {
@@ -3614,6 +3626,7 @@ impl ExplicitBeams {
         } else {
             self.beam_pass_predicted();
         }
+        self.latch_tempered_glass();
         if let Some(t) = trace.as_mut() {
             t.capture(&forces_now_of(&self), 1);
         }
@@ -3999,6 +4012,7 @@ impl ExplicitBeams {
             self.groups_last.clone(),
             self.tri_breaks.clone(),
             self.tri_dead.clone(),
+            self.torn_skin.clone(),
             self.deform_state.clone(),
             self.key_input,
             self.contact_force.clone(),
@@ -4017,6 +4031,7 @@ impl ExplicitBeams {
             self.groups_last,
             self.tri_breaks,
             self.tri_dead,
+            self.torn_skin,
             self.deform_state,
             self.key_input,
             self.contact_force,
@@ -4140,6 +4155,7 @@ impl ExplicitBeams {
     }
 
     fn beam_pass(&mut self) {
+        let integrate_break = std::env::var("RUBBLE_BRITTLE_IMPULSE").as_deref() == Ok("1");
         let slopes = self.settings.centred_damping;
         if slopes {
             self.damp_slopes.clear();
@@ -4150,10 +4166,7 @@ impl ExplicitBeams {
         if !self.tri_breaks.is_empty() {
             self.triangle_breaks();
         }
-        let fire = self
-            .contact_force
-            .as_ref()
-            .is_some_and(|l| l.pending.contains(&1));
+        let fire = self.contact_force.as_ref().is_some_and(|l| l.pending.contains(&1));
         self.torn.begin(&self.beams);
         for j in 0..self.beams.len() {
             self.torn.at = j as u32;
@@ -4268,6 +4281,9 @@ impl ExplicitBeams {
             if cascade {
                 self.cascade(beam.group);
             }
+            if integrate_break || self.brittle_impulses.get(j) == Some(&true) {
+                f = brittle_impulse::average(&beam, &out, &na, &nb, f);
+            }
             let push = out.d * (f * out.inv);
             self.nodes[beam.a as usize].force += push;
             self.nodes[beam.b as usize].force -= push;
@@ -4276,22 +4292,6 @@ impl ExplicitBeams {
             self.fire_contact_breaks();
         }
         self.torn.end();
-    }
-
-    /// Set off break group `g` (> 0): every member is broken (spec §8, §17).
-    pub(crate) fn cascade(&mut self, g: i32) {
-        self.groups_now.push(g as u32);
-        for (k, other) in self.beams.iter_mut().enumerate() {
-            if other.group.abs() == g {
-                if !other.broken {
-                    self.torn.cascaded(k);
-                }
-                other.broken = true;
-            }
-        }
-        if !self.ext_of.is_empty() {
-            self.cascade_ext(g);
-        }
     }
 
     fn collision_pass(&mut self) {

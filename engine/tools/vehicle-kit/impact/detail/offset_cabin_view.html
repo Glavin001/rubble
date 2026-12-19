@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Roof and sill motion</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#edf3f8;--dim:#acc0d1;--sea:#72f5dd;--gold:#ffbd70;--line:#2e4357}
+body{margin:0;background:#090f17;color:var(--ink);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1310px,96%);margin:24px auto}
+header,nav,.between{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+header,small{color:var(--dim);font-size:12px;letter-spacing:.11em;text-transform:uppercase;font-weight:720}
+a{color:var(--sea)}
+h1{font-size:clamp(24px,3vw,37px);letter-spacing:-.034em;margin:6px 0}
+p{margin:0 0 15px;color:var(--dim)}
+nav{margin-bottom:12px}
+button{border:1px solid #40566d;border-radius:8px;background:#152233;padding:8px 12px;font:600 15px system-ui;color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--sea)}
+button[aria-pressed=true]{background:var(--sea);color:#10202a;border-color:var(--sea)}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.layout{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(308px,1fr);gap:14px}
+article,aside{min-width:0;background:#101c2a;border-radius:13px;overflow:hidden;border:1px solid #243448}
+svg{display:block;width:100%;height:auto}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 16px;font-size:14px}
+.teal{color:var(--sea)}.gold{color:var(--gold)}.white{color:white}
+aside{padding:17px}
+h2{margin:0;font-size:19px}
+h3{font-size:13px;margin:10px 0 0;color:var(--dim)}
+strong{display:block;font-size:clamp(27px,3vw,36px);letter-spacing:-.04em;line-height:1.3}
+section{border-top:1px solid var(--line);margin-top:13px;padding-top:11px}
+aside p,.minor{font-size:14px;color:var(--dim);margin:4px 0}
+.mini{font-size:15px;color:var(--ink)}
+#chart{margin-top:12px}
+footer{margin:14px 0 0;font-size:14px;color:var(--dim)}
+@media(max-width:900px){.layout{grid-template-columns:1fr}main{margin-top:12px}button{padding:8px}}
+</style>
+<main>
+<header>Rubble · 15° offset  /  C004 side view<a download href="measurements.json">Download measurements</a></header>
+<h1>Does the sill move with the roof?</h1>
+<p>Follow the blue target on the left. The dashed line shows where the front sill would go if it moved as one piece with the roof.</p>
+<nav><div class="row" id="times" aria-label="Time from contact"></div>
+<div class="row" id="sides" aria-label="Visible sides"></div></nav>
+<div class="layout"><article>
+<svg id="photo" viewBox="0 246 618 370" role="img" aria-label="Projected roof, lower hinge and sill on the struck vehicle">
+<image id="shot" x="0" y="0" width="1152" height="768"/>
+<g id="overlay"></g>
+</svg>
+<div class="key"><span class="teal">● Recorded sill</span><span class="gold">◯ Roof prediction</span><span>◆ Hinge foot</span><span>• Roof anchors</span></div>
+</article>
+<aside>
+<div class="between"><h2 id="heading"></h2><span id="clock" class="teal"></span></div>
+<section><small>Front roof to sill</small><strong id="chord" class="teal"></strong>
+<p>Change in the 3D distance between the two solid endpoints since contact.</p>
+</section>
+<section><small>Travel beyond roof prediction</small><strong id="gap" class="gold"></strong>
+<div class="mini" id="equation"></div><p>Sill travel along the track minus the prediction from eight roof anchors. Positive points left in this view.</p></section>
+<svg id="chart" viewBox="0 0 310 92" role="img" aria-label="Sill travel from 0 to 94 milliseconds"></svg>
+<div class="between minor"><span>Contact</span><span>+94 ms</span></div>
+<section class="minor" id="check"></section>
+</aside></div>
+<footer id="note"></footer>
+</main>
+<script>
+const data=__CABIN__;
+const el=id=>document.getElementById(id), sea='#72f5dd', gold='#ffbd70', dark='#09121d';
+let index=3, side='both';
+const line=(p,q,c,w=1.7,dash='')=>[dark,c].map((s,i)=>'<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+q[0]+'" y2="'+q[1]+'" stroke="'+s+'" stroke-width="'+(i?w:w+2)+'" stroke-linecap="round" stroke-dasharray="'+dash+'"/>').join('');
+const dot=(p,r,c,fill=c)=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+r+'" fill="'+fill+'" stroke="'+dark+'" stroke-width="2.8"/><circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+r+'" fill="'+fill+'" stroke="'+c+'" stroke-width="1.6"/>';
+function label(p,x,y,t){
+ const w=t.length*6.1+15;
+ x=Math.max(7,Math.min(x,611-w));
+ return line(p,[x+w/2,y],'#fff',1)+'<rect x="'+x+'" y="'+(y-10)+'" width="'+w+'" height="20" fill="'+dark+'" rx="4"/><text x="'+(x+w/2)+'" y="'+(y+3.8)+'" text-anchor="middle" fill="white" font-size="11" font-weight="650">'+t+'</text>';
+}
+function draw(f,i){
+ const a=f.roof[i], h=f.gauges.hingeFoot.seen[i], s=f.gauges.sillForward.seen[i], r=f.gauges.sillForward.rigid[i];
+ const far=side==='both'&&i===0, color=far?'#c8fff5':sea;
+ let g=line(a,r,gold,2,'5 4')+line(a,s,color,2)+line(s,r,gold,1.5);
+ for(let j=i;j<8;j+=2)g+=dot(f.roof[j],2,'white');
+ g+=dot(a,3.8,color)+dot(r,6,gold,'none')+dot(s,4,color);
+ g+='<rect x="-4" y="-4" width="8" height="8" transform="translate('+h+') rotate(45)" fill="white" stroke="'+dark+'" stroke-width="1.5"/>';
+ if(far)g+=label(s,s[0]+20,576,'Far sill');
+ else g+=label(a,a[0]-90,292,'Front roof')+label(s,s[0]-74,589,side==='both'?'Near sill':'Sill')+label(h,h[0]+26,552,'Hinge foot');
+ return '<g opacity="'+(far ? .72 : 1)+'">'+g+'</g>';
+}
+function plot(series,idx) {
+ const end=data.time.indexOf(94), start=data.time.indexOf(0);
+ const x=i=>5+300*data.time[i]/94, y=v=>85-v*.09;
+ const path=(values,c,dash)=>'<polyline stroke="'+c+'" fill="none" stroke-width="2.4" stroke-dasharray="'+dash+'" points="'+values.slice(start,end+1).map((v,j)=>[x(j+start),y(v)].join(',')).join(' ')+'"/>'+dot([x(idx),y(values[idx])],3,c);
+ return line([5,85],[305,85],'#4f6575',1)+line([x(idx),6],[x(idx),87],'white',.9,'2 3')+path(series.rigidMm,gold,'5 4')+path(series.travelMm,sea,'');
+}
+const mm=v=>(Math.round(v)>0?'+':'')+Math.round(v)+' mm';
+function update(){
+ const f=data.frames[index], j=f.index, both=side==='both'||side==='clean';
+ const gauges=data.target.gauges, selection=both?'mean':side, s=gauges.sillForward[selection];
+ el('shot').setAttribute('href',f.image);
+ el('overlay').innerHTML=side==='clean'?'':both?draw(f,0)+draw(f,1):draw(f,side==='right'?1:0);
+ el('heading').textContent=both?'Both sides · mean':side==='right'?'Near · passenger side':'Far · driver side';
+ el('clock').textContent='+'+f.ms+' ms';
+ el('chord').textContent=mm(s.frontChordChangeMm[j]);
+ el('gap').textContent=mm(s.residualMm[j]);
+ el('equation').innerHTML='<span class="teal">'+Math.round(s.travelMm[j])+' mm recorded</span> − <span class="gold">'+Math.round(s.rigidMm[j])+' mm predicted</span>';
+ el('chart').innerHTML=plot(s,j);
+ el('check').textContent='Hinge foot travel '+Math.round(gauges.hingeFoot[selection].travelMm[j])+' mm. Omitting one roof anchor shifts the sill prediction by up to '+Math.ceil(gauges.sillForward.maxOmitShiftMm[j])+' mm.';
+ el('note').textContent='Rubble simulation · 115 km/h setting. The far side shows through the body. Measurements come from the 3D simulation. The sill and hinge points are separate, and the exact NHTSA sensor positions are unknown.';
+ for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.id===(b.parentElement.id==='times'?String(index):side));
+}
+function button(parent,label,value,fn){
+ const b=document.createElement('button');b.textContent=label;b.dataset.id=value;b.onclick=()=>{fn(value);update()};el(parent).append(b);
+}
+data.frames.forEach((f,i)=>button('times',f.ms?'+'+f.ms+' ms':'Contact',i,v=>index=v));
+for(const [k,t] of Object.entries({both:'Both sides',right:'Near',left:'Far',clean:'Clean'}))button('sides',t,k,v=>side=v);
+update();
+</script>
+</html>

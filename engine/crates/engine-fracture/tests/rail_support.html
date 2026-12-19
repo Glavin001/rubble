@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rail into a support · X1</title>
+<style>
+body{max-width:850px;margin:4vh auto;padding:0 3%;background:#f3f7f6;color:#153332;font:16px/1.45 system-ui}
+h1{font-size:clamp(22px,4vw,34px);margin:.25em 0}
+small{font-weight:700;letter-spacing:.12em;color:#176b61}
+main{background:#102b30;color:#e7f5f0;border-radius:14px;padding:3%}
+nav,footer{display:flex;gap:.4em;flex-wrap:wrap;align-items:center}
+button{background:#1c3e44;border:1px solid #719398;border-radius:6px;color:inherit;padding:.55em .85em;font:inherit;font-weight:600;cursor:pointer}
+button[aria-pressed=true],#play{background:#88ead3;color:#0d3331;border-color:transparent}
+input{flex:1;min-width:100px;accent-color:#88ead3}
+svg{display:block;width:100%;font-weight:600;text-anchor:middle;fill:#e7f5f0}
+output{font-variant-numeric:tabular-nums}
+#reading{display:block;margin:1em 0;color:#94efd9}
+a{color:#176b61}
+</style>
+<small>RUBBLE · X1 · FIRST IMPULSE</small>
+<h1>Will the two shear joints hold?</h1>
+<p>A moving rail strikes a block held between two fixed blocks. Compare the same impact on stronger joints, a slower approach, and a miss.</p>
+<main>
+<nav id="runs"></nav>
+<p id="event"></p>
+<svg viewBox="0 0 720 262" role="img" aria-label="The impulse points up. The middle block moves between the fixed ends. The graph traces shear against the strength of one joint.">
+<rect x="20" y="82" width="104" height="104" fill="#516b70"/>
+<rect x="228" y="82" width="104" height="104" fill="#516b70"/>
+<text x="72" y="140">Fixed</text><text x="280" y="140">Fixed</text>
+<rect x="124" y="82" width="104" height="104" fill="none" stroke="#89a6ab" stroke-dasharray="5 4"/>
+<g id="centre"><rect x="124" y="82" width="104" height="104" fill="#85ebd5"/>
+<text id="state" x="176" y="140" fill="#102b30"></text></g>
+<path id="arrow" d="M176 222V190m-9 9 9-9 9 9" fill="none" stroke="#ffc16d" stroke-width="5"/>
+<text x="176" y="248">Block travel ×200</text>
+<text x="546" y="27">Joint shear · MPa</text>
+<path d="M380 48V215H706" stroke="#6a8c90" fill="none"/>
+<path id="limit" stroke="#ffc16d" stroke-width="2" stroke-dasharray="5 4"/>
+<text id="capacity" x="552" fill="#ffc16d"></text>
+<polyline id="trace" fill="none" stroke="#85ebd5" stroke-width="3"/>
+<circle id="point" r="5" fill="#fff"/>
+<text x="380" y="240">0</text><text id="last" x="669" y="240"></text>
+</svg>
+<footer><button type="button" id="play">Replay</button><input id="time" type="range" min="0" aria-label="Time after impulse in microseconds"><output id="clock"></output></footer>
+<output id="reading"></output>
+<div id="balance"></div>
+</main>
+<p id="prediction"></p>
+<p><b>Energy at first contact</b> · <span id="work"></span> <span id="method"></span></p>
+<p>The rail solver supplies one impulse over a 0.5 ms step. The support solver applies it once and records motion every microsecond until fracture or 500 µs. The arrow marks the incoming impulse. The rail set is its permanent shortening. Later contacts and falling debris are outside this test.</p>
+<a href="rail.json" download>Download observations</a>
+<script>
+const data=__RAIL__, $=id=>document.getElementById(id);
+let run, timer;
+$('method').textContent=data[0].mobile
+  ? 'The rail and the 16 kg block exchange momentum in a single elastic collision. The stress solver receives the measured impulse once. The allowed energy difference is 100 µJ.'
+  : 'The rail sees a fixed surface. Only afterwards does the support receive that impulse. The difference precedes beam work and cannot be credited as crush energy.';
+const digits=v=>v.toFixed(3);
+function pause(){clearInterval(timer);timer=null;$('play').textContent='Replay'}
+function draw(){
+  const i=+$('time').value, [us,mm,tau,r,p,split]=run.frames[i];
+  $('clock').textContent=us+' µs';
+  $('centre').setAttribute('transform','translate(0 '+(-104*mm)+')');
+  $('centre').firstElementChild.setAttribute('fill',split?'#ff977b':'#85ebd5');
+  $('state').textContent=split?'Released':'Held';
+  $('reading').textContent='Travel '+digits(mm)+' mm  ·  '+(split?'Both joints broke':'Joint shear '+digits(tau)+' MPa');
+  $('balance').textContent=us===0?'Before impulse':
+    'Block momentum '+digits(p)+' kg·m/s = '+digits(run.impulse)+' N·s from rail + ('+digits(r)+' N·s) from anchors';
+  const xy=run.frames.slice(0,i+1).map(([t,,stress])=>[380+326*t/$('time').max,215-100*stress]);
+  $('trace').setAttribute('points',xy.join(' '));
+  $('point').setAttribute('cx',xy.at(-1)[0]); $('point').setAttribute('cy',xy.at(-1)[1]);
+}
+function choose(item){
+  pause();run=item;
+  for(const b of $('runs').children)b.setAttribute('aria-pressed',b.textContent===item.name);
+  $('time').max=item.frames.length-1;
+  $('time').value=$('time').max;
+  $('last').textContent=$('time').max+' µs';
+  $('event').textContent=item.speed+' m/s  ·  '+(item.offset?'400 mm offset':'Centre hit')+'  ·  Rail set '+digits(item.rail_set)+' mm  ·  '+digits(item.impulse)+' N·s delivered';
+  $('prediction').textContent='Predicted peak if the joints hold · '+digits(item.elastic_peak)+' MPa. '+(item.elastic_peak>item.strength?'Above the limit, so both joints should break.':'Below the limit, so the block should stay attached.');
+  $('work').textContent=digits(item.rail_ke_drop)+' J lost by rail motion − '+digits(item.support_ke)+' J transferred = '+(item.mobile?((item.rail_ke_drop-item.support_ke)*1e6).toFixed(2)+' µJ difference.':digits(item.rail_ke_drop-item.support_ke)+' J deficit.');
+  $('arrow').style.display=item.impulse?'':'none';
+  const y=215-100*item.strength;
+  $('limit').setAttribute('d','M380 '+y+'H706');
+  $('capacity').setAttribute('y',y-7);$('capacity').textContent=item.strength+' MPa limit';
+  draw()
+}
+for(const run of data){
+  const b=document.createElement('button');b.textContent=run.name;b.onclick=()=>choose(run);$('runs').appendChild(b)
+}
+$('play').onclick=()=>{
+  if(timer){pause();return}
+  const time=$('time');if(time.value===time.max)time.value=0;
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{time.value=+time.value+2;draw();if(time.value===time.max)pause()},30)
+}
+$('time').oninput=()=>{pause();draw()};
+choose(data[0]);
+</script>
+</html>

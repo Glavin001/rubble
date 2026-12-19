@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shared recoil · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a141c;color:#edf5fa;font:17px/1.5 system-ui,sans-serif}
+main{max-width:1380px;margin:auto;padding:3vw}
+h1,h2,p{margin:0 0 .5em} h1{font-size:clamp(28px,3vw,43px);letter-spacing:-.04em}
+header{font-size:13px;font-weight:700;letter-spacing:.15em;color:#77ead3;margin-bottom:10px}
+p,small{color:#bed0db}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+article{display:grid;grid-template-rows:subgrid;grid-row:span 5;row-gap:0}
+article,nav{background:#132532;border:1px solid #294352;border-radius:14px;padding:20px}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 16px}
+input{flex:1;min-width:130px;accent-color:#77ead3}
+button{border:1px solid #507081;background:#203949;color:inherit;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+#play{color:#10262d;background:#77ead3;min-width:90px}
+output{font-variant-numeric:tabular-nums;min-width:170px;text-align:right}
+svg{display:block;width:100%;background:#0c1a25;border-radius:10px;margin:18px 0}
+text{font:600 15px system-ui}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:6px 0;text-align:right;border-bottom:1px solid #33505e}
+th{font-size:14px;color:#c2d0df}td:first-child,th:first-child{text-align:left}
+footer{margin-top:16px;color:#a7bfcd;font-size:15px}
+</style>
+<main>
+<header>RUBBLE &nbsp; / &nbsp; CPU PHYSICS LAB &nbsp; / &nbsp; V6</header>
+<h1>Do both probes bounce?</h1>
+<p>Two 1 kg points reach a free 3 kg pane together. Watch the right point as the pane takes the left hit.</p>
+<nav>
+<button id="play">Play</button><button id="start">Launch</button><button id="touch">Contact</button><button id="end">End</button>
+<input aria-label="Fraction of the step" type="range" min="0" max="1000" value="1000">
+<output></output>
+</nav>
+<section></section>
+<footer>Section through both points · Vertical travel ×1000 · Dashed line shows the resting pane. The dots mark points with zero radius.<br>
+The replay uses recorded positions and velocities before and after one elastic impact. Motion is linear on each side of contact. The table shows the total impulse over the step.</footer>
+</main>
+<script>
+const runs=__TAPS__;
+const $=q=>document.querySelector(q), slider=$('input');
+const gold='#ffbf68', teal='#77ead3', white='#e6f0f7';
+const cards=runs.map((run,i)=>{
+  const el=document.createElement('article');
+  el.innerHTML=`<h2>${i?'Slower right probe':'Equal speeds'}</h2>
+    <p>${i?'The left hit moves the pane clear. The right point continues downward without an impulse.':'Both points rebound with the same impulse. The pane stays level across the two impact points.'}</p>
+    <svg viewBox="0 0 560 334" role="img" aria-label="Pane section and probe velocities"></svg>
+    <table><thead><tr><th>Impulse · N·s</th><th>Predicted</th><th>Measured</th></tr></thead>
+    <tbody>${run.expected.map((j,k)=>{
+      const measured=run.events.find(e=>e[0]===k+1)?.[2]??0;
+      return `<tr><td>${k?'Right':'Left'}</td><td>${j.toFixed(4)}</td><td>${measured.toFixed(4)}</td></tr>`;
+    }).join('')}</tbody></table>
+    <small>Net contact work &nbsp; ${run.work.toExponential(2)} J</small>`;
+  $('section').append(el);
+  return el.querySelector('svg');
+});
+function draw(){
+  const t=slider.valueAsNumber/1000*runs[0].step;
+  const hit=runs[0].events[0][1];
+  $('output').textContent=(t*1e6).toFixed(1)+' µs · '+(Math.abs(t-hit)<1e-10?'Contact':t<hit?'Approach':'Release');
+  runs.forEach(({step,start,end,events},i)=>{
+    const after=t>=events[0][1]-1e-10;
+    const state=after?end:start;
+    const y=state.map(([z,v])=>165-480*(z+v*(after?t-step:t))*1000);
+    const a=(y[0]+y[2])/2,b=(y[1]+y[2])/2;
+    const label=(x,y,s,c)=>`<text x="${x}" y="${y}" fill="${c}" text-anchor="middle">${s}</text>`;
+    const point=(k,x)=>{
+      const v=state[k][1], pos=y[k], dir=v<0?1:-1;
+      const len=18+25*Math.abs(v);
+      return `<path d="M${x} ${pos+(dir>0?-Math.min(len,pos-34)-10:0)}v${dir*Math.min(len,pos-34)}m-5 ${-dir*6}l5 ${dir*6} 5 ${-dir*6}" stroke="${gold}" stroke-width="2.5" fill="none"/>
+        <circle cx="${x}" cy="${pos}" r="8" fill="${gold}" stroke="#101e28" stroke-width="2"/>`+
+        label(x,Math.max(19,pos-20-len),(v<0?'↓ ':'↑ ')+Math.abs(v).toFixed(3)+' m/s',white);
+    };
+    cards[i].innerHTML=`<path stroke="#748da0" stroke-dasharray="6 6" d="M40 165H520"/>
+      <path d="M40 ${a}L520 ${b}" stroke="${teal}" stroke-width="6" stroke-linecap="round"/>`+
+      label(280,Math.max(a,b)+26,'Pane',teal)+point(3,160)+point(4,400);
+  });
+}
+let frame;
+function stop(){ cancelAnimationFrame(frame); frame=null; $('#play').textContent='Play'; }
+function seek(v){ stop(); slider.value=v; draw(); }
+slider.oninput=()=>seek(slider.value);
+$('#start').onclick=()=>seek(0);
+$('#touch').onclick=()=>seek(500);
+$('#end').onclick=()=>seek(1000);
+$('#play').onclick=()=>{
+  if(frame)return stop();
+  if(slider.valueAsNumber===1000)seek(0);
+  const zero=performance.now()-slider.valueAsNumber*4;
+  $('#play').textContent='Pause';
+  function tick(now){
+    slider.value=(now-zero)/4;
+    draw();
+    if(slider.valueAsNumber===1000)stop();
+    else frame=requestAnimationFrame(tick);
+  }
+  frame=requestAnimationFrame(tick);
+};
+draw();
+</script>

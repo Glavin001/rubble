@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! cargo run --release -p engine-world-wasm --example surface_pole -- \
-//!     --car sedan1|etkk [--scene side|oblique|front] [--kmh 32] [--at 0] \
+//!     --car kit_midsize|sedan1|etkk [--scene side|oblique|front] [--kmh 32] [--at 0] \
 //!     [--surface 0|1] [--gpu] [--secs 0.6] [--etk <vehicles dir>] \
 //!     [--wheels raycast] [--run-up 0.3]
 //! ```
@@ -43,6 +43,15 @@ fn flag(k: &str) -> bool {
 
 fn car(name: &str) -> serde_json::Value {
     match name {
+        "kit_midsize" => {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out/gen/kit_midsize_new");
+            let mut vehicle = car(&format!("mod:{}:kit_midsize", path.display()));
+            let pc: serde_json::Value = serde_json::from_str(vehicle["pc"].as_str().unwrap()).unwrap();
+            assert_eq!(pc["model"], name);
+            assert_eq!(pc["parts"]["kit_midsize_body"], "kit_midsize_body");
+            vehicle["wheels"] = "raycast".into();
+            vehicle
+        }
         "sedan1" | "sedan" => {
             use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
             let b = build(
@@ -66,7 +75,7 @@ fn car(name: &str) -> serde_json::Value {
             serde_json::json!({ "jbeam": files, "pc": pc })
         }
         // A mod folder's vehicle as the page loads it: `mod:<mods dir>/<mod>:<vehicle>`
-        // with `<vehicle>/<vehicle>.pc` (the generated cars: `mod:…/sedan_new:sedan`).
+        // with `<vehicle>/<vehicle>.pc` (the generated cars: `mod:…/kit_midsize_new:kit_midsize`).
         m if m.starts_with("mod:") => {
             let mut it = m[4..].rsplitn(2, ':');
             let (vehicle, dir) = (it.next().unwrap(), it.next().expect("mod:<dir>:<vehicle>"));
@@ -75,7 +84,7 @@ fn car(name: &str) -> serde_json::Value {
             let pc = std::fs::read_to_string(dir.join(vehicle).join(format!("{vehicle}.pc"))).expect("the .pc");
             serde_json::json!({ "jbeam": files, "pc": pc, "native": true })
         }
-        _ => panic!("--car sedan1|etkk|mod:<dir>:<vehicle>"),
+        _ => panic!("--car kit_midsize|sedan1|etkk|mod:<dir>:<vehicle>"),
     }
 }
 
@@ -183,7 +192,7 @@ fn depths(
 }
 
 fn main() {
-    let car_name = arg("--car").unwrap_or_else(|| "sedan1".into());
+    let car_name = arg("--car").unwrap_or_else(|| "kit_midsize".into());
     let scene = arg("--scene").unwrap_or_else(|| "side".into());
     let kmh: f32 = arg("--kmh").map(|x| x.parse().unwrap()).unwrap_or(32.0);
     let at: f32 = arg("--at").map(|x| x.parse().unwrap()).unwrap_or(0.0);

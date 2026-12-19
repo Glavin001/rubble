@@ -139,6 +139,10 @@ pub struct SoftBeam {
     /// Breaking does not set off its break group, though the group still breaks it
     /// (JBeam `breakGroupType` 1).
     pub break_group_passive: bool,
+    /// Additional passive dependencies after the three inline JBeam groups.
+    /// These can break the beam but a broken beam never propagates to them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub passive_break_groups: Vec<u32>,
     /// Bounded (shock) beams: damping toward which a beam past its bounds moves
     /// (Rigs of Rods `sbd_damp`, the beam defaults' damping; 0 = the default damping).
     /// The matching spring is `deform` (RoR `sbd_spring`, JBeam `beamLimitSpring`).
@@ -159,6 +163,10 @@ pub struct JbeamBeam {
     /// BOUNDED and HYDRO beams).
     #[serde(with = "inf_f32")]
     pub deform: f32,
+    /// Optional NORMAL `rubbleTensionYield` (N). Compression keeps
+    /// `beamDeform`. The CPU crush law stores its own tensile threshold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tension_yield: Option<f32>,
     /// `beamPrecompression` as a rest-length factor (after `precompressionRange`).
     pub precompression: f32,
     /// SUPPORT: `beamLongBound` (break past (1 + bound) × spawn length).
@@ -182,6 +190,9 @@ pub struct JbeamBeam {
     pub deform_limit: f32,
     #[serde(with = "inf_f32")]
     pub deform_limit_expansion: f32,
+    /// Rubble's tension-only fracture switch. Expansion by itself only caps plastic set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub break_at_expansion: bool,
     /// `dampCutoffHz` (Hz; 0 = none): damping only below this frequency.
     pub damp_cutoff_hz: f32,
     // --- Part II of the spec (§16–§24); the defaults mean "unused". ---
@@ -227,6 +238,12 @@ pub struct JbeamBeam {
 }
 
 impl JbeamBeam {
+    /// CPU and GPU share the signed limit used by rubble_jbeam_plastic.
+    pub(crate) fn expansion_bound(&self, rest: f32) -> f32 {
+        let limit = (1.0 + self.deform_limit_expansion) * rest;
+        if self.break_at_expansion { -limit } else { limit }
+    }
+
     /// Whether the beam uses any Part II feature that needs an extension record
     /// (spec §16; triangle breaking and `beamLongExtent` need none).
     pub fn needs_ext(&self) -> bool {
@@ -247,6 +264,7 @@ impl Default for JbeamBeam {
     fn default() -> Self {
         Self {
             deform: 220_000.0,
+            tension_yield: None,
             precompression: 1.0,
             long_bound: 1.0,
             short_bound: 1.0,
@@ -257,6 +275,7 @@ impl Default for JbeamBeam {
             damp_velocity_split: f32::INFINITY,
             deform_limit: f32::INFINITY,
             deform_limit_expansion: f32::INFINITY,
+            break_at_expansion: false,
             damp_cutoff_hz: 0.0,
             extra_break_groups: [0, 0],
             disable_triangle_breaking: false,
@@ -304,6 +323,7 @@ impl Default for SoftBeam {
             damp_expansion: 0.0,
             deform_limit_stress: f32::INFINITY,
             break_group_passive: false,
+            passive_break_groups: Vec::new(),
             limit_damp: 0.0,
             jbeam: None,
         }
@@ -603,6 +623,9 @@ pub struct SoftVehicleDesc {
     pub nodes: Vec<SoftNode>,
     pub beams: Vec<SoftBeam>,
     pub triangles: Vec<SoftTriangle>,
+    /// Intact panes bound to the material frame of their supports.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub laminates: Vec<crate::skin_point::Laminate>,
     /// LBEAMs and torsion bars.
     pub elements: Vec<SoftElement>,
     pub rails: Vec<SoftRail>,
@@ -659,7 +682,7 @@ impl SoftVehicleDesc {
     }
 
     /// Beam `i`'s deform group names and break group names (JBeam beams; empty for
-    /// others). Deform groups: at most two per beam, break groups three.
+    /// others). Deform groups: at most two per beam, active break groups three.
     pub fn beam_group_names(&self, i: usize) -> (Vec<&str>, Vec<&str>) {
         let b = &self.beams[i];
         let deform = b
@@ -674,6 +697,7 @@ impl SoftVehicleDesc {
         if let Some(j) = b.jbeam {
             gs.extend(j.extra_break_groups);
         }
+        gs.extend_from_slice(&b.passive_break_groups);
         let breaks = gs
             .into_iter()
             .filter(|&g| g != 0)

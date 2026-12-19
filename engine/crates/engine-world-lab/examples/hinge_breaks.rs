@@ -12,12 +12,12 @@
 //!   [--car DIR] [--secs 30] [--seed 1] [--steepness 55] [--roughness 0.25] \
 //!   [--launch 12] [--surface 0] [--drag 0] [--groups hinge,latch] [--json FILE]
 //! ```
-//! `--car`: a JBeam export (a directory with `files.json`; default the lab's generated
-//! sedan, `~/Development/rubble-artifacts/sedan-live/mods/sedan_new`). The other
+//! `--car`: kit_midsize (default) or a JBeam export folder. The other
 //! options are the page's (rockslide off, debris on as the page). `--groups`: name
 //! fragments of the groups reported in full (default `hinge,latch`; every group's
 //! break time is listed). Measurement doc: `engine/docs/measurements/hinge-breaks.md`.
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
 use rubble::vehicle_lab::cpu::CpuLab;
 use rubble::vehicle_lab::LabOptions;
@@ -77,26 +77,9 @@ struct Broke {
 }
 
 fn main() -> anyhow::Result<()> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let dir = arg("--car").unwrap_or(format!(
-        "{home}/Development/rubble-artifacts/sedan-live/mods/sedan_new"
-    ));
-    let dir = std::path::Path::new(&dir);
-    let list: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-    let mut texts = Vec::new();
-    let mut pc = None;
-    for f in &list {
-        if f.ends_with(".jbeam") {
-            texts.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-        } else if f.ends_with(".pc") {
-            pc = Some(std::fs::read_to_string(dir.join(f))?);
-        }
-    }
-    let files: Vec<(&str, &str)> = texts
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
+    let export = vehicle::Export::open(&vehicle::car_arg(), None)?;
+    let desc = export.desc()?;
+    let dir = &export.dir;
     let drag = num("--drag", 0.0) != 0.0;
     let settings = ExplicitBeamsSettings {
         fast_inv_sqrt: true,
@@ -104,11 +87,8 @@ fn main() -> anyhow::Result<()> {
         turbulence: drag,
         ..Default::default()
     };
-    let desc =
-        engine_softbody::jbeam::load_jbeam(&files, pc.as_deref()).map_err(anyhow::Error::msg)?;
-    let (template, _) = rubble::showcase_scene::jbeam_vehicle_on(
-        &files,
-        pc.as_deref(),
+    let (template, _) = rubble::showcase_scene::jbeam_from_desc(
+        &desc,
         settings,
         JbeamWheels::Raycast,
     )?;

@@ -8,13 +8,13 @@ use engine_exec::explicit_plan::{self as plan, continuous};
 use engine_exec::ExecError;
 
 impl CudaExplicitBeams {
-    /// Continuous contact on or off (off, the default). Refused for a fleet with a vehicle
-    /// whose own surfaces are closer than the own clearance at spawn (no pair is left out).
+    /// Continuous contact is opt-in. A single vehicle can run the passes on its
+    /// own surfaces. Enabling requires edge tables and sufficient clearance at spawn.
     pub fn set_continuous(&mut self, on: bool) -> Result<(), String> {
         if let (true, Some(e)) = (on, &self.layout.cc_refused) {
             return Err(e.clone());
         }
-        self.planner.continuous.on = on;
+        self.planner.set_continuous(on)?;
         self.write_cc_mode().map_err(|e| e.to_string())
     }
 
@@ -36,12 +36,14 @@ impl CudaExplicitBeams {
         Ok(())
     }
 
-    /// Whether continuous contact has run on any frame so far: it is on, and a frame took
-    /// the split group path without self-collision split (`explicit_plan::continuous::on`).
-    /// The split group path needs vehicle contact between two vehicles or more
-    /// (`FramePlanner::contact_active`), so for one vehicle against static boxes the setting
-    /// is taken and never runs: such a run is an edge-contact run.
+    /// The current request and cumulative `[requested, scheduled]` substeps, as on WebGPU.
+    /// A scheduled pass can have zero impacts.
+    pub fn continuous_schedule(&self) -> (bool, [u64; 2]) {
+        (self.planner.continuous.on, self.continuous_steps)
+    }
+
+    /// Whether any frame queued the continuous passes, even if since switched off.
     pub fn continuous_ran(&self) -> bool {
-        self.planner.continuous.on && !self.self_split && self.split_frames > 0
+        self.continuous_steps[1] > 0
     }
 }

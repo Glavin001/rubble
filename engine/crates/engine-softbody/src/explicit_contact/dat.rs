@@ -20,6 +20,11 @@
 //! clamped: the step is then not covered, and the count says so.
 
 use super::ExplicitBeamsWorld;
+#[path = "dat_static.rs"]
+mod walls;
+#[path = "elastic_contact.rs"]
+mod elastic;
+
 #[path = "dat_vel.rs"]
 mod vel;
 use vel::ccd_pairs;
@@ -38,14 +43,13 @@ pub struct Dat {
     pub r_q: f32,
     /// The fraction of the room to its plane a node may use (Newton's γ_r, 0.85).
     pub gamma: f32,
-    /// Pairs on the contact surface (`DAT_SURFACE=paint`: each node pushed out by its
-    /// offset as at the step's start; a measurement: the offsets' directions jump between
-    /// steps as panels crumple, and the node meshes then cross). Off (default): the
-    /// collision triangles, each pair's thickness its nodes' offsets along its normal.
+    /// `DAT_SURFACE=paint` uses step-start offset vertices. Offset directions
+    /// can jump across folds. Default uses offsets along the pair normal.
     pub paint: bool,
-    /// Apply the truncation (`DAT_ENFORCE=1`, a measurement: it scales a node's step and
-    /// speed, so it neither conserves momentum nor is physics). Off (default): the planes
-    /// only detect, and `truncated` counts the node steps that would have crossed one.
+    /// Opt-in velocity CCD check for separating planes across bare and offset hulls.
+    pub certify_offset_clearance: bool,
+    /// `DAT_ENFORCE=1` scales motion and loses momentum (diagnostic only).
+    /// Default counts would-be truncated steps without changing them.
     pub enforce: bool,
     /// The CCD response's impulse rounds and impact-zone rounds (`DAT_CCD`, `DAT_ZONES`; 0:
     /// no response), and the smallest gap it keeps (m, `DAT_MIN_GAP`; a pair's thickness
@@ -58,20 +62,48 @@ pub struct Dat {
     /// Velocity-only impulse contact (`ccd_vel`; `DAT_RESPONSE=vel` sets it): its rows take the
     /// speculative pass's place too, so every contact goes through one law.
     pub velocity: bool,
+    /// Measure impulse work and raw mechanical change (`DAT_ENERGY=1` at construction).
+    pub measure_energy: bool,
+    /// CPU velocity contact for sustained loading. Resolve normal
+    /// complementarity to velocity precision, including on moving supports.
+    pub pressure: bool,
+    /// CPU experiment. Resolve earlier fixed-face impacts before
+    /// incident edges in the first round, then recheck every pair.
+    pub fixed_face_first: bool,
+    /// Extend the parallel first-impact solve to isolated points and
+    /// reloads. Experimental because longer crashes can lose more energy.
+    pub support_projection: bool,
+    /// In the extended projection, certify the entire turn of each offset.
+    pub support_rotation: bool,
     /// Velocity contact's warm starts (`ccd_vel::Warm`).
     pub(crate) warm: super::ccd_vel::Warm,
     /// Velocity contact starts each step's rows from the last step's impulses (on; off:
     /// `DAT_NOWARM=1`, and the GPU's first port, which has none yet).
     pub warm_starts: bool,
     /// Velocity contact lists the records again where its response moved nodes past the
-    /// listing's reach (`dat_vel::relist_velocity`; on; off: the GPU's first port, which counts
+    /// listing's reach (`dat_vel::relist`; on; off: the GPU's first port, which counts
     /// those steps instead).
     pub relist: bool,
+    /// Include the road plane in continuous response on the CPU reference.
+    pub ground_guard: bool,
     /// The impact law's restitution e (Moreau: v⁺ = v_p + e·(v_p − v⁻) over the response's
     /// velocity change; [`CONTACT_RESTITUTION`]; `DAT_E` measures another, [`restitute`]).
     pub restitution: f32,
     /// Velocity contact's restitution (`DAT_E`, else [`super::restitute::VELOCITY_RESTITUTION`]).
     pub velocity_restitution: f32,
+    /// Experimental CPU velocity contact. Newton restitution only for newly
+    /// closing pairs whose free drift crosses the surface, never pressed pairs.
+    pub surface_impacts: bool,
+    /// CPU trial for free points striking an authored curved patch.
+    pub curved_contact: Option<crate::skin_point::ProbeContact>,
+    /// Isolated elastic free points vs one intact weighted pane, CPU only.
+    pub weighted_contact: Option<crate::skin_point::WeightedContact>,
+    /// Loaded elastic impacts on imported panes in the last step, by point body.
+    pub laminate_hits: Vec<(usize, crate::skin_point::Tap)>,
+    /// In surface impact mode, treat unattached point bodies (no beams
+    /// or triangles) as zero-radius particles. A swept clearance proof
+    /// lets them fly freely through the numerical band up to contact.
+    pub point_particles: bool,
     /// Subcycled penalty contact's stiffness scale (0: off; `DAT_PENALTY`): each pair under its
     /// thickness a spring k = scale·m/h_s² (m the pair's lightest node, h_s the sub-step: the
     /// soft-constraint stiffness of explicit crash codes at their own small step); the CCD then
@@ -112,6 +144,8 @@ pub struct Dat {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DatStats {
     pub steps: u64,
+    /// Independent elastic vertex pairs. CCD counters cover the remaining sweep.
+    pub elastic_impulses: u64,
     /// Point-triangle and edge-edge pairs given a plane.
     pub pairs_vt: u64,
     pub pairs_ee: u64,
@@ -134,10 +168,18 @@ pub struct DatStats {
     /// Surface nodes the speculative pass moved past twice their vehicle's listing reach (the
     /// listing's bound broken: an error).
     pub reach_over: u64,
-    /// Velocity contact: steps whose response ran again over pairs its motion newly reached.
+    /// Further moving solves for newly reachable pairs or static wall reactions.
     pub relisted: u64,
-    /// The smallest fraction taken, the kinetic energy (J) and momentum (N·s, summed
-    /// magnitudes) the cuts removed.
+    /// Kinetic energy change (J, included in ccd.ke) and reaction on static
+    /// boxes (N s) from guarding the contact response's proposed paths.
+    pub wall_ke: f64,
+    pub wall_impulse: glam::DVec3,
+    /// Wall impulses at the end of the re-list budget (also in ccd.unresolved).
+    pub wall_limit: u64,
+    /// Guard work in J (already in ccd.ke) and opposite impulse in N s.
+    pub road_ke: f64,
+    pub road_impulse: glam::DVec3,
+    /// Shortest fraction taken, kinetic energy lost (J) and sum of impulse magnitudes (N·s).
     pub min_t: f32,
     pub ke_removed: f64,
     pub p_removed: f64,
@@ -151,7 +193,7 @@ pub struct DatStats {
     /// The vehicles' mechanical energy changed by the pass (J, summed; `DAT_ENERGY=1`).
     pub contact_de: f64,
     /// The pass's work on the integrator's conserved energy (J, summed; `DAT_ENERGY=1`, with the
-    /// step's start velocities, `DAT_RESPONSE=vel`): Σ m·Δv·(v⁻ + v⁺)/2, Δv the pass's change,
+    /// step's start velocities in either mode): Σ m·Δv·(v⁻ + v⁺)/2, Δv the pass's change,
     /// v⁻ the velocity before the step's kick and v⁺ after the pass. Symplectic Euler with an
     /// impulse at the kick: a contact holding a node its beams press does none, an inelastic
     /// impact −½μv². (`contact_de` also counts the beams' energy a held node keeps.)
@@ -164,11 +206,20 @@ impl DatStats {
             self.ke_start = o.ke_start;
         }
         self.guarded += o.guarded;
+        self.wall_limit += o.wall_limit;
+        self.road_ke += o.road_ke;
+        self.road_impulse += o.road_impulse;
+        self.wall_ke += o.wall_ke;
+        self.wall_impulse += o.wall_impulse;
         self.steps += o.steps;
+        self.elastic_impulses += o.elastic_impulses;
         self.pairs_vt += o.pairs_vt;
         self.pairs_ee += o.pairs_ee;
         self.pairs_dat += o.pairs_dat;
         self.pairs_ccd += o.pairs_ccd;
+        if let Some(loss) = o.ccd.largest_loss.filter(|loss| loss.work < self.ccd.largest_loss.map_or(0., |l| l.work)) {
+            self.ccd.largest_loss = Some(loss);
+        }
         self.ccd.hits += o.ccd.hits;
         self.ccd.rounds += o.ccd.rounds;
         self.ccd.zones += o.ccd.zones;
@@ -181,6 +232,9 @@ impl DatStats {
         self.ccd.exact_big += o.ccd.exact_big;
         self.ccd.exact_left += o.ccd.exact_left;
         self.ccd.work_rows += o.ccd.work_rows;
+        self.ccd.fixed_row_impulse += o.ccd.fixed_row_impulse;
+        self.ccd.row_rounding += o.ccd.row_rounding;
+        self.ccd.row_rounding_bound += o.ccd.row_rounding_bound;
         self.ccd.work_zones += o.ccd.work_zones;
         self.ccd.e_scaled += o.ccd.e_scaled;
         self.ccd.restituted += o.ccd.restituted;
@@ -210,6 +264,16 @@ impl DatStats {
 }
 
 impl Dat {
+    /// Largest normal impulse (N s) kept for warm starting between two
+    /// distinct vehicles in the last velocity solve. A positive value
+    /// witnesses load. Zero cannot exclude contact (e.g. warm starts off).
+    pub fn retained_impulse_between(&self, a: usize, b: usize) -> f32 {
+        assert_ne!(a, b);
+        self.warm.next.iter().filter_map(|(nodes, &impulse)| {
+            (nodes.iter().any(|k| k.0 == a) && nodes.iter().any(|k| k.0 == b)).then_some(impulse)
+        }).fold(0., f32::max)
+    }
+
     /// `CONTACT_MODE=continuous` turns it on (`DAT_RQ`, `DAT_GAMMA` its settings); None
     /// otherwise (discrete contact, as before).
     pub fn from_env() -> Option<Self> {
@@ -222,38 +286,13 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
-/// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
-/// their edges, each once.
-pub(crate) struct Surface {
-    pub tris: Vec<[u32; 3]>,
-    pub edges: Vec<[u32; 2]>,
-    pub nodes: Vec<u32>,
-}
-
-pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
-    let mut tris = Vec::new();
-    for (t, tri) in v.triangles.iter().enumerate() {
-        let dead = v.tri_torn(t) || v.tri_anti_only(t);
-        if !dead && !tri.nodes.iter().any(|&i| v.is_retired(i as usize)) {
-            tris.push(tri.nodes);
-        }
-    }
-    let mut edges: Vec<[u32; 2]> = tris
-        .iter()
-        .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
-        .map(|[a, b]| [a.min(b), a.max(b)])
-        .collect();
-    edges.sort_unstable();
-    edges.dedup();
-    let mut nodes: Vec<u32> = tris.iter().flatten().copied().collect();
-    nodes.sort_unstable();
-    nodes.dedup();
-    Surface { tris, edges, nodes }
-}
+#[path = "dat_surface.rs"]
+mod skin;
+pub(crate) use skin::{seg_crosses, surface, Surface};
 
 /// A uniform grid of primitives' boxes (cell `h`), each primitive in every cell its box
 /// grown by `grow` touches.
@@ -420,21 +459,23 @@ fn bounds(ps: impl IntoIterator<Item = Vec3>) -> (Vec3, Vec3) {
         .fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(l, h), p| (l.min(p), h.max(p)))
 }
 
-/// A step's start: every node's World position and its offset to the paint.
 /// The step's start: world positions, contact offsets, and each node's force and velocity
-/// before the node update (subcycled penalty contact's).
+/// before the node update for velocity contact, subcycled penalty or work measurement.
 pub(super) type DatStart = (Vec<Vec<Vec3>>, Vec<Vec<Vec3>>, Vec<Vec<(Vec3, Vec3)>>);
 
 impl ExplicitBeamsWorld {
-    /// The continuous mode's start of a step: every node's World position (None: off).
     pub(super) fn dat_start(&mut self) -> Option<DatStart> {
-        let dat = self.continuous.as_ref()?;
+        let dat = self.continuous.as_mut()?;
+        dat.laminate_hits.clear();
+        // Both continuous modes already solve self-contact. A second
+        // finite-range pass pushes compressed but still separated slices
+        // of an elastic member apart. Keep the continuous self sweep.
         let velocity = dat.velocity;
         for v in &mut self.vehicles {
-            v.no_position_steps = velocity;
+            v.no_position_steps = velocity || (self.contact && dat.self_contact && dat.elastic(v));
         }
-        let dat = self.continuous.as_ref()?;
         (self.contact && (self.vehicles.len() > 1 || dat.self_contact)).then(|| {
+            dat.capture_surface(&self.vehicles);
             let x = world_positions(&self.vehicles);
             // On the contact surface: each node's offset to the paint, as at the step's start
             // (held through the step, so the surface's vertices move as their nodes do).
@@ -442,7 +483,7 @@ impl ExplicitBeamsWorld {
                 let o = super::edge::contact_offset_vectors(v);
                 if o.is_empty() { vec![Vec3::ZERO; x.len()] } else { o }
             }).collect();
-            let pre = if dat.penalty > 0.0 || dat.velocity { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
+            let pre = if dat.penalty > 0.0 || dat.velocity || dat.measure_energy || self.vehicles.iter().filter(|v| dat.elastic(v)).nth(1).is_some() { self.vehicles.iter().map(|v| v.nodes.iter().map(|n| (n.force, n.vel)).collect()).collect() } else { Vec::new() };
             (x, o, pre)
         })
     }
@@ -472,11 +513,7 @@ impl ExplicitBeamsWorld {
         let mut t: Vec<Vec<f32>> = x0.iter().map(|x| vec![1.0; x.len()]).collect();
         let mut st = DatStats { steps: 1, min_t: 1.0, min_gap: f32::MAX, ..Default::default() };
         if dat.velocity {
-            dat.warm.prev = std::mem::take(&mut dat.warm.next);
-            if !dat.warm_starts {
-                dat.warm.prev.clear();
-            }
-            dat.warm.touched_prev = std::mem::take(&mut dat.warm.touched_next);
+            dat.begin_velocity_step();
         }
         if dat.total.steps == 0 {
             st.ke_start = self.vehicles.iter().flat_map(|v| v.nodes.iter()).map(|n| 0.5 * n.mass as f64 * n.vel.length_squared() as f64).sum();
@@ -487,9 +524,9 @@ impl ExplicitBeamsWorld {
             }).sum::<f64>();
         }
         let cap = 0.5 * dat.gamma * dat.r_q;
-        let surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
+        let surf = skin::world_surfaces(&self.vehicles);
         for (v, s) in surf.iter().enumerate() {
-            for &i in s.nodes.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
+            for &i in s.external.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
                 st.over_step += 1;
                 if let Some(w) = dat.who.as_mut() {
                     w.entry((v, i)).or_default()[0] += 1;
@@ -506,7 +543,7 @@ impl ExplicitBeamsWorld {
             .iter()
             .enumerate()
             .map(|(v, s)| {
-                s.nodes.iter().map(|&i| (dx(v, i as usize) - dx(v, 0)).length().max((vel(v, i as usize) - vel(v, 0)).length() * STEP)).fold(0.0f32, f32::max)
+                s.external.iter().map(|&i| (dx(v, i as usize) - dx(v, 0)).length().max((vel(v, i as usize) - vel(v, 0)).length() * STEP)).fold(0.0f32, f32::max)
             })
             .collect();
         let refs: Vec<(Vec3, Vec3)> = (0..x0.len()).map(|v| (dx(v, 0), vel(v, 0))).collect();
@@ -539,7 +576,17 @@ impl ExplicitBeamsWorld {
             let js = if neg { 0..r.nn } else { r.nn..r.len };
             js.map(|j| q[r.k[j].0][r.k[j].1 as usize]).fold(0.0f32, f32::max)
         };
-        let v0: Vec<Vec<Vec3>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.vel).collect()).collect();
+        let mut v0: Vec<Vec<Vec3>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.vel).collect()).collect();
+        if !pre.is_empty() && self.vehicles.len() > 1 {
+            let bodies: Vec<_> = self.vehicles.iter().map(|v| dat.elastic(v)).collect();
+            if bodies.iter().filter(|&&v| v).nth(1).is_some() {
+                st.elastic_impulses = elastic::impulses(&recs, &x0, &mut x1, &mut v0, &im, &pre, dat.min_gap, &bodies);
+            }
+        }
+        // Only the *subsequent* speculative displacement enters the
+        // velocity difference below. v0 already includes the impulse.
+        let after_elastic = (st.elastic_impulses > 0).then(|| x1.clone());
+        let free = after_elastic.as_ref().unwrap_or(&x1p);
         let mut shift: Vec<Vec<Vec3>> = x0.iter().map(|x| vec![Vec3::ZERO; x.len()]).collect();
         if dat.iters > 0 && dat.penalty == 0.0 && (!dat.velocity || std::env::var("DAT_VEL_SPEC").is_ok()) {
             let q = reach(&x1, &v0);
@@ -569,24 +616,21 @@ impl ExplicitBeamsWorld {
         // error, counted).
         for (v, sf) in surf.iter().enumerate() {
             let r = x1[v][0] - x0[v][0];
-            st.reach_over += sf.nodes.iter().filter(|&&i| ((x1[v][i as usize] - x0[v][i as usize]) - r).length() > 0.5 * own_reach[v]).count() as u64;
+            st.reach_over += sf.external.iter().filter(|&&i| ((x1[v][i as usize] - x0[v][i as usize]) - r).length() > 0.5 * own_reach[v]).count() as u64;
         }
         let mut vfinal: Option<Vec<Vec<Vec3>>> = None;
         if dat.ccd_rounds > 0 {
             // The physical guarantee: CCD with inelastic impulses, then impact zones.
             let q = reach(&x1, &zero);
-            let pairs = ccd_pairs(&recs, &q, dat.min_gap, dat.penalty, if dat.velocity { 1.0 } else { xi_share() });
+            let pairs = ccd_pairs(&surf, &recs, &q, dat, if dat.velocity { 1.0 } else { xi_share() });
             st.pairs_ccd = pairs.len() as u64;
             let m: Vec<Vec<f32>> = self.vehicles.iter().map(|v| v.nodes.iter().map(|n| n.mass).collect()).collect();
             let mut vs: Vec<Vec<Vec3>> = (0..x1.len())
-                .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - x1p[v][i] - shift[v][i]) / STEP).collect())
+                .map(|v| (0..x1[v].len()).map(|i| v0[v][i] + (x1[v][i] - free[v][i] - shift[v][i]) / STEP).collect())
                 .collect();
-            let vpre: Vec<Vec<Vec3>> = if pre.is_empty() { Vec::new() } else { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() };
-            if dat.velocity {
-                vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &pairs, &mut st);
-            } else {
-                super::ccd::resolve(&pairs, &x0, &mut x1, &mut vs, &m, &im, STEP, dat.ccd_rounds, dat.soft_zones, dat.zone_rounds, &mut st.ccd, &vpre, dat.restitution, None);
-            }
+            // A measurement must never change the CCD solver's inputs.
+            let vpre: Vec<Vec<Vec3>> = if dat.velocity || dat.penalty > 0.0 { pre.iter().map(|p| p.iter().map(|q| q.1).collect()).collect() } else { Vec::new() };
+            vel::respond(&mut self.vehicles, dat, &mut recs, &mut own_reach, &surf, &off, &x0, &mut x1, &mut vs, &m, &im, &vpre, &reach_v, &refs, &pairs, &ov, &mut st);
             vfinal = Some(vs);
         }
         let q = reach(&x1, &zero);
@@ -715,6 +759,13 @@ impl ExplicitBeamsWorld {
     /// Edges of one vehicle crossing live triangles of another, at the current positions
     /// (the invariant's test: zero in continuous mode from a start with none).
     pub fn mesh_crossings(&self) -> usize {
+        self.visit_mesh_crossings(|_, _, _, _| {})
+    }
+
+    /// Count the same strict segment/triangle crossings, visiting each with
+    /// (edge vehicle, edge node ids, face vehicle, face node ids). Node ids
+    /// are local to each vehicle. This is a snapshot, not a time of impact.
+    pub fn visit_mesh_crossings(&self, mut visit: impl FnMut(usize, [u32; 2], usize, [u32; 3])) -> usize {
         let x = world_positions(&self.vehicles);
         let surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
         let mut n = 0;
@@ -729,17 +780,18 @@ impl ExplicitBeamsWorld {
                     let (lo, hi) = bounds(tri.map(|i| x[b][i as usize]));
                     grid.insert(k as u32, lo, hi);
                 }
-                for e in &surf[a].edges {
+                for e in surf[a].contact_edges(false) {
                     let [p, q] = e.map(|i| x[a][i as usize]);
                     let (lo, hi) = bounds([p, q]);
                     grid.query(lo, hi, &mut found);
-                    n += found
-                        .iter()
-                        .filter(|&&k| {
-                            let [t0, t1, t2] = surf[b].tris[k as usize].map(|j| x[b][j as usize]);
-                            seg_crosses(p, q, t0, t1, t2)
-                        })
-                        .count();
+                    for &k in &found {
+                        let tri = surf[b].tris[k as usize];
+                        let [t0, t1, t2] = tri.map(|j| x[b][j as usize]);
+                        if seg_crosses(p, q, t0, t1, t2) {
+                            visit(a, *e, b, tri);
+                            n += 1;
+                        }
+                    }
                 }
             }
         }
@@ -747,32 +799,10 @@ impl ExplicitBeamsWorld {
     }
 }
 
-/// A surface's own pairs sharing no node closer than `eps` at positions `x` (keys as the
-/// passes list them: the point then its triangle; the two edges).
-pub fn close_pairs_at(x: &[Vec3], v: &ExplicitBeams, eps: f32) -> Vec<([u32; 4], f32)> {
-    close_pairs(x, &surface(v), eps)
-}
-
-/// Continuous contact's own clearance at positions `x`: a car's own surfaces are held `gap`
-/// apart and no pair is left out, so one built with own pairs (sharing no node) closer than
-/// that cannot run; the error lists them (fix the authoring: the lint's `skin_clearance`).
-pub fn own_clearance(x: &[Vec3], v: &ExplicitBeams, gap: f32) -> Result<(), String> {
-    clearance(close_pairs_at(x, v, gap), gap)
-}
-
-fn clearance(mut near: Vec<([u32; 4], f32)>, gap: f32) -> Result<(), String> {
-    if near.is_empty() {
-        return Ok(());
-    }
-    near.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let list: Vec<String> = near.iter().take(8).map(|(k, g)| format!("nodes {k:?} {:.2} mm", g * 1e3)).collect();
-    Err(format!(
-        "continuous contact: {} own pairs of the vehicle's collision surface sharing no node are closer than {:.1} mm at spawn ({}); the authoring must keep them apart (lint skin_clearance)",
-        near.len(),
-        gap * 1e3,
-        list.join(", ")
-    ))
-}
+#[path = "dat_clearance.rs"]
+mod spawn;
+use spawn::clearance;
+pub use spawn::{close_pairs_at, own_clearance};
 
 fn close_pairs(x: &[Vec3], s: &Surface, eps: f32) -> Vec<([u32; 4], f32)> {
     let mut out = Vec::new();
@@ -832,7 +862,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
     // Pairs are listed within r_q of their paint (the gap less the two sides' offsets).
     let mo: Vec<f32> = off.iter().map(|o| o.iter().map(|v| v.length()).fold(0.0f32, f32::max)).collect();
     let boxes: Vec<(Vec3, Vec3)> =
-        surf.iter().enumerate().map(|(v, s)| bounds(s.nodes.iter().map(|&i| x0[v][i as usize]))).collect();
+        surf.iter().enumerate().map(|(v, s)| bounds(s.external.iter().map(|&i| x0[v][i as usize]))).collect();
     let mut found = Vec::new();
     let nv = x0.len();
     let none: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
@@ -855,7 +885,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             // A car against itself: its own pairs sharing no node, at thickness 0 (its
             // collision surface never passes through itself).
             let own = a == b;
-            let apart = |a: usize, b: usize| (refs[a].0 - refs[b].0).length().max((refs[a].1 - refs[b].1).length() * STEP);
+            let apart = |a: usize, b: usize| vel::relative_travel(refs, a, b);
             // (A car's own: the largest relative motion of any vehicle near enough to touch it,
             // whose impulses can shove its surface this step.)
             let near = |a: usize, c: usize| {
@@ -864,13 +894,15 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 c != a && !((alo - r).cmpgt(chi).any() || (clo - r).cmpgt(ahi).any())
             };
             let apart_ab = if own { (0..nv).filter(|&c| near(a, c)).map(|c| apart(a, c)).fold(0.0f32, f32::max) } else { apart(a, b) };
-            let r_q = r_q.min(4.0 * (reach[a] + reach[b] + apart_ab));
+            let r_q = r_q.min(vel::search_reach(reach, a, b, apart_ab));
             if own {
                 own_reach[a] = r_q;
             }
+            let floor = dat.pressure_floor(own);
             let (mo_a, mo_b) = if own { (0.0, 0.0) } else { (mo[a], mo[b]) };
+            let radius = (r_q + mo_a + mo_b).max(r_q + floor);
             let off: &[Vec<Vec3>] = if own { &none } else { off };
-            let r = Vec3::splat(r_q + mo_a + mo_b);
+            let r = Vec3::splat(radius);
             if (own && !dat.self_contact) || (alo - r).cmpgt(bhi).any() || (blo - r).cmpgt(ahi).any() {
                 continue;
             }
@@ -879,12 +911,12 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             }
             // a's nodes against b's triangles (both orders run: every node of both).
             let (sa, sb) = (&surf[a], &surf[b]);
-            let mut grid = Grid::new((r_q + mo_a + mo_b).max(0.15));
+            let mut grid = Grid::new(radius.max(0.15));
             for (k, tri) in sb.tris.iter().enumerate() {
                 let (lo, hi) = bounds(tri.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
             }
-            for &i in &sa.nodes {
+            for &i in if own { &sa.nodes } else { &sa.external } {
                 let p = x0[a][i as usize];
                 grid.query(p, p, &mut found);
                 for &k in &found {
@@ -894,13 +926,13 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                     }
                     let [q0, q1, q2] = tri.map(|j| x0[b][j as usize]);
                     let (c, cw) = fq::closest_on_triangle(p, q0, q1, q2);
-                    if (p - c).length_squared() < (r_q + mo_a + mo_b).powi(2) {
+                    if (p - c).length_squared() < radius.powi(2) {
                         let neg = tri.map(|j| (b, j));
                         let mut rec = Rec::new(&neg, &cw, &[(a, i)], &[1.0], c, p, off);
                         if own {
                             rec.d = dat.self_gap;
                         }
-                        if rec.g < rec.d + r_q {
+                        if rec.g < rec.d.max(floor) + r_q {
                             st.pairs_vt += 1;
                             recs.push(rec);
                         }
@@ -911,29 +943,29 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
             if a > b {
                 continue;
             }
-            let mut grid = Grid::new((r_q + mo_a + mo_b).max(0.15));
-            for (k, e) in sb.edges.iter().enumerate() {
+            let mut grid = Grid::new(radius.max(0.15));
+            for (k, e) in sb.contact_edges(own).iter().enumerate() {
                 let (lo, hi) = bounds(e.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
             }
-            for (ke, e) in sa.edges.iter().enumerate() {
+            for (ke, e) in sa.contact_edges(own).iter().enumerate() {
                 let [p1, q1] = e.map(|i| x0[a][i as usize]);
                 let (lo, hi) = bounds([p1, q1]);
                 grid.query(lo, hi, &mut found);
                 for &k in &found {
-                    let f = sb.edges[k as usize];
+                    let f = sb.contact_edges(own)[k as usize];
                     if own && (k as usize <= ke || f.iter().any(|x| e.contains(x))) {
                         continue;
                     }
                     let [p2, q2] = f.map(|j| x0[b][j as usize]);
                     let (s1, s2) = fq::closest_seg_seg(p1, q1, p2, q2);
                     let (c1, c2) = (p1 + (q1 - p1) * s1, p2 + (q2 - p2) * s2);
-                    if (c2 - c1).length_squared() < (r_q + mo_a + mo_b).powi(2) {
+                    if (c2 - c1).length_squared() < radius.powi(2) {
                         let mut rec = Rec::new(&e.map(|i| (a, i)), &[1.0 - s1, s1], &f.map(|j| (b, j)), &[1.0 - s2, s2], c1, c2, off);
                         if own {
                             rec.d = dat.self_gap;
                         }
-                        if rec.g < rec.d + r_q {
+                        if rec.g < rec.d.max(floor) + r_q {
                             st.pairs_ee += 1;
                             recs.push(rec);
                         }
@@ -960,19 +992,6 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
 
 fn world_positions(vs: &[ExplicitBeams]) -> Vec<Vec<Vec3>> {
     vs.iter().map(|v| v.nodes.iter().map(|n| v.origin + n.pos).collect()).collect()
-}
-
-/// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).
-pub(crate) fn seg_crosses(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
-    let d = |v: Vec3| v.as_dvec3();
-    let vol = |w: glam::DVec3, x: glam::DVec3, y: glam::DVec3, z: glam::DVec3| (x - w).cross(y - w).dot(z - w);
-    let (p, q, a, b, c) = (d(p), d(q), d(a), d(b), d(c));
-    let (sp, sq) = (vol(a, b, c, p), vol(a, b, c, q));
-    if sp * sq >= 0.0 {
-        return false;
-    }
-    let (s1, s2, s3) = (vol(p, q, a, b), vol(p, q, b, c), vol(p, q, c, a));
-    (s1 > 0.0 && s2 > 0.0 && s3 > 0.0) || (s1 < 0.0 && s2 < 0.0 && s3 < 0.0)
 }
 
 /// The share of a pair's thickness the CCD keeps (0.5; `DAT_XI`, a measurement).
