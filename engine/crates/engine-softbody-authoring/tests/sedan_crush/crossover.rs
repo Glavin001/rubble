@@ -1,6 +1,8 @@
 //! A hinged canopy over one vehicle bay. Two diagonal brackets attach the
 //! loaded edge to a braced pier. All loads and breaks are endogenous.
 use super::*;
+#[path = "crossover_audit.rs"]
+mod audit;
 use engine_softbody::crash_reference::metrics::beams::can_yield;
 use engine_softbody::explicit_beams::NODE_CONTACTER;
 use engine_softbody::explicit_beams::STEP;
@@ -148,6 +150,7 @@ fn sedan_under_canopy() {
         .collect::<Vec<_>>();
     let mut views = vec![];
     let mut compare_at = None;
+    let mut split = None;
     let mut faults = vec![];
     for (name, strength) in [("weak", 3. * static_load), ("strong", 30. * static_load)] {
         let structure = bay(strength);
@@ -156,6 +159,8 @@ fn sedan_under_canopy() {
         let mut d = Dat::new(0.08, 0.85);
         d.measure_energy = true;
         d.velocity = true;
+        d.trace_rigid_zones(true);
+        let mut audit = audit::Audit::default();
         w.continuous = Some(d);
         w.enable_ledger();
         let meshes: Vec<_> = w
@@ -200,7 +205,9 @@ fn sedan_under_canopy() {
                 .collect();
             let pre_work = w.continuous.as_ref().unwrap().total.contact_work;
             if i > 0 {
+                let free = audit::Free::observe(&w);
                 w.step();
+                audit.push(free.read(&w, pre_work));
             }
             let d = w.continuous.as_ref().unwrap();
             let b = &w.vehicles[1];
@@ -222,7 +229,7 @@ fn sedan_under_canopy() {
                 }
                 roof_work = pre_work;
             }
-            // Compare from the end of the first loaded return step in both runs. The comparison
+            // Compare from the end of the first loaded return step in both runs.
             // No simulation state changes here.
             if compare_at == Some(i) {
                 before_second = Some(car.beams.clone());
@@ -270,6 +277,12 @@ fn sedan_under_canopy() {
             }
         }
 
+        if name == "weak" {
+            split = releases.first().copied();
+        }
+        if let Some(msg) = audit.report(name, &dir, first, split, compare_at) {
+            faults.push(msg);
+        }
         let work = w.continuous.as_ref().unwrap().total.contact_work;
         println!("RESULT {name}: first {first:?} releases {releases:?} second {second:?} roofJ {roof_impulse} up residual {residual} work {work} J incident {incident} J crossings {crossings} late {}",samples.last().unwrap()["late"]);
         let final_sample = samples.last().unwrap();
