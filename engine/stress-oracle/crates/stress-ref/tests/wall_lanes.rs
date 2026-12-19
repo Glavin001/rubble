@@ -410,22 +410,29 @@ fn first_bearing(lane: i32, name: &str) {
 #[test]
 #[ignore = "full-size impact through first 100 ms, use --release"]
 fn loaded_bearing_early() {
-    check_bearing(&["finite_surface_crush", "finite_volume_crush"]);
+    check_bearing(&["finite_surface_crush", "finite_volume_crush"], false);
 }
 
 #[test]
 #[ignore = "spatial pressure on both full-height wall lanes, use --release"]
 fn spatial_bearing_early() {
-    check_bearing(&["spatial_bearing"]);
+    check_bearing(&["spatial_bearing"], false);
 }
 
-fn check_bearing(methods: &[&str]) {
+#[test]
+#[ignore = "candidate must exercise the same loaded joint as the control"]
+fn bearing_onset_early() {
+    check_bearing(&["spatial_bearing"], true);
+}
+
+fn check_bearing(methods: &[&str], onset: bool) {
     for lane in [-1, 1] {
         // The prior contact law is diagnostic. Never require it to stay wrong.
         for &method in methods {
             let (mut scene, _, _) = wall_scene(lane, 24., true, 0.46, true);
             scene.sim.methods = stress_ref::scene::Methods::proven();
             scene.sim.methods.set(method, true).unwrap();
+            scene.sim.methods.bearing_onset = onset;
             let mut w = World::new(&scene);
             let mut worst = f64::NEG_INFINITY;
             let mut loaded = 0;
@@ -534,6 +541,7 @@ fn mirrored_release() {
         let (mut scene, _, _) = wall_scene(side, 24., true, 0.46, true);
         scene.sim.methods = stress_ref::scene::Methods::proven();
         scene.sim.methods.set("spatial_bearing", true).unwrap();
+        scene.sim.methods.bearing_onset = stress_ref::scene::Methods::default().bearing_onset;
         World::new(&scene)
     });
     for ms in 0..=10 {

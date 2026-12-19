@@ -266,3 +266,168 @@ fn slack_until_reload() {
         }
     }
 }
+
+/// A tilted corner can reach the end of its softening curve while
+/// most of the joint is still open. The pressure field recedes to
+/// its maximum depth, so its loaded area is exactly zero. Closing
+/// speed must not turn a roundoff sliver into a full-area dashpot.
+#[test]
+fn receded_tip_carries_no_damping() {
+    let m = oracle_concrete(None);
+    let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let side = 0.2;
+    let half = Vec3::splat(side / 2.);
+    let slope = 8. * du / side;
+    for sign in [-1., 1.] {
+        let r = Quat::from_axis_angle(Vec3::new(1., -sign, 0.), (2_f64.sqrt() * slope).atan())
+            .to_mat3();
+        for angle in [0., 0.003, 0.15, 0.6] {
+            let shift = Vec3::new(0.4, -0.1, 2.3);
+            let frame = Quat::from_axis_angle(Vec3::new(1., 2., 3.), angle).to_mat3();
+            let n = frame * Vec3::Z;
+            let a = OBox {
+                center: shift - n * half.z,
+                half,
+                rotation: frame,
+                hull: None,
+                parts: None,
+            };
+            let top = |h: f64| OBox {
+                center: shift
+                    + frame * Vec3::new(-sign * half.x, -half.y, -h)
+                    + frame * r * Vec3::new(sign * half.x, half.y, half.z),
+                rotation: frame * r,
+                ..a.clone()
+            };
+            let mut scene = new_scene("receding corner", "closing corner");
+            scene.sim.methods = crate::scene::Methods::proven();
+            scene.sim.methods.set("spatial_bearing", true).unwrap();
+            scene.sim.methods.bearing_onset = true;
+            scene.materials.insert("wall".into(), m.clone());
+            for (name, center, speed) in [("base", a.center, 0.), ("tip", top(du).center, -1.)] {
+                let mut block = body(name, vec![chunk(center, half, "wall")], vec![]);
+                block.linear_velocity = (n * speed).to_array();
+                scene.bodies.push(block);
+            }
+            let w = World::new(&scene);
+            let pa = polytope_of(&a, OWNER_A);
+            // Same initial footprint for every trial.
+            let mut budget = Budget::new(side * side, 0.);
+            let initial = top(0.05 * du);
+            let contact = pa.intersect(&polytope_of(&initial, OWNER_B));
+            budget.capture(&a, &initial, &contact, n);
+            assert!(budget.footprint.is_some());
+            let sample = |h: f64, used: f64| {
+                let b = top(h);
+                let pb = polytope_of(&b, OWNER_B);
+                let overlap = pa.intersect(&pb);
+                let volume = overlap.mass_properties().unwrap().volume;
+                // The bottom plane rises by slope per metre along both
+                // edges. Its intercepts cut out a tetrahedron h by h/s by h/s.
+                let predicted = h.powi(3) / (6. * slope.powi(2));
+                assert!((volume - predicted).abs() < 1e-8 * predicted);
+                let tip = Stick {
+                    budget: Some(budget.clone()),
+                    crushed: used,
+                    indent: used,
+                    ..Default::default()
+                };
+                pair_layer_contact(
+                    &w.solver,
+                    &scene,
+                    ContactKey::Pair(0, 0, 1, 0),
+                    tip,
+                    (&a, Some(&pa)),
+                    (&b, Some(&pb)),
+                    w.substep_dt(),
+                )
+                .unwrap()
+                .2
+            };
+            // The corner consumes at most 1/48 of A du, even
+            // doubling any single transverse weight cannot engage bulk.
+            for i in 13..=20 {
+                let h = du * i as f64 / 10.;
+                let out = sample(h, 0.9 * du);
+                assert_eq!(out.stick.crushed, du);
+                // Offsetting all three tip faces by d lifts their common
+                // corner by d (1 + 2s) / sqrt(1 + 2s²). The level base
+                // field runs out first, at d = h / (1 + 2s).
+                let peak = h * (1. + 2. * slope * slope).sqrt() / (1. + 2. * slope);
+                assert!(
+                    (out.stick.indent - peak).abs() < 1e-10 * peak,
+                    "{} vs {peak}",
+                    out.stick.indent
+                );
+                assert_eq!(
+                    out.force,
+                    Vec3::ZERO,
+                    "{sign} {angle} {h} m, stored {} J",
+                    out.stored
+                );
+                assert_eq!(out.moment, Vec3::ZERO);
+                assert_eq!((out.stored, out.dissipated), (0., 0.));
+            }
+            // Contact must still resist before softening and after
+            // the bulk is engaged (7.8³/384 of the nominal volume).
+            for loaded in [sample(0.05 * du, 0.), sample(7.8 * du, du)] {
+                assert!(loaded.force.dot(n) < 0. && loaded.stored > 0.);
+            }
+        }
+    }
+}
+
+/// A parallel press makes V = A x. The activation fraction and the
+/// time integral of the constant-rate viscous force are both exact.
+/// With no elastic preload the impulse is c v (dt - gap / v).
+#[test]
+fn damping_starts_at_bulk_closure() {
+    let half = Vec3::splat(0.1);
+    let m = oracle_concrete(None);
+    let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let mass = m.density * 0.2_f64.powi(3);
+    let k = m.youngs_modulus / (1. - m.poisson_ratio.powi(2)) * 0.2 / 3_f64.sqrt();
+    let dt = 1e-6;
+    let e = 0.2_f64;
+    let zeta = -e.ln() / PI.hypot(e.ln());
+    let c = 2. * zeta * (k * mass / 2.).sqrt();
+    for method in ["finite_volume_crush", "spatial_bearing"] {
+        for (closing, until) in [(2., 0.25), (2., 0.75), (2., 1.25), (-2., 0.25)] {
+            let gap = 2. * until * dt;
+            let mut s = new_scene("closing", "partial step on a spent surface");
+            s.sim.methods = crate::scene::Methods::proven();
+            s.sim.methods.set(method, true).unwrap();
+            s.sim.methods.bearing_onset = true;
+            s.gravity = [0.; 3];
+            s.sim.frame_dt = dt;
+            s.sim.contact_restitution = e;
+            s.materials.insert("wall".into(), m.clone());
+            for (name, sign) in [("lower", -1.), ("upper", 1.)] {
+                let z = sign * (half.z - (du - gap) * 0.5);
+                let mut block = body(name, vec![chunk(Vec3::Z * z, half, "wall")], vec![]);
+                block.linear_velocity = [0., 0., -sign * closing / 2.];
+                s.bodies.push(block);
+            }
+            let mut w = World::new(&s);
+            assert_eq!(w.substep_dt(), dt);
+            let memory = precondition(&w, half, du);
+            w.sticks.insert(ContactKey::Pair(0, 0, 1, 0), memory);
+            w.step_frame();
+            let impulse = if closing > 0. {
+                c * closing * (dt - gap / closing).max(0.)
+            } else {
+                0.
+            };
+            for (i, sign) in [(0, -1.), (1, 1.)] {
+                let (v, spin) = w.solver.chunk_velocity(i, 0);
+                let expected = Vec3::Z * (sign * (impulse / mass - closing / 2.));
+                assert!(
+                    (v - expected).norm() < 1e-10 && spin.norm() < 1e-10,
+                    "{method} {until}: {v:?} vs {expected:?}"
+                );
+            }
+            assert_eq!(w.contact.stored, 0.);
+            assert!((w.contact.modelled - impulse * closing).abs() < 1e-9);
+        }
+    }
+}

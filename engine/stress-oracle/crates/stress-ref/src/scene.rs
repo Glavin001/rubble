@@ -517,6 +517,10 @@ pub struct Methods {
     /// the material footprint of a broken joint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spatial_bearing: bool,
+    /// Experimental. Remove a fully receded field analytically and
+    /// integrate the active fraction at bulk closure with volume bearing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bearing_onset: bool,
     /// Test-only control. Resolve the zero-mean rolling mode
     /// with the geometric tangent of a wedge of the same area and volume.
     #[cfg(test)]
@@ -688,6 +692,7 @@ impl Methods {
             finite_surface_crush: false,
             finite_volume_crush: false,
             spatial_bearing: false,
+            bearing_onset: false,
             #[cfg(test)]
             geometric_rocking: false,
             #[cfg(test)]
@@ -729,7 +734,7 @@ impl Methods {
     }
 
     /// Names of every switch, in declaration order.
-    pub const NAMES: [&'static str; 21] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "finite_volume_crush", "spatial_bearing", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
+    pub const NAMES: [&'static str; 22] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "finite_volume_crush", "spatial_bearing", "bearing_onset", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
 
     /// Set a switch by name.
     pub fn set(&mut self, name: &str, on: bool) -> Result<(), String> {
@@ -745,6 +750,7 @@ impl Methods {
             "finite_surface_crush" => &mut self.finite_surface_crush,
             "finite_volume_crush" => &mut self.finite_volume_crush,
             "spatial_bearing" => &mut self.spatial_bearing,
+            "bearing_onset" => &mut self.bearing_onset,
             "tangent_statics" => &mut self.tangent_statics,
             "true_step" => &mut self.true_step,
             "lattice_contact_step" => &mut self.lattice_contact_step,

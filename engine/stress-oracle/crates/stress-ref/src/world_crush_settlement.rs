@@ -220,12 +220,32 @@ fn spatial_dead_load() {
     }
 }
 
+#[test]
+fn corner_onset_work() {
+    for (rate, rolling) in [(false, false), (true, false), (false, true)] {
+        release(10_000, rate, rolling, false, true);
+    }
+}
+
+// Local bearing engages in the first 100 ms, well before the mean
+// reaches the bulk stroke. Exercise both in the full settlement run.
+#[test]
+#[ignore = "3 s tilted release, 300000 steps"]
+fn spatial_corner_onset_work() {
+    release(300_000, false, false, true, true);
+}
+
 fn falling_corner(steps: usize, pressure_rate: bool, geometric: bool, spatial: bool) {
+    release(steps, pressure_rate, geometric, spatial, false);
+}
+
+fn release(steps: usize, pressure_rate: bool, geometric: bool, spatial: bool, onset: bool) {
     let mut s = new_scene("rocking", "Tilted release under gravity");
     s.sim.gravity_prestress = false;
     s.sim.methods = crate::scene::Methods::proven();
     s.sim.methods.set("finite_volume_crush", true).unwrap();
     s.sim.methods.spatial_bearing = spatial;
+    s.sim.methods.bearing_onset = onset;
     s.sim.methods.bulk_pressure_rate = pressure_rate;
     s.sim.methods.geometric_rocking = geometric;
     let size = Vec3::new(0.4, 0.2, 0.46);

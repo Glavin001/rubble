@@ -1358,3 +1358,32 @@ the third millisecond. The diagnostic checks the input symmetry and
 reports the subsequent differences. It does not establish which
 trajectory is correct, or that any specific early difference causes
 the late obstruction. Keep the B2-4 route and intrusion checks.
+
+#### B2 · Force at recession and onset
+
+The experimental CPU switch `bearing_onset` clears the local force field
+when recession exactly consumes its deepest point. Re-clipping a nominally
+empty field could leave enough residual area to apply damping over the
+original patch. For a closing bulk gap the switch integrates damping only
+over the predicted loaded fraction. The rate comes from the moving faces
+of the intersection at the current pose, including rotation. This is a
+first-order rate prediction. The default methods remain unchanged.
+
+From `engine/`, run the small rotated tip and flat plate controls with
+`cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib`.
+The tests include a zero-load tip, loaded controls, fractional engagement,
+and bounds on mechanical energy during a tilted release. Also run
+
+```sh
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib spatial_corner_onset_work -- --ignored --nocapture
+STRESS_METHODS=spatial_bearing,bearing_onset cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes mirrored_release -- --ignored --nocapture
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes bearing_onset_early -- --ignored --nocapture
+```
+
+The spatial corner first loads locally, then seats by 3 s. At 10 ms the
+mirrored shots had 54 matching breaks and a largest reflected centre
+difference of 0.283 µm. **The last command fails.** The monitored joint on
+the left never reaches bulk bearing in the 81–100 ms window. Zero recorded
+deficit there gives no evidence of correct behaviour under load. Trace the
+load path on the other joints and retain the original control and B2-4
+route requirements before promoting this candidate.

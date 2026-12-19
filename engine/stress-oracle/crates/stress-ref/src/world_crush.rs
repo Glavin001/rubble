@@ -45,6 +45,38 @@ impl Budget {
         (self.area * stroke).max(self.initial_volume)
     }
 
+    /// A receded layer can reach bulk compression partway through
+    /// the substep. Integrate resistance for only the loaded fraction,
+    /// starting with zero spring preload. Vdot is the volume swept
+    /// per second by the moving boundary of B in A's frame.
+    pub(super) fn onset(
+        &self,
+        overlap: &Polytope,
+        stroke: f64,
+        dt: f64,
+        relative: impl FnOnce(Vec3) -> (Vec3, Vec3),
+    ) -> Option<(LayerContact, f64)> {
+        let props = overlap.mass_properties()?;
+        let gap = self.limit(stroke) - props.volume;
+        if gap < 0. || self.area <= 0. {
+            return None;
+        }
+        let (v, spin) = relative(props.centroid);
+        let mut normal = Vec3::ZERO;
+        let mut rate = 0.;
+        for face in overlap.faces().filter(|f| f.owner == OWNER_B) {
+            let (area, center) = crate::polytope::polygon_area_centroid(face.vertices);
+            let face_vector = face.normal * area;
+            normal += face_vector;
+            rate += face_vector.dot(v + spin.cross(center - props.centroid));
+        }
+        if rate * dt <= gap || normal.norm2() == 0. {
+            return None;
+        }
+        let contact = LayerContact::with_normal(overlap, normal / normal.norm())?;
+        Some((contact, (rate * dt - gap) / (rate * dt)))
+    }
+
     /// A corner can recede farther than one stroke. When the bodies roll
     /// back together, the deepest point can become shallower even while
     /// the volume under compression increases. The corner's recession

@@ -2845,7 +2845,7 @@ struct LayerLaw {
     elastic: Option<Elastic>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Elastic {
     force: f64,
     moment: Vec3,
@@ -3111,6 +3111,7 @@ fn pair_layer_contact_with(
     let material = |s: usize, c: usize| scene.material(&solver.structures[s].chunks[c].material);
     let mut pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), material(sa, ca), material(sb, cb), scene.sim.stiffness_scale, stick.indent, true)?;
     let mut stick = stick;
+    let mut loaded_fraction = 1.;
     #[cfg(test)]
     let mut bulk_stiffness = None;
     if scene.sim.methods.contact_crushing {
@@ -3140,6 +3141,7 @@ fn pair_layer_contact_with(
                 }
             }
         }
+        let mut fully_receded = false;
         if through {
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
@@ -3164,16 +3166,38 @@ fn pair_layer_contact_with(
             } else {
                 stick.crushed = stick.crushed.max(d_u);
             }
+            // A finite stroke can leave a compressed layer. Otherwise
+            // the recession reaches the deepest point of both fields.
+            fully_receded = scene.sim.methods.bearing_onset && grow == deepest - stick.indent;
         } else {
             stick.crushed += grow;
         }
         if grow > 0.0 {
             stick.indent += grow;
-            pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?;
+            // Re-clipping at the exact peak can leave a roundoff sliver
+            // and engage the dashpot over the original overlap's shadow.
+            // The empty layer is known analytically. Bulk bearing below
+            // still evaluates the full physical overlap in either case.
+            pe = if fully_receded {
+                PairElastic::default()
+            } else {
+                pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?
+            };
         }
         if scene.sim.methods.volume_bearing() {
             if let Some(budget) = &mut stick.budget {
                 let _stiffness = budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
+                if scene.sim.methods.bearing_onset && pe.contact.is_none() {
+                    let relative = |p| (
+                        solver.point_velocity(sb, cb, p) - solver.point_velocity(sa, ca, p),
+                        solver.chunk_velocity(sb, cb).1 - solver.chunk_velocity(sa, ca).1,
+                    );
+                    if let Some((patch, fraction)) = budget.onset(overlap, d_u, dt, relative) {
+                        (pe.k_n, pe.k_t) = layer_moduli(ma, ba.half.norm(), mb, bb.half.norm(), scene.sim.stiffness_scale);
+                        pe.contact = Some(patch);
+                        loaded_fraction = fraction;
+                    }
+                }
                 #[cfg(test)]
                 { bulk_stiffness = _stiffness; }
             }
@@ -3234,7 +3258,11 @@ fn pair_layer_contact_with(
     let p = lc.centroid;
     let _t_law = crate::profile::time(crate::profile::Stage::PairLaw);
     let (va, vb) = (solver.point_velocity(sa, ca, p), solver.point_velocity(sb, cb, p));
-    let out = layer_force(&law, &lc, va - vb, wa - wb, stick, dt);
+    let mut out = layer_force(&law, &lc, va - vb, wa - wb, stick, dt * loaded_fraction);
+    // The integrator uses a mean wrench over dt. The layer's work and
+    // shear history already cover just the engaged part of the interval.
+    out.force = out.force * loaded_fraction;
+    out.moment = out.moment * loaded_fraction;
     let work = (out.force.dot(va - vb) + out.moment.dot(wa - wb)) * dt;
     Some((key, p, out, work))
 }
@@ -3252,6 +3280,7 @@ fn pair_layer_contact_with(
 /// centroid (the joint's stiffness). The contact normal is the force's direction; the
 /// contact point is the stiffness-weighted centroid of the cells, and the area and
 /// moments friction uses are the overlap's shadow along the normal.
+#[derive(Default)]
 struct PairElastic {
     elastic: Elastic,
     /// Per field cell: its deepest point below the original surface (indentation
@@ -3332,7 +3361,7 @@ fn pair_elastic_with(
     drop(t_cells);
     let f_el = force.norm();
     if f_el == 0.0 || kv == 0.0 {
-        return Some(PairElastic { elastic: Elastic { force: 0.0, moment: Vec3::ZERO, stored: 0.0 }, peaks, k_n: 0.0, k_t: 0.0, max_depth: 0.0, contact: None });
+        return Some(PairElastic { peaks, ..Default::default() });
     }
     let _t_geometry = crate::profile::time(crate::profile::Stage::PairGeometry);
     let n = force / f_el;
