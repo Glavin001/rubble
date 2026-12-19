@@ -1,0 +1,62 @@
+<!doctype html><html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Second strike · Exported glazing</title>
+<style>
+*{box-sizing:border-box}body{background:#101d29;color:#eef6ff;font:17px/1.4 system-ui;max-width:1200px;margin:3vh auto;padding:16px}
+small{color:#64e1cf;letter-spacing:.12em;font-weight:bold}h1{margin:.25em 0}p{color:#b3cadb}
+nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}
+select,button{padding:8px 12px;color:inherit;font:inherit;background:#1a3347;border:1px solid #425b6f;border-radius:7px}
+button:hover,#play{background:#70e2c8;color:#10252b}input{flex:1;accent-color:#70e2c8}
+canvas{background:#142b3c;width:100%;border-radius:14px;display:block}
+#issues{color:#ffc480}output{font-variant-numeric:tabular-nums;min-width:80px}
+</style>
+<small>V6 / CPU · EXPORTED MIDSIZE · DIAGNOSTIC</small>
+<h1>Does the glass stop a second strike?</h1>
+<p>Both probes approach at 5 m/s. The first carries 6.25 J. A separate 5 g point arrives at 80 ms or passes one metre above. These trials test intact glass. No pane released.</p>
+<nav><select id="pane" aria-label="Pane"></select>
+<select id="tool" aria-label="First tool"><option>Spring probe · 500 g</option><option>Point · 500 g</option></select>
+<select id="lane" aria-label="Follow-up"><option>Second strike</option><option>High miss</option></select></nav>
+<canvas id="chart" width="1120" height="400"></canvas>
+<nav><button id="play">Play</button><input type="range" min="0" max="180" value="0" id="time" aria-label="Step"><output id="clock"></output>
+<button data-step="32">16 ms</button><button data-step="160">80 ms</button><button data-step="180">End</button></nav>
+<div id="issues"></div>
+<p>The chart follows each probe along its launch axis. Zero marks its original glass position. An oblique pane can turn the point upward even while it moves inward along this axis. The gap checks use the moving outer surface at 16 and 90 ms.</p>
+<script>
+const runs=__DATA__, $=id=>document.getElementById(id),g=$('chart').getContext('2d');
+for(const name of new Set(runs.map(r=>r.pane)))$('pane').add(new Option(name,name));
+const row=()=>runs.find(r=>r.pane===$('pane').value&&r.spring===!$('tool').selectedIndex&&r.miss===!!$('lane').selectedIndex);
+let timer;
+const colors=['#ffc577','#72ead1'],white='#ecf5fe',grey='#abc4d9';
+function label(s,x,y,color=white,size=18){g.fillStyle=color;g.font='550 '+size+'px system-ui';g.fillText(s,x,y)}
+function draw(i){
+ const r=row(),f=r.frames[i],x=t=>88+t*3.6,y=m=>210-390*m;
+ $('clock').textContent=(i/2).toFixed(1)+' ms';$('time').value=i;
+ g.clearRect(0,0,1120,400);
+ label('Launch-axis position · mm',22,30,grey);
+ for(const mm of [400,300,200,100,0,-100,-200,-300]){
+   const v=y(mm/1000);label(mm,24,v+6,grey,16);g.fillStyle=mm?'#29465b':'#688695';g.fillRect(88,v,648,1)
+ }
+ for(let t=0;t<=180;t+=20)label(t/2+' ms',x(t)-12,375,grey,14);
+ for(const j of [0,1]){
+   const color=colors[j],p=f.particles[j],t=r.hit[j],gap=r.frames[j?180:32].particles[j].outer_gap;
+   g.strokeStyle=color;g.lineWidth=3;g.beginPath();
+   for(let k=0;k<=i;k++)g.lineTo(x(k),y(r.frames[k].particles[j].distance));g.stroke();
+   g.fillStyle=color;g.beginPath();g.arc(x(i),y(p.distance),6,0,7);g.fill();
+   const top=36+j*145;label(j?'SECOND POINT':'FIRST TIP',786,top,color,16);
+   label((p.impulse*1000).toFixed(2)+' mN·s axial impulse',786,top+32);
+   label(t&&i>=t?'First response at '+t/2+' ms':'No response yet',786,top+59,grey);
+   label(gap==null?'Outside pane lane':(gap*1000).toFixed(2)+' mm gap at '+(j?90:16)+' ms',786,top+86,gap<0?'#ff9088':grey);
+ }
+ g.fillStyle='#d2e0ec88';g.fillRect(x(i),52,1,290);
+ label('Contact work   '+(f.work*1000).toFixed(3)+' mJ',786,346);
+ label('Frame strain   '+(100*f.strain).toFixed(3)+'%',786,375,grey);
+ $('issues').textContent='Whole run · '+(r.issues.join(' · ')||'No release observed. Damaged-pane check remains open.');
+}
+function show(i){clearInterval(timer);timer=null;$('play').textContent='Play';draw(i)}
+$('play').onclick=()=>{let i=+$('time').value;if(timer)return show(i);if(i===180)i=0;$('play').textContent='Pause';timer=setInterval(()=>i===180?show(i):draw(++i),33)};
+$('time').oninput=e=>show(+e.target.value);
+for(const b of document.querySelectorAll('[data-step]'))b.onclick=()=>show(+b.dataset.step);
+for(const s of document.querySelectorAll('select'))s.onchange=()=>show(+$('time').value);
+window.rubbleFilm={count:181,show};show(180);
+</script>
+</html>

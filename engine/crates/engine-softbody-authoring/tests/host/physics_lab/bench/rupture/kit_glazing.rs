@@ -452,3 +452,6 @@ impl PaneShot {
         ])
     }
 }
+
+#[path = "kit_second.rs"]
+mod kit_second;

@@ -21,6 +21,7 @@ RUPTURE = LAB + "rupture::"
 MATRIX = LAB + "specimen_matrix"
 TAPS = "skin_point::contact::moving::simultaneous_probes_share_recoil"
 WEIGHTED = RUPTURE + "kit_glazing::skin_load::exported_skin"
+STOCK_STRIKES = RUPTURE + "kit_glazing::kit_second::exported"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 BEARING = "loaded_bearing_early"
@@ -142,7 +143,9 @@ TESTS = {
            ("lib", "skin_point::weighted::tests::imported_nearer_pane_wins"),
            ("lib", "skin_point::weighted::tests::coplanar_sliding_is_not_a_strike"),
            ("lib", "skin_point::laminate::descriptor_roundtrip_and_invalid_supports"),
-           ("lib", "skin_point::weighted::tests::imported_approach_still_clear_after_one_step")],
+           ("lib", "skin_point::weighted::tests::imported_approach_still_clear_after_one_step"),
+           ("lib", "skin_point::weighted::tests::imported_probe_with_separate_spring"),
+           ("host", STOCK_STRIKES)],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -324,8 +327,10 @@ def run(folder, target, name, label, settings):
         if target == "corner_mounts":
             env.update(FE_MIRRORS="1", FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
                        FE_HOOD_LATCH_TRAVEL="1")
-    if name in (KIT_GLASS, WEIGHTED):
+    if name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
+    if name == STOCK_STRIKES:
+        env["V6_ENFORCE_STOCK"] = "1"
     if target == "rail_support":
         cmd += ["--locked", "--profile", "fast", "-p", "engine-fracture", "--test", target]
     elif target in (*authoring, "soft", "lib", "continuous_points", "tray_contact", "tray_relist"):
@@ -341,7 +346,7 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, ROCKING, SECOND, KIT_GLASS, WEIGHTED, REDIRECT,
+    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, ROCKING, SECOND, KIT_GLASS, WEIGHTED, STOCK_STRIKES, REDIRECT,
                 "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
@@ -349,7 +354,7 @@ def run(folder, target, name, label, settings):
             "rail_support", "support_release", "wall_lanes", "sedan_crush", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name in (KIT_GLASS, WEIGHTED, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
+    long_test = name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if long_test or name in (BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")

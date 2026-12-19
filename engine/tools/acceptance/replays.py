@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "physics_lab::bench::rupture::kit_glazing::kit_second::exported": (
+        "Does intact glass stop both strikes?", "Compare the spring and free point at 16 ms, then inspect the second point at 90 ms and the high miss."),
     "pileup::follower::pressed_hit": ("Can a loaded bumper still deform?", "Compare front and rear crossings with the same four moving-surface trials after refining the normal load."),
     "pileup::follower::moving_hit": ("Can turning surfaces carry the next load?", "Compare the experimental moving surface response with standard contact under the same four rear strikes."),
     "pileup::follower::additional_hit": ("What changes on the second strike?", "Compare the crumpling sedan with and without a 100 km/h follower."),
