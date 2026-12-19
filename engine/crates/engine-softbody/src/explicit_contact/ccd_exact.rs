@@ -12,8 +12,9 @@
 //! The method is Lawson–Hanson's active set (the NNLS algorithm, here on a convex QP): the free
 //! set's equations solved by Cholesky; a step back to the boundary when a free row's impulse
 //! would turn negative; the most violated bound row freed next. It starts from APGD's free set.
-//! A near-dependent row whose pivot vanishes is not freed (its constraint is implied by the
-//! free rows). The answer is exact to f64 rounding; nothing is regularised.
+//! A near-dependent row whose pivot vanishes is normally kept at zero impulse. Its
+//! bound can still be tighter. DAT_EXACT=support-pivot tries an improving exchange in
+//! mixed-support clusters. All rows must still meet the original settlement criteria.
 
 use super::{Ctx, VRow};
 use glam::Vec3;
@@ -30,7 +31,7 @@ pub(super) const EXACT_MAX_ROWS: usize = 2048;
 pub(super) const EXACT_PIVOT: f64 = 1e-6;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scope { FreshSupport, Mixed, Anchored, Pressure, All }
+enum Scope { FreshSupport, Mixed, MixedPivot, Anchored, Pressure, All }
 
 impl Ctx<'_> {
     // A rigid zone containing a fixed support arrests every moving
@@ -45,7 +46,7 @@ impl Ctx<'_> {
         match std::env::var("DAT_EXACT").as_deref() {
             Ok("anchored") => rows.iter().any(|r| self.anchored(r)),
             Ok("impact") => rows.iter().any(|r| self.fresh_support(r)),
-            Ok("support") => rows.iter().any(|r| self.mixed_support(r)),
+            Ok("support" | "support-pivot") => rows.iter().any(|r| self.mixed_support(r)),
             _ => false,
         }
     }
@@ -100,6 +101,7 @@ impl Ctx<'_> {
             _ if self.pressure => Scope::Pressure,
             Ok("impact") => Scope::FreshSupport,
             Ok("support") => Scope::Mixed,
+            Ok("support-pivot") => Scope::MixedPivot,
             _ => Scope::Anchored,
         };
         self.solve_stalled(rows, l, vel, st, scope)
@@ -121,14 +123,14 @@ impl Ctx<'_> {
             // simultaneous hits must not decide whether this one fits.
             let eligible = match scope {
                 Scope::FreshSupport => idx.iter().any(|&i| self.fresh_support(&rows[i])),
-                Scope::Mixed => idx.iter().any(|&i| self.mixed_support(&rows[i])),
+                Scope::Mixed | Scope::MixedPivot => idx.iter().any(|&i| self.mixed_support(&rows[i])),
                 Scope::Anchored => idx.iter().any(|&i| self.anchored(&rows[i])),
                 Scope::Pressure | Scope::All => true,
             };
             // Adjacent contacts share compliance through a moving corner.
             // A large row count does not turn that corner into a fixed one.
             // Apply the same storage bound as the full reference solve.
-            if !eligible || (!matches!(scope, Scope::All | Scope::Mixed) && idx.len() > 8) {
+            if !eligible || (!matches!(scope, Scope::All | Scope::Mixed | Scope::MixedPivot) && idx.len() > 8) {
                 all = false;
                 continue;
             }
@@ -139,13 +141,17 @@ impl Ctx<'_> {
             }
             st.exact += 1;
             st.exact_rows += idx.len() as u64;
-            st.exact_pivots += self.exact_cluster(rows, &idx, l, vel) as u64;
+            st.exact_pivots += self.solve_cluster(rows, &idx, l, vel, scope == Scope::MixedPivot) as u64;
         }
         all
     }
 
     /// One cluster's LCP by Lawson–Hanson; returns the pivots it took.
     pub(super) fn exact_cluster(&self, rows: &[VRow], idx: &[usize], l: &mut [f32], vel: &[Vec<Vec3>]) -> usize {
+        self.solve_cluster(rows, idx, l, vel, false)
+    }
+
+    fn solve_cluster(&self, rows: &[VRow], idx: &[usize], l: &mut [f32], vel: &[Vec<Vec3>], exchange: bool) -> usize {
         let p = idx.len();
         // A = J M⁻¹ Jᵀ over the cluster, from each node's rows.
         let mut at: std::collections::BTreeMap<(usize, u32), Vec<(usize, glam::DVec3)>> = Default::default();
@@ -188,7 +194,14 @@ impl Ctx<'_> {
                 let z = match chol_solve(&am, p, &f, &c) {
                     Ok(z) => z,
                     Err(k) => {
-                        // Row f[k] is dependent on the free rows before it: hold it bound.
+                        if exchange {
+                            if let Some(leaving) = pivot::exchange(&am, &f, k, &w(&lam), &mut lam, tol) {
+                                free[leaving] = false;
+                                pivots += 1;
+                                continue;
+                            }
+                        }
+                        // No improving exchange. Keep the dependent multiplier at zero.
                         free[f[k]] = false;
                         stuck[f[k]] = true;
                         lam[f[k]] = 0.0;
@@ -344,3 +357,6 @@ mod tests {
 #[cfg(test)]
 #[path = "ccd_support_tests.rs"]
 mod support_tests;
+
+#[path = "ccd_support_pivot.rs"]
+mod pivot;

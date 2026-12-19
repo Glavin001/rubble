@@ -174,6 +174,16 @@ impl Audit {
             });
             writeln!(file, "{record}").unwrap();
         }
+        let mut pins = self.0.iter().enumerate().filter(|(_, r)| r.anchored);
+        if let Some((step, r)) = pins.next() {
+            // Separate support accepted by normal rows from a subsequent
+            // rigid projection that constrains all moving members as well.
+            let total = pins.fold(r.anchor_work, |sum, (_, q)| sum + q.anchor_work);
+            println!(
+                "PIN {name} first {} fixed rows {:.6?} rigid projection {:.6?} step work {:.6} J total pinned work {total:.6} J",
+                step + 1, r.row_support, r.pin_support, r.anchor_work
+            );
+        }
         let mut failed = vec![];
         let mut start = 0;
         for (phase, end) in [
