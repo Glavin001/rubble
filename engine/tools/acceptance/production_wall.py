@@ -15,6 +15,7 @@ WALL = ("sedan", "kit_midsize")
 PAIRS = ("head100", "head130", "side90", "offset100", "pressed_head60", "pressed_side60",
          "head60", "side30", "side60", "pressed_head30", "ball100")
 SAMPLES = 126  # -100 through +400 ms inclusive, every 4 ms
+PR_PAIRS = ("offset100",)
 
 
 def read_case(root, model, seed):
@@ -41,14 +42,17 @@ def read_case(root, model, seed):
             raise ValueError(f"expected {size} bytes in {stem}, got {len(trace)}")
     else:
         fields.extend(("late_mm", "over_ms", "crossings", "unresolved", "energy_j", "dp", "dl", "jitter"))
+        fields.extend(("initial_ke_j", "contact_de_j"))
+        if record["initial_ke_j"] <= 0:
+            raise ValueError(f"invalid initial energy in {stem}")
     if not all(math.isfinite(record[k]) for k in fields):
         raise ValueError(f"non-finite measurement in {stem}")
     return record, trace
 
 
-def compare(before, after, wall_only=False):
+def compare(before, after, pairs=PAIRS):
     issues = []
-    for model in WALL + (() if wall_only else PAIRS):
+    for model in WALL + pairs:
         peaks = [0., 0.]
         identical = 0
         for seed in range(8):
@@ -80,6 +84,21 @@ def compare(before, after, wall_only=False):
                 if new["energy_j"] < old["energy_j"]:
                     issues.append(f'{case} response KE removed {-old["energy_j"]:.6g}'
                                   f' -> {-new["energy_j"]:.6g} J')
+                # Position response, as in continuous_contact::energy. A
+                # decrease in CCD kinetic energy can hide added beam energy.
+                # Compare each direction separately so a sign flip can't
+                # trade artificial heating against artificial damping.
+                if new["initial_ke_j"] != old["initial_ke_j"]:
+                    issues.append(f'{case} initial kinetic energy changed '
+                                  f'{old["initial_ke_j"]} -> {new["initial_ke_j"]} J')
+                for sign, action, limit in ((1, "added", .001), (-1, "removed", .01)):
+                    prior, current = (max(0., sign * r["contact_de_j"]) / r["initial_ke_j"]
+                                      for r in (old, new))
+                    detail = f"{case} contact mechanical energy {action} {prior:.6%} -> {current:.6%}"
+                    if current > prior:
+                        issues.append(detail)
+                    elif current > limit:
+                        print(f"EXISTING {detail}, limit {limit:.2%}")
                 for k, limit in (("depth_mm", 70), ("late_mm", 30), ("over_ms", 200)):
                     if new[k] > old[k]:
                         issues.append(f"{case} {k} {old[k]:.6g} -> {new[k]:.6g}")
@@ -109,8 +128,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--candidate", default="HEAD")
-    parser.add_argument("--wall-only", action="store_true", help="omit the 88 legacy crash approaches")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--wall-only", action="store_true", help="omit the 88 legacy crash approaches")
+    scope.add_argument("--pr", action="store_true", help="half-wall and all eight offset100 approaches")
     args = parser.parse_args()
+    pairs = () if args.wall_only else PR_PAIRS if args.pr else PAIRS
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("DAT_", "BARS_", "FE_", "RIG_", "KIT_", "RUBBLE_", "CC_", "CONTACT_", "CARGO_TARGET_DIR"))}
     out = ENGINE / "out"
@@ -137,11 +159,11 @@ def main():
                 shutil.copyfile(candidate / "Cargo.lock", tree / "Cargo.lock")
             # Each pair already spawns eight independent CPU workers.
             cmd.extend(["--", "--test-threads=1"])
-            if args.wall_only:
-                cmd.extend(["--exact", "production_wall"])
+            if pairs != PAIRS:
+                cmd.extend(["--exact", "production_wall", *pairs])
             subprocess.run(cmd, cwd=tree, check=True,
-                           env=dict(env, KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
-        issues = compare(base.parent / "results", candidate.parent / "results", args.wall_only)
+                           env=dict(env, DAT_ENERGY="1", KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
+        issues = compare(base.parent / "results", candidate.parent / "results", pairs)
     for issue in issues:
         print("HOLD", issue)
     return int(bool(issues))

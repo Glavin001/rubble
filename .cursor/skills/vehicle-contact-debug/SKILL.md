@@ -6,8 +6,13 @@ description: Investigate apparent penetration, missing contact, impossible attac
 # Trace the reported contact
 
 For a production comparison, fetch `origin/main` and run
-`python3 -B engine/tools/acceptance/production_wall.py --wall-only` from the root.
-Omit the flag for the legacy crash matrix. Compare each committed revision on
+`python3 -B engine/tools/acceptance/production_wall.py --pr` from the root.
+This checks the half-wall and eight offset crashes. Omit the flag for the
+full legacy crash matrix. Check both CCD kinetic loss and mechanical change
+across contact. A negative CCD reading can hide a gain in stored energy.
+For an offset divergence, inspect contact-enabled points without incident
+faces and the painted offsets before changing response. Keep the unskinned
+point control in `continuous_points`. Compare each committed revision on
 the same car first, then compare the two shipped defaults. Identical traces
 for the imported kit can coexist with a worse default. Keep those verdicts
 separate in the PR. See [the merge checks](../../../engine/docs/v1-acceptance.md#compare-vehicle-changes-with-production).

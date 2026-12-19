@@ -9,12 +9,14 @@ From the repository root, compare **committed** revisions.
 
 ```sh
 git fetch origin main
-python3 -B engine/tools/acceptance/production_wall.py --wall-only
+python3 -B engine/tools/acceptance/production_wall.py --pr
 python3 -B engine/tools/acceptance/production_wall.py --base origin/main --candidate HEAD
 ```
 
-The first command after fetching is the PR check for vehicle changes. The second
-also checks 88 legacy approaches before integration. Both print the commit IDs,
+The PR check runs the half-wall and eight legacy offset approaches (40% overlap,
+100 km/h per car, 0–7 mm lateral perturbations, one second). Use `--wall-only`
+to isolate the default change. The full command covers all 88 legacy approaches
+before integration. Both print the commit IDs,
 build separate CPU binaries from Git archives and remove temporary recordings
 on exit. For a baseline without a lockfile, Cargo reconciles its manifests
 starting with the candidate lock. Missing data or an incompatible API fails the run.
@@ -42,8 +44,28 @@ There are three distinct questions.
    paint failure remains visible as `EXISTING`. Collision crossings, unresolved
    contacts, fixed-point overflows, net response energy gain and momentum errors
    retain the hard limits in `continuous_common`. Increased kinetic energy removal
-   by the response is flagged for review too. The aggregate kinetic response
-   cannot qualify per-step energy conservation. Keep the independent work checks.
+   by the response is flagged for review too.
+
+For each legacy crash, the probe also enables `DAT_ENERGY=1` on both revisions
+with the default position response. Sum the change in kinetic, gravitational
+and stored beam energy across contact passes (`contact_de`). Compare gain and
+loss separately as fractions of starting kinetic energy. A different starting
+energy or an increase in either direction holds the change. Existing misses of the `continuous_contact`
+limits (0.1% gain, 1% loss) remain visible. In particular, investigate
+`offset100-1` if CCD removes kinetic energy while contact adds mechanical
+energy. Check which nodes without a live face join the contact solve and
+their offsets to the painted surface. Keep `continuous_points` passing.
+These totals can hide individual bad steps and exclude work outside the
+contact pass. Keep the independent per-step work checks.
+
+To reproduce the offset regression independently of later solver changes,
+run the current probe with `--pr --base d5d1e62ab --candidate 91e196db4`.
+On approach 1, compare the clearance test in `ccd_slide` (step 30) and
+the upper left crash-box point `sh_a1_ul` of the second car (step 41).
+In a diagnostic build, restoring both production choices reproduced the
+production position and velocity hashes through all 2,000 steps. This
+isolates the divergence on this approach. Removing point contact would
+allow unskinned collision points to pass through the other car.
 
 Treat any nonzero exit as a merge hold. Recheck the actual integration tree
 after resolving conflicts with main. These CPU checks cover vehicle contact.

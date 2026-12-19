@@ -5,6 +5,8 @@ on:
       - 'engine/crates/engine-softbody*/**'
       - 'engine/crates/engine-vehiclegen/**'
       - 'engine/tools/acceptance/production_wall.*'
+      - 'engine/tools/acceptance/test_production_wall.py'
+      - 'engine/tools/acceptance/stock_vehicle.py'
       - 'engine/Cargo.*'
       - '.github/workflows/production-vehicle.yml'
   workflow_dispatch:
@@ -18,7 +20,7 @@ concurrency:
 
 jobs:
   half-wall:
-    name: CPU half-wall against production main
+    name: CPU half-wall and offset crash against production main
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -31,4 +33,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # HEAD includes the PR's immediate base. Compare against production
       # even on stacked PRs. The full legacy matrix runs before integration.
-      - run: python3 -B engine/tools/acceptance/production_wall.py --wall-only --base origin/main --candidate HEAD
+      - run: python3 -B -m unittest discover -s engine/tools/acceptance -p test_production_wall.py
+      - run: python3 -B engine/tools/acceptance/production_wall.py --pr --base origin/main --candidate HEAD

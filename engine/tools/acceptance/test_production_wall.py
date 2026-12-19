@@ -27,7 +27,8 @@ class ProductionCheck(TestCase):
                         stem.with_suffix(".bin").write_bytes(bytes(28 * 4 * gate.SAMPLES))
                     else:
                         row.update(late_mm=0., over_ms=0., crossings=0, unresolved=0,
-                                   energy_j=-100., dp=0., dl=0., jitter=.4)
+                                   energy_j=-100., dp=0., dl=0., jitter=.4,
+                                   initial_ke_j=1e6, contact_de_j=-500.)
                     stem.with_suffix(".json").write_text(json.dumps(row))
 
     def change(self, root, case, **changes):
@@ -77,6 +78,40 @@ class ProductionCheck(TestCase):
         self.change(self.base, "head60-5", depth_mm=6.)
         self.change(self.head, "head60-5", energy_j=-110.)
         self.assertIn("head60-5 response KE removed", self.verdict())
+
+    def test_pr_catches_mechanical_gain_even_when_ccd_kinetic_energy_decreases(self):
+        self.change(self.base, "offset100-1", contact_de_j=4150.)
+        self.change(self.head, "offset100-1", contact_de_j=422617., energy_j=-90.)
+        with redirect_stdout(StringIO()):
+            issues = gate.compare(self.base, self.head, gate.PR_PAIRS)
+            self.assertEqual(gate.compare(self.base, self.head, ()), [])
+        self.assertEqual(len(issues), 1)
+        self.assertIn("offset100-1 contact mechanical energy added", issues[0])
+
+    def test_creation_and_dissipation_cannot_cancel_across_revisions(self):
+        self.change(self.base, "head60-2", contact_de_j=20000.)
+        self.change(self.head, "head60-2", contact_de_j=-100.)
+        self.assertIn("head60-2 contact mechanical energy removed", self.verdict())
+
+    def test_existing_mechanical_failure_reported_when_improved(self):
+        self.change(self.base, "offset100-1", contact_de_j=4000.)
+        self.change(self.head, "offset100-1", contact_de_j=2000.)
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(gate.compare(self.base, self.head), [])
+        self.assertIn("EXISTING offset100-1 contact mechanical energy added", log.getvalue())
+
+    def test_invalid_mechanical_ledger(self):
+        self.change(self.head, "offset100-1", contact_de_j=float("nan"))
+        with self.assertRaises(ValueError):
+            self.verdict()
+        self.change(self.head, "offset100-1", contact_de_j=0., initial_ke_j=0.)
+        with self.assertRaises(ValueError):
+            self.verdict()
+
+    def test_more_starting_energy_cannot_mask_a_larger_gain(self):
+        self.change(self.base, "offset100-1", contact_de_j=500.)
+        self.change(self.head, "offset100-1", contact_de_j=900., initial_ke_j=2e6)
+        self.assertIn("offset100-1 initial kinetic energy changed", self.verdict())
 
     def test_truncation_even_if_both_traces_equal(self):
         for root in (self.base, self.head):

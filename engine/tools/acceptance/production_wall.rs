@@ -151,6 +151,10 @@ fn production_wall() {
 // Exercise the same legacy generated sedan on each revision. Preserve the
 // individual approach, even if another approach has a much worse maximum.
 fn pair(label: &str, scene: &str, speed: f32, press: bool, seconds: f32) {
+    // The default position response can store energy in beams even while
+    // its CCD impulse removes kinetic energy. Measure both on each revision.
+    assert_eq!(std::env::var("DAT_ENERGY").as_deref(), Ok("1"));
+    assert!(std::env::var_os("DAT_RESPONSE").is_none());
     let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
     let runs = engine_softbody_authoring::paint_overlap::crash_mode(
         scene,
@@ -167,13 +171,16 @@ fn pair(label: &str, scene: &str, speed: f32, press: bool, seconds: f32) {
     .unwrap();
     assert_eq!(runs.len(), 8);
     for (seed, (x, crossings, stats)) in runs.iter().enumerate() {
-        let c = stats.expect("continuous").ccd;
+        let d = stats.expect("continuous");
+        let c = d.ccd;
+        assert!(d.ke_start.is_finite() && d.ke_start > 0. && d.contact_de.is_finite());
         assert!(x.iter().all(|v| v.is_finite()));
         let row = serde_json::json!({
             "model": label, "seed": seed, "depth_mm": x[6]*1000.,
             "late_mm": x[8]*1000., "over_ms": x[9]*1000.,
             "crossings": crossings, "unresolved": c.unresolved,
             "energy_j": c.ke, "dp": c.dp, "dl": c.dl, "jitter": x[12],
+            "initial_ke_j": d.ke_start, "contact_de_j": d.contact_de,
         });
         fs::write(out.join(format!("{label}-{seed}.json")), row.to_string()).unwrap();
     }
