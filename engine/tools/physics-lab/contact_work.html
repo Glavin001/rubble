@@ -14,19 +14,20 @@ button{border:1px solid #425d71;border-radius:8px;padding:8px 12px;background:#1
 button:enabled:hover,button:first-child{background:#75edd3;color:#081725}button:disabled{opacity:.5}
 input{flex:1;accent-color:#75edd3;min-width:150px}
 </style>
-<small>RUBBLE &nbsp; / &nbsp; V8 · 15 &nbsp; / &nbsp; TWO GENERATED SEDANS &nbsp; / &nbsp; CPU</small>
+<small>RUBBLE &nbsp; / &nbsp; <span id="trial"></span> &nbsp; / &nbsp; TWO GENERATED SEDANS &nbsp; / &nbsp; CPU</small>
 <header><h1>Where does the impact energy go?</h1><output id="clock"></output></header>
 <p>50 km/h each. When contact constraints remain unresolved, the solver can move a group of nodes as one rigid body. Watch the yellow nodes lose relative motion.</p>
 <canvas width="2040" height="840" aria-label="Overhead view of the two front ends and cumulative contact loss over 18 milliseconds"></canvas>
 <nav><button id="play">Play</button><button id="back">−0.5 ms</button><button id="next">+0.5 ms</button>
 <input aria-label="Recorded step" type="range" min="0" max="35" id="scrub">
 <button id="first">First rigid group</button><button id="peak">Largest rigid loss</button><button id="limit">Over 5%</button>
-<button id="wide">Whole cars</button></nav>
-<p>Arrows show the change in horizontal velocity during the highlighted projection. Dots mark structural nodes at step end. Mesh lines show the offset collision surfaces. The graph includes all groups, even outside this view.</p>
+<button id="cut">First cut</button><button id="wide">Whole cars</button></nav>
+<p>Yellow arrows show horizontal velocity changes in the highlighted group. Coral rings mark verified edge crossings on the collision surfaces. One intersection can cut multiple edges. The inset shows signed distances to the opposite face’s plane.</p>
 <script>
 const frames=/*frames*/;
 const c=document.querySelector('canvas').getContext('2d'), el=id=>document.getElementById(id);
 c.scale(1.5,1.5);
+el('trial').textContent=frames[0].refined?'V8 · 17   /   Direct refinement + higher precision':'V8 · 15   /   Moving skin';
 let timer,wide=false;
 const ink='#eef7ff', muted='#b2c8d9', gold='#ffcf68', blue='#77caff', mint='#75edd3', red='#ff8e78', bg='#102434';
 let cumulative=0;
@@ -78,6 +79,27 @@ function scene(r){
     arrow(x,y,3*(b[2]-a[2]),3*(b[0]-a[0]));
     dot(x,y,bg,6);dot(x,y,gold,4);
   });
+  for(const hit of r.hits){
+    const [x,y]=xy(hit.point);
+    c.beginPath();c.arc(x,y,10,0,2*Math.PI);
+    c.strokeStyle=bg;c.lineWidth=5;c.stroke();c.strokeStyle=red;c.lineWidth=3;c.stroke();
+  }
+  if(r.hits.length){
+    const depth=h=>Math.min(...h.plane_mm.map(Math.abs));
+    const hit=r.hits.reduce((a,b)=>depth(a)>=depth(b)?a:b);
+    const [x,y]=xy(hit.point), u=x>380?24:474, v=y>254?60:309;
+    const [a,b]=hit.plane_mm, s=40/Math.max(Math.abs(a),Math.abs(b));
+    const tag=hit.edge_car?'B':'A';
+    line(x,y,u+132,v+70,red,1.5);dot(x,y,red,4);
+    box(u,v,264,140,'#06121df8');
+    txt(tag+' edge '+hit.edge.join('–')+'   /   mm',u+12,v+23,red,16,700);
+    line(u+10,v+84,u+254,v+84,hit.edge_car?blue:mint,2);
+    line(u+92,v+84-s*a,u+172,v+84-s*b,red,3);
+    for(const [d,z] of [[a,92],[b,172]]){
+      dot(u+z,v+84-s*d,red,4);
+      txt((d>0?'+':'')+d.toFixed(3),u+z+(z===92?-9:9),v+84-s*d+(d>0?-5:15),ink,15,600,z===92?'right':'left');
+    }
+  }
   c.restore();
   txt('A   →',24,31,blue,19,750);
   txt(wide?'OVERHEAD   /   FULL LENGTH':'OVERHEAD   /   FRONT ENDS',380,30,muted,15,700,'center');
@@ -133,8 +155,9 @@ el('wide').onclick=()=>{wide=!wide;el('wide').textContent=wide?'Front ends':'Who
 el('back').onclick=()=>show(index()-1);el('next').onclick=()=>show(index()+1);
 el('scrub').oninput=()=>show(index());
 const first=frames.findIndex(r=>r.largest), peak=frames.findIndex(r=>r.rigid===Math.min(...frames.map(f=>f.rigid)));
-for(const [id,i] of [['first',first],['peak',first<0?-1:peak],['limit',frames.findIndex(r=>-r.work>budget)]]){
+const cut=frames.findIndex(r=>r.hits.length);
+for(const [id,i] of [['first',first],['peak',first<0?-1:peak],['limit',frames.findIndex(r=>-r.work>budget)],['cut',cut]]){
   el(id).onclick=()=>show(i);el(id).disabled=i<0;
 }
-window.rubbleFilm={count:36,show};show(first<0?35:peak);
+window.rubbleFilm={count:36,show};show(cut>=0?cut:first<0?35:peak);
 </script></html>

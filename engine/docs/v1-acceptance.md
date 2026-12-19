@@ -248,6 +248,10 @@ python3 -B tools/acceptance/cpu.py V6 --only V6-27 V6-28 V6-29 V6-30 V6-31 V6-32
 - Aim through both frame and pane at 0.1 and 0.3 ms. Whichever is closer must respond first. Hold the pane 0.2 mm above its nodes. Move the frame surface alone from 0.1 to 0.25 mm above those nodes. Only the latter intercepts the point before the pane. Test both explicit vertex offsets and offsets projected on the contact normal. A coplanar slide transfers nothing. Reject incomplete or degenerate material frames on load and check descriptor serialization.
 - Following [Jolt’s speculative contact test](https://github.com/jrouwe/JoltPhysics/blob/master/UnitTests/Physics/PhysicsTests.cpp#L1038-L1083), start close enough to be a candidate with 0.6 mm of clearance. Turn off drag for constant relative velocity. Compare every position and velocity with free flight after 0.5 mm. Require the analytic strike 0.1 ms into the next step.
 
+**V6-34 and V6-37 through V6-39** distinguish contact on the glass from a second response from the door triangles spanning its aperture. In V6-34, pair each of three panes with the 500 g point or spring tool, followed by a 5 g point or a high miss. All twelve intact trials pass. The revised left pane turns the free point at 10 ms. Its 16 ms normal clearance is 23.55 mm. The same point previously kept going inward along the launch axis, losing 2.72 J to contact. Compare the [matched door recordings](integration-baselines.md#additional-diagnostic-recordings).
+
+For the aperture controls use three equal 1 kg supports, weights (¼, ¼, ½) and a 1 kg probe at 1 m/s. The elastic impulse must be 16/11 N·s. At the 1/64 strain threshold the pane still holds. Beyond it or with the tagged beam broken the opening must admit the point while adjacent steel still stops it. Repeat with reversed insertion order. Check one response at a step boundary and continuous travel across the shared diagonal. V6-10 also tests deliberate beam release at ±75 mm on the exported sides. This isolates load transfer and aperture ownership. A loaded pane fracturing during an actual strike still needs a scene test.
+
 **Scope.** The CPU kit template reads the selected laminated flexbody from the GLB and matching RSKIN. JBeam-only folders lack these assets. The automatic response covers one carrier and independent free points with velocity CCD, surface impacts, unit restitution and no penalty pass. The simultaneous system supports eight loaded points. The intact binding retires on support failure. Ordinary frame contact stays active. Retained fragments, sustained contact, full crash loads and GPU contact still need separate evidence.
 
 **V6-11 through V6-13** test a virtual point on a rotating triangle and the difference between a flat and bowed pane. Check the projected velocities, reaction moment and impulse energy. Open `V6-10/curvature.html` for the single-plane bound on the stock kit. The point calculation is an isolated reference. V6-10 checks the real probe.
@@ -504,7 +508,11 @@ steps, zero unresolved contacts, work meters agreeing within 0.01 J, step
 gain ≤0.0001 J and net loss ≤5% of incident kinetic energy. At 9 ms the
 check passes. By 18 ms the contact loss reaches 5.90%. Keep both tests.
 
-Run `python3 -B tools/acceptance/cpu.py V8 --only V8-15` from `engine/`.
+**V8-16** checks a stalled group of two 2 kg rods closing at 4 m/s. The tighter 0.5 mm travel allowance over 0.5 ms admits 1 m/s closing, so only that row carries 3 N·s and the relative motion loses 7.5 J. Preserve transverse velocity, reverse row order and reject a reversed kick that would add local work.
+
+**V8-17** repeats V8-15 with higher precision accumulation and a direct solve for stalled contact groups in the last round. The fallback still requires a final sweep. In 18 ms net loss falls to 4.28%, with no positive step, but the first eight directed cuts occur at 9.5 ms. The 272 directed cuts summed across frames include repeated crossings. Neither variant passes all gates. Both remain experimental.
+
+Run `python3 -B tools/acceptance/cpu.py V8 --only V8-14 V8-15 V8-16 V8-17` from `engine/`. In V8-17 choose **First cut**. The inset shows the signed endpoint distances in mm. The independent check verifies the marker location, plane distances and fraction along the edge.
 Open `V8-15/index.html` beside `bound.jsonl`. The independent audit
 re-enumerates live edge cuts at every recorded pose and evaluates each
 rigid group's work twice, before and after its projection, from absolute

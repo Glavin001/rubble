@@ -3,7 +3,7 @@ from fractions import Fraction
 import math
 
 
-def strict_crossing(xyz):
+def strict_crossing(xyz, witness=None):
     """True only for an interior intersection, excluding coplanar and grazing hits.
 
     Work on the actual binary coordinates saved in the replay. Intersect
@@ -30,14 +30,24 @@ def strict_crossing(xyz):
     ru, rv = dot(r, u), dot(r, v)
     first = ru*vv - rv*uv
     second = rv*uu - ru*uv
-    return first > 0 and second > 0 and first+second < uu*vv-uv*uv
+    if not (first > 0 and second > 0 and first+second < uu*vv-uv*uv):
+        return False
+    if witness is not None:
+        length = math.sqrt(dot(normal, normal))
+        distances = [1000 * float(d) / length for d in (start, end)]
+        point = tuple(x+y for x,y in zip(a,r))
+        if (not math.isclose(t, witness.get('along', math.nan), abs_tol=1e-10)
+                or not math.dist(point, witness['point']) <= 1e-9
+                or not math.dist(distances, witness['plane_mm']) <= 1e-6):
+            raise ValueError("inconsistent crossing marker")
+    return True
 
 
 def _box(points):
     return tuple((min(d), max(d)) for d in zip(*points, strict=True))
 
 
-def audit_surfaces(sample):
+def audit_surfaces(sample, *, verify_markers=False):
     """Only prune by disjoint world boxes. The impact axis is Z."""
     xyz, faces = sample['xyz'], sample['faces']
     if len(xyz) != 2 or len(faces) != 2 or not all(faces):
@@ -48,6 +58,7 @@ def audit_surfaces(sample):
         if any(len(f) != 3 or len(set(f)) != 3 or
                any(type(k) is not int or not 0 <= k < len(nodes) for k in f) for f in tris):
             raise ValueError("invalid triangle connectivity")
+    markers = {(h['edge_car'], tuple(h['edge']), tuple(h['face'])): h for h in sample['hits']}
     actual = set()
     for i in range(2):
         edges = {tuple(sorted((a, b))) for f in faces[i] for a, b in zip(f, f[1:]+f[:1])}
@@ -63,8 +74,9 @@ def audit_surfaces(sample):
             for face, tri, ((a, A), (b, B), (c, C)) in bounds:
                 if X < a or A < x or Y < b or B < y or Z < c or C < z:
                     continue
-                if strict_crossing([p, q, *tri]):
+                witness = markers.get((i, e, face)) if verify_markers else None
+                if strict_crossing([p, q, *tri], witness):
                     actual.add((i, e, face))
-    reported = {(h['edge_car'], tuple(h['edge']), tuple(h['face'])) for h in sample['hits']}
+    reported = markers.keys()
     if actual != reported or len(actual) != len(sample['hits']):
         raise ValueError(f"step {sample['step']}, inconsistent cuts {actual ^ reported}")

@@ -11,13 +11,34 @@ def read(folder, name):
 
 
 def cards(args):
+    if args.door:
+        a, b = read(args.door, "paired.json")[0]
+        def speed(r):
+            return r["frames"][32]["particles"][0]["speed"]
+        yield ("V6-door", args.door, "index.html", "middle", "Side glass", "The same tap before and after",
+               f'Left door at 16 ms · {speed(a):+.2f} → {speed(b):+.2f} m/s along the outward axis',
+               f'Compare the yellow point at 10 and 16 ms. Net work at 90 ms changes '
+               f'from {a["work"]:.3f} to {b["work"]:.5f} J. Select Right door in the replay for the mirror test.')
     if args.contact:
         frames = [json.loads(line) for line in (args.contact / "bound.jsonl").read_text().splitlines()]
         rigid = sum(g["work"] for f in frames for g in f["contact"]["groups"])
         yield ("V8-work", args.contact, "index.html", "end", "Opening pair", "Where does the impact energy go?",
                f'Rigid groups remove {-rigid/1000:.2f} kJ of {-frames[-1]["work"]/1000:.2f} kJ lost to contact',
                'Watch the yellow nodes move together. Each arrow shows the horizontal velocity change '
-               'during one projection. Open Whole cars to check for groups behind the front ends.')
+               'during one projection. Open Whole cars to check for groups behind the front ends. '
+               f'Loss at 18 ms · {-100 * frames[-1]["work"]/frames[0]["incident"]:.2f}% against a 5% limit.')
+
+    if args.refined:
+        frames = [json.loads(line) for line in (args.refined / "bound.jsonl").read_text().splitlines()]
+        if not all(f["refined"] for f in frames):
+            raise ValueError("expected refined V8-17 data")
+        first = next((f for f in frames if f["hits"]), None)
+        yield ("V8-refined", args.refined, "index.html", "middle", "Two-car experiment", "Can the surfaces still cross?",
+               f'{-100*frames[-1]["work"]/frames[0]["incident"]:.2f}% loss · '
+               f'{sum(bool(f["hits"]) for f in frames)} of 36 steps with cuts',
+               (f'First cut at {first["step"]/2:g} ms. The inset shows the two ends of a crossing edge. '
+                if first else 'No cuts in these samples. ') +
+               'Compare the moving skin with and without direct refinement and higher precision.')
 
     if args.skin:
         def totals(name):
@@ -38,7 +59,8 @@ def cards(args):
                'Follow the red blocks, then watch the lowest deck hit the foundation. '
                f'Loss at 20 µs is {run["frames"][-1]["loss"]:,.0f} J and at 10 µs '
                f'{refined["frames"][-1]["loss"]:,.0f} J against a {run["budget"]:,.1f} J limit. '
-               '<a href="B8-masonry/masonry.html?trial=2">Light control</a>')
+               + ('<a href="B8-masonry/masonry.html?largest">Largest crush</a> · ' if run.get("footprints") else '')
+               + '<a href="B8-masonry/masonry.html?trial=2">Light control</a>')
 
     if args.glass:
         runs = read(args.glass, "stock.json")
@@ -127,7 +149,8 @@ def cards(args):
 
 def build(args):
     parts = []
-    data = {"V8-work": ["bound.jsonl"], "V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
+    data = {"V6-door": ["paired.json"], "V8-refined": ["bound.jsonl"],
+            "V8-work": ["bound.jsonl"], "V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
             "B8-masonry": ["facing.json", "refined.json", "light_facing.json"],
             "B8": ["two_buildings.json"], "X1": ["film.json"], "X1-bay": ["results.json"],
             "B7-B8": ["cascade.json", "light.json", "reinforced.json", "miss.json"],
@@ -179,6 +202,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
-    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact", "original-glass", "original-masonry"):
+    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact", "original-glass", "original-masonry",
+                   "door", "refined"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())

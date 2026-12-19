@@ -34,7 +34,7 @@ def audit_contact(frames):
     previous = 0.
     peak = 0.
     for r in frames:
-        audit_surfaces(r)
+        audit_surfaces(r, verify_markers=True)
         trace = r["contact"]
         if not (0 < incident < math.inf and r["incident"] == incident
                 and all(map(math.isfinite, [r["work"], r["jump_mm"], trace["rows"], trace["zones"]]))):

@@ -148,7 +148,10 @@ TESTS = {
            ("lib", "skin_point::weighted::tests::imported_probe_with_separate_spring"),
            ("host", STOCK_STRIKES),
            ("lib", "skin_point::weighted::tests::spring::imported_spring_first_strike"),
-           ("lib", "skin_point::weighted::tests::spring::imported_spring_reversal")],
+           ("lib", "skin_point::weighted::tests::spring::imported_spring_reversal"),
+           ("lib", "skin_point::weighted::tests::window::tempered_window_opens_but_frame_stays"),
+           ("lib", "skin_point::weighted::tests::window::near_endpoint_strike_leaves_once"),
+           ("lib", "skin_point::weighted::tests::window::swept_aperture_distinguishes_rim_from_diagonal")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -181,7 +184,9 @@ TESTS = {
            ("sedan_crush", "pileup::follower::first_compression"),
            ("sedan_crush", "pileup::follower::pressed_hit"),
            ("sedan_crush", "pileup::chain::torn_skin_first_release"),
-           ("sedan_crush", "pileup::chain::torn_skin_compression")],
+           ("sedan_crush", "pileup::chain::torn_skin_compression"),
+           ("lib", "explicit_contact::ccd_vel::pressed::stalled_open_bounds_preserve_flight_and_forbid_local_gain"),
+           ("sedan_crush", "pileup::chain::refined_skin_compression")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -348,13 +353,13 @@ def run(folder, target, name, label, settings):
             "continuous_backs_apart",
             "rail_support", "support_release", "wall_lanes", "sedan_crush", "street_cascade", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
-    contact_record = name == "pileup::chain::torn_skin_compression"
+    contact_record = name in ("pileup::chain::torn_skin_compression", "pileup::chain::refined_skin_compression")
     if contact_record:
         env["V8_SKIN_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if target == "street_cascade" or long_test or name in (
-            "crossover::sedan_under_canopy", "pileup::chain::torn_skin_compression",
+    if target == "street_cascade" or long_test or contact_record or name in (
+            "crossover::sedan_under_canopy",
             BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
         cmd.append("--ignored")

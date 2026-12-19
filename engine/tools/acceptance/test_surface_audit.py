@@ -33,6 +33,16 @@ class SurfaceAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_surfaces(dict(pair, hits=[]))
 
+    def test_overlay_must_match_actual_intersection(self):
+        pair = self.pair()
+        a, b = pair["hits"]
+        a.update(point=[0,0,0], plane_mm=[-1000,1000], along=.5)
+        b.update(point=[.25,0,0], plane_mm=[-1000,1000], along=.5)
+        audit_surfaces(pair, verify_markers=True)
+        for change in (dict(point=[0,0,.001]), dict(plane_mm=[1000,-1000]), dict(along=.51)):
+            with self.assertRaisesRegex(ValueError, "marker"):
+                audit_surfaces(dict(pair, hits=[dict(a, **change), b]), verify_markers=True)
+
     def test_invalid_input_cannot_look_clear(self):
         for bad in ([-1,1,2], [0,0,1], [0,1,3]):
             with self.assertRaises(ValueError):
