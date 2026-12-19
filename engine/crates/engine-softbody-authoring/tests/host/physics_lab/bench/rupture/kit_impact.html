@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock glass · Release and retention</title>
+<style>
+*{box-sizing:border-box}body{background:#0c1824;color:#eff7ff;font:16px/1.45 system-ui;max-width:1250px;margin:auto;padding:24px}
+h1{margin:4px 0;font-size:clamp(24px,3vw,34px)}p{color:#bcd1df;margin:6px 0}small{letter-spacing:.1em;color:#65e6cc;font-weight:650}
+header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}nav{margin:14px 0}
+button,select{font:inherit;padding:6px 12px;border:1px solid #496175;color:inherit;background:#172e41;border-radius:7px}
+button:hover,#play{color:#0c1824;background:#65e6cc}input{flex:1;accent-color:#65e6cc}
+output{font-weight:bold;font-size:25px;color:#65e6cc;font-variant-numeric:tabular-nums}
+canvas{width:100%;display:block;border-radius:12px;background:#13283a}
+</style>
+<small>V6 · CPU / EXPORTED MIDSIZE</small>
+<header><h1>Does the window stay open after recoil?</h1><output id="clock"></output></header>
+<p>A 5 kg point strikes the glass. A separate 5 g point approaches at 5 m/s, reaching the original window at 40 ms.</p>
+<nav><select id="pane" aria-label="Pane"><option>Left door</option><option>Right door</option><option>Windscreen</option></select>
+<select id="shot" aria-label="Strike"><option>100 km/h · Along vehicle axis</option><option>100 km/h · Normal to glass</option><option>50 km/h · Normal to glass</option></select>
+<b id="grade"></b></nav>
+<canvas id="chart" width="1200" height="500" aria-label="Section at the second probe, strike paths and support strain history"></canvas>
+<nav><button id="play">Play</button><input type="range" id="time" aria-label="Time" value="0" min="0" max="180">
+<button id="first">First hit</button><button id="peak">Peak strain</button><button id="next">Second probe</button><button id="end">End</button></nav>
+<p id="status"></p>
+<p>The slice samples glass every 20 mm through the second lane. The first trajectory is projected from 25 mm away. Dashes follow the empty opening after release. Point sizes are symbolic. The windscreen line marks crack onset, not a measured crack pattern.</p>
+<script>
+const runs=__DATA__, $=id=>document.getElementById(id),ctx=$('chart').getContext('2d');
+const teal='#66ead1',blue='#9bcaff',gold='#ffbf75',red='#ff9182',grey='#afc7da',white='#eef7ff';
+let timer;
+function trial(){
+ const s=$('shot').selectedIndex;
+ return runs.find(r=>r.pane===['glass_door_front_l','glass_door_front_r','glass_windshield_c'][$('pane').selectedIndex]&&r.normal===(s!==0)&&r.kmh===(s===2?50:100));
+}
+function text(msg,x,y,c=white,size=17){ctx.font='560 '+size+'px system-ui';ctx.fillStyle=c;ctx.fillText(msg,x,y)}
+function line(points,c,width=2,dashed=false){
+ ctx.beginPath();let start=true;for(const p of points){if(!p){start=true;continue}if(start)ctx.moveTo(...p);else ctx.lineTo(...p);start=false}
+ ctx.strokeStyle=c;ctx.setLineDash(dashed?[6,6]:[]);ctx.lineWidth=width;ctx.stroke();ctx.setLineDash([])
+}
+function draw(i){
+ $('time').value=i;
+ const r=trial(),f=r.frames[i],q=f.probes[1];
+ $('clock').textContent=(i/2).toFixed(1)+' ms';
+ const pct=v=>(v*100).toFixed(2)+'%';
+ $('grade').textContent=(r.errors.length?'Coverage failed':'Coverage passed')+' · '+(r.energy_ok?'Energy passed':'Energy failed');
+ $('grade').style.color=r.errors.length||!r.energy_ok?red:teal;
+ ctx.clearRect(0,0,1200,500);
+ text('Cross-section · outside on right',24,33);
+ text('5 kg striker',24,64,gold);text('5 g probe',158,64,teal);text(f.open?'Opening':'Glass',285,64,blue);
+ ctx.save();ctx.beginPath();ctx.rect(16,80,495,395);ctx.clip();
+ const x=v=>258+710*v,y=v=>279-710*v;
+ for(let k=-3;k<=3;k++){
+   line([[x(k/10),82],[x(k/10),475]],'#27445b',1);
+   line([[16,y(k/10)],[511,y(k/10)]],'#27445b',1);
+ }
+ line(f.slice.map((d,k)=>d===null?null:[x(d),y((k-14)*.02)]),blue,f.open?2:6,f.open);
+ for(let j=0;j<2;j++){
+   const trail=r.frames.slice(0,i+1).map(t=>[x(t.probes[j].x),y(t.probes[j].y)]);
+   line(trail,j?teal:gold,3);ctx.beginPath();ctx.arc(...trail.at(-1),j?6:10,0,2*Math.PI);ctx.fillStyle=j?teal:gold;ctx.fill()
+ }
+ ctx.restore();line([[30,457],[101,457]],grey);text('100 mm',32,447,grey,15);
+ line([[523,18],[523,482]],'#39546c',1);
+ const hit=r.hit[1]!==null&&i>=r.hit[1];
+ text(f.open?'Side glass released':r.screen?'Laminated glass retained':'Side glass intact',552,42,blue,24);
+ text((hit?'Probe turned':f.open&&q.gap<0?'Probe through':'Probe approaching')+'  ·  '+q.v.toFixed(2)+' m/s along launch axis',552,77,teal,19);
+ text('Maximum permanent strain in the pane supports',552,128);
+ text(pct(f.strain)+' now  ·  '+pct(r.threshold)+(r.screen?' crack onset':' release limit'),552,155,gold);
+ const tx=k=>561+k*3.3,sy=v=>344-156*v/Math.max(r.peak,r.threshold);
+ line([[561,344],[1155,344]],grey,1);line([[561,sy(r.threshold)],[1155,sy(r.threshold)]],gold,1,true);
+ line(r.frames.map((g,k)=>[tx(k),sy(g.strain)]),blue,3);
+ if(r.release!==null)line([[tx(r.release),177],[tx(r.release),344]],red,2,true);
+ line([[tx(i),177],[tx(i),344]],white);for(const k of [0,60,120,180])text(k/2+' ms',tx(k)-10,370,grey,15);
+ text('Contact work  ·  '+f.work.toFixed(3)+' J',552,420,white,20);
+ text('Final loss '+pct(-r.work/r.incident)+'  ·  Largest step gain '+(r.gain*1000).toFixed(4)+' mJ',552,458,r.energy_ok?teal:red);
+ $('status').textContent='Contact limits are 5% loss and 0.1 mJ gain in any step.'+(r.worst?' Largest recorded contact row at '+r.worst.tick/2+' ms, '+r.worst.work.toFixed(3)+' J.':'')+r.errors.join(' · ');
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function seek(n){stop();draw(n)}
+$('play').onclick=()=>{if(timer)return stop();if(+$('time').value===180)draw(0);$('play').textContent='Pause';timer=setInterval(()=>{const n=+$('time').value+1;draw(n);if(n===180)stop()},1000/30)};
+$('time').oninput=()=>seek(+$('time').value);
+$('pane').onchange=$('shot').onchange=()=>seek(+$('time').value);
+$('first').onclick=()=>seek(trial().hit[0]);$('end').onclick=()=>seek(180);
+$('peak').onclick=()=>seek(trial().frames.findIndex(f=>f.strain===trial().peak));
+$('next').onclick=()=>seek((trial().hit[1]??80)+5);
+window.rubbleFilm={count:181,show:seek};draw(0)
+</script>
+</html>

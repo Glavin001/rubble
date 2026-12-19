@@ -465,3 +465,6 @@ impl PaneShot {
 
 #[path = "kit_second.rs"]
 mod kit_second;
+
+#[path = "kit_impact.rs"]
+mod kit_impact;

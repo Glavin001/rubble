@@ -4,6 +4,7 @@
 mod aperture;
 mod load;
 mod sweep;
+mod tempered;
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
 use glam::{DVec3, Vec3};
 
@@ -74,6 +75,7 @@ pub struct WeightedContact {
     faces: Vec<[usize; 3]>,
     beams: Vec<usize>,
     release: Option<f32>,
+    shattered: bool,
     events: Vec<(usize, Tap)>,
 }
 
@@ -96,6 +98,7 @@ impl WeightedContact {
             faces,
             beams,
             release: None,
+            shattered: false,
             events: Vec::new(),
         })
     }
@@ -143,14 +146,18 @@ impl WeightedContact {
     }
 
     fn intact(&self, car: &ExplicitBeams) -> bool {
+        !self.shattered && self.holds(&car.beams) && self.supported(car)
+    }
+
+    fn holds(&self, beams: &[crate::explicit_beams::Beam]) -> bool {
         self.beams.iter().all(|&i| {
-            car.beams.get(i).is_some_and(|b| {
+            beams.get(i).is_some_and(|b| {
                 !b.broken
                     && self.release.is_none_or(|limit| {
                         (b.rest - b.rest0).abs() / b.rest0.abs().max(1e-6) <= limit
                     })
             })
-        }) && self.supported(car)
+        })
     }
 
     fn supported(&self, car: &ExplicitBeams) -> bool {

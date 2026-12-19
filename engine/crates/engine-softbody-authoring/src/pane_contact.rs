@@ -142,3 +142,28 @@ pub(crate) fn import(
     }
     Ok(())
 }
+
+/// The live CPU skin includes irreversible door-glass release between
+/// snapshots. A beam-only snapshot cannot distinguish unloading from
+/// glass that never broke.
+pub fn live_units(
+    v: &ShowcaseVisual,
+    car: &engine_softbody::explicit_beams::ExplicitBeams,
+) -> Vec<crate::authoring::skin::UnitState> {
+    use crate::authoring::skin;
+    let beams = car
+        .beams
+        .iter()
+        .map(|b| skin::BeamState {
+            broken: b.broken,
+            rest: b.rest,
+        })
+        .collect::<Vec<_>>();
+    let mut states = skin::unit_states(v, &beams);
+    for (state, unit) in states.iter_mut().zip(&v.units) {
+        if unit.kind == unit_kind::TEMPERED && car.shattered_tempered_group(&unit.beams) {
+            state.broken = true;
+        }
+    }
+    states
+}

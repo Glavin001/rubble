@@ -117,3 +117,39 @@ fn swept_aperture_distinguishes_rim_from_diagonal() {
     pane.faces.remove(0);
     assert!(!pane.contains_path(&sweep(-0.5, 0.5), DVec3::Z));
 }
+
+// Two otherwise identical vehicles may share immutable geometry, but
+// cannot share a fracture. Reversing a beam's plastic extension does
+// not restore the original pane. Reloading the initial state does.
+#[test]
+fn reverse_yield_preserves_release_only_in_damaged_clone() {
+    use std::sync::Arc;
+    let mut w = imported_scene((false, true), &[0.0001], false, Some(0.), 0.01);
+    let car = &mut w.vehicles[0];
+    Arc::make_mut(&mut car.laminates[0]).temper(1. / 64.);
+    let saved = car.clone();
+    let r = car.beams[0].rest0;
+    car.beams[0].rest = r * (1. + 1. / 64.);
+    car.step_rest();
+    assert!(Arc::ptr_eq(&car.laminates[0], &saved.laminates[0]));
+    car.beams[0].rest = r * (1. - 2. / 64.);
+    car.step_rest();
+    assert!(car.shattered_tempered_group(&[0]));
+    assert!(!car.shattered_tempered_group(&[1]));
+    assert!(!saved.shattered_tempered_group(&[0]));
+    car.beams[0].rest = r;
+    let broken = car.clone();
+    car.step_rest();
+    assert!(Arc::ptr_eq(&car.laminates[0], &broken.laminates[0]));
+    assert!(!car.laminates[0].intact(car));
+    w.vehicles[1].nodes[0].pos.z = 0.0003;
+    let tip = w.vehicles[1].clone();
+    w.step();
+    assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
+    assert_eq!(w.vehicles[1].nodes[0].vel.z, -1.);
+    let mut restored = crate::explicit_contact::ExplicitBeamsWorld::new(vec![saved, tip]);
+    restored.continuous = w.continuous;
+    restored.step();
+    assert_eq!(restored.continuous.as_ref().unwrap().laminate_hits.len(), 1);
+    assert!(restored.vehicles[1].nodes[0].vel.z > 0.);
+}

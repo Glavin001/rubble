@@ -3594,7 +3594,6 @@ impl ExplicitBeams {
         }
         crate::explicit_drive::wall::guard(self, tyres);
     }
-
     /// [`Self::step`]'s second part: everything after [`Self::step_nodes`].
     pub fn step_rest(&mut self) {
         if let Some(speed) = self.sleep.track {
@@ -3627,6 +3626,7 @@ impl ExplicitBeams {
         } else {
             self.beam_pass_predicted();
         }
+        self.latch_tempered_glass();
         if let Some(t) = trace.as_mut() {
             t.capture(&forces_now_of(&self), 1);
         }
