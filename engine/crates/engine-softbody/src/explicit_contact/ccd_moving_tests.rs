@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, Node, Triangle};
 

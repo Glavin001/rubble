@@ -474,6 +474,12 @@ Both responses fail. Keep the experiment disabled by default. A persistent pair 
 * V8-4 checks both signs of the gap, both segment extents, parallel edges and a point beyond a triangle.
 * V8-5 gives two perpendicular edges two 1 kg end masses each. Their relative speed is 1 m/s and the gap permits 0.5 m/s over the step. Reduced mass is 1 kg, so the minimum closing impulse is 0.5 N·s. Each endpoint changes speed by 0.25 m/s. The four masses lose 0.375 J. Reverse an edge or translate the other beyond its reach to test ordering and a miss.
 
+**Shared edge control.** Run `cargo test --locked --profile fast -p engine-softbody --lib ccd::normal_zone::tests`. V8-6 and V8-7 exercise the experimental fallback with zero ordinary row rounds to isolate its behavior. The sedan trials retain their ordinary rounds.
+
+A 2 kg point meets the common diagonal of two triangles. The edge has two 1 kg endpoints. Each side approaches at 2 m/s. The edge also reverses its in-plane extension speed from −4 to +4 m/s over the force kick, so the average in-plane velocity is zero. The normal impulse is 4 N·s. A rigid projection loses 24 J of kinetic energy but erases the extension, adding 8 J of centred work. The correct frictionless response preserves extension and removes 8 J by both measures.
+
+When two records have identical signed weights along the normal at each loaded node, identical closing demand and identical effective mass, their combined impulse is determined. The experiment divides it equally, then checks both finite faces. A different loaded node, a change in weight or a corner that cannot clear rules out this shortcut. The test reverses record order and repeats without stretch. This isolates one mechanism that can produce positive work. It does not attribute the sedan peak to duplicate records.
+
 ### Sedan contact work
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the generated sedan, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. The subsequent 1 s of reverse is excluded from this budget. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails as well.

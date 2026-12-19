@@ -19,7 +19,8 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 
 impl Dat {
     /// Experimental extra velocity rows for inter-body contacts on
-    /// rotating offset skins. Endpoint tests do not certify a full sweep.
+    /// rotating offset skins. Also recognize two identical shared-edge
+    /// loads in the normal fallback. Endpoint tests do not certify a full sweep.
     pub fn moving_surface_contact(&mut self, enabled: bool) {
         self.warm.moving_enabled = enabled;
         self.warm.moving_start.clear();

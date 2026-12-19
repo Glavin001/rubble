@@ -660,3 +660,142 @@ fn independent_full_chains_keep_free_motion() {
         }
     }
 }
+
+// A mass lands exactly on the diagonal of a plate. Both finite
+// triangles detect it. The same edge load must not suppress the
+// extension of the edge or impart momentum to either unused corner.
+#[test]
+fn shared_diagonal_transmits_one_load() {
+    for reverse in [false, true] {
+        for stretch in [4., 0.] {
+            let x = vec![-Vec3::X, Vec3::X, Vec3::Y, -Vec3::Y, GAP * Vec3::Z];
+            let speeds = |u: f32| {
+                vec![
+                    2. * Vec3::Z - u * Vec3::X,
+                    2. * Vec3::Z + u * Vec3::X,
+                    Vec3::ZERO,
+                    Vec3::ZERO,
+                    -2. * Vec3::Z,
+                ]
+            };
+            let free = speeds(stretch);
+            let pre = speeds(-stretch);
+            let mut post = [free.clone()];
+            let mut end = [drift(&x, &free)];
+            let m = [vec![1., 1., 1., 1., 2.]];
+            let im = [vec![1., 1., 1., 1., 0.5]];
+            let mut pairs = [[0, 1, 2, 4], [1, 0, 3, 4]].map(|ids| CcdPair {
+                k: ids.map(|i| (0, i)),
+                ..pair(3)
+            });
+            if reverse {
+                pairs.reverse();
+            }
+            let mut warm = Warm {
+                vf: post.to_vec(),
+                moving_enabled: true,
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            assert!(pairs.iter().all(|p| !detect(p, &x, &end).is_empty()));
+            resolve(
+                &pairs,
+                std::slice::from_ref(&x),
+                &mut end,
+                &mut post,
+                &m,
+                &im,
+                H,
+                0,
+                0,
+                16,
+                &mut st,
+                std::slice::from_ref(&pre),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            // Two 2 kg sides close at 4 m/s. J=4 N s and loss=8 J.
+            // Stretch reverses in the force kick, so it does zero work.
+            let expected = free.iter().map(|v| v.with_z(0.)).collect::<Vec<_>>();
+            assert_eq!(
+                (st.ke, st.work_zones),
+                (-8., -8.),
+                "stretch {stretch}, post {post:?}"
+            );
+            assert_eq!(post[0], expected);
+            assert_eq!(end[0], drift(&x, &expected));
+            assert_eq!((st.dp, st.dl, st.unresolved), (0., 0., 0));
+            assert!(pairs.iter().all(|p| warm.touched_next.contains(&p.k)));
+            if std::env::var("DAT_NOWARM").is_err() {
+                assert_eq!(warm.next.values().sum::<f32>(), 4.);
+            }
+        }
+    }
+}
+
+// The normal and effective mass alone do not identify a load. A
+// different node or even a last-bit change of the weights matters.
+#[test]
+fn coincident_support_requires_identical_load_and_both_clearances() {
+    let x = vec![-Vec3::X, Vec3::X, Vec3::Y, -Vec3::Y, GAP * Vec3::Z];
+    // The second unused corner is closing too fast to certify. The
+    // shared edge impulse alone cannot keep the whole face clear.
+    let v = vec![
+        2. * Vec3::Z,
+        2. * Vec3::Z,
+        Vec3::ZERO,
+        3. * Vec3::Z,
+        -2. * Vec3::Z,
+    ];
+    let pairs = [[0, 1, 2, 4], [1, 0, 3, 4]].map(|ids| CcdPair {
+        k: ids.map(|i| (0, i)),
+        ..pair(3)
+    });
+    let m = [vec![1., 1., 1., 1., 2.]];
+    let im = [vec![1., 1., 1., 1., 0.5]];
+    let start = std::slice::from_ref(&x);
+    let pre = std::slice::from_ref(&v);
+    let [a, mut b] = pairs
+        .each_ref()
+        .map(|p| Row::new(p, start, pre, &m, H).unwrap());
+    assert!(a.same_load(&b));
+    b.k.swap(0, 2);
+    assert!(!a.same_load(&b));
+    b.k.swap(0, 2);
+    b.w[0] += f64::EPSILON;
+    assert!(!a.same_load(&b));
+    let mut end = [drift(&x, &v)];
+    let mut post = [v.clone()];
+    let mut warm = Warm {
+        vf: post.to_vec(),
+        moving_enabled: true,
+        ..Default::default()
+    };
+    let hit = |b: &State| {
+        pairs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| detect(p, &x, b).first().map(|&(_, t)| (i, t)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hit(&end).len(), 2);
+    assert!(!project(
+        &pairs,
+        start,
+        &mut end,
+        &mut post,
+        &m,
+        &im,
+        H,
+        &mut CcdStats::default(),
+        &hit,
+        pre,
+        &mut warm
+    ));
+    assert_eq!(end[0], drift(&x, &v));
+    assert_eq!(post[0], v);
+    assert!(warm.next.is_empty() && warm.touched_next.is_empty());
+}

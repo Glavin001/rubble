@@ -73,6 +73,26 @@ impl Row {
         })
     }
 
+    // A point on a shared edge can load two different triangles with
+    // the exact same Jacobian. Compare the nonzero node vectors, not
+    // just the normal or the determinant. Both faces still need their
+    // own endpoint certificates. No tolerance for a nearby contact.
+    fn same_load(&self, other: &Self) -> bool {
+        let matches = |a: &Self, b: &Self| {
+            a.k.iter().zip(a.w).all(|(k, w)| {
+                w == 0.
+                    || b.k
+                        .iter()
+                        .zip(b.w)
+                        .any(|(l, u)| k == l && a.n * w == b.n * u)
+            })
+        };
+        self.closing == other.closing
+            && self.inverse == other.inverse
+            && matches(self, other)
+            && matches(other, self)
+    }
+
     // A = J M^-1 J^T. A shared member contributes to both impulses.
     fn coupling(&self, other: &Self, mass: &[Vec<f32>]) -> f64 {
         let mut sum = 0.;
@@ -191,16 +211,22 @@ pub(super) fn project(
             j = solution;
         } else if group.len() == 2 {
             let b = &rows[group[1]];
-            let Some(solution) = two(
-                a.inverse,
-                b.inverse,
-                a.coupling(b, mass),
-                a.closing,
-                b.closing,
-            ) else {
-                return false;
-            };
-            j[..2].copy_from_slice(&solution);
+            if warm.moving_enabled && a.same_load(b) {
+                // Only the sum is determined. Equal shares preserve
+                // symmetry and seed both records without doubling J.
+                j[..2].fill(0.5 * a.closing / a.inverse);
+            } else {
+                let Some(solution) = two(
+                    a.inverse,
+                    b.inverse,
+                    a.coupling(b, mass),
+                    a.closing,
+                    b.closing,
+                ) else {
+                    return false;
+                };
+                j[..2].copy_from_slice(&solution);
+            }
         } else {
             j[0] = a.closing / a.inverse;
         }
