@@ -1,6 +1,7 @@
 //! Elastic point tap on a complete weighted flexbody. CPU experiment for
 //! isolated, transverse strikes on intact material. The skin has no mass.
 //! Account for the turning frame as well as the translation of each vertex.
+mod aperture;
 mod load;
 mod sweep;
 use crate::explicit_beams::{ExplicitBeams, NODE_CONTACTER, NODE_IMMOVABLE, STEP};
@@ -72,6 +73,7 @@ pub struct WeightedContact {
     vertices: Vec<WeightedVertex>,
     faces: Vec<[usize; 3]>,
     beams: Vec<usize>,
+    release: Option<f32>,
     events: Vec<(usize, Tap)>,
 }
 
@@ -93,6 +95,7 @@ impl WeightedContact {
             vertices,
             faces,
             beams,
+            release: None,
             events: Vec::new(),
         })
     }
@@ -128,23 +131,36 @@ impl WeightedContact {
             x1,
             vs,
             None,
+            None,
             &mut events,
             |_, _, _, _| false,
         );
         self.events = events;
     }
 
+    pub(super) fn temper(&mut self, strain: f32) {
+        self.release = Some(strain);
+    }
+
     fn intact(&self, car: &ExplicitBeams) -> bool {
-        self.beams
-            .iter()
-            .all(|&i| car.beams.get(i).is_some_and(|b| !b.broken))
-            && self.vertices.iter().all(|v| {
-                v.weights.iter().all(|&(i, _)| {
-                    car.nodes.get(i).is_some_and(|n| {
-                        !car.is_retired(i) && !n.has(NODE_IMMOVABLE) && n.mass > 0.
+        self.beams.iter().all(|&i| {
+            car.beams.get(i).is_some_and(|b| {
+                !b.broken
+                    && self.release.is_none_or(|limit| {
+                        (b.rest - b.rest0).abs() / b.rest0.abs().max(1e-6) <= limit
                     })
-                })
             })
+        }) && self.supported(car)
+    }
+
+    fn supported(&self, car: &ExplicitBeams) -> bool {
+        self.vertices.iter().all(|v| {
+            v.weights.iter().all(|&(i, _)| {
+                car.nodes
+                    .get(i)
+                    .is_some_and(|n| !car.is_retired(i) && !n.has(NODE_IMMOVABLE) && n.mass > 0.)
+            })
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -195,6 +211,7 @@ impl WeightedContact {
             &nodes,
             x1,
             vs,
+            Some(offsets),
             Some(pre),
             events,
             blocked,
@@ -226,6 +243,7 @@ fn solve(
     x0: &[Vec<Vec3>],
     x1: &mut [Vec<Vec3>],
     vs: &mut [Vec<Vec3>],
+    offsets: Option<&[Vec<Vec3>]>,
     pre: Option<&[Vec<Vec3>]>,
     events: &mut Vec<(usize, Tap)>,
     blocked: impl Fn((usize, usize), f64, &[Vec<Vec3>], &[Vec<Vec3>]) -> bool,
@@ -377,7 +395,11 @@ fn solve(
         let mut kick = |body: usize, i: usize, dv: DVec3| {
             v[body][i] += dv;
             vs[body][i] = v[body][i].as_vec3();
-            x1[body][i] += (dv * (h - elapsed)).as_vec3();
+            // Evaluate flight to impact and subsequent recoil together.
+            // Adding the recoil to a rounded full-step endpoint can leave
+            // a near-end impact on the other side of a two-sided pane.
+            let off = offsets.map_or(Vec3::ZERO, |o| o[body][i]);
+            x1[body][i] = (x[body][i] + v[body][i] * (h - elapsed)).as_vec3() + off;
         };
         for (((point, node), hit, row), j) in rows.into_iter().zip(impulses) {
             if j == 0. {

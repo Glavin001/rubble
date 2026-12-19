@@ -79,6 +79,18 @@ impl Motion {
     }
 }
 
+// Endpoint chord with a bound on the departure of the turning offset.
+// Parameterize the whole drift on [0,1]. The linear interpolation error
+// is at most sup |x″| / 8.
+pub(super) fn chord(
+    vertex: &WeightedVertex,
+    nodes: &[DVec3],
+    delta: &[DVec3],
+) -> (DVec3, DVec3, f64) {
+    let m = Motion::new(vertex, nodes, delta, 1.);
+    (m.eval(0.).0, m.eval(1.).0, m.accel / 8.)
+}
+
 pub(super) struct Hit {
     pub time: f64,
     pub normal: DVec3,

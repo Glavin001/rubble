@@ -147,7 +147,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.first_sphere = (!balls.is_empty()).then_some(nv);
     // Keep the broad-phase search allowance out of the physical radius.
     let extra = sphere_pairs(&balls, surf, &x0e, &x1e, nv, dat.min_gap.max(0.002));
-    let all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
+    let mut all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
     if let Some(pane) = dat.weighted_contact.as_mut() {
@@ -156,13 +156,14 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     } else if dat.curved_contact.is_none() && dat.surface_impacts && dat.velocity_restitution == 1. && dat.penalty == 0. {
         // Let ordinary CCD handle an intervening frame. Test the prefix up
         // to the candidate tap, not the full free flight through the carrier.
+        all.retain(|p| !crate::skin_point::WeightedContact::aperture(vehicles,p.k,p.nn,&x0e,&x1e,offsets));
         let blocked = |(point, node): (usize, usize), remaining: f64, end: &[Vec<Vec3>], speed: &[Vec<Vec3>]| {
             // Use the actual skin offset from the contact record. The
             // minimum search gap on a CCD candidate is not material.
             recs.iter().filter(|r| r.len == 4 && r.k.iter().any(|&(body, j)| body == point && j as usize == node))
                 .any(|r| {
                     let frame = CcdPair { covered: 0, k: r.k, nn: r.nn, xi: r.d };
-                    frame.blocks_tap(&x0e, end, speed, remaining as f32)
+                    !crate::skin_point::WeightedContact::aperture(vehicles,r.k,r.nn,&x0e,end,offsets) && frame.blocks_tap(&x0e, end, speed, remaining as f32)
                 })
         };
         crate::skin_point::WeightedContact::imported(vehicles, &x0e, &mut x1e, &mut vse, &vpe, offsets, &mut dat.laminate_hits, blocked);
@@ -391,6 +392,9 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         let share = if dat.velocity { 1.0 } else { super::xi_share() };
         let mut more = ccd_pairs(surf, recs, q, dat, share);
         more.extend(extra.iter().cloned());
+        if dat.velocity && dat.weighted_contact.is_none() && dat.curved_contact.is_none() && dat.surface_impacts && dat.velocity_restitution == 1. && dat.penalty == 0. {
+            more.retain(|p| !crate::skin_point::WeightedContact::aperture(walls.vehicles,p.k,p.nn,x0,x1,walls.offsets));
+        }
         let count = more.len();
         if dat.velocity && envelope.is_none() {
             if !wall && !grew && count <= n {

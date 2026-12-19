@@ -29,6 +29,18 @@ fn prediction(
     mass: f64,
     recoil: Option<&[DVec3]>,
 ) -> (DVec3, Vec<DVec3>) {
+    directed_prediction(car, vis, hit, ids, mass, recoil, DVec3::Z)
+}
+
+pub(super) fn directed_prediction(
+    car: &ExplicitBeams,
+    vis: &ShowcaseVisual,
+    hit: Ray,
+    ids: [usize; 3],
+    mass: f64,
+    recoil: Option<&[DVec3]>,
+    axis: DVec3,
+) -> (DVec3, Vec<DVec3>) {
     let n = hit.n.as_dvec3().normalize();
     let mut x = car
         .nodes
@@ -69,7 +81,7 @@ fn prediction(
         }
         inv += forces[i].length_squared() / car.nodes[i].mass as f64;
     }
-    let mut closing = 5. * n.z;
+    let mut closing = 5. * n.dot(axis);
     if let Some(v) = recoil {
         closing -= forces.iter().zip(v).map(|(r, u)| r.dot(*u)).sum::<f64>();
     }

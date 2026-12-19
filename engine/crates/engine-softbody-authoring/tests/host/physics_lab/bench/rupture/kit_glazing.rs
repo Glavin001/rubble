@@ -144,8 +144,12 @@ fn intact_openings() {
                 "{} x={lane} depth={delta} ids={ids:?} ray={r:?} glass={glass:?}",
                 u.name
             );
-            let control = hit(&car, pos, r.n, 5.);
-            let actual = hit(&car, pos, r.n, -5.);
+            // Isolate the coarse triangle oracle. The complete vehicle
+            // below must contact its actual glass before this proxy.
+            let mut frame = car.clone();
+            frame.laminates.clear();
+            let control = hit(&frame, pos, r.n, 5.);
+            let actual = hit(&frame, pos, r.n, -5.);
             let probe = |w: &ExplicitBeamsWorld| w.vehicles[1].nodes[0];
             let mass = probe(&control).mass;
             // A point moving normally into the triangle changes its relative
@@ -300,6 +304,9 @@ fn launch_points(car: &ExplicitBeams, particles: &[(Vec3, Vec3)]) -> ExplicitBea
     w
 }
 
+#[path = "kit_side.rs"]
+mod kit_side;
+
 #[path = "skin_load.rs"]
 mod skin_load;
 
@@ -345,9 +352,9 @@ impl PaneShot {
         // The flat frame and curved pane are distinct obstacles. For a
         // laminate, reconstruct the actual strike depth from the kink in
         // the point trajectory, independently of the solver's hit time.
-        let mut contact_depth = delta;
+        let contact_depth;
         let mut gaps = vec![];
-        let mut tap_ms = None;
+        let tap_ms;
         let mut timing_ok = true;
         let faces: Vec<_> = vis
             .indices
@@ -355,7 +362,10 @@ impl PaneShot {
             .filter(|f| f.iter().all(|&k| vis.unit[k as usize] == i as u32))
             .map(|f| [0, 1, 2].map(|k| f[k] as usize))
             .collect();
-        if screen {
+        if !screen {
+            kit_side::check(car, vis, i, p, dir, &faces);
+        }
+        {
             let away = hit(car, start, dir, 5.);
             let q = probe(&free);
             let a = probe(&away);

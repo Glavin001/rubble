@@ -7,6 +7,10 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Laminate {
+    /// Tempered door glazing replaces the aperture of its coarse frame.
+    /// Old exports only carried laminated windscreens.
+    #[serde(default)]
+    pub tempered: bool,
     pub vertices: Vec<Binding>,
     pub faces: Vec<[u32; 3]>,
     pub beams: Vec<usize>,
@@ -49,9 +53,17 @@ impl Laminate {
             return Err("missing laminate beam".into());
         }
         let faces = self.faces.iter().map(|t| t.map(|j| j as usize)).collect();
-        WeightedContact::new(vertices, faces, self.beams.clone())
-            .map(Arc::new)
-            .ok_or_else(|| "invalid laminate topology".into())
+        let mut pane = WeightedContact::new(vertices, faces, self.beams.clone())
+            .ok_or("invalid laminate topology")?;
+        if self.tempered {
+            pane.temper(
+                self.beams
+                    .iter()
+                    .filter_map(|&i| desc.beams[i].jbeam.map(|j| j.deformation_trigger_ratio))
+                    .fold(f32::INFINITY, f32::min),
+            );
+        }
+        Ok(Arc::new(pane))
     }
 }
 
@@ -59,6 +71,7 @@ impl Laminate {
 fn descriptor_roundtrip_and_invalid_supports() {
     use crate::{SoftBeam, SoftNode, SoftVehicleDesc};
     let panel = Laminate {
+        tempered: false,
         vertices: (0..3)
             .map(|i| Binding {
                 weights: (0..3)

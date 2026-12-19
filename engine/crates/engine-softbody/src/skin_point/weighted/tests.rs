@@ -479,3 +479,6 @@ fn imported_probe_with_separate_spring() {
 
 #[path = "spring.rs"]
 mod spring;
+
+#[path = "window.rs"]
+mod window;

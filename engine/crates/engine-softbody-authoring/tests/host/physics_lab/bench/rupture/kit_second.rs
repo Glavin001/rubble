@@ -61,16 +61,16 @@ fn exported() {
             hit["broken"].is_null() && miss["broken"].is_null(),
             "a fracture requires an opening/retention oracle, not the intact control"
         );
-        if hit["screen"] == true {
-            assert_eq!(hit["laminate"][0], hit["hit"][0]);
-            assert!(hit["first_tip"].as_u64().is_some_and(|t| t <= 32));
+        for shot in [hit, miss] {
+            assert_eq!(shot["laminate"][0], shot["hit"][0]);
+            assert!(shot["first_tip"].as_u64().is_some_and(|t| t <= 32));
             assert!(
-                hit["issues"].as_array().unwrap().is_empty(),
+                shot["issues"].as_array().unwrap().is_empty(),
                 "{:?}",
-                hit["issues"]
+                shot["issues"]
             );
-            assert_eq!(hit["laminate"][1], t);
         }
+        assert_eq!(hit["laminate"][1], t);
         for k in 0..t {
             assert_eq!(a[k]["particles"][0], b[k]["particles"][0]);
             assert_eq!(a[k]["work"], b[k]["work"]);
@@ -223,7 +223,7 @@ fn record_pane(
                 // The windscreen is oblique. Recast from the moving point against
                 // deformed visual vertices, not the original launch Z coordinate.
                 let inset = tick == 32 || tick == 180 && !miss;
-                let pose = if inset || screen && spring {
+                let pose = if inset || spring {
                     let nodes = body
                         .nodes
                         .iter()
@@ -256,7 +256,7 @@ fn record_pane(
                         })
                         .collect::<Vec<_>>()
                 });
-                if screen && spring {
+                if spring {
                     let observed = gaps.as_ref().unwrap();
                     if tick <= 32 {
                         assert!(
@@ -318,7 +318,7 @@ fn record_pane(
                 issues.push("First tip inside visible pane at 16 ms");
             }
             if crossed {
-                issues.push("Spring point inside windscreen during the run");
+                issues.push("Spring point inside glazing during the run");
             }
             if peak > 0.0001 {
                 issues.push("Contact gained over 0.1 mJ in one step");

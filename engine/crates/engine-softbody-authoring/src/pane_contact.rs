@@ -1,4 +1,4 @@
-//! Bind an entire exported laminated pane independently of any shot.
+//! Bind an entire exported glazing pane independently of any shot.
 use crate::authoring::skin::{unit_kind, ShowcaseVisual};
 use engine_softbody::skin_point::{WeightedContact, WeightedVertex};
 use glam::Vec3;
@@ -91,7 +91,7 @@ pub(crate) fn import(
         else {
             continue;
         };
-        if !laminated(name) || group.is_empty() {
+        if !(laminated(name) || name.starts_with("glass_door_")) || group.is_empty() {
             continue;
         }
         let stem = asset
@@ -127,10 +127,14 @@ pub(crate) fn import(
         if mesh.pos.len() != vertices.len() {
             return Err(format!("{name} laminate vertex count mismatch"));
         }
-        let beams = (0..desc.beams.len())
+        let beams: Vec<_> = (0..desc.beams.len())
             .filter(|&i| desc.beam_group_names(i).0.contains(&group))
             .collect();
+        // The visual unit also releases the entire tempered pane on
+        // its first broken support or on exceeding the minimum trigger.
+        let tempered = !laminated(name);
         desc.laminates.push(Laminate {
+            tempered,
             vertices,
             faces: mesh.tris,
             beams,
