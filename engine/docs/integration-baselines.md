@@ -358,3 +358,34 @@ The builder rejects changed geometry and launch states. Add
 python3 -B tools/physics-lab/glass_compare.py "$before" "$glass" "$run/doors"
 node tools/physics-lab/film.mjs "$run/doors/index.html" --fps 25
 ```
+
+## Branch preview and experimental checks
+
+The preview builds `/physics-lab/` from fresh CPU component checks.
+For integration runs, use the generators above. Keep recordings, films,
+JSON and other run outputs under `engine/out/` or in CI artifacts.
+Commit only source, tests and reproduction instructions. Do not store
+recordings in Git or Git LFS.
+
+The experimental crossover uses the opt-in solver from `b02f01b54`.
+To reproduce that trial with the gallery setup above, run
+`DAT_PRECISE=1 DAT_EXACT=support-pivot trial bay-pivot sedan_crush crossover::sedan_under_canopy`.
+The weak brackets release at steps 77 and 78 and the return hit occurs at 759.
+The strong brackets stay attached. Both trials exceed the work limits.
+
+To reproduce the unaccepted variants with the same stock export, run each
+command separately from `engine/`. Without KIT_CORNER_RIG the tests generate
+an export from source.
+
+```bash
+cargo test --locked --profile fast -p engine-softbody-authoring --test kit_service_probe elastic_demand -- --ignored --nocapture
+cargo test --locked --profile fast -p engine-softbody-authoring --test kit_unstruck balanced_sections_under_service_load -- --ignored --nocapture
+cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush pileup::chain::exchange_work -- --ignored --exact --nocapture
+```
+
+The first measures elastic demand with yielding suppressed on a test copy.
+The second redistributes proof forces on a different copy while preserving
+longitudinal section capacity. One link still yields in reverse at −50 km/h.
+The third tries exchanging pressure between nearby constraints. It passes
+the two-plane analytical control but the 143-step pair loses 40.91 kJ and
+peaks at +0.432 J. Neither variant is the default.
