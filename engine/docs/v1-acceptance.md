@@ -240,6 +240,24 @@ Three smaller tests isolate the turning offset’s moment, a double crossing and
 
 Open `X1-1/index.html`. The support gains 25.284 J. The first exchange balances within 4 µJ against a 100 µJ limit. Both joints release at 87 µs in the weak case. The strong case reaches 1.124 MPa and holds. At 2 m/s the weak joints stay below 0.3 MPa. The displaced nose crosses the support plane without transferring momentum. The balance covers the initial exchange only. It excludes subsequent beam work, off-centre rotation, sustained contact and later fracture feedback. The fixed proxy discrepancy in X1-0 remains a production concern.
 
+**X1-2** isolates the return strike. Run `python3 -B tools/acceptance/roadmap.py X1` from `engine/` and open `X1-2/index.html`. The [test](../crates/engine-fracture/tests/rail_support/landing.rs) uses a rigid sphere against a 16 kg panel. The face masses (4, 4, 8 kg) match the barycentric fractions at the centre. Thus the three face nodes translate together on the first step. The springs start relaxed. The elastic normal impulse is J = 2mvM/(m + M) for incoming mass m, speed v and panel mass M. Check the panel momentum, the sphere velocity, the opposite impulse on chunk 14 and a silent second collider. Verify panel work against the sphere's lost kinetic energy and net contact work within 0.0001 J. Read the window again after release to catch double application.
+
+The test separates the elastic collision law from the beam update. In a full-step kick followed by drift, u = J/M, h = 0.5 ms and yield travel d = 300 N / (200,000 N/m) = 1.5 mm. First permanent shortening is max(0, uh − d) within 1 µm. When the first drift stays elastic, each spring pushes two equal endpoint masses a with force Kuh on the next kick, giving total shortening 2uh − 2Kuh³/a. Check all three springs. These predictions apply to the discrete update and its two samples. They do not predict final settled damage.
+
+| Trial | First impulse to panel | Permanent shortening at 0.5 ms | At 1 ms |
+|---|---:|---:|---|
+| 16 kg at 8 m/s | 128 N·s | 2.5 mm | No second hit |
+| 16 kg at 2 m/s | 32 N·s | 0 | Delayed yield, 0.475 mm at each 4 kg node and 0.4875 mm at the 8 kg node |
+| 8 kg at 6 m/s | 64 N·s | 0.5 mm | Sphere recedes at 2 m/s |
+| 16 kg at 1 m/s | 16 N·s | 0 | Still elastic |
+| Lateral miss | 0 | 0 | Still clear |
+
+A separate near miss ends 0.5 mm from contact and must transfer no impulse. The replay uses a loose spherical member and three axial springs. X1 remains open until a real slab from the failed support lands on the vehicle, causes additional deformation and passes both impulse audits and the strong-support control.
+
+**Generated sedan cross-check.** From `engine/`, run `DAT_CHECK=1 cargo test --locked --profile fast -p engine-softbody-authoring --test continuous_contact_velocity velocity_ball_100 -- --exact --nocapture`. A 150 mm radius steel sphere hits the door at 100 km/h. Both 0.5 s CPU runs passed the existing structural crossing, momentum and paint guards. Maximum paint overlap was 59 and 56 mm and fell to zero by the 0.3 s check. Signed continuous work was −7.79 and −7.32 kJ against 42.82 kJ incident. This includes self-contact. The existing crash check does not limit that loss. Keep the energy discrepancy open and separate from the isolated elastic proof.
+
+
+
 #### Paint after release
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V4` and open `V4-3/index.html`. In **Uneven pull**, three studs release while one holds. The light pull retains four and the strong pull releases all four. At the first tap the 510 µm paint offset exceeds the 500 µm physical gap by 10 µm. The [reader](../tools/acceptance/v4_panel.py) checks 1,000 linear intervals against a finite flat wall, reconstructs the render vertices and normals, and verifies coverage, stud histories and fragment ownership. Eight altered recordings must fail. The faster tap removes 28.51 mJ of 28.8 mJ of incoming tip energy. This exceeds 5% of total launch energy. It receives no V1 energy credit. The V4 result covers the flat CPU export only. Test the full sedan, including tears and glazing, before release.

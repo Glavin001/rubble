@@ -457,6 +457,26 @@ recording: try {
     }
     break recording;
   }
+  if (existsSync(join(dir,'strike.json'))) {
+    for(const [i,j,set] of [[0,128,2.5],[1,32,0],[2,64,.5],[3,0,0],[4,16,0]]){
+      const ok=await evaluate(`(()=>{
+        const el=id=>document.getElementById(id);
+        const sample=i=>el('steps').children[i].click();
+        const val=id=>parseFloat(el(id).textContent);
+        el('trials').children[${i}].click();
+        sample(0);
+        if(val('gain')!==0||val('reaction')!==0||val('dent')!==0)return false;
+        sample(2);
+        if(val('reaction')!==-${j}||(${i}===1&&val('dent')<=0)||(${i}===4&&val('dent')!==0))return false;
+        sample(1);
+        return val('reaction')===-${j}&&val('gain')===${j}&&val('dent')===${set}
+          &&val('work')===0&&el('clock').textContent==='0.5 ms'&&!document.body.textContent.includes('NaN');
+      })()`);
+      if(!ok)throw Error('Check panel reaction '+i);
+      await capture('strike-'+i);
+    }
+    break recording;
+  }
   if (existsSync(join(dir,'rail.json'))) {
     for(const trial of ['Weak','Strong','Slow','Miss']){
       const ok=await evaluate(`(()=>{
