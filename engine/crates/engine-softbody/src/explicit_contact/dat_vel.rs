@@ -36,6 +36,13 @@ impl Dat {
         self.warm.moving_start.clear();
     }
 
+    /// Opt-in CPU experiment. Resolve a stalled compressive load using
+    /// a direct normal solve and verify even the last round against CCD.
+    /// Keep the moving surface experiment independently selectable.
+    pub fn refine_pressed_contacts(&mut self, enabled: bool) {
+        self.warm.refine_pressed = enabled;
+    }
+
     /// Signed work in joules from just the supplemental rows in the last
     /// velocity step. This is already included in the whole-step meter.
     pub fn moving_surface_work(&self) -> f64 {

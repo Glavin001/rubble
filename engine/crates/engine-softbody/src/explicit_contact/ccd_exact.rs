@@ -101,7 +101,7 @@ impl Ctx<'_> {
     }
 
     /// One cluster's LCP by Lawson–Hanson; returns the pivots it took.
-    fn exact_cluster(&self, rows: &[VRow], idx: &[usize], l: &mut [f32], vel: &[Vec<Vec3>]) -> usize {
+    pub(super) fn exact_cluster(&self, rows: &[VRow], idx: &[usize], l: &mut [f32], vel: &[Vec<Vec3>]) -> usize {
         let p = idx.len();
         // A = J M⁻¹ Jᵀ over the cluster, from each node's rows.
         let mut at: std::collections::BTreeMap<(usize, u32), Vec<(usize, glam::DVec3)>> = Default::default();

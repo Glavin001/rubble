@@ -31,6 +31,8 @@ mod fixed_hits;
 pub(super) mod support;
 use fixed_hits::FirstRound;
 
+#[path = "ccd_pressed.rs"]
+mod pressed;
 #[path = "ccd_exact.rs"]
 mod exact;
 #[path = "ccd_work.rs"]
@@ -49,6 +51,7 @@ pub struct Warm {
     // Experimental moving skin. The starting positions precede any
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
+    pub refine_pressed: bool,
     pub moving_work: f64,
     pub moving_rows: Vec<Vec<(usize, u32)>>,
     pub moving_start: Vec<Vec<Vec3>>,
@@ -254,34 +257,6 @@ impl Ctx<'_> {
             return false;
         }
         -g * self.h <= gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) && (l * g <= push_tol() || g <= push_share() * r.b.abs() || g <= rounding)
-    }
-
-    /// Each node's velocity as far as its storage and sums can tell it (m/s): [`ROUND_ULPS`] units
-    /// in the last place of its largest component and the fixed point's unit for each row added.
-    /// (Not the impulses' own rounding, f32's ε of Σ|λ·w/m|: it grows with λ, so a solve of huge
-    /// opposing impulses passed by its own size, and their lever arms turned head 100's cars by
-    /// 16 N·m·s in a step, 2026-11-27.) A row pushing past its bound by
-    /// less than its nodes' share of this is rounding: no solve in f32 settles it. (Head 100's
-    /// exact cluster solves left λ ≈ 9 N·s at g = 1.7e-6 m/s, one unit at 28 m/s: 1.6e-5 J
-    /// against [`PUSH_TOL`]; and near-parallel rows' large opposing impulses, 3–14e-6 m/s,
-    /// 2026-11-27.)
-    fn precision(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
-        let mut sum: Vec<Vec<(f32, u32)>> = vel.iter().map(|v| vec![(0.0, 0); v.len()]).collect();
-        for (r, &l) in rows.iter().zip(l) {
-            for j in 0..4 {
-                let m = self.mi(r.k[j]);
-                if m > 0.0 && r.w[j] != 0.0 {
-                    let e = &mut sum[r.k[j].0][r.k[j].1 as usize];
-                    e.0 += (r.w[j] * m * l).abs();
-                    e.1 += 1;
-                }
-            }
-        }
-        vel.iter().zip(sum).map(|(v, s)| v.iter().zip(s).map(|(v, (a, n))| {
-            let x = v.abs().max_element().max(f32::MIN_POSITIVE);
-            let _ = a;
-            ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) + n as f32 / VEL_FIXED)
-        }).collect()).collect()
     }
 
     /// `DAT_DUMP_ROWS=dir`, a measurement: the largest solve so far written in
@@ -927,6 +902,9 @@ impl Ctx<'_> {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
             settled = self.solve(&mut rows, &vb, vel, st);
+            if warm.refine_pressed && (settled || round_no + 1 == rounds) {
+                settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
+            }
             for v in 0..x1.len() {
                 for i in 0..x1[v].len() {
                     x1[v][i] = xb[v][i] + (vel[v][i] - vb[v][i]) * self.h;
@@ -934,7 +912,7 @@ impl Ctx<'_> {
             }
         }
         // The last solve has no next round to verify its swept motion.
-        let done = settled && warm.verify_last && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        let done = settled && (warm.verify_last || warm.refine_pressed) && self.certified(&collide(x1), &listed, &rows, x1, warm);
         finish(rows, warm, vel, st, out, done)
     }
 }

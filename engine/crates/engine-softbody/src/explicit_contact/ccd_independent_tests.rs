@@ -143,3 +143,82 @@ fn redirected_load_requires_a_new_group() {
         }
     }
 }
+
+// Ten free 2 kg rods in a line. A compressive force kick turns on a
+// closing speed of 2 m/s at each interface. An independent transverse
+// oscillation reverses speed, -3 to +3 m/s. No normal impulse may arrest
+// this oscillation. Contact does zero centred work on initially resting
+// normals, and loses only the 330 J of axial kinetic energy.
+#[test]
+fn pressed_chain_keeps_transverse_strain() {
+    for reverse in [false, true] {
+        let (mut x, mut pre, mut free, mut pairs) = (vec![], vec![], vec![], vec![]);
+        for i in 0..10 {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            let z = i as f32 - 4.5;
+            for sign in [-1., 1.] {
+                let stretch = 3. * sign * dir;
+                x.push(sign * dir + z * GAP * Vec3::Z);
+                pre.push(-stretch);
+                free.push(stretch - 2. * z * Vec3::Z);
+            }
+            if i < 9 {
+                pairs.push(CcdPair {
+                    k: [0, 1, 2, 3].map(|j| (0, 2 * i + j)),
+                    ..pair(2)
+                });
+            }
+        }
+        if reverse {
+            pairs.reverse();
+        }
+        let mut end = [drift(&x, &free)];
+        let mut post = [free.clone()];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            refine_pressed: true,
+            ..Default::default()
+        };
+        let m = [vec![1.; x.len()]];
+        let mut st = CcdStats::default();
+        resolve(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            8,
+            0,
+            16,
+            &mut st,
+            std::slice::from_ref(&pre),
+            0.,
+            Some(&mut warm),
+            None,
+            None,
+            None,
+        );
+        assert_eq!((st.dp, st.dl, st.unresolved), (0., 0., 0));
+        assert_eq!((st.ke, st.work_rows + st.work_zones), (-330., 0.));
+        for (i, v) in post[0].iter().enumerate() {
+            assert_eq!(*v, -pre[i]);
+            assert_eq!(end[0][i], x[i] + H * *v);
+        }
+        for p in pairs {
+            let i = p.k[0].1 as usize / 2 + 1;
+            // Measure the impulse at each cut from both sides' momenta.
+            // Cached multipliers alone omit the rounded unit normal.
+            let gained =
+                |range: std::ops::Range<usize>| range.map(|k| post[0][k] - free[k]).sum::<Vec3>();
+            let expected = (2 * i * (10 - i)) as f32 * Vec3::Z;
+            assert_eq!(gained(0..2 * i), -expected);
+            assert_eq!(gained(2 * i..20), expected);
+            assert!(warm.touched_next.contains(&p.k));
+            if std::env::var("DAT_NOWARM").is_err() {
+                assert!((warm.next[&p.k] - expected.z).abs() <= f32::EPSILON * expected.z);
+            }
+        }
+    }
+}
