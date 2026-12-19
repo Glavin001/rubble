@@ -131,3 +131,54 @@ fn returning_edges_require_clear_corners_and_no_physical_radius() {
     warm.surface_gap = None;
     assert!(!ctx.return_bound(&mut r, &pre, &warm));
 }
+
+// Each rod has two 1 kg nodes. Their reduced mass is 1 kg. A stale
+// reaction twice the required impulse used to launch the rods apart
+// even though the solver's absolute impulse-work test was satisfied.
+#[test]
+fn old_pressure_does_not_launch_free_edges() {
+    let pairs = [edges()];
+    let mass = [vec![1.; 2], vec![1.; 2]];
+    let ctx = Ctx {
+        pairs: &pairs,
+        x0: &[],
+        im: &mass,
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    let j = 1. / 1024.;
+    for old in [0., j, 2. * j] {
+        for direction in [-1., 0., 1.] {
+            let mut r = VRow {
+                q: 0,
+                k: pairs[0].k,
+                n: Vec3::Z,
+                w: [-0.5, -0.5, 0.5, 0.5],
+                s0: pairs[0].xi,
+                b: 0.,
+                l: old,
+                imp: false,
+            };
+            let speeds = |s: f32| {
+                [
+                    vec![Vec3::X + Vec3::Z * s; 2],
+                    vec![Vec3::Y - Vec3::Z * s; 2],
+                ]
+            };
+            let base = speeds(direction * j * 0.5);
+            let mut v = base.clone();
+            assert!(ctx.solve(
+                std::slice::from_mut(&mut r),
+                &base,
+                &mut v,
+                &mut CcdStats::default()
+            ));
+            assert_eq!(v, speeds(direction.min(0.) * j * 0.5));
+            assert_eq!(r.l, direction.max(0.) * j);
+        }
+    }
+}

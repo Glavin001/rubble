@@ -11,7 +11,7 @@ fn crosses_surface(pre: f32, free: f32, h: f32, separation: f32) -> bool {
 }
 
 impl Ctx<'_> {
-    // A fixture row sharing no moving node has a scalar complementarity
+    // A row sharing no moving node has a scalar complementarity
     // solution. Warm impulses are guesses, even if their error falls
     // inside the iterative solver's stopping window. Static anchors
     // cannot transmit impulses between rows.
@@ -43,12 +43,9 @@ impl Ctx<'_> {
                 if skip {
                     return 0.;
                 }
-                // In pressure mode this includes two free surfaces. The
-                // impact path retains its previous initialization for them.
-                let fixed = |j: usize| r.w[j] == 0. || self.mi(r.k[j]) == 0.;
-                let split = self.pairs[r.q].nn;
-                let mut independent =
-                    (0..split).all(fixed) || (split..4).all(fixed) || self.pressure;
+                // The scalar solution also holds when both features are
+                // mobile. The sum below includes both inverse masses.
+                let mut independent = true;
                 let mut inv_mass = 0.;
                 let mut diagonal = 0.;
                 for (&k, &w) in r.k.iter().zip(&r.w) {
