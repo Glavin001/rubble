@@ -599,3 +599,70 @@ fn mirrored_release() {
         );
     }
 }
+
+/// The named joint in bearing_onset_early can unload as debris shifts.
+/// Keep that original control. Also scan *all* detached regular block
+/// pairs with an original bed or head joint. Demand storage in the
+/// same pair, on both sides of the wall, including the late window.
+/// A missing bearing cannot pay for a positive geometric lower bound.
+#[test]
+#[ignore = "all released bearings, both 2.76 m lanes"]
+fn released_bearings() {
+    for lane in [-1, 1] {
+        let (mut scene, _, _) = wall_scene(lane, 24., true, 0.46, true);
+        scene.sim.methods = stress_ref::scene::Methods::proven();
+        scene.sim.methods.set("spatial_bearing", true).unwrap();
+        scene.sim.methods.bearing_onset = true;
+        let mut w = World::new(&scene);
+        let mut load = std::collections::BTreeMap::new();
+        let mut late = 0;
+        let mut total = 0;
+        let mut fresh = 0;
+        for ms in 1..=100 {
+            w.step_frame();
+            let mut required = 0.;
+            let s = w.snapshot();
+            let loose = |k: usize| {
+                !s.chunks[k].anchored
+                    && s.chunks
+                        .iter()
+                        .filter(|p| p.body == 0 && p.cluster == s.chunks[k].cluster)
+                        .count()
+                        == 1
+            };
+            for j in &s.bonds {
+                let (a, b) = (j.a.min(j.b), j.a.max(j.b));
+                if j.status != BondStatus::Broken || a < 6 || b >= 42 || !loose(a) || !loose(b) {
+                    continue;
+                }
+                let Some((bound, mm)) = volume::joint(&w, &s, a, b, true) else {
+                    continue;
+                };
+                let e = w.pair_normal_energy(0, a, b).unwrap_or(0.);
+                assert!(
+                    bound.is_finite() && e.is_finite() && e >= bound && e <= w.contact.stored,
+                    "lane {lane} {a}-{b} at {ms} ms: {mm:.5} mm, {e:.8} J vs {bound:.8} J required"
+                );
+                if bound > 0. {
+                    required += bound;
+                    total += 1;
+                    fresh += usize::from(w.bearing_energy(0, a, b).is_none());
+                    if ms > 80 {
+                        late += 1;
+                    }
+                    *load.entry((a, b)).or_insert(0_usize) += 1;
+                }
+            }
+            // A shared total repeated for each pair cannot pay several bills.
+            assert!(
+                required <= w.contact.stored,
+                "lane {lane} at {ms} ms requires {required:.8} J"
+            );
+        }
+        println!("lane {lane} · {total} loaded pair samples, {fresh} without split history, {late} at 81–100 ms · {load:?}");
+        assert!(
+            late > 0 && late < total,
+            "both windows must exercise bearing"
+        );
+    }
+}

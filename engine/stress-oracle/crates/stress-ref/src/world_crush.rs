@@ -13,7 +13,6 @@ pub(super) struct Budget {
     initial_volume: f64,
     footprint: Option<spatial::Footprint>,
     pub(super) spent: bool,
-    pub(super) normal_energy: f64,
 }
 
 impl World {
@@ -23,10 +22,17 @@ impl World {
     pub fn bearing_energy(&self, body: usize, a: usize, b: usize) -> Option<f64> {
         let key = ContactKey::Pair(body, a.min(b), body, a.max(b));
         self.sticks
-            .get(&key)?
-            .budget
-            .as_ref()
+            .get(&key)
+            .filter(|x| x.budget.is_some())
             .map(|x| x.normal_energy)
+    }
+
+    /// Normal potential at the last pair evaluation, in joules. Includes
+    /// renewed contact after a broken joint has separated and lost its
+    /// handover state. This excludes friction, spin and all other contacts.
+    pub fn pair_normal_energy(&self, body: usize, a: usize, b: usize) -> Option<f64> {
+        let key = ContactKey::Pair(body, a.min(b), body, a.max(b));
+        self.sticks.get(&key).map(|x| x.normal_energy)
     }
 }
 
@@ -37,7 +43,6 @@ impl Budget {
             initial_volume,
             footprint: None,
             spent: false,
-            normal_energy: 0.,
         }
     }
 
@@ -51,6 +56,7 @@ impl Budget {
     /// per second by the moving boundary of B in A's frame.
     pub(super) fn onset(
         &self,
+        boxes: [&OBox; 2],
         overlap: &Polytope,
         stroke: f64,
         dt: f64,
@@ -70,11 +76,33 @@ impl Budget {
             normal += face_vector;
             rate += face_vector.dot(v + spin.cross(center - props.centroid));
         }
-        if rate * dt <= gap || normal.norm2() == 0. {
+        if normal.norm2() == 0. {
+            return None;
+        }
+        let mut fraction = if rate * dt > gap {
+            (rate * dt - gap) / (rate * dt)
+        } else {
+            0.
+        };
+        // Elastic bearing starts at the first seated region or the
+        // global volume floor. Use exactly that same union for the
+        // duration of the contact layer, without adding a second damper.
+        if let Some(patch) = &self.footprint {
+            let advance = patch.onset(
+                boxes,
+                overlap,
+                &props,
+                self.limit(stroke),
+                v * dt,
+                spin * dt,
+            );
+            fraction = fraction.max(advance);
+        }
+        if fraction <= 0. {
             return None;
         }
         let contact = LayerContact::with_normal(overlap, normal / normal.norm())?;
-        Some((contact, (rate * dt - gap) / (rate * dt)))
+        Some((contact, fraction))
     }
 
     /// A corner can recede farther than one stroke. When the bodies roll

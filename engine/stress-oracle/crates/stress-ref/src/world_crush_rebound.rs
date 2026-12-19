@@ -431,3 +431,64 @@ fn damping_starts_at_bulk_closure() {
         }
     }
 }
+
+/// A corner-crushed pair slides to half-width overlap before reloading.
+/// Check the actual velocity kick against the projected patch area and
+/// onset predicted independently from the rectangle's mean coordinate.
+#[test]
+fn half_width_press_integrates_only_the_engaged_interval() {
+    let m = oracle_concrete(None);
+    let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let side = 0.2_f64;
+    let width = side / 2.;
+    let h = Vec3::splat(width);
+    let mass = m.density * side.powi(3);
+    let dt = 1e-6;
+    let e = 0.2_f64;
+    let zeta = -e.ln() / PI.hypot(e.ln());
+    for mirror in [-1., 1.] {
+        for (closing, delay) in [(2., 0.25), (2., 0.75), (2., 1.25), (-2., 0.25)] {
+            // Half the area with maximum mean weight 1.5 on each block.
+            let depth = du / 0.75 - 2. * dt * delay;
+            let mut s = new_scene("partial closure", "half-width return");
+            s.sim.methods = crate::scene::Methods::proven();
+            s.sim.methods.spatial_bearing = true;
+            s.sim.methods.bearing_onset = true;
+            s.gravity = [0.; 3];
+            s.sim.frame_dt = dt;
+            s.sim.contact_restitution = e;
+            s.sim.contact_friction = Some(0.);
+            s.materials.insert("wall".into(), m.clone());
+            let offset = Vec3::new(mirror * width, 0., side - depth);
+            for (name, sign) in [("lower", -1.), ("upper", 1.)] {
+                let mut block = body(name, vec![chunk(offset * (0.5 * sign), h, "wall")], vec![]);
+                block.linear_velocity = [0., 0., -sign * closing / 2.];
+                s.bodies.push(block);
+            }
+            let mut w = World::new(&s);
+            assert_eq!(w.substep_dt(), dt);
+            let memory = precondition(&w, h, du);
+            w.sticks.insert(ContactKey::Pair(0, 0, 1, 0), memory);
+            w.step_frame();
+
+            // The overlap's shadow along the outward resultant has
+            // width hypot(w,d). No shear traction in this experiment.
+            let l = width.hypot(depth);
+            let n = Vec3::new(mirror * depth, 0., width) / l;
+            let k = m.youngs_modulus / (1. - m.poisson_ratio.powi(2)) * l / 3_f64.sqrt();
+            let active = if closing > 0. {
+                (1. - delay).max(0.)
+            } else {
+                0.
+            };
+            let impulse = 2. * zeta * (k * mass / 2.).sqrt() * closing * n.z * dt * active;
+            for (i, sign) in [(0, -1.), (1, 1.)] {
+                let v = w.solver.chunk_velocity(i, 0).0;
+                let expected = (n * (impulse / mass) - Vec3::Z * (closing / 2.)) * sign;
+                assert!((v - expected).norm() < 1e-10, "{v:?} vs {expected:?}");
+            }
+            assert_eq!(w.contact.stored, 0.);
+            assert!((w.contact.modelled - impulse * n.z * closing).abs() < 1e-9);
+        }
+    }
+}

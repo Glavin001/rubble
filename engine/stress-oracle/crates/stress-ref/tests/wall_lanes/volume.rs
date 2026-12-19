@@ -89,9 +89,20 @@ pub fn bearing(
     lane: i32,
     spatial: bool,
 ) -> (f64, f64) {
-    let m = oracle_concrete(None);
     let a = if lane < 0 { 21 } else { 20 };
-    let b = a + 6;
+    joint(w, s, a, a + 6, spatial).expect("check requires the fractured bearing to remain loaded")
+}
+
+/// Measure a singleton pair under the same bound, with the two transverse
+/// axes and original area determined by the joint's orientation in the grid.
+pub fn joint(
+    w: &stress_ref::world::World,
+    s: &stress_ref::snapshot::Snapshot,
+    a: usize,
+    b: usize,
+    spatial: bool,
+) -> Option<(f64, f64)> {
+    let m = oracle_concrete(None);
     // Last contact ledger is from the start of the last explicit substep.
     // Erode each singleton box by a bound on the most any point moved.
     // The linear update uses the end velocity. Angular momentum is
@@ -126,12 +137,15 @@ pub fn bearing(
         core(a, 1, refine)
             .intersect(&core(b, 2, refine))
             .mass_properties()
-            .expect("check requires the fractured bearing to remain loaded")
     };
     // Retain the previous bound even if the refinement is less informative.
-    let inner = lower(true);
-    let volume = lower(false).volume.max(inner.volume);
-    let area = 0.4 * 0.2;
+    let inner = lower(true)?;
+    let volume = lower(false)?.volume.max(inner.volume);
+    let (area, axes) = match b - a {
+        1 => (0.2 * 0.46, [1, 2]),
+        6 => (0.4 * 0.2, [0, 1]),
+        _ => panic!("invalid wall joint {a} - {b}"),
+    };
     let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
     let modulus = m.youngs_modulus / (1. - m.poisson_ratio.powi(2));
     let k = area * modulus / (2. * half.norm());
@@ -153,7 +167,7 @@ pub fn bearing(
                     m: s.chunks[id].rotation,
                 };
             let x = rot.transpose() * (inner.centroid - center);
-            for axis in [0, 1] {
+            for axis in axes {
                 for sign in [-1., 1.] {
                     let weight = 1. + (sign * x[axis] - error) / half[axis];
                     let over = (inner.volume / area * weight - stroke).max(0.);
@@ -163,7 +177,7 @@ pub fn bearing(
         }
         required = required.max(local);
     }
-    (required, volume * 1000. / area)
+    Some((required, volume * 1000. / area))
 }
 
 /// Mean closure over the original bed joint. A tipped pair can have

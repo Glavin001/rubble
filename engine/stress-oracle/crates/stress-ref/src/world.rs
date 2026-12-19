@@ -2693,6 +2693,8 @@ struct Stick {
     front: Option<Box<CrushFront>>,
     /// Compression budget inherited while this broken joint stays closed.
     budget: Option<crush::Budget>,
+    /// Last normal contact potential, including fresh returns after separation.
+    normal_energy: f64,
     shear: Layer<Vec3>,
     torque: Layer<f64>,
     /// The contact normal the shear layer was last carried in.
@@ -3022,7 +3024,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed, budget, front } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, budget, front, normal_energy } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -3075,7 +3077,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget, front }, stored, dissipated, recession_work: 0. }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget, front, normal_energy }, stored, dissipated, recession_work: 0. }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3240,7 +3242,7 @@ fn pair_layer_contact_with(
                         solver.point_velocity(sb, cb, p) - solver.point_velocity(sa, ca, p),
                         solver.chunk_velocity(sb, cb).1 - solver.chunk_velocity(sa, ca).1,
                     );
-                    if let Some((patch, fraction)) = budget.onset(overlap, d_u, dt, relative) {
+                    if let Some((patch, fraction)) = budget.onset([ba, bb], overlap, d_u, dt, relative) {
                         (pe.k_n, pe.k_t) = layer_moduli(ma, ba.half.norm(), mb, bb.half.norm(), scene.sim.stiffness_scale);
                         pe.contact = Some(patch);
                         loaded_fraction = fraction;
@@ -3251,9 +3253,7 @@ fn pair_layer_contact_with(
             }
         }
     }
-    if let Some(budget) = &mut stick.budget {
-        budget.normal_energy = if pe.contact.is_some() { pe.elastic.stored } else { 0. };
-    }
+    stick.normal_energy = if pe.contact.is_some() { pe.elastic.stored } else { 0. };
     // The indentation (crushed material) stays while the pair overlaps, and is forgotten
     // when they part (the pair then has no contact state): lowering it while they touch
     // would raise the stored energy without work.
