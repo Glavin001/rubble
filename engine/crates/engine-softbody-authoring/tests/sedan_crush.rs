@@ -250,3 +250,6 @@ fn sedan_crush() {
 
 #[path = "sedan_crush/pileup.rs"]
 mod pileup;
+
+#[path = "sedan_crush/crossover.rs"]
+mod crossover;

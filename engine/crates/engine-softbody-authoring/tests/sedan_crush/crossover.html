@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X1 · Sedan into canopy</title>
+<style>
+*{box-sizing:border-box}body{background:#081722;color:#d9e9ee;margin:0;display:grid;place-content:center;min-height:100vh;font:16px system-ui}
+main{width:min(100vw,160vh)}canvas{display:block;width:100%}footer{display:flex;gap:1em;align-items:center;padding:0 3.2% 1.6%}
+input{flex:1;min-width:1em;accent-color:#63dbcd}button,a{font:inherit;color:#7ce3db;cursor:pointer}
+button{background:#133644;border:1px solid #2b696d;padding:8px 22px;border-radius:6px;min-width:112px}
+output{font:15px monospace}
+</style>
+<main>
+<canvas width="1440" height="825" aria-label="Two generated sedans strike matching support piers beneath loaded canopies"></canvas>
+<footer><button>▶ Play</button><input type="range" min="0" max="200" value="0" aria-label="Replay frame"><output></output><a href="film.json">Data ↓</a></footer>
+</main>
+<script>
+const run=__DATA__;
+const canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),btn=document.querySelector('button'),slider=document.querySelector('input'),out=document.querySelector('output');
+const white='#f1f8fa',soft='#acc5cf',mint='#74e9d3',amber='#ffb671',blue='#6fb9ff',deep='#081722';
+function text(s,x,y,size,color=white,weight=500,align='left'){
+ g.fillStyle=color;g.textAlign=align;g.font=weight+' '+size+'px system-ui';g.fillText(s,x,y);
+}
+function line(x,y,a,b,color,w=1,dash=[]){
+ g.setLineDash(dash);g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.strokeStyle=color;g.lineWidth=w;g.stroke();g.setLineDash([]);
+}
+function box(x,y,w,h,r,color){g.fillStyle=color;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function disc(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function plate(x,y,w,h,color){
+ const grad=g.createLinearGradient(x,y,x,y+h);grad.addColorStop(0,color);grad.addColorStop(1,'#3e647a');
+ box(x,y+6,w,h,6,'#050e14');box(x,y,w,h,6,grad);
+ line(x+5,y+2,x+w-5,y+2,'#ffffff66',2);
+ for(const a of [x+11,x+w-11])for(const b of [y+11,y+h-11]){
+  disc(a,b,4,'#274053');disc(a,b-1,2,'#b5ccd6');
+ }
+}
+function card(x,y,w,h){
+ box(x,y,w,h,16,'#102938');
+ for(let i=x+22;i<x+w-18;i+=32)line(i,y+13,i,y+h-12,'#193847');
+ for(let i=y+22;i<y+h-16;i+=32)line(x+14,i,x+w-14,i,'#193847');
+}
+function pane(v,i,left){
+ const a=v.samples[i],car=a.p[0],bay=a.p[1],weak=v.name==='weak',color=weak?amber:mint;
+ const P=([x,y,z])=>[left+531+95*z-18*x,482-102*y+13*x+2*z];
+ const chord=(pts,j,k,c,w)=>line(...P(pts[j]),...P(pts[k]),c,w);
+ const tile=(coords,color,edge)=>{
+   g.beginPath();coords.forEach((q,k)=>k?g.lineTo(...P(q)):g.moveTo(...P(q)));g.closePath();
+   g.fillStyle=color;g.fill();g.strokeStyle=edge;g.lineWidth=1;g.stroke();
+ };
+ card(left,168,667,585);
+ text(weak?'Weak brackets':'Stronger brackets',left+24,212,24,color,680);
+ text((v.strength/1000).toFixed(1)+' kN each',left+640,212,20,soft,560,'right');
+ const landed=v.second!==null&&a.i>=v.second;
+ text(landed?'Canopy pressing on sedan':a.broken===2?'Both brackets released':a.broken?'One bracket released':a.i>=v.first?'Pier struck':'Approaching pier',left+24,249,21,white,630);
+ const wheel=(w)=>{
+   const [j,k,r]=w,[x,y]=P(car[j].map((p,d)=>(p+car[k][d])/2));
+   disc(x,y,r*99,'#05121b');disc(x,y,r*74,'#314655');disc(x,y,r*58,'#85a0ad');
+   disc(x,y,r*45,'#1d3447');disc(x,y,r*18,'#b6d2de');
+ };
+ for(let k=0;k<=6;k++)line(...P([-1.2,0,-k+0.5]),...P([1.2,0,-k+0.5]),'#304e5e');
+ for(let x=-1;x<=1;x++)line(...P([x,0,0.7]),...P([x,0,-5.2]),'#416071');
+ v.wheels.filter(w=>car[w[0]][0]<0).forEach(wheel);
+ const dead=new Set(a.retired),hot=new Set(a.changed.flatMap(k=>v.meshes[0].beams[k]));
+ const faces=v.meshes[0].faces.map((f,k)=>({f,k,order:f.reduce((sum,j)=>sum+car[j][0],0)})).sort((a,b)=>a.order-b.order);
+ for(const {f,k,order} of faces){
+   if(dead.has(k))continue;
+   const active=f.some(j=>hot.has(j)),high=f.every(j=>car[j][1]>0.93);
+   tile(f.map(j=>car[j]),active?'#a65f3f':high?'#26618a':order>0?'#398eba':'#305c80',active?'#f5ab72':'#66bce2');
+ }
+ v.wheels.filter(w=>car[w[0]][0]>=0).forEach(wheel);
+ for(const f of v.meshes[1].faces.slice(0,16))tile(f.map(j=>bay[j]),'#486073','#b5c7d1');
+ for(const [j,k] of [[8,14],[9,15]])if(!a.broken)chord(bay,j,k,color,5);
+ tile([12,13,15,14].map(j=>bay[j]),'#536877e8',color);
+ for(const [j,k] of [[12,13],[13,15],[14,15],[14,12]])chord(bay,j,k,color,4);
+ for(const j of [12,13,14,15])disc(...P(bay[j]),5,white);
+ for(const [k] of a.late)chord(car,...v.meshes[0].beams[k],'#ff5473',5);
+ line(left+22,519,left+645,519,'#426270');
+ const value=(label,s,y,c=white)=>{text(label,left+24,y,18,soft);text(s,left+640,y,20,c,660,'right')};
+ value('Canopy edge drop',Math.round((1.78-(bay[14][1]+bay[15][1])/2)*1000)+' mm',555,color);
+ value('Yielded or broken lengths',a.changed.length,594);
+ value('Changed since weak roof hit',a.late.length,633,a.late.length?'#ff8096':white);
+ value('Contact work',(a.work/1000).toFixed(2)+' kJ',672);
+ value('Contact loss / initial car energy',(-a.work*100/v.incident).toFixed(2)+'%',711,-a.work>0.05*v.incident?amber:mint);
+}
+let step=0,playing=false,stamp=0;
+const count=run[0].samples.length;
+function show(i){
+ step=i;slider.value=i;out.textContent=(i+1)+' / '+count;
+ box(0,0,1440,825,0,deep);
+ text('RUBBLE     /     PHYSICS LAB     /     X1',45,41,17,mint,750);
+ text('CPU     •     SINGLE BAY     •     DIAGNOSTIC',1394,41,16,soft,650,'right');
+ text('A sedan strikes the canopy pier',44,100,45,white,720);
+ text((run[0].samples[i].i/2).toFixed(1)+' ms',1394,100,36,mint,680,'right');
+ text('Generated sedan at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes',46,140,21,soft);
+ pane(run[0],i,44);pane(run[1],i,729);
+ text('Orange shows damaged areas. Pink marks links changed since the weak canopy hit. The 5% contact loss limit still applies.',44,799,19,soft);
+}
+function pause(){playing=false;btn.textContent='▶ Play'}
+function animate(t){
+ if(!playing)return;
+ if(t-stamp>=1000/30){stamp=t;show((step+1)%count);if(step===count-1)pause()}
+ if(playing)requestAnimationFrame(animate);
+}
+btn.onclick=()=>{if(playing)return pause();playing=true;btn.textContent='Ⅱ Pause';requestAnimationFrame(animate)};
+slider.oninput=()=>{pause();show(+slider.value)};
+window.rubbleFilm={count,show:i=>{pause();show(i)}};show(0);
+</script>
