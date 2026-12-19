@@ -358,20 +358,17 @@ def run(folder, target, name, label, settings):
     components = ("crush_rails", "attachments", "kit_mounts", "bumper_mounts", "corner_mounts", "v4_panel", "hub_drive", "curb")
     structures = ("floor_bays", "landing", "storeys", "spread", "two_buildings", "facade", "aftermath")
     authoring = ("host", "continuous_backs_apart", "sedan_crush", "kit_unstruck", "bumper_crest", *components)
-    if target in ("sedan_crush", "kit_unstruck", "continuous_backs_apart"):
+    if target in ("sedan_crush", "kit_unstruck", "continuous_backs_apart", "kit_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("RIG_", "FE_", "KIT_"))}
         import stock_vehicle
         env["KIT_CORNER_RIG"] = stock_vehicle.prepare(folder, env)
-    if target in ("kit_mounts", "bumper_mounts", "corner_mounts"):
+    if target in ("bumper_mounts", "corner_mounts"):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
-        if target == "kit_mounts":
-            env["FE_MIRRORS"] = "1"
-        else:
-            env.update(FE_COVER_SITE="front", FE_COVER_RELEASE="1", FE_COVER_SEAMS="1",
-                       FE_COVER_TAB="patch", FE_COVER_BACKING="1", FE_LAMP_TAB="1",
-                       FE_FENDER_TAB="1", FE_COVER_FIT="1", FE_COVER_TEAR="1")
+        env.update(FE_COVER_SITE="front", FE_COVER_RELEASE="1", FE_COVER_SEAMS="1",
+                   FE_COVER_TAB="patch", FE_COVER_BACKING="1", FE_LAMP_TAB="1",
+                   FE_FENDER_TAB="1", FE_COVER_FIT="1", FE_COVER_TEAR="1")
         if target == "corner_mounts":
-            env.update(FE_MIRRORS="1", FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
+            env.update(FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
                        FE_HOOD_LATCH_TRAVEL="1")
     if name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}

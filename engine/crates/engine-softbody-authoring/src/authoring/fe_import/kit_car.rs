@@ -80,7 +80,7 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
 
 /// How each mesh of the kit's drawing is bound (`tools/fe-import/gen_visual.py`, the kit's
 /// own structure bending with its nodes): its group from the part of its name, a wheel's
-/// pieces to their wheel, a door's glass, trim, handle and mirror to their door, the look
+/// pieces to their wheel, a door's glass, trim, handle and mirror pad to their door, the look
 /// from the assembly's `looks.json`.
 pub fn visual_meshes(
     names: &[String],
@@ -423,9 +423,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         r.car.validate()?;
     }
     let mut groups: Vec<String> = r.report.groups.iter().map(|g| g.name.clone()).collect();
-    if std::env::var("FE_MIRRORS").as_deref() == Ok("1")
-        && super::super::gen2::fe_summary::stock_midsize(name, params)
-    {
+    if stock && engine_vehiclegen::kit::coachwork::breakaway_mirrors(openings.is_some()) {
         if openings.is_none() {
             return Err("FE_MIRRORS requires finished midsize coachwork".into());
         }

@@ -93,6 +93,31 @@ fn check_ownership(
     name: &str,
     housing_depth: bool,
 ) {
+    if template.desc.wall_contact {
+        // The housing must depart with its own six nodes, leaving the base on the door.
+        for (side, suffix) in [("l", "L"), ("r", "R")] {
+            let housing = format!("kit_midsize_mirror_{side}");
+            let part = template.desc.part(&housing).unwrap();
+            assert_eq!(part.nodes.len(), 6);
+            let faces = template.desc.triangles.iter()
+                .filter(|t| t.collision && t.nodes.iter().all(|n| part.nodes.contains(n)))
+                .count();
+            assert_eq!(faces, 8, "{housing} lost collision coverage");
+            for (mesh, owner) in [
+                (format!("mirror_{suffix}"), housing),
+                (format!("mirror_base_F{suffix}"), format!("kit_midsize_door_F{suffix}")),
+            ] {
+                let nodes = &template.desc.part(&owner).unwrap().nodes;
+                let drawing = skin.mesh(&mesh).unwrap();
+                assert!(!drawing.is_empty());
+                for v in drawing.verts() {
+                    assert!(!v.w.is_empty() && v.w.iter().all(|w| nodes.iter().any(|&n|
+                        template.desc.nodes[n as usize].name == skin.nodes[w.0 as usize]
+                    )), "{mesh} must follow {owner}");
+                }
+            }
+        }
+    }
     // A pull on the plastic cover must leave the brackets on the rails.
     let body = template.desc.part("kit_midsize_body").unwrap();
     let body_nodes: std::collections::HashSet<_> = body
@@ -289,7 +314,7 @@ fn survey_wall(
         body.series_bar = true;
         if stock {
             assert!(body.weighted_split && body.static_guard && body.budgeted_shift);
-            assert_eq!(body.nodes.len(), 469);
+            assert_eq!(body.nodes.len(), 481);
         }
         let (centre, half) = built.layout.boxes[0];
         if seed == 0 {

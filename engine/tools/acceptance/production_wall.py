@@ -172,6 +172,17 @@ def main():
                         "--example", "vehicle_gen_rig", "--", "kit_midsize", "--out", rig],
                        cwd=candidate, env=env, check=True)
         stock_vehicle.verify(rig)
+        if args.pr:
+            # Reuse the PR's actual default export. A trial with forced mirrors
+            # can pass these controls even when the shipped drawing is door-bound.
+            import kit_mounts
+            recording = root / "mirrors"
+            subprocess.run(["cargo", "test", "--locked", "--release", "--no-default-features",
+                            "-p", "engine-softbody-authoring", "--test", "kit_mirror",
+                            "--test", "kit_mounts", "--", "--ignored", "--nocapture"],
+                           cwd=candidate, check=True,
+                           env=dict(env, KIT_CORNER_RIG=str(rig), RUBBLE_LAB_OUT=str(recording)))
+            kit_mounts.render(recording)
         if args.review:
             env["CONTACT_REPLAY"] = "1"
         for tree in (base, candidate):

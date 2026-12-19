@@ -7697,8 +7697,12 @@ Use a separate real-time run to evaluate the GPU budget.
 
 ### Folding mirror trial and isolated impacts
 
-Fresh `front-trial.sh` builds include `FE_MIRRORS=1`. Use `FE_MIRRORS=0`
-for the previous door-bound drawing. Ordinary web exports remain unchanged.
+As of 2026-12-19 the finished stock midsize includes physical mirrors
+in the ordinary web export and in [V3-5](../v1-acceptance.md#cover-release).
+Use `FE_MIRRORS=0` only to reproduce the previous door-bound drawing.
+The stock verifier rejects this control and stale exports. Rebuild the
+rig, drawing, packed skin and saved poses together. Custom fits without
+the finished coachwork keep their existing geometry.
 On existing exports the test driver looks for the generated mirror parts.
 The conversion keeps the base pad on the door, assigns the arm and housing
 to a closed six-point shell and transfers 1.2 kg from each door before

@@ -1,20 +1,19 @@
-//! Replay the stock midsize's opt-in physical mirrors from a fresh kit build.
+//! Replay the stock midsize's physical mirrors from the same export as V8.
 //! The post geometry and pull stroke are the existing kit_mirror controls.
-//! No prebuilt rig, forced beam breaks or target poses.
+//! No forced beam breaks or target poses.
+mod stock_kit;
 use engine_softbody::{
     crash_reference::Extent,
     explicit_beams::{ExplicitBeams, Grab, StaticShape, STEP},
     explicit_contact::ExplicitBeamsWorld,
 };
-use engine_softbody_authoring::crash_templates;
 use glam::Vec3;
 use serde_json::json;
 
 #[test]
-#[ignore = "builds full kit. Set FE_MIRRORS=1 or use the V3 acceptance runner"]
+#[ignore = "builds full kit. Use the V3 acceptance runner or set KIT_CORNER_RIG"]
 fn kit_mounts() {
-    assert_eq!(std::env::var("FE_MIRRORS").as_deref(), Ok("1"));
-    let t = crash_templates::template("kit_midsize").unwrap();
+    let t = stock_kit::template();
     let d = &t.desc;
     let id = |name: &str| d.nodes.iter().position(|n| n.name == name).unwrap();
     let ext = Extent::of(d);

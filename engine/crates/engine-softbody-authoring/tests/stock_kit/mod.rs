@@ -32,6 +32,9 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
         assert_eq!(config[key], "kit_midsize", "wrong KIT_CORNER_RIG identity");
     }
     assert_eq!(config["parts"]["kit_midsize_body"], "kit_midsize_body");
+    for part in ["kit_midsize_mirror_l", "kit_midsize_mirror_r"] {
+        assert_eq!(config["parts"][part], part, "stale stock export lacks {part}");
+    }
     for part in config["parts"].as_object().unwrap().values() {
         let path = format!("kit_midsize/{}.jbeam", part.as_str().unwrap());
         assert!(

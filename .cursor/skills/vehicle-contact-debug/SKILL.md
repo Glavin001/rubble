@@ -100,6 +100,15 @@ The optional mirror step applies only to the stock post scenes and left housing'
 
 ## Prove a mirror is attached, folds or tears away
 
+Start with the finished stock midsize. From `engine/` run
+`python3 -B tools/acceptance/cpu.py V3 --only V3-5` for the six miss, clip
+and pull controls. For a fresh export at `$rig`, run
+`KIT_CORNER_RIG="$rig" cargo test --locked --profile fast -p engine-softbody-authoring --test kit_mirror -- --ignored --nocapture`.
+The 50 km/h body scrapes at ±0.82 and ±0.95 m can turn the door away before
+the mirror arrives. Check minimum housing clearance against the contact
+range and the far-side mounts before interpreting a surviving mirror.
+Use `kit_bumper midsize_visual` to verify housing and base-pad skin ownership.
+
 Use a fresh front trial export (physical mirrors) and the same trial with
 `FE_MIRRORS=0` (door-bound control). From `engine/`, set `PY` to a NumPy
 Python and use the recording flags above. Run the two captures sequentially.

@@ -119,6 +119,12 @@ fn put(parts: &mut Parts, name: &str, mesh: Mesh) {
     }
 }
 
+/// The drawing and the physical assembly must agree on who owns the housing.
+/// Keep the door-bound version available for historical comparisons.
+pub fn breakaway_mirrors(finished: bool) -> bool {
+    std::env::var("FE_MIRRORS").map_or(finished, |value| value == "1")
+}
+
 pub fn finish(parts: &mut Parts) {
     finish_with_returns(
         parts,
@@ -133,7 +139,7 @@ fn finish_with_returns(parts: &mut Parts, on_cover: bool) {
         canopy::side(parts, side, s);
         let (mut base, housing) = brightwork::mirror(s);
         let suffix = side.to_ascii_uppercase();
-        if std::env::var("FE_MIRRORS").as_deref() == Ok("1") {
+        if breakaway_mirrors(true) {
             put(parts, &format!("mirror_base_F{suffix}"), base);
             put(parts, &format!("mirror_{suffix}"), housing);
         } else {

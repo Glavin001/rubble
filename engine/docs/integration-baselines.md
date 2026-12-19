@@ -42,7 +42,9 @@ fields to locate projection work, then check the complete step against the ledge
 The current export places all nine nodes of each lamp on its housing and
 lens, including three lens corners with collision faces. The cover, grille and
 louvres share a local deformation fit. The hood keeps its exposed lip over
-the recessed lamp. The inventory still has 469 nodes and 372 faces. Matching
+the recessed lamp. Both stock mirrors now have folding, breakaway mounts.
+The inventory changed from 469 nodes and 372 faces to 481 nodes and 388
+collision faces. Rebuild exports that predate the mirror parts. Matching
 counts alone cannot identify a recording. Regenerate the physical rig, skin,
 CPU poses and films together before comparing with the historical trials.
 

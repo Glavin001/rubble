@@ -1,4 +1,4 @@
-//! Front trial. The door's existing trim allowance includes its mirror. Split
+//! The midsize door's existing trim allowance includes its mirror. Split
 //! that mass between a pivot and the housing, leaving the fixed pad on the door.
 //! Dimensions are landmarks on the stock coachwork in metres (left side).
 use super::super::coarse::*;

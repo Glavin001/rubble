@@ -23,8 +23,17 @@ class StockVehicle(unittest.TestCase):
             pc.write_text(json.dumps(dict(mainPartName='kit_midsize', model='kit_midsize')))
             with self.assertRaisesRegex(ValueError, 'body'):
                 verify(root)
-            pc.write_text(json.dumps(dict(mainPartName='kit_midsize', model='kit_midsize',
-                                          parts={'kit_midsize_body': 'kit_midsize_body'})))
+            parts = {'kit_midsize_body': 'kit_midsize_body'}
+            config = dict(mainPartName='kit_midsize', model='kit_midsize', parts=parts)
+            for part in ('kit_midsize_mirror_l', 'kit_midsize_mirror_r'):
+                pc.write_text(json.dumps(config))
+                with self.assertRaisesRegex(ValueError, part):
+                    verify(root)
+                parts[part] = part
+                files.append(f'kit_midsize/{part}.jbeam')
+                (root/files[-1]).write_bytes(b'fixture')
+                manifest.write_text(json.dumps(files))
+            pc.write_text(json.dumps(config))
             verify(root)
             manifest.write_text(json.dumps(files+['other.pc']))
             with self.assertRaisesRegex(ValueError, 'only'):

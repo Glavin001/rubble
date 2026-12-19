@@ -18,6 +18,9 @@ def verify(root):
         raise ValueError('mismatched midsize configuration')
     if config.get('parts', {}).get('kit_midsize_body') != 'kit_midsize_body' or 'kit_midsize/kit_midsize_body.jbeam' not in files:
         raise ValueError('mismatched midsize body')
+    for part in ('kit_midsize_mirror_l', 'kit_midsize_mirror_r'):
+        if config['parts'].get(part) != part:
+            raise ValueError(f'stale stock export lacks {part}')
     for ext in ('jbeam', 'glb', 'rskin'):
         if f'kit_midsize/kit_midsize.{ext}' not in files:
             raise ValueError(f'missing vehicle {ext}')

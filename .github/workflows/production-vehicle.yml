@@ -8,6 +8,9 @@ on:
       - 'engine/tools/acceptance/contact_review.*'
       - 'engine/tools/acceptance/test_production_wall.py'
       - 'engine/tools/acceptance/stock_vehicle.py'
+      - 'engine/tools/acceptance/test_stock_vehicle.py'
+      - 'engine/tools/acceptance/kit_mounts.py'
+      - 'engine/tools/physics-lab/kit_mounts.html'
       - 'engine/Cargo.*'
       - '.github/workflows/production-vehicle.yml'
   workflow_dispatch:
@@ -35,4 +38,5 @@ jobs:
       # HEAD includes the PR's immediate base. Compare against production
       # even on stacked PRs. The full legacy matrix runs before integration.
       - run: python3 -B -m unittest discover -s engine/tools/acceptance -p test_production_wall.py
+      - run: python3 -B -m unittest discover -s engine/tools/acceptance -p test_stock_vehicle.py
       - run: python3 -B engine/tools/acceptance/production_wall.py --pr --base origin/main --candidate HEAD

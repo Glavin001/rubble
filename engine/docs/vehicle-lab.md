@@ -21,6 +21,11 @@ stop the run. Explicit legacy comparisons use `car=gen` for the procedural desig
 and `car=sedan` for the hand-authored one. The ETK is local only. Historical measurements
 labelled “generated sedan” below refer to the old procedural model.
 
+Both stock side mirrors have their own collision shells. A glancing post
+strike can release the catch and fold the housing. A stronger pull can tear
+both pins free while the pad stays on the door. The mount loads are provisional.
+See the [mirror controls](handoff/vehicle-kit.md#folding-mirror-trial-and-isolated-impacts).
+
 **Modes.**
 
 | Mode | What it does |

@@ -1,6 +1,6 @@
 //! Pull the actual kit side mirror with a compliant tool. A free car, no
 //! manually broken links and no forced hinge motion. KIT_CORNER_RIG selects
-//! an audited FE_MIRRORS=1 export. Directions use the solver's +Z forward.
+//! a stock midsize export. Directions use the solver's +Z forward.
 mod kit_corner_fixture;
 use engine_softbody::{
     crash_reference::Extent,
@@ -14,7 +14,7 @@ use glam::Vec3;
 /// the tip misses the forward fold. A stop on the wrong side resists a
 /// light rearward clip. This checks both sides without changing a pose.
 #[test]
-#[ignore = "requires an FE_MIRRORS=1 export in KIT_CORNER_RIG"]
+#[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
 fn forward_stops_leave_rearward_travel_clear() {
     let t = crash_templates::template_from_files("mirror", &kit_corner_fixture::files()).unwrap();
     let (car, _) =
@@ -50,7 +50,7 @@ fn forward_stops_leave_rearward_travel_clear() {
 }
 
 #[test]
-#[ignore = "requires an FE_MIRRORS=1 export in KIT_CORNER_RIG"]
+#[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
 fn mirror_load_paths() {
     let t = crash_templates::template_from_files("mirror", &kit_corner_fixture::files()).unwrap();
     let d = &t.desc;
@@ -150,15 +150,29 @@ fn mirror_load_paths() {
 /// side or missing it entirely must change which hardware fails. Measure
 /// clearance every physics step, including steps between recorded video frames.
 #[test]
-#[ignore = "requires an FE_MIRRORS=1 export in KIT_CORNER_RIG"]
+#[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
 fn isolated_mirror_post() {
+    mirror_posts(&[1.12, -1.12, 1.30, -1.30], false);
+}
+
+/// The fender and door can change the path of the housing before it reaches
+/// the post. Require actual contact and local release on both approaches.
+#[test]
+#[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
+fn whole_car_mirror_scrape() {
+    mirror_posts(&[0.82, -0.82, 0.95, -0.95], true);
+}
+
+fn mirror_posts(offsets: &[f32], scrape: bool) {
     use engine_softbody::explicit_beams::StaticShape;
     let t = crash_templates::template_from_files("mirror", &kit_corner_fixture::files()).unwrap();
     let d = &t.desc;
     let ext = Extent::of(d);
     let low = ext.wheel_low.unwrap_or(ext.lo.y).min(ext.lo.y);
     let radius = 0.127;
-    for x in [1.12_f32, -1.12, 1.30] {
+    let mut engaged = [false; 2];
+    let mut detached = false;
+    for &x in offsets {
         let (mut car, _) = ExplicitBeams::from_desc_jbeam_raycast(
             d,
             -low * Vec3::Y,
@@ -174,6 +188,26 @@ fn isolated_mirror_post() {
         car.finish();
         let group = |name: &str| d.nodes.iter().find(|n| n.name == name).unwrap().self_group;
         let sides = [group("ml3"), group("mr3")];
+        let near = usize::from(x < 0.);
+        let side = ['l', 'r'][near];
+        let id = |name: String| d.nodes.iter().position(|n| n.name == name).unwrap();
+        let tip = id(format!("m{side}3"));
+        let hinge = id(format!("m{side}1"));
+        let door = id(format!("df{side}10"));
+        let anchor = id(format!("df{side}s2"));
+        let yaw = |c: &ExplicitBeams| {
+            let angle = |a: usize, b: usize| {
+                let v = c.nodes[a].pos - c.nodes[b].pos;
+                v.z.atan2(v.x)
+            };
+            angle(tip, hinge) - angle(door, anchor)
+        };
+        let rest = yaw(&car);
+        let mut rearward = 0.0_f32;
+        let hull = (0..6)
+            .map(|i| id(format!("m{side}{i}")))
+            .collect::<Vec<_>>();
+        let mut clearance = f32::MAX;
         let mut min_gap = [f32::MAX; 2];
         let mut other = f32::MAX;
         let mut first = None;
@@ -182,6 +216,19 @@ fn isolated_mirror_post() {
         for step in 1..=800 {
             world.step();
             let c = &world.vehicles[0];
+            let turn = x.signum() * (rest - yaw(c));
+            rearward = rearward.max(turn.sin().atan2(turn.cos()));
+            // A vertical post can meet a face between nodes. Outside a convex
+            // footprint, its nearest point lies on a projected edge.
+            for (k, &i) in hull.iter().enumerate() {
+                let a = (c.origin + c.nodes[i].pos - center) * Vec3::new(1., 0., 1.);
+                for &j in &hull[..k] {
+                    let b = (c.origin + c.nodes[j].pos - center) * Vec3::new(1., 0., 1.);
+                    let v = b - a;
+                    let t = (-a.dot(v) / v.length_squared().max(f32::EPSILON)).clamp(0., 1.);
+                    clearance = clearance.min((a + t * v).length() - radius);
+                }
+            }
             for (n, spec) in c.nodes.iter().zip(&d.nodes) {
                 let rel = c.origin + n.pos - center;
                 let gap = rel.x.hypot(rel.z) - radius;
@@ -219,6 +266,37 @@ fn isolated_mirror_post() {
         // Requiring a point to reach the cylinder itself would require it
         // to traverse that range despite a successful surface reaction.
         println!("contact range {}", c.collision_range);
+        if scrape {
+            assert!(other <= c.collision_range);
+            assert!(min_gap[1 - near] > c.collision_range && broken[1 - near].is_empty());
+            let mounts = c
+                .beams
+                .iter()
+                .filter(|b| {
+                    let on_housing = |i: u32| d.nodes[i as usize].self_group == sides[near];
+                    on_housing(b.a) != on_housing(b.b)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(mounts.len(), 11);
+            let released = mounts.iter().filter(|b| b.broken).count();
+            let distance = c.nodes[tip].pos.distance(c.nodes[door].pos);
+            println!("post={x} clearance={clearance} released={released} tip distance={distance} m peak fold={} deg", rearward.to_degrees());
+            if clearance > c.collision_range {
+                assert_eq!(released, 0, "mirror came loose without a post strike");
+                continue;
+            }
+            engaged[near] = true;
+            if released == mounts.len() {
+                assert!(distance > 0.40, "released housing still tethered");
+                detached = true;
+            } else {
+                assert!(
+                    released > 0 && rearward.to_degrees() > 2.,
+                    "no rearward fold"
+                );
+            }
+            continue;
+        }
         assert!(other > c.collision_range);
         for (i, links) in broken.iter().enumerate() {
             let hit = x.abs() < 1.2 && i == usize::from(x < 0.);
@@ -232,5 +310,13 @@ fn isolated_mirror_post() {
             }
             assert_eq!(min_gap[i] <= c.collision_range, hit);
         }
+    }
+    if scrape {
+        assert_eq!(
+            engaged,
+            [true, true],
+            "missing full-body scrape on one side"
+        );
+        assert!(detached, "no scrape separated a housing from its door");
     }
 }
