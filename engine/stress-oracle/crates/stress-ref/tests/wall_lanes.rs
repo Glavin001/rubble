@@ -515,3 +515,79 @@ fn measure_first_crossings() {
         assert_eq!(samples, 401);
     }
 }
+
+// A 5 ms sample skips several rounds of joint failure. Inspect the two
+// launches at the actual frame rate before investigating late obstructions.
+// Report the first divergence without requiring a chaotic debris path to
+// remain identical, or baking the current asymmetry into a regression.
+#[test]
+#[ignore = "short spatial-bearing diagnostic for B2-4"]
+fn mirrored_release() {
+    use std::collections::BTreeSet;
+    let reflected = |i: usize| match i {
+        0..=41 => i / 6 * 6 + 5 - i % 6,
+        42..=47 => i + 6,
+        48..=53 => i - 6,
+        _ => panic!("unexpected wall chunk {i}"),
+    };
+    let [mut left, mut right] = [-1, 1].map(|side| {
+        let (mut scene, _, _) = wall_scene(side, 24., true, 0.46, true);
+        scene.sim.methods = stress_ref::scene::Methods::proven();
+        scene.sim.methods.set("spatial_bearing", true).unwrap();
+        World::new(&scene)
+    });
+    for ms in 0..=10 {
+        if ms > 0 {
+            left.step_frame();
+            right.step_frame();
+        }
+        let (a, b) = (left.snapshot(), right.snapshot());
+        assert_eq!((a.chunks.len(), b.chunks.len()), (55, 55));
+        let mut worst = (-1_f64, 0, 0);
+        for l in &a.chunks {
+            let j = if l.body == 0 {
+                reflected(l.chunk)
+            } else {
+                l.chunk
+            };
+            let r = b
+                .chunks
+                .iter()
+                .find(|r| (r.body, r.chunk) == (l.body, j))
+                .unwrap();
+            let [x, y, z] = r.center;
+            let delta = (Vec3::from_array(l.center) - Vec3::new(-x, y, z)).norm();
+            assert!(delta.is_finite());
+            if delta > worst.0 {
+                worst = (delta, l.body, l.chunk);
+            }
+            if ms == 0 {
+                assert_eq!(l.half_extents, r.half_extents);
+                assert_eq!(l.anchored, r.anchored);
+                assert!(delta < 1e-12);
+            }
+        }
+        let [lhs, rhs] = [(&a, false), (&b, true)].map(|(state, flip)| {
+            let mut all = BTreeSet::new();
+            let mut broken = BTreeSet::new();
+            for bond in &state.bonds {
+                let mut key = [bond.a, bond.b];
+                if flip {
+                    key = key.map(reflected);
+                }
+                key.sort();
+                assert!(all.insert(key));
+                if bond.status == BondStatus::Broken {
+                    broken.insert(key);
+                }
+            }
+            (all, broken)
+        });
+        assert_eq!(lhs.0, rhs.0);
+        assert_eq!(lhs.0.len(), 93);
+        println!(
+            "{ms} ms · max centre difference {:.3e} m at {}.{} · broken {} / {} · only left {:?} · only right {:?}",
+            worst.0, worst.1, worst.2, lhs.1.len(), rhs.1.len(), &lhs.1 - &rhs.1, &rhs.1 - &lhs.1
+        );
+    }
+}

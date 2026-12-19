@@ -1329,3 +1329,32 @@ using `STRESS_METHODS=spatial_bearing`. The grade includes the whole
 corridor and the moving player. A loose block on a route can be a physical
 obstruction even with correct contact. Trace block 8's initial release,
 collisions and final support before changing any joint strengths.
+
+#### B2 · First divergence between mirrored spatial bearings
+
+Before running both three-second crossings again, compare the first ten
+frames of the same 24 m/s, 2.76 m tied wall from `engine/`.
+
+```sh
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes mirrored_release -- --ignored --nocapture
+```
+
+The diagnostic checks the reflected initial centres, dimensions,
+anchorage and 93 joint pairs. It maps the right shot into left-shot
+chunk numbers before comparing positions and broken joints. The printout
+uses body.chunk, with body 0 for the wall and 1 for the ram.
+
+The largest centre difference grew from 0.23 nm at 2 ms to 10.49 µm
+at 3 ms on chunk 27. Both shots still had the same 35 broken joints.
+At 5 ms the right shot had four extra breaks along a column boundary
+(12–13, 18–19, 24–25 and 30–31). The left caught up at 6 ms.
+At 7 ms joint 12–18 broke on the left only and remained the sole
+difference through 10 ms. In the longer recordings the left block 8
+and its mirror 9 reached 0.713 and 1.402 m along the strike axis at
+728 ms. Only the first blocked the player then.
+
+This localizes the next investigation to contact and joint loads in
+the third millisecond. The diagnostic checks the input symmetry and
+reports the subsequent differences. It does not establish which
+trajectory is correct, or that any specific early difference causes
+the late obstruction. Keep the B2-4 route and intrusion checks.
