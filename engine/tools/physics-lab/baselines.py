@@ -11,6 +11,37 @@ def read(folder, name):
 
 
 def cards(args):
+    if args.skin:
+        def totals(name):
+            frames = [json.loads(line) for line in (args.skin / (name + ".jsonl")).read_text().splitlines()]
+            return sum(len(r["hits"]) for r in frames), -100 * frames[-1]["work"] / frames[-1]["incident"]
+        a, b, c = map(totals, ("entry", "normal", "bound"))
+        yield ("V8-skin", args.skin, "index.html", "middle", "Two-car diagnostic", "First sheet release",
+               f'Directed cuts in 18 ms · {a[0]} original · {b[0]} normal · {c[0]} with sheet binding',
+               'Choose First release. The white square follows the same front corner. The lower view '
+               'slices through one orange edge and the other sedan’s blue triangle. '
+               f'Contact removes {c[1]:.2f}% in the combined experiment. The limit is 5%.')
+
+    if args.masonry:
+        run = read(args.masonry, "facing.json")
+        refined = read(args.masonry, "refined.json")
+        yield ("B8-masonry", args.masonry, "masonry.html", "end", "Street with masonry", "Where the rebound loses energy",
+               f'{run["peak"]:,} active bodies at peak · {run["facing"]["peak_moving"]} moving masonry blocks',
+               'Follow the red blocks, then watch the lowest deck hit the foundation. '
+               f'Loss at 20 µs is {run["frames"][-1]["loss"]:,.0f} J and at 10 µs '
+               f'{refined["frames"][-1]["loss"]:,.0f} J against a {run["budget"]:,.1f} J limit. '
+               '<a href="B8-masonry/masonry.html?trial=2">Light control</a>')
+
+    if args.glass:
+        runs = read(args.glass, "stock.json")
+        windscreen = next(r for r in runs if r["pane"] == "glass_windshield_c" and r["spring"] and not r["miss"])
+        gap = windscreen["frames"][32]["particles"][0]["outer_gap"]
+        yield ("V6", args.glass, "index.html", "middle", "Exported kit glazing", "Does the pane stop both probes?",
+               f'Windscreen · signed gap at 16 ms {gap * 1000:+.2f} mm · {len(runs)} trials',
+               'A negative gap puts the first tip behind the outer face. Compare the free point, '
+               'spring tool and high miss. These runs test intact glass. '
+               f'Pane releases recorded in {sum(r["broken"] is not None for r in runs)} trials.')
+
     if args.crossover:
         runs = {r["name"]: r for r in read(args.crossover, "results.json")}
         weak, strong = runs["weak"], runs["strong"]
@@ -88,7 +119,9 @@ def cards(args):
 
 def build(args):
     parts = []
-    data = {"B8": ["two_buildings.json"], "X1": ["film.json"], "X1-bay": ["results.json"],
+    data = {"V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
+            "B8-masonry": ["facing.json", "refined.json", "light_facing.json"],
+            "B8": ["two_buildings.json"], "X1": ["film.json"], "X1-bay": ["results.json"],
             "B7-B8": ["cascade.json", "light.json", "reinforced.json", "miss.json"],
             "V8": ["summary.json"]}
     if (args.cars / "offset-crossings.json").is_file():
@@ -125,6 +158,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
-    for option in ("cascade", "crossover", "original"):
+    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())

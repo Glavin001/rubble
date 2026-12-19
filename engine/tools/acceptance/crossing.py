@@ -1,5 +1,6 @@
 """Recheck a recorded segment through a finite triangle with exact rationals."""
 from fractions import Fraction
+import math
 
 
 def strict_crossing(xyz):
@@ -30,3 +31,40 @@ def strict_crossing(xyz):
     first = ru*vv - rv*uv
     second = rv*uu - ru*uv
     return first > 0 and second > 0 and first+second < uu*vv-uv*uv
+
+
+def _box(points):
+    return tuple((min(d), max(d)) for d in zip(*points, strict=True))
+
+
+def audit_surfaces(sample):
+    """Only prune by disjoint world boxes. The impact axis is Z."""
+    xyz, faces = sample['xyz'], sample['faces']
+    if len(xyz) != 2 or len(faces) != 2 or not all(faces):
+        raise ValueError("missing collision surface")
+    for nodes, tris in zip(xyz, faces):
+        if any(len(p) != 3 or not all(map(math.isfinite, p)) for p in nodes):
+            raise ValueError("bad surface coordinates")
+        if any(len(f) != 3 or len(set(f)) != 3 or
+               any(type(k) is not int or not 0 <= k < len(nodes) for k in f) for f in tris):
+            raise ValueError("invalid triangle connectivity")
+    actual = set()
+    for i in range(2):
+        edges = {tuple(sorted((a, b))) for f in faces[i] for a, b in zip(f, f[1:]+f[:1])}
+        target = [(tuple(f), [xyz[1-i][j] for j in f]) for f in faces[1-i]]
+        bounds = [(f, tri, _box(tri)) for f, tri in target]
+        low = min(b[2][0] for _, _, b in bounds)
+        high = max(b[2][1] for _, _, b in bounds)
+        for e in edges:
+            p, q = (xyz[i][j] for j in e)
+            if max(p[2], q[2]) < low or min(p[2], q[2]) > high:
+                continue
+            (x, X), (y, Y), (z, Z) = _box([p, q])
+            for face, tri, ((a, A), (b, B), (c, C)) in bounds:
+                if X < a or A < x or Y < b or B < y or Z < c or C < z:
+                    continue
+                if strict_crossing([p, q, *tri]):
+                    actual.add((i, e, face))
+    reported = {(h['edge_car'], tuple(h['edge']), tuple(h['face'])) for h in sample['hits']}
+    if actual != reported or len(actual) != len(sample['hits']):
+        raise ValueError(f"step {sample['step']}, inconsistent cuts {actual ^ reported}")
