@@ -238,6 +238,9 @@ fn skin_contact(last: usize, normal: bool, bind: bool) {
             };
             std::fs::File::create_new(dir.join(format!("{name}.jsonl"))).unwrap()
         });
+    if capture.is_some() && bind {
+        pair.continuous.as_mut().unwrap().trace_rigid_zones(true);
+    }
     let mut retirements = 0;
     let mut jump = 0_f32;
     pair.enable_ledger();
@@ -320,13 +323,29 @@ fn skin_contact(last: usize, normal: bool, bind: bool) {
                         .collect::<Vec<_>>()
                 })
                 .collect();
-            writeln!(
-                file,
-                "{}",
-                json!({"step":step,"faces":faces,"before":jumps,"xyz":poses,"hits":hits,"retired":retired,
-                "jump_mm":1000.*delta,"work":d.total.contact_work,"incident":incident})
-            )
-            .unwrap();
+            let mut record = json!({"step":step,"faces":faces,"before":jumps,"xyz":poses,"hits":hits,"retired":retired,
+                "jump_mm":1000.*delta,"work":d.total.contact_work,"incident":incident});
+            if bind {
+                // Position is the structural node at the end of the step.
+                // Record every projection, including repeats on the same node.
+                let groups: Vec<_> = d
+                    .rigid_zone_trace()
+                    .iter()
+                    .map(|z| {
+                        let members: Vec<_> = z.members.iter().map(|m| {
+                            (m.body, m.node, m.mass, m.velocities.map(|v| v.to_array()))
+                        }).collect();
+                        let points: Vec<_> = z.members.iter().map(|m| {
+                            let car = &pair.vehicles[m.body];
+                            (car.origin + car.nodes[m.node as usize].pos).to_array()
+                        }).collect();
+                        json!({"round":z.round, "members":members, "points":points, "work":z.increment()})
+                    })
+                    .collect();
+                record["contact"] = json!({"groups":groups, "rows":d.last.ccd.work_rows,
+                    "zones":d.last.ccd.work_zones});
+            }
+            writeln!(file, "{record}").unwrap();
         }
         println!(
             "step {step} · {} cuts · {} J including {} J moving · largest {:?}",

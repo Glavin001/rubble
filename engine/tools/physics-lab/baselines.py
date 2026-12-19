@@ -11,6 +11,14 @@ def read(folder, name):
 
 
 def cards(args):
+    if args.contact:
+        frames = [json.loads(line) for line in (args.contact / "bound.jsonl").read_text().splitlines()]
+        rigid = sum(g["work"] for f in frames for g in f["contact"]["groups"])
+        yield ("V8-work", args.contact, "index.html", "end", "Opening pair", "Where does the impact energy go?",
+               f'Rigid groups remove {-rigid/1000:.2f} kJ of {-frames[-1]["work"]/1000:.2f} kJ lost to contact',
+               'Watch the yellow nodes move together. Each arrow shows the horizontal velocity change '
+               'during one projection. Open Whole cars to check for groups behind the front ends.')
+
     if args.skin:
         def totals(name):
             frames = [json.loads(line) for line in (args.skin / (name + ".jsonl")).read_text().splitlines()]
@@ -119,7 +127,7 @@ def cards(args):
 
 def build(args):
     parts = []
-    data = {"V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
+    data = {"V8-work": ["bound.jsonl"], "V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
             "B8-masonry": ["facing.json", "refined.json", "light_facing.json"],
             "B8": ["two_buildings.json"], "X1": ["film.json"], "X1-bay": ["results.json"],
             "B7-B8": ["cascade.json", "light.json", "reinforced.json", "miss.json"],
@@ -158,6 +166,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
-    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass"):
+    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())

@@ -11,6 +11,7 @@ import tempfile
 
 from contracts import CHECKS
 from crossing import strict_crossing
+from projection import check_projection, render_contact
 from replay import glazing, read, rim, uniform
 import withdrawal
 import bumper_sweep
@@ -251,27 +252,6 @@ LIMITS = {
 }
 
 
-def check_projection(group, profiles):
-    """Recompute both cumulative works separately from absolute velocities."""
-    seen, changes = set(), []
-    for body, node, mass, velocities in group["members"]:
-        if (type(body) is not int or type(node) is not int or not 0 <= body < 3
-                or not 0 <= node < len(profiles[body]["nodes"]) or (body, node) in seen
-                or not math.isfinite(mass) or mass <= 0 or len(velocities) != 4
-                or any(len(v) != 3 or not all(map(math.isfinite, v)) for v in velocities)):
-            raise ValueError("invalid projection member")
-        seen.add((body, node))
-        pre, free, before, after = velocities
-
-        def work(v):
-            return .5 * mass * math.fsum((x-b)*(a+x) for a,b,x in zip(pre, free, v))
-
-        changes.append(work(after) - work(before))
-    if (not seen or not math.isfinite(group["work"])
-            or not math.isclose(group["work"], math.fsum(changes), rel_tol=1e-10, abs_tol=1e-8)):
-        raise ValueError("inconsistent rigid projection work")
-
-
 def follower_issues(runs):
     if [(r["side"], round(1000*r["gap"], 3)) for r in runs] != [(0,100), (1,100), (0,150), (1,150)]:
         raise ValueError("incomplete follower trials")
@@ -359,6 +339,9 @@ def run(folder, target, name, label, settings):
             "continuous_backs_apart",
             "rail_support", "support_release", "wall_lanes", "sedan_crush", "street_cascade", *structures, *components):
         env["RUBBLE_LAB_OUT"] = str(folder / label)
+    contact_record = name == "pileup::chain::torn_skin_compression"
+    if contact_record:
+        env["V8_SKIN_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
     long_test = name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if target == "street_cascade" or long_test or name in (
@@ -372,6 +355,12 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
+    if contact_record and (passed or (folder / label / "bound.jsonl").exists()):
+        try:
+            passed = render_contact(folder / label) and passed
+        except ValueError as exc:
+            print("FAIL", exc)
+            passed = False
     if name in (withdrawal.TEST, bumper_sweep.TEST) and (passed or (folder / label / "withdrawal.json").is_file()):
         output = folder / label
         data = json.loads((output / "withdrawal.json").read_text())
