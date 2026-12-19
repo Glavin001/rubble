@@ -2,6 +2,54 @@
 
 Start with one [roadmap outcome](../../ROADMAP.md#above-the-line). **Send the implementer a failing test and its control.** If neither fails, first assign the missing experiment to a test author. A film can suggest what to test, for example a cover peeling off. Its shape at a particular millisecond cannot set a clip rating.
 
+## Compare vehicle changes with production
+
+Use production `main` even when the immediate PR base is another feature branch.
+From the repository root, compare **committed** revisions.
+
+```sh
+git fetch origin main
+python3 -B engine/tools/acceptance/production_wall.py --wall-only
+python3 -B engine/tools/acceptance/production_wall.py --base origin/main --candidate HEAD
+```
+
+The first command after fetching is the PR check for vehicle changes. The second
+also checks 88 legacy approaches before integration. Both print the commit IDs,
+build separate CPU binaries from Git archives and remove temporary recordings
+on exit. For a baseline without a lockfile, Cargo reconciles its manifests
+starting with the candidate lock. Missing data or an incompatible API fails the run.
+
+There are three distinct questions.
+
+1. **Did the same car change?** Each revision builds its own legacy generated
+   sedan. Both import one stock kit from the candidate, including on revisions
+   without the kit generator. Compare eight S11 approaches per car at 108 km/h
+   and 50% overlap. Compare 126 samples per approach from −100 through +400 ms
+   at 4 ms intervals. Positions, velocities, beam rest lengths, break flags,
+   wheel speeds, inventory, obstacle and reported maxima must agree for an
+   unchanged result. A difference holds the change for investigation. It can
+   be a genuine improvement. These samples cannot exclude a substep crossing.
+2. **Did the new default get worse?** Compare the production generated sedan
+   with the proposed kit for each approach. Positive node penetration must
+   never increase. Keep the signed contact window [−10, 1) mm even for matching
+   traces. On approach zero also check the raw left lens (70 mm) and front
+   cover stretch (1.6×). Run `kit_bumper` separately for the full drawing,
+   duration and attachment rules. A kit failure reproduced by importing the kit
+   on main does not establish a pre-existing production defect.
+3. **Did legacy crashes get worse within passing limits?** Compare peak paint
+   penetration, penetration from 300 ms onward and duration above 10 mm by
+   approach. Any increase holds the change. An unchanged or improved existing
+   paint failure remains visible as `EXISTING`. Collision crossings, unresolved
+   contacts, fixed-point overflows, net response energy gain and momentum errors
+   retain the hard limits in `continuous_common`. Increased kinetic energy removal
+   by the response is flagged for review too. The aggregate kinetic response
+   cannot qualify per-step energy conservation. Keep the independent work checks.
+
+Treat any nonzero exit as a merge hold. Recheck the actual integration tree
+after resolving conflicts with main. These CPU checks cover vehicle contact.
+They leave buildings, other engine paths, GPU parity and browser performance
+to their own checks.
+
 ## Stock vehicle and historical evidence
 
 V1, V2, V8 and X1 use the [Vehicle Kit midsize sedan](integration-baselines.md#vehicle-kit-midsize-sedan).

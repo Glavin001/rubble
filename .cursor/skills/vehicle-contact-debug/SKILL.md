@@ -5,6 +5,13 @@ description: Investigate apparent penetration, missing contact, impossible attac
 
 # Trace the reported contact
 
+For a production comparison, fetch `origin/main` and run
+`python3 -B engine/tools/acceptance/production_wall.py --wall-only` from the root.
+Omit the flag for the legacy crash matrix. Compare each committed revision on
+the same car first, then compare the two shipped defaults. Identical traces
+for the imported kit can coexist with a worse default. Keep those verdicts
+separate in the PR. See [the merge checks](../../../engine/docs/v1-acceptance.md#compare-vehicle-changes-with-production).
+
 Start with the [stock midsize pair and pileup](../../../engine/docs/integration-baselines.md).
 Compare the isolated pair until the first follower impulse. Check signed work on every
 0.5 ms step against +0.0001 J even when net work is negative. Inspect the independent

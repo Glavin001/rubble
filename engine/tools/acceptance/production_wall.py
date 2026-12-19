@@ -1,0 +1,151 @@
+"""Compare production and candidate vehicle CPU behavior, including the default change."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import stock_vehicle
+
+ENGINE = stock_vehicle.ENGINE
+WALL = ("sedan", "kit_midsize")
+PAIRS = ("head100", "head130", "side90", "offset100", "pressed_head60", "pressed_side60",
+         "head60", "side30", "side60", "pressed_head30", "ball100")
+SAMPLES = 126  # -100 through +400 ms inclusive, every 4 ms
+
+
+def read_case(root, model, seed):
+    stem = root / f"{model}-{seed}"
+    record = json.loads(stem.with_suffix(".json").read_bytes())
+    if (record["model"], record["seed"]) != (model, seed):
+        raise ValueError(f"wrong case in {stem}")
+    fields = ["depth_mm"]
+    trace = None
+    if model in WALL:
+        nodes, beams, triangles = (record[k] for k in ("nodes", "beams", "triangles"))
+        if not all(type(n) is int and n > 0 for n in (nodes, beams, triangles)):
+            raise ValueError(f"invalid vehicle inventory in {stem}")
+        if model == "kit_midsize" and seed == 0:
+            fields.extend(("lens_mm", "stretch"))
+        centre, half = record["wall"]
+        if any(len(v) != 3 or not all(map(math.isfinite, v)) for v in (centre, half)) or min(half) <= 0:
+            raise ValueError(f"invalid wall in {stem}")
+        trace = stem.with_suffix(".bin").read_bytes()
+        # Three position and velocity components, beam rest length and break
+        # flag, and four wheel speeds. The Rust writer checks every scalar.
+        size = SAMPLES * 4 * (6 * nodes + 2 * beams + 4)
+        if len(trace) != size:
+            raise ValueError(f"expected {size} bytes in {stem}, got {len(trace)}")
+    else:
+        fields.extend(("late_mm", "over_ms", "crossings", "unresolved", "energy_j", "dp", "dl", "jitter"))
+    if not all(math.isfinite(record[k]) for k in fields):
+        raise ValueError(f"non-finite measurement in {stem}")
+    return record, trace
+
+
+def compare(before, after, wall_only=False):
+    issues = []
+    for model in WALL + (() if wall_only else PAIRS):
+        peaks = [0., 0.]
+        identical = 0
+        for seed in range(8):
+            old, a = read_case(before, model, seed)
+            new, b = read_case(after, model, seed)
+            case = f"{model}-{seed}"
+            for i, run in enumerate((old, new)):
+                peaks[i] = max(peaks[i], run["depth_mm"])
+            if model in WALL:
+                if a == b and old == new:
+                    identical += 1
+                else:
+                    issues.append(f"{case} changed same-car trace or measurements")
+                if not -10 <= new["depth_mm"] < 1:
+                    issues.append(f'{case} wall depth {new["depth_mm"]:.3f} mm outside [-10, 1)')
+                if model == "kit_midsize":
+                    production, _ = read_case(before, "sedan", seed)
+                    if max(0, new["depth_mm"]) > max(0, production["depth_mm"]):
+                        issues.append(f'{case} default penetration {max(0, production["depth_mm"]):.3f}'
+                                      f' -> {new["depth_mm"]:.3f} mm')
+                    if seed == 0 and (new["lens_mm"] > 70 or not 0 < new["stretch"] <= 1.6):
+                        issues.append(f'{case} lens {new["lens_mm"]:.3f} mm, cover {new["stretch"]:.3f}x')
+            else:
+                # Hard failures always block. A pre-existing visual miss (e.g.
+                # ball100) is reported separately. Any worsening still blocks.
+                if (new["crossings"] or new["unresolved"] or new["energy_j"] > .001
+                        or new["dp"] >= .01 or new["dl"] >= 2):
+                    issues.append(f"{case} outside continuous-contact limits {new}")
+                if new["energy_j"] < old["energy_j"]:
+                    issues.append(f'{case} response KE removed {-old["energy_j"]:.6g}'
+                                  f' -> {-new["energy_j"]:.6g} J')
+                for k, limit in (("depth_mm", 70), ("late_mm", 30), ("over_ms", 200)):
+                    if new[k] > old[k]:
+                        issues.append(f"{case} {k} {old[k]:.6g} -> {new[k]:.6g}")
+                    elif new[k] > limit:
+                        print(f"EXISTING {case} {k} {old[k]:.6g} -> {new[k]:.6g}, limit {limit}")
+        detail = f", {identical}/8 identical sampled states and measurements" if model in WALL else ""
+        print(f"{model} peak penetration {peaks[0]:.3f} -> {peaks[1]:.3f} mm{detail}")
+    return issues
+
+
+def stage(ref, directory):
+    sha = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
+                                   ref + "^{commit}"], cwd=ENGINE, text=True).strip()
+    print(f"{ref} {sha}", flush=True)
+    directory.mkdir()
+    archive = directory / "source.tar"
+    subprocess.run(["git", "archive", "-o", archive, sha, "engine"], cwd=ENGINE.parent, check=True)
+    subprocess.run(["tar", "-xf", archive, "-C", directory], check=True)
+    archive.unlink()
+    tree = directory / "engine"
+    probe = tree / "crates/engine-softbody-authoring/tests/production_wall.rs"
+    shutil.copyfile(Path(__file__).with_suffix(".rs"), probe)
+    return tree
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--candidate", default="HEAD")
+    parser.add_argument("--wall-only", action="store_true", help="omit the 88 legacy crash approaches")
+    args = parser.parse_args()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(
+        ("DAT_", "BARS_", "FE_", "RIG_", "KIT_", "RUBBLE_", "CC_", "CONTACT_", "CARGO_TARGET_DIR"))}
+    out = ENGINE / "out"
+    out.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        root = Path(tmp)
+        base = stage(args.base, root / "base")
+        candidate = stage(args.candidate, root / "candidate")
+        rig = root / "kit_midsize_new"
+        subprocess.run(["cargo", "run", "--locked", "--release", "-p", "engine-softbody-lab",
+                        "--example", "vehicle_gen_rig", "--", "kit_midsize", "--out", rig],
+                       cwd=candidate, env=env, check=True)
+        stock_vehicle.verify(rig)
+        for tree in (base, candidate):
+            dest = tree.parent / "results"
+            dest.mkdir()
+            cmd = ["cargo", "test", "--release", "--no-default-features",
+                   "-p", "engine-softbody-authoring", "--test", "production_wall"]
+            if (tree / "Cargo.lock").exists():
+                cmd.append("--locked")
+            else:
+                # Older main did not track the workspace lock. Keep compatible
+                # versions from the candidate and let Cargo reconcile manifests.
+                shutil.copyfile(candidate / "Cargo.lock", tree / "Cargo.lock")
+            # Each pair already spawns eight independent CPU workers.
+            cmd.extend(["--", "--test-threads=1"])
+            if args.wall_only:
+                cmd.extend(["--exact", "production_wall"])
+            subprocess.run(cmd, cwd=tree, check=True,
+                           env=dict(env, KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
+        issues = compare(base.parent / "results", candidate.parent / "results", args.wall_only)
+    for issue in issues:
+        print("HOLD", issue)
+    return int(bool(issues))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

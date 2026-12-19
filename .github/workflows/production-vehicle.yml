@@ -1,0 +1,34 @@
+name: Production vehicle comparison
+on:
+  pull_request:
+    paths:
+      - 'engine/crates/engine-softbody*/**'
+      - 'engine/crates/engine-vehiclegen/**'
+      - 'engine/tools/acceptance/production_wall.*'
+      - 'engine/Cargo.*'
+      - '.github/workflows/production-vehicle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-vehicle-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  half-wall:
+    name: CPU half-wall against production main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+      - uses: dtolnay/rust-toolchain@stable
+      # HEAD includes the PR's immediate base. Compare against production
+      # even on stacked PRs. The full legacy matrix runs before integration.
+      - run: python3 -B engine/tools/acceptance/production_wall.py --wall-only --base origin/main --candidate HEAD

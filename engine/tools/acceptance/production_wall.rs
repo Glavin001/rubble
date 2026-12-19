@@ -1,0 +1,201 @@
+//! Identical S11 CPU probe for two source revisions. See production_wall.py.
+//! Use the public imported-vehicle route on both revisions, even if only one
+//! revision has a kit generator. The legacy control uses each revision's rigger.
+use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
+use engine_softbody_authoring::{crash_templates, flexskin, glb};
+use glam::Vec3;
+use std::{fs, io::Write, path::PathBuf};
+
+#[test]
+fn production_wall() {
+    let dir = PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
+    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
+    let paths: Vec<String> =
+        serde_json::from_slice(&fs::read(dir.join("files.json")).unwrap()).unwrap();
+    let files: Vec<_> = paths
+        .into_iter()
+        .map(|p| (p.clone(), fs::read(dir.join(p)).unwrap()))
+        .collect();
+    let file = |ext: &str| {
+        files
+            .iter()
+            .find(|(p, _)| p.ends_with(ext))
+            .unwrap()
+            .1
+            .as_slice()
+    };
+    let skin = flexskin::SkinBytes::parse(file(".rskin")).unwrap();
+    let drawing = glb::read(file(".glb")).unwrap();
+    let lens: Vec<_> = skin.mesh("headlamp_l_lens").unwrap().verts().collect();
+    let cover = "bumper_cover_front_c";
+    let verts: Vec<_> = skin.mesh(cover).unwrap().verts().collect();
+    let mesh = flexskin::glb_mesh(
+        &drawing,
+        drawing.meshes.iter().find(|m| m.name == cover).unwrap(),
+    );
+    assert_eq!(mesh.pos.len(), verts.len());
+    assert!(!lens.is_empty() && !mesh.tris.is_empty());
+    for model in ["sedan", "kit_midsize"] {
+        let kit = model == "kit_midsize";
+        let name = if kit {
+            "local:kit_midsize_new/kit_midsize/kit_midsize.pc"
+        } else {
+            model
+        };
+        let car = if kit {
+            crash_templates::template_from_files(model, &files)
+        } else {
+            crash_templates::template(model)
+        }
+        .unwrap();
+        let ids: Vec<_> = if kit {
+            skin.nodes
+                .iter()
+                .map(|n| car.desc.nodes.iter().position(|v| &v.name == n).unwrap())
+                .collect()
+        } else {
+            vec![]
+        };
+        let s = cr::get("S11").unwrap();
+        let (family, base) = s.family().unwrap();
+        let values = family
+            .parse_onto(
+                base,
+                &[
+                    ("car".into(), name.into()),
+                    ("speed".into(), "108".into()),
+                    ("overlap".into(), "0.5".into()),
+                ],
+            )
+            .unwrap();
+        let scene = s.with_values(&values).unwrap();
+        let templates = cr::Templates::from([(name.to_string(), car)]);
+        for run in 0..8 {
+            let mut built = scene
+                .build(&templates, Jitter::run(run), Contact::Edge)
+                .unwrap();
+            assert_eq!(built.fleet.len(), 1);
+            built.fleet[0].series_bar = true;
+            let (centre, half) = built.layout.boxes[0];
+            let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
+            let mut runner = CpuRunner::new(&built);
+            assert_eq!(cr::SAMPLE_STEPS as f32 * cr::DT, 0.004);
+            let mut trace = std::io::BufWriter::new(
+                fs::File::create(out.join(format!("{model}-{run}.bin"))).unwrap(),
+            );
+            let mut worst = f32::NEG_INFINITY;
+            let mut glass = f32::NEG_INFINITY;
+            let mut stretch = 0.0_f32;
+            let mut positions = vec![Vec3::ZERO; verts.len()];
+            for ms in (-100..=400).step_by(4) {
+                let frame = runner.sample().unwrap();
+                let mut scalar = |x: f32| {
+                    assert!(x.is_finite());
+                    trace.write_all(&x.to_le_bytes()).unwrap();
+                };
+                for p in frame.pos[0].iter().chain(&frame.vel[0]) {
+                    for x in p.to_array() {
+                        scalar(x);
+                    }
+                }
+                for b in &frame.beams[0] {
+                    scalar(b.rest);
+                    scalar(if b.broken { 1. } else { 0. });
+                }
+                for &x in &frame.wheel_spin[0] {
+                    scalar(x);
+                }
+                for &p in &frame.pos[0] {
+                    worst = worst.max(depth(p));
+                }
+                if kit && run == 0 {
+                    let nodes: Vec<_> = ids.iter().map(|&i| frame.pos[0][i]).collect();
+                    let point = |v: &flexskin::Vert| {
+                        let p = flexskin::eval(&v.w, v.off, v.nrm, &nodes).0;
+                        assert!(p.is_finite());
+                        p
+                    };
+                    for v in &lens {
+                        glass = glass.max(depth(point(v)));
+                    }
+                    for (p, v) in positions.iter_mut().zip(&verts) {
+                        *p = point(v);
+                    }
+                    for t in &mesh.tris {
+                        for k in 0..3 {
+                            let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                            let rest = mesh.pos[a].distance(mesh.pos[b]);
+                            if rest >= 1e-4 {
+                                stretch = stretch.max(positions[a].distance(positions[b]) / rest);
+                            }
+                        }
+                    }
+                }
+                if ms < 400 {
+                    runner.frame(cr::SAMPLE_STEPS).unwrap();
+                }
+            }
+            trace.flush().unwrap();
+            let body = &built.fleet[0];
+            let mut metrics = serde_json::json!({"model":model,"seed":run,"nodes":body.nodes.len(),"beams":body.beams.len(),"triangles":body.triangles.len(),"wall":[centre.to_array(),half.to_array()],"depth_mm":worst*1000.});
+            if kit && run == 0 {
+                metrics["lens_mm"] = (glass * 1000.).into();
+                metrics["stretch"] = stretch.into();
+            }
+            println!("{metrics}");
+            fs::write(out.join(format!("{model}-{run}.json")), metrics.to_string()).unwrap();
+        }
+    }
+}
+
+// Exercise the same legacy generated sedan on each revision. Preserve the
+// individual approach, even if another approach has a much worse maximum.
+fn pair(label: &str, scene: &str, speed: f32, press: bool, seconds: f32) {
+    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
+    let runs = engine_softbody_authoring::paint_overlap::crash_mode(
+        scene,
+        speed,
+        seconds,
+        8,
+        true,
+        press,
+        true,
+        false,
+        false,
+        Some(true),
+    )
+    .unwrap();
+    assert_eq!(runs.len(), 8);
+    for (seed, (x, crossings, stats)) in runs.iter().enumerate() {
+        let c = stats.expect("continuous").ccd;
+        assert!(x.iter().all(|v| v.is_finite()));
+        let row = serde_json::json!({
+            "model": label, "seed": seed, "depth_mm": x[6]*1000.,
+            "late_mm": x[8]*1000., "over_ms": x[9]*1000.,
+            "crossings": crossings, "unresolved": c.unresolved,
+            "energy_j": c.ke, "dp": c.dp, "dl": c.dl, "jitter": x[12],
+        });
+        fs::write(out.join(format!("{label}-{seed}.json")), row.to_string()).unwrap();
+    }
+    assert_eq!(engine_softbody::explicit_contact::fixed_overflows(), 0);
+}
+
+macro_rules! legacy {
+    ($case:ident, $kind:literal, $speed:literal, $press:literal, $seconds:literal) => {
+        #[test]
+        fn $case() {
+            pair(stringify!($case), $kind, $speed, $press, $seconds);
+        }
+    };
+}
+legacy!(head100, "head", 100., false, 1.);
+legacy!(head130, "head", 130., false, 1.);
+legacy!(side90, "side", 90., false, 1.);
+legacy!(offset100, "offset", 100., false, 1.);
+legacy!(pressed_head60, "head", 60., true, 2.);
+legacy!(pressed_side60, "side", 60., true, 2.);
+legacy!(side30, "side", 30., false, 1.);
+legacy!(side60, "side", 60., false, 1.);
+legacy!(head60, "head", 60., false, 1.);
+legacy!(pressed_head30, "head", 30., true, 2.);
+legacy!(ball100, "ball", 100., false, 0.5);
