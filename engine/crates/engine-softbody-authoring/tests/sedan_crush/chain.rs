@@ -168,28 +168,35 @@ fn record(t: Template, kit: bool, count: usize) {
 #[test]
 #[ignore = "V8 work audit until the first follower"]
 fn before_followers() {
-    pair_work(false, false)
+    pair_work(false, false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with independent settled rows"]
 fn isolated_work() {
-    pair_work(true, false)
+    pair_work(true, false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with zero-thickness surface returns"]
 fn surface_return_work() {
-    pair_work(false, true)
+    pair_work(false, true, false)
 }
 
-fn pair_work(isolate: bool, surface: bool) {
+#[test]
+#[ignore = "V8 work audit with sparse impulse exchange"]
+fn exchange_work() {
+    pair_work(false, false, true)
+}
+
+fn pair_work(isolate: bool, surface: bool, exchange: bool) {
     let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
     let dat = pair.continuous.as_mut().unwrap();
     dat.isolate_settled_contacts(isolate);
+    dat.exchange_impulses(exchange);
     dat.trace_rigid_zones(true);
     dat.surface_impacts = surface;
     if surface {

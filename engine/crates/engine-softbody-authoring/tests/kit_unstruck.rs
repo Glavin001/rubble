@@ -190,3 +190,16 @@ fn parallel_rods_share_according_to_area() {
         assert_eq!(b.spring / 128., b.deform);
     }
 }
+
+#[path = "kit_unstruck/service.rs"]
+mod service;
+#[test]
+#[ignore = "V8 diagnostic on a modified copy, including the reverse control"]
+fn balanced_sections_under_service_load() {
+    let mut t = stock_kit::template();
+    service::apply(&mut t.desc);
+    assert_eq!(
+        [0., 50., -50.].map(|speed| inspect(&t, speed, false)),
+        [0, 0, 0]
+    );
+}

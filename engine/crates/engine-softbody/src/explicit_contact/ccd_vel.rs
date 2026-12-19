@@ -48,9 +48,7 @@ mod sphere;
 #[path = "ccd_separated.rs"]
 mod separated;
 
-/// Warm starts (`Dat::warm`): each pair's impulse at the end of the last step, keyed by its four
-/// nodes, as the first iterate of the next step's solve (Box2D's and PhysX's accumulated
-/// impulses): a contact a crush presses for many steps starts near its answer.
+/// Warm starts use the previous impulse keyed by the four contact nodes.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
     pub precise: bool,
@@ -65,6 +63,7 @@ pub struct Warm {
     pub(super) separated: Vec<(usize, [Vec3; 4])>,
     pub refine_pressed: bool,
     pub refine_stalled: bool,
+    pub exchange: bool,
     pub moving_work: f64,
     pub moving_rows: Vec<Vec<(usize, u32)>>,
     pub moving_start: Vec<Vec<Vec3>>,

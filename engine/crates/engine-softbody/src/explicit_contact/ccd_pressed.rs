@@ -4,6 +4,9 @@
 use super::{exact::EXACT_MAX_ROWS, CcdStats, Ctx, VRow, Vec3, Warm, ROUND_ULPS, VEL_FIXED};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "ccd_exchange.rs"]
+mod exchange;
+
 type State = [Vec<Vec3>];
 
 impl crate::explicit_contact::Dat {
@@ -17,11 +20,13 @@ impl crate::explicit_contact::Dat {
 
 impl Warm {
     pub(super) fn refine_rows(&self, settled: bool, last: bool) -> bool {
-        (self.refine_pressed && (settled || last)) || (self.refine_stalled && !settled && last)
+        (self.refine_pressed && (settled || last))
+            || (self.refine_stalled && !settled && last)
+            || (self.exchange && !settled)
     }
 
     pub(super) fn check_last(&self) -> bool {
-        self.verify_last || self.refine_pressed || self.refine_stalled
+        self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
     }
 }
 
@@ -101,9 +106,13 @@ impl Ctx<'_> {
         }
         let mut solved = false;
         for ids in parts.values() {
-            if (!ids.iter().any(|&i| rows[i].b == 0.) && !warm.refine_stalled)
+            if (!ids.iter().any(|&i| rows[i].b == 0.) && !warm.refine_stalled && !warm.exchange)
                 || !ids.iter().any(|&i| bad(&rows[i]))
             {
+                continue;
+            }
+            if warm.exchange {
+                solved |= self.exchange(rows, ids, &mut impulses, base);
                 continue;
             }
             if ids.len() > EXACT_MAX_ROWS {
@@ -126,7 +135,9 @@ impl Ctx<'_> {
         let mut candidate = base.to_vec();
         self.velocities(rows, &impulses, 1., base, &mut candidate);
         if !self.settled(rows, &impulses, &candidate) {
-            st.exact_left += 1;
+            if !warm.exchange {
+                st.exact_left += 1;
+            }
             return false;
         }
         for ids in parts.values() {
