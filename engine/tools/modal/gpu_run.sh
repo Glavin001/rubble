@@ -42,7 +42,8 @@
 #                        uploaded only when it changed, linked at /repo/PATH (repeatable)
 #   --sedan DIR          the Vehicle Kit midsize sedan's JBeam export (default
 #                        engine/out/gen/kit_midsize_new (the Vehicle Kit midsize sedan from the current code, AGENTS.md));
-#                        shipped when an argument says @sedan, which becomes its
+#                        shipped for the default car in benchmarks or when an
+#                        argument says @sedan, which becomes its
 #                        path in the container (/scenarios/kit_midsize_new)
 #   --fanout             one container per executable of the selection (each test
 #                        binary), all at once; one summary and exit code
@@ -235,6 +236,23 @@ done
 # .glb/.rskin) at the container path, and point the arguments there.
 args=()
 need_sedan=0
+# Native examples resolve the stock alias through SEDAN in gpu_run.py.
+# Leave non-vehicle selections and explicitly selected legacy controls alone.
+case " $* " in
+  *" --car kit_midsize "*) need_sedan=1 ;;
+  *" --car "*) ;;
+  *)
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = --example ] || [[ "$a" == --example=* ]]; then
+        case "${a#--example=}" in
+          explicit_ab|vehicle_lab|brick_ring_drive_probe|showcase_probe|car_step_ladder|vehicle_scale_bench|vehicle_broadphase_bench|explicit_vehicles_bench|explicit_frame_dump|explicit_frame_probe|coupling_wall_gpu|ccd_cannonball|door_orbit|skin_spike_probe|hinge_breaks)
+            need_sedan=1 ;;
+        esac
+      fi
+      prev="$a"
+    done ;;
+esac
 for a in "$@"; do
   case "$a" in *@sedan*) need_sedan=1; a="${a//@sedan//scenarios/kit_midsize_new}" ;; esac
   args+=("$a")

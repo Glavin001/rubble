@@ -412,7 +412,8 @@ def _web_key(spec: dict) -> str:
     docs no web build reads, and the ENGINE_* settings. The same key, the same bundle:
     the client reuses it and calls no build (a web build reruns wasm-opt and Asyncify
     each time, about 6 minutes, even with nothing changed)."""
-    h = hashlib.sha256()
+    # Changing the exported car only edits this tool, excluded from the source key.
+    h = hashlib.sha256(b"vehicle_gen_rig:kit_midsize\n")
     for path, digest in sorted(spec.get("manifest", {}).items()):
         if path.startswith(("engine/tools/", "engine/docs/")) or path.endswith(".md"):
             continue

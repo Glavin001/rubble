@@ -510,7 +510,7 @@ Keep the original mechanical logs and CPU run files separately.
 - For performance work, keep the export, physics settings and camera fixed.
   Profile live playback separately from the frame-locked captures. Follow
   [scaling analysis](../../../../.cursor/skills/analyzing-performance-scaling/SKILL.md)
-  and [Chrome profiling](../../../docs/profiling-webgpu.md). Report the kit
-  case alongside the standard generated sedan benchmarks. Check peak GPU
+  and [Chrome profiling](../../../docs/profiling-webgpu.md). Use the stock Vehicle Kit midsize sedan for the standard
+  benchmarks. Report any custom kit configuration separately. Check peak GPU
   physics against 8 ms per 1/60 s with self-collision on. Measure drawing
   separately. The on-screen real-time percentage describes total throughput.
