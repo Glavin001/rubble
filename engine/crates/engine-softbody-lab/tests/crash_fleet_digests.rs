@@ -47,7 +47,17 @@ fn digests() -> BTreeMap<String, String> {
         for c in Contact::ALL {
             for run in 0..cr::RUNS {
                 let b = s.build(&templates, Jitter::run(run), c).expect("build");
-                let text = legacy_snapshot(format!("{:?}|{:?}", b.layout, b.fleet), &b.fleet);
+                // gen2 explicitly exports projected shells. The native MDB214
+                // barrier uses its physical surface. Check each body in order
+                // before comparing the original fields to the frozen digests.
+                assert_eq!(b.layout.bodies.len(), b.fleet.len());
+                for (body, vehicle) in b.layout.bodies.iter().zip(&b.fleet) {
+                    assert_eq!(vehicle.projected_shell, body.design != engine_softbody_authoring::crash_templates::MDB214, "{}", body.design);
+                }
+                let snapshot = format!("{:?}|{:?}", b.layout, b.fleet)
+                    .replace(", projected_shell: true", "")
+                    .replace(", projected_shell: false", "");
+                let text = legacy_snapshot(snapshot, &b.fleet);
                 out.insert(format!("{}/{}/{run}", s.id, c.name()), fnv(&text));
             }
         }
