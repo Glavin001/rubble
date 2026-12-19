@@ -33,6 +33,17 @@ def graph(text):
     return inbound, outbound
 
 
+def current_task():
+    """Surface independent diagnosis separately from integration dependencies."""
+    text = (ENGINE.parent / "ROADMAP.md").read_text()
+    section = text.split("## Start here\n")[1].split("\n## ")[0]
+    title, commands, _ = section.split("```", 2)
+    row = title.strip().removeprefix("**").split(" · ")[0]
+    if row not in CHECKS or not commands.startswith("sh\n"):
+        raise ValueError("Start here needs a roadmap ID and a shell command")
+    return row, title.strip().replace("**", "") + "\n" + commands[3:].strip()
+
+
 def handoff(row):
     incoming, outgoing = graph((ENGINE.parent / "ROADMAP.md").read_text())
     parents = ", ".join(incoming[row]) or "Independent fixture"

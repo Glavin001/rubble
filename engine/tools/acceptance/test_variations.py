@@ -6,7 +6,7 @@ import unittest
 from contracts import CHECKS, validate
 from cpu import LIMITS, TESTS
 from replay import COMPONENTS
-from roadmap import SCENES
+from roadmap import SCENES, NEEDS_ORACLE, coverage_rows
 from test_contracts import trials
 from test_integrity import faults as audit_faults
 
@@ -77,10 +77,60 @@ def variations():
 
 
 class VariationTests(unittest.TestCase):
+    def test_scorecard_tracks_real_rows_and_release_counts(self):
+        root = Path(__file__).resolve().parents[3]
+        board = (root / "ROADMAP.md").read_text()
+        evidence = (root / "engine/docs/v1-evidence.md").read_text()
+        section = board.split("### CPU scorecard")[1].split("\n### ")[0]
+        rows = [line.strip("|").split("|") for line in section.splitlines()
+                if line.startswith("| ")][1:]
+        counts = {key: [0] * 5 for key in "VBXG"}
+        for cols in rows:
+            rank, title, cpu, assembly, release, action = map(str.strip, cols)
+            row = rank.split(" · ")[1]
+            self.assertTrue(all(c.strip() for c in cols))
+            self.assertIn(f"(engine/docs/v1-evidence.md#{row.lower()})", action)
+            self.assertEqual(evidence.count(f"\n### {row}\n"), 1)
+            summary = evidence.split(f"\n### {row}\n")[1].strip().splitlines()[0]
+            self.assertIn(title, summary)
+            self.assertEqual("⚪ Work gap" in summary, row in NEEDS_ORACLE)
+            self.assertIn("[Legend](#outcome-criteria)", summary)
+            self.assertRegex(summary, r" · (?:📐 |⚪ Work gap).* · (?:🧪|🟢|🟡|⚪) ")
+            self.assertRegex(action, r"^(?:🚨 P0|🟠 P1|🔵 P2|⏸️) ")
+            for result in (cpu, assembly):
+                self.assertRegex(result, r"^(?:🟢 Pass|🔴 Fail|⚪ Unverified|⏸️ Later)($| · )")
+            self.assertIn(release, ("🟢 Accepted", "🟡 Partial", "🔴 Failing", "⚪ Unverified"))
+            if assembly.startswith("🟢"):
+                self.assertIn(row, SCENES)
+                self.assertNotIn(row, NEEDS_ORACLE)
+                counts[row[0]][0] += 1
+            counts[row[0]][1 + "🟢🟡🔴⚪".index(release[0])] += 1
+        total = list(map(sum, zip(*counts.values())))
+        physical = sum(not row.startswith("G") for row in CHECKS)
+        self.assertIn(f"{total[0]} of {physical} physical", board)
+        self.assertIn(f"{len(NEEDS_ORACLE)} still need", board)
+        for track, values in zip(["Vehicles", "Buildings", "Crossover", "GPU and timing", "Total"],
+                                 [*counts.values(), total], strict=True):
+            line, = [line for line in board.replace("**", "").splitlines()
+                     if line.startswith(f"| {track} |")]
+            passed, *statuses = [c.strip() for c in line.split("|")[2:-1]]
+            self.assertEqual(list(map(int, statuses)), values[1:])
+            n = sum(values[1:]) - (sum(counts["G"][1:]) if track == "Total" else 0)
+            self.assertEqual(passed, "⏸️ Later" if track == "GPU and timing" else f"{values[0]} / {n}")
+
+    def test_result_legend_covers_runner_and_queue(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        evidence = (docs / "v1-evidence.md").read_text()
+        legend = evidence.split("## Result legend")[1].split("## Outcome criteria")[0]
+        guide = (docs / "v1-acceptance.md").read_text()
+        for name in ("PASS", "FAIL", "UNVERIFIED", "MISSING", "ERROR", "UNRUN", "RERUN"):
+            line, = [line for line in legend.splitlines() if f"`{name}`" in line]
+            badge = line.split("|")[1].strip()
+            self.assertRegex(badge, r"^(?:🟢|🔴|⚪|🧩|🛠️|⏳|🔁) ")
+            self.assertIn(badge, guide)
+
     def test_roadmap_reports_executable_coverage(self):
-        roadmap = (Path(__file__).resolve().parents[3] / "ROADMAP.md").read_text()
-        section = roadmap.split("## Automated coverage\n")[1].split("## Above the line")[0]
-        records = [line.split("|")[1:-1] for line in section.splitlines() if line.startswith("| ")][1:]
+        records = [cols[1:-1] for cols in coverage_rows()]
         self.assertCountEqual([cols[0].strip() for cols in records], list(CHECKS))
         valid = {row: 0 for row in CHECKS}
         rejected = valid.copy()

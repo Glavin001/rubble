@@ -28,10 +28,14 @@ from contracts import CHECKS
 from evidence import COMPANIONS, grade
 
 
+def coverage_rows():
+    text = (cpu.ENGINE / "docs/v1-evidence.md").read_text()
+    section = text.split("## Automated coverage\n")[1].split("\n## ")[0]
+    return [line.split("|") for line in section.splitlines() if line.startswith("| ")][1:]
+
+
 def requirements():
-    text = (cpu.ENGINE.parent / "ROADMAP.md").read_text()
-    section = text.split("## Automated coverage\n")[1].split("## Above the line")[0]
-    rows = [line.split("|") for line in section.splitlines() if line.startswith("| ")][1:]
+    rows = coverage_rows()
     goals = {cols[1].strip(): cols[-2].strip() for cols in rows}
     if len(rows) != len(CHECKS) or goals.keys() != CHECKS.keys() or not all(goals.values()):
         raise ValueError("roadmap and required tests disagree")

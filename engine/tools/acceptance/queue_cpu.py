@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from cpu import ENGINE, controls
-from dependencies import graph
+from dependencies import current_task, graph
 from replays import status
 from roadmap import NEEDS_ORACLE, SCENES, scene_name
 
@@ -73,6 +73,7 @@ if __name__ == "__main__":
     states = observations(args.folders, incoming, args.baseline)
     print("Planning only · local results can span revisions and uncommitted changes")
     print(dict(Counter(states.values())))
+    print("\nIndependent assignment from ROADMAP.md\n" + current_task()[1])
     groups = plan(incoming, states)
     if args.html:
         from queue_page import write

@@ -189,7 +189,7 @@ The first three checks need no export. Keep V8-18 for full scene verification.
 
 ## What a passing test proves
 
-Use the [coverage table](../../ROADMAP.md#automated-coverage) to distinguish a checked rule, a real solver run and an independently checked recording. The [control inputs](../tools/acceptance/test_contracts.py) and [variations](../tools/acceptance/test_variations.py) exercise the rules. They cannot prove the solver produced those inputs or that an exporter included every affected part.
+Use the [coverage table](v1-evidence.md#automated-coverage) to distinguish a checked rule, a real solver run and an independently checked recording. The [control inputs](../tools/acceptance/test_contracts.py) and [variations](../tools/acceptance/test_variations.py) exercise the rules. They cannot prove the solver produced those inputs or that an exporter included every affected part.
 
 | Type of prediction | Example | Limits of the conclusion |
 |---|---|---|
@@ -291,11 +291,11 @@ The [runner](../tools/acceptance/roadmap.py) creates a fresh directory in `engin
 
 | Result | Exit | What to assign |
 |---|---:|---|
-| ERROR | 3 | Check execution, recording or selection first. A missing binary cannot diagnose the solver. |
-| FAIL | 1 | Inspect the named assertion, units and control. Reproduce before changing physics. |
-| UNVERIFIED | 2 | Supply a scenario-specific independent work prediction, evidence and falsifying control before retiring the corresponding entry in roadmap.NEEDS_ORACLE. Gain screens alone cannot clear it. |
-| MISSING | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
-| PASS | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
+| 🛠️ `ERROR` | 3 | Check execution, recording or selection first. A missing binary cannot diagnose the solver. |
+| 🔴 `FAIL` | 1 | Inspect the named assertion, units and control. Reproduce before changing physics. |
+| ⚪ `UNVERIFIED` | 2 | Supply a scenario-specific independent work prediction, evidence and falsifying control before retiring the corresponding entry in roadmap.NEEDS_ORACLE. Gain screens alone cannot clear it. |
+| 🧩 `MISSING` | 2 | Assign a test author to supply the scene and extract measurements. A missing test gives no verdict about the physics. |
+| 🟢 `PASS` | 0 | All required automated checks ran and passed for the selection. Review the live evidence and held-out variation before changing the board. |
 
 The first applicable result in this table sets the exit code. The report retains every other result. The B1, B3, B4, B5, B6, B7, V3, V4 and V5 CPU scenes are wired. The other 10 drivers remain open. A component can demonstrate a release blocker even while the full experiment is missing. Only G2 lacks selected CPU controls.
 
@@ -316,6 +316,8 @@ python3 -B engine/tools/acceptance/roadmap.py V1 V2 V7
 python3 -B engine/tools/acceptance/roadmap.py B1 B2 B3
 python3 -B engine/tools/acceptance/queue_cpu.py --html engine/out/work.html FIRST_RUN SECOND_RUN
 ```
+
+[Result legend](v1-evidence.md#result-legend) · ⏳ `UNRUN` · 🔁 `RERUN`
 
 Replace `FIRST_RUN` and `SECOND_RUN` with the actual paths. The board links each recording to its revision and assignment. `UNRUN` means no supplied run covers the row. `RERUN` means the selected controls or passing scene no longer match the current registry. A passing downstream scene still needs its upstream evidence. The queue accepts mixed revisions for planning only. Reproduce results from a clean revision before making a release decision.
 
@@ -820,9 +822,11 @@ For example, at 17 ms in V8-2 (leader 1, 100 mm), select #8. The 68 front nodes 
 
 Run `python3 -B engine/tools/acceptance/roadmap.py V1`. The [two CPU controls](../crates/engine-softbody-authoring/tests/continuous_backs_apart.rs) use the stock kit, continuous velocity response, surface, edge and self-contact. Compare signed continuous work from launch through 0.6 s against both cars’ initial kinetic energy. Evaluate the subsequent 1 s of powered reverse separately. The timestep is 0.5 ms. The independent ledger must agree to 0.01 J. Positive work above the lab meter allowance of 0.0001 J fails the gain screen. Loss needs a separate prediction.
 
+🔴 Historical check failed · 🟢 Withdrawal reached 6 m · ⚪ Contact loss needs a physical prediction.
+
 | Speed per car and lateral offset | Initial energy | Continuous work before reverse | Historical loss flags | Centre distance after reverse vs 6 m |
 |---|---:|---:|---:|---:|
-| 100 km/h head-on | 1,124.04 kJ | −245.55 kJ | 🔴 21.84% | 9.35 m |
+| 100 km/h head-on | 1,124.04 kJ | −245.55 kJ | 🔴 21.84% | 🟢 9.35 m |
 | 60 km/h, 0.9 m | 404.65 kJ | −60.09 kJ | 🔴 14.85% | 🔴 3.28 m |
 
 Open `V1-3/index.html` or `V1-4/index.html` to orbit the two recorded collision meshes. Compare **Largest gain**, **Largest loss** and **First rigid zone**. At 21 ms in the offset run, individual constraints remove 54.64 J while rigid zones add 112.05 J. In the head-on case at 12.5 ms the zones remove 26.99 kJ. Resolve both directions of error. White markers locate the biggest losing row and do not attribute the zone contribution.
@@ -927,7 +931,7 @@ These investigations can run in parallel. One person should own any shared conta
 
 * **Vehicle authoring** can wire V3 and V4 to one exported corner. Reuse the tested connections. Reject an invisible backup tether and a steel member with no live faces. Do not change global contact to solve an export failure.
 * **Building fixtures** can extend B1 to a building and B2 through settling. Preserve the support and clearance measurements before changing fracture. Reuse the bay for B3 and then B7 and B8.
-* **Recording** can add the missing measurement for one row without touching the solver. Extend the loaded V1 pair with a survivable offset strike and a complete fork comparison. Use the [existing scenario pack](../../ROADMAP.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
+* **Recording** can add the missing measurement for one row without touching the solver. Extend the loaded V1 pair with a survivable offset strike and a complete fork comparison. Use the [existing scenario pack](v1-release.md#how-to-decide-a-row). V8 follows V1 and V2. X1 needs qualified controls from both tracks.
 * **Backend integration** comes after an accepted CPU behavior. Preserve the fixture, scorer, controls, timestep and recording. A missing operation stays unsupported until the backend implements it. G1 and G2 are independent release gates.
 
 ## Scope of each executable check
@@ -965,7 +969,7 @@ The [functions](../tools/acceptance/contracts.py) grade **necessary observations
 3. **Write one experiment for all backends.** Follow the [portable lab example](physics-lab.md#one-experiment-on-two-solvers). Accept a simulator factory. Supply inputs once. Observe positions, velocities, active links and other required fields after stepping. Assertions and visualization use those same observations. Extend the observation interface when necessary. A GPU adapter may perform readback and synchronization. It may never insert CPU outputs or select different targets.
 4. **Record what a person needs.** Show the question, applied direction and magnitude, hold or release, measured response, independent expectation and first failing step when available. Keep the start, both sides of each break, peak and end. Use real 3D positions and IDs for every view. Show a control at the same time. Save failed runs before asserting. Store artifacts in `engine/out/`.
 5. **Connect and verify.** Add the exact test to [cpu.py](../tools/acceptance/cpu.py). Attach the row grader directly to observations from the solver or a trusted extractor such as [replay.py](../tools/acceptance/replay.py). For offline diagnosis use `python3 -B engine/tools/acceptance/contracts.py ID trace.json` with the named arguments from that function. A hand-written trace can exercise the checker but cannot pass review. Run the controls and `python3 engine/tools/physics-lab/audit.py --limits`. Report other known failures separately without allowing new failures.
-6. **Review against the unchanged tests.** Re-run the candidate with the approved harness and a reserved variation. Check solver settings, raw trace and work ledger. Reject test-specific solver paths, motion overrides, deleted coverage, quiet fallback, looser limits and tests that never ran. If a limit itself is wrong, submit its derivation for separate review. Retire the task once the agreed observations, controls, variation and regressions pass. Record the exact scope. Only the [release pack](../../ROADMAP.md#proving-scale) can close a roadmap row.
+6. **Review against the unchanged tests.** Re-run the candidate with the approved harness and a reserved variation. Check solver settings, raw trace and work ledger. Reject test-specific solver paths, motion overrides, deleted coverage, quiet fallback, looser limits and tests that never ran. If a limit itself is wrong, submit its derivation for separate review. Retire the task once the agreed observations, controls, variation and regressions pass. Record the exact scope. Only the [release pack](v1-release.md#proving-scale) can close a roadmap row.
 
 ## Review an implementation independently
 

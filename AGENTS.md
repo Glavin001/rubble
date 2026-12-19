@@ -1,7 +1,9 @@
 # AGENTS.md
 
 **Current destruction phase** · Follow the [CPU workflow](engine/docs/destruction-validation.md#cpu-workflow)
-and [scorecard](ROADMAP.md#cpu-scorecard) before choosing work. Start with the
+and [scorecard](ROADMAP.md#cpu-scorecard) before choosing work. Check the
+[current task](ROADMAP.md#start-here) separately from integration prerequisites.
+Use the [row criteria and evidence](engine/docs/v1-evidence.md) to verify scope. Start with the
 failure, player consequence and priority, frozen fixture, independent answer
 and bound, negative control, command and stop condition. Apply the 15/30/60/120
 minute checkpoints there. Test stock defaults through the integrated scene.

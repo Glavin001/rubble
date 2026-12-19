@@ -1,0 +1,382 @@
+# Rubble v1 · Acceptance evidence
+
+[Live scorecard](../../ROADMAP.md#cpu-scorecard) · [Automated coverage](#automated-coverage) · [Scale targets](v1-release.md#scale-targets) · [Reference comparisons](v1-release.md#what-we-use-as-a-reference) · [Scene controls](v1-release.md#how-to-decide-a-row) · [Historical runs](#evidence-ledger-and-maintenance) · [Slack legend](v1-release.md#release-legend)
+
+Use the [CPU workflow](destruction-validation.md#cpu-workflow) and [acceptance guide](v1-acceptance.md) from the repository root. Replace `V1` with any row ID.
+
+```sh
+python3 -B engine/tools/acceptance/assignment.py V1
+python3 -B engine/tools/acceptance/roadmap.py V1
+```
+
+- **🚗 Vehicles** · [V1 Separation](#v1) · [V2 Crush](#v2) · [V3 Fasteners](#v3) · [V4 Body skin](#v4) · [V5 Wheels and drive](#v5) · [V6 Glazing](#v6) · [V7 Tearing](#v7) · [V8 Pileup](#v8)
+- **🏢 Buildings** · [B1 Supports](#b1) · [B2 Breach](#b2) · [B3 Landing](#b3) · [B4 Materials](#b4) · [B5 Debris](#b5) · [B6 Fracture cues](#b6) · [B7 Collapse](#b7) · [B8 Cross-building hit](#b8)
+- **💥 Crossover** · [X1 Car into bay](#x1)
+- **⚙️ GPU and timing** · [G1 Parity](#g1) · [G2 Real time](#g2)
+
+## Result legend
+
+Read `results.json` and the replay together. Each result applies only to the selected test.
+
+| Result | Interpretation and action |
+|---|---|
+| 🟢 `PASS` | The named checks passed. Confirm their scope before crediting an assembly. |
+| 🔴 `FAIL` | A measured result failed a check. Isolate the first divergence. |
+| ⚪ `UNVERIFIED` | Supply an independent physical prediction. |
+| 🧩 `MISSING` | Supply the missing scene or measurement. |
+| 🛠️ `ERROR` | Repair the run before grading the physics. |
+| ⏳ `UNRUN` | The queue has no recording for this row. |
+| 🔁 `RERUN` | The recording does not cover the current checks. Run them again. |
+
+## Outcome criteria
+
+**Independent check** · 📐 Named prediction or control · ⚪ Work gap means contact loss needs a prediction.
+
+**Stock settings** · 🟢 Enabled · 🟡 Partial · 🧪 Fixture or trial only · ⚪ Unverified. An enabled feature can still fail a test.
+
+These are the last observations through 2026-12-19. The whole-car recordings predate the current mirrors and through-cut lamps. Retain unresolved failures until the current stock export is regraded. The [roadmap](../../ROADMAP.md) owns release status. Each section lists the required behavior, then evidence that may cover only part of it.
+
+### V1
+
+**Separation** · ⚪ Work gap · 🟡 Partial · [Legend](#outcome-criteria)
+
+**Cars can pull apart.** A bumper passing through a door or panels swapping sides mid-fold spoils the entire crash.
+
+**Acceptance.** Test self-contact, car pairs and rigid obstacles at every physics step. Zero crossings of intact surfaces or artificial trapping. Start a survivable withdrawal still touching, drive both clear under wheel power and orbit each wreck.
+
+**Evidence.** Stock [withdrawal](integration-baselines.md) fails after the 60 km/h offset crash. The head-on 100 km/h pair backs apart. Contact loss reaches 14.85% and 21.84% respectively in the earlier export. The press from rest also fails its settling check. Separate trapping from drive damage.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V1`
+
+### B1
+
+**Supports** · 📐 Reactions · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**Support loss changes the building.** Floating storeys and instant total collapse both destroy credibility.
+
+**Acceptance.** An intact bay holds. Infill loss leaves the supported floor standing. Losing the critical connection produces measurable sag or lean before release. The neighboring supported bay stays up. Check support paths, fallen mass and event order.
+
+**Evidence.** [CPU bays](v1-acceptance.md#floor-bays) release the loaded floor after sag and keep the neighboring bay supported. [Reference and GPU runs](measurements/destruction-scorecard.md) distinguish load paths. The historical load-path model matched 8/8 support-loss classes, with errors in fallen mass and timing.
+
+[Floor support](v1-acceptance.md#floor-bays) passes both sizes and mirrored removals. The live building check remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B1`
+
+### V2
+
+**Crush** · ⚪ Work gap · 🟡 Partial · [Legend](#outcome-criteria)
+
+**Crush starts at the hit and stays there.** A rubber nose or a hood that folds while the rails stay pristine ruins the silhouette.
+
+**Acceptance.** Light load recovers, heavier load leaves local set. Measure bumper, rail, wheel and cabin motion separately through peak and release. Match the symmetric wall control for crush, set and rebound. An offset hit loads the near side first.
+
+**Evidence.** [Dent, crush-box and twist controls](lab-sections.md) pass on CPU. [Twin rails](v1-acceptance.md#axial-crush) pass the elastic and plastic controls. The car pair misses the wall envelope.
+
+Stock [axial crush](v1-acceptance.md#axial-crush) at 50 km/h reaches 270 mm at the wall and 281 / 308 mm in the pair. Rebound, residual set and reflected launch need work. Both split-wall impulse controls and the loaded fascia probe pass.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V2`
+
+### B2
+
+**Breach** · 📐 Clearance · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**A hit opens a believable hole.** A stopped projectile, a breach and a collapsing wall are different outcomes.
+
+**Acceptance.** Predict stop versus through **and** held versus holed versus collapsed for weak and strong hits. Move the hit to a second bay. Damage follows it. Sweep a player-sized probe through the visible opening and verify the adjacent wall still blocks it.
+
+**Evidence.** The [older threshold model](measurements/destruction-scorecard.md) got passage right 15/16 times, both passage and damage only 4/16. The load-path model got both 12/16. In the [CPU wall replay](v1-acceptance.md#full-height-wall), 24 m/s opens only the struck lane at 400 ms. Tying the lintel clears both lanes in separate strikes on the 2.64 m wall. Loose debris still blocks a 2.76 m trial.
+
+[The taller wall](v1-acceptance.md#full-height-wall) blocks a late crossing at 2.94 s. In six of eight runs a loose block’s centre enters a second block, even on clear routes. Preserve the blocked control and test [broken joints under continued compression](v1-acceptance.md#compressed-joints-after-failure).
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B2`
+
+### V3
+
+**Fasteners** · 📐 Pull load · 🟢 Mirrors enabled · [Legend](#outcome-criteria)
+
+**Attachments change the wreck.** A cover peels off one end, a hood pivots on hinges, a mirror folds or breaks under a scrape.
+
+**Acceptance.** Export a corner with cover, reinforcement, lamp and mounts. Retain on a tap, release the loaded clips first on a peel, transfer load to backups, then detach under overload. Check mirror and latch separately. Fastener release alone loses zero sheet area.
+
+**Evidence.** [Clip, backing and latch fixtures](lab-assemblies.md) work. [Kit cover](v1-acceptance.md#cover-release) clips peel in stages. Check local sheet failure separately from mount release. [Kit trials](handoff/vehicle-kit.md) and [bumper experiments](handoff/offset-7371-trials.md) cover selected assemblies.
+
+[Front corner](v1-acceptance.md#cover-release) passes the exported kit pulls, scrape, latch and mirrored miss controls. Transfer to the shipping car remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V3`
+
+### B3
+
+**Landing** · 📐 Impulse · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**A slab carries weight into its next hit.** Instant confetti and a whole tower bouncing as one brick both miss the payoff.
+
+**Acceptance.** Track one connected span through fall, contact and a new break on landing. A weak floor below fails where struck, a stronger control holds. Two simultaneous impacts at separate sites must both register. Account for mass and impulse.
+
+**Evidence.** [Skybridge and tower takes](demo-scenarios.md) show hanging and leaning. The tower landed in one long piece. [The two-seat CPU test](v1-acceptance.md#landing) measures the impulse on each side.
+
+[Landing](v1-acceptance.md#landing) passes two heights, both seats and the strong-floor control. Full building evidence remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B3`
+
+### B7
+
+**Collapse** · 📐 Event order · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**Collapse progresses storey by storey.** A hanging floor can pull the next one down. A building can lean and fall as its supports fail.
+
+**Acceptance.** At 60 Hz, compare infill loss, partial support loss and loss of critical supports on the same building. Show localized survival, progressive failure across ≥3 storeys and complete collapse in the respective runs. Mirror the weakened side and verify the lean follows the support loss.
+
+**Evidence.** [Frame, tower and apartment takes](demo-scenarios.md) show partial collapse and toppling. The [small bay](v1-acceptance.md#three-floors) passes the load sequence. One apartment outcome changed with timestep.
+
+[Three floors](v1-acceptance.md#three-floors) pass single-cut propagation and mirrored lean in a small bay. Full-scale collapse remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B7`
+
+### B8
+
+**Cross-building hit** · 📐 Miss control · ⚪ Unverified · [Legend](#outcome-criteria)
+
+**One building damages another.** A falling section crosses the street, breaks into the next building and changes a route.
+
+**Acceptance.** Strike only A. Trace one of its falling sections into B, then a new structural failure in B. Move B outside the fall path and it must hold. Verify usable routes, unaffected supports and the [active-body count](v1-release.md#proving-scale).
+
+**Evidence.** The [street strike](integration-baselines.md) triggers three deck failures in B. Reinforcement prevents the cascade. The 79-body run passes the rebound check only at 10 µs.
+
+[Masonry street](integration-baselines.md) reaches 271 active bodies with both walls faced. With immediate brittle release the 20 µs trial passes. At 10 µs the sequence passes but contact loses 578.74 J against 548.8 J allowed. The light control holds. The isolated 10,000-piece split passes.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B8`
+
+### V8
+
+**Pileup** · ⚪ Work gap · 🧪 Velocity trial · [Legend](#outcome-criteria)
+
+**A pileup preserves individual damage.** A car already crumpled by the first impact takes a second hit from another direction.
+
+**Acceptance.** All eight cars exchange physical contact in one connected sequence. Compare the opening pair with their isolated control until the next car arrives. Trace later permanent damage to a new contact. Check every vehicle for intact crossings and artificial binding.
+
+**CI at `857f3a0eb` · 2026-12-19.** The [production comparison](https://github.com/Glavin001/rubble/actions/runs/50472939561/job/155737921018) rejects both the stock kit and the legacy control. On the kit, peak positive work rose from 4.00 to 4.80 J and the sum of positive steps rose from 19.12 to 20.69 J against `d5d1e62ab` through step 143, despite lower net loss. This [experimental velocity run](v1-acceptance.md#compare-velocity-contact-and-painted-damage) alone cannot establish runaway energy or qualify the default response.
+
+The [softbody job](https://github.com/Glavin001/rubble/actions/runs/50472939554/job/155737921641) found two separate failures on the stock kit with moving surfaces and pressed contacts. Run these controls independently of the production comparison.
+
+```sh
+python3 -B engine/tools/acceptance/cpu.py V8 --only V8-12 V8-13
+```
+
+- **V8-12 · first compression.** Step 10 added 0.000890 J of contact work against the existing +0.0001 J measurement allowance. Reconcile the impulse ledger before drawing conclusions about system energy.
+- **V8-13 · pressed hit.** The assertion requires zero intact crossings and zero unresolved contacts on every frame. The assertion alone cannot identify which counter tripped. Inspect both in `follow.json` from the [follower fixture](../crates/engine-softbody-authoring/tests/sedan_crush/follower.rs). Reproduce on main before claiming a regression in either control.
+
+**Earlier kit.** The [kit chain](integration-baselines.md) matches its isolated opening. All eight participate by 261.5 ms. No sampled crossings. Contact removes 7.23% by 300 ms and adds energy on 25 steps above tolerance.
+
+Six untouched followers already change rest lengths. [V8-24 and V8-25](v1-acceptance.md#stock-vehicle-triage) isolate suspension loading and contact work. Step gain peaks at +3.416 J at 54.5 ms. Loss reached the historical 5% marker at 137.5 ms.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V8`
+
+### V4
+
+**Body skin** · 📐 Ownership · 🟢 Cutouts enabled · [Legend](#outcome-criteria)
+
+**The surface follows the structure.** A shiny rigid grille ahead of the crushed nose reads as a miss even if the beams are correct.
+
+**Acceptance.** Fail export for a required collider with zero faces, uncovered exposed members or wrong fragment binding. Overlay live faces, part IDs and paint on the same frames. No floating trim, stretched bridges, flicker or disappearing intact panels. Enforce the paint limits below.
+
+**Evidence.** [Checked panel export](lab-sections.md#checked-detachable-panel-export) rejects 18 invalid mutations. Coverage of all generated assemblies and production skin remains open.
+
+[Two-panel export](v1-acceptance.md#paint-after-release) preserves the paint through a partial and a complete release. Glazing, tears and the full sedan remain open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V4`
+
+### V5
+
+**Wheels and drive** · ⚪ Work gap · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**The stance and steering tell the story.** A wheel inside a door or a car still steering through a broken link gives the game away.
+
+**Acceptance.** Compare a curb tap with an offset wheel strike. Track hub travel, tyre contact, ground clearance and surviving torque paths. A disabled corner must have a recorded mechanical cause. Verify remaining drive and braking on a recoverable hit.
+
+**Evidence.** [Wheel and suspension controls](physics-lab-checklist.md) cover rolling, tread and shocks. [CPU shaft breaks](v1-acceptance.md#drive-paths) disable the affected motor. Damaged corners need integration.
+
+[Split axle](v1-acceptance.md#drive-paths) breaks only the struck drive path on a hard curb hit. The kit midsize sedan still needs verified bindings.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V5`
+
+### B4
+
+**Materials** · 📐 Strength · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**Material and connections matter.** Glass, infill and reinforced framing should leave different silhouettes under the same hit.
+
+**Acceptance.** Check mass, bonds, anchors and collision after import. A calibrated hit breaks glazing before infill and leaves the frame. A local blast near a connection changes support there. Move the source and repeat. A distant control stays intact.
+
+**Evidence.** [Fracture assets and bond tests](../crates/engine-fracture/tests/host/) and [blast and support reactions](destruction-reactions.md) exist. [Imported CPU sections](v1-acceptance.md#materials-and-secondary-damage) match predicted failure steps.
+
+[Material response](v1-acceptance.md#materials-and-secondary-damage) matches the predicted failure order. Pressure damage follows the source. An assembled building remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B4`
+
+### V6
+
+**Glazing** · ⚪ Work gap · 🟡 Partial · [Legend](#outcome-criteria)
+
+**Glass cracks locally and behaves differently by construction.** An intact-looking pane must still obstruct a second hit.
+
+**Acceptance.** Compare retained windscreen and releasing side pane under matched strikes. Verify local whitening, clear undamaged regions and a second probe blocked or admitted by the surviving geometry.
+
+**Evidence.** V6-34 passes all 12 intact trials. At 100 km/h, V6-41 opens both side panes after 3.5–4 ms and keeps the windscreen in contact. V6-42 previously failed energy checks. Loss is unverified. The stock CPU kit passes all six V6-10 elastic point taps and V6-22 paired recoil. [Mounted glass](lab-rupture.md#mounted-glazing-and-a-second-strike) passes both probe masses. An independent point gets through the bare opening and rebounds from the retained fragment.
+
+[Stock glazing](v1-acceptance.md#exported-glazing) passes nine second-strike trials. All six side strikes lose 19.59–31.30% through contact. The old percentage verdicts are retired. Rerun the gain check and verify work independently.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V6`
+
+### B5
+
+**Debris** · 📐 Rest load · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**Rubble comes to rest and stays usable.** Sliding foundations, jittering floors or invisible walls spoil the aftermath.
+
+**Acceptance.** After settling, track supported fragments for 5 s. No unforced wake-ups, new breaks or visible drift. Sweep the route, stand a load on a surviving slab and hit a resting fragment again. It must wake and collide.
+
+**Evidence.** [Recorded collapses](demo-scenarios.md) reach the ground. A [small CPU scene](v1-acceptance.md#rest-and-renewed-motion) verifies rest, renewed motion, clearance and load. Repeat across the full collapse.
+
+[Rest and renewed motion](v1-acceptance.md#rest-and-renewed-motion) pass a shifted ram control and a service load. Real-time sleeping remains open.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B5`
+
+### V7
+
+**Tearing** · ⚪ Work gap · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**The load selects where ordinary panels tear.** A dent can persist without tearing. A local overload can open a tear and leave hittable edges.
+
+**Acceptance.** Keep stock independent of the hit. Require light, overload, moved and withheld strikes. Retain ≥99% of rest and collision area, no bridges or crossings, both lips hittable and actual openings passable. Repeat on an exported panel with unchanged physics across visual densities. A seam, plug or clip release cannot substitute.
+
+**Evidence.** [Uniform stock](lab-rupture.md#uniform-sheet) retains 100% of the material in the CPU lab. Both hard shots initiate 115 mm from the strike against a 100 mm limit. In V7-19 the elastic trial moves the first break to 30 mm from the strike. Recheck V7-21 through the next contact with a work prediction.
+
+Preserve torn material and collision coverage on initially uniform sheets. An [isolated moving probe](v1-acceptance.md#moving-torn-edges) hits both lips in separate trials. The lab retains all sheet area. The moving punch hits retained material twice. Check step 55 and the off-lane tear. Loss needs an oracle.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py V7`
+
+### B6
+
+**Fracture cues** · 📐 Timing · 🧪 Fixture only · [Legend](#outcome-criteria)
+
+**Fracture is legible from play distance.** Fresh interior surfaces, shadows and a short burst of chips reveal depth and contact.
+
+**Acceptance.** In Chrome, inspect the breach from both sides. No see-through cut faces or detached shadows. Chips and dust start at recorded impacts. With effects off the same debris, surviving supports and route remain, with identical physics.
+
+**Evidence.** [Lab takes](demo-scenarios.md) have impact effects. The historical destruction page had flatter shading and fewer cues.
+
+[Fracture effects](v1-acceptance.md#fracture-effects) follow both shear failures. The tap and miss emit nothing. Verify cut faces, shadows and the production emitter separately.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py B6`
+
+### X1
+
+**Car into bay** · ⚪ Work gap · ⚪ Unverified · [Legend](#outcome-criteria)
+
+**Vehicles can trigger structural failure.** A damaged support gives way and a falling floor strikes the car.
+
+**Acceptance.** Choose a vulnerable bay with a documented load path. Record car crush, loss of support, collapse above and a second dent from falling material. Repeat with a stronger support. No scripted breaks, tunnelling or double-counted impulse.
+
+**Evidence.** The [kit strike](integration-baselines.md) loads the brackets to 11.04 kN. Even the 16.47 kN control holds. No return strike. X1-9 shows the fixed supports take too much of the first impulse. In the recorded run contact adds up to 0.0099 J in a step.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py X1`
+
+### G1
+
+**Parity** · 📐 Same inputs · ⚪ Unverified · [Legend](#outcome-criteria)
+
+**Quality holds at scale.** Players can follow the same deformation and breakage in a crowd or across a street.
+
+**Acceptance.** Apply the same physical limits, strict parity where required and [reference review](v1-release.md#what-we-use-as-a-reference) to isolated and large scenes. Check normal Chrome settings and inspect each disputed impact in slow motion.
+
+**Evidence.** [CPU checks](physics-lab-checklist.md) and [GPU fracture replay](../tools/destruction-matrix/run.sh) cover parts of the problem.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py G1`
+
+### G2
+
+**Real time** · 📐 Live timing · ⚪ Unverified · [Legend](#outcome-criteria)
+
+**Every collision plays in real time.** A pause at peak destruction hides the most important moment.
+
+**Acceptance.** For every [release scene](v1-release.md#scale-targets), sustain 1× with ≤8 ms peak GPU physics per simulated 1/60 s across repeated runs. Verify the required load during impact and report drawing separately.
+
+**Evidence.** The [Chrome gate](../tools/webgpu-profile/peak-gate.sh) has derby rows. It lacks a qualifying multi-building collapse.
+
+[Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py G2`
+
+## Automated coverage
+
+All 19 requirements have grading rules. See the [scorecard](../../ROADMAP.md#cpu-scorecard) for results.
+
+**Coverage** · 🧪 CPU test count · 🎞️ Registered reader (— means none) · ✅ Valid / ❌ rejected synthetic examples. These counts measure test coverage only.
+
+| ID | 🧪 CPU tests | 🎞️ Replay | ✅ / ❌ | Next proof needed before accepting the row |
+|---|---:|---|---:|---|
+| V1 | 28 | Edges | 2 / 6 | The default CPU solver retains [redirected contacts](v1-acceptance.md#redirected-contacts) in the three-body test. The [loaded bumper test](v1-acceptance.md#loaded-bumpers) passes on the offset skin with pressure. Prevent [bumper crossings](v1-acceptance.md#bumper-surfaces) and resolve contact work in withdrawal and coast. Check each intact surface throughout the impact, including self-contact. |
+| V2 | 31 | Wall | 2 / 5 | V2-30 checks the kit fascia against a hit and miss. The following rotating-surface regressions use legacy geometry. Extend [reload beyond 6.5 ms](v1-acceptance.md#second-bumper-contact) through peak crush, permanent set and rebound. Repeat the measured light recovery and reflected controls. |
+| V3 | 8 | Corner Mounts | 2 / 8 | [Kit mirrors](v1-acceptance.md#cover-release) fold and detach under separate controls. Repeat the opt-in corner, loaded scrape and latch controls in the production assembly. |
+| V4 | 4 | V4 Panel | 2 / 9 | Repeat the [two-panel check](v1-acceptance.md#paint-after-release) on the damaged sedan, including glass and torn surfaces. |
+| V5 | 4 | Curb | 2 / 7 | Repeat the [curb strike](v1-acceptance.md#drive-paths) with verified drive paths and damaged suspension on the kit midsize sedan. |
+| V6 | 46 + range + phases + second | Glazing | 2 / 8 | V6-33 keeps point contact with another spring present. In the V6-34 replay, compare the spring tip and point at 16 ms, then check the 90 ms gap. Run V6-40 through V6-42 for [two strikes](lab-rupture.md#mounted-glazing-and-a-second-strike) and the independent work check. V6-37 to V6-39 check the opening, exact step boundary and shared diagonal. Check localized cracks, retained material and clear openings. Preserve [intact tap timing and recoil](v1-acceptance.md#exported-glazing) under reversed insertion and obstacle order. |
+| V7 | 25 + range + sheet | Seam | 2 / 9 | [Move the strike across unchanged stock](lab-rupture.md#uniform-sheet). Check contact before failure, local tearing and retained material. Repeat on the exported part. The plug isolates recontact only. |
+| V8 | 26 | — | 2 / 7 | [Opening](v1-acceptance.md#opening-pair), rear strikes, impulse and geometry controls. Run V8-12 and V8-13 separately from the production comparison. Older nonzero-offset cases are regression diagnostics. [V8-18](integration-baselines.md) audits the stock 300 ms chain, isolated prefix and work every step. Fix early yielding, work, subsequent damage and withdrawal. |
+| B1 | 4 | Bays | 2 / 6 | [CPU bays pass](v1-acceptance.md#floor-bays). Repeat with the exported building and verify the same load paths at scale. |
+| B2 | 33 | — | 2 / 6 | The [spatial pressure trial](measurements/destruction-scorecard.md#b2--spatial-pressure-in-the-276-m-breach) stops deep debris intrusion at sampled frames. B2-27 through B2-32 verify local seating and recontact. With this trial the moving player clears both 800 ms traces, but the tipped ram occupies the full-lane envelope through 486 ms. Keep the [moving player](v1-acceptance.md#full-height-wall) clear through the held-out breach and prove settlement. Keep the adjacent lane blocked and detached blocks from passing through one another. |
+| B3 | 3 | Landing | 2 / 6 | Repeat the two-seat landing inside a building and reconcile energy accounting in the live solver. |
+| B4 | 5 | Facade | 2 / 8 | Repeat the imported section and local pressure checks on the assembled facade. |
+| B5 | 5 | Aftermath | 2 / 7 | Repeat [the block and walkway test](v1-acceptance.md#rest-and-renewed-motion) in the building with production sleep enabled. |
+| B6 | 3 | Fracture Fx | 2 / 7 | Verify [chip timing and state parity](v1-acceptance.md#fracture-effects) on the production path. Inspect cut faces and shadows on both sides. |
+| B7 | 3 | Storeys | 2 / 7 | Repeat the three-level cascade at building scale. Verify lean at play distance, survival and complete collapse. |
+| B8 | 19 | — | 2 / 12 | Scale the [coupled cascade and player route](integration-baselines.md) from 271 active bodies to 10,000 simultaneously active bodies during collapse. |
+| X1 | 10 | — | 2 / 6 | X1-4 checks for canopy return and records the support reaction. X1-2 checks a centred return strike. X1-3 checks mirrored dents, impact time and angular momentum in isolated CPU surface impacts. Extend the [centred elastic hit](v1-acceptance.md#rail-and-support) to the production coupling. Trace the car, support, falling slab and additional dent through both impulse ledgers. Repeat with the stronger support. |
+| G1 | 1 | — | 2 / 6 | Match complete strict histories and normal-mode behavior across qualified backends. Inspect the same impacts at both scales. |
+| G2 | 0 | — | 2 / 8 | Link live Chrome timing to the qualifying load and settings throughout each demonstration, including its worst step. |
+
+**Named CPU tests** counts distinct component tests in [cpu.py](../tools/acceptance/cpu.py). Additional configurations do not increase this count. V1 repeats both tray relisting tests with the experimental motion envelope. V2 repeats the fascia coverage and folding tests with [experimental edge splits](v1-acceptance.md#second-bumper-contact). These repeats can reject a candidate even when its isolated test passes. A range run adds a known failing load case. The phases run repeats the heavier glazing probe across eight rotations and launch times. The terminal runs isolate the experimental brittle impulse and elastic contact law at 5 g and 10 g. The sheet run adds four impacts on unweakened stock. Zero means the runner has no selected control for the row. **Replay** names an independent measurement in [replay.py](../tools/acceptance/replay.py) or a registered [scene](../tools/acceptance/roadmap.py). A dash leaves that registration open. Some controls have their own replay, including [B2](v1-acceptance.md#full-height-wall). **Valid / rejected** counts the named primary examples and counterexamples for the [grader](../tools/acceptance/contracts.py). CI checks the counts and replay names against the test inventory. These examples carry no release credit.
+
+Run `python3 -B -m unittest discover -s engine/tools/acceptance` to challenge the graders. The [fastener example](v1-acceptance.md#what-a-passing-test-proves) shows why one behavior needs several tests.
+
+**Generate a brief** with `python3 -B engine/tools/acceptance/assignment.py V3`. Each row requires a second comparison to catch a misleading primary result. [Companion rules and examples](v1-acceptance.md#generate-a-contributor-brief) are tracked separately from the primary counts above.
+
+**Acceptance requires all applicable checks together.** Use the [ranked criteria](../../ROADMAP.md#above-the-line), [scene controls and limits](v1-release.md#how-to-decide-a-row) and [independent review](v1-acceptance.md#review-an-implementation-independently). Link the actual run and the held-out variation. An absent measurement, unexplained deviation or outstanding visual check keeps the row open. A missing test calls for a test author first.
+
+## Evidence ledger and maintenance
+
+**Historical results** · 🟢 Passed at the recorded scope · 🔴 Failed the check in force at the time.
+
+**2026-12-17 · local CPU and tooling** · Fracture and take checker at `1eef5ed20`, structural suites at `52a85ac0d`, Physics Lab and [row controls](v1-acceptance.md) at `ffbf6a72f`.
+
+| Verified slice | Result | Limit of the claim |
+|---|---|---|
+| [Fracture host tests](../crates/engine-fracture/tests/host/) | 🟢 44 passed with real Git LFS assets | Import, geometry, bonds and fixture checks |
+| [Structural reference](../stress-oracle/crates/stress-ref/tests/) | 🟢 45 passed across analytic benchmarks, conservation, principles, failure laws, skybridge, topple and transfer | CPU reference behavior |
+| [Take checker](../crates/engine-webgpu/takes/check.test.mjs) | 🟢 6 passed | Recording checks using test data |
+| [Physics Lab audit](../tools/physics-lab/audit.py) | 🟢 211 standard tests passed, 5 ignored. Replay repeated 60 experiments with 558 checks | CPU fixtures. Count the replay once |
+| [Range diagnostics](lab-rupture.md) | 🔴 Original glazing −0.48005 J. See the updated result below. Left and right later intervals −2.03421 J and −2.92191 J against the historical −0.3125 J marker | Punch alone measured 0 J over that interval. Identify the contributing contact pairs |
+
+**2026-12-18 · CPU updates.** Glazing work at 10 g is now −0.10865 J with the scoped elastic response. The other 58 standard recordings match the earlier run. The [recoil](v1-acceptance.md#compressed-joints-after-failure) and [two-building](v1-acceptance.md#materials-and-secondary-damage) controls pass at component scale.
+
+Reproduce from the repository root with the [development prerequisites](../../CONTRIBUTING.md), hydrated fracture assets and the pinned Node version. The historical run of the final command exited nonzero for rim recontact and the separate [uniform sheet diagnostic](lab-rupture.md#uniform-sheet).
+
+```sh
+nvm use
+node --test engine/crates/engine-webgpu/takes/check.test.mjs
+(cd engine && cargo test --locked --profile fast -p engine-fracture --test host)
+(cd engine && cargo test --manifest-path stress-oracle/Cargo.toml -p stress-ref --test skybridge --test topple --test failure_laws --test conservation --test principles --test analytic_benchmarks --test transfer)
+python3 engine/tools/physics-lab/audit.py --limits
+```
+
+**Update in the same PR as the evidence.** Keep row IDs stable. Under each ID record the revision, fixture, expected value and justification, measured result, first divergent step if known, control, held-out variation and replay command. Mark missing observations explicitly. Update the current task in the roadmap’s Start here section when it changes. The queue and brief read its opening **ID · priority** and first shell block. Preserve that format, and leave the full scene prerequisites in the graph. Change the mark, link the test or dated result, record the revision and remaining gap, then recount the board. Reopen a row when its relevant asset, solver or control changes. Keep generated captures local. For full lab detail use [the 21 capability checks](physics-lab-checklist.md).
+
+🚗 V vehicles · ⚙️ G GPU and timing · ⏸️ D deferred
+
+| Roadmap | Lab IDs |
+|---|---|
+| V1, V5 · contact and mobility | 14–16, 18 |
+| V2 · deformation and recovery | 01–07, 16 |
+| V3 · connections | 03, 08–10 |
+| V4, V6, V7 · surfaces and fragments | 11, 13, 17, 19–20 |
+| V8 · vehicle checks applied at scale | 01–11, 13–20 |
+| G1 · production equivalence | 21 |
+| D1 · general fracture | 12 |

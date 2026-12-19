@@ -6,6 +6,7 @@ import re
 from urllib.parse import quote
 
 from assignment import brief
+from dependencies import current_task
 from cpu import ENGINE
 from replays import title_for
 from queue_graph import diagram
@@ -74,5 +75,7 @@ footer{border-top:1px solid #e1e9ea;padding-top:12px;font-size:14px}
 </style><main id="cpu-queue"><small>RUBBLE · V1 ROADMAP</small><h1>Destruction test assignments</h1>
 <p>Start independent assignments in rank order. Select an upstream ID to find the work it depends on.
 A pass covers the recorded CPU scene only. Runs can span different revisions and local edits.</p>""")
+        page.write("<h2>Independent assignment from ROADMAP.md</h2><pre>" +
+                   escape(current_task()[1]) + "</pre>")
         page.write(diagram((ENGINE.parent/"ROADMAP.md").read_text(), groups))
         page.write("".join(body)+"</main></html>")

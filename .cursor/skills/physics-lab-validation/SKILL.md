@@ -12,6 +12,13 @@ control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
 Rerun the integrated default against main. Separate gain screens from physical
 work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
 
+Check [Start here](../../../ROADMAP.md#start-here) for independent diagnosis even
+when the full scene is waiting on inputs. Follow the row’s Next step link to its evidence.
+Report the independent check, CPU result, assembly scope, default availability
+and release verdict separately. Update only the claims supported by the run. Pair each status with its
+emoji and text label from the local legend. Keep limited passes separate from
+release acceptance and check the totals with the acceptance suite.
+
 For stock vehicle work use `kit_midsize`. From `engine/`, start with
 `python3 -B tools/acceptance/cpu.py V2 --only V2-7 V2-30`. Then run
 `python3 -B tools/acceptance/cpu.py V8 --only V8-18` for the full pileup.
@@ -67,7 +74,7 @@ For CPU implementation patches, pin the approved commit and allowed Rust files. 
 
 For a composite, follow the [breakaway chain](../../../engine/docs/v1-acceptance.md#worked-example--a-dynamic-assembly-with-an-exact-answer). Solve the smallest interacting assembly through a change in load path. Predict the event from initial conditions, bound its sampling uncertainty and verify each recipient independently from recorded motion. Challenge the grader with an interior edit that preserves the final pose and global totals. Reserve bit comparisons for proven symmetries or strict replay. Run `python3 -B engine/tools/physics-lab/audit.py` to exercise the recorded counterexamples.
 
-- Check [automated coverage](../../../ROADMAP.md#automated-coverage) before claiming a row has a test. Separate analytical predictions, chosen limits and visual review. For each independent failure mode, record the observable, one plausible wrong result and a lawful variation. Include boundaries on both sides of a threshold. See the [fastener example](../../../engine/docs/v1-acceptance.md#what-a-passing-test-proves). Update the table and run `python3 -B -m unittest discover -s engine/tools/acceptance` after changing coverage.
+- Check [automated coverage](../../../engine/docs/v1-evidence.md#automated-coverage) before claiming a row has a test. Separate analytical predictions, chosen limits and visual review. For each independent failure mode, record the observable, one plausible wrong result and a lawful variation. Include boundaries on both sides of a threshold. See the [fastener example](../../../engine/docs/v1-acceptance.md#what-a-passing-test-proves). Update the table and run `python3 -B -m unittest discover -s engine/tools/acceptance` after changing coverage.
 - Pick one checklist ID and downstream use. Record the claim, owner, load range, independent prediction with units, justified tolerance, disqualifying result and time budget **before** changing code. If a physical rating is missing, test a synthetic mechanism and label it.
 - Reproduce the earliest discrepancy with the smallest fixture. Check exported ownership and actual live faces before changing contact. Compare nodes, bound surface and lighting on one pose before touching a solver. Treat film as a way to discover a question. Use the [7371 trial record](../../../engine/docs/handoff/offset-7371-trials.md) to avoid repeating rejected variations.
 - Compare below threshold, near threshold and overload with one variable changed. Reserve an unseen direction, orientation or subdivision for confirmation. A pass must include the correct response as well as conservation. Check external inputs, impulse, signed contact work, stored energy, release and residual motion on the same interval.
@@ -107,7 +114,7 @@ For an early CPU integration baseline, [record the integration scenes](../../../
 - In the deferred backend phase, [qualify one mechanism at a time on GPU](../../../engine/docs/destruction-validation.md#from-cpu-proof-to-gpu-parity). Share inputs and independent checks. Inspect upload guards before assuming a kernel is missing. Record the adapter and save test output with `--nocapture`. A no-adapter early return can appear as a pass. Report skipped coverage and the first divergence.
 - [Choose the recording path](../../../engine/docs/physics-lab.md#choose-a-recording-path) by the solver being investigated. Identify solver and renderer separately. Compare timings only for matching workloads and measurement boundaries.
 - Stop when the frozen scope passes including the holdout and lower-level regressions. Promote only the tested range. Apply [vehicle controls](../vehicle-crash-validation/SKILL.md) at integration. A CPU replay rendered by WebGPU establishes no GPU solver parity or frame budget.
-- For release sign-off, [prove scale](../../../ROADMAP.md#proving-scale). Match the isolated control to its event in the full scene. Link damage, active workload and worst-step timing to the same live run. Check that a later vehicle or falling member caused the next failure. Leave the scale row open when only the smaller case passed.
+- For release sign-off, [prove scale](../../../engine/docs/v1-release.md#proving-scale). Match the isolated control to its event in the full scene. Link damage, active workload and worst-step timing to the same live run. Check that a later vehicle or falling member caused the next failure. Leave the scale row open when only the smaller case passed.
 - Reject a change that breaks another guard. If the next trial cannot distinguish causes, stop sweeping. Save the negative result, missing measurement and next independent test. Continue other authorized work.
 - Use the [decision record](../../../engine/docs/destruction-validation.md#leave-a-decision-others-can-reuse). Update the dated checklist when evidence changes. If a release decision changes, update the roadmap evidence and recount the board by track. Commit reusable source and tests. Leave generated captures local.
 

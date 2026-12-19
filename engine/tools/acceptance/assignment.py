@@ -6,7 +6,7 @@ from pathlib import Path
 
 from contracts import CHECKS
 from cpu import ENGINE, controls
-from dependencies import handoff
+from dependencies import current_task, handoff
 from evidence import COMPANIONS, grade
 from roadmap import NEEDS_ORACLE, requirements
 
@@ -22,8 +22,11 @@ def brief(row):
     primary, companion = CHECKS[row], COMPANIONS[row]
     fields = list(inspect.signature(companion).parameters)[1:]
     names = [f"{label}  {name}" for _,name,label,_ in controls(row)]
+    focus, task = current_task()
     return "\n".join([
+        *([task, "", "Full integration requirements"] if row == focus else []),
         f"{row} · {requirements()[row]}",
+        f"Criteria and evidence · engine/docs/v1-evidence.md#{row.lower()}",
         handoff(row),
         criterion,
         f"Primary     {primary.__name__}{inspect.signature(primary)}",

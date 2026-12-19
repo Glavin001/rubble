@@ -1,5 +1,6 @@
 """A passing component or downstream scene cannot hide an upstream failure."""
 from contextlib import redirect_stdout
+from html import unescape
 import io
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from cpu import controls, ENGINE
-from dependencies import graph
+from dependencies import current_task, graph
 from queue_graph import diagram
 import re
 from queue_cpu import observations, plan
@@ -16,6 +17,20 @@ from roadmap import scene_name
 
 
 class ParallelQueueTests(unittest.TestCase):
+    def test_independent_task_visible_even_when_full_scene_waits(self):
+        from assignment import brief
+        row, task = current_task()
+        self.assertTrue(brief(row).startswith(task))
+        self.assertIn("python3 -B", task)
+        incoming, _ = graph((ENGINE.parent / "ROADMAP.md").read_text())
+        groups = plan(incoming, {})
+        if incoming[row]:
+            self.assertIn(row, [r for _,r,*_ in groups["Waiting on evidence"]])
+        with TemporaryDirectory() as temp:
+            board = Path(temp) / "index.html"
+            write(board, [], groups)
+            self.assertIn(task, unescape(board.read_text().split("<svg")[0]))
+
     def test_board_links_all_published_prerequisites_and_only_those(self):
         text = (ENGINE.parent / "ROADMAP.md").read_text()
         parents, _ = graph(text)

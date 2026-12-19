@@ -7,7 +7,8 @@ game or simulation, see the [README](README.md) and
 
 ## Working on destruction fidelity
 
-Start with the [CPU scorecard](ROADMAP.md#cpu-scorecard) and
+Check the [current assignment](ROADMAP.md#start-here), then use the
+[CPU scorecard](ROADMAP.md#cpu-scorecard) and
 [CPU workflow and worked command](engine/docs/destruction-validation.md#cpu-workflow).
 Use the [acceptance guide](engine/docs/v1-acceptance.md) to freeze a failure,
 independent prediction, controls and stopping condition. GPU implementation,
@@ -19,7 +20,7 @@ Choose a [capability and evidence gap](engine/docs/physics-lab-checklist.md), th
 [run or add a Physics Lab experiment](engine/docs/physics-lab.md). Define a measurable
 prediction and a stopping condition before tuning a vehicle.
 
-For release claims, [prove scale](ROADMAP.md#proving-scale) in the live scene.
+For release claims, [prove scale](engine/docs/v1-release.md#proving-scale) in the live scene.
 Tie the active workload, visible damage and peak step time to the same run.
 When evidence changes a release decision, update the roadmap row and its track total
 in the same PR. Link the result and name the remaining gap.
