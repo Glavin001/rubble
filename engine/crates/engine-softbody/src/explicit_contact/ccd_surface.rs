@@ -144,6 +144,7 @@ mod tests {
             iters: 32,
             newton_e: 1.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         let speed = |z| vec![vec![Vec3::ZERO; 3], vec![Vec3::Z * z]];

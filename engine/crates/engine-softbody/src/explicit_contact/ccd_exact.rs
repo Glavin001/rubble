@@ -245,7 +245,7 @@ mod tests {
                 b:0., l:0., s0:0.0005, imp:true,
             });
             let ctx = Ctx {pairs:&pairs, x0:&[], im:&[vec![0.;6],vec![1.]],
-                h:0.0005, iters:32, newton_e:0., pressure:false, first_sphere:None};
+                h:0.0005, iters:32, newton_e:0., pressure:false, precise:false, first_sphere:None};
             let mut v = vec![vec![Vec3::ZERO;6],vec![Vec3::new(0.,-5.,3.)]];
             let mut l = [0.,0.];
             let mut stats = CcdStats::default();

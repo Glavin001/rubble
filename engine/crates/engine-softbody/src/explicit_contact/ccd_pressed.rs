@@ -17,6 +17,7 @@ impl Ctx<'_> {
     /// against [`PUSH_TOL`]; and near-parallel rows' large opposing impulses, 3–14e-6 m/s,
     /// 2026-11-27.)
     pub(super) fn precision(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
+        let scale = if self.precise { super::precise::SCALE as f32 } else { VEL_FIXED };
         let mut sum: Vec<Vec<(f32, u32)>> = vel.iter().map(|v| vec![(0.0, 0); v.len()]).collect();
         for (r, &l) in rows.iter().zip(l) {
             for j in 0..4 {
@@ -36,7 +37,7 @@ impl Ctx<'_> {
                     .map(|(v, (a, n))| {
                         let x = v.abs().max_element().max(f32::MIN_POSITIVE);
                         let _ = a;
-                        ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) + n as f32 / VEL_FIXED)
+                        ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) + n as f32 / scale)
                     })
                     .collect()
             })
@@ -158,6 +159,7 @@ fn reject_local_gain_before_committing_any_impulses() {
         iters: 32,
         newton_e: 0.,
         pressure: false,
+        precise: false,
         first_sphere: None,
     };
     let base = [[2. * Vec3::Z, 2. * Vec3::Z, -2. * Vec3::Z, -2. * Vec3::Z].repeat(2)];

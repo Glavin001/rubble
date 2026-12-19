@@ -64,6 +64,7 @@ fn normal_couple_cancels_moment_without_side_force() {
                 iters: 0,
                 newton_e: 0.,
                 pressure: false,
+                precise: false,
                 first_sphere: None,
             };
             let z = DVec3::Z;

@@ -159,6 +159,7 @@ fn sedan_under_canopy() {
         let mut d = Dat::new(0.08, 0.85);
         d.measure_energy = true;
         d.velocity = true;
+        d.precise_velocity(std::env::var("DAT_PRECISE").as_deref() == Ok("1"));
         d.trace_rigid_zones(true);
         let mut audit = audit::Audit::default();
         w.continuous = Some(d);

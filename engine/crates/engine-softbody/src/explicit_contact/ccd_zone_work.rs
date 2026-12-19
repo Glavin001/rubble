@@ -50,11 +50,11 @@ impl ZoneWork {
 
 impl super::CcdStats {
     // Each component of a velocity update is rounded to the nearest
-    // 2^-22 m/s before fixed-point summation. Delta from this conversion
+    // unit before fixed-point summation. Delta from this conversion
     // only, before the rounded sum is added to the f32 base velocity.
-    pub(in super::super) fn measure_rounding(&mut self, dv: Vec3, im: f32) {
-        let unit = 1. / f64::from(super::VEL_FIXED);
-        let scaled = dv.as_dvec3() / unit;
+    pub(in super::super) fn measure_rounding(&mut self, dv: glam::DVec3, im: f32, scale: f64) {
+        let unit = 1. / scale;
+        let scaled = dv / unit;
         let nearest = glam::DVec3::from_array(scaled.to_array().map(f64::round_ties_even));
         self.row_rounding += (nearest - scaled) * (unit / f64::from(im));
         self.row_rounding_bound += 3f64.sqrt() * 0.5 * unit / f64::from(im);
@@ -225,7 +225,11 @@ mod tests {
         // impulse error has length sqrt(3)*64*2^-22 N s.
         let mut stats = ccd::CcdStats::default();
         let unit = 1. / ccd::VEL_FIXED;
-        stats.measure_rounding(Vec3::new(0.5, 1.5, -1.5) * unit, 1. / 128.);
+        stats.measure_rounding(
+            DVec3::new(0.5, 1.5, -1.5) * f64::from(unit),
+            1. / 128.,
+            f64::from(ccd::VEL_FIXED),
+        );
         assert_eq!(
             stats.row_rounding,
             DVec3::new(-1., 1., -1.) * 64. * f64::from(unit)

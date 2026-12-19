@@ -33,6 +33,8 @@ use fixed_hits::FirstRound;
 
 #[path = "ccd_pressed.rs"]
 mod pressed;
+#[path = "ccd_precise.rs"]
+mod precise;
 #[path = "ccd_exact.rs"]
 mod exact;
 #[path = "ccd_work.rs"]
@@ -51,6 +53,7 @@ mod separated;
 /// impulses): a contact a crush presses for many steps starts near its answer.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
+    pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
     // Experimental moving skin. The starting positions precede any
     // drift, and the loaded fan nodes stay linked across relists.
@@ -185,6 +188,7 @@ struct VRow {
 }
 
 struct Ctx<'a> {
+    precise: bool,
     pairs: &'a [CcdPair],
     x0: &'a [Vec<Vec3>],
     im: &'a [Vec<f32>],
@@ -207,6 +211,7 @@ impl Ctx<'_> {
     /// (In 32 bits, ±476 m/s, the accelerated iterates of a 130 km/h head-on's impact rows,
     /// many on one node, wrapped 902 times: 2026-11-27.) A term past 2⁶² units is counted.
     fn velocities(&self, rows: &[VRow], l: &[f32], s: f32, base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>]) {
+        if self.precise { return self.wide_velocities(rows, l, s, base, vel); }
         let mut sums: Vec<Vec<[i64; 3]>> = base.iter().map(|x| vec![[0i64; 3]; x.len()]).collect();
         for (r, &l) in rows.iter().zip(l) {
             if l == 0.0 {
@@ -950,7 +955,7 @@ pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec
     }
     // (`DAT_PASS_LOG=file`, a measurement: a line a pass, "rounds iterations", the products.)
     let (r0, i0) = (st.rounds, st.row_iters);
-    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
+    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure, precise: warm.precise, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
     if let Ok(f) = std::env::var("DAT_PASS_LOG") {
         use std::io::Write;
         if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {

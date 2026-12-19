@@ -293,6 +293,7 @@ pub(in crate::explicit_contact) fn constrain(
         iters: 0,
         newton_e: 0.,
         pressure: false,
+        precise: warm.precise,
         first_sphere: None,
     };
     if pairs.is_empty() {

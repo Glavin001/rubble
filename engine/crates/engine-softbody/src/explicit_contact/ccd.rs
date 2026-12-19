@@ -426,6 +426,7 @@ pub(super) fn resolve(
     support: Option<super::ccd_vel::support::Geometry<'_>>,
 ) {
     let vel_only = warm.is_some();
+    let precise = warm.as_ref().is_some_and(|w| w.precise);
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
         vel.iter().zip(m).map(|(v, m)| v.iter().zip(m).map(|(v, &m)| 0.5 * m as f64 * v.length_squared() as f64).sum::<f64>()).sum()
     };
@@ -590,7 +591,7 @@ pub(super) fn resolve(
         }
         hits
     };
-    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &residual, road.as_deref_mut(), trace);
+    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &residual, road.as_deref_mut(), trace, precise);
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
@@ -608,7 +609,7 @@ pub(super) fn resolve(
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool) {
     // Impact zones: the nodes of still-colliding pairs, merged; each moves rigidly. A pair
     // whose nodes are all in one zone moves rigidly and cannot collide: it is not re-tested.
     let mut zone_of: std::collections::HashMap<(usize, u32), usize> = Default::default();
@@ -664,7 +665,11 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             let ke = |vel: &[Vec<Vec3>]| nodes.iter().map(|&(v, i)| 0.5 * m[v][i as usize] as f64 * vel[v][i as usize].length_squared() as f64).sum::<f64>();
             let k0 = if why { ke(vel) } else { 0.0 };
             let entry = trace.as_ref().map(|_| nodes.iter().map(|&(b,i)| vel[b][i as usize]).collect::<Vec<_>>());
-            let spun = !rigid_zone(nodes, x0, x1, vel, m, im, h);
+            let spun = if precise && nodes.iter().all(|&(b,i)| im[b][i as usize] > 0.) {
+                !rotation::precise_zone(nodes, x0, x1, vel, m, h)
+            } else {
+                !rigid_zone(nodes, x0, x1, vel, m, im, h)
+            };
             if let (Some(log), Some(before)) = (&mut trace, entry) {
                 log.record(round, nodes, m, im, &before, vel);
             }

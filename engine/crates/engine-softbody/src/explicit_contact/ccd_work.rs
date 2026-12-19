@@ -83,20 +83,7 @@ impl Ctx<'_> {
             return;
         }
         for r in rows.iter().filter(|r| r.l > 0.) {
-            // A fixed node receives its Jacobian share even though it
-            // cannot accelerate. Sum accepted rows, including relists,
-            // without inferring the load from mobile momentum errors.
-            for (&k, &w) in r.k.iter().zip(&r.w) {
-                if w == 0. {
-                    continue;
-                }
-                let mi = self.mi(k);
-                if mi == 0. {
-                    st.fixed_row_impulse += r.n.as_dvec3() * f64::from(w) * f64::from(r.l);
-                } else {
-                    st.measure_rounding(r.n * (w * mi * r.l), mi);
-                }
-            }
+            self.measure_impulse(r, st);
             let u = Self::normal(r, pre);
             let v = Self::normal(r, post);
             let prior = Self::normal(r, base) as f64 - Self::normal(r, &warm.vf) as f64;
@@ -275,6 +262,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         r.s0 = ctx.pairs[0].xi;
@@ -315,6 +303,7 @@ mod tests {
             iters: 1, // exercise the local coupled solve
             newton_e: 0.,
             pressure: true,
+            precise: false,
             first_sphere: None,
         };
         let initial: Vec<_> = [-1., 2., 4.].map(|x| vec![Vec3::X * x; 3]).into();
@@ -364,6 +353,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         let free = vec![vec![Vec3::ZERO; 3], vec![-Vec3::Z, -Vec3::Z]];
@@ -413,6 +403,7 @@ mod tests {
             iters: 32,
             newton_e: 1.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         let mut warm = Warm {
@@ -451,6 +442,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         let mut warm = Warm::default();
@@ -476,6 +468,7 @@ mod tests {
             iters: 32,
             newton_e: 0.,
             pressure: false,
+            precise: false,
             first_sphere: None,
         };
         let warm = Warm {

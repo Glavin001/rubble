@@ -190,6 +190,7 @@ pub(in super::super) fn project(
         iters: 0,
         newton_e: 0.,
         pressure: false,
+        precise: warm.precise,
         first_sphere: None,
     };
     let hits = collide(x1);
