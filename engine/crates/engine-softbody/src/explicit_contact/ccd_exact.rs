@@ -29,13 +29,34 @@ pub(super) const EXACT_MAX_ROWS: usize = 2048;
 /// cars, 2026-11-27.)
 pub(super) const EXACT_PIVOT: f64 = 1e-6;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Scope { FreshSupport, Anchored, Pressure, All }
+
 impl Ctx<'_> {
     // A rigid zone containing a fixed support arrests every moving
     // member. Try a bounded normal-only solve before that fallback.
-    // Opt-in until the later-strike clearance control also passes.
+    // A fresh hit on a partly supported face has a unique lever arm.
+    // It must not transfer all of a mobile corner's reaction to one
+    // immovable vertex. Keep pressing and separating pairs on the normal
+    // iterative path. Both policies are trials until follow-up hits
+    // also preserve the clearance and work bounds.
     pub(super) fn try_anchored(&self, rows: &[VRow]) -> bool {
-        std::env::var("DAT_EXACT").as_deref() == Ok("anchored")
-            && rows.iter().any(|r| self.anchored(r))
+        match std::env::var("DAT_EXACT").as_deref() {
+            Ok("anchored") => rows.iter().any(|r| self.anchored(r)),
+            Ok("impact") => rows.iter().any(|r| self.fresh_support(r)),
+            _ => false,
+        }
+    }
+
+    fn fresh_support(&self, r: &VRow) -> bool {
+        if !r.imp || r.b <= 0. || !self.anchored(r) {
+            return false;
+        }
+        let nn = self.pairs[r.q].nn;
+        [0..nn, nn..4].into_iter().any(|side| {
+            side.clone().any(|j| r.w[j] != 0. && self.mi(r.k[j]) == 0.)
+                && side.into_iter().any(|j| r.w[j] != 0. && self.mi(r.k[j]) > 0.)
+        })
     }
 
     fn anchored(&self, r: &VRow) -> bool {
@@ -71,6 +92,16 @@ impl Ctx<'_> {
     /// Solves every cluster that holds an unsettled row exactly, in place in `l`. Returns false
     /// when a cluster was past [`EXACT_MAX_ROWS`] (left as it was).
     pub(super) fn exact(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats) -> bool {
+        let scope = match std::env::var("DAT_EXACT").as_deref() {
+            Ok("1") => Scope::All,
+            _ if self.pressure => Scope::Pressure,
+            Ok("impact") => Scope::FreshSupport,
+            _ => Scope::Anchored,
+        };
+        self.solve_stalled(rows, l, vel, st, scope)
+    }
+
+    fn solve_stalled(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, scope: Scope) -> bool {
         let comp = self.clusters(rows);
         let prec = self.precision(rows, l, vel);
         let bad: Vec<usize> = (0..rows.len()).filter(|&i| !self.row_settled(&rows[i], l[i], vel, &prec)).map(|i| comp[i]).collect();
@@ -84,7 +115,12 @@ impl Ctx<'_> {
             let idx: Vec<usize> = (0..rows.len()).filter(|&i| comp[i] == c).collect();
             // Bound the dense solve per connected cluster. Unrelated
             // simultaneous hits must not decide whether this one fits.
-            if !super::exact_on() && (idx.len() > 8 || (!self.pressure && !idx.iter().any(|&i| self.anchored(&rows[i])))) {
+            let eligible = match scope {
+                Scope::FreshSupport => idx.iter().any(|&i| self.fresh_support(&rows[i])),
+                Scope::Anchored => idx.iter().any(|&i| self.anchored(&rows[i])),
+                Scope::Pressure | Scope::All => true,
+            };
+            if !eligible || (scope != Scope::All && idx.len() > 8) {
                 all = false;
                 continue;
             }
@@ -230,6 +266,41 @@ mod tests {
     use crate::explicit_contact::ccd::{CcdPair, CcdStats};
 
     #[test]
+    fn mixed_support_leaves_disjoint_free_rows_unchanged() {
+        // Two disjoint 1 kg probes enter with 4 m/s excess normal speed.
+        // Only the first face transfers 1/4 of its reaction to a footing.
+        let pairs = [0u32,3].map(|i| CcdPair {
+            k: [(0,i),(0,i+1),(0,i+2),(1,i/3)], nn:3, xi:0.0005, covered:0,
+        });
+        let rows = [0,1].map(|q| VRow {
+            q, k:pairs[q].k, w:[-0.25,-0.25,-0.5,1.], n:Vec3::Z,
+            b:1., l:0., s0:0.001, imp:true,
+        });
+        let ctx = Ctx {pairs:&pairs, x0:&[], im:&[vec![0.,1.,1.,1.,1.,1.],vec![1.,1.]],
+            h:0.0005, iters:32, newton_e:0., pressure:false, precise:false, first_sphere:None};
+        let mut v = vec![vec![Vec3::ZERO;6],vec![Vec3::new(3.,0.,-5.);2]];
+        let mut l = [0.,0.];
+        let mut stats = CcdStats::default();
+        assert!(ctx.fresh_support(&rows[0]));
+        assert!(!ctx.fresh_support(&rows[1]));
+        assert!(!ctx.fresh_support(&VRow {imp:false,..rows[0]}));
+        assert!(!ctx.fresh_support(&VRow {b:0.,..rows[0]}));
+        assert!(!ctx.fresh_support(&VRow {w:[0.,-0.5,-0.5,1.],..rows[0]}));
+        assert!(!ctx.solve_stalled(&rows,&mut l,&v,&mut stats,Scope::FreshSupport));
+        assert_eq!(stats.exact_rows,1);
+        let impulse = 4./(1.+0.25*0.25+0.5*0.5);
+        assert!((l[0]-impulse).abs()<1e-6);
+        assert_eq!(l[1],0.);
+        let before = v.clone();
+        ctx.velocities(&rows,&l,1.,&before,&mut v);
+        assert_eq!(v[1][0].x,3.);
+        assert_eq!(v[1][1],before[1][1]);
+        assert_eq!(v[0][0],Vec3::ZERO);
+        assert_eq!(&v[0][3..],&before[0][3..]);
+        assert!((v[0][1].z+v[0][2].z+0.75*impulse).abs()<1e-6);
+    }
+
+    #[test]
     fn supported_crease_preserves_tangent_and_splits_normal_impulse() {
         // A 1 kg slider closes on two frictionless faces. Their normals
         // (±3,4,0)/5 require equal impulses 5/(2·4/5) = 3.125 N s.
@@ -249,7 +320,7 @@ mod tests {
             let mut v = vec![vec![Vec3::ZERO;6],vec![Vec3::new(0.,-5.,3.)]];
             let mut l = [0.,0.];
             let mut stats = CcdStats::default();
-            assert!(ctx.exact(&rows, &mut l, &v, &mut stats));
+            assert!(ctx.solve_stalled(&rows, &mut l, &v, &mut stats, Scope::Anchored));
             assert_eq!(stats.exact_rows,2);
             assert!(l.iter().all(|x| (x-3.125).abs()<1e-6));
             ctx.velocities(&rows, &l, 1., &v.clone(), &mut v);
