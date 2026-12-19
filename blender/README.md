@@ -53,3 +53,8 @@ frame 20**, before the first ball arrives. This matches the 7,174 Physika's READ
 for Blender, so the export reproduces their scene. The correct answer is 0: nothing has
 hit the tower yet, and its welds are rated far above the weight they carry. Rubble must
 reach 0 as well as a shorter time.
+
+Rubble on the same scene (same machine, software Vulkan, so no timing verdict): **0 dropped
+at frame 20**, 914 joints broken over the 144 frames. Physics took 975 s on the CPU's
+emulated GPU, and writing the 20,175 bodies' keys back took 88 s at the time; that step
+now takes about 9 s.
