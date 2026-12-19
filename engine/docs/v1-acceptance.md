@@ -504,6 +504,15 @@ steps, zero unresolved contacts, work meters agreeing within 0.01 J, step
 gain ≤0.0001 J and net loss ≤5% of incident kinetic energy. At 9 ms the
 check passes. By 18 ms the contact loss reaches 5.90%. Keep both tests.
 
+Run `python3 -B tools/acceptance/cpu.py V8 --only V8-15` from `engine/`.
+Open `V8-15/index.html` beside `bound.jsonl`. The independent audit
+re-enumerates live edge cuts at every recorded pose and evaluates each
+rigid group's work twice, before and after its projection, from absolute
+velocities. Subtract those readings, even for nodes projected more than
+once. Compare signed contact subtotals with the step delta to 0.01 J.
+The unchanged 0.0001 J gain gate applies to the full step. The diagnostic
+curve excludes normal-only fallback from the rigid contribution.
+
 For the separate [diagnostic replay](integration-baselines.md), the edge
 experiment applies normal load at the material points found by bracketing
 the crossing. Two lines of action can differ at the start of the step.
@@ -643,6 +652,17 @@ This verifies a low-speed configuration. V1 remains open for the original contro
 Open **Edges · squeeze and release** in the [lab replay](physics-lab.md#visual-specimen-bench). Run `cargo test --locked --profile fast -p engine-softbody-authoring --test host slow_pressure_and_release -- --nocapture` from `engine/` for three orientations. Both 3 kg wings are free. The applied 2 N on each leading edge must be balanced by contact, then vanish on release. The subsequent outward pulse integrates to 1.2 N·s per wing. At 2 kHz the kick precedes drift, giving a final gap of 0.5 + 2 × 0.4 × 111 × 0.5 = 44.9 mm. Replay independently integrates the prescribed pulse and checks all six positions at each of 301 samples. A 1 µm drift budget is 0.2% of the starting gap. The 5 mN reaction budget allows rounding in differencing three 1 kg node momenta at 0.5 ms. During the pull, check travel to 0.01 mm and outgoing momentum to 0.0001 N·s per wing.
 
 Set `Dat.velocity` and `Dat.pressure` together for this CPU mode. It retains slow candidates through the numerical gap, tests residual velocity against rounding and permits a bounded coupled pressure solve on free supports. The three-mass unit test also checks stale impulses in either row order. Pressure is opt-in. Applying its gap filter to ordinary impacts made the punch stop about 0.1 mm early. Run `python3 -B tools/acceptance/withdrawal.py --pressure` with and without `--paint` to examine the sedan. Projected offsets still crossed at preload. With offset vertices the samples were clear but preload speed exceeded the 5 mm/s limit. Neither run qualifies the sedan.
+
+## Integration controls
+
+Use the [gallery](integration-baselines.md) for the matching CPU recordings.
+Keep the short controls separate from their full-scene verdicts.
+
+| Scene | Run from `engine/` | Independent prediction |
+|---|---|---|
+| V6-34 · loaded windscreen | `python3 -B tools/acceptance/cpu.py V6 --only V6-35 V6-36` | A tip and an equal free point have the same instantaneous inverse mass before spring feedback. Reverse insertion order and miss. For a +1 to −3 m/s spring kick and inverse mass sum 11/8 per kg, zero centred work requires 16/11 N·s and leaves 0.25 mm clearance. |
+| X1-4 · support and return | `python3 -B tools/acceptance/cpu.py X1 --only X1-5 X1-6 X1-7 X1-8` | Reconstruct tension and compression from bracket extension, axial speed and prior properties. Check overload and the surviving bracket. Independently test accumulated tiny impulses and angular momentum for an unequal rod under translation. |
+| B8-5 to B8-7 · rebound | `python3 -B tools/acceptance/cpu.py B8 --only B8-8 B8-9 B8-10` | Free asymmetric debris preserves rotational energy and angular momentum. Compare the pressure threshold section on mirrored wedges and a flat patch. On cubes of side L, at threshold depth t the square has width a = L − 2t. Above threshold the contact area at overlap h is a² + 4a(h − t). Check both sides of the threshold. |
 
 ## Assign work now
 

@@ -1,14 +1,15 @@
 # CPU integration recordings
 
-Open the generated gallery at `gallery/index.html`. Play an MP4, open a
+Open `index.html` in the output directory from `baselines.py`. Play an MP4, open a
 standalone interactive replay, or inspect a still. Each folder is portable.
 The gallery contains viewer data. Retain the separate raw files to regrade.
 
 | Scene | What to watch | What remains open |
 |---|---|---|
+| V8 · contact work | Jump to the first rigid group at 3 ms and the largest net rigid loss at 18 ms. Switch to Whole cars for the rear. | Rigid groups remove 12.64 kJ out of 16.47 kJ net contact loss. |
 | V8 · first release | Compare the same edge and face at 7.5 ms with the original moving-surface experiment, impact normal and additional sheet binding. | The combined trial has zero recorded cuts in 18 ms. Contact removes 5.90% of incident kinetic energy. |
-| B8 · bonded masonry | An 8 ms pulse releases 70 facing blocks. Follow the wall through the three decks and compare the light control. | 79 active bodies at peak. Both heavy runs fail on rebound. |
-| V6 · exported glass | At 16 ms the 500 g spring tip is 11.26 mm behind the windscreen. Compare the free point, second strike and miss. | All twelve trials retain their panes. They leave the damaged-pane question open. |
+| B8 · bonded masonry | An 8 ms pulse releases 70 facing blocks. Follow the wall through the three decks and compare the light control. | 79 active bodies at peak. Heavy passes at 10 µs and fails at 20 µs. |
+| V6 · exported glass | At 16 ms the 500 g spring tip changed from 11.26 mm behind the windscreen to 1.44 mm outside. Compare the free point, second strike and miss. | All four windscreen trials pass. All eight side-window trials fail on work. All twelve trials retain their panes. They leave the damaged-pane question open. |
 | X1 · coupled bay | At 28.8 km/h the generated sedan hits the pier at 3.5 ms. Weak brackets release at 71 and 73 ms. The hinged one-tonne canopy hits the same sedan at 470.5 ms. The stronger control holds. | **Fails** the 5% work limit in both runs at 56 ms, before release. The bay uses beams throughout. A multi-storey rigid building remains open. |
 | B7–B8 · coupled street | A single pulse on A releases a wall that strikes B. Three decks in B release in sequence at 639.34, 1038.86 and 1429.42 ms. Reinforcing the first deck prevents the cascade. | Nine simultaneously active bodies out of 52 chunks. No exterior ground beyond the footings. Full scale, settled debris and a late route check remain open. |
 | V8 · eight generated sedans | First contact at 2 ms. The isolated pair matched all 133 states before the first followers hit at 66.5 ms. Seven positive pair impulses connected all eight by 235 ms. | **Fails** the step gain limit at 6 ms (peak +22.45 J at 199 ms) and the 5% work limit at 174 ms. At 300 ms contact work was −95.77 kJ out of 1.118 MJ incident (8.57%). The first 240 ms matched a separate run byte for byte, excluding the duration header. |
@@ -46,6 +47,12 @@ weak run 59 steps exceed that bound after the roof hit. The largest residual
 is 631.1 µN·s at 591.5 ms. The replay samples meshes every 3 ms. Keep the
 impulse and work failures separate.
 
+With `DAT_PRECISE=1` on the direct canopy test, both trials meet the impulse
+tolerance for all 1,200 steps. However the weak brackets now fail together
+in tension at 39 ms. The independent bracket calculation confirms overload
+in both models. Contact removes 4,388 J and 4,933 J respectively. This
+experiment stays opt-in. The gallery shows the default run.
+
 **Street.** The original rebound lost 44,997 J by 2.2 s against a 548.8 J
 budget. The first foundation impact was at 1.6972 s. On rebound two newly
 crushed surfaces lost their full compressed depths. Bounding recession by
@@ -60,10 +67,14 @@ caches remain in the recording for an independent cross-check.
 The route check is at 400 ms, before the decks land.
 
 **Masonry.** The nine-body result uses the lighter scene. Adding a bonded
-facing over the same wall changes the rebound. The heavy runs lose 4,134 J
-at 20 µs and 3,539 J at 10 µs, both above 548.8 J. The light control holds.
-The 400 ms route check passes. Clearance at 2.2 s changes sign between
-the two timesteps. The separate 10,000-box search measures candidate
+facing over the same wall changes the rebound. The original heavy runs lost
+4,134 J at 20 µs and 3,539 J at 10 µs. The revised trial uses midpoint free
+rotation and charges newly crushed area at the advancing pressure front.
+At 20 µs the loss now totals 1,036 J, including 658 J of modeled crush work.
+At 10 µs the loss falls to 541 J, just under the 548.8 J limit. The light
+control holds. The 400 ms route check passes and clearance at 2.2 s is
+positive at both timesteps (25.4 and 24.8 mm). Contact history still resets
+after separation. The separate 10,000-box search measures candidate
 selection only. Neither test demonstrates 10,000 active bodies in a collapse.
 
 **First release.** Use the white square to locate the section. All three
@@ -86,6 +97,16 @@ a maximum jump of 42.42 mm in B and zero in C. This is the largest change
 across the whole skin. The square shows one of the affected corners.
 All three trials fail at least one check. The eight-car recording uses
 the original production contact settings.
+
+**Where the energy goes.** V8-15 traces every rigid projection in C. Each
+yellow arrow shows the horizontal velocity change of a member in the group
+with the largest absolute work change. Measurements use all three components.
+The gold curve sums signed increments, including repeated projections.
+The white curve includes every contact. A positive group increment can
+coexist with net loss across the step. At 18 ms the seven projections alone
+remove 1,997 J. Excluding individual settled rows from the fallback reduced
+the loss to 3.83% in an exploratory run but caused 142 sampled cuts and a
+peak gain of 18.03 J. Reject that change. Keep work and geometry together.
 
 ## Reproduce
 
@@ -159,9 +180,10 @@ python3 -B tools/physics-lab/observe_street_cascade.py "$run/masonry" --masonry 
 V8_SKIN_OUT="$run/skin" cargo test --locked --profile fast -p engine-softbody-authoring --test sedan_crush -- --ignored --test-threads=1 pileup::chain::skin_compression pileup::chain::edge_normal_compression pileup::chain::torn_skin_compression
 python3 -B tools/physics-lab/skin_compare.py "$run/skin"
 python3 -B tools/acceptance/cpu.py V6 --only V6-34
+python3 -B tools/acceptance/cpu.py V8 --only V8-15
 ```
 
-Set `glass` to the printed V6-34 replay directory. The independent skin
+Set `glass` and `contact` to the printed V6-34 and V8-15 replay directories. The independent skin
 audit must complete before recording the three-way view. Its success means
 the observations agree. The two-car grade remains in the Rust tests.
 
@@ -169,6 +191,16 @@ the observations agree. The two-car grade remains in the Rust tests.
 nvm use
 node tools/physics-lab/film.mjs "$run/masonry/masonry.html" --fps 16
 node tools/physics-lab/film.mjs "$run/skin/index.html" --fps 5
+node tools/physics-lab/film.mjs "$contact/index.html" --fps 5
 node tools/physics-lab/film.mjs "$glass/index.html"
-python3 -B tools/physics-lab/baselines.py "$run/expanded" --cars "$run/cars" --floors "$floors" --buildings "$run/buildings" --support "$run/support" --cascade "$run/cascade" --crossover "$run/crossover" --masonry "$run/masonry" --skin "$run/skin" --glass "$glass"
+python3 -B tools/physics-lab/baselines.py "$run/expanded" --cars "$run/cars" --floors "$floors" --buildings "$run/buildings" --support "$run/support" --cascade "$run/cascade" --crossover "$run/crossover" --masonry "$run/masonry" --skin "$run/skin" --glass "$glass" --contact "$contact"
+```
+
+To include archived comparisons, pass `--original-masonry` and
+`--original-glass` with the earlier recording directories. For the glass pair,
+capture all 181 samples in each movie and extract the same 16 ms still in both
+directories before packaging.
+
+```sh
+ffmpeg -i replay.mp4 -vf 'select=eq(n\,32)' -frames:v 1 contact-16.png
 ```

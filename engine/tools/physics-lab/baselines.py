@@ -136,9 +136,22 @@ def build(args):
         data["V8"].append("offset-crossings.json")
     if args.crossover and (args.crossover / "weak-exchange.jsonl").is_file():
         data["X1-bay"].extend(["weak-exchange.jsonl", "strong-exchange.jsonl"])
+    earlier = {"V6": args.original_glass, "B8-masonry": args.original_masonry}
     for key, folder, page, still, scope, title, metric, note in cards(args):
         target = args.output / key
         target.mkdir(parents=True)
+        if prior := earlier.get(key):
+            (target / "original").mkdir()
+            for name in (page, "replay.mp4", *data[key]):
+                shutil.copyfile(prior / name, target / "original" / name)
+            note += (f' Earlier run · <a href="{key}/original/{page}">Explore</a> · '
+                     f'<a href="{key}/original/replay.mp4">Watch</a>')
+            if key == "V6":
+                for source, dest in ((folder, target), (prior, target / "original")):
+                    shutil.copyfile(source / "contact-16.png", dest / "contact-16.png")
+                still = "contact-16"
+                note += ('<br>16 ms · <a href="V6/original/contact-16.png">Before</a> · '
+                         '<a href="V6/contact-16.png">After</a>')
         if key == "B7-B8" and args.original:
             (target / "original").mkdir()
             for name in (page, "replay.mp4", *data[key]):
@@ -166,6 +179,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
-    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact"):
+    for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact", "original-glass", "original-masonry"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())
