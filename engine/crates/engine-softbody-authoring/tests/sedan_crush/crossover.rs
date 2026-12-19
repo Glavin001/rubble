@@ -3,6 +3,8 @@
 use super::*;
 #[path = "crossover_audit.rs"]
 mod audit;
+#[path = "crossover_brackets.rs"]
+mod brackets;
 use engine_softbody::crash_reference::metrics::beams::can_yield;
 use engine_softbody::explicit_beams::NODE_CONTACTER;
 use engine_softbody::explicit_beams::STEP;
@@ -207,7 +209,9 @@ fn sedan_under_canopy() {
             let pre_work = w.continuous.as_ref().unwrap().total.contact_work;
             if i > 0 {
                 let free = audit::Free::observe(&w);
+                let brackets = brackets::pair(&w.vehicles[1]).to_vec();
                 w.step();
+                brackets::check(name, i, &brackets, &w.vehicles[1]);
                 audit.push(free.read(&w, pre_work));
             }
             let d = w.continuous.as_ref().unwrap();
