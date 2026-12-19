@@ -176,6 +176,7 @@ pub(super) fn apply(
     car: &mut CoarseCar,
     drawing: &Glb,
     notes: &mut Vec<String>,
+    lens_span: bool,
 ) -> Result<(), String> {
     let original = (std::env::var("FE_FRAME_SUPPORT").as_deref() == Ok("1")).then(|| {
         car.nodes
@@ -213,7 +214,7 @@ pub(super) fn apply(
                     .total_cmp(&DVec3::from_array(b.pos).distance_squared(p))
             })
             .copied();
-        if shoulder.is_none() && std::env::var("FE_LAMP_TIP").as_deref() != Ok("span") {
+        if shoulder.is_none() && !lens_span {
             return Err(format!("missing unused shoulder for {part}"));
         }
         let back = *nodes

@@ -3,7 +3,7 @@
 //! No GPU, film files or local reference assets required.
 //! Run from engine with cargo test --profile fast -p engine-softbody-authoring
 //! --test kit_bumper -- --nocapture.
-//! FE_COVER_FIT=1 includes the front cover in the V9 edge stretch guard.
+//! The V9 edge stretch guard includes the front cover on every stock export.
 //! FE_BUMPER_BRACE=1 also checks the virtual brace in the 64 km/h offset test.
 //! Pass KIT_CORNER_RIG to replay the full half-wall check on the exact
 //! export, including all optical layers and the raw paint before tears.
@@ -141,6 +141,20 @@ fn check_ownership(
         };
         if housing_depth {
             assert_eq!(part.nodes.len(), 9);
+            if template.desc.wall_contact {
+                let faces: Vec<_> = template.desc.triangles.iter()
+                    .filter(|t| t.collision && t.nodes.iter().all(|n| part.nodes.contains(n)))
+                    .collect();
+                assert!(faces.len() >= 8, "{lamp} lost its collision hull");
+                let side = if lamp == "headlamp_l" { 1. } else { -1. };
+                for (u, v) in [(0., 0.), (0., 1.), (1., 1.)] {
+                    let tip = engine_vehiclegen::kit::coachwork::headlamp_lens(side, u, v);
+                    assert!(faces.iter().any(|t| t.nodes.iter().any(|&i| {
+                        let p = Vec3::from(template.desc.nodes[i as usize].position);
+                        p.as_dvec3().distance(tip) <= 0.0001
+                    })), "{lamp} has no collision face at {tip:?}");
+                }
+            }
             for &i in &part.nodes {
                 let node = &template.desc.nodes[i as usize];
                 assert!(node.collision, "{} has no contact", node.name);
@@ -244,21 +258,100 @@ fn loaded_return_seams() {
 #[test]
 fn midsize_visual_penetration_stays_within_limits_at_108_kmh_half_wall() {
     if std::env::var_os("KIT_CORNER_RIG").is_some() {
-        return check_half_wall(&kit_corner_fixture::files(), true);
+        return check_half_wall(&kit_corner_fixture::files());
     }
     let name = "kit_midsize";
     let work = std::env::temp_dir().join(format!("kit-offset-{}", std::process::id()));
     let car = kit_car::build(name, "{}", &work);
     let _ = std::fs::remove_dir_all(&work);
-    check_half_wall(&car.unwrap().files, false);
+    check_half_wall(&car.unwrap().files);
 }
 
-fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
+// Keep the exact CpuRunner frame boundary (wing check and origin rebase
+// once per 4 ms). Inspect every physical step, including non-contact
+// supports, while reading the complete painted pose only on run zero.
+fn survey_wall(
+    scenario: &cr::CrashScenario,
+    templates: &cr::Templates,
+    ids: &[usize],
+    samples: &mut Vec<(i32, Vec<Vec3>)>,
+    stock: bool,
+    experimental: bool,
+) -> (Vec3, Vec3) {
+    assert_eq!(cr::DT, 0.0005);
+    assert_eq!(cr::SAMPLE_STEPS, 8);
+    let mut reference = None;
+    let runs = if stock || experimental { 8 } else { 1 };
+    for seed in 0..runs {
+        let mut built = scenario.build(templates, Jitter::run(seed), Contact::Edge).unwrap();
+        assert_eq!(built.fleet.len(), 1);
+        let body = &mut built.fleet[0];
+        body.series_bar = true;
+        if stock {
+            assert!(body.weighted_split && body.static_guard && body.budgeted_shift);
+            assert_eq!(body.nodes.len(), 469);
+        }
+        let (centre, half) = built.layout.boxes[0];
+        if seed == 0 {
+            assert_eq!(built.layout.yaw_of(0), 0.);
+            assert_eq!(built.layout.bodies[0].speed, 30.);
+            assert_eq!(built.layout.impact_s, 0.1);
+            reference = Some((centre, half));
+        }
+        let mut runner = CpuRunner::new(&built);
+        assert!(runner.0.sleep.is_none());
+        let mut peak = (f32::NEG_INFINITY, 0, 0);
+        let mut step = 0;
+        for ms in (-100..=400).step_by(4) {
+            if seed == 0 {
+                let frame = runner.sample().unwrap();
+                let nodes: Vec<_> = ids.iter().map(|&j| frame.pos[0][j]).collect();
+                assert!(nodes.iter().all(|p| p.is_finite()), "non-finite skin node at {ms} ms");
+                samples.push((ms, nodes));
+            }
+            if ms == 400 {
+                break;
+            }
+            let body = &mut runner.0.vehicles[0];
+            body.check_wings();
+            body.rebase_origin();
+            for _ in 0..cr::SAMPLE_STEPS {
+                runner.0.step();
+                step += 1;
+                let body = &runner.0.vehicles[0];
+                for (i, node) in body.nodes.iter().enumerate() {
+                    let p = body.origin + node.pos;
+                    assert!(p.is_finite() && node.vel.is_finite());
+                    let depth = (half - (p - centre).abs()).min_element();
+                    if depth > peak.0 {
+                        peak = (depth, step, i);
+                    }
+                }
+            }
+        }
+        let (depth, worst_step, node) = peak;
+        println!("half wall run {seed} peak {depth} m at step {worst_step} node {node}, contact work {:?} J", runner.contact_removed());
+        assert_eq!(step, 1000);
+        if stock {
+            assert!((-0.01..=0.).contains(&depth), "run {seed} {peak:?}");
+        } else if experimental && seed > 0 {
+            assert!((-0.01..0.001).contains(&depth), "run {seed} {peak:?}");
+        }
+    }
+    reference.unwrap()
+}
+
+fn check_half_wall(files: &[(String, Vec<u8>)]) {
     let name = "kit_midsize";
     let template = crash_templates::template_from_files(name, files).unwrap();
     let bytes = &files.iter().find(|(p, _)| p.ends_with(".rskin")).unwrap().1;
     let skin = flexskin::SkinBytes::parse(bytes).unwrap();
-    let housing_depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
+    // Production selects its solver at export. A silently substituted
+    // seven-point housing must fail even if this run misses the lamp.
+    let trial = std::env::var_os("FE_HOUSING_DEPTH").is_some();
+    let stock = template.desc.wall_contact;
+    assert!(stock || trial, "stock kit lacks its wall contact settings");
+    let housing_depth = stock || std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
     check_ownership(&template, &skin, name, housing_depth);
     let ids: Vec<_> = skin
         .nodes
@@ -288,59 +381,12 @@ fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
     let templates = cr::Templates::from([(name.to_string(), template)]);
     if std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1") {
         check_offset_brace(&templates, name);
-        if housing_depth && std::env::var("FE_LOCAL_HOOD_LATCH").as_deref() == Ok("1") {
-            // Run 1 used to bury an internal lamp brace. Check every node,
-            // including noncontact supports, not just the painted surface.
-            for seed in 1..8 {
-                let mut built = s
-                    .build(&templates, Jitter::run(seed), Contact::Edge)
-                    .unwrap();
-                built.fleet[0].series_bar = true;
-                let (centre, half) = built.layout.boxes[0];
-                let mut runner = CpuRunner::new(&built);
-                let mut peak = f32::NEG_INFINITY;
-                for _ in 0..125 {
-                    runner.frame(cr::SAMPLE_STEPS).unwrap();
-                    for &p in &runner.sample().unwrap().pos[0] {
-                        assert!(p.is_finite());
-                        peak = peak.max((half - (p - centre).abs()).min_element());
-                    }
-                }
-                println!(
-                    "half wall run {seed} peak {peak} m, contact work {:?} J",
-                    runner.contact_removed()
-                );
-                assert!(
-                    (-0.01..0.001).contains(&peak),
-                    "half wall run {seed} depth {peak} m"
-                );
-            }
-        }
     }
-    let mut built = s.build(&templates, Jitter::run(0), Contact::Edge).unwrap();
-    built.fleet[0].series_bar = true;
-    let (centre, half) = built.layout.boxes[0];
-    assert_eq!(built.layout.yaw_of(0), 0.);
-    assert_eq!(built.layout.bodies[0].speed, 30.);
-    assert_eq!(built.layout.impact_s, 0.1);
-    assert_eq!(cr::SAMPLE_STEPS as f32 * cr::DT, 0.004);
-    let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
-    let mut runner = CpuRunner::new(&built);
+    let experimental = std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1")
+        && housing_depth && std::env::var("FE_LOCAL_HOOD_LATCH").as_deref() == Ok("1");
     let mut samples = Vec::new();
-    // Same 4 ms readback and 0.5 ms integration as the single-car GPU recorder.
-    for ms in (-100..=400).step_by(4) {
-        let frame = runner.sample().unwrap();
-        let nodes: Vec<_> = ids.iter().map(|&j| frame.pos[0][j]).collect();
-        assert!(nodes.iter().all(|p| p.is_finite()), "non-finite skin node at {ms} ms");
-        samples.push((ms, nodes));
-        if ms < 400 {
-            runner.frame(cr::SAMPLE_STEPS).unwrap();
-        }
-    }
-    match runner.contact_removed() {
-        Some(joules) => println!("contact removed {joules} J"),
-        None => println!("contact work unavailable for this contact mode"),
-    }
+    let (centre, half) = survey_wall(&s, &templates, &ids, &mut samples, stock, experimental);
+    let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
     let (node_peak, time, node) = samples
         .iter()
         .flat_map(|(ms, p)| p.iter().enumerate().map(move |(i, &p)| (depth(p), ms, i)))
@@ -370,13 +416,12 @@ fn check_half_wall(files: &[(String, Vec<u8>)], loaded: bool) {
     // Count each time interval once even if several parts cross at the same time.
     let mut over_limit = vec![false; samples.len()];
     let drawing = glb::read(&files.iter().find(|(p, _)| p.ends_with(".glb")).unwrap().1).unwrap();
-    let cover_fit = loaded || std::env::var("FE_COVER_FIT").as_deref() == Ok("1");
     if std::env::var("FE_LINER_RETURN").as_deref() == Ok("1") {
         check_return_seams(&templates[name], &skin, &drawing);
     }
     for mesh in &skin.meshes {
         let verts: Vec<_> = mesh.verts().collect();
-        if (cover_fit && mesh.name == COVER)
+        if mesh.name == COVER
             || mesh.name == "bumper_beam_front_c"
             || mesh.name.starts_with("headlamp_")
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")

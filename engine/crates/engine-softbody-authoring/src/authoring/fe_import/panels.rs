@@ -176,10 +176,8 @@ pub(super) fn fitted_tips(points: &[DVec3], side: f64) -> Result<Vec<DVec3>, Str
 // corners on the candidate surface, keeping the existing plastic section,
 // total mass and mount sites. Adding another sheet to the load-bearing
 // area here would inflate yield_strips and bolt strengths.
-fn lens_corners(s: &Summary, pi: usize, c: &mut nodes::Cands) -> Result<Vec<DVec3>, String> {
+fn lens_corners(s: &Summary, pi: usize, c: &mut nodes::Cands, depth: bool, span: bool) -> Result<Vec<DVec3>, String> {
     let part = &s.model.parts[pi].name;
-    let span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
-    let depth = std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1");
     let fitted = depth
         && std::env::var("FE_FITTED_COVER").as_deref() == Ok("1")
         && super::kit_car::contact_skin::fit::enabled(s);
@@ -346,6 +344,7 @@ fn place(
     c: &nodes::Cands,
     samples: &[skin_surface::Sample],
     anchors: &[DVec3],
+    depth: bool,
 ) -> Result<(), String> {
     let gr = &cls.groups[g];
     let fender = gr.name.starts_with("fender");
@@ -370,7 +369,7 @@ fn place(
     let count = if fender { 10 } else { 7 };
     let pts = if fender {
         nodes::panel_fps(c, &[], count, false, &masks, 0.12)
-    } else if std::env::var("FE_HOUSING_DEPTH").as_deref() == Ok("1") {
+    } else if depth {
         let pts = housing_points(c, anchors).map_err(|e| format!("{}: {e}", gr.name))?;
         let pre = d.groups[g].prefix.clone();
         for (k, p) in pts.into_iter().enumerate() {
@@ -521,7 +520,7 @@ fn mount(d: &mut Draft, site: &Site, sheet: &Sheet, share: f64) -> Result<(), St
 
 pub fn build(
     s: &Summary,
-    names: &[String],
+    hints: &super::classify::Hints,
     cls: &mut Classification,
     d: &mut Draft,
     sites: &mut Vec<Site>,
@@ -529,7 +528,9 @@ pub fn build(
     topo: &mut Vec<connect::Topo>,
 ) -> Result<skin_surface::Outer, String> {
     let first = cls.groups.len();
-    for name in names {
+    d.lens_span = hints.lens_span;
+    let depth = std::env::var("FE_HOUSING_DEPTH").map_or(hints.lens_span, |v| v == "1");
+    for name in &hints.front_panels {
         let pi = separate(s, cls, d, name)?;
         if let Some(left) = name.strip_suffix("_r").map(|pre| format!("{pre}_l")) {
             let twin = cls
@@ -547,8 +548,8 @@ pub fn build(
     for g in first..cls.groups.len() {
         let pi = cls.groups[g].parts[0];
         let mut c = nodes::candidates(s, &[pi], 0.025);
-        let anchors = lens_corners(s, pi, &mut c)?;
-        place(d, cls, g, &c, &surface.0[g], &anchors)?;
+        let anchors = lens_corners(s, pi, &mut c, depth, d.lens_span)?;
+        place(d, cls, g, &c, &surface.0[g], &anchors, depth)?;
         let begin = d.beams.len();
         topo.push(connect::sheet(d, cls, g, &c, None));
         let sheet = yield_strips(d, s, pi, begin)?;

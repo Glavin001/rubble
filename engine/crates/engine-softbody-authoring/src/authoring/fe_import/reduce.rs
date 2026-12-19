@@ -748,7 +748,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let bend = switch("FE_RAIL_BEND", false).then(|| rail_bend::apply(&mut d, s, &index)).transpose()?;
     drop(index);
     if !o.hints.front_panels.is_empty() {
-        surface = super::panels::build(s, &o.hints.front_panels, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
+        surface = super::panels::build(s, &o.hints, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
         outer = outer_positions(&surface);
         mrep = mass::assign(s, &cls, &mut d)?;
     }

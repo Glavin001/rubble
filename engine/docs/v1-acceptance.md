@@ -47,7 +47,12 @@ There are three distinct questions.
    never increase. Keep the signed contact window [−10, 1) mm even for matching
    traces. On approach zero also check the raw left lens (70 mm) and front
    cover stretch (1.6×). Run `kit_bumper` separately for the full drawing,
-   duration and attachment rules. A kit failure reproduced by importing the kit
+   duration and attachment rules. It checks all physical nodes at the end of
+   each 0.5 ms step on all eight approaches, keeping frame rebase and wing
+   updates at 4 ms. The painted check samples the first approach every 4 ms.
+   A negative node depth means clearance. A passing node result can still
+   have visible lens overlap. The edge runner's absent contact-work reading
+   means unmeasured. A kit failure reproduced by importing the kit
    on main does not establish a pre-existing production defect.
 3. **Did legacy crashes get worse within passing limits?** Compare peak paint
    penetration, penetration from 300 ms onward and duration above 10 mm by

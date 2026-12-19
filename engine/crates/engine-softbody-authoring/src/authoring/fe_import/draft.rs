@@ -52,6 +52,8 @@ pub struct DTri {
 
 #[derive(Default)]
 pub struct Draft {
+    /// The finished lens has three protected samples on its collision hull.
+    pub lens_span: bool,
     pub groups: Vec<DGroup>,
     pub nodes: Vec<DNode>,
     pub beams: Vec<DBeam>,

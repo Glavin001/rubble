@@ -791,7 +791,7 @@ pub fn physics_files(input: &VgInput, rig: &Rig) -> Vec<(String, Vec<u8>)> {
     groups.retain(|g| !own.contains(&g.0.as_str()));
     // These rigs mark interior braces for ground contact. Their painted
     // offset mesh defines the exterior for continuous position contact.
-    super::export::jbeam_files_with_shell(&rig.car, &flex, &groups, true)
+    super::export::jbeam_files_with_contact(&rig.car, &flex, &groups, super::export::ContactProfile::ProjectedShell)
         .into_iter()
         .map(|(p, t)| (rename_path(&p, &name), rename(&t, &name).into_bytes()))
         .collect()

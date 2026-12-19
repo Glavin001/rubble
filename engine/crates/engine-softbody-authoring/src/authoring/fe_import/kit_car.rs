@@ -17,6 +17,7 @@ mod liners;
 mod mirrors;
 mod rail_stop;
 use super::bind::MeshInfo;
+use super::super::gen2::export::ContactProfile;
 use super::classify::{Class, Hints};
 use super::reduce;
 use super::summary::Summary;
@@ -46,6 +47,13 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         tyre_stops: true,
         local_bumper_groups: true,
         front_cover_sites: stock,
+        lens_span: stock
+            && std::env::var("KIT_HEADLAMPS").as_deref() != Ok("0")
+            && std::env::var("FE_LAMP_TIP").map_or_else(
+                |_| std::env::var_os("FE_HOUSING_DEPTH").is_none()
+                    && std::env::var_os("FE_FITTED_COVER").is_none(),
+                |mode| mode == "span",
+            ),
         bind_nearest: Some(0.9),
         screen_sheet: true,
         reach_surface: true,
@@ -289,10 +297,20 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
     build_with_report(name, params, work).map(|(car, _)| car)
 }
 
+// The experimental front assembly has its own contact controls. Neither
+// a replay directory nor the runner's wall flags select a design.
+fn contact_profile(hints: &Hints, stock_inserts: bool) -> ContactProfile {
+    if hints.lens_span && stock_inserts && std::env::var_os("FE_LAMP_TIP").is_none() {
+        ContactProfile::WallContact
+    } else {
+        ContactProfile::Default
+    }
+}
+
 /// Keep the actual reduction decisions for offline audits of the emitted car.
 pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCar, super::report::Report), String> {
-    let lens_span = std::env::var("FE_LAMP_TIP").as_deref() == Ok("span");
-    if lens_span && !super::super::gen2::fe_summary::stock_midsize(name, params) {
+    let stock = super::super::gen2::fe_summary::stock_midsize(name, params);
+    if std::env::var("FE_LAMP_TIP").as_deref() == Ok("span") && !stock {
         return Err("FE_LAMP_TIP=span requires the finished midsize".into());
     }
     let sdir = work.join("summary");
@@ -332,7 +350,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     let o = reduce::Options {
         hood_corner,
         name: Some(name.to_string()),
-        hints: hints_for(&s, super::super::gen2::fe_summary::stock_midsize(name, params)),
+        hints: hints_for(&s, stock),
         skin_fit: true,
         body_skin_extra: 0,
         part_skin_extra: Vec::new(),
@@ -390,7 +408,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         if openings.is_none() {
             return Err("FE_FENDER_FIT requires finished midsize coachwork".into());
         }
-        fender::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
+        fender::apply(&mut r.car, &glb, &mut r.report.substitutions, o.hints.lens_span)?;
     }
     if std::env::var("FE_LAMP_TIP").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
@@ -430,7 +448,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
-    if lens_span {
+    if o.hints.lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
     }
     if super::hardware::hood_inward() {
@@ -459,6 +477,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         Some((&glb, &info[..])),
         &drawing,
         openings.as_ref(),
+        contact_profile(&o.hints, stock_inserts),
     )?;
     contact_skin::verify(&c.car, &c.gate.desc)?;
     if std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {

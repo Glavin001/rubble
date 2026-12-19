@@ -86,8 +86,17 @@ fn rows(header: Value, rows: Vec<Value>) -> String {
     s
 }
 
+/// Solver choice is part of the exported vehicle. Only the main part
+/// carries it, so moving the export cannot change the contact rules.
+#[derive(Clone, Copy)]
+pub(crate) enum ContactProfile {
+    Default,
+    ProjectedShell,
+    WallContact,
+}
+
 /// The main part: the slots and the reference nodes.
-fn main_part(car: &Car, projected_shell: bool, subs: &[(Part, String)], out: &mut Vec<(String, String)>) {
+fn main_part(car: &Car, profile: ContactProfile, subs: &[(Part, String)], out: &mut Vec<(String, String)>) {
     let slots: Vec<Value> = Part::ALL
         .iter()
         .map(|p| p.name().to_string())
@@ -97,9 +106,11 @@ fn main_part(car: &Car, projected_shell: bool, subs: &[(Part, String)], out: &mu
     let mut main = String::new();
     main += "{\n\"gen2\": {\n";
     main += "    \"information\": {\"authors\": \"Rubble (generated: engine_softbody_authoring::authoring::gen2)\", \"name\": \"Rubble gen2 sedan\", \"value\": 0},\n";
-    if projected_shell {
-        main += "    \"rubbleProjectedShell\": true,\n";
-    }
+    main += match profile {
+        ContactProfile::Default => "",
+        ContactProfile::ProjectedShell => "    \"rubbleProjectedShell\": true,\n",
+        ContactProfile::WallContact => "    \"rubbleWallContact\": true,\n",
+    };
     main += "    \"slotType\": \"main\",\n";
     main += &format!(
         "    \"slots\": {},\n",
@@ -144,18 +155,18 @@ pub fn jbeam_files(
     flex: &[(Part, Flex)],
     deform_groups: &[(String, Vec<usize>, f32)],
 ) -> Vec<(String, String)> {
-    jbeam_files_with_shell(car, flex, deform_groups, false)
+    jbeam_files_with_contact(car, flex, deform_groups, ContactProfile::Default)
 }
 
-pub(super) fn jbeam_files_with_shell(
+pub(crate) fn jbeam_files_with_contact(
     car: &Car,
     flex: &[(Part, Flex)],
     deform_groups: &[(String, Vec<usize>, f32)],
-    projected_shell: bool,
+    profile: ContactProfile,
 ) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let subs = subs(car);
-    main_part(car, projected_shell, &subs, &mut out);
+    main_part(car, profile, &subs, &mut out);
     let n = |i: usize| car.nodes[i].name.clone();
 
     let units: Vec<(Part, Option<&str>)> = Part::ALL

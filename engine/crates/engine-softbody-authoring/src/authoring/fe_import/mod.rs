@@ -93,7 +93,7 @@ pub fn convert_with(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshIn
 
 /// [`convert_with`] with the drawing's options from a car's hints ([`bind::DrawOpts`]).
 pub fn convert_drawn(text: &str, visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>, draw: &bind::DrawOpts) -> Result<Converted, String> {
-    convert_over_openings(text, visual, draw, None)
+    convert_over_openings(text, visual, draw, None, super::gen2::export::ContactProfile::Default)
 }
 
 /// Optional fitted glazing supplies the physical frame landmarks even when
@@ -103,6 +103,7 @@ fn convert_over_openings(
     visual: Option<(&crate::glb::Glb, &[bind::MeshInfo])>,
     draw: &bind::DrawOpts,
     openings: Option<&crate::glb::Glb>,
+    profile: super::gen2::export::ContactProfile,
 ) -> Result<Converted, String> {
     let mut car = CoarseCar::from_json(text)?;
     // each pane's ring beams carry its deform group before the fit (the JBeam writes them)
@@ -116,7 +117,7 @@ fn convert_over_openings(
     // rig. Reject a bad physical export before binding the full drawing.
     // Keep the final gate on the actual emitted files as well.
     if openings.is_some() {
-        let check = gate::gate(&car, &emit::files(&car, &fitted))?;
+        let check = gate::gate(&car, &emit::files_with_contact(&car, &fitted, None, profile))?;
         if check.hard > 0 {
             return Err(format!("{} failed before skin binding\n{}", car.name, check.failure_detail()));
         }
@@ -125,7 +126,7 @@ fn convert_over_openings(
         Some((g, info)) => Some(bind::bind(&car, &fitted.rig.car, &|p| fitted.rig.to_jbeam(p), g, info, &rings, draw)?),
         None => None,
     };
-    let files = emit::files_with(&car, &fitted, bound.as_ref());
+    let files = emit::files_with_contact(&car, &fitted, bound.as_ref(), profile);
     let gate = gate::gate(&car, &files)?;
     Ok(Converted {
         car,

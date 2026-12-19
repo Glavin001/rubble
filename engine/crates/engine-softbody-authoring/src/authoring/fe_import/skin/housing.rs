@@ -13,6 +13,15 @@ pub(super) fn housing(d: &Draft, g: usize) -> bool {
     d.groups[g].kind == Kind::Panel && d.groups[g].name.starts_with("headlamp_")
 }
 
+/// A closed convex housing has outward winding. An adjacent sheet above
+/// its face is exposed, not hidden by the housing. Keep the outer load
+/// path, even at a tight seam. Intersection and clearance checks still
+/// apply to the complete pair of surfaces.
+pub(super) fn in_front(point: DVec3, [a, b, c]: [DVec3; 3]) -> bool {
+    let outward = (b - a).cross(c - a).normalize_or_zero();
+    (point - a).dot(outward) >= f64::from(crate::authoring::lint::SKIN_CLEARANCE)
+}
+
 // The underside of the extended housing rests inside the bumper
 // aperture. A face aimed more at the floor than out of the lens
 // is a return, even if slightly tilted forward. It still collides.
@@ -109,7 +118,7 @@ pub(super) fn patch(d: &mut Draft, g: usize, out: &BTreeSet<usize>, fitted: bool
         d,
         g,
         out,
-        std::env::var("FE_LAMP_TIP").as_deref() == Ok("span"),
+        d.lens_span,
         fitted,
         std::env::var("FE_FITTED_COVER").as_deref() == Ok("1"),
     );
@@ -345,6 +354,36 @@ mod tests {
             assert!(!return_face(outward - DVec3::Y * 0.25, outward, true));
             assert!(return_face(-outward, outward, true));
         }
+    }
+
+    #[test]
+    fn seam_keeps_only_the_exposed_side_of_a_closed_housing() {
+        let mut d = Draft::default();
+        for (name, kind) in [("headlamp_l", Kind::Panel), ("hood", Kind::Hood)] {
+            d.groups.push(DGroup {
+                name: name.into(),
+                kind,
+                zone: Zone::FrontUpper,
+                mirror: None,
+                prefix: name.into(),
+            });
+        }
+        // Tetrahedron with its front at z = 1. All three sheet points
+        // are within the ordinary 10 mm seam band. One is behind the
+        // surface and one is too close to satisfy hard skin clearance.
+        for (i, p) in [DVec3::ZERO, DVec3::X, DVec3::Y, -DVec3::Z]
+            .into_iter()
+            .enumerate()
+        {
+            d.node(0, format!("lamp{i}"), DVec3::ONE + p * 0.3, true);
+        }
+        patch_with(&mut d, 0, &BTreeSet::new(), false, false, false);
+        assert_eq!(d.tris.len(), 4);
+        let sheet = [0.009, -0.009, 0.001].map(|z| {
+            d.node(1, format!("h{z}"), DVec3::new(1.1, 1.1, 1. + z), true)
+        });
+        let omit = super::super::seam_nodes(&d, &[vec![], sheet.to_vec()], &BTreeSet::new());
+        assert_eq!(omit, &sheet[1..]);
     }
 
     #[test]

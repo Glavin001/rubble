@@ -106,7 +106,10 @@ pub(super) fn bind(
         Section::Hood | Section::LayeredHood { .. } => {
             std::env::var("FE_HOOD_FIT").as_deref() == Ok("1")
         }
-        Section::Cover => std::env::var("FE_COVER_FIT").as_deref() == Ok("1"),
+        // The stock fascia wraps below and behind its contact row. Use
+        // the same local fit on the cover, grille and louvres. Preserve
+        // the original uniform field for explicit comparison exports.
+        Section::Cover => std::env::var("FE_COVER_FIT").as_deref() != Ok("0"),
         _ => false,
     };
     bind_section(section, ids, on_skin, rest, points, normals, local_fit)

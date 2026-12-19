@@ -203,7 +203,9 @@ fn seam_nodes(d: &Draft, nodes: &[Vec<usize>], out: &BTreeSet<usize>) -> Vec<usi
             let on = world.iter().any(|(w, h)| {
                 *h != g && {
                     let (lo, hi) = (w[0].min(w[1]).min(w[2]), w[0].max(w[1]).max(w[2]));
-                    !(p.cmplt(lo - SEAM).any() || p.cmpgt(hi + SEAM).any()) && skin_checks::tri_dist(p, w[0], w[1], w[2]) < SEAM
+                    !(p.cmplt(lo - SEAM).any() || p.cmpgt(hi + SEAM).any())
+                        && skin_checks::tri_dist(p, w[0], w[1], w[2]) < SEAM
+                        && !(housing::housing(d, *h) && housing::in_front(p, *w))
                 }
             });
             if on {

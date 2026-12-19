@@ -231,6 +231,10 @@ pub struct Hints {
     /// Named front panels to carry on their own fasteners after placing the frame.
     #[serde(default)]
     pub front_panels: Vec<String>,
+    /// A finished midsize lens and housing share a nine-node contact
+    /// volume. Anchor the three extremities before fitting its back wall.
+    #[serde(default)]
+    pub lens_span: bool,
     /// With `body_host`, the hosted parts are the body's joined parts (off by default): bolted
     /// on, as the classifier reads a reference's fender (a welded group joined to the body by
     /// bolts), so they carry the body's mass, skin and nodes but not its strength
