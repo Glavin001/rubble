@@ -174,33 +174,39 @@ fn pair_work(isolate: bool) {
 
 #[test]
 fn first_skin_contact() {
-    skin_contact(4, false, false);
+    skin_contact(4, false, false, false);
 }
 
 #[test]
 #[ignore = "V8 offset checks beyond first contact"]
 fn skin_compression() {
-    skin_contact(36, false, false);
+    skin_contact(36, false, false, false);
 }
 
 #[test]
 fn torn_skin_first_release() {
-    skin_contact(18, true, true);
+    skin_contact(18, true, true, false);
 }
 
 #[test]
 #[ignore = "V8 beyond first release, check edge reactions alone"]
 fn edge_normal_compression() {
-    skin_contact(36, true, false);
+    skin_contact(36, true, false, false);
 }
 
 #[test]
 #[ignore = "V8 beyond first release, check the complete offset surface"]
 fn torn_skin_compression() {
-    skin_contact(36, true, true);
+    skin_contact(36, true, true, false);
 }
 
-fn skin_contact(last: usize, normal: bool, bind: bool) {
+#[test]
+#[ignore = "V8 stalled contact refinement with high precision accumulation"]
+fn refined_skin_compression() {
+    skin_contact(36, true, true, true);
+}
+
+fn skin_contact(last: usize, normal: bool, bind: bool, refine: bool) {
     let t = template("sedan").unwrap();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
@@ -210,6 +216,11 @@ fn skin_contact(last: usize, normal: bool, bind: bool) {
         .moving_surface_contact(true);
     pair.continuous.as_mut().unwrap().track_feature_entry(true);
     pair.continuous.as_mut().unwrap().search_moving_skin(bind);
+    if refine {
+        let dat = pair.continuous.as_mut().unwrap();
+        dat.refine_stalled_contacts(true);
+        dat.precise_velocity(true);
+    }
     pair.continuous
         .as_mut()
         .unwrap()
@@ -343,6 +354,7 @@ fn skin_contact(last: usize, normal: bool, bind: bool) {
                         json!({"round":z.round, "members":members, "points":points, "work":z.increment()})
                     })
                     .collect();
+                record["refined"] = json!(refine);
                 record["contact"] = json!({"groups":groups, "rows":d.last.ccd.work_rows,
                     "zones":d.last.ccd.work_zones});
             }

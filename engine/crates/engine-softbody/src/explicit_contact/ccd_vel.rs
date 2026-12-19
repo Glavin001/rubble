@@ -64,6 +64,7 @@ pub struct Warm {
     pub isolate_settled: bool,
     pub(super) separated: Vec<(usize, [Vec3; 4])>,
     pub refine_pressed: bool,
+    pub refine_stalled: bool,
     pub moving_work: f64,
     pub moving_rows: Vec<Vec<(usize, u32)>>,
     pub moving_start: Vec<Vec<Vec3>>,
@@ -920,7 +921,7 @@ impl Ctx<'_> {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
             settled = self.solve(&mut rows, &vb, vel, st);
-            if warm.refine_pressed && (settled || round_no + 1 == rounds) {
+            if warm.refine_rows(settled, round_no + 1 == rounds) {
                 settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
             }
             // Preserve the incoming flight. The new velocities act only
@@ -933,7 +934,7 @@ impl Ctx<'_> {
             }
         }
         // The last solve has no next round to verify its swept motion.
-        let done = settled && (warm.verify_last || warm.refine_pressed) && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        let done = settled && warm.check_last() && self.certified(&collide(x1), &listed, &rows, x1, warm);
         finish(rows, warm, vel, st, out, done)
     }
 }

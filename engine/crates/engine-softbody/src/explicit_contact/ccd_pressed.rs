@@ -6,6 +6,25 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type State = [Vec<Vec3>];
 
+impl crate::explicit_contact::Dat {
+    /// Experimental CPU control. Before the rigid fallback, solve stalled
+    /// contact groups directly even if all rows still have travel available.
+    /// Verify the resulting sweep. Does not enable pressure or restitution.
+    pub fn refine_stalled_contacts(&mut self, enabled: bool) {
+        self.warm.refine_stalled = enabled;
+    }
+}
+
+impl Warm {
+    pub(super) fn refine_rows(&self, settled: bool, last: bool) -> bool {
+        (self.refine_pressed && (settled || last)) || (self.refine_stalled && !settled && last)
+    }
+
+    pub(super) fn check_last(&self) -> bool {
+        self.verify_last || self.refine_pressed || self.refine_stalled
+    }
+}
+
 impl Ctx<'_> {
     /// Each node's velocity as far as its storage and sums can tell it (m/s): [`ROUND_ULPS`] units
     /// in the last place of its largest component and the fixed point's unit for each row added.
@@ -17,7 +36,11 @@ impl Ctx<'_> {
     /// against [`PUSH_TOL`]; and near-parallel rows' large opposing impulses, 3–14e-6 m/s,
     /// 2026-11-27.)
     pub(super) fn precision(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
-        let scale = if self.precise { super::precise::SCALE as f32 } else { VEL_FIXED };
+        let scale = if self.precise {
+            super::precise::SCALE as f32
+        } else {
+            VEL_FIXED
+        };
         let mut sum: Vec<Vec<(f32, u32)>> = vel.iter().map(|v| vec![(0.0, 0); v.len()]).collect();
         for (r, &l) in rows.iter().zip(l) {
             for j in 0..4 {
@@ -78,7 +101,9 @@ impl Ctx<'_> {
         }
         let mut solved = false;
         for ids in parts.values() {
-            if !ids.iter().any(|&i| rows[i].b == 0.) || !ids.iter().any(|&i| bad(&rows[i])) {
+            if (!ids.iter().any(|&i| rows[i].b == 0.) && !warm.refine_stalled)
+                || !ids.iter().any(|&i| bad(&rows[i]))
+            {
                 continue;
             }
             if ids.len() > EXACT_MAX_ROWS {
@@ -191,5 +216,65 @@ fn reject_local_gain_before_committing_any_impulses() {
         assert!(ctx.pressed(&mut rows, &base, &mut vel, &base, &warm, &mut st));
         assert_eq!(vel, [vec![Vec3::ZERO; 8]]);
         assert!(rows.iter().all(|r| r.l == 4.));
+    }
+}
+
+/// Two parallel bounds on the same two 2 kg rods. Closing at 4 m/s,
+/// 0.5 mm of flight in 0.5 ms allows 1 m/s. The tighter constraint
+/// needs (4-1)/(1/2+1/2) = 3 N·s. The other must unload completely.
+/// Tangential motion survives. The rods lose 8 - 0.5 = 7.5 J.
+/// A reversed pre-kick velocity would create 4.5 J of centred work.
+#[test]
+fn stalled_open_bounds_preserve_flight_and_forbid_local_gain() {
+    use super::CcdPair;
+    let pairs = [0.001, 0.0005].map(|xi| CcdPair {
+        k: [0, 1, 2, 3].map(|i| (0, i)),
+        nn: 2,
+        xi,
+        covered: 0,
+    });
+    let ctx = Ctx {
+        pairs: &pairs,
+        x0: &[],
+        im: &[vec![1.; 4]],
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    let rods = |v: f32| [[v, v, -v, -v].map(|z| Vec3::new(7., 0., z)).to_vec()];
+    let base = rods(2.);
+    for order in [[0, 1], [1, 0]] {
+        let mut rows = order.map(|q| VRow {
+            q,
+            k: pairs[q].k,
+            w: [-0.5, -0.5, 0.5, 0.5],
+            n: Vec3::Z,
+            b: [1., 2.][q],
+            l: 1.,
+            s0: 0.0015,
+            imp: false,
+        });
+        let mut warm = Warm {
+            vf: base.to_vec(),
+            ..Default::default()
+        };
+        let mut vel = rods(1.);
+        let mut st = CcdStats::default();
+        assert!(!ctx.pressed(&mut rows, &base, &mut vel, &base, &warm, &mut st));
+        assert_eq!(st.exact, 0);
+        warm.refine_stalled = true;
+        assert!(warm.refine_rows(false, true) && warm.check_last());
+        assert!(!warm.refine_rows(false, false) && !warm.refine_rows(true, true));
+        assert!(!ctx.pressed(&mut rows, &base, &mut vel, &rods(-2.), &warm, &mut st));
+        assert_eq!(vel, rods(1.));
+        assert!(rows.iter().all(|r| r.l == 1.));
+        assert!(ctx.pressed(&mut rows, &base, &mut vel, &base, &warm, &mut st));
+        assert_eq!(vel, rods(0.5));
+        for r in rows {
+            assert_eq!(r.l, [3., 0.][r.q]);
+        }
     }
 }
