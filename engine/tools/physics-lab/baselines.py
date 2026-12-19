@@ -11,6 +11,37 @@ def read(folder, name):
 
 
 def cards(args):
+    if args.both:
+        run = read(args.both, 'both_street.json')
+        donors = {tuple(r[2]) for r in run['donors'] if r[0] == 2}
+        t = run['hit'][2] * run['dt'] * 1000
+        yield ("B8-both", args.both, "both.html", "middle", "Two five-storey buildings",
+               "Which pieces hit the floor first?",
+               f'{run["peak"]:,} active bodies at peak · 10,000 required',
+               f'<a href="B8-both/both.html?ms={t:.2f}">First deck impact at {t:.2f} ms</a> · '
+               f'Pink rings mark {len(donors)} pieces of B. Compare the <a href="B8-both/both.html?trial=1">light control</a>. '
+               f'Contact loss {run["frames"][-1]["loss"]:,.1f} J against {run["budget"]:,.1f} J. '
+               'Check the release time against the first millimetre of deck motion.')
+    if args.impact:
+        runs = read(args.impact, 'impact.json')
+        released = sum(r["release"] is not None for r in runs)
+        failed = sum(not r["energy_ok"] for r in runs)
+        yield ("V6-impact", args.impact, "index.html", "middle", "Kit windows",
+               "Does the window stay open after recoil?",
+               f'{released} releases · {failed} of {len(runs)} energy checks failed',
+               'Compare the 5 kg strike at 50 and 100 km/h. Follow the second 5 g probe through '
+               'the opening, then try the laminated windscreen. The strain graph shows why the '
+               'window must remember that it broke even after the frame unloads.')
+    if args.tear:
+        trial = read(args.tear, "trial.json")
+        lanes = trial["lanes"]
+        end = min(len(r["frames"]) for r in lanes) - 1
+        yield ("V7-tear", args.tear, "index.html", "end", "Uniform sheet",
+               "Does the tear follow the punch?",
+               f'{trial["speed"]:g} m/s · last common pose {end * trial["step_ms"]:g} ms',
+               'Compare the two impact points on identical stock. Use Work limit and First tear to '
+               'separate excess contact loss from local rupture. '
+               f'Runs stopped before completion · {sum(r["stop"] is not None for r in lanes)} of {len(lanes)}.')
     if args.door:
         a, b = read(args.door, "paired.json")[0]
         def speed(r):
@@ -149,7 +180,8 @@ def cards(args):
 
 def build(args):
     parts = []
-    data = {"V6-door": ["paired.json"], "V8-refined": ["bound.jsonl"],
+    data = {"V7-tear": ["trial.json"], "B8-both": ["both_street.json", "both_light.json"], "V6-impact": ["impact.json"],
+            "V6-door": ["paired.json"], "V8-refined": ["bound.jsonl"],
             "V8-work": ["bound.jsonl"], "V8-skin": ["entry.jsonl", "normal.jsonl", "bound.jsonl"], "V6": ["stock.json"],
             "B8-masonry": ["facing.json", "refined.json", "light_facing.json"],
             "B8": ["two_buildings.json"], "X1": ["film.json"], "X1-bay": ["results.json"],
@@ -160,7 +192,10 @@ def build(args):
     if args.crossover and (args.crossover / "weak-exchange.jsonl").is_file():
         data["X1-bay"].extend(["weak-exchange.jsonl", "strong-exchange.jsonl"])
     earlier = {"V6": args.original_glass, "B8-masonry": args.original_masonry}
-    for key, folder, page, still, scope, title, metric, note in cards(args):
+    # Lead with integrated scenarios. Keep per-mechanism diagnostics below them.
+    order = ("B8-both", "V8", "X1-bay", "B7-B8")
+    for key, folder, page, still, scope, title, metric, note in sorted(
+            cards(args), key=lambda c: order.index(c[0]) if c[0] in order else len(order)):
         target = args.output / key
         target.mkdir(parents=True)
         if prior := earlier.get(key):
@@ -203,6 +238,6 @@ if __name__ == "__main__":
     for option in ("cars", "buildings", "floors", "support"):
         parser.add_argument("--" + option, type=Path, required=True)
     for option in ("cascade", "crossover", "original", "masonry", "skin", "glass", "contact", "original-glass", "original-masonry",
-                   "door", "refined"):
+                   "door", "refined", "both", "impact", "tear"):
         parser.add_argument("--" + option, type=Path)
     build(parser.parse_args())

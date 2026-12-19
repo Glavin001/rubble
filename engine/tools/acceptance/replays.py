@@ -8,6 +8,14 @@ from urllib.parse import quote
 
 
 TITLES = {
+    "two_facades::both_light": ("Street · Two intact faces", "The light push must leave both buildings supported."),
+    "two_facades::both_street": ("Street · Two masonry faces", "Inspect the pink rings at the first deck load. Compare release with the first millimetre of travel."),
+    "physics_lab::bench::rupture::kit_glazing::kit_impact::live_release": (
+        "Does the broken window stay open?", "Compare both doors with the windscreen after the supports unload."),
+    "physics_lab::bench::rupture::kit_glazing::kit_impact::strike_energy": (
+        "How much did contact remove?", "Compare the sharp work change with the release step and the largest step gain."),
+    "physics_lab::bench::rupture::uniform::elastic::hard_trial": (
+        "Where does the tear start?", "Inspect the final supported step and the recorded contact work."),
     "physics_lab::bench::rupture::kit_glazing::kit_second::exported": (
         "Does intact glass stop both strikes?", "Compare the spring and free point at 16 ms, then inspect the second point at 90 ms and the high miss."),
     "pileup::follower::pressed_hit": ("Can a loaded bumper still deform?", "Compare front and rear crossings with the same four moving-surface trials after refining the normal load."),

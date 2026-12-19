@@ -24,6 +24,11 @@ TAPS = "skin_point::contact::moving::simultaneous_probes_share_recoil"
 WEIGHTED = RUPTURE + "kit_glazing::skin_load::exported_skin"
 STOCK_STRIKES = RUPTURE + "kit_glazing::kit_second::exported"
 KIT_GLASS = RUPTURE + "kit_glazing::intact_openings"
+IMPACT = RUPTURE + "kit_glazing::kit_impact::"
+ELASTIC = RUPTURE + "uniform::elastic::"
+STREETS = {"facing::street_facing": "facing", "facing::refined_facing": "refined",
+           "facing::light_facing": "light_facing", "two_facades::both_light": "both_light",
+           "two_facades::both_street": "both_street"}
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 BEARING = "loaded_bearing_early"
 EDGE_LOAD = "spatial_bearing_early"
@@ -151,7 +156,9 @@ TESTS = {
            ("lib", "skin_point::weighted::tests::spring::imported_spring_reversal"),
            ("lib", "skin_point::weighted::tests::window::tempered_window_opens_but_frame_stays"),
            ("lib", "skin_point::weighted::tests::window::near_endpoint_strike_leaves_once"),
-           ("lib", "skin_point::weighted::tests::window::swept_aperture_distinguishes_rim_from_diagonal")],
+           ("lib", "skin_point::weighted::tests::window::swept_aperture_distinguishes_rim_from_diagonal"),
+           ("lib", "skin_point::weighted::tests::window::reverse_yield_preserves_release_only_in_damaged_clone"),
+           ("host", IMPACT + "live_release"), ("host", IMPACT + "strike_energy")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -168,7 +175,12 @@ TESTS = {
            ("lib", "torn_patch::flight::bend::tests::offset_rotating_plane"),
            ("host", RUPTURE + "uniform::retained::stock_truss_and_retained_coverage"),
            ("host", RUPTURE + "uniform::base::first_rear_strike_matches_reduced_mass"),
-           ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel")],
+           ("host", RUPTURE + "uniform::base::first_tear_follows_plastic_travel"),
+           ("host", ELASTIC + "isolated_tip_impulse"),
+           ("host", ELASTIC + "reject_an_unhandled_response_before_stepping"),
+           ("host", ELASTIC + "local_tensile_onset"),
+           ("host", ELASTIC + "light_control"),
+           ("host", ELASTIC + "hard_trial")],
     "V8": [("sedan_crush", "pileup::opening"),
            ("sedan_crush", "pileup::follower::additional_hit"),
            ("sedan_crush", "pileup::follower::moving_hit"),
@@ -256,7 +268,11 @@ TESTS = {
            ("street_cascade", "facing::refined_facing"),
            ("rigid_spin", "free_debris_has_no_rotational_energy_source"),
            ("stress_lib", "world::crush_front::tests::threshold_section_tracks_only_the_overloaded_part_of_a_wedge"),
-           ("fresh_face", "fracture_work_only_follows_the_loaded_section")],
+           ("fresh_face", "fracture_work_only_follows_the_loaded_section"),
+           ("street_cascade", "two_facades::ten_thousand_releases_preserve_the_uncut_column_and_free_fall"),
+           ("street_cascade", "two_facades::opposed_hits_preserve_both_donors_even_when_the_net_vanishes"),
+           ("street_cascade", "two_facades::both_light"),
+           ("street_cascade", "two_facades::both_street")],
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
@@ -327,7 +343,7 @@ def run(folder, target, name, label, settings):
         if target == "corner_mounts":
             env.update(FE_MIRRORS="1", FE_HOOD_LOCAL_FOLD="1", FE_LOCAL_HOOD_LATCH="1",
                        FE_HOOD_LATCH_TRAVEL="1")
-    if name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES):
+    if name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES):
         env = {k:v for k,v in env.items() if not k.startswith(("FE_", "KIT_"))}
     if name == STOCK_STRIKES:
         env["V6_ENFORCE_STOCK"] = "1"
@@ -346,7 +362,7 @@ def run(folder, target, name, label, settings):
         cmd += ["--manifest-path", "stress-oracle/Cargo.toml", "-p", "stress-ref"]
         cmd += ["--lib"] if target == "stress_lib" else ["--test", target]
     log = folder / (label + ".log")
-    if name in (MATRIX, TAPS, RECOIL, SETTLEMENT, ROCKING, SECOND, KIT_GLASS, WEIGHTED, STOCK_STRIKES, REDIRECT,
+    if name.startswith(IMPACT) or name in (ELASTIC + "hard_trial", MATRIX, TAPS, RECOIL, SETTLEMENT, ROCKING, SECOND, KIT_GLASS, WEIGHTED, STOCK_STRIKES, REDIRECT,
                 "independent_normal_impulses", "final_round_keeps_tangential_motion", "a_loose_block_tips_only_beyond_the_support_edge", "contact_chips", "failed_joint_supports_a_sustained_press",
                 RUPTURE+"uniform::retained::moving::moving_lips",
                 RUPTURE+"uniform::retained::both_lips_receive_impulse_and_gap_is_free") or target in (
@@ -357,8 +373,8 @@ def run(folder, target, name, label, settings):
     if contact_record:
         env["V8_SKIN_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    long_test = name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
-    if target == "street_cascade" or long_test or contact_record or name in (
+    long_test = name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
+    if name in STREETS or name == ELASTIC + "hard_trial" or long_test or contact_record or name in (
             "crossover::sedan_under_canopy",
             BEARING, ROCKING, EDGE_LOAD, RUPTURE+"puncture::rim_probe::live_diagonal",
                               RUPTURE+"glazing_reference::convergence", "sedan_crush", PROGRESSIVE, FASCIA, bumper_sweep.TEST):
@@ -369,6 +385,16 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
+    if name.startswith(IMPACT):
+        import pane_work
+        try:
+            failed = pane_work.audit(json.loads((folder / label / "impact.json").read_text()))
+            print(label, "energy failures", failed, flush=True)
+            if name == IMPACT + "strike_energy" and failed:
+                passed = False
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            print("FAIL", exc)
+            passed = False
     if contact_record and (passed or (folder / label / "bound.jsonl").exists()):
         try:
             passed = render_contact(folder / label) and passed
@@ -477,9 +503,8 @@ def run(folder, target, name, label, settings):
             (output / "issues.json").write_text(json.dumps([str(exc)]))
             print("FAIL", exc)
             passed = False
-    if target == "street_cascade":
-        case = {"facing::street_facing": "facing", "facing::refined_facing": "refined",
-                "facing::light_facing": "light_facing"}[name]
+    if name in STREETS:
+        case = STREETS[name]
         output = folder / label
         if (output / (case + ".json")).is_file():
             with log.open("a") as stream:

@@ -59,7 +59,7 @@ function draw(i){
  line([[523,18],[523,482]],'#39546c',1);
  const hit=r.hit[1]!==null&&i>=r.hit[1];
  text(f.open?'Side glass released':r.screen?'Laminated glass retained':'Side glass intact',552,42,blue,24);
- text((hit?'Probe turned':f.open&&q.gap<0?'Probe through':'Probe approaching')+'  ·  '+q.v.toFixed(2)+' m/s along launch axis',552,77,teal,19);
+ text((hit?'Probe contacted glass':f.open&&q.gap<0?'Probe through':'Probe approaching')+'  ·  '+q.v.toFixed(2)+' m/s along launch axis',552,77,teal,19);
  text('Maximum permanent strain in the pane supports',552,128);
  text(pct(f.strain)+' now  ·  '+pct(r.threshold)+(r.screen?' crack onset':' release limit'),552,155,gold);
  const tx=k=>561+k*3.3,sy=v=>344-156*v/Math.max(r.peak,r.threshold);
