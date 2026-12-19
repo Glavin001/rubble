@@ -15,14 +15,14 @@ select{font:inherit;border:1px solid #a3bfbe;border-radius:8px;padding:6px;margi
 <header>V6 · Midsize windshield · Experimental CPU contact</header>
 <h1>Can a free point pass through intact glass?</h1>
 <div id="single"><p>A 5 g point travels 1 mm at 5 m/s toward the windshield’s predicted position at 0.2 ms. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
-<p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the stock path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
+<p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the frame-only path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
 <p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p></div>
 <p id="sequence" hidden>Both 5 g probes launch at 5 m/s at the same time. One starts 1 mm from the glass and the other 4.5 mm away on the opposite side of the centreline. The pane is already moving when the second probe arrives. The diamonds mark both impacts, with zero distance at the moving outer surface.</p>
 <p id="joint" hidden>Two triangles support the same sheet of glass. Projecting each triangle independently leaves some points on the glass unsupported. The top row checks that geometry. The bottom row shows the measured impacts when both triangles share one projection direction. Each column is a fresh 5 g launch at 5 m/s. Zero is the midpoint of the shared edge.</p>
 <label>Experiment <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option><option value="sequence">Two successive impacts</option><option value="joint">Shared support edge</option></select></label>
 <label id="timeline">Inspect step <input type="range" min="0" step="1"><output></output></label>
 <main></main>
-<p>These trials cover successive impacts on one deforming support triangle and single strikes across two adjoining triangles. Each edge is tested separately. Persistent contact, simultaneous impacts and fracture need separate tests. The stock vehicle remains unchanged.</p>
+<p>These trials cover successive impacts on one deforming support triangle and single strikes across two adjoining triangles. Each edge is tested separately. Persistent contact, simultaneous impacts and fracture need separate tests. The control disables the complete pane to isolate the three-node patch.</p>
 <a href="curved.json" download>Download measured trajectories</a>
 <script>
 const records=__DATA__;
@@ -98,7 +98,7 @@ function draw(){
     ${r.path.map(p=>`<text x="${x(p.ms)}" y="310" text-anchor="middle">${p.ms.toFixed(1)}</text>`).join('')}
     <text x="454" y="310">ms</text>
    </svg>
-   <footer><b>Curved ${(1000*sample.skin[0]).toFixed(3)} mm</b> · <b class="stock">Stock ${(1000*sample.stock[0]).toFixed(3)} mm</b><br>
+   <footer><b>Curved ${(1000*sample.skin[0]).toFixed(3)} mm</b> · <b class="stock">Frame only ${(1000*sample.stock[0]).toFixed(3)} mm</b><br>
    Closing ${r.closing.toFixed(4)} m/s · Leaving ${r.leaving.toFixed(4)} m/s<br>
    Impulse ${(r.impulse*1000).toFixed(4)} mN s · Predicted ${(r.expected*1000).toFixed(4)} mN s<br>
    Contact work ${(r.work*1e9).toFixed(2)} nJ<br>Support nodes ${r.ids.join(', ')}</footer></article>`;

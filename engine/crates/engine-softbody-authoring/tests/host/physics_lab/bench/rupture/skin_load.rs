@@ -4,7 +4,11 @@ use super::*;
 mod paired;
 use engine_softbody_authoring::pane_contact::intact_laminate;
 
-fn intersections(p: Vec3, faces: &[[usize; 3]], pose: &[Vec3]) -> [(Ray, [usize; 3]); 2] {
+pub(super) fn intersections(
+    p: Vec3,
+    faces: &[[usize; 3]],
+    pose: &[Vec3],
+) -> [(Ray, [usize; 3]); 2] {
     let mut crossings = Vec::new();
     for &f in faces {
         if let Some(hit) = ray(p, Vec3::Z, f.map(|j| pose[j])) {
@@ -110,17 +114,27 @@ fn exported_skin() {
         let mut actual = launch(&car, start, Vec3::Z, -5.);
         let mut control = launch(&car, start, Vec3::Z, 5.);
         let mut stock = launch(&car, start, Vec3::Z, -5.);
-        for w in [&mut actual, &mut control] {
-            w.continuous.as_mut().unwrap().weighted_contact = Some(pane.clone());
-        }
+        stock.vehicles[0].laminates.clear();
+        // Cross-check the independent visual binding against the importer.
+        let mut manual = launch(&car, start, Vec3::Z, -5.);
+        manual.continuous.as_mut().unwrap().weighted_contact = Some(pane.clone());
+        manual.step();
+        let reference = manual
+            .continuous
+            .as_ref()
+            .unwrap()
+            .weighted_contact
+            .as_ref()
+            .unwrap()
+            .last_tap()
+            .unwrap();
         let tap = |w: &ExplicitBeamsWorld| {
-            w.continuous
-                .as_ref()
-                .unwrap()
-                .weighted_contact
-                .as_ref()
-                .unwrap()
-                .last_tap()
+            let hits = &w.continuous.as_ref().unwrap().laminate_hits;
+            assert!(hits.len() <= 1);
+            hits.first().map(|&(body, t)| {
+                assert_eq!(body, 1);
+                t
+            })
         };
         let tip = |w: &ExplicitBeamsWorld| w.vehicles[1].nodes[0];
         let mass = tip(&actual).mass as f64;
@@ -167,6 +181,8 @@ fn exported_skin() {
                 if tick == 1 {
                     let impact = tap(&actual).unwrap();
                     time = impact.time;
+                    assert!(impact.impulse.distance(reference.impulse) < 1e-7);
+                    assert!((time - reference.time).abs() < 1e-8);
                     let observed =
                         (tip(&actual).vel - tip(&control).vel + Vec3::Z * 10.).as_dvec3() * mass;
                     error = expected.distance(observed);
@@ -207,7 +223,7 @@ fn exported_skin() {
         }
         records.push(json!({"lane":lane,"path":path,"time":time,"error":error,"work":work,"supports":supports,"thickness":(glass.t-inside.t)*glass.n.z}));
     }
-    let pairs = paired::measure(&car, &vis, &pane, &faces, &rest, centre);
+    let pairs = paired::measure(&car, &vis, &faces, &rest, centre);
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
         std::fs::create_dir_all(&dir).unwrap();
         let raw = serde_json::to_string_pretty(&records).unwrap();

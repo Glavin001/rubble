@@ -9,11 +9,11 @@ svg{display:block;background:#102730;width:100%}a{color:#076a61}
 </style>
 <h1>What stops the first tap?</h1>
 <p>Stock midsize · A free 5 g point approaches at 5 m/s. Each card shows a 0.5 ms tap on the collision skin of an intact window. A second independent point starts 1 mm outside the visible pane. A matching shot away from the window checks that it can leave freely.</p>
-<p>The yellow dot marks the strike on a collision triangle. The labels show how the three nodes share the impulse. The gap measures the triangle relative to visible glass along the glass normal. A negative gap puts contact behind the glass.</p>
+<p>The yellow dot marks the strike on a collision triangle. The labels show how the three nodes share the impulse. The frame offset measures the triangle relative to the outer glass. On the windscreen the curved glass intercepts the point before it reaches this frame. The blue band below shows glass thickness and the green line tracks distance from the moving outer surface.</p>
 <main></main>
-<p>This tests elastic contact on the exported frame skin with offset vertices. It does not test glass breakage or a second strike.</p>
+<p>These elastic taps test intact glass and frame contact. Glass breakage and follow-up strikes need separate tests.</p>
 <p><a href="curvature.html">Inspect windscreen curvature and the isolated contact calculation</a></p>
-<p><a href="curved.html">Compare the stock and curved windshield trajectories</a></p>
+<p><a href="curved.html">Compare the frame alone with an isolated curved patch</a></p>
 <a href="panes.json" download>Download measurements</a>
 <script>
 const trials=__PANES__;
@@ -29,6 +29,14 @@ for(const t of trials){
  <svg viewBox="0 0 354 210"><polygon points="${pts.map(project).join(' ')}" stroke="#68e5d5" fill="#25505a" stroke-width="2"/>
  ${t.reactions.map(r=>{const [x,y]=project(r.position);return `<circle cx="${x}" cy="${y}" r="4" fill="white"/><text x="${x}" y="${y+(y>105?23:-12)}" fill="white" text-anchor="middle">${(-100*dot(r.impulse,n)/t.expected).toFixed(1)}%</text>`}).join('')}
  <circle cx="${project(t.position)[0]}" cy="${project(t.position)[1]}" r="6" fill="#ffcf65"/></svg>
- <footer><b class="${t.valid?'':'bad'}">${t.valid?'Impulse passed':'Impulse failed'}</b><br><b class="${t.aligned&&t.contacted&&t.energy_ok?'':'bad'}">${t.aligned?'Aligned':'Outside pane'} · ${t.contacted?'Point hit':'Point missed'}${t.energy_ok?'':' · Contact check failed'}</b><br>Gap ${(t.depth*1000).toFixed(1)} mm · Glass ${(t.thickness*1000).toFixed(1)} mm<br>Exit speed along normal ${t.separation_speed.toFixed(2)} m/s<br>Impulse ${(dot(t.observed,n)*1000).toFixed(3)} mN·s<br>Predicted ${(t.expected*1000).toFixed(3)} mN·s<br>Contact work ${(t.work*1e6).toFixed(2)} µJ</footer></article>`);
+ ${t.outer_gaps.length ? `<svg viewBox="0 0 354 96" role="img" aria-label="Point clearance from the moving windscreen in millimetres">
+ <rect x="30" y="54" width="294" height="${7000*t.thickness}" fill="#305c84"/>
+ <path d="M30 54H324" stroke="#8cc4f1"/>
+ <polyline points="${t.outer_gaps.map((g,i)=>[30+294*(i+1)/t.outer_gaps.length,54-7000*g]).join(' ')}" fill="none" stroke="#68e5d5" stroke-width="2"/>
+ ${t.outer_gaps.map((g,i)=>`<circle cx="${30+294*(i+1)/t.outer_gaps.length}" cy="${54-7000*g}" r="3" fill="#68e5d5"/>`).join('')}
+ <g fill="white" font-size="12"><text x="30" y="20">Clearance · ${(t.outer_gaps.at(-1)*1000).toFixed(2)} mm</text><text x="36" y="72">Glass</text><text x="286" y="72">3 ms</text></g></svg>`:''}
+ <footer><b class="${t.aligned&&t.contacted&&t.energy_ok?'':'bad'}">${t.contacted?'Point hit':'Point missed'} · ${t.aligned?(t.tap_ms!=null?'At outer face':'Within thickness'):'Check depth or timing'}${t.energy_ok?'':' · Contact check failed'}</b>
+ <br>${t.tap_ms!=null?'Hit at '+t.tap_ms.toFixed(3)+' ms · ':''}Glass ${(t.thickness*1000).toFixed(2)} mm<br>Separation ${t.separation_speed.toFixed(2)} m/s
+ <hr><b class="${t.valid?'':'bad'}">Frame test · ${t.valid?'Impulse passed':'Impulse failed'}</b><br>Frame offset ${(t.depth*1000).toFixed(1)} mm<br>Impulse ${(dot(t.observed,n)*1000).toFixed(3)} mN·s<br>Predicted ${(t.expected*1000).toFixed(3)} mN·s<br>Contact work ${(t.work*1e6).toFixed(2)} µJ</footer></article>`);
 }
 </script></html>

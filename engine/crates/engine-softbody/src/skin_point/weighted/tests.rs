@@ -323,6 +323,8 @@ fn imported_scene(
         bodies.reverse();
     }
     for b in &mut bodies {
+        // The prediction assumes no drag between launch and impact.
+        b.settings.drag = false;
         b.surface_contact = true;
         b.two_body_contact = true;
         b.ground = -1000.;
@@ -405,5 +407,29 @@ fn coplanar_sliding_is_not_a_strike() {
     for reverse in [false, true] {
         let pane = plane(DVec3::ZERO, reverse);
         assert!(pane.first(&x, &[DVec3::X; 3], 0., 0.1).is_none());
+    }
+}
+
+#[test]
+fn imported_approach_still_clear_after_one_step() {
+    // The point is well inside the candidate search radius. At 1 m/s
+    // the first drift covers 0.5 of the 0.6 mm gap. Only the next
+    // drift can transfer momentum. Compare every state to free flight.
+    for reverse in [false, true] {
+        let mut w = imported_scene(reverse, &[0.001], false, true, 0.0016);
+        let bare = imported_scene(reverse, &[], false, true, 0.0016);
+        assert!(w.continuous.as_ref().unwrap().laminate_hits.is_empty());
+        for (a, b) in bare.vehicles.iter().zip(&w.vehicles) {
+            for (p, q) in a.nodes.iter().zip(&b.nodes) {
+                assert_eq!((p.pos, p.vel), (q.pos, q.vel));
+            }
+        }
+        let point = usize::from(!reverse);
+        assert_eq!(w.vehicles[point].nodes[0].vel.z, -1.);
+        w.step();
+        let hits = &w.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(hits.len(), 1);
+        assert!((hits[0].1.time - 0.0001).abs() < 1e-9);
+        assert!((w.vehicles[point].nodes[0].vel.z - 5. / 11.).abs() < 1e-6);
     }
 }

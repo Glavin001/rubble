@@ -1,12 +1,10 @@
 //! Two independent shots on the exported windscreen within one drift.
 //! Use the draw path to locate the second hit after the first recoil.
 use super::*;
-use engine_softbody::skin_point::WeightedContact;
 
 pub(super) fn measure(
     car: &ExplicitBeams,
     vis: &ShowcaseVisual,
-    pane: &WeightedContact,
     faces: &[[usize; 3]],
     rest: &[Vec3],
     centre: Vec3,
@@ -62,38 +60,22 @@ pub(super) fn measure(
         // A frozen second solve must be distinguishable from the prediction.
         assert!(alone.distance(j2) > 5e-6);
         let mut solo = launch_points(car, &[(starts[1], -5. * Vec3::Z)]);
-        solo.continuous.as_mut().unwrap().weighted_contact = Some(pane.clone());
         solo.step();
-        let single = solo
-            .continuous
-            .as_ref()
-            .unwrap()
-            .weighted_contact
-            .as_ref()
-            .unwrap();
-        assert_eq!(single.impacts().len(), 1);
-        let isolated = single.last_tap().unwrap();
+        let single = &solo.continuous.as_ref().unwrap().laminate_hits;
+        assert_eq!(single.len(), 1);
+        let isolated = single[0].1;
         assert!(isolated.impulse.distance(alone) < 1e-6);
         for reverse in [false, true] {
             let order = if reverse { [1, 0] } else { [0, 1] };
             let launch = |speed: f32| {
                 let mut w = launch_points(car, &order.map(|i| (starts[i], speed * Vec3::Z)));
-                w.continuous.as_mut().unwrap().weighted_contact = Some(pane.clone());
                 w.step();
                 w
             };
             let actual = launch(-5.);
             let control = launch(5.);
-            let events = |w: &ExplicitBeamsWorld| {
-                w.continuous
-                    .as_ref()
-                    .unwrap()
-                    .weighted_contact
-                    .as_ref()
-                    .unwrap()
-                    .impacts()
-                    .to_vec()
-            };
+            let events =
+                |w: &ExplicitBeamsWorld| w.continuous.as_ref().unwrap().laminate_hits.clone();
             assert!(events(&control).is_empty());
             let hits = events(&actual);
 

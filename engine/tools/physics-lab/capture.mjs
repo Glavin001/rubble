@@ -519,8 +519,8 @@ recording: try {
   if (existsSync(join(dir,'panes.json'))) {
     const ok=await evaluate(`(()=>{
       const panels=[...document.querySelectorAll('article')];
-      return panels.length===6 && panels.every(card=>
-        card.querySelectorAll('circle').length===4 && card.textContent.includes('Impulse')
+      return panels.length===6 && panels.filter(card=>card.querySelectorAll("svg:nth-of-type(2) circle").length===6).length===2 && panels.every(card=>
+        card.querySelectorAll('svg:first-of-type circle').length===4 && card.textContent.includes('Impulse')
         && card.textContent.includes('Point') && !card.innerHTML.includes('NaN'));
     })()`);
     if(!ok)throw Error('Check glazing sample cards');

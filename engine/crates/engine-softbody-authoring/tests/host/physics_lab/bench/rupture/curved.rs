@@ -1,5 +1,5 @@
 //! Reuse the stock launch and evaluate an independent finite-difference
-//! prediction for each reaction. Keep the unmodified car as the control.
+//! prediction for each reaction. Keep the original frame-only control.
 use super::*;
 #[path = "curved_joint.rs"]
 mod joint;
@@ -20,6 +20,10 @@ fn first_impact() {
 }
 
 pub(super) fn measure(car: &ExplicitBeams, vis: &ShowcaseVisual, dir: Option<&std::path::Path>) {
+    // This isolated three-node patch experiment predates the full binding.
+    let mut frame = car.clone();
+    frame.laminates.clear();
+    let car = &frame;
     let unit = vis
         .units
         .iter()

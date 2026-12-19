@@ -207,42 +207,26 @@ fn intact_openings() {
                     u.name
                 ));
             }
-            // Require the offset skin to lie in the physical pane.
-            // 10 µm accounts for f32 intersection roundoff. Cast a real
-            // point too. Gravity has no component along either test axis.
-            let aligned = delta >= -thickness - 1e-5 && delta <= 1e-5;
-            let mut free = hit(&car, p + dir * glass.t, dir, -5.);
-            let mut travel = vec![];
-            for tick in 1..=(((glass.t - inside.t) + 0.002) / (STEP * 5.)).ceil() as usize {
-                if tick > 1 {
-                    free.step();
-                }
-                let n = probe(&free);
-                travel.push([
-                    (n.pos + free.vehicles[1].origin - p).dot(dir) - inside.t,
-                    n.vel.dot(dir),
-                ]);
-            }
-            // An oblique reflection may still advance along the shot
-            // axis. Require separation from the *moving* triangle.
-            let v_face: Vec3 = ids
-                .into_iter()
-                .zip(r.w)
-                .map(|(j, w)| free.vehicles[0].nodes[j].vel * w)
-                .sum();
-            let leaving = (probe(&free).vel - v_face).dot(r.n);
-            let contacted = leaving > 0. && travel.iter().any(|q| q[1] > -5. + 1e-5);
-            let energy_ok = total_contact_work(&free).abs() < 1e-4
-                && free.continuous.as_ref().unwrap().total.ccd.unresolved == 0;
-            println!(
-                "{} aligned={aligned} contacted={contacted} path={travel:?} work={}",
-                u.name,
-                total_contact_work(&free)
-            );
-            if !aligned || !contacted || !energy_ok {
-                failures.push(format!("{} lane {lane} m, signed offset {delta} m vs glass thickness {thickness} m, contacted={contacted} energy_ok={energy_ok}",u.name));
-            }
-            measurements.push(json!({"name":u.name,"lane":lane,"position":pos.to_array(),"glass":(p+dir*glass.t).to_array(),"normal":r.n.to_array(),"depth":delta,"reactions":reactions,"expected":expected,"observed":observed.to_array(),"error":err,"work":work,"held":held,"valid":valid,"aligned":aligned,"thickness":thickness,"contacted":contacted,"travel":travel,"separation_speed":leaving,"energy_ok":energy_ok,"free_work":total_contact_work(&free)}));
+            let mut record = json!({
+                "name":u.name,"lane":lane,"position":pos.to_array(),"glass":(p+dir*glass.t).to_array(),
+                "normal":r.n.to_array(),"depth":delta,"reactions":reactions,"expected":expected,
+                "observed":observed.to_array(),"error":err,"work":work,"held":held,"valid":valid,
+            });
+            let shot = PaneShot {
+                unit: i,
+                lane,
+                p,
+                dir,
+                glass,
+                inside,
+                frame: r,
+                ids,
+            };
+            record
+                .as_object_mut()
+                .unwrap()
+                .extend(shot.measure(&car, &vis, &mut failures));
+            measurements.push(record);
         }
     }
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT").map(std::path::PathBuf::from) {
@@ -318,3 +302,153 @@ fn launch_points(car: &ExplicitBeams, particles: &[(Vec3, Vec3)]) -> ExplicitBea
 
 #[path = "skin_load.rs"]
 mod skin_load;
+
+struct PaneShot {
+    unit: usize,
+    lane: f32,
+    p: Vec3,
+    dir: Vec3,
+    glass: Ray,
+    inside: Ray,
+    frame: Ray,
+    ids: [usize; 3],
+}
+
+impl PaneShot {
+    fn measure(
+        self,
+        car: &ExplicitBeams,
+        vis: &ShowcaseVisual,
+        failures: &mut Vec<String>,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        let Self {
+            unit: i,
+            lane,
+            p,
+            dir,
+            glass,
+            inside,
+            frame: r,
+            ids,
+        } = self;
+        let name = &vis.units[i].name;
+        let screen = vis.units[i].kind == unit_kind::LAMINATED;
+        let delta = (r.t - glass.t) * glass.n.dot(dir);
+        let thickness = (glass.t - inside.t) * glass.n.dot(dir);
+        let probe = |w: &ExplicitBeamsWorld| w.vehicles[1].nodes[0];
+        // The first physical obstacle must lie within the pane.
+        // 10 µm accounts for f32 intersection roundoff. Cast a real
+        // point too. Gravity has no component along either test axis.
+        let frame_aligned = delta >= -thickness - 1e-5 && delta <= 1e-5;
+        let start = p + dir * glass.t;
+        let mut free = hit(car, start, dir, -5.);
+        // The flat frame and curved pane are distinct obstacles. For a
+        // laminate, reconstruct the actual strike depth from the kink in
+        // the point trajectory, independently of the solver's hit time.
+        let mut contact_depth = delta;
+        let mut gaps = vec![];
+        let mut tap_ms = None;
+        let mut timing_ok = true;
+        let faces: Vec<_> = vis
+            .indices
+            .chunks_exact(3)
+            .filter(|f| f.iter().all(|&k| vis.unit[k as usize] == i as u32))
+            .map(|f| [0, 1, 2].map(|k| f[k] as usize))
+            .collect();
+        if screen {
+            let away = hit(car, start, dir, 5.);
+            let q = probe(&free);
+            let a = probe(&away);
+            let dv = q.vel - a.vel + 10. * dir;
+            let dx = (q.pos + free.vehicles[1].origin) - (a.pos + away.vehicles[1].origin)
+                + 10. * STEP * dir;
+            let time = STEP - dx.dot(dv) / dv.length_squared();
+            let hits = &free.continuous.as_ref().unwrap().laminate_hits;
+            let consistent = matches!(hits.as_slice(), [(1,t)] if (t.time-time as f64).abs() < 1e-6
+                    && t.impulse.distance((dv*q.mass).as_dvec3()) < 1e-7);
+            if !consistent
+                || !time.is_finite()
+                || (time - 0.0002).abs() >= 1e-6
+                || !away.continuous.as_ref().unwrap().laminate_hits.is_empty()
+                || (a.vel.dot(dir) - 5.).abs() > 1e-5
+            {
+                timing_ok = false;
+                failures.push(format!(
+                    "{} lane {lane} strike time {time} vs 0.0002 s, events {hits:?}",
+                    name
+                ));
+            }
+            tap_ms = time.is_finite().then_some(time * 1000.);
+            contact_depth = (0.001 - time * 5.) * glass.n.dot(dir);
+        }
+        let aligned = timing_ok && contact_depth >= -thickness - 1e-5 && contact_depth <= 1e-5;
+        let mut travel = vec![];
+        for tick in 1..=(((glass.t - inside.t) + 0.002) / (STEP * 5.)).ceil() as usize {
+            if tick > 1 {
+                free.step();
+            }
+            let n = probe(&free);
+            if screen {
+                let car = &free.vehicles[0];
+                let nodes = car
+                    .nodes
+                    .iter()
+                    .map(|q| q.pos + car.origin)
+                    .collect::<Vec<_>>();
+                let (pose, _) = skin::deform(vis, &nodes);
+                let [(inner, _), (outer, _)] =
+                    skin_load::intersections(n.pos + free.vehicles[1].origin, &faces, &pose);
+                let gap = -outer.t * outer.n.z;
+                if !(gap > 0. && inner.t < outer.t) {
+                    failures.push(format!(
+                        "{} lane {lane} entered visible glass on step {tick}",
+                        name
+                    ));
+                }
+                gaps.push(gap);
+            }
+            travel.push([
+                (n.pos + free.vehicles[1].origin - p).dot(dir) - inside.t,
+                n.vel.dot(dir),
+            ]);
+        }
+        // An oblique reflection may still advance along the shot
+        // axis. Require separation from the *moving* triangle.
+        let v_face: Vec3 = ids
+            .into_iter()
+            .zip(r.w)
+            .map(|(j, w)| free.vehicles[0].nodes[j].vel * w)
+            .sum();
+        let leaving = if screen {
+            let n = gaps.len();
+            (gaps[n - 1] - gaps[n - 2]) / STEP
+        } else {
+            (probe(&free).vel - v_face).dot(r.n)
+        };
+        let contacted = leaving > 0. && travel.iter().any(|q| q[1] > -5. + 1e-5);
+        let energy_ok = total_contact_work(&free).abs() < 1e-4
+            && free.continuous.as_ref().unwrap().total.ccd.unresolved == 0;
+        println!(
+            "{} aligned={aligned} contacted={contacted} path={travel:?} work={}",
+            name,
+            total_contact_work(&free)
+        );
+        if !aligned || !contacted || !energy_ok {
+            failures.push(format!("{} lane {lane} m, contact offset {contact_depth}, frame offset {delta} m vs glass thickness {thickness} m, contacted={contacted} energy_ok={energy_ok}",name));
+        }
+
+        serde_json::Map::from_iter([
+            ("aligned".into(), json!(aligned)),
+            ("frame_aligned".into(), json!(frame_aligned)),
+            ("contact_depth".into(), json!(contact_depth)),
+            ("tap_ms".into(), json!(tap_ms)),
+            ("outer_gaps".into(), json!(gaps)),
+            ("thickness".into(), json!(thickness)),
+            ("contacted".into(), json!(contacted)),
+            ("travel".into(), json!(travel)),
+            ("separation_speed".into(), json!(leaving)),
+            ("energy_ok".into(), json!(energy_ok)),
+            ("free_work".into(), json!(total_contact_work(&free))),
+        ])
+    }
+}

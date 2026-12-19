@@ -32,8 +32,8 @@ aside p{margin:4px 0;font-size:16px}label{margin-right:6px}
 <output id="time"></output><button id="end">End</button>
 </nav>
 <section>
-<article id="stock"><header><b>Stock collision surface</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Stock probe path"></svg><footer></footer></article>
-<article id="weighted"><header><b>Weighted glass · trial</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Experimental probe path"></svg><footer></footer></article>
+<article id="stock"><header><b>Control · frame only</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Frame-only probe path"></svg><footer></footer></article>
+<article id="weighted"><header><b>Stock kit · weighted glass</b><strong></strong></header><svg viewBox="0 0 580 307" role="img" aria-label="Stock kit probe path"></svg><footer></footer></article>
 </section>
 <aside>
 <div><b>What the drawing shows</b><p id="scene"></p></div>
@@ -48,7 +48,7 @@ aside p{margin:4px 0;font-size:16px}label{margin-right:6px}
 </section>
 <footer>Both points weigh 5 g and approach at 5 m/s, 25 mm apart. The first starts 0.5 mm from the pane and the second starts 2 mm away. The control fires the second point alone. Reversing insertion order keeps both launches the same.</footer>
 </article>
-<p>The trial uses the exported surface for contact. These elastic taps leave the pane intact. Cracked glass, sustained pressure and crash loads need separate tests. <a href="weighted.json">Single hits</a> · <a href="paired.json">Paired hits</a></p>
+<p>The stock kit loads the glass from the export. The control disables only that binding. These elastic taps leave the pane intact. Cracked glass, sustained pressure and crash loads need separate tests. <a href="weighted.json">Single hits</a> · <a href="paired.json">Paired hits</a></p>
 </main>
 <script>
 const records=__DATA__;
@@ -103,7 +103,7 @@ function render(){
       <circle class="tip" cx="${x}" cy="${y}" r="7" fill="${ink}" stroke="#071a20" stroke-width="3"/>`;
     a.querySelector('footer').textContent='Outer face gap  '+outer.toFixed(3)+' mm  ·  Inner face gap  '+inner.toFixed(3)+' mm';
   }
-  $('scene').textContent='Side section through the point. The blue band is '+(1000*r.thickness).toFixed(2)+' mm of glass at launch. Dots mark 0.5 ms samples. The extra turn on the trial path marks contact at '+(r.time*1000).toFixed(3)+' ms. The dot size is symbolic.';
+  $('scene').textContent='Side section through the point. The blue band is '+(1000*r.thickness).toFixed(2)+' mm of glass at launch. Dots mark 0.5 ms samples. The extra turn on the stock path marks contact at '+(r.time*1000).toFixed(3)+' ms. The dot size is symbolic.';
   $('work').textContent='At impact, '+r.supports+' nodes receive more than 0.1 µN·s each. Peak impulse error against the independent prediction is '+(1e9*r.error).toFixed(1)+' nN·s. The kinetic energy change is '+(1e9*r.work).toFixed(1)+' nJ.';
 }
 let timer;
