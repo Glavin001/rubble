@@ -6,6 +6,9 @@ The gallery contains viewer data. Retain the separate raw files to regrade.
 
 | Scene | What to watch | What remains open |
 |---|---|---|
+| B8 · both walls faced | Jump to **First L4 hit** at 434.86 ms. Pink rings in the inset identify eight pieces from B that first loaded the upper deck. Select **L4 releases** and compare with the light control. | 271 active bodies at peak. Upper deck release and the first 1 mm of travel share a step. Contact removes 903.73 J against 548.8 J allowed. |
+| V6 · pane release | Choose a door at 100 km/h along the vehicle axis. After release the support strain drops back below threshold. The second probe still passes. Switch to the windscreen to see the second point separate from the moving pane. Its axial velocity can still be inward. | Nine coverage trials pass. Eight violate the step gain or net loss limit. The slice shows the opening and the retained surface. It does not predict a crack pattern. |
+| V7 · uniform sheet | Use **Work limit** and **First tear** on two identical sheets struck at opposite offsets. Loss crosses the limit at 18 ms, before local tensile failure at 26 ms. | The solver rejects the next step at 26.5 ms. No complete perforation is claimed. |
 | V8 · contact work | Jump to the first rigid group at 3 ms and the largest net rigid loss at 18 ms. Switch to Whole cars for the rear. | Rigid groups remove 12.64 kJ out of 16.47 kJ net contact loss. |
 | V8 · refined contact | Compare First cut at 9.5 ms with the same time in the contact work replay. The inset shows one edge crossing the other car’s face. | 4.28% contact loss, zero step gain, 272 directed cuts over 18 ms. |
 | V6 · paired doors | At 16 ms compare the yellow point in both runs. Try Right door, then jump to 90 ms for the second point. | The original left tap still travels inward at 0.65 m/s. The revised one moves outward at 2.37 m/s. These are launch-axis speeds. Use the measured normal gap to check clearance. |
@@ -29,6 +32,14 @@ a crossing between samples, or trapping. Also check the independent damage
 control and withdrawal before qualifying V8.
 
 ## Reading the evidence
+
+**Two masonry faces.** The light and heavy trials use the same geometry and
+20 µs steps. The pink rings follow the initial donors on B through the replay.
+They identify pieces by recorded pair impulses. They do not indicate a
+continuing load. The 262 masonry units are free together at 154.68 ms.
+The count of 271 includes other active clusters and comes from the solver's
+step history. Never add separate peak counts. The 10,000-piece partition
+control runs separately and cannot qualify the street.
 
 **V8.** Select **First**, **First ≥1 mm** or **Largest straddle**. Drag to orbit,
 then toggle **Show initial gap** to compare the same edge and triangle before
@@ -187,6 +198,24 @@ for the physical checks and [the roadmap](../../ROADMAP.md#scale-targets)
 for what each scene must still demonstrate.
 
 ## Additional diagnostic recordings
+
+To reproduce the two-faced street comparison and the two material replays,
+run these commands individually from `engine/` using a fresh `run` directory.
+The heavy street, glazing energy and hard punch checks currently exit nonzero
+after recording. Use the printed V6 and V7 result folders for `glass_run` and
+`sheet_run`. Add `--both "$run/both" --impact "$glass_run/V6-41" --tear "$sheet_run/V7-21"`
+to the gallery command. Keep earlier recordings in separate directories.
+
+```sh
+RUBBLE_LAB_OUT="$run/both" cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test street_cascade two_facades -- --include-ignored --nocapture
+python3 -B tools/physics-lab/observe_street_cascade.py "$run/both" --both --check-energy
+python3 -B tools/acceptance/cpu.py V6 --only V6-40 V6-41 V6-42
+python3 -B tools/acceptance/cpu.py V7 --only V7-17 V7-18 V7-19 V7-20 V7-21
+nvm use
+node tools/physics-lab/film.mjs "$run/both/both.html" --fps 16 --height 1000
+node tools/physics-lab/film.mjs "$glass_run/V6-41/index.html" --fps 25
+node tools/physics-lab/film.mjs "$sheet_run/V7-21/index.html"
+```
 
 Run the following from `engine/` with the fresh `run` directory above.
 Run commands individually. The physical failures exit nonzero after writing

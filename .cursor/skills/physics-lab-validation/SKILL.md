@@ -110,4 +110,8 @@ Use [the CPU gallery recipe](../../../engine/docs/integration-baselines.md) to p
 
 For door glass, compare matched V6-34 recordings with `tools/physics-lab/glass_compare.py BEFORE AFTER OUT` from `engine/`. A point can travel inward along the launch axis while clearing the inclined face. Check normal clearance at 16 and 90 ms, then V6-37 through V6-39 for release, contact at a step boundary and travel across a shared diagonal. Keep steel outside the aperture active. A forced beam break proves release only.
 
+For two loaded facades, run B8-11 through B8-14. Inspect **First L4 hit** and **L4 releases**. Use pair impulses to identify the first donors, since a net force may hide simultaneous or opposing hits. Use one common step for active counts. Keep the isolated 10,000-release partition separate from the live count.
+
+For heavy kit glass, run V6-40 through V6-42. Test the first threshold crossing through reverse yield. Inspect the second probe relative to the moving pane. Velocity along the launch axis alone does not establish separation. Grade net loss and positive step work separately. For V7-21 the last supported pose precedes the rejected step. Never export a partially updated world as a completed impact.
+
 For B8 masonry, open `masonry.html?largest`. Compare modeled work on disjoint footprints with the unmodified gate before blaming repeated damage. A shared block alone does not prove double charging. Report unexplained loss separately and distinguish the episode onset from the first recorded pose.
