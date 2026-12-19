@@ -303,6 +303,10 @@ pub struct LearnedFrameBins {
     pub impulse_torque: Vec<Vec<Vec<Vec3>>>,
     /// Chunk saw a non-zero contact contribution this frame.
     pub contacted: Vec<Vec<bool>>,
+    /// Optional elastic-layer pair trace, in application order. Each entry
+    /// gives both (structure, chunk) IDs and the impulse on the first.
+    /// Net chunk impulses alone cannot identify donors in a pile.
+    pub layer_pairs: Option<Vec<([(usize, usize); 2], Vec3)>>,
 }
 
 impl LearnedFrameBins {
@@ -318,6 +322,7 @@ impl LearnedFrameBins {
             impulse_force: (0..k.max(1)).map(|_| shape(solver)).collect(),
             impulse_torque: (0..k.max(1)).map(|_| shape(solver)).collect(),
             contacted,
+            layer_pairs: None,
         }
     }
 
@@ -1644,6 +1649,9 @@ impl World {
                 crate::profile::count(crate::profile::Counter::PairOverlaps, 1);
                 let ContactKey::Pair(sa, ca, sb, cb) = key else { unreachable!("pair keys only") };
                 let (center_a, center_b) = (self.solver.chunk_position(sa, ca), self.solver.chunk_position(sb, cb));
+                if let Some(trace) = self.learned_bins.as_mut().and_then(|bins| bins.layer_pairs.as_mut()) {
+                    trace.push(([(sa, ca), (sb, cb)], out.force * dt));
+                }
                 self.loads.add_at(sa, ca, out.force, p, center_a);
                 self.loads.torque[sa][ca] += out.moment;
                 self.loads.add_at(sb, cb, -out.force, p, center_b);

@@ -22,6 +22,8 @@ fn pose_energy(w: &World) -> f64 {
 mod facing;
 #[path = "street_cascade/footprints.rs"]
 mod footprints;
+#[path = "street_cascade/two_facades.rs"]
+mod two_facades;
 
 fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     simulate(name, offset, speed, reinforced, None)
@@ -32,9 +34,9 @@ fn simulate(
     offset: f64,
     speed: f64,
     reinforced: bool,
-    facing_refinement: Option<usize>,
+    facing_layout: Option<facing::Layout>,
 ) -> Value {
-    let refinement = facing_refinement.unwrap_or(1);
+    let refinement = facing_layout.map_or(1, |layout| layout.refinement);
     let dt = DT / refinement as f64;
     let level = 4;
     let mut s = new_scene(
@@ -45,8 +47,8 @@ fn simulate(
     // Reaching the compressive strength exhausts a finite layer, not
     // the entire depth compressed elastically before that event.
     s.sim.methods.fresh_crush_work = true;
-    s.sim.methods.midpoint_spin = facing_refinement.is_some();
-    s.sim.methods.crush_front = facing_refinement.is_some();
+    s.sim.methods.midpoint_spin = facing_layout.is_some();
+    s.sim.methods.crush_front = facing_layout.is_some();
     s.sim.contact_restitution = 1.;
     s.sim.contact_friction = Some(0.);
     // Same illustrative shear joint as spread.rs, with full-height
@@ -148,12 +150,16 @@ fn simulate(
         "this control checks the elastic layer ledger"
     );
     assert_eq!(s.bodies.len(), 2);
-    if facing_refinement.is_some() {
-        facing::install(&mut s, id);
+    if let Some(layout) = facing_layout {
+        facing::install(&mut s, id, 0);
+        if layout.both {
+            facing::install(&mut s, id, 1);
+        }
     }
     let count_a = s.bodies[0].chunks.len();
     let mut w = World::new(&s);
-    let mut debris = facing::Debris::default();
+    let mut debris = [facing::Debris::default(), facing::Debris::default()];
+    let mut simultaneous = (0, [0usize; 2]);
     let mut footprints = footprints::Footprints::default();
     assert!(matches!(
         s.sim.solve_mode,
@@ -166,6 +172,7 @@ fn simulate(
     let mut frames = vec![];
     let mut peak = 0;
     let mut contacts = vec![];
+    let mut donors = vec![];
     let mut work = 0.;
     let mut shift = 0.;
     let mut drive = 0.;
@@ -205,12 +212,24 @@ fn simulate(
             };
             let pulse = magnitude.eval(w.solver.time) * dt;
             w.learned_bins = Some(LearnedFrameBins::new(&w.solver, 1, w.solver.time, dt));
+            if facing_layout.is_some_and(|layout| layout.both) {
+                w.learned_bins.as_mut().unwrap().layer_pairs = Some(Vec::new());
+            }
             w.step_frame();
             drive += 0.5 * pulse * (velocities[id].0.x + w.solver.chunk_velocity(0, id).0.x);
             assert_eq!(w.solver.substeps, n as u64);
             let bins = w.learned_bins.take().unwrap();
-            if facing_refinement.is_some() {
-                event |= debris.observe(n, &w, &bins);
+            if facing_layout.is_some() {
+                let mut counts = [0; 2];
+                for (i, stats) in debris.iter_mut().enumerate() {
+                    let (changed, moving) = stats.observe(n, &w, &bins, i);
+                    event |= changed;
+                    counts[i] = moving;
+                }
+                if counts.iter().sum::<usize>() > simultaneous.1.iter().sum::<usize>() {
+                    simultaneous = (n, counts);
+                    event = true;
+                }
                 footprints.record(&w);
             }
             let mut net = Vec3::ZERO;
@@ -246,7 +265,32 @@ fn simulate(
                         let (a, b) = probes[p - 1];
                         let give = bins.impulse_force[0][a][b];
                         let take = bins.impulse_force[0][i][j];
-                        assert!(bins.contacted[a][b] && (give + take).norm() < 1e-7);
+                        if let Some(trace) = &bins.layer_pairs {
+                            let mut net = Vec3::ZERO;
+                            for &([u, v], impulse) in trace {
+                                let (from, force_dt) = if u == (i, j) {
+                                    (v, impulse)
+                                } else if v == (i, j) {
+                                    (u, -impulse)
+                                } else {
+                                    continue;
+                                };
+                                if force_dt.norm2() == 0. {
+                                    continue;
+                                }
+                                net += force_dt;
+                                donors.push((p, n, from, (i, j), force_dt.to_array()));
+                                // Only receiver facing can replace the bare
+                                // B panel as the first top-deck donor.
+                                let facing_donor =
+                                    p == 2 && from.0 == 1 && (32..224).contains(&from.1);
+                                assert!(from == (a, b) || facing_donor);
+                                assert!(bins.contacted[from.0][from.1]);
+                            }
+                            assert!((net - take).norm() < 1e-7);
+                        } else {
+                            assert!(bins.contacted[a][b] && (give + take).norm() < 1e-7);
+                        }
                         delivered[p] = if p == 1 { take.x } else { -take.z };
                         assert!(delivered[p] > 0.);
                     }
@@ -311,9 +355,15 @@ fn simulate(
     let residual = pose_energy(&w) - initial + w.dissipated_energy() + shift - drive;
     let energy_ok = loss_j.abs() < budget && residual.abs() < budget;
     println!("{name}: midpoint loss {loss_j}, residual {residual}, budget {budget}, energy pass {energy_ok}");
-    println!("{name}: modelled loss {} J, unaccounted {} J", w.contact.modelled, loss_j - w.contact.modelled);
+    println!(
+        "{name}: modelled loss {} J, unaccounted {} J",
+        w.contact.modelled,
+        loss_j - w.contact.modelled
+    );
+    println!("{name}: simultaneous facing {simultaneous:?}");
     let data = json!({
-        "name":name,"facing":debris,"speed":speed,"offset":offset,"reinforced":reinforced,"level":level,
+        "name":name,"facing":debris[0],"receiver_facing":debris[1],"simultaneous_facing":simultaneous,
+        "speed":speed,"offset":offset,"reinforced":reinforced,"level":level,"donors":donors,
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
         "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work,

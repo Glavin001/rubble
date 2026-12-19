@@ -15,21 +15,34 @@ const HEIGHT: f64 = 0.096;
 const DEPTH: f64 = 0.075;
 const STRENGTH: f64 = 0.3e6;
 
-pub(super) fn install(s: &mut stress_ref::scene::Scene, id: usize) {
+#[derive(Clone, Copy)]
+pub(super) struct Layout {
+    pub(super) refinement: usize,
+    pub(super) both: bool,
+}
+
+pub(super) fn install(s: &mut stress_ref::scene::Scene, id: usize, body: usize) {
     let mut bed = Material::analytic_test();
     bed.tensile_strength = STRENGTH;
     bed.cohesion = STRENGTH;
     bed.fracture_energy.tension = 10.;
     s.materials.insert("bed".into(), bed);
-    let a = &mut s.bodies[0];
+    let a = &mut s.bodies[body];
     let panel = a.chunks[id].clone();
     let half = Vec3::new(DEPTH, WIDTH, HEIGHT) * 0.5;
-    for i in 0..COURSES {
-        for j in 0..COLUMNS {
+    // Back faces only. Both original collision faces stay bare.
+    let side = if body == 0 { -1. } else { 1. };
+    let [x, y, z] = panel.half_extents;
+    let columns = (2. * y / 0.2).round() as usize;
+    let courses = (2. * z / 0.1).round() as usize;
+    assert!((2. * y - 0.2 * columns as f64).abs() < 1e-12);
+    assert!((2. * z - 0.1 * courses as f64).abs() < 1e-12);
+    for i in 0..courses {
+        for j in 0..columns {
             let p = Vec3::new(
-                -0.25 - half.x,
-                -0.5 + 0.2 * (j as f64 + 0.5),
-                panel.center[2] - 0.7 + 0.1 * (i as f64 + 0.5),
+                panel.center[0] + side * (x + half.x),
+                panel.center[1] - y + 0.2 * (j as f64 + 0.5),
+                panel.center[2] - z + 0.1 * (i as f64 + 0.5),
             );
             let piece = chunk(p, half, "pier");
             let mut joint = auto_bonds(&[panel.clone(), piece.clone()], |_, _| "bed".into())
@@ -55,11 +68,18 @@ pub(super) struct Debris {
 
 impl Debris {
     // Count only moving singletons, excluding the core and supports.
-    pub(super) fn observe(&mut self, n: usize, w: &World, bins: &LearnedFrameBins) -> bool {
+    pub(super) fn observe(
+        &mut self,
+        n: usize,
+        w: &World,
+        bins: &LearnedFrameBins,
+        body: usize,
+    ) -> (bool, usize) {
         let mut count = 0;
         let mut changed = false;
-        for j in 20..w.solver.chunks[0].len() {
-            let c = &w.solver.clusters[w.solver.chunks[0][j].cluster];
+        let core = [20, 32][body];
+        for j in core..w.solver.chunks[body].len() {
+            let c = &w.solver.clusters[w.solver.chunks[body][j].cluster];
             if c.anchored
                 || c.driven
                 || c.activity != Activity::Active
@@ -70,8 +90,8 @@ impl Debris {
             if c.velocity.norm2() > 0. {
                 count += 1;
             }
-            if bins.contacted[0][j] {
-                self.impulse_norm_sum += bins.impulse_force[0][0][j].norm();
+            if bins.contacted[body][j] {
+                self.impulse_norm_sum += bins.impulse_force[0][body][j].norm();
                 if self.first_recontact.is_none() {
                     self.first_recontact = Some(n);
                     changed = true;
@@ -85,7 +105,7 @@ impl Debris {
             self.first_free.get_or_insert(n);
             changed = true;
         }
-        changed
+        (changed, count)
     }
 }
 
@@ -102,7 +122,7 @@ fn bed_load_controls() {
     assert!((mass - 197.568).abs() < 1e-9);
 }
 
-fn check_facing(run: &Value) {
+pub(super) fn check_facing(run: &Value) {
     check_progression(run, 20 + COLUMNS * COURSES);
     let debris = &run["facing"];
     assert_eq!(debris["peak_moving"], COLUMNS * COURSES);
@@ -117,20 +137,47 @@ fn check_facing(run: &Value) {
 #[test]
 #[ignore = "full CPU scene with adhered masonry"]
 fn street_facing() {
-    let run = simulate("facing", 0., 28., false, Some(1));
+    let run = simulate(
+        "facing",
+        0.,
+        28.,
+        false,
+        Some(Layout {
+            refinement: 1,
+            both: false,
+        }),
+    );
     check_facing(&run);
 }
 
 #[test]
 #[ignore = "full time-step refinement, diagnostic"]
 fn refined_facing() {
-    let run = simulate("refined", 0., 28., false, Some(2));
+    let run = simulate(
+        "refined",
+        0.,
+        28.,
+        false,
+        Some(Layout {
+            refinement: 2,
+            both: false,
+        }),
+    );
     check_facing(&run);
 }
 #[test]
 #[ignore = "full CPU control"]
 fn light_facing() {
-    let run = simulate("light_facing", 0., 0.1, false, Some(1));
+    let run = simulate(
+        "light_facing",
+        0.,
+        0.1,
+        false,
+        Some(Layout {
+            refinement: 1,
+            both: false,
+        }),
+    );
     assert_eq!(run["energy_ok"], true);
     assert_eq!(run["peak"], 0);
     assert_eq!(run["facing"]["peak_moving"], 0);
