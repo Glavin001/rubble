@@ -30,6 +30,23 @@ python3 scripts/with-gpu-lock.py --limit 300 -- node crates/engine-webgpu/vehicl
 - `stats.json` records effective query, times from simulation start, actual eye and target, viewport, first-car sample and screenshot hashes. The served rig digest is present with `--kitRig`. The sample includes the first car's node data and available face and damage records. It cannot prove full-world identity across separate runs.
 - Open `paint.html` in the capture directory. Click the suspect feature to zoom both images. Keep the PNGs beside the page. `paint.json` contains changed-pixel counts by view. Check both the intact control and a visibly affected angle. Small changes elsewhere on a car can pass the nonzero test without reproducing the reported symptom.
 
+## A headlamp disappears behind body colour
+
+Inspect the actual exported front cover. A working optical mesh, a closed lamp
+collision hull and passing lamp stretch checks can all coexist with paint
+spanning the lens. On the midsize, check `kit/coachwork/ends.rs` and run
+`cargo test --locked --profile fast -p engine-vehiclegen --lib front_cover_has_two_closed_through_openings`
+from `engine/`. At `a444d6cf2` this test explicitly requested the cut,
+while the stock path skipped it. Check that the test reaches the stock path.
+
+For a drawing-only comparison use the [same recorded pair](../../../engine/docs/v1-acceptance.md#compare-velocity-contact-and-painted-damage)
+and one camera. Compare every file in the two exports. Only the GLB and
+rskin should differ. Render the same node poses and beam IDs through each
+matched GLB and rskin pair. Inspect before launch, at 36 ms and at 71.5 ms,
+then orbit to the other side. Compare the housing, bumper lip and fender
+separately. A surviving aperture allows a displaced lamp to remain visible
+through the fascia. It cannot keep a crushed or rotated lamp in view.
+
 ## Choose a control that could disprove the diagnosis
 
 | Symptom | Compare to `page` | What to check |
