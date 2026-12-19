@@ -30,7 +30,7 @@ pub(super) const EXACT_MAX_ROWS: usize = 2048;
 pub(super) const EXACT_PIVOT: f64 = 1e-6;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scope { FreshSupport, Anchored, Pressure, All }
+enum Scope { FreshSupport, Mixed, Anchored, Pressure, All }
 
 impl Ctx<'_> {
     // A rigid zone containing a fixed support arrests every moving
@@ -38,20 +38,23 @@ impl Ctx<'_> {
     // A fresh hit on a partly supported face has a unique lever arm.
     // It must not transfer all of a mobile corner's reaction to one
     // immovable vertex. Keep pressing and separating pairs on the normal
-    // iterative path. Both policies are trials until follow-up hits
+    // iterative path for DAT_EXACT=impact. DAT_EXACT=support applies
+    // the same principle throughout a press. These are trials until all hits
     // also preserve the clearance and work bounds.
     pub(super) fn try_anchored(&self, rows: &[VRow]) -> bool {
         match std::env::var("DAT_EXACT").as_deref() {
             Ok("anchored") => rows.iter().any(|r| self.anchored(r)),
             Ok("impact") => rows.iter().any(|r| self.fresh_support(r)),
+            Ok("support") => rows.iter().any(|r| self.mixed_support(r)),
             _ => false,
         }
     }
 
     fn fresh_support(&self, r: &VRow) -> bool {
-        if !r.imp || r.b <= 0. || !self.anchored(r) {
-            return false;
-        }
+        r.imp && r.b > 0. && self.mixed_support(r)
+    }
+
+    fn mixed_support(&self, r: &VRow) -> bool {
         let nn = self.pairs[r.q].nn;
         [0..nn, nn..4].into_iter().any(|side| {
             side.clone().any(|j| r.w[j] != 0. && self.mi(r.k[j]) == 0.)
@@ -96,6 +99,7 @@ impl Ctx<'_> {
             Ok("1") => Scope::All,
             _ if self.pressure => Scope::Pressure,
             Ok("impact") => Scope::FreshSupport,
+            Ok("support") => Scope::Mixed,
             _ => Scope::Anchored,
         };
         self.solve_stalled(rows, l, vel, st, scope)
@@ -117,10 +121,14 @@ impl Ctx<'_> {
             // simultaneous hits must not decide whether this one fits.
             let eligible = match scope {
                 Scope::FreshSupport => idx.iter().any(|&i| self.fresh_support(&rows[i])),
+                Scope::Mixed => idx.iter().any(|&i| self.mixed_support(&rows[i])),
                 Scope::Anchored => idx.iter().any(|&i| self.anchored(&rows[i])),
                 Scope::Pressure | Scope::All => true,
             };
-            if !eligible || (scope != Scope::All && idx.len() > 8) {
+            // Adjacent contacts share compliance through a moving corner.
+            // A large row count does not turn that corner into a fixed one.
+            // Apply the same storage bound as the full reference solve.
+            if !eligible || (!matches!(scope, Scope::All | Scope::Mixed) && idx.len() > 8) {
                 all = false;
                 continue;
             }
@@ -332,3 +340,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ccd_support_tests.rs"]
+mod support_tests;
