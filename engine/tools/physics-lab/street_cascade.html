@@ -120,6 +120,9 @@ if(masonry){
   const labels={facing:'Heavy pulse · 20 µs',refined:'Heavy pulse · 10 µs',light_facing:'Light pulse · 20 µs'};
   labels.both_street=labels.facing;
   labels.both_light=labels.light_facing;
+  labels.endpoint_street='Brittle release · '+labels.facing;
+  labels.endpoint_light='Brittle release · '+labels.light_facing;
+  labels.endpoint_refined='Brittle release · '+labels.refined;
   el('trial').replaceChildren(...runs.map(r=>new Option(labels[r.name])));
   el('trial').disabled=runs.length===1;
   el('intro').textContent='A gets one 8 ms push. Watch its 70 bonded masonry blocks separate, then follow the impact across the street and down B’s gallery.';

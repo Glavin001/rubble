@@ -75,12 +75,13 @@ def check_footprints(run):
 
 
 DUAL = ("both_street", "both_light")
+ENDPOINT = ("endpoint_street", "endpoint_light", "endpoint_refined")
 
 
 def check_transfer(run):
     """Verify first-contact attribution before drawing it. Several donors may share a step."""
     evidence = run.get("donors", [])
-    if run["name"] == "both_light":
+    if run["name"] in ("both_light", "endpoint_light"):
         require(not evidence and not any(run["hit"]) and not any(run["release"])
                 and not run["peak"], "light pulse triggered damage")
         return []
@@ -101,11 +102,12 @@ def check_transfer(run):
     return [6-i for i in range(2, 5) if not hit[i] < release[i] < motion[i] < hit[i+1]]
 
 
-def build(folder, masonry=False, single=None, both=False):
-    both = both or single in DUAL
+def build(folder, masonry=False, single=None, both=False, endpoint=False):
+    endpoint = endpoint or single in ENDPOINT
+    both = both or single in DUAL or endpoint
     masonry = masonry or both
     runs = []
-    names = DUAL if both else (("facing", "refined", "light_facing") if masonry else
+    names = ENDPOINT if endpoint else DUAL if both else (("facing", "refined", "light_facing") if masonry else
              ("cascade", "reinforced", "miss", "light"))
     if single is not None:
         require(masonry and single in names, "unknown masonry case")
@@ -113,19 +115,20 @@ def build(folder, masonry=False, single=None, both=False):
     for name in names:
         run = json.loads((folder / f"{name}.json").read_text())
         frames = run["frames"]
-        steps = 220000 if name == "refined" else 110000
+        steps = 220000 if name in ("refined", "endpoint_refined") else 110000
         samples = [f["n"] for f in frames]
         require(frames[-1]["n"] == steps and run["name"] == name and
                 run["dt"] == 2.2 / steps and samples == sorted(set(samples)) and
                 set(samples).issuperset(range(0, steps + 1, steps // 220)),
                 "incomplete or unordered 10 ms trace")
         # B8 player clearance remains a separate check at its original time.
-        direct = name in ("cascade", "reinforced", "facing", "refined", "both_street")
+        direct = name in ("cascade", "reinforced", "facing", "refined", "both_street",
+                          "endpoint_street", "endpoint_refined")
         f = next(f for f in frames if f["n"] == steps * 2 // 11)
         clearance = margin(f, 4, run["offset"])
         require(clearance > .01 if direct else clearance < 0, "wrong crossing at 400 ms")
         require(margin(f, 5, run["offset"]) < 0, "upper opening unblocked")
-        speed = .1 if name in ("light", "light_facing", "both_light") else 28
+        speed = .1 if name in ("light", "light_facing", "both_light", "endpoint_light") else 28
         require(run["speed"] == speed, "incorrect pulse control")
         budget = .001 * .5 * 1400 * speed * speed
         # Static prestress caches linear strain energy. Dynamic steps
@@ -181,7 +184,8 @@ def build(folder, masonry=False, single=None, both=False):
         require(runs[0]["hit"][1:3] == runs[1]["hit"][1:3], "reinforced impact differs")
     payload = json.dumps(runs, separators=(",", ":"), allow_nan=False)
     template = Path(__file__).with_name("street_cascade.html").read_text()
-    output = folder / ("index.html" if single else "both.html" if both else "masonry.html" if masonry else "scene.html")
+    output = folder / ("index.html" if single else "endpoint.html" if endpoint else
+                       "both.html" if both else "masonry.html" if masonry else "scene.html")
     output.write_text(template.replace("__CASCADE__", payload))
     print(output)
     return all(r["energy_ok"] and not r.get("order_errors") for r in runs)
@@ -193,7 +197,8 @@ if __name__ == "__main__":
     parser.add_argument("--check-energy", action="store_true")
     parser.add_argument("--masonry", action="store_true")
     parser.add_argument("--both", action="store_true", help="Masonry on both buildings")
-    parser.add_argument("--single", choices=("facing", "refined", "light_facing", *DUAL))
+    parser.add_argument("--endpoint", action="store_true", help="Compare brittle release at two step sizes")
+    parser.add_argument("--single", choices=("facing", "refined", "light_facing", *DUAL, *ENDPOINT))
     args = parser.parse_args()
-    if not build(args.folder, args.masonry, args.single, args.both) and args.check_energy:
+    if not build(args.folder, args.masonry, args.single, args.both, args.endpoint) and args.check_energy:
         sys.exit("Energy or release order failed")

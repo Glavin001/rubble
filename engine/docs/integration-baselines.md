@@ -7,7 +7,7 @@ The gallery contains viewer data. Retain the separate raw files to regrade.
 | Scene | What to watch | What remains open |
 |---|---|---|
 | B8 · both walls faced | Jump to **First L4 hit** at 434.86 ms. Pink rings in the inset identify eight pieces from B that first loaded the upper deck. Select **L4 releases** and compare with the light control. | 271 active bodies at peak. Upper deck release and the first 1 mm of travel share a step. Contact removes 903.73 J against 548.8 J allowed. |
-| V6 · pane release | Choose a door at 100 km/h along the vehicle axis. After release the support strain drops back below threshold. The second probe still passes. Switch to the windscreen to see the second point separate from the moving pane. Its axial velocity can still be inward. | Nine coverage trials pass. Eight violate the step gain or net loss limit. The slice shows the opening and the retained surface. It does not predict a crack pattern. |
+| V6 · pane release | Choose a door at 100 km/h along the vehicle axis. After release the support strain drops back below threshold. The second probe still passes. Switch to the windscreen to see the second point separate from the moving pane. Its axial velocity can still be inward. | Nine coverage trials pass. Eight violated the step gain or net loss limit in this gallery. With the revised carrier impulse all three windscreen shots pass and the six door shots still fail. The slice shows the opening and the retained surface. It does not predict a crack pattern. |
 | V7 · uniform sheet | Use **Work limit** and **First tear** on two identical sheets struck at opposite offsets. Loss crosses the limit at 18 ms, before local tensile failure at 26 ms. | The solver rejects the next step at 26.5 ms. No complete perforation is claimed. |
 | V8 · contact work | Jump to the first rigid group at 3 ms and the largest net rigid loss at 18 ms. Switch to Whole cars for the rear. | Rigid groups remove 12.64 kJ out of 16.47 kJ net contact loss. |
 | V8 · refined contact | Compare First cut at 9.5 ms with the same time in the contact work replay. The inset shows one edge crossing the other car’s face. | 4.28% contact loss, zero step gain, 272 directed cuts over 18 ms. |
@@ -32,6 +32,16 @@ a crossing between samples, or trapping. Also check the independent damage
 control and withdrawal before qualifying V8.
 
 ## Reading the evidence
+
+**Releasing brittle joints at the reached pose.** Run the three
+`two_facades::endpoint_` tests together as for the original two façades.
+Render their common output directory with
+`python3 -B tools/physics-lab/observe_street_cascade.py DIR --endpoint --check-energy`.
+The 20 µs trial releases L4 one step before 1 mm of travel, losing 343.45 J
+against a 548.8 J limit. The light control holds. The 10 µs run passes the
+event order but loses 578.74 J, of which 573.62 J is modelled material work.
+This remains experimental. The earlier recordings below use the original
+release rule.
 
 **Two masonry faces.** The light and heavy trials use the same geometry and
 20 µs steps. The pink rings follow the initial donors on B through the replay.

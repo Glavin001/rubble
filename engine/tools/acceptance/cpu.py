@@ -28,7 +28,9 @@ IMPACT = RUPTURE + "kit_glazing::kit_impact::"
 ELASTIC = RUPTURE + "uniform::elastic::"
 STREETS = {"facing::street_facing": "facing", "facing::refined_facing": "refined",
            "facing::light_facing": "light_facing", "two_facades::both_light": "both_light",
-           "two_facades::both_street": "both_street"}
+           "two_facades::both_street": "both_street",
+           **{"two_facades::" + case: case for case in
+              ("endpoint_street", "endpoint_light", "endpoint_refined")}}
 SECOND = RUPTURE + "glazing_second::bare_passes_and_film_blocks"
 BEARING = "loaded_bearing_early"
 EDGE_LOAD = "spatial_bearing_early"
@@ -158,7 +160,10 @@ TESTS = {
            ("lib", "skin_point::weighted::tests::window::near_endpoint_strike_leaves_once"),
            ("lib", "skin_point::weighted::tests::window::swept_aperture_distinguishes_rim_from_diagonal"),
            ("lib", "skin_point::weighted::tests::window::reverse_yield_preserves_release_only_in_damaged_clone"),
-           ("host", IMPACT + "live_release"), ("host", IMPACT + "strike_energy")],
+           ("host", IMPACT + "live_release"), ("host", IMPACT + "strike_energy"),
+           ("lib", "skin_point::weighted::tests::spring::loaded_pane_against_free_point"),
+           ("lib", "skin_point::weighted::tests::spring::rounded_impulse_is_passive"),
+           ("host", IMPACT + "windscreen_work")],
     "V7": [("host", RUPTURE + "tear_rotated_and_between_steps"),
            ("host", RUPTURE + "skin::partial_crack_keeps_a_load_path"),
            ("host", RUPTURE + "puncture::both_sides_stop_a_later_probe"),
@@ -180,7 +185,10 @@ TESTS = {
            ("host", ELASTIC + "reject_an_unhandled_response_before_stepping"),
            ("host", ELASTIC + "local_tensile_onset"),
            ("host", ELASTIC + "light_control"),
-           ("host", ELASTIC + "hard_trial")],
+           ("host", ELASTIC + "hard_trial"),
+           ("host", ELASTIC + "released_material_receives_two_impulses"),
+           ("lib", "torn_patch::flight::truss::tests::equal_edges_exchange_velocity_and_conserve_work"),
+           ("lib", "torn_patch::flight::truss::tests::limit_rebound_by_both_work_measures")],
     "V8": [("sedan_crush", "pileup::opening"),
            ("sedan_crush", "pileup::follower::additional_hit"),
            ("sedan_crush", "pileup::follower::moving_hit"),
@@ -272,7 +280,11 @@ TESTS = {
            ("street_cascade", "two_facades::ten_thousand_releases_preserve_the_uncut_column_and_free_fall"),
            ("street_cascade", "two_facades::opposed_hits_preserve_both_donors_even_when_the_net_vanishes"),
            ("street_cascade", "two_facades::both_light"),
-           ("street_cascade", "two_facades::both_street")],
+           ("street_cascade", "two_facades::both_street"),
+           ("street_cascade", "two_facades::tensile_release_at_the_reached_pose"),
+           ("street_cascade", "two_facades::endpoint_light"),
+           ("street_cascade", "two_facades::endpoint_street"),
+           ("street_cascade", "two_facades::endpoint_refined")],
 }
 LIMITS = {
     "V6": {"range": {"RUBBLE_LAB_PROBE_TIP_G": "10"},
@@ -385,7 +397,7 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
-    if name.startswith(IMPACT):
+    if name in (IMPACT + "live_release", IMPACT + "strike_energy"):
         import pane_work
         try:
             failed = pane_work.audit(json.loads((folder / label / "impact.json").read_text()))
