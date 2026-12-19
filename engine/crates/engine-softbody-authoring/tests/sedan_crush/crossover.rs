@@ -1,10 +1,13 @@
-//! A hinged canopy over one vehicle bay. Two diagonal brackets attach the
+//! X1 · A stock Vehicle Kit midsize sedan strikes the pier of a
+//! hinged canopy over one vehicle bay. Two diagonal brackets attach the
 //! loaded edge to a braced pier. All loads and breaks are endogenous.
 use super::*;
 #[path = "crossover_audit.rs"]
 mod audit;
 #[path = "crossover_brackets.rs"]
 mod brackets;
+#[path = "crossover_poses.rs"]
+mod paint;
 use engine_softbody::crash_reference::metrics::beams::can_yield;
 use engine_softbody::explicit_beams::NODE_CONTACTER;
 use engine_softbody::explicit_beams::STEP;
@@ -138,7 +141,7 @@ fn damage(
 fn sedan_under_canopy() {
     let dir = std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").unwrap());
     std::fs::create_dir_all(&dir).unwrap();
-    let t = template("sedan").unwrap();
+    let t = stock_kit::template();
     let sedan = launcher(&t, 28.8, false)(1.).0;
     let static_load = service_load();
     let wheels = sedan
@@ -178,8 +181,13 @@ fn sedan_under_canopy() {
             .collect();
         writeln!(file, "{}", json!({"meshes":meshes,"strength":strength})).unwrap();
         let incident = w.ledger.as_ref().unwrap().kinetic;
+        let shot = dir.join(name);
+        std::fs::create_dir_all(&shot).unwrap();
+        let mut raw = poses::create(&shot, &w.vehicles[..1]);
+        let mut chain = paint::header(&shot, &meshes, incident, strength);
         let mut last = 0;
         let mut samples = vec![];
+        let mut demand = vec![[None; 2]];
         let mut second = None;
         let mut first = None;
         let mut releases = vec![];
@@ -211,7 +219,7 @@ fn sedan_under_canopy() {
                 let free = audit::Free::observe(&w);
                 let brackets = brackets::pair(&w.vehicles[1]).to_vec();
                 w.step();
-                brackets::check(name, i, &brackets, &w.vehicles[1]);
+                demand.push(brackets::check(name, i, &brackets, &w.vehicles[1]));
                 audit.push(free.read(&w, pre_work));
             }
             let d = w.continuous.as_ref().unwrap();
@@ -248,7 +256,8 @@ fn sedan_under_canopy() {
                 roof_impulse += roof.y;
             }
             post_impulse += post.z;
-            crossings += w.mesh_crossings();
+            let crossing_now = w.mesh_crossings();
+            crossings += crossing_now;
             let bracket_start = b.beams.len() - 2;
             assert!(b.beams[..bracket_start].iter().all(|q| !q.broken));
             let broken = b.beams[bracket_start..].iter().filter(|q| q.broken).count();
@@ -261,6 +270,22 @@ fn sedan_under_canopy() {
             if last != broken {
                 releases.push(i);
             }
+            let event = last != broken || first == Some(i) || second == Some(i);
+            let delta = d.total.contact_work - pre_work;
+            let captured = poses::capture(i, event, delta);
+            if captured {
+                poses::write(&mut raw, i, &w.vehicles[..1]);
+            }
+            paint::sample(
+                &mut chain,
+                i,
+                &w,
+                &sedan,
+                captured,
+                delta,
+                crossing_now,
+                demand[i],
+            );
             let capture = i % 6 == 0;
             last = broken;
 
@@ -276,7 +301,7 @@ fn sedan_under_canopy() {
                     })
                     .collect();
                 let (changed, late, retired) = damage(car, &sedan, &before_second);
-                let sample = json!({"i":i,"late":late,"retired":retired,"roofJ":roof_impulse,"postJ":post_impulse,"crossings":crossings,"p":pts,"changed":changed,"broken":broken,"load":load,"roof":roof.to_array(),"post":post.to_array(),"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved});
+                let sample = json!({"i":i,"late":late,"retired":retired,"roofJ":roof_impulse,"postJ":post_impulse,"crossings":crossings,"p":pts,"changed":changed,"bracketBroken":paint::brackets(b),"broken":broken,"load":load,"roof":roof.to_array(),"post":post.to_array(),"work":d.total.contact_work,"unresolved":d.total.ccd.unresolved});
                 writeln!(file, "{sample}").unwrap();
                 samples.push(sample);
             }
@@ -314,7 +339,7 @@ fn sedan_under_canopy() {
         if !ordered || crossings > 0 || unresolved > 0 || work > 1e-4 || work < -0.05 * incident {
             faults.push(format!("{name}: sequence {ordered}, crossings {crossings}, unresolved {unresolved}, contact {work:.2} J of {incident:.2} J (5% budget)"));
         }
-        let view = json!({"name":name,"meshes":meshes,"strength":strength,"wheels":wheels,"incident":incident,"first":first,"second":second,"release":releases,"residual":residual,"secondWork":second.map(|_|work-roof_work),"samples":samples});
+        let view = json!({"bracketLoads":demand,"design":"kit_midsize","name":name,"meshes":meshes,"strength":strength,"wheels":wheels,"incident":incident,"first":first,"second":second,"release":releases,"residual":residual,"secondWork":second.map(|_|work-roof_work),"samples":samples});
         views.push(view);
     }
     replay(&views, &dir);

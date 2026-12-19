@@ -14,11 +14,12 @@ button:hover{background:#235563}footer{flex-wrap:wrap;gap:10px}
 @media(max-width:1100px){nav{order:2;width:100%}}
 </style>
 <main>
-<canvas width="1440" height="825" aria-label="Two generated sedans strike matching support piers beneath loaded canopies"></canvas>
+<canvas width="1440" height="825" aria-label="Two matching sedans strike support piers beneath loaded canopies"></canvas>
 <footer><button>▶ Play</button><input type="range" min="0" max="200" value="0" aria-label="Replay frame"><output></output><nav aria-label="Jump to measured event"></nav><a href="results.json">Data ↓</a></footer>
 </main>
 <script>
 const run=__DATA__;
+const design=run.every(v=>v.design==='kit_midsize')?'Vehicle Kit midsize':'Generated sedan';
 const canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),btn=document.querySelector('button'),slider=document.querySelector('input'),out=document.querySelector('output');
 const white='#f1f8fa',soft='#acc5cf',mint='#74e9d3',amber='#ffb671',blue='#6fb9ff',deep='#081722';
 const exchange = /*__EXCHANGE__*/{};
@@ -44,7 +45,19 @@ const worstGain=measured?peak(all,r=>r.meterJ):null;
 const worstLoss=measured?peak(all,r=>-r.meterJ):null;
 const worstError=paired?peak(all,r=>r.errors[0]):null;
 const budget=measured?run[0].trace.findIndex(q=>q.loss>5):-1;
+// Compare the independently reconstructed axial demand with the
+// effective capacity, including the tensile yield correction.
+for(const v of run)if(v.bracketLoads){
+ let peak=null;
+ v.bracketPeaks=v.bracketLoads.map((loads,i)=>{
+  for(const q of loads)if(q&&(!peak||q[1]-q[2]>peak.load-peak.capacity))
+   peak={step:i,load:q[1],capacity:q[2],mode:q[0]<0?'tension':'compression'};
+  return peak;
+ });
+}
+const bracketPeak=run[0].bracketPeaks?.at(-1);
 const events=[
+ [bracketPeak?.step,'Bracket demand'],
  [run[0].first,'Pier hit'],[worstLoss?.step,'Peak loss'],[budget,'Over 5%'],[run[0].release[0],'Release'],
  [worstGain?.meterJ>limit?worstGain.step:null,'Energy gain'],[run[0].second,'Roof hit'],
  [worstError?.errors[0]>=limit?worstError.step:null,'Impulse peak']
@@ -162,7 +175,7 @@ function pane(v,i,left){
  }
  v.wheels.filter(w=>car[w[0]][0]>=0).forEach(wheel);
  for(const f of v.meshes[1].faces.slice(0,16))tile(f.map(j=>bay[j]),'#486073','#b5c7d1');
- for(const [j,k] of [[8,14],[9,15]])if(!a.broken)chord(bay,j,k,color,5);
+ for(const [index,[j,k]] of [[8,14],[9,15]].entries())if(!(a.bracketBroken?.[index]??a.broken))chord(bay,j,k,tick===bracketPeak?.step?white:color,5);
  tile([12,13,15,14].map(j=>bay[j]),'#536877e8',color);
  for(const [j,k] of [[12,13],[13,15],[14,15],[14,12]])chord(bay,j,k,color,4);
  for(const j of [12,13,14,15])disc(...P(bay[j]),5,white);
@@ -172,7 +185,9 @@ function pane(v,i,left){
    text(drop+' mm drop',left+642,231,18,soft,600,'right');
    line(left+22,469,left+645,469,'#426270');
    text('Yielded or broken   '+a.changed.length,left+24,495,17,amber,640);
-   text('Changes since roof hit   '+a.late.length,left+642,495,17,a.late.length?red:soft,640,'right');
+   const force=v.bracketPeaks?.[tick];
+   const info=landed?'Changes since roof hit   '+a.late.length:force?'Peak demand   '+(force.load/1000).toFixed(1)+' / '+(force.capacity/1000).toFixed(1)+' kN':'Awaiting load';
+   text(info,left+642,495,17,a.late.length?red:soft,640,'right');
    traces(v,left);return;
  }
  line(left+22,519,left+645,519,'#426270');
@@ -187,17 +202,24 @@ let step=0,playing=false,stamp=0,tick=0;
 let details=false;
 function caption(){
  const v=run[0];
- if(!measured)return 'Generated sedan at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
+ if(!measured)return design+' at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
  if(details)return 'Step with the slider’s arrow keys. Rounding and projection errors are diagnostics and stay in the measured imbalance.';
+ if(bracketPeak&&tick===bracketPeak.step)
+   return 'At '+ms(tick)+' the weak bracket is closest to failure in '+bracketPeak.mode+'. The check uses extension and axial speed at every step.';
  if(worstError?.errors[0]>=limit&&tick>=worstError.step&&worstError.zoneErrorNs)
    return 'At '+ms(worstError.step)+' the unpaired impulse peaks at '+micro(worstError.errors[0])+'. Rigid projection alone accounts for '+micro(Math.hypot(...worstError.zoneErrorNs))+'.';
  if(tick>=worstGain.step&&tick<worstGain.step+80&&worstGain.meterJ>limit)
    return 'At '+ms(worstGain.step)+' contact adds '+worstGain.meterJ.toFixed(2)+' J in one step in the '+(exchange.strong.includes(worstGain)?'stronger':'weak')+' bay. Net loss can hide this gain.';
+ if(v.first!==null&&!v.release.length&&tick>=v.first&&paired){
+   const r=exchange.weak[v.first-1],support=r.fixedRowsNs[2]+r.pinnedZonesNs[2];
+   if(tick===end)return 'No return strike. Both sets of brackets held. This run fails the release check.';
+   return 'At first impact the mobile pier took '+r.carPierCanopyNs[1][2].toFixed(2)+' N·s forward and fixed supports took '+support.toFixed(2)+' N·s. Both canopies stay up.';
+ }
  if(v.second!==null&&tick>=v.second)return 'The falling canopy hits the same car. Pink links changed after this strike. Check both impulse traces.';
  if(v.release.length&&tick>=v.release[0])return 'The weaker connections release under load. The stronger bay stays intact under the same strike.';
  if(budget>=0&&tick>=budget)return (run[1].trace[budget].loss>5?'Both bays exceeded':'The weak bay exceeded')+' the energy budget at '+ms(budget)+'. Compare that time with bracket release.';
  if(tick>=worstLoss.step&&worstLoss.anchoredJ<0)return 'At '+ms(worstLoss.step)+' a projection tied to fixed supports removes '+(-worstLoss.anchoredJ).toFixed(1)+' J. The loss counts against the budget.';
- return 'Generated sedan at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
+ return design+' at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
 }
 function seek(t){
  tick=Math.min(end,Math.max(0,Math.round(t)));
@@ -207,7 +229,7 @@ function seek(t){
  box(0,0,1440,825,0,deep);
  text('RUBBLE     /     PHYSICS LAB     /     X1',45,41,17,mint,750);
  text('CPU     •     SINGLE BAY     •     DIAGNOSTIC',1394,41,16,soft,650,'right');
- text('A sedan strikes the canopy pier',44,100,45,white,720);
+ text(design+' strikes the canopy pier',44,100,45,white,720);
  text(ms(tick),1394,100,36,mint,680,'right');
  text(caption(),46,140,20,soft);
  if(details)ledger();else{pane(run[0],step,44);pane(run[1],step,729);}

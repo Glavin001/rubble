@@ -26,8 +26,16 @@ fn demand(prior: &Beam, e: f64, rate: f64) -> (f64, f64, f64) {
     (trial, applied, capacity)
 }
 
-pub(super) fn check(name: &str, step: usize, before: &[Beam], b: &ExplicitBeams) {
-    for (old, new) in before.iter().zip(pair(b)) {
+// Each live bracket reports [signed trial, demand, effective capacity]
+// in N. A failed bracket is absent on subsequent steps.
+pub(super) fn check(
+    name: &str,
+    step: usize,
+    before: &[Beam],
+    b: &ExplicitBeams,
+) -> [Option<[f64; 3]>; 2] {
+    let mut loads = [None; 2];
+    for (side, (old, new)) in before.iter().zip(pair(b)).enumerate() {
         if old.broken {
             assert!(new.broken);
             continue;
@@ -39,6 +47,7 @@ pub(super) fn check(name: &str, step: usize, before: &[Beam], b: &ExplicitBeams)
         let speed = a.vel.as_dvec3() - z.vel.as_dvec3();
         let len = d.length();
         let (raw, load, capacity) = demand(old, len - f64::from(old.rest), speed.dot(d) / len);
+        loads[side] = Some([raw, load, capacity]);
         // Allow f32 differences, dot and sqrt, then force arithmetic.
         // The capacity comparison also includes the tensile increment.
         let eps = f64::from(f32::EPSILON);
@@ -66,6 +75,7 @@ pub(super) fn check(name: &str, step: usize, before: &[Beam], b: &ExplicitBeams)
             old.a
         );
     }
+    loads
 }
 
 #[test]
