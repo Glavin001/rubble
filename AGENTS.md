@@ -235,7 +235,10 @@
     with frozen cameras, shader controls and a zoomable comparison.
   When an investigation reveals a reusable diagnostic, update the relevant skill
   with the shortest verified procedure, what it proves and where it can mislead.
-  Keep reusable checks in versioned tools and local captures under `engine/out/`.
+  Commit generators, reusable checks and reproduction commands. Keep recordings
+  and generated replays under `engine/out/` or in build artifacts, out of Git
+  and Git LFS. Verify the Physics Lab builds from a clean checkout with the
+  committed engine and stress-oracle lockfiles.
 - Deformable vehicles: `engine/docs/deformable-vehicles.md` explains the model (keep it
   current when the model changes). Soft-body vehicles in the World: start with `engine/docs/handoff/soft-rigid-world.md`
   (what exists, lessons, how to run and measure) and `engine/docs/handoff/known-bugs.md`.
