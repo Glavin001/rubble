@@ -190,3 +190,43 @@ class VelocityCheck(TestCase):
             self.record(self.roots[1], "kit_midsize", work)
             with self.assertRaises(ValueError):
                 self.issues()
+
+
+class WithdrawalCheck(TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.roots = [Path(temp.name) / k for k in ("base", "head")]
+        for root in self.roots:
+            root.mkdir()
+            for model in gate.contact_review.MODELS:
+                for speed in (60, 100):
+                    self.write(root, model, speed)
+
+    def write(self, root, model="kit_midsize", speed=60, **changes):
+        name = f"{model}-reverse-{speed}"
+        record = dict(model=name, kmh_each=speed, offset_m=0.9 if speed == 60 else 0.,
+                      distance_m=8., initial_ke_j=100., work_j=[-8.] * 1200)
+        record.update(changes)
+        (root / f"velocity-{name}.json").write_text(json.dumps(record))
+
+    def issues(self):
+        with redirect_stdout(StringIO()):
+            return " ".join(gate.contact_review.compare_reverse(*self.roots))
+
+    def test_reject_late_gain_despite_identical_opening_and_net(self):
+        self.assertEqual(self.issues(), "")
+        self.write(self.roots[1], work_j=[-8.] * 1198 + [-7., -8.])
+        self.assertIn("kit_midsize-reverse-60 velocity worst step", self.issues())
+        self.assertIn("sum of positive steps", self.issues())
+
+    def test_separation_is_independent_of_work(self):
+        self.write(self.roots[1], "sedan", 100, distance_m=6.)
+        self.assertIn("sedan-reverse-100 candidate failed separation", self.issues())
+
+    def test_reject_incomplete_or_incomparable_controls(self):
+        for changes in (dict(offset_m=0.), dict(kmh_each=100), dict(distance_m=float("nan")),
+                        dict(work_j=[0.] * 1199)):
+            self.write(self.roots[1], **changes)
+            with self.assertRaises(ValueError):
+                self.issues()

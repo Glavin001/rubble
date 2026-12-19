@@ -140,6 +140,8 @@ def stage(ref, directory):
     launch.mkdir()
     shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/stock_kit/launch.rs", launch / "mod.rs")
     shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/sedan_crush/poses.rs", launch / "poses.rs")
+    shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/continuous_backs_apart/historical_launch.rs",
+                    launch / "generated.rs")
     return tree, sha[:9]
 
 
@@ -150,15 +152,16 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--wall-only", action="store_true", help="omit the 88 legacy crash approaches")
     scope.add_argument("--pr", action="store_true", help="half-wall and all eight offset100 approaches")
+    scope.add_argument("--reverse-only", action="store_true", help="four long impacts with powered withdrawal")
     scope.add_argument("--velocity-only", action="store_true", help="just the two V8 openings")
     parser.add_argument("--review", type=Path, help="save both standalone V8 HTML replays here")
     parser.add_argument("--paint", action="store_true", help="also package the weighted Kit body with --review")
     args = parser.parse_args()
     if args.paint and not args.review:
         parser.error("--paint needs --review DIR")
-    if args.wall_only and args.review:
+    if (args.wall_only or args.reverse_only) and args.review:
         parser.error("--review needs the velocity test")
-    pairs = () if args.wall_only or args.velocity_only else PR_PAIRS if args.pr else PAIRS
+    pairs = () if args.wall_only or args.velocity_only or args.reverse_only else PR_PAIRS if args.pr else PAIRS
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("DAT_", "BARS_", "FE_", "RIG_", "KIT_", "RUBBLE_", "CC_", "CONTACT_", "CARGO_TARGET_DIR"))}
     out = ENGINE / "out"
@@ -198,7 +201,9 @@ def main():
                 shutil.copyfile(candidate / "Cargo.lock", tree / "Cargo.lock")
             # Each pair already spawns eight independent CPU workers.
             cmd.extend(["--", "--test-threads=1"])
-            if args.velocity_only:
+            if args.reverse_only:
+                cmd.extend(["--exact", "production_reverse"])
+            elif args.velocity_only:
                 cmd.extend(["--exact", "production_velocity"])
             elif pairs != PAIRS:
                 cmd.extend(["--exact", "production_wall", *pairs])
@@ -207,9 +212,11 @@ def main():
             subprocess.run(cmd, cwd=tree, check=True,
                            env=dict(env, DAT_ENERGY="1", KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
         roots = (base.parent / "results", candidate.parent / "results")
-        issues = [] if args.velocity_only else compare(*roots, pairs)
-        if not args.wall_only:
+        issues = [] if args.velocity_only or args.reverse_only else compare(*roots, pairs)
+        if not args.wall_only and not args.reverse_only:
             issues.extend(contact_review.compare(*roots))
+        if args.reverse_only or pairs == PAIRS:
+            issues.extend(contact_review.compare_reverse(*roots))
         if args.review:
             for model in contact_review.MODELS:
                 contact_review.write_review(roots, (old, new), args.review, model)

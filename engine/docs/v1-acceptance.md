@@ -18,10 +18,28 @@ python3 -B engine/tools/acceptance/production_wall.py --base origin/main --candi
 The PR check runs the half-wall, the two velocity openings below and eight legacy offset approaches (40% overlap,
 100 km/h per car, 0–7 mm lateral perturbations, one second). Use `--wall-only`
 to isolate the default change. The full command covers all 88 legacy approaches
-before integration. Both print the commit IDs,
+and the longer withdrawal checks. The commands print the commit IDs,
 build separate CPU binaries from Git archives and remove temporary recordings
 on exit. For a baseline without a lockfile, Cargo reconciles its manifests
 starting with the candidate lock. Missing data or an incompatible API fails the run.
+
+### Check withdrawal after a velocity change
+
+Run `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`
+on the same revisions before clearing a velocity regression. The short PR
+job omits these long cases. A clearance change once passed both 143-step
+openings while the Kit offset pair ended only 3.23 m apart.
+
+- Use the stock Kit and the historical generated sedan with their respective
+  launch helpers. Run 100 km/h head-on and 60 km/h at 0.9 m offset per car
+  pair. Speeds are per vehicle.
+- Before motor input, sample cumulative signed contact work for 1,200
+  steps at 2 kHz. Compare launch energy, largest positive step, summed
+  positive increments and net removal under the same rules as the opening.
+- Apply full reverse to both cars for 2,000 more steps. Require over 6 m
+  between mass centres, the existing `continuous_backs_apart` threshold.
+  Deflection can separate a pair without motor work. Keep the separate
+  powered-versus-coast and swept-surface tests.
 
 ### Compare velocity contact and painted damage
 

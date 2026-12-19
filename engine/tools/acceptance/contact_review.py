@@ -7,11 +7,11 @@ MODELS = ("kit_midsize", "sedan")
 STEPS = 143
 
 
-def trace(root, model):
+def trace(root, model, *, steps=STEPS):
     data = json.loads((root / f"velocity-{model}.json").read_bytes())
     work = [0., *data["work_j"]]
     initial = data["initial_ke_j"]
-    if (data["model"] != model or len(work) != STEPS + 1 or not initial > 0
+    if (data["model"] != model or len(work) != steps + 1 or not initial > 0
             or not all(map(math.isfinite, [initial, *work]))):
         raise ValueError(f"Invalid velocity run for {model} in {root}")
     delta = [0., *(b-a for a, b in zip(work, work[1:]))]
@@ -19,10 +19,29 @@ def trace(root, model):
                 added=sum(max(0, v) for v in delta))
 
 
-def compare(base, head):
+def compare_reverse(base, head):
+    cases = [f"{model}-reverse-{speed}" for model in MODELS for speed in (100, 60)]
+    issues = compare(base, head, models=cases, steps=1200)
+    for name in cases:
+        speed = int(name.rsplit("-", 1)[1])
+        for role, root in (("production", base), ("candidate", head)):
+            row = json.loads((root / f"velocity-{name}.json").read_bytes())
+            distance = row["distance_m"]
+            # The launcher stores the metre offset in f32.
+            if (row["kmh_each"] != speed
+                    or not math.isclose(row["offset_m"], 0.9 if speed == 60 else 0., rel_tol=2**-24)
+                    or not math.isfinite(distance)):
+                raise ValueError(f"Invalid withdrawal run for {name} in {root}")
+            print(f"{name} {role} after 1 s reverse {distance:.4g} m")
+            if distance <= 6.:
+                issues.append(f"{name} {role} failed separation ({distance:.4g} m)")
+    return issues
+
+
+def compare(base, head, *, models=MODELS, steps=STEPS):
     issues = []
-    for model in MODELS:
-        a, b = (trace(root, model) for root in (base, head))
+    for model in models:
+        a, b = (trace(root, model, steps=steps) for root in (base, head))
         if a["initial"] != b["initial"]:
             issues.append(f"{model} velocity launch energy changed")
         # Locate the first changed reading, including a change in dissipation.

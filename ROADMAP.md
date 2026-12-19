@@ -6,14 +6,15 @@
 
 ## Start here
 
-**V8 · P0** 🚨 Investigate the opening collision in the eight-car pileup. Compare the same stock sedan on both revisions. Find the first difference in signed contact work and isolate the responsible impulse.
+**V8 · P0** 🚨 Keep the merge on hold. Compare velocity contact through impact and withdrawal. A short opening can miss later energy gain or a pair that sticks together.
 
 ```sh
 git fetch origin main
 python3 -B engine/tools/acceptance/production_wall.py --velocity-only
+python3 -B engine/tools/acceptance/production_wall.py --reverse-only
 ```
 
-🔴 **Contact blockers** · The experimental velocity response regressed against `main` (worst positive step **4.00 → 4.80 J**). [V8-12 and V8-13](engine/docs/v1-evidence.md#v8) also failed in CI. [Isolate each failure](engine/docs/v1-acceptance.md#compare-velocity-contact-and-painted-damage) before attributing it to the default solver.
+🔴 **Regression** · Stock Kit peak positive work at 50 km/h per car rose from 4.00 to 4.80 J. All four longer runs separated but each worsened at least one energy metric. 🟢 **Local controls** · V8-12 and V8-13 passed after the refined pressure fix. ⚪ **Unverified** · Independent contact loss prediction. [Evidence and next proof](engine/docs/v1-evidence.md#v8).
 
 ## Release board
 

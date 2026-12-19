@@ -312,3 +312,66 @@ fn production_velocity() {
         .unwrap();
     }
 }
+
+// Same initial states and timing as continuous_backs_apart, also on
+// revisions without the stock launch helper. Keep the 143-step V8 check.
+#[path = "production_launch/generated.rs"]
+mod historical;
+
+#[test]
+fn production_reverse() {
+    use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
+    use engine_softbody::explicit_drive::DriveInput;
+    assert_eq!(std::env::var("DAT_ENERGY").as_deref(), Ok("1"));
+    assert_eq!(engine_softbody::STEP_DIV, 1);
+    assert_eq!(engine_softbody::explicit_beams::STEP, 0.0005);
+    let out = PathBuf::from(std::env::var_os("WALL_OUTPUT").unwrap());
+    let car = crash_templates::template_from_files("kit_midsize", &kit_files()).unwrap();
+    for (kmh, offset) in [(100., 0.), (60., 0.9)] {
+        let spawn = launch::launcher(&car, kmh, false);
+        let mut peer = spawn(-1.).0;
+        peer.origin.x += offset;
+        for (model, (a, b)) in [
+            ("kit_midsize", (spawn(1.).0, peer)),
+            ("sedan", historical::generated(kmh, offset)),
+        ] {
+            let mut pair = ExplicitBeamsWorld::new(vec![a, b]);
+            let mut contact = Dat::new(0.08, 0.85);
+            contact.velocity = true;
+            assert!(contact.self_contact);
+            pair.continuous = Some(contact);
+            pair.enable_ledger();
+            let initial = pair.ledger.as_ref().unwrap().kinetic;
+            let mut work = Vec::with_capacity(1200);
+            // Measure impact before either motor is commanded.
+            for _ in 0..1200 {
+                pair.step();
+                work.push(pair.continuous.as_ref().unwrap().total.contact_work);
+            }
+            for car in &mut pair.vehicles {
+                car.set_drive_input(DriveInput {
+                    forward: -1.,
+                    ..Default::default()
+                });
+            }
+            for _ in 0..2000 {
+                pair.step();
+            }
+            let centre = |s: &ExplicitBeams| {
+                let m: f32 = s.nodes.iter().map(|n| n.mass).sum();
+                s.origin + s.nodes.iter().map(|n| n.pos * n.mass).sum::<Vec3>() / m
+            };
+            let distance = centre(&pair.vehicles[0]).distance(centre(&pair.vehicles[1]));
+            let name = format!("{model}-reverse-{kmh}");
+            let record = serde_json::json!({
+                "model": name, "initial_ke_j": initial, "work_j": work,
+                "kmh_each": kmh, "offset_m": offset, "distance_m": distance
+            });
+            fs::write(
+                out.join(format!("velocity-{name}.json")),
+                record.to_string(),
+            )
+            .unwrap();
+        }
+    }
+}

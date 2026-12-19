@@ -154,16 +154,29 @@ Stock [axial crush](v1-acceptance.md#axial-crush) at 50 km/h reaches 270 mm at t
 
 **Acceptance.** All eight cars exchange physical contact in one connected sequence. Compare the opening pair with their isolated control until the next car arrives. Trace later permanent damage to a new contact. Check every vehicle for intact crossings and artificial binding.
 
-**CI at `857f3a0eb` · 2026-12-19.** The [production comparison](https://github.com/Glavin001/rubble/actions/runs/50472939561/job/155737921018) rejects both the stock kit and the legacy control. On the kit, peak positive work rose from 4.00 to 4.80 J and the sum of positive steps rose from 19.12 to 20.69 J against `d5d1e62ab` through step 143, despite lower net loss. This [experimental velocity run](v1-acceptance.md#compare-velocity-contact-and-painted-damage) alone cannot establish runaway energy or qualify the default response.
+**🔴 Merge hold · CPU velocity contact** · `bd9c1366f` against `d5d1e62ab` on 2026-12-19.
+The [143-step comparison](https://github.com/Glavin001/rubble/actions/runs/50479259619/job/155757539991) catches excess positive work on both designs. The stock Kit adds 4.80 J at step 33 after the rows remove 70.03 J and rigid projection adds 74.83 J. This measures signed contact work. It does not demonstrate runaway total energy.
 
-The [softbody job](https://github.com/Glavin001/rubble/actions/runs/50472939554/job/155737921641) found two separate failures on the stock kit with moving surfaces and pressed contacts. Run these controls independently of the production comparison.
+**Longer controls** · Local fast profile, identical launch helper and stock export. Each cell gives main → PR. 🟢 All final distances exceed 6 m. 🔴 Nine work comparisons regress. Reproduce with `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`.
+
+| Design · km/h each | Peak gain (J) | Positive sum (J) | Net removal (kJ) | After reverse (m) |
+|---|---:|---:|---:|---:|
+| Kit · 100 head-on | 0.063 → 2.026 | 0.203 → 3.264 | 289.0 → 258.0 | 14.23 → 10.53 |
+| Kit · 60 offset | 0.168 → 1.009 | 0.725 → 3.464 | 42.4 → 60.5 | 15.76 → 15.96 |
+| Legacy · 100 head-on | 24.03 → 33.89 | 50.32 → 99.73 | 125.1 → 128.3 | 18.85 → 18.38 |
+| Legacy · 60 offset | 75.97 → 57.41 | 329.53 → 331.58 | 37.8 → 31.1 | 13.55 → 12.06 |
+
+A trial checked both endpoint normals for bare features and required extra clearance for offset surfaces. Both short openings passed. The offset Kit finished only 3.23 m apart in the longer test. Discarded. Start with the Kit's first changed relist at step 5 in the opening. An additional row replaced a loaded edge's 0.249 N·s warm start with a near-zero increment. Accumulating the impulses alone failed the production comparison. Test the coupled response before changing how it groups contacts.
+
+**🟢 V8-12 and V8-13 controls · ⚪ loss unverified** · These opt-in tests use new APIs absent on main. Run from the repository root.
 
 ```sh
 python3 -B engine/tools/acceptance/cpu.py V8 --only V8-12 V8-13
 ```
 
-- **V8-12 · first compression.** Step 10 added 0.000890 J of contact work against the existing +0.0001 J measurement allowance. Reconcile the impulse ledger before drawing conclusions about system energy.
-- **V8-13 · pressed hit.** The assertion requires zero intact crossings and zero unresolved contacts on every frame. The assertion alone cannot identify which counter tripped. Inspect both in `follow.json` from the [follower fixture](../crates/engine-softbody-authoring/tests/sedan_crush/follower.rs). Reproduce on main before claiming a regression in either control.
+The [earlier failure](https://github.com/Glavin001/rubble/actions/runs/50479259623/job/155757630359) added 0.000890 J at step 10 and left three structural crossings on the final 150 mm right-hand sample. A small incremental impulse can still add work after an earlier impulse. Refined pressure now checks complementarity to velocity precision on loaded relists. All four follow-ups passed locally with a maximum positive step of 0.00001155 J and zero sampled structural crossings, offset crossings or unresolved contacts. The 0.0001 J step guard now extends through the rear hit. A component result cannot qualify the default chain.
+
+**Eight Kit cars** · Two local recordings matched byte for byte. All eight joined by 263.5 ms. The work guard first failed at 4 ms and peaked at 4.80 J at 16.5 ms.
 
 **Earlier kit.** The [kit chain](integration-baselines.md) matches its isolated opening. All eight participate by 261.5 ms. No sampled crossings. Contact removes 7.23% by 300 ms and adds energy on 25 steps above tolerance.
 
