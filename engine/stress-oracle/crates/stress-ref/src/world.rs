@@ -2682,7 +2682,7 @@ enum ContactKey {
 #[derive(Clone, Debug, Default)]
 struct Stick {
     /// Greatest area of the fresh contact reaching compressive strength.
-    front: f64,
+    front: Option<Box<CrushFront>>,
     /// Compression budget inherited while this broken joint stays closed.
     budget: Option<crush::Budget>,
     shear: Layer<Vec3>,
@@ -3103,6 +3103,7 @@ fn pair_layer_contact(
 
 #[path = "world_crush_front.rs"]
 mod crush_front;
+pub use crush_front::CrushFront;
 
 /// `pair_layer_contact` on the pair's (non-empty) overlap.
 #[allow(clippy::too_many_arguments)]
@@ -3169,13 +3170,14 @@ fn pair_layer_contact_with(
                         grow = grow.min((d_u - stick.crushed).max(0.0));
                     }
                     stick.crushed = d_u;
-                } else if scene.sim.methods.crush_front && (stick.front > 0.0 ||
+                } else if scene.sim.methods.crush_front && (stick.front.as_ref().is_some_and(|f| f.peak_area > 0.) ||
                     (stick.indent == 0.0 && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * s > f_c)))
                 {
                     // The patch can continue to advance after the first
                     // spring snaps. Cap both the new area and the most
                     // loaded spring, counting prior recession only once.
-                    let allowed = crush_front::advance(&mut stick.front, &pe, overlap,
+                    let front = stick.front.get_or_insert_with(|| Box::new(CrushFront { first: solver.substeps, ..Default::default() }));
+                    let allowed = crush_front::advance(front, &pe, overlap,
                         (ba, pa, ma), (bb, pb, mb), scene.sim.stiffness_scale, (f_c, g_c));
                     let limit = crush::brittle_recession(&pe.peaks, 0., g_c, d_u);
                     grow = allowed.min(limit - stick.indent).max(0.);
@@ -3217,6 +3219,9 @@ fn pair_layer_contact_with(
             // potential is precisely the irreversible surface work.
             if stick.budget.is_none() && (scene.sim.methods.fresh_crush_work || scene.sim.methods.crush_front) {
                 recession_work = before - pe.elastic.stored;
+                if let Some(front) = &mut stick.front {
+                    front.work += recession_work;
+                }
             }
         }
         if scene.sim.methods.volume_bearing() {

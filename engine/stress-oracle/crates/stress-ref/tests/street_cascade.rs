@@ -20,6 +20,8 @@ fn pose_energy(w: &World) -> f64 {
 
 #[path = "street_cascade/facing.rs"]
 mod facing;
+#[path = "street_cascade/footprints.rs"]
+mod footprints;
 
 fn trial(name: &str, offset: f64, speed: f64, reinforced: bool) -> Value {
     simulate(name, offset, speed, reinforced, None)
@@ -152,6 +154,7 @@ fn simulate(
     let count_a = s.bodies[0].chunks.len();
     let mut w = World::new(&s);
     let mut debris = facing::Debris::default();
+    let mut footprints = footprints::Footprints::default();
     assert!(matches!(
         s.sim.solve_mode,
         stress_ref::scene::SolveMode::Explicit
@@ -208,6 +211,7 @@ fn simulate(
             let bins = w.learned_bins.take().unwrap();
             if facing_refinement.is_some() {
                 event |= debris.observe(n, &w, &bins);
+                footprints.record(&w);
             }
             let mut net = Vec3::ZERO;
             let mut struck = vec![];
@@ -313,7 +317,8 @@ fn simulate(
         "dt":dt,"frames":frames,"contacts":contacts,"activity":activity,"peak":peak,
         "hit":hits,"release":loss,"moving":moving,"delivered":delivered,
         "budget":budget,"energy_ok":energy_ok,"fresh_crush_work":s.sim.methods.fresh_crush_work,
-        "midpoint_spin":s.sim.methods.midpoint_spin,"crush_front":s.sim.methods.crush_front
+        "midpoint_spin":s.sim.methods.midpoint_spin,"crush_front":s.sim.methods.crush_front,
+        "footprints":footprints.report(name,&w)
     });
     if let Some(dir) = std::env::var_os("RUBBLE_LAB_OUT") {
         std::fs::create_dir_all(&dir).unwrap();

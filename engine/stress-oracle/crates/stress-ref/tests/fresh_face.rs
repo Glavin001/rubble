@@ -142,3 +142,53 @@ fn fracture_work_only_follows_the_loaded_section() {
         }
     }
 }
+
+#[test]
+fn failure_footprint_moves_with_the_material() {
+    use stress_ref::math::Quat;
+    for rot in [
+        Quat::IDENTITY,
+        Quat::from_rotation_vector(Vec3::new(0.42, -0.8, 1.6)),
+    ] {
+        let mut s = new_scene("rotated", "Two cubes in a rotated frame");
+        s.gravity = [0.; 3];
+        s.sim.gravity_prestress = false;
+        s.sim.frame_dt = 2e-5;
+        s.sim.contact_restitution = 1.;
+        s.sim.contact_friction = Some(0.);
+        s.sim.methods = stress_ref::scene::Methods::proven();
+        s.sim.methods.crush_front = true;
+        let mut m = Material::analytic_test();
+        m.compressive_strength = 1e8;
+        s.materials.insert("cube".into(), m);
+        let side = 0.24;
+        let depth = 0.025;
+        for (name, sign) in [("a", -1.), ("b", 1.)] {
+            let c = chunk(
+                Vec3::Z * (sign * (side - depth) * 0.5),
+                Vec3::splat(side * 0.5),
+                "cube",
+            );
+            let mut unit = body(name, vec![c], vec![]);
+            unit.position = [3.2, -1.6, 7.8];
+            unit.orientation = rot.to_wxyz();
+            s.bodies.push(unit);
+        }
+        let mut w = World::new(&s);
+        w.step_frame();
+        let (pair, front) = w.crush_fronts().next().unwrap();
+        assert_eq!(pair, [[0, 0], [1, 0]]);
+        assert_eq!(front.first, 0);
+        assert_eq!(w.contact.crush, front.work);
+        // Side strips reach the edges of each cube. Their deepest
+        // projection onto the side is at the opposing cube face.
+        for (i, bounds) in front.bounds.iter().enumerate() {
+            let [lo, hi] = bounds.unwrap();
+            for k in 0..2 {
+                assert!((lo[k] + 0.12).abs() < 1e-12 && (hi[k] - 0.12).abs() < 1e-12);
+            }
+            let low = if i == 0 { 0.12 - depth } else { -0.12 };
+            assert!((lo[2] - low).abs() < 1e-12 && (hi[2] - low - depth).abs() < 1e-12);
+        }
+    }
+}
