@@ -15,6 +15,39 @@ pub(super) struct Budget {
     pub(super) spent: bool,
 }
 
+/// Permanent state of one released box joint. Bounded by the original
+/// joint count. Elastic shear, torque, contact forces and stored energy
+/// belong only to touching pairs and must never survive an opening.
+#[derive(Clone)]
+pub(super) struct Scar {
+    budget: Budget,
+    indent: f64,
+    crushed: f64,
+}
+impl Scar {
+    pub(super) fn remember(s: &Stick) -> Option<Self> {
+        let budget = s.budget.as_ref()?;
+        budget.footprint.as_ref()?;
+        Some(Self {
+            budget: budget.clone(),
+            indent: s.indent,
+            crushed: s.crushed,
+        })
+    }
+    pub(super) fn reseat(&self, a: &OBox, b: &OBox) -> Option<Stick> {
+        self.budget
+            .footprint
+            .as_ref()?
+            .same_faces(a, b)
+            .then(|| Stick {
+                budget: Some(self.budget.clone()),
+                indent: self.indent,
+                crushed: self.crushed,
+                ..Default::default()
+            })
+    }
+}
+
 impl World {
     /// Normal strain energy in one broken joint at the last force evaluation
     /// (joules). Excludes friction, other contacts and all intact bonds.

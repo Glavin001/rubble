@@ -8,6 +8,7 @@ use super::*;
 #[derive(Clone, Debug)]
 pub(super) struct Footprint {
     normal_axis: [usize; 2],
+    positive: [bool; 2],
     initial: [[f64; 4]; 2],
 }
 
@@ -45,6 +46,13 @@ impl Budget {
         });
         self.footprint = Some(Footprint {
             normal_axis,
+            positive: std::array::from_fn(|i| {
+                [a, b][i]
+                    .rotation
+                    .col(normal_axis[i])
+                    .dot(b.center - a.center)
+                    > 0.
+            }),
             initial,
         });
     }
@@ -79,6 +87,26 @@ fn surface(
 }
 
 impl Footprint {
+    /// The vector area of the moving boundary is the gradient of
+    /// overlap volume. Its negative points from A to B. Require the
+    /// same signed dominant normal on *both* boxes, in their material
+    /// frames. No transfer to a reverse face or a different side.
+    pub(super) fn same_faces(&self, a: &OBox, b: &OBox) -> bool {
+        let overlap = polytope_of(a, OWNER_A).intersect(&polytope_of(b, OWNER_B));
+        let normal = overlap
+            .faces()
+            .filter(|f| f.owner == OWNER_B)
+            .fold(Vec3::ZERO, |sum, f| {
+                sum - f.normal * crate::polytope::polygon_area_centroid(f.vertices).0
+            });
+        [a, b].into_iter().enumerate().all(|(i, body)| {
+            let local = body.rotation.transpose() * normal;
+            let k = self.normal_axis[i];
+            (local[k] > 0.) == self.positive[i]
+                && (0..3).all(|j| j == k || local[k].abs() > local[j].abs())
+        })
+    }
+
     /// At the current pose the increment of a material-weighted volume
     /// is its weight at the centroid times dV plus g dot the swept first
     /// moment about that point. Only the opposite body's faces move in

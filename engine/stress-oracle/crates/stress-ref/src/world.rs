@@ -237,6 +237,7 @@ pub struct World {
     /// Elastic-layer contact: the friction state (shear-layer slip and twist) of every
     /// contact in touch, carried from substep to substep; dropped when it separates.
     sticks: HashMap<ContactKey, Stick>,
+    scars: HashMap<ContactKey, crush::Scar>,
     /// The contact broadphase's chunk pairs within a skin (`NeighbourList`).
     neighbours: NeighbourList,
     /// Elastic-layer contacts applied this substep (for the contact work by kind).
@@ -513,6 +514,7 @@ impl World {
             contact_hits,
             pair_offsets: Default::default(),
             sticks: Default::default(),
+            scars: Default::default(),
             neighbours: Default::default(),
             applied: Vec::new(),
             coupling: None,
@@ -1394,6 +1396,13 @@ impl World {
         let restitution = self.scene.sim.contact_restitution;
         let mut imp_loads = vec![(Vec3::ZERO, Vec3::ZERO); self.impactors.len()];
         let mut previous = std::mem::take(&mut self.sticks);
+        if self.scene.sim.methods.bearing_memory {
+            for (&key, stick) in &previous {
+                if let Some(scar) = crush::Scar::remember(stick) {
+                    self.scars.insert(key, scar);
+                }
+            }
+        }
         self.applied.clear();
         for k in &mut self.contact.kinds {
             k.stored = 0.0;
@@ -1631,7 +1640,13 @@ impl World {
                     }
                 }
                 let key = ContactKey::Pair(sa, chunk_a, sb, chunk_b);
-                candidates.push((key, ka, kb, previous.remove(&key).unwrap_or_default()));
+                let state = previous.remove(&key).or_else(|| {
+                    if !self.scene.sim.methods.bearing_memory || !box_a.may_overlap(box_b) {
+                        return None;
+                    }
+                    self.scars.get(&key)?.reseat(box_a, box_b)
+                });
+                candidates.push((key, ka, kb, state.unwrap_or_default()));
             }
             drop(t_broad);
             crate::profile::count(crate::profile::Counter::PairCandidates, candidates.len() as u64);
@@ -2701,7 +2716,7 @@ struct Stick {
     normal: Vec3,
     /// Permanent indentation of the contact surface (crushed material inherited from
     /// the joint the pair shared): the layer acts only on overlap deeper than this. It
-    /// stays while the pair overlaps; a pair that separates forgets it.
+    /// stays while the pair overlaps. Only bearing_memory can restore it on return.
     indent: f64,
     /// With `contact_crushing`: depth crushed so far (the share of `indent` the
     /// crushing law added), which softens the remaining strength.
@@ -3254,9 +3269,9 @@ fn pair_layer_contact_with(
         }
     }
     stick.normal_energy = if pe.contact.is_some() { pe.elastic.stored } else { 0. };
-    // The indentation (crushed material) stays while the pair overlaps, and is forgotten
-    // when they part (the pair then has no contact state): lowering it while they touch
-    // would raise the stored energy without work.
+    // The indentation stays while the pair overlaps. Lowering it while they
+    // touch would raise the stored energy without work. After parting only
+    // a matching material scar may restore it on a new contact.
     let Some(lc) = pe.contact else {
         let none = LayerOutcome { force: Vec3::ZERO, moment: Vec3::ZERO, stick: Stick { shear: Layer::default(), torque: Layer::default(), ..stick }, stored: 0.0, dissipated: 0., recession_work };
         return Some((key, ba.center, none, 0.0));

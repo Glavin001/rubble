@@ -410,22 +410,32 @@ fn first_bearing(lane: i32, name: &str) {
 #[test]
 #[ignore = "full-size impact through first 100 ms, use --release"]
 fn loaded_bearing_early() {
-    check_bearing(&["finite_surface_crush", "finite_volume_crush"], false);
+    check_bearing(
+        &["finite_surface_crush", "finite_volume_crush"],
+        false,
+        false,
+    );
 }
 
 #[test]
 #[ignore = "spatial pressure on both full-height wall lanes, use --release"]
 fn spatial_bearing_early() {
-    check_bearing(&["spatial_bearing"], false);
+    check_bearing(&["spatial_bearing"], false, false);
 }
 
 #[test]
 #[ignore = "candidate must exercise the same loaded joint as the control"]
 fn bearing_onset_early() {
-    check_bearing(&["spatial_bearing"], true);
+    check_bearing(&["spatial_bearing"], true, false);
 }
 
-fn check_bearing(methods: &[&str], onset: bool) {
+#[test]
+#[ignore = "same held-out joint with renewed contact on the damaged material"]
+fn bearing_memory_early() {
+    check_bearing(&["spatial_bearing"], true, true);
+}
+
+fn check_bearing(methods: &[&str], onset: bool, memory: bool) {
     for lane in [-1, 1] {
         // The prior contact law is diagnostic. Never require it to stay wrong.
         for &method in methods {
@@ -433,6 +443,7 @@ fn check_bearing(methods: &[&str], onset: bool) {
             scene.sim.methods = stress_ref::scene::Methods::proven();
             scene.sim.methods.set(method, true).unwrap();
             scene.sim.methods.bearing_onset = onset;
+            scene.sim.methods.bearing_memory = memory;
             let mut w = World::new(&scene);
             let mut worst = f64::NEG_INFINITY;
             let mut loaded = 0;
@@ -608,11 +619,22 @@ fn mirrored_release() {
 #[test]
 #[ignore = "all released bearings, both 2.76 m lanes"]
 fn released_bearings() {
+    audit_bearings(false)
+}
+
+#[test]
+#[ignore = "all released bearings with same-face memory"]
+fn reseating_bearings() {
+    audit_bearings(true)
+}
+
+fn audit_bearings(memory: bool) {
     for lane in [-1, 1] {
         let (mut scene, _, _) = wall_scene(lane, 24., true, 0.46, true);
         scene.sim.methods = stress_ref::scene::Methods::proven();
         scene.sim.methods.set("spatial_bearing", true).unwrap();
         scene.sim.methods.bearing_onset = true;
+        scene.sim.methods.bearing_memory = memory;
         let mut w = World::new(&scene);
         let mut load = std::collections::BTreeMap::new();
         let mut late = 0;
@@ -664,5 +686,55 @@ fn released_bearings() {
             late > 0 && late < total,
             "both windows must exercise bearing"
         );
+    }
+}
+
+/// Angular impulse about the ram centre. Gravity adds no pitch moment.
+/// The force ledger and the observed twist are independent check paths.
+#[test]
+#[ignore = "both 2.76 m impact lanes through crossing start"]
+fn ram_pitch_impulse() {
+    use stress_ref::world::LearnedFrameBins;
+    for lane in [-1, 1] {
+        let (mut s, _, hy) = wall_scene(lane, 24., true, 0.46, true);
+        s.sim.methods = stress_ref::scene::Methods::proven();
+        s.sim.methods.spatial_bearing = true;
+        s.sim.methods.bearing_onset = true;
+        let mut w = World::new(&s);
+        let mut bins = LearnedFrameBins::new(&w.solver, 1, 0., 0.4);
+        bins.layer_pairs = Some(Vec::new());
+        w.learned_bins = Some(bins);
+        let mut rows = [0_f64; 8];
+        for step in 1..=400 {
+            w.step_frame();
+            let bins = w.learned_bins.as_mut().unwrap();
+            for ([(body, i), partner], j) in bins.layer_pairs.as_mut().unwrap().drain(..) {
+                if partner == (1, 0) {
+                    assert_eq!(body, 0);
+                    rows[(i / 6).min(7)] += j.y;
+                }
+            }
+            let (v, spin) = w.solver.chunk_velocity(1, 0);
+            let q = Mat3 {
+                m: w.snapshot().chunks.last().unwrap().rotation,
+            };
+            let omega = q.transpose() * spin;
+            let local = Vec3::new(
+                (1. + hy * hy) * omega.x,
+                (1. + 0.48 * 0.48) * omega.y,
+                (hy * hy + 0.48 * 0.48) * omega.z,
+            ) * (1000. / 3.);
+            let bins = w.learned_bins.as_ref().unwrap();
+            let j = bins.impulse_force[0][1][0].y;
+            let torque = bins.impulse_torque[0][1][0];
+            let error = (q * local - torque).norm();
+            if step <= 10 || step % 25 == 0 {
+                println!("{lane} {step} ms · J={j:.4} Ns, pitch={:.6} Nms, ωx={:.6}, equivalent offset {:.4} mm, error {error:e}",torque.x,spin.x,-1000.*torque.x/j);
+            }
+            assert!((1000. * (v.y - 24.) - j).abs() < 1e-7 && error < 1e-7);
+        }
+        let bins = w.learned_bins.as_ref().unwrap();
+        println!("reaction by course + jambs, Ns: {rows:?}");
+        assert!(rows[1..6].iter().all(|x| *x > 0.) && bins.impulse_force[0][1][0].y < 0.);
     }
 }

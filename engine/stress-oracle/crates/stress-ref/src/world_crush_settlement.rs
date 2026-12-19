@@ -515,3 +515,138 @@ fn spatial_pressure_restores_both_tilts() {
 #[path = "world_crush_pedestal.rs"]
 mod pedestal;
 use pedestal::pedestal;
+
+/// Launch a previously seated, fractured course vertically. It rises
+/// above the *original* face, then gravity returns it to the same bed.
+/// The surface must not heal on opening. Before the first return the
+/// exact symplectic-Euler trajectory is z_n = n dt(v0 - (n+1) g dt/2).
+#[test]
+#[ignore = "3 s ballistic return and settlement of damaged masonry"]
+fn broken_course_lifts_clear_and_reseats() {
+    let mut s = new_scene("return", "Full separation then gravity reload");
+    s.sim.gravity_prestress = false;
+    s.sim.methods = crate::scene::Methods::proven();
+    s.sim.methods.spatial_bearing = true;
+    s.sim.methods.bearing_onset = true;
+    s.sim.methods.bearing_memory = true;
+    let dt = 1e-5;
+    s.sim.frame_dt = dt;
+    let size = Vec3::new(0.4, 0.2, 0.46);
+    let area = size.x * size.y;
+    let m = oracle_concrete(None);
+    let g = -s.gravity[2];
+    let mass = area * size.z * m.density;
+    let weight = mass * g;
+    let stroke = 2. * m.fracture_energy.compression / m.compressive_strength;
+    let k = area * m.youngs_modulus / ((1. - m.poisson_ratio.powi(2)) * size.norm());
+    let dx = weight / k;
+    let v0 = 0.2;
+    let first = (2. * v0 / g / dt).floor() as usize;
+    s.materials.insert("wall".into(), m);
+    let mut chunks = grid(Vec3::new(-0.2, -0.1, -size.z), [1, 1, 2], size, "wall");
+    chunks[0].support = Support::Fixed;
+    let bonds = auto_bonds(&chunks, |_, _| "wall".into());
+    s.bodies.push(body("wall", chunks, bonds));
+    let mut w = World::new(&s);
+    cut_inclined(&mut w, size, stroke, 1.);
+    place_flat(&mut w, stroke);
+    let ci = w.solver.chunks[0][1].cluster;
+    w.solver.clusters[ci].velocity = Vec3::Z * v0;
+    let key = ContactKey::Pair(0, 0, 0, 1);
+    assert_eq!(w.substep_dt(), dt);
+    let mut clear = false;
+    let mut returned = false;
+    for n in 1..=300_000 {
+        w.step_frame();
+        let d = size.z / 2. - w.solver.chunk_position(0, 1).z;
+        let (v, spin) = w.solver.chunk_velocity(0, 1);
+        let reaction = w.solver.reaction_world(0, 0).0.z - weight;
+        if d < -v0 * dt {
+            assert!(!w.sticks.contains_key(&key));
+            clear = true;
+        }
+        if n < first {
+            let expected = stroke - n as f64 * dt * (v0 - (n + 1) as f64 * dt * g / 2.);
+            assert!(
+                (d - expected).abs() < 1e-10 && reaction.abs() < 1e-6,
+                "n={n} d={d} expected={expected} reaction={reaction}"
+            );
+        }
+        if n == first + 1 {
+            assert!(clear && reaction > weight);
+            returned = true;
+        }
+        if n >= 260_000 {
+            assert!(
+                (reaction / weight - 1.).abs() < 0.001 && ((d - stroke) / dx - 1.).abs() < 0.001
+            );
+            assert!((v.norm() + spin.norm() * size.norm() / 2.) < 0.001 * (k / mass).sqrt() * dx);
+        }
+        if n == 300_000 {
+            println!(
+                "At 3s: depth {:.9} vs {:.9} mm, {reaction:.6} N vs {weight:.6} N",
+                1000. * d,
+                1000. * (stroke + dx)
+            );
+        }
+    }
+    assert!(clear && returned);
+}
+
+/// The scar belongs to two material faces. Reversing either body
+/// presents fresh material. Turning the whole pair must not matter.
+#[test]
+fn reseating_recovers_only_permanent_damage_on_matching_faces() {
+    let a = OBox {
+        center: -Vec3::Z * 0.1,
+        half: Vec3::splat(0.1),
+        rotation: Mat3::IDENTITY,
+        hull: None,
+        parts: None,
+    };
+    let b = OBox {
+        center: Vec3::Z * 0.0999,
+        ..a.clone()
+    };
+    let overlap = polytope_of(&a, OWNER_A).intersect(&polytope_of(&b, OWNER_B));
+    let mut budget = Budget::new(0.04, 0.);
+    budget.capture(&a, &b, &overlap, -Vec3::Z);
+    let prior = Stick {
+        budget: Some(budget),
+        indent: 0.0001,
+        crushed: 0.00005,
+        normal_energy: 10.,
+        shear: Layer::uniform(Vec3::X * 20., 1000.),
+        torque: Layer::uniform(1., 1000.),
+        ..Default::default()
+    };
+    let scar = Scar::remember(&prior).unwrap();
+    let turn = |x: &OBox, q: Mat3| OBox {
+        rotation: q * x.rotation,
+        center: q * x.center,
+        ..x.clone()
+    };
+    for q in [
+        Mat3::IDENTITY,
+        Quat::from_axis_angle(Vec3::Y, 1.7).to_mat3(),
+    ] {
+        let a = turn(&a, q);
+        let b = turn(&b, q);
+        let restored = scar.reseat(&a, &b).unwrap();
+        assert_eq!(
+            (restored.indent, restored.crushed),
+            (prior.indent, prior.crushed)
+        );
+        assert_eq!(restored.normal_energy, 0.);
+        assert_eq!(restored.shear.stiffness_energy(), (0., 0.));
+        assert_eq!(restored.torque.stiffness_energy(), (0., 0.));
+        for angle in [TAU / 4., TAU / 2.] {
+            let flip = |x: &OBox| OBox {
+                rotation: q * Quat::from_axis_angle(Vec3::X, angle).to_mat3(),
+                ..x.clone()
+            };
+            assert!(scar.reseat(&flip(&a), &b).is_none());
+            assert!(scar.reseat(&a, &flip(&b)).is_none());
+        }
+    }
+}
