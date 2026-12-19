@@ -27,6 +27,8 @@ use crate::scene::{
 use crate::solver::{Activity, ChunkLoads, ReferenceSolver};
 use crate::statics::StaticOptions;
 
+#[path = "world_crush.rs"]
+mod crush;
 #[path = "world_coupling.rs"]
 mod coupling;
 pub use coupling::{cluster_signature, tiered_impact_speed};
@@ -235,6 +237,7 @@ pub struct World {
     /// Elastic-layer contact: the friction state (shear-layer slip and twist) of every
     /// contact in touch, carried from substep to substep; dropped when it separates.
     sticks: HashMap<ContactKey, Stick>,
+    scars: HashMap<ContactKey, crush::Scar>,
     /// The contact broadphase's chunk pairs within a skin (`NeighbourList`).
     neighbours: NeighbourList,
     /// Elastic-layer contacts applied this substep (for the contact work by kind).
@@ -301,6 +304,10 @@ pub struct LearnedFrameBins {
     pub impulse_torque: Vec<Vec<Vec<Vec3>>>,
     /// Chunk saw a non-zero contact contribution this frame.
     pub contacted: Vec<Vec<bool>>,
+    /// Optional elastic-layer pair trace, in application order. Each entry
+    /// gives both (structure, chunk) IDs and the impulse on the first.
+    /// Net chunk impulses alone cannot identify donors in a pile.
+    pub layer_pairs: Option<Vec<([(usize, usize); 2], Vec3)>>,
 }
 
 impl LearnedFrameBins {
@@ -316,6 +323,7 @@ impl LearnedFrameBins {
             impulse_force: (0..k.max(1)).map(|_| shape(solver)).collect(),
             impulse_torque: (0..k.max(1)).map(|_| shape(solver)).collect(),
             contacted,
+            layer_pairs: None,
         }
     }
 
@@ -506,6 +514,7 @@ impl World {
             contact_hits,
             pair_offsets: Default::default(),
             sticks: Default::default(),
+            scars: Default::default(),
             neighbours: Default::default(),
             applied: Vec::new(),
             coupling: None,
@@ -1387,6 +1396,13 @@ impl World {
         let restitution = self.scene.sim.contact_restitution;
         let mut imp_loads = vec![(Vec3::ZERO, Vec3::ZERO); self.impactors.len()];
         let mut previous = std::mem::take(&mut self.sticks);
+        if self.scene.sim.methods.bearing_memory {
+            for (&key, stick) in &previous {
+                if let Some(scar) = crush::Scar::remember(stick) {
+                    self.scars.insert(key, scar);
+                }
+            }
+        }
         self.applied.clear();
         for k in &mut self.contact.kinds {
             k.stored = 0.0;
@@ -1465,6 +1481,9 @@ impl World {
                 let v_imp = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let e = pe.elastic;
                 let law = LayerLaw {
+                    bulk_stiffness: None,
+                    rolling_inertia: None,
+                    coupled_rocking: false,
                     k_n: pe.k_n,
                     k_t: pe.k_t,
                     restitution,
@@ -1517,7 +1536,7 @@ impl World {
                 let key = ContactKey::Ground(s, c);
                 let p = lc.centroid;
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { bulk_stiffness: None, rolling_inertia: None, coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: m, i_red: lc.normal.dot(inertia * lc.normal), elastic_scale: 1.0, elastic: Some(elastic) };
                 let (v, w) = (self.solver.point_velocity(s, c, p), self.solver.chunk_velocity(s, c).1);
                 let out = layer_force(&law, &lc, v, w, previous.remove(&key).unwrap_or_default(), dt);
                 let center = self.solver.chunk_position(s, c);
@@ -1559,7 +1578,7 @@ impl World {
                 let p = lc.centroid;
                 let e_inv = 1.0 / layer_modulus(&gm, scale) + 1.0 / layer_modulus(&imp.material, scale);
                 let elastic = Elastic { force: k_n * lc.volume, moment: turning * (k_n * k_n * e_inv * lc.volume * lc.depth), stored: k_n * lc.volume * lc.depth };
-                let law = LayerLaw { k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
+                let law = LayerLaw { bulk_stiffness: None, rolling_inertia: None, coupled_rocking: false, k_n, k_t, restitution, friction: mu, m_red: imp.mass, i_red: i_n, elastic_scale: 1.0, elastic: Some(elastic) };
                 let v = imp.velocity + imp.angular_velocity.cross(p - imp.pose.position);
                 let key = ContactKey::ImpactorGround(ii);
                 let out = layer_force(&law, &lc, v, imp.angular_velocity, previous.remove(&key).unwrap_or_default(), dt);
@@ -1621,7 +1640,13 @@ impl World {
                     }
                 }
                 let key = ContactKey::Pair(sa, chunk_a, sb, chunk_b);
-                candidates.push((key, ka, kb, previous.remove(&key).unwrap_or_default()));
+                let state = previous.remove(&key).or_else(|| {
+                    if !self.scene.sim.methods.bearing_memory || !box_a.may_overlap(box_b) {
+                        return None;
+                    }
+                    self.scars.get(&key)?.reseat(box_a, box_b)
+                });
+                candidates.push((key, ka, kb, state.unwrap_or_default()));
             }
             drop(t_broad);
             crate::profile::count(crate::profile::Counter::PairCandidates, candidates.len() as u64);
@@ -1639,6 +1664,9 @@ impl World {
                 crate::profile::count(crate::profile::Counter::PairOverlaps, 1);
                 let ContactKey::Pair(sa, ca, sb, cb) = key else { unreachable!("pair keys only") };
                 let (center_a, center_b) = (self.solver.chunk_position(sa, ca), self.solver.chunk_position(sb, cb));
+                if let Some(trace) = self.learned_bins.as_mut().and_then(|bins| bins.layer_pairs.as_mut()) {
+                    trace.push(([(sa, ca), (sb, cb)], out.force * dt));
+                }
                 self.loads.add_at(sa, ca, out.force, p, center_a);
                 self.loads.torque[sa][ca] += out.moment;
                 self.loads.add_at(sb, cb, -out.force, p, center_b);
@@ -1646,10 +1674,11 @@ impl World {
                 self.contact_hits[sa][ca] += out.force.norm();
                 self.contact_hits[sb][cb] += out.force.norm();
                 self.contact.stored += out.stored;
-                self.contact.modelled += out.dissipated;
+                self.contact.modelled += out.dissipated + out.recession_work;
+                self.contact.crush += out.recession_work;
                 self.contact.pair_work += work;
                 self.contact.kinds[KIND_PAIR].stored += out.stored;
-                self.contact.kinds[KIND_PAIR].modelled += out.dissipated;
+                self.contact.kinds[KIND_PAIR].modelled += out.dissipated + out.recession_work;
                 self.applied.push(Applied { kind: KIND_PAIR, a: Party::Chunk(sa, ca), ra: p - center_a, b: Party::Chunk(sb, cb), rb: p - center_b, force: out.force, moment: out.moment });
                 self.sticks.insert(key, out.stick);
             }
@@ -1719,7 +1748,23 @@ impl World {
             // stiffness: k''_t A and k''_t J are the joint's G A / L and G J / L), on the
             // pair's first chunk; Coulomb's cap applies at the contact's next step, where
             // any excess slips. Never more energy than the joint stored.
-            let mut stick = Stick { indent, ..Default::default() };
+            // Match the joint's force and stored energy first. Its permanent
+            // indentation already consumes part of the crush stroke. Never
+            // reduce it to fit a cap, which would inject energy on a split.
+            let methods = self.scene.sim.methods;
+            let finite = methods.finite_surface();
+            let crushed = if finite { indent } else { 0.0 };
+            let budget = finite.then(|| {
+                // Already closed at the split? Engaging the bulk cannot
+                // add stored energy, even if handover follows overshoot.
+                let volume = if methods.volume_bearing() { overlap.mass_properties().map_or(0., |p| p.volume) } else { 0. };
+                let mut budget = crush::Budget::new(h.area, volume);
+                if methods.spatial_bearing {
+                    budget.capture(&ba, &bb, &overlap, full.contact.as_ref().expect("positive split pressure requires a contact normal").normal);
+                }
+                budget
+            });
+            let mut stick = Stick { indent, crushed, budget, ..Default::default() };
             let mut friction = 0.0;
             if let Some(pe) = at(indent) {
                 if let Some(lc) = pe.contact {
@@ -2659,13 +2704,19 @@ enum ContactKey {
 /// contact plane of `normal`) and its torsion about the normal.
 #[derive(Clone, Debug, Default)]
 struct Stick {
+    /// Greatest area of the fresh contact reaching compressive strength.
+    front: Option<Box<CrushFront>>,
+    /// Compression budget inherited while this broken joint stays closed.
+    budget: Option<crush::Budget>,
+    /// Last normal contact potential, including fresh returns after separation.
+    normal_energy: f64,
     shear: Layer<Vec3>,
     torque: Layer<f64>,
     /// The contact normal the shear layer was last carried in.
     normal: Vec3,
     /// Permanent indentation of the contact surface (crushed material inherited from
     /// the joint the pair shared): the layer acts only on overlap deeper than this. It
-    /// stays while the pair overlaps; a pair that separates forgets it.
+    /// stays while the pair overlaps. Only bearing_memory can restore it on return.
     indent: f64,
     /// With `contact_crushing`: depth crushed so far (the share of `indent` the
     /// crushing law added), which softens the remaining strength.
@@ -2799,6 +2850,12 @@ impl Layer<Vec3> {
 
 /// Material and inertia data of one elastic-layer contact.
 struct LayerLaw {
+    /// Tangent stiffness of uniform bulk pressure at a fixed footprint.
+    bulk_stiffness: Option<f64>,
+    /// Use the geometric tangent for rolling under bulk pressure.
+    rolling_inertia: Option<f64>,
+    /// Include the off-diagonal translation/rocking terms of distributed pressure.
+    coupled_rocking: bool,
     /// Normal and shear layer moduli per unit area: `1 / (h_a / E'_a + h_b / E'_b)` and
     /// `1 / (h_a / G_a + h_b / G_b)`.
     k_n: f64,
@@ -2816,7 +2873,7 @@ struct LayerLaw {
     elastic: Option<Elastic>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Elastic {
     force: f64,
     moment: Vec3,
@@ -2832,6 +2889,8 @@ struct LayerOutcome {
     stick: Stick,
     stored: f64,
     dissipated: f64,
+    /// Irreversible surface work, separate from damping and friction.
+    recession_work: f64,
 }
 
 /// The layer moduli per unit area of two half-thicknesses along the normal.
@@ -2871,6 +2930,7 @@ fn ball_elastic(b: &OBox, mat_chunk: &Material, center: Vec3, r: f64, mat_ball: 
     let geometry = LayerContact::with_ball(&body, center, r)?;
     Some(PairElastic {
         peaks: Vec::new(),
+        recession_gradient: kv,
         elastic: Elastic { force: f_el, moment: moment - point.cross(force), stored },
         k_n: kv / vol,
         k_t: ktv / vol,
@@ -2915,8 +2975,26 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     };
     let c_n = 2.0 * zeta * (k_inc * law.m_red).sqrt();
     let vn = v.dot(n);
-    let trial = f_el - c_n * vn;
-    let (f_n, mut dissipated, couple) = if trial > 0.0 {
+    // At in-plane offset r, normal speed is vn + w · (r × n).
+    // Integrate over the projected patch. Its centre need not coincide
+    // with the volume centroid, so translation also produces a torque
+    // and rocking also produces a net normal force.
+    let arm = if law.coupled_rocking && lc.area > 0.0 {
+        lc.area_first.cross(n) / lc.area
+    } else { Vec3::ZERO };
+    let mean_speed = if law.coupled_rocking { vn + w.dot(arm) } else { vn };
+    let trial = f_el - c_n * mean_speed;
+    let (f_n, mut dissipated, couple) = if let Some(k) = law.bulk_stiffness {
+        // The bulk stores a single quadratic potential in displaced
+        // volume. Its normalized gradient is (n, moment / force). Use
+        // the same generalized velocity for the dashpot and its work.
+        let lever = m_el / f_el;
+        let rate = vn + lever.dot(w);
+        let damping = 2.0 * zeta * (k * law.m_red).sqrt();
+        let drag = (damping * rate).min(f_el);
+        let load = f_el - drag;
+        (load, drag * rate * dt, lever * load)
+    } else if trial > 0.0 {
         // The dashpot spreads over the area like the springs (`c_n / A` per area): the
         // relative spin about axes in the contact plane opens and closes the layer
         // linearly across it, and the dashpots resist it with `-(c_n / A) Q w`,
@@ -2926,14 +3004,30 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
         let damper = if lc.area > 0.0 {
             let plane = Mat3::IDENTITY - Mat3::outer(n, n);
             let q = plane * lc.area_moment.trace() - lc.area_moment;
-            q * rocking * (c_n / lc.area)
+            let spin = q * rocking * (c_n / lc.area);
+            if let Some(inertia) = law.rolling_inertia {
+                // Separate the mean speed and the residual on the patch.
+                // At fixed volume V = width * slope * length²/2, the
+                // pressure line moves by L/(4 slope) per unit slope.
+                // Hence the angular stiffness F L/(4 slope), distributed
+                // with second moment L²/12, corresponds to 3 F A/(2 V).
+                // This is a wedge approximation for general shapes.
+                let k_roll = 1.5 * f_el * lc.area / lc.volume;
+                let residual = q * rocking / lc.area - arm * arm.dot(rocking);
+                let radius2 = residual.dot(rocking) / rocking.norm2();
+                let c_roll = if radius2 > 0.0 { 2.0 * zeta * (k_roll * inertia / radius2).sqrt() } else { 0.0 };
+                arm * (c_n * mean_speed) + residual * c_roll
+            } else if law.coupled_rocking { spin + arm * (c_n * vn) } else { spin }
         } else {
             Vec3::ZERO
         };
-        (trial, c_n * vn * vn * dt + damper.dot(rocking) * dt, m_el - damper)
+        (trial, c_n * mean_speed * vn * dt + damper.dot(rocking) * dt, m_el - damper)
     } else {
         // The dashpot holds the layer at zero force: it unloads without doing work.
-        (0.0, f_el * vn.max(0.0) * dt, Vec3::ZERO)
+        let released = if law.coupled_rocking {
+            (f_el * vn + m_el.dot(w)).max(0.0)
+        } else { f_el * vn.max(0.0) };
+        (0.0, released * dt, Vec3::ZERO)
     };
     // Tangential: turn the layer with the contact plane, resize it to the current area,
     // add this substep's elastic displacement, then the dashpot; Coulomb's cap by
@@ -2945,7 +3039,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     // would, in the same order: the held energy with the stiffness `resize` needs, the
     // load with the energy after straining; `before` is the held energy when resizing
     // changed nothing; the carried load is needed only to slide.)
-    let Stick { shear, torque, normal: held_normal, indent, crushed } = stick;
+    let Stick { shear, torque, normal: held_normal, indent, crushed, budget, front, normal_energy } = stick;
     let held = shear.turned(held_normal, n);
     let (held_k, held_energy) = held.stiffness_energy();
     let (mut layer, changed) = held.resize_from(held_k, k_t);
@@ -2998,7 +3092,7 @@ fn layer_force(law: &LayerLaw, lc: &LayerContact, v: Vec3, w: Vec3, stick: Stick
     }
     dissipated += -m * spin * dt - (after_r - before_r);
     stored += after_r;
-    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed }, stored, dissipated }
+    LayerOutcome { force: n * f_n + f_t, moment: n * m + couple, stick: Stick { shear: layer, torque: twist, normal: n, indent, crushed, budget, front, normal_energy }, stored, dissipated, recession_work: 0. }
 }
 
 /// The elastic-layer contact of one chunk pair over a substep: the key, the point of
@@ -3032,6 +3126,10 @@ fn pair_layer_contact(
     })
 }
 
+#[path = "world_crush_front.rs"]
+mod crush_front;
+pub use crush_front::CrushFront;
+
 /// `pair_layer_contact` on the pair's (non-empty) overlap.
 #[allow(clippy::too_many_arguments)]
 fn pair_layer_contact_with(
@@ -3048,6 +3146,10 @@ fn pair_layer_contact_with(
     let material = |s: usize, c: usize| scene.material(&solver.structures[s].chunks[c].material);
     let mut pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), material(sa, ca), material(sb, cb), scene.sim.stiffness_scale, stick.indent, true)?;
     let mut stick = stick;
+    let mut loaded_fraction = 1.;
+    let mut recession_work = 0.;
+    #[cfg(test)]
+    let mut bulk_stiffness = None;
     if scene.sim.methods.contact_crushing {
         // The joint's crushing law carried over to the contact that replaces it: where
         // the layer's peak pressure `k''_f s` exceeds the strength, the material crushes
@@ -3075,25 +3177,103 @@ fn pair_layer_contact_with(
                 }
             }
         }
+        let mut fully_receded = false;
         if through {
-            // Softening faster than the layer unloads (or the strength exhausted): the
-            // face crushes through; nothing deeper than the overlap is left to push.
             let deepest = pe.peaks.iter().map(|p| p.0).fold(stick.indent, f64::max);
             grow = deepest - stick.indent;
-            stick.crushed = stick.crushed.max(d_u);
+            if scene.sim.methods.finite_surface() {
+                // A rocking joint closes on a wedge. Its deepest corner
+                // does not represent the average compression of the whole
+                // joint. Use the original area times the full crush stroke
+                // as a bound on the volume lost to overlap. A parallel
+                // face consumes its budget exactly at the axial stroke.
+                if let Some(budget) = &mut stick.budget {
+                    if budget.spent || overlap.mass_properties().is_some_and(|p| p.volume >= budget.limit(d_u)) {
+                        // The exhausted surface cannot grow again when
+                        // the patch shrinks. Further closure loads the bulk.
+                        budget.spent = true;
+                        grow = grow.min((d_u - stick.crushed).max(0.0));
+                    }
+                    stick.crushed = d_u;
+                } else if scene.sim.methods.crush_front && (stick.front.as_ref().is_some_and(|f| f.peak_area > 0.) ||
+                    (stick.indent == 0.0 && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * s > f_c)))
+                {
+                    // The patch can continue to advance after the first
+                    // spring snaps. Cap both the new area and the most
+                    // loaded spring, counting prior recession only once.
+                    let front = stick.front.get_or_insert_with(|| Box::new(CrushFront { first: solver.substeps, ..Default::default() }));
+                    let allowed = crush_front::advance(front, &pe, overlap,
+                        (ba, pa, ma), (bb, pb, mb), scene.sim.stiffness_scale, (f_c, g_c));
+                    let limit = crush::brittle_recession(&pe.peaks, 0., g_c, d_u);
+                    grow = allowed.min(limit - stick.indent).max(0.);
+                    stick.crushed = d_u;
+                } else if scene.sim.methods.fresh_crush_work && stick.crushed == 0.0
+                    && pe.peaks.iter().any(|&(s, k)| k * d_u <= f_c && k * (s - stick.indent) > f_c)
+                {
+                    // Snap-back. Receding the entire softening stroke
+                    // at fixed displacement can do nearly twice G_c.
+                    // Exhaust the surface once, keeping the bulk elastic.
+                    grow = crush::brittle_recession(&pe.peaks, stick.indent, g_c, d_u);
+                    stick.crushed = d_u;
+                } else {
+                    grow = grow.min((d_u - stick.crushed).max(0.0));
+                    stick.crushed += grow;
+                }
+            } else {
+                stick.crushed = stick.crushed.max(d_u);
+            }
+            // A finite stroke can leave a compressed layer. Otherwise
+            // the recession reaches the deepest point of both fields.
+            fully_receded = scene.sim.methods.bearing_onset && grow == deepest - stick.indent;
         } else {
             stick.crushed += grow;
         }
         if grow > 0.0 {
+            let before = pe.elastic.stored;
             stick.indent += grow;
-            pe = pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?;
+            // Re-clipping at the exact peak can leave a roundoff sliver
+            // and engage the dashpot over the original overlap's shadow.
+            // The empty layer is known analytically. Bulk bearing below
+            // still evaluates the full physical overlap in either case.
+            pe = if fully_receded {
+                PairElastic::default()
+            } else {
+                pair_elastic_with(overlap, (ba, pa), (bb, pb), ma, mb, scene.sim.stiffness_scale, stick.indent, true)?
+            };
+            // Diagnostic only. At one pose the drop in the normal
+            // potential is precisely the irreversible surface work.
+            if stick.budget.is_none() && (scene.sim.methods.fresh_crush_work || scene.sim.methods.crush_front) {
+                recession_work = before - pe.elastic.stored;
+                if let Some(front) = &mut stick.front {
+                    front.work += recession_work;
+                }
+            }
+        }
+        if scene.sim.methods.volume_bearing() {
+            if let Some(budget) = &mut stick.budget {
+                let _stiffness = budget.bear(&mut pe, overlap, d_u, (ba, ma), (bb, mb), scene.sim.stiffness_scale);
+                if scene.sim.methods.bearing_onset && pe.contact.is_none() {
+                    let relative = |p| (
+                        solver.point_velocity(sb, cb, p) - solver.point_velocity(sa, ca, p),
+                        solver.chunk_velocity(sb, cb).1 - solver.chunk_velocity(sa, ca).1,
+                    );
+                    if let Some((patch, fraction)) = budget.onset([ba, bb], overlap, d_u, dt, relative) {
+                        (pe.k_n, pe.k_t) = layer_moduli(ma, ba.half.norm(), mb, bb.half.norm(), scene.sim.stiffness_scale);
+                        pe.contact = Some(patch);
+                        loaded_fraction = fraction;
+                    }
+                }
+                #[cfg(test)]
+                { bulk_stiffness = _stiffness; }
+            }
         }
     }
-    // The indentation (crushed material) stays while the pair overlaps, and is forgotten
-    // when they part (the pair then has no contact state): lowering it while they touch
-    // would raise the stored energy without work.
+    stick.normal_energy = if pe.contact.is_some() { pe.elastic.stored } else { 0. };
+    // The indentation stays while the pair overlaps. Lowering it while they
+    // touch would raise the stored energy without work. After parting only
+    // a matching material scar may restore it on a new contact.
     let Some(lc) = pe.contact else {
-        let none = LayerOutcome { force: Vec3::ZERO, moment: Vec3::ZERO, stick: Stick { shear: Layer::default(), torque: Layer::default(), ..stick }, stored: 0.0, dissipated: 0.0 };
+        let none = LayerOutcome { force: Vec3::ZERO, moment: Vec3::ZERO, stick: Stick { shear: Layer::default(), torque: Layer::default(), ..stick }, stored: 0.0, dissipated: 0., recession_work };
         return Some((key, ba.center, none, 0.0));
     };
     let inertia = |s: usize, c: usize| {
@@ -3101,7 +3281,34 @@ fn pair_layer_contact_with(
         lc.normal.dot((r * solver.structures[s].chunks[c].inertia * r.transpose()) * lc.normal)
     };
     let (ma, mb) = (solver.structures[sa].chunks[ca].mass, solver.structures[sb].chunks[cb].mass);
+    let (wa, wb) = (solver.chunk_velocity(sa, ca).1, solver.chunk_velocity(sb, cb).1);
+    #[cfg(not(test))]
+    let rolling_inertia = None;
+    #[cfg(test)]
+    let rolling_inertia = if scene.sim.methods.geometric_rocking && bulk_stiffness.is_some() {
+        // Instantaneous sticking roll about the centre of the pressure patch.
+        // Parallel-axis theorem, with the immovable support at infinite inertia.
+        let axis = wa - wb - lc.normal * (wa - wb).dot(lc.normal);
+        if axis.norm2() > 0.0 && lc.area > 0.0 {
+            let axis = axis / axis.norm();
+            let point = lc.centroid + lc.area_first / lc.area;
+            let about = |s: usize, c: usize, b: &OBox| {
+                let ch = &solver.structures[s].chunks[c];
+                if ch.support == Support::Fixed { return f64::INFINITY; }
+                let u = b.rotation.transpose() * axis;
+                u.dot(ch.inertia * u) + ch.mass * axis.cross(b.center - point).norm2()
+            };
+            let i = reduced(about(sa, ca, ba), about(sb, cb, bb));
+            i.is_finite().then_some(i)
+        } else { None }
+    } else { None };
     let law = LayerLaw {
+        rolling_inertia,
+        #[cfg(test)]
+        bulk_stiffness: if scene.sim.methods.bulk_pressure_rate { bulk_stiffness } else { None },
+        #[cfg(not(test))]
+        bulk_stiffness: None,
+        coupled_rocking: scene.sim.methods.volume_bearing() && stick.budget.is_some(),
         k_n: pe.k_n,
         k_t: pe.k_t,
         restitution: scene.sim.contact_restitution,
@@ -3114,8 +3321,12 @@ fn pair_layer_contact_with(
     let p = lc.centroid;
     let _t_law = crate::profile::time(crate::profile::Stage::PairLaw);
     let (va, vb) = (solver.point_velocity(sa, ca, p), solver.point_velocity(sb, cb, p));
-    let (wa, wb) = (solver.chunk_velocity(sa, ca).1, solver.chunk_velocity(sb, cb).1);
-    let out = layer_force(&law, &lc, va - vb, wa - wb, stick, dt);
+    let mut out = layer_force(&law, &lc, va - vb, wa - wb, stick, dt * loaded_fraction);
+    out.recession_work = recession_work;
+    // The integrator uses a mean wrench over dt. The layer's work and
+    // shear history already cover just the engaged part of the interval.
+    out.force = out.force * loaded_fraction;
+    out.moment = out.moment * loaded_fraction;
     let work = (out.force.dot(va - vb) + out.moment.dot(wa - wb)) * dt;
     Some((key, p, out, work))
 }
@@ -3133,7 +3344,9 @@ fn pair_layer_contact_with(
 /// centroid (the joint's stiffness). The contact normal is the force's direction; the
 /// contact point is the stiffness-weighted centroid of the cells, and the area and
 /// moments friction uses are the overlap's shadow along the normal.
+#[derive(Default)]
 struct PairElastic {
+    recession_gradient: f64,
     elastic: Elastic,
     /// Per field cell: its deepest point below the original surface (indentation
     /// included) and its layer modulus `k''_f`: the layer's peak pressure is `k''_f s`.
@@ -3213,24 +3426,50 @@ fn pair_elastic_with(
     drop(t_cells);
     let f_el = force.norm();
     if f_el == 0.0 || kv == 0.0 {
-        return Some(PairElastic { elastic: Elastic { force: 0.0, moment: Vec3::ZERO, stored: 0.0 }, peaks, k_n: 0.0, k_t: 0.0, max_depth: 0.0, contact: None });
+        return Some(PairElastic { peaks, ..Default::default() });
     }
     let _t_geometry = crate::profile::time(crate::profile::Stage::PairGeometry);
     let n = force / f_el;
     let point = kvc / kv;
     let elastic = Elastic { force: f_el, moment: moment - point.cross(force), stored };
     if !geometry {
-        return Some(PairElastic { elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: 0.0, contact: None });
+        return Some(PairElastic { recession_gradient: kv, elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: 0.0, contact: None });
     }
     let (lo, hi) = overlap.faces().flat_map(|f| f.vertices.iter()).map(|v| v.dot(n)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
     let geometry = LayerContact::with_normal(overlap, n)?;
-    Some(PairElastic { elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: (hi - lo).max(0.0), contact: Some(geometry.about(point)) })
+    Some(PairElastic { recession_gradient: kv, elastic, peaks, k_n: kv / vol, k_t: ktv / vol, max_depth: (hi - lo).max(0.0), contact: Some(geometry.about(point)) })
+}
+
+/// A facade shedding many fragments can put every interval on the same X
+/// coordinate. Count the visits of each possible sweep before enumerating
+/// pairs. Each lower endpoint overlaps every later start up to and including
+/// the current upper endpoint. Only the search order changes.
+fn least_overlap_axis(boxes: &[(Vec3, Vec3)], indices: &[usize]) -> (usize, Vec<usize>, u64) {
+    let mut best = (0, Vec::new(), u64::MAX);
+    let mut order = Vec::with_capacity(indices.len());
+    for axis in 0..3 {
+        order.clear();
+        order.extend_from_slice(indices);
+        order.sort_unstable_by(|&p, &q| boxes[p].0[axis].total_cmp(&boxes[q].0[axis]).then(p.cmp(&q)));
+        let mut visits = 0_u64;
+        for (i, &a) in order.iter().enumerate() {
+            visits += order[i+1..].partition_point(|&b| boxes[b].0[axis] <= boxes[a].1[axis]) as u64;
+            if visits >= best.2 { break; }
+        }
+        if visits < best.2 {
+            best.0 = axis;
+            std::mem::swap(&mut order, &mut best.1);
+            best.2 = visits;
+            if visits == 0 { break; }
+        }
+    }
+    best
 }
 
 /// The cluster pairs `(ca, cb)`, `ca < cb`, whose boxes (`boxes[c]`: min, max corner)
 /// overlap, in the order of the all-pairs loop over `ca` then `cb`, decided by exactly
-/// its test (skip when `a1[i] < b0[i] || b1[i] < a0[i]` on some axis). A sweep along x
-/// (boxes sorted by min x) only skips pairs that test rejects on x. A cluster with no
+/// its test (skip when `a1[i] < b0[i] || b1[i] < a0[i]` on some axis). A sweep along one
+/// axis only skips pairs rejected on that axis. A cluster with no
 /// active chunk keeps the empty box `(+inf, -inf)` and overlaps nothing; any other
 /// non-finite box falls back to the all-pairs loop.
 fn aabb_pairs(boxes: &[(Vec3, Vec3)]) -> Vec<(usize, usize)> {
@@ -3251,13 +3490,12 @@ fn aabb_pairs(boxes: &[(Vec3, Vec3)]) -> Vec<(usize, usize)> {
         }
         return out;
     }
-    let mut order: Vec<usize> = (0..boxes.len()).filter(|&c| !empty(&boxes[c])).collect();
-    order.sort_by(|&p, &q| boxes[p].0.x.total_cmp(&boxes[q].0.x).then(p.cmp(&q)));
+    let indices: Vec<usize> = (0..boxes.len()).filter(|&c| !empty(&boxes[c])).collect();
+    let (axis, order, _) = least_overlap_axis(boxes, &indices);
     for (i, &ca) in order.iter().enumerate() {
-        let a1x = boxes[ca].1.x;
+        let end = boxes[ca].1[axis];
         for &cb in &order[i + 1..] {
-            // Every later box starts at or after this one: past `a1.x` none overlaps on x.
-            if boxes[cb].0.x > a1x {
+            if boxes[cb].0[axis] > end {
                 break;
             }
             if overlap(ca, cb) {
@@ -3746,6 +3984,68 @@ mod tests {
         OBox { center, rotation, half, hull: None, parts: None }
     }
 
+    /// At a tilted interface the depth at one corner is not the closure
+    /// of the whole patch. The overlap is a triangular prism. Once the
+    /// available volume is spent, shrinking the contact cannot renew it.
+    #[test]
+    fn a_rocking_edge_has_one_finite_crush_budget() {
+        use crate::builders::*;
+        let mut scene = new_scene("rocking joint", "crushed wedge");
+        scene.gravity = [0.; 3];
+        scene.sim.methods = crate::scene::Methods::proven();
+        scene.sim.methods.set("finite_surface_crush", true).unwrap();
+        let m = oracle_concrete(None);
+        let du = 2. * m.fracture_energy.compression / m.compressive_strength;
+        let side = 0.2;
+        let area = side * side;
+        scene.materials.insert("wall".into(), m);
+        let half = Vec3::splat(side / 2.);
+        for (label, sign) in [("bottom", -1.), ("top", 1.)] {
+            let c = chunk(Vec3::Z * (sign * half.z), half, "wall");
+            scene.bodies.push(body(label, vec![c], vec![]));
+        }
+        let w = World::new(&scene);
+        let base = cube(-Vec3::Z * half.z, Mat3::IDENTITY, half);
+        let pa = polytope_of(&base, OWNER_A);
+        let slope = 8. * du / side;
+        let r = Quat::from_axis_angle(Vec3::Y, -slope.atan()).to_mat3();
+        let key = ContactKey::Pair(0, 0, 1, 0);
+        let step = |h: f64, stick| {
+            let edge = Vec3::new(-half.x, 0., -h);
+            let top = cube(edge + r * Vec3::new(half.x, 0., half.z), r, half);
+            let pb = polytope_of(&top, OWNER_B);
+            let volume = pa.intersect(&pb).mass_properties().unwrap().volume;
+            assert!((volume - side * h * h / (2. * slope)).abs() < 1e-12);
+            pair_layer_contact(&w.solver, &scene, key, stick, (&base, Some(&pa)), (&top, Some(&pb)), w.substep_dt()).unwrap().2
+        };
+        // The tip has softened completely. 3 du at the tip consumes
+        // 9/16 of the available volume, 5 du would consume 25/16.
+        let tip = Stick { budget: Some(crush::Budget::new(area, 0.)), crushed: du, ..Default::default() };
+        let partial = step(3. * du, tip);
+        assert!(partial.stick.indent > du);
+        // Increase wedge depth in hundredths of a stroke. V = A du
+        // at h = 4 du. The bulk must engage at that crossing, within
+        // one increment. Shift the steps off the boundary to avoid a tie.
+        let mut tip = partial.stick;
+        let mut first_loaded = None;
+        for i in 300..500 {
+            let h = (i as f64 + 0.5) * du / 100.;
+            let out = step(h, tip);
+            if out.stored > 1e-12 {
+                first_loaded.get_or_insert(h);
+            }
+            tip = out.stick;
+        }
+        assert!((first_loaded.unwrap() - 4. * du).abs() < du / 100.);
+        let full = step(5. * du, tip);
+        assert!(full.stored > 0.);
+        let spent = full.stick.indent;
+        let reduced = step(3.5 * du, full.stick);
+        let reloaded = step(5. * du, reduced.stick);
+        assert_eq!(reloaded.stick.indent, spent);
+        assert_eq!(reloaded.stored, full.stored);
+    }
+
     /// How far `analytic` is from the derivative at 0 of `e`, in units of its
     /// uncertainty (at most 1 passes): `noise`, the analytic value's own rounding, plus
     /// the error bound of the finite difference. Five-point central differences `D(d)`
@@ -3995,6 +4295,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn facade_sweep_preserves_edge_and_corner_contacts() {
+        // A 100 × 100 plane of touching unit cubes. Each cube meets its
+        // horizontal, vertical and diagonal neighbours, including exact ties.
+        let indices: Vec<usize> = (0..10000).collect();
+        let mut expected = Vec::new();
+        for &a in &indices {
+            for b in [a+1, a+99, a+100, a+101] {
+                if b < indices.len() && (a%100).abs_diff(b%100) <= 1 {
+                    expected.push((a,b));
+                }
+            }
+        }
+        assert_eq!(expected.len(), 2*100*99 + 2*99*99);
+        for normal in 0..3 {
+            let boxes: Vec<_> = indices.iter().map(|i| {
+                let mut p = Vec3::ZERO;
+                p[(normal+1)%3] = (i%100) as f64;
+                p[(normal+2)%3] = (i/100) as f64;
+                (p, p+Vec3::splat(1.))
+            }).collect();
+            let (axis, _, visits) = least_overlap_axis(&boxes, &indices);
+            assert_ne!(axis, normal);
+            assert_eq!(visits, 100*4950 + 99*100*100);
+            assert_eq!(aabb_pairs(&boxes), expected);
+        }
+    }
+
     /// The broadphase sweep gives exactly the pairs, in exactly the order, of the
     /// all-pairs loops it replaces: clusters of every size, coincident centres, spheres
     /// touching at exactly `ra + rb`, far from the origin, clusters refused by `admit`,
@@ -4091,7 +4419,7 @@ mod tests {
                 match (trial + step) % 41 {
                     // Hidden motion: one chunk jumps and comes back two steps later.
                     5 => bounds[step % n].0 += Vec3::splat(0.3),
-                    7 => bounds[(step - 2) % n].0 -= Vec3::splat(0.3),
+                    7 if step >= 2 => bounds[(step - 2) % n].0 -= Vec3::splat(0.3),
                     // A split: a chunk moves to a new cluster.
                     11 => {
                         cluster[step % n] = n_clusters;

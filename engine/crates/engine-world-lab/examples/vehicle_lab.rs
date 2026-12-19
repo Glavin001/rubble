@@ -12,8 +12,8 @@
 //!   `perl -e 'alarm 600; exec @ARGV'`, one GPU job at a time).
 //! - `--vehicles a,b,c`: a mixed run (GPU World): car `k` is of the `k % n`-th type, each a mod
 //!   folder or a design's name (`--mods DIR`/`<design>_new`, default `out/gen`).
-//! - `--car showcase` (default: the page's authored sedan, low resolution) | `sedan` (the
-//!   explicit solver's procedural sedan).
+//! - `--car kit_midsize` (default, out/gen/kit_midsize_new), an export folder,
+//!   `showcase` (authored sedan) or `sedan` (procedural sedan).
 //! - `--surface 0|1`, `--wall-contact 0|1`, `--series-bar 0|1`: the car's opt-in surface contact and, with it, the wall-contact rules (spec §38.9); the anti-roll bars' series rule (default: the script's, else off).
 //! - `--edge 0|1`: edge vehicle contact (default off).
 //! - `--secs S`: the run's length (default: the script's duration).
@@ -21,6 +21,7 @@
 //! - `--json <file>`: the stats as JSON.
 //! - `--every N`: a progress line every N windows.
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, StaticShape, STEP};
 use glam::{Quat, Vec3};
 use rubble::vehicle_lab::cpu::CpuLab;
@@ -57,14 +58,16 @@ fn run_templates(template: &ExplicitBeams) -> Vec<ExplicitBeams> {
 }
 
 fn load_vehicles(list: &str) -> anyhow::Result<Vec<ExplicitBeams>> {
-    let mods = arg("--mods").unwrap_or_else(|| "out/gen".into());
+    let mods = arg("--mods");
     list.split(',')
-        .filter(|n| !n.is_empty())
         .map(|n| {
-            let dir = if std::path::Path::new(n).join("files.json").is_file() {
+            anyhow::ensure!(!n.is_empty(), "empty entry in --vehicles");
+            let dir = if n == vehicle::STOCK && mods.is_none() {
+                vehicle::STOCK.to_string()
+            } else if n != vehicle::STOCK && std::path::Path::new(n).join("files.json").is_file() {
                 n.to_string()
             } else {
-                format!("{mods}/{n}_new")
+                format!("{}/{n}_new", mods.as_deref().unwrap_or("out/gen"))
             };
             let t = car(&dir)?;
             println!("vehicle {n}: {} nodes, {} beams, {:.0} kg", t.nodes.len(), t.beams.len(), t.nodes.iter().map(|x| x.mass).sum::<f32>());
@@ -78,30 +81,13 @@ fn car(name: &str) -> anyhow::Result<ExplicitBeams> {
         fast_inv_sqrt: true,
         ..Default::default()
     };
-    // A local JBeam export (a directory with `files.json`, as the page's `__mods/…`): the
-    // page's generated sedan, with the page's settings (air drag on).
     // A `.truck` file of nodes and beams with no wheels (a node-beam structure: the
     // scenario matrix's truss), as the lab's body.
     if name.ends_with(".truck") {
         return ExplicitBeams::from_truck(&std::fs::read_to_string(name)?, Vec3::ZERO, Vec3::ZERO, settings).map_err(anyhow::Error::msg);
     }
-    let dir = std::path::Path::new(name);
-    if dir.join("files.json").is_file() {
-        let list: Vec<String> =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-        let mut texts = Vec::new();
-        let mut pc = None;
-        for f in &list {
-            if f.ends_with(".jbeam") {
-                texts.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-            } else if f.ends_with(".pc") {
-                pc = Some(std::fs::read_to_string(dir.join(f))?);
-            }
-        }
-        let files: Vec<(&str, &str)> = texts
-            .iter()
-            .map(|(a, b)| (a.as_str(), b.as_str()))
-            .collect();
+    if name == vehicle::STOCK || std::path::Path::new(name).join("files.json").is_file() {
+        let export = vehicle::Export::open(name, None)?;
         // `--drag 0`: air drag off (the page's `drag=0`).
         let drag = arg("--drag").as_deref() != Some("0");
         let settings = ExplicitBeamsSettings {
@@ -109,13 +95,7 @@ fn car(name: &str) -> anyhow::Result<ExplicitBeams> {
             turbulence: drag,
             ..settings
         };
-        return Ok(rubble::showcase_scene::jbeam_vehicle_on(
-            &files,
-            pc.as_deref(),
-            settings,
-            engine_softbody::explicit_beams::JbeamWheels::Raycast,
-        )?
-        .0);
+        return Ok(export.vehicle(settings)?.0);
     }
     let text = match name {
         "showcase" => {
@@ -137,7 +117,7 @@ fn car(name: &str) -> anyhow::Result<ExplicitBeams> {
                 ..engine_softbody::procedural::CarParams::sedan()
             })
         }
-        other => anyhow::bail!("unknown --car {other} (showcase, sedan)"),
+        other => anyhow::bail!("unknown --car {other} (kit_midsize, showcase, sedan, export directory or .truck)"),
     };
     let (s, _) =
         ExplicitBeams::from_truck_raycast(&text, None, Vec3::ZERO, 0.0, Vec3::ZERO, settings)
@@ -3015,12 +2995,23 @@ fn main() -> anyhow::Result<()> {
         Some("gpu") => true,
         Some(other) => anyhow::bail!("unknown --mode {other} (cpu, gpu)"),
     };
-    let name = arg("--car").unwrap_or_else(|| "showcase".into());
-    let template = car(&name)?;
-    if let Some(list) = arg("--vehicles") {
+    let (name, template) = if let Some(list) = arg("--vehicles") {
         anyhow::ensure!(gpu, "--vehicles runs in the GPU World (--mode gpu)");
-        let _ = MIXED.set(load_vehicles(&list)?);
-    }
+        let mixed = load_vehicles(&list)?;
+        let primary = if std::env::args().any(|a| a == "--car") {
+            let name = vehicle::car_arg();
+            let template = car(&name)?;
+            (name, template)
+        } else {
+            (list.split(',').next().unwrap().to_owned(), mixed[0].clone())
+        };
+        let _ = MIXED.set(mixed);
+        primary
+    } else {
+        let name = vehicle::car_arg();
+        let template = car(&name)?;
+        (name, template)
+    };
     println!(
         "car {name}: {} nodes, {} beams, {} collision triangles, {:.0} kg",
         template.nodes.len(),

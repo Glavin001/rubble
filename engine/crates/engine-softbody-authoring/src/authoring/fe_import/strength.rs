@@ -351,8 +351,8 @@ pub fn member_between(index: &CutIndex, a: DVec3, b: DVec3, o: &MemberOptions) -
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct BeamValues {
     pub yield_n: Option<f64>,
-    /// None: never breaks on its own (Y10: body and closure shell beams do not break; the
-    /// hardware and its break groups do).
+    /// None means no force cutoff (Y10). Separately, an explicit tensile
+    /// rupture law can act on ductile links in a reduced closure.
     pub break_n: Option<f64>,
     /// None: the solver's default (Y9's `deformLimit` 0.73 is the generator's switch
     /// `crash_box_stroke`, off by default).

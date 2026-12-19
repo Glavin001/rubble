@@ -159,7 +159,9 @@ try {
   // skin.rs unit_states()): any difference is a mismatch.
   const visual = car.visual;
   const damageCheck = qs.get('check') === 'damage' ? { frames: 0, mismatches: 0, broken: new Set(), pending: false, first: null } : null;
+  const seenDamage = new Map();
   const expectUnits = (beams, beamOffset) => {
+    const previous = seenDamage.get(beamOffset);
     const out = [];
     for (let u = 0; u < visual.unitKind.length; u++) {
       let broken = false, strain = 0;
@@ -170,8 +172,9 @@ try {
         const r0 = Math.fround(visual.beamRest0[j]);
         strain = Math.max(strain, Math.fround(Math.abs(Math.fround(beams[g] - r0)) / Math.max(Math.abs(r0), 1e-6)));
       }
-      out.push(broken || strain > visual.unitStrain[u]);
+      out.push(!!previous?.[u] || broken || strain > visual.unitStrain[u]);
     }
+    seenDamage.set(beamOffset, out);
     return out;
   };
 

@@ -1,5 +1,7 @@
 # Profiling WebGPU: where a browser frame's milliseconds go
 
+Use the Vehicle Kit midsize sedan for current vehicle rows. Measurements under the old procedural and authored names below remain historical controls. Rebuild each fixture before comparing results.
+
 One command answers "where does every millisecond of a browser frame go": the host WASM
 (Rust), the page's JS, submit, the GPU per step and per phase, each kernel alone, readback
 and drawing. The same Rust runs natively on wgpu-on-Metal, so a browser number has a native
@@ -60,9 +62,8 @@ bit-exact on). GPU ms per 60 Hz frame (34 solver steps):
 How to run it: `--make ROW`, then `matrix.py --make-portable ROW` (without the GPU-lock
 wrapper: `vehicle_lab` takes the lock itself), then `PROFILE_SPLIT=1 run.sh --cuda perf=0
 ROW` (Modal, about 6 minutes with the local nvcc build and $0.0015) and `PROFILE_SPLIT=1
-run.sh perf=0 ROW` (Mac). Both need the generated sedan (`out/gen/sedan_new`:
-`cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out
-out/gen/sedan_new`).
+run.sh perf=0 ROW` (Mac). Both use the stock Vehicle Kit midsize sedan. From `engine/` run
+`cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/gen/kit_midsize_new"`.
 
 Leads from this table:
 - **Self-collision is the pile-up's cost on every backend** (55–60 % of the frame). It is
@@ -162,12 +163,11 @@ while this tree rebuilds).
 
 | Scenario | Page and query | Car |
 |---|---|---|
-| `ring-sedan` | `brick-ring-drive.html?car=sedan&auto=1&sleep=0&timing=step` (ring 110k, one car) | authored sedan (the page has no generated one) |
-| `lab8-sedan` | `vehicle-lab.html?mode=mountain&terrain=ledges&car=sedan&res=low&cars=8` | authored sedan: the 2026-11-30 baseline row |
-| `lab8-gen`, `lab20-gen`, `lab32-gen` | the same mountain with `car=gen&cars=N` (32 is the page's maximum) | generated sedan |
-| `derby8-gen`, `derby32-gen` | `vehicle-lab.html?mode=derby&car=gen&derbyCars=N` | generated sedan |
-| `ring-sedan-sleep` | `brick-ring-drive.html?car=sedan&auto=1&timing=step` (sleep on: the page as it ships) | authored sedan |
-| `lab20-late`, `lab32-late` | the 20- and 32-car mountain, frame-locked, simulated t = 25–30 s and 15–20 s | generated sedan |
+| `ring-kit`, `ring-kit-sleep` | `brick-ring-drive.html?car=kit_midsize&auto=1&timing=step` (add `sleep=0` for the first row) | Kit midsize |
+| `lab8-kit`, `lab20-kit`, `lab32-kit` | `vehicle-lab.html?mode=mountain&terrain=ledges&car=kit_midsize&cars=N` | Kit midsize |
+| `derby8-kit`, `derby32-kit` | `vehicle-lab.html?mode=derby&car=kit_midsize&derbyCars=N` | Kit midsize |
+| `lab20-late`, `lab32-late` | Mountain at 25–30 s and 15–20 s respectively | Kit midsize |
+| `ring-sedan`, `ring-sedan-sleep`, `lab8-sedan` | Explicit legacy controls with `car=sedan` | Hand-authored sedan |
 
 How it measures: `profile-webgpu.mjs --peak` starts the profiler the moment the page is
 ready (no warm-up sleep) and `profiler.mjs` `recording()` returns every timed step
@@ -258,7 +258,7 @@ use `timing=phases` for that.
 Limits to know: a step's GPU time arrives when the page polls, so its time index is the
 frame that received it (a frame or two late). `timing=step` times the whole step as passes
 per phase group; the phase split is whatever segments the World reports in that mode.
-The ring page offers no generated sedan, so its row is the authored sedan.
+The following historical ring runs used the hand-authored sedan.
 
 **The ring as it ships (`ring-sedan-sleep`, sleep on), 2026-12-01.** Eight runs on two
 builds, GPU ms per step:

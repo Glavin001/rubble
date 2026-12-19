@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Powered withdrawal · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f6f5;color:#102e36;font:16px/1.45 system-ui;margin:32px auto;padding:0 3vw;max-width:1190px}
+h1{font-size:clamp(24px,3vw,39px);letter-spacing:-.04em;margin:6px 0}
+small{font-weight:750;color:#45676e;letter-spacing:.13em}p{max-width:90ch;margin:6px 0 20px}
+main{background:#102931;border-radius:16px;color:#fff;padding:18px}
+nav,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button{color:inherit;background:#203e48;border:1px solid #51727a;border-radius:8px;font:inherit;padding:6px 14px;cursor:pointer}
+#play,button:hover,button[aria-pressed=true]{background:#88eed5;color:#0e292c}
+output{margin-left:auto;font:bold 19px monospace;color:#88eed5}
+input{margin:15px 0;width:100%;accent-color:#88eed5}
+article{border-radius:10px;background:#193b43;overflow:hidden;margin-bottom:10px}
+header,footer{padding:9px 16px;justify-content:space-between;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:clamp(145px,18vw,215px);cursor:grab;touch-action:none}
+footer,aside{color:#c1d9dc;font-size:14px}
+b{color:#8eefda}.gain{color:#ffb28e;font-weight:700}strong{color:#ffc18a}
+aside{margin-top:14px}#proof{margin:0 0 12px}details{padding:14px 0}summary{cursor:pointer;font-weight:650}
+@media(max-width:650px){main{padding:10px}body{margin-top:12px}button{font-size:14px;padding:5px 10px}header,footer{padding:8px;font-size:13px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; V1 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Do both cars drive free?</h1>
+<p>Two sedans press nose to nose under gentle throttle. From the same loaded state, both drivers either reverse or release the throttle. Compare each car’s outward travel. A springy bumper could move the cars even with no reverse power.</p>
+<main>
+<aside id="warning" class="gain" hidden></aside>
+<aside id="proof" hidden></aside>
+<nav>
+<button id="play">▶ Play</button><button id="start">Contact</button><button id="finish">End</button>
+<button data-focus="both">Both</button><button data-focus="0">Car A</button><button data-focus="1">Car B</button>
+<button data-focus="nose">Bumpers</button><button id="skin" aria-pressed="false">Offset surface</button>
+<button id="reset">Reset view</button>
+<output></output>
+</nav>
+<input type="range" min="0" value="0" aria-label="Replay frame">
+<section></section>
+<aside id="energy"></aside>
+<aside>Drag to orbit both recordings. Blue is A, orange is B. The dotted line marks the original meeting point. Grid spacing is 0.5 m. Gap uses the physical nodes. Toggle Offset surface to see the exterior triangles moved by their authored offsets. Red outlines mark intersecting pairs through the mesh. This proxy approximates the exterior.</aside>
+</main>
+<details><summary>What counts as pulling free?</summary>
+<p>For the last 100 ms of preload, each centre must move slower than 5 mm/s along the road and the cars must exchange impulses every step. At withdrawal the tested gap must be within 1 mm. The fixed-time test uses the node limits. The swept test uses the actual bumper triangles. Both cars must supply positive reverse work at loaded wheels. Each car and the gap must beat coasting by more than 1 mm.</p>
+<p>Gap is the distance along the road between the two nearest node limits. Positive gaps keep the two structures on opposite sides for this straight approach. Travel uses mass-weighted centres. Reverse work integrates actual reverse motor torque against wheel rotation. Contact work covers all continuous contacts including self-contact.</p>
+<p id="checks"></p></details>
+<script>
+const run=__RUNS__;
+const $=s=>document.querySelector(s), slider=$('input');
+const tracks=['powered','coast'];
+if(run.diagnostic || run.pressure || run.motionPassed===false){
+  $('#warning').hidden=false;
+  $('#warning').textContent=(run.diagnostic?'Diagnostic · offset surfaces used for contact. ':'')+
+    (run.pressure?'Diagnostic · sustained pressure enabled. ':'')+
+    (run.motionPassed===false?'Motion control failed. Check preload, travel and wheel work in the run log.':'');
+}
+const proof=run.sweep;
+if(proof){
+  $('#proof').hidden=false;
+  $('#proof').textContent='Loaded after '+proof.settle/2+' ms · bumper gap ≤ '+mm(proof.upper_m)+
+    ' · nodes '+mm(run.powered[0].gap)+' apart. '+proof.steps.toLocaleString('en-US')+
+    ' intervals checked at 2 kHz, including approach. '+(proof.edges?'Gold tracks the two nearby edges at release.':'');
+}else if(run.sweepError){
+  $('#warning').textContent='Sweep failed · '+run.sweepError;
+}
+function mm(x){return (x*1000).toFixed(2)+' mm'}
+let skin=!!proof,yaw=0,pitch=proof ? .12 : .38,focus=proof?'nose':'both',playing=false,epoch=0;
+slider.max=run.powered.length-1;
+const joules=x=>x.toFixed(2)+' J';
+$('#checks').textContent='Preload contact work '+joules(run.preload)+'. Minimum gap across all 2,000 Hz samples '+mm(Math.min(...run.min_gap))+'. Images recorded every 20 ms.';
+const gains=tracks.filter(key=>run[key].at(-1).contact>.0001);
+if(gains.length){
+  $('#energy').className='gain';
+  $('#energy').textContent='Contact work exceeds +0.1 mJ at the end · '+gains.map(k=>k+' +'+(1000*run[k].at(-1).contact).toFixed(3)+' mJ').join(' · ');
+}
+for(const key of tracks){
+  const card=document.createElement('article');
+  card.id=key;
+  card.innerHTML='<header><strong></strong><b></b></header><canvas></canvas><footer></footer>';
+  card.querySelector('strong').textContent=key==='powered'?'Full reverse':'Coast';
+  $('section').append(card);
+}
+function draw(canvas,f){
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio;
+  canvas.width=w*d; canvas.height=h*d;
+  const g=canvas.getContext('2d');g.scale(d,d);
+  g.fillStyle='#dce9e9';g.fillRect(0,0,w,h);
+  const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
+  const scale=focus==="nose"?Math.min(w/2.1,h/0.95):Math.min(w/(focus==='both'?11.8:5.7),h/(2+Math.abs(v)*(2+Math.abs(s)*(focus==='both'?9:4))));
+  const target=focus==='both'||focus==='nose'?0:(+focus?1:-1)*(2.35+f.travel[focus]);
+  function project([x,y,z]){
+    z-=target; y-=.64;
+    const depth=z*s+x*c;
+    return [w/2+scale*(z*c-x*s),h/2+scale*(depth*v-y*u),depth*u+y*v];
+  }
+  function line(a,b){
+    g.beginPath();g.moveTo(...project(a).slice(0,2));g.lineTo(...project(b).slice(0,2));g.stroke();
+  }
+  g.strokeStyle='#b8cecf';
+  for(let i=-18;i<=18;i++){
+    line([i/2,0,-9],[i/2,0,9]);line([-9,0,i/2],[9,0,i/2]);
+  }
+  g.strokeStyle='#38646a';g.setLineDash([4,4]);line([-8,0,0],[8,0,0]);g.setLineDash([]);
+  const tris=[];
+  const highlights=[];
+  (skin?f.surface:f.cars).forEach((nodes,k)=>{
+    const p=nodes.map(project);
+    const visible=skin?run.outer[k]:run.faces[k].keys();
+    const marked=new Set(f.cuts.map(pair=>pair[k]));
+    for(const i of visible){
+      const [a,b,c]=run.faces[k][i].map(j=>p[j]);
+      tris.push([a,b,c,k,a[2]+b[2]+c[2]]);
+      if(skin&&marked.has(i))highlights.push([a,b,c]);
+    }
+  });
+  tris.sort((a,b)=>a[4]-b[4]);
+  g.lineWidth=.7;
+  for(const [a,b,c,k] of tris){
+    g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(c[0],c[1]);g.closePath();
+    const light=Math.max(0,Math.min(1,(a[2]+b[2]+c[2])/4+.35));
+    g.fillStyle='hsl('+(k?24:201)+' 65% '+(42+light*20)+'%)';
+    g.fill();g.strokeStyle=k?'#713b22':'#174d70';g.stroke();
+  }
+  if(skin && proof?.edges){
+    for(const [color,width] of [['#17343b',5],['#ffd04b',2.5]]){
+      g.strokeStyle=color;g.lineWidth=width;
+      proof.edges.forEach(([a,b],k)=>line(f.surface[k][a],f.surface[k][b]));
+    }
+  }
+  for(const [color,width] of [['#fff',3.4],['#df003d',1.8]]){
+    g.strokeStyle=color;g.lineWidth=width;
+    for(const face of highlights){
+      g.beginPath();face.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.stroke();
+    }
+  }
+}
+function render(){
+  const i=+slider.value;
+  $('#skin').setAttribute('aria-pressed',skin);
+  $('output').textContent=run.powered[i].step/2+' ms';
+  for(const key of tracks){
+    const card=$('#'+key),f=run[key][i];
+    card.querySelector('b').textContent='Nodes '+mm(f.gap)+(skin?' · '+f.cuts.length+' crossing pairs':'');
+    card.querySelector('footer').innerHTML=f.travel.map((x,k)=>'<span>Car '+(k?'B':'A')+' &nbsp; <b>'+mm(x)+'</b> · reverse work '+joules(f.reverse[k])+'</span>').join('')+'<span>Contact '+(f.contact*1000).toFixed(3)+' mJ</span>';
+    draw(card.querySelector('canvas'),f);
+  }
+  document.querySelectorAll('[data-focus]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.focus===focus));
+}
+function stop(){playing=false;$('#play').textContent='▶ Play'}
+function seek(i){stop();slider.value=i;render()}
+$('#start').onclick=()=>seek(0);
+$('#finish').onclick=()=>seek(slider.max);
+$('#play').onclick=()=>{
+  if(playing)return stop();
+  if(slider.value===slider.max)slider.value=0;
+  playing=true;$('#play').textContent='Pause';
+  epoch=performance.now()-80*slider.value;
+  function tick(t){
+    if(!playing)return;
+    slider.value=Math.floor((t-epoch)/80);
+    render();
+    if(slider.value===slider.max)stop();else requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+};
+slider.oninput=()=>seek(slider.value);
+$('#skin').onclick=()=>{skin=!skin;render()};
+$('#reset').onclick=()=>{skin=false;focus='both';yaw=0;pitch=.38;render()};
+document.querySelectorAll('[data-focus]').forEach(b=>b.onclick=()=>{focus=b.dataset.focus;if(focus==='nose'){skin=true;yaw=0;pitch=.12}render()});
+document.querySelectorAll('canvas').forEach(el=>{
+  el.onpointerdown=e=>el.setPointerCapture(e.pointerId);
+  el.onpointermove=e=>{
+    if(!el.hasPointerCapture(e.pointerId))return;
+    yaw+=e.movementX*.01;pitch=Math.max(0,Math.min(1.57,pitch-e.movementY*.01));render();
+  };
+});
+window.onresize=render;seek(slider.max);
+</script>
+</html>

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shear fracture · Rubble CPU lab</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1130px;padding:3vw;background:#f1f6f6;color:#173e43;font:16px/1.5 system-ui,sans-serif}
+h1{line-height:1.18;font-size:clamp(24px,3vw,36px);margin:.35em 0}p{max-width:85ch;margin:.6em 0 1em}
+small{font-weight:700;letter-spacing:.1em;color:#06726d}main{background:#0e2932;color:#eaf3f2;border-radius:14px;padding:1em}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button,select{border:1px solid #41717a;color:inherit;font:inherit;border-radius:8px;background:#1d414a;padding:.32em .6em}
+button:not(:disabled),select,label,input{cursor:pointer}button:hover:not(:disabled),#play{color:#0c2d37;background:#85ebd5}button:disabled{opacity:.4}input{accent-color:#85ebd5}
+#time{font-variant-numeric:tabular-nums;color:#85ebd5;margin-left:auto}#timeline{width:100%;margin:12px 0}
+#views{display:grid;grid-template-columns:1fr 1fr;gap:.7em;margin:1em 0}
+svg{width:100%;background:#173942;border-radius:10px;font-size:15px;fill:#edf6f8}
+@media(max-width:700px){#views{grid-template-columns:1fr}}#energy{color:#c7dde1;font-size:14px}
+</style>
+<small>RUBBLE / B6 · CPU REFERENCE</small>
+<h1>Does the fracture leave a visible cue?</h1>
+<p>The steel cube slides into a concrete pier. Watch the top shear away from its fixed base. Try the gentle tap and the clear lane to see when a chip and dust should stay absent.</p>
+<main>
+<nav>
+<select id="run" aria-label="Experiment">
+<option>Left · 12 m/s</option><option>Right · 12 m/s</option><option>Tap · 0.1 m/s</option><option>Miss · 12 m/s</option>
+</select>
+<label><input id="fx" type="checkbox" checked> Chip and dust</label>
+<b id="time"></b>
+</nav>
+<div id="views">
+<svg viewBox="0 0 480 360" aria-label="Both piers seen from above" id="plan"></svg>
+<svg viewBox="0 0 480 360" aria-label="Impact lane in profile" id="side"></svg>
+</div>
+<nav>
+<button id="play">Play</button><button id="start">Launch</button><button id="hit">Contact</button><button id="split">Shear</button><button id="end">End</button>
+<span>2 ms/s</span>
+</nav>
+<input type="range" min="0" id="timeline" aria-label="Recorded frame">
+<div id="status"></div>
+<div id="energy"></div>
+</main>
+<p>Each cube is 200 mm wide. The initial gap gives the striker 0.50 ms of free travel. Gravity is off for the blocks. At a joint failure the CPU observer checks for contact on that step. Gold and grey symbols follow its chip and dust positions at enlarged symbol sizes.</p>
+<p>Effects on and off produced identical physics in two independent runs per case. The toggle hides the recorded tracers. Both diagrams use recorded poses and show the fixed bases beneath moving blocks. This checks timing and isolation. Shipping shadows, cut faces and GPU effects need separate review.</p>
+<script>
+const runs=__DATA__;
+const $=id=>document.getElementById(id), track=$('timeline');
+let run, playback;
+const label=(x,y,t,color='#eaf3f2')=>`<text x="${x}" y="${y}" fill="${color}">${t}</text>`;
+const line=(x,y,x2,y2)=>`<path d="M${x} ${y} L${x2} ${y2}" stroke="#62949b" stroke-dasharray="6 5"/>`;
+// The silhouette of an orthographically projected box is the convex hull
+// of its corners. This also handles rotation and coincident projected points.
+function outline(points){
+  points.sort(([x,y],[u,v])=>x-u||y-v);
+  function chain(list){
+    const hull=[];
+    for(const [x,y] of list){
+      while(hull.length>1){
+        const [a,b]=hull.at(-2),[c,d]=hull.at(-1);
+        if((c-a)*(y-b)>(d-b)*(x-a))break;
+        hull.pop();
+      }
+      hull.push([x,y]);
+    }
+    return hull.slice(0,-1);
+  }
+  return chain(points).concat(chain(points.reverse())).join(' ');
+}
+function draw(frame,profile){
+  const project=([x,y,z])=>profile?[254+660*y,293-660*z]:[240+406*x,180-406*y];
+  let html=label(16,25,profile?'Side · motion →':'Overhead · motion ↑','#8be8d6');
+  if(profile)html+=line(16,293,464,293);
+  else for(const x of [78,240,402])html+=line(x,44,x,326);
+  const detached=i=>i<4 && i%2 && frame.cubes[i-1][2]!==frame.cubes[i][2];
+  frame.cubes.forEach(([center,R],i)=>{
+    if(profile && i<4 && Math.sign(center[0])!==run.lane)return;
+    const color=i===4?'#5db6ed':detached(i)?'#eb9663':i%2?'#d7e1df':'#879da5';
+    // Project all eight corners from the observed world-space rotation.
+    const points=Array.from({length:8},(_,k)=>project(center.map((v,j)=>
+      R[j].reduce((a,r,b)=>a+r*(((k>>b)&1) ? .1 : -.1),v))));
+    html+=`<polygon points="${outline(points)}" fill="${color}" stroke="#0e2932" stroke-width="2" stroke-linejoin="round"/>`;
+    const [x,y]=project(center);
+    const title=i===4?'Steel':detached(i)?'Free':i%2?'Top':'Fixed';
+    // The chip initially shares the overhead projection of the freed
+    // cube. Keep the label at the front edge, clear of both tracers.
+    html+=label(x-18,y+(!profile&&detached(i)?-21:5),title,'#0e2932');
+  });
+  if($('fx').checked)for(const p of frame.particles.slice().reverse()){
+    const [x,y]=project(p.position);
+    html+=p.chip?`<path d="M${x} ${y-7}l7 7-7 7-7-7Z" fill="#ffd268" stroke="#472d16" stroke-width="2"/>`:
+      `<circle cx="${x}" cy="${y}" r="14" fill="#f7f1e8" fill-opacity=".6" stroke="#55646b" stroke-dasharray="3 2"/>`;
+  }
+  return html+label(16,340,profile?'Gold diamond · chip':'Orange · detached','#cfdfdf')
+    +label(222,340,profile?'Grey circle · dust':'Blue · striker','#cfdfdf');
+}
+function show(i){
+  track.value=i;
+  const frame=run.frames[i],t=frame.step,ms=t=>t===null?'none':(t*run.dt*1000).toFixed(3)+' ms';
+  $('plan').innerHTML=draw(frame,false);
+  $('side').innerHTML=draw(frame,true);
+  $('time').textContent=ms(t)+' · step '+t;
+  const state=frame.particles.length?'Joint released':run.contact!==null&&t>=run.contact?'Impact without release':'Free flight';
+  $('status').textContent=state+' · first contact '+ms(run.contact)+' · shear '+ms(run.broken);
+  $('energy').textContent='Initial kinetic '+run.kineticJ.toFixed(3)+' J · contact loss '+frame.contactJ.toFixed(3)+' J'+
+    (frame.particles.length?' · joint loss at failure '+run.jointJ.toFixed(3)+' J':'');
+}
+function stop(){cancelAnimationFrame(playback);playback=0;$('play').textContent='Play'}
+function seek(i){stop();show(i)}
+function choose(){
+  run=runs[$('run').selectedIndex];
+  track.max=run.frames.length-1;
+  for(const [id,t] of [['hit',run.contact],['split',run.broken]]){
+    $(id).disabled=t===null;
+    $(id).onclick=()=>seek(run.frames.findIndex(f=>f.step===t));
+  }
+  seek(+track.max);
+}
+$('run').onchange=choose;
+$('fx').onchange=()=>show(+track.value);
+track.oninput=()=>seek(+track.value);
+$('start').onclick=()=>seek(0);
+$('end').onclick=()=>seek(+track.max);
+$('play').onclick=()=>{
+  if(playback)return stop();
+  let i=+track.value===+track.max?0:+track.value;
+  const start=performance.now(),base=run.frames[i].step;
+  $('play').textContent='Pause';
+  function tick(now){
+    const t=base+(now-start)*2e-6/run.dt;
+    while(i<+track.max && run.frames[i+1].step<=t)i++;
+    show(i);
+    if(i===+track.max)stop();else playback=requestAnimationFrame(tick);
+  }
+  playback=requestAnimationFrame(tick);
+};
+choose();
+</script>
+</html>

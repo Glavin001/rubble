@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V2 · Axial crush</title>
+<style>
+body{margin:4% auto;padding:0 4%;max-width:1040px;font:16px/1.5 system-ui;color:#ddebf1;background:#0c1721}
+h1{line-height:1.15;margin:.4em 0}strong,output{color:#80e6cc}p{color:#aec5d6}
+section{background:#132838;border-radius:14px;padding:2%}
+nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}select,button{font:inherit;border:1px solid #567383;background:#203847;color:inherit;padding:6px 12px;border-radius:8px}
+button{cursor:pointer}#play{background:#80e6cc;color:#102839;min-width:92px}input{flex:1;accent-color:#80e6cc}output{min-width:78px}
+canvas{width:100%;display:block}table{width:100%;font-variant-numeric:tabular-nums;text-align:right}td,th{padding:.35em;border-bottom:1px solid #385061}
+td:first-child,th:first-child{text-align:left}
+</style>
+<strong>PHYSICS LAB · V2 · CPU · 2,000 STEPS/S</strong>
+<h1>How much crush survives rebound?</h1>
+<p>A free sled hits a fixed wall or its identical twin. Each 1 m rail carries a 10 kg payload behind a 125 g nose.
+The 10 kN/m spring yields at 500 N. Try a light hit to see it spring back or a stepped wall to swap the first loaded rail.</p>
+<section>
+<nav><select id="trial" aria-label="Impact"></select><button id="peak">Peak crush</button><button id="final">After rebound</button></nav>
+<canvas width="1600" height="480" aria-label="Top view of recorded rail motion"></canvas>
+<nav><button id="play">Play</button><input type="range" min="0" max="400" id="time" aria-label="Step"><output id="clock"></output></nav>
+<p id="status"></p>
+<table><thead><tr><th>Rail</th><th>Trial force</th><th>Crush now</th><th>Permanent set</th></tr></thead><tbody></tbody></table>
+</section>
+<p id="result"></p>
+<p>Top view · Blue bodies move freely. Orange marks permanent shortening. Dashed outlines show the original rail lengths anchored to the moving payloads. Positive force means compression. Trial force is recorded before each yield adjustment. Set is measured from the unloaded rest lengths. A real vehicle also bends, twists and tears.</p>
+<script>
+const runs=__RUNS__;
+const el=id=>document.getElementById(id), trial=el('trial'), time=el('time');
+const ctx=document.querySelector('canvas').getContext('2d');
+ctx.scale(2,2);
+const stroke=(c,j)=>1000*(1-Math.hypot(...c.p[j].map((v,k)=>v-c.p[j+1][k])));
+runs.forEach((r,i)=>trial.add(new Option(r.speed+' m/s · '+(r.pair?'Mirrored pair':r.near===0?'Flat wall':r.near===-1?'Left first':'Right first'),i)));
+let run,peak,animation;
+function draw(){
+ const f=run.frames[+time.value],rows=document.querySelector('tbody');
+ el('clock').value=(f.step/2).toFixed(1)+' ms';
+ ctx.clearRect(0,0,800,240);
+ ctx.font='bold 14px system-ui';
+ rows.replaceChildren();
+ const scale=run.pair?310:520, origin=run.pair?400:120;
+ f.cars.forEach((c,i)=>{
+   const x=n=>origin+scale*n[2],y=n=>120+180*n[0];
+   const sign=i?-1:1;
+   ctx.fillStyle='#83bccf';
+   ctx.fillText((i?'B  →':'←  A')+'    '+run.speed+' m/s at launch',origin+sign*scale*.54-70,24);
+   ctx.fillRect(x(c.p[1])-3,y(c.p[1]),6,y(c.p[3])-y(c.p[1]));
+   c.rest.forEach((rest,lane)=>{
+     const j=2*lane,a=c.p[j],b=c.p[j+1],name=lane?'Right':'Left';
+     if(!run.pair){
+       const wall=origin-(run.near && run.near!==(lane?1:-1)? .03*scale:0);
+       ctx.fillStyle='#8598a6';ctx.fillRect(wall-20,120+90*(lane-1),20,89);
+       ctx.fillStyle='#dcebf1';ctx.fillText(name,30,79+90*lane);
+     }
+     ctx.strokeStyle='#92aabd';ctx.setLineDash([5,4]);ctx.strokeRect(x(b),y(b)-17,-sign*scale,34);ctx.setLineDash([]);
+     ctx.strokeStyle=rest<1?'#ffb85b':'#58b3e8';ctx.lineWidth=12;
+     ctx.beginPath();ctx.moveTo(x(a),y(a));ctx.lineTo(x(b),y(b));ctx.stroke();ctx.lineWidth=1;
+     ctx.fillStyle='#b6dded';ctx.fillRect(x(a),y(a)-13,sign*8,26);ctx.fillRect(x(b)-16,y(b)-19,32,38);
+     const row=rows.insertRow();
+     for(const val of [(i?'B':'A')+' · '+name,Math.round(c.load[lane])+' N',stroke(c,j).toFixed(1)+' mm',((1-rest)*1000).toFixed(1)+' mm'])row.insertCell().textContent=val;
+   });
+ });
+ el('status').textContent='Contact energy removed so far · '+Math.abs(f.work).toFixed(3)+' J of '+(10.125*run.speed**2*f.cars.length).toFixed(3)+' J at launch';
+}
+function stop(){cancelAnimationFrame(animation);animation=null;el('play').textContent='Play'}
+function seek(t){stop();time.value=t;draw()}
+function load(){
+ run=runs[trial.value];
+ const values=run.frames.map(f=>Math.max(stroke(f.cars[0],0),stroke(f.cars[0],2)));
+ const top=Math.max(...values);peak=values.indexOf(top);
+ const v=Math.min(run.speed,Math.sqrt(2.5)),set=10*(run.speed**2-v**2);
+ const vOut=run.frames[400].cars[0].v;
+ const rebound=(.125*(vOut[0]+vOut[2])+10*(vOut[1]+vOut[3]))/20.25;
+ el('result').textContent='From spring energy and plastic work, we expect '+(set+v*Math.sqrt(1000)).toFixed(1)+' mm peak crush and '+set.toFixed(1)+' mm set. Sled A reached '+top.toFixed(1)+' mm at '+peak/2+' ms and rebounded at '+rebound.toFixed(3)+' m/s.';
+ seek(peak);
+}
+el('play').onclick=()=>{
+ if(animation)return stop();
+ if(+time.value===400)time.value=0;
+ const start=performance.now()-10*time.value;
+ el('play').textContent='Pause';
+ function tick(now){time.value=Math.floor((now-start)/10);draw();if(+time.value<400)animation=requestAnimationFrame(tick);else stop()}
+ animation=requestAnimationFrame(tick);
+};
+trial.onchange=load;time.oninput=()=>seek(time.value);el('peak').onclick=()=>seek(peak);el('final').onclick=()=>seek(400);
+trial.value='3';load();
+</script>

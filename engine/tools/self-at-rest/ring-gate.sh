@@ -3,7 +3,7 @@
 # default), alternately, ROUNDS rounds (default 3) in one build: car-step-floor.md §8. From
 # engine/, in the background: tools/self-at-rest/ring-gate.sh [SCENARIO...]
 rounds="${ROUNDS:-3}"
-scen="${*:-ring-sedan-sleep ring-sedan}"
+scen="${*:-ring-kit-sleep ring-kit}"
 stamp=$(date +%Y%m%d-%H%M)
 i=1
 while [ "$i" -le "$rounds" ]; do

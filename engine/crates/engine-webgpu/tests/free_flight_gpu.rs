@@ -1,3 +1,4 @@
+//! Legacy procedural sedan regression. Preserve the original design-specific controls here.
 //! The free-flight scenes of `engine-softbody-authoring/tests/free_flight.rs` (the generated
 //! sedan, the vehicle lab's `car=gen`, far above any ground, with the page's
 //! settings: per-triangle aero and centred damping) on the GPU against the CPU

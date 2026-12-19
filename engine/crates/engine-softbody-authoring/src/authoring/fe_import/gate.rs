@@ -62,6 +62,12 @@ pub fn gate(cc: &CoarseCar, files: &[(String, Vec<u8>)]) -> Result<Gate, String>
 }
 
 impl Gate {
+    /// Include node IDs and measured values while the offending intermediate
+    /// files are still available. A failed export has no output to inspect.
+    pub fn failure_detail(&self) -> String {
+        describe(&self.findings)
+    }
+
     /// The counts, mass and step against the coarse car, as text.
     pub fn summary(&self, cc: &CoarseCar) -> String {
         let d = &self.desc;
@@ -91,4 +97,47 @@ impl Gate {
             self.hard
         )
     }
+}
+
+fn describe(findings: &[Finding]) -> String {
+    findings
+        .iter()
+        .filter(|f| f.hard && f.level == Level::Fail)
+        .map(|f| {
+            let mut message = format!(
+                "{} on {} measured {} (expected {})",
+                f.rule, f.part, f.value, f.band
+            );
+            if !f.offenders.is_empty() {
+                message.push_str(&format!(" [{}]", f.offenders.join(", ")));
+            }
+            message
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn rejection_names_only_blocking_findings() {
+    let bad = Finding {
+        rule: "skin_holes",
+        hard: true,
+        level: Level::Fail,
+        part: "shell".into(),
+        value: "one opening".into(),
+        band: "zero".into(),
+        offenders: vec!["corner".into(), "arch".into()],
+    };
+    let warning = Finding {
+        level: Level::Warn,
+        ..bad.clone()
+    };
+    let soft = Finding {
+        hard: false,
+        ..bad.clone()
+    };
+    assert_eq!(
+        describe(&[warning, bad, soft]),
+        "skin_holes on shell measured one opening (expected zero) [corner, arch]"
+    );
 }

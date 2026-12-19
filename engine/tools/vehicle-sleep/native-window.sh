@@ -26,7 +26,7 @@ for r in $rows; do
   case "$r" in *-on) s="--vehicle-sleep 1 ${SLEEP_ARGS:-}" ;; *) s="--vehicle-sleep 0" ;; esac
   # shellcheck disable=SC2086
   RUBBLE_VV_WIDE=0 sh scripts/gpu-lock.sh --limit 300 -- ./target/release/examples/vehicle_lab --mode gpu --measure mountain-perf \
-    --car ../out/gen/sedan_new --cars "$n" $scene --surface 0 --self-split 1 --timing step --secs "$secs" $s \
+    --car out/gen/kit_midsize_new --cars "$n" $scene --surface 0 --self-split 1 --timing step --secs "$secs" $s \
     --gpu-csv "$out/$r$tag.csv" ${EXTRA:-} </dev/null > "$out/$r$tag.log" 2>&1
   echo "$r$tag rc $?: $(grep -E 'gpu ms a step, vehicles .*t >= 0.5' "$out/$r$tag.log" | tail -1)"
   grep -E 'final vehicle sleep' "$out/$r$tag.log" | tail -1

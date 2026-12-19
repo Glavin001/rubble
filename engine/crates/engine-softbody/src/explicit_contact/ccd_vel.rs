@@ -25,26 +25,64 @@ use super::ccd::{closest, CcdPair, CcdStats, VEL_FIXED};
 use super::ccd_rows::{ROW_GAP_SHARE, ROW_ITERS};
 use glam::Vec3;
 use std::collections::HashMap;
+#[path = "ccd_fixed_hits.rs"]
+mod fixed_hits;
+#[path = "ccd_support.rs"]
+pub(super) mod support;
+use fixed_hits::FirstRound;
 
+#[path = "ccd_pressed.rs"]
+mod pressed;
+#[path = "ccd_precise.rs"]
+mod precise;
 #[path = "ccd_exact.rs"]
 mod exact;
+#[path = "ccd_work.rs"]
+mod work;
 #[path = "ccd_barrier.rs"]
 mod barrier;
 #[path = "ccd_active.rs"]
 mod active;
+#[path = "ccd_sphere.rs"]
+mod sphere;
+#[path = "ccd_separated.rs"]
+mod separated;
 
-/// Warm starts (`Dat::warm`): each pair's impulse at the end of the last step, keyed by its four
-/// nodes, as the first iterate of the next step's solve (Box2D's and PhysX's accumulated
-/// impulses): a contact a crush presses for many steps starts near its answer.
+/// Warm starts use the previous impulse keyed by the four contact nodes.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
+    pub precise: bool,
+    pub zone_trace: Option<Vec<super::ZoneWork>>,
+    // Experimental moving skin. The starting positions precede any
+    // drift, and the loaded fan nodes stay linked across relists.
+    pub moving_enabled: bool,
+    pub search_skin: bool,
+    pub feature_entry: bool,
+    pub normal_edge_impulse: bool,
+    pub isolate_settled: bool,
+    pub(super) separated: Vec<(usize, [Vec3; 4])>,
+    pub refine_pressed: bool,
+    pub refine_stalled: bool,
+    pub exchange: bool,
+    pub moving_work: f64,
+    pub moving_rows: Vec<Vec<(usize, u32)>>,
+    pub moving_start: Vec<Vec<Vec3>>,
     pub prev: HashMap<[(usize, u32); 4], f32>,
     pub next: HashMap<[(usize, u32); 4], f32>,
-    /// The step's kicked velocities before any response (a measurement's reference: the
-    /// phases' work, `CcdStats::work_rows`; empty when not measured).
+    /// Free velocities after the force kick, before contact. Reference for `CcdStats::work_rows`.
     pub vf: Vec<Vec<Vec3>>,
-    /// Every pair that was a row in the last step and in this one (keyed by its four nodes): a
-    /// pair newly closing is one that was not ([`VRow::imp`]).
+    pub measure_rows: bool,
+    pub surface_impacts: bool,
+    pub surface_gap: Option<f32>,
+    pub first_sphere: Option<usize>,
+    pub point_particles: Vec<bool>,
+    pub pressure: bool,
+    pub fixed_face_first: bool,
+    pub verify_last: bool,
+    /// Directions to retest on relisting this step. No cached decisions.
+    pub(super) support_axes: Vec<Vec3>,
+    /// Only pairs that carried an impulse count as prior contacts.
+    /// A candidate may be inactive even after the narrow phase.
     pub touched_prev: std::collections::HashSet<[(usize, u32); 4]>,
     pub touched_next: std::collections::HashSet<[(usize, u32); 4]>,
 }
@@ -143,7 +181,7 @@ struct VRow {
     l: f32,
     /// The pair's separation along `n` at the step's start.
     s0: f32,
-    /// A true impact: the pair closes before the step's kick (u⁻ < 0) and was not a row in the
+    /// A true impact: the pair closes before the step's kick (u⁻ < 0) and did not carry impulse in the
     /// last step (newly closing). Poisson's restitution applies to it alone: a pair a crush keeps
     /// closing step after step is pressed, and its restitution was the pressed contact's bounce
     /// (the guard lowered e in 2,700 of head 100's passes, 2026-11-27).
@@ -151,6 +189,7 @@ struct VRow {
 }
 
 struct Ctx<'a> {
+    precise: bool,
     pairs: &'a [CcdPair],
     x0: &'a [Vec<Vec3>],
     im: &'a [Vec<f32>],
@@ -159,6 +198,8 @@ struct Ctx<'a> {
     /// Newton's law on newly closing rows (`DAT_RESTITUTE=newton`, a measurement): J v⁺ ≥ −e·u⁻
     /// on a row that is a true impact ([`VRow::imp`]), in place of Poisson's form; 0: off.
     newton_e: f32,
+    pressure: bool,
+    first_sphere: Option<usize>,
 }
 
 impl Ctx<'_> {
@@ -171,6 +212,7 @@ impl Ctx<'_> {
     /// (In 32 bits, ±476 m/s, the accelerated iterates of a 130 km/h head-on's impact rows,
     /// many on one node, wrapped 902 times: 2026-11-27.) A term past 2⁶² units is counted.
     fn velocities(&self, rows: &[VRow], l: &[f32], s: f32, base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>]) {
+        if self.precise { return self.wide_velocities(rows, l, s, base, vel); }
         let mut sums: Vec<Vec<[i64; 3]>> = base.iter().map(|x| vec![[0i64; 3]; x.len()]).collect();
         for (r, &l) in rows.iter().zip(l) {
             if l == 0.0 {
@@ -217,6 +259,10 @@ impl Ctx<'_> {
         rows.iter().zip(l).all(|(r, &l)| self.row_settled(r, l, vel, &prec))
     }
 
+    fn sphere_row(&self, r: &VRow) -> bool {
+        self.first_sphere.is_some_and(|first| r.k[3].0 >= first)
+    }
+
     fn row_settled(&self, r: &VRow, l: f32, vel: &[Vec<Vec3>], prec: &[Vec<f32>]) -> bool {
         let g = Self::normal(r, vel) + r.b;
         // Closing past the bound by at most ROW_GAP_SHARE of what it may close to: its gap, or its
@@ -224,35 +270,15 @@ impl Ctx<'_> {
         // gap alone here, a pair inside its gap settled where the rounds linearised it again
         // every round, and the rounds ran out into rigid zones, 2026-11-27).
         let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
-        -g * self.h <= gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) && (l * g <= push_tol() || g <= push_share() * r.b.abs() || g <= rounding)
-    }
-
-    /// Each node's velocity as far as its storage and sums can tell it (m/s): [`ROUND_ULPS`] units
-    /// in the last place of its largest component and the fixed point's unit for each row added.
-    /// (Not the impulses' own rounding, f32's ε of Σ|λ·w/m|: it grows with λ, so a solve of huge
-    /// opposing impulses passed by its own size, and their lever arms turned head 100's cars by
-    /// 16 N·m·s in a step, 2026-11-27.) A row pushing past its bound by
-    /// less than its nodes' share of this is rounding: no solve in f32 settles it. (Head 100's
-    /// exact cluster solves left λ ≈ 9 N·s at g = 1.7e-6 m/s, one unit at 28 m/s: 1.6e-5 J
-    /// against [`PUSH_TOL`]; and near-parallel rows' large opposing impulses, 3–14e-6 m/s,
-    /// 2026-11-27.)
-    fn precision(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
-        let mut sum: Vec<Vec<(f32, u32)>> = vel.iter().map(|v| vec![(0.0, 0); v.len()]).collect();
-        for (r, &l) in rows.iter().zip(l) {
-            for j in 0..4 {
-                let m = self.mi(r.k[j]);
-                if m > 0.0 && r.w[j] != 0.0 {
-                    let e = &mut sum[r.k[j].0][r.k[j].1 as usize];
-                    e.0 += (r.w[j] * m * l).abs();
-                    e.1 += 1;
-                }
-            }
+        // In sustained contact, even a small allowed closing speed compounds
+        // every step. Require Signorini complementarity to velocity precision
+        // as well as the ordinary geometric and impulse-work guards.
+        // A sphere's radius is physical material. Using a fraction of it
+        // as solver slack can accept a slow hit with zero impulse.
+        if (self.pressure || self.sphere_row(r)) && (g < -rounding || (l > 0. && g > rounding)) {
+            return false;
         }
-        vel.iter().zip(sum).map(|(v, s)| v.iter().zip(s).map(|(v, (a, n))| {
-            let x = v.abs().max_element().max(f32::MIN_POSITIVE);
-            let _ = a;
-            ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) + n as f32 / VEL_FIXED)
-        }).collect()).collect()
+        -g * self.h <= gap_share() * self.pairs[r.q].xi.min(r.s0.max(0.0)) && (l * g <= push_tol() || g <= push_share() * r.b.abs() || g <= rounding)
     }
 
     /// `DAT_DUMP_ROWS=dir`, a measurement: the largest solve so far written in
@@ -314,16 +340,7 @@ impl Ctx<'_> {
                 r.l = 0.0;
             }
         }
-        // (The |w| sums in fixed point, [`GERSH_FIXED`] units: order free, as the kernel's.)
-        let mut sum: Vec<Vec<i32>> = base.iter().map(|x| vec![0; x.len()]).collect();
-        for r in rows.iter().zip(&dup).filter(|x| !*x.1).map(|x| x.0) {
-            for j in 0..4 {
-                if self.mi(r.k[j]) > 0.0 {
-                    sum[r.k[j].0][r.k[j].1 as usize] += (r.w[j].abs() * GERSH_FIXED).round_ties_even() as i32;
-                }
-            }
-        }
-        let d: Vec<f32> = rows.iter().zip(&dup).map(|(r, &u)| if u { 0.0 } else { (0..4).map(|j| r.w[j].abs() * self.mi(r.k[j]) * (sum[r.k[j].0][r.k[j].1 as usize] as f32 / GERSH_FIXED)).sum() }).collect();
+        let d = self.initialize_rows(rows, &dup, base);
         if std::env::var("DAT_DUPS").is_ok() {
             dups_dbg(rows);
         }
@@ -412,8 +429,8 @@ impl Ctx<'_> {
                 }
             }
         }
-        // The clusters APGD left unsettled, solved exactly (`ccd_exact`; `DAT_EXACT=1`, off).
-        if !ok && exact_on() {
+        // Solve stalled small clusters exactly. Pressure also admits free supports.
+        if !ok && (self.pressure || exact_on() || self.try_anchored(rows)) {
             // Kept only when it settles: a cluster too big, or a dependent row held bound, can
             // leave a row closing, and then APGD's answer stays for the zones.
             let mut lx = l.clone();
@@ -560,6 +577,9 @@ impl Ctx<'_> {
         // 100 at e = 1, 2026-11-27.)
         let mut rows = Vec::new();
         let done = self.rounds_inner(x1, vel, rounds, st, collide, vpre, warm, &mut rows);
+        if !done && e == 0. && warm.isolate_settled && !self.pressure && self.first_sphere.is_none() {
+            self.separate_settled(&rows, x1, vel, warm);
+        }
         if !done || e <= 0.0 || self.newton_e > 0.0 {
             return done;
         }
@@ -704,22 +724,18 @@ impl Ctx<'_> {
         ok
     }
 
-    /// The rows' impulses into the next step's warm starts: pressed contacts only (an impact's
-    /// impulse, b < 0, is no guess for the next step: seeded there, a node shared by many such
-    /// rows started past 476 m/s and its fixed-point sums overflowed, head-on 100).
-    fn keep(rows: &[VRow], warm: &mut Warm, done: bool) -> bool {
-        // (`DAT_NOWARM=1`: none kept, a measurement.)
-        let none = std::env::var("DAT_NOWARM").is_ok();
-        for r in rows.iter().filter(|r| !none && r.l > 0.0 && r.b >= 0.0) {
-            warm.next.insert(r.k, r.l);
-        }
-        done
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn rounds_inner(&self, x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], warm: &mut Warm, out: &mut Vec<VRow>) -> bool {
         let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
         let (vb, xb) = (vel.to_vec(), x1.to_vec());
+        let finish = |rows: Vec<VRow>, warm: &mut Warm, v: &[Vec<Vec3>], st: &mut CcdStats, out: &mut Vec<VRow>, done| {
+            if warm.measure_rows && !vpre.is_empty() {
+                self.record_work(&rows, vpre, &vb, v, warm, st);
+            }
+            let result = Self::keep(&rows, warm, done);
+            *out = rows;
+            result
+        };
         let mut rows: Vec<VRow> = Vec::new();
         let mut listed: std::collections::HashMap<usize, usize> = Default::default();
         // (`DAT_BOUNDED=1`, a measurement; Fable's bounded rounds: a pair's row re-fitted at most
@@ -745,7 +761,6 @@ impl Ctx<'_> {
                 let s0: f32 = (0..4).map(|j| w[j] * n.dot(a[j])).sum();
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
                 r.imp = !vpre.is_empty() && Self::normal(&r, vpre) < 0.0 && !warm.touched_prev.contains(&pr.k);
-                warm.touched_next.insert(pr.k);
                 listed.insert(q, rows.len());
                 rows.push(r);
             }
@@ -755,14 +770,17 @@ impl Ctx<'_> {
             let hit = collide(x1);
             st.rounds += 1;
             if hit.is_empty() {
-                { let done = Self::keep(&rows, warm, true); *out = rows; return done; }
+                return finish(rows, warm, vel, st, out, true);
             }
             st.hits += hit.len() as u64;
+            let mut flight = None;
             let mut fresh = 0usize;
             let mut relin = 0usize;
+            let first = (round_no == 0 && rounds > 1).then(|| FirstRound::new(self.pairs, &hit, self.im, warm.fixed_face_first));
             for &(q, t) in &hit {
                 let pr = &self.pairs[q];
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
+                if first.as_ref().is_some_and(|m| m.defer(pr, t)) { continue; }
                 // A pair already a row that ends at least (1 − ROW_GAP_SHARE) of what it may
                 // close to (its gap, or its start distance when it began inside the gap) keeps
                 // its row; one closer is linearised again at its impact now (its normal turns
@@ -774,21 +792,12 @@ impl Ctx<'_> {
                 let mut quiet = false;
                 if let Some(i) = old {
                     let r = &rows[i];
-                    let s_end: f32 = (0..4).map(|j| r.w[j] * r.n.dot(b[j])).sum();
-                    // And the pair's true closest gap at the end, along the row's normal: the
-                    // row's own weights are those of its impact, and a feature that turned since
-                    // can let the node through while that stays positive (head 100: a node
-                    // 0.5 mm through its own triangle with the rounds "resolved", 2026-11-27).
-                    // (`DAT_RELIN_LEN=1`, a measurement: the true end gap's length while it is on
-                    // the row's side; a torque-free row's normal is the start gap's, and the true
-                    // gap projected onto it reads short by cos θ every round.)
-                    let gt = closest(pr.nn, b).1;
-                    let s_true = if std::env::var("DAT_RELIN_LEN").is_ok_and(|v| v == "1") && gt.dot(r.n) > 0.0 { gt.length() } else { gt.dot(r.n) };
+                    let (s_end, gt, s_true) = self.end_gaps(r, b);
                     // (`DAT_RELIN_ALL=1`, a measurement: every row on its side at the end is built
                     // again there each round, sequential linearisation of the true gap, so a
                     // sliding pair's row follows its closest points.)
                     let all = std::env::var("DAT_RELIN_ALL").is_ok_and(|v| v == "1");
-                    let passes = s_end.min(s_true) > 0.0 && s_end.min(s_true) >= relin_share() * r.s0.min(pr.xi);
+                    let passes = self.sweep_passes(r, a, b, s_end.min(s_true), warm);
                     quiet = passes;
                     if passes && !(all && s_true > 0.0) {
                         continue;
@@ -839,27 +848,19 @@ impl Ctx<'_> {
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
+                if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
+                    && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
+                    if let Some((time, weights, normal)) = sphere::interior(pr, a, b) {
+                        flight = Some(time * self.h);
+                        w = weights;
+                        n = normal;
+                    }
+                }
                 if n == Vec3::ZERO {
                     continue;
                 }
-                // Torque-free rows (`DAT_LEVER=1`, a measurement): the step applies an impulse
-                // from the start positions (x1 = x0 + h·v), so a row's torque is its start gap
-                // g₀ = Σ wⱼ·x0ⱼ crossed with λn; along g₀ it is none (frictionless contact's line
-                // of action through both points), taken where g₀ is within 60° of the impact's n.
-                // Torque-free by the weights (`DAT_LEVER=2`, a measurement; Fable's design,
-                // 2026-11-28, `active::shift_weights`): the natural normal kept, the weights moved
-                // to the start feature's point under the node along it, so Σ wⱼ·x0ⱼ ∥ n (the
-                // discrete Noether condition); the turned normal where that point does not exist.
-                let shifted = if lever_shift() { active::shift_weights(pr.nn, a, n) } else { None };
-                if let Some(ws) = shifted {
-                    w = ws;
-                    st.lever_shifted += 1;
-                } else if lever() || lever_shift() {
-                    let g0: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
-                    let d = g0.normalize_or_zero();
-                    if d.dot(n) > 0.5 {
-                        n = d;
-                    }
+                if flight.is_none() {
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, st);
                 }
                 if !quiet {
                     fresh += 1;
@@ -870,12 +871,7 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                r.imp = !vpre.is_empty() && Self::normal(&r, vpre) < 0.0 && !warm.touched_prev.contains(&pr.k);
-                // (`DAT_E_SELF=1`, a measurement: Newton's law on a car's own pairs alone.)
-                if self.newton_e > 0.0 && r.imp && (std::env::var("DAT_E_SELF").is_err() || pr.k.iter().all(|k| k.0 == pr.k[0].0)) {
-                    r.b = r.b.min(self.newton_e * Self::normal(&r, vpre));
-                }
-                warm.touched_next.insert(pr.k);
+                self.impact_bound(&mut r, vpre, &vb, warm);
                 match old {
                     // Monotone rounds (`DAT_KEEPROWS=1`, a measurement): the pair's earlier row is
                     // kept beside its new one, so the constraint set only grows and a pair cannot
@@ -898,21 +894,31 @@ impl Ctx<'_> {
             }
             // Every pair still meeting its gap is a row the last solve settled: resolved.
             if fresh == 0 && settled {
-                { let done = Self::keep(&rows, warm, true); *out = rows; return done; }
+                return finish(rows, warm, vel, st, out, true);
+            }
+            if round_no == 0 && self.settled_edge(&hit, &listed, &rows, x1, vel, warm) {
+                rows[0].l = 0.;
+                return finish(rows, warm, vel, st, out, true);
             }
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
             settled = self.solve(&mut rows, &vb, vel, st);
+            if warm.refine_rows(settled, round_no + 1 == rounds) {
+                settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
+            }
+            // Preserve the incoming flight. The new velocities act only
+            // over the time left after impact, including on the rigid proxy.
+            let drift = self.h - flight.filter(|_| settled && rows.len() == 1 && rows[0].imp && rows[0].l > 0.).unwrap_or(0.);
             for v in 0..x1.len() {
                 for i in 0..x1[v].len() {
-                    x1[v][i] = xb[v][i] + (vel[v][i] - vb[v][i]) * self.h;
+                    x1[v][i] = xb[v][i] + (vel[v][i] - vb[v][i]) * drift;
                 }
             }
         }
-        let done = Self::keep(&rows, warm, false);
-        *out = rows;
-        done
+        // The last solve has no next round to verify its swept motion.
+        let done = settled && warm.check_last() && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        finish(rows, warm, vel, st, out, done)
     }
 }
 
@@ -922,7 +928,7 @@ impl Ctx<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], im: &[Vec<f32>], h: f32, rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], e: f32, warm: &mut Warm) -> bool {
     let iters = std::env::var("DAT_ROW_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_ITERS);
-    let newton_e = if std::env::var("DAT_RESTITUTE").is_ok_and(|v| v == "newton") { e } else { 0.0 };
+    let newton_e = if warm.surface_impacts || std::env::var("DAT_RESTITUTE").is_ok_and(|v| v == "newton" || v == "surface") { e } else { 0.0 };
     // Barrier contact in place of the rows (`ccd_barrier`, `DAT_BARRIER=1`, a measurement).
     if std::env::var("DAT_BARRIER").is_ok_and(|v| v == "1") {
         // Every iterate and every move between them is crossing-free, so the step's start and end
@@ -934,7 +940,7 @@ pub(super) fn velocity_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec
     }
     // (`DAT_PASS_LOG=file`, a measurement: a line a pass, "rounds iterations", the products.)
     let (r0, i0) = (st.rounds, st.row_iters);
-    let done = Ctx { pairs, x0, im, h, iters, newton_e }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
+    let done = Ctx { pairs, x0, im, h, iters, newton_e, pressure: warm.pressure_required(), precise: warm.precise, first_sphere: warm.first_sphere }.rounds(x1, vel, rounds, st, collide, vpre, e, warm);
     if let Ok(f) = std::env::var("DAT_PASS_LOG") {
         use std::io::Write;
         if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
@@ -953,25 +959,7 @@ pub(super) fn shadow(vel: &[Vec<Vec3>], vpre: &[Vec<Vec3>], m: &[Vec<f32>], vf: 
     vel.iter().zip(vpre).zip(m).zip(vf).map(|(((v, p), m), f)| v.iter().zip(p).zip(m).zip(f).map(|(((v, p), &m), f)| 0.5 * m as f64 * (v.dot(*p - *f) as f64 + v.length_squared() as f64)).sum::<f64>()).sum()
 }
 
-/// [`velocity_rounds`] under the impact law's guard (the owner's rule: e never above the energy
-/// before the pass): a pass whose rows did positive work (`g`'s change past
-/// [`super::ccd::E_GUARD_TOL`]) is solved again from its start with e halved, then with e = 0.
-/// (Coupled rows' Newton laws did +591 kJ over a head 100 run at e = 1, 2026-11-27.)
-#[allow(clippy::too_many_arguments)]
-pub(super) fn guarded_rounds(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], im: &[Vec<f32>], h: f32, rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], e: f32, warm: &mut Warm, g: &dyn Fn(&[Vec<Vec3>]) -> f64, g_in: f64) -> bool {
-    let (x1s, vels) = (x1.to_vec(), vel.to_vec());
-    let mut e_now = e;
-    loop {
-        let done = velocity_rounds(pairs, x0, x1, vel, im, h, rounds, st, collide, vpre, e_now, warm);
-        if e_now == 0.0 || warm.vf.is_empty() || g(vel) - g_in <= super::ccd::E_GUARD_TOL {
-            return done;
-        }
-        st.e_scaled += 1;
-        e_now = if e_now > 0.5 * e { 0.5 * e } else { 0.0 };
-        x1.clone_from_slice(&x1s);
-        vel.clone_from_slice(&vels);
-    }
-}
+pub(super) use work::guarded_rounds;
 
 /// Rows that are an earlier row's constraint (as [`dups_dbg`] counts).
 fn dup_rows(rows: &[VRow]) -> Vec<bool> {

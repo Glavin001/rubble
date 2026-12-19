@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · Front door glass</title>
+<style>
+*{box-sizing:border-box}body{background:#0a1622;color:#eef6ff;margin:20px auto;padding:0 20px;max-width:1360px;font:17px/1.45 system-ui}
+small{letter-spacing:.16em;color:#71e0cb;font-weight:700}
+header,nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+h1{font-size:clamp(24px,3.2vw,40px);line-height:1.2;letter-spacing:-.04em;margin:.3em 0}
+p{margin:.2em 0 .8em;color:#bfcede}output{margin-left:auto;font-size:30px;font-weight:700;color:#71e0cb}
+canvas{display:block;width:100%;border-radius:14px}input{flex:1;accent-color:#71e0cb}
+button,select{font:inherit;color:inherit;background:#182d42;border:1px solid #46617c;padding:.4em .8em;border-radius:8px;cursor:pointer}
+button:hover,#play{background:#71e0cb;color:#0a1622}nav{margin:12px auto}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; V6 · 34 &nbsp; / &nbsp; EXPORTED DOOR GLASS &nbsp; / &nbsp; CPU</small>
+<header><h1>What changed at the first tap?</h1><output id="clock"></output></header>
+<p>Both points approach from the right at 5 m/s. Watch the 500 g point turn at the glass. A second 5 g point tests the same pane at 80 ms.</p>
+<canvas width="1920" height="804" aria-label="Matched side views of both probes and measured net contact work"></canvas>
+<nav><button id="play">Play</button><select id="door" aria-label="Front door"><option>Left door</option><option>Right door</option></select>
+<input type="range" id="seek" aria-label="Time" min="0" max="180">
+<button data-i="20">10 ms</button><button data-i="32">16 ms</button><button data-i="160">80 ms</button><button data-i="180">90 ms</button></nav>
+<p>Side projection with the same scale in both runs. The dashed line marks the original pane. The solid profile appears only at the two measured clearances. Work includes both points. Negative values mean contact removed energy.</p>
+<script>
+const runs=/*runs*/, el=id=>document.getElementById(id), c=document.querySelector('canvas').getContext('2d');
+const white='#eff7ff',grey='#b1c8da',gold='#ffca72',mint='#68ead0',coral='#ff9080',blue='#81c5ff';
+c.scale(1.5,1.5);
+function text(s,x,y,color=white,size=17,weight=500){c.fillStyle=color;c.font=weight+' '+size+'px system-ui';c.fillText(s,x,y)}
+function path(points,color,w=2){c.beginPath();for(const p of points)c.lineTo(...p);c.lineWidth=w;c.strokeStyle=color;c.stroke()}
+function panel(run,k,i){
+  c.save();c.translate(644*k,0);c.fillStyle='#14293b';c.fillRect(0,0,636,536);
+  const f=run.frames[i],pos=p=>[196+1000*run.axis[0]*(p[0]-run.origin[0]),332-1000*(p[1]-run.origin[1])];
+  text(k?'Revised contact':'Earlier contact',20,36,k?mint:coral,23,700);
+  text('500 g',400,35,gold,18,700);text('5 g',528,35,mint,18,700);
+  c.save();c.beginPath();c.rect(0,55,636,355);c.clip();
+  c.fillStyle='#0c1e2d';c.fillRect(0,55,636,355);
+  for(let x=46;x<636;x+=50)path([[x,55],[x,410]],'#193347',1);
+  for(let y=82;y<410;y+=50)path([[0,y],[636,y]],'#193347',1);
+  function profile(segments,col,w){c.beginPath();for(const [a,b] of segments){c.moveTo(...pos(a));c.lineTo(...pos(b))}c.strokeStyle=col;c.lineWidth=w;c.stroke()}
+  c.setLineDash([5,4]);profile(run.original,'#96aebf',2);c.setLineDash([]);
+  if(f.sample)profile(f.sample.segments,blue,4);
+  for(const [p,col] of [[1,mint],[0,gold]]){
+    const trail=run.frames.slice(0,i+1).map(s=>pos(s.particles[p].xyz)),[x,y]=trail.at(-1);
+    path(trail,col+'98',3);
+    c.fillStyle=col;c.beginPath();c.arc(x,y,p?6:8,0,2*Math.PI);c.fill();
+    c.lineWidth=2;c.strokeStyle='#071522';c.stroke();
+  }
+  path([[520,383],[570,383]],white);text('50 mm',515,373,grey,15);
+  const pt=f.particles[i===180?1:0];
+  if(pt.outer_gap!=null)text((i===180?'5 g':'500 g')+'  ·  '+Math.abs(1000*pt.outer_gap).toFixed(2)+' mm '+(pt.outer_gap<0?'behind':'outside'),365,244,blue,18,700);
+  c.restore();
+  const speed=f.particles[0].speed;
+  text('500 g  /  LAUNCH AXIS',20,441,grey,15,700);text('NET CONTACT WORK',347,441,grey,15,700);
+  text(Math.abs(speed).toFixed(2)+' m/s '+(speed<0?'inward':'outward'),20,483,white,24,700);
+  text(f.work.toFixed(5)+' J · unverified',347,483,white,24,700);
+  text('First response  ·  '+(run.hit[0]!==null&&i>=run.hit[0]?run.hit[0]/2+' ms':'—'),20,517,grey);
+  text('Second  ·  '+(run.hit[1]!==null&&i>=run.hit[1]?run.hit[1]/2+' ms':'—'),347,517,grey);
+  c.restore();
+}
+let timer;
+function draw(i){
+  el('clock').textContent=(i/2).toFixed(1)+' ms';el('seek').value=i;
+  runs[el('door').selectedIndex].forEach((r,k)=>panel(r,k,i));
+}
+function show(i){clearInterval(timer);timer=null;el('play').textContent='Play';draw(i)}
+el('play').onclick=()=>{
+  let i=+el('seek').value;if(timer)return show(i);
+  if(i===180)draw(i=0);
+  el('play').textContent='Pause';timer=setInterval(()=>i===180?show(i):draw(++i),40);
+};
+el('seek').oninput=el('door').onchange=()=>show(+el('seek').value);
+for(const b of document.querySelectorAll('[data-i]'))b.onclick=()=>show(+b.dataset.i);
+window.rubbleFilm={count:181,show};show(32);
+</script></html>

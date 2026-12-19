@@ -7,7 +7,7 @@ into a node-beam barrier; a loaded truss alone). A row replays its state with th
 under test on and off (`vehicle_lab --from-fixture FILE --ab-switch SWITCH`: one process,
 one state, the same build), compares every state word and times each frame apart.
 
-    matrix.py --make [ROW ...]          save the states into out/scenario-matrix/
+    matrix.py --make [ROW ...]          save the states into out/scenario-matrix/kit_midsize/
     matrix.py SWITCH [ROW ...]          the A/B table and the verdict
     matrix.py --baseline [ROW ...]      each row's ms a frame against its target
     matrix.py --world [ROW ...]         the World's own cost a step (the rigid step, the
@@ -17,11 +17,11 @@ one state, the same build), compares every state word and times each frame apart
         a scenario file by default (the mountain rows drive for seconds first: name them).
     matrix.py --rows ARGS...            the row names ARGS pick (for the Modal runner)
     matrix.py --make-world [ROW ...]    each row's World at its moment as a portable World
-        (out/scenario-matrix/world/ROW.wfx) for the CUDA replay of --world (engine-cuda's
+        (out/scenario-matrix/kit_midsize/world/ROW.wfx) for the CUDA replay of --world (engine-cuda's
         world_replay; run.sh --world --cuda). The row's scene run to its moment: no saved
         state needed. WORLD_INPUTS (default 30) steps of drive inputs recorded with it.
     matrix.py --make-portable [ROW ...] each row's saved state as a portable fixture
-        (out/scenario-matrix/portable/ROW.pfx) for the CUDA replay (REPLAY_BIN=explicit_replay
+        (out/scenario-matrix/kit_midsize/portable/ROW.pfx) for the CUDA replay (REPLAY_BIN=explicit_replay
         runs the rows on it: tools/modal/gpu_run.sh --matrix-cuda -- SWITCH [ROW ...])
     matrix.py --two-builds [ROW ...]    two builds against each other on CUDA (BASE_BIN and
         REPLAY_BIN, explicit_replay --run): each row's fixture replayed by one build's
@@ -68,7 +68,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.abspath(os.path.join(HERE, "..", ".."))
 SCENES = os.path.join(HERE, "scenes")
-STATES = os.environ.get("STATES", os.path.join(ENGINE, "out", "scenario-matrix"))
+STATES = os.environ.get("STATES", os.path.join(ENGINE, "out", "scenario-matrix", "kit_midsize"))
 BIN = os.environ.get("LAB_BIN", os.path.join(ENGINE, "target", "fast", "examples", "vehicle_lab"))
 # CUDA: engine-cuda's explicit_replay replays each row from its portable fixture
 # (STATES/portable/ROW.pfx, `--make-portable`) in place of vehicle_lab (gpu_run.sh
@@ -77,9 +77,9 @@ REPLAY = os.environ.get("REPLAY_BIN")
 # Two builds (`--two-builds`): the base's explicit_replay, compared with REPLAY_BIN (the
 # head) process by process (gpu_run.sh --base REF builds and ships both).
 BASE = os.environ.get("BASE_BIN")
-# The generated sedan from the current code (AGENTS.md: the car every benchmark uses):
-# cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out out/gen/sedan_new
-CAR = os.environ.get("CAR", os.path.join(ENGINE, "out", "gen", "sedan_new"))
+# The Vehicle Kit midsize sedan from the current code (AGENTS.md: the car every benchmark uses):
+# cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out out/gen/kit_midsize_new
+CAR = os.environ.get("CAR", os.path.join(ENGINE, "out", "gen", "kit_midsize_new"))
 # Where a row's "vehicles" names its designs' mod folders (<design>_new).
 MODS = os.environ.get("MODS", os.path.join(ENGINE, "out", "gen"))
 FRAMES = int(os.environ.get("FRAMES", "10"))
@@ -148,7 +148,7 @@ GOAL = (
     [(f"apart{n}", n, apart(n), [], 1.0, f"{n} cars driving apart on flat ground (scaling, no contact)")
      for n in (1, 2, 4, 8, 16, 20, 32)]
     # The cars' own step alone (docs/measurements/own-step-scaling.md): the apart rows with
-    # surface contact off, n identical generated sedans 8 m apart, never touching.
+    # surface contact off, n identical kit_midsize cars 8 m apart, never touching.
     + [(f"own{n}", n, dict(apart(n), surface=False), [], 1.0, f"{n} cars driving apart, surface off (own-step scaling)")
        for n in (1, 2, 4, 8, 16, 32)]
     + [(f"clash{n}", n, clash(n), [], 0.7, f"{n // 2} head-on pairs at 50 km/h each, all mid-crush at once (scaling, in contact)")
@@ -166,7 +166,7 @@ GOAL = (
                          "events": [{"t": 0, "obstacle": {"kind": "bricks", "ahead": 5, "cols": 6, "rows": 5, "deep": 2}}]},
          [], 0.7, "the bricks row with surface contact on"),
         ("pile8_s", 8, mountain(8), [], 8.0, "8 cars piling up on the mountain's ledges, surface contact on"),
-        # The peaks of whole 20 s runs with the generated sedan (perf doc §8.60): the
+        # Historical sample times from 20 s runs of the previous sedan (perf doc §8.60): the
         # saved moment a little before the worst vehicle step, so the timed frames span it.
         ("derby20_peak", 20, derby(20), [], 13.5, "the derby's worst vehicle step of a 20 s run (t 13.58), 20 cars"),
         ("mountain20_peak", 20, mountain(20), [], 14.95, "the mountain's worst whole step of a 20 s run (t 15.02), 20 cars"),
@@ -178,7 +178,7 @@ GOAL = (
         ("mountain20_late", 20, None, ["--cars", "20", "--terrain", "ledges", "--surface", "0"], 25.42,
          "20 cars on the ledges at t 25.4, a torn triangle 360 m long across the pile (surface off)"),
         # The vehicle lab's own one-car mountain (the Chrome gate's lab1-lock scene: ledges,
-        # surface off, one generated sedan), made as mountain20_late is (BIT_EXACT=0, the page's
+        # surface off, one kit_midsize), made as mountain20_late is (BIT_EXACT=0, the page's
         # trajectory): in the air at t 2, resting on the ledges with self hits every step at t 6
         # (docs/measurements/wide-floor.md, "Where the switches act").
         ("lab1_t2", 1, None, ["--cars", "1", "--terrain", "ledges", "--surface", "0"], 2.0,
@@ -202,41 +202,40 @@ GOAL = (
          "the lab's 8 cars on the ledges at t 20, Chrome's late climb (surface off)"),
         ("lab8_t26", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 26.0,
          "the lab's 8 cars on the ledges at t 26, three torn cars spread over 300-400 m (surface off)"),
+        # Capture with car=kit_midsize. The timing evidence is for the legacy sedan.
         # The lab page's own frame-locked states (vehicle-lab-record.mjs --probe --locked --abSaveAll; the
         # page's layout matches the native lab's with surface off), around Chrome's t 16-17 climb
         # (docs/measurements/lab8-late.md): copy cars8_tT.00L.fx to STATES/lab8p_tT.fx.
         ("lab8p_t14", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 14.0,
-         "the lab page's own frame-locked state at t 14 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 14 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t15", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 15.0,
-         "the lab page's own frame-locked state at t 15 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 15 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t16", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.0,
-         "the lab page's own frame-locked state at t 16 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 16 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t16_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 16.5,
-         "the lab page's own frame-locked state at t 16.5 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 16.5 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t17", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.0,
-         "the lab page's own frame-locked state at t 17 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 17 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t17_5", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 17.5,
-         "the lab page's own frame-locked state at t 17.5 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 17.5 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t18", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 18.0,
-         "the lab page's own frame-locked state at t 18 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 18 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t19", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 19.0,
-         "the lab page's own frame-locked state at t 19 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 19 (8 kit_midsize cars, ledges, surface off)"),
         ("lab8p_t20", 8, None, ["--cars", "8", "--terrain", "ledges", "--surface", "0"], 20.0,
-         "the lab page's own frame-locked state at t 20 (8 generated sedans, ledges, surface off)"),
+         "the lab page's own frame-locked state at t 20 (8 kit_midsize cars, ledges, surface off)"),
     ]
-    # The brick ring's impact (docs/measurements/ring-impact-wide.md): the generated sedan
-    # into the 110,440-brick ring at 100 km/h, rigid sleep on, its car frame as the World
-    # left it (the proxies as the window placed them). Portable fixtures only (CUDA): the
-    # World that makes them is brick_ring_drive_probe's, not vehicle_lab's, so there is no
-    # Mac .fx and --make / --make-portable do not make them; see RING_ROWS.
+    # The scheduled sample steps come from the legacy generated sedan
+    # (docs/measurements/ring-impact-wide.md). Check actual contact in BR_LOG
+    # on the stock kit before interpreting these as a peak or a beam failure.
     + [
-        ("ring_impact", 1, None, [], 6.75, "the ring's impact, step 405: the nose in the bricks, 183 proxies, coupling lists rebuilt"),
-        ("ring_impact_411", 1, None, [], 6.85, "the ring's impact, step 411: the frame's peak, 207 proxies, first broken beam"),
+        ("ring_impact", 1, None, [], 6.75, "Vehicle Kit midsize sedan, brick ring, step 405"),
+        ("ring_impact_411", 1, None, [], 6.85, "Vehicle Kit midsize sedan, brick ring, step 411"),
     ]
 )
-# The rows whose portable fixtures come from brick_ring_drive_probe (BR_SAVE=405 / 411,
-# copied to STATES/portable/ROW.pfx): BR_CAR=gen BR_AUTO=1 BR_SLEEP=1 BR_BALL=0
-# BR_DENSITY=100 BR_RUNUP=100 BR_SAVE=K BR_SAVE_DIR=out/ring-impact/states.
+# Use brick_ring_drive_probe for each step K separately. Each save advances
+# the World by 30 steps for its inputs, so saving at 405 skips 411 in that run.
+# Keep any legacy BR_CAR=gen comparisons outside the kit fixture directory.
 RING_ROWS = {"ring_impact": 405, "ring_impact_411": 411}
 
 
@@ -244,8 +243,13 @@ def skip_ring(rows, what):
     """The rows a vehicle_lab command can make (the ring's are the probe's: say so)."""
     for r in rows:
         if r[0] in RING_ROWS:
-            print(f"{r[0]}: not made by {what}: brick_ring_drive_probe BR_SAVE={RING_ROWS[r[0]]} makes its "
-                  f"portable fixture (copy out/ring-impact/states/ring_{RING_ROWS[r[0]]}.pfx to {portable_file(r)})")
+            step = RING_ROWS[r[0]]
+            output = "out/ring-impact/kit_midsize"
+            print(f"{r[0]}: use brick_ring_drive_probe instead of {what} with "
+                  f"BR_CAR=kit_midsize BR_AUTO=1 BR_SLEEP=1 BR_BALL=0 BR_LOG=1 BR_DENSITY=100 "
+                  f"BR_RUNUP=100 BR_SECS=8 BR_SAVE={step} BR_SAVE_DIR={output}. "
+                  f"Copy {output}/ring_{step}.pfx to {portable_file(r)} "
+                  f"and {output}/ring_{step}.wfx to {world_file(r)}.")
     return [r for r in rows if r[0] not in RING_ROWS]
 # Edge vehicle contact on (docs/contact-design.md; off by default, so not in the default
 # gate): the car-to-car rows' scenes. Named one by one (`run.sh SWITCH headon_e side_e`).
@@ -265,6 +269,8 @@ def target_ms(bodies):
 
 def lab_args(row):
     name, _, scenario, extra, _, _ = row
+    if name in RING_ROWS:
+        raise SystemExit(f"{name} requires a brick_ring_drive_probe fixture, not vehicle_lab")
     args = [BIN, "--mode", "gpu", "--measure", "mountain-perf", "--rockslide", "0",
             "--self-split", "1", "--timing", "step", "--bit-exact", BIT_EXACT]
     if "--car" not in extra:
@@ -305,6 +311,21 @@ def world_file(row):
     return os.path.join(STATES, "world", row[0] + ".wfx")
 
 
+def check_vehicle(row):
+    """Fail before fixture generation, leaving existing states untouched."""
+    if "--car" in row[3]:  # non-vehicle fixture such as the bridge truss
+        return
+    from pathlib import Path
+    sys.path.insert(0, os.path.join(ENGINE, "tools", "acceptance"))
+    try:
+        from stock_vehicle import verify
+        verify(Path(ENGINE, CAR))
+    except (ValueError, OSError) as err:
+        sys.exit(f"Invalid Vehicle Kit midsize export: {err}. Re-export kit_midsize with vehicle_gen_rig.")
+    finally:
+        sys.path.pop(0)
+
+
 def make_world(rows):
     """Each row's World at its moment as a portable World (STATES/world/ROW.wfx: the
     rigid scene, the coupling's carried state, the vehicles' portable state and the drive
@@ -315,6 +336,7 @@ def make_world(rows):
     n = os.environ.get("WORLD_INPUTS", "30")
     failed = False
     for row in rows:
+        check_vehicle(row)
         cmd = lab_args(row)
         i = cmd.index("--timing")
         del cmd[i:i + 2]
@@ -366,6 +388,7 @@ def pick(names):
 def make(rows):
     os.makedirs(STATES, exist_ok=True)
     for row in rows:
+        check_vehicle(row)
         t0 = time.time()
         d = os.path.join(STATES, row[0] + ".d")
         os.makedirs(d, exist_ok=True)
@@ -806,7 +829,7 @@ def main():
     if args[0] == "--make-portable":
         return make_portable(skip_ring(pick(args[1:]), "--make-portable"))
     if args[0] == "--make-world":
-        return make_world(pick(args[1:]) if args[1:] else [r for r in ROWS if r[2]])
+        return make_world(skip_ring(pick(args[1:]), "--make-world") if args[1:] else [r for r in ROWS if r[2]])
     if args[0] == "--end-state" and len(args) >= 2:
         return end_state(args[1], pick(args[2:]))
     if args[0] == "--compare-end" and len(args) >= 3:

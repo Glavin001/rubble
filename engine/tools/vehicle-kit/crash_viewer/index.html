@@ -1,0 +1,157 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Crash viewer: two cars side by side</title>
+<style>
+  html,body{margin:0;height:100%;background:#1b1d22;color:#ddd;font:13px system-ui,sans-serif;overflow:hidden}
+  #bar{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:#111318ee;display:flex;gap:12px;align-items:center}
+  #bar input[type=range]{flex:1}
+  button,select{background:#2a2e37;color:#eee;border:1px solid #444;border-radius:4px;padding:4px 10px;font:inherit}
+  .lab{position:absolute;top:10px;font-size:15px;font-weight:600;padding:4px 10px;background:#0008;border-radius:4px}
+  #title{position:absolute;top:44px;left:50%;transform:translateX(-50%);color:#aaa}
+  #legend{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;font-size:12px}
+  #legend span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:4px;background:var(--c);vertical-align:-1px}
+  #split{position:absolute;top:0;bottom:48px;left:50%;width:2px;background:#000}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head><body>
+<div class="lab" id="labL" style="left:10px"></div>
+<div class="lab" id="labR" style="right:10px"></div>
+<div id="legend"></div><div id="title"></div><div id="split"></div>
+<div id="bar">
+  <select id="crash"></select>
+  <button id="play">Pause</button>
+  <select id="speed"><option value="0.05">1/20 speed</option><option value="0.1" selected>1/10 speed</option><option value="0.25">1/4 speed</option></select>
+  <label><input type="checkbox" id="body" checked> drawn body</label>
+  <label><input type="checkbox" id="beams"> beams</label>
+  <label><input type="checkbox" id="skin"> collision panels</label>
+  <input type="range" id="t" min="0" max="1000" value="0">
+  <span id="ms" style="width:70px;text-align:right"></span>
+  <select id="view"><option value="three-quarter">three-quarter</option><option value="side">along the travel</option><option value="top">top</option><option value="front">facing the barrier</option></select>
+</div>
+<script src="data.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './lib/OrbitControls.js';
+const COL = {hood:'#e8a33a',bumper_f:'#d66bd0',bumper_r:'#d66bd0',door_fl:'#5cc46f',door_fr:'#5cc46f',door_rl:'#3e9a55',door_rr:'#3e9a55',
+  roof:'#c9cbe8',greenhouse:'#c9cbe8',sill_l:'#e06060',sill_r:'#e06060',trunk:'#d9d36a','':'#b8bcc4'};
+const [L, R] = CRASH.labels; const RUNS = CRASH.crashes;
+document.getElementById('labL').textContent = L; document.getElementById('labR').textContent = R;
+const NAMES = {hood:'hood',bumper_f:'bumpers',door_fl:'front doors',door_rl:'rear doors',roof:'roof',sill_l:'sills',trunk:'trunk','':'body'};
+document.getElementById('legend').innerHTML = Object.entries(NAMES).map(([k,v])=>`<span style="--c:${COL[k]}">${v}</span>`).join('');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(devicePixelRatio); renderer.setScissorTest(true);
+document.body.prepend(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+const scenes = {[L]:new THREE.Scene(), [R]:new THREE.Scene()};
+for (const s of Object.values(scenes)) {
+  s.background = new THREE.Color('#2b2f38');
+  s.add(new THREE.HemisphereLight('#ffffff','#445',1.6));
+  const dl = new THREE.DirectionalLight('#fff',1.6); dl.position.set(3,6,4); s.add(dl);
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.MeshStandardMaterial({color:'#3a3e46'}));
+  g.rotation.x=-Math.PI/2; g.position.y=-0.002; s.add(g);
+  s.add(new THREE.GridHelper(60,60,'#555','#444'));
+}
+let cur = null, objs = [], t = 0, playing = true;
+const sel = document.getElementById('crash');
+for (const k of Object.keys(RUNS)) sel.add(new Option(k.replace('S11','Full wall').replace('S01','Offset block').replace('S13','Side pole').replace('-',' ')+' km/h', k));
+sel.value = RUNS['S01-80'] ? 'S01-80' : Object.keys(RUNS)[0];
+function dec(b64){const s=atob(b64),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer);}
+const meshes = {};
+async function fetchBin(u){ const r = await fetch(u); if (!r.ok) throw new Error(u); return r.arrayBuffer(); }
+async function loadFilm(n, key, s){
+  // the drawn body: the car's mesh (once) and this crash's frames, skinned by the engine
+  if (!meshes[n]) {
+    const b = await fetchBin(`vis/${encodeURIComponent(n)}.mesh.bin`), [nv, nt] = new Uint32Array(b, 0, 2);
+    const col = new Uint8Array(b, 8, nv*3), idx = new Uint32Array(b, 8 + nv*3 + ((4 - (nv*3) % 4) % 4), nt*3);
+    meshes[n] = {nv, col, idx};
+  }
+  const m = meshes[n], b = await fetchBin(`vis/${encodeURIComponent(n)}-${key}.bin`);
+  const [F, nv] = new Uint32Array(b, 0, 2), box = new Float32Array(b, 8, 6), q = new Int16Array(b, 32, F*nv*3);
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(nv*3);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(m.col, 3, true));
+  g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(box[0]+box[3]/2, box[1]+box[4]/2, box[2]+box[5]/2), 6);
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, roughness:0.45, metalness:0.15}));
+  mesh.frustumCulled = false;
+  return {mesh, F, nv, box, q, pos, last: -1};
+}
+function filmFrame(v, film, t){
+  const f = Math.max(0, Math.min(v.F - 1.0001, (t - film.t0) / film.every)), k = Math.floor(f), a = f - k;
+  const key = Math.round(f * 4);  // re-skin only when the time has moved a quarter frame
+  if (key === v.last) return; v.last = key;
+  const {q, pos, box, nv} = v, o0 = k*nv*3, o1 = (k+1)*nv*3, s = (x, j) => box[j] + (x + 32767) / 65534 * box[3+j];
+  for (let i = 0; i < nv*3; i += 3) {
+    if (q[o0+i] === -32768 || q[o1+i] === -32768) { pos[i] = pos[i+1] = pos[i+2] = NaN; continue; }
+    for (let j = 0; j < 3; j++) pos[i+j] = s(q[o0+i+j], j) * (1-a) + s(q[o1+i+j], j) * a;
+  }
+  v.mesh.geometry.attributes.position.needsUpdate = true; v.mesh.geometry.computeVertexNormals();
+}
+function load(key){
+  for (const [s,o] of objs) s.remove(o); objs=[];
+  const c = RUNS[key]; cur = {key, cars:{}};
+  document.getElementById('title').textContent = c.title.replace(' (modified)','').replace(/, [0-9.]+ km\/h/, '').replace(/ at [0-9.]+ km\/h/, '') + ', ' + key.split('-')[1] + ' km/h';
+  for (const n of [L, R]) {
+    const d = c[n], P = dec(d.pos), N = d.n, F = d.t.length, s = scenes[n];
+    // panels: one mesh, non-indexed, vertex colours by group
+    const tg = new THREE.BufferGeometry(), tp = new Float32Array(d.tri.length*9), tc = new Float32Array(d.tri.length*9);
+    d.tri.forEach((tr,i)=>{const col=new THREE.Color(COL[d.grp[i]]??COL['']);for(let k=0;k<3;k++)tc.set([col.r,col.g,col.b],i*9+k*3);});
+    tg.setAttribute('position', new THREE.BufferAttribute(tp,3)); tg.setAttribute('color', new THREE.BufferAttribute(tc,3));
+    const tm = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, flatShading:true, roughness:0.6, metalness:0.1, transparent:true, opacity:0.92}));
+    const bg = new THREE.BufferGeometry(), bp = new Float32Array(d.beam.length*3);
+    bg.setAttribute('position', new THREE.BufferAttribute(bp,3));
+    const bm = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({color:'#1a1a1a', transparent:true, opacity:0.22}));
+    s.add(tm); s.add(bm); objs.push([s,tm],[s,bm]);
+    for (const [cc,hh] of c.boxes) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2*hh[0],2*hh[1],2*hh[2]), new THREE.MeshStandardMaterial({color:'#7d8594', transparent:true, opacity:0.55}));
+      b.position.set(...cc); s.add(b); objs.push([s,b]);
+    }
+    cur.cars[n] = {d,P,N,F,tm,bm,tp,bp};
+    if (d.film) { const want = cur; loadFilm(n, key, s).then(v => { if (cur !== want) return; s.add(v.mesh); objs.push([s, v.mesh]); cur.cars[n].vis = v; }).catch(e => console.error(e)); }
+  }
+  // centre on the cars' start
+  const r = cur.cars[L]; let cx=0,cy=0,cz=0; for(let i=0;i<r.N;i++){cx+=r.P[i*3];cy+=r.P[i*3+1];cz+=r.P[i*3+2];}
+  cur.centre = new THREE.Vector3(cx/r.N, cy/r.N, cz/r.N);
+  setView(); t = 0;
+}
+function setView(){
+  const c = cur.centre, b = RUNS[cur.key].boxes[0][0], v = document.getElementById('view').value;
+  const mid = new THREE.Vector3((c.x+b[0])/2, 0.6, (c.z+b[2])/2);
+  const off = {'three-quarter':[7.5,4.5,7.5], side:[0,1.5,10], top:[0.01,13,0], front:[10,1.5,0]}[v];
+  // orient the offsets so the barrier is in view: rotate around y by the car->barrier direction
+  const dir = Math.atan2(b[0]-c.x, b[2]-c.z);
+  const o = new THREE.Vector3(...off).applyAxisAngle(new THREE.Vector3(0,1,0), dir - Math.PI/2);
+  controls.target.copy(mid); camera.position.copy(mid).add(o); controls.update();
+}
+function frame(car, f){
+  const {d,P,N,F,tm,bm,tp,bp} = car; const k = Math.min(F-2, Math.floor(f)), a = Math.min(1, f-k);
+  const at = (i,j)=> P[(k*N+i)*3+j]*(1-a) + P[((k+1)*N+i)*3+j]*a;
+  d.tri.forEach((tr,i)=>{for(let m=0;m<3;m++)for(let j=0;j<3;j++)tp[i*9+m*3+j]=at(tr[m],j);});
+  for(let i=0;i<d.beam.length;i++)for(let j=0;j<3;j++)bp[i*3+j]=at(d.beam[i],j);
+  tm.geometry.attributes.position.needsUpdate=true; tm.geometry.computeVertexNormals(); bm.geometry.attributes.position.needsUpdate=true;
+  tm.visible=document.getElementById('skin').checked; bm.visible=document.getElementById('beams').checked;
+  if (car.vis) { car.vis.mesh.visible = document.getElementById('body').checked; if (car.vis.mesh.visible) filmFrame(car.vis, d.film, t); }
+}
+function resize(){ renderer.setSize(innerWidth, innerHeight-48); camera.aspect=(innerWidth/2)/(innerHeight-48); camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+sel.onchange = ()=>load(sel.value);
+document.getElementById('view').onchange = setView;
+document.getElementById('play').onclick = e=>{playing=!playing; e.target.textContent=playing?'Pause':'Play';};
+const slider = document.getElementById('t');
+slider.oninput = ()=>{playing=false; document.getElementById('play').textContent='Play'; const T=cur.cars[L].d.t; t=T[0]+(T[T.length-1]-T[0])*slider.value/1000;};
+let last = performance.now();
+function loop(now){
+  const dt = (now-last)/1000; last=now;
+  const T = cur.cars[L].d.t;
+  if (playing){ t += dt*1000*parseFloat(document.getElementById('speed').value); if (t>T[T.length-1]) t=T[0]; slider.value = 1000*(t-T[0])/(T[T.length-1]-T[0]); }
+  document.getElementById('ms').textContent = `${t.toFixed(0)} ms`;
+  const w = innerWidth/2, h = innerHeight-48;
+  for (const [n,x] of [[L,0],[R,w]]) {
+    const car = cur.cars[n], Tn = car.d.t; let f = 0; while (f < Tn.length-2 && Tn[f+1] <= t) f++;
+    frame(car, f + Math.max(0, Math.min(1, (t-Tn[f])/(Tn[f+1]-Tn[f]))));
+    renderer.setViewport(x,0,w,h); renderer.setScissor(x,0,w,h); renderer.render(scenes[n], camera);
+  }
+  requestAnimationFrame(loop);
+}
+load(sel.value); requestAnimationFrame(loop);
+</script></body></html>

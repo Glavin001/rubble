@@ -1,4 +1,4 @@
-//! What each feature of the generated sedan costs one car's explicit step on the GPU
+//! What each feature of the stock kit_midsize costs one car's explicit step on the GPU
 //! (`docs/measurements/car-step-floor.md`): the car loaded as the lab loads it, then the
 //! same car with its features taken off one at a time, cumulatively (wheels, self-collision,
 //! anti-clip / two-body / dissipative contact, centred damping, air drag), each timed on
@@ -8,10 +8,11 @@
 //! masks instead. Wall ms a frame. Measurement only: a stripped car is not the shipped physics. Bit-exact on.
 //! `LADDER_DEBUG=1` also prints each timing's perf flags and its pair list's statistics.
 //!
-//!   cargo run --profile fast -p engine-world-lab --example car_step_ladder -- out/gen/sedan_new [1,8]
+//!   cargo run --profile fast -p engine-world-lab --example car_step_ladder -- kit_midsize [1,8]
 //!
 //! The binary takes the GPU lock itself.
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, FrameClock};
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::{ExplicitBeams, FrameClock};
 use glam::Vec3;
 
 thread_local! {
@@ -22,35 +23,7 @@ const WARMUP: u32 = 30;
 const TIMED: u32 = 60;
 
 fn load(dir: &str) -> anyhow::Result<ExplicitBeams> {
-    let dir = std::path::Path::new(dir);
-    let list: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-    let mut texts = Vec::new();
-    let mut pc = None;
-    for f in &list {
-        if f.ends_with(".jbeam") {
-            texts.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-        } else if f.ends_with(".pc") {
-            pc = Some(std::fs::read_to_string(dir.join(f))?);
-        }
-    }
-    let files: Vec<(&str, &str)> = texts
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
-    let settings = ExplicitBeamsSettings {
-        fast_inv_sqrt: true,
-        drag: true,
-        turbulence: true,
-        ..Default::default()
-    };
-    Ok(rubble::showcase_scene::jbeam_vehicle_on(
-        &files,
-        pc.as_deref(),
-        settings,
-        engine_softbody::explicit_beams::JbeamWheels::Raycast,
-    )?
-    .0)
+    Ok(vehicle::Export::open(dir, None)?.vehicle(vehicle::lab_settings())?.0)
 }
 
 fn fleet(car: &ExplicitBeams, n: usize) -> Vec<ExplicitBeams> {
@@ -148,7 +121,7 @@ fn main() -> anyhow::Result<()> {
     let dir = args
         .get(1)
         .map(String::as_str)
-        .unwrap_or("out/gen/sedan_new");
+        .unwrap_or(vehicle::STOCK);
     let counts: Vec<usize> = args
         .get(2)
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())

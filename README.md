@@ -1,8 +1,13 @@
 # rubble
 
+For destruction work start with the [CPU scorecard](ROADMAP.md#cpu-scorecard) and [contributor workflow](engine/docs/destruction-validation.md#cpu-workflow).
+
 GPU rigid-body physics with destruction, in Rust and [Slang](https://shader-slang.org/).
 One Slang source for the solver compiles to Metal, WebGPU (native wgpu and the browser)
 and CUDA. The engine lives in [`engine/`](engine/README.md).
+
+**[Rubble v1 roadmap](ROADMAP.md)** · See which building and vehicle destruction
+features matter most to players, what works today and what still blocks release.
 
 **Live demos (WebGPU):** [rubble-tau.vercel.app](https://rubble-tau.vercel.app): the
 scene gallery, the vehicle demo, the fracture lab, and the twelve scenes of the legacy
@@ -200,3 +205,7 @@ coordinates.
 Building from source, running the demos locally, the test suites, CI and the rules every
 change follows (lossless performance work, forward-only destruction) are in
 [CONTRIBUTING.md](CONTRIBUTING.md).
+
+For vehicle destruction, start with the [validation guide](engine/docs/destruction-validation.md),
+[capability checklist](engine/docs/physics-lab-checklist.md) and
+[interactive Physics Lab instructions](engine/docs/physics-lab.md).

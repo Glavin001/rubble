@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · Bumper reload</title>
+<style>
+* {box-sizing:border-box}
+body {background:#0b1822;color:#e7f3f5;font:16px/1.45 system-ui;margin:3vw auto;padding:0 20px;max-width:1040px}
+small {letter-spacing:.12em;font-weight:700;color:#8fb8c9}
+h1 {font-size:clamp(24px,4vw,38px);line-height:1.13;margin:10px 0}
+p {color:#c8d7e2;max-width:88ch}
+section {background:#122b38;border-radius:14px;padding:18px;margin:14px 0}
+nav,header {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header {justify-content:space-between}
+button {background:#173748;color:inherit;border:1px solid #54768b;font:inherit;font-weight:600;border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover,button[aria-pressed=true] {color:#0b2932;background:#8eead6}
+svg {display:block;width:100%;margin:8px auto}
+circle {cursor:pointer;stroke:#0b1822;stroke-width:2}
+circle:focus,circle:hover {outline:none;stroke:white;stroke-width:3}
+b,output {color:#86ead7}
+.bad {color:#ffb677}
+#selected {padding:12px 0;border-top:1px solid #426271}
+.row {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+summary {cursor:pointer}
+table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th {text-align:right;padding:6px;border-bottom:1px solid #254655}
+td:first-child,th:first-child {text-align:left}
+@media(max-width:630px){.row {grid-template-columns:1fr;gap:0}body{font-size:14px;padding:0 10px}section{padding:12px}}
+</style>
+<small>PHYSICS LAB · CPU · GENERATED SEDAN · 50 KM/H PER CAR</small>
+<h1>Does a second car stop the same bumper points as a wall?</h1>
+<p>Two identical cars approach nose to nose in exact reflection. Each side should move as if a flat wall were at the midpoint. Compare the same point on all three cars every half millisecond.</p>
+<nav id="steps"><button id="play">Play</button></nav>
+<section>
+<header><strong>Front view · contact surface</strong><output id="status"></output></header>
+<svg id="map" viewBox="0 0 960 322" aria-label="Front view of bumper points. Select a point to compare speeds."></svg>
+<div id="selected"></div>
+<b>● Within tolerance</b>　<span class="bad">● Mismatch</span>　Select a point to inspect its motion.
+</section>
+<div class="row">
+<section><strong>Speed toward the plane · m/s</strong><table id="speed"></table>
+<p>Free travel shows the same step without an opposing surface. Negative speed means moving away.</p></section>
+<section><strong>Contact work per car · J</strong>
+<table id="work"></table><p>Compare the individual impulses and the fallback that moves a group of points together. Negative work removes energy.</p></section>
+</div>
+<details><summary>How to read this test</summary>
+<p>Dots show positions after free travel, viewed along the direction of impact. Clearance is measured to the plane before contact response. The plot includes points within 60 mm of the plane and every mismatch. The test compares every node in three dimensions, reflecting the second car back into the first car’s coordinates. The speed table shows only the normal component.</p>
+<p id="limit"></p></details>
+<script>
+const data=__RELOAD__, el=id=>document.getElementById(id), frames=data.frames;
+let timer,selected,current;
+const buttons=frames.map((f,i)=>{
+ const b=document.createElement('button');
+ b.textContent=f.ms.toFixed(1)+' ms';
+ b.onclick=()=>{stop();selected=null;show(i)};
+ el('steps').append(b);return b;
+});
+function rows(pairs){
+ return pairs.map(([name,...values])=>'<tr><td>'+name+'</td>'+values.map(v=>'<td>'+v.toFixed(3)+'</td>').join('')+'</tr>').join('');
+}
+function inspect(p){
+ selected=p.name;
+ el('selected').textContent=p.name+' · '+(p.gap>=0?'Clear by ':'Beyond plane by ')+Math.abs(1000*p.gap).toFixed(2)+' mm in free travel · Velocity difference '+p.delta.toFixed(6)+' m/s';
+ el('speed').innerHTML=rows([['Free travel',p.free],['Wall',p.wall],['Car A',p.pair[0]],['Car B',p.pair[1]]]);
+ for(const dot of el('map').children){
+  dot.setAttribute('r',dot.dataset.name===selected?11:8);
+  dot.style.stroke=dot.dataset.name===selected?'white':'';
+ }
+}
+function show(i){
+ current=i;
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ const f=frames[i], points=f.points, bad=points.filter(p=>p.delta>data.limit).length;
+ el('status').className=bad?'bad':'';
+ el('status').textContent=bad?bad+' points differ':'All velocities agree within tolerance';
+ el('work').innerHTML='<tr><th>Response</th><th>Wall</th><th>Pair</th></tr>'+rows([['Impulses',f.wall[0],f.pair[0]],['Group',f.wall[1],f.pair[1]]]);
+ el('map').replaceChildren();
+ for(const p of points){
+  const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+  for(const [k,v] of Object.entries({cx:480+420*p.x,cy:425-420*p.y,fill:p.delta>data.limit?'#ffad65':'#86ead7',tabindex:0,role:'button','aria-label':p.name}))dot.setAttribute(k,v);
+  dot.dataset.name=p.name;
+  dot.onclick=dot.onfocus=()=>inspect(p);
+  dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspect(p)}};
+  el('map').append(dot);
+ }
+ inspect(points.find(p=>p.name===selected)??points.reduce((a,b)=>a.delta>=b.delta?a:b));
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Play'}
+el('play').onclick=()=>{
+ if(timer)return stop();
+ let i=current===frames.length-1?0:current;show(i);el('play').textContent='Pause';
+ if(frames.length<2)return stop();
+ timer=setInterval(()=>{show(++i);if(i===frames.length-1)stop()},900);
+};
+el('limit').textContent='Maximum permitted velocity difference '+data.limit.toFixed(7)+' m/s. This covers rounding the positions of two bodies over one step.';
+show(frames.length-1);
+</script>

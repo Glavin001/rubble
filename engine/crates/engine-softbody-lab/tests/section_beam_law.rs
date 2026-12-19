@@ -1,3 +1,4 @@
+//! Legacy procedural sedan regression. Preserve the original design-specific controls here.
 //! What the solver's JBeam beam law does with a yield force over travel
 //! (`engine/docs/section-matching.md`): one beam and one four-chord cell driven
 //! quasi-statically through the solver's own force function (`jbeam_force`, the beam pass's

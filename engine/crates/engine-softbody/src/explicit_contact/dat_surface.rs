@@ -1,0 +1,115 @@
+use super::{ExplicitBeams, Vec3};
+use crate::{explicit_beams::NODE_CONTACTER, explicit_surface::segment_kind};
+
+/// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
+/// their edges, each once.
+pub(crate) struct Surface {
+    pub tris: Vec<[u32; 3]>,
+    pub edges: Vec<[u32; 2]>,
+    struts: Vec<[u32; 2]>,
+    pub nodes: Vec<u32>,
+    /// Live vertices plus authored contact points when another vehicle exists.
+    /// The self-clearance invariant applies to the live skin alone.
+    pub external: Vec<u32>,
+    pub projected_shell: bool,
+}
+
+pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
+    let mut tris = Vec::new();
+    for (t, tri) in v.triangles.iter().enumerate() {
+        let dead = v.tri_torn(t) || v.tri_anti_only(t);
+        if !dead && !tri.nodes.iter().any(|&i| v.is_retired(i as usize)) {
+            tris.push(tri.nodes);
+        }
+    }
+    let mut edges: Vec<[u32; 2]> = tris
+        .iter()
+        .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
+        .map(|[a, b]| [a.min(b), a.max(b)])
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let mut nodes: Vec<u32> = tris.iter().flatten().copied().collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    // An unskinned truss has no triangle edges. Its explicitly contacting
+    // axial members can enter a panel sideways without a point-face hit.
+    // Never infer wires from an empty *live* skin after a panel tears.
+    let mut struts = Vec::new();
+    if v.edge_contact && v.triangles.is_empty() {
+        let live = |i: u32| !v.is_retired(i as usize) && v.nodes[i as usize].has(NODE_CONTACTER);
+        for b in &v.beams {
+            if !b.broken && b.a != b.b && segment_kind(b.kind) && live(b.a) && live(b.b) {
+                struts.push([b.a.min(b.b), b.a.max(b.b)]);
+            }
+        }
+        struts.sort_unstable();
+        struts.dedup();
+    }
+    Surface {
+        tris,
+        edges,
+        struts,
+        external: nodes.clone(),
+        projected_shell: false,
+        nodes,
+    }
+}
+
+impl Surface {
+    pub(super) fn has_struts(&self) -> bool {
+        !self.struts.is_empty()
+    }
+
+    /// Crossed internal braces are permitted in the rest pose. Only the
+    /// external sweep uses the struts. Skinned bodies use their live edges.
+    pub(super) fn contact_edges(&self, own: bool) -> &[[u32; 2]] {
+        if own || self.struts.is_empty() {
+            &self.edges
+        } else {
+            &self.struts
+        }
+    }
+}
+
+pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Vec<Surface> {
+    let mut surf: Vec<Surface> = vehicles.iter().map(surface).collect();
+    for (s, v) in surf.iter_mut().zip(vehicles) {
+        // A projected envelope and its internal construction nodes
+        // must not both resist the same impact. Keep mixed worlds
+        // per body. An explicit full-contact request takes priority.
+        s.projected_shell = v.projected_shell
+            && !v.contact_every_node
+            && !v.contact_offset.is_empty()
+            && !v.triangles.is_empty()
+            && !dat.velocity
+            && !dat.paint;
+        if s.projected_shell || vehicles.len() == 1 {
+            continue;
+        }
+        s.external.extend(
+            v.contact_points
+                .iter()
+                .copied()
+                .filter(|&i| !v.is_retired(i as usize)),
+        );
+        s.external.sort_unstable();
+        s.external.dedup();
+    }
+    surf
+}
+
+/// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).
+pub(crate) fn seg_crosses(p: Vec3, q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> bool {
+    let d = |v: Vec3| v.as_dvec3();
+    let vol = |w: glam::DVec3, x: glam::DVec3, y: glam::DVec3, z: glam::DVec3| {
+        (x - w).cross(y - w).dot(z - w)
+    };
+    let (p, q, a, b, c) = (d(p), d(q), d(a), d(b), d(c));
+    let (sp, sq) = (vol(a, b, c, p), vol(a, b, c, q));
+    if sp * sq >= 0.0 {
+        return false;
+    }
+    let (s1, s2, s3) = (vol(p, q, a, b), vol(p, q, b, c), vol(p, q, c, a));
+    (s1 > 0.0 && s2 > 0.0 && s3 > 0.0) || (s1 < 0.0 && s2 < 0.0 && s3 < 0.0)
+}

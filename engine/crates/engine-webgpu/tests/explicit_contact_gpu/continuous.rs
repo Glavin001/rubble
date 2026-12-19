@@ -26,6 +26,73 @@ fn sedans_head_on() -> Vec<ExplicitBeams> {
     vec![make(&d, -0.125 - ext(&d, 2).1, speed), make(&turned, 0.125 - ext(&turned, 2).0, -speed)]
 }
 
+/// Two disconnected faces of *one* vehicle. The small one would cross the larger
+/// one within one step. A schedule counter alone would miss a no-op dispatch.
+#[test]
+fn solo_continuous_stops_a_panel_crossing() {
+    let mut panel = vehicle(&[
+        Vec3::new(-0.15, 0.0, -0.15),
+        Vec3::new(0.15, 0.0, -0.15),
+        Vec3::new(0.0, 0.0, 0.3),
+        Vec3::new(-0.04, 0.01, -0.04),
+        Vec3::new(0.04, 0.01, -0.04),
+        Vec3::new(0.0, 0.01, 0.08),
+    ]);
+    for node in &mut panel.nodes[3..] {
+        node.vel = -Vec3::Y * 40.0;
+    }
+    for nodes in [[0, 1, 2], [3, 4, 5]] {
+        panel.triangles.push(Triangle { nodes, wait: 0, idle: 0 });
+    }
+    panel.two_body_contact = true;
+    panel.dissipative_contact = true;
+    panel.edge_contact = true;
+    panel.finish();
+    let gaps = |p: &[Vec3]| {
+        let normal = (p[2] - p[0]).cross(p[1] - p[0]).normalize();
+        [3, 4, 5].map(|i| (p[i] - p[0]).dot(normal))
+    };
+    let mut control = ExplicitBeamsWorld::new(vec![panel.clone()]);
+    control.frame(1);
+    assert!(gaps(&control.vehicles[0].positions()).iter().all(|g| *g < 0.0));
+    let mut w = ExplicitBeamsWorld::new(vec![panel]);
+    w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+    let Some(mut g) = gpu(&w.vehicles) else { return };
+    g.set_bit_exact(true);
+    g.set_continuous(true).unwrap();
+    w.frame(1);
+    g.frame(1);
+    let cpu = w.continuous.as_ref().unwrap().total;
+    let (pairs, counts) = g.continuous_counts().unwrap();
+    eprintln!("solo GPU {counts:?}, CPU contact work {} J (CCD share {} J)", cpu.spec_ke, cpu.ccd.ke);
+    assert_eq!(cpu.pairs_vt, 3);
+    assert_eq!(u64::from(pairs[0]), cpu.pairs_vt + cpu.pairs_ee);
+    assert_eq!(g.continuous_schedule(), (true, [1, 1]));
+    assert!(g.contact_group_counts().is_empty(), "a solo group has no inter-car scratch");
+    assert_eq!(counts[0], 0, "overflow");
+    assert_eq!(counts[3], 0, "unresolved");
+    let p = &g.positions()[0];
+    assert!(gaps(p).iter().all(|g| *g >= 0.0));
+    assert_eq!(p, &w.vehicles[0].positions());
+}
+
+#[test]
+fn solo_continuous_toggle() {
+    let fleet = sedans_head_on();
+    let Some(mut g) = gpu(&fleet[..1]) else { return };
+    g.set_continuous(true).unwrap();
+    g.frame(3);
+    assert_eq!(g.continuous_schedule(), (true, [3, 3]));
+    g.set_continuous(false).unwrap();
+    g.frame(2);
+    assert_eq!(g.continuous_schedule(), (false, [3, 3]));
+    g.set_continuous(true).unwrap();
+    g.frame(2);
+    assert_eq!(g.continuous_schedule(), (true, [5, 5]));
+    g.reset_continuous_schedule();
+    assert_eq!(g.continuous_schedule(), (true, [0, 0]));
+}
+
 /// Continuous contact through the generated sedans' head-on, GPU == CPU bit for bit every
 /// step (the pass's listing, speculative contact, CCD impulses and impact zones), with the
 /// split path's tests split off and on.
@@ -55,6 +122,7 @@ fn continuous_head_on_steps_like_the_cpu() {
                 assert_eq!(d, 0.0, "tests split {tests}, step {f}, sedan {k}: GPU-CPU {d} m; GPU counters {c:?}, CPU impacts {} zones {}", cpu.hits, cpu.zones);
             }
         }
+        assert_eq!(g.continuous_schedule(), (true, [80, 80]));
         let cpu = w.continuous.as_ref().unwrap().total;
         let (_, c) = g.continuous_counts().unwrap();
         eprintln!("tests split {tests}: GPU counters {c:?}; CPU impacts {} zones {} unresolved {}", cpu.ccd.hits, cpu.ccd.zones, cpu.ccd.unresolved);
@@ -198,4 +266,52 @@ fn continuous_cost() {
         let c = g.continuous_counts().map(|c| c.1);
         eprintln!("continuous {on}, velocity {vel}: ms a frame {:?}; counters {c:?}", ms.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>());
     }
+}
+
+/// A probe outside its own skin supplies the only overlapping box and all of
+/// the listing reach. The receiving face and both reference nodes are at rest.
+#[test]
+fn continuous_intervehicle_point_without_a_face() {
+    let mut target = vehicle(&[
+        Vec3::new(-0.15, 0.0, -0.15),
+        Vec3::new(0.15, 0.0, -0.15),
+        Vec3::new(0.0, 0.0, 0.3),
+        Vec3::Y * 0.01,
+    ]);
+    let mut striker = target.clone();
+    target.nodes.pop();
+    for node in &mut striker.nodes[..3] {
+        node.pos.y += 1.0;
+    }
+    striker.nodes[3].vel = -Vec3::Y * 40.0;
+    striker.nodes[3].flags = NODE_CONTACTER;
+    for v in [&mut target, &mut striker] {
+        v.two_body_contact = true;
+        v.dissipative_contact = true;
+        v.edge_contact = true;
+        v.triangles.push(Triangle { nodes: [0, 1, 2], wait: 0, idle: 0 });
+        v.finish();
+    }
+    let mut w = ExplicitBeamsWorld::new(vec![target, striker]);
+    w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+    let Some(mut g) = gpu(&w.vehicles) else { return };
+    g.set_bit_exact(true);
+    g.set_vehicle_contact(true);
+    g.set_group_split(true);
+    g.set_continuous(true).unwrap();
+    w.frame(1);
+    g.frame(1);
+    let cpu = w.continuous.as_ref().unwrap().total;
+    let (pairs, counts) = g.continuous_counts().unwrap();
+    eprintln!("GPU {counts:?}, CPU contact work {} J (CCD share {} J)", cpu.spec_ke, cpu.ccd.ke);
+    assert_eq!(cpu.pairs_vt, 1);
+    assert_eq!(pairs.iter().sum::<u32>(), 1);
+    assert_eq!(counts[0], 0, "overflow");
+    assert_eq!(counts[3], 0, "unresolved");
+    let p = g.positions();
+    for i in 0..2 {
+        assert_eq!(p[i], w.vehicles[i].positions());
+    }
+    let normal = (p[0][2] - p[0][0]).cross(p[0][1] - p[0][0]).normalize();
+    assert!((p[1][3] - p[0][0]).dot(normal) >= 0.0);
 }

@@ -24,6 +24,9 @@ use crate::explicit_beams::{
 use glam::Vec3;
 
 mod edge;
+pub(crate) mod skin_frame;
+mod ledger;
+use ledger::NodeWork;
 mod residual;
 mod wheels;
 mod ccd;
@@ -31,7 +34,7 @@ mod ccd_rows;
 mod ccd_vel;
 mod dat;
 mod restitute;
-pub use ccd::{fixed_overflows, row_split, zone_hops, zone_why, CcdStats};
+pub use ccd::{fixed_overflows, row_split, zone_hops, zone_why, CcdStats, ContactLoss, ZoneMember, ZoneWork};
 pub use dat::{close_pairs_at, closest_on_triangle, own_clearance, closest_segments, Dat, DatStats};
 pub use restitute::{CONTACT_RESTITUTION, RESTITUTION_STRIPES, VELOCITY_RESTITUTION};
 use residual::*;
@@ -362,6 +365,8 @@ pub struct ExplicitBeamsWorld {
     skin: Vec<Option<Vec<edge::SkinEdge>>>,
     /// Continuous contact (None: discrete, the default; `CONTACT_MODE=continuous`).
     pub continuous: Option<Dat>,
+    // Present only while TornProbe::step measures an isolated first strike.
+    pub(crate) torn_flight: Option<Box<crate::torn_patch::Flight>>,
 }
 
 impl ExplicitBeamsWorld {
@@ -400,6 +405,7 @@ impl ExplicitBeamsWorld {
             vv_range: std::env::var("VV_RANGE").ok().and_then(|v| v.parse().ok()),
             skin: Vec::new(),
             continuous: Dat::from_env(),
+            torn_flight: None,
         }
     }
 
@@ -595,22 +601,12 @@ impl ExplicitBeamsWorld {
             }
             return;
         };
-        let mut before: Vec<Vec<(Vec3, Vec3, Vec3)>> = self
-            .vehicles
-            .iter()
-            .map(|v| {
-                v.nodes
-                    .iter()
-                    .enumerate()
-                    .map(|(i, n)| (v.origin + n.pos, n.vel, v.force_now(i)))
-                    .collect()
-            })
-            .collect();
+        let mut before: Vec<_> = self.vehicles.iter().map(NodeWork::snapshot).collect();
         for v in &mut self.vehicles {
             v.step_nodes();
         }
         self.guard_final(&v0, Some((&mut ledger, &mut before)));
-        self.dat_truncate_measured(x0);
+        self.dat_truncate_accounted(x0, &mut before);
         for (k, v) in self.vehicles.iter_mut().enumerate() {
             v.step_rest();
             ledger.account(k, v, &before[k]);
@@ -700,6 +696,11 @@ impl ExplicitBeamsWorld {
                 let (blo, bhi) = self.boxes[b];
                 let apart = ahi.cmplt(blo).any() || bhi.cmplt(alo).any();
                 if apart {
+                    continue;
+                }
+                // Ideal elastic surfaces meet through continuous impulses.
+                // The legacy finite-range force would act before the hit.
+                if self.continuous.as_ref().is_some_and(|d| d.elastic(&self.vehicles[a]) && d.elastic(&self.vehicles[b])) {
                     continue;
                 }
                 partners.push(b);
@@ -1334,7 +1335,7 @@ impl ExplicitBeamsWorld {
     fn guard_final(
         &mut self,
         v0: &[Vec<Vec3>],
-        mut ledger: Option<(&mut EnergyLedger, &mut Vec<Vec<(Vec3, Vec3, Vec3)>>)>,
+        mut ledger: Option<(&mut EnergyLedger, &mut [Vec<NodeWork>])>,
     ) {
         if self.staged_hits.is_empty() || !self.final_guard {
             return;
@@ -1406,7 +1407,7 @@ impl ExplicitBeamsWorld {
                     let i = i as usize;
                     l.vc[v][0][i] += fnorm * (wk * r);
                     l.vc[v][1][i] += ft * (wk * r);
-                    before[v][i].2 += x.f * (wk * r);
+                    before[v][i].force += x.f * (wk * r);
                 }
             }
         }
@@ -1442,9 +1443,9 @@ impl ForceSplit {
 /// step's term, which the elastic energy's change carries). Sources: gravity; the air
 /// (drag, turbulence, wings; gravity taken out); beams (every beam record); self-
 /// collision; slide nodes; vehicle contact (normal along each hit's normal, and
-/// tangential: friction); and the node pass's own contacts (ground, boxes, static
-/// shapes, rigid partners: m·(v' − v)/h less the accumulated force), split into
-/// vertical and horizontal. Elastic energy is every conservative record's stored
+/// tangential: friction); continuous contact's velocity correction; and the node
+/// pass residual (including ground, boxes, static shapes and rigid partners),
+/// split into vertical and horizontal. Elastic energy is every conservative record's stored
 /// energy ([`elastic_energy`]: the linear beam kinds, bounded beams across their
 /// bounds, torsion elements, pressure groups' gas); aerodynamic and trigger records
 /// store none. The beams' dissipation, −(W_beams + ΔU), is then damping, yield and
@@ -1464,6 +1465,11 @@ pub struct EnergyLedger {
     pub w_slides: f64,
     pub w_contact_normal: f64,
     pub w_contact_friction: f64,
+    /// Work of continuous contact on the nodes (J), signed, over all ledger steps.
+    /// Each velocity correction is weighted by the mean of the step's initial
+    /// and final velocities. This excludes position corrections and rigid-body
+    /// work. Independent of DAT_ENERGY, which also measures mechanical change.
+    pub w_continuous: f64,
     pub w_ground_vertical: f64,
     pub w_ground_horizontal: f64,
     /// The contact position steps' energy (§37, self- and vehicle contact): per
@@ -1502,6 +1508,7 @@ impl EnergyLedger {
             + self.w_slides
             + self.w_contact_normal
             + self.w_contact_friction
+            + self.w_continuous
             + self.w_ground_vertical
             + self.w_ground_horizontal
             - self.discretisation
@@ -1513,45 +1520,6 @@ impl EnergyLedger {
         self.vc
             .get(v)
             .map_or(Vec3::ZERO, |c| c[0].get(i).copied().unwrap_or_default() + c[1].get(i).copied().unwrap_or_default())
-    }
-
-    fn account(&mut self, k: usize, v: &ExplicitBeams, before: &[(Vec3, Vec3, Vec3)]) {
-        let prev = &self.prev[k].trace.parts;
-        let vc = &self.vc[k];
-        for (i, (n, &(x0, v0, f_acc))) in v.nodes.iter().zip(before).enumerate() {
-            if n.has(NODE_IMMOVABLE) || i >= prev[0].len() {
-                continue;
-            }
-            // The work over the step at its mean velocity, (v + v')/2·h: the
-            // kinetic energy's change exactly (the position step v'·h would add
-            // ½m|v' − v|², large for the stiff modes of a crash).
-            let _ = x0;
-            let dx = ((n.vel + v0) * (0.5 * STEP)).as_dvec3();
-            let w = |f: Vec3| f.as_dvec3().dot(dx);
-            let g = Vec3::new(0.0, n.mass * GRAVITY, 0.0);
-            let dv = n.vel - v0;
-            let f_tot = dv * (n.mass / STEP);
-            let ground = f_tot - f_acc;
-            self.w_gravity += w(g);
-            self.w_air += w(prev[0][i] - g);
-            self.w_beams += w(prev[1][i]);
-            self.w_self_contact += w(prev[2][i]);
-            self.w_slides += w(prev[3][i]);
-            self.w_contact_normal += w(vc[0][i]);
-            self.w_contact_friction += w(vc[1][i]);
-            self.w_ground_vertical += w(Vec3::new(0.0, ground.y, 0.0));
-            self.w_ground_horizontal += w(Vec3::new(ground.x, 0.0, ground.z));
-            let held = (prev[0][i] + prev[1][i] + prev[3][i]).as_dvec3();
-            if let Some(&d) = v.shift_applied.get(i) {
-                self.w_contact_shift -= held.dot(d.as_dvec3());
-            }
-            if let Some(&y) = v.ground_lift.get(i) {
-                self.w_ground_shift -= held.y * f64::from(y);
-            }
-        }
-        if let Some(t) = v.trace.as_ref() {
-            self.prev[k].trace = (**t).clone();
-        }
     }
 
     fn vc_reset(&mut self, vehicles: &[ExplicitBeams]) {
@@ -1589,21 +1557,25 @@ impl EnergyLedger {
 /// spawn volume (isothermal, capped as the force is). With every stored term in, a
 /// rise of kinetic + gravitational + this is energy the step created.
 pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
-    let mut u = 0.0f64;
-    for (j, b) in v.beams.iter().enumerate() {
+    elastic_terms(v).fold(0.0, |sum, u| sum + u)
+}
+
+/// The energy ledger's stored joules per live beam record, in beam order.
+/// Broken and non-storing records contribute zero and retain their index.
+/// Probes can locate unloading directly without estimating it from samples.
+pub fn elastic_terms(v: &ExplicitBeams) -> impl Iterator<Item = f64> + '_ {
+    v.beams.iter().enumerate().map(move |(j, b)| {
         if b.broken {
-            continue;
+            return 0.0;
         }
         if b.kind == ExplicitKind::JbeamTorsion {
             let (c, d) = (v.beams[j + 1].a, v.beams[j + 1].b);
             let x = [b.a, b.b, c, d].map(|i| v.nodes[i as usize].pos);
             let dphi = crate::explicit_beams::wrap_angle(crate::explicit_beams::dihedral(x) - b.rest);
-            u += 0.5 * f64::from(b.k) * f64::from(dphi) * f64::from(dphi);
-            continue;
+            return 0.5 * f64::from(b.k) * f64::from(dphi) * f64::from(dphi);
         }
         if b.kind == ExplicitKind::JbeamPressureGroup {
-            u += gas_energy(v, j);
-            continue;
+            return gas_energy(v, j);
         }
         let (pa, pb) = (v.nodes[b.a as usize].pos, v.nodes[b.b as usize].pos);
         let len = pa.distance(pb);
@@ -1614,10 +1586,7 @@ pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
             | ExplicitKind::JbeamPlain
             | ExplicitKind::JbeamCoupler
             | ExplicitKind::JbeamAniso => len - b.rest,
-            ExplicitKind::JbeamBounded => {
-                u += bounded_energy(b, len - b.rest);
-                continue;
-            }
+            ExplicitKind::JbeamBounded => return bounded_energy(b, len - b.rest),
             ExplicitKind::Support | ExplicitKind::JbeamSupport => (len - b.rest).min(0.0),
             ExplicitKind::Rope | ExplicitKind::JbeamRope => (len - b.rest).max(0.0),
             ExplicitKind::JbeamLbeam => {
@@ -1627,9 +1596,8 @@ pub fn elastic_energy(v: &ExplicitBeams) -> f64 {
             }
             _ => 0.0,
         };
-        u += 0.5 * f64::from(b.k) * f64::from(e) * f64::from(e);
-    }
-    u
+        0.5 * f64::from(b.k) * f64::from(e) * f64::from(e)
+    })
 }
 
 /// A bounded beam's spring energy at extension `e`: ∫₀ᵉ k(x)·x dx with the rate
@@ -1722,7 +1690,7 @@ impl ExplicitBeamsWorld {
     /// it into the continuous counters' `contact_de`: what contact did to the energy, whatever
     /// it moved, positions or velocities.
     fn dat_truncate_measured(&mut self, x0: Option<dat::DatStart>) {
-        let on = self.continuous.is_some() && std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1");
+        let on = self.continuous.as_ref().is_some_and(|d| d.measure_energy);
         let mech = |w: &ExplicitBeamsWorld| -> f64 {
             w.vehicles.iter().map(|v| {
                 let ke: f64 = v.nodes.iter().map(|n| 0.5 * n.mass as f64 * n.vel.length_squared() as f64).sum();
@@ -1736,6 +1704,11 @@ impl ExplicitBeamsWorld {
             _ => None,
         };
         let balls = |w: &ExplicitBeamsWorld| -> Vec<(f64, Vec3)> { w.vehicles.iter().filter_map(|v| v.rigid.as_ref()).flat_map(|r| r.bodies.iter().map(|b| (if b.inv_mass > 0.0 { 1.0 / b.inv_mass as f64 } else { 0.0 }, b.vel))).collect() }; let b0 = if on { balls(self) } else { Vec::new() };
+        // Inside both meters. Ordinary DAT sweeps the proposed response too.
+        if let Some(mut flight) = self.torn_flight.take() {
+            flight.respond(self);
+            self.torn_flight = Some(flight);
+        }
         self.dat_truncate(x0);
         if on {
             let (de, ball_work) = (mech(self) - e0, b0.iter().zip(balls(self)).map(|((m, v0), (_, v1))| m * (v1 - *v0).as_dvec3().dot((*v0 + v1).as_dvec3() * 0.5)).sum::<f64>());

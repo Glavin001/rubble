@@ -11,7 +11,7 @@
 #    sleep records, anchors and flags are sleep's own).
 # 2. Cars asleep. The mountain's cars never meet sleep's rule (vehicle-perf-first-
 #    principles.md §8.27), so these run on the flat arena: eight cars and one car parked,
-#    saved at t 5 s (out/fixtures_flat, made here when missing), sleep on at the default
+#    saved at t 5 s (out/fixtures_flat/kit_midsize, made here when missing), sleep on at the default
 #    thresholds. The lone car sleeps 1.0 s after the fixture, the row of seven (one
 #    contact group) 2.4 s after it, so 180 frames hold both and the frames after:
 #    - the split paths against a workgroup a vehicle or contact group, the reference
@@ -24,7 +24,7 @@
 here="$(cd "$(dirname "$0")" && pwd)"
 engine="$(cd "$here/../.." && pwd)"
 profile="${PROFILE:-fast}"
-car="${CAR:-$engine/out/gen/sedan_new}"
+car="${CAR:-$engine/out/gen/kit_midsize_new}"
 cd "$engine" || exit 1
 if [ -z "$FAST_CHECK_LOCKED" ]; then
   [ "$profile" = release ] && flag="--release" || flag="--profile $profile"
@@ -36,7 +36,7 @@ if [ -z "$FAST_CHECK_LOCKED" ]; then
   exec python3 "$engine/scripts/with-gpu-lock.py" --limit "${LIMIT:-590}" -- env RUBBLE_GPU_LOCK=0 FAST_CHECK_LOCKED=1 sh "$0" "$@"
 fi
 bin="$engine/target/$profile/examples/vehicle_lab"
-flat="$engine/out/fixtures_flat"
+flat="$engine/out/fixtures_flat/kit_midsize"
 bad=0
 echo "== sleep on, nobody asleep, against sleep off (every mountain fixture)"
 sh "$here/fast-check.sh" sleep || bad=1

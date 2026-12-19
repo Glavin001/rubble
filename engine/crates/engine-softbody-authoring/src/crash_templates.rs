@@ -30,6 +30,15 @@ pub fn template_with(design: &str, params: Option<&str>) -> Result<Template, Str
         let desc = engine_softbody::jbeam::load_jbeam(&[("mdb214.jbeam", text.as_str())], None)?;
         return Ok(Template { desc, settings: crate::vehicle_compare::settings(), zones: ZoneMap::default() });
     }
+    // A vehicle-kit design (`kit::wholes::SHIPPED`): built from its committed source into a car,
+    // as the web build makes its `__mods/<design>_new` folder (`vehicle_gen_rig`), which the
+    // page loads instead
+    if engine_vehiclegen::kit::wholes::SHIPPED.contains(&design) {
+        let work = std::env::temp_dir().join(format!("rubble-kit-template-{design}-{}", std::process::id()));
+        let car = crate::authoring::fe_import::kit_car::build(design, params.unwrap_or("{}"), &work);
+        let _ = std::fs::remove_dir_all(&work);
+        return template_from_files(design, &car?.files);
+    }
     if let Some(local) = design.strip_prefix(engine_softbody::crash_reference::family::LOCAL) {
         return local_template(design, local);
     }
@@ -74,7 +83,15 @@ pub fn template_from_files(design: &str, files: &[(String, Vec<u8>)]) -> Result<
     let txt: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
     let pc = files.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, b)| String::from_utf8_lossy(b).into_owned());
     let refs: Vec<(&str, &str)> = txt.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref())?;
+    let mut desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref())?;
+    // The legacy rigger uses visual glass triggers (gen2/body2), including
+    // deform groups with no physical supports on the truck. Only apply this
+    // exception to registered legacy models, never to a caller's display name.
+    let config = pc.as_deref().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let model = config.as_ref().and_then(|v| v.get("model")?.as_str());
+    if !model.is_some_and(|name| engine_vehiclegen::design_names().contains(&name)) {
+        crate::pane_contact::import(&mut desc, files, &refs, pc.as_deref())?;
+    }
     let zones = match files.iter().find(|(p, _)| p.ends_with("crash.json")) {
         Some((_, b)) => serde_json::from_slice(b).map_err(|e| format!("{design}: crash.json: {e}"))?,
         None => ZoneMap::default(),

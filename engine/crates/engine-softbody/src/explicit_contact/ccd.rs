@@ -9,6 +9,12 @@
 //! body over the step with its linear and angular momentum (Bridson 2002 §7.4): inelastic
 //! within the zone, kinetic energy never rises. Nothing is scaled or truncated.
 
+#[path = "ccd_road.rs"]
+pub(super) mod road;
+#[path = "ccd_slide.rs"]
+mod slide;
+#[path = "ccd_strut.rs"]
+pub(super) mod strut;
 use glam::{DVec3, Vec3};
 
 use crate::explicit_beams::{to_fixed_shift, SHIFT_FIXED};
@@ -226,14 +232,60 @@ impl FixedSums {
 /// A pair for the response: its four nodes (vehicle, node), the first `nn` one side.
 #[derive(Clone)]
 pub(super) struct CcdPair {
+    /// Wire endpoints with matching point-face sweeps (bit per node).
+    pub covered: u8,
     pub k: [(usize, u32); 4],
     pub nn: usize,
     /// The gap the response keeps (m).
     pub xi: f32,
 }
 
+impl CcdPair {
+    /// Sweep only up to the proposed material hit, along the current drift.
+    pub(super) fn blocks_tap(
+        &self,
+        start: &[Vec<Vec3>],
+        end: &[Vec<Vec3>],
+        speed: &[Vec<Vec3>],
+        remaining: f32,
+    ) -> bool {
+        let a = self.k.map(|(b, i)| start[b][i as usize]);
+        let b = self.k.map(|(b, i)| end[b][i as usize] - remaining * speed[b][i as usize]);
+        slide::detect(self, a, b, true, true).is_some()
+    }
+
+    // Conservative gate for newly listed pairs. The full response also
+    // checks optional clearance and redundant endpoint certificates.
+    pub(super) fn closes(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>]) -> bool {
+        let points = |x: &[Vec<Vec3>]| self.k.map(|(b, i)| x[b][i as usize]);
+        let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
+        slide::detect(self, points(start), points(end), true, turn).is_some()
+    }
+}
+
+/// Largest individual loss in an accepted velocity compression solve.
+/// Other rows, expansion and rigid fallback can also contribute to step work.
+#[derive(Clone, Copy, Debug)]
+pub struct ContactLoss {
+    /// Geometric witness. With a turning offset, the impulse also acts
+    /// on the live face fan and pre/post include its angular velocity.
+    pub nodes: [(usize, u32); 4],
+    pub weights: [f32; 4],
+    pub split: usize,
+    /// Unit normal from the first group towards the second.
+    pub normal: [f32; 3],
+    /// Relative normal speed change from earlier passes this step.
+    pub prior: f64,
+    /// Preserve the working precision of rotating contact for ledger replay.
+    pub pre: f64,
+    pub post: f64,
+    pub impulse: f64,
+    pub work: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CcdStats {
+    pub largest_loss: Option<ContactLoss>,
     /// Pair impacts found (summed over rounds), rounds run, impact zones formed and their
     /// nodes, and pairs still colliding when the zones' cap was reached (an error: counted).
     pub hits: u64,
@@ -270,6 +322,15 @@ pub struct CcdStats {
     /// by the impact zones after it (`f(v) = m(v·v⁻ + ½|v|²)/2` summed, its change).
     pub work_rows: f64,
     pub work_zones: f64,
+    /// Signed N s into zero inverse-mass vertices, from accepted measured
+    /// velocity rows only. Excludes Poisson expansion, rigid projections
+    /// and supplemental contact paths. See ZoneWork for a pinned zone.
+    pub fixed_row_impulse: DVec3,
+    /// Fixed-point velocity rounding alone in measured ordinary rows.
+    /// Signed momentum error and triangle-inequality upper bound in N s,
+    /// using each solver inverse mass. Diagnostics only, never reactions.
+    pub row_rounding: DVec3,
+    pub row_rounding_bound: f64,
     /// Velocity contact's passes solved again with a smaller e by the impact law's guard.
     pub e_scaled: u64,
     /// Rows given Poisson's restitution impulse (velocity contact).
@@ -342,6 +403,26 @@ pub(super) fn accd(nn: usize, p: [Vec3; 4], dp: [Vec3; 4], xi: f32) -> Option<f3
     Some(t)
 }
 
+// Linear and angular momentum (about the origin, at the step's end positions).
+fn momentum(x: &[Vec<Vec3>], vel: &[Vec<Vec3>], m: &[Vec<f32>]) -> (DVec3, DVec3) {
+    let (mut p, mut l) = (DVec3::ZERO, DVec3::ZERO);
+    for v in 0..vel.len() {
+        for i in 0..vel[v].len() {
+            let q = vel[v][i].as_dvec3() * m[v][i] as f64;
+            p += q;
+            l += x[v][i].as_dvec3().cross(q);
+        }
+    }
+    (p, l)
+}
+
+/// Which geometry is sufficient to rule out a conservative near hit.
+#[derive(Clone, Copy)]
+pub(super) enum Clearance<'a> {
+    Position(&'a [super::dat::Surface]),
+    Offset(&'a [Vec<Vec3>], f32),
+}
+
 /// The response over the step: `x0` the start, `x1` the end (moved by the impulses), `vel`
 /// the velocities (changed with them: a position change h·Δv), `im` inverse masses.
 #[allow(clippy::too_many_arguments)]
@@ -360,56 +441,40 @@ pub(super) fn resolve(
     vpre: &[Vec<Vec3>],
     e: f32,
     warm: Option<&mut super::ccd_vel::Warm>,
+    road: Option<&mut road::Road>,
+    clearance: Option<Clearance<'_>>,
+    support: Option<super::ccd_vel::support::Geometry<'_>>,
 ) {
     let vel_only = warm.is_some();
+    let precise = warm.as_ref().is_some_and(|w| w.precise);
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
         vel.iter().zip(m).map(|(v, m)| v.iter().zip(m).map(|(v, &m)| 0.5 * m as f64 * v.length_squared() as f64).sum::<f64>()).sum()
     };
-    // Linear and angular momentum (about the origin, at the step's end positions).
-    let mom = |x: &[Vec<Vec3>], vel: &[Vec<Vec3>]| -> (DVec3, DVec3) {
-        let (mut p, mut l) = (DVec3::ZERO, DVec3::ZERO);
-        for v in 0..vel.len() {
-            for i in 0..vel[v].len() {
-                let q = vel[v][i].as_dvec3() * m[v][i] as f64;
-                p += q;
-                l += x[v][i].as_dvec3().cross(q);
-            }
-        }
-        (p, l)
-    };
     let ke0 = ke(vel);
-    let (p0, l0) = mom(x1, vel);
+    let (p0, l0) = momentum(x1, vel, m);
     let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
     // The pairs that collide over the current paths, with their time of impact.
+    let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
+    let surface = warm.as_ref().and_then(|w| w.surface_gap);
+    let particles = warm.as_ref().map(|w| w.point_particles.clone()).unwrap_or_default();
+    let impact = |x1: &[Vec<Vec3>], pr: &CcdPair| -> Option<f32> {
+        let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
+        let projected = |v: usize| matches!(clearance, Some(Clearance::Position(s)) if s.get(v).is_some_and(|body| body.projected_shell));
+        let shell = projected(pr.k[0].0) || projected(pr.k[pr.nn].0);
+        slide::detect_surface(pr, a, b, vel_only, turn, shell)
+            .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
+                && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
+                && particles.get(pr.k[3].0) == Some(&true)
+                && slide::clear_face_flight(a, b)))
+            .filter(|_| !matches!(clearance, Some(Clearance::Offset(offsets, gap)) if slide::clear_offset_pair(pr, a, b, offsets, gap)))
+            .filter(|_| pr.covered == 0 || !strut::redundant(pr.covered, a, b))
+    };
     let collide = |x1: &[Vec<Vec3>]| -> Vec<(usize, f32)> {
-        pairs
-            .iter()
-            .enumerate()
-            .filter_map(|(q, pr)| {
-                let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-                let dp = [0, 1, 2, 3].map(|j| b[j] - a[j]);
-                // An impact only while the pair still closes there (one inside its gap and
-                // parting is not).
-                let closing = |t: &f32| {
-                    let at = [0, 1, 2, 3].map(|j| a[j] + dp[j] * *t);
-                    let (w, gv) = closest(pr.nn, at);
-                    let n = gv.normalize_or_zero();
-                    (0..4).map(|j| w[j] * dp[j].dot(n)).sum::<f32>() < 0.0
-                };
-                accd(pr.nn, a, dp, pr.xi).filter(closing).or_else(|| {
-                    // Velocity contact: a pair that starts inside its gap and parts there can
-                    // still turn and pass through later in the step; it is an impact when it
-                    // comes within half its start distance (head 100: a node 0.05 mm from its
-                    // own triangle ended 0.1 mm through it, 2026-11-27).
-                    let d0 = closest(pr.nn, a).1.length();
-                    (vel_only && d0 <= pr.xi && d0 > 0.0).then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing)).flatten()
-                }).map(|t| (q, t))
-            })
-            .collect()
+        pairs.iter().enumerate().filter_map(|(q, pr)| impact(x1, pr).map(|t| (q, t))).collect()
     };
     let finish = |st: &mut CcdStats, x1: &[Vec<Vec3>], vel: &[Vec<Vec3>]| {
         st.ke += ke(vel) - ke0;
-        let (p, l) = mom(x1, vel);
+        let (p, l) = momentum(x1, vel, m);
         st.dp = st.dp.max((p - p0).length());
         st.dl = st.dl.max((l - l0).length());
     };
@@ -424,9 +489,14 @@ pub(super) fn resolve(
     let shadow = |vel: &[Vec<Vec3>]| super::ccd_vel::shadow(vel, vpre, m, &vf);
     let f_in = if vel_only { shadow(vel) } else { 0.0 };
     let mut f_rows = f_in;
+    let mut trace = None;
+    let mut certified = normal_zone::independent::Certified::default();
     if let Some(warm) = warm {
+        warm.separated.clear();
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
-        let done = super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
+        let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
+            super::ccd_vel::support::project(pairs, x0, x1, vel, im, h, st, &collide, vpre, warm, geometry));
+        let done = projected || super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
         f_rows = shadow(vel);
         st.work_rows += f_rows - f_in;
         if let Some(before) = split {
@@ -435,6 +505,22 @@ pub(super) fn resolve(
         if done {
             finish(st, x1, vel);
             return;
+        }
+        if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure {
+            if normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm) {
+                st.work_zones += shadow(vel) - f_rows;
+                finish(st, x1, vel);
+                return;
+            }
+            if warm.moving_enabled {
+                certified = normal_zone::independent::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm);
+            }
+            for (q, end) in warm.separated.drain(..) {
+                certified.entry(q).or_insert(end);
+            }
+        }
+        if vf.len() == vel.len() && vpre.len() == vel.len() {
+            trace = warm.zone_trace.as_mut().map(|output| zone_work::Trace { pre: vpre, free: &vf, output });
         }
     } else
     // (DAT_RESPONSE=rows: the rows' response, `ccd_rows`, in place of these rounds.)
@@ -457,9 +543,9 @@ pub(super) fn resolve(
             .filter_map(|&(q, t)| {
                 let pr = &pairs[q];
                 let (a, b) = (pos(x0, &pr.k), pos(x1, &pr.k));
-                let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
-                let (w, gv) = closest(pr.nn, at);
-                let n = gv.normalize_or_zero();
+                // Position response. An interior recrossing can be much
+                // closer than the precision of the world-space endpoints.
+                let (w, n) = slide::frame(pr, a, b, t, true);
                 // Relative normal closing over the path (Δx / h) and of the velocities: the
                 // velocities' closing is cancelled by an impulse; the rest (the contact's
                 // position shifts) by a position change alone: no speed added.
@@ -498,23 +584,44 @@ pub(super) fn resolve(
         }
     }
     }
+    if !vel_only {
+        if let Ok(raw) = std::env::var("DAT_SLIDE") {
+            slide::refine(pairs, x0, x1, vel, im, h, raw.parse().expect("integer DAT_SLIDE sweeps"), turn, impact);
+        }
+    }
     // Non-rigid impact zones first (`soft` rounds, [`soft_rounds`]), then the rigid ones.
     if soft > 0 && !vel_only && soft_rounds(pairs, x0, x1, vel, im, soft, st, &collide) {
         finish(st, x1, vel);
         return;
     }
-    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &collide);
+    let mut road = road;
+    let before = road.as_ref().map(|r| (*r.reaction, r.torque));
+    let residual = |end: &[Vec<Vec3>]| {
+        let mut hits = collide(end);
+        if !certified.is_empty() {
+            hits.retain(|&(q, _)| certified.get(&q) != Some(&pos(end, &pairs[q].k)));
+        }
+        hits
+    };
+    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &residual, road.as_deref_mut(), trace, precise);
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
-    finish(st, x1, vel);
+    if let (Some(r), Some((p, l))) = (road, before) {
+        st.ke += ke(vel) - ke0;
+        let (p1, l1) = momentum(x1, vel, m);
+        st.dp = st.dp.max((p1 - p0 + (*r.reaction - p)).length());
+        st.dl = st.dl.max((l1 - l0 + (r.torque - l)).length());
+    } else {
+        finish(st, x1, vel);
+    }
 }
 
 /// Impact zones (Bridson 2002 §7.4) after the response's rounds: the nodes of still-colliding
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool) {
     // Impact zones: the nodes of still-colliding pairs, merged; each moves rigidly. A pair
     // whose nodes are all in one zone moves rigidly and cannot collide: it is not re-tested.
     let mut zone_of: std::collections::HashMap<(usize, u32), usize> = Default::default();
@@ -569,7 +676,18 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             st.zone_nodes += nodes.len() as u64;
             let ke = |vel: &[Vec<Vec3>]| nodes.iter().map(|&(v, i)| 0.5 * m[v][i as usize] as f64 * vel[v][i as usize].length_squared() as f64).sum::<f64>();
             let k0 = if why { ke(vel) } else { 0.0 };
-            let spun = !rigid_zone(nodes, x0, x1, vel, m, im, h);
+            let entry = trace.as_ref().map(|_| nodes.iter().map(|&(b,i)| vel[b][i as usize]).collect::<Vec<_>>());
+            let spun = if precise && nodes.iter().all(|&(b,i)| im[b][i as usize] > 0.) {
+                !rotation::precise_zone(nodes, x0, x1, vel, m, h)
+            } else {
+                !rigid_zone(nodes, x0, x1, vel, m, im, h)
+            };
+            if let (Some(log), Some(before)) = (&mut trace, entry) {
+                log.record(round, nodes, m, im, &before, vel);
+            }
+            if let Some(r) = road.as_deref_mut() {
+                if !spun { r.apply(nodes, x0, x1, vel, m, h); }
+            }
             if why {
                 ZONE_WHY[if nodes.len() <= 4 { 14 } else { 15 }].fetch_add(((k0 - ke(vel)).max(0.0) * 1e3) as u64, std::sync::atomic::Ordering::Relaxed);
             }
@@ -692,13 +810,17 @@ pub(super) fn sin_cos(t: f32) -> (f32, f32) {
     (s, c)
 }
 
-/// The inverse of the symmetric 3×3 matrix `m` (rows) by its adjugate, or None when singular.
+/// Fast inverse of an inertia tensor by its adjugate. Switch to the
+/// higher-precision solve near cancellation, including large rods where
+/// the determinant can look nonzero just from rounding the cofactors.
 pub(super) fn inverse3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
     let c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
     let c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
     let c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
     let det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
-    if det.abs() <= 1e-12 {
+    // S = trace(I)/2 bounds every entry. The determinant scales as S³.
+    let s = 0.5 * (m[0][0] + m[1][1] + m[2][2]);
+    if !det.is_finite() || det <= (32. * f32::EPSILON * s * s * s).max(1e-12) {
         return None;
     }
     let r = 1.0 / det;
@@ -748,7 +870,12 @@ fn rigid_zone(nodes: &[(usize, u32)], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], ve
             }
         }
     }
-    let w = inverse3(i).map_or(Vec3::ZERO, |n| {
+    // A small determinant can mean either a small part or a line of
+    // nodes. Neither implies zero spin. Recompute the mass moments
+    // before rounding on that branch only.
+    let w = inverse3(i).map_or_else(|| {
+        rotation::small_zone_spin(nodes, x0, vel, m)
+    }, |n| {
         let row = |a: usize| n[a][0] * l.x + n[a][1] * l.y + n[a][2] * l.z;
         Vec3::new(row(0), row(1), row(2))
     });
@@ -767,3 +894,17 @@ fn rigid_zone(nodes: &[(usize, u32)], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], ve
     }
     true
 }
+
+#[path = "ccd_zone_work.rs"]
+mod zone_work;
+pub use zone_work::{ZoneMember, ZoneWork};
+
+#[path = "ccd_rotation.rs"]
+mod rotation;
+
+#[cfg(test)]
+#[path = "ccd_rotation_tests.rs"]
+mod rotation_tests;
+
+#[path = "ccd_normal_zone.rs"]
+mod normal_zone;
