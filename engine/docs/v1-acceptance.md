@@ -228,10 +228,11 @@ The first three checks need no export. Keep V8-18 for full scene verification.
 | V8-22, V8-23 | Compare parallel bars of unequal area. Then compare airborne stock and a diagnostic redistribution of stiffness on the ground. The latter changes 1,122 springs and needs loaded stiffness and crash validation before consideration. |
 | V8-24 | Require zero links taking permanent set during 300 ms parked and coasting at 50 km/h on level ground. The stock export yielded 17 and 18 respectively. |
 | V8-25 | Check the first 143 steps of the stock pair against the independent impulse ledger. Reject any structural crossing, unresolved hit, or step above +0.0001 J. Net loss still needs an independent prediction. Recheck the isolation endpoint against V8-18 when the vehicle changes. |
-| V8-26 | Repeat V8-25 with rigid projection forbidden. The entire prefix must pass with zero rigid projections. |
+| V8-26 | Repeat the V8-25 fixture with strict deformable contact. Pass the same work and geometry checks with zero rigid projections. |
 | V8-27, V8-28 | Check the 48, 50, 48 N·s layered impact, then reject residual closing and impulses that push separating surfaces apart. |
 | V8-29 | Compress chains with 8, 9 and 17 contacts alongside an independent spinning pair. Preserve both transverse modes and every cut impulse in either row order. |
 | V8-30 | A remote pair with 1 mm of travel left must have no effect on an already loaded nine-contact chain. |
+| V8-31 | Run the strict stock eight-car chain for 600 steps. Verify per-car isolation until the first follower impulse, all eight connected in time order, no rigid projection, crossings or unresolved contact, and the V8-25 gain bound throughout. |
 
 
 ## What a passing test proves
@@ -745,15 +746,29 @@ Use a fresh stock Kit export as described in [integration baselines](integration
 cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::before_followers --ignored --nocapture
 ```
 
-**🔴 V8-25 and V8-26 remain blocked.** Run the same stock export and the independent controls together.
+**🔴 Ordinary contact · 🟢 Strict opening pair · 🔴 Full pileup**. Run the opening comparisons with the same stock export. Run the longer chain separately.
 
 ```sh
 python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 V8-30
+python3 -B tools/acceptance/cpu.py V8 --only V8-31
 ```
 
 V8-25 preserves the historical response. `rigid_count` counts actual attempts to assign a common rigid motion, including repeats within one step. `count` also includes deformable normal projections. V8-26 sets `Dat::require_deformable` and stops before the first rigid attempt, even on a relist. It panics with the first residual pair and sweep fraction. Discard that test world. Setting the zone budget to zero would also disable useful normal solves and allow the run to continue with an unresolved contact. Neither passing the small tests nor avoiding a rigid projection proves the energy balance of the full scene.
 
-The current stock run first requests rigid motion at step 7 (44 residual pairs). V8-25 reaches +4.800 J at step 33. The first request and the worst net gain answer different questions. When investigating a relist, count newly closing pairs separately from newly listed candidates. Keep all prior constraints available for any redirected hit.
+Before the strict refinement V8-26 stopped at step 7 (44 residual pairs). V8-25 still reaches +4.800 J at step 33. The first request and the worst net gain answer different questions. When investigating a relist, count newly closing pairs separately from newly listed candidates. Keep all prior constraints available for any redirected hit.
+
+In strict velocity mode a stalled group starts its dense solve from the free velocities. An incoming dependent normal can displace a looser constraint, and previously rejected normals get reconsidered when the basis shrinks. Settlement still applies to every row. Check the corner with three normals, rotating face, parallel edges and new closing pair controls with
+`cargo test --locked --profile fast -p engine-softbody --lib explicit_contact::ccd`.
+
+V8-26 now completes 143 steps. The stock Kit reached +0.00000115 J peak and −22.716 kJ net. V8-31 compares the two lead vehicles' signed ledger entries, state and impulse against the isolated pair. Self-contact on followers can change the scene total before transfer. Independently reconcile **all** cars with the whole-scene meter. Inspect the generated replay even if participation fails. A displayed frame can span multiple 0.5 ms measurements. Never assume the first follower arrives on the same step in both modes.
+
+To isolate a gain without rigid projection, run the historical generated sedan from `engine/`.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::legacy_deformable_opening --ignored --nocapture
+```
+
+**🔴 Known failure** · At step 66 the net gain is 12.79 J. Read `positive_row` for the largest positive contribution in measured velocity row passes. It includes node IDs, weights, normal, gap and speeds before the force kick, in free motion and after the solve. Reconstruct the contribution as ½ × impulse × (pre + post + prior), with prior accounting for earlier passes. The first two velocity samples distinguish a force reversal from an incoming impact. A 2 kg point going from +2 to −3 m/s during the kick and then to zero by a 6 N·s impulse contributes +6 J despite losing 9 J of kinetic energy during contact. This meter control tests attribution only. An individual positive term can occur in a passive coupled solve. Grade the whole step against the independent ledger.
 
 V8-25 prints one JSON record per step. Read `unsettled` for the individual inelastic row failures before fallback. A negative residual means excess closing. A positive residual indicates excess push. Rows may recur across passes. Inspect `projection.largest_gain.nodes` for shared body and node IDs. Sharing a node is a lead, not proof of causation. The two signed projection sums expose cancellation.
 

@@ -27,7 +27,11 @@ The zero-offset kit cannot exercise nonzero-offset rotation. Preserve the dedica
 No conclusion about unsampled intersections, all painted triangles, eight jittered repeats,
 multi-storey coupling, GPU parity or live frame time follows from the films.
 
-### Short contact diagnostics after the recordings
+### Strict deformable contact
+
+Run the [opening and full chain](v1-acceptance.md#localize-work-before-changing-the-solver) separately. V8-31 writes a diagnostic replay even when the full participation check fails. In the 300 ms stock run only cars 0–5 exchanged impulses. Strict mode remains opt-in. Retain V8-18 and both production comparisons when considering a default change.
+
+### Historical contact diagnostics after the recordings
 
 The [stock opening](v1-acceptance.md#stock-vehicle-triage) repeats the pair through
 71.5 ms. With exact initialization of isolated normal constraints it still loses

@@ -23,7 +23,10 @@ def split(steps):
                 peak_positive=max(positive, key=lambda x: x[1], default=None))
 
 
-def audit(header, records, phases=None, *, full=False):
+def audit(header, records, phases=None, *, full=False, strict=False):
+    if strict:
+        require(full and phases is not None and header.get("require_deformable") is True,
+                "need strict recording and full phases")
     energy = header['incident']
     require(header['hz'] == 2000 and header['end'] == 600, 'need 300 ms at 2 kHz')
     require(math.isfinite(energy) and energy > 0, 'invalid launch energy')
@@ -65,6 +68,12 @@ def audit(header, records, phases=None, *, full=False):
         for ((t, delta), (_, work), phase) in zip(steps, cumulative, phases):
             require((phase['step'], phase['delta'], phase['work']) == (t, delta, work),
                     f'different run at {t}')
+            if full:
+                count = phase.get("rigid_count")
+                require(type(count) is int and count >= 0, f'invalid rigid count at {t}')
+                if strict:
+                    require(count == 0, f'nonzero rigid count at {t}')
+                    require(delta <= GAIN_J, f'positive work at {t}')
             # Same independent phase reconciliation as projection.py.
             # Never substitute rounded phase sums for actual step work.
             residual = abs(delta - phase['rows'] - phase['zones'])
@@ -76,6 +85,9 @@ def audit(header, records, phases=None, *, full=False):
             key: split([(p['step'], p[key]) for p in phases]) for key in ('rows', 'zones')
         }
         if full:
+            result['rigid_projections'] = sum(p['rigid_count'] for p in phases)
+            if result['rigid_projections']:
+                result['work_status'] = 'FAIL'
             result['max_ledger_residual_J'] = max(abs(p['independent'] - p['work']) for p in phases)
             result['peak_step_phases'] = max(phases, key=lambda p: p['delta'])
         result['max_phase_residual_J'] = max(residuals)

@@ -51,6 +51,7 @@ impl ExplicitBeamsWorld {
 
 impl EnergyLedger {
     pub(super) fn account(&mut self, k: usize, v: &ExplicitBeams, before: &[NodeWork]) {
+        self.continuous_by_vehicle.resize(self.prev.len(), 0.);
         let prev = &self.prev[k].trace.parts;
         let vc = &self.vc[k];
         for (i, (n, row)) in v.nodes.iter().zip(before).enumerate() {
@@ -80,6 +81,7 @@ impl EnergyLedger {
             self.w_contact_normal += w(vc[0][i]);
             self.w_contact_friction += w(vc[1][i]);
             self.w_continuous += cc.x + cc.y + cc.z;
+            self.continuous_by_vehicle[k] += cc.x + cc.y + cc.z;
             self.w_ground_vertical += w(Vec3::new(0.0, residual.y, 0.0)) - cc.y;
             self.w_ground_horizontal += w(Vec3::new(residual.x, 0.0, residual.z)) - (cc.x + cc.z);
             let held = (prev[0][i] + prev[1][i] + prev[3][i]).as_dvec3();

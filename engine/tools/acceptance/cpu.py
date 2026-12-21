@@ -220,7 +220,8 @@ TESTS = {
            ("lib", "explicit_contact::ccd::normal_zone::tests::loaded::layered_bumper_preserves_strain_and_balances_each_interface"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::loaded::loaded_velocity_certificate_distinguishes_overpush_from_release"),
            ("lib", "explicit_contact::ccd::normal_zone::tests::independent::coupled_load_preserves_both_strain_modes"),
-           ("lib", "explicit_contact::ccd::normal_zone::tests::loaded::finite_travel_cannot_unload_a_remote_stack")],
+           ("lib", "explicit_contact::ccd::normal_zone::tests::loaded::finite_travel_cannot_unload_a_remote_stack"),
+           ("sedan_crush", "pileup::chain::deformable_chain")],
     "B1": [("analytic_benchmarks", "b2_cantilever_matches_euler_bernoulli"),
            ("analytic_benchmarks", "b4_sudden_support_loss_doubles_the_overload_gradual_does_not"),
            ("support_release", "support_release_can_overload_a_surviving_joint"),
@@ -405,7 +406,8 @@ def run(folder, target, name, label, settings):
     if contact_record:
         env["V8_SKIN_OUT"] = str(folder / label)
     cmd += [name, "--", "--exact", "--nocapture"]
-    full_chain = name == "pileup::chain::eight_sedans"
+    strict_chain = name == "pileup::chain::deformable_chain"
+    full_chain = strict_chain or name == "pileup::chain::eight_sedans"
     long_test = full_chain or name.startswith(IMPACT) or name in (KIT_GLASS, WEIGHTED, STOCK_STRIKES, "walk_through_breach", "kit_mounts", "bumper_mounts", "corner_mounts")
     if name in STREETS or name == ELASTIC + "hard_trial" or long_test or contact_record or name in (
             "crossover::sedan_under_canopy",
@@ -420,18 +422,23 @@ def run(folder, target, name, label, settings):
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=900 if long_test else 300)
     text = log.read_text()
     passed = result.returncode == 0 and exact_pass(text, name)
-    if full_chain and passed:
-        import chain_baseline
-        import chain_work
-        directory = folder / label
+    directory = folder / label
+    # Keep a diagnostic replay even when the final participation check fails.
+    if full_chain and (passed or (directory / "chain.jsonl").is_file()):
         if subprocess.run([sys.executable, "-B", str(ENGINE / "tools/physics-lab/chain.py"),
                            str(directory)]).returncode:
             raise ValueError(f"incomplete pileup replay in {directory}")
+    if full_chain and passed:
+        import chain_baseline
+        import chain_work
         phases = [json.loads(l[6:]) for l in text.splitlines() if l.startswith("phase ")]
         with (directory / "chain.jsonl").open() as recording:
             header = json.loads(next(recording))
-            report = chain_work.audit(header, map(json.loads, recording), phases, full=True)
+            report = chain_work.audit(header, map(json.loads, recording), phases, full=True, strict=strict_chain)
             (directory / "audit.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+            if report["rigid_projections"]:
+                print("FAIL", label, report["rigid_projections"], "rigid projections")
+                passed = False
         with (directory / "chain.jsonl").open() as recording:
             try:
                 chain_baseline.audit(json.loads(next(recording)), map(json.loads, recording))

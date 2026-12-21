@@ -406,9 +406,8 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         }
         let count = more.len();
         if dat.velocity && envelope.is_none() {
-            if !wall && !grew && count <= n {
-                let seen: std::collections::HashSet<_> = retained.iter().map(|p| (p.nn, p.k)).collect();
-                if !more.iter().any(|p| !seen.contains(&(p.nn, p.k)) && p.closes(x0, x1)) {
+            if !wall && ((dat.require_deformable && !dat.warm.moving_enabled) || (!grew && count <= n)) {
+                if !CcdPair::new_closing(&retained, &more, x0, x1, dat.require_deformable) {
                     return;
                 }
             }

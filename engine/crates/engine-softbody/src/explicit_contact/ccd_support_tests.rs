@@ -144,3 +144,57 @@ fn dependent_pivot_checks_objective_change_and_nonnegative_impulses() {
     );
     assert_eq!(l, [1., 3., 0.]);
 }
+
+#[test]
+fn loose_diagonal_cannot_displace_either_wall_of_a_corner() {
+    // A 1 kg slider arrives at (-4,-4,3). The oblique face allows
+    // (vx+vy)/sqrt(2) >= -1, the two walls require vx,vy >= 0.
+    // The oblique row is initially the most violated. At the solution
+    // it must carry zero impulse, even if factored ahead of both walls.
+    let base = vec![vec![Vec3::ZERO; 3], vec![Vec3::new(-4., -4., 3.)]];
+    let pairs = [0, 1, 2].map(|_| CcdPair {
+        k: [(0, 0), (0, 1), (0, 2), (1, 0)],
+        nn: 3,
+        xi: 0.0005,
+        covered: 0,
+    });
+    let ctx = Ctx {
+        pairs: &pairs,
+        x0: &[],
+        im: &[vec![0.; 3], vec![1.]],
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    for diagonal in 0..3 {
+        for sign in [1., -1.] {
+            let mut normals = [Vec3::X, Vec3::Y, (Vec3::X + Vec3::Y).normalize()];
+            if sign < 0. {
+                normals.swap(0, 1);
+            }
+            normals.swap(diagonal, 2);
+            let rows = [0, 1, 2].map(|q| VRow {
+                q,
+                k: pairs[q].k,
+                w: [-0.25, -0.25, -0.5, 1.],
+                n: normals[q],
+                b: if q == diagonal { 1. } else { 0. },
+                l: 0.,
+                s0: 0.0005,
+                imp: false,
+            });
+            let mut l = [1.; 3];
+            let mut v = base.clone();
+            let mut stats = CcdStats::default();
+            assert!(ctx.exact(&rows, &mut l, &v, &mut stats, Some(&base)));
+            ctx.velocities(&rows, &l, 1., &base, &mut v);
+            assert_eq!(v[1][0], 3. * Vec3::Z);
+            assert_eq!(l[diagonal], 0.);
+            assert_eq!(l.iter().sum::<f32>(), 8.);
+            assert!(ctx.settled(&rows, &l, &v));
+        }
+    }
+}

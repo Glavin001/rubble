@@ -254,16 +254,59 @@ impl CcdPair {
         slide::detect(self, a, b, true, true).is_some()
     }
 
+    // Parallel edges have an interval of closest points. Normal speed
+    // is affine along it, so both endpoints bound the entire interval.
+    pub(super) fn parallel_load(&self, a: [Vec3; 4], b: [Vec3; 4]) -> Option<([[f32; 4]; 2], Vec3)> {
+        if self.nn != 2 { return None; }
+        let [p, q, r, s] = a.map(|v| v.as_dvec3());
+        let (u, v) = (q - p, s - r);
+        if u.cross(v).length_squared() != 0. || u.length_squared() == 0. || v.length_squared() == 0. {
+            return None;
+        }
+        let (l, t, d) = (u.length_squared(), u.dot(r - p), u.dot(v));
+        let (lo, hi) = (0f64.max(t.min(t + d)), l.min(t.max(t + d)));
+        if lo >= hi { return None; }
+        let gap = r - p - u * (t / l);
+        if gap.length_squared() == 0. || gap.length() > f64::from(self.xi) { return None; }
+        let weights = [lo, hi].map(|x| {
+            let (i, j) = ((x / l) as f32, ((x - t) / d) as f32);
+            [i - 1., -i, 1. - j, j]
+        });
+        let n = gap.normalize().as_vec3();
+        let closing = weights.iter().any(|w|
+            (0..4).map(|j| w[j] * (b[j] - a[j]).dot(n)).sum::<f32>() < 0.);
+        closing.then_some((weights, n))
+    }
+
+    fn extra_hit(&self, a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
+        if self.nn == 3 { face_sweep::crossing(a, b) }
+        else { self.parallel_load(a, b).map(|_| 0.) }
+    }
+
     // Conservative gate for newly listed pairs. The full response also
     // checks optional clearance and redundant endpoint certificates.
-    pub(super) fn closes(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>]) -> bool {
+    fn closes(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>], strict: bool) -> bool {
         let points = |x: &[Vec<Vec3>]| self.k.map(|(b, i)| x[b][i as usize]);
         let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
-        slide::detect(self, points(start), points(end), true, turn).is_some()
+        let (a, b) = (points(start), points(end));
+        slide::detect(self, a, b, true, turn).is_some() || (strict && self.extra_hit(a, b).is_some())
     }
 }
 
-/// Largest individual loss in an accepted velocity compression solve.
+#[path = "ccd_face_sweep.rs"]
+mod face_sweep;
+
+impl CcdPair {
+    // A wider broad phase alone does not justify applying the same
+    // contact impulses twice. Changed bounds or coverage are new rows.
+    pub(super) fn new_closing(retained: &[Self], more: &[Self], start: &[Vec<Vec3>], end: &[Vec<Vec3>], strict: bool) -> bool {
+        let key = |p: &Self| (p.nn, p.k, if strict { (p.covered, p.xi.to_bits()) } else { (0, 0) });
+        let seen: std::collections::HashSet<_> = retained.iter().map(key).collect();
+        more.iter().any(|p| !seen.contains(&key(p)) && p.closes(start, end, strict))
+    }
+}
+
+/// Signed work witness for one velocity compression row.
 /// Other rows, expansion and rigid fallback can also contribute to step work.
 #[derive(Clone, Copy, Debug)]
 pub struct ContactLoss {
@@ -283,9 +326,32 @@ pub struct ContactLoss {
     pub work: f64,
 }
 
+/// A positive row contribution may be offset by other rows in the
+/// same coupled solve. Only the independent meter grades step work.
+#[derive(Clone, Copy, Debug)]
+pub struct RowGain {
+    pub row: ContactLoss,
+    pub free_speed: f32,
+    pub start_gap: f32,
+    pub clearance: f32,
+}
+
+impl CcdStats {
+    pub(super) fn include_extremes(&mut self, other: &Self) {
+        if let Some(loss) = other.largest_loss.filter(|loss| loss.work < self.largest_loss.map_or(0., |l| l.work)) {
+            self.largest_loss = Some(loss);
+        }
+        if let Some(gain) = other.largest_row_gain.filter(|g| g.row.work > self.largest_row_gain.map_or(0., |g| g.row.work)) {
+            self.largest_row_gain = Some(gain);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CcdStats {
     pub largest_loss: Option<ContactLoss>,
+    /// Largest positive contribution measured in velocity row passes.
+    pub largest_row_gain: Option<RowGain>,
     /// Pair impacts found (summed over rounds), rounds run, impact zones formed and their
     /// nodes, and pairs still colliding when the zones' cap was reached (an error: counted).
     pub hits: u64,
@@ -465,6 +531,7 @@ pub(super) fn resolve(
         let projected = |v: usize| matches!(clearance, Some(Clearance::Position(s)) if s.get(v).is_some_and(|body| body.projected_shell));
         let shell = projected(pr.k[0].0) || projected(pr.k[pr.nn].0);
         slide::detect_surface(pr, a, b, vel_only, turn, shell)
+            .or_else(|| if vel_only && rigid_rounds.is_none() { pr.extra_hit(a, b) } else { None })
             .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
                 && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
                 && particles.get(pr.k[3].0) == Some(&true)
@@ -495,6 +562,7 @@ pub(super) fn resolve(
     let mut trace = None;
     let mut certified = normal_zone::independent::Certified::default();
     if let Some(warm) = warm {
+        warm.require_deformable = rigid_rounds.is_none();
         warm.separated.clear();
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
         let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|

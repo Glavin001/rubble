@@ -6,7 +6,7 @@ use std::io::Write;
 #[test]
 #[ignore = "CPU integration recording; needs RUBBLE_LAB_OUT"]
 fn eight_sedans() {
-    record(stock_kit::template(), true, 8);
+    record(stock_kit::template(), true, 8, false);
 }
 
 #[test]
@@ -18,23 +18,35 @@ fn eight_kit_midsize() {
 #[test]
 #[ignore = "historical non-kit eight-car recording"]
 fn legacy_generated_chain() {
-    record(legacy_generated(), false, 8);
+    record(legacy_generated(), false, 8, false);
 }
 
 #[test]
 #[ignore = "stock midsize free pair at 50 km/h each, needs RUBBLE_LAB_OUT"]
 fn two_sedans() {
-    record(stock_kit::template(), true, 2);
+    record(stock_kit::template(), true, 2, false);
 }
 
-fn record(t: Template, kit: bool, count: usize) {
+#[test]
+#[ignore = "Stock eight-car chain without rigid impact projections"]
+fn deformable_chain() {
+    record(stock_kit::template(), true, 8, true);
+}
+
+fn record(t: Template, kit: bool, count: usize, strict: bool) {
     let dir = std::path::PathBuf::from(std::env::var_os("RUBBLE_LAB_OUT").expect("output path"));
     std::fs::create_dir_all(&dir).unwrap();
     let mut file = std::fs::File::create_new(dir.join("chain.jsonl")).unwrap();
 
     let spawn = launcher(&t, 50., false);
     let mut cars = vec![spawn(1.).0, spawn(-1.).0];
-    let mut pair = (count == 8).then(|| world(cars.clone()));
+    let build = |cars| {
+        let mut scene = world(cars);
+        scene.continuous.as_mut().unwrap().require_deformable = strict;
+        if strict { scene.enable_ledger(); }
+        scene
+    };
+    let mut pair = (count == 8).then(|| build(cars.clone()));
     for i in 2..count {
         let mut car = cars[i - 2].clone();
         let [a, b] = span(&car);
@@ -59,14 +71,17 @@ fn record(t: Template, kit: bool, count: usize) {
         .map(|t| t.nodes)
         .eq(faces.iter().copied())
         && c.beams.iter().map(|b| [b.a, b.b]).eq(edges.iter().copied())));
-    let mut scene = world(cars.clone());
-    if kit {
+    let mut scene = build(cars.clone());
+    if kit && !strict {
         scene.enable_ledger();
     }
     let mut touched = [[false; 8]; 8];
     let mut prev_work = 0.;
     const END: usize = 600;
     let mut header = json!({"faces":faces,"edges":edges,"incident":incident,"end":END,"hz":2000});
+    if strict {
+        header["require_deformable"] = json!(true);
+    }
     if kit {
         header["design"] = json!("kit_midsize");
     }
@@ -99,8 +114,17 @@ fn record(t: Template, kit: bool, count: usize) {
         }
         let matches = pair.as_ref().map(|p| {
             let other = p.continuous.as_ref().unwrap();
+            // Followers can have their own self-contact before touching
+            // the pair. Compare both cars' work independently, keeping the
+            // eight-car work in the whole-scene ledger check below.
+            let same_work = if strict && step > 0 {
+                scene.ledger.as_ref().unwrap().continuous_by_vehicle[..2]
+                    == p.ledger.as_ref().unwrap().continuous_by_vehicle[..]
+            } else {
+                other.total.contact_work == d.total.contact_work
+            };
             (0..2).all(|i| changed(&scene.vehicles[i], &p.vehicles[i]) == 0)
-                && other.total.contact_work == d.total.contact_work
+                && same_work
                 && other.retained_impulse_between(0, 1) == d.retained_impulse_between(0, 1)
         });
         let capture = poses::capture(
@@ -159,11 +183,32 @@ fn record(t: Template, kit: bool, count: usize) {
         if step % 20 == 0 || !new.is_empty() {
             println!("step {step} new {new:?}, crossings {crossings}, work {work:.1} J, isolated {matches:?}");
         }
+        if strict && step > 0 {
+            assert_eq!(
+                (crossings, d.last.ccd.unresolved, d.total.ccd.rigid_projections),
+                (0, 0, 0), "step {step}"
+            );
+            assert_ne!(matches, Some(false), "step {step}: remote followers changed contact");
+            let ledger = scene.ledger.as_ref().unwrap();
+            assert_eq!(ledger.continuous_by_vehicle.len(), count);
+            assert!((ledger.continuous_by_vehicle.iter().sum::<f64>() - work).abs() < 1e-6);
+            assert!((ledger.w_continuous - work).abs() < 1e-6);
+            assert!(work - prev_work <= 0.0001, "step {step}: gained {} J", work - prev_work);
+        }
         prev_work = work;
+    }
+    if strict {
+        // Do not prescribe a particular neighbour or impact order.
+        // The replay audit also verifies causal connectivity.
+        let missing: Vec<_> = (0..count)
+            .filter(|&i| !(0..count).any(|j| touched[i][j] || touched[j][i]))
+            .collect();
+        assert!(missing.is_empty(), "no retained impulse for cars {missing:?}");
     }
 }
 
-/// Stock 500 mm queue first contacts a follower on step 144.
+/// Fixed opening window from the historical 500 mm queue. The full
+/// chain independently finds the first follower impulse for each solver.
 /// Compare each impulse phase to the separately integrated ledger.
 #[test]
 #[ignore = "V8 work audit until the first follower"]
@@ -201,7 +246,16 @@ fn deformable_before_followers() {
 }
 
 fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
-    let t = stock_kit::template();
+    opening_work(stock_kit::template(), isolate, surface, exchange, strict)
+}
+
+#[test]
+#[ignore = "Historical nonzero-offset control for strict velocity contact"]
+fn legacy_deformable_opening() {
+    opening_work(legacy_generated(), false, false, false, true);
+}
+
+fn opening_work(t: Template, isolate: bool, surface: bool, exchange: bool, strict: bool) {
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
@@ -256,12 +310,18 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
             .map(|z| (z.round, z.members.len(), z.increment()));
 
         peak = peak.max(gain);
+        let positive = st.largest_row_gain.map(|g| json!({
+            "nodes":g.row.nodes, "weights":g.row.weights, "normal":g.row.normal,
+            "pre":g.row.pre, "free":g.free_speed, "post":g.row.post, "prior":g.row.prior,
+            "start_gap":g.start_gap, "clearance":g.clearance,
+            "impulse_ns":g.row.impulse, "work_j":g.row.work,
+        }));
         let loss = st
             .largest_loss
             .map(|l| json!([l.nodes, l.weights, l.pre, l.post, l.work, l.impulse]));
         println!(
             "phase {}",
-            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"rigid_count":st.rigid_projections,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"unsettled":unsettled,"projection":projection_work::audit(zones),"biggest":biggest,"exact":st.exact,"big":st.exact_big})
+            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"rigid_count":st.rigid_projections,"nodes":st.zone_nodes,"worst":loss,"positive_row":positive,"load":load,"independent":independent,"rigid":rigid,"unsettled":unsettled,"projection":projection_work::audit(zones),"biggest":biggest,"exact":st.exact,"big":st.exact_big})
         );
         assert!(d.velocity && d.self_contact);
         assert_eq!((pair.mesh_crossings(), st.unresolved), (0, 0));
@@ -273,6 +333,10 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
     assert!(
         peak <= 0.0001 && minimum.is_finite(),
         "peak {peak} J; minimum {minimum} J; total {prev} J of {incident} J"
+    );
+    assert_eq!(
+        pair.continuous.as_ref().unwrap().total.ccd.rigid_projections, 0,
+        "rigid projections disqualify the opening pair"
     );
 }
 

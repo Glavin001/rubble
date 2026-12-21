@@ -61,6 +61,7 @@ pub struct UnsettledRow {
 /// Warm starts use the previous impulse keyed by the four contact nodes.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
+    pub(super) require_deformable: bool,
     pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
     pub unsettled: Vec<UnsettledRow>,
@@ -126,11 +127,6 @@ fn push_share() -> f32 {
     std::env::var("DAT_PUSH_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0e-5)
 }
 
-/// The exact cluster solve (`ccd_exact`), a measurement behind `DAT_EXACT=1`, off: it replaces
-/// most rigid zones (head 100: 5,187 → 435 in 0.3 s) but lets panels deform where the zones held
-/// them, and the paint, which does not follow the collision skin there yet, shows it: ball 100
-/// 42 → 133 mm, side 90 → 86 mm, side 60 0 → 37 mm (the door top's paint, bound across a
-/// half-metre triangle), 2026-11-27. On once the generator's paint meets the skin there.
 fn settle_sum() -> bool {
     std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum")
 }
@@ -324,9 +320,14 @@ impl Ctx<'_> {
         let _ = std::fs::write(format!("{dir}/wsum.bin"), le(d));
     }
 
+    #[cfg(test)]
+    fn solve(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
+        self.solve_rows(rows, base, vel, st, false)
+    }
+
     /// APGD on the rows from their current λ: λ ≥ 0 ⟂ J v + b ≥ 0, v = base + M⁻¹Jᵀλ. Leaves
     /// `vel` at the final λ; true when settled.
-    fn solve(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
+    fn solve_rows(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats, strict: bool) -> bool {
         if pgs() {
             return self.solve_pgs(rows, base, vel, st);
         }
@@ -441,11 +442,11 @@ impl Ctx<'_> {
             }
         }
         // Solve stalled small clusters exactly. Pressure also admits free supports.
-        if !ok && (self.pressure || exact_on() || self.try_anchored(rows)) {
+        if !ok && (strict || self.pressure || exact_on() || self.try_anchored(rows)) {
             // Kept only when it settles: a cluster too big, or a dependent row held bound, can
             // leave a row closing, and then APGD's answer stays for the zones.
             let mut lx = l.clone();
-            self.exact(rows, &mut lx, vel, st);
+            self.exact(rows, &mut lx, vel, st, strict.then_some(base));
             let mut vx = base.to_vec();
             self.velocities(rows, &lx, 1.0, base, &mut vx);
             ok = self.settled(rows, &lx, &vx);
@@ -755,10 +756,7 @@ impl Ctx<'_> {
         let mut refits: std::collections::HashMap<usize, u32> = Default::default();
         let mut settled = false;
         let keep_rows = std::env::var("DAT_KEEPROWS").is_ok_and(|v| v == "1");
-        // Speculative rows (`DAT_SPEC=1`, a measurement; Catto's speculative contact): every pair
-        // whose start distance is within its gap and the two sides' paths this step is a row from
-        // the first round, linearised at the start, bounded by its own gap (b ≥ 0: inactive until
-        // the solve needs it), so a round's response does not cascade into pairs not yet rows.
+        // DAT_SPEC also lists start constraints reachable by this drift.
         if std::env::var("DAT_SPEC").is_ok_and(|v| v == "1") {
             for (q, pr) in self.pairs.iter().enumerate() {
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
@@ -792,21 +790,24 @@ impl Ctx<'_> {
                 let pr = &self.pairs[q];
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
                 if first.as_ref().is_some_and(|m| m.defer(pr, t)) { continue; }
-                // A pair already a row that ends at least (1 − ROW_GAP_SHARE) of what it may
-                // close to (its gap, or its start distance when it began inside the gap) keeps
-                // its row; one closer is linearised again at its impact now (its normal turns
-                // with its features), keeping its λ.
-                // The end separation is signed, along the row's own normal: a pair that passed
-                // through within the step is as far apart unsigned as one that stopped short.
                 let old = listed.get(&q).copied();
-                // (A row built again only to follow its pair, `DAT_RELIN_ALL`: not a change.)
+                if warm.require_deformable && old.is_none() {
+                    if let Some((ends, n)) = pr.parallel_load(a, b) {
+                        for w in ends {
+                            let s0 = (0..4).map(|j| w[j] * n.dot(a[j])).sum();
+                            let mut r = VRow { q, k: pr.k, w, n, b: 0., l: 0., s0, imp: false };
+                            self.impact_bound(&mut r, vpre, &vb, warm);
+                            rows.push(r);
+                        }
+                        listed.insert(q, rows.len() - 1);
+                        fresh += 2;
+                        continue;
+                    }
+                }
                 let mut quiet = false;
                 if let Some(i) = old {
                     let r = &rows[i];
                     let (s_end, gt, s_true) = self.end_gaps(r, b);
-                    // (`DAT_RELIN_ALL=1`, a measurement: every row on its side at the end is built
-                    // again there each round, sequential linearisation of the true gap, so a
-                    // sliding pair's row follows its closest points.)
                     let all = std::env::var("DAT_RELIN_ALL").is_ok_and(|v| v == "1");
                     let passes = self.sweep_passes(r, a, b, s_end.min(s_true), warm);
                     quiet = passes;
@@ -847,18 +848,16 @@ impl Ctx<'_> {
                         eprintln!("RELINWHY end {} true {} | s_end/lim {:.4} s_true/lim {:.4} s0/xi {:.3}", s_end <= 0.0 || s_end < lim, s_true <= 0.0 || s_true < lim, s_end / lim, s_true / lim, r.s0 / pr.xi);
                     }
                 }
-                // A fresh row at its impact; a row linearised again at the step's end, where it
-                // is tested (at its impact again, a turned feature's row settled each round with
-                // the true end gap still under the test: the rounds ran out, 2026-11-27).
-                // (Only while the end is on the row's side: a pair through at the end is
-                // linearised at its impact, or its normal would point through.)
+                // For a sliding contact, update the material point at the predicted
+                // end while preserving the incoming side. No drift has committed.
                 let t = match old {
-                    Some(i) if closest(pr.nn, b).1.dot(rows[i].n) > 0.0 => 1.0,
+                    Some(i) if warm.require_deformable || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
+                if warm.require_deformable && old.is_some_and(|i| n.dot(rows[i].n) < 0.) { n = -n; }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
                     if let Some((time, weights, normal)) = sphere::interior(pr, a, b) {
@@ -884,10 +883,10 @@ impl Ctx<'_> {
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
                 self.impact_bound(&mut r, vpre, &vb, warm);
                 match old {
-                    // Monotone rounds (`DAT_KEEPROWS=1`, a measurement): the pair's earlier row is
-                    // kept beside its new one, so the constraint set only grows and a pair cannot
-                    // cycle between its forms.
-                    Some(_) if keep_rows => {
+                    // A second contact at the opposite ends of two edges must
+                    // not replace the first. Both bounds act on the same drift.
+                    Some(i) if keep_rows || (warm.require_deformable && pr.nn == 2
+                        && (rows[i].w[0] - w[0]).abs() > 0.5 && (rows[i].w[2] - w[2]).abs() > 0.5) => {
                         relin += 1;
                         listed.insert(q, rows.len());
                         rows.push(r);
@@ -914,7 +913,7 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve(&mut rows, &vb, vel, st);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable);
             if warm.refine_rows(settled, round_no + 1 == rounds) {
                 settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
             }

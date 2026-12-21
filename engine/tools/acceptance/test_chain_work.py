@@ -53,7 +53,7 @@ class ChainWork(unittest.TestCase):
 
     def test_follower_steps_and_independent_meter(self):
         phases = [dict(step=r["step"], work=r["work"], delta=r["delta"],
-                       rows=r["delta"], zones=0., independent=r["work"]) for r in self.rows[1:]]
+                       rows=r["delta"], zones=0., independent=r["work"], rigid_count=0) for r in self.rows[1:]]
         with self.assertRaisesRegex(ValueError, 'vehicle'):
             audit(self.header, self.rows, phases, full=True)
         self.header["design"] = "kit_midsize"
@@ -63,3 +63,26 @@ class ChainWork(unittest.TestCase):
         phases[-1]["independent"] += .01
         with self.assertRaisesRegex(ValueError, 'ledger mismatch at 600'):
             audit(self.header, self.rows, phases, full=True)
+
+    def test_strict_requires_every_projection_counter_even_for_zero_work(self):
+        phases = [dict(step=r["step"], work=r["work"], delta=r["delta"],
+                       rows=r["delta"], zones=0., independent=r["work"], rigid_count=0)
+                  for r in self.rows[1:]]
+        self.header["design"] = "kit_midsize"
+
+        def grade():
+            return audit(self.header, self.rows, phases, full=True, strict=True)
+
+        with self.assertRaisesRegex(ValueError, "strict recording"):
+            grade()
+        self.header["require_deformable"] = True
+        self.assertEqual(grade()["work_status"], "UNVERIFIED")
+        for value in (1, -1, False, None):
+            phases[75]["rigid_count"] = value
+            with self.assertRaisesRegex(ValueError, "rigid count at 76"):
+                grade()
+        phases[75]["rigid_count"] = 1
+        self.assertEqual(audit(self.header, self.rows, phases, full=True)["work_status"], "FAIL")
+        del phases[75]["rigid_count"]
+        with self.assertRaisesRegex(ValueError, "rigid count at 76"):
+            grade()

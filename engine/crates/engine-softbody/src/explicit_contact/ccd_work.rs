@@ -99,8 +99,10 @@ impl Ctx<'_> {
             let v = Self::normal(r, post);
             let prior = Self::normal(r, base) as f64 - Self::normal(r, &warm.vf) as f64;
             let work = 0.5 * r.l as f64 * (u as f64 + v as f64 + prior);
-            if work < st.largest_loss.map_or(0., |l| l.work) {
-                st.largest_loss = Some(ContactLoss {
+            if work < st.largest_loss.map_or(0., |l| l.work)
+                || work > st.largest_row_gain.map_or(0., |g| g.row.work)
+            {
+                let row = ContactLoss {
                     nodes: r.k,
                     weights: r.w,
                     split: self.pairs[r.q].nn,
@@ -110,7 +112,17 @@ impl Ctx<'_> {
                     post: f64::from(v),
                     impulse: f64::from(r.l),
                     work,
-                });
+                };
+                if work < 0. {
+                    st.largest_loss = Some(row);
+                } else {
+                    st.largest_row_gain = Some(super::super::ccd::RowGain {
+                        row,
+                        free_speed: Self::normal(r, &warm.vf),
+                        start_gap: r.s0,
+                        clearance: self.pairs[r.q].xi,
+                    });
+                }
             }
         }
     }
@@ -201,7 +213,7 @@ pub(in super::super) fn guarded_rounds(
         (
             warm.next.clone(),
             warm.touched_next.clone(),
-            st.largest_loss,
+            (st.largest_loss, st.largest_row_gain),
             (st.fixed_row_impulse, st.row_rounding, st.row_rounding_bound),
         )
     });
@@ -221,9 +233,9 @@ pub(in super::super) fn guarded_rounds(
         if e_now == 0.0 || warm.vf.is_empty() || g(vel) - g_in <= guard {
             return done;
         }
-        if let Some((next, touched, loss, fixed)) = &saved {
+        if let Some((next, touched, extremes, fixed)) = &saved {
             (st.fixed_row_impulse, st.row_rounding, st.row_rounding_bound) = *fixed;
-            st.largest_loss = *loss;
+            (st.largest_loss, st.largest_row_gain) = *extremes;
             warm.next.clone_from(next);
             warm.touched_next.clone_from(touched);
         }
@@ -522,12 +534,24 @@ mod tests {
         // slowed it to -2. The next impulse takes it to -1, costing
         // (2² - 1²) J. Charging against -3 again would double count.
         r.l = 2.;
-        ctx.record_work(&[r], &speed(-3.), &speed(-2.), &speed(-1.), &warm, &mut st);
+        ctx.record_work(std::slice::from_ref(&r), &speed(-3.), &speed(-2.), &speed(-1.), &warm, &mut st);
         assert_eq!(st.fixed_row_impulse, -2. * glam::DVec3::Z);
         let loss = st.largest_loss.unwrap();
         assert_eq!(
             (loss.pre, loss.post, loss.impulse, loss.work),
             (-3., -1., 2., -3.)
         );
+        assert!(st.largest_row_gain.is_none());
+        // The same mass separates at +2, then a force kick takes it
+        // to -3. Arresting it with +6 N s contributes +6 J despite
+        // removing 9 J of kinetic energy. Preserve both witnesses.
+        r.l = 6.;
+        ctx.record_work(&[r], &speed(2.), &speed(-3.), &speed(0.), &warm, &mut st);
+        let mut total = CcdStats::default();
+        total.include_extremes(&st);
+        let gain = total.largest_row_gain.unwrap();
+        assert_eq!((gain.row.pre, gain.free_speed, gain.row.post), (2., -3., 0.));
+        assert_eq!(gain.row.work, 6.);
+        assert_eq!(total.largest_loss.unwrap().work, -3.);
     }
 }

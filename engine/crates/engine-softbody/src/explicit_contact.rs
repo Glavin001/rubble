@@ -1467,10 +1467,10 @@ pub struct EnergyLedger {
     pub w_contact_normal: f64,
     pub w_contact_friction: f64,
     /// Work of continuous contact on the nodes (J), signed, over all ledger steps.
-    /// Each velocity correction is weighted by the mean of the step's initial
-    /// and final velocities. This excludes position corrections and rigid-body
-    /// work. Independent of DAT_ENERGY, which also measures mechanical change.
+    /// Uses mean step velocity, excluding position corrections and rigid work.
     pub w_continuous: f64,
+    /// Same signed work per vehicle, including its own internal contacts.
+    pub continuous_by_vehicle: Vec<f64>,
     pub w_ground_vertical: f64,
     pub w_ground_horizontal: f64,
     /// The contact position steps' energy (§37, self- and vehicle contact): per

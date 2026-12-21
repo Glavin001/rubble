@@ -16,6 +16,8 @@ python3 -B engine/tools/acceptance/production_wall.py --reverse-only
 
 🔴 **Regression** · Stock Kit peak positive work at 50 km/h per car rose from 4.00 to 4.80 J. All four longer runs separated but each worsened at least one energy metric. 🟢 **Local controls** · V8-12 and V8-13 passed after the refined pressure fix. ⚪ **Unverified** · Independent contact loss prediction. [Evidence and next proof](engine/docs/v1-evidence.md#v8).
 
+🧪 **Strict CPU contact** · [V8-26 and V8-31](engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver) ran without rigid projection. 🟢 The opening pair passed. 🔴 Six of eight cars exchanged impulses by 300 ms. The ordinary solver still permits rigid projection.
+
 ## Release board
 
 **Legend** · 🟢 Accepted in production · 🟡 Partial evidence · 🔴 Failing check · ⚪ Unverified · ⏸️ Deferred

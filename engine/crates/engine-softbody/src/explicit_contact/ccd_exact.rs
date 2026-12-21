@@ -11,7 +11,9 @@
 //!
 //! The method is Lawson–Hanson's active set (the NNLS algorithm, here on a convex QP): the free
 //! set's equations solved by Cholesky; a step back to the boundary when a free row's impulse
-//! would turn negative; the most violated bound row freed next. It starts from APGD's free set.
+//! would turn negative; the most violated bound row freed next. The strict solve starts
+//! from the pre-impulse velocity, so the right-hand side contains no rounded APGD impulses.
+//! The legacy diagnostics start from APGD's free set.
 //! A near-dependent row whose pivot vanishes is normally kept at zero impulse. Its
 //! bound can still be tighter. DAT_EXACT=support-pivot tries an improving exchange in
 //! mixed-support clusters. All rows must still meet the original settlement criteria.
@@ -31,7 +33,7 @@ pub(super) const EXACT_MAX_ROWS: usize = crate::normal_system::DENSE_LIMIT;
 pub(super) const EXACT_PIVOT: f64 = 1e-6;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scope { FreshSupport, Mixed, MixedPivot, Anchored, Pressure, All }
+enum Scope<'a> { Deformable(&'a [Vec<Vec3>]), FreshSupport, Mixed, MixedPivot, Anchored, Pressure, All }
 
 impl Ctx<'_> {
     // A rigid zone containing a fixed support arrests every moving
@@ -95,7 +97,10 @@ impl Ctx<'_> {
 
     /// Solves every cluster that holds an unsettled row exactly, in place in `l`. Returns false
     /// when a cluster was past [`EXACT_MAX_ROWS`] (left as it was).
-    pub(super) fn exact(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats) -> bool {
+    pub(super) fn exact(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, base: Option<&[Vec<Vec3>]>) -> bool {
+        if let Some(base) = base {
+            return self.solve_stalled(rows, l, vel, st, Scope::Deformable(base));
+        }
         let scope = match std::env::var("DAT_EXACT").as_deref() {
             Ok("1") => Scope::All,
             _ if self.pressure => Scope::Pressure,
@@ -107,7 +112,7 @@ impl Ctx<'_> {
         self.solve_stalled(rows, l, vel, st, scope)
     }
 
-    fn solve_stalled(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, scope: Scope) -> bool {
+    fn solve_stalled(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, scope: Scope<'_>) -> bool {
         let comp = self.clusters(rows);
         let prec = self.precision(rows, l, vel);
         let bad: Vec<usize> = (0..rows.len()).filter(|&i| !self.row_settled(&rows[i], l[i], vel, &prec)).map(|i| comp[i]).collect();
@@ -125,12 +130,12 @@ impl Ctx<'_> {
                 Scope::FreshSupport => idx.iter().any(|&i| self.fresh_support(&rows[i])),
                 Scope::Mixed | Scope::MixedPivot => idx.iter().any(|&i| self.mixed_support(&rows[i])),
                 Scope::Anchored => idx.iter().any(|&i| self.anchored(&rows[i])),
-                Scope::Pressure | Scope::All => true,
+                Scope::Pressure | Scope::All | Scope::Deformable(_) => true,
             };
             // Adjacent contacts share compliance through a moving corner.
             // A large row count does not turn that corner into a fixed one.
             // Apply the same storage bound as the full reference solve.
-            if !eligible || (!matches!(scope, Scope::All | Scope::Mixed | Scope::MixedPivot) && idx.len() > 8) {
+            if !eligible || (!matches!(scope, Scope::Deformable(_) | Scope::All | Scope::Mixed | Scope::MixedPivot) && idx.len() > 8) {
                 all = false;
                 continue;
             }
@@ -141,7 +146,15 @@ impl Ctx<'_> {
             }
             st.exact += 1;
             st.exact_rows += idx.len() as u64;
-            st.exact_pivots += self.solve_cluster(rows, &idx, l, vel, scope == Scope::MixedPivot) as u64;
+            // A cluster includes every row sharing a mobile degree of freedom.
+            // Reset only this cluster, leaving disjoint settled impulses alone.
+            let pivots = if let Scope::Deformable(base) = scope {
+                for &i in &idx { l[i] = 0.; }
+                self.solve_cluster(rows, &idx, l, base, true)
+            } else {
+                self.solve_cluster(rows, &idx, l, vel, scope == Scope::MixedPivot)
+            };
+            st.exact_pivots += pivots as u64;
         }
         all
     }
@@ -190,13 +203,18 @@ impl Ctx<'_> {
         for _ in 0..4 * p + 8 {
             // Inner loop: the free set's equations, stepping back while an impulse turns negative.
             for _ in 0..p + 1 {
-                let f: Vec<usize> = (0..p).filter(|&a| free[a]).collect();
+                let mut f: Vec<usize> = (0..p).filter(|&a| free[a]).collect();
+                // Factor the existing basis first. A dependent newcomer
+                // must compete with the whole basis, regardless of row ID.
+                if exchange { f.sort_by_key(|&i| lam[i] == 0.); }
                 let z = match chol_solve(&am, p, &f, &c) {
                     Ok(z) => z,
                     Err(k) => {
                         if exchange {
                             if let Some(leaving) = pivot::exchange(&am, &f, k, &w(&lam), &mut lam, tol) {
                                 free[leaving] = false;
+                                // Dependence was established only on the old basis.
+                                stuck.fill(false);
                                 pivots += 1;
                                 continue;
                             }
@@ -226,6 +244,7 @@ impl Ctx<'_> {
                     if lam[a] <= 1e-14 * top {
                         lam[a] = 0.0;
                         free[a] = false;
+                        if exchange { stuck.fill(false); }
                     }
                 }
             }

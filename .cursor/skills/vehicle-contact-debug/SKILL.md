@@ -25,6 +25,17 @@ from `engine/`. V8-25 records `rigid_count` per step. V8-26 stops before
 the first rigid projection. Inspect the next step after the last completed
 record. On relists count newly closing pairs separately from new candidates.
 V8-27 through V8-30 check known impulses, release and independent groups.
+Run V8-31 separately for the strict 600-step chain. Compare per-car ledger
+entries through the last isolated step. Followers can self-contact before
+their first external impulse, so comparing the two scene totals would
+misdiagnose a coupling bug. Still reconcile all cars against the full ledger.
+Inspect the replay even on failure. Check the final participant list, the
+first load times and the gap to untouched cars. Preserve the 300 ms gate.
+For a gain with zero rigid attempts, run `pileup::chain::legacy_deformable_opening`.
+Read `positive_row` and check ½ impulse × (pre + post + prior) against
+the signed contribution. A positive pre speed and a negative free speed
+identify a reversal during the kick. Check the full ledger before attributing
+a defect to any individual row.
 Inspect signed residuals, the largest rigid projection's
 member IDs and its kinetic and force-kick terms. Compare
 `projection.latest_exits` to see which members retain work after relisting.

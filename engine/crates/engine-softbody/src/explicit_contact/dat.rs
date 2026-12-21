@@ -54,7 +54,7 @@ pub struct Dat {
     /// Impulse and zone round budgets (`DAT_CCD`, `DAT_ZONES`).
     pub ccd_rounds: u32,
     pub zone_rounds: u32,
-    /// Qualification mode. Panic before any rigid projection. Discard the failed world.
+    /// Refine velocity rows. Panic before any rigid projection. Discard the failed world.
     pub require_deformable: bool,
     /// Rounds of non-rigid impact zones before the rigid ones (`DAT_SOFT`).
     pub soft_zones: u32,
@@ -216,9 +216,7 @@ impl DatStats {
         self.pairs_ee += o.pairs_ee;
         self.pairs_dat += o.pairs_dat;
         self.pairs_ccd += o.pairs_ccd;
-        if let Some(loss) = o.ccd.largest_loss.filter(|loss| loss.work < self.ccd.largest_loss.map_or(0., |l| l.work)) {
-            self.ccd.largest_loss = Some(loss);
-        }
+        self.ccd.include_extremes(&o.ccd);
         self.ccd.hits += o.ccd.hits;
         self.ccd.rounds += o.ccd.rounds;
         self.ccd.zones += o.ccd.zones;
