@@ -239,20 +239,13 @@ fn two(a: f64, b: f64, c: f64, u: f64, v: f64) -> Option<[f64; 2]> {
     j.iter().all(|&x| x > 0.).then_some(j)
 }
 
-fn solve_group(
-    group: &[usize],
-    rows: &[Row],
-    mass: &[Vec<f32>],
-    moving: bool,
-) -> Option<[f64; group::LIMIT]> {
+fn solve_group(group: &[usize], rows: &[Row], mass: &[Vec<f32>], moving: bool) -> Option<Vec<f64>> {
     let a = &rows[group[0]];
-    let mut j = [0.; group::LIMIT];
     if group.len() > 2 {
-        let Some(solution) = group::solve(group, rows, mass) else {
-            return None;
-        };
-        j = solution;
-    } else if group.len() == 2 {
+        return group::solve(group, rows, mass);
+    }
+    let mut j = vec![0.; group.len()];
+    if group.len() == 2 {
         let b = &rows[group[1]];
         if moving && a.same_load(b) {
             // Only the sum is determined. Equal shares preserve
@@ -322,6 +315,11 @@ pub(super) fn solve(
     }
     let (mut end, mut post) = (x1.to_vec(), vel.to_vec());
     // A late hit can join two previously independent groups.
+    let limit = if loaded {
+        crate::normal_system::DENSE_LIMIT
+    } else {
+        group::LIMIT
+    };
     let mut owners = std::collections::BTreeMap::<Node, usize>::new();
     let mut rows = Vec::<Row>::with_capacity(hits.len());
     let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -345,7 +343,7 @@ pub(super) fn solve(
             if let Some(&id) = owners.get(&node) {
                 if let Some(g) = group {
                     if g != id {
-                        if groups[g].len() + groups[id].len() >= group::LIMIT {
+                        if groups[g].len() + groups[id].len() >= limit {
                             return false;
                         }
                         for index in std::mem::take(&mut groups[id]) {
@@ -364,7 +362,7 @@ pub(super) fn solve(
             groups.push(Vec::new());
             groups.len() - 1
         });
-        if groups[id].len() >= group::LIMIT {
+        if groups[id].len() >= limit {
             return false;
         }
         for key in row.mobile() {
@@ -394,7 +392,7 @@ pub(super) fn solve(
         let origin = x0[a.k[0].0][a.k[0].1].as_dvec3();
         let (mut linear, mut angular) = (DVec3::ZERO, DVec3::ZERO);
         let mut radius = 0.0_f64;
-        for (&index, impulse) in group.iter().zip(j) {
+        for (&index, impulse) in group.iter().zip(j.iter().copied()) {
             let r = &rows[index];
             for (&key @ (b, i), w) in r.k.iter().zip(r.w) {
                 if inv[b][i] == 0. {
@@ -439,7 +437,7 @@ pub(super) fn solve(
         {
             return false;
         }
-        for (&index, impulse) in group.iter().zip(j) {
+        for (&index, impulse) in group.iter().zip(j.iter().copied()) {
             let q = hits[index].0;
             let p = &pairs[q];
             let r = &rows[index];

@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 /// The largest cluster solved exactly (rows; a dense p×p matrix and its Cholesky factor). A
 /// larger one is left to the zones and counted (`CcdStats::exact_big`).
-pub(super) const EXACT_MAX_ROWS: usize = 2048;
+pub(super) const EXACT_MAX_ROWS: usize = crate::normal_system::DENSE_LIMIT;
 
 /// A free row whose Cholesky pivot is below this share of its diagonal is dependent on the free
 /// rows before it, and is held bound. (At 1e-12, nearly parallel rows stayed free with impulses of

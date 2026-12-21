@@ -1,25 +1,26 @@
 use super::*;
 
-// A remote nine-contact chain exceeds the direct solver's size.
+// A remote chain of ten rods, including a singular isolation control.
 // Its endpoints close axially, with no strain or angular momentum,
 // so rigid motion and the exact normal solution coincide for it.
 // Its presence cannot make the perpendicular pair lose free strain.
 #[test]
 fn independent_chain_does_not_erase_strain() {
-    check_free_strain(true, false);
+    check_free_strain(true, false, false);
 }
 
 #[test]
 fn settled_rods_keep_strain_when_a_distant_chain_stalls() {
-    check_free_strain(false, true);
+    check_free_strain(false, true, true);
+    check_free_strain(false, true, false);
 }
 
 #[test]
 fn ordinary_velocity_fallback_is_independent_of_a_remote_impact() {
-    check_free_strain(false, false);
+    check_free_strain(false, false, false);
 }
 
-fn check_free_strain(moving_enabled: bool, isolate_settled: bool) {
+fn check_free_strain(moving_enabled: bool, isolate_settled: bool, redundant: bool) {
     for reverse in [false, true] {
         let (mut x, mut pre, mut v) = rods();
         let mut pairs = vec![pair(2)];
@@ -38,6 +39,11 @@ fn check_free_strain(moving_enabled: bool, isolate_settled: bool) {
                     ..pair(2)
                 });
             }
+        }
+        // Include a redundant constraint in the isolation control so
+        // the direct system remains singular even with dense storage.
+        if redundant {
+            pairs.push(pairs[5].clone());
         }
         if reverse {
             pairs.reverse();
@@ -79,11 +85,15 @@ fn check_free_strain(moving_enabled: bool, isolate_settled: bool) {
             assert_eq!((st.ke, st.work_zones), (-338., -338.));
         }
         let trace = warm.zone_trace.unwrap();
-        assert_eq!(trace.len(), 1);
-        assert_eq!(trace[0].members.len(), 20);
-        assert!(trace[0].members.iter().all(|m| m.body == 0 && m.node >= 4));
-        if !isolate_settled {
-            assert_eq!(trace[0].increment(), -330.);
+        if isolate_settled && !redundant {
+            assert!(trace.is_empty());
+        } else {
+            assert_eq!(trace.len(), 1);
+            assert_eq!(trace[0].members.len(), 20);
+            assert!(trace[0].members.iter().all(|m| m.body == 0 && m.node >= 4));
+            if !isolate_settled {
+                assert_eq!(trace[0].increment(), -330.);
+            }
         }
         check_rods(&x, &pre, &v, &end[0][..4], &post[0][..4]);
         assert_eq!(&post[0][4..], &[Vec3::ZERO; 20]);
@@ -246,6 +256,92 @@ fn pressed_chain_keeps_transverse_strain() {
             assert!(warm.touched_next.contains(&p.k));
             if std::env::var("DAT_NOWARM").is_err() {
                 assert!((warm.next[&p.k] - expected.z).abs() <= f32::EPSILON * expected.z);
+            }
+        }
+    }
+}
+
+#[test]
+fn coupled_load_preserves_both_strain_modes() {
+    // A 2 kg rod at offset z has free normal speed -2z. Summing
+    // momenta across cut i gives 2i(n-i) N s. Summing kinetic losses
+    // gives n(n²-1)/3 J, but the axial speeds both before the kick
+    // and after contact vanish, so centered contact work is zero.
+    // The independent collision alone contributes -8 J.
+    for n in [9, 10, 18] {
+        for reverse in [false, true] {
+            let (mut x, mut pre, mut free) = rods();
+            let mut pairs = vec![pair(2)];
+            for i in 0..n {
+                let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+                let z = i as f32 - (n - 1) as f32 / 2.;
+                for sign in [-1., 1.] {
+                    let stretch = 3. * sign * dir;
+                    x.push(5. * Vec3::X + sign * dir + z * GAP * Vec3::Z);
+                    pre.push(-stretch);
+                    free.push(stretch - 2. * z * Vec3::Z);
+                }
+                if i + 1 < n {
+                    pairs.push(CcdPair {
+                        k: [4, 5, 6, 7].map(|j| (0, 2 * i + j)),
+                        ..pair(2)
+                    });
+                }
+            }
+            if reverse {
+                pairs.reverse();
+            }
+            let mut end = [drift(&x, &free)];
+            let mut post = [free.clone()];
+            let mut warm = Warm {
+                vf: post.to_vec(),
+                zone_trace: Some(vec![]),
+                ..Default::default()
+            };
+            let m = [vec![1.; x.len()]];
+            let mut st = CcdStats::default();
+            resolve(
+                &pairs,
+                std::slice::from_ref(&x),
+                &mut end,
+                &mut post,
+                &m,
+                &m,
+                H,
+                8,
+                0,
+                16,
+                &mut st,
+                std::slice::from_ref(&pre),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            check_rods(&x, &pre, &free, &end[0][..4], &post[0][..4]);
+            assert_eq!(st.work_rows + st.work_zones, -8.);
+            assert_eq!(st.ke, -8. - (n * (n * n - 1) / 3) as f64);
+            assert_eq!((st.dp, st.unresolved), (0., 0));
+            // st.dl compares two rounded endpoints. Check the impulse
+            // torque instead at the common, undrifted configuration.
+            let torque = (4..x.len())
+                .map(|i| x[i].as_dvec3().cross((post[0][i] - free[i]).as_dvec3()))
+                .sum::<DVec3>();
+            assert_eq!(torque, DVec3::ZERO);
+            assert!(warm.zone_trace.unwrap().is_empty());
+            assert_eq!(&end[0][4..], &drift(&x, &post[0])[4..]);
+            for i in 4..x.len() {
+                assert_eq!(post[0][i], -pre[i]);
+            }
+            for i in 1..n {
+                let cut = (4 + 2 * i) as usize;
+                let impulse = (2 * i * (n - i)) as f32 * Vec3::Z;
+                let gained = |range: std::ops::Range<usize>| {
+                    range.map(|k| post[0][k] - free[k]).sum::<Vec3>()
+                };
+                assert_eq!(gained(4..cut), -impulse);
+                assert_eq!(gained(cut..x.len()), impulse);
             }
         }
     }

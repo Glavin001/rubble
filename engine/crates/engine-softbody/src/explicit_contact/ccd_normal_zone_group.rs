@@ -1,25 +1,28 @@
-//! Small coupled normal groups. If no certified active set is found,
+//! Coupled normal groups. If no certified active set is found,
 //! the caller keeps the entire group for its ordinary zone solve.
 use super::Row;
 
 #[cfg(test)]
+use crate::normal_system::active;
+use crate::normal_system::active_dense;
+#[cfg(test)]
 use crate::normal_system::Matrix;
 pub(super) use crate::normal_system::LIMIT;
-use crate::normal_system::{active, Vector};
 
-pub(super) fn solve(group: &[usize], rows: &[Row], mass: &[Vec<f32>]) -> Option<Vector> {
-    let mut a = [[0.; LIMIT]; LIMIT];
-    let mut c = [0.; LIMIT];
+pub(super) fn solve(group: &[usize], rows: &[Row], mass: &[Vec<f32>]) -> Option<Vec<f64>> {
+    let n = group.len();
+    let mut a = vec![0.; n * n];
+    let mut c = Vec::with_capacity(n);
     for (i, &k) in group.iter().enumerate() {
         let r = &rows[k];
-        c[i] = r.closing;
-        a[i][i] = r.inverse;
+        c.push(r.closing);
+        a[i * n + i] = r.inverse;
         for (j, &other) in group[..i].iter().enumerate() {
-            a[i][j] = r.coupling(&rows[other], mass);
-            a[j][i] = a[i][j];
+            a[i * n + j] = r.coupling(&rows[other], mass);
+            a[j * n + i] = a[i * n + j];
         }
     }
-    active(&a, &c[..group.len()])
+    active_dense(&a, &c)
 }
 
 #[cfg(test)]

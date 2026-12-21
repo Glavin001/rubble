@@ -1,6 +1,9 @@
-//! Small symmetric normal systems for contact. Given inverse mass matrix
+//! Symmetric normal systems for contact. Given inverse mass matrix
 //! A and required change c, find nonnegative impulses j with A j >= c
 //! and equality for every loaded row. Callers choose the impact law.
+/// One resource bound for CPU dense contact systems (matrix + factor).
+pub(crate) const DENSE_LIMIT: usize = 2048;
+/// Inline storage for small systems.
 pub(crate) const LIMIT: usize = 8;
 pub(crate) type Matrix = [[f64; LIMIT]; LIMIT];
 pub(crate) type Vector = [f64; LIMIT];
@@ -8,36 +11,43 @@ pub(crate) type Vector = [f64; LIMIT];
 // Solve the principal system on the loaded rows by symmetric
 // elimination. The first solve includes all rows. Reject dependent
 // or nearly parallel normals instead of perturbing their masses.
-fn principal(a: &Matrix, c: &[f64], loaded: usize) -> Option<Vector> {
+fn principal(
+    a: &[f64],
+    stride: usize,
+    c: &[f64],
+    loaded: &[bool],
+    d: &mut [f64],
+    j: &mut [f64],
+) -> Option<()> {
     let n = c.len();
-    let mut d = *a;
-    let mut j = [0.; LIMIT];
-    let on = |i| (loaded & (1usize << i)) != 0;
+    d.copy_from_slice(a);
+    j.fill(0.);
+    let on = |i: usize| loaded[i];
     for i in 0..n {
         if on(i) {
             j[i] = c[i];
         }
     }
     for i in (0..n).filter(|&i| on(i)) {
-        let pivot = d[i][i];
-        if !pivot.is_finite() || pivot <= f64::EPSILON.sqrt() * a[i][i] {
+        let pivot = d[i * stride + i];
+        if !pivot.is_finite() || pivot <= f64::EPSILON.sqrt() * a[i * stride + i] {
             return None;
         }
         for k in (i + 1..n).filter(|&k| on(k)) {
-            let w = d[k][i] / pivot;
+            let w = d[k * stride + i] / pivot;
             j[k] -= w * j[i];
             for l in i + 1..n {
-                d[k][l] -= w * d[i][l];
+                d[k * stride + l] -= w * d[i * stride + l];
             }
         }
     }
     for i in (0..n).rev().filter(|&i| on(i)) {
         for k in i + 1..n {
-            j[i] -= d[i][k] * j[k];
+            j[i] -= d[i * stride + k] * j[k];
         }
-        j[i] /= d[i][i];
+        j[i] /= d[i * stride + i];
     }
-    j.iter().all(|x| x.is_finite()).then_some(j)
+    j.iter().all(|x| x.is_finite()).then_some(())
 }
 
 // Release a pulling contact and re-solve. A released row may have
@@ -45,15 +55,65 @@ fn principal(a: &Matrix, c: &[f64], loaded: usize) -> Option<Vector> {
 // and fail closed on cycles. Every accepted result also needs the
 // independent geometry and work certificates on the actual f32 drift.
 pub(crate) fn active(a: &Matrix, c: &[f64]) -> Option<Vector> {
-    let n = c.len();
-    if !c.iter().all(|x| x.is_finite()) || (0..n).any(|i| !(a[i][i] > 0.)) {
+    let mut j = [0.; LIMIT];
+    if c.len() > LIMIT {
         return None;
     }
-    let mut loaded = (1usize << n) - 1;
+    solve(
+        a.as_flattened(),
+        LIMIT,
+        c,
+        &mut [true; LIMIT],
+        &mut [0.; LIMIT * LIMIT],
+        &mut j,
+    )?;
+    Some(j)
+}
+
+// Same active-set and residual checks with heap scratch for a connected
+// system larger than the inline buffer. No per-pivot allocation.
+pub(crate) fn active_dense(a: &[f64], c: &[f64]) -> Option<Vec<f64>> {
+    let n = c.len();
+    if n == 0 || n > DENSE_LIMIT || n.checked_mul(n)? != a.len() {
+        return None;
+    }
+    let mut j = vec![0.; n];
+    solve(a, n, c, &mut vec![true; n], &mut vec![0.; a.len()], &mut j)?;
+    // The cache stores f32 impulses. If those values reproduce every
+    // original equality in f64, use them for the drift too. This avoids
+    // an artificial normal velocity from cancellation of neighboring
+    // impulses. Otherwise retain the full precision solution.
+    let stored = |v: f64| f64::from(v as f32);
+    if a.chunks_exact(n).zip(c).all(|(row, &b)| {
+        row.iter()
+            .zip(&j)
+            .map(|(&a, &v)| a * stored(v))
+            .sum::<f64>()
+            == b
+    }) {
+        for v in &mut j {
+            *v = stored(*v);
+        }
+    }
+    Some(j)
+}
+
+fn solve(
+    a: &[f64],
+    stride: usize,
+    c: &[f64],
+    loaded: &mut [bool],
+    d: &mut [f64],
+    j: &mut [f64],
+) -> Option<()> {
+    let n = c.len();
+    if !c.iter().all(|x| x.is_finite()) || (0..n).any(|i| !(a[i * stride + i] > 0.)) {
+        return None;
+    }
     for _ in 0..=2 * n {
-        let j = principal(a, c, loaded)?;
+        principal(a, stride, c, loaded, d, j)?;
         if let Some(i) = (0..n).find(|&i| j[i] < 0.) {
-            loaded &= !(1 << i);
+            loaded[i] = false;
             continue;
         }
         let mut add = None;
@@ -61,7 +121,7 @@ pub(crate) fn active(a: &Matrix, c: &[f64]) -> Option<Vector> {
             let mut slack = -c[i];
             let mut scale = c[i].abs();
             for k in 0..n {
-                let term = a[i][k] * j[k];
+                let term = a[i * stride + k] * j[k];
                 slack += term;
                 scale += term.abs();
             }
@@ -71,7 +131,7 @@ pub(crate) fn active(a: &Matrix, c: &[f64]) -> Option<Vector> {
             if !scale.is_finite() || !slack.is_finite() {
                 return None;
             }
-            if loaded & (1 << i) != 0 {
+            if loaded[i] {
                 if slack.abs() > error {
                     return None;
                 }
@@ -81,8 +141,8 @@ pub(crate) fn active(a: &Matrix, c: &[f64]) -> Option<Vector> {
             }
         }
         match add {
-            Some(i) => loaded |= 1 << i,
-            None => return Some(j),
+            Some(i) => loaded[i] = true,
+            None => return Some(()),
         }
     }
     None
