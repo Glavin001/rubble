@@ -745,6 +745,16 @@ This is a **🔴 failing acceptance test**. It prints one JSON record per step. 
 
 For a projection entering at velocity u and leaving at v, independently check its work as ΔK − ½ Σ m(v−u)·(free−start). Use the actual entry velocity after earlier impulses. The second term accounts for the integrator's force kick. A decrease in kinetic energy alone does not guarantee passive contact. The production comparison prints row work, zone work and the remainder at the peak. Its independent total, positive steps, loss and withdrawal checks remain authoritative for regressions.
 
+Read `projection.latest_exits` alongside `largest_gain`. Each node is counted once, at its last recorded rigid exit. Its contribution since the free kick is ½ m (exit−free)·(exit+start). A later non-rigid contact can still change it. These groups can grow, split or combine across relists. Never sum their cumulative work with the individual projection increments.
+
+For a quick independent control, run this from `engine/`.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody --lib normal_zone::tests::loaded
+```
+
+Four touching rods represent reinforcements and covers of mass 16, 2, 2 and 16 kg. Their respective normal speeds are 3, 1, −1 and −3 m/s. With zero restitution, the three loaded interfaces share the centre-of-mass speed of zero. Each impulse equals the entering momentum on one side of its cut, giving 48, 50 and 48 N·s. Only 146 J of normal motion should disappear. Check both sides of each cut, transverse strain, signed work, clearance, stale impulse estimates, row order and release. This verifies coupled mobile contact with no travel left before the contact bound. Finite approach distances, changing normals and large contact groups remain separate cases.
+
 #### Redirected contacts
 
 **V1-19 and V1-20** repeat the [three-body experiment](../crates/engine-softbody/tests/tray_relist.rs) from rest with two different mass distributions. The 3 kg striker at −12 m/s starts with 216 J. Once both neighbours engage, all three 3 kg bodies move at −4 m/s, retaining 72 J. At 4 mm extra clearance only two bodies engage, retaining 108 J. Check the signed gaps, individual velocities, momentum and work in both cases. The old response crossed by 1 mm while reporting zero unresolved contacts. When an impulse changes relative travel, the CPU now checks whether the original search still covers it. A newly reachable hit can load an earlier contact again even when the number of pairs stays constant. Both contacts must survive in the same solve. Open `V1-19/index.html` to compare the two measured outcomes. The tests cover all six body orderings. Repeat with one and eight rounds and add −2, 0, 4 or 6 m/s to all bodies. The lab-frame energy changes, but the losses must stay at 144 and 108 J respectively. The `-envelope` repeats use `DAT_RELIST_ENVELOPE=1` to bound redirected travel. These are additional measurements. Passing them never cancels a default failure.

@@ -33,6 +33,7 @@ struct Row {
     fixed: [bool; 4],
     inverse: f64,
     closing: f64,
+    touching: bool,
 }
 
 impl Row {
@@ -90,8 +91,69 @@ impl Row {
             gap,
             fixed,
             inverse: eff_inv,
+            touching: arm.length() <= f64::from(p.xi),
             closing: -(speed + (arm.length() - gap) / f64::from(h)),
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn certify_loaded(
+        &self,
+        p: &CcdPair,
+        impulse: f64,
+        pre: &State,
+        vel: &State,
+        post: &State,
+        warm: &Warm,
+        loss: &mut Option<super::ContactLoss>,
+    ) -> bool {
+        // Check complementarity on the actual stored velocities.
+        // Dot products use f64. Each f32 velocity write costs at
+        // most one ulp per component. Also account for cancellation
+        // in v + dv when the normal speed is near zero.
+        let normal = |state: &State| -> f64 {
+            self.k
+                .iter()
+                .zip(self.w)
+                .map(|(&(b, i), w)| w * self.n.dot(state[b][i].as_dvec3()))
+                .sum()
+        };
+        let speed = normal(post);
+        let error = self
+            .k
+            .iter()
+            .zip(self.w)
+            .map(|(&(b, i), w)| {
+                let u = vel[b][i].as_dvec3();
+                let v = post[b][i].as_dvec3();
+                w.abs()
+                    * (f64::from(f32::EPSILON) * v.abs()
+                        + 16. * f64::EPSILON * (u.abs() + (v - u).abs()))
+                    .dot(self.n.abs())
+            })
+            .sum::<f64>();
+        if !speed.is_finite() || speed < -error || (impulse > 0. && speed > error) {
+            return false;
+        }
+        if warm.measure_rows && impulse > 0. {
+            let prior = normal(vel) - normal(&warm.vf);
+            let incoming = normal(pre);
+            let work = 0.5 * impulse * (incoming + speed + prior);
+            if work < loss.map_or(0., |l| l.work) {
+                *loss = Some(super::ContactLoss {
+                    nodes: p.k,
+                    weights: self.w.map(|w| w as f32),
+                    split: p.nn,
+                    normal: self.n.as_vec3().to_array(),
+                    prior,
+                    pre: incoming,
+                    post: speed,
+                    impulse,
+                    work,
+                });
+            }
+        }
+        true
     }
 
     // A prescribed moving surface requires a separate boundary work law.
@@ -177,6 +239,43 @@ fn two(a: f64, b: f64, c: f64, u: f64, v: f64) -> Option<[f64; 2]> {
     j.iter().all(|&x| x > 0.).then_some(j)
 }
 
+fn solve_group(
+    group: &[usize],
+    rows: &[Row],
+    mass: &[Vec<f32>],
+    moving: bool,
+) -> Option<[f64; group::LIMIT]> {
+    let a = &rows[group[0]];
+    let mut j = [0.; group::LIMIT];
+    if group.len() > 2 {
+        let Some(solution) = group::solve(group, rows, mass) else {
+            return None;
+        };
+        j = solution;
+    } else if group.len() == 2 {
+        let b = &rows[group[1]];
+        if moving && a.same_load(b) {
+            // Only the sum is determined. Equal shares preserve
+            // symmetry and seed both records without doubling J.
+            j[..2].fill(0.5 * a.closing / a.inverse);
+        } else {
+            let Some(solution) = two(
+                a.inverse,
+                b.inverse,
+                a.coupling(b, mass),
+                a.closing,
+                b.closing,
+            ) else {
+                return None;
+            };
+            j[..2].copy_from_slice(&solution);
+        }
+    } else {
+        j[0] = a.closing / a.inverse;
+    }
+    Some(j)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project(
     pairs: &[CcdPair],
@@ -191,11 +290,34 @@ pub(super) fn project(
     pre: &State,
     warm: &mut Warm,
 ) -> bool {
+    solve(
+        pairs, x0, x1, vel, mass, inv, h, st, collide, pre, warm, false,
+    )
+}
+
+// A previous impulse estimate must not determine how much a loaded
+// stack separates. Solve simultaneous closed constraints directly from
+// free velocities before a separating iterate can empty the hit list.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn solve(
+    pairs: &[CcdPair],
+    x0: &State,
+    x1: &mut State,
+    vel: &mut State,
+    mass: &[Vec<f32>],
+    inv: &[Vec<f32>],
+    h: f32,
+    st: &mut CcdStats,
+    collide: &dyn Fn(&State) -> Vec<(usize, f32)>,
+    pre: &State,
+    warm: &mut Warm,
+    loaded: bool,
+) -> bool {
     if pre.len() != vel.len() || warm.vf.len() != vel.len() {
         return false;
     }
     let hits = collide(x1);
-    if hits.is_empty() {
+    if hits.is_empty() || (loaded && hits.len() < 2) {
         return false;
     }
     let (mut end, mut post) = (x1.to_vec(), vel.to_vec());
@@ -211,6 +333,9 @@ pub(super) fn project(
         let Some(row) = Row::new(p, x0, vel, mass, inv, h) else {
             return false;
         };
+        if loaded && (row.fixed.contains(&true) || !row.touching) {
+            return false;
+        }
         if !row.stationary_supports(x0, x1, pre, &warm.vf, vel) {
             return false;
         }
@@ -249,38 +374,18 @@ pub(super) fn project(
         rows.push(row);
     }
     groups.retain(|g| !g.is_empty());
+    if loaded && groups.iter().all(|g| g.len() == 1) {
+        return false;
+    }
     let mut certified = HashSet::new();
     let mut impulses = Vec::with_capacity(hits.len());
     let mut reaction = DVec3::ZERO;
+    let mut loss = st.largest_loss;
     for group in &groups {
         let a = &rows[group[0]];
-        let mut j = [0.; group::LIMIT];
-        if group.len() > 2 {
-            let Some(solution) = group::solve(group, &rows, mass) else {
-                return false;
-            };
-            j = solution;
-        } else if group.len() == 2 {
-            let b = &rows[group[1]];
-            if warm.moving_enabled && a.same_load(b) {
-                // Only the sum is determined. Equal shares preserve
-                // symmetry and seed both records without doubling J.
-                j[..2].fill(0.5 * a.closing / a.inverse);
-            } else {
-                let Some(solution) = two(
-                    a.inverse,
-                    b.inverse,
-                    a.coupling(b, mass),
-                    a.closing,
-                    b.closing,
-                ) else {
-                    return false;
-                };
-                j[..2].copy_from_slice(&solution);
-            }
-        } else {
-            j[0] = a.closing / a.inverse;
-        }
+        let Some(j) = solve_group(group, &rows, mass, warm.moving_enabled) else {
+            return false;
+        };
         let total = j[..group.len()].iter().sum::<f64>();
         if j.iter().any(|&x| !(x as f32).is_finite() || x < 0.) || total <= 0. {
             return false;
@@ -342,6 +447,9 @@ pub(super) fn project(
                 return false;
             }
             certified.insert(q);
+            if loaded && !r.certify_loaded(p, impulse, pre, vel, &post, warm, &mut loss) {
+                return false;
+            }
             if impulse > 0. {
                 impulses.push((p.k, impulse as f32));
             }
@@ -355,8 +463,16 @@ pub(super) fn project(
     if warm.measure_rows {
         st.fixed_row_impulse += reaction;
     }
-    st.zones += groups.len() as u64;
-    st.zone_nodes += rows.iter().flat_map(|r| r.k).collect::<HashSet<_>>().len() as u64;
+    if loaded {
+        st.largest_loss = loss;
+        st.rounds += 1;
+        st.hits += hits.len() as u64;
+        st.exact += groups.len() as u64;
+        st.exact_rows += rows.len() as u64;
+    } else {
+        st.zones += groups.len() as u64;
+        st.zone_nodes += rows.iter().flat_map(|r| r.k).collect::<HashSet<_>>().len() as u64;
+    }
     warm.touched_next.extend(impulses.iter().map(|&(k, _)| k));
     // As for the ordinary rows, retain the solved impulse as a
     // warm-start seed only after the entire proposal has passed.

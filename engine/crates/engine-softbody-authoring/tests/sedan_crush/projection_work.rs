@@ -39,7 +39,7 @@ pub(super) fn audit(zones: &[ZoneWork]) -> Value {
                 "nodes":z.members.iter().map(|m|(m.body,m.node)).collect::<Vec<_>>()});
         }
     }
-    json!({"positive_j":positive,"negative_j":negative,"largest_gain":culprit})
+    json!({"positive_j":positive,"negative_j":negative,"largest_gain":culprit,"latest_exits":latest_exits(zones)})
 }
 
 #[test]
@@ -66,4 +66,67 @@ fn hidden_recoil_survives_cancellation_and_relisting() {
     assert_eq!(a["largest_gain"]["kick_term_j"], 16.);
     assert_eq!(a["largest_gain"]["nodes"], json!([[1, 7]]));
     assert_eq!(audit(&[])["largest_gain"], Value::Null);
+}
+
+// A node may participate in several projections as zones grow and
+// contacts are relisted. Attribute its free-to-last-exit work once,
+// to its last appearance. A later non-rigid impulse is outside this
+// window. This is a diagnostic, never a substitute for the step ledger.
+fn latest_exits(zones: &[ZoneWork]) -> Vec<Value> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut groups = Vec::new();
+    for (index, z) in zones.iter().enumerate().rev() {
+        let mut nodes = Vec::new();
+        let mut work = 0.;
+        for m in &z.members {
+            let key = (m.body, m.node);
+            if !seen.insert(key) {
+                continue;
+            }
+            nodes.push(key);
+            let [start, free, _, exit] = m.velocities.map(|v| v.as_dvec3());
+            work += 0.5 * f64::from(m.mass) * (exit - free).dot(exit + start);
+        }
+        if !nodes.is_empty() {
+            assert!(work.is_finite());
+            groups.push(json!({"projection_index":index,"round":z.round,"nodes":nodes,"free_to_exit_j":work}));
+        }
+    }
+    groups.reverse();
+    groups
+}
+
+#[test]
+fn latest_exit_counts_each_body_node_once_even_if_a_zone_splits() {
+    use engine_softbody::explicit_contact::ZoneMember;
+    use glam::Vec3;
+    let member = |body, entry, exit| ZoneMember {
+        body,
+        node: 7,
+        mass: 2.,
+        fixed: false,
+        velocities: [-4., 4., entry, exit].map(|v| v * Vec3::Z),
+    };
+    // Free speed +4 after a kick from -4. The first projection
+    // stops both nodes (+16 J each since free). Only body 1 returns
+    // to +3 m/s, leaving +1 J on that node at its last exit.
+    let a = audit(&[
+        ZoneWork {
+            round: 0,
+            members: vec![member(0, 2., 0.), member(1, 2., 0.)],
+        },
+        ZoneWork {
+            round: 1,
+            members: vec![member(1, 0., 3.)],
+        },
+    ]);
+    assert_eq!(
+        a["latest_exits"],
+        json!([
+            {"projection_index":0,"round":0,"nodes":[[0,7]],"free_to_exit_j":16.},
+            {"projection_index":1,"round":1,"nodes":[[1,7]],"free_to_exit_j":1.}
+        ])
+    );
+    assert_eq!(a["positive_j"], 24.);
+    assert_eq!(a["negative_j"], -15.);
 }

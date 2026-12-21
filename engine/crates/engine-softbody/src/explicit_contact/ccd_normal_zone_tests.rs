@@ -874,3 +874,6 @@ fn independent_sliders_on_one_wall_are_not_a_large_cluster() {
         assert_eq!(end[0][i], x[i] + H * Vec3::Y);
     }
 }
+
+#[path = "ccd_loaded_tests.rs"]
+mod loaded;

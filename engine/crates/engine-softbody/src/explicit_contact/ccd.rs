@@ -496,7 +496,10 @@ pub(super) fn resolve(
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
         let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
             super::ccd_vel::support::project(pairs, x0, x1, vel, im, h, st, &collide, vpre, warm, geometry));
-        let done = projected || super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
+        let loaded = !projected && e == 0. && rounds > 0 && road.is_none()
+            && !warm.pressure && !warm.surface_impacts && warm.first_sphere.is_none()
+            && pairs.len() > 1 && normal_zone::solve(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm, true);
+        let done = projected || loaded || super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
         f_rows = shadow(vel);
         st.work_rows += f_rows - f_in;
         if let Some(before) = split {

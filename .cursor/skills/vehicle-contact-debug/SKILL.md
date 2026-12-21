@@ -20,7 +20,12 @@ contact and impulse from the ledger before assigning cause. The wider checks fol
 For a positive work step, [isolate the stage](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver).
 Run the spring and tray controls first. Then run `pileup::chain::before_followers`
 with a fresh stock export. Inspect signed residuals, the largest rigid projection's
-member IDs and its kinetic and force-kick terms. Separate support reactions
+member IDs and its kinetic and force-kick terms. Compare
+`projection.latest_exits` to see which members retain work after relisting.
+Do not add these cumulative values to incremental work. Run
+`cargo test --locked --profile fast -p engine-softbody --lib normal_zone::tests::loaded`
+from `engine/` for independently predicted impulses across three loaded
+interfaces. Separate support reactions
 from rigid pinning. A row may already carry load on a relist with zero additional
 impulse. A cached generator binary can omit mirrors. Regenerate with Cargo
 and run `python3 -B engine/tools/acceptance/stock_vehicle.py "$KIT_CORNER_RIG"`.
