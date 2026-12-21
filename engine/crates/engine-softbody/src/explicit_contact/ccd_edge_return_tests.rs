@@ -59,7 +59,7 @@ fn free_edge_reversal_has_zero_centred_work() {
                 h,
                 8,
                 0,
-                16,
+                Some(16),
                 &mut st,
                 &speed(3.),
                 0.,

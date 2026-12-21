@@ -51,13 +51,12 @@ pub struct Dat {
     /// `DAT_ENFORCE=1` scales motion and loses momentum (diagnostic only).
     /// Default counts would-be truncated steps without changing them.
     pub enforce: bool,
-    /// The CCD response's impulse rounds and impact-zone rounds (`DAT_CCD`, `DAT_ZONES`; 0:
-    /// no response), and the smallest gap it keeps (m, `DAT_MIN_GAP`; a pair's thickness
-    /// when larger).
+    /// Impulse and zone round budgets (`DAT_CCD`, `DAT_ZONES`).
     pub ccd_rounds: u32,
     pub zone_rounds: u32,
-    /// Rounds of non-rigid impact zones before the rigid ones (0: rigid only; `DAT_SOFT`, a
-    /// comparison, `ccd::resolve`).
+    /// Qualification mode. Panic before any rigid projection. Discard the failed world.
+    pub require_deformable: bool,
+    /// Rounds of non-rigid impact zones before the rigid ones (`DAT_SOFT`).
     pub soft_zones: u32,
     /// Velocity-only impulse contact (`ccd_vel`; `DAT_RESPONSE=vel` sets it): its rows take the
     /// speculative pass's place too, so every contact goes through one law.
@@ -223,6 +222,7 @@ impl DatStats {
         self.ccd.hits += o.ccd.hits;
         self.ccd.rounds += o.ccd.rounds;
         self.ccd.zones += o.ccd.zones;
+        self.ccd.rigid_projections += o.ccd.rigid_projections;
         self.ccd.zone_nodes += o.ccd.zone_nodes;
         self.ccd.unresolved += o.ccd.unresolved;
         self.ccd.zone_spin += o.ccd.zone_spin;
@@ -286,7 +286,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, require_deformable: false, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 

@@ -228,6 +228,10 @@ The first three checks need no export. Keep V8-18 for full scene verification.
 | V8-22, V8-23 | Compare parallel bars of unequal area. Then compare airborne stock and a diagnostic redistribution of stiffness on the ground. The latter changes 1,122 springs and needs loaded stiffness and crash validation before consideration. |
 | V8-24 | Require zero links taking permanent set during 300 ms parked and coasting at 50 km/h on level ground. The stock export yielded 17 and 18 respectively. |
 | V8-25 | Check the first 143 steps of the stock pair against the independent impulse ledger. Reject any structural crossing, unresolved hit, or step above +0.0001 J. Net loss still needs an independent prediction. Recheck the isolation endpoint against V8-18 when the vehicle changes. |
+| V8-26 | Repeat V8-25 with rigid projection forbidden. The entire prefix must pass with zero rigid projections. |
+| V8-27, V8-28 | Check the 48, 50, 48 N·s layered impact, then reject residual closing and impulses that push separating surfaces apart. |
+| V8-29 | Compress chains with 8, 9 and 17 contacts alongside an independent spinning pair. Preserve both transverse modes and every cut impulse in either row order. |
+| V8-30 | A remote pair with 1 mm of travel left must have no effect on an already loaded nine-contact chain. |
 
 
 ## What a passing test proves
@@ -741,7 +745,17 @@ Use a fresh stock Kit export as described in [integration baselines](integration
 cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::before_followers --ignored --nocapture
 ```
 
-This is a **🔴 failing acceptance test**. It prints one JSON record per step. Read `unsettled` for the individual inelastic row failures before fallback. A negative residual means excess closing. A positive residual indicates excess push. Rows may recur across passes. Inspect `projection.largest_gain.nodes` for shared body and node IDs. Sharing a node is a lead, not proof of causation. The two signed projection sums expose cancellation.
+**🔴 V8-25 and V8-26 remain blocked.** Run the same stock export and the independent controls together.
+
+```sh
+python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 V8-30
+```
+
+V8-25 preserves the historical response. `rigid_count` counts actual attempts to assign a common rigid motion, including repeats within one step. `count` also includes deformable normal projections. V8-26 sets `Dat::require_deformable` and stops before the first rigid attempt, even on a relist. It panics with the first residual pair and sweep fraction. Discard that test world. Setting the zone budget to zero would also disable useful normal solves and allow the run to continue with an unresolved contact. Neither passing the small tests nor avoiding a rigid projection proves the energy balance of the full scene.
+
+The current stock run first requests rigid motion at step 7 (44 residual pairs). V8-25 reaches +4.800 J at step 33. The first request and the worst net gain answer different questions. When investigating a relist, count newly closing pairs separately from newly listed candidates. Keep all prior constraints available for any redirected hit.
+
+V8-25 prints one JSON record per step. Read `unsettled` for the individual inelastic row failures before fallback. A negative residual means excess closing. A positive residual indicates excess push. Rows may recur across passes. Inspect `projection.largest_gain.nodes` for shared body and node IDs. Sharing a node is a lead, not proof of causation. The two signed projection sums expose cancellation.
 
 For a projection entering at velocity u and leaving at v, independently check its work as ΔK − ½ Σ m(v−u)·(free−start). Use the actual entry velocity after earlier impulses. The second term accounts for the integrator's force kick. A decrease in kinetic energy alone does not guarantee passive contact. The production comparison prints row work, zone work and the remainder at the peak. Its independent total, positive steps, loss and withdrawal checks remain authoritative for regressions.
 
@@ -753,7 +767,9 @@ For a quick independent control, run this from `engine/`.
 cargo test --locked --profile fast -p engine-softbody --lib normal_zone::tests::loaded
 ```
 
-Four touching rods represent reinforcements and covers of mass 16, 2, 2 and 16 kg. Their respective normal speeds are 3, 1, −1 and −3 m/s. With zero restitution, the three loaded interfaces share the centre-of-mass speed of zero. Each impulse equals the entering momentum on one side of its cut, giving 48, 50 and 48 N·s. Only 146 J of normal motion should disappear. Check both sides of each cut, transverse strain, signed work, clearance, stale impulse estimates, row order and release. This verifies coupled mobile contact with no travel left before the contact bound. Finite approach distances, changing normals and large contact groups remain separate cases.
+Four touching rods represent reinforcements and covers of mass 16, 2, 2 and 16 kg. Their respective normal speeds are 3, 1, −1 and −3 m/s. With zero restitution, the three loaded interfaces share the centre-of-mass speed of zero. Each impulse equals the entering momentum on one side of its cut, giving 48, 50 and 48 N·s. Only 146 J of normal motion should disappear. Check both sides of each cut, transverse strain, signed work, clearance, stale impulse estimates, row order and release. This verifies coupled mobile contact with no travel left before the contact bound. The direct solve uses the existing dense CPU budget for coupled, already loaded mobile groups. The later residual projection still has an eight-row limit. Coupled contacts with travel remaining and changing normals still need separate tests.
+
+V8-29 starts each 2 kg rod at rest along the normal. A force kick gives adjacent rods 2 m/s of relative closing. At cut i of n rods, the incoming momentum on one side gives 2i(n−i) N·s. The normal kinetic loss is n(n²−1)/3 J. The centred work is zero because the normal velocity vanishes before the kick and after the solve. Only the remote spinning pair contributes −8 J of work. V8-30 replaces it with two 2 kg rods closing at 4 m/s. Their 1 mm of travel in 0.5 ms permits 2 m/s relative motion under the discrete gap law. The 2 N·s impulse takes each from 2 to 1 m/s, removing 6 J. This checks the discrete drift law, without claiming the exact continuous impact trajectory.
 
 #### Redirected contacts
 

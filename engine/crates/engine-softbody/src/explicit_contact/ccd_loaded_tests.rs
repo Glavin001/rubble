@@ -65,7 +65,7 @@ fn check_layers(order: [u32; 3], seed: Option<f32>, releasing: bool) {
         H,
         8,
         0,
-        16,
+        Some(16),
         &mut st,
         std::slice::from_ref(&pre),
         0.,
@@ -152,4 +152,85 @@ fn loaded_velocity_certificate_distinguishes_overpush_from_release() {
     assert!(!accepted(0.001, 4.001));
     assert!(!accepted(-0.001, 0.));
     assert!(!accepted(-0.001, 3.999));
+}
+
+// A free pair reaches the separation limit partway through the drift.
+// This remote hit cannot change what the already compressed stack does.
+// Two 2 kg rods close at 4 m/s. The gap permits 2 m/s of drift, so each
+// gives up 1 m/s. The impulse is 2 N s and the loss is 2 × ½ × 2 × (2² − 1²) = 6 J.
+#[test]
+fn finite_travel_cannot_unload_a_remote_stack() {
+    for reverse in [false, true] {
+        let (mut x, mut pre, mut free) = (vec![], vec![], vec![]);
+        let mut pairs = vec![];
+        for i in 0..12 {
+            let dir = if i % 2 == 0 { Vec3::X } else { Vec3::Y };
+            let z = i as f32 - 4.5;
+            let other = i as f32 - 10.5;
+            let origin = if i < 10 {
+                Vec3::X * 5. + z * GAP * Vec3::Z
+            } else {
+                other * (4. * H) * Vec3::Z
+            };
+            let speed = if i < 10 { -2. * z } else { -4. * other };
+            for sign in [-1., 1.] {
+                x.push(origin + sign * dir);
+                pre.push(if i < 10 {
+                    -3. * sign * dir
+                } else {
+                    speed * Vec3::Z
+                });
+                free.push(speed * Vec3::Z + if i < 10 { 3. * sign * dir } else { Vec3::ZERO });
+            }
+            if i != 9 && i != 11 {
+                pairs.push(CcdPair {
+                    k: [0, 1, 2, 3].map(|j| (0, 2 * i + j)),
+                    xi: if i == 10 { 2. * H } else { GAP },
+                    ..pair(2)
+                });
+            }
+        }
+        if reverse {
+            pairs.reverse();
+        }
+        let mut end = [drift(&x, &free)];
+        let mut post = [free.clone()];
+        let mut warm = Warm {
+            vf: post.to_vec(),
+            ..Default::default()
+        };
+        let m = [vec![1.; x.len()]];
+        let mut st = CcdStats::default();
+        resolve(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            &m,
+            &m,
+            H,
+            8,
+            0,
+            None,
+            &mut st,
+            std::slice::from_ref(&pre),
+            0.,
+            Some(&mut warm),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(end[0], drift(&x, &post[0]));
+        assert_eq!(end[0][22].z - end[0][20].z, 2. * H);
+        assert_eq!((st.dp, st.unresolved), (0., 0));
+        for i in 0..20 {
+            assert_eq!(post[0][i], -pre[i]);
+        }
+        for i in 20..24 {
+            assert_eq!(post[0][i], 0.5 * free[i]);
+        }
+        assert_eq!(st.ke, -336.);
+        assert_eq!(st.work_rows, -6.);
+        assert_eq!(st.rigid_projections, 0);
+    }
 }

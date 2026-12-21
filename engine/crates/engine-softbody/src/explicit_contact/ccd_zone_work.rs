@@ -135,6 +135,32 @@ mod tests {
         e: f32,
         pressure: bool,
     ) -> (Vec<Vec<Vec3>>, Vec<ZoneWork>) {
+        strike_with_policy(Some(8), st, mobile, rounds, e, pressure)
+    }
+
+    #[test]
+    fn strict_mode_preserves_certified_support() {
+        let mut st = ccd::CcdStats::default();
+        let (v, z) = strike_with_policy(None, &mut st, false, 0, 0., false);
+        assert_eq!(v[1][0], Vec3::ZERO);
+        assert!(z.is_empty());
+        assert_eq!((st.zones, st.rigid_projections), (1, 0));
+    }
+
+    #[test]
+    #[should_panic(expected = "deformable contact unresolved before rigid projection: pair count 1")]
+    fn strict_mode_rejects_the_same_pinned_projection_before_motion() {
+        strike_with_policy(None, &mut Default::default(), false, 0, 0., true);
+    }
+
+    fn strike_with_policy(
+        rigid_rounds: Option<u32>,
+        st: &mut ccd::CcdStats,
+        mobile: bool,
+        rounds: u32,
+        e: f32,
+        pressure: bool,
+    ) -> (Vec<Vec<Vec3>>, Vec<ZoneWork>) {
         let gap = 0.0005;
         let pair = ccd::CcdPair {
             k: [(0, 0), (0, 1), (0, 2), (1, 0)],
@@ -170,7 +196,7 @@ mod tests {
             0.0005,
             rounds,
             0,
-            8,
+            rigid_rounds,
             st,
             &incoming,
             e,
@@ -223,6 +249,7 @@ mod tests {
         let (v, mut z) = strike(&mut st, false, 0, 0., true);
         assert_eq!(v[1][0], Vec3::ZERO);
         assert_eq!(z.len(), 1);
+        assert_eq!(st.rigid_projections, 1);
         assert_eq!(st.fixed_row_impulse, DVec3::ZERO);
 
         assert_eq!(z[0].support_impulse(), -10. * DVec3::Z);

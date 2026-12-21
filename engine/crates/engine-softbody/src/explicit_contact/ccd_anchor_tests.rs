@@ -43,7 +43,7 @@ fn fixed_plane_kick_separates_contact_work_from_strain() {
                     H,
                     rounds,
                     0,
-                    16,
+                    Some(16),
                     &mut stats,
                     &pre,
                     0.,

@@ -69,7 +69,7 @@ fn check_free_strain(moving_enabled: bool, isolate_settled: bool, redundant: boo
             H,
             u32::from(isolate_settled),
             0,
-            16,
+            Some(16),
             &mut st,
             std::slice::from_ref(&pre),
             0.,
@@ -85,6 +85,7 @@ fn check_free_strain(moving_enabled: bool, isolate_settled: bool, redundant: boo
             assert_eq!((st.ke, st.work_zones), (-338., -338.));
         }
         let trace = warm.zone_trace.unwrap();
+        assert_eq!(trace.len() as u64, st.rigid_projections);
         if isolate_settled && !redundant {
             assert!(trace.is_empty());
         } else {
@@ -229,7 +230,7 @@ fn pressed_chain_keeps_transverse_strain() {
             H,
             8,
             0,
-            16,
+            Some(16),
             &mut st,
             std::slice::from_ref(&pre),
             0.,
@@ -310,7 +311,7 @@ fn coupled_load_preserves_both_strain_modes() {
                 H,
                 8,
                 0,
-                16,
+                None,
                 &mut st,
                 std::slice::from_ref(&pre),
                 0.,
@@ -330,6 +331,7 @@ fn coupled_load_preserves_both_strain_modes() {
                 .sum::<DVec3>();
             assert_eq!(torque, DVec3::ZERO);
             assert!(warm.zone_trace.unwrap().is_empty());
+            assert_eq!(st.rigid_projections, 0);
             assert_eq!(&end[0][4..], &drift(&x, &post[0])[4..]);
             for i in 4..x.len() {
                 assert_eq!(post[0][i], -pre[i]);

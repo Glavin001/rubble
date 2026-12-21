@@ -152,7 +152,7 @@ fn record(t: Template, kit: bool, count: usize) {
             let check = scene.ledger.as_ref().unwrap().w_continuous;
             println!(
                 "phase {}",
-                json!({"step":step,"delta":work-prev_work,"work":work,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"independent":check})
+                json!({"step":step,"delta":work-prev_work,"work":work,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"rigid_count":st.rigid_projections,"nodes":st.zone_nodes,"independent":check})
             );
         }
         writeln!(file,"{}",json!({"step":step,"cars":bodies,"new":new,"impulses":impulses,"matches":matches,"crossings":crossings,"unresolved":d.last.ccd.unresolved,"work":work,"delta":work-prev_work})).unwrap();
@@ -168,31 +168,39 @@ fn record(t: Template, kit: bool, count: usize) {
 #[test]
 #[ignore = "V8 work audit until the first follower"]
 fn before_followers() {
-    pair_work(false, false, false)
+    pair_work(false, false, false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with independent settled rows"]
 fn isolated_work() {
-    pair_work(true, false, false)
+    pair_work(true, false, false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with zero-thickness surface returns"]
 fn surface_return_work() {
-    pair_work(false, true, false)
+    pair_work(false, true, false, false)
 }
 
 #[test]
 #[ignore = "V8 work audit with sparse impulse exchange"]
 fn exchange_work() {
-    pair_work(false, false, true)
+    pair_work(false, false, true, false)
 }
 
 #[path = "projection_work.rs"]
 mod projection_work;
 
-fn pair_work(isolate: bool, surface: bool, exchange: bool) {
+/// Same fixture and checks, but stop at the first residual that would
+/// otherwise force a rigid velocity on a deformable contact group.
+#[test]
+#[ignore = "V8 qualification without rigid impact zones"]
+fn deformable_before_followers() {
+    pair_work(false, false, false, true)
+}
+
+fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
     let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
@@ -201,6 +209,7 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool) {
     dat.isolate_settled_contacts(isolate);
     dat.exchange_impulses(exchange);
     dat.trace_rigid_zones(true);
+    dat.require_deformable = strict;
     dat.surface_impacts = surface;
     if surface {
         assert!(pair
@@ -233,6 +242,10 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool) {
         minimum = minimum.min(w);
         let independent = pair.ledger.as_ref().unwrap().w_continuous;
         let zones = d.rigid_zone_trace();
+        assert_eq!(st.rigid_projections, zones.len() as u64);
+        if strict {
+            assert_eq!(d.total.ccd.rigid_projections, 0);
+        }
         let unsettled: Vec<_> = d.unsettled_rows().iter().map(|r| {
             json!({"nodes": r.nodes, "impulse_ns": r.impulse_ns, "residual_mps": r.residual_mps})
         }).collect();
@@ -248,7 +261,7 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool) {
             .map(|l| json!([l.nodes, l.weights, l.pre, l.post, l.work, l.impulse]));
         println!(
             "phase {}",
-            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"unsettled":unsettled,"projection":projection_work::audit(zones),"biggest":biggest,"exact":st.exact,"big":st.exact_big})
+            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"rigid_count":st.rigid_projections,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"unsettled":unsettled,"projection":projection_work::audit(zones),"biggest":biggest,"exact":st.exact,"big":st.exact_big})
         );
         assert!(d.velocity && d.self_contact);
         assert_eq!((pair.mesh_crossings(), st.unresolved), (0, 0));

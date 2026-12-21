@@ -291,6 +291,9 @@ pub struct CcdStats {
     pub hits: u64,
     pub rounds: u64,
     pub zones: u64,
+    /// Rigid projection attempts, including repeats and rejected spins.
+    /// A certified normal projection counts in zones but never here.
+    pub rigid_projections: u64,
     pub zone_nodes: u64,
     pub unresolved: u64,
     /// Kinetic energy change of the response (J; ≤ 0), and the largest change in a step of
@@ -436,7 +439,7 @@ pub(super) fn resolve(
     h: f32,
     rounds: u32,
     soft: u32,
-    zone_rounds: u32,
+    rigid_rounds: Option<u32>,
     st: &mut CcdStats,
     vpre: &[Vec<Vec3>],
     e: f32,
@@ -509,7 +512,7 @@ pub(super) fn resolve(
             finish(st, x1, vel);
             return;
         }
-        if e == 0. && zone_rounds > 0 && road.is_none() && !warm.pressure {
+        if e == 0. && rigid_rounds != Some(0) && road.is_none() && !warm.pressure {
             if normal_zone::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm) {
                 st.work_zones += shadow(vel) - f_rows;
                 finish(st, x1, vel);
@@ -606,7 +609,7 @@ pub(super) fn resolve(
         }
         hits
     };
-    impact_zones(pairs, x0, x1, vel, m, im, h, zone_rounds, st, &residual, road.as_deref_mut(), trace, precise);
+    impact_zones(pairs, x0, x1, vel, m, im, h, rigid_rounds, st, &residual, road.as_deref_mut(), trace, precise);
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
@@ -624,7 +627,16 @@ pub(super) fn resolve(
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, zone_rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, rigid_rounds: Option<u32>, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool) {
+    // None requires deformable contact. Some(0) preserves the historical
+    // no-zone diagnostic which counts unresolved pairs and continues.
+    let Some(zone_rounds) = rigid_rounds else {
+        let hits = collide(x1);
+        if let Some(&(q, t)) = hits.first() {
+            panic!("deformable contact unresolved before rigid projection: pair count {}, first {:?}, split {}, sweep fraction {t}", hits.len(), pairs[q].k, pairs[q].nn);
+        }
+        return;
+    };
     // Impact zones: the nodes of still-colliding pairs, merged; each moves rigidly. A pair
     // whose nodes are all in one zone moves rigidly and cannot collide: it is not re-tested.
     let mut zone_of: std::collections::HashMap<(usize, u32), usize> = Default::default();
@@ -674,6 +686,7 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             zones.entry(z).or_default().push(key);
         }
         st.zones += zones.len() as u64;
+        st.rigid_projections += zones.len() as u64;
         for nodes in zones.values_mut() {
             nodes.sort_unstable();
             st.zone_nodes += nodes.len() as u64;

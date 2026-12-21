@@ -19,7 +19,13 @@ contact and impulse from the ledger before assigning cause. The wider checks fol
 
 For a positive work step, [isolate the stage](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver).
 Run the spring and tray controls first. Then run `pileup::chain::before_followers`
-with a fresh stock export. Inspect signed residuals, the largest rigid projection's
+with a fresh stock export. To distinguish normal solves from rigid attempts,
+run `python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 V8-30`
+from `engine/`. V8-25 records `rigid_count` per step. V8-26 stops before
+the first rigid projection. Inspect the next step after the last completed
+record. On relists count newly closing pairs separately from new candidates.
+V8-27 through V8-30 check known impulses, release and independent groups.
+Inspect signed residuals, the largest rigid projection's
 member IDs and its kinetic and force-kick terms. Compare
 `projection.latest_exits` to see which members retain work after relisting.
 Do not add these cumulative values to incremental work. Run

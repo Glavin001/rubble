@@ -1,7 +1,5 @@
-//! For coupled residual contacts, project only the
-//! closing motion so the members keep their transverse
-//! deformation. A fixed supporting plane certifies the entire straight
-//! drift. Leave the regular impact-zone solver untouched if any test fails.
+//! Project closing motion while preserving transverse deformation.
+//! A fixed supporting plane certifies the entire straight drift.
 use super::super::ccd_vel::{shadow, Warm};
 use super::{closest, CcdPair, CcdStats, DVec3, Vec3};
 use std::collections::HashSet;
@@ -33,7 +31,7 @@ struct Row {
     fixed: [bool; 4],
     inverse: f64,
     closing: f64,
-    touching: bool,
+    travel_speed: f64,
 }
 
 impl Row {
@@ -91,7 +89,7 @@ impl Row {
             gap,
             fixed,
             inverse: eff_inv,
-            touching: arm.length() <= f64::from(p.xi),
+            travel_speed: (arm.length() - f64::from(p.xi)).max(0.) / f64::from(h),
             closing: -(speed + (arm.length() - gap) / f64::from(h)),
         })
     }
@@ -132,7 +130,8 @@ impl Row {
                     .dot(self.n.abs())
             })
             .sum::<f64>();
-        if !speed.is_finite() || speed < -error || (impulse > 0. && speed > error) {
+        let slack = speed + self.travel_speed;
+        if !slack.is_finite() || slack < -error || (impulse > 0. && slack > error) {
             return false;
         }
         if warm.measure_rows && impulse > 0. {
@@ -331,7 +330,9 @@ pub(super) fn solve(
         let Some(row) = Row::new(p, x0, vel, mass, inv, h) else {
             return false;
         };
-        if loaded && (row.fixed.contains(&true) || !row.touching) {
+        if loaded
+            && (row.fixed.contains(&true) || (row.travel_speed > 0. && row.gap < f64::from(p.xi)))
+        {
             return false;
         }
         if !row.stationary_supports(x0, x1, pre, &warm.vf, vel) {
@@ -380,6 +381,12 @@ pub(super) fn solve(
     let mut reaction = DVec3::ZERO;
     let mut loss = st.largest_loss;
     for group in &groups {
+        // An isolated hit with travel remaining has its own scalar
+        // bound. It cannot unload a separate, already touching stack.
+        // Keep coupled finite-flight systems on the time-of-impact path.
+        if loaded && group.len() > 1 && group.iter().any(|&i| rows[i].travel_speed != 0.) {
+            return false;
+        }
         let a = &rows[group[0]];
         let Some(j) = solve_group(group, &rows, mass, warm.moving_enabled) else {
             return false;
