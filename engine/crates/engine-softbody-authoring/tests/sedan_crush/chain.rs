@@ -189,6 +189,9 @@ fn exchange_work() {
     pair_work(false, false, true)
 }
 
+#[path = "projection_work.rs"]
+mod projection_work;
+
 fn pair_work(isolate: bool, surface: bool, exchange: bool) {
     let t = stock_kit::template();
     let spawn = launcher(&t, 50., false);
@@ -230,6 +233,9 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool) {
         minimum = minimum.min(w);
         let independent = pair.ledger.as_ref().unwrap().w_continuous;
         let zones = d.rigid_zone_trace();
+        let unsettled: Vec<_> = d.unsettled_rows().iter().map(|r| {
+            json!({"nodes": r.nodes, "impulse_ns": r.impulse_ns, "residual_mps": r.residual_mps})
+        }).collect();
         let rigid: f64 = zones.iter().map(|z| z.increment()).sum();
         let biggest = zones
             .iter()
@@ -242,7 +248,7 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool) {
             .map(|l| json!([l.nodes, l.weights, l.pre, l.post, l.work, l.impulse]));
         println!(
             "phase {}",
-            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"biggest":biggest,"exact":st.exact,"big":st.exact_big})
+            json!({"step":step,"delta":gain,"work":w,"rows":st.work_rows,"zones":st.work_zones,"count":st.zones,"nodes":st.zone_nodes,"worst":loss,"load":load,"independent":independent,"rigid":rigid,"unsettled":unsettled,"projection":projection_work::audit(zones),"biggest":biggest,"exact":st.exact,"big":st.exact_big})
         );
         assert!(d.velocity && d.self_contact);
         assert_eq!((pair.mesh_crossings(), st.unresolved), (0, 0));

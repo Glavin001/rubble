@@ -48,11 +48,22 @@ mod sphere;
 #[path = "ccd_separated.rs"]
 mod separated;
 
+/// A failed unilateral condition at the end of an inelastic row pass.
+/// Negative residual means excessive closing, positive means an impulse
+/// pushing beyond its bound. This precedes any fallback or relist.
+#[derive(Clone, Debug)]
+pub struct UnsettledRow {
+    pub nodes: [(usize, u32); 4],
+    pub impulse_ns: f32,
+    pub residual_mps: f32,
+}
+
 /// Warm starts use the previous impulse keyed by the four contact nodes.
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
     pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
+    pub unsettled: Vec<UnsettledRow>,
     // Experimental moving skin. The starting positions precede any
     // drift, and the loaded fan nodes stay linked across relists.
     pub moving_enabled: bool,
@@ -576,7 +587,7 @@ impl Ctx<'_> {
         // J v⁺ ≥ −e·u⁻ on every row at once, let coupled rows do +591 kJ of work over head
         // 100 at e = 1, 2026-11-27.)
         let mut rows = Vec::new();
-        let done = self.rounds_inner(x1, vel, rounds, st, collide, vpre, warm, &mut rows);
+        let done = self.rounds_inner(x1, vel, rounds, st, collide, vpre, warm, e == 0., &mut rows);
         if !done && e == 0. && warm.isolate_settled && !self.pressure && self.first_sphere.is_none() {
             self.separate_settled(&rows, x1, vel, warm);
         }
@@ -597,7 +608,7 @@ impl Ctx<'_> {
         }
         st.restituted += imp.len() as u64;
         let mut more = Vec::new();
-        self.rounds_inner(x1, vel, rounds, st, collide, &[], warm, &mut more)
+        self.rounds_inner(x1, vel, rounds, st, collide, &[], warm, false, &mut more)
     }
 
     /// Projected Gauss–Seidel (`DAT_PGS=1`, a CPU measurement): each row in order moves its λ to
@@ -725,7 +736,7 @@ impl Ctx<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rounds_inner(&self, x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], warm: &mut Warm, out: &mut Vec<VRow>) -> bool {
+    fn rounds_inner(&self, x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], warm: &mut Warm, inelastic: bool, out: &mut Vec<VRow>) -> bool {
         let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
         let (vb, xb) = (vel.to_vec(), x1.to_vec());
         let finish = |rows: Vec<VRow>, warm: &mut Warm, v: &[Vec<Vec3>], st: &mut CcdStats, out: &mut Vec<VRow>, done| {
@@ -917,7 +928,12 @@ impl Ctx<'_> {
             }
         }
         // The last solve has no next round to verify its swept motion.
-        let done = settled && warm.check_last() && self.certified(&collide(x1), &listed, &rows, x1, warm);
+        if !settled && inelastic && warm.zone_trace.is_some() {
+            self.record_unsettled(&rows, vel, warm);
+        }
+        let done = settled && (warm.check_last() || (inelastic
+            && self.supported_drift(&rows, x1)))
+            && self.certified(&collide(x1), &listed, &rows, x1, warm);
         finish(rows, warm, vel, st, out, done)
     }
 }

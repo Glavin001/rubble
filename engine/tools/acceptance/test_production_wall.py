@@ -163,6 +163,19 @@ class VelocityCheck(TestCase):
         with redirect_stdout(StringIO()):
             return " ".join(gate.contact_review.compare(*self.roots))
 
+    def test_peak_phases_are_diagnostics_only(self):
+        path = self.roots[1] / "velocity-kit_midsize.json"
+        data = json.loads(path.read_bytes())
+        data["rows_zones_j"] = [[-70., 74.]] + [[0., 0.]] * 142
+        path.write_text(json.dumps(data))
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(gate.contact_review.compare(*self.roots), [])
+        self.assertIn("candidate peak step 1 rows -70 J zones +74 J remainder -3 J", out.getvalue())
+        for bad in [None, [[0., 0.]] * 142, [[1.]] * 143, [[0., float("nan")]] * 143]:
+            path.write_text(json.dumps(dict(data, rows_zones_j=bad)))
+            with self.assertRaisesRegex(ValueError, "phase trace"):
+                self.issues()
+
     def test_first_work_difference_is_a_locator_only(self):
         # Equal peak, positive sum and net loss. The first different step
         # is dissipative and the two cumulative histories later rejoin.

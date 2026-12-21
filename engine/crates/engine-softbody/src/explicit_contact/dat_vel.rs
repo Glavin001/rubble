@@ -22,6 +22,14 @@ impl Dat {
     /// The subsequent road response is separate.
     pub fn trace_rigid_zones(&mut self, enabled: bool) {
         self.warm.zone_trace = enabled.then(Vec::new);
+        self.warm.unsettled.clear();
+    }
+
+    /// Individual residuals before fallback across this step's inelastic
+    /// row passes. Requires trace_rigid_zones. A residual does not by
+    /// itself imply that the final motion crossed or created energy.
+    pub fn unsettled_rows(&self) -> &[super::super::UnsettledRow] {
+        &self.warm.unsettled
     }
 
     pub fn rigid_zone_trace(&self) -> &[super::super::ZoneWork] {
@@ -93,6 +101,7 @@ impl Dat {
         self.warm.pressure = self.pressure;
         self.warm.fixed_face_first = self.fixed_face_first;
         if let Some(log) = &mut self.warm.zone_trace { log.clear(); }
+        self.warm.unsettled.clear();
         self.warm.moving_rows.clear();
         self.warm.moving_work = 0.;
         self.warm.prev = std::mem::take(&mut self.warm.next);

@@ -138,6 +138,7 @@ def stage(ref, directory):
     shutil.copyfile(Path(__file__).with_suffix(".rs"), probe)
     launch = probe.parent / "production_launch"
     launch.mkdir()
+    shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/stock_kit/identity.rs", launch / "identity.rs")
     shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/stock_kit/launch.rs", launch / "mod.rs")
     shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/sedan_crush/poses.rs", launch / "poses.rs")
     shutil.copyfile(ENGINE / "crates/engine-softbody-authoring/tests/continuous_backs_apart/historical_launch.rs",

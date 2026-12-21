@@ -760,7 +760,7 @@ fn coincident_support_requires_identical_load_and_both_clearances() {
     let pre = std::slice::from_ref(&v);
     let [a, mut b] = pairs
         .each_ref()
-        .map(|p| Row::new(p, start, pre, &m, H).unwrap());
+        .map(|p| Row::new(p, start, pre, &m, &im, H).unwrap());
     assert!(a.same_load(&b));
     b.k.swap(0, 2);
     assert!(!a.same_load(&b));
@@ -800,5 +800,77 @@ fn coincident_support_requires_identical_load_and_both_clearances() {
     assert!(warm.next.is_empty() && warm.touched_next.is_empty());
 }
 
-#[path="ccd_independent_tests.rs"]
+#[path = "ccd_independent_tests.rs"]
 mod independent;
+
+#[test]
+fn independent_sliders_on_one_wall_are_not_a_large_cluster() {
+    // More contacts than a coupled direct solve permits. Distinct masses
+    // give an independently known reaction. A new hit vetoes ALL output.
+    let count = group::LIMIT + 1;
+    let mut x = vec![-Vec3::X - Vec3::Y, Vec3::X - Vec3::Y, Vec3::Y];
+    let mut free = vec![Vec3::ZERO; 3];
+    let mut masses = vec![1.; 3];
+    let mut inverse = vec![0.; 3];
+    let mut pairs = vec![];
+    for i in 0..count {
+        x.push(GAP * Vec3::Z + (i as f32 / 32.) * Vec3::X);
+        free.push(Vec3::Y - 4. * Vec3::Z);
+        let mass = (i + 1) as f32;
+        masses.push(mass);
+        inverse.push(1. / mass);
+        pairs.push(CcdPair {
+            k: [(0, 0), (0, 1), (0, 2), (0, 3 + i as u32)],
+            ..pair(3)
+        });
+    }
+    let before = [drift(&x, &free)];
+    let mut end = before.clone();
+    let mut post = [free.clone()];
+    let mut st = CcdStats::default();
+    let mut warm = Warm {
+        vf: post.to_vec(),
+        measure_rows: true,
+        ..Default::default()
+    };
+    for reject in [true, false] {
+        let hits = |b: &State| {
+            let len = if reject && b != before {
+                count + 1
+            } else {
+                count
+            };
+            (0..len).map(|q| (q, 0.)).collect()
+        };
+        let ok = project(
+            &pairs,
+            std::slice::from_ref(&x),
+            &mut end,
+            &mut post,
+            std::slice::from_ref(&masses),
+            std::slice::from_ref(&inverse),
+            H,
+            &mut st,
+            &hits,
+            std::slice::from_ref(&free),
+            &mut warm,
+        );
+        assert_eq!(ok, !reject);
+        if reject {
+            assert_eq!(end, before);
+            assert_eq!(post[0], free);
+            assert_eq!(st.fixed_row_impulse, DVec3::ZERO);
+            assert!(warm.next.is_empty() && warm.touched_next.is_empty());
+            assert_eq!(st.zones, 0);
+        }
+    }
+    assert_eq!(st.zones, count as u64);
+    assert_eq!(
+        st.fixed_row_impulse,
+        -2. * (count * (count + 1)) as f64 * DVec3::Z
+    );
+    for i in 3..x.len() {
+        assert_eq!(post[0][i], Vec3::Y);
+        assert_eq!(end[0][i], x[i] + H * Vec3::Y);
+    }
+}

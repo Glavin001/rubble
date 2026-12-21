@@ -15,7 +15,13 @@ def trace(root, model, *, steps=STEPS):
             or not all(map(math.isfinite, [initial, *work]))):
         raise ValueError(f"Invalid velocity run for {model} in {root}")
     delta = [0., *(b-a for a, b in zip(work, work[1:]))]
-    return dict(initial=initial, net=work, delta=delta, peak=max(delta),
+    stages = data.get("rows_zones_j")
+    if "rows_zones_j" in data and (
+            not isinstance(stages, list) or len(stages) != steps
+            or any(not isinstance(pair, list) or len(pair) != 2
+                   or not all(map(math.isfinite, pair)) for pair in stages)):
+        raise ValueError(f"Invalid phase trace for {model} in {root}")
+    return dict(initial=initial, net=work, delta=delta, stages=stages, peak=max(delta),
                 added=sum(max(0, v) for v in delta))
 
 
@@ -44,6 +50,17 @@ def compare(base, head, *, models=MODELS, steps=STEPS):
         a, b = (trace(root, model, steps=steps) for root in (base, head))
         if a["initial"] != b["initial"]:
             issues.append(f"{model} velocity launch energy changed")
+        # Diagnostics only. Signed phase work can cancel, and the whole
+        # step meter includes effects outside the CCD pass. Never replace
+        # the independent total with the sum of these two values.
+        for name, run in (("production", a), ("candidate", b)):
+            stages = run["stages"]
+            if stages and run["peak"] > 0:
+                step = run["delta"].index(run["peak"])
+                rows, zones = stages[step - 1]
+                residual = run["peak"] - rows - zones
+                print(f"{model} {name} peak step {step} rows {rows:+.6g} J "
+                      f"zones {zones:+.6g} J remainder {residual:+.6g} J")
         # Locate the first changed reading, including a change in dissipation.
         # This does not identify an impulse or change the aggregate gate.
         for step, (x, y) in enumerate(zip(a["delta"], b["delta"], strict=True)):

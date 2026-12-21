@@ -6,14 +6,19 @@ use engine_softbody_authoring::{crash_templates, flexskin, glb};
 use glam::Vec3;
 use std::{fs, io::Write, path::PathBuf};
 
+#[path = "production_launch/identity.rs"]
+mod identity;
+
 fn kit_files() -> Vec<(String, Vec<u8>)> {
     let dir = PathBuf::from(std::env::var_os("KIT_CORNER_RIG").unwrap());
     let paths: Vec<String> =
         serde_json::from_slice(&fs::read(dir.join("files.json")).unwrap()).unwrap();
-    paths
+    let files: Vec<_> = paths
         .into_iter()
         .map(|p| (p.clone(), fs::read(dir.join(p)).unwrap()))
-        .collect()
+        .collect();
+    identity::verify(&files);
+    files
 }
 
 #[test]
@@ -286,12 +291,14 @@ fn production_velocity() {
         };
         sample(&pair);
         let mut work = Vec::new();
+        let mut stages = Vec::new();
         for step in 1..=143 {
             pair.step();
             let d = pair.continuous.as_ref().unwrap();
             assert_eq!(d.last.ccd.unresolved, 0, "{model} step {step}");
             assert_eq!(pair.mesh_crossings(), 0, "{model} step {step}");
             work.push(d.total.contact_work);
+            stages.push([d.last.ccd.work_rows, d.last.ccd.work_zones]);
             sample(&pair);
         }
         if capture {
@@ -304,7 +311,7 @@ fn production_velocity() {
             let replay = serde_json::json!({"cars":cars,"frames":frames,"names":car.desc.nodes.iter().map(|n|&n.name).collect::<Vec<_>>()});
             fs::write(out.join(format!("replay-{model}.json")), replay.to_string()).unwrap();
         }
-        let record = serde_json::json!({"model":model, "initial_ke_j":initial,"work_j":work});
+        let record = serde_json::json!({"model":model, "initial_ke_j":initial,"work_j":work,"rows_zones_j":stages});
         fs::write(
             out.join(format!("velocity-{model}.json")),
             record.to_string(),

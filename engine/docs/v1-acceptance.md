@@ -719,6 +719,32 @@ Two [CPU controls](../crates/engine-softbody/src/explicit_contact/ccd_rotation_t
 
 **V1-16 through V1-18** test [two perpendicular contacts](../crates/engine-softbody/tests/tray_contact.rs). A 19 kg load hits a 3 kg triangular tray at its centre at 4 m/s. The tray tip simultaneously hits a fixed wall. Only the 1 kg tip loses the shared 26 m/s of slide. The loss is ½ × (57/22) × 4² + ½ × 1 × 26² = 358.72727 J. With zero slide only 20.72727 J is lost. Open `V1-16/default.html` for the standard run and `V1-17/index.html` for a single solver round with `Dat::verify_final_sweep(true)`. The latter checks the swept trajectory even after the final solve. It stays experimental because it raised contact loss on the offset sedan from 28.78 to 32.26 kJ. A reversed tray must engage a previously stationary catcher (52 J loss) and miss a catcher 2 mm farther away (48 J).
 
+#### Distinguish a force kick from a contact impulse
+
+Run from `engine/` with the default 0.5 ms step.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody --test tray_contact -- --nocapture
+cargo test --locked --profile fast -p engine-softbody --lib explicit_contact::ccd
+```
+
+- **Spring and plane.** A 128 kN/m spring stretched by 250 mm applies 32 kN to a 2 kg tip. The 16 N·s impulse reverses its sideways speed from −4 to +4 m/s. At 3 m/s into a stationary frictionless plane the normal impulse is 6 N·s and the work is −9 J. On departure both are zero. Check both tangential directions, the free velocity update, final drift, independent ledger and absence of rigid projection.
+- **Stationary supports.** Zero inverse mass contributes no mobility. The support still receives its share of impulse and torque. A fixed corner cannot transmit motion between otherwise independent contacts. A moving prescribed support requires a different work law. Test the normal fallback directly with the ordinary row sweeps bypassed. At world level zero rounds disables CCD, so use one round there.
+- **Last round.** With the experimental final-sweep switch off, repeat the tray test at 0, 13 and 26 m/s. A loaded contact can require zero extra impulse on relisting. Retain the settled inelastic solution at a stationary support only after checking a common separating plane throughout each row's drift and testing the full candidate list for new hits. The general unanchored final sweep remains experimental.
+- **Independent motion.** A stalled remote chain cannot erase the transverse strain of two disconnected rods. The ordinary isolation path excludes members linked to other listed contacts, even if those have stopped closing. A newly redirected hit must veto the proposal before any reaction, velocity or warm start is published.
+
+#### Localize work before changing the solver
+
+Use a fresh stock Kit export as described in [integration baselines](integration-baselines.md). From `engine/` run
+
+```sh
+cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::before_followers --ignored --nocapture
+```
+
+This is a **🔴 failing acceptance test**. It prints one JSON record per step. Read `unsettled` for the individual inelastic row failures before fallback. A negative residual means excess closing. A positive residual indicates excess push. Rows may recur across passes. Inspect `projection.largest_gain.nodes` for shared body and node IDs. Sharing a node is a lead, not proof of causation. The two signed projection sums expose cancellation.
+
+For a projection entering at velocity u and leaving at v, independently check its work as ΔK − ½ Σ m(v−u)·(free−start). Use the actual entry velocity after earlier impulses. The second term accounts for the integrator's force kick. A decrease in kinetic energy alone does not guarantee passive contact. The production comparison prints row work, zone work and the remainder at the peak. Its independent total, positive steps, loss and withdrawal checks remain authoritative for regressions.
+
 #### Redirected contacts
 
 **V1-19 and V1-20** repeat the [three-body experiment](../crates/engine-softbody/tests/tray_relist.rs) from rest with two different mass distributions. The 3 kg striker at −12 m/s starts with 216 J. Once both neighbours engage, all three 3 kg bodies move at −4 m/s, retaining 72 J. At 4 mm extra clearance only two bodies engage, retaining 108 J. Check the signed gaps, individual velocities, momentum and work in both cases. The old response crossed by 1 mm while reporting zero unresolved contacts. When an impulse changes relative travel, the CPU now checks whether the original search still covers it. A newly reachable hit can load an earlier contact again even when the number of pairs stays constant. Both contacts must survive in the same solve. Open `V1-19/index.html` to compare the two measured outcomes. The tests cover all six body orderings. Repeat with one and eight rounds and add −2, 0, 4 or 6 m/s to all bodies. The lab-frame energy changes, but the losses must stay at 144 and 108 J respectively. The `-envelope` repeats use `DAT_RELIST_ENVELOPE=1` to bound redirected travel. These are additional measurements. Passing them never cancels a default failure.

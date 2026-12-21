@@ -6,15 +6,20 @@ use super::*;
 // Its presence cannot make the perpendicular pair lose free strain.
 #[test]
 fn independent_chain_does_not_erase_strain() {
-    check_free_strain(false);
+    check_free_strain(true, false);
 }
 
 #[test]
 fn settled_rods_keep_strain_when_a_distant_chain_stalls() {
-    check_free_strain(true);
+    check_free_strain(false, true);
 }
 
-fn check_free_strain(isolate_settled: bool) {
+#[test]
+fn ordinary_velocity_fallback_is_independent_of_a_remote_impact() {
+    check_free_strain(false, false);
+}
+
+fn check_free_strain(moving_enabled: bool, isolate_settled: bool) {
     for reverse in [false, true] {
         let (mut x, mut pre, mut v) = rods();
         let mut pairs = vec![pair(2)];
@@ -41,7 +46,7 @@ fn check_free_strain(isolate_settled: bool) {
         let mut post = [v.clone()];
         let mut warm = Warm {
             vf: post.to_vec(),
-            moving_enabled: !isolate_settled,
+            moving_enabled,
             isolate_settled,
             zone_trace: Some(vec![]),
             ..Default::default()
@@ -93,6 +98,11 @@ fn check_free_strain(isolate_settled: bool) {
 // two initial contacts and both final gaps are exactly representable.
 #[test]
 fn redirected_load_requires_a_new_group() {
+    redirected(false);
+    redirected(true);
+}
+
+fn redirected(moving_enabled: bool) {
     for room in [GAP, 2. * GAP] {
         let mut x = vec![];
         let mut free = vec![];
@@ -122,7 +132,7 @@ fn redirected_load_requires_a_new_group() {
         let mut end = [drift(&x, &free)];
         let mut warm = Warm {
             vf: post.to_vec(),
-            moving_enabled: true,
+            moving_enabled,
             ..Default::default()
         };
         let m = [vec![1.; 8]];
@@ -144,7 +154,9 @@ fn redirected_load_requires_a_new_group() {
             std::slice::from_ref(&free),
             &mut warm,
         );
-        if room < 6. * H {
+        // A dormant middle row links the two pairs. Only the opt-in
+        // moving-surface solver attempts provisional isolation here.
+        if !moving_enabled || room < 6. * H {
             assert!(clear.is_empty());
             assert_eq!(post[0], free);
             assert_eq!(end[0], drift(&x, &free));

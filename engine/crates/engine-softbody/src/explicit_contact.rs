@@ -32,6 +32,7 @@ mod wheels;
 mod ccd;
 mod ccd_rows;
 mod ccd_vel;
+pub use ccd_vel::UnsettledRow;
 mod dat;
 mod restitute;
 pub use ccd::{fixed_overflows, row_split, zone_hops, zone_why, CcdStats, ContactLoss, ZoneMember, ZoneWork};

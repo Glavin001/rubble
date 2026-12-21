@@ -17,6 +17,14 @@ fetch `origin/main` and use `python3 -B engine/tools/acceptance/production_wall.
 The first different work step localizes the search. Confirm the first changed
 contact and impulse from the ledger before assigning cause. The wider checks follow.
 
+For a positive work step, [isolate the stage](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver).
+Run the spring and tray controls first. Then run `pileup::chain::before_followers`
+with a fresh stock export. Inspect signed residuals, the largest rigid projection's
+member IDs and its kinetic and force-kick terms. Separate support reactions
+from rigid pinning. A row may already carry load on a relist with zero additional
+impulse. A cached generator binary can omit mirrors. Regenerate with Cargo
+and run `python3 -B engine/tools/acceptance/stock_vehicle.py "$KIT_CORNER_RIG"`.
+
 For a production comparison, fetch `origin/main` and run
 `python3 -B engine/tools/acceptance/production_wall.py --pr` from the root.
 This checks the half-wall and eight offset crashes. Omit the flag for the

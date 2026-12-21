@@ -11,6 +11,20 @@ fn crosses_surface(pre: f32, free: f32, h: f32, separation: f32) -> bool {
 }
 
 impl Ctx<'_> {
+    pub(super) fn record_unsettled(&self, rows: &[VRow], vel: &[Vec<Vec3>], warm: &mut Warm) {
+        let impulses: Vec<_> = rows.iter().map(|r| r.l).collect();
+        let prec = self.precision(rows, &impulses, vel);
+        for r in rows {
+            if !self.row_settled(r, r.l, vel, &prec) {
+                warm.unsettled.push(super::UnsettledRow {
+                    nodes: r.k,
+                    impulse_ns: r.l,
+                    residual_mps: Self::normal(r, vel) + r.b,
+                });
+            }
+        }
+    }
+
     // A row sharing no moving node has a scalar complementarity
     // solution. Warm impulses are guesses, even if their error falls
     // inside the iterative solver's stopping window. Static anchors
@@ -149,7 +163,10 @@ impl Ctx<'_> {
         if self.newton_e == 0. {
             return;
         }
-        if !sphere && !warm.surface_impacts && std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface") {
+        if !sphere
+            && !warm.surface_impacts
+            && std::env::var("DAT_RESTITUTE").as_deref() == Ok("surface")
+        {
             r.imp = crosses_surface(u, Self::normal(r, free), self.h, r.s0);
         }
         if r.imp && (std::env::var("DAT_E_SELF").is_err() || r.k.iter().all(|k| k.0 == r.k[0].0)) {
@@ -245,6 +262,34 @@ mod tests {
 
     fn speed(z: f32) -> Vec<Vec<Vec3>> {
         vec![vec![Vec3::ZERO; 3], vec![Vec3::Z * z]]
+    }
+
+    #[test]
+    fn trace_identifies_excess_closing_and_overpush() {
+        let (pair, mut row) = face();
+        let ctx = Ctx {
+            pairs: &[pair],
+            x0: &[],
+            im: &[vec![0.; 3], vec![1.]],
+            h: 0.0005,
+            iters: 32,
+            newton_e: 0.,
+            pressure: false,
+            precise: false,
+            first_sphere: None,
+        };
+        let mut warm = Warm::default();
+        // The bound permits closing at 1 m/s. A freely separating
+        // point with zero impulse is admissible.
+        ctx.record_unsettled(std::slice::from_ref(&row), &speed(1.), &mut warm);
+        row.l = 2.;
+        for v in [-1., -3., 1.] {
+            ctx.record_unsettled(std::slice::from_ref(&row), &speed(v), &mut warm);
+        }
+        assert_eq!(warm.unsettled.len(), 2);
+        for (r, signed) in warm.unsettled.iter().zip([-2., 2.]) {
+            assert_eq!((r.nodes, r.impulse_ns, r.residual_mps), (row.k, 2., signed));
+        }
     }
 
     #[test]

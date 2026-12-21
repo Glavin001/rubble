@@ -63,12 +63,36 @@ pub(in super::super) fn project(
     if parts.len() < 2 {
         return clear;
     }
+    // A row that has stopped closing can still be loaded. Do not
+    // independently alter one of its members. Only the opt-in moving
+    // surface experiment allows isolation on active hits alone.
+    let mut linked = Vec::new();
+    if !warm.moving_enabled {
+        linked = vel.iter().map(|body| vec![false; body.len()]).collect();
+        let mut active = vec![false; pairs.len()];
+        for &(q, _) in &hits {
+            active[q] = true;
+        }
+        for (p, hit) in pairs.iter().zip(active) {
+            if !hit {
+                for (b, i) in p.k {
+                    linked[b][i as usize] = true;
+                }
+            }
+        }
+    }
     let mut proposed = end.to_vec();
     let mut changed = Vec::new();
     let mut impulses = Vec::new();
     let mut count = 0;
+    let mut reaction = glam::DVec3::ZERO;
     for part in parts {
-        if part.len() > group::LIMIT {
+        if part.len() > group::LIMIT
+            || (!linked.is_empty()
+                && part
+                    .iter()
+                    .any(|&q| pairs[q].k.iter().any(|&(b, i)| linked[b][i as usize])))
+        {
             continue;
         }
         let keys: Vec<_> = part
@@ -88,7 +112,8 @@ pub(in super::super) fn project(
             .collect();
         let mut trial = Warm {
             vf: gather(&warm.vf, &keys),
-            moving_enabled: true,
+            moving_enabled: warm.moving_enabled,
+            measure_rows: warm.measure_rows,
             ..Default::default()
         };
         let mut post = gather(vel, &keys);
@@ -96,6 +121,7 @@ pub(in super::super) fn project(
         // Every listed pair gets the fixed-plane certificate in project.
         // New pairs are checked once on the combined proposal below.
         let listed = |_: &State| (0..part.len()).map(|q| (q, 0.)).collect();
+        let mut stats = CcdStats::default();
         if !super::project(
             &local,
             &gather(x0, &keys),
@@ -104,13 +130,14 @@ pub(in super::super) fn project(
             &gather(mass, &keys),
             &gather(inv, &keys),
             h,
-            &mut CcdStats::default(),
+            &mut stats,
             &listed,
             &gather(pre, &keys),
             &mut trial,
         ) {
             continue;
         }
+        reaction += stats.fixed_row_impulse;
         count += 1;
         for (i, &(b, k)) in keys.iter().enumerate() {
             proposed[b][k as usize] = drift[0][i];
@@ -133,6 +160,7 @@ pub(in super::super) fn project(
     {
         return Certified::new();
     }
+    st.fixed_row_impulse += reaction;
     st.zones += count;
     st.zone_nodes += changed.len() as u64;
     for (b, i, v) in changed {

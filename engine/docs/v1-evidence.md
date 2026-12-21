@@ -157,6 +157,10 @@ Stock [axial crush](v1-acceptance.md#axial-crush) at 50 km/h reaches 270 mm at t
 **🔴 Merge hold · CPU velocity contact** · `bd9c1366f` against `d5d1e62ab` on 2026-12-19.
 The [143-step comparison](https://github.com/Glavin001/rubble/actions/runs/50479259619/job/155757539991) catches excess positive work on both designs. The stock Kit adds 4.80 J at step 33 after the rows remove 70.03 J and rigid projection adds 74.83 J. This measures signed contact work. It does not demonstrate runaway total energy.
 
+**🔎 CPU localization · 2026-12-21.** The [one-round anchored tray](v1-acceptance.md#distinguish-a-force-kick-from-a-contact-impulse) lost 7,588 J before the fix and 358.72725 J after it, against 358.72727 J predicted. The spring reversal, stationary reaction and disconnected rod controls pass. These are component results.
+
+**🔴 Stock V8 remains open.** At step 33 the [work audit](v1-acceptance.md#localize-work-before-changing-the-solver) records 39 failed row conditions across passes (3 excess closing, 36 excess push). The largest 32-node rigid projection loses 311.68 J kinetic energy. Its force-kick term adds 370.86 J to the work calculation, leaving +59.18 J before other contributions. Twenty-four failed rows share nodes with this group. Next isolate the coupled normal residuals on that group. Preserve unilateral bounds, momentum, drift and work checks. Do not apply the fixed-support result to freely moving cars.
+
 **Longer controls** · Local fast profile, identical launch helper and stock export. Each cell gives main → PR. 🟢 All final distances exceed 6 m. 🔴 Nine work comparisons regress. Reproduce with `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`.
 
 | Design · km/h each | Peak gain (J) | Positive sum (J) | Net removal (kJ) | After reverse (m) |

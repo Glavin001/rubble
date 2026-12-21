@@ -17,6 +17,45 @@ fn separated(nn: usize, a: [Vec3; 4], b: [Vec3; 4], axis: Vec3, gap: f32) -> boo
 }
 
 impl Ctx<'_> {
+    // Rigid projection pins the entire zone when even one member is fixed.
+    // On the last round retain a settled, supported solve only with a
+    // common separating plane over every row's full drift. The caller
+    // also tests all candidates again, including newly redirected hits.
+    pub(super) fn supported_drift(&self, rows: &[VRow], end: &[Vec<Vec3>]) -> bool {
+        let mut anchored = false;
+        for r in rows {
+            let pair = &self.pairs[r.q];
+            if !matches!(pair.nn, 2 | 3) {
+                return false;
+            }
+            let a = r.k.map(|(b, j)| self.x0[b][j as usize]);
+            let b = r.k.map(|(b, j)| end[b][j as usize]);
+            for j in 0..4 {
+                if self.mi(r.k[j]) == 0. {
+                    if a[j] != b[j] {
+                        return false;
+                    }
+                    // Relisting a loaded row may need zero extra impulse.
+                    anchored |= r.w[j] != 0.;
+                }
+            }
+            let gap = relin_share() * r.s0.min(pair.xi);
+            if separated(pair.nn, a, b, r.n, gap) {
+                continue;
+            }
+            // A small error in the closest-point normal can grow across
+            // a wide triangle. Try its plane, with exactly the same bound.
+            if pair.nn != 3 {
+                return false;
+            }
+            let n = (a[1] - a[0]).cross(a[2] - a[0]);
+            if !separated(3, a, b, n * n.dot(r.n).signum(), gap) {
+                return false;
+            }
+        }
+        anchored
+    }
+
     pub(super) fn separate_settled(
         &self,
         rows: &[VRow],

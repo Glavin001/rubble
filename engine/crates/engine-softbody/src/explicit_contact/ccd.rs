@@ -323,7 +323,7 @@ pub struct CcdStats {
     pub work_rows: f64,
     pub work_zones: f64,
     /// Signed N s into zero inverse-mass vertices, from accepted measured
-    /// velocity rows only. Excludes Poisson expansion, rigid projections
+    /// velocity rows and certified normal fallback rows. Excludes Poisson expansion, rigid projections
     /// and supplemental contact paths. See ZoneWork for a pinned zone.
     pub fixed_row_impulse: DVec3,
     /// Fixed-point velocity rounding alone in measured ordinary rows.
@@ -512,9 +512,9 @@ pub(super) fn resolve(
                 finish(st, x1, vel);
                 return;
             }
-            if warm.moving_enabled {
-                certified = normal_zone::independent::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm);
-            }
+            // A stalled remote group cannot constrain an independent
+            // normal solve. Recheck the combined drift for new collisions.
+            certified = normal_zone::independent::project(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm);
             for (q, end) in warm.separated.drain(..) {
                 certified.entry(q).or_insert(end);
             }

@@ -65,7 +65,7 @@ fn observe(world: &ExplicitBeamsWorld) -> Value {
     )
 }
 
-fn simultaneous(rounds: Option<u32>, slide: f32) -> Value {
+fn simultaneous(rounds: Option<u32>, slide: f32, verify: bool) -> Value {
     // The point is directly over the centroid. The wall is a single
     // triangle perpendicular to the tray and its centroid faces the tip.
     let tray = body(
@@ -101,7 +101,7 @@ fn simultaneous(rounds: Option<u32>, slide: f32) -> Value {
     d.min_gap = GAP;
     assert_eq!(d.velocity_restitution, 0.);
     if let Some(n) = rounds {
-        d.verify_final_sweep(true);
+        d.verify_final_sweep(verify);
         d.ccd_rounds = n;
     }
     world.continuous = Some(d);
@@ -158,8 +158,8 @@ fn simultaneous(rounds: Option<u32>, slide: f32) -> Value {
 }
 
 fn replay(rounds: Option<u32>) {
-    let rest = simultaneous(rounds, 0.);
-    let slide = simultaneous(rounds, SLIDE);
+    let rest = simultaneous(rounds, 0., true);
+    let slide = simultaneous(rounds, SLIDE, true);
     if let Some(path) = std::env::var_os("RUBBLE_LAB_OUT") {
         let dir = std::path::PathBuf::from(path);
         std::fs::create_dir_all(&dir).unwrap();
@@ -246,6 +246,89 @@ fn final_round_rechecks_redirected_tray() {
             assert!(node.vel.distance(Vec3::Z * common) <= dv);
             assert!(striker.pos.z - node.pos.z >= 0.99 * GAP);
             assert!(node.pos.z - catcher.pos.z >= 0.99 * GAP);
+        }
+    }
+}
+
+// The normal rows have converged. Dropping the last sweep here used
+// to turn a 358.73 J impact into a 7588 J stop against the support.
+#[test]
+fn anchored_last_round_does_not_lock_the_whole_assembly() {
+    for speed in [0., SLIDE / 2., SLIDE] {
+        simultaneous(Some(1), speed, false);
+    }
+}
+
+// Exercise the actual beam pass, kick, drift, CCD and independent work
+// ledger. A spring reversing tangential velocity is invisible to a
+// frictionless plane. Repeat with no collision to isolate the integrator.
+#[test]
+fn spring_reversal_is_orthogonal_to_plane_impact() {
+    use engine_softbody::explicit_beams::{Beam, ExplicitKind, ExplicitType};
+    for sign in [-1., 1.] {
+        for (speed, normal_out) in [(3., 0.), (-3., 3.)] {
+            for rounds in [1, 8] {
+                let start = GAP * Vec3::Z;
+                let t = sign * Vec3::X;
+                let mut tip = body(&[start, start + t], 2., -4. * t - speed * Vec3::Z, 0);
+                tip.nodes[1].flags = NODE_NO_GROUND | NODE_IMMOVABLE;
+                tip.nodes[1].vel = Vec3::ZERO;
+                tip.beams.push(Beam::new(
+                    0,
+                    1,
+                    ExplicitKind::Plain,
+                    ExplicitType::Deformable,
+                    128_000.,
+                    0.,
+                    0.75,
+                    1e6,
+                    1e6,
+                    0.,
+                ));
+                tip.finish();
+                tip.step_rest();
+                // Hooke's law. 128 kN/m * 0.25 m * 0.5 ms / 2 kg = 8 m/s.
+                // Fixed-point beam accumulation and the final f32 conversion.
+                assert!(
+                    tip.nodes[0].force.distance(32_000. * t) <= 2. * f32::EPSILON * 32_000.,
+                    "beam force"
+                );
+                let wall = body(
+                    &[-Vec3::X - Vec3::Y, Vec3::X - Vec3::Y, Vec3::Y],
+                    1.,
+                    Vec3::ZERO,
+                    NODE_IMMOVABLE,
+                );
+                let mut world = ExplicitBeamsWorld::new(vec![tip, wall]);
+                let mut dat = Dat::new(0.08, 0.85);
+                dat.velocity = true;
+                dat.ccd_rounds = rounds;
+                dat.min_gap = GAP;
+                dat.measure_energy = true;
+                dat.trace_rigid_zones(true);
+                world.continuous = Some(dat);
+                world.enable_ledger();
+                world.step();
+                let dat = world.continuous.as_ref().unwrap();
+                let node = &world.vehicles[0].nodes[0];
+                let work = if speed > 0. { -9. } else { 0. };
+                let v = 4. * t + normal_out * Vec3::Z;
+                let dv = 8. * f32::EPSILON * 8.;
+                assert!(
+                    (node.vel - v).length() <= dv,
+                    "kick + normal impulse: {:?}",
+                    node.vel
+                );
+                assert!((node.pos - start - STEP * v).length() <= STEP * dv, "drift");
+                assert!(node.pos.z >= GAP);
+                assert_eq!(dat.last.ccd.unresolved, 0);
+                assert!(
+                    dat.rigid_zone_trace().is_empty(),
+                    "unexpected rigid projection"
+                );
+                assert_eq!(dat.total.contact_work, work, "integrator work");
+                assert_eq!(world.ledger.as_ref().unwrap().w_continuous, work, "ledger");
+            }
         }
     }
 }

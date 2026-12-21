@@ -30,13 +30,26 @@ struct Row {
     w: [f64; 4],
     n: DVec3,
     gap: f64,
+    fixed: [bool; 4],
     inverse: f64,
     closing: f64,
 }
 
 impl Row {
-    fn new(p: &CcdPair, x0: &State, vel: &State, mass: &[Vec<f32>], h: f32) -> Option<Self> {
+    fn new(
+        p: &CcdPair,
+        x0: &State,
+        vel: &State,
+        mass: &[Vec<f32>],
+        inv: &[Vec<f32>],
+        h: f32,
+    ) -> Option<Self> {
         let k = p.k.map(|(b, i)| (b, i as usize));
+        for (i, &node @ (b, j)) in k.iter().enumerate() {
+            if k[..i].contains(&node) || !inv[b][j].is_finite() || inv[b][j] < 0. {
+                return None;
+            }
+        }
         let x = k.map(|(b, i)| x0[b][i]);
         let (w, _) = closest(p.nn, x);
         // Normalise the two barycentric sums separately in f64. Apply J
@@ -61,16 +74,49 @@ impl Row {
         let m = k.map(|(b, i)| f64::from(mass[b][i]));
         let v = k.map(|(b, i)| vel[b][i].as_dvec3());
         let speed = (0..4).map(|i| w[i] * v[i].dot(n)).sum::<f64>();
-        let eff_inv = (0..4).map(|i| w[i] * w[i] / m[i]).sum::<f64>();
+        let fixed = k.map(|(b, i)| inv[b][i] == 0.);
+        let eff_inv = (0..4)
+            .filter(|&i| !fixed[i])
+            .map(|i| w[i] * w[i] / m[i])
+            .sum::<f64>();
+        if !(eff_inv > 0. && eff_inv.is_finite()) {
+            return None;
+        }
         // Stop exactly at the existing gap, never increase a short gap.
         Some(Self {
             k,
             w,
             n,
             gap,
+            fixed,
             inverse: eff_inv,
             closing: -(speed + (arm.length() - gap) / f64::from(h)),
         })
+    }
+
+    // A prescribed moving surface requires a separate boundary work law.
+    fn stationary_supports(
+        &self,
+        x0: &State,
+        x1: &State,
+        pre: &State,
+        free: &State,
+        vel: &State,
+    ) -> bool {
+        self.k.iter().zip(self.fixed).all(|(&(b, j), fixed)| {
+            !fixed
+                || (vel[b][j] == Vec3::ZERO
+                    && x0[b][j] == x1[b][j]
+                    && pre[b][j] == Vec3::ZERO
+                    && free[b][j] == Vec3::ZERO)
+        })
+    }
+
+    fn mobile(&self) -> impl Iterator<Item = Node> + '_ {
+        self.k
+            .into_iter()
+            .zip(self.fixed)
+            .filter_map(|(k, fixed)| (!fixed).then_some(k))
     }
 
     // A point on a shared edge can load two different triangles with
@@ -97,6 +143,9 @@ impl Row {
     fn coupling(&self, other: &Self, mass: &[Vec<f32>]) -> f64 {
         let mut sum = 0.;
         for (i, &(b, k)) in self.k.iter().enumerate() {
+            if self.fixed[i] {
+                continue;
+            }
             if let Some(j) = other.k.iter().position(|&node| node == (b, k)) {
                 sum += self.w[i] * other.w[j] / f64::from(mass[b][k]);
             }
@@ -159,14 +208,15 @@ pub(super) fn project(
         if !(2..=3).contains(&p.nn) {
             return false;
         }
-        let Some(row) = Row::new(p, x0, vel, mass, h) else {
+        let Some(row) = Row::new(p, x0, vel, mass, inv, h) else {
             return false;
         };
+        if !row.stationary_supports(x0, x1, pre, &warm.vf, vel) {
+            return false;
+        }
         let mut group: Option<usize> = None;
-        for (i, &node) in row.k.iter().enumerate() {
-            if inv[node.0][node.1] <= 0. || row.k[..i].contains(&node) {
-                return false;
-            }
+        // Stationary supports cannot transmit motion between rows.
+        for node in row.mobile() {
             if let Some(&id) = owners.get(&node) {
                 if let Some(g) = group {
                     if g != id {
@@ -174,7 +224,7 @@ pub(super) fn project(
                             return false;
                         }
                         for index in std::mem::take(&mut groups[id]) {
-                            for key in rows[index].k {
+                            for key in rows[index].mobile() {
                                 owners.insert(key, g);
                             }
                             groups[g].push(index);
@@ -192,7 +242,7 @@ pub(super) fn project(
         if groups[id].len() >= group::LIMIT {
             return false;
         }
-        for key in row.k {
+        for key in row.mobile() {
             owners.insert(key, id);
         }
         groups[id].push(rows.len());
@@ -201,6 +251,7 @@ pub(super) fn project(
     groups.retain(|g| !g.is_empty());
     let mut certified = HashSet::new();
     let mut impulses = Vec::with_capacity(hits.len());
+    let mut reaction = DVec3::ZERO;
     for group in &groups {
         let a = &rows[group[0]];
         let mut j = [0.; group::LIMIT];
@@ -235,16 +286,27 @@ pub(super) fn project(
             return false;
         }
         let mut delta = std::collections::BTreeMap::<Node, DVec3>::new();
+        let origin = x0[a.k[0].0][a.k[0].1].as_dvec3();
+        let (mut linear, mut angular) = (DVec3::ZERO, DVec3::ZERO);
+        let mut radius = 0.0_f64;
         for (&index, impulse) in group.iter().zip(j) {
             let r = &rows[index];
             for (&key @ (b, i), w) in r.k.iter().zip(r.w) {
+                if inv[b][i] == 0. {
+                    // Book the Jacobian share, never infer a balancing
+                    // reaction from the measured change in momentum.
+                    let dp = r.n * (impulse * w);
+                    let arm = x0[b][i].as_dvec3() - origin;
+                    reaction += dp;
+                    linear += dp;
+                    angular += arm.cross(dp);
+                    radius = radius.max(arm.length());
+                    continue;
+                }
                 *delta.entry(key).or_default() += r.n * (impulse * w / f64::from(mass[b][i]));
             }
         }
-        let origin = x0[a.k[0].0][a.k[0].1].as_dvec3();
         let (mut dk, mut work) = (0., 0.);
-        let (mut linear, mut angular) = (DVec3::ZERO, DVec3::ZERO);
-        let mut radius = 0.0_f64;
         for ((b, i), dv) in delta {
             let v = vel[b][i].as_dvec3();
             let out = (v + dv).as_vec3();
@@ -290,8 +352,11 @@ pub(super) fn project(
     {
         return false;
     }
+    if warm.measure_rows {
+        st.fixed_row_impulse += reaction;
+    }
     st.zones += groups.len() as u64;
-    st.zone_nodes += owners.len() as u64;
+    st.zone_nodes += rows.iter().flat_map(|r| r.k).collect::<HashSet<_>>().len() as u64;
     warm.touched_next.extend(impulses.iter().map(|&(k, _)| k));
     // As for the ordinary rows, retain the solved impulse as a
     // warm-start seed only after the entire proposal has passed.

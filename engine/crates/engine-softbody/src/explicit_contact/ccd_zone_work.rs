@@ -133,6 +133,7 @@ mod tests {
         mobile: bool,
         rounds: u32,
         e: f32,
+        pressure: bool,
     ) -> (Vec<Vec<Vec3>>, Vec<ZoneWork>) {
         let gap = 0.0005;
         let pair = ccd::CcdPair {
@@ -154,6 +155,7 @@ mod tests {
         }
         let mut warm = ccd_vel::Warm {
             vf: v.clone(),
+            pressure,
             measure_rows: true,
             zone_trace: Some(vec![]),
             ..Default::default()
@@ -186,7 +188,7 @@ mod tests {
         // one mobile 2 kg vertex. J=5/(1/2 + (1/2)^2/2)=8 N s.
         // Each fixed vertex receives -2 N s, the mobile vertex -4 N s.
         let mut st = ccd::CcdStats::default();
-        let (v, z) = strike(&mut st, true, 8, 0.);
+        let (v, z) = strike(&mut st, true, 8, 0., false);
         assert!(z.is_empty());
         assert_eq!(v[1][0], -Vec3::Z);
         assert_eq!(v[0][2], -2. * Vec3::Z);
@@ -194,7 +196,7 @@ mod tests {
         // Accumulate a second accepted pass on a fully fixed plane.
         // Kick from -1 to -5 m/s. Both Poisson attempts (+5 and +2.5)
         // exceed the positive-work limit. Only the final stop pays 10 N s.
-        let (v, z) = strike(&mut st, false, 8, 1.);
+        let (v, z) = strike(&mut st, false, 8, 1., false);
         assert!(z.is_empty());
         assert_eq!(st.e_scaled, 2);
         assert_eq!(v[1][0], Vec3::ZERO);
@@ -202,11 +204,23 @@ mod tests {
     }
 
     #[test]
+    fn stationary_plane_receives_the_fallback_impulse_once() {
+        let mut st = ccd::CcdStats::default();
+        let (v, z) = strike(&mut st, false, 0, 0., false);
+        assert_eq!(v[1][0], Vec3::ZERO);
+        assert!(z.is_empty());
+        assert_eq!(st.fixed_row_impulse, -10. * DVec3::Z);
+        assert_eq!(st.work_zones, -25.);
+    }
+
+    #[test]
     fn pinned_projection_receives_only_its_entry_momentum() {
         // Isolate the fallback. For a normal strike on a fixed wall
         // the prescribed zero outgoing velocity requires -10 N s.
         let mut st = ccd::CcdStats::default();
-        let (v, mut z) = strike(&mut st, false, 0, 0.);
+        // The frictionless normal fallback now handles this geometry.
+        // Pressure mode still forces the pinned path under test.
+        let (v, mut z) = strike(&mut st, false, 0, 0., true);
         assert_eq!(v[1][0], Vec3::ZERO);
         assert_eq!(z.len(), 1);
         assert_eq!(st.fixed_row_impulse, DVec3::ZERO);
@@ -238,3 +252,7 @@ mod tests {
         assert_eq!(stats.fixed_row_impulse, DVec3::ZERO);
     }
 }
+
+#[cfg(test)]
+#[path = "ccd_anchor_tests.rs"]
+mod anchor;
