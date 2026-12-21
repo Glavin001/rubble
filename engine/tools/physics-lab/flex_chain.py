@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 RENDER = HERE.parents[1] / "crates/engine-webgpu"
 
 
-def frames(folder, baseline, skin):
+def frames(folder, baseline, skin, *, overlay=False):
     # A different physics record must never inherit a published energy verdict.
     data = (folder / "chain.jsonl").read_bytes()
     if baseline is not None and data != baseline.read_bytes():
@@ -24,6 +24,7 @@ def frames(folder, baseline, skin):
     if any(not header.get(k) or meta.pop(k, None) != header[k] for k in ("edges", "faces")):
         raise ValueError("solver and flexbody topology differ")
     timeline = []
+    retired = {}
     previous = 0.
     with (folder / "poses.bin").open("rb") as src:
         count, nodes, beams = struct.unpack("<III", src.read(12))
@@ -51,7 +52,15 @@ def frames(folder, baseline, skin):
                 continue
             if struct.unpack("<I", src.read(4))[0] != step:
                 raise ValueError("pose time differs from audit")
+            if overlay:
+                retired[step] = []
             for car in r["cars"]:
+                if overlay:
+                    dead = car["mesh"].get("retired")
+                    if (not isinstance(dead, list) or any(type(i) is not int or
+                            not 0 <= i < len(header["faces"]) for i in dead) or len(dead) != len(set(dead))):
+                        raise ValueError("missing or invalid retired collision faces")
+                    retired[step].append(dead)
                 xyz = struct.unpack(f"<{6*nodes}f", src.read(24*nodes))
                 rest = struct.unpack(f"<{beams}f", src.read(4*beams))
                 if not all(map(math.isfinite, xyz + rest)):
@@ -69,6 +78,9 @@ def frames(folder, baseline, skin):
                         raise ValueError("solver node differs from its zero-offset recorded position")
         if len(timeline) != header["end"]+1 or src.read(1):
             raise ValueError("incomplete or extra poses")
+    if overlay:
+        mode = "Strict" if header.get("require_deformable") else "Ordinary"
+        meta["overlay"] = dict(label=mode, triangles=header["faces"], dead=retired)
     meta["cars"] = count
     if count == 1:
         meta.update(bayFaces=header["bayFaces"], brackets=header["bayBeams"][-2:],
@@ -76,9 +88,9 @@ def frames(folder, baseline, skin):
     return meta, timeline
 
 
-def pack(folder, baseline, view, skin=None, *, review=None, target=None):
+def pack(folder, baseline, view, skin=None, *, review=None, target=None, overlay=False):
     skin = skin or folder
-    visual, timeline = frames(folder, baseline, skin)
+    visual, timeline = frames(folder, baseline, skin, overlay=overlay)
     if review is not None:
         visual["review"] = review
     names = ("panel-detail", "fragment-skin-wgsl", "rim-tear", "fragment-skin",
@@ -104,5 +116,6 @@ if __name__ == "__main__":
     cli.add_argument("baseline", type=Path, nargs="?")
     cli.add_argument("--skin", type=Path)
     cli.add_argument("--view", choices=("impact", "line", "above"), default="impact")
+    cli.add_argument("--overlay", action="store_true", help="Show active vehicle faces below the same painted pose")
     args = cli.parse_args()
-    pack(args.folder, args.baseline, args.view, args.skin)
+    pack(args.folder, args.baseline, args.view, args.skin, overlay=args.overlay)

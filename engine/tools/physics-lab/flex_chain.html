@@ -69,12 +69,12 @@ function canopy(d,format,v){
 // In comparison films the lower panel copies this frame's actual paint.
 // Project the active triangles with the identical camera before the browser
 // presents the WebGPU texture. No independent playback clock or interpolation.
-function contactPanel(review){
+function contactPanel(review,count){
   const main=canvas.parentElement,copy=document.createElement('canvas');
   main.append(copy);copy.style.cssText='top:50%;height:50%;pointer-events:none';
   canvas.style.height='50%';
   document.querySelector('small').textContent='CPU · velocity contact / '+review.label;
-  document.querySelector('strong').textContent='Vehicle Kit midsize · 50 km/h each';
+  if(count===2)document.querySelector('strong').textContent='Vehicle Kit midsize · 50 km/h each';
   const label=document.createElement('div');
   label.style.cssText='position:absolute;top:50%;padding:9px 14px;background:#091728df;margin:14px 22px;border-radius:6px;pointer-events:none';
   main.append(label);
@@ -93,7 +93,7 @@ function contactPanel(review){
     label.hidden=layer===2;
     if(layer===2)return;
     const faces=[];
-    for(let car=0;car<2;car++){
+    for(let car=0;car<count;car++){
       const dead=new Set(review.dead[step][car]);
       const points=Array.from({length:N},(_,n)=>{
         const k=(car*N+n)*12;
@@ -111,10 +111,10 @@ function contactPanel(review){
     ctx.lineJoin='round';
     for(const [,p,car] of faces.sort((a,b)=>b[0]-a[0])){
       ctx.beginPath();for(const q of p)ctx.lineTo(q[0],q[1]);ctx.closePath();
-      ctx.fillStyle=car?'#9a3623':'#11477a';
+      ctx.fillStyle=car%2?'#9a3623':'#11477a';
       ctx.globalAlpha=layer===1?.96:.13;ctx.fill();
       ctx.globalAlpha=.85;ctx.lineWidth=2.5*devicePixelRatio;ctx.strokeStyle='#091b2e9c';ctx.stroke();
-      ctx.lineWidth=1.1*devicePixelRatio;ctx.strokeStyle=car?'#ffd98a':'#83fcff';ctx.stroke();
+      ctx.lineWidth=1.1*devicePixelRatio;ctx.strokeStyle=car%2?'#ffd98a':'#83fcff';ctx.stroke();
     }
     ctx.globalAlpha=1;
   }
@@ -196,12 +196,13 @@ async function init(){
   const views={impact:[.23,.42,11.8,0],line:[.12,.53,48,0],above:[0,1.56,21,0],left:[.22,.47,14,5],right:[-.22,.47,14,-5]};
   if(count===1){views.impact=[-.42,.29,7.9,-2.1];views.above=[0,1.56,8,-2.1]}
   if(count===2)views.above=[0,1.56,12,0];
-  const panel=v.review?contactPanel(v.review):null;
-  if(panel){
+  const overlay=v.review??v.overlay;
+  const panel=overlay?contactPanel(overlay,count):null;
+  if(panel&&count===2){
     views.impact=[Math.PI+.09,.29,5.9,0];views.above=[Math.PI,1.56,6.5,0];
     views.line=[Math.PI+.08,.25,11.1,0];el('line').hidden=false;el('line').textContent='Full cars';
-    panel.bind(()=>move(index));
   }
+  panel?.bind(()=>move(index));
   const drawBay=count===1?canopy(d,format,v):null;
   let mode='__VIEW__',yaw,pitch,span,focus,depth,color,index=0,playing=false,dirty=false;
   function select(m){
@@ -257,7 +258,7 @@ async function init(){
     el('status').textContent='Red ticks · contact adds energy   /   '+history.slice(0,step+1).filter(r=>r[0]>.0001).length+' violations so far   /   Drag to orbit';
     const active=new Set(history.slice(0,step+1).flatMap(r=>r[3].flat())).size;
     el('stamp').textContent=(step/2)+' ms'+(peakSelected&&step!==peak?' · nearest pose to '+peak/2+' ms':'');
-    const info=panel?'Paint':count===1?history[step][6].filter(x=>!x).length+' / 2 brackets holding':
+    const info=v.review?'Paint':count===1?history[step][6].filter(x=>!x).length+' / 2 brackets holding':
       active+' / '+count+' cars in contact so far';
     el('note').textContent=info+'   ·   '+broken+' broken beams';
     el('ledger').textContent='Contact work   '+(gain>0?'+':'')+gain.toFixed(3)+' J this step   ·   '+(work/1000).toFixed(2)+' kJ net';

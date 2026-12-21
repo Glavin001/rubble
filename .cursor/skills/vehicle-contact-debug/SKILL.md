@@ -12,6 +12,14 @@ control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
 Rerun the integrated default against main. Separate gain screens from physical
 work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
 
+For stock CPU captures use the [paired paint and collision views](../../../engine/docs/integration-baselines.md#inspect-the-paint-and-live-faces-together).
+`flex_chain.py --overlay` uses the same camera and pose with each car's retired
+faces removed. Compare world-space signed gaps independently. For X1 run
+`roof::canopy_clearance` on both controls. A clear node history can coexist
+with roof paint through the falling panel. Check the rest shape before
+blaming skin weights. For mixed contact failures, add a disjoint second
+probe and reverse pair order. Neither may change the first impulse or work.
+
 For the [two-car V8 opening](../../../engine/docs/v1-acceptance.md#compare-velocity-contact-and-painted-damage),
 fetch `origin/main` and use `python3 -B engine/tools/acceptance/production_wall.py --velocity-only`.
 The first different work step localizes the search. Confirm the first changed

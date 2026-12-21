@@ -20,11 +20,21 @@ class FlexChain(unittest.TestCase):
         self.pose = struct.pack('<4I', 2, 3, 1, 0)
         self.node = b''.join(struct.pack('<6f', *p, 0, 0, 0) for p in self.mesh['xyz'])
 
-    def read(self, rest=-0., tail=b''):
+    def read(self, rest=-0., tail=b'', *, overlay=False):
         (self.folder/'sedan.json').write_text(json.dumps(self.meta))
         (self.folder/'chain.jsonl').write_text(json.dumps(self.header)+'\n'+json.dumps(self.row)+'\n')
         (self.folder/'poses.bin').write_bytes(self.pose+(self.node+struct.pack('<f', rest))*2+tail)
-        return frames(self.folder, None, self.folder)
+        return frames(self.folder, None, self.folder, overlay=overlay)
+
+    def test_overlay_tracks_retirement_per_car(self):
+        self.row['cars'] = [dict(mesh=dict(self.mesh, retired=dead), broken=1) for dead in ([], [0])]
+        overlay = self.read(overlay=True)[0]['overlay']
+        self.assertEqual(overlay['triangles'], self.header['faces'])
+        self.assertEqual(overlay['dead'], {0: [[], [0]]})
+        for bad in (None, [-1], [1], [0, 0]):
+            self.row['cars'][1]['mesh']['retired'] = bad
+            with self.assertRaisesRegex(ValueError, 'retired collision faces'):
+                self.read(overlay=True)
 
     def test_zero_length_failure_is_distinct(self):
         self.assertEqual(self.read()[0]['cars'], 2)

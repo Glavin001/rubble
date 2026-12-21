@@ -6,6 +6,8 @@ use glam::Vec3;
 use serde_json::json;
 use std::io::Write;
 
+#[path = "sedan_flex/roof.rs"]
+mod roof;
 mod stock_kit;
 
 #[test]

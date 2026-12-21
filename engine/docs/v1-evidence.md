@@ -165,6 +165,8 @@ The [143-step comparison](https://github.com/Glavin001/rubble/actions/runs/50479
 
 **🟢 [100 km/h strict opening](v1-acceptance.md#localize-work-before-changing-the-solver)** · 143 steps completed, previously 126. No rigid projection, ground position correction, detected crossing, unresolved contact or measured positive work step. ⚪ The −143.13 kJ net has no independent loss prediction.
 
+**🟢 Independent fixed surfaces** · `cargo test --locked --profile fast -p engine-softbody --lib an_independent_bare_hit` from `engine/`. A second, unrelated flat hit previously changed the tilted face response from a surface-normal impulse to a vertical stop. The 2 kg slider now receives 14.4 N·s and records −23.04 J of centred work on reversal, plus −0.5 J for the separate probe. Both contact orders and tangential escape are covered. This proof assumes stationary faces.
+
 **🔴 Other controls** · The legacy opening still reaches +12.79 J at step 66. All six ordinary velocity work traces matched `c5b2e931d` byte for byte. Thirteen metrics remain worse than production `d5d1e62ab`. Ordinary contact still permits rigid projection.
 
 **🔴 Stock V8 remains open.** At step 33 the [work audit](v1-acceptance.md#localize-work-before-changing-the-solver) records 39 failed row conditions across passes (3 excess closing, 36 excess push). The largest 32-node rigid projection loses 311.68 J kinetic energy. Its force-kick term adds 370.86 J to the work calculation, leaving +59.18 J before other contributions. Twenty-four failed rows share nodes with this group. Next isolate the coupled normal residuals on that group. Preserve unilateral bounds, momentum, drift and work checks. Do not apply the fixed-support result to freely moving cars.
@@ -302,7 +304,11 @@ Preserve torn material and collision coverage on initially uniform sheets. An [i
 
 **Acceptance.** Choose a vulnerable bay with a documented load path. Record car crush, loss of support, collapse above and a second dent from falling material. Repeat with a stronger support. No scripted breaks, tunnelling or double-counted impulse.
 
-**Evidence.** The [kit strike](integration-baselines.md) loads the brackets to 11.04 kN. Even the 16.47 kN control holds. No return strike. X1-9 shows the fixed supports take too much of the first impulse. In the recorded run contact adds up to 0.0099 J in a step.
+**🔴 Stock Kit · `c7d5415fa`** · The weak brackets release at 109 and 109.5 ms. The canopy hits the car at 515.5 ms. The stronger brackets hold. Both runs show +8.82 J of contact work at step 103. The stronger control still has late beam changes.
+
+**🔴 Visible clearance** · [Reproduce the roof test](integration-baselines.md#inspect-the-paint-and-live-faces-together). The weak case has at least 0.49 mm of node clearance across 521 poses, yet the weighted roof reaches 29.90 mm through the canopy at 557.5 ms. The strong control has over 300 mm of roof clearance across 416 poses. Check the authored roof crown against the collision surface before changing contact response.
+
+**📚 Historical** · The earlier [kit strike](integration-baselines.md) reached 11.04 kN and neither bracket released. Keep this result separate from current stock.
 
 [Scorecard](../../ROADMAP.md#cpu-scorecard) · [Tests](#automated-coverage) · `python3 -B engine/tools/acceptance/assignment.py X1`
 

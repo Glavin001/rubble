@@ -35,7 +35,6 @@ impl Geometry<'_> {
         let Geometry { off, gap, .. } = *self;
         p.k[0].0 != p.k[p.nn].0
             && p.k.iter().all(|&(v, _)| v < off.len())
-            && p.xi > gap
             && axes.iter().any(|&axis| {
                 [axis, -axis].into_iter().any(|n| {
                     supported(p, x0, off, n, gap)
@@ -89,14 +88,23 @@ impl Ctx<'_> {
     // recedes from the structural plane. Check the actual affine drift
     // for each fixed triangle with held offsets, including redirected
     // motion after other impulses. A mobile fan needs its own Jacobian.
-    fn fixed_skin(&self, p: &CcdPair, off: &State) -> bool {
+    fn fixed_face(&self, p: &CcdPair, off: &State) -> bool {
         p.nn == 3
             && p.k[0].0 != p.k[3].0
             && p.k.iter().all(|k| k.0 < off.len())
             && at(off, p.k[3]) == Vec3::ZERO
             && self.mi(p.k[3]) > 0.
             && p.k[..3].iter().all(|&k| self.mi(k) == 0.)
-            && p.k[..3].iter().any(|&k| at(off, k) != Vec3::ZERO)
+    }
+
+    // A simultaneous bare impact must not veto an independent sloped
+    // skin. Only accept the same scalar point/plane solve on a fixed
+    // support, with the same separation proof on redirected paths.
+    fn stationary_bare_face(&self, p: &CcdPair, off: &State, end: &State, vel: &State) -> bool {
+        self.fixed_face(p, off)
+            && p.k[..3].iter().all(|&k| {
+                at(off, k) == Vec3::ZERO && at(self.x0, k) == at(end, k) && at(vel, k) == Vec3::ZERO
+            })
     }
 
     fn contacts(
@@ -110,7 +118,10 @@ impl Ctx<'_> {
             return hits;
         }
         for (q, p) in self.pairs.iter().enumerate() {
-            if !self.fixed_skin(p, off) || hits.iter().any(|&(i, _)| i == q) {
+            if !self.fixed_face(p, off)
+                || p.k[..3].iter().all(|&k| at(off, k) == Vec3::ZERO)
+                || hits.iter().any(|&(i, _)| i == q)
+            {
                 continue;
             }
             let a = p.k.map(|i| at(self.x0, i) + at(off, i));
@@ -142,6 +153,10 @@ impl Ctx<'_> {
         let a = k.map(|i| at(self.x0, i));
         let skin = [0, 1, 2, 3].map(|i| a[i] + at(off, k[i]));
         let v = k.map(|i| at(base, i));
+        // A bare face has just the existing CCD gap. Check the foot at
+        // gap entry, not where an oblique trajectory would reach zero.
+        let bare = fixed && p.xi == gap && k.iter().all(|&i| at(off, i) == Vec3::ZERO);
+
         let (w, n) = if p.nn == 3
             && k[..3].iter().all(|&i| {
                 self.mi(i) == 0. && at(base, i) == Vec3::ZERO && (fixed || at(off, i) == Vec3::ZERO)
@@ -153,7 +168,8 @@ impl Ctx<'_> {
             // point must still have a strict supporting plane below.
             let side = (a[3] - a[0]).dot(normal).signum();
             let d = (skin[3] - skin[0]).dot(normal);
-            let point = skin[3] - v[3] * (d / v[3].dot(normal));
+            let target = if bare { side * gap } else { 0. };
+            let point = skin[3] - v[3] * ((d - target) / v[3].dot(normal)) - normal * target;
             let (w, miss) = super::closest(3, [skin[0], skin[1], skin[2], point]);
             if !point.is_finite() || miss.length() > 4. * f32::EPSILON {
                 return None;
@@ -179,8 +195,16 @@ impl Ctx<'_> {
             (vertex, n)
         };
         let s0 = (0..4).map(|j| w[j] * n.dot(a[j] - a[0])).sum::<f32>();
-        let width = -(0..4).map(|j| w[j] * n.dot(at(off, k[j]))).sum::<f32>();
-        if width <= gap || !supported(p, self.x0, off, n, gap) {
+        let width = if bare {
+            gap
+        } else {
+            let projection = -(0..4).map(|j| w[j] * n.dot(at(off, k[j]))).sum::<f32>();
+            if projection <= gap {
+                return None;
+            }
+            projection
+        };
+        if !supported(p, self.x0, off, n, gap) {
             return None;
         }
         let mut r = VRow {
@@ -256,9 +280,12 @@ pub(in super::super) fn project(
     let held = warm.require_deformable && geometry.rotating.is_none();
     let contacts = |end: &State| ctx.contacts(off, end, collide(end), held);
     let hits = contacts(x1);
+    let eligible = |p: &CcdPair| {
+        p.xi > gap || (held && p.xi == gap && ctx.stationary_bare_face(p, off, x1, vel))
+    };
     // Retest enlarged sweeps, including new candidates after a wall hit.
     let certified = |q: usize, end: &State, axes: &[Vec3], rotated: Option<&State>| {
-        geometry.certified(&pairs[q], x0, end, axes, rotated)
+        eligible(&pairs[q]) && geometry.certified(&pairs[q], x0, end, axes, rotated)
     };
     if !warm.support_axes.is_empty() {
         let rotated = geometry.rotated(x1);
@@ -271,11 +298,11 @@ pub(in super::super) fn project(
     let mut coupled = false;
     for &(q, _) in &hits {
         let p = &pairs[q];
-        if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || p.xi <= gap {
+        if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || !eligible(p) {
             return false;
         }
         if let Some(mut r) = ctx
-            .witness(q, off, vel, gap, held && ctx.fixed_skin(p, off))
+            .witness(q, off, vel, gap, held && ctx.fixed_face(p, off))
             .filter(|r| r.l > 0.)
         {
             let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
@@ -298,7 +325,7 @@ pub(in super::super) fn project(
     if rows.is_empty() || (coupled && warm.vf != vel) {
         return false;
     }
-    let fixed = held && rows.iter().all(|r| ctx.fixed_skin(&pairs[r.q], off));
+    let fixed = held && rows.iter().all(|r| ctx.fixed_face(&pairs[r.q], off));
     if geometry.fresh_only && !fixed && !fresh_manifold(&rows, hits.len(), warm, &used) {
         return false;
     }
@@ -626,8 +653,24 @@ mod tests {
 // against the actual surface. Solving on bare Z adds 6 J on reversal.
 #[test]
 fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
+    sloped_skin(None);
+}
+
+#[test]
+fn an_independent_bare_hit_cannot_change_the_skin_normal_or_work() {
+    sloped_skin(Some(0.));
+    // The tangent carries this second probe beyond the edge by the
+    // time it would reach z=0. At gap entry it is still on the face.
+    sloped_skin(Some(140.));
+}
+
+#[cfg(test)]
+fn sloped_skin(tangent_speed: Option<f32>) {
     use crate::explicit_contact::ccd::resolve;
     let h = 0.0005;
+    let gap = 0.0005;
+    let mixed = tangent_speed.is_some();
+    let drift = Vec3::X * tangent_speed.unwrap_or_default();
     let normal = Vec3::new(-0.6, 0., 0.8);
     let tangent = Vec3::new(0.8, 0., 0.6);
     let face = vec![
@@ -635,16 +678,33 @@ fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
         Vec3::new(1., -1., 0.) / 8.,
         Vec3::Y / 8.,
     ];
-    let start = vec![face.clone(), vec![Vec3::Z / 8.]];
-    let off = vec![
+    let mut start = vec![face.clone(), vec![Vec3::Z / 8.]];
+    let mut off = vec![
         face.iter()
             .map(|p| Vec3::Z * (0.125 + 0.75 * p.x))
             .collect(),
         vec![Vec3::ZERO],
     ];
-    let state = |v| vec![vec![Vec3::ZERO; 3], vec![v]];
-    let m = vec![vec![1.; 3], vec![2.]];
-    let im = vec![vec![0.; 3], vec![0.5]];
+    let state = |v| {
+        let mut velocities = vec![vec![Vec3::ZERO; 3], vec![v]];
+        if mixed {
+            velocities.extend([vec![Vec3::ZERO; 3], vec![drift - Vec3::Z]]);
+        }
+        velocities
+    };
+    let mut m = vec![vec![1.; 3], vec![2.]];
+    let mut im = vec![vec![0.; 3], vec![0.5]];
+    // Disjoint 1 kg probe at the CCD gap, closing at 1 m/s. The fixed
+    // bare face must stop it with 1 N s, removing exactly 0.5 J.
+    if mixed {
+        start.extend([
+            face.iter().map(|p| *p + Vec3::X).collect(),
+            vec![Vec3::X + gap * Vec3::Z],
+        ]);
+        off.extend([vec![Vec3::ZERO; 3], vec![Vec3::ZERO]]);
+        m.extend([vec![1.; 3], vec![1.]]);
+        im.extend([vec![0.; 3], vec![1.]]);
+    }
     let before = Vec3::new(8., 0., 2.);
     for reverse in [false, true] {
         let mut pair = CcdPair {
@@ -664,6 +724,19 @@ fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
             let mut vel = state(free);
             let mut end = start.clone();
             end[1][0] += h * free;
+            let mut pairs = vec![pair.clone()];
+            if mixed {
+                end[3][0] += h * (drift - Vec3::Z);
+                pairs.push(CcdPair {
+                    k: [(2, 0), (2, 1), (2, 2), (3, 0)],
+                    nn: 3,
+                    xi: gap,
+                    covered: 0,
+                });
+                if reverse {
+                    pairs.reverse();
+                }
+            }
             let mut warm = Warm {
                 vf: vel.clone(),
                 measure_rows: true,
@@ -671,7 +744,7 @@ fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
             };
             let mut st = CcdStats::default();
             resolve(
-                std::slice::from_ref(&pair),
+                &pairs,
                 &start,
                 &mut end,
                 &mut vel,
@@ -690,7 +763,7 @@ fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
                 Some(Geometry {
                     fresh_only: true,
                     off: &off,
-                    gap: 0.0005,
+                    gap,
                     rotating: None,
                 }),
             );
@@ -708,7 +781,15 @@ fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
             assert_eq!((st.unresolved, st.rigid_projections), (0, 0));
             let work = (post - free).as_dvec3().dot((before + post).as_dvec3());
             assert!((work + 1.6 * f64::from(j)).abs() < 0.0001, "{work}");
-            assert!((st.work_rows - work).abs() < 0.0001);
+            let other = if mixed {
+                assert_eq!(vel[3][0], drift);
+                assert_eq!(end[3][0], start[3][0] + h * drift);
+                assert_eq!(end[2], start[2]);
+                -0.5
+            } else {
+                0.
+            };
+            assert!((st.work_rows - work - other).abs() < 0.0001, "{st:?}");
         }
     }
 }

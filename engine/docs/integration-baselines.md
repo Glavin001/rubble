@@ -111,6 +111,35 @@ Open `$run/index.html`. Keep the linked folders together. The gallery indexes fi
 place. The old procedural sedan (`sedan_new`, `car=gen`), hand-authored sedan (`car=sedan`)
 and NHTSA experiments with physical overrides have independent baselines.
 
+### Inspect the paint and live faces together
+
+Use the same `run`, `trial` and exported skin as above. Record strict mode twice in
+fresh directories. Keep the test exits visible. A complete V8-31 capture currently
+fails participation, so run each command separately.
+
+```bash
+trial strict sedan_crush pileup::chain::deformable_chain
+trial strict-repeat sedan_crush pileup::chain::deformable_chain
+bash tools/physics-lab/film_contact_baseline.sh "$run"
+RUBBLE_LAB_OUT="$run/bay" cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_flex -- --ignored --exact roof::canopy_clearance --nocapture
+```
+
+The script renders `pair/impact/replay.mp4`, `pileup.mp4` and `canopy.mp4`
+(weak left, strong right). It replaces the pair and bay pages and their single
+views in that run. Use a fresh directory for the two combined movies.
+In the pair and pileup, the lower picture copies the upper pose and camera, then draws each car's
+surviving triangles through the paint. Toggle the layer to isolate the faces.
+Screen overlap alone cannot prove contact. The ordinary pair permits rigid
+projection. The strict pileup forbids it. Film samples are 2 ms apart, so
+playback at 25 fps runs at 1/20 speed. The interactive timeline also includes
+event poses. Inspect the step ledger for spikes between film frames.
+
+For X1, the separate roof test reads every saved pose from both controls and
+evaluates the original weighted roof against the two finite canopy triangles.
+Positive depth means through the panel. This measures sampled vertices before
+shader detail. It cannot certify unsampled motion or all triangle intersections.
+Keep the JSON, pose binaries, generated pages and movies outside Git.
+
 ## Earlier recordings and building controls
 
 Vehicle results in the historical gallery and analysis below predate the switch unless
@@ -306,7 +335,7 @@ fresh directory to preserve previous captures.
 ```sh
 nvm use
 node tools/physics-lab/film.mjs "$run/cars/index.html" --fps 25
-node tools/physics-lab/film.mjs "$run/buildings/scene.html"
+node tools/physics-lab/film.mjs "$run/buildings/scene.html" --fps 25
 node tools/physics-lab/film.mjs "$floors/index.html" --frames 160
 node tools/physics-lab/film.mjs "$run/support/index.html"
 node tools/physics-lab/film.mjs "$run/cascade/scene.html"

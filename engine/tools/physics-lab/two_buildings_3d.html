@@ -61,7 +61,7 @@ a{color:inherit}
 <input id="scrub" type="range" min="0" aria-label="Frame">
 <nav><button id="play">▶ Play</button><button id="start">Before</button><button id="launch">A releases</button><button id="touch">First contact</button><button id="loss">B releases</button><button id="end">End</button><button id="reset">Reset view</button><output></output></nav>
 </article>
-<footer><span>Reduced structures · 2 mobile panels at most · 20,000 steps · 0.1× playback · Motion sampled every 4 ms and at events</span><a href="two_buildings.json">Raw CPU data ↓</a></footer>
+<footer><span>Reduced structures · 2 mobile panels at most · 20,000 steps · 0.1× interactive playback · Motion sampled every 4 ms and at events</span><a href="two_buildings.json">Raw CPU data ↓</a></footer>
 <p style="font-size:14px;color:#47616a">The dashed path tests a 0.6 × 1.8 m player across 1.2 m of landing at each displayed pose. Wall traces show recorded centres. The simulation ends at 400 ms, before settling.</p>
 </main>
 <script>
@@ -197,6 +197,16 @@ if(Number.isInteger(trial)&&runs[trial])el('trial').selectedIndex=trial;
 choose();
 const step=query.get('step');
 if(step && Object.hasOwn(events,step)&&events[step]>=0)show(events[step]);
-window.rubbleFilm={get count(){return frames.length},show:i=>{stop();show(i)}};
+// Only the interactive scrubber includes off-grid event samples. Giving
+// every event a full film frame would slow the movie during impacts.
+window.rubbleFilm={
+  get count(){return run.steps/200+1},
+  show(i){
+    stop();
+    const index=frames.findIndex(f=>f.n===200*i);
+    if(index<0)throw Error('Missing 4 ms movie sample');
+    show(index);
+  }
+};
 </script>
 </html>
