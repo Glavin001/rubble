@@ -51,7 +51,7 @@ fn recross(a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
 
 // For interior edge contact, subtracting the two near-coincident closest
 // points loses the normal. Use the oriented cross product in f64.
-pub(super) fn frame(
+pub(in super::super) fn frame(
     pair: &CcdPair,
     a: [Vec3; 4],
     b: [Vec3; 4],

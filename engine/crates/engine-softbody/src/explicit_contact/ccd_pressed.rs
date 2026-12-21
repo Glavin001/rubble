@@ -35,7 +35,7 @@ impl Warm {
     }
 
     pub(super) fn check_last(&self) -> bool {
-        self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
+        self.require_deformable || self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
     }
 }
 

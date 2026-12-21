@@ -753,7 +753,7 @@ python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 V8-30
 python3 -B tools/acceptance/cpu.py V8 --only V8-31
 ```
 
-V8-25 preserves the historical response. `rigid_count` counts actual attempts to assign a common rigid motion, including repeats within one step. `count` also includes deformable normal projections. V8-26 sets `Dat::require_deformable` and stops before the first rigid attempt, even on a relist. It panics with the first residual pair and sweep fraction. Discard that test world. Setting the zone budget to zero would also disable useful normal solves and allow the run to continue with an unresolved contact. Neither passing the small tests nor avoiding a rigid projection proves the energy balance of the full scene.
+V8-25 preserves the historical response. `rigid_count` counts actual attempts to assign a common rigid motion, including repeats within one step. `count` also includes deformable normal projections. V8-26 sets `Dat::require_deformable` and stops before the first rigid attempt, even on a relist. Its panic distinguishes the first broad candidate from a failing row in the last velocity pass. A retained iterate can differ from a rejected dense solve. Check both before attributing the cause. Discard that test world. Setting the zone budget to zero would also disable useful normal solves and allow the run to continue with an unresolved contact. Neither passing the small tests nor avoiding a rigid projection proves the energy balance of the full scene.
 
 Before the strict refinement V8-26 stopped at step 7 (44 residual pairs). V8-25 still reaches +4.800 J at step 33. The first request and the worst net gain answer different questions. When investigating a relist, count newly closing pairs separately from newly listed candidates. Keep all prior constraints available for any redirected hit.
 
@@ -769,6 +769,18 @@ cargo test --locked --profile fast -p engine-softbody-authoring --no-default-fea
 ```
 
 **🔴 Known failure** · At step 66 the net gain is 12.79 J. Read `positive_row` for the largest positive contribution in measured velocity row passes. It includes node IDs, weights, normal, gap and speeds before the force kick, in free motion and after the solve. Reconstruct the contribution as ½ × impulse × (pre + post + prior), with prior accounting for earlier passes. The first two velocity samples distinguish a force reversal from an incoming impact. A 2 kg point going from +2 to −3 m/s during the kick and then to zero by a 6 N·s impulse contributes +6 J despite losing 9 J of kinetic energy during contact. This meter control tests attribution only. An individual positive term can occur in a passive coupled solve. Grade the whole step against the independent ledger.
+
+**🟢 Mechanical controls** · Run the CCD library checks above. In the fixed offset test a 2 kg probe slides on z = 1/8 + 3x/4. The surface normal (−0.6, 0, 0.8) gives speeds −3.2 and −7.2 m/s before and after the kick. Arresting normal motion requires 14.4 N·s. Centred work is −23.04 J. Using the bare Z plane produced +6 J. This proof covers stationary supports with fixed offsets. Rotating vehicle panels still need a coupled work check.
+
+Strict mode checks finite face and edge crossings within the drift, including two crossings with clear endpoints. Check the analytic rim miss and tangency controls. An unloaded edge can be cleared by a separating axis whose projection stays above the gap for the entire step. The opposing impulse test isolates rounding of products before summation. On the last strict round, if the dense solution fails settlement, re-evaluate the same multipliers from free motion with wider products at the original fixed-point scale. Require the original residual bounds and a fresh sweep. Applying this refinement to every intermediate round shortened the eight-car run to 568 steps and was rejected.
+
+**🔴 Strict high-speed diagnostic** · From `engine/` use the [stock export](integration-baselines.md) with no experimental overrides. Keep the 143-step window and both cars at 100 km/h each.
+
+```sh
+cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::deformable_high_speed_opening --ignored --nocapture
+```
+
+At `c8c0d4233` this diagnostic stopped at step 13. The revised run completed **126 of 143** steps with no rigid projections or positive work step. At step 127 the velocity solve could not certify the sweep of car 1 face (378, 380, 384) and car 0 node 39. Signed start 0.495859 mm, required end at least 0.485941 mm (98% of the smaller of the start and clearance), measured 0.481185 mm. No finite crossing was detected for that pair. A failed clearance bound alone does not establish penetration. The 84 candidates are not 84 failed constraints. Reproduce that sliding contact in isolation before changing any response. Keep the diagnostic red until the entire opening passes, then verify powered withdrawal separately.
 
 V8-25 prints one JSON record per step. Read `unsettled` for the individual inelastic row failures before fallback. A negative residual means excess closing. A positive residual indicates excess push. Rows may recur across passes. Inspect `projection.largest_gain.nodes` for shared body and node IDs. Sharing a node is a lead, not proof of causation. The two signed projection sums expose cancellation.
 

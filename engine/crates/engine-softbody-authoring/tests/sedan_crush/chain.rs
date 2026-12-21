@@ -246,17 +246,25 @@ fn deformable_before_followers() {
 }
 
 fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
-    opening_work(stock_kit::template(), isolate, surface, exchange, strict)
+    opening_work(stock_kit::template(), 50., isolate, surface, exchange, strict)
 }
 
 #[test]
 #[ignore = "Historical nonzero-offset control for strict velocity contact"]
 fn legacy_deformable_opening() {
-    opening_work(legacy_generated(), false, false, false, true);
+    opening_work(legacy_generated(), 50., false, false, false, true);
 }
 
-fn opening_work(t: Template, isolate: bool, surface: bool, exchange: bool, strict: bool) {
-    let spawn = launcher(&t, 50., false);
+/// Same opening as production_reverse before either motor is commanded.
+/// Keep the full 143 steps and the independent work and geometry checks.
+#[test]
+#[ignore = "Strict 100 km/h Kit contact before powered withdrawal"]
+fn deformable_high_speed_opening() {
+    opening_work(stock_kit::template(), 100., false, false, false, true);
+}
+
+fn opening_work(t: Template, kmh: f32, isolate: bool, surface: bool, exchange: bool, strict: bool) {
+    let spawn = launcher(&t, kmh, false);
     let mut pair = world(vec![spawn(1.).0, spawn(-1.).0]);
     pair.enable_ledger();
     let dat = pair.continuous.as_mut().unwrap();

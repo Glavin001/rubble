@@ -85,26 +85,76 @@ fn supported(p: &CcdPair, x: &State, off: &State, n: Vec3, gap: f32) -> bool {
 }
 
 impl Ctx<'_> {
+    // A velocity along a tilted skin can close even when the point
+    // recedes from the structural plane. Check the actual affine drift
+    // for each fixed triangle with held offsets, including redirected
+    // motion after other impulses. A mobile fan needs its own Jacobian.
+    fn fixed_skin(&self, p: &CcdPair, off: &State) -> bool {
+        p.nn == 3
+            && p.k[0].0 != p.k[3].0
+            && p.k.iter().all(|k| k.0 < off.len())
+            && at(off, p.k[3]) == Vec3::ZERO
+            && self.mi(p.k[3]) > 0.
+            && p.k[..3].iter().all(|&k| self.mi(k) == 0.)
+            && p.k[..3].iter().any(|&k| at(off, k) != Vec3::ZERO)
+    }
+
+    fn contacts(
+        &self,
+        off: &State,
+        end: &State,
+        mut hits: Vec<(usize, f32)>,
+        held: bool,
+    ) -> Vec<(usize, f32)> {
+        if !held {
+            return hits;
+        }
+        for (q, p) in self.pairs.iter().enumerate() {
+            if !self.fixed_skin(p, off) || hits.iter().any(|&(i, _)| i == q) {
+                continue;
+            }
+            let a = p.k.map(|i| at(self.x0, i) + at(off, i));
+            let b = p.k.map(|i| at(end, i) + at(off, i));
+            if a[..3] != b[..3] {
+                continue;
+            }
+            let n = (a[1] - a[0]).cross(a[2] - a[0]);
+            let side = (at(self.x0, p.k[3]) - at(self.x0, p.k[0])).dot(n).signum();
+            let d0 = (a[3] - a[0]).dot(n) * side;
+            let d1 = (b[3] - a[0]).dot(n) * side;
+            if d0 >= 0. && d1 < 0. {
+                let t = d0 / (d0 - d1);
+                let point = a[3].lerp(b[3], t);
+                let (_, miss) = super::closest(3, [a[0], a[1], a[2], point]);
+                if miss.length() <= 4. * f32::EPSILON {
+                    hits.push((q, t));
+                }
+            }
+        }
+        hits
+    }
+
     // Return a row only for a direct vertex impact or a point reaching
     // the interior of a stationary triangle. No arbitrary edge normals.
-    fn witness(&self, q: usize, off: &State, base: &State, gap: f32) -> Option<VRow> {
+    fn witness(&self, q: usize, off: &State, base: &State, gap: f32, fixed: bool) -> Option<VRow> {
         let p = &self.pairs[q];
         let k = p.k;
         let a = k.map(|i| at(self.x0, i));
         let skin = [0, 1, 2, 3].map(|i| a[i] + at(off, k[i]));
         let v = k.map(|i| at(base, i));
         let (w, n) = if p.nn == 3
-            && k[..3]
-                .iter()
-                .all(|&i| self.mi(i) == 0. && at(base, i) == Vec3::ZERO && at(off, i) == Vec3::ZERO)
-        {
-            let normal = (a[1] - a[0]).cross(a[2] - a[0]).try_normalize()?;
+            && k[..3].iter().all(|&i| {
+                self.mi(i) == 0. && at(base, i) == Vec3::ZERO && (fixed || at(off, i) == Vec3::ZERO)
+            }) {
+            let normal = (skin[1] - skin[0])
+                .cross(skin[2] - skin[0])
+                .try_normalize()?;
             // At exact touch the offset point has no side. The bare
             // point must still have a strict supporting plane below.
             let side = (a[3] - a[0]).dot(normal).signum();
-            let d = (skin[3] - a[0]).dot(normal);
+            let d = (skin[3] - skin[0]).dot(normal);
             let point = skin[3] - v[3] * (d / v[3].dot(normal));
-            let (w, miss) = super::closest(3, [a[0], a[1], a[2], point]);
+            let (w, miss) = super::closest(3, [skin[0], skin[1], skin[2], point]);
             if !point.is_finite() || miss.length() > 4. * f32::EPSILON {
                 return None;
             }
@@ -161,6 +211,26 @@ fn fresh_manifold(rows: &[VRow], hits: usize, warm: &Warm, used: &HashSet<Node>)
         && !warm.touched_prev.iter().flatten().any(|k| used.contains(k))
 }
 
+fn support_context<'a>(
+    pairs: &'a [CcdPair],
+    x0: &'a State,
+    im: &'a [Vec<f32>],
+    h: f32,
+    precise: bool,
+) -> Ctx<'a> {
+    Ctx {
+        pairs,
+        x0,
+        im,
+        h,
+        iters: 0,
+        newton_e: 0.,
+        pressure: false,
+        precise,
+        first_sphere: None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn project(
     pairs: &[CcdPair],
@@ -182,18 +252,10 @@ pub(in super::super) fn project(
     {
         return false;
     }
-    let ctx = Ctx {
-        pairs,
-        x0,
-        im,
-        h,
-        iters: 0,
-        newton_e: 0.,
-        pressure: false,
-        precise: warm.precise,
-        first_sphere: None,
-    };
-    let hits = collide(x1);
+    let ctx = support_context(pairs, x0, im, h, warm.precise);
+    let held = warm.require_deformable && geometry.rotating.is_none();
+    let contacts = |end: &State| ctx.contacts(off, end, collide(end), held);
+    let hits = contacts(x1);
     // Retest enlarged sweeps, including new candidates after a wall hit.
     let certified = |q: usize, end: &State, axes: &[Vec3], rotated: Option<&State>| {
         geometry.certified(&pairs[q], x0, end, axes, rotated)
@@ -212,7 +274,10 @@ pub(in super::super) fn project(
         if p.k[0].0 == p.k[p.nn].0 || p.k.iter().any(|&(v, _)| v >= off.len()) || p.xi <= gap {
             return false;
         }
-        if let Some(mut r) = ctx.witness(q, off, vel, gap).filter(|r| r.l > 0.) {
+        if let Some(mut r) = ctx
+            .witness(q, off, vel, gap, held && ctx.fixed_skin(p, off))
+            .filter(|r| r.l > 0.)
+        {
             let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
             if (0..4).any(|i| moving(i) && used.contains(&r.k[i])) {
                 continue;
@@ -233,7 +298,8 @@ pub(in super::super) fn project(
     if rows.is_empty() || (coupled && warm.vf != vel) {
         return false;
     }
-    if geometry.fresh_only && !fresh_manifold(&rows, hits.len(), warm, &used) {
+    let fixed = held && rows.iter().all(|r| ctx.fixed_skin(&pairs[r.q], off));
+    if geometry.fresh_only && !fixed && !fresh_manifold(&rows, hits.len(), warm, &used) {
         return false;
     }
     let mut post = vel.to_vec();
@@ -251,7 +317,7 @@ pub(in super::super) fn project(
             if p.k[0].0 == p.k[p.nn].0 || p.xi <= gap || p.k.iter().any(|k| k.0 >= off.len()) {
                 continue;
             }
-            let Some(mut r) = ctx.witness(q, off, vel, gap) else {
+            let Some(mut r) = ctx.witness(q, off, vel, gap, false) else {
                 continue;
             };
             let moving = |i: usize| r.w[i] != 0. && ctx.mi(r.k[i]) > 0.;
@@ -328,7 +394,7 @@ pub(in super::super) fn project(
     };
     // Test the complete drift including all newly redirected paths.
     // Held projections are affine. Certify a retreating fan separately.
-    let next = collide(&end);
+    let next = contacts(&end);
     let axes = rows.iter().map(|r| r.n).collect::<Vec<_>>();
     if !hits
         .iter()
@@ -345,7 +411,7 @@ pub(in super::super) fn project(
             *st = trial;
         }
     } else if warm.measure_rows {
-        ctx.record_work(&rows, pre, vel, &post, warm, st);
+        ctx.record_work(&rows, pre, vel, &post, warm, st, ctx.precise);
     }
     st.rounds += 1;
     st.hits += hits.len() as u64;
@@ -552,5 +618,97 @@ mod tests {
     fn sliding_or_rotating_features_need_the_coupled_solver() {
         trial(Vec3::X, Vec3::Y, true, false);
         trial(Vec3::X, Vec3::Y, false, true);
+    }
+}
+
+// The support nodes lie in z=0 but the offset triangle is
+// z = 1/8 + 3x/4. A probe can recede from the nodes while closing
+// against the actual surface. Solving on bare Z adds 6 J on reversal.
+#[test]
+fn sliding_on_a_sloped_skin_uses_the_surface_normal_for_work() {
+    use crate::explicit_contact::ccd::resolve;
+    let h = 0.0005;
+    let normal = Vec3::new(-0.6, 0., 0.8);
+    let tangent = Vec3::new(0.8, 0., 0.6);
+    let face = vec![
+        Vec3::new(-1., -1., 0.) / 8.,
+        Vec3::new(1., -1., 0.) / 8.,
+        Vec3::Y / 8.,
+    ];
+    let start = vec![face.clone(), vec![Vec3::Z / 8.]];
+    let off = vec![
+        face.iter()
+            .map(|p| Vec3::Z * (0.125 + 0.75 * p.x))
+            .collect(),
+        vec![Vec3::ZERO],
+    ];
+    let state = |v| vec![vec![Vec3::ZERO; 3], vec![v]];
+    let m = vec![vec![1.; 3], vec![2.]];
+    let im = vec![vec![0.; 3], vec![0.5]];
+    let before = Vec3::new(8., 0., 2.);
+    for reverse in [false, true] {
+        let mut pair = CcdPair {
+            k: [(0, 0), (0, 1), (0, 2), (1, 0)],
+            nn: 3,
+            xi: 0.125,
+            covered: 0,
+        };
+        if reverse {
+            pair.k.swap(0, 1);
+        }
+        for (z, j) in [(-3., 14.4), (2., 6.4), (6., 0.), (8., 0.)] {
+            // A 2 kg slider. v_n = -4.8 + 0.8 z. No bounce or drag.
+            // At z=-3, the kick takes normal speed from -3.2 to -7.2.
+            // J=14.4 N s gives zero normal speed and -23.04 J of work.
+            let free = Vec3::new(8., 0., z);
+            let mut vel = state(free);
+            let mut end = start.clone();
+            end[1][0] += h * free;
+            let mut warm = Warm {
+                vf: vel.clone(),
+                measure_rows: true,
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            resolve(
+                std::slice::from_ref(&pair),
+                &start,
+                &mut end,
+                &mut vel,
+                &m,
+                &im,
+                h,
+                8,
+                0,
+                None,
+                &mut st,
+                &state(before),
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                Some(Geometry {
+                    fresh_only: true,
+                    off: &off,
+                    gap: 0.0005,
+                    rotating: None,
+                }),
+            );
+            let post = vel[1][0];
+            // Allow roundoff in f32 normalization, accumulation and drift.
+            let eps = 16. * f32::EPSILON * free.length();
+            assert!(
+                (post - free - 0.5 * j * normal).length() < eps,
+                "free {free:?} post {post:?}"
+            );
+            assert!((post - free).dot(tangent).abs() < eps);
+            assert!(normal.dot(end[1][0] - start[1][0]) >= -2. * f32::EPSILON);
+            assert_eq!(vel[0], vec![Vec3::ZERO; 3]);
+            assert_eq!(end[0], start[0]);
+            assert_eq!((st.unresolved, st.rigid_projections), (0, 0));
+            let work = (post - free).as_dvec3().dot((before + post).as_dvec3());
+            assert!((work + 1.6 * f64::from(j)).abs() < 0.0001, "{work}");
+            assert!((st.work_rows - work).abs() < 0.0001);
+        }
     }
 }

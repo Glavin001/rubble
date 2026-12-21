@@ -12,7 +12,7 @@
 #[path = "ccd_road.rs"]
 pub(super) mod road;
 #[path = "ccd_slide.rs"]
-mod slide;
+pub(super) mod slide;
 #[path = "ccd_strut.rs"]
 pub(super) mod strut;
 use glam::{DVec3, Vec3};
@@ -278,9 +278,12 @@ impl CcdPair {
         closing.then_some((weights, n))
     }
 
+    pub(super) fn crossing(&self, a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
+        if self.nn == 3 { face_sweep::crossing(a, b) } else { face_sweep::edges(a, b) }
+    }
+
     fn extra_hit(&self, a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
-        if self.nn == 3 { face_sweep::crossing(a, b) }
-        else { self.parallel_load(a, b).map(|_| 0.) }
+        self.crossing(a, b).or_else(|| self.parallel_load(a, b).map(|_| 0.))
     }
 
     // Conservative gate for newly listed pairs. The full response also
@@ -560,9 +563,11 @@ pub(super) fn resolve(
     let f_in = if vel_only { shadow(vel) } else { 0.0 };
     let mut f_rows = f_in;
     let mut trace = None;
+    let mut failed_pass = None;
     let mut certified = normal_zone::independent::Certified::default();
     if let Some(warm) = warm {
         warm.require_deformable = rigid_rounds.is_none();
+        warm.failed_pass = None;
         warm.separated.clear();
         let split = std::env::var("DAT_ROW_SPLIT").is_ok().then(|| vel.to_vec());
         let projected = e == 0. && rounds > 0 && support.is_some_and(|geometry|
@@ -571,6 +576,7 @@ pub(super) fn resolve(
             && !warm.pressure && !warm.surface_impacts && warm.first_sphere.is_none()
             && pairs.len() > 1 && normal_zone::solve(pairs, x0, x1, vel, m, im, h, st, &collide, vpre, warm, true);
         let done = projected || loaded || super::ccd_vel::guarded_rounds(pairs, x0, x1, vel, im, h, rounds, st, &collide, vpre, e, warm, &|v| shadow(v), f_in);
+        failed_pass = warm.failed_pass.take();
         f_rows = shadow(vel);
         st.work_rows += f_rows - f_in;
         if let Some(before) = split {
@@ -677,7 +683,7 @@ pub(super) fn resolve(
         }
         hits
     };
-    impact_zones(pairs, x0, x1, vel, m, im, h, rigid_rounds, st, &residual, road.as_deref_mut(), trace, precise);
+    impact_zones(pairs, x0, x1, vel, m, im, h, rigid_rounds, st, &residual, road.as_deref_mut(), trace, precise, failed_pass);
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
@@ -695,13 +701,13 @@ pub(super) fn resolve(
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, rigid_rounds: Option<u32>, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, rigid_rounds: Option<u32>, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool, failed_pass: Option<String>) {
     // None requires deformable contact. Some(0) preserves the historical
     // no-zone diagnostic which counts unresolved pairs and continues.
     let Some(zone_rounds) = rigid_rounds else {
         let hits = collide(x1);
         if let Some(&(q, t)) = hits.first() {
-            panic!("deformable contact unresolved before rigid projection: pair count {}, first {:?}, split {}, sweep fraction {t}", hits.len(), pairs[q].k, pairs[q].nn);
+            panic!("deformable contact unresolved before rigid projection: pair count {}, first candidate {:?}, split {}, sweep fraction {t}. Last velocity pass: {}", hits.len(), pairs[q].k, pairs[q].nn, failed_pass.as_deref().unwrap_or("unavailable"));
         }
         return;
     };

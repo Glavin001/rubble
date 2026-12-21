@@ -1,10 +1,25 @@
-//! Continuous point-face side changes missed by conservative advancement.
+//! Continuous point-face and edge-edge side changes missed by conservative advancement.
 //! Isolate roots of the oriented volume on its monotone intervals, then
-//! require the point to be inside the finite triangle at that instant.
+//! check the finite features at the root, including after a missed first root.
 use glam::{DVec3, Vec3};
 
 pub(super) fn crossing(a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
-    let relative = |p: [Vec3; 4]| [1, 2, 3].map(|i| p[i].as_dvec3() - p[0].as_dvec3());
+    root(a, b, false)
+}
+
+pub(super) fn edges(a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
+    root(a, b, true)
+}
+
+fn root(a: [Vec3; 4], b: [Vec3; 4], edges: bool) -> Option<f32> {
+    let relative = |p: [Vec3; 4]| {
+        let [a, b, c, d] = p.map(|v| v.as_dvec3());
+        if edges {
+            [b - a, d - c, c - a]
+        } else {
+            [b - a, c - a, d - a]
+        }
+    };
     let [u, v, w] = relative(a);
     let [r, s, t] = relative(b);
     let (du, dv, dw) = (r - u, s - v, t - w);
@@ -58,7 +73,15 @@ pub(super) fn crossing(a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
             let n = p.cross(q);
             let den = n.length_squared();
             let inside = |a: DVec3, b: DVec3| a.cross(b).dot(n) >= 0.;
-            if den > 0. && inside(d, q) && inside(p, d) && inside(p - d, q - d) {
+            // At coplanarity, d = s p - t q for edges, d = s p + t q
+            // for the face. Check each segment parameter independently.
+            let finite = if edges {
+                let within = |v: DVec3| (0.0..=den).contains(&d.cross(v).dot(n));
+                within(q) && within(p)
+            } else {
+                inside(d, q) && inside(p, d) && inside(p - d, q - d)
+            };
+            if den > 0. && finite {
                 // Evaluate the normal on the incoming side, as for edges.
                 return Some((left + 0.95 * (lo - left)) as f32);
             }
@@ -131,6 +154,18 @@ mod tests {
     }
 
     #[test]
+    fn probe_crossing_before_leaving_the_face_still_counts() {
+        // The triangle occupies |x| <= 1/2 on y=0. At t=1/2
+        // the point hits at x=7/16 and then leaves the footprint.
+        let (a, mut b) = tilt(1. / 2048., -2. / 2048., 0.);
+        b[3].x = 7. / 8.;
+        assert_eq!(crossing(a, b), Some(0.475));
+        // Same normal motion, but already beyond the rim at t=1/2.
+        b[3].x = 9. / 8.;
+        assert_eq!(crossing(a, b), None);
+    }
+
+    #[test]
     fn wider_listing_requires_a_new_closing_constraint() {
         let (a, b) = tilt(1. / 2048., 1. / 2048., 1. / 128.);
         let mut start = a.to_vec();
@@ -174,62 +209,95 @@ fn parallel_edges_can_load_both_ends_without_freezing_slide() {
     // normal velocities cancel independently at each end. Both edges
     // translate freely along X. Replacing a row by its opposite end
     // alternately releases one end instead of supporting both.
-    for reverse in [false, true] {
-        let h = 0.0005;
-        let mut pair = CcdPair {
-            k: [(0, 0), (0, 1), (1, 0), (1, 1)],
-            nn: 2,
-            xi: 0.0005,
-            covered: 0,
-        };
-        if reverse {
-            pair.k.reverse();
-        }
-        let a = [
-            vec![-Vec3::X, Vec3::X],
-            vec![-Vec3::X + pair.xi * Vec3::Z, Vec3::X + pair.xi * Vec3::Z],
-        ];
-        let incoming = [1., -1.].map(|sign| {
-            vec![
-                Vec3::X + sign * 0.25 * Vec3::Z,
-                Vec3::X + sign * 0.375 * Vec3::Z,
-            ]
-        });
-        let mut b = a.clone();
-        for i in 0..2 {
-            for j in 0..2 {
-                b[i][j] += h * incoming[i][j];
+    for rounds in [1, 8] {
+        for reverse in [false, true] {
+            let h = 0.0005;
+            let mut pair = CcdPair {
+                k: [(0, 0), (0, 1), (1, 0), (1, 1)],
+                nn: 2,
+                xi: 0.0005,
+                covered: 0,
+            };
+            if reverse {
+                pair.k.reverse();
+            }
+            let a = [
+                vec![-Vec3::X, Vec3::X],
+                vec![-Vec3::X + pair.xi * Vec3::Z, Vec3::X + pair.xi * Vec3::Z],
+            ];
+            let incoming = [1., -1.].map(|sign| {
+                vec![
+                    Vec3::X + sign * 0.25 * Vec3::Z,
+                    Vec3::X + sign * 0.375 * Vec3::Z,
+                ]
+            });
+            let mut b = a.clone();
+            for i in 0..2 {
+                for j in 0..2 {
+                    b[i][j] += h * incoming[i][j];
+                }
+            }
+            let mass = [vec![1.; 2], vec![1.; 2]];
+            let mut v = incoming.clone();
+            let mut warm = Warm {
+                vf: v.to_vec(),
+                ..Default::default()
+            };
+            let mut st = CcdStats::default();
+            resolve(
+                &[pair],
+                &a,
+                &mut b,
+                &mut v,
+                &mass,
+                &mass,
+                h,
+                rounds,
+                0,
+                None,
+                &mut st,
+                &incoming,
+                0.,
+                Some(&mut warm),
+                None,
+                None,
+                None,
+            );
+            assert_eq!((st.rigid_projections, st.unresolved, st.zones), (0, 0, 0));
+            // Two independent normal impacts remove 1/4² + 3/8² J.
+            assert!((st.work_rows + 0.203125).abs() < 1e-6);
+            for u in v.iter().flatten() {
+                assert!(u.distance(Vec3::X) < 1e-6, "{v:?}");
             }
         }
-        let mass = [vec![1.; 2], vec![1.; 2]];
-        let mut v = incoming.clone();
-        let mut warm = Warm {
-            vf: v.to_vec(),
-            ..Default::default()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn rotating_edges_cross_twice_between_clear_endpoints() {
+    // Edge A tilts about Y, z = -t*x/128. Edge B stays parallel to Y
+    // at x = 3t/8, z = 9/16384 - 3t/1024. Relative height is
+    // 3(t-1/4)(t-3/4)/1024. Reversing the winding cannot change either root.
+    let path = |lo: f32, hi: f32, lift: f32| {
+        let frame = |t: f32| {
+            let a = |x| Vec3::new(x, 0., -x * t / 128.);
+            let c = Vec3::new(3. * t / 8., 0., 9. / 16384. - 3. * t / 1024. + lift);
+            [a(lo), a(hi), c - Vec3::Y, c + Vec3::Y]
         };
-        let mut st = CcdStats::default();
-        resolve(
-            &[pair],
-            &a,
-            &mut b,
-            &mut v,
-            &mass,
-            &mass,
-            h,
-            8,
-            0,
-            None,
-            &mut st,
-            &incoming,
-            0.,
-            Some(&mut warm),
-            None,
-            None,
-            None,
-        );
-        assert_eq!((st.rigid_projections, st.unresolved), (0, 0));
-        for u in v.iter().flatten() {
-            assert!(u.distance(Vec3::X) < 1e-6, "{v:?}");
+        (frame(0.), frame(1.))
+    };
+    for (lo, hi, at) in [(-1., 1., 0.95 * 0.25), (0.125, 1., 0.5 + 0.95 * 0.25)] {
+        let (a, b) = path(lo, hi, 0.);
+        for order in [[0, 1, 2, 3], [1, 0, 2, 3], [0, 1, 3, 2], [2, 3, 0, 1]] {
+            let t = edges(order.map(|i| a[i]), order.map(|i| b[i])).unwrap();
+            assert!((t - at).abs() < f32::EPSILON);
         }
     }
+    // Both roots on the infinite lines, neither on the segments.
+    let (a, b) = path(0.5, 1., 0.);
+    assert_eq!(edges(a, b), None);
+    // At the minimum the two lines touch without exchanging sides.
+    let (a, b) = path(-1., 1., 3. / 16384.);
+    assert_eq!(edges(a, b), None);
 }

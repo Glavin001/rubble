@@ -23,7 +23,15 @@ with a fresh stock export. To distinguish normal solves from rigid attempts,
 run `python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 V8-30`
 from `engine/`. V8-25 records `rigid_count` per step. V8-26 stops before
 the first rigid projection. Inspect the next step after the last completed
-record. On relists count newly closing pairs separately from new candidates.
+record. For the 100 km/h per-car control run `pileup::chain::deformable_high_speed_opening`
+with the same flags as the [legacy control](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver).
+The first candidate may already be settled. Use the last velocity pass to
+distinguish a failed velocity row, a new hit and a failed sweep. Reconstruct
+the residual from free motion and the same impulses before changing the
+contact law. For a sweep, check the oriented volume and finite coordinates
+at each side change. A probe can cross inside a triangle and finish beyond
+its rim. An incoming normal sample precedes the root and is not the impact time.
+On relists count newly closing pairs separately from new candidates.
 V8-27 through V8-30 check known impulses, release and independent groups.
 Run V8-31 separately for the strict 600-step chain. Compare per-car ledger
 entries through the last isolated step. Followers can self-contact before

@@ -62,6 +62,7 @@ pub struct UnsettledRow {
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
     pub(super) require_deformable: bool,
+    pub(super) failed_pass: Option<String>,
     pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
     pub unsettled: Vec<UnsettledRow>,
@@ -258,14 +259,6 @@ impl Ctx<'_> {
     /// No row closes past its bound by more than [`ROW_GAP_SHARE`] of its gap over the step, and
     /// no row pushing (λ > 0) does more than [`PUSH_TOL`] of work past its bound: a push past the
     /// bound does work λ·excess/2 on the conserved energy.
-    fn settled(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
-        let prec = self.precision(rows, l, vel);
-        if settle_sum() {
-            return self.settled_sum(rows, l, vel, &prec);
-        }
-        rows.iter().zip(l).all(|(r, &l)| self.row_settled(r, l, vel, &prec))
-    }
-
     fn sphere_row(&self, r: &VRow) -> bool {
         self.first_sphere.is_some_and(|first| r.k[3].0 >= first)
     }
@@ -322,12 +315,13 @@ impl Ctx<'_> {
 
     #[cfg(test)]
     fn solve(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats) -> bool {
-        self.solve_rows(rows, base, vel, st, false)
+        self.solve_rows(rows, base, vel, st, false, false, &mut false)
     }
 
     /// APGD on the rows from their current λ: λ ≥ 0 ⟂ J v + b ≥ 0, v = base + M⁻¹Jᵀλ. Leaves
     /// `vel` at the final λ; true when settled.
-    fn solve_rows(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats, strict: bool) -> bool {
+    fn solve_rows(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut CcdStats, strict: bool, last: bool, wide: &mut bool) -> bool {
+        *wide = self.precise;
         if pgs() {
             return self.solve_pgs(rows, base, vel, st);
         }
@@ -450,6 +444,10 @@ impl Ctx<'_> {
             let mut vx = base.to_vec();
             self.velocities(rows, &lx, 1.0, base, &mut vx);
             ok = self.settled(rows, &lx, &vx);
+            if !ok && strict && last && !self.precise {
+                ok = self.refine_sum(rows, &lx, base, &mut vx);
+                *wide = ok;
+            }
             if std::env::var("DAT_CLUSTERS").is_ok() {
                 let dv = |a: &[Vec<Vec3>]| a.iter().zip(base).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (*a - *b).length())).fold(0f32, f32::max);
                 let lmax = |l: &[f32]| l.iter().fold(0f32, |a, &b| a.max(b));
@@ -740,10 +738,9 @@ impl Ctx<'_> {
     fn rounds_inner(&self, x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], rounds: u32, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, vpre: &[Vec<Vec3>], warm: &mut Warm, inelastic: bool, out: &mut Vec<VRow>) -> bool {
         let pos = |x: &[Vec<Vec3>], k: &[(usize, u32); 4]| k.map(|(v, i)| x[v][i as usize]);
         let (vb, xb) = (vel.to_vec(), x1.to_vec());
-        let finish = |rows: Vec<VRow>, warm: &mut Warm, v: &[Vec<Vec3>], st: &mut CcdStats, out: &mut Vec<VRow>, done| {
-            if warm.measure_rows && !vpre.is_empty() {
-                self.record_work(&rows, vpre, &vb, v, warm, st);
-            }
+        let mut wide = self.precise;
+        let finish = |wide, rows: Vec<VRow>, warm: &mut Warm, v: &[Vec<Vec3>], st: &mut CcdStats, out: &mut Vec<VRow>, done| {
+            if warm.measure_rows && !vpre.is_empty() { self.record_work(&rows, vpre, &vb, v, warm, st, wide); }
             let result = Self::keep(&rows, warm, done);
             *out = rows;
             result
@@ -779,7 +776,7 @@ impl Ctx<'_> {
             let hit = collide(x1);
             st.rounds += 1;
             if hit.is_empty() {
-                return finish(rows, warm, vel, st, out, true);
+                return finish(wide, rows, warm, vel, st, out, true);
             }
             st.hits += hit.len() as u64;
             let mut flight = None;
@@ -881,11 +878,11 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
+                let event = warm.require_deformable && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
                 self.impact_bound(&mut r, vpre, &vb, warm);
                 match old {
-                    // A second contact at the opposite ends of two edges must
-                    // not replace the first. Both bounds act on the same drift.
-                    Some(i) if keep_rows || (warm.require_deformable && pr.nn == 2
+                    // Two contacts at opposite ends must act on the same drift.
+                    Some(i) if event || keep_rows || (warm.require_deformable && pr.nn == 2
                         && (rows[i].w[0] - w[0]).abs() > 0.5 && (rows[i].w[2] - w[2]).abs() > 0.5) => {
                         relin += 1;
                         listed.insert(q, rows.len());
@@ -904,18 +901,19 @@ impl Ctx<'_> {
             }
             // Every pair still meeting its gap is a row the last solve settled: resolved.
             if fresh == 0 && settled {
-                return finish(rows, warm, vel, st, out, true);
+                return finish(wide, rows, warm, vel, st, out, true);
             }
             if round_no == 0 && self.settled_edge(&hit, &listed, &rows, x1, vel, warm) {
                 rows[0].l = 0.;
-                return finish(rows, warm, vel, st, out, true);
+                return finish(wide, rows, warm, vel, st, out, true);
             }
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable);
-            if warm.refine_rows(settled, round_no + 1 == rounds) {
-                settled |= self.pressed(&mut rows, &vb, vel, vpre, warm, st);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable, round_no + 1 == rounds, &mut wide);
+            if warm.refine_rows(settled, round_no + 1 == rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
+                settled = true;
+                wide = self.precise;
             }
             // Preserve the incoming flight. The new velocities act only
             // over the time left after impact, including on the rigid proxy.
@@ -933,7 +931,8 @@ impl Ctx<'_> {
         let done = settled && (warm.check_last() || (inelastic
             && self.supported_drift(&rows, x1)))
             && self.certified(&collide(x1), &listed, &rows, x1, warm);
-        finish(rows, warm, vel, st, out, done)
+        if !done && warm.require_deformable { warm.failed_pass = Some(self.failed_pass(&rows, vel, x1, &collide(x1), &listed, warm)); }
+        finish(wide, rows, warm, vel, st, out, done)
     }
 }
 

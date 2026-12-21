@@ -7,6 +7,27 @@ use super::super::{closest, relin_share};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
+// The separating axis may turn even when neither endpoint axis
+// separates the entire sweep. Interpolate the two unit axes. Their
+// convex combination has norm at most one. For each vertex pair
+// d(t)·n(t) is quadratic with Bernstein coefficients d0·n0,
+// (d0·n1 + d1·n0)/2 and d1·n1. All three above the clearance prove
+// the bound for every time and hence every convex combination on
+// the segments. Failure to prove it leaves the collision active.
+fn separated_edges(a: [Vec3; 4], b: [Vec3; 4], gap: f32) -> bool {
+    let n0 = closest(2, a).1.as_dvec3().normalize_or_zero();
+    let n1 = closest(2, b).1.as_dvec3().normalize_or_zero();
+    (0..2).all(|i| {
+        (2..4).all(|j| {
+            let d0 = a[j].as_dvec3() - a[i].as_dvec3();
+            let d1 = b[j].as_dvec3() - b[i].as_dvec3();
+            // Bound dot-product cancellation even for long, nearly parallel edges.
+            let bound = f64::from(gap) + 16. * f64::EPSILON * (d0.length() + d1.length());
+            d0.dot(n0) > bound && d1.dot(n1) > bound && d0.dot(n1) + d1.dot(n0) > 2. * bound
+        })
+    })
+}
+
 impl Ctx<'_> {
     /// The rows' impulses into the next step's warm starts: pressed contacts only (an impact's
     /// impulse, b < 0, is no guess for the next step: seeded there, a node shared by many such
@@ -87,6 +108,86 @@ impl Ctx<'_> {
         })
     }
 
+    // Only called when the last velocity pass failed. The candidate
+    // count includes settled rows, so the first hit need not be a cause.
+    pub(in super::super) fn failed_pass(
+        &self,
+        rows: &[VRow],
+        vel: &[Vec<Vec3>],
+        end: &[Vec<Vec3>],
+        hits: &[(usize, f32)],
+        listed: &std::collections::HashMap<usize, usize>,
+        warm: &Warm,
+    ) -> String {
+        let loads: Vec<_> = rows.iter().map(|r| r.l).collect();
+        let prec = self.precision(rows, &loads, vel);
+        if let Some(r) = rows.iter().find(|r| !self.row_settled(r, r.l, vel, &prec)) {
+            return format!(
+                "velocity row {:?}, residual {} m/s, impulse {} N s",
+                r.k,
+                Self::normal(r, vel) + r.b,
+                r.l
+            );
+        }
+        for &(q, t) in hits {
+            let pair = &self.pairs[q];
+            let Some(&i) = listed.get(&q) else {
+                return format!("new hit {:?}, sweep fraction {t}", pair.k);
+            };
+            let r = &rows[i];
+            let a = r.k.map(|(b, j)| self.x0[b][j as usize]);
+            let b = r.k.map(|(v, j)| end[v][j as usize]);
+            let (material, _, closest) = self.end_gaps(r, b);
+            if !self.sweep_passes(r, a, b, material.min(closest), warm) {
+                let crossing = (!self.sphere_row(r)).then(|| pair.crossing(a, b)).flatten();
+                return format!("sweep {:?}, signed start {} m, material end {material} m, closest end {closest} m, incoming crossing sample {crossing:?}",pair.k,r.s0);
+            }
+        }
+        "no certified velocity solution".into()
+    }
+
+    // A closest pair fitted at the proposed end can start on the
+    // wrong side. In that case use the material coordinates and normal
+    // just before the first finite crossing. Keep the existing load too.
+    // The next sweep must still certify all pairs before any drift.
+    pub(in super::super) fn event_row(&self, r: &mut VRow, a: [Vec3; 4], b: [Vec3; 4]) -> bool {
+        let p = &self.pairs[r.q];
+        if self.sphere_row(r) || !matches!(p.nn, 2 | 3) {
+            return false;
+        }
+        if let Some(t) = p.crossing(a, b) {
+            let (weights, n) = if p.nn == 3 {
+                // Near contact the two f32 closest points can round to
+                // the same point. Project onto the incoming face in f64.
+                let [x, y, z, probe] =
+                    [0, 1, 2, 3].map(|j| a[j].as_dvec3().lerp(b[j].as_dvec3(), f64::from(t)));
+                let (u, v, w) = (y - x, z - x, probe - x);
+                let n = u.cross(v);
+                let d = n.length_squared();
+                let (i, j) = (w.cross(v).dot(n) / d, u.cross(w).dot(n) / d);
+                if !(i >= 0. && j >= 0. && i + j <= 1. && n.dot(w) != 0.) {
+                    return false;
+                }
+                let (i, j) = (i as f32, j as f32);
+                (
+                    [i + j - 1., -i, -j, 1.],
+                    (n.normalize() * n.dot(w).signum()).as_vec3(),
+                )
+            } else {
+                crate::explicit_contact::ccd::slide::frame(p, a, b, t, true)
+            };
+            let s: f32 = (0..4).map(|j| weights[j] * n.dot(a[j] - a[0])).sum();
+            if s > 0. {
+                r.w = weights;
+                r.n = n;
+                r.s0 = s;
+                r.b = (r.s0 - p.xi).max(0.) / self.h;
+                return true;
+            }
+        }
+        false
+    }
+
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
         if warm.surface_gap == Some(pair.xi)
@@ -130,6 +231,22 @@ impl Ctx<'_> {
         warm: &Warm,
     ) -> bool {
         let pair = &self.pairs[r.q];
+        // An endpoint can be on the original side after two crossings.
+        // A settled complementarity solve alone cannot certify the drift.
+        if warm.require_deformable && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
+            return false;
+        }
+        // A nonbinding row may point away from both closest vectors
+        // after a refit. Never certify an impulse using a no-hit proof.
+        if warm.require_deformable
+            && pair.nn == 2
+            && !self.sphere_row(r)
+            && r.l == 0.
+            && end <= 0.
+            && separated_edges(a, b, pair.xi)
+        {
+            return true;
+        }
         let limit = r.s0.min(pair.xi);
         if r.b <= (r.s0 - pair.xi).max(0.) / self.h {
             return end > 0. && end >= relin_share() * limit;
@@ -163,6 +280,109 @@ impl Ctx<'_> {
 mod tests {
     use super::super::super::{CcdPair, CcdStats};
     use super::*;
+
+    #[test]
+    fn separation_requires_a_bound_between_the_endpoints() {
+        // A 3-4-5 rotation. Both rods turn together. The separation
+        // coefficients are 1.5, 1.2, 1.5 m even though an endpoint
+        // projects behind the opposing rod on either fixed normal.
+        let rods = |u: Vec3, n: Vec3| [-2. * u, 2. * u, 1.5 * n - 2. * u, 1.5 * n + 2. * u];
+        let a = rods(Vec3::X, Vec3::Z);
+        let b = rods(Vec3::new(0.8, 0., -0.6), Vec3::new(0.6, 0., 0.8));
+        assert!((b[3] - b[0]).z < 0.);
+        assert!((a[2] - a[1]).dot(Vec3::new(0.6, 0., 0.8)) < 0.);
+        assert!(separated_edges(a, b, 1.));
+        assert!(separated_edges(b, a, 1.));
+        // Opposite sides at either end. At t=1/2 both rods coincide.
+        assert!(!separated_edges(a, rods(Vec3::X, -Vec3::Z), 1.));
+        assert!(!separated_edges(a, a, 1.5));
+    }
+
+    #[test]
+    fn refit_uses_the_incoming_side_when_end_weights_start_behind() {
+        // A tilts to z = -t*x/128. B slides along x=t/2 at
+        // z=(1-6t)/2048. The gap (1-6t+8t²)/2048 vanishes at
+        // 1/4 and 1/2. An end-plane test alone accepts this drift.
+        let a = [
+            -Vec3::X,
+            Vec3::X,
+            -Vec3::Y + Vec3::Z / 2048.,
+            Vec3::Y + Vec3::Z / 2048.,
+        ];
+        let b = [
+            a[0] + Vec3::Z / 128.,
+            a[1] - Vec3::Z / 128.,
+            a[2] + 0.5 * Vec3::X - 6. * Vec3::Z / 2048.,
+            a[3] + 0.5 * Vec3::X - 6. * Vec3::Z / 2048.,
+        ];
+        let k = [(0, 0), (0, 1), (1, 0), (1, 1)];
+        let pairs = [CcdPair {
+            k,
+            nn: 2,
+            xi: 0.0005,
+            covered: 0,
+        }];
+        let ctx = Ctx {
+            pairs: &pairs,
+            x0: &[],
+            im: &[],
+            h: 0.0005,
+            iters: 32,
+            newton_e: 0.,
+            pressure: false,
+            precise: false,
+            first_sphere: None,
+        };
+        let mut r = VRow {
+            k,
+            q: 0,
+            w: [-0.25, -0.75, 0.5, 0.5],
+            n: Vec3::new(1. / 128., 0., 1.).normalize(),
+            s0: -7. / 2048.,
+            l: 0.,
+            b: 0.,
+            imp: false,
+        };
+        let warm = Warm {
+            require_deformable: true,
+            ..Default::default()
+        };
+        assert!(!ctx.sweep_passes(&r, a, b, 1. / 2048., &warm));
+        assert!(!ctx.event_row(&mut r, a, a));
+        assert!(ctx.event_row(&mut r, a, b));
+        let t = 0.95 * 0.25;
+        let normal = Vec3::new(t / 128., 0., 1.).normalize();
+        assert!(r.n.distance(normal) < 2. * f32::EPSILON);
+        assert!(r.s0 > 0. && r.b == 0.);
+        // Project x=t/2 onto the tilted line before contact.
+        let slope = t / 128.;
+        let x = (t / 2. - slope * (1. - 6. * t) / 2048.) / (1. + slope * slope);
+        assert!((r.w[0] - r.w[1] - x).abs() < 2. * f32::EPSILON);
+        assert_eq!(r.w[2..], [0.5; 2]);
+
+        // The same relative height on a triangle. The point stays
+        // inside the finite face at both roots, in either winding.
+        let mut face = [
+            -Vec3::X - Vec3::Y,
+            Vec3::X - Vec3::Y,
+            Vec3::Y,
+            Vec3::Z / 2048.,
+        ];
+        for _ in 0..2 {
+            let mut end = face.map(|p| p - Vec3::Z * (p.x / 128.));
+            end[3] += 0.5 * Vec3::X - 6. * Vec3::Z / 2048.;
+            let mut tri = pairs.clone();
+            tri[0].nn = 3;
+            tri[0].k[2] = (0, 2);
+            let ctx = Ctx { pairs: &tri, ..ctx };
+            r.k = tri[0].k;
+            assert!(!ctx.sweep_passes(&r, face, end, 1. / 2048., &warm));
+            assert!(ctx.event_row(&mut r, face, end));
+            assert!(r.n.distance(normal) < 2. * f32::EPSILON && r.s0 > 0.);
+            assert_eq!(r.w[3], 1.);
+            face.swap(0, 1);
+        }
+    }
 
     #[test]
     fn reversal_reuses_one_impulse_and_requires_a_clear_sweep() {

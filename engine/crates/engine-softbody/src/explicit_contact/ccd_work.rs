@@ -81,6 +81,7 @@ impl Ctx<'_> {
     // The last two terms cancel on the first pass. On a relist, include
     // the previous impulses exactly once. A face sharing moving nodes
     // with another row needs the final velocity of the whole solve.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn record_work(
         &self,
         rows: &[VRow],
@@ -89,12 +90,13 @@ impl Ctx<'_> {
         post: &[Vec<Vec3>],
         warm: &Warm,
         st: &mut CcdStats,
+        wide: bool,
     ) {
         if warm.vf.len() != base.len() {
             return;
         }
         for r in rows.iter().filter(|r| r.l > 0.) {
-            self.measure_impulse(r, st);
+            self.measure_impulse(r, st, wide);
             let u = Self::normal(r, pre);
             let v = Self::normal(r, post);
             let prior = Self::normal(r, base) as f64 - Self::normal(r, &warm.vf) as f64;
@@ -534,7 +536,7 @@ mod tests {
         // slowed it to -2. The next impulse takes it to -1, costing
         // (2² - 1²) J. Charging against -3 again would double count.
         r.l = 2.;
-        ctx.record_work(std::slice::from_ref(&r), &speed(-3.), &speed(-2.), &speed(-1.), &warm, &mut st);
+        ctx.record_work(std::slice::from_ref(&r), &speed(-3.), &speed(-2.), &speed(-1.), &warm, &mut st, ctx.precise);
         assert_eq!(st.fixed_row_impulse, -2. * glam::DVec3::Z);
         let loss = st.largest_loss.unwrap();
         assert_eq!(
@@ -546,7 +548,7 @@ mod tests {
         // to -3. Arresting it with +6 N s contributes +6 J despite
         // removing 9 J of kinetic energy. Preserve both witnesses.
         r.l = 6.;
-        ctx.record_work(&[r], &speed(2.), &speed(-3.), &speed(0.), &warm, &mut st);
+        ctx.record_work(&[r], &speed(2.), &speed(-3.), &speed(0.), &warm, &mut st, ctx.precise);
         let mut total = CcdStats::default();
         total.include_extremes(&st);
         let gain = total.largest_row_gain.unwrap();
