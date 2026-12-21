@@ -24,7 +24,12 @@ run `python3 -B tools/acceptance/cpu.py V8 --only V8-25 V8-26 V8-27 V8-28 V8-29 
 from `engine/`. V8-25 records `rigid_count` per step. V8-26 stops before
 the first rigid projection. Inspect the next step after the last completed
 record. For the 100 km/h per-car control run `pileup::chain::deformable_high_speed_opening`
-with the same flags as the [legacy control](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver).
+as an [active test](../../../engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver)
+(omit `--ignored`). If the velocity residual times the step cannot explain
+the gap change, project each node's actual drift minus its velocity times
+the step onto the row normal with its signed weight. Inspect `ground_lift`
+and offsets before increasing iterations. Compare the material and closest
+gaps separately. A changing closest point needs a new geometry check.
 The first candidate may already be settled. Use the last velocity pass to
 distinguish a failed velocity row, a new hit and a failed sweep. Reconstruct
 the residual from free motion and the same impulses before changing the

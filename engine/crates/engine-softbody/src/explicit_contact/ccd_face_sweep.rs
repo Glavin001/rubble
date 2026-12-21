@@ -301,3 +301,63 @@ fn rotating_edges_cross_twice_between_clear_endpoints() {
     let (a, b) = path(-1., 1., 3. / 16384.);
     assert_eq!(edges(a, b), None);
 }
+
+#[cfg(test)]
+#[test]
+fn skew_edge_balanced_impact() {
+    use super::{resolve, CcdPair, CcdStats};
+    use crate::explicit_contact::ccd_vel::Warm;
+
+    // Free drift makes a flat 0.4 mm gap. Only the midpoints coincide
+    // in XY at that time. With 1 kg per endpoint, moving each edge by
+    // 0.05 mm away from the other takes +/-0.1 m/s per endpoint.
+    // Fitting only the last closest point alternates between two loads.
+    let h = 0.0005;
+    let pair = CcdPair {
+        k: [(0, 0), (0, 1), (1, 0), (1, 1)],
+        nn: 2,
+        xi: 0.0005,
+        covered: 0,
+    };
+    let a = [
+        vec![-0.1 * Vec3::X, 0.1 * Vec3::X],
+        vec![Vec3::new(-0.1, -0.0002, 0.00055), Vec3::new(0.1, 0.0002, 0.00065)],
+    ];
+    let incoming = [vec![Vec3::ZERO; 2], vec![-0.3 * Vec3::Z, -0.5 * Vec3::Z]];
+    let mut b = a.clone();
+    for i in 0..2 {
+        for j in 0..2 {
+            b[i][j] += incoming[i][j] * h;
+        }
+    }
+    let mass = [vec![1.; 2], vec![1.; 2]];
+    let mut v = incoming.clone();
+    let mut warm = Warm { vf: v.to_vec(), ..Default::default() };
+    let mut st = CcdStats::default();
+    resolve(
+        &[pair], &a, &mut b, &mut v, &mass, &mass, h, 8, 0, None, &mut st,
+        &incoming, 0., Some(&mut warm), None, None, None,
+    );
+    assert_eq!((st.rigid_projections, st.unresolved, st.zones), (0, 0, 0));
+    // Independent separating axis. Bounding all four z differences bounds
+    // every convex combination, even if the closest-point routine is wrong.
+    // Split the 2% clearance allowance equally across the two equal masses.
+    let gap_tol = 0.02 * 0.0005;
+    for p in &b[0] {
+        for q in &b[1] {
+            assert!((q.z - p.z - 0.0005).abs() <= gap_tol);
+        }
+    }
+    let mut momentum = Vec3::ZERO;
+    let mut work = 0.;
+    for (i, dv) in [-0.1, 0.1].into_iter().enumerate() {
+        for j in 0..2 {
+            let delta = v[i][j] - incoming[i][j];
+            assert!(delta.distance(dv * Vec3::Z) <= gap_tol / (2. * h));
+            momentum += delta;
+            work += 0.5 * (v[i][j].length_squared() - incoming[i][j].length_squared());
+        }
+    }
+    assert!(momentum.length() < 4. * f32::EPSILON);
+    assert!(work < 0. && (st.work_rows - f64::from(work)).abs() < 4. * f64::from(f32::EPSILON));
+}

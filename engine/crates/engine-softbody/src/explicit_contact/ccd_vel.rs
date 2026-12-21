@@ -445,7 +445,7 @@ impl Ctx<'_> {
             self.velocities(rows, &lx, 1.0, base, &mut vx);
             ok = self.settled(rows, &lx, &vx);
             if !ok && strict && last && !self.precise {
-                ok = self.refine_sum(rows, &lx, base, &mut vx);
+                ok = self.refine_dense(rows, &mut lx, base, &mut vx);
                 *wide = ok;
             }
             if std::env::var("DAT_CLUSTERS").is_ok() {
@@ -772,7 +772,8 @@ impl Ctx<'_> {
             }
             st.spec_rows += rows.len() as u64;
         }
-        for round_no in 0..rounds {
+        for round_no in 0..warm.sweep_limit(rounds) {
+            if round_no >= rounds && !settled { break; }
             let hit = collide(x1);
             st.rounds += 1;
             if hit.is_empty() {
@@ -845,8 +846,6 @@ impl Ctx<'_> {
                         eprintln!("RELINWHY end {} true {} | s_end/lim {:.4} s_true/lim {:.4} s0/xi {:.3}", s_end <= 0.0 || s_end < lim, s_true <= 0.0 || s_true < lim, s_end / lim, s_true / lim, r.s0 / pr.xi);
                     }
                 }
-                // For a sliding contact, update the material point at the predicted
-                // end while preserving the incoming side. No drift has committed.
                 let t = match old {
                     Some(i) if warm.require_deformable || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
                     _ => t,
@@ -854,7 +853,9 @@ impl Ctx<'_> {
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
-                if warm.require_deformable && old.is_some_and(|i| n.dot(rows[i].n) < 0.) { n = -n; }
+                if let Some(r) = old.filter(|_| warm.require_deformable) {
+                    (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds);
+                }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
                     if let Some((time, weights, normal)) = sphere::interior(pr, a, b) {
@@ -883,7 +884,7 @@ impl Ctx<'_> {
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
                     Some(i) if event || keep_rows || (warm.require_deformable && pr.nn == 2
-                        && (rows[i].w[0] - w[0]).abs() > 0.5 && (rows[i].w[2] - w[2]).abs() > 0.5) => {
+                        && rows[i].opposite_end(w)) => {
                         relin += 1;
                         listed.insert(q, rows.len());
                         rows.push(r);
@@ -910,8 +911,8 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable, round_no + 1 == rounds, &mut wide);
-            if warm.refine_rows(settled, round_no + 1 == rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable, round_no + 1 >= rounds, &mut wide);
+            if warm.refine_rows(settled, round_no + 1 >= rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
                 settled = true;
                 wide = self.precise;
             }

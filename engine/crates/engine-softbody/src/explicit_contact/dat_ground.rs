@@ -149,6 +149,59 @@ mod tests {
         }
     }
     #[test]
+    fn strict_plane_reaction_distinguishes_kinetic_change_from_contact_work() {
+        use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
+        use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
+        let desc = SoftVehicleDesc {
+            nodes: [[-0.1, 0.001, -0.1], [0.1, 0.001, -0.1], [0., 0.001, 0.1]]
+                .into_iter()
+                .map(|position| SoftNode {
+                    position,
+                    mass: 2.,
+                    collision: true,
+                    contacter: true,
+                    ..Default::default()
+                })
+                .collect(),
+            triangles: vec![SoftTriangle {
+                nodes: [0, 1, 2],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut sheet = ExplicitBeams::new(&desc, Vec3::ZERO, -4. * Vec3::Y, Default::default());
+        sheet.ground = 0.;
+        sheet.surface_contact = true;
+        let mut w = ExplicitBeamsWorld::new(vec![sheet]);
+        let mut d = Dat::new(0.08, 0.85);
+        d.velocity = true;
+        d.require_deformable = true;
+        d.measure_energy = true;
+        d.velocity_restitution = 0.;
+        assert!(!d.ground_guard);
+        w.continuous = Some(d);
+        let start = w.dat_start();
+        for node in &mut w.vehicles[0].nodes {
+            node.vel = -6. * Vec3::Y;
+            node.pos += STEP * node.vel;
+        }
+        w.dat_truncate_measured(start);
+        // 1 mm over 0.5 ms permits -2 m/s. The reaction is 6 kg * 4 m/s.
+        // Its KE change uses mean speed -4, centred work uses (-4 - 2)/2.
+        for node in &w.vehicles[0].nodes {
+            assert_eq!(node.vel, -2. * Vec3::Y);
+            assert_eq!(node.pos.y, 0.);
+        }
+        let d = w.continuous.as_ref().unwrap();
+        assert_eq!(d.last.road_impulse, -24. * glam::DVec3::Y);
+        assert_eq!(d.last.road_ke, -96.);
+        assert_eq!(d.last.ccd.work_rows, -72.);
+        assert_eq!(d.total.contact_work, -72.);
+        assert_eq!(d.last.ccd.rigid_projections, 0);
+        assert_eq!(d.last.ccd.unresolved, 0);
+    }
+
+    #[test]
     fn impact_can_press_a_second_sheet_into_a_road_in_one_step() {
         use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
         use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -179,13 +232,14 @@ mod tests {
             vehicle.surface_contact = true;
             vehicle
         };
-        let impact = |guard, relist, velocity, iters| {
+        let impact = |guard, relist, velocity, iters, strict| {
             let mut w = ExplicitBeamsWorld::new(vec![
                 sheet(-0.0051, 0.1, 3.0, 10.0, guard),
                 sheet(-0.001, 0.3, 1.0, 0.0, guard),
             ]);
             let mut dat = Dat::new(0.08, 0.85);
             dat.ground_guard = guard;
+            dat.require_deformable = strict;
             dat.velocity = velocity;
             dat.iters = iters;
             dat.restitution = 0.0;
@@ -211,11 +265,18 @@ mod tests {
             let stats = w.continuous.unwrap().total;
             (depth, momentum, stats)
         };
+        // Strict velocity contact must catch a *secondary* impact even
+        // with both optional road controls off. Include the plane reaction
+        // in the original 9 kg * 10 m/s momentum balance.
+        let (depth, momentum, st) = impact(false, true, true, 0, true);
+        assert!(depth <= 0. && st.road_impulse.y < 0.);
+        assert!((momentum - st.road_impulse.y - 90.).abs() < 1e-4);
+        assert_eq!((st.ccd.unresolved, st.ccd.rigid_projections), (0, 0));
         // A secondary impact can be introduced either by speculative
         // velocities, by CCD alone, or by the velocity-only response.
         for (velocity, iters) in [(true, 0), (false, 0), (false, 8)] {
-            let (free, _, _) = impact(false, true, velocity, iters);
-            let (held, p, st) = impact(true, true, velocity, iters);
+            let (free, _, _) = impact(false, true, velocity, iters, false);
+            let (held, p, st) = impact(true, true, velocity, iters, false);
             assert!(
                 free > 0.0,
                 "control must exercise the secondary contact: {free}"
@@ -228,7 +289,7 @@ mod tests {
                 (p - st.road_impulse.y - 90.0).abs() < 1e-4,
                 "road reaction changed momentum"
             );
-            let (_, _, unchecked) = impact(true, false, velocity, iters);
+            let (_, _, unchecked) = impact(true, false, velocity, iters, false);
             assert_eq!(unchecked.wall_limit, 1);
             assert!(unchecked.ccd.unresolved > 0);
         }

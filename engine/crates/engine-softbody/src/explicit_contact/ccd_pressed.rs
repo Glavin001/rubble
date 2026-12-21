@@ -34,6 +34,12 @@ impl Warm {
             || (self.exchange && !settled)
     }
 
+    // Strict solves may relinearize moving geometry for one more budget
+    // only while the velocity rows converge. Keep the final clearance test.
+    pub(super) fn sweep_limit(&self, rounds: u32) -> u32 {
+        if self.require_deformable { rounds.saturating_mul(2) } else { rounds }
+    }
+
     pub(super) fn check_last(&self) -> bool {
         self.require_deformable || self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
     }

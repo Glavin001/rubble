@@ -258,7 +258,6 @@ fn legacy_deformable_opening() {
 /// Same opening as production_reverse before either motor is commanded.
 /// Keep the full 143 steps and the independent work and geometry checks.
 #[test]
-#[ignore = "Strict 100 km/h Kit contact before powered withdrawal"]
 fn deformable_high_speed_opening() {
     opening_work(stock_kit::template(), 100., false, false, false, true);
 }
@@ -307,6 +306,10 @@ fn opening_work(t: Template, kmh: f32, isolate: bool, surface: bool, exchange: b
         assert_eq!(st.rigid_projections, zones.len() as u64);
         if strict {
             assert_eq!(d.total.ccd.rigid_projections, 0);
+            assert!(
+                pair.vehicles.iter().all(|v| v.ground_lift.iter().all(|&dy| dy == 0.)),
+                "step {step} used a ground position correction outside the contact solve"
+            );
         }
         let unsettled: Vec<_> = d.unsettled_rows().iter().map(|r| {
             json!({"nodes": r.nodes, "impulse_ns": r.impulse_ns, "residual_mps": r.residual_mps})

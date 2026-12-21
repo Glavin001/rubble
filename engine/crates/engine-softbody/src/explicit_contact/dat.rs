@@ -83,7 +83,7 @@ pub struct Dat {
     /// listing's reach (`dat_vel::relist`; on; off: the GPU's first port, which counts
     /// those steps instead).
     pub relist: bool,
-    /// Include the road plane in continuous response on the CPU reference.
+    /// Include the road plane in continuous response. Always on for strict velocity contact.
     pub ground_guard: bool,
     /// The impact law's restitution e (Moreau: v⁺ = v_p + e·(v_p − v⁻) over the response's
     /// velocity change; [`CONTACT_RESTITUTION`]; `DAT_E` measures another, [`restitute`]).

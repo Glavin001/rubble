@@ -7,6 +7,26 @@ use super::super::{closest, relin_share};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
+impl VRow {
+    // Near-parallel edges can alternate between two closest points. After
+    // ordinary refits stall, bisect the change in material coordinates and
+    // unit normal. This changes only the next linearization. Solve from the
+    // free velocities and certify the actual closest points on the new drift.
+    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool) -> ([f32; 4], Vec3) {
+        if n.dot(self.n) < 0. { n = -n; }
+        if !bisect || n == Vec3::ZERO || self.opposite_end(w) {
+            return (w, n);
+        }
+        let s = -0.5 * (self.w[1] + w[1]);
+        let t = 0.5 * (self.w[3] + w[3]);
+        ([s - 1., -s, 1. - t, t], (self.n + n).normalize_or_zero())
+    }
+
+    pub(in super::super) fn opposite_end(&self, w: [f32; 4]) -> bool {
+        (self.w[0] - w[0]).abs() > 0.5 && (self.w[2] - w[2]).abs() > 0.5
+    }
+}
+
 // The separating axis may turn even when neither endpoint axis
 // separates the entire sweep. Interpolate the two unit axes. Their
 // convex combination has norm at most one. For each vertex pair

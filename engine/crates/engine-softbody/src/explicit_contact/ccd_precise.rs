@@ -46,6 +46,42 @@ impl Ctx<'_> {
         self.settled(rows, lambda, vel)
     }
 
+    // Casting the dense solution back to stored multipliers can leave
+    // a loaded row pushing. Make one projected coordinate sweep on the
+    // same quadratic, then certify EVERY row again from free motion.
+    pub(super) fn refine_dense(
+        &self,
+        rows: &[VRow],
+        lambda: &mut [f32],
+        base: &[Vec<Vec3>],
+        vel: &mut [Vec<Vec3>],
+    ) -> bool {
+        if self.refine_sum(rows, lambda, base, vel) {
+            return true;
+        }
+        let prec = self.precision(rows, lambda, vel);
+        for (i, r) in rows.iter().enumerate() {
+            if self.row_settled(r, lambda[i], vel, &prec) {
+                continue;
+            }
+            let inv: f64 = (0..4)
+                .map(|j| f64::from(self.mi(r.k[j])) * f64::from(r.w[j]).powi(2))
+                .sum();
+            let n = r.n.as_dvec3();
+            let diag = inv * n.length_squared();
+            if diag <= 0. {
+                return false;
+            }
+            let g = (0..4).fold(f64::from(r.b), |g, j| {
+                let (b, k) = r.k[j];
+                g + f64::from(r.w[j]) * n.dot(vel[b][k as usize].as_dvec3())
+            });
+            lambda[i] = (f64::from(lambda[i]) - g / diag).max(0.) as f32;
+            self.wide_velocities(rows, lambda, 1., base, vel);
+        }
+        self.settled(rows, lambda, vel)
+    }
+
     pub(super) fn wide_velocities(
         &self,
         rows: &[VRow],
@@ -218,4 +254,57 @@ fn opposing_impulses_preserve_the_exact_small_resultant() {
     assert_eq!(v[1][0], Vec3::ZERO);
     // An actual excess impulse must still fail.
     assert!(!ctx.refine_sum(&rows, &[lambda[0], 767.], &base, &mut v));
+}
+
+#[test]
+fn projected_refinement_rechecks_coupled_rows() {
+    // A unit mass against two stationary planes. The unique sticking
+    // solution cancels -(4 n1 + 2 n2) with reactions 4 and 2 N s.
+    let k = [(0, 0), (0, 1), (1, 0), (1, 1)];
+    let pairs = [super::CcdPair {
+        k,
+        nn: 2,
+        xi: 0.0005,
+        covered: 0,
+    }];
+    let ctx = Ctx {
+        pairs: &pairs,
+        x0: &[],
+        im: &[vec![0.; 2], vec![1., 0.]],
+        h: 0.0005,
+        iters: 0,
+        pressure: true,
+        newton_e: 0.,
+        first_sphere: None,
+        precise: false,
+    };
+    let row = |n| VRow {
+        q: 0,
+        k,
+        w: [-1., 0., 1., 0.],
+        n,
+        b: 0.,
+        l: 0.,
+        s0: 0.0005,
+        imp: false,
+    };
+    let n = Vec3::new(0.6, 0., 0.8);
+    let rows = [row(Vec3::X), row(n)];
+    let base = [
+        vec![Vec3::ZERO; 2],
+        vec![-4. * Vec3::X - 2. * n, Vec3::ZERO],
+    ];
+    let mut v = base.clone();
+    let mut lambda = [4.01, 2.];
+    assert!(!ctx.refine_sum(&rows, &lambda, &base, &mut v));
+    assert!(ctx.refine_dense(&rows, &mut lambda, &base, &mut v));
+    assert!((lambda[0] - 4.).abs() <= 4. * f32::EPSILON);
+    assert_eq!(lambda[1], 2.);
+    assert!(v[1][0].length() <= 4. * f32::EPSILON);
+
+    // Correcting the second load can reopen the first. One sweep is
+    // insufficient here and must never be accepted as a converged solve.
+    let mut bad = [4., 2.25];
+    assert!(!ctx.refine_dense(&rows, &mut bad, &base, &mut v));
+    assert!(v[1][0].x < -0.01);
 }
