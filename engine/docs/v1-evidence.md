@@ -182,6 +182,21 @@ The legacy rows use the reverse-test launch, so their unshifted run differs from
 
 **🔴 Strict withdrawal** · The strict Kit run at 100 km/h finished 3,200 steps with no step above 1 mJ, but the cars ended 5.10 m apart against the 6 m bar (14.23 m in production). At 60 km/h they ended 4.48 m apart with one step at 3.5 mJ (15.76 m in production). Production contact removes 289 kJ of about 602 kJ. Strict contact removes 149 kJ and leaves the rest to the beams, so centres close to 2.32 m instead of 2.77 m. Rails and front panels then interlock, led by A's `b23r` behind B's `b7c`–`b10l`–`b11l`, with no detected crossing. The legacy sedan separates to 10.14 m at 60 km/h. One step still gains 1.26 J at step 1597 with no load between the cars (75.97 J peak in production). It separates to 15.85 m at 100 km/h with a largest gain of 1.4 mJ. That run first stopped just after step 50. A refitted row began 0.0958 mm behind its own normal, so its closing allowance was zero, and the exact solution missed zero by 4.8 × 10⁻⁷ m/s, one f32 step. Strict contact now accepts a dense solution within its nodes' velocity rounding, only after refinement fails. The full sweep still checks the drift.
 
+**🔴 Kit strength against real sedans** · The stock Kit is already too stiff, so a stronger Kit is not the fix for the strict withdrawal. Medians of eight S11 runs into the rigid wall at 56 km/h on `7ac2ee5d0`. Fleet ranges and their sources are in [S11](../crates/engine-softbody/src/crash_reference/s11_ncap_frontal_56.rs).
+
+| S11, 56 km/h | Real sedans | Kit, default contact | Kit, velocity contact |
+|---|---:|---:|---:|
+| Dynamic crush (m) | 0.617–0.753 | 0.581 | 0.587 |
+| Length lost (m) | 0.311–0.602 | 0.290 | 0.321 |
+| Time to stop (ms) | 62.7–76.3 | 60.7 | 60.2 |
+| Mean deceleration (g) | 21.0–25.4 | 26.0 | 26.2 |
+| Peak deceleration (g) | 31.9–44.5 | 50.1 | 49.5 |
+| Restitution | 0.057–0.194 (bar 0.25) | 0.283 | 0.270 |
+
+The Kit carries no occupants or ballast, and added mass would increase its crush. Contact takes about 20 of the 174 kJ, so removing all of that loss would add roughly a tenth to the energy its beams absorb. Reproduce from `engine/` with an export as in [the springback trace](crash-reference.md#trace-springback-in-the-kit-midsize), `DAT_RESPONSE=vel`, `continuous` contact, 8 runs and height `-20`.
+
+**🔴 Strict contact against a static wall** · S11 with strict contact stops on first impact at 56 and 100 km/h. Velocities settle on the 2 mm gap. The wall then moves single nodes 0.7–1.9 mm by position with no matching velocity, so the pair ends as close as 1.64 mm and the sweep rejects it. More rounds (16 and 64) change nothing. Charging the shift to each row's bound clears the first stop but not later ones, where one shift uses almost the whole gap. Strict mode needs static walls that limit velocity instead of correcting position. That trial was not kept.
+
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
 **🟢 X1 with strict contact, trial only** · The +8.82 J step disappears in both runs. The largest gain is 0.00028 J, against a 0.0001 J limit. Weak brackets release at 88.5 and 89 ms, the canopy lands at 380.5 ms and strong brackets hold. The audit reports up to 8.50 N·s unpaired because it omits the road. That matches the reported road reaction within 0.0003 N·s on the steps checked.
