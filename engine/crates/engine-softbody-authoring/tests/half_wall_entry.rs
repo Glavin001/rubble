@@ -3,7 +3,8 @@
 //! No colliding node ends any step inside the wall, whether the wall is the car's own static
 //! box or, as on the page, one of the World's fixed bodies. Before the guard took the face a
 //! node enters by, the bumper's node 364 went 5 mm through the front beside the wall's edge
-//! at step 107, and 21 mm by step 118. The control: the guard off, nodes are deep inside.
+//! at step 107, and 21 mm by step 118. With velocity contact, which the acceptance runs use,
+//! it was 95 mm in by step 110. The control: the guard off, nodes are deep inside.
 
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -15,7 +16,7 @@ use glam::{Quat, Vec3};
 
 /// The deepest any colliding node was behind the wall's face at a step's end (m), and the
 /// momentum the wall was given along the car's way (N s; the World's body only).
-fn crash(world_body: bool, guard: bool) -> (f32, f32) {
+fn crash(world_body: bool, guard: bool, velocity: bool) -> (f32, f32) {
     let built = rig::rig_vehicle("sedan", None, None).expect("rig the generated sedan");
     let files = rig::mod_files(&built);
     let txt: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
@@ -43,7 +44,9 @@ fn crash(world_body: bool, guard: bool) -> (f32, f32) {
         s.boxes.push(StaticBox::centered(centre, half));
     }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
-    w.continuous = Some(Dat::new(0.08, 0.85));
+    let mut dat = Dat::new(0.08, 0.85);
+    dat.velocity = velocity;
+    w.continuous = Some(dat);
     let mut deep = 0.0f32;
     for _ in 0..150 {
         w.frame(1);
@@ -60,15 +63,17 @@ fn crash(world_body: bool, guard: bool) -> (f32, f32) {
 
 #[test]
 fn no_node_enters_the_half_wall() {
-    let runs = [(false, true), (true, true), (true, false)];
+    let runs = [(false, true, false), (true, true, false), (true, true, true), (true, false, false)];
     let r: Vec<(f32, f32)> = std::thread::scope(|t| {
-        let h: Vec<_> = runs.iter().map(|&(body, guard)| t.spawn(move || crash(body, guard))).collect();
+        let h: Vec<_> = runs.iter().map(|&(body, guard, velocity)| t.spawn(move || crash(body, guard, velocity))).collect();
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    eprintln!("deepest (m), wall impulse (N s): own box {:?}, World's body {:?}, no guard {:?}", r[0], r[1], r[2]);
+    eprintln!("deepest (m), wall impulse (N s): own box {:?}, World's body {:?}, with velocity contact {:?}, no guard {:?}", r[0], r[1], r[2], r[3]);
     // (Under a hundredth of a millimetre: the rounding of the face's own position.)
     assert!(r[0].0 < 1e-5, "own box: {} mm inside", r[0].0 * 1e3);
-    assert!(r[1].0 < 1e-5, "the World's body: {} mm inside", r[1].0 * 1e3);
-    assert!(r[1].1 > 1000.0, "the World's body takes the crash's momentum: {} N s", r[1].1);
-    assert!(r[2].0 > 1e-3, "the control reaches the wall: {} mm", r[2].0 * 1e3);
+    for (r, how) in [(r[1], "position"), (r[2], "velocity")] {
+        assert!(r.0 < 1e-5, "the World's body, {how} contact: {} mm inside", r.0 * 1e3);
+        assert!(r.1 > 1000.0, "the World's body takes the crash's momentum: {} N s", r.1);
+    }
+    assert!(r[3].0 > 1e-3, "the control reaches the wall: {} mm", r[3].0 * 1e3);
 }

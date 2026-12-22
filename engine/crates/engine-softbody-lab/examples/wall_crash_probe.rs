@@ -9,7 +9,9 @@
 //! on, edge contact and continuous contact on (`PROBE_CONTINUOUS=0` turns those two off),
 //! `PROBE_KMH` (56) into a rigid wall over `PROBE_OVERLAP` (0.4) of its width from the
 //! left (+x), `PROBE_WALL=1` for the page's `wallContact` (off),
-//! `PROBE_PROXY=1` for the wall as a fixed World body (a static box otherwise), the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
+//! `PROBE_PROXY=1` for the wall as a fixed World body (a static box otherwise),
+//! `PROBE_CONTACT=vel|strict` for the acceptance runs' contact (position contact otherwise),
+//! `DAT_ENERGY=1` for contact's work step by step; the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
 //! ahead of the nose. The wall is the solver's static box here (the World's is a fixed
 //! body; the same face).
 //!
@@ -84,7 +86,13 @@ fn main() -> Result<(), String> {
     }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     if continuous {
-        w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+        // `PROBE_CONTACT=vel` or `strict`: the acceptance runs' velocity contact, or that with
+        // deformation required. Unset: position contact, as the lab page has it.
+        let mut dat = engine_softbody::explicit_contact::Dat::new(0.08, 0.85);
+        let how = std::env::var("PROBE_CONTACT").unwrap_or_default();
+        dat.velocity |= how == "vel" || how == "strict";
+        dat.require_deformable = how == "strict";
+        w.continuous = Some(dat);
     }
     // Depth behind the wall's face of a point in its footprint (0 outside it).
     let depth = |p: Vec3| -> f32 {
@@ -135,6 +143,17 @@ fn main() -> Result<(), String> {
             }
         }
     };
+    // `DAT_ENERGY=1`: the work contact did each step (`DatStats::contact_work`), and the part of the
+    // kinetic change that holding nodes at the wall made (the rest: the car's own surfaces).
+    let mut ledger: Vec<(f64, f64, f64, u32)> = Vec::new();
+    let mut before = 0.0;
+    let mut note = |w: &ExplicitBeamsWorld, step: u32| {
+        if let Some(d) = &w.continuous {
+            let all = d.total.contact_work;
+            ledger.push((all - before, d.last.wall_ke, d.last.ccd.ke - d.last.wall_ke, step));
+            before = all;
+        }
+    };
     let mut step = 0;
     let (mut worst_x, mut worst_i, mut worst_xin, mut worst_iin, mut worst_node, mut worst_paint) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
     for k in 0..frames {
@@ -148,12 +167,14 @@ fn main() -> Result<(), String> {
             w.step();
             step += 1;
             watch(&w.vehicles[0], step);
+            note(&w, step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
             w.step();
             step += 1;
             watch(&w.vehicles[0], step);
+            note(&w, step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;
@@ -217,5 +238,18 @@ fn main() -> Result<(), String> {
         "ENERGY kinetic {:.1} -> {:.1} kJ, stored in beams {:.1} -> {:.1} kJ, contact response removed {:.2} kJ ({:.2} % of the kinetic before); com vz {v0:.2} -> {v1:.2} m/s (restitution {:.3}); beams broken {broken}, bent {bent}",
         ke0 * 1e-3, ke1 * 1e-3, u0 * 1e-3, u1 * 1e-3, removed * 1e-3, 100.0 * removed / ke0, -v1 / v0
     );
+    if !ledger.is_empty() {
+        let sum = |f: fn(&(f64, f64, f64, u32)) -> f64| ledger.iter().map(f).sum::<f64>() * 1e-3;
+        println!(
+            "LEDGER work done by contact {:.2} kJ (gained in some steps {:.3} kJ); kinetic: at the wall {:.2} kJ, own surfaces {:.2} kJ",
+            sum(|l| l.0), sum(|l| l.0.max(0.0)), sum(|l| l.1), sum(|l| l.2)
+        );
+        let gain = ledger.iter().copied().fold((0.0, 0.0, 0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+        println!("LEDGER largest gain {:.4} J at step {}", gain.0, gain.3);
+        ledger.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for l in ledger.iter().take(4) {
+            println!("LEDGER step {}: work {:.0} J, wall {:.0} J, own surfaces {:.0} J", l.3, l.0, l.1, l.2);
+        }
+    }
     Ok(())
 }

@@ -211,6 +211,26 @@ Two Kits meeting head-on should each travel as far as one Kit into a wall at the
 
 🔴 Cars without the wall guard are not covered. The legacy sedan still stops at 56 km/h. Poles, offset blocks and box edges are untested in strict mode.
 
+**🟢 Half wall on the CPU** · The wall guard stopped motion toward the face nearest a node's end point. Beside the wall's edge that is the side, so nodes went through the front. It also ignored the World's fixed bodies, which is how the lab page has its wall. The guard now uses the face the node enters by and covers fixed World bodies, which take the reaction. Contact is rechecked against the wall after every response.
+
+Deepest colliding node inside the wall, checked every step, 108 km/h, wall as a fixed World body:
+
+| Car, overlap | Position contact | Velocity contact |
+|---|---:|---:|
+| Kit, 50% | 18.6 → **0 mm** | 121.1 → **0 mm** |
+| Kit, 75% | 38.2 → **0 mm** | 165.9 → **0 mm** |
+| Legacy sedan, 50% | 20.9 → **0 mm** | 94.7 → **0 mm** |
+
+With position contact, 16 crashes (both cars, 56 and 108 km/h, 25–75% overlap) let nodes in 12 times before and never now. The 24 flat-wall S11 runs are bit for bit as before.
+
+Contact work grows because parts that used to pass through the wall now stop at it. For the Kit with velocity contact it goes from −48 to −72 kJ at 50% and −51 to −69 kJ at 75%, about 11% of the kinetic energy. The flat wall takes the same share (20 of 174 kJ). The largest gain in one step falls from 2.0 to 1.0 J, and from 23.5 to 13.6 J at 75%. That 13.6 J is still open.
+
+Run `half_wall_entry` in `engine-softbody-authoring`, or `wall_crash_probe` with `PROBE_WALL=1 PROBE_PROXY=1 PROBE_KMH=108 PROBE_OVERLAP=0.5 DAT_ENERGY=1` and `PROBE_CONTACT=vel`.
+
+Brackets such as `bpbeam_frg2l` still enter, by up to 46 mm. They are the Kit's deliberate stiffening nodes, which collide with nothing. Count colliding nodes when judging wall entry.
+
+🔴 Strict contact still stops at first touch of a half wall. 🔴 The kernels do not have this fix, so the browser still shows the entry. That work is deferred.
+
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
 **🟢 X1 with strict contact, trial only** · The +8.82 J step disappears in both runs. The largest gain is 0.00028 J, against a 0.0001 J limit. Weak brackets release at 88.5 and 89 ms, the canopy lands at 380.5 ms and strong brackets hold. The audit reports up to 8.50 N·s unpaired because it omits the road. That matches the reported road reaction within 0.0003 N·s on the steps checked.
