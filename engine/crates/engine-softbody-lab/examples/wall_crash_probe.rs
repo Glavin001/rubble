@@ -8,7 +8,8 @@
 //! The car is the Vehicle Kit midsize sedan, surface contact
 //! on, edge contact and continuous contact on (`PROBE_CONTINUOUS=0` turns those two off),
 //! `PROBE_KMH` (56) into a rigid wall over `PROBE_OVERLAP` (0.4) of its width from the
-//! left (+x), the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
+//! left (+x), `PROBE_WALL=1` for the page's `wallContact` (off),
+//! `PROBE_PROXY=1` for the wall as a fixed World body (a static box otherwise), the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
 //! ahead of the nose. The wall is the solver's static box here (the World's is a fixed
 //! body; the same face).
 //!
@@ -21,12 +22,13 @@
 //! Then the crash's energy: kinetic before, after, the beams' stored energy, what the
 //! contact response removed, and the rebound (restitution).
 mod stock;
-use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox};
+use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
+use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
 use engine_softbody::explicit_contact::{elastic_energy, ExplicitBeamsWorld};
 
 use engine_softbody_authoring::authoring::skin::deform;
 use engine_softbody_authoring::vehicle_compare::settings;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 fn env(k: &str, d: f32) -> f32 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
@@ -55,6 +57,9 @@ fn main() -> Result<(), String> {
     )?;
     s.surface_contact = true;
     s.edge_contact = continuous;
+    // The page's `wallContact` (vehicle_lab setup.rs).
+    let wall = std::env::var("PROBE_WALL").is_ok_and(|v| v == "1");
+    (s.weighted_split, s.static_guard, s.budgeted_shift) = (wall, wall, wall);
     s.finish();
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for n in &s.nodes {
@@ -65,7 +70,18 @@ fn main() -> Result<(), String> {
     let (x0, x1) = (hi.x - overlap * wide, hi.x + 4.0);
     let face = hi.z + 1.0;
     let half = Vec3::new(0.5 * (x1 - x0), 1.25, 0.5);
-    s.boxes.push(StaticBox::centered(Vec3::new(0.5 * (x0 + x1), half.y, face + half.z), half));
+    let centre = Vec3::new(0.5 * (x0 + x1), half.y, face + half.z);
+    // `PROBE_PROXY=1`: the wall as the page has it, a fixed World body the car meets
+    // through its rigid proxies, not one of its own static boxes.
+    if std::env::var("PROBE_PROXY").is_ok_and(|v| v == "1") {
+        let mut set = ProxySet::default();
+        set.bodies.push(RigidProxy { body: 0, pos: centre, rot: Quat::IDENTITY, vel: Vec3::ZERO, ang_vel: Vec3::ZERO, inv_mass: 0.0, inv_inertia: Vec3::ZERO, share: 1.0, count: 0 });
+        set.shapes.push(ProxyShape::new(0, Vec3::ZERO, Quat::IDENTITY, ProxyGeom::Box { half }, 0, None));
+        set.begin_window();
+        s.rigid = Some(Box::new(set));
+    } else {
+        s.boxes.push(StaticBox::centered(centre, half));
+    }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     if continuous {
         w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
@@ -105,6 +121,21 @@ fn main() -> Result<(), String> {
         w.vehicles[0].nodes.len(), mass, vis.positions.len()
     );
     println!("frame   t ms  com vz | node in  paint in | extrapolated mid-frame: node max/p99, paint max/p99, paint in | interpolated: node max/p99, paint max/p99, paint in  (mm)");
+    // Every step, not only the frame's end: the first node inside and the deepest one, of
+    // the nodes that collide [0] and of the panels' stiffening nodes, which meet nothing [1].
+    let (mut first, mut deepest) = ([None; 2], [(0f32, 0usize, 0u32); 2]);
+    let mut watch = |s: &ExplicitBeams, step: u32| {
+        for (i, n) in s.nodes.iter().enumerate() {
+            let (d, k) = (depth(n.pos + s.origin), usize::from(n.has(NODE_NO_GROUND)));
+            if d > 0.0 && first[k].is_none() {
+                first[k] = Some((step, i, d));
+            }
+            if d > deepest[k].0 {
+                deepest[k] = (d, i, step);
+            }
+        }
+    };
+    let mut step = 0;
     let (mut worst_x, mut worst_i, mut worst_xin, mut worst_iin, mut worst_node, mut worst_paint) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
     for k in 0..frames {
         let s = &w.vehicles[0];
@@ -115,10 +146,14 @@ fn main() -> Result<(), String> {
         let vz = com_v(s).z;
         for _ in 0..half_per {
             w.step();
+            step += 1;
+            watch(&w.vehicles[0], step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
             w.step();
+            step += 1;
+            watch(&w.vehicles[0], step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;
@@ -145,6 +180,16 @@ fn main() -> Result<(), String> {
             k as f32 * per as f32 * 0.5,
             mm(node_in), mm(paint_in), mm(nx), mm(nx99), mm(cx), mm(cx99), mm(xin), mm(ni), mm(ni99), mm(ci), mm(ci99), mm(iin)
         );
+    }
+    let name = |i: usize| desc.nodes.get(i).map_or("?", |n| n.name.as_str());
+    for (k, kind) in ["colliding", "stiffening"].into_iter().enumerate() {
+        match first[k] {
+            Some((at, i, d)) => {
+                let (deep, j, when) = deepest[k];
+                println!("ENTRY {kind} node {i} {} at step {at}, {:.4} mm; deepest {j} {} at step {when}, {:.3} mm", name(i), d * 1e3, name(j), deep * 1e3);
+            }
+            None => println!("ENTRY no {kind} node in {step} steps"),
+        }
     }
     let near1 = nearest(&pos(&w.vehicles[0]));
     let mut grow: Vec<f32> = near0.iter().zip(&near1).map(|(a, b)| b - a).collect();

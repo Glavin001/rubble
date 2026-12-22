@@ -114,7 +114,7 @@ pub struct ProxyShape {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum WorldGeom {
+pub(crate) enum WorldGeom {
     Static(StaticShape),
     /// Planes in the world frame.
     Hull(Vec<(Vec3, f32)>),
@@ -279,6 +279,17 @@ pub fn hull_face(planes: &[(Vec3, f32)], x: Vec3) -> Option<Vec3> {
 }
 
 impl ProxySet {
+    /// The shapes, as this step placed them, of the bodies that do not move (infinite mass
+    /// and at rest): what [`crate::explicit_guard`] keeps nodes out of. A kinematic body
+    /// under way and a loose one are met by contact alone.
+    pub(crate) fn still(&self) -> impl Iterator<Item = (usize, &WorldGeom, crate::explicit_beams::StaticBox)> {
+        self.shapes.iter().enumerate().filter_map(|(k, s)| {
+            let b = &self.bodies[s.body as usize];
+            let (g, lo, hi) = s.world.as_ref().filter(|_| b.is_static() && b.vel == Vec3::ZERO && b.ang_vel == Vec3::ZERO)?;
+            Some((k, g, crate::explicit_beams::StaticBox { lo: *lo, hi: *hi }))
+        })
+    }
+
     /// Start a window: per-shape totals cleared, the moments' reference points set.
     pub fn begin_window(&mut self) {
         for i in 0..self.shapes.len() {

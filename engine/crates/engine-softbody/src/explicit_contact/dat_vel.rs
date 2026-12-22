@@ -128,10 +128,12 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         // The speculative pass and the moving CCD rows can both redirect a
         // node after the node pass tested the wall. Only a new wall reaction
         // requires more moving constraints on this path.
-        let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
+        let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard);
         if walls.active() {
             relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, refs, pairs, &[], None, &walls, st);
         }
+        let pushed = walls.pushed.take();
+        super::walls::Walls::react(vehicles, pushed);
         return;
     }
     if std::env::var("DAT_ZONE_WHY").is_ok() {
@@ -192,12 +194,14 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
-    let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard || dat.require_deformable };
+    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.require_deformable);
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
         travel: travel(x0, x1),
     });
     relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, st);
+    let pushed = walls.pushed.take();
+    super::walls::Walls::react(vehicles, pushed);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
     }

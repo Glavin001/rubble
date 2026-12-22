@@ -7,16 +7,39 @@
 #[path = "dat_ground.rs"]
 mod ground;
 use super::{DatStats, STEP};
-use crate::explicit_beams::{ExplicitBeams, NODE_IMMOVABLE, NODE_NO_GROUND};
+use crate::explicit_beams::{ExplicitBeams, StaticBox, StaticShape, NODE_IMMOVABLE, NODE_NO_GROUND};
+use crate::explicit_guard::{guard_with, Solids};
 use glam::Vec3;
 
 pub(super) struct Walls<'a> {
     pub(super) ground: bool,
     pub(super) vehicles: &'a [ExplicitBeams],
     pub(super) offsets: &'a [Vec<Vec3>],
+    /// What the vehicles' proxy shapes were pushed with: vehicle, shape, impulse, point.
+    pub(super) pushed: std::cell::RefCell<Vec<(usize, usize, Vec3, Vec3)>>,
 }
 
-impl Walls<'_> {
+impl<'a> Walls<'a> {
+    pub(super) fn new(vehicles: &'a [ExplicitBeams], offsets: &'a [Vec<Vec3>], ground: bool) -> Self {
+        Self { ground, vehicles, offsets, pushed: Default::default() }
+    }
+
+    /// What vehicle `v`'s nodes may not enter (`bounds`: its shapes').
+    fn solids<'b>(v: &'b ExplicitBeams, bounds: &'b [StaticBox]) -> Option<Solids<'b>> {
+        let s = Solids { boxes: &v.boxes, shapes: &v.shapes, bounds, rigid: v.rigid.as_deref() };
+        (v.static_guard && v.surface_contact && !s.is_empty()).then_some(s)
+    }
+
+    /// The reactions given to the vehicles' proxies, once the response is settled (their
+    /// `end_step`, in the step's second part, integrates them).
+    pub(super) fn react(vehicles: &mut [ExplicitBeams], pushed: Vec<(usize, usize, Vec3, Vec3)>) {
+        for (v, k, j, at) in pushed {
+            if let Some(r) = vehicles[v].rigid.as_mut() {
+                r.add_surface_reaction(k, j / STEP, at);
+            }
+        }
+    }
+
     pub(super) fn plane(&self, v: usize, i: usize) -> Option<f32> {
         let car = self.vehicles.get(v)?;
         let n = &car.nodes[i];
@@ -29,10 +52,7 @@ impl Walls<'_> {
     }
     pub(super) fn active(&self) -> bool {
         self.ground
-            || self
-                .vehicles
-                .iter()
-                .any(|v| v.static_guard && v.surface_contact && !v.boxes.is_empty())
+            || self.vehicles.iter().any(|v| Self::solids(v, &[]).is_some())
     }
 
     /// Project the proposed velocity and any closing part of its integration
@@ -56,9 +76,10 @@ impl Walls<'_> {
                     st,
                 );
             }
-            if !vehicle.static_guard || !vehicle.surface_contact || vehicle.boxes.is_empty() {
+            let bounds: Vec<StaticBox> = vehicle.shapes.iter().map(StaticShape::bounds).collect();
+            let Some(solids) = Self::solids(vehicle, &bounds) else {
                 continue;
-            }
+            };
             for (i, node) in vehicle.nodes.iter().enumerate() {
                 if node.has(NODE_NO_GROUND | NODE_IMMOVABLE) || vehicle.is_retired(i) {
                     continue;
@@ -69,15 +90,9 @@ impl Walls<'_> {
                 let end = x1[v][i] - self.offsets[v][i];
                 let old = vel[v][i];
                 let residual = end - (start + old * STEP);
-                let (next, remaining) = crate::explicit_guard::guard(
-                    &vehicle.boxes,
-                    &[],
-                    &[],
-                    start,
-                    old,
-                    residual,
-                    STEP,
-                );
+                let (next, remaining) = guard_with(&solids, start, old, residual, STEP, |k, dv| {
+                    self.pushed.borrow_mut().push((v, k, -dv * node.mass, start));
+                });
                 if next == old && remaining == residual {
                     continue;
                 }
@@ -107,7 +122,7 @@ impl Walls<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::explicit_beams::{Node, StaticBox};
+    use crate::explicit_beams::Node;
 
     fn fixture() -> ExplicitBeams {
         let mut v = ExplicitBeams::empty(Default::default());
@@ -296,6 +311,48 @@ mod tests {
         assert!(!holds_face(&SurfaceShape::Sphere { c: Vec3::Z, radius: 1.0 }, &near));
     }
 
+    /// The World's fixed bodies are walls too, and take the reaction. A body under way
+    /// and a loose one are left to contact.
+    #[test]
+    fn contact_cannot_press_a_node_into_a_fixed_world_body() {
+        use crate::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
+        use glam::Quat;
+        let turn = Quat::from_rotation_y(0.5);
+        let run = |geom: ProxyGeom, vel: Vec3, inv_mass: f32| {
+            let mut v = fixture();
+            v.boxes.clear();
+            let pos = turn * Vec3::Z;
+            let body = RigidProxy { body: 0, pos, rot: turn, vel, ang_vel: Vec3::ZERO, inv_mass, inv_inertia: Vec3::ZERO, share: 1.0, count: 0 };
+            let mut set = ProxySet { bodies: vec![body], shapes: vec![ProxyShape::new(0, Vec3::ZERO, Quat::IDENTITY, geom, 0, None)], frozen: false };
+            set.begin_window();
+            set.begin_step(Vec3::ZERO, &v.nodes);
+            v.rigid = Some(Box::new(set));
+            let start = turn * Vec3::new(0.3, 0.0, -0.001);
+            let velocity = turn * Vec3::new(3.0, 0.0, 5.0);
+            let (mut end, mut vel) = ([vec![start + STEP * velocity]], [vec![velocity]]);
+            let mut st = DatStats::default();
+            let mut cars = [v];
+            let offsets = [vec![Vec3::ZERO]];
+            let walls = Walls::new(&cars, &offsets, false);
+            let held = walls.active() && walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st);
+            let pushed = walls.pushed.take();
+            Walls::react(&mut cars, pushed);
+            cars[0].rigid.as_mut().unwrap().end_step();
+            (held, turn.inverse() * end[0][0], turn.inverse() * vel[0][0], turn.inverse() * cars[0].rigid.as_ref().unwrap().shapes[0].impulse)
+        };
+        let planes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].map(|n| (n, 1.0)).to_vec();
+        let solid = || ProxyGeom::Box { half: Vec3::ONE };
+        for geom in [solid(), ProxyGeom::Hull { planes, radius: 2.0 }] {
+            let (held, end, vel, impulse) = run(geom, Vec3::ZERO, 0.0);
+            assert!(held && end.z <= 1e-7, "{end}");
+            assert!((vel - 3.0 * Vec3::X).length() < 1e-5, "{vel}");
+            // 2 kg stopped from 5 m/s: 10 N s on the wall.
+            assert!((impulse - 10.0 * Vec3::Z).length() < 1e-4, "{impulse}");
+        }
+        assert!(!run(solid(), Vec3::X, 0.0).0);
+        assert!(!run(solid(), Vec3::ZERO, 0.01).0);
+    }
+
     #[test]
     fn velocity_contact_cannot_press_a_guarded_node_past_the_barrier() {
         // A moving contact changed the node's velocity toward the wall after
@@ -306,11 +363,8 @@ mod tests {
         let mut end = [vec![start + STEP * velocity]];
         let mut vel = [vec![velocity]];
         let mut st = DatStats::default();
-        let walls = Walls {
-            ground: false,
-            vehicles: &[v],
-            offsets: &[vec![Vec3::ZERO]],
-        };
+        let (cars, offsets) = ([v], [vec![Vec3::ZERO]]);
+        let walls = Walls::new(&cars, &offsets, false);
         assert!(walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
         assert!(end[0][0].z <= 0.0);
         assert_eq!(vel[0][0], 3.0 * Vec3::X);
@@ -325,11 +379,8 @@ mod tests {
     #[test]
     fn closing_roundoff_cannot_move_an_outside_start_through_a_face() {
         let v = fixture();
-        let walls = Walls {
-            ground: false,
-            vehicles: &[v],
-            offsets: &[vec![Vec3::ZERO]],
-        };
+        let (cars, offsets) = ([v], [vec![Vec3::ZERO]]);
+        let walls = Walls::new(&cars, &offsets, false);
         let start = -0.7e-6 * Vec3::Z;
         let mut velocity = [vec![Vec3::Z]];
         let mut end = [vec![start + STEP * Vec3::Z + 3.3e-6 * Vec3::Z]];
@@ -354,11 +405,8 @@ mod tests {
             let mut end = [vec![start + STEP * velocity]];
             let mut vel = [vec![velocity]];
             let mut st = DatStats::default();
-            let walls = Walls {
-                ground: false,
-                vehicles: &[v],
-                offsets: &[vec![Vec3::ZERO]],
-            };
+            let (cars, offsets) = ([v], [vec![Vec3::ZERO]]);
+            let walls = Walls::new(&cars, &offsets, false);
             assert!(!walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
             assert_eq!(vel[0][0], velocity);
             assert_eq!(end[0][0], start + STEP * velocity);

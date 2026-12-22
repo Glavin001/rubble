@@ -361,3 +361,33 @@ fn moving_beam_ends_still_limit_the_wall_shift_to_its_budget() {
         assert!(total.is_finite());
     }
 }
+
+/// Reduced from the lab's half wall at 108 km/h: a pressed node 0.8 mm before the front
+/// face and 2.6 mm inside the wall's side edge, 13 m/s forward. The front is the face it
+/// crosses; at the step's end the side is nearer.
+#[test]
+fn the_guard_stops_a_node_at_the_face_it_crosses_not_the_nearest_one() {
+    use engine_softbody::explicit_beams::StaticShape;
+    use glam::Quat;
+    let half = Vec3::new(2.4, 1.25, 0.5);
+    let at = Vec3::new(2.5884e-3 - half.x, 0.48953 - half.y, -0.8416e-3 - half.z);
+    let (u, d) = (Vec3::new(4.1088, 3.1786, 13.2568), Vec3::new(-0.7131e-3, 0.117e-3, -0.7079e-3));
+    let solid = StaticBox::centered(Vec3::ZERO, half);
+    let (v, _) = guard(&[solid], &[], &[], at, u, d, STEP);
+    assert_eq!(v, Vec3::new(u.x, u.y, 0.0), "only the motion into the front is taken out");
+    // The same wall turned: its own axes, the same answer.
+    let turn = Quat::from_rotation_y(0.7);
+    let shape = StaticShape::oriented_box(Vec3::ZERO, half, turn);
+    let (v, moved) = guard(&[], &[shape], &[shape.bounds()], turn * at, turn * u, turn * d, STEP);
+    assert!((v - turn * Vec3::new(u.x, u.y, 0.0)).length() < 1e-4, "{v}");
+    let end = turn.inverse() * (turn * at + STEP * v + moved);
+    assert!(end.z < -half.z + 1e-6, "{end}");
+    // Coming from the side it is the side that stops it.
+    let beside = Vec3::new(-half.x - 0.001, 0.0, 0.003 - half.z);
+    let (v, _) = guard(&[solid], &[], &[], beside, Vec3::new(10.0, 0.0, 2.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::new(0.0, 0.0, 2.0));
+    // A post's top, near its rim: over it at the start, so its cap.
+    let post = StaticShape::cylinder(Vec3::ZERO, 0.127, 1.5);
+    let (v, _) = guard(&[], &[post], &[post.bounds()], Vec3::new(0.125, 1.5005, 0.0), Vec3::new(0.0, -10.0, 0.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::ZERO);
+}

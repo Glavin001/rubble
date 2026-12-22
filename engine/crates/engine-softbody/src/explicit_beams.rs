@@ -3816,7 +3816,7 @@ impl ExplicitBeams {
             if !n.has(NODE_IMMOVABLE) {
                 n.vel += n.force / n.mass * h;
                 if self.static_guard && self.surface_contact && !n.has(NODE_NO_GROUND) {
-                    n.vel = self.guard_node(i, &shape_bounds, origin + n.pos, n.vel, h);
+                    n.vel = self.guard_node(i, &shape_bounds, rigid.as_deref_mut(), origin + n.pos, n.vel, h);
                 }
                 n.pos += n.vel * h;
                 if let Some(&d) = self.shift_applied.get(i) {
