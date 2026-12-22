@@ -562,3 +562,6 @@ fn miss_dbg(surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], pairs: &[super
 #[cfg(test)]
 #[path = "dat_squeeze_tests.rs"]
 mod squeeze_tests;
+#[cfg(test)]
+#[path = "dat_inner_tests.rs"]
+mod inner_tests;

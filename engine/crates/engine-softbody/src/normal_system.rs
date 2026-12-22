@@ -2,7 +2,7 @@
 //! A and required change c, find nonnegative impulses j with A j >= c
 //! and equality for every loaded row. Callers choose the impact law.
 /// One resource bound for CPU dense contact systems (matrix + factor).
-pub(crate) const DENSE_LIMIT: usize = 2048;
+pub(crate) const DENSE_LIMIT: usize = 4096;
 /// Inline storage for small systems.
 pub(crate) const LIMIT: usize = 8;
 pub(crate) type Matrix = [[f64; LIMIT]; LIMIT];

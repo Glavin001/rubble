@@ -7,6 +7,8 @@ pub(crate) struct Surface {
     pub tris: Vec<[u32; 3]>,
     pub edges: Vec<[u32; 2]>,
     struts: Vec<[u32; 2]>,
+    /// The skin's edges followed by the internal members ([`internal_members`]), if any.
+    outer: Vec<[u32; 2]>,
     pub nodes: Vec<u32>,
     /// Live vertices plus authored contact points when another vehicle exists.
     /// The self-clearance invariant applies to the live skin alone.
@@ -50,6 +52,7 @@ pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
         tris,
         edges,
         struts,
+        outer: Vec::new(),
         external: nodes.clone(),
         projected_shell: false,
         nodes,
@@ -61,15 +64,62 @@ impl Surface {
         !self.struts.is_empty()
     }
 
+    /// The points swept against the body's own skin. Internal points (a bumper bar's nodes) hit
+    /// other bodies, so they must stay inside their own skin too. One that leaves through it can
+    /// end up behind another car's panel and hold the two together (strict's laws only).
+    pub(super) fn own_points(&self, laws: bool) -> &[u32] {
+        if laws { &self.external } else { &self.nodes }
+    }
+
+    /// The thickness (m) of an own pair. An internal point may be authored closer to the skin
+    /// than `gap`. It then keeps less than its distance at the `first` step, so a body at rest
+    /// carries no contact.
+    pub(super) fn own_gap(&self, first: &[Vec3], i: u32, tri: [u32; 3], gap: f32) -> f32 {
+        if self.nodes.binary_search(&i).is_ok() {
+            return gap;
+        }
+        let [a, b, c] = tri.map(|j| first[j as usize]);
+        let p = first[i as usize];
+        let rest = (p - super::closest_on_triangle(p, a, b, c)).length();
+        assert!(rest > 1e-5, "continuous contact: internal node {i} lies on its own skin {tri:?} at spawn; the authoring must keep them apart");
+        gap.min(0.9 * rest)
+    }
+
     /// Crossed internal braces are permitted in the rest pose. Only the
-    /// external sweep uses the struts. Skinned bodies use their live edges.
+    /// external sweep uses the struts. Skinned bodies use their live edges, and under strict's
+    /// laws their internal members too.
     pub(super) fn contact_edges(&self, own: bool) -> &[[u32; 2]] {
-        if own || self.struts.is_empty() {
+        if own || (self.struts.is_empty() && self.outer.is_empty()) {
             &self.edges
+        } else if self.struts.is_empty() {
+            &self.outer
         } else {
             &self.struts
         }
     }
+
+    /// Whether external edge `k` is an internal member. Two of them may pass each other. Only
+    /// a member through a sheet can hold two bodies together.
+    pub(super) fn is_member(&self, k: usize) -> bool {
+        !self.outer.is_empty() && k >= self.edges.len()
+    }
+}
+
+/// The unbroken beams between two contact points of `v`, at least one of them off its skin.
+/// Such a point is stopped by another body's panel. If the panel's edge could pass through the
+/// point's own beams, the panel would end up behind it and hold the bodies together.
+fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
+    let on = |list: &[u32], i: u32| list.binary_search(&i).is_ok();
+    let mut members: Vec<[u32; 2]> = v
+        .beams
+        .iter()
+        .filter(|b| !b.broken && b.a != b.b && segment_kind(b.kind))
+        .filter(|b| on(&s.external, b.a) && on(&s.external, b.b) && !(on(&s.nodes, b.a) && on(&s.nodes, b.b)))
+        .map(|b| [b.a.min(b.b), b.a.max(b.b)])
+        .collect();
+    members.sort_unstable();
+    members.dedup();
+    members
 }
 
 pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Vec<Surface> {
@@ -84,7 +134,7 @@ pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Ve
             && !v.triangles.is_empty()
             && !dat.velocity
             && !dat.paint;
-        if s.projected_shell || vehicles.len() == 1 {
+        if s.projected_shell || (vehicles.len() == 1 && !dat.laws()) {
             continue;
         }
         s.external.extend(
@@ -95,6 +145,12 @@ pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Ve
         );
         s.external.sort_unstable();
         s.external.dedup();
+        if dat.laws() && !v.triangles.is_empty() {
+            let members = internal_members(v, s);
+            if !members.is_empty() {
+                s.outer = s.edges.iter().copied().chain(members).collect();
+            }
+        }
     }
     surf
 }

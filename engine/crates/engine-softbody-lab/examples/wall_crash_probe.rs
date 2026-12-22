@@ -37,7 +37,7 @@ fn env(k: &str, d: f32) -> f32 {
 }
 
 /// The deepest any colliding panel's surface was in the wall at a step's end, by the nearest
-/// way out past its face, side or top: the wall's edge can cut a panel no node of which is in.
+/// way out past its face, back, side or top: the wall's edge can cut a panel no node of which is in.
 #[derive(Default)]
 struct Panels {
     deepest: (f32, [u32; 3], u32),
@@ -46,7 +46,7 @@ struct Panels {
 }
 
 impl Panels {
-    fn note(&mut self, s: &ExplicitBeams, (x0, top, face): (f32, f32, f32), step: u32) {
+    fn note(&mut self, s: &ExplicitBeams, [x0, top, face, back]: [f32; 4], step: u32) {
         const N: u32 = 16;
         for (t, tri) in s.triangles.iter().enumerate() {
             let k = tri.nodes;
@@ -61,7 +61,7 @@ impl Panels {
             for i in 0..=N {
                 for j in 0..=N - i {
                     let p = a + (b - a) * (i as f32 / N as f32) + (c - a) * (j as f32 / N as f32);
-                    deep = deep.max((p.z - face).min(p.x - x0).min(top - p.y));
+                    deep = deep.max((p.z - face).min(back - p.z).min(p.x - x0).min(top - p.y));
                 }
             }
             self.over += u32::from(deep > 1e-3);
@@ -229,7 +229,7 @@ fn main() -> Result<(), String> {
             step += 1;
             watch(&w.vehicles[0], step);
             ledger.note(&w, step);
-            panels.note(&w.vehicles[0], (x0, 2.0 * half.y, face), step);
+            panels.note(&w.vehicles[0], [x0, 2.0 * half.y, face, face + 2.0 * half.z], step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
@@ -237,7 +237,7 @@ fn main() -> Result<(), String> {
             step += 1;
             watch(&w.vehicles[0], step);
             ledger.note(&w, step);
-            panels.note(&w.vehicles[0], (x0, 2.0 * half.y, face), step);
+            panels.note(&w.vehicles[0], [x0, 2.0 * half.y, face, face + 2.0 * half.z], step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;

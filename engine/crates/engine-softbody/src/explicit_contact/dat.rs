@@ -766,7 +766,7 @@ impl ExplicitBeamsWorld {
     /// are local to each vehicle. This is a snapshot, not a time of impact.
     pub fn visit_mesh_crossings(&self, mut visit: impl FnMut(usize, [u32; 2], usize, [u32; 3])) -> usize {
         let x = world_positions(&self.vehicles);
-        let surf: Vec<Surface> = self.vehicles.iter().map(surface).collect();
+        let surf: Vec<Surface> = self.continuous.as_ref().map_or_else(|| self.vehicles.iter().map(surface).collect(), |d| skin::world_surfaces(&self.vehicles, d));
         let mut n = 0;
         let mut found = Vec::new();
         for a in 0..surf.len() {
@@ -915,7 +915,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 let (lo, hi) = bounds(tri.map(|i| x0[b][i as usize]));
                 grid.insert(k as u32, lo - r, hi + r);
             }
-            for &i in if own { &sa.nodes } else { &sa.external } {
+            for &i in if own { sa.own_points(dat.laws()) } else { &sa.external } {
                 let p = x0[a][i as usize];
                 grid.query(p, p, &mut found);
                 for &k in &found {
@@ -929,7 +929,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                         let neg = tri.map(|j| (b, j));
                         let mut rec = Rec::new(&neg, &cw, &[(a, i)], &[1.0], c, p, off);
                         if own {
-                            rec.d = dat.self_gap;
+                            rec.d = sa.own_gap(&dat.first[a], i, tri, dat.self_gap);
                         }
                         if rec.g < rec.d.max(floor) + r_q {
                             st.pairs_vt += 1;
@@ -953,7 +953,7 @@ fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3
                 grid.query(lo, hi, &mut found);
                 for &k in &found {
                     let f = sb.contact_edges(own)[k as usize];
-                    if own && (k as usize <= ke || f.iter().any(|x| e.contains(x))) {
+                    if (own && (k as usize <= ke || f.iter().any(|x| e.contains(x)))) || (!own && sa.is_member(ke) && sb.is_member(k as usize)) {
                         continue;
                     }
                     let [p2, q2] = f.map(|j| x0[b][j as usize]);
