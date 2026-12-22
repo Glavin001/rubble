@@ -189,11 +189,20 @@ Strict's laws now keep such points inside their own skin and make the beams betw
 
 | After 1 s of full reverse, bar 6 m | Before | Strict |
 |---|---:|---:|
-| Kit, 100 km/h each | 5.10 m, hooked | 🟢 10.76 m |
-| Kit, 60 km/h each, offset 0.9 m | 4.48 m, hooked | 🟢 8.53 m |
+| Kit, 100 km/h each, second car 0, 1, 2, 3, 5 mm over | 5.10 m, hooked (0 mm) | 🟢 5 of 5, 10.68–11.54 m |
+| Kit, 60 km/h each, offset 0.9 m, one run | 4.48 m, hooked | 🟢 12.23 m |
 | Legacy, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 2 of 5 separate (strict's laws) | 🟢 5 of 5, 14.99–16.36 m |
 
-Contact removes 147 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 33 kJ of the legacy cars' 402 kJ. 🔴 Neither has an independent loss prediction. One dense cluster needed 2,119 rows, so the limit is now 4,096. With 2,048 the legacy opening stopped, or fell back to rigid zones and gained up to 33 J.
+Contact removes 147 to 151 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 33 kJ of the legacy cars' 402 kJ. 🔴 Neither has an independent loss prediction. One dense cluster needed 2,119 rows, so the limit is now 4,096. With 2,048 the legacy opening stopped, or fell back to rigid zones and gained up to 33 J.
+
+**🟢 Edges that turned through each other · 2026-12-22** · The 10.76 m first reported here for the Kit was one run. With strict's laws and the second car 1, 2 or 3 mm over, all three stayed hooked (4.06–4.90 m), with 3 to 7 edges through the other car's hood. Two causes:
+
+- Two hood edges lay 0.00008 mm outside their 0.5 mm gap and were parting when the step began. The sweep's first touch was discarded because the pair was parting, and the rest of the step was only checked for pairs that started inside the gap. The edges then turned through each other. Now the exact sweep checks the rest. `turn_through_tests` holds the closed form.
+- `DAT_STRICT_LAWS=1` did not run the exact sweep that strict mode runs on every pair. Now it does.
+
+The withdrawal tests now fail on any edge left through the other car. They did not check that before. Strict mode itself caught these crossings but stopped at 1 mm, where one pair of near-parallel edges needs more than 16 rounds to settle. The limit is now 64 rounds and only steps that used to stop reach it. `strict_kit_one_millimetre_over` drives that crash. Ordinary contact gives the same distances and rigid zones as before at 0 and 1 mm.
+
+**🟢 Turning on return · 2026-12-22** · A pair pulled back after parting is returned to the gap it had a step ago. The points used were the ones closest a step ago, so after an 8 mm slide the impulse was that far off its line: 3.5 N·m·s in one step of the 100 km/h head-on. The return now uses the same shifted points as other hits (see held loads below). `a_return_after_a_slide_does_not_turn_the_pair` fails without it by 8.5 mm, which is the slide speed times the step.
 
 **🟢 Walls and pairs solved together · 2026-12-22** · Strict's laws solved panel pairs and the wall or road in turn, and each turn only added impulses. A push between two panels stayed after the wall had moved them apart. In the legacy sedan's 25% half wall at 108 km/h, two such pushes (74 and 33 N·s) put in 161 J and the step gained 32.4 J. Each turn now starts from the motion without contact plus the other's latest reaction. In the reduced case (`dat_joint`), a node that the wall alone turns to 4 m/s left at 7 m/s before and at 4 m/s now.
 
@@ -268,10 +277,10 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | Legacy opening, peak step, 6 runs | production 4.05–84.76 J | 2.31–26.92 J | 🟢 0 J |
 | Kit half wall 108 km/h, 50%: panel depth, contact work | 0 mm | 65 mm, 72 kJ | 🟢 0 mm, 34 kJ |
 | `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 74 mm |
-| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🔴 3.5 (see below) |
+| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.0 (2.8 before the fixes) |
 | `velocity_side_60`: unresolved steps | 0 | 0 | 🟢 0 (41 before the fix below) |
-| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.52 m |
-| `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 8.53 m |
+| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.54 m |
+| `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 12.23 m |
 | Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🟢 5 of 5 separate |
 
 The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. 
@@ -288,7 +297,7 @@ Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix a
 
 The side impact now passes, with 0 mm of paint overlap.
 
-**🔴 What still blocks adoption** · The ball strike's paint overlap (74 mm, bar 70), the pressed bumpers below, and one step of the 100 km/h head-on that turns the cars by 3.5 N·m·s (bar 2.0). There two edges of one car's own panels slide 8 mm in the step under 346 N·s. The fix above does not cover contacts at an edge's end.
+**🔴 What still blocks adoption** · The ball strike's paint overlap (74 mm, bar 70), the pressed bumpers below, and one of the two 100 km/h head-on runs in `velocity_head_100`, where a step did not settle and used 6 rigid zones. Strict mode would stop there. The test passes.
 
 Against the flat wall, keeping internal parts inside raises the Kit's restitution from 0.210 to 0.237 at 56 km/h (bar 0.25) and lowers the length lost from 0.333 to 0.315 m (real sedans 0.311–0.602 m). The Kit was already stiffer than real sedans. Medians of 8 strict runs, no energy gain or rigid projection.
 
