@@ -143,8 +143,23 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     // fast rigid body into a car): one node each after the vehicles', its centre
     // against the vehicle's collision triangles at its physical radius.
     let balls = sphere_bodies(vehicles);
+    // So are the edges and corners of the fixed boxes near them, before the spheres. Only
+    // where contact must be deformable: the rigid fallback would freeze whatever touches a
+    // wall's edge (Kit, half wall, 108 km/h: contact took 131 kJ, against 72 without).
+    let boxes = if dat.require_deformable { super::walls::edges::walls(vehicles, x0, x1) } else { Vec::new() };
     let nv = x0.len();
+    let nb = nv + boxes.len();
     let (mut x0e, mut x1e, mut vse, mut me, mut ime, mut vpe) = (x0.to_vec(), x1.clone(), vs.clone(), m.to_vec(), im.to_vec(), vpre.to_vec());
+    for b in &boxes {
+        x0e.push(b.corners.to_vec());
+        x1e.push(b.corners.to_vec());
+        vse.push(vec![Vec3::ZERO; 8]);
+        me.push(vec![super::walls::edges::CORNER_MASS; 8]);
+        ime.push(vec![1.0 / super::walls::edges::CORNER_MASS; 8]);
+        if !vpe.is_empty() {
+            vpe.push(vec![Vec3::ZERO; 8]);
+        }
+    }
     for b in &balls {
         x0e.push(vec![b.c]);
         x1e.push(vec![b.c + b.v * STEP]);
@@ -155,9 +170,10 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             vpe.push(vec![b.v]);
         }
     }
-    dat.warm.first_sphere = (!balls.is_empty()).then_some(nv);
+    dat.warm.first_sphere = (!balls.is_empty()).then_some(nb);
     // Keep the broad-phase search allowance out of the physical radius.
-    let extra = sphere_pairs(&balls, surf, &x0e, &x1e, nv, dat.min_gap.max(0.002));
+    let mut extra = sphere_pairs(&balls, surf, &x0e, &x1e, nb, dat.min_gap.max(0.002));
+    extra.extend(super::walls::edges::pairs(&boxes, vehicles, surf, &x0e, &x1e, nv, dat.min_gap));
     let mut all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
@@ -200,7 +216,14 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         travel: travel(x0, x1),
     });
     relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, st);
-    let pushed = walls.pushed.take();
+    let mut pushed = walls.pushed.take();
+    for (i, b) in boxes.iter().enumerate() {
+        for (&at, &v) in b.corners.iter().zip(&vse[nv + i]).filter(|(_, &v)| v != Vec3::ZERO) {
+            let j = v * super::walls::edges::CORNER_MASS;
+            st.wall_impulse += j.as_dvec3();
+            pushed.extend(b.shape.map(|k| (b.car, k, j, at)));
+        }
+    }
     super::walls::Walls::react(vehicles, pushed);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
@@ -210,21 +233,21 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             // The velocity solve already applied this impulse. Report it once
             // to the fracture window, outside end_step's pending force sums.
             // A frictionless sphere takes its resultant through the centre.
-            let impulse = b.m * (vse[nv + i][0] - b.v);
+            let impulse = b.m * (vse[nb + i][0] - b.v);
             let shape = &mut r.shapes[b.shape];
             shape.impulse += impulse;
             // Use the accepted drift, including any relist. Ordinary rows
             // integrate the kick for h, so the difference is zero. A strike
             // after free flight t contributes -t Δv. Its moment about the
             // start centre is (-t Δv) × m v_out = t v_in × J.
-            let outgoing = vse[nv + i][0];
+            let outgoing = vse[nb + i][0];
             let full = (b.c + b.v * STEP) + (outgoing - b.v) * STEP;
-            let split = if dat.surface_impacts { x1e[nv + i][0] - full } else { Vec3::ZERO };
+            let split = if dat.surface_impacts { x1e[nb + i][0] - full } else { Vec3::ZERO };
             shape.moment += (b.c - shape.reference).cross(impulse) + split.cross(b.m * outgoing);
             // end_step will add one full drift at the outgoing speed.
             r.bodies[b.body].pos += split;
             shape.peak = shape.peak.max(impulse.length() / STEP);
-            r.bodies[b.body].vel = vse[nv + i][0];
+            r.bodies[b.body].vel = vse[nb + i][0];
         }
     }
     x1e.truncate(nv);

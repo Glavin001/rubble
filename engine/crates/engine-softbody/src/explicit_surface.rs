@@ -29,7 +29,6 @@
 //! Every operation is single precision in a fixed order (sums left to right, no
 //! fusing): the GPU kernel (`explicit_beams.slang`, `surfaceContact`) does the same.
 
-use crate::explicit_guard::holds_face;
 use crate::explicit_shift::{split_parts, split_units};
 use crate::explicit_beams::{
     contact_response, no_positive_work_body, surface_response, to_fixed,
@@ -521,11 +520,13 @@ impl ExplicitBeams {
             let ims = if self.budgeted_shift { [0, 1, 2].map(|j| im(&nd[j], 1)) } else { ims };
             let own = [0, 1, 2].map(|j| (tri[j], if w[j] > 0.0 { w[j] * (m * ims[j]) } else { 0.0 }, parts[j]));
             let delta = self.shift_delta(p, budget, dot3(fh, nn), &own);
-            // The force above stopped the approach and the node guard keeps every corner
-            // out. A push without velocity would only take the gap a panel behind needs.
-            let held = self.guard_holds_faces && f.slot < statics
+            // The force above stopped the approach, the node guard keeps every corner out
+            // and strict contact sweeps the box's edges and corners against the panel. A
+            // push without velocity would only take the gap a panel behind needs.
+            let fixed = f.slot < statics || self.rigid.as_ref().is_some_and(|rs| rs.bodies[rs.shapes[(f.slot - statics) as usize].body as usize].is_still());
+            let held = self.guard_holds_faces && fixed
                 && !nd.iter().any(|n| n.has(NODE_NO_GROUND))
-                && holds_face(&shapes[f.slot as usize].0, &tri.map(|i| self.origin + self.nodes[i as usize].pos));
+                && matches!(shapes[f.slot as usize].0, SurfaceShape::Box { .. });
             if delta > 0.0 && !held {
                 let qd = delta * m;
                 for j in 0..3 {

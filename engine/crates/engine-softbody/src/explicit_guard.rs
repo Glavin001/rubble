@@ -16,8 +16,8 @@
 //! it: the state the position step's fault needs ([`crate::explicit_shift`]).
 //!
 //! The guard is continuous detection for the one pair that needs no search: a node that
-//! is outside every box and shape at a step's start and would be inside one at its end
-//! (x + h·v′ + its position step) has the part of that motion that closes on the face
+//! is outside every box and shape at a step's start and would get into one on its way to
+//! its end (x + h·v′ + its position step; a round shape: at its end) has the part of that motion that closes on the face
 //! taken out, of the velocity and of the position step. It removes only closing speed
 //! (never more kinetic energy than the closing's own), makes none, and a node already
 //! inside is left to the contact that was there before.
@@ -26,7 +26,6 @@ use crate::explicit_beams::{
     box_face, contact_force, shape_face, ContactSurface, ExplicitBeams, Node, StaticBox, StaticShape,
 };
 use crate::explicit_rigid::{ProxySet, WorldGeom};
-use crate::explicit_surface::SurfaceShape;
 use glam::Vec3;
 
 /// [`ExplicitBeams::static_guard`]'s value for a new vehicle: off, on with
@@ -64,24 +63,32 @@ pub fn inside(boxes: &[StaticBox], shapes: &[StaticShape], bounds: &[StaticBox],
     boxes.iter().find_map(|b| box_face(b, x)).or_else(|| shapes.iter().zip(bounds).find_map(|(s, b)| shape_face(s, b, x)))
 }
 
-/// Of outward planes (the start's and the end's signed distances, the normal), the one a
-/// straight path crosses last: where it gets into the convex solid they bound. None when
-/// the start is behind them all (inside). Beside an edge this is not the end's nearest
-/// face: 13 m/s into a wall 2 mm from its side ends 5 mm deep and 2 mm from that side,
-/// and taking the sideways motion out let the node through the front (`Dat` pressed it).
+/// Of outward planes (the start's and the end's signed distances, the normal), the one by
+/// which a straight path gets into the convex solid they bound: the last it crosses inward,
+/// if it has crossed none outward by then. None when the path misses the solid or starts in
+/// it. Beside an edge this is not the end's nearest face: 13 m/s into a wall 2 mm from its
+/// side ends 5 mm deep and 2 mm from that side, and taking the sideways motion out let the
+/// node through the front (`Dat` pressed it). Nor need the end be inside: a node on the face
+/// 1 mm from the edge cut the corner in one step, 4 mm back beside the wall, and the wall's
+/// edge then stood in its panels.
 fn entered(planes: impl IntoIterator<Item = (f32, f32, Vec3)>) -> Option<Vec3> {
     let mut best: Option<(f32, Vec3)> = None;
+    let mut out = f32::INFINITY;
     for (s0, s1, n) in planes {
-        // (The end is inside: s1 < 0.)
-        if !(s0 >= 0.0) {
-            continue;
-        }
-        let t = s0 / (s0 - s1);
-        if best.is_none_or(|(b, _)| t > b) {
-            best = Some((t, n));
+        if s0 >= 0.0 {
+            // In front of this plane all the way: never in the solid.
+            if !(s1 < 0.0) {
+                return None;
+            }
+            let t = s0 / (s0 - s1);
+            if best.is_none_or(|(b, _)| t > b) {
+                best = Some((t, n));
+            }
+        } else if s1 > 0.0 {
+            out = out.min(s0 / (s0 - s1));
         }
     }
-    best.map(|(_, n)| n)
+    best.filter(|&(t, _)| t < out).map(|(_, n)| n)
 }
 
 /// The six planes of a box, in [`box_face`]'s order, from its frame's coordinates
@@ -94,15 +101,18 @@ fn box_planes(a: Vec3, b: Vec3, lo: Vec3, hi: Vec3, axes: [Vec3; 3], back: [Vec3
 
 const WORLD: [[Vec3; 3]; 2] = [[Vec3::X, Vec3::Y, Vec3::Z], [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]];
 
-/// The face by which the straight move `a` → `b` got into a box (`b` inside it).
+/// The face by which the straight move `a` → `b` gets into a box, if it does.
 pub fn box_entry(s: &StaticBox, a: Vec3, b: Vec3) -> Option<Vec3> {
-    let near = box_face(s, b)?;
-    entered(box_planes(a, b, s.lo, s.hi, WORLD[0], WORLD[1])).or(Some(near))
+    entered(box_planes(a, b, s.lo, s.hi, WORLD[0], WORLD[1])).or_else(|| box_face(s, b))
 }
 
-/// [`box_entry`] for a shape. A round surface has one normal at a point, the end's.
+/// [`box_entry`] for a shape. A round one is asked at the end of the move only, where its
+/// surface has one normal.
 pub fn shape_entry(s: &StaticShape, bounds: &StaticBox, a: Vec3, b: Vec3) -> Option<Vec3> {
-    let near = shape_face(s, bounds, b)?;
+    let near = shape_face(s, bounds, b);
+    if near.is_none() && !matches!(s, StaticShape::OrientedBox { .. }) {
+        return None;
+    }
     let dot = |a: Vec3, b: Vec3| a.x * b.x + a.y * b.y + a.z * b.z;
     let face = match *s {
         StaticShape::OrientedBox { centre, half, axes, .. } => {
@@ -124,7 +134,7 @@ pub fn shape_entry(s: &StaticShape, bounds: &StaticBox, a: Vec3, b: Vec3) -> Opt
         }
         StaticShape::Capsule { .. } | StaticShape::Sphere { .. } => None,
     };
-    face.or(Some(near))
+    face.or(near)
 }
 
 /// What no node may enter: a vehicle's own boxes and shapes, and the World's bodies that
@@ -151,7 +161,7 @@ impl Solids<'_> {
             }))
     }
 
-    /// The first solid the move `a` → `b` ends inside: its entry face, and its proxy shape.
+    /// The first solid the move `a` → `b` gets into: its entry face, and its proxy shape.
     fn entry(&self, a: Vec3, b: Vec3) -> Option<(Vec3, Option<usize>)> {
         let own = self.boxes.iter().find_map(|s| box_entry(s, a, b));
         let own = own.or_else(|| self.shapes.iter().zip(self.bounds).find_map(|(s, d)| shape_entry(s, d, a, b)));
@@ -160,9 +170,8 @@ impl Solids<'_> {
                 let n = match g {
                     WorldGeom::Static(s) => shape_entry(s, &d, a, b)?,
                     WorldGeom::Hull(p) => {
-                        let near = hull_face_in(p, &d, b)?;
                         let at = |x: Vec3, n: Vec3, d: f32| n.x * x.x + n.y * x.y + n.z * x.z - d;
-                        entered(p.iter().map(|&(n, d)| (at(a, n, d), at(b, n, d), n))).unwrap_or(near)
+                        entered(p.iter().map(|&(n, d)| (at(a, n, d), at(b, n, d), n))).or_else(|| hull_face_in(p, &d, b))?
                     }
                 };
                 Some((n, Some(k)))
@@ -180,7 +189,7 @@ fn hull_face_in(planes: &[(Vec3, f32)], b: &StaticBox, x: Vec3) -> Option<Vec3> 
 }
 
 /// The guard: a node at `x`, outside every solid, about to move by `h`·`vel` and
-/// its position step `shift`. While the end point is inside one (n the normal of the face
+/// its position step `shift`. While the move gets into one (n the normal of the face
 /// the move enters by), the parts of the velocity and of the position step that close on that face
 /// are taken out (v − n·min(v·n, 0)); at most three faces (a corner). Returns the velocity
 /// and the position step to apply. A node that is inside at the start, or whose end point
@@ -231,28 +240,6 @@ pub fn guard_with(
         }
     }
     (v, d)
-}
-
-/// Whether keeping each of `points` out of the box `s` is enough to keep the whole
-/// element (their convex hull) out: every point lies in front of the same box face and
-/// over it. The hull then stays in the half-space in front of that face. Past the face's
-/// rim a point can go behind its plane without entering the box, so the box's edge could
-/// cut the hull: false there. A hit's normal is not asked. Close to the face it is a
-/// difference of nearly equal positions and can tilt by a few milliradians.
-pub fn holds_face(s: &SurfaceShape, points: &[Vec3]) -> bool {
-    let SurfaceShape::Box { c, axes, half } = *s else {
-        return false;
-    };
-    (0..3).any(|f| {
-        [-1.0, 1.0].into_iter().any(|out: f32| {
-            points.iter().all(|&p| {
-                (0..3).all(|k| {
-                    let d = axes[k].dot(p - c);
-                    if k == f { out * d >= half[k] } else { d.abs() <= half[k] }
-                })
-            })
-        })
-    })
 }
 
 impl ExplicitBeams {

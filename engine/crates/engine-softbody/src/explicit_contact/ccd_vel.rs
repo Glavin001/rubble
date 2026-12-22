@@ -229,7 +229,7 @@ impl Ctx<'_> {
             for j in 0..4 {
                 let m = self.mi(r.k[j]);
                 if m > 0.0 && r.w[j] != 0.0 {
-                    let d = r.n * (r.w[j] * m * l * s);
+                    let d = r.n * (r.w[j] * if m < precise::HEAVY { 1.0 } else { m } * l * s);
                     let e = &mut sums[r.k[j].0][r.k[j].1 as usize];
                     for (k, c) in d.to_array().into_iter().enumerate() {
                         let f = (c as f64 * VEL_FIXED as f64).round_ties_even();
@@ -245,7 +245,9 @@ impl Ctx<'_> {
         for (v, row) in sums.iter().enumerate() {
             for (i, a) in row.iter().enumerate() {
                 if *a != [0; 3] {
-                    vel[v][i] += Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
+                    let sum = Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
+                    let m = self.im[v][i];
+                    vel[v][i] += if m < precise::HEAVY { sum * m } else { sum };
                 }
             }
         }

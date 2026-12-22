@@ -6,6 +6,8 @@
 
 #[path = "dat_ground.rs"]
 mod ground;
+#[path = "dat_wall_edges.rs"]
+pub(super) mod edges;
 use super::{DatStats, STEP};
 use crate::explicit_beams::{ExplicitBeams, StaticBox, StaticShape, NODE_IMMOVABLE, NODE_NO_GROUND};
 use crate::explicit_guard::{guard_with, Solids};
@@ -292,23 +294,6 @@ mod tests {
         }
         // The ordinary mode still takes the position step this test is about.
         assert!(run(false, 1.0).0 > 1e-4);
-    }
-
-    #[test]
-    fn the_guard_holds_a_panel_only_over_one_face() {
-        use crate::explicit_guard::holds_face;
-        use crate::explicit_surface::SurfaceShape;
-        let axes = [Vec3::X, Vec3::Y, Vec3::Z];
-        let s = SurfaceShape::Box { c: Vec3::Z, axes, half: Vec3::ONE };
-        let p = |x, z| Vec3::new(x, 0.0, z);
-        let near = [p(-0.5, -0.01), p(0.5, -0.02), p(0.0, 0.0)];
-        assert!(holds_face(&s, &near));
-        // Past the rim, behind the face, or split between two faces.
-        assert!(!holds_face(&s, &[near[0], near[1], p(1.1, -0.01)]));
-        assert!(!holds_face(&s, &[near[0], near[1], p(0.0, 0.001)]));
-        assert!(!holds_face(&s, &[near[0], near[1], p(1.1, 1.0)]));
-        assert!(!holds_face(&s, &[near[0], near[1], p(0.0, 2.1)]));
-        assert!(!holds_face(&SurfaceShape::Sphere { c: Vec3::Z, radius: 1.0 }, &near));
     }
 
     /// The World's fixed bodies are walls too, and take the reaction. A body under way

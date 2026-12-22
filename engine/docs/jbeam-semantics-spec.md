@@ -2867,10 +2867,13 @@ switches off nothing changes, bit for bit.
   the same for the centred damping's correction (§39), which moves a node after the node pass.
   The face is the last plane the move crosses on its way in, not the one nearest its end
   (changed 2026-12-22: beside a wall's edge the nearest face is the side, and a node pressed at
-  13 m/s went through the front). The World's fixed bodies, which reach a vehicle as rigid
+  13 m/s went through the front). A box, a turned box or a hull is asked about the whole
+  straight move, so a node cannot cut a corner or jump a thin wall; a round shape at its end. The World's fixed bodies, which reach a vehicle as rigid
   proxies with no inverse mass and no velocity, are guarded the same and take the reaction;
   moving bodies are not. Continuous contact's response is held to the same solids: each round
-  of it is followed by the guard until neither changes a velocity.
+  of it is followed by the guard until neither changes a velocity. Strict contact
+  (`Dat::require_deformable`) also sweeps the boxes' edges and corners against the vehicle's
+  edges and triangles (`dat_wall_edges.rs`), and gives no position step at a fixed box.
   **CPU only so far:** the kernels still use the nearest face and leave the World's bodies out,
   so near a box's edge the GPU does not match the CPU, and the lab page still lets nodes in.
   It removes closing speed only and makes none; a node already inside is left to node contact.

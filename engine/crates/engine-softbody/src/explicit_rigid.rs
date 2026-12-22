@@ -278,6 +278,13 @@ pub fn hull_face(planes: &[(Vec3, f32)], x: Vec3) -> Option<Vec3> {
     best.map(|(_, n)| n)
 }
 
+impl RigidProxy {
+    /// Infinite mass and at rest: a wall of the World's.
+    pub(crate) fn is_still(&self) -> bool {
+        self.is_static() && self.vel == Vec3::ZERO && self.ang_vel == Vec3::ZERO
+    }
+}
+
 impl ProxySet {
     /// The shapes, as this step placed them, of the bodies that do not move (infinite mass
     /// and at rest): what [`crate::explicit_guard`] keeps nodes out of. A kinematic body
@@ -285,7 +292,7 @@ impl ProxySet {
     pub(crate) fn still(&self) -> impl Iterator<Item = (usize, &WorldGeom, crate::explicit_beams::StaticBox)> {
         self.shapes.iter().enumerate().filter_map(|(k, s)| {
             let b = &self.bodies[s.body as usize];
-            let (g, lo, hi) = s.world.as_ref().filter(|_| b.is_static() && b.vel == Vec3::ZERO && b.ang_vel == Vec3::ZERO)?;
+            let (g, lo, hi) = s.world.as_ref().filter(|_| b.is_still())?;
             Some((k, g, crate::explicit_beams::StaticBox { lo: *lo, hi: *hi }))
         })
     }

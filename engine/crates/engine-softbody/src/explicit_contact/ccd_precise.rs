@@ -3,6 +3,10 @@
 use super::{Ctx, VRow, Vec3};
 use glam::DVec3;
 
+/// Inverse mass (1/kg) under which a node's fixed-point sum is of its impulses, divided by the
+/// mass afterwards: a wall's corner never moves a whole unit, and would lose its reaction.
+pub const HEAVY: f32 = 1e-9;
+
 // A 2^-36 m/s unit is below one f32 ULP at ordinary impact speeds and
 // leaves 26 whole magnitude bits in the old 62-bit term range. Use checked
 // i128 sums on CPU to avoid reducing the supported velocity range.
@@ -121,7 +125,7 @@ impl Ctx<'_> {
                 if mi <= 0. || w == 0. {
                     continue;
                 }
-                let dv = delta(r, w, mi, l, s);
+                let dv = delta(r, w, if mi < HEAVY { 1. } else { mi }, l, s);
                 for (a, q) in sums[k.0][k.1 as usize].iter_mut().zip(dv.to_array()) {
                     let f = (q * scale).round_ties_even();
                     assert!(
@@ -136,7 +140,10 @@ impl Ctx<'_> {
         }
         for (b, body) in sums.iter().enumerate() {
             for (i, s) in body.iter().enumerate() {
-                let dv = DVec3::from_array(s.map(|x| x as f64 / scale));
+                let mut dv = DVec3::from_array(s.map(|x| x as f64 / scale));
+                if self.im[b][i] < HEAVY {
+                    dv *= f64::from(self.im[b][i]);
+                }
                 vel[b][i] = (base[b][i].as_dvec3() + dv).as_vec3();
             }
         }
@@ -149,7 +156,10 @@ impl Ctx<'_> {
             if w == 0. {
                 continue;
             }
-            let mi = self.mi(k);
+            let mi = match self.mi(k) {
+                m if m > 0. && m < HEAVY => 1.,
+                m => m,
+            };
             if mi == 0. {
                 st.fixed_row_impulse += r.n.as_dvec3() * f64::from(w) * f64::from(r.l);
             } else if wide {

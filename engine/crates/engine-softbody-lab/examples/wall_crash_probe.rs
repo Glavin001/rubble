@@ -36,6 +36,42 @@ fn env(k: &str, d: f32) -> f32 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
 }
 
+/// The deepest any colliding panel's surface was in the wall at a step's end, by the nearest
+/// way out past its face, side or top: the wall's edge can cut a panel no node of which is in.
+#[derive(Default)]
+struct Panels {
+    deepest: (f32, [u32; 3], u32),
+    /// Panel-steps over 1 mm.
+    over: u32,
+}
+
+impl Panels {
+    fn note(&mut self, s: &ExplicitBeams, (x0, top, face): (f32, f32, f32), step: u32) {
+        const N: u32 = 16;
+        for (t, tri) in s.triangles.iter().enumerate() {
+            let k = tri.nodes;
+            if s.tri_dead.get(t) == Some(&true) || s.tri_anti_only(t) || k.iter().any(|&i| s.nodes[i as usize].has(NODE_NO_GROUND)) {
+                continue;
+            }
+            let [a, b, c] = k.map(|i| s.nodes[i as usize].pos + s.origin);
+            if a.z.max(b.z).max(c.z) <= face || a.x.max(b.x).max(c.x) <= x0 {
+                continue;
+            }
+            let mut deep = 0f32;
+            for i in 0..=N {
+                for j in 0..=N - i {
+                    let p = a + (b - a) * (i as f32 / N as f32) + (c - a) * (j as f32 / N as f32);
+                    deep = deep.max((p.z - face).min(p.x - x0).min(top - p.y));
+                }
+            }
+            self.over += u32::from(deep > 1e-3);
+            if deep > self.deepest.0 {
+                self.deepest = (deep, k, step);
+            }
+        }
+    }
+}
+
 /// Each step's contact work (`DatStats::contact_work`, `DAT_ENERGY=1`), and the kinetic
 /// energy change of holding nodes at the wall and of the car's own surfaces (J).
 #[derive(Default)]
@@ -167,7 +203,9 @@ fn main() -> Result<(), String> {
     let (mut first, mut deepest) = ([None; 2], [(0f32, 0usize, 0u32); 2]);
     let mut watch = |s: &ExplicitBeams, step: u32| {
         for (i, n) in s.nodes.iter().enumerate() {
-            let (d, k) = (depth(n.pos + s.origin), usize::from(n.has(NODE_NO_GROUND)));
+            let p = n.pos + s.origin;
+            // (By the nearest way out: a node at the wall's side is not deep behind its face.)
+            let (d, k) = (depth(p).min(p.x - x0).min(2.0 * half.y - p.y), usize::from(n.has(NODE_NO_GROUND)));
             if d > 0.0 && first[k].is_none() {
                 first[k] = Some((step, i, d));
             }
@@ -176,7 +214,7 @@ fn main() -> Result<(), String> {
             }
         }
     };
-    let mut ledger = Ledger::default();
+    let (mut ledger, mut panels) = (Ledger::default(), Panels::default());
     let mut step = 0;
     let (mut worst_x, mut worst_i, mut worst_xin, mut worst_iin, mut worst_node, mut worst_paint) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
     for k in 0..frames {
@@ -191,6 +229,7 @@ fn main() -> Result<(), String> {
             step += 1;
             watch(&w.vehicles[0], step);
             ledger.note(&w, step);
+            panels.note(&w.vehicles[0], (x0, 2.0 * half.y, face), step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
@@ -198,6 +237,7 @@ fn main() -> Result<(), String> {
             step += 1;
             watch(&w.vehicles[0], step);
             ledger.note(&w, step);
+            panels.note(&w.vehicles[0], (x0, 2.0 * half.y, face), step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;
@@ -262,5 +302,6 @@ fn main() -> Result<(), String> {
         ke0 * 1e-3, ke1 * 1e-3, u0 * 1e-3, u1 * 1e-3, removed * 1e-3, 100.0 * removed / ke0, -v1 / v0
     );
     ledger.print();
+    println!("ENTRY panel surfaces: deepest {:.4} mm, {:?} at step {}; {} panel-steps over 1 mm", panels.deepest.0 * 1e3, panels.deepest.1, panels.deepest.2, panels.over);
     Ok(())
 }

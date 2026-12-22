@@ -5,6 +5,9 @@
 //! node enters by, the bumper's node 364 went 5 mm through the front beside the wall's edge
 //! at step 107, and 21 mm by step 118. With velocity contact, which the acceptance runs use,
 //! it was 95 mm in by step 110. The control: the guard off, nodes are deep inside.
+//!
+//! With strict contact the wall's edge does not cut a panel either: no point of the car's
+//! collision skin is inside. The control: velocity contact, which does not sweep the edge.
 
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -14,9 +17,24 @@ use engine_softbody_authoring::authoring::rig;
 use engine_softbody_authoring::vehicle_compare::settings;
 use glam::{Quat, Vec3};
 
-/// The deepest any colliding node was behind the wall's face at a step's end (m), and the
-/// momentum the wall was given along the car's way (N s; the World's body only).
-fn crash(world_body: bool, guard: bool, velocity: bool) -> (f32, f32) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Position,
+    Velocity,
+    Strict,
+}
+
+/// The deepest any colliding node, and any point of a colliding panel, was in the wall at a
+/// step's end (m), and the momentum the wall was given along the car's way (N s; the World's
+/// body only).
+#[derive(Debug)]
+struct Depths {
+    node: f32,
+    panel: f32,
+    impulse: f32,
+}
+
+fn crash(world_body: bool, guard: bool, how: How) -> Depths {
     let built = rig::rig_vehicle("sedan", None, None).expect("rig the generated sedan");
     let files = rig::mod_files(&built);
     let txt: Vec<(String, String)> = files.iter().filter(|(p, _)| p.ends_with(".jbeam")).map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned())).collect();
@@ -45,35 +63,49 @@ fn crash(world_body: bool, guard: bool, velocity: bool) -> (f32, f32) {
     }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     let mut dat = Dat::new(0.08, 0.85);
-    dat.velocity = velocity;
+    (dat.velocity, dat.require_deformable) = (how != How::Position, how == How::Strict);
     w.continuous = Some(dat);
-    let mut deep = 0.0f32;
+    // How far in a point is, by the nearest way out past the face, the side or the top.
+    let inside = |p: Vec3| (p.z - face).min(p.x - x0).min(2.0 * half.y - p.y);
+    let (mut node, mut panel) = (0.0f32, 0.0f32);
     for _ in 0..150 {
         w.frame(1);
         let s = &w.vehicles[0];
-        for n in s.nodes.iter().filter(|n| !n.has(NODE_NO_GROUND)) {
-            let p = n.pos + s.origin;
-            if p.x > x0 && p.x < x1 && p.y < 2.0 * half.y && p.z < face + 2.0 * half.z {
-                deep = deep.max(p.z - face);
+        let at = |i: u32| s.nodes[i as usize].pos + s.origin;
+        let meets = |i: u32| !s.nodes[i as usize].has(NODE_NO_GROUND);
+        node = (0..s.nodes.len() as u32).filter(|&i| meets(i)).fold(node, |d, i| d.max(inside(at(i))));
+        for (t, tri) in s.triangles.iter().enumerate() {
+            if s.tri_dead.get(t) == Some(&true) || s.tri_anti_only(t) || !tri.nodes.iter().all(|&i| meets(i)) {
+                continue;
+            }
+            let [a, b, c] = tri.nodes.map(at);
+            if a.z.max(b.z).max(c.z) > face && a.x.max(b.x).max(c.x) > x0 {
+                for (i, j) in (0..=16).flat_map(|i| (0..=16 - i).map(move |j| (i as f32 / 16.0, j as f32 / 16.0))) {
+                    panel = panel.max(inside(a + (b - a) * i + (c - a) * j));
+                }
             }
         }
     }
-    (deep, w.vehicles[0].rigid.as_ref().map_or(0.0, |r| r.shapes[0].impulse.z))
+    let impulse = w.vehicles[0].rigid.as_ref().map_or(0.0, |r| r.shapes[0].impulse.z);
+    Depths { node, panel, impulse }
 }
 
 #[test]
-fn no_node_enters_the_half_wall() {
-    let runs = [(false, true, false), (true, true, false), (true, true, true), (true, false, false)];
-    let r: Vec<(f32, f32)> = std::thread::scope(|t| {
-        let h: Vec<_> = runs.iter().map(|&(body, guard, velocity)| t.spawn(move || crash(body, guard, velocity))).collect();
+fn nothing_enters_the_half_wall() {
+    let runs = [(true, true, How::Position), (true, true, How::Velocity), (true, true, How::Strict), (true, false, How::Position)];
+    let r: Vec<Depths> = std::thread::scope(|t| {
+        let h: Vec<_> = runs.iter().map(|&(body, guard, how)| t.spawn(move || crash(body, guard, how))).collect();
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    eprintln!("deepest (m), wall impulse (N s): own box {:?}, World's body {:?}, with velocity contact {:?}, no guard {:?}", r[0], r[1], r[2], r[3]);
-    // (Under a hundredth of a millimetre: the rounding of the face's own position.)
-    assert!(r[0].0 < 1e-5, "own box: {} mm inside", r[0].0 * 1e3);
-    for (r, how) in [(r[1], "position"), (r[2], "velocity")] {
-        assert!(r.0 < 1e-5, "the World's body, {how} contact: {} mm inside", r.0 * 1e3);
-        assert!(r.1 > 1000.0, "the World's body takes the crash's momentum: {} N s", r.1);
+    for (run, r) in runs.iter().zip(&r) {
+        eprintln!("World's body, guard, contact {run:?}: {r:?}");
     }
-    assert!(r[3].0 > 1e-3, "the control reaches the wall: {} mm", r[3].0 * 1e3);
+    // (Under a hundredth of a millimetre: the rounding of the face's own position.)
+    for (run, r) in runs.iter().zip(&r).take(3) {
+        assert!(r.node < 1e-5, "{run:?}: a node {} mm inside", r.node * 1e3);
+        assert!(!run.0 || r.impulse > 1000.0, "{run:?}: the World's body takes the crash's momentum: {} N s", r.impulse);
+    }
+    assert!(r[2].panel < 1e-5, "strict: a panel {} mm inside", r[2].panel * 1e3);
+    assert!(r[1].panel > 5e-3, "the edge's control: {} mm", r[1].panel * 1e3);
+    assert!(r[3].node > 1e-3, "the guard's control reaches the wall: {} mm", r[3].node * 1e3);
 }

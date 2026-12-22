@@ -391,3 +391,33 @@ fn the_guard_stops_a_node_at_the_face_it_crosses_not_the_nearest_one() {
     let (v, _) = guard(&[], &[post], &[post.bounds()], Vec3::new(0.125, 1.5005, 0.0), Vec3::new(0.0, -10.0, 0.0), Vec3::ZERO, STEP);
     assert_eq!(v, Vec3::ZERO);
 }
+
+/// The whole path counts, not only its end: a node on the face near the edge may not cut the
+/// corner to a place beside the wall (the Kit's node 452, step 236 of a 40 % overlap crash at
+/// 108 km/h), nor may one jump a thin wall. A path that misses the wall is left alone.
+#[test]
+fn the_guard_stops_a_node_that_would_pass_through() {
+    use engine_softbody::explicit_beams::StaticShape;
+    use glam::Quat;
+    let half = Vec3::new(2.4, 1.25, 0.5);
+    let wall = StaticBox::centered(Vec3::ZERO, half);
+    let (at, u) = (Vec3::new(1.08e-3 - half.x, 0.0, -half.z), Vec3::new(-3.034, 0.0, 8.379));
+    assert_eq!(guard(&[wall], &[], &[], at, u, Vec3::ZERO, STEP).0, Vec3::new(u.x, 0.0, 0.0));
+    let turn = Quat::from_rotation_y(0.7);
+    let shape = StaticShape::oriented_box(Vec3::ZERO, half, turn);
+    let off = at - 1e-6 * Vec3::Z;
+    let (v, _) = guard(&[], &[shape], &[shape.bounds()], turn * off, turn * u, Vec3::ZERO, STEP);
+    assert!((v - turn * Vec3::new(u.x, 0.0, 0.0)).length() < 1e-4, "{v}");
+    // A 5 mm sheet, 15 mm a step.
+    let sheet = StaticBox::centered(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.0025));
+    let (v, _) = guard(&[sheet], &[], &[], Vec3::new(0.0, 0.0, -0.005), Vec3::new(1.0, 0.0, 30.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::X);
+    // Round the edge without touching it, along the face, and away.
+    for (at, u) in [
+        (Vec3::new(0.2e-3 - half.x, 0.0, -0.002 - half.z), Vec3::new(-3.0, 0.0, 8.0)),
+        (at, Vec3::new(-3.0, 1.0, 0.0)),
+        (at, Vec3::new(3.0, 0.0, -8.0)),
+    ] {
+        assert_eq!(guard(&[wall], &[], &[], at, u, Vec3::ZERO, STEP).0, u);
+    }
+}

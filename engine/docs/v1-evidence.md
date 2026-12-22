@@ -195,7 +195,7 @@ The legacy rows use the reverse-test launch, so their unshifted run differs from
 
 The Kit carries no occupants or ballast, and added mass would increase its crush. Contact takes about 20 of the 174 kJ, so removing all of that loss would add roughly a tenth to the energy its beams absorb. Reproduce from `engine/` with an export as in [the springback trace](crash-reference.md#trace-springback-in-the-kit-midsize), `DAT_RESPONSE=vel`, `continuous` contact, 8 runs and height `-20`.
 
-**🟢 Strict contact against a flat wall** · S11 with strict contact used to stop at first impact. The surface pass stops an approach by velocity in a 2–2.5 cm band, then also pushed panels away from the wall by position. That push moved single nodes up to 1.9 mm with no velocity, which used up the 2 mm gap to the panel behind. Strict contact now leaves that push out when every corner of a panel is over and in front of the same box face, because the node guard alone keeps such a panel out. Box edges, corners and curved shapes keep it.
+**🟢 Strict contact against a flat wall** · S11 with strict contact used to stop at first impact. The surface pass stops an approach by velocity in a 2–2.5 cm band, then also pushed panels away from the wall by position. That push moved single nodes up to 1.9 mm with no velocity, which used up the 2 mm gap to the panel behind. Strict contact now leaves that push out at any fixed box, whose faces the node guard holds and whose edges it sweeps. Curved shapes keep it.
 
 All 16 stock Kit runs finish with zero rigid projections, no energy gain and no colliding node inside the wall. Medians of eight, `rebound_probe … 56 strict 8 -20` and the same at 100:
 
@@ -209,9 +209,9 @@ All 16 stock Kit runs finish with zero rigid projections, no energy gain and no 
 
 Two Kits meeting head-on should each travel as far as one Kit into a wall at the same speed. Under strict contact each travels about 0.56 m at 56 km/h and 0.87 m at 100 km/h (±0.02 m), 9% and 12% too far. The Kit is still stiffer than real sedans at 56 km/h. The remaining excess is in how two fronts engage, not in wall contact. A non-colliding bracket node (`bpbeam_frg1`) reaches 30 mm into the wall in one strict run and up to 96 mm under ordinary velocity contact.
 
-🔴 Cars without the wall guard are not covered. The legacy sedan still stops at 56 km/h. Poles, offset blocks and box edges are untested in strict mode.
+🔴 Cars without the wall guard are not covered. The legacy sedan without it still stops at 56 km/h. Poles are untested in strict mode.
 
-**🟢 Half wall on the CPU** · The wall guard stopped motion toward the face nearest a node's end point. Beside the wall's edge that is the side, so nodes went through the front. It also ignored the World's fixed bodies, which is how the lab page has its wall. The guard now uses the face the node enters by and covers fixed World bodies, which take the reaction. Contact is rechecked against the wall after every response.
+**🟢 Half wall on the CPU** · The wall guard stopped motion toward the face nearest a node's end point. Beside the wall's edge that is the side, so nodes went through the front. It also ignored the World's fixed bodies, which is how the lab page has its wall. The guard now uses the face the node enters by, tests the whole move rather than only its end, and covers fixed World bodies, which take the reaction. Contact is rechecked against the wall after every response.
 
 Deepest colliding node inside the wall, checked every step, 108 km/h, wall as a fixed World body:
 
@@ -229,7 +229,21 @@ Run `half_wall_entry` in `engine-softbody-authoring`, or `wall_crash_probe` with
 
 Brackets such as `bpbeam_frg2l` still enter, by up to 46 mm. They are the Kit's deliberate stiffening nodes, which collide with nothing. Count colliding nodes when judging wall entry.
 
-🔴 Strict contact still stops at first touch of a half wall. 🔴 The kernels do not have this fix, so the browser still shows the entry. That work is deferred.
+**🟢 Wall edges in strict contact** · Keeping nodes out is not enough. The wall's edge still cut panels whose corners were all outside, in every contact mode. Strict contact now also sweeps each fixed box's edges and corners against the car's panels, and the wall takes the reaction. The position push that used up the gap behind a panel is no longer needed at a box, so strict contact runs through half walls instead of stopping at first touch.
+
+Deepest point of any colliding panel in the wall, 108 km/h, and contact's work as a share of the kinetic energy:
+
+| Kit, overlap | Position contact | Velocity contact | Strict |
+|---|---:|---:|---:|
+| 25% | 36 mm | 91 mm | **0 mm**, 1.7% |
+| 50% | 58 mm | 65 mm | **0 mm**, 5.1% |
+| 75% | 11 mm | 29 mm | **0 mm**, 4.6% |
+
+All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is 0.76 J, still open. Reproduce with `PROBE_CONTACT=strict` in the probe above.
+
+🔴 In the same Kit crashes contact still adds energy in single steps: up to 37.6 J with position contact (50% overlap, step 124) and 13.6 J with velocity contact (75%, step 220). Both were there before this change.
+
+🔴 Position and velocity contact still let the edge cut panels. Sweeping the edge there too stops it, but their rigid fallback then freezes parts against the wall and contact absorbs 131 kJ instead of 72 kJ. They are unchanged. Fixed hulls and cylinders have no edge sweep yet. 🔴 The kernels have none of this, so the browser still shows the entry. That work is deferred.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
