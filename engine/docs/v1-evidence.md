@@ -180,7 +180,22 @@ The [143-step comparison](https://github.com/Glavin001/rubble/actions/runs/50479
 
 The legacy rows use the reverse-test launch, so their unshifted run differs from the production comparison's fixture. ⚪ One run per side cannot rank the two ordinary builds on peak work. The spread within production exceeds the difference between them. The gate and its bounds are unchanged.
 
-**🔴 Strict withdrawal** · The strict Kit run at 100 km/h finished 3,200 steps with no step above 1 mJ, but the cars ended 5.10 m apart against the 6 m bar (14.23 m in production). At 60 km/h they ended 4.48 m apart with one step at 3.5 mJ (15.76 m in production). Production contact removes 289 kJ of about 602 kJ. Strict contact removes 149 kJ and leaves the rest to the beams, so centres close to 2.32 m instead of 2.77 m. Rails and front panels then interlock, led by A's `b23r` behind B's `b7c`–`b10l`–`b11l`, with no detected crossing. The legacy sedan separates to 10.14 m at 60 km/h. One step still gains 1.26 J at step 1597 with no load between the cars (75.97 J peak in production). It separates to 15.85 m at 100 km/h with a largest gain of 1.4 mJ. That run first stopped just after step 50. A refitted row began 0.0958 mm behind its own normal, so its closing allowance was zero, and the exact solution missed zero by 4.8 × 10⁻⁷ m/s, one f32 step. Strict contact now accepts a dense solution within its nodes' velocity rounding, only after refinement fails. The full sweep still checks the drift.
+**🟢 Strict withdrawal · 2026-12-22** · The cars back apart under strict contact, which cannot fall back to rigid zones. They used to stay hooked because contact itself held them, with no crossing reported. Two paths led there:
+
+- A legacy bumper bar node left through its own car's cover. Contact points off the skin were swept against other cars but never against their own skin. Behind the other car's panel, the node then held it.
+- The Kit's rail node `b23r` reaches through openings in its front. The other car's radiator support panel swept its edge through that node's beams, which were not solid to panel edges, and the node ended up behind the panel.
+
+Strict's laws now keep such points inside their own skin and make the beams between them solid to other bodies' panel edges. The crossing audit sees those beams too. `dat_inner_tests` holds both reductions with momentum's answer (2 and 2.5 m/s) and controls. `strict_offset` drives the legacy cars.
+
+| After 1 s of full reverse, bar 6 m | Before | Strict |
+|---|---:|---:|
+| Kit, 100 km/h each | 5.10 m, hooked | 🟢 10.76 m |
+| Kit, 60 km/h each, offset 0.9 m | 4.48 m, hooked | 🟢 8.53 m |
+| Legacy, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 2 of 5 separate (strict's laws) | 🟢 5 of 5, 14.99–16.36 m |
+
+Contact removes 147 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 33 kJ of the legacy cars' 402 kJ. 🔴 Neither has an independent loss prediction. One dense cluster needed 2,119 rows, so the limit is now 4,096. With 2,048 the legacy opening stopped, or fell back to rigid zones and gained up to 33 J.
+
+**🟢 Walls and pairs solved together · 2026-12-22** · Strict's laws solved panel pairs and the wall or road in turn, and each turn only added impulses. A push between two panels stayed after the wall had moved them apart. In the legacy sedan's 25% half wall at 108 km/h, two such pushes (74 and 33 N·s) put in 161 J and the step gained 32.4 J. Each turn now starts from the motion without contact plus the other's latest reaction. In the reduced case (`dat_joint`), a node that the wall alone turns to 4 m/s left at 7 m/s before and at 4 m/s now.
 
 **🔴 Kit strength against real sedans** · The stock Kit is already too stiff, so a stronger Kit is not the fix for the strict withdrawal. Medians of eight S11 runs into the rigid wall at 56 km/h on `7ac2ee5d0`. Fleet ranges and their sources are in [S11](../crates/engine-softbody/src/crash_reference/s11_ncap_frontal_56.rs).
 
@@ -239,7 +254,7 @@ Deepest point of any colliding panel in the wall, 108 km/h, and contact's work a
 | 50% | 58 mm | 65 mm | **0 mm**, 5.1% |
 | 75% | 11 mm | 29 mm | **0 mm**, 4.6% |
 
-All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is 2.2 J (Kit, 56 km/h, 40%, step 205), still open. It was 0.76 J before the lever arm fix below. Reproduce with `PROBE_CONTACT=strict` in the probe above.
+All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is under 1 mJ in 15 of them. 🔴 The legacy sedan at 56 km/h and 50% gains 0.42 J at step 179. The node guard stops a node that had left the wall dead where it is, instead of letting it return to the face. Reproduce with `PROBE_CONTACT=strict` in the probe above.
 
 🔴 In the same Kit crashes contact still adds energy in single steps: up to 37.6 J with position contact (50% overlap, step 124) and 13.6 J with velocity contact (75%, step 220). Both were there before this change.
 
@@ -252,11 +267,12 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | Kit opening, peak step, 6 runs | production 0.005–4.00 J | 0.04–4.80 J | 🟢 0 J |
 | Legacy opening, peak step, 6 runs | production 4.05–84.76 J | 2.31–26.92 J | 🟢 0 J |
 | Kit half wall 108 km/h, 50%: panel depth, contact work | 0 mm | 65 mm, 72 kJ | 🟢 0 mm, 34 kJ |
-| `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 80 mm |
-| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.1 (2.8 before the fix below) |
+| `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 74 mm |
+| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🔴 3.5 (see below) |
 | `velocity_side_60`: unresolved steps | 0 | 0 | 🟢 0 (41 before the fix below) |
-| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🔴 2.89 m, still hooked |
-| Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🔴 2 of 5 separate |
+| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.52 m |
+| `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 8.53 m |
+| Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🟢 5 of 5 separate |
 
 The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. 
 
@@ -268,11 +284,13 @@ The return rule alone is not enough: without the rest of strict's laws the Kit o
 - The solver's 1% closing slack was spent again every step and wore a held gap to 0.03 mm, where strict contact stopped. The slack is now 0.1%.
 - Any nonzero last road reaction counted as unresolved. It is now accepted when it takes no more gap than that slack.
 
-Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix and 5 do with all three. 🔴 What remains is mostly loads of 4 to 1 or more: the road and the pair take turns, and need more turns than the budget. They need one joint solve. Such steps are still charged as unresolved, and the test's control checks that.
+Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix and 5 do with all three. 🔴 What remains is mostly loads of 4 to 1 or more: the road and the pair take turns, and need more turns than the budget. The [joint solve](#v8) makes their answer exact but not faster. Such steps are still charged as unresolved, and the test's control checks that.
 
-The side impact now fails only on drawn paint: 74 mm of overlap after 0.3 s, for 0.04 s in all (bar 30 mm).
+The side impact now passes, with 0 mm of paint overlap.
 
-**🔴 Withdrawal is the main blocker** · Strict's laws leave the legacy sedans hooked in three of five offset runs (3.54–11.93 m; ordinary contact 11.79 m or more, and a pass at 0 mm). The old slack gives the same share, so this comes from the laws, not from the fixes above. An earlier strict pass at 10.14 m was a single run and does not settle the question. Compare several shifts from now on.
+**🔴 What still blocks adoption** · The ball strike's paint overlap (74 mm, bar 70), the pressed bumpers below, and one step of the 100 km/h head-on that turns the cars by 3.5 N·m·s (bar 2.0). There two edges of one car's own panels slide 8 mm in the step under 346 N·s. The fix above does not cover contacts at an edge's end.
+
+Against the flat wall, keeping internal parts inside raises the Kit's restitution from 0.210 to 0.237 at 56 km/h (bar 0.25) and lowers the length lost from 0.333 to 0.315 m (real sedans 0.311–0.602 m). The Kit was already stiffer than real sedans. Medians of 8 strict runs, no energy gain or rigid projection.
 
 **⚪ Pressed paint** · Contact should hold each pair at its paint thickness, but a held load wears it away. In the legacy bumper preload, ordinary contact ends at 5 mm on a pair meant to hold 17.7 mm. With the 0.1% slack the bumpers' nodes rest 24 mm apart, and `generated_powered_vs_coast` fails, because it expects them within 1 mm and slower than 5 mm/s (measured 14 mm/s). The gap limit describes the worn state. The speed limit may be a real miss and has not been explained. The test is unchanged.
 
