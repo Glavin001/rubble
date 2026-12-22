@@ -24,6 +24,11 @@ fn delta(r: &VRow, w: f32, mi: f32, l: f32, s: f32) -> DVec3 {
     r.n.as_dvec3() * (f64::from(w) * f64::from(mi) * f64::from(l) * f64::from(s))
 }
 
+/// The gap strict contact's laws may lose in one step, of the gap a pair holds.
+pub(super) fn gap_slack(gap: f32) -> f32 {
+    0.1 * super::ROW_GAP_SHARE * gap
+}
+
 impl Ctx<'_> {
     pub(super) fn settled(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
         let prec = self.precision(rows, l, vel);
@@ -33,6 +38,20 @@ impl Ctx<'_> {
         rows.iter()
             .zip(l)
             .all(|(r, &l)| self.row_settled(r, l, vel, &prec))
+    }
+
+    // Strict contact's laws aim for a tenth of that closing slack ([`gap_slack`]). A held load
+    // spends the slack again every step: at 1% a pressed 0.5 mm gap wore to 0.03 in 0.2 s, where
+    // no solve could settle. A solve that cannot reach it keeps the ordinary test.
+    pub(super) fn held(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>], strict: bool) -> bool {
+        self.settled(rows, l, vel) && (!strict || {
+            let prec = self.precision(rows, l, vel);
+            rows.iter().all(|r| {
+                let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+                let closing = -(Self::normal(r, vel) + r.b);
+                closing <= rounding || closing * self.h <= gap_slack(self.pairs[r.q].xi.min(r.s0.max(0.)))
+            })
+        })
     }
 
     // The ordinary closing allowance is a share of the start gap. A refit

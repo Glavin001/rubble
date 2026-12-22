@@ -363,11 +363,10 @@ impl Ctx<'_> {
         if let Ok(dir) = std::env::var("DAT_DUMP_ROWS") {
             self.dump_rows(&dir, rows, &d, base);
         }
-        // (`DAT_DUMP_EVERY=n` with `DAT_DUMP_ROWS`: also every n-th solve, to `dir/s<number>`.)
         static SOLVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let solve_no = SOLVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let (Ok(dir), Some(n)) = (std::env::var("DAT_DUMP_ROWS"), std::env::var("DAT_DUMP_EVERY").ok().and_then(|v| v.parse::<usize>().ok())) {
-            if n > 0 && solve_no % n == 0 {
+            if n > 0 && solve_no % n == 0 { // (also every n-th solve, to `dir/s<number>`)
                 self.dump_rows_to(&format!("{dir}/s{solve_no:05}"), rows, &d, base);
             }
         }
@@ -375,7 +374,7 @@ impl Ctx<'_> {
         let mut y = l.clone();
         let mut vy = base.to_vec();
         self.velocities(rows, &l, 1.0, base, vel);
-        let mut ok = self.settled(rows, &l, vel);
+        let mut ok = self.held(rows, &l, vel, strict);
         let mut used = 0u32;
         // (`DAT_RESTART=adaptive`, a measurement: O'Donoghue and Candès's gradient restart, the
         // momentum reset when the step and the last move disagree, Σ (y − next)(next − λ) > 0;
@@ -408,7 +407,7 @@ impl Ctx<'_> {
             }
             l = next;
             self.velocities(rows, &l, 1.0, base, vel);
-            ok = self.settled(rows, &l, vel);
+            ok = self.held(rows, &l, vel, strict);
         }
         st.row_iters += used as u64;
         // (`DAT_SOLVE_LOG=file`, a measurement: a line a solve, "solve rows nodes iterations".)
@@ -445,7 +444,7 @@ impl Ctx<'_> {
             self.exact(rows, &mut lx, vel, st, strict.then_some(base));
             let mut vx = base.to_vec();
             self.velocities(rows, &lx, 1.0, base, &mut vx);
-            ok = self.settled(rows, &lx, &vx);
+            ok = self.held(rows, &lx, &vx, strict);
             if !ok && strict && last && !self.precise {
                 ok = self.refine_dense(rows, &mut lx, base, &mut vx) || self.settled_to_rounding(rows, &lx, &vx);
                 *wide = ok;
@@ -465,6 +464,7 @@ impl Ctx<'_> {
                 }
             }
         }
+        ok |= strict && self.settled(rows, &l, vel);
         // A solve whose every row keeps its gap but some row pushes past its bound (over-push:
         // a slightly faster parting) is taken as resolved (`DAT_OVERPUSH=1`, a measurement): the
         // pass's work on the conserved energy is checked by the energy tests.

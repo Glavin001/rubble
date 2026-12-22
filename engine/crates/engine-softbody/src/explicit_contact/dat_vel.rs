@@ -119,7 +119,7 @@ impl Dat {
     // The motion envelope starts at the contact boundary. Even a
     // static edge can carry pressure. Preserve the impact configuration.
     pub(super) fn pressure_floor(&self, own: bool) -> f32 {
-        if !self.velocity || !self.pressure { return 0.; }
+        if !(self.velocity && (self.pressure || self.laws())) { return 0.; }
         if own { self.self_gap.max(self.min_gap) } else { self.min_gap }
     }
 }
@@ -483,7 +483,11 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     }
     // The last moving constraint can press into a box again. Charge an
     // unresolved solve if its wall reaction cannot be checked against peers.
-    if constrain(dat, x1, vs, st) {
+    // Under strict contact's laws it is checked: the two responses agree only in the limit
+    // (side 60: one node between the road and a car, at most 0.03 microns a step, 41 steps).
+    let before = dat.laws().then(|| x1.clone());
+    let kept = |x1: &[Vec<Vec3>]| before.as_ref().is_some_and(|end| retained.iter().all(|p| p.keeps_gap(x0, end, x1)));
+    if constrain(dat, x1, vs, st) && !kept(x1) {
         st.wall_limit += 1;
         st.ccd.unresolved += 1;
     }
@@ -554,3 +558,7 @@ fn miss_dbg(surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], pairs: &[super
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dat_squeeze_tests.rs"]
+mod squeeze_tests;

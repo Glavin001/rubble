@@ -7,9 +7,20 @@
 //! return to the gap they held one step ago, and no closer. A second
 //! return is impossible because the next step starts out closing.
 //! This changes neither the candidate set nor any material thickness.
-use super::super::{closest, relin_share, CcdPair};
+use super::super::{closest, precise::gap_slack, relin_share, CcdPair};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
+
+impl CcdPair {
+    /// The road's reaction, which moved the pair from `end` to `last`, takes no more of its gap
+    /// than the slack strict contact's solve settles to ([`gap_slack`]), and does not cross it.
+    pub(crate) fn keeps_gap(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>], last: &[Vec<Vec3>]) -> bool {
+        let at = |x: &[Vec<Vec3>]| self.k.map(|(v, i)| x[v][i as usize]);
+        let gap = |x| closest(self.nn, x).1.length();
+        let (a, b, c) = (at(start), at(end), at(last));
+        b == c || (self.crossing(a, c).is_none() && gap(b) - gap(c) <= gap_slack(gap(a).min(self.xi)))
+    }
+}
 
 impl Warm {
     /// `DAT_STRICT_LAWS=1`, a measurement: ordinary velocity contact solves by strict contact's
