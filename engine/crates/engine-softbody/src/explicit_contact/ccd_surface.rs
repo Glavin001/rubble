@@ -55,6 +55,22 @@ impl VRow {
         ([s - 1., -s, 1. - t, t], (self.n + n).normalize_or_zero())
     }
 
+    /// The gap along the row at the step's start and end (`end`: the least the pair measured).
+    /// Differences in f64: at 2.5 m an f32 dot product is off by 0.2 micrometres, 2% of a gap
+    /// pressed to 10. No f32 position holds a gap closer than its own last place either, so the
+    /// end is read at the open side of that rounding. The caller has excluded any crossing.
+    fn kept(&self, a: [Vec3; 4], b: [Vec3; 4], end: f32) -> (f32, f32) {
+        let n = self.n.as_dvec3();
+        let along = |x: [Vec3; 4]| (1..4).map(|j| f64::from(self.w[j]) * n.dot(x[j].as_dvec3() - x[0].as_dvec3())).sum::<f64>();
+        let ulp = |x: f32| f64::from(f32::from_bits(x.abs().to_bits() + 1) - x.abs());
+        let place = |x: Vec3| n.abs().dot(glam::DVec3::new(ulp(x.x), ulp(x.y), ulp(x.z)));
+        let rounding: f64 = (0..4).map(|j| 0.5 * f64::from(self.w[j].abs()) * place(b[j])).sum();
+        let measured = (0..4).map(|j| self.w[j] * self.n.dot(b[j])).sum::<f32>();
+        // (A closest gap below the row's own is a turned pair's, not rounding.)
+        let end = if end < measured { f64::from(end).min(along(b)) } else { along(b) };
+        (self.s0.min(along(a) as f32), if end > 0. { (end + rounding) as f32 } else { end as f32 })
+    }
+
     pub(in super::super) fn opposite_end(&self, w: [f32; 4]) -> bool {
         (self.w[0] - w[0]).abs() > 0.5 && (self.w[2] - w[2]).abs() > 0.5
     }
@@ -351,7 +367,8 @@ impl Ctx<'_> {
                 return true;
             }
         }
-        let limit = r.s0.min(pair.xi);
+        let (start, end) = if warm.laws() { r.kept(a, b, end) } else { (r.s0, end) };
+        let limit = start.min(pair.xi);
         if r.b <= (r.s0 - pair.xi).max(0.) / self.h {
             return end > 0. && end >= relin_share() * limit;
         }
@@ -489,6 +506,34 @@ mod tests {
             assert!(r.n.distance(normal) < 2. * f32::EPSILON && r.s0 > 0.);
             assert_eq!(r.w[3], 1.);
             face.swap(0, 1);
+        }
+    }
+
+    /// A Kit headlamp pressed until two of its own faces are 10 micrometres apart, 2.5 m from the
+    /// origin (two Kits at 60 km/h, 0.9 m offset and 2 mm over). The step takes 0.2% of the gap.
+    /// The f32 dot products read 2.4% and strict contact stopped there.
+    #[test]
+    fn a_gap_near_a_coordinates_last_place_is_not_lost_to_rounding() {
+        let v = Vec3::new;
+        let a = [v(1.6745596, 0.19438525, 2.4407282), v(1.6374356, 0.13356793, 2.3716476), v(1.6050901, 0.22968209, 2.6898372), v(1.6320496, 0.20878571, 2.5749319)];
+        let b = [v(1.6742215, 0.19267526, 2.4420614), v(1.6372092, 0.13166223, 2.373117), v(1.605092, 0.22786887, 2.691256), v(1.6319642, 0.20705183, 2.5763395)];
+        let k = [(0, 452), (0, 451), (0, 458), (0, 454)];
+        let n = v(0.64462316, -0.7087871, 0.2864992);
+        let row = VRow { q: 0, k, n, w: [-0.3459413, -0.09029555, -0.56376314, 1.], s0: 0.00001001358, b: 0., l: 0.11306798, imp: false };
+        let pairs = [CcdPair { k, nn: 3, xi: 0.0005, covered: 0 }];
+        let ctx = Ctx { pairs: &pairs, x0: &[], im: &[], h: 0.0005, iters: 32, newton_e: 0., pressure: false, precise: false, first_sphere: None };
+        let mut warm = Warm { require_deformable: true, ..Default::default() };
+        let passes = |warm: &Warm, b| { let (end, _, actual) = ctx.end_gaps(&row, b); ctx.sweep_passes(&row, a, b, end.min(actual), warm) };
+        assert!(passes(&warm, b));
+        // The controls: the point moved toward the face by 5% and 50% of the gap, and through it.
+        for closer in [5e-7, 5e-6, 1.2e-5] {
+            let mut b = b;
+            b[3] -= closer * n;
+            assert!(!passes(&warm, b), "{closer} m closer");
+        }
+        if !Warm::strict_laws() {
+            warm.require_deformable = false;
+            assert!(!passes(&warm, b), "ordinary velocity contact keeps its own test");
         }
     }
 

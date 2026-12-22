@@ -177,7 +177,10 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     }
     dat.warm.first_sphere = (!balls.is_empty()).then_some(nb);
     // Keep the broad-phase search allowance out of the physical radius.
-    let mut extra = sphere_pairs(&balls, surf, &x0e, &x1e, nb, dat.min_gap.max(0.002));
+    // (Ordinary velocity contact keeps the bare radius: its rigid zones took 12 kJ, not 7, of a
+    // 100 km/h ball strike held at the paint.)
+    let paint = if dat.laws() { off } else { &[] };
+    let mut extra = sphere_pairs(&balls, surf, paint, &x0e, &x1e, nb, dat.min_gap.max(0.002));
     extra.extend(super::walls::edges::pairs(&boxes, vehicles, surf, &x0e, &x1e, nv, dat.min_gap));
     let mut all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
@@ -290,18 +293,26 @@ fn sphere_bodies(vehicles: &[ExplicitBeams]) -> Vec<Ball> {
 }
 
 /// Each sphere's centre (node `nv + i`) against its vehicle's collision triangles near its
-/// path: a point-against-triangle pair whose gap is the radius.
-fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, search: f32) -> Vec<super::super::ccd::CcdPair> {
+/// path: a point-against-triangle pair whose gap is the radius and the surface's paint toward
+/// the sphere, as between two cars (`Rec::d`).
+fn sphere_pairs(balls: &[Ball], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, search: f32) -> Vec<super::super::ccd::CcdPair> {
     let mut out = Vec::new();
     for (i, b) in balls.iter().enumerate() {
         let (c0, c1) = (x0[nv + i][0], x1[nv + i][0]);
         let v = b.veh;
+        // The surface's paint toward the sphere at the pair's closest point.
+        let paint = |nn: usize, k: &[u32], at: [Vec3; 4]| -> f32 {
+            let (w, gap) = super::super::ccd::closest(nn, at);
+            let n = gap.normalize_or_zero();
+            k.iter().zip(w).map(|(&i, w)| -w * off.get(v).and_then(|o| o.get(i as usize)).map_or(0.0, |o| o.dot(n)).max(0.0)).sum()
+        };
         for t in &surf[v].tris {
             let p0 = t.map(|k| x0[v][k as usize]);
             let reach = (c1 - c0).length() + t.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::super::closest_on_triangle(c0, p0[0], p0[1], p0[2]).distance(c0);
-            if near < b.r + search + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, t[0]), (v, t[1]), (v, t[2]), (nv + i, 0)], nn: 3, xi: b.r });
+            let xi = b.r + paint(3, t, [p0[0], p0[1], p0[2], c0]);
+            if near < xi + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, t[0]), (v, t[1]), (v, t[2]), (nv + i, 0)], nn: 3, xi });
             }
         }
         // And against the surface's edges (a window frame's members border no triangle on the
@@ -312,8 +323,9 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let (p, q) = (x0[v][e[0] as usize], x0[v][e[1] as usize]);
             let reach = (c1 - c0).length() + e.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::closest_segments(p, q, c0, c0).0.distance(c0);
-            if near < b.r + search + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r });
+            let xi = b.r + paint(2, e, [p, q, c0, c0]);
+            if near < xi + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi });
             }
         }
     }
@@ -581,3 +593,30 @@ mod squeeze_tests;
 #[cfg(test)]
 #[path = "dat_inner_tests.rs"]
 mod inner_tests;
+
+/// A sphere keeps its radius from the panel's paint, not from its metal, as another car does.
+/// Reduced from the steel ball into the generated sedan's door, whose paint is 46 to 55 mm out.
+#[cfg(test)]
+#[test]
+fn a_sphere_stops_at_the_paint() {
+    use crate::explicit_beams::ExplicitBeams;
+    use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
+    const R: f32 = 0.15;
+    let at = [Vec3::new(-0.3, -0.3, 0.), Vec3::new(0.6, -0.3, 0.), Vec3::new(-0.3, 0.6, 0.)];
+    let panel = SoftVehicleDesc {
+        nodes: at.map(|p| SoftNode { position: p.to_array(), mass: 1., collision: true, contacter: true, ..Default::default() }).to_vec(),
+        triangles: vec![SoftTriangle { nodes: [0, 1, 2], ..Default::default() }],
+        ..Default::default()
+    };
+    let surf = [super::surface(&ExplicitBeams::new(&panel, Vec3::ZERO, Vec3::ZERO, Default::default()))];
+    // The paint is 30, 60 and 90 mm out, so 60 mm over the centroid. From the metal's side it is
+    // behind and does not count.
+    let paint = vec![[0.03, 0.06, 0.09].map(|h| h * Vec3::Z).to_vec()];
+    for (side, off, gap) in [(1., &paint, 0.06), (-1., &paint, 0.), (1., &vec![], 0.)] {
+        let ball = Ball { veh: 0, shape: 0, body: 0, r: R, c: Vec3::Z * side * 0.165, v: Vec3::ZERO, m: 1. };
+        let x = vec![at.to_vec(), vec![ball.c]];
+        let pairs = sphere_pairs(&[ball], &surf, off, &x, &x, 1, 0.002);
+        let face = pairs.iter().find(|p| p.nn == 3).expect("the face");
+        assert!((face.xi - R - gap).abs() < 1e-6, "side {side}: kept {} m off", face.xi);
+    }
+}

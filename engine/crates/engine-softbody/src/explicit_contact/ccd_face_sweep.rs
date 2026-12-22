@@ -11,6 +11,19 @@ pub(super) fn edges(a: [Vec3; 4], b: [Vec3; 4]) -> Option<f32> {
     root(a, b, true)
 }
 
+/// Whether segments 0..p and d..d+q touch. The distance is continuous, so it is zero at a true
+/// crossing. The volume also changes sign where the segments align and only their normal flips.
+/// Within rounding of parallel the interior solution is noise, but then an end lies as close.
+fn meet(p: DVec3, q: DVec3, d: DVec3) -> bool {
+    const TOUCH: f64 = 1e-6;
+    let n = p.cross(q);
+    let den = n.length_squared();
+    let (s, t) = (d.cross(q).dot(n) / den, d.cross(p).dot(n) / den);
+    let off = |x: DVec3, a: DVec3, u: DVec3| (x - a - u * ((x - a).dot(u) / u.length_squared()).clamp(0., 1.)).length();
+    (d - s * p + t * q).length() < TOUCH
+        || [off(DVec3::ZERO, d, q), off(p, d, q), off(d, DVec3::ZERO, p), off(d + q, DVec3::ZERO, p)].iter().any(|&x| x < TOUCH)
+}
+
 fn root(a: [Vec3; 4], b: [Vec3; 4], edges: bool) -> Option<f32> {
     let relative = |p: [Vec3; 4]| {
         let [a, b, c, d] = p.map(|v| v.as_dvec3());
@@ -77,7 +90,7 @@ fn root(a: [Vec3; 4], b: [Vec3; 4], edges: bool) -> Option<f32> {
             // for the face. Check each segment parameter independently.
             let finite = if edges {
                 let within = |v: DVec3| (0.0..=den).contains(&d.cross(v).dot(n));
-                within(q) && within(p)
+                within(q) && within(p) && meet(p, q, d)
             } else {
                 inside(d, q) && inside(p, d) && inside(p - d, q - d)
             };
@@ -360,4 +373,25 @@ fn skew_edge_balanced_impact() {
     }
     assert!(momentum.length() < 4. * f32::EPSILON);
     assert!(work < 0. && (st.work_rows - f64::from(work)).abs() < 4. * f64::from(f32::EPSILON));
+}
+
+/// Two mirrored bumper edges, `GAP` apart, that tilt through exactly parallel: their normal flips
+/// there, and so does the signed volume, without the edges meeting. Reduced from two Kits head on
+/// at 100 km/h, where strict contact could not remove such a crossing 122 mm away and stopped.
+#[cfg(test)]
+#[test]
+fn mirrored_edges_do_not_meet_when_they_align() {
+    const GAP: f32 = 0.122;
+    const TILT: f32 = 0.0001;
+    let at = |tilt: f32, gap: f32| {
+        [Vec3::new(-0.4, 0., 0.), Vec3::new(0.4, tilt, 0.), Vec3::new(0.4, 0., gap), Vec3::new(-0.4, tilt, gap)]
+    };
+    for end in [TILT, 0.3 * TILT, 0.] {
+        assert_eq!(edges(at(TILT, GAP), at(-end, GAP)), None, "tilt to -{end}");
+    }
+    // The control: the same edges, crossed over at mid step, before or after they align.
+    for (a, b) in [(TILT, -0.5 * TILT), (TILT, -2. * TILT), (TILT, TILT), (0.1, 0.1)] {
+        let t = edges(at(a, GAP), at(b, -GAP)).expect("they meet halfway");
+        assert!((0.45..=0.5001).contains(&t), "met at {t}");
+    }
 }
