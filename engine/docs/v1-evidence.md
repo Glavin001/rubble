@@ -190,7 +190,7 @@ Strict's laws now keep such points inside their own skin and make the beams betw
 | After 1 s of full reverse, bar 6 m | Before | Strict |
 |---|---:|---:|
 | Kit, 100 km/h each, second car 0, 1, 2, 3, 5 mm over | 5.10 m, hooked (0 mm) | 🟢 5 of 5, 11.05–11.56 m |
-| Kit, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 4.48 m, hooked (0 mm) | 🟢 5 of 5, 8.44–12.23 m |
+| Kit, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 4.48 m, hooked (0 mm) | 🟢 5 of 5, 7.48–9.45 m |
 | Legacy, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 2 of 5 separate (strict's laws) | 🟢 5 of 5, 14.99–16.36 m |
 
 Contact removes 147 to 151 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 33 kJ of the legacy cars' 402 kJ. 🔴 Neither has an independent loss prediction. One dense cluster needed 2,119 rows, so the limit is now 4,096. With 2,048 the legacy opening stopped, or fell back to rigid zones and gained up to 33 J.
@@ -280,7 +280,7 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.0 (2.8 before the fixes) |
 | `velocity_side_60`: unresolved steps | 0 | 0 | 🟢 0 (41 before the fix below) |
 | `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.56 m |
-| `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 12.23 m |
+| `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 7.48 m |
 | Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🟢 5 of 5 separate |
 
 The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. 
@@ -294,6 +294,8 @@ The return rule alone is not enough: without the rest of strict's laws the Kit o
 - Any nonzero last road reaction counted as unresolved. It is now accepted when it takes no more gap than that slack.
 
 Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix and 5 do with all three. 🔴 What remains is mostly loads of 4 to 1 or more: the road and the pair take turns, and need more turns than the budget. The [joint solve](#v8) makes their answer exact but not faster. Such steps are still charged as unresolved, and the test's control checks that.
+
+**⚪ Tried and not kept: jumping to the limit · 2026-12-22** · With a load r times the squeezed node, each road and pair turn leaves r / (1 + r) of the error. A second sweep of 72 squeezes (0.1:1 to 64:1, held 1 s) has no stops up to 4:1 and 11 of 27 from 8:1. Extrapolating each node's reaction once its ratio repeated cleared 2:1 and all five stops at 8:1, but 16:1 and up went from 6 to 7. It also stopped the legacy sedan's 25% wall crash at 108 km/h, which passes without it, although 12 runs at overlaps of 23% to 27% were clean. A jumped start can be one the pair solve cannot settle, and strict stops before a plain turn corrects it. Next: solve the road as rows in the pair solve, with its friction, so no turns are needed.
 
 The side impact now passes, with 0 mm of paint overlap.
 
