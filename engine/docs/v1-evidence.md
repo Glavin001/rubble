@@ -255,7 +255,8 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 80 mm |
 | `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.1 (2.8 before the fix below) |
 | `velocity_side_60`: unresolved steps | 0 | 0 | 🟢 0 (41 before the fix below) |
-| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🔴 3.03 m, still hooked |
+| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🔴 2.89 m, still hooked |
+| Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🔴 2 of 5 separate |
 
 The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. 
 
@@ -270,6 +271,10 @@ The return rule alone is not enough: without the rest of strict's laws the Kit o
 Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix and 5 do with all three. 🔴 What remains is mostly loads of 4 to 1 or more: the road and the pair take turns, and need more turns than the budget. They need one joint solve. Such steps are still charged as unresolved, and the test's control checks that.
 
 The side impact now fails only on drawn paint: 74 mm of overlap after 0.3 s, for 0.04 s in all (bar 30 mm).
+
+**🔴 Withdrawal is the main blocker** · Strict's laws leave the legacy sedans hooked in three of five offset runs (3.54–11.93 m; ordinary contact 11.79 m or more, and a pass at 0 mm). The old slack gives the same share, so this comes from the laws, not from the fixes above. An earlier strict pass at 10.14 m was a single run and does not settle the question. Compare several shifts from now on.
+
+**⚪ Pressed paint** · Contact should hold each pair at its paint thickness, but a held load wears it away. In the legacy bumper preload, ordinary contact ends at 5 mm on a pair meant to hold 17.7 mm. With the 0.1% slack the bumpers' nodes rest 24 mm apart, and `generated_powered_vs_coast` fails, because it expects them within 1 mm and slower than 5 mm/s (measured 14 mm/s). The gap limit describes the worn state. The speed limit may be a real miss and has not been explained. The test is unchanged.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
