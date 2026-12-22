@@ -2,8 +2,12 @@
 //! A normal impulse J does centred work J (u + v) / 2. Clamping an
 //! outgoing point (u > 0) to the numerical gap can add energy. On a
 //! zero-thickness surface allow v = -u only for a proven positive sweep.
+//! Strict contact applies the same law to every clearance, including
+//! material thickness and self-contact. Features found inside it may
+//! return to the gap they held one step ago, and no closer. A second
+//! return is impossible because the next step starts out closing.
 //! This changes neither the candidate set nor any material thickness.
-use super::super::{closest, relin_share};
+use super::super::{closest, relin_share, CcdPair};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
@@ -12,8 +16,13 @@ impl VRow {
     // ordinary refits stall, bisect the change in material coordinates and
     // unit normal. This changes only the next linearization. Solve from the
     // free velocities and certify the actual closest points on the new drift.
-    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool) -> ([f32; 4], Vec3) {
-        if n.dot(self.n) < 0. { n = -n; }
+    // Without a finite crossing the end normal already points to the side
+    // the pair really reached, even if it slid around the other feature.
+    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool, pair: &CcdPair, a: [Vec3; 4], b: [Vec3; 4]) -> ([f32; 4], Vec3) {
+        if n.dot(self.n) < 0. {
+            if matches!(pair.nn, 2 | 3) && pair.crossing(a, b).is_none() { return (w, n); }
+            n = -n;
+        }
         if !bisect || n == Vec3::ZERO || self.opposite_end(w) {
             return (w, n);
         }
@@ -208,8 +217,50 @@ impl Ctx<'_> {
         false
     }
 
+    // A corner can swing in front of a face within the last step. Its own
+    // material points were then not opposed before, so return_bound cannot
+    // send them back. The closest points of the previous configuration
+    // were. Returning to their gap needs no work either. Try this once per
+    // pair. If the sweep rejects it, keep the ordinary bound.
+    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>) {
+        let pair = &self.pairs[r.q];
+        if pre.is_empty() || self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || Self::normal(r, pre) <= r.b {
+            return;
+        }
+        let start = r.k.map(|(b, i)| self.x0[b][i as usize]);
+        let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
+        let (w, gap) = closest(pair.nn, before);
+        let n = gap.normalize_or_zero();
+        let s0: f32 = (0..4).map(|j| w[j] * n.dot(start[j])).sum();
+        if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
+            || pair.crossing(before, start).is_some()
+        {
+            return;
+        }
+        let fit = VRow { w, n, s0, b: 0., ..*r };
+        r.b = Self::normal(&fit, pre).max((s0 - pair.xi) / self.h).max(0.);
+        (r.w, r.n, r.s0, r.imp) = (w, n, s0, false);
+    }
+
+    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>) {
+        self.impact_bound(r, pre, vb, warm);
+        if warm.require_deformable { self.previous_fit(r, pre, old); }
+    }
+
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
+        if warm.require_deformable {
+            // The row's own material points were u h closer a step ago.
+            // Its share of centred work, J (u - b) / 2, is then zero for
+            // any refit. The exact finite sweep certifies the drift.
+            let u = Self::normal(r, pre);
+            if self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || u <= r.b || r.s0 - u * self.h <= 0. {
+                return false;
+            }
+            r.b = u;
+            r.imp = false;
+            return true;
+        }
         if warm.surface_gap == Some(pair.xi)
             && !self.sphere_row(r)
             && matches!(pair.nn, 2 | 3)
@@ -267,11 +318,23 @@ impl Ctx<'_> {
         {
             return true;
         }
+        // The same holds for a feature that left past the other's end. No
+        // crossing and an unspent gap certify it without any load.
+        if warm.require_deformable && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && r.l == 0. {
+            let gap = |x| closest(pair.nn, x).1.length();
+            if gap(b) >= relin_share() * gap(a).min(pair.xi) {
+                return true;
+            }
+        }
         let limit = r.s0.min(pair.xi);
         if r.b <= (r.s0 - pair.xi).max(0.) / self.h {
             return end > 0. && end >= relin_share() * limit;
         }
         let target = r.s0 - r.b * self.h;
+        // Every finite crossing in the drift was excluded above.
+        if warm.require_deformable {
+            return target > 0. && end >= relin_share() * target.min(limit);
+        }
         if warm.surface_gap != Some(pair.xi)
             || self.sphere_row(r)
             || !matches!(pair.nn, 2 | 3)
@@ -491,3 +554,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ccd_edge_return_tests.rs"]
 mod edge_return;
+
+#[cfg(test)]
+#[path = "ccd_material_return_tests.rs"]
+mod material_return;

@@ -167,7 +167,26 @@ The [143-step comparison](https://github.com/Glavin001/rubble/actions/runs/50479
 
 **🟢 Independent fixed surfaces** · `cargo test --locked --profile fast -p engine-softbody --lib an_independent_bare_hit` from `engine/`. A second, unrelated flat hit previously changed the tilted face response from a surface-normal impulse to a vertical stop. The 2 kg slider now receives 14.4 N·s and records −23.04 J of centred work on reversal, plus −0.5 J for the separate probe. Both contact orders and tangential escape are covered. This proof assumes stationary faces.
 
-**🔴 Other controls** · The legacy opening still reaches +12.79 J at step 66. All six ordinary velocity work traces matched `c5b2e931d` byte for byte. Thirteen metrics remain worse than production `d5d1e62ab`. Ordinary contact still permits rigid projection.
+**🟢 Return inside a clearance · 2026-12-22** · Strict contact stopped a pair that was already parting, which added ½ × 27.862 N·s × 1.640 m/s = 22.85 J at step 66 of the legacy opening. A parting pair may now return to the gap it held one step ago and no closer. Its work is then zero by construction. [Derivation and controls](v1-acceptance.md#localize-work-before-changing-the-solver).
+
+| 143-step opening, 50 km/h each, second car offset 0 to 0.5 mm sideways in 0.1 mm steps | Peak positive step | Contact energy removed |
+|---|---:|---:|
+| Kit · production `d5d1e62ab` | 0.005–4.00 J | 42.2–57.7 kJ |
+| Kit · PR ordinary | 0.04–4.80 J | 37.3–50.0 kJ |
+| Kit · PR strict | **0 J in all six** | 21.1–22.7 kJ |
+| Legacy · production | 4.05–84.76 J | 23.1–39.7 kJ |
+| Legacy · PR ordinary | 2.31–26.92 J | 20.6–30.3 kJ |
+| Legacy · PR strict | **0 J in all six** | 20.2–22.1 kJ |
+
+The legacy rows use the reverse-test launch, so their unshifted run differs from the production comparison's fixture. ⚪ One run per side cannot rank the two ordinary builds on peak work. The spread within production exceeds the difference between them. The gate and its bounds are unchanged.
+
+**🔴 Strict withdrawal** · The strict Kit run at 100 km/h finished 3,200 steps with no step above 1 mJ, but the cars ended 5.10 m apart against the 6 m bar (14.23 m in production). At 60 km/h they were still 2.91 m apart after 1,500 steps. Production contact removes 289 kJ of about 602 kJ. Strict contact removes 149 kJ and leaves the rest to the beams, so centres close to 2.32 m instead of 2.77 m. Rails and front panels then interlock, led by A's `b23r` behind B's `b7c`–`b10l`–`b11l`, with no detected crossing. The legacy sedan separates to 10.14 m at 60 km/h. One step still gains 1.26 J at step 1597 with no load between the cars (75.97 J peak in production). At 100 km/h it stops soon after step 50 with a residual of 0.00035 m/s on face (369, 370, 375) against node 510 of the same car.
+
+**🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709 with a residual of 0.000056 m/s on car 0 face (352, 357, 361) against node 32. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
+
+**🟢 X1 with strict contact, trial only** · The +8.82 J step disappears in both runs. The largest gain is 0.00028 J, against a 0.0001 J limit. Weak brackets release at 88.5 and 89 ms, the canopy lands at 380.5 ms and strong brackets hold. The audit reports up to 8.50 N·s unpaired because it omits the road. That matches the reported road reaction within 0.0003 N·s on the steps checked.
+
+**🔴 Other controls** · All six ordinary velocity work traces matched `c5b2e931d` byte for byte. Thirteen metrics remain worse than production `d5d1e62ab`. Ordinary contact still permits rigid projection.
 
 **🔴 Stock V8 remains open.** At step 33 the [work audit](v1-acceptance.md#localize-work-before-changing-the-solver) records 39 failed row conditions across passes (3 excess closing, 36 excess push). The largest 32-node rigid projection loses 311.68 J kinetic energy. Its force-kick term adds 370.86 J to the work calculation, leaving +59.18 J before other contributions. Twenty-four failed rows share nodes with this group. Next isolate the coupled normal residuals on that group. Preserve unilateral bounds, momentum, drift and work checks. Do not apply the fixed-support result to freely moving cars.
 

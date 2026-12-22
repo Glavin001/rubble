@@ -762,13 +762,17 @@ In strict velocity mode a stalled group starts its dense solve from the free vel
 
 V8-26 now completes 143 steps. The stock Kit reached +0.00000115 J peak and −22.716 kJ net. V8-31 compares the two lead vehicles' signed ledger entries, state and impulse against the isolated pair. Self-contact on followers can change the scene total before transfer. Independently reconcile **all** cars with the whole-scene meter. Inspect the generated replay even if participation fails. A displayed frame can span multiple 0.5 ms measurements. Never assume the first follower arrives on the same step in both modes.
 
-To isolate a gain without rigid projection, run the historical generated sedan from `engine/`.
+To check moving offset surfaces without rigid projection, run the historical generated sedan from `engine/`.
 
 ```sh
-cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::legacy_deformable_opening --ignored --nocapture
+cargo test --locked --profile fast -p engine-softbody-authoring --no-default-features --test sedan_crush -- --exact pileup::chain::legacy_deformable_opening --nocapture
 ```
 
-**🔴 Known failure** · At step 66 the net gain is 12.79 J. Read `positive_row` for the largest positive contribution in measured velocity row passes. It includes node IDs, weights, normal, gap and speeds before the force kick, in free motion and after the solve. Reconstruct the contribution as ½ × impulse × (pre + post + prior), with prior accounting for earlier passes. The first two velocity samples distinguish a force reversal from an incoming impact. A 2 kg point going from +2 to −3 m/s during the kick and then to zero by a 6 N·s impulse contributes +6 J despite losing 9 J of kinetic energy during contact. This meter control tests attribution only. An individual positive term can occur in a passive coupled solve. Grade the whole step against the independent ledger.
+**🟢 Active regression** · All 143 steps run with no positive work step. Before the fix step 66 gained 12.79 J. A contact with 27.862 N·s was parting at 1.640 m/s before the force kick, 52.16 mm apart against 59.09 mm of authored thickness. The solver stopped it dead. Centred work is ½ × impulse × (speed before the kick + speed after the solve), so stopping it added ½ × 27.862 × 1.640 = 22.85 J, which other rows partly hid.
+
+**Return law.** Strict contact lets a pair that was parting return to the gap it held one step ago and no closer. Speeds before and after are then equal and opposite, so its work is zero whatever the impulse. A second return is impossible because the next step starts out closing. If a corner swung in front of a face within the last step, use the closest points of the previous configuration. The full sweep still has to exclude any crossing. Run the closed-form controls for faces, edges, one body and two with `cargo test --locked --profile fast -p engine-softbody --lib material_return`.
+
+Read `positive_row` for the largest positive contribution in measured velocity row passes. It includes node IDs, weights, normal, gap and speeds before the force kick, in free motion and after the solve. Reconstruct the contribution as ½ × impulse × (pre + post + prior), with prior accounting for earlier passes. The first two velocity samples distinguish a force reversal from an incoming impact. A 2 kg point going from +2 to −3 m/s during the kick and then to zero by a 6 N·s impulse contributes +6 J despite losing 9 J of kinetic energy during contact. This meter control tests attribution only. An individual positive term can occur in a passive coupled solve. Grade the whole step against the independent ledger.
 
 **🟢 Mechanical controls** · Run the CCD library checks above. In the fixed offset test a 2 kg probe slides on z = 1/8 + 3x/4. The surface normal (−0.6, 0, 0.8) gives speeds −3.2 and −7.2 m/s before and after the kick. Arresting normal motion requires 14.4 N·s. Centred work is −23.04 J. Using the bare Z plane produced +6 J. This proof covers stationary supports with fixed offsets. Rotating vehicle panels still need a coupled work check.
 
