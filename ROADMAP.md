@@ -6,13 +6,17 @@
 
 ## Start here
 
-**V8 · P0** 🚨 Keep the merge on hold. Compare velocity contact through impact and withdrawal. A short opening can miss later energy gain or a pair that sticks together.
+**V8 · P0** 🚨 [CPU handoff and merge checklist](engine/docs/handoff/physics-integration.md). Start with the ordinary two-car opening. Trace the first changed impulse before the Kit’s step 33 work spike. Verify powered withdrawal after any fix.
+
+The ranks below cover the product. V8 comes first on this branch because the short opening reproduces a regression against production without running the pileup. Run from the checkout root on committed revisions.
 
 ```sh
 git fetch origin main
 python3 -B engine/tools/acceptance/production_wall.py --velocity-only
 python3 -B engine/tools/acceptance/production_wall.py --reverse-only
 ```
+
+**Legend** · 🔴 Failing · 🟢 Passed at the stated scope · ⚪ Unverified · 🧪 Opt-in
 
 🔴 **Regression** · Stock Kit peak positive work at 50 km/h per car rose from 4.00 to 4.80 J. All four longer runs separated but each worsened at least one energy metric. 🟢 **Local controls** · V8-12 and V8-13 passed after the refined pressure fix. ⚪ **Unverified** · Independent contact loss prediction. [Evidence and next proof](engine/docs/v1-evidence.md#v8).
 
@@ -64,11 +68,11 @@ All 19 outcomes have [executable grading rules](engine/docs/v1-evidence.md#autom
 | 14 · B5 | **Debris** | 🟢 Pass · wake | 🟢 Pass · path | 🟡 Partial | 🟠 P1 [Retest after collapse](engine/docs/v1-evidence.md#b5) |
 | 15 · V7 | **Tearing** | 🔴 Fail · tear site | ⚪ Unverified | 🔴 Failing | 🟠 P1 [Localize first break](engine/docs/v1-evidence.md#v7) |
 | 16 · B6 | **Fracture cues** | 🟢 Pass · timing | 🟢 Pass · effects | 🟡 Partial | 🔵 P2 [Check play view](engine/docs/v1-evidence.md#b6) |
-| 17 · X1 | **Car into bay** | 🔴 Fail · impulse | 🔴 Fail · both held | 🔴 Failing | 🚨 P0 [Trace support impulse](engine/docs/v1-evidence.md#x1) |
+| 17 · X1 | **Car into bay** | 🔴 Fail · impulse | 🔴 Fail · work and roof clearance | 🔴 Failing | 🚨 P0 [Trace the return strike](engine/docs/v1-evidence.md#x1) |
 | 18 · G1 | **Parity** | ⏸️ Later | ⏸️ Later | ⚪ Unverified | ⏸️ [Verify three targets](engine/docs/v1-evidence.md#g1) |
 | 19 · G2 | **Real time** | ⏸️ Later | ⏸️ Later | ⚪ Unverified | ⏸️ [Repeat at 1×](engine/docs/v1-evidence.md#g2) |
 
-**Stock on 2026-12-19** · `kit_midsize` has through-cut headlamps and folding, breakaway mirrors (481 nodes, 388 faces). [469-node films](engine/docs/integration-baselines.md) predate these defaults. Rerun affected scenes before crediting the new kit. Preserve historical failures until rechecked.
+**Stock Kit** · `kit_midsize` has through-cut headlamps and folding, breakaway mirrors (481 nodes, 388 faces). [Rebuild the current films](engine/docs/integration-baselines.md#inspect-the-paint-and-live-faces-together). The earlier 469-node films predate these defaults.
 
 ### Scale targets
 
@@ -76,9 +80,9 @@ All 19 outcomes have [executable grading rules](engine/docs/v1-evidence.md#autom
 
 | Required demonstration | Minimum for v1 | Last evidence |
 |---|---|---|
-| 🔴 **V8 · Vehicles** | Eight fully deformable Vehicle Kit midsize sedans in one pileup. Keep two-car contact detail, self-contact and fresh damage from later hits. | All eight participated on an older kit. Contact work and early yielding fail checks. |
+| 🔴 **V8 · Vehicles** | Eight fully deformable Vehicle Kit midsize sedans in one pileup. Keep two-car contact detail, self-contact and fresh damage from later hits. | Strict Kit ran 600 steps without rigid projection. Only 6 of 8 cars exchanged impulses. Ordinary opening work regresses. |
 | 🔴 **B7–B8 · Buildings** | Two buildings of at least five storeys each. Collapse propagates through three storeys, damages the other building and changes a route. At least 10,000 simultaneously active rigid bodies. | Three decks fell in B. With both walls faced, 271 bodies were active. The finer step failed its energy check. |
-| 🔴 **X1 · Crossover** | A sedan takes out a support in a multi-storey building. A falling floor strikes the car. A stronger support holds under the same load. | Both canopy variants held. No return hit. |
+| 🔴 **X1 · Crossover** | A sedan takes out a support in a multi-storey building. A falling floor strikes the car. A stronger support holds under the same load. | Weak brackets release and the canopy strikes the car. Strong brackets hold. Contact work and painted roof clearance fail. Multi-storey proof pending. |
 
 Aim for BeamNG vehicle damage and THE FINALS building destruction. For release, [prove each scene separately](engine/docs/v1-release.md#proving-scale) at 1× with **≤8 ms peak GPU physics per simulated 1/60 s** in Chrome WebGPU. Verify the same physical contract on Apple Metal and Linux CUDA.
 
@@ -90,7 +94,7 @@ Aim for BeamNG vehicle damage and THE FINALS building destruction. For release, 
 
 ## Contribute
 
-Pick the highest-impact available failure. **V1, B1, V2, B2, V3 and B3** are the first six independent assignments. Rank breaks ties within a [priority](engine/docs/destruction-validation.md#cpu-workflow).
+For this branch, follow [Start here](#start-here). For parallel product work, **V1, B1, V2, B2, V3 and B3** can start independently. Rank breaks ties within a [priority](engine/docs/destruction-validation.md#cpu-workflow).
 
 From the checkout root, substitute your ID for `V3`. Freeze the inputs, independent prediction, justified error bound, negative control and stop condition before editing.
 

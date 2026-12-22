@@ -7,7 +7,7 @@ game or simulation, see the [README](README.md) and
 
 ## Working on destruction fidelity
 
-Check the [current assignment](ROADMAP.md#start-here), then use the
+Check the [branch checklist](engine/docs/handoff/physics-integration.md) and [current assignment](ROADMAP.md#start-here), then use the
 [CPU scorecard](ROADMAP.md#cpu-scorecard) and
 [CPU workflow and worked command](engine/docs/destruction-validation.md#cpu-workflow).
 Use the [acceptance guide](engine/docs/v1-acceptance.md) to freeze a failure,
