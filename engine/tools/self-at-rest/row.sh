@@ -1,9 +1,9 @@
 #!/bin/sh
-# Time one scenario-matrix row's saved state (out/scenario-matrix/ROW.fx): the vehicle_lab
+# Time one scenario-matrix row's saved state (out/scenario-matrix/kit_midsize/ROW.fx): the vehicle_lab
 # A/B line and any profile lines; extra vehicle_lab args after the row. From engine/:
 #   scripts/gpu-lock.sh --limit N -- tools/self-at-rest/row.sh ROW [args...]
 row="$1"; shift
-st=out/scenario-matrix
+st=out/scenario-matrix/kit_midsize
 case "$row" in
   drive) a="--cars 1 --scenario tools/scenario-matrix/scenes/drive.json" ;;
   tumble) a="--cars 1" ;;
@@ -16,5 +16,5 @@ case "$row" in
 esac
 # shellcheck disable=SC2086
 "${LAB_BIN:-target/fast/examples/vehicle_lab}" --mode gpu --measure mountain-perf --rockslide 0 --self-split 1 \
-  --timing step --bit-exact 1 --car out/gen/sedan_new $a --from-fixture "$st/$row.fx" "$@" 2>&1 \
+  --timing step --bit-exact 1 --car out/gen/kit_midsize_new $a --from-fixture "$st/$row.fx" "$@" 2>&1 \
   | grep -E "A/B at|profile at|skips at|census|ablat|Error|panick|differ|listed|stats|builds|near list|words differ"

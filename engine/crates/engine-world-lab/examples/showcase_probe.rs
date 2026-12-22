@@ -1,17 +1,18 @@
 //! The one-World showcase (`showcase_scene`) natively: a preset with a BeamNG JBeam
 //! vehicle read from a converted vehicle folder (its `files.json`, `.jbeam` files and a
-//! `.pc`), or the repo sedan; each tenth of a second its broken beams and
+//! `.pc`), or the repo sedan (`sedan`), default kit_midsize; each tenth of a second its broken beams and
 //! house bonds, the first car's centroid and speed; then the GPU ms per World step.
 //!
 //! cargo run --release -p engine-world-lab --example showcase_probe -- house \
-//!     engine/crates/engine-webgpu/__mods/etkk_tex etkk/kc6.pc [count] [secs]
+//!     kit_midsize kit_midsize/kit_midsize.pc [count] [secs]
 //! (one at a time on a quiet GPU; bounded: run it under `perl -e 'alarm 600; exec @ARGV'`).
 //! SP_SPEED (m/s) and SP_RUNUP (m): the preset's speed and run up; SP_STRENGTH the houses'
 //! bond capacity scale; SP_PHASES=1 GPU time per segment; SP_MASK0=1 no coupling.
 
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::ExplicitBeamsSettings;
 use rubble::explicit_scene::town_coupling;
-use rubble::showcase_scene::{jbeam_vehicle, showcase, ShowcaseHouses, ShowcasePreset};
+use rubble::showcase_scene::{showcase, ShowcaseHouses, ShowcasePreset};
 use rubble::*;
 
 fn main() -> anyhow::Result<()> {
@@ -25,37 +26,15 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
     let t0 = std::time::Instant::now();
-    let template = match a.get(1).filter(|d| !d.is_empty()) {
-        Some(dir) => {
-            let dir = std::path::Path::new(dir);
-            let list: Vec<String> =
-                serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-            let mut files = Vec::new();
-            for f in list.iter().filter(|f| f.ends_with(".jbeam")) {
-                files.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-            }
-            let pc = a
-                .get(2)
-                .filter(|p| !p.is_empty())
-                .map(|p| std::fs::read_to_string(dir.join(p)))
-                .transpose()?;
-            let refs: Vec<(&str, &str)> = files
-                .iter()
-                .map(|(n, t)| (n.as_str(), t.as_str()))
-                .collect();
-            let (sim, warnings) = jbeam_vehicle(&refs, pc.as_deref(), settings)?;
-            println!("{} nodes, {} beams, {} triangles, {} tyres (first nodes {:?}), {} brakes, {} warnings", sim.nodes.len(), sim.beams.len(), sim.triangles.len(), sim.tyres.len(), sim.tyres.iter().map(|t| (t.first, t.count)).collect::<Vec<_>>(), sim.brakes.len(), warnings.len());
-            sim
-        }
-        None => {
-            // The repo sedan (`.truck`), when no vehicle folder is given.
-            let text = std::fs::read_to_string(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-            ))?;
-            ExplicitBeams::from_truck(&text, glam::Vec3::ZERO, glam::Vec3::ZERO, settings)
-                .map_err(anyhow::Error::msg)?
-        }
+    let name = a.get(1).map(String::as_str).filter(|s| !s.is_empty()).unwrap_or(vehicle::STOCK);
+    let pc = a.get(2).map(String::as_str).filter(|s| !s.is_empty());
+    let template = if name == "sedan" {
+        vehicle::legacy_sedan(settings)?
+    } else {
+        let export = vehicle::Export::open(name, pc)?;
+        let (sim, warnings) = export.showcase_vehicle(settings)?;
+        println!("{} nodes, {} beams, {} triangles, {} tyres (first nodes {:?}), {} brakes, {} warnings", sim.nodes.len(), sim.beams.len(), sim.triangles.len(), sim.tyres.len(), sim.tyres.iter().map(|t| (t.first, t.count)).collect::<Vec<_>>(), sim.brakes.len(), warnings.len());
+        sim
     };
     let count: usize = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(4);
     let secs: f32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(4.0);
@@ -105,7 +84,6 @@ fn main() -> anyhow::Result<()> {
     if phases {
         w.set_gpu_timing(GpuTiming::Phases)?;
     }
-    let mut prev: Option<Vec<Vec<glam::Vec3>>> = None;
     let mut seg: std::collections::BTreeMap<&'static str, (f64, u32)> = Default::default();
     for k in 1..=steps {
         w.step()?;
@@ -135,7 +113,6 @@ fn main() -> anyhow::Result<()> {
                 println!("step {k}: vehicle {v} node {i} non-finite ({bad} nodes)");
                 break;
             }
-            prev = Some(pos);
         }
         // SP_GROUPS=1: every half second, the vehicle contact groups and margins.
         if std::env::var("SP_GROUPS").is_ok() && k % 30 == 0 {

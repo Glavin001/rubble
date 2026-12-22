@@ -20,6 +20,17 @@
 //! box car a bounded mount's limit spring broke the mounts in a 30 km/h wall and created
 //! 58 J (0.21 % of the start); plain mounts broke nothing and created none. SUPPORT stops: each
 //! closure's 12 nearest pairs to the body within 0.3 m (seals), 5 per engine node (the builder's), 2 per other lump node.
+pub(super) mod cover_receiver;
+pub(super) mod hinge;
+pub(super) mod hood_seals;
+pub(super) mod latch;
+pub(super) mod latch_receiver;
+mod rail;
+mod spread;
+pub(super) mod upper;
+
+use spread::spread_around;
+pub use spread::{spread_pick, spread_pick_from};
 
 use super::classify::{Classification, Host, Kind};
 use super::coarse::{BeamKind, BeamRole};
@@ -34,6 +45,8 @@ pub enum SiteKind {
     Hinge,
     Latch,
     Bolt,
+    /// A tied interface on a kit assembly. The source can represent glue or clips.
+    Bond,
     Mount,
 }
 
@@ -55,6 +68,9 @@ pub struct Site {
 /// How far (m) a part's centre of mass may lie outside its mounts' span (along the car or
 /// across it) before the mounts hold it as a cantilever.
 pub const CANTILEVER: f64 = 0.05;
+
+/// Bumper fastening points within this distance form a single joint during reduction.
+const BUMPER_CLUSTER_M: f64 = 0.2;
 
 /// Per part: whether its group holds it fast: one of the group's own parts, or trim the group
 /// carries that is fastened (welds, shared nodes, bolts: `classify_gear::FASTENINGS`) or pinned
@@ -88,7 +104,7 @@ pub fn fastened(s: &Summary, cls: &Classification) -> Vec<bool> {
 }
 
 /// FE join points between two groups' parts: (held, carrier, point).
-fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> {
+fn join_points(s: &Summary, cls: &Classification, separate: &[String]) -> Vec<(usize, usize, DVec3)> {
     let mut fast = fastened(s, cls);
     if !cls.lump_bolts {
         fast.iter_mut().for_each(|x| *x = true);
@@ -97,7 +113,7 @@ fn join_points(s: &Summary, cls: &Classification) -> Vec<(usize, usize, DVec3)> 
     for j in &s.model.joins {
         let (Some(&a), Some(&b)) = (s.part_index.get(&j.a), s.part_index.get(&j.b)) else { continue };
         let (Host::Group(ga), Host::Group(gb)) = (cls.host[a], cls.host[b]) else { continue };
-        if ga == gb {
+        if ga == gb || separate.contains(&s.model.parts[a].name) || separate.contains(&s.model.parts[b].name) {
             continue;
         }
         // a lump hangs on what its carrier holds fast: the carrier's side of the join is one
@@ -158,7 +174,14 @@ fn mean(v: &[DVec3]) -> DVec3 {
 
 /// Every group's sites (see the module docs).
 pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
-    let jp = join_points(s, cls);
+    frame_sites(s, cls, &[])
+}
+
+/// Skip joins assigned to their own components. Otherwise, a lamp mounted
+/// to the crossmember and also retained on the cover would create both its
+/// lamp bolt and a fictitious direct cover bolt at the same point.
+pub(super) fn frame_sites(s: &Summary, cls: &Classification, separate: &[String]) -> Vec<Site> {
+    let jp = join_points(s, cls, separate);
     let mut out = Vec::new();
     for g in 0..cls.groups.len() {
         let cs = carriers(cls, g);
@@ -235,7 +258,7 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
             }
             Kind::Bumper => {
                 // every cluster of its joins (beam bolts, cover clips), else two bolts
-                let cl = cluster(&pts, 0.2);
+                let cl = cluster(&pts, BUMPER_CLUSTER_M);
                 if cl.is_empty() {
                     let near_body = if gr.cg.z > 0.0 { lo.z } else { hi.z };
                     for (tag, sx) in [("bolt_l", 1.0), ("bolt_r", -1.0)] {
@@ -251,7 +274,11 @@ pub fn sites(s: &Summary, cls: &Classification) -> Vec<Site> {
             Kind::Lump | Kind::Subframe | Kind::Body | Kind::Frame => {
                 // (a cab or a bed on its frame: its body mounts, rulebook §12.t)
                 let sheet = matches!(gr.kind, Kind::Body | Kind::Frame);
-                let r = if sheet { 0.2 } else { 0.15 };
+                // `FE_MOUNT_CLUSTER_M=R` (unset by default: 0.15): a lump's join points within R
+                // are one mount. An FE bolt is a few join points within a few centimetres, so
+                // 0.15 m can merge two bolts (a rack's pair 13 cm apart) into one mount
+                let lump_r = std::env::var("FE_MOUNT_CLUSTER_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.15);
+                let r = if sheet { 0.2 } else { lump_r };
                 let cl = cluster(&pts, r);
                 if cl.is_empty() {
                     for (k, (sx, sz)) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().enumerate() {
@@ -338,54 +365,6 @@ pub fn cluster(pts: &[DVec3], r: f64) -> Vec<DVec3> {
     cl.into_iter().map(|c| c.1).collect()
 }
 
-/// Up to `n` of `targets` beamed from `f`, spanning three directions (see the module docs).
-pub fn spread_pick(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64) -> Vec<usize> {
-    spread_pick_from(d, f, targets, n, reach, min_len, None)
-}
-
-/// [`spread_pick`] whose first pick is the one most along `first` per unit length (when
-/// given) rather than the nearest.
-pub fn spread_pick_from(d: &Draft, f: usize, targets: &[usize], n: usize, reach: f64, min_len: f64, first: Option<DVec3>) -> Vec<usize> {
-    let pf = d.p(f);
-    let mut reach = reach;
-    loop {
-        let mut cand: Vec<(f64, usize)> = targets
-            .iter()
-            .filter(|&&t| t != f && !d.has(f, t))
-            .map(|&t| (d.p(t).distance(pf), t))
-            .filter(|&(l, _)| l >= min_len && l <= reach)
-            .collect();
-        cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        if cand.len() >= n || reach > 1.3 {
-            let mut out: Vec<usize> = Vec::new();
-            let dir = |t: usize| (d.p(t) - pf).normalize();
-            while out.len() < n && out.len() < cand.len() {
-                let score = |t: usize, l: f64| -> f64 {
-                    let u = dir(t);
-                    let s = match out.len() {
-                        0 => first.map_or(1.0, |v| u.dot(v).max(0.0)),
-                        1 => u.cross(dir(out[0])).length(),
-                        _ => {
-                            let nrm = dir(out[0]).cross(dir(out[1])).normalize_or_zero();
-                            u.dot(nrm).abs()
-                        }
-                    };
-                    s / (0.2 + l)
-                };
-                let best = cand
-                    .iter()
-                    .filter(|c| !out.contains(&c.1))
-                    .max_by(|a, b| score(a.1, a.0).total_cmp(&score(b.1, b.0)).then(b.1.cmp(&a.1)))
-                    .map(|c| c.1)
-                    .unwrap();
-                out.push(best);
-            }
-            return out;
-        }
-        reach *= 1.5;
-    }
-}
-
 /// The group's `k` nodes nearest `p` (rigidifiers left out).
 fn nearest_nodes(d: &Draft, g: usize, p: DVec3, k: usize) -> Vec<usize> {
     let mut v: Vec<(f64, usize)> = d.of(g).into_iter().filter(|&i| !d.rigid.contains(&i) && !super::mass::is_lump_centre(d, i)).map(|i| (d.p(i).distance(p), i)).collect();
@@ -411,29 +390,65 @@ fn spec(d: &Draft, site: &Site) -> (usize, usize, f64, f64, BeamKind, BeamRole) 
         (Kind::Subframe, _) => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
         (Kind::Body | Kind::Frame, _) => (3, 3, 100e3, 200e3, normal, BeamRole::Mount),
         (Kind::Lump, _) if d.groups[site.g].name == "engine" => (2, 3, 30e3, 90e3, BeamKind::Normal, BeamRole::Mount),
+        // `FE_SUBFRAME_LUMP_MOUNTS=1` (off by default): a lump that is a subframe (named so: a
+        // kit's fitted cradle, a converted car's subframe the classifier filed as a lump) is
+        // bolted as the subframe slot is, not on a trim lump's 12 kN mounts
+        (Kind::Lump, _) if subframe_lump_mounts() && d.groups[site.g].name.contains("subframe") => (2, 3, 157e3, 400e3, normal, BeamRole::Mount),
         _ => (2, 3, 12e3, 45e3, normal, BeamRole::Mount),
     }
 }
 
 /// Every site's beams, the seals and the lump stops.
 pub fn build(d: &mut Draft, sites: &[Site]) {
+    build_with_groups(d, sites, std::env::var("FE_LOCAL_BUMPER_GROUPS").as_deref() == Ok("1"), false, &[]);
+}
+
+pub(super) fn build_with_groups(d: &mut Draft, sites: &[Site], local: bool, local_cover: bool, upper: &[upper::Fan]) {
     let start = d.beams.len();
-    for site in sites {
+    let local_latch = latch::enabled();
+    let local_hinge = std::env::var("FE_HOOD_LOCAL_FOLD").as_deref() == Ok("1");
+    for (site, fan) in upper::order(sites, upper) {
         let (nf, nt, y, br, kind, role) = spec(d, site);
         if matches!(d.groups[site.g].kind, Kind::Lump | Kind::Subframe) {
             lump_mount(d, site, nf, nt, y, br, kind, role);
             continue;
         }
-        let from = nearest_nodes(d, site.g, DVec3::from_array(site.at), nf);
+        let at = DVec3::from_array(site.at);
+        let mut from = nearest_nodes(d, site.g, at, nf);
+        // The second support can be a full row behind the striker. Clamping
+        // that row to the radiator support prevents the first fold rotating.
+        if local_latch && latch::applies(d, site) {
+            latch::select(d, site, &mut from);
+        }
+        if local_hinge && site.from_fe && site.kind == SiteKind::Hinge && d.groups[site.g].kind == Kind::Hood {
+            latch::hinge(d, at, &mut from);
+        }
         let targets: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
         let near_to = DVec3::from_array(site.to_at);
         // the carrier's nodes near its own side of the site first
         let mut ts = targets.clone();
         ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
         ts.truncate(12);
+        if site.from_fe && d.groups[site.g].name == "bumper_beam_F"
+            && std::env::var("FE_RAIL_CRUSH").as_deref() == Ok("1")
+        {
+            rail::select(d, near_to, &from, &mut ts, nt);
+        }
+        if local_cover {
+            super::bumper::release::select(d, site, &mut from, &mut ts);
+        }
+        if let Some(fan) = fan {
+            from = vec![fan.source];
+            ts = fan.targets.to_vec();
+        }
         let first = d.beams.len();
         for f in from {
-            for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+            let anchors = if local_latch && latch::applies(d, site) && latch::receiver_enabled() {
+                latch::anchors(d, site, f, &ts, nt)
+            } else {
+                spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM)
+            };
+            for t in anchors {
                 let k = (d.groups[site.g].name == "engine").then_some(5e5);
                 d.beam(DBeam { a: f, b: t, group: site.g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
             }
@@ -449,8 +464,35 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
     }
     // rulebook N13: a centre-plane site's nearest nodes tie between a node and its image (the
     // lower index won): each hardware beam's image too, before the seals take any pair
+    let first_image = d.beams.len();
     d.mirror_beams(start);
+    if local {
+        local_bumper_groups(&mut d.beams[first_image..], sites);
+    }
     stops(d, sites);
+}
+
+/// A numbered bolt has no left/right suffix for `mirror_name` to exchange. Copying the
+/// name would make one clip's failure release the opposite corner as well. Match the
+/// reflected site to the nearest real clip on that assembly using the same clustering
+/// rule as `sites`. A central site can match itself. An unmatched image gets a separate
+/// release signal. Only the links added by symmetry participate here.
+fn local_bumper_groups(images: &mut [DBeam], sites: &[Site]) {
+    for b in images {
+        let Some(name) = &b.break_group else { continue };
+        let Some(site) = sites.iter().find(|s| s.kind == SiteKind::Bolt && s.name == *name && s.g == b.group) else { continue };
+        if !site.from_fe {
+            // The fallback pair has explicit _l / _r names, already exchanged.
+            continue;
+        }
+        let mut p = DVec3::from_array(site.at);
+        p.x = -p.x;
+        let dist = |s: &Site| p.distance_squared(DVec3::from_array(s.at));
+        let target = sites.iter()
+            .filter(|s| s.kind == site.kind && s.g == site.g && s.to == site.to && dist(s) <= BUMPER_CLUSTER_M.powi(2))
+            .min_by(|a, b| dist(a).total_cmp(&dist(b)));
+        b.break_group = Some(target.map_or_else(|| format!("{name}_mirror"), |s| s.name.clone()));
+    }
 }
 
 /// A lump's mount (rulebook P16). The bracket as for any part: the lump's `nf` nodes nearest
@@ -461,21 +503,50 @@ pub fn build(d: &mut Draft, sites: &[Site]) {
 /// one holds nothing up).
 #[allow(clippy::too_many_arguments)]
 fn lump_mount(d: &mut Draft, site: &Site, nf: usize, nt: usize, y: f64, br: f64, kind: BeamKind, role: BeamRole) {
-    let g = site.g;
+    let (g, first) = (site.g, d.beams.len());
     let k = (d.groups[g].name == "engine").then_some(5e5);
     let from = nearest_nodes(d, g, DVec3::from_array(site.at), nf);
     let near_to = DVec3::from_array(site.to_at);
     let mut ts: Vec<usize> = d.of(site.to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
     ts.sort_by(|&a, &b| d.p(a).distance(near_to).total_cmp(&d.p(b).distance(near_to)).then(a.cmp(&b)));
     ts.truncate(12);
+    let rack = super::kit_car::contact_skin::fit::rack(d, site, nf * nt);
+    let (from, nt, first_dir) = rack.map_or((from, nt, None), |nodes| (nodes, 1, Some(DVec3::Y)));
+    let local = local_receiver(site, &d.groups[g].name, std::env::var("FE_ENGINE_FOOTPRINT").as_deref().unwrap_or(""));
     for f in from {
-        for t in spread_pick(d, f, &ts, nt, 0.6, MIN_BEAM) {
+        for t in spread_around(d, f, &ts, nt, 0.6, MIN_BEAM, first_dir, local.then_some(near_to)) {
             d.beam(DBeam { a: f, b: t, group: g, kind: kind.clone(), role, yield_n: Some(y), break_n: Some(br), k, break_group: Some(site.name.clone()) });
         }
     }
-    let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) else { return };
+    if let Some(centre) = d.of(g).into_iter().find(|&i| super::mass::is_lump_centre(d, i)) {
+        centre_beam(d, site, centre, &ts, (y, br, k), kind, role, local);
+    }
+    if super::mount_share::on(&d.groups[g].name) {
+        super::mount_share::share(d, first);
+    }
+}
+
+// Opt-in by source join for one-at-a-time checks, or "1" for all
+// authored engine sites. Unlocated fallback mounts have no receiver.
+fn local_receiver(site: &Site, part: &str, control: &str) -> bool {
+    site.from_fe && part == "engine" && !control.is_empty() && (control == "1" || control == site.name)
+}
+
+// Use the default spatial scale of the hardware cluster. This is an
+// authoring preference only. Never scale a spring, force or break limit.
+fn footprint(distance: f64) -> f64 {
+    1. / (1. + (distance / 0.15).powi(2))
+}
+
+/// [`lump_mount`]'s beam from the lump's centre node to the carrier node near the mount that
+/// lies most above or below it.
+fn centre_beam(d: &mut Draft, site: &Site, centre: usize, ts: &[usize], (y, br, k): (f64, f64, Option<f64>), kind: BeamKind, role: BeamRole, local: bool) {
+    let (g, near_to) = (site.g, DVec3::from_array(site.to_at));
     let pc = d.p(centre);
-    let vert = |c: usize| (pc - d.p(c)).normalize_or_zero().y.abs();
+    let vert = |c: usize| {
+        let weight = if local { footprint(d.p(c).distance(near_to)) } else { 1. };
+        (pc - d.p(c)).normalize_or_zero().y.abs() * weight
+    };
     let best = ts
         .iter()
         .copied()
@@ -523,6 +594,51 @@ fn stop_pairs(d: &Draft, own: &[usize], targets: &[usize], per: usize, reach: f6
     pairs
 }
 
+/// `FE_SEAL_INWARD=1` (off by default): a closure's seals stand for the closure bearing on its
+/// opening's flange, so each is made only along the closure's inward direction (a door: toward
+/// the car's centre line; a hood or lid: down), within [`SEAL_INWARD_COS`] of it. Nearest
+/// first, a seal often ran up or along the opening (a front door's lower rear corner had three
+/// seals at most 0.51 inward, the rest across or outward): a compression-only beam resists only
+/// along its line, so once the corner had moved 10 cm in, each seal stretched and went slack,
+/// and in a 32 km/h pole that corner went 43 cm further in than the body beside it.
+/// `FE_SUBFRAME_LUMP_MOUNTS=1` (off by default): see [`spec`].
+pub fn subframe_lump_mounts() -> bool {
+    std::env::var("FE_SUBFRAME_LUMP_MOUNTS").is_ok_and(|v| v == "1")
+}
+
+pub fn seal_inward() -> bool {
+    std::env::var("FE_SEAL_INWARD").is_ok_and(|v| v == "1")
+}
+/// Isolate hood bearing geometry without changing door or deck-lid seal policy.
+pub(super) fn hood_inward() -> bool {
+    std::env::var("FE_SEAL_INWARD").as_deref() == Ok("hood")
+}
+/// Least cosine between a seal and its closure's inward direction under `FE_SEAL_INWARD`.
+pub const SEAL_INWARD_COS: f64 = 0.5;
+
+/// A closure's seal candidates: [`stop_pairs`], kept to the inward ones under `FE_SEAL_INWARD`.
+fn seal_pairs(d: &Draft, g: usize, own: &[usize], targets: &[usize], per: usize) -> Vec<(f64, usize, usize)> {
+    if !seal_inward() {
+        return stop_pairs(d, own, targets, per, SEAL_REACH, false);
+    }
+    let door = d.groups[g].kind == Kind::Door;
+    let inward = |f: usize, t: usize| {
+        let (p, q) = (d.p(f), d.p(t));
+        let n = if door { DVec3::new(-p.x.signum(), 0.0, 0.0) } else { DVec3::new(0.0, -1.0, 0.0) };
+        (q - p).normalize_or_zero().dot(n) >= SEAL_INWARD_COS
+    };
+    let wide = stop_pairs(d, own, targets, targets.len(), SEAL_REACH, false);
+    let mut took: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    wide.into_iter()
+        .filter(|&(_, f, t)| inward(f, t))
+        .filter(|&(_, f, _)| {
+            let c = took.entry(f).or_insert(0);
+            *c += 1;
+            *c <= per
+        })
+        .collect()
+}
+
 fn support(d: &mut Draft, g: usize, f: usize, t: usize, k: Option<f64>) -> bool {
     d.beam(DBeam { a: f, b: t, group: g, kind: BeamKind::Support, role: BeamRole::Stop, yield_n: None, break_n: None, k, break_group: None })
 }
@@ -557,7 +673,8 @@ fn stops(d: &mut Draft, sites: &[Site]) {
         };
         let mut n = 0;
         let grow = d.groups[site.g].name == "engine";
-        for (_, f, t) in stop_pairs(d, &own, &targets, per, reach, grow) {
+        let pairs = if matches!(k, Kind::Door | Kind::Hood | Kind::Trunk) { seal_pairs(d, site.g, &own, &targets, per) } else { stop_pairs(d, &own, &targets, per, reach, grow) };
+        for (_, f, t) in pairs {
             if n >= cap {
                 break;
             }
@@ -584,7 +701,8 @@ pub fn support_share(d: &mut Draft, sites: &[Site], topup: bool) -> f64 {
             let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let targets: Vec<usize> = d.of(to).into_iter().filter(|i| !d.rigid.contains(i)).collect();
             let have = d.beams.iter().filter(|b| b.group == g && b.kind == BeamKind::Support).count();
-            (g, stop_pairs(d, &own, &targets, 2, SEAL_REACH, false), have, SEALS_MAX, None)
+            let pairs = if matches!(d.groups[g].kind, Kind::Door | Kind::Hood | Kind::Trunk) { seal_pairs(d, g, &own, &targets, 2) } else { stop_pairs(d, &own, &targets, 2, SEAL_REACH, false) };
+            (g, pairs, have, SEALS_MAX, None)
         })
         .collect();
     // then the engine's stops, up to P8's most (50 for the block's 8 nodes): what the block meets
@@ -847,3 +965,6 @@ pub fn after_strength(d: &mut Draft, s: &Summary, cls: &Classification, index: &
     }
     rep
 }
+
+#[cfg(test)]
+mod bumper_tests;

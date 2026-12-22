@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front left wheel · Rubble</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b1119;color:#f3f7fb;max-width:1450px;margin:auto;padding:clamp(16px,3vw,44px);font:16px/1.5 system-ui,sans-serif}
+p{color:#bdd0e2;max-width:90ch;margin:8px 0 16px}
+h1{font-size:clamp(24px,4vw,42px);letter-spacing:-.03em;line-height:1.1;margin:14px 0}
+small,figcaption{color:#a0bcd4;text-transform:uppercase;font-size:.78rem;font-weight:700;letter-spacing:.14em}
+nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:16px 0}
+button{font:inherit;font-size:.92rem;font-weight:600;padding:8px 12px;border-radius:7px;color:#c7d7eb;background:#182231;border:1px solid #34495f;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--color);color:var(--color)}
+button[data-layer]::before{content:"";display:inline-block;border-radius:50%;width:10px;height:10px;margin-right:7px;background:var(--color)}
+label{display:flex;gap:8px;align-items:center}
+input{accent-color:#84ecdf}
+main{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+figure{position:relative;margin:0;min-width:0}
+figcaption{position:absolute;left:12px;top:12px;padding:5px 10px;border-radius:5px;background:#081320d9;color:white}
+canvas{display:block;width:100%;aspect-ratio:4/3;border-radius:10px}
+strong{color:#ffb679}
+aside{border-top:1px solid #324153;padding-top:15px}
+</style>
+<small id="scene"></small>
+<h1>What crosses the wheel arch?</h1>
+<p id="finding"></p>
+<nav aria-label="Drawing overlays">
+<button data-layer="liner" style="--color:#73ffdd" aria-pressed="true">Liner</button>
+<button data-layer="paint" style="--color:#cfabff" aria-pressed="false">Fender</button>
+<button data-layer="hits" style="--color:#ffab63" aria-pressed="true">Crossings</button>
+<button id="clean">Clean</button>
+<label>Zoom <input id="zoom" type="range" min="1" max="9" step=".1" value="3.2"></label>
+</nav>
+<main></main>
+<p>X-ray dots include hidden surfaces. Toggle the liner and fender to follow each part under the paint.</p>
+<aside>
+<b>What this measures</b>
+<p id="binding"></p>
+<p id="context"></p>
+<p>This checks the drawing before the shader discards torn triangles. It does not test tire contact or prove that the solver missed a collision. Testing fender edges against liner faces can confirm an intersection but may miss others.</p>
+</aside>
+<script>
+const data=__EVIDENCE__;
+const $=selector=>document.querySelector(selector);
+$('#scene').textContent='Front left  /  '+data.scene+'  /  '+data.mode+'  /  '+data.ms+' ms';
+$('#finding').innerHTML=data.hits
+  ? 'Painted fender edges cross the rubber liner. The material points that meet here started <strong>'+data.min_mm+'–'+data.max_mm+' mm apart</strong>. This measures their original separation, not penetration depth.'
+  : 'No painted fender edge was found crossing a liner face in this sample.';
+$('#binding').textContent='The front liner follows '+data.liner+' physics nodes and the painted fender follows '+data.fender+'. They share '+data.shared+' nodes. This export has '+data.supports+' push-only beams between the left front hub and other parts.';
+$('#context').textContent='The test found '+data.hits+' edge and face intersections in this frame and '+data.rest+' at rest. Overlapping seams can contribute many hits. Each orange point marks a geometric intersection, not an individual tear.';
+const buttons=[...document.querySelectorAll('[data-layer]')];
+const draws=[];
+function repaint(){for(const draw of draws)draw()}
+$('#zoom').oninput=repaint;
+$('#clean').onclick=()=>{for(const b of buttons)b.ariaPressed='false';repaint()};
+for(const b of buttons)b.onclick=()=>{b.ariaPressed=String(b.ariaPressed!=='true');repaint()};
+for(const [angle,view] of Object.entries(data.views)){
+  const figure=document.createElement('figure');
+  figure.innerHTML='<canvas></canvas><figcaption>'+(angle==='side'?'Side':'From above')+'</figcaption>';
+  $('main').append(figure);
+  const canvas=figure.firstChild, ctx=canvas.getContext('2d'), image=new Image();
+  const [w,h]=view.size, points=view.layers.hits.length?view.layers.hits:view.layers.liner;
+  const center=axis=>points.reduce((sum,p)=>sum+p[axis],0)/points.length;
+  const cx=center(0),cy=center(1);
+  function draw(){
+    const width=canvas.clientWidth,height=canvas.clientHeight;
+    canvas.width=width*devicePixelRatio;
+    canvas.height=height*devicePixelRatio;
+    ctx.scale(devicePixelRatio,devicePixelRatio);
+    const s=Math.min(width/w,height/h)*$('#zoom').value;
+    const offset=(size,extent,focus)=>extent*s<size?(size-extent*s)/2:Math.min(0,Math.max(size-extent*s,size/2-focus*s));
+    const dx=offset(width,w,cx),dy=offset(height,h,cy);
+    ctx.drawImage(image,dx,dy,w*s,h*s);
+    for(const b of buttons){
+      if(b.ariaPressed!=='true')continue;
+      const layer=b.dataset.layer, hits=layer==='hits';
+      ctx.fillStyle=b.style.getPropertyValue('--color');
+      ctx.globalAlpha=hits?1:.55;
+      const r=hits?2.5:1.2;
+      for(const [x,y] of view.layers[layer])ctx.fillRect(x*s+dx-r,y*s+dy-r,2*r,2*r);
+      ctx.globalAlpha=1;
+    }
+  }
+  image.onload=()=>{draws.push(draw);draw()};
+  image.src=view.image;
+}
+window.addEventListener('resize',repaint);
+</script>
+</html>

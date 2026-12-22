@@ -568,61 +568,57 @@ void cfFire(uint gj, uint groupOff, uint parity)
     gGroups[groupSlot(parity, groupOff, 0u)].min(0u);
 }
 
-// Beam j's group break as a node phase sees it: true for a beam after the first
-// master that broke its group (step parity `parity`), which then drops the force it
-// computed; when `mark`, any beam of such a group is marked broken.
-bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, uint master);
-
-bool groupDrops(uint j, uint beamOff, uint groupOff, uint parity, bool mark)
+// The deform groups of the extension record triggered (spec §19).
+void extDeform(uint4 e0)
 {
-    uint4 b0 = gStatic[gP.beamBase + j * 3u];
-    int g = asint(b0.w);
-    if (g == 0) return false;
-    uint master = gGroups[groupSlot(parity, groupOff, uint(abs(g)))].load();
-    if ((b0.z & (TYPE_EXT << 8)) != 0u) return groupDropsExt(j, beamOff, groupOff, parity, mark, master);
-    if (master == NO_GROUP) return false;
-    if (mark)
-    {
-        float4 s1 = gBeams[j * 2u + 1u];
-        if (s1.z == 0.0)
-        {
-            s1.z = 1.0;
-            gBeams[j * 2u + 1u] = s1;
-        }
-    }
-    return j - beamOff > master;
-}
-
-// The deform groups of extension x triggered (spec §19).
-void extDeform(uint x, uint vehicle)
-{
-    uint4 e0 = gStatic[gP.extBase + x * 4u];
     if (e0.y != 0u) gGroups[gP.deformBase + e0.y - 1u].max(1u);
     if (e0.z != 0u) gGroups[gP.deformBase + e0.z - 1u].max(1u);
 }
 
-// groupDrops for a beam with an extension record: its extra break groups too
-// (spec §17), and its deform groups when a group breaks it.
-bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, uint master)
+// Resolve extra break groups (spec §17) before applying the common beam-order
+// and pending-break rules. Passive lists never fire their supporting groups.
+uint extraMaster(uint j, uint kind, uint base, bool mark, uint master)
 {
+    if ((kind & (TYPE_EXT << 8)) == 0u) return master;
     uint x = gLists[gP.extIndex + j] - 1u;
     uint4 e0 = gStatic[gP.extBase + x * 4u];
     uint4 e3 = gStatic[gP.extBase + x * 4u + 3u];
     if ((e0.x & EXT_GROUPS) != 0u)
     {
-        if (asint(e3.z) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.z))))].load());
-        if (asint(e3.w) != 0) master = min(master, gGroups[groupSlot(parity, groupOff, uint(abs(asint(e3.w))))].load());
+        // Slot zero is a valid summary word. Ignore it for an absent group.
+        uint2 ids = uint2(abs(asint(e3.zw)));
+        uint a = gGroups[base + ids.x].load();
+        uint b = gGroups[base + ids.y].load();
+        uint2 masters = select(ids != uint2(0u), uint2(a, b), uint2(NO_GROUP));
+        master = min(master, min(masters.x, masters.y));
     }
-    if (master == NO_GROUP) return false;
-    if (mark)
+    else if ((e0.x & 64u) != 0u) // PASSIVE_LIST, explicit_plan/extensions.rs
     {
-        float4 s1 = gBeams[j * 2u + 1u];
-        if (s1.z == 0.0)
+        for (uint i = e3.z, iStop = EB_END(1463, i, e3.w, 1u); i < iStop; ++i)
         {
-            s1.z = 1.0;
-            gBeams[j * 2u + 1u] = s1;
+            uint g = gLists[gP.extIndex + i];
+            master = min(master, gGroups[base + g].load());
         }
-        if ((e0.x & EXT_DEFORM) != 0u) extDeform(x, 0u);
+    }
+    if (all(bool3(mark, master != NO_GROUP, (e0.x & EXT_DEFORM) != 0u))) extDeform(e0);
+    return master;
+}
+
+// Beam j's group break as a node phase sees it: true for a beam after the first
+// master that broke its group, which then drops the force it computed. When
+// `mark`, any beam of such a group is marked broken. The caller resolves the
+// current vehicle and step parity once into the group's slot-zero index.
+bool groupDrops(uint j, uint beamOff, uint base, bool mark)
+{
+    uint4 b0 = gStatic[gP.beamBase + j * 3u];
+    int g = asint(b0.w);
+    if (g == 0) return false;
+    uint master = gGroups[base + uint(abs(g))].load();
+    master = extraMaster(j, b0.z, base, mark, master);
+    // NO_GROUP is UINT_MAX and cannot precede any local beam.
+    if (all(bool2(mark, master != NO_GROUP)))
+    {
+        if (gBeams[j * 2u + 1u].z == 0.0) gBeams[j * 2u + 1u].z = 1.0;
     }
     return j - beamOff > master;
 }
@@ -637,8 +633,8 @@ bool groupDropsExt(uint j, uint beamOff, uint groupOff, uint parity, bool mark, 
 void groupDropsAtFrameEnd(uint j, uint beamOff, uint groupOff, uint parity)
 {
     bool fresh = gBeams[j * 2u + 1u].z == 0.0;
-    bool after = groupDrops(j, beamOff, groupOff, parity, true);
-    if (gP.cc != 0u && fresh && !after && gBeams[j * 2u + 1u].z != 0.0) gBeams[j * 2u + 1u].w = 1.0;
+    bool after = groupDrops(j, beamOff, groupSlot(parity, groupOff, 0u), true);
+    if (all(bool4(gP.cc != 0u, fresh, !after, gBeams[j * 2u + 1u].z != 0.0))) gBeams[j * 2u + 1u].w = 1.0;
 }
 
 // A node's force slot `f` plus its beam forces, in beam order as the CPU adds them.
@@ -650,18 +646,19 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
     uint base = gP.incBase + info.y;
     // Slot 0 of the vehicle's groups (no group has index 0) records that some
     // master broke in that step: without one no beam drops its force.
-    if (groupCount == 0u || gGroups[groupSlot(parity, groupOff, 0u)].load() == NO_GROUP)
+    uint slot = groupSlot(parity, groupOff, 0u);
+    bool ordinary = groupCount == 0u || gGroups[slot].load() == NO_GROUP;
+    uint n = info.z;
+    uint last = base + max(n, 1u) - 1u;
+    // One bounded loop for both paths. Ordinary steps still load eight
+    // incidences together and add them in beam order. A short tail repeats
+    // the last valid load without adding it. After a group fires, check each
+    // beam separately, including its passive dependencies, in that same order.
+    uint stride = select(ordinary, 8u, 1u);
+    for (uint k = 0u, kStop = EB_END(2, k, n, stride); k < kStop; k += stride)
     {
-        // Eight entries' loads a pass, all issued before the first add (an index past the
-        // node's last entry reads the last entry again, and its add is not taken), then the
-        // adds in entry order: the same additions in the same order as one at a time, with
-        // a round trip to memory every eight entries instead of every four and one for
-        // each entry of the tail.
-        uint n = info.z;
-        uint last = base + max(n, 1u) - 1u;
-        for (uint k = 0u, kGuard = 0u; k < n; k += 8u)
+        if (ordinary)
         {
-            EB_PASS(2, kGuard);
             float3 e0 = gBeams[min(base + k, last)].xyz;
             float3 e1 = gBeams[min(base + k + 1u, last)].xyz;
             float3 e2 = gBeams[min(base + k + 2u, last)].xyz;
@@ -678,13 +675,10 @@ float3 beamSum(float3 f, uint4 info, uint beamOff, uint groupOff, uint groupCoun
             f = select(k + 5u < n, sadd3(f, e5), f);
             f = select(k + 6u < n, sadd3(f, e6), f);
             f = select(k + 7u < n, sadd3(f, e7), f);
+            continue;
         }
-        return f;
-    }
-    for (uint k = 0u, kStop = EB_END(4, k, info.z, 1u); k < kStop; k++)
-    {
         float3 push = gBeams[base + k].xyz;
-        if (!groupDrops(gLists[info.y + k] >> 1, beamOff, groupOff, parity, mark)) f = sadd3(f, push);
+        if (!groupDrops(gLists[info.y + k] >> 1, beamOff, slot, mark)) f = sadd3(f, push);
     }
     return f;
 }

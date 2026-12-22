@@ -67,6 +67,10 @@ jobs:
       - name: Check the rules
         working-directory: engine
         run: python3 tools/build-time/check.py
+      - name: Challenge the destruction acceptance checks and verify roadmap coverage
+        run: python3 -B -m unittest discover -s engine/tools/acceptance
+      - name: Check Vehicle Kit fixture routing and stale exports
+        run: python3 -B engine/tools/scenario-matrix/test_kit.py
 
   # One slangc compile of the kernels for the three web builds and the Linux C library. When the kernels
   # changed, each of them (and each C library job) ran its own: the same 5-8 minutes of

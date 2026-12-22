@@ -1,0 +1,943 @@
+{
+  "Steel strip": {
+    "question": "How much stretch is permanent?",
+    "mode": "Driven motion",
+    "setup": "Hold one end. Stretch the other by 1.25 mm, then return it halfway.",
+    "expect": "Half of the stretch should spring back. At the remaining 0.625 mm the pull should fall to zero. This separates permanent stretch from elastic recovery.",
+    "check": "Permanent set",
+    "driver": {
+      "label": "Moving grip",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [1, 0, 0],
+    "compare": "DP600-HR · sheet",
+    "camera": [0, 0],
+    "gain": 25,
+    "why": "A crumple zone must retain damage after the load comes off."
+  },
+  "Glass · brittle": {
+    "question": "What carries the load when glass breaks?",
+    "mode": "Driven motion",
+    "setup": "Pull the right half of the pane 20 mm away from the left. Five brittle links cross the seam.",
+    "expect": "At 1.5 mm each link reaches 300 N and breaks. With no film left to bridge the seam, the pulling force should drop to zero.",
+    "check": "Residual reaction",
+    "driver": {
+      "label": "Moving half",
+      "node": 17
+    },
+    "target": {
+      "label": "Glass seam",
+      "node": 14
+    },
+    "vector": [1, 0, 0],
+    "compare": "Glass · film backed",
+    "camera": [0, 0],
+    "why": "Broken glass can still transmit force through its backing."
+  },
+  "Glass · film backed": {
+    "question": "Can the backing hold broken glass together?",
+    "mode": "Driven motion",
+    "setup": "Pull the right half of the pane 20 mm away from the left. Five brittle links cross the seam. Five film strips bridge it too.",
+    "expect": "After the glass breaks, each film strip should carry 100 N. Together they should still pull with 500 N.",
+    "check": "Residual reaction",
+    "driver": {
+      "label": "Moving half",
+      "node": 17
+    },
+    "target": {
+      "label": "Glass seam",
+      "node": 14
+    },
+    "vector": [1, 0, 0],
+    "compare": "Glass · brittle",
+    "camera": [0, 0],
+    "why": "Broken glass can still transmit force through its backing."
+  },
+  "Roof support": {
+    "question": "Do both legs share the roof load?",
+    "mode": "Applied force",
+    "setup": "Push down on the free top joint, hold the force, then unload. The two feet stay pinned.",
+    "expect": "The two identical legs should each carry half the vertical load. Their geometry predicts a 40 mm sag, followed by recovery.",
+    "check": "Held sag error",
+    "driver": {
+      "label": "Downward load",
+      "node": 1
+    },
+    "target": {
+      "label": "Pinned foot",
+      "node": 0
+    },
+    "vector": [0, -1, 0],
+    "compare": "Warren truss",
+    "camera": [0, 0],
+    "why": "A roof load must reach both pillars through the expected paths."
+  },
+  "Column · below critical": {
+    "question": "Will the column straighten after a nudge?",
+    "mode": "Compression + impulse",
+    "opposed": true,
+    "setup": "Shorten the column by 20 mm between its ends. At 400 ms nudge the centre sideways. Reduce compression, then release both ends.",
+    "expect": "The side springs can still centre the joint. Its final sideways offset should be almost zero.",
+    "check": "Held deflection",
+    "driver": {
+      "label": "Moving end",
+      "node": 0
+    },
+    "target": {
+      "label": "Moving end",
+      "node": 2
+    },
+    "vector": [0, -1, 0],
+    "compare": "Column · above critical",
+    "camera": [0, 0],
+    "why": "A small imperfection can tip a compressed support into a permanent-looking bow without breaking a joint."
+  },
+  "Column · above critical": {
+    "question": "When does a small nudge buckle the column?",
+    "mode": "Compression + impulse",
+    "opposed": true,
+    "setup": "Shorten the column by 50 mm between its ends. At 400 ms nudge the centre sideways. Reduce compression, then release both ends.",
+    "expect": "The compressed legs now overpower the side springs near centre. The joint should settle about 74 mm off centre while compressed. After release it should straighten.",
+    "check": "Held deflection",
+    "driver": {
+      "label": "Moving end",
+      "node": 0
+    },
+    "target": {
+      "label": "Moving end",
+      "node": 2
+    },
+    "vector": [0, -1, 0],
+    "compare": "Column · below critical",
+    "camera": [0, 0],
+    "why": "A small imperfection can tip a compressed support into a permanent-looking bow without breaking a joint."
+  },
+  "Steel wall · elastic": {
+    "question": "Does the wall spring back after a light press?",
+    "mode": "Driven motion",
+    "setup": "Clamp the rim. Move both centre points inward by 2 mm, hold briefly, then let go. The test moves the points directly. No object hits the wall.",
+    "expect": "All links should recover. After the vibration settles the centre should be within 0.1 mm of its original position.",
+    "check": "Residual depth",
+    "driver": {
+      "label": "Wall centre",
+      "node": 24
+    },
+    "target": {
+      "label": "Clamped rim",
+      "node": 48
+    },
+    "vector": [0, 0, -1],
+    "compare": "Steel wall · dent",
+    "section": [21, 22, 23, 24, 25, 26, 27],
+    "camera": [-0.78, 0.25],
+    "why": "A panel can flex during a hit and still look undamaged later. Only the settled shape tells us whether it dented."
+  },
+  "Steel wall · dent": {
+    "question": "Does the wall keep a dent after release?",
+    "mode": "Driven motion",
+    "setup": "Clamp the rim. Move both centre points inward by 50 mm, hold briefly, then let go. The test moves the points directly. No object hits the wall.",
+    "expect": "Some links should stretch permanently. Once vibration settles, at least 1 mm of dent should remain without any links breaking.",
+    "check": "Retained dent",
+    "driver": {
+      "label": "Wall centre",
+      "node": 24
+    },
+    "target": {
+      "label": "Clamped rim",
+      "node": 48
+    },
+    "vector": [0, 0, -1],
+    "compare": "Steel wall · elastic",
+    "section": [21, 22, 23, 24, 25, 26, 27],
+    "camera": [-0.78, 0.25],
+    "why": "A panel can flex during a hit and still look undamaged later. Only the settled shape tells us whether it dented."
+  },
+  "Clip and bolt": {
+    "question": "Can the bolt take over when the clip breaks?",
+    "mode": "Applied force",
+    "setup": "Pull the shared bracket to the right. The clip and bolt have equal stiffness. Unload, then pull harder.",
+    "expect": "The 300 N clip should break at 600 N total. The bolt should carry the full 800 N hold alone before releasing near 1,200 N on reload.",
+    "check": "Surviving bolt",
+    "driver": {
+      "label": "Pulled bracket",
+      "node": 2
+    },
+    "target": {
+      "label": "Bolt anchor",
+      "node": 1
+    },
+    "vector": [1, 0, 0],
+    "compare": "Bracket · four mounts",
+    "camera": [0, 0],
+    "gain": 5,
+    "why": "This is how trim can hang from a surviving mount after a clip snaps."
+  },
+  "Spot welds · peel": {
+    "question": "How far does the seam peel open?",
+    "mode": "Driven motion",
+    "setup": "Lift the upper flange more at the right end, then close it again. Four welds share 2 kN of capacity.",
+    "expect": "Only sites pulled apart by more than 10 mm should break. Two of four should stay broken after unloading. This checks local release.",
+    "check": "Released after unloading",
+    "driver": {
+      "label": "Lifted end",
+      "node": 7
+    },
+    "target": {
+      "label": "Fixed flange",
+      "node": 0
+    },
+    "vector": [0, 1, 0],
+    "compare": "Seam · distributed peel",
+    "camera": [0, 0],
+    "why": "One corner of a panel should be able to peel away while the opposite side holds."
+  },
+  "Seam · distributed peel": {
+    "question": "How far does the seam peel open?",
+    "mode": "Driven motion",
+    "setup": "Lift the upper flange more at the right end, then close it again. Seven bonds share 2 kN of capacity.",
+    "expect": "Only sites pulled apart by more than 10 mm should break. Three of seven should stay broken after unloading. This checks local release.",
+    "check": "Released after unloading",
+    "driver": {
+      "label": "Lifted end",
+      "node": 13
+    },
+    "target": {
+      "label": "Fixed flange",
+      "node": 0
+    },
+    "vector": [0, 1, 0],
+    "compare": "Spot welds · peel",
+    "camera": [0, 0],
+    "why": "One corner of a panel should be able to peel away while the opposite side holds."
+  },
+  "Free hinge": {
+    "question": "Does a freely moving hinge conserve its swing?",
+    "mode": "Free swing",
+    "setup": "Give the outer edge a 1 m/s push at launch. The two pivot points stay fixed and no motor drives the swing.",
+    "expect": "The edge travels about half a metre in half a second. At a radius of 0.4 m that is 1.25 radians, with little change in radius.",
+    "check": "Swing angle",
+    "driver": {
+      "label": "Launched edge",
+      "node": 3
+    },
+    "target": {
+      "label": "Pivot",
+      "node": 0
+    },
+    "vector": [0, 0, 1],
+    "compare": "Latch release",
+    "camera": [0.42, 0.46],
+    "why": "A released door should swing around its pins without gaining energy."
+  },
+  "Latch release": {
+    "question": "Can the latch break while the hinge survives?",
+    "mode": "Driven motion",
+    "setup": "Drive the outer edge around two fixed pivots and bring it back. A short link restrains the edge.",
+    "expect": "The retainer should release just after 10 mm of extension. Returning the edge should leave the latch broken and the hinge intact.",
+    "check": "Release extension",
+    "driver": {
+      "label": "Driven edge",
+      "node": 3
+    },
+    "target": {
+      "label": "Latch anchor",
+      "node": 4
+    },
+    "vector": [0, 0, 1],
+    "compare": "Free hinge",
+    "camera": [0.42, 0.46],
+    "why": "A broken latch must not silently hold a door shut again."
+  },
+  "Bracket · four mounts": {
+    "question": "Can two backup mounts hold after the tabs tear?",
+    "mode": "Applied force",
+    "setup": "Pull the centre lug away from its four mounts. Unload after the tabs tear, then pull again.",
+    "expect": "Two tabs should tear near 811 N. The backup fasteners should share 1,000 N, then release near 1,589 N. Splitting a link must preserve its rating.",
+    "check": "Backup release load",
+    "driver": {
+      "label": "Loaded lug",
+      "node": 0
+    },
+    "target": {
+      "label": "Mount",
+      "node": 3
+    },
+    "vector": [0, 1, 0],
+    "compare": "Bracket · reflected, split links",
+    "camera": [-0.66, 0.5],
+    "why": "Adding more simulation links to a bumper mount must not make the hardware stronger."
+  },
+  "Bracket · reflected, split links": {
+    "question": "Does splitting links change the bracket strength?",
+    "mode": "Applied force",
+    "setup": "Reflect the bracket and divide each connection among three parallel links. Unload after the tabs tear, then pull again.",
+    "expect": "Two tabs should tear near 811 N. The backup fasteners should share 1,000 N, then release near 1,589 N. Splitting a link must preserve its rating.",
+    "check": "Backup release load",
+    "driver": {
+      "label": "Loaded lug",
+      "node": 0
+    },
+    "target": {
+      "label": "Mount",
+      "node": 3
+    },
+    "vector": [0, -1, 0],
+    "compare": "Bracket · four mounts",
+    "camera": [-0.66, 0.5],
+    "why": "Adding more simulation links to a bumper mount must not make the hardware stronger."
+  },
+  "Closure · latch and hinges": {
+    "question": "Can a door hang by one hinge?",
+    "mode": "Applied force",
+    "setup": "Press the tip against a seal, pull it open, apply a return force, then pull on the hinges in sequence. The tip represents the door mass.",
+    "expect": "The latch should release near 500 N and stay open on return. One hinge should hold after the other fails, until the final pull.",
+    "check": "Latch release load",
+    "driver": {
+      "label": "Loaded tip",
+      "node": 0
+    },
+    "target": {
+      "label": "Hinge",
+      "node": 3
+    },
+    "vector": [0, 0, -1],
+    "compare": "Latch release",
+    "camera": [0.72, 0.4],
+    "why": "A door can unlatch, swing, hang and finally detach in one continuous motion."
+  },
+  "Joint · normal pull": {
+    "question": "Does the sheet or the fastener fail first?",
+    "mode": "Driven motion",
+    "setup": "Separate the grips vertically. Each of the three joints has a fastener and a sheet tab in series.",
+    "expect": "The two halves carry equal tension. Here the tabs have the lower rating and should fail first at every site. The check counts releases on the wrong half.",
+    "check": "Wrong failure paths",
+    "driver": {
+      "label": "Moving grip",
+      "node": 7
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [0, 1, 0],
+    "compare": "Joint · lap shear",
+    "camera": [0.83, 0.35],
+    "why": "A torn mounting tab and a broken fastener leave different pieces attached to the vehicle."
+  },
+  "Joint · lap shear": {
+    "question": "Does the sheet or the fastener fail first?",
+    "mode": "Driven motion",
+    "setup": "Slide one grip along the other. Each of the three joints has a fastener and a sheet tab in series.",
+    "expect": "The two halves carry equal tension. Here the fasteners have the lower rating and should fail first at every site. The check counts releases on the wrong half.",
+    "check": "Wrong failure paths",
+    "driver": {
+      "label": "Moving grip",
+      "node": 7
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [1, 0, 0],
+    "compare": "Joint · normal pull",
+    "camera": [0.83, 0.35],
+    "why": "A torn mounting tab and a broken fastener leave different pieces attached to the vehicle."
+  },
+  "Joint · peel gradient": {
+    "question": "Does the sheet or the fastener fail first?",
+    "mode": "Driven motion",
+    "setup": "Open one end twice as far as the other. Each of the three joints has a fastener and a sheet tab in series.",
+    "expect": "The two halves carry equal tension. Here the tabs have the lower rating and should fail first at every site. The check counts releases on the wrong half.",
+    "check": "Wrong failure paths",
+    "driver": {
+      "label": "Moving grip",
+      "node": 7
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [0, 1, 0],
+    "compare": "Joint · mixed pull",
+    "camera": [0.83, 0.35],
+    "why": "A torn mounting tab and a broken fastener leave different pieces attached to the vehicle."
+  },
+  "Joint · mixed pull": {
+    "question": "Does the sheet or the fastener fail first?",
+    "mode": "Driven motion",
+    "setup": "Slide and lift the grip together, with more travel at one end. Each of the three joints has a fastener and a sheet tab in series.",
+    "expect": "The two halves carry equal tension. Here the fasteners have the lower rating and should fail first at every site. The check counts releases on the wrong half.",
+    "check": "Wrong failure paths",
+    "driver": {
+      "label": "Moving grip",
+      "node": 7
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [-0.8, 0.6, 0],
+    "compare": "Joint · peel gradient",
+    "camera": [0.83, 0.35],
+    "why": "A torn mounting tab and a broken fastener leave different pieces attached to the vehicle."
+  },
+  "DP600-HR · sheet": {
+    "question": "Does the steel follow measured tensile data?",
+    "mode": "Driven motion",
+    "setup": "Stretch a short sample by moving one grip. Read stress as the sample elongates. The grips prescribe the motion.",
+    "expect": "At 10% true strain the computed flow stress should agree with the tensile study within 5%. This checks slow loading only.",
+    "check": "Flow at 0.10",
+    "driver": {
+      "label": "Pull",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [1, 0, 0],
+    "compare": "6082-T6 · nominal",
+    "camera": [0, 0],
+    "why": "This bounds what the steel model can predict before using it in a rail. Crash-rate behavior needs separate evidence."
+  },
+  "6082-T6 · nominal": {
+    "question": "Does the aluminium reach its nominal strength?",
+    "mode": "Driven motion",
+    "setup": "Stretch a short sample by moving one grip. The strength comes from the specified alloy. The peak strain is assumed.",
+    "expect": "The initial slope and peak should match the specified curve. This checks how geometry turns stress into force.",
+    "check": "Peak stress",
+    "driver": {
+      "label": "Pull",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [1, 0, 0],
+    "compare": "DP600-HR · sheet",
+    "camera": [0, 0],
+    "why": "A material name is only useful if the generated part carries the right load."
+  },
+  "Fascia · synthetic": {
+    "question": "Does plastic keep carrying load after yield?",
+    "mode": "Driven motion",
+    "setup": "Stretch a short sample by moving one grip. This is a simplified bumper plastic.",
+    "expect": "The sample should yield and then resist more force as it stretches. Compare the peak with the synthetic material curve.",
+    "check": "Peak stress",
+    "driver": {
+      "label": "Pull",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [1, 0, 0],
+    "compare": "DP600-HR · sheet",
+    "camera": [0, 0],
+    "why": "A bumper cover can stretch and resist a pull even after its shape changes."
+  },
+  "Foam · synthetic": {
+    "question": "How much foam stays crushed?",
+    "mode": "Driven motion",
+    "setup": "Compress a short sample by moving one grip. Compress it by 35%, then back off until the force vanishes.",
+    "expect": "Only 5% of the original length should recover. The remaining 30% shortening models permanent crushing.",
+    "check": "Permanent compression",
+    "driver": {
+      "label": "Press",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [-1, 0, 0],
+    "compare": "Rubber · synthetic",
+    "camera": [0, 0],
+    "why": "A foam absorber and a rubber mount should recover differently after compression."
+  },
+  "Rubber · synthetic": {
+    "question": "Does compressed rubber recover?",
+    "mode": "Driven motion",
+    "setup": "Compress a short sample by moving one grip. Remove the full 5% compression.",
+    "expect": "The force should vanish with no permanent shortening. Compare with the foam to see the effect of permanent damage.",
+    "check": "Permanent compression",
+    "driver": {
+      "label": "Press",
+      "node": 1
+    },
+    "target": {
+      "label": "Fixed grip",
+      "node": 0
+    },
+    "vector": [-1, 0, 0],
+    "compare": "Foam · synthetic",
+    "camera": [0, 0],
+    "why": "A foam absorber and a rubber mount should recover differently after compression."
+  },
+  "Warren truss · sudden release": {
+    "question": "What happens when the full load disappears at once?",
+    "mode": "Applied force",
+    "setup": "Apply 40 N over 2 s. Hold for 400 ms, then remove all 40 N in a single 0.5 ms step. The pin and hanger stay attached.",
+    "expect": "The centre should swing through its starting position and vibrate. Its final sag must stay below 2% of the loaded deflection.",
+    "check": "Opposite excursion",
+    "driver": {
+      "label": "Centre load",
+      "node": 2
+    },
+    "target": {
+      "label": "Hanger",
+      "node": 9
+    },
+    "vector": [
+      0,
+      -1,
+      0
+    ],
+    "compare": "Warren truss",
+    "camera": [
+      0,
+      0
+    ],
+    "gain": 25,
+    "why": "Removing the force lets the structure release its stored energy. A gradual unload gives it time to settle as the force decreases."
+  },
+  "Warren truss": {
+    "question": "How far should the truss sag?",
+    "mode": "Applied force",
+    "setup": "Increase the downward force to 40 N over 2 s. Hold for 0.4 s, then ease it back to zero over 2 s. A pin and a hanger support the ends.",
+    "expect": "The spans and diagonal braces predict the sag. The worst difference during the hold should stay within 2%, and each support should take half the load.",
+    "check": "Loaded sag error",
+    "driver": {
+      "label": "Centre load",
+      "node": 2
+    },
+    "target": {
+      "label": "Hanger",
+      "node": 9
+    },
+    "vector": [0, -1, 0],
+    "compare": "Warren truss · sudden release",
+    "camera": [0, 0],
+    "gain": 25,
+    "why": "A missing brace can change the force that reaches the passenger compartment."
+  },
+  "Shear panel": {
+    "question": "How much work does shearing a panel take?",
+    "mode": "Driven motion",
+    "setup": "Drive the sheet sideways to twice the yield travel, then drive it halfway back. Every point stays constrained.",
+    "expect": "The diagonals yield and only part of the motion reverses. The area inside the loading and unloading curve should match the work predicted from the section dimensions.",
+    "check": "Net input work",
+    "driver": {
+      "label": "Sliding edge",
+      "node": 5
+    },
+    "target": {
+      "label": "Fixed end",
+      "node": 0
+    },
+    "vector": [0, 1, 0],
+    "compare": "Torsion tube",
+    "camera": [0, 0],
+    "gain": 25,
+    "why": "A door skin resists being pulled out of square as the frame bends."
+  },
+  "Torsion tube": {
+    "question": "How much work does twisting a tube take?",
+    "mode": "Driven motion",
+    "setup": "The rig sets every cross section. It twists the far end over 200 ms, then turns it halfway back over 100 ms. It never lets go.",
+    "expect": "Torque should fall close to zero at the predicted residual angle. This checks resistance and work. Open Free recovery to see what happens when the grip lets go.",
+    "check": "Net input work",
+    "driver": {
+      "label": "Twisted end",
+      "node": 9
+    },
+    "target": {
+      "label": "Fixed end",
+      "node": 0
+    },
+    "vector": [0, 1, 1],
+    "compare": "Shear panel",
+    "camera": [0.66, 0.46],
+    "gain": 25,
+    "why": "A closed rail can carry a twisting load during an offset crash."
+  },
+  "Crush box · axial": {
+    "question": "Where does the crushing energy go?",
+    "mode": "Driven motion",
+    "setup": "Move a flat plate against four crush members. A stronger structure supports them from behind. Unload, reload, then disconnect the plate under a smaller load.",
+    "expect": "Four members shorten permanently. Their force over that travel predicts 180 J of work in the first cycle. The supports should recover.",
+    "check": "First-cycle work",
+    "driver": {
+      "label": "Driven plate",
+      "node": 1
+    },
+    "target": {
+      "label": "Rear support",
+      "node": 10
+    },
+    "vector": [0, 0, 1],
+    "compare": "Crush box · tilted platen",
+    "camera": [1.12, 0.41],
+    "why": "A front rail should absorb energy before the stronger passenger structure yields."
+  },
+  "Crush box · tilted platen": {
+    "question": "Does an uneven push shift the load?",
+    "mode": "Driven motion",
+    "setup": "Move a tilted plate against four crush members. A stronger structure supports them from behind. Unload, reload, then disconnect the plate under a smaller load.",
+    "expect": "The deeper side should carry more load. The difference in force across the plate predicts a turning moment of 24 N·m during the tilt.",
+    "check": "Platen moment error",
+    "driver": {
+      "label": "Driven plate",
+      "node": 1
+    },
+    "target": {
+      "label": "Rear support",
+      "node": 14
+    },
+    "vector": [0, 0, 1],
+    "compare": "Crush box · axial",
+    "camera": [1.12, 0.41],
+    "why": "A front rail should absorb energy before the stronger passenger structure yields."
+  },
+  "Punch · elastic": {
+    "question": "Does a light hit leave a dent?",
+    "mode": "Free impact",
+    "setup": "Launch the triangular tool with 2 mJ of energy at the middle fold. After launch, contact alone moves the fold.",
+    "expect": "Both arms of the fold should spring back to nearly zero added depth when the load first vanishes. Nearby folds should stay still.",
+    "check": "Dent at first zero load",
+    "driver": {
+      "label": "Free tool",
+      "node": 9
+    },
+    "target": {
+      "label": "Struck fold",
+      "node": 3
+    },
+    "vector": [0, 0, -1],
+    "compare": "Punch · permanent",
+    "camera": [0.18, 1.06],
+    "why": "An impact should damage the loaded region without dragging the whole panel inward."
+  },
+  "Punch · permanent": {
+    "question": "How deep is the dent after the tool rebounds?",
+    "mode": "Free impact",
+    "setup": "Launch the triangular tool with 30 mJ of energy at the middle fold. After launch, contact alone moves the fold.",
+    "expect": "Both arms of the struck fold should yield. The energy left after elastic recovery predicts the dent when the load first drops to zero. Nearby folds should stay still.",
+    "check": "Dent at first zero load",
+    "driver": {
+      "label": "Free tool",
+      "node": 9
+    },
+    "target": {
+      "label": "Struck fold",
+      "node": 3
+    },
+    "vector": [0, 0, -1],
+    "compare": "Punch · elastic",
+    "camera": [0.18, 1.06],
+    "why": "An impact should damage the loaded region without dragging the whole panel inward."
+  },
+  "Punch · offset reverse": {
+    "question": "Does the dent follow the impact point?",
+    "mode": "Free impact",
+    "setup": "Launch the triangular tool with 30 mJ of energy at the outer fold from the reverse side. After launch, contact alone moves the fold.",
+    "expect": "Both arms of the struck fold should yield. The energy left after elastic recovery predicts the dent when the load first drops to zero. Nearby folds should stay still.",
+    "check": "Dent at first zero load",
+    "driver": {
+      "label": "Free tool",
+      "node": 9
+    },
+    "target": {
+      "label": "Struck fold",
+      "node": 5
+    },
+    "vector": [0, 0, 1],
+    "compare": "Punch · permanent",
+    "camera": [0.18, 1.06],
+    "why": "An impact should damage the loaded region without dragging the whole panel inward."
+  },
+  "Tear · intact control": {
+    "question": "Can an intact sheet stop the probe?",
+    "mode": "Free impact",
+    "setup": "Launch the spring probe at 5 m/s towards the middle of a free sheet.",
+    "expect": "The sheet should receive a push and the probe should back away. This is the intact comparison for the open seam.",
+    "check": "Withdrawal",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Sheet",
+      "node": 3
+    },
+    "vector": [0, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A real tear changes what the next object can hit. Detached pieces must still collide."
+  },
+  "Tear · open seam": {
+    "question": "Can the probe pass through a real tear?",
+    "mode": "Free passage",
+    "setup": "Launch each half outward at 5 m/s. The probe travels toward the centre at 5 m/s. All three then fly freely.",
+    "expect": "A 4 mm strip tears. The diagonal holds briefly, then releases. At least 99% of the sheet should survive and the probe should pass between the moving edges.",
+    "check": "False impacts",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Seam edge",
+      "node": 3
+    },
+    "vector": [0, 0, -1],
+    "compare": "Tear · intact control",
+    "camera": [0.18, 1.06],
+    "why": "A real tear changes what the next object can hit. Detached pieces must still collide."
+  },
+  "Tear · detached face": {
+    "question": "Can a loose fragment still block the probe?",
+    "mode": "Free impact",
+    "setup": "Launch the sheet halves apart. Aim the probe off centre at a moving fragment.",
+    "expect": "The surviving surface should take the impulse and turn. The other fragment should feel no direct hit.",
+    "check": "Normal impulse to sheet",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Fragment",
+      "node": 7
+    },
+    "vector": [0, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A real tear changes what the next object can hit. Detached pieces must still collide."
+  },
+  "Tear · corner control": {
+    "question": "Will a glancing hit catch the corner?",
+    "mode": "Free impact",
+    "setup": "Launch the probe both forward and sideways at 5 m/s in each direction. Aim just inside the corner.",
+    "expect": "The tip should hit the sheet and slide clear of its edge. Touching the corner must not trap it.",
+    "check": "Lateral clearance",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Corner",
+      "node": 7
+    },
+    "vector": [1, 0, -1],
+    "compare": "Tear · intact control",
+    "camera": [0.18, 1.06],
+    "why": "A corner scraping past a panel should be able to separate again."
+  },
+  "Tear · left lip": {
+    "question": "Does the left torn edge stop the probe?",
+    "mode": "Free impact",
+    "setup": "Start 45 mm left of centre. Launch the probe at 5 m/s toward the sheet and 5 m/s left with the fragment. Both halves start at 5 m/s outward.",
+    "expect": "The struck fragment should take the impulse. The probe must stay on the near side and withdraw.",
+    "check": "Normal impulse to sheet",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Left lip",
+      "node": 3
+    },
+    "vector": [-1, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A hole made by deleting a broad cell would let this probe through."
+  },
+  "Tear · right lip": {
+    "question": "Does the right torn edge stop the probe?",
+    "mode": "Free impact",
+    "setup": "Start 45 mm right of centre. Launch the probe at 5 m/s toward the sheet and 5 m/s right with the fragment. Both halves start at 5 m/s outward.",
+    "expect": "The struck fragment should take the impulse. The probe must stay on the near side and withdraw.",
+    "check": "Normal impulse to sheet",
+    "driver": {
+      "label": "Probe tip",
+      "node": 8
+    },
+    "target": {
+      "label": "Right lip",
+      "node": 5
+    },
+    "vector": [1, 0, -1],
+    "compare": "Tear · open seam",
+    "camera": [0.18, 1.06],
+    "why": "A hole made by deleting a broad cell would let this probe through."
+  },
+  "Wall punch · dent": {
+    "question": "Does the designed square plug stay in place under a light strike?",
+    "mode": "Free impact",
+    "setup": "A 1 kg spring punch coasts into a 600 mm panel at 0.6 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
+    "expect": "The centre should yield and the punch should rebound. All 18 faces should remain intact.",
+    "why": "A hole should open by moving material aside. The released piece should still carry its original faces.",
+    "check": "Rebound",
+    "driver": {
+      "node": 12,
+      "label": "Punch tip"
+    },
+    "target": {
+      "node": 7,
+      "label": "Panel rim"
+    },
+    "vector": [
+      0,
+      0,
+      -1
+    ],
+    "compare": "Wall punch · opening",
+    "camera": [
+      -1.32,
+      0.24
+    ]
+  },
+  "Wall punch · opening": {
+    "question": "Does the designed square plug release under a hard strike?",
+    "mode": "Free impact",
+    "setup": "A 1 kg spring punch coasts into a 600 mm panel at 5 m/s. The four corners are fixed. A 3 mm band surrounds the centre square.",
+    "expect": "The panel should yield, then tear in stages. The square should fly ahead of the punch and leave a real opening.",
+    "why": "A hole should open by moving material aside. The released piece should still carry its original faces.",
+    "check": "Full punch clearance",
+    "driver": {
+      "node": 12,
+      "label": "Punch tip"
+    },
+    "target": {
+      "node": 7,
+      "label": "Panel rim"
+    },
+    "vector": [
+      0,
+      0,
+      -1
+    ],
+    "compare": "Wall punch · dent",
+    "camera": [
+      -1.32,
+      0.24
+    ]
+  },
+  "Glazing · bare": {
+    "question": "What happens when the pane breaks free?",
+    "mode": "Free impact",
+    "setup": "Fire a spring probe at a triangular piece of glass held by six brittle ties. There is no backing film.",
+    "expect": "All six ties should break, leaving the glass free to travel. The tip should finish beyond the original frame.",
+    "check": "Passage",
+    "driver": {
+      "label": "Probe tip",
+      "node": 6
+    },
+    "target": {
+      "label": "Glass fragment",
+      "node": 1
+    },
+    "vector": [0, 0, -1],
+    "compare": "Glazing · retained",
+    "camera": [0.6, 0.84],
+    "why": "Retention changes what happens during a second strike after glass breaks."
+  },
+  "Glazing · retained": {
+    "question": "Can the backing catch a broken pane?",
+    "mode": "Free impact",
+    "setup": "Fire a spring probe at a triangular piece of glass held by six brittle ties. Three flexible straps connect it to the frame.",
+    "expect": "Once the six ties break, the film should pull the fragment back into the probe. A second push on the probe confirms renewed contact.",
+    "check": "Return impulse",
+    "driver": {
+      "label": "Probe tip",
+      "node": 9
+    },
+    "target": {
+      "label": "Glass fragment",
+      "node": 1
+    },
+    "vector": [0, 0, -1],
+    "compare": "Glazing · bare",
+    "camera": [0.6, 0.84],
+    "why": "Retention changes what happens during a second strike after glass breaks."
+  },
+  "Edges · squeeze and release": {
+    "opposed": true,
+    "loadNodes": {"inward": [[0,1],[3,4]], "outward": [[0,1,2],[3,4,5]]},
+    "question": "Do two edges hold steady under pressure and let go cleanly?",
+    "mode": "Squeeze, unload and pull apart",
+    "setup": "Two 3 kg triangles fall together. Press their crossed edges inward with 2 N each, unload and wait 10 ms. Then pull each triangle outward with a pulse peaking at 60 N.",
+    "expect": "The gap should stay at 0.5 mm during the squeeze. The reaction must fall to zero when the load comes off. By 150 ms the gap should be 44.9 mm.",
+    "why": "Two bumpers resting together should resist pressure without slowly sinking into each other or sticking when the drivers reverse.",
+    "check": "Contact drift",
+    "driver": {"label": "First wing", "node": 2},
+    "target": {"label": "Second wing", "node": 5},
+    "vector": [0, 0, -1],
+    "camera": [-1.1, 0.5]
+  },
+  "Edges · two bodies": {
+    "opposed": true,
+    "question": "Can the middles of two edges collide?",
+    "mode": "Free impact",
+    "setup": "Launch two triangles towards one another at 5 m/s each. Only the middle of each leading edge can hit.",
+    "expect": "The edges should meet at about 10 ms and then separate without crossing. Testing the corner points alone would miss this hit.",
+    "check": "Triangle crossings",
+    "driver": {
+      "label": "First wing",
+      "node": 2
+    },
+    "target": {
+      "label": "Second wing",
+      "node": 5
+    },
+    "vector": [0, 0, -1],
+    "compare": "Edges · near miss",
+    "camera": [0.57, 0.9],
+    "why": "Two body panels must block a real crossing and still slide past a clear edge."
+  },
+  "Edges · self contact": {
+    "opposed": true,
+    "question": "Can pieces of one object collide?",
+    "mode": "Free impact",
+    "setup": "Launch two triangles towards one another at 5 m/s each. Both pieces belong to the same body and use self-contact.",
+    "expect": "The edges should meet at about 10 ms and then separate without crossing. Testing the corner points alone would miss this hit.",
+    "check": "Triangle crossings",
+    "driver": {
+      "label": "First wing",
+      "node": 2
+    },
+    "target": {
+      "label": "Second wing",
+      "node": 5
+    },
+    "vector": [0, 0, -1],
+    "compare": "Edges · near miss",
+    "camera": [0.57, 0.9],
+    "why": "Two body panels must block a real crossing and still slide past a clear edge."
+  },
+  "Edges · near miss": {
+    "opposed": true,
+    "question": "Can the edges pass without a false hit?",
+    "mode": "Near miss",
+    "setup": "Launch two triangles towards one another at 5 m/s each. Shift one triangle sideways so the edges clear by 5 mm.",
+    "expect": "The triangles should pass without exchanging any impulse. A detected hit here would block a clear path.",
+    "check": "False impacts",
+    "driver": {
+      "label": "First wing",
+      "node": 2
+    },
+    "target": {
+      "label": "Second wing",
+      "node": 5
+    },
+    "vector": [0, 0, -1],
+    "compare": "Edges · two bodies",
+    "camera": [0.57, 0.9],
+    "why": "Two body panels must block a real crossing and still slide past a clear edge."
+  }
+}

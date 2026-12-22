@@ -50,6 +50,7 @@ pub use state_diff::state_differences;
 use surface_gpu::{split_entries, surface_split_for, Split};
 #[path = "explicit_vv_wide_gpu.rs"] mod vv_wide_gpu;
 #[path = "explicit_continuous_gpu.rs"] mod continuous_gpu;
+#[path = "explicit_contact_trace.rs"] mod contact_trace;
 #[path = "explicit_self_census.rs"] mod self_census; #[path = "explicit_profile.rs"] mod profile; #[path = "explicit_warm.rs"] mod warm; #[path = "explicit_schedule_state.rs"] mod schedule_state; #[path = "explicit_fleet_keep_debug.rs"] mod fleet_keep_debug; #[path = "explicit_snapshot_check.rs"] mod snapshot_check;
 pub use profile::{wall_classes, LaunchProfile, LaunchTiming, ProfileStaged, WallProfile, WallRow, PER_DISPATCH_NOTE, WALL_PASS_COST_MS};
 
@@ -157,6 +158,8 @@ pub struct ExplicitBeamsGpu {
     level_slots: std::cell::Cell<u32>,
     /// The last frame's paths and launches ([`Self::split_path_used`], [`Self::last_frame`]).
     split_last: std::cell::Cell<(schedule::FrameKind, u32)>,
+    continuous_steps: [u64; 2],
+    contact_trace: Option<contact_trace::Trace>,
     /// Measurement only (time; results meaningless): self split dispatches not encoded
     /// (bit 0 the walks, bit 1 the pairs; [`ExplicitBeamsGpu::set_self_split_skip`]).
     self_split_skip: u32,
@@ -351,10 +354,7 @@ fn coupling_words_of(layout: &ExplicitLayout, misc: &[u32], acc: &[u32]) -> Vec<
 
 /// Vehicle–vehicle contact's pipelines, buffers and status reads.
 struct Contact {
-    /// Its pipelines: built only for a fleet of more than one vehicle (a single
-    /// vehicle never runs the contact passes: [`FramePlanner`]'s `contact_active`),
-    /// which spares a one-vehicle scene the contact frame's compile (the largest
-    /// kernel, about a minute cold in Chrome on Metal).
+    /// Created at upload for fleets or on demand for single-vehicle continuous contact.
     pipes: Option<ContactPipes>,
     /// The plan passes' and the contact entries' layouts (the pipelines are made again
     /// when the arithmetic setting changes: [`ExplicitBeamsGpu::set_bit_exact`]).
@@ -1477,6 +1477,16 @@ impl ExplicitBeamsGpu {
         coupling: Option<CouplingCapacity>,
         bit_exact: bool,
     ) -> Vec<crate::ComputeSpec> {
+        Self::compute_specs_for_contact(vehicles, coupling, bit_exact, false)
+    }
+
+    /// Include the split group pipelines for continuous self-contact even with one vehicle.
+    pub fn compute_specs_for_contact(
+        vehicles: &[ExplicitBeams],
+        coupling: Option<CouplingCapacity>,
+        bit_exact: bool,
+        continuous: bool,
+    ) -> Vec<crate::ComputeSpec> {
         let layout = ExplicitUpload::new(vehicles, coupling).layout;
         let (aero, lanes, surface) = (layout.aero, layout.lanes, layout.surface);
         let u = |w: &str| host_wgsl(w, bit_exact);
@@ -1522,7 +1532,7 @@ impl ExplicitBeamsGpu {
                 deferred: false,
             }));
         }
-        if vehicles.len() > 1 {
+        if vehicles.len() > 1 || continuous {
             specs.extend(plan::VV_PASSES.iter().chain([&plan::SLEEP_LIST]).map(|&entry| crate::ComputeSpec {
                 label: entry,
                 module: entry,
@@ -1853,7 +1863,9 @@ impl ExplicitBeamsGpu {
             wide_list_frame: std::cell::Cell::new(0),
             self_split_vv: std::cell::Cell::new(false),
             level_slots: std::cell::Cell::new(0),
-            split_last: std::cell::Cell::new(Default::default()),
+            split_last: Default::default(),
+            continuous_steps: [0; 2],
+            contact_trace: None,
             self_split_skip: 0,
             extra_dispatch: ExtraDispatch::from_env(device),
             split_dispatch_timing: std::env::var("RUBBLE_SPLIT_DISPATCH_TIMING").as_deref() == Ok("1"),
@@ -1907,6 +1919,9 @@ impl ExplicitBeamsGpu {
         let upload = ExplicitUpload::with_sleep(vehicles, coupling, sleep);
         let new = &upload.layout;
         let old = &self.layout;
+        if let (true, Some(err)) = (self.planner.continuous.on, &new.cc_refused) {
+            return Err(err.clone());
+        }
         let key = |l: &ExplicitLayout| -> Vec<[u32; 8]> { l.spans.iter().map(|s| [s.node_off, s.nodes, s.beam_off, s.beams, s.slide_off, s.slides, s.seg_off, s.tris]).collect() };
         let same = key(new) == key(old)
             && new.rest0.len() == old.rest0.len()
@@ -2274,7 +2289,7 @@ impl ExplicitBeamsGpu {
 
     /// Vehicle–vehicle contact between every vehicle of the fleet
     /// (`engine/docs/explicit-beams-vehicle-contact-spec.md`): on by default; it
-    /// runs when the fleet has more than one vehicle. Off, every vehicle steps
+    /// also runs for continuous contact on one vehicle. Off, every vehicle steps
     /// alone (the one-dispatch frame).
     pub fn set_vehicle_contact(&mut self, on: bool) {
         self.planner.set_vehicle_contact(on);
@@ -2285,7 +2300,7 @@ impl ExplicitBeamsGpu {
         self.planner.vehicle_contact()
     }
 
-    /// Whether frames run the vehicle contact passes (on, more than one vehicle).
+    /// Whether frames run the vehicle contact passes, including continuous self-contact.
     pub fn contact_active(&self) -> bool {
         self.planner.contact_active()
     }
@@ -2378,7 +2393,7 @@ impl ExplicitBeamsGpu {
     /// scratch (explicit_beams_split.slang splitVvExport).
     #[doc(hidden)]
     pub fn contact_group_counts(&self) -> Vec<(u32, u32, Vec<[u32; 4]>)> {
-        if !self.contact_active() {
+        if !self.contact_active() || self.planner.vehicles() < 2 {
             return Vec::new();
         }
         let n = bytemuck::cast_slice::<u8, u32>(&self.read(&self.contact.args))[3] as usize;
@@ -2832,20 +2847,7 @@ impl ExplicitBeamsGpu {
             w.passes = Wide::pipes(&self.device, &w.pipeline_layout, on);
         }
         if self.contact.pipes.is_some() {
-            let (aero, _, lanes) = self.module_kind;
-            let (surface, coupled) = (self.layout.surface, self.layout.coupling.is_some());
-            let big = self.contact.pipes.as_ref().is_some_and(|p| p.big.is_some());
-            self.contact.pipes = Some(Contact::pipes(
-                &self.device,
-                (&self.contact.plan_layout, &self.contact.contact_layout),
-                (
-                    module_wgsl(frame_module(Kernel::Contact, aero, lanes, surface, coupled)),
-                    module_wgsl(frame_module(Kernel::Solo, aero, lanes, surface, coupled)),
-                    module_wgsl(frame_module(Kernel::ContactBig, aero, lanes, surface, coupled)),
-                ),
-                big,
-                on,
-            ));
+            self.build_contact_pipes();
         }
         // (A single vehicle runs its frame from the first frame on: as the constructor.)
         if self.layout.spans.len() <= 1 {
@@ -3485,6 +3487,10 @@ impl ExplicitBeamsGpu {
                 self.copy(enc, copies[i - 1]);
             }
             let last = i + 1 == runs.len();
+            if let Some(trace) = &self.contact_trace {
+                trace.capture(self, enc, &frame.params, run, alt);
+                continue;
+            }
             if let Some((q, first, cap)) = per {
                 // Each unit its own timed pass (past `cap`, untimed), labelled.
                 let mut timed_pass = |enc: &mut wgpu::CommandEncoder, label: &'static str, f: &mut dyn FnMut(&mut wgpu::ComputePass)| {
@@ -4171,11 +4177,11 @@ impl ExplicitBeamsGpu {
         std::mem::take(&mut *self.contact_errors.lock().unwrap())
     }
 
-    /// This frame's schedule ([`schedule::frame`]): its parameter copies written, the
-    /// paths it runs noted for the measurements.
+    /// Write this frame's parameters and record its scheduled paths.
     fn write_params(&mut self, steps: u32, wide_allowed: bool) -> schedule::Frame {
         let sw = self.switches(wide_allowed);
         let frame = schedule::frame(&mut self.planner, &sw, steps);
+        self.note_continuous_steps(steps, &frame.kind);
         self.self_split_frame.set(frame.kind.self_split);
         self.self_split_vv.set(frame.kind.self_split_vv);
         self.wide_list_frame.set(frame.kind.wide_list);
@@ -4185,41 +4191,32 @@ impl ExplicitBeamsGpu {
         frame
     }
 
-    /// Contact groups run split across workgroups (contact-groups-design.md) on, or off
-    /// (each group in one workgroup, as before): the same results bit for bit. Off by
-    /// default (`RUBBLE_GROUP_SPLIT=1` on). Not with the test kernel variants or the
-    /// diagnostic pipelines (those frames keep the groups' workgroup). With vehicle sleep
-    /// the same rule as the groups' workgroup, bit for bit ([`Self::set_sleep`]).
+    /// Split contact groups across workgroups (`RUBBLE_GROUP_SPLIT=1`, off by
+    /// default). Test variants and diagnostic pipelines use one workgroup per
+    /// group. Both paths agree bit for bit, including with vehicle sleep.
     pub fn set_group_split(&mut self, on: bool) {
         self.group_split = on;
     }
 
-    /// The wide passes with the reused pair list (on, the default: car-step-floor.md §8;
-    /// `RUBBLE_WIDE_LIST=0` off) or their own grid walk every step: the self split's list,
-    /// walk and pairs kernels in the wide schedule, the same results bit for bit.
+    /// Use the wide passes' reused pair list (default), or walk the grid each
+    /// step (`RUBBLE_WIDE_LIST=0`). Both paths agree bit for bit.
     pub fn set_wide_list(&mut self, on: bool) {
         self.wide_list = on;
     }
 
-    /// With the wide passes' pair list: step s + 1's coupling phases and wheels' rays and
-    /// bars beside step s's list phases, its tyres after step s's hits, in place of an
-    /// aux dispatch a step (on, the default; `RUBBLE_WIDE_FUSED=0` off) or that dispatch
-    /// (off). The same results bit for bit.
+    /// Fuse the next step's coupling and wheel work with wide list and hit
+    /// passes (default). `RUBBLE_WIDE_FUSED=0` dispatches the same work separately.
     pub fn set_wide_fused(&mut self, on: bool) {
         self.wide_fused = on;
     }
 
-    /// Self-collision's listed pairs across workgroups (selfcol-design.md) on, or tested
-    /// in each vehicle's workgroup (off): the same results bit for bit. On by default
-    /// (`RUBBLE_SELF_SPLIT=0` off). For frames on the per-vehicle frame kernel
-    /// alone: no vehicle contact, surface contact, wide passes, test variants or
-    /// diagnostic pipelines (those frames keep the tests in the workgroup).
-    /// Name the frame's GPU work: a debug group `explicit/<kernel>` around each dispatch
-    /// (Chrome GPU traces, Xcode captures). The same work either way.
+    /// Label each dispatch `explicit/<kernel>` for Chrome and Xcode traces.
     pub fn set_debug_labels(&self, on: bool) {
         self.debug_labels.set(on);
     }
 
+    /// Split self-collision pairs across workgroups (`RUBBLE_SELF_SPLIT=0` to
+    /// disable). The per-vehicle kernel keeps other tests within the workgroup.
     pub fn set_self_split(&mut self, on: bool) {
         self.self_split = on;
     }
@@ -4237,9 +4234,7 @@ impl ExplicitBeamsGpu {
         self.planner.set_wide_sleep(on);
     }
 
-    /// Whether the last frame ran a step a dispatch: contact groups across workgroups
-    /// ([`Self::set_group_split`]) or self-collision split, with or without vehicle
-    /// contact (tests: the fast paths were taken, not a workgroup a vehicle or group).
+    /// Whether the last frame split contact groups or self-collision across workgroups.
     #[doc(hidden)]
     pub fn split_path_used(&self) -> bool {
         self.split_last.get().0.split()

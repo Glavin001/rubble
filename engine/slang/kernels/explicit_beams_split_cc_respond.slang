@@ -99,7 +99,7 @@ void ccCountNode(uint gi)
 {
     if (gAcc[ccA(gi, 6u)].add(1) == 0)
     {
-        uint v = asuint(gAcc[ccA(gi, 8u)].load()) >> 1;
+        uint v = asuint(gAcc[ccA(gi, 8u)].load()) >> 2;
         gNext[ccTouchedAt(v) + asuint(gAcc[ccVW(v, 11u)].add(1))] = gi;
     }
 }
@@ -465,7 +465,7 @@ void ccRespond(uint off, uint k, float rq, uint lane)
         for (uint i = lane, iStop = EB_END(917, i, r0.y, LANES); i < iStop; i += LANES)
         {
             uint gi = r0.x + i;
-            if (ccOnSurface(vv, gi) && ccLen(ssub3(ssub3(ccX1(gi), ccX0(vv, gi)), ccRefDx(vv))) > smul(0.5, own))
+            if (ccPoint(gi, false) && ccLen(ssub3(ssub3(ccX1(gi), ccX0(vv, gi)), ccRefDx(vv))) > smul(0.5, own))
                 gAcc[ccC(CC_C_REACH)].add(1);
         }
     }

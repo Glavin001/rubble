@@ -6,19 +6,20 @@
 //! cargo run --release -p engine-world-lab --example brick_ring_drive_probe
 //! (one at a time on a quiet GPU; bounded: run it under `perl -e 'alarm 600; exec @ARGV'`).
 //! Environment:
-//! - BR_CAR: none (default, the ring alone), etk (a converted vehicle folder, BR_MOD and
-//!   BR_PC: default engine-webgpu/__mods/etkk_tex, etkk/kc6.pc) or sedan (the procedural sedan);
+//! - BR_CAR: kit_midsize (default, BR_MOD=out/gen/kit_midsize_new,
+//!   BR_PC=kit_midsize/kit_midsize.pc), none (ring alone), sedan (procedural),
+//!   showcase (authored) or etk (BR_MOD and BR_PC default to etkk_tex and etkk/kc6.pc).
 //! - BR_N cars (1 or 2), BR_SPEED (m/s at spawn), BR_RUNUP (m from the wall), BR_THROTTLE
 //!   (0..1, held), BR_SECS, BR_SHAPES (coupling room per car);
 //! - the ring: BR_SCALE, BR_RADIUS, BR_COURSES, BR_TIER, BR_ROWS, BR_DENSITY, BR_BALL
 //!   (default: the demo's ring110k with its ball when there is no car); BR_SLEEP=1 sleep on.
-//! - BR_CAR=gen: the generated sedan (BR_MOD default out/gen/sedan_new, BR_PC sedan/sedan.pc);
+//! - BR_CAR=gen: legacy generated sedan (BR_MOD default out/gen/sedan_new, BR_PC sedan/sedan.pc);
 //!   BR_OFFSET (m, the start's x); BR_AUTO, BR_LOG, BR_SAVE: `brick_ring_probe/impact.rs`.
 
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 use engine_softbody::explicit_drive::DriveInput;
 use rubble::brick_ring_drive::{brick_ring_drive, car_starts, ring_coupling, RingSpec};
-use rubble::showcase_scene::jbeam_vehicle_on;
 use rubble::*;
 
 #[path = "brick_ring_probe/impact.rs"]
@@ -34,7 +35,7 @@ fn env_f(k: &str, d: f32) -> f32 {
 }
 
 fn main() -> anyhow::Result<()> {
-    let car = std::env::var("BR_CAR").unwrap_or_else(|_| "none".into());
+    let car = std::env::var("BR_CAR").unwrap_or_else(|_| vehicle::STOCK.into());
     let settings = ExplicitBeamsSettings {
         fast_inv_sqrt: true,
         drag: std::env::var("BR_DRAG").as_deref() != Ok("0"),
@@ -94,26 +95,22 @@ fn main() -> anyhow::Result<()> {
             );
             Some(s)
         }
-        _ => {
-            let dir = std::env::var("BR_MOD").unwrap_or_else(|_| match car.as_str() {
-                "gen" => concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/gen/sedan_new").into(),
-                _ => concat!(env!("CARGO_MANIFEST_DIR"), "/../engine-webgpu/__mods/etkk_tex").into(),
-            });
-            let dir = std::path::Path::new(&dir);
-            let list: Vec<String> =
-                serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-            let mut files = Vec::new();
-            for f in list.iter().filter(|f| f.ends_with(".jbeam")) {
-                files.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-            }
-            let pc = std::fs::read_to_string(
-                dir.join(std::env::var("BR_PC").unwrap_or_else(|_| if car == "gen" { "sedan/sedan.pc" } else { "etkk/kc6.pc" }.into())),
-            )?;
-            let refs: Vec<(&str, &str)> = files
-                .iter()
-                .map(|(n, t)| (n.as_str(), t.as_str()))
-                .collect();
-            let (s, w) = jbeam_vehicle_on(&refs, Some(&pc), settings, JbeamWheels::Raycast)?;
+        vehicle::STOCK | "gen" | "etk" | "etkk" => {
+            let dir = std::env::var("BR_MOD").ok();
+            let pc = std::env::var("BR_PC").ok();
+            let export = if car == vehicle::STOCK {
+                match dir {
+                    Some(dir) => vehicle::Export::midsize(&dir, pc.as_deref())?,
+                    None => vehicle::Export::open(vehicle::STOCK, pc.as_deref())?,
+                }
+            } else if car == "gen" {
+                let legacy = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/gen/sedan_new");
+                vehicle::Export::open(dir.as_deref().unwrap_or(legacy), Some(pc.as_deref().unwrap_or("sedan/sedan.pc")))?
+            } else {
+                let etk = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine-webgpu/__mods/etkk_tex");
+                vehicle::Export::open(dir.as_deref().unwrap_or(etk), Some(pc.as_deref().unwrap_or("etkk/kc6.pc")))?
+            };
+            let (s, w) = export.vehicle(settings)?;
             println!(
                 "{car}: {} nodes, {} beams, {} triangles, drive {}; {} warnings",
                 s.nodes.len(),
@@ -124,6 +121,7 @@ fn main() -> anyhow::Result<()> {
             );
             Some(s)
         }
+        other => anyhow::bail!("unknown BR_CAR {other} (kit_midsize, none, sedan, showcase, etk, gen)"),
     };
     if let (Ok("1"), Some(t)) = (std::env::var("BR_SELF_CENSUS").as_deref(), template.as_ref()) {
         return self_census::run(t);

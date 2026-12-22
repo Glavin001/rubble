@@ -295,6 +295,9 @@ fn nearest_rotation(a: Mat3, mut q: Quat) -> Quat {
 #[derive(Clone, Debug)]
 pub struct CarModel {
     pub masses: Vec<f32>,
+    /// Authored node collision. Raycast axle helpers can be inside a proxy
+    /// even when the collision nodes stay outside it.
+    node_collision: Vec<bool>,
     pub mass: f32,
     /// Rest positions about the rest centre of mass.
     rest: Vec<Vec3>,
@@ -327,6 +330,7 @@ impl CarModel {
             rest: sim.nodes.iter().map(|n| n.pos - c).collect(),
             mass,
             masses,
+            node_collision: sim.nodes.iter().map(|n| !n.has(engine_softbody::explicit_beams::NODE_NO_GROUND)).collect(),
             triangles: sim.triangles.iter().map(|t| t.nodes).collect(),
             beams: sim.beams.iter().map(|b| [b.a, b.b]).collect(),
             rest0: sim.beams.iter().map(|b| b.rest0).collect(),
@@ -400,6 +404,8 @@ pub struct CarStats {
     pub node_depth: f32,
     pub node_depth_peak: f32,
     pub node_depth_collider: u32,
+    pub node_depth_witness: Option<(usize, f64)>,
+    pub collision_node_depth_peak: f32,
     pub nodes_inside: u32,
     pub body_points_inside: u32,
     pub body_depth: f32,
@@ -636,7 +642,13 @@ impl CarStats {
                 self.damage_series.push((t as f32, broken, yielded));
             }
         }
-        // Penetration: nodes inside proxy shapes; proxy points inside the car's hull.
+        self.read_penetration(model, &car.pos[..n], frame);
+    }
+
+    /// Preserve the all-node measurement. The collision-enabled subset is
+    /// supplemental and describes the authoring flag, not contact eligibility.
+    fn read_penetration(&mut self, model: &CarModel, positions: &[Vec3], frame: &ProxyFrame) {
+        let (lo, hi) = (self.lo, self.hi);
         self.proxies = [
             frame.bodies.len() as u32,
             frame.shapes.len() as u32,
@@ -657,11 +669,17 @@ impl CarStats {
             }
             checked += 1;
             let mut worst = 0.0f32;
-            for p in &car.pos[..n] {
+            for (i, p) in positions.iter().enumerate() {
                 if (*p - s.pos).length_squared() > r * r {
                     continue;
                 }
                 if let Some(d) = s.depth(*p) {
+                    if d > self.node_depth_peak.max(deepest).max(worst) {
+                        self.node_depth_witness = Some((i, self.t));
+                    }
+                    if model.node_collision[i] {
+                        self.collision_node_depth_peak = self.collision_node_depth_peak.max(d);
+                    }
                     inside += 1;
                     worst = worst.max(d);
                 }
@@ -680,7 +698,7 @@ impl CarStats {
                     }
                     let mut w = 0.0f32;
                     for t in &model.triangles {
-                        let [a, b, c] = t.map(|k| car.pos[k as usize] - p);
+                        let [a, b, c] = t.map(|k| positions[k as usize] - p);
                         w += solid_angle(a, b, c);
                     }
                     if w.abs() > 2.0 * std::f32::consts::PI {
@@ -688,7 +706,7 @@ impl CarStats {
                         centre_in |= i == 0;
                         let mut near = f32::INFINITY;
                         for t in &model.triangles {
-                            let [a, b, c] = t.map(|k| car.pos[k as usize]);
+                            let [a, b, c] = t.map(|k| positions[k as usize]);
                             near = near.min((closest_on_triangle(p, a, b, c) - p).length());
                         }
                         if near.is_finite() {
@@ -740,6 +758,10 @@ impl CarStats {
             "attachedMass": r3(self.attached),
             "penetration": {
                 "nodeDepth": r3(self.node_depth), "nodeDepthPeak": r3(self.node_depth_peak), "nodeDepthCollider": self.node_depth_collider,
+                "nodeDepthWitness": self.node_depth_witness.map(|(node, t)| serde_json::json!({
+                    "index": node, "timeS": t, "collision": model.node_collision[node],
+                })),
+                "collisionNodeDepthPeak": r3(self.collision_node_depth_peak),
                 "nodesInside": self.nodes_inside, "bodyPointsInside": self.body_points_inside,
                 "bodyDepth": r3(self.body_depth), "bodyDepthPeak": r3(self.body_depth_peak), "shapesChecked": self.shapes_checked,
             },
@@ -764,6 +786,28 @@ mod tests {
             impulse: Vec3::ZERO,
             peak: 0.0,
         }
+    }
+
+    #[test]
+    fn an_axle_overlap_does_not_mask_a_smaller_collision_node_overlap() {
+        use engine_softbody::explicit_beams::{Node, NODE_NO_GROUND};
+        let mut sim = ExplicitBeams::empty(Default::default());
+        for (x, flags) in [(0.1, 0), (0.05, NODE_NO_GROUND)] {
+            sim.nodes.push(Node { pos: Vec3::X * x, vel: Vec3::ZERO, force: Vec3::ZERO, mass: 1., friction: 1., flags });
+        }
+        let model = CarModel::new(&sim, Vec::new());
+        let mut stats = CarStats { t: 0.1, lo: Vec3::splat(-1.), hi: Vec3::ONE, ..Default::default() };
+        let proxy = ShapeView { pos: Vec3::ZERO, ..shape(ViewGeom::Sphere { radius: 0.15 }) };
+        let frame = ProxyFrame { shapes: vec![proxy], ..Default::default() };
+        stats.read_penetration(&model, &[Vec3::X * 0.1, Vec3::X * 0.05], &frame);
+        assert_eq!(stats.nodes_inside, 2);
+        stats.t = 0.2;
+        stats.read_penetration(&model, &[Vec3::X * 0.08, Vec3::X], &frame);
+        let result = stats.json(&model);
+        let p = &result["penetration"];
+        assert_eq!(p["nodeDepthPeak"], 0.1);
+        assert_eq!(p["collisionNodeDepthPeak"], 0.07);
+        assert_eq!(p["nodeDepthWitness"], serde_json::json!({"index": 1, "collision": false, "timeS": 0.1}));
     }
 
     #[test]

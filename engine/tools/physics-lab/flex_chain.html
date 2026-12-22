@@ -1,0 +1,304 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Eight-car pileup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a121b;color:#eff6ff;font:15px system-ui;display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer{padding:14px 22px}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}
+strong{font-size:20px}small{font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:#a2bbce}
+button{color:inherit;font:600 14px system-ui;cursor:pointer;padding:9px 14px;border:1px solid #394b5c;border-radius:8px;background:#192632}
+button.active,#play{background:#8fe9d8;border-color:#8fe9d8;color:#072630}
+main{position:relative}canvas{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}
+#note,#stamp{position:absolute;top:14px;left:22px;background:#091728df;padding:9px 14px;border-radius:6px;pointer-events:none}
+#stamp{left:auto;right:22px;font:700 18px monospace;color:#8fe9d8}
+.track{flex:1;min-width:100px}.track svg{width:100%;display:block;height:23px}.track input{width:100%;margin:0}
+input{accent-color:#8fe9d8;flex:1;min-width:120px}#ledger{font:15px monospace;color:#ffbd84}
+footer{display:grid;gap:10px}.row{justify-content:space-between}#status{color:#abc2d1}
+@media(max-width:700px){header,footer{padding:6px}button{padding:5px}#note{display:none}}
+</style>
+<header><div><small>Rubble &nbsp; / &nbsp; CPU reference &nbsp; / &nbsp; V8</small><br><strong>8 × Vehicle Kit midsize sedan · 50 km/h each</strong></div>
+<nav><button id="impact">First pair</button><button id="line">All eight</button><button id="above">Overhead</button>
+<button id="left">Left queue</button><button id="right">Right queue</button></nav></header>
+<main><canvas></canvas><div id="note">Loading the weighted body mesh…</div><div id="stamp"></div></main>
+<footer><nav><button id="play">▶ Play</button><button id="prev">−</button><button id="next">+</button><div class="track"><svg id="bars" viewBox="0 0 600 23" preserveAspectRatio="none" role="img" aria-label="Positive contact work in each half-millisecond step"></svg><input type="range" min="0" value="0" aria-label="Time"></div>
+<button id="peak">Peak gain</button><button id="last">Last new pair</button></nav>
+<div class="row"><span id="status">Recorded CPU motion · Drag to orbit · Scroll to zoom</span><span id="ledger"></span></div></footer>
+<script id="skin" type="application/octet-stream">__SKIN__</script>
+<script id="poses" type="application/octet-stream">__POSES__</script>
+<script type="module">
+const el=id=>document.getElementById(id), canvas=document.querySelector('canvas'), slider=document.querySelector('input');
+function fail(e){window.filmError=String(e); el('note').textContent=String(e); console.error(e)}
+async function bytes(id){
+  const raw=el(id).textContent;
+  const data=Uint8Array.fromBase64?Uint8Array.fromBase64(raw):Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+// Draw the actual deforming column and canopy faces. Only the narrow
+// bracket strokes have illustrative thickness. Broken links disappear.
+function canopy(d,format,v){
+  const module=d.createShaderModule({code:`
+    @group(0) @binding(0) var<uniform> vp:mat4x4f;
+    struct Out { @builtin(position) clip:vec4f, @location(0) color:vec3f }
+    @vertex fn vs(@location(0) pos:vec3f,@location(1) color:vec3f)->Out{
+      return Out(vp*vec4f(pos,1.),color);
+    }
+    @fragment fn fs(p:Out)->@location(0) vec4f{return vec4f(p.color,1.);}`});
+  const pipe=d.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vs',buffers:[{
+    arrayStride:24,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},
+      {shaderLocation:1,offset:12,format:'float32x3'}]}]},
+    fragment:{module,entryPoint:'fs',targets:[{format}]},multisample:{count:4},
+    depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
+  const u=d.createBuffer({size:64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const b=d.createBuffer({size:(3*v.bayFaces.length+12*v.brackets.length)*24,
+    usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  const bg=d.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:u}}]});
+  return (pass,vp,row)=>{
+    const points=row[5],verts=[];
+    v.bayFaces.forEach((tri,i)=>{
+      const shade=i>=16?[.39,.49,.55]:i%4<2?[.7,.69,.64]:[.52,.51,.48];
+      for(const id of tri)verts.push(...points[id],...shade);
+    });
+    v.brackets.forEach(([a,b],i)=>{
+      if(row[6][i])return;
+      for(const axis of [0,1])for(const [id,sign] of [[a,1],[a,-1],[b,1],[b,1],[a,-1],[b,-1]]){
+        const p=points[id].slice();p[axis]+=.022*sign;verts.push(...p,1,.61,.09);
+      }
+    });
+    d.queue.writeBuffer(u,0,vp);d.queue.writeBuffer(b,0,new Float32Array(verts));
+    pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.setVertexBuffer(0,b);pass.draw(verts.length/6);
+  };
+}
+// In comparison films the lower panel copies this frame's actual paint.
+// Project the active triangles with the identical camera before the browser
+// presents the WebGPU texture. No independent playback clock or interpolation.
+function contactPanel(review,count){
+  const main=canvas.parentElement,copy=document.createElement('canvas');
+  main.append(copy);copy.style.cssText='top:50%;height:50%;pointer-events:none';
+  canvas.style.height='50%';
+  document.querySelector('small').textContent='CPU · velocity contact / '+review.label;
+  if(count===2)document.querySelector('strong').textContent='Vehicle Kit midsize · 50 km/h each';
+  const label=document.createElement('div');
+  label.style.cssText='position:absolute;top:50%;padding:9px 14px;background:#091728df;margin:14px 22px;border-radius:6px;pointer-events:none';
+  main.append(label);
+  const toggle=document.createElement('button');
+  document.querySelector('nav').append(toggle);
+  let layer=0;
+  const layers=['Paint + collision mesh','Collision mesh','Paint only'];
+  function caption(){label.textContent=layers[layer];toggle.textContent=layers[layer]}
+  caption();
+  const ctx=copy.getContext('2d');
+  function draw(vp,nodes,N,step){
+    const {width:w,height:h}=canvas;
+    if(copy.width!==w||copy.height!==h){copy.width=w;copy.height=h}
+    if(layer===1){ctx.fillStyle='#122635';ctx.fillRect(0,0,w,h)}
+    else ctx.drawImage(canvas,0,0);
+    label.hidden=layer===2;
+    if(layer===2)return;
+    const faces=[];
+    for(let car=0;car<count;car++){
+      const dead=new Set(review.dead[step][car]);
+      const points=Array.from({length:N},(_,n)=>{
+        const k=(car*N+n)*12;
+        const dot=j=>vp[j]*nodes[k]+vp[4+j]*nodes[k+1]+vp[8+j]*nodes[k+2]+vp[12+j];
+        const z=dot(3);
+        return [(1+dot(0)/z)*w/2,(1-dot(1)/z)*h/2,z];
+      });
+      review.triangles.forEach((tri,index)=>{
+        if(dead.has(index))return;
+        const p=tri.map(n=>points[n]);
+        if(p.every(a=>a[2]>.05))faces.push([p[0][2]+p[1][2]+p[2][2],p,car]);
+      });
+    }
+    // Painter order, including the back of the shell for an X-ray overlay.
+    ctx.lineJoin='round';
+    for(const [,p,car] of faces.sort((a,b)=>b[0]-a[0])){
+      ctx.beginPath();for(const q of p)ctx.lineTo(q[0],q[1]);ctx.closePath();
+      ctx.fillStyle=car%2?'#9a3623':'#11477a';
+      ctx.globalAlpha=layer===1?.96:.13;ctx.fill();
+      ctx.globalAlpha=.85;ctx.lineWidth=2.5*devicePixelRatio;ctx.strokeStyle='#091b2e9c';ctx.stroke();
+      ctx.lineWidth=1.1*devicePixelRatio;ctx.strokeStyle=car%2?'#ffd98a':'#83fcff';ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+  return {draw,bind(refresh){toggle.onclick=()=>{layer=(layer+1)%layers.length;caption();refresh()}}};
+}
+async function init(){
+  const urls=new Map();
+  for(const [name,src] of __MODULES__){
+    const code=src.replace(/^(import .+?)from '\.\/([\w-]+\.mjs)'/gm,(_,prefix,dep)=>prefix+"from '"+urls.get(dep)+"'");
+    urls.set(name,URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+  }
+  const api=await import(urls.get('showcase-car-render.mjs'));
+  const hall=await import(urls.get('crash-facility.mjs'));
+  const a=await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
+  if(!a||a.info?.isFallbackAdapter)throw Error('A hardware WebGPU adapter is needed for drawing');
+  const d=await a.requestDevice({requiredLimits:{maxStorageBuffersPerShaderStage:10,maxStorageBufferBindingSize:268435456}});
+  d.addEventListener('uncapturederror',e=>fail(e.error)); d.lost.then(fail);
+  const context=canvas.getContext('webgpu'),format=navigator.gpu.getPreferredCanvasFormat();
+  context.configure({device:d,format});
+  const v=__VISUAL__, history=__TIMELINE__;
+  const [data,poses]=await Promise.all([bytes('skin'),bytes('poses')]);
+  let at=0;
+  for(const [key,t,n] of v.fields){
+    const T={b:Uint8Array,u:Uint32Array,f:Float32Array,i:Int16Array,s:Uint16Array}[t];
+    v[key]=new T(data,at,n);at+=v[key].byteLength;
+  }
+  const u=new Uint32Array(poses),f=new Float32Array(poses),[count,N,B]=u;
+  if(at!==data.byteLength||N!==v.nodeCount||B!==v.beamRest0.length||count!==v.cars)throw Error('Vehicle topology mismatch');
+  if(count<8){
+    document.title=count===1?'Rubble · Canopy strike':'Rubble · Head-on pair';
+    document.querySelector('small').textContent='Rubble / CPU reference / '+(count===1?'X1':'V2');
+    document.querySelector('strong').textContent=count===1?
+      'Vehicle Kit midsize sedan · '+v.speed+' km/h · '+(v.strength/1000).toFixed(2)+' kN brackets':
+      '2 × Vehicle Kit midsize sedan · 50 km/h each';
+    for(const id of ['line','left','right','last'])el(id).hidden=true;
+    el('impact').textContent=count===1?'Canopy':'Impact';
+  }
+  const frames=[], stride=6*N+B;
+  for(let j=3;j<u.length;j+=1+stride*count)frames.push({step:u[j],start:j+1});
+  const film=frames.map((x,i)=>v.review||x.step%4===0?i:-1).filter(i=>i>=0);
+  const cars=api.createShowcaseCarRenderer(d,{format,facility:true,sampleCount:4});
+  const storage=size=>d.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  const nodes=new Float32Array(12*N*count), beams=new Float32Array(8*B*count);
+  const nbuf=storage(nodes.byteLength), bbuf=storage(beams.byteLength);
+  cars.setSolver(nbuf,storage(16*count),bbuf);
+  let first=null;
+  const paints=[[.02,.22,.55],[.65,.054,.028],[.5,.55,.61],[.86,.36,.045],[.014,.27,.24],[.22,.25,.3],[.78,.12,.025],[.04,.14,.38]];
+  for(let i=0;i<count;i++){
+    for(let j=0;j<v.vertexCount;j++)if(v.material[j]===0)v.colors.set(paints[i],j*3);
+    const id=cars.addCar(v,{nodeOffset:i*N,beamOffset:i*B,vehicle:i,bindsLike:first});
+    first??=id;
+  }
+  const floor=d.createShaderModule({code:hall.HALL_WGSL+hall.FLOOR_WGSL+`
+    struct Scene { eye:vec4f, right:vec4f, up:vec4f, dir:vec4f, centres:array<vec4f,8> }
+    @group(0) @binding(0) var<uniform> scene:Scene;
+    struct Ray{@builtin(position) clip:vec4f,@location(0) uv:vec2f}
+    @vertex fn vert(@builtin(vertex_index) i:u32)->Ray{
+      let uv=vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.;
+      return Ray(vec4f(uv,0.,1.),uv);
+    }
+    @fragment fn shade(r:Ray)->@location(0) vec4f{
+      let dir=normalize(scene.dir.xyz+r.uv.x*scene.right.xyz+r.uv.y*scene.up.xyz);
+      let p=scene.eye.xyz-dir*scene.eye.y/min(dir.y,-.001);
+      let pixel=length(fwidth(p.xz));
+      var vis=1.;
+      for(var i=0;i<${count};i++){
+        let offset=(p.xz-scene.centres[i].xz)/vec2f(1.,2.25);
+        vis=min(vis,smoothstep(.58,1.36,length(offset)));
+      }
+      let slab=hallFloor(p.xz,pixel,vis)*mix(.42,1.,vis);
+      let wall=hallLight(hallHit(scene.eye.xyz,dir),.1);
+      return vec4f(hallDisplay(select(wall,slab,dir.y<0. && all(abs(p.xz)<HALL_HALF))),1.);
+    }`});
+  const pipe=d.createRenderPipeline({layout:'auto',vertex:{module:floor,entryPoint:'vert'},
+    fragment:{module:floor,entryPoint:'shade',targets:[{format}]},multisample:{count:4},
+    depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'always'}});
+  const scene=new Float32Array(48),ubo=d.createBuffer({size:scene.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const bg=d.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ubo}}]});
+  const views={impact:[.23,.42,11.8,0],line:[.12,.53,48,0],above:[0,1.56,21,0],left:[.22,.47,14,5],right:[-.22,.47,14,-5]};
+  if(count===1){views.impact=[-.42,.29,7.9,-2.1];views.above=[0,1.56,8,-2.1]}
+  if(count===2)views.above=[0,1.56,12,0];
+  const overlay=v.review??v.overlay;
+  const panel=overlay?contactPanel(overlay,count):null;
+  if(panel&&count===2){
+    views.impact=[Math.PI+.09,.29,5.9,0];views.above=[Math.PI,1.56,6.5,0];
+    views.line=[Math.PI+.08,.25,11.1,0];el('line').hidden=false;el('line').textContent='Full cars';
+  }
+  panel?.bind(()=>move(index));
+  const drawBay=count===1?canopy(d,format,v):null;
+  let mode='__VIEW__',yaw,pitch,span,focus,depth,color,index=0,playing=false,dirty=false;
+  function select(m){
+    mode=m;[yaw,pitch,span,focus]=views[m];
+    for(const name in views)el(name).classList.toggle('active',mode===name);
+  }
+  function draw(i){
+    if(window.filmError)throw Error(window.filmError);
+    index=i;slider.value=i;
+    const {step,start}=frames[i];
+    for(let j=0;j<count;j++){
+      let k=start+j*stride, x=0,z=0;
+      for(let l=0;l<N;l++,k+=6){
+        const a=12*(j*N+l);
+        nodes.set(f.subarray(k,k+3),a);nodes.set(f.subarray(k+3,k+6),a+4);
+        x+=f[k];z+=f[k+2];
+      }
+      scene.set([x/N,0,z/N],16+j*4);
+      // Torsion rest angles can be negative even when intact.
+      const brokenIds=new Set(history[step][4][j]);
+      for(let l=0;l<B;l++,k++){
+        const a=8*(j*B+l);
+        const failed=brokenIds.has(l);
+        beams[a]=failed?-f[k]:f[k];beams[a+6]=failed?1:0;
+      }
+    }
+    d.queue.writeBuffer(nbuf,0,nodes);d.queue.writeBuffer(bbuf,0,beams);
+    const w=Math.max(2,Math.round(canvas.clientWidth*devicePixelRatio)),h=Math.max(2,Math.round(canvas.clientHeight*devicePixelRatio));
+    if(!depth||canvas.width!==w||canvas.height!==h){
+      canvas.width=w;canvas.height=h;depth?.destroy();color?.destroy();
+      const tex=format=>d.createTexture({size:[w,h],format,sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT});
+      depth=tex('depth24plus');color=tex(format);
+    }
+    const c=Math.cos(yaw),s=Math.sin(yaw),t=Math.sin(pitch),r=Math.cos(pitch);
+    const right=[s,0,c],up=[-c*t,r,s*t],back=[c*r,t,-s*r];
+    const dist=span*1.13,eye=back.map((x,j)=>x*dist+[0,.65,focus][j]);
+    const vp=new Float32Array(16),mul=(a,k)=>a.map(x=>x*k),dot=(a,b)=>a.reduce((v,x,j)=>v+x*b[j],0);
+    // Right cross up must point back towards the viewer.
+    for(let q=0;q<3;q++)right[q]*=-1;
+    const sx=2*dist/span,sy=sx*w/h;
+    const axes=[mul(right,sx),mul(up,sy),mul(back,-200/199.95),mul(back,-1)];
+    axes.forEach((a,j)=>{a.forEach((x,k)=>vp[k*4+j]=x);vp[12+j]=-dot(a,eye)-(j===2?10/199.95:0)});
+    scene.set(eye);scene.set(mul(right,1/sx),4);scene.set(mul(up,1/sy),8);scene.set(mul(back,-1),12);
+    d.queue.writeBuffer(ubo,0,scene);
+    const enc=d.createCommandEncoder();cars.update(enc,{dt:0,replay:true});
+    const pass=enc.beginRenderPass({colorAttachments:[{view:color.createView(),resolveTarget:context.getCurrentTexture().createView(),
+      loadOp:'clear',storeOp:'discard',clearValue:[0,0,0,1]}],depthStencilAttachment:{view:depth.createView(),depthLoadOp:'clear',depthStoreOp:'discard',depthClearValue:1}});
+    pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.draw(3);
+    const cam={viewProj:vp,eye,height:h,facility:true};
+    cars.drawReflection(pass,{...cam,strength:0});cars.draw(pass,cam);drawBay?.(pass,vp,history[step]);pass.end();d.queue.submit([enc.finish()]);
+    panel?.draw(vp,nodes,N,step);
+    const [gain,work,broken]=history[step];
+    el('status').textContent='Red ticks · contact adds energy   /   '+history.slice(0,step+1).filter(r=>r[0]>.0001).length+' violations so far   /   Drag to orbit';
+    const active=new Set(history.slice(0,step+1).flatMap(r=>r[3].flat())).size;
+    el('stamp').textContent=(step/2)+' ms'+(peakSelected&&step!==peak?' · nearest pose to '+peak/2+' ms':'');
+    const info=v.review?'Paint':count===1?history[step][6].filter(x=>!x).length+' / 2 brackets holding':
+      active+' / '+count+' cars in contact so far';
+    el('note').textContent=info+'   ·   '+broken+' broken beams';
+    el('ledger').textContent='Contact work   '+(gain>0?'+':'')+gain.toFixed(3)+' J this step   ·   '+(work/1000).toFixed(2)+' kJ net';
+  }
+  let peakSelected=false;
+  const nearest=step=>frames.reduce((j,r,i)=>Math.abs(r.step-step)<Math.abs(frames[j].step-step)?i:j,0);
+  function stop(){playing=false;el('play').textContent='▶ Play'}
+  function move(i){stop();peakSelected=false;index=Math.max(0,Math.min(frames.length-1,i));if(!dirty){dirty=true;requestAnimationFrame(()=>{dirty=false;draw(index)})}}
+  slider.max=frames.length-1;slider.oninput=()=>move(+slider.value);
+  for(const m in views)el(m).onclick=()=>{select(m);move(index)};
+  el('next').onclick=()=>move(index+1);el('prev').onclick=()=>move(index-1);
+  el('bars').setAttribute('viewBox','0 0 '+(history.length-1)+' 23');
+  const last=history.findLastIndex(r=>r[3].length);
+  el('last').disabled=last<0;
+  if(last>=0)el('last').textContent='Last new pair · '+last/2+' ms';
+  el('last').onclick=()=>move(nearest(last));
+  const peak=history.reduce((best,row,i)=>row[0]>history[best][0]?i:best,0);
+  el('bars').innerHTML=history.map(([gain],j)=>gain>.0001?
+    '<path d="M'+j+' 23v-'+(4+19*gain/history[peak][0])+'" stroke="#ff705f" stroke-width="1.7"/>':'').join('');
+  el('peak').disabled=history[peak][0]<=.0001;
+  el('peak').textContent=el('peak').disabled?'No step gain above limit':'Peak +'+history[peak][0].toFixed(2)+' J · '+peak/2+' ms';
+  el('peak').title='Jump to the nearest recorded pose. The work meter measures each 0.5 ms step.';
+  el('peak').onclick=()=>{move(nearest(peak));peakSelected=true};
+  el('play').onclick=async()=>{
+    if(playing)return stop();
+    if(index===frames.length-1)index=0;
+    peakSelected=false;playing=true;el('play').textContent='Pause';
+    while(playing){
+      draw(index);if(index===frames.length-1)break;
+      await d.queue.onSubmittedWorkDone();await new Promise(r=>setTimeout(r,32));if(playing)index++;
+    }
+    stop();
+  };
+  canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+  canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){
+    yaw+=.005*e.movementX;pitch=Math.max(.06,Math.min(1.56,pitch+.005*e.movementY));move(index)}};
+  canvas.onwheel=e=>{e.preventDefault();span=Math.min(60,Math.max(2,span*Math.exp(e.deltaY*.001)));move(index)};
+  window.onresize=()=>move(index);
+  select(mode);draw(0);
+  window.rubbleFilm={count:film.length,async show(i){stop();draw(film[i]);await d.queue.onSubmittedWorkDone()}};
+}
+init().catch(fail);
+</script>

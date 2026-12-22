@@ -1,5 +1,19 @@
 # AGENTS.md
 
+**Current destruction phase** · Follow the [CPU workflow](engine/docs/destruction-validation.md#cpu-workflow)
+and [scorecard](ROADMAP.md#cpu-scorecard) before choosing work. Check the
+[current task](ROADMAP.md#start-here) and [branch checklist](engine/docs/handoff/physics-integration.md) separately from integration prerequisites.
+Use the [row criteria and evidence](engine/docs/v1-evidence.md) to verify scope. Start with the
+failure, player consequence and priority, frozen fixture, independent answer
+and bound, negative control, command and stop condition. Apply the 15/30/60/120
+minute checkpoints there. Test stock defaults through the integrated scene.
+Keep the baseline replayable and show convergence when changing discretization.
+A slower CPU method is allowed. The former universal contact-loss percentages
+are retired. Keep signed step data and production comparisons. Without a
+physical work prediction, mark loss UNVERIFIED. Performance and backend
+instructions below apply to the later shared WebGPU, Apple Metal and Linux
+CUDA implementation and qualification, or explicit backend work.
+
 - Assume our target is 10,000+ active rigid bodies when calculating performance at scale
 - **The real-time target (owner, 2026-12-01): one physics step of 1/60 s simulated time costs
   at most 8 ms of GPU at its PEAK, in WebGPU in Chrome.** Physics runs at 60 steps a second;
@@ -188,19 +202,57 @@
   The harness is `-p engine-world-lab --example vehicle_lab`. To iterate on pages:
   `RUBBLE_WEB_PROFILE=fast RUBBLE_WEB_PARTS="kernels world" bash engine/scripts/build-web.sh`
   (never measure with it).
-- The car for every vehicle benchmark, scenario-matrix row, fixture and demo is the
-  **generated sedan** (Rubble's own, built from code by `engine-vehiclegen`): the best
-  quality vehicle. Do not use the authored sedan (`car=sedan`, "Soft-body sedan
-  (authored)"): it is older, heavier (987 nodes against 548) and messier, and numbers
-  measured on it do not describe what we ship. Make the generated sedan from the current
-  code (the full web build does this for the site):
-  `cd engine && cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out "$PWD/out/gen/sedan_new"`.
-  That folder is the scenario matrix's default `CAR`; on the lab page it is `car=gen`
-  (served from `__mods/sedan_new`, which a local server needs linked to that folder when
-  only the kernels and world parts were built). Regenerate it, and the matrix's states,
-  after a change to the generator, and say which car a number was measured on.
+- Use the **Vehicle Kit midsize sedan** (`kit_midsize`) for every vehicle benchmark,
+  fixture, scenario-matrix row and integration demo. Build from current source with no
+  FE, KIT or RIG experimental overrides. From `engine/` run
+  `cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/gen/kit_midsize_new"`.
+  The default matrix CAR is that directory. The lab uses `car=kit_midsize` from
+  `__mods/kit_midsize_new`. Verify the loaded .pc model, physical inventory, GLB and
+  .rskin together. Fail on absent assets. Regenerate the recordings, paint, films
+  and saved states after design changes. See [reproduction](engine/docs/integration-baselines.md).
+  Keep the older procedural design (`sedan_new`, `car=gen`), hand-authored sedan
+  (`car=sedan`) and experimental NHTSA settings explicitly labelled for comparison.
+  Never transfer timings or pass claims between them.
 - Generated vehicles: read `engine/docs/generated-vehicles-lessons.md` first (lessons,
   measurements, decisions; add to it rather than redoing research).
+- Kit vehicles and twins (a car recreated from a reference by the kit's tools): read the
+  `vehicle-kit-twin` skill (the build/score loop over several layouts, diagnosing a crash
+  difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
+  `engine/docs/handoff/vehicle-kit.md`.
+- For building or vehicle destruction priorities, start with the [v1 roadmap](ROADMAP.md).
+  Use the [acceptance guide](engine/docs/v1-acceptance.md) to assign CPU work.
+  Freeze the input, prediction, controls and tolerances before implementation.
+  Keep the same experiment and recording when another backend is added.
+  Choose a player-visible outcome and its control. For v1 sign-off, verify the
+  [scale targets](ROADMAP.md#scale-targets) with the same fidelity and timing in
+  the live scene. A component pass qualifies only that component.
+  When evidence changes a release decision, update that row and the board
+  totals. Keep narrower proofs in the
+  [building scorecard](engine/docs/measurements/destruction-scorecard.md) or
+  [vehicle checklist](engine/docs/physics-lab-checklist.md).
+- For vehicle destruction fidelity, Physics Lab work or assembly readiness, start with
+  [the operating guide](engine/docs/destruction-validation.md) and
+  [physics-lab-validation](.cursor/skills/physics-lab-validation/SKILL.md).
+  Name the independent prediction, valid range and stopping condition before
+  tuning. Use [the checklist](engine/docs/physics-lab-checklist.md) to separate
+  a CPU mechanism, an authored part, a visible result and a production claim.
+  Use film to find missing tests. End a parameter sweep when it cannot distinguish causes.
+
+- For vehicle investigations, use the workflow that fits the question. The
+  repository shares these skills through `.cursor/skills/`, `.agents/skills/`
+  and `.claude/skills/`.
+  - [vehicle-crash-validation](.cursor/skills/vehicle-crash-validation/SKILL.md) covers part
+    ownership, mechanical controls, real footage, time alignment and assigning the cause.
+  - [vehicle-contact-debug](.cursor/skills/vehicle-contact-debug/SKILL.md) finds matching
+    recordings and separates live panel crossings, obstacle contact and painted overlap.
+  - [vehicle-render-debug](.cursor/skills/vehicle-render-debug/SKILL.md) reproduces artifacts
+    with frozen cameras, shader controls and a zoomable comparison.
+  When an investigation reveals a reusable diagnostic, update the relevant skill
+  with the shortest verified procedure, what it proves and where it can mislead.
+  Commit generators, reusable checks and reproduction commands. Keep recordings
+  and generated replays under `engine/out/` or in build artifacts, out of Git
+  and Git LFS. Verify the Physics Lab builds from a clean checkout with the
+  committed engine and stress-oracle lockfiles.
 - Deformable vehicles: `engine/docs/deformable-vehicles.md` explains the model (keep it
   current when the model changes). Soft-body vehicles in the World: start with `engine/docs/handoff/soft-rigid-world.md`
   (what exists, lessons, how to run and measure) and `engine/docs/handoff/known-bugs.md`.

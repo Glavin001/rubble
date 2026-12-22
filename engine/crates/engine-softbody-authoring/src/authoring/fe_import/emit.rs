@@ -143,9 +143,18 @@ pub fn files(cc: &CoarseCar, f: &Fitted) -> Vec<(String, Vec<u8>)> {
 /// render model `<name>/<name>.glb` and its skins `<name>/<name>.rskin`, as the generated
 /// cars' folders have them (what the lab page and the native tools load).
 pub fn files_with(cc: &CoarseCar, f: &Fitted, visual: Option<&super::bind::Bound>) -> Vec<(String, Vec<u8>)> {
+    files_with_contact(cc, f, visual, export::ContactProfile::Default)
+}
+
+pub(super) fn files_with_contact(
+    cc: &CoarseCar,
+    f: &Fitted,
+    visual: Option<&super::bind::Bound>,
+    profile: export::ContactProfile,
+) -> Vec<(String, Vec<u8>)> {
     let body = format!("{}/{}_body.jbeam", cc.name, cc.name);
     let flex = visual.map_or(&[][..], |v| &v.flex[..]);
-    let mut out: Vec<(String, Vec<u8>)> = export::jbeam_files(&f.rig.car, flex, &[])
+    let mut out: Vec<(String, Vec<u8>)> = export::jbeam_files_with_contact(&f.rig.car, flex, &[], profile)
         .into_iter()
         .map(|(p, t)| {
             let p = p.replace("gen2", &cc.name);

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X1 · Rail and panel impacts</title>
+<style>
+*{box-sizing:border-box}body{background:#081722;color:#d9e9ee;margin:0;display:grid;place-content:center;min-height:100vh;font:16px system-ui}
+main{width:min(100vw,160vh)}canvas{display:block;width:100%}footer{display:flex;gap:1em;align-items:center;padding:0 3.2% 1.6%}
+input{flex:1;min-width:1em;accent-color:#63dbcd}button,a{font:inherit;color:#7ce3db;cursor:pointer}
+button{background:#133644;border:1px solid #2b696d;padding:8px 22px;border-radius:6px;min-width:112px}
+output{font:15px monospace}
+</style>
+<main>
+<canvas width="1440" height="825" aria-label="Two shear supports under identical rail impulses and an independent rigid striker compressing a three-link panel"></canvas>
+<footer><button>▶ Play</button><input type="range" min="0" max="160" value="0" aria-label="Replay frame"><output></output><a href="film.json">Data ↓</a></footer>
+</main>
+<script>
+const run=__DATA__;
+const canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),btn=document.querySelector('button'),slider=document.querySelector('input'),out=document.querySelector('output');
+const white='#f1f8fa',soft='#acc5cf',mint='#74e9d3',amber='#ffb671',blue='#6fb9ff',deep='#081722';
+function text(s,x,y,size,color=white,weight=500,align='left'){
+ g.fillStyle=color;g.textAlign=align;g.font=weight+' '+size+'px system-ui';g.fillText(s,x,y);
+}
+function line(x,y,a,b,color,w=1,dash=[]){
+ g.setLineDash(dash);g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.strokeStyle=color;g.lineWidth=w;g.stroke();g.setLineDash([]);
+}
+function box(x,y,w,h,r,color){g.fillStyle=color;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function disc(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function plate(x,y,w,h,color){
+ const grad=g.createLinearGradient(x,y,x,y+h);grad.addColorStop(0,color);grad.addColorStop(1,'#3e647a');
+ box(x,y+6,w,h,6,'#050e14');box(x,y,w,h,6,grad);
+ line(x+5,y+2,x+w-5,y+2,'#ffffff66',2);
+ for(const a of [x+11,x+w-11])for(const b of [y+11,y+h-11]){
+  disc(a,b,4,'#274053');disc(a,b-1,2,'#b5ccd6');
+ }
+}
+function card(x,y,w,h){
+ box(x,y,w,h,16,'#102938');
+ for(let i=x+22;i<x+w-18;i+=32)line(i,y+13,i,y+h-12,'#193847');
+ for(let i=y+22;i<y+h-16;i+=32)line(x+14,i,x+w-14,i,'#193847');
+}
+function support(r,y,title,i,color){
+ const p=r.samples[i],cy=y+102,dy=p.mm*18;
+ card(44,y,673,239);
+ text(title,66,y+35,21,white,680);
+ text(r.cohesion.toFixed(1)+' MPa limit',689,y+35,18,soft,550,'right');
+ const pos=cy-42;
+ for(const x of [79,313]){plate(x,pos,111,84,'#8ba6b2');text('FIXED',x+55,cy+4,14,deep,800,'center')}
+ line(188,cy,316,cy,soft,1,[4,5]);
+ plate(196,pos+dy,111,84,color);
+ text('16 kg',251,cy+dy+5,17,deep,780,'center');
+ for(const x of [193,310]){
+   if(!p.released)line(x,pos+4,x,pos+80,color,4);
+   else for(let a=pos;a<pos+80;a+=15)line(x-4,a+6,x+4,a-1,amber,3);
+ }
+ text(p.released?'Released · '+r.release+' µs':'Both joints intact',453,y+78,19,color,700);
+ text((p.mm>=0?'+':'')+p.mm.toFixed(3)+' mm',453,y+115,28,white,680);
+ text('Centre travel',453,y+139,16,soft);
+ text(p.shear.toFixed(3)+' MPa',453,y+177,22,color,630);
+ text('Shear stress',453,y+201,16,soft);
+ const base=y+209;
+ if(!p.released||dy<51){
+   line(251,cy+dy+49,251,base,soft,1,[3,4]);
+ }
+}
+function panel(i){
+ const a=run.landing.samples[i],top=282,Y=z=>top+510*(z+.26),x=1069;
+ const z=Y(a.z),r=510*run.landing.radius;
+ card(741,217,655,490);
+ text('Rigid striker · 16 kg',768,254,21,white,680);
+ text(a.speed.toFixed(2)+' m/s',1370,254,21,amber,680,'right');
+ const touched=Math.abs(a.reaction)>0;
+ const color=touched?amber:blue;
+ line(x,291,x,667,'#385668',1,[6,6]);
+ for(const mm of [-200,-100,0,100,200,300,400]){
+  const y=Y(mm/1000);line(822,y,835,y,soft);text(mm+'',811,y+6,15,soft,550,'right');
+ }
+ text('mm',811,283,15,soft,600,'right');
+ line(835,Y(0),1359,Y(0),soft,1,[5,6]);
+ text('Rest face',1356,Y(0)+19,16,soft,520,'right');
+ const xs=[940,1198,1069];
+ for(const [k,c] of xs.entries()){
+   const front=Y(a.face[k]),back=Y(a.face[k+3]);
+   const crush=a.set[k],lit=crush>0;
+   box(c-15,front,30,back-front,4,'#234c60');
+   box(c-10,front,20,back-front,4,lit?'#cd784a':'#588fb4');
+   for(let t=1;t<=7;t++){let b=front+(back-front)*t/8;line(c-10,b,c+10,b,'#132d39',3)}
+   for(const b of [front,back]){disc(c,b,10,'#173443');disc(c,b,6,white)}
+   text(crush.toFixed(1)+' mm',c,back+28,16,lit?amber:soft,680,'center');
+ }
+ for(const d of [0,3]){
+   for(const k of [0,1])line(xs[k],Y(a.face[k+d]),x,Y(a.face[d+2]),d?soft:mint,7);
+ }
+ const grad=g.createRadialGradient(x-12,z-14,3,x,z,r);grad.addColorStop(0,'#ffe8c4');grad.addColorStop(.55,amber);grad.addColorStop(1,'#b36645');
+ disc(x,z,r+2,deep);disc(x,z,r,grad);
+ line(1112,z,1150,z,amber,2);
+ text(touched?'Impulse transferred':'Approaching',1163,z+6,16,amber,670);
+ text('Permanent shortening per link',1069,691,16,soft,520,'center');
+}
+let step=0,playing=false,stamp=0;
+const count=run.weak.samples.length;
+function show(i){
+ step=i;slider.value=i;out.textContent=(i+1)+' / '+count;
+ box(0,0,1440,825,0,deep);
+ text('RUBBLE     /     PHYSICS LAB     /     X1',45,42,17,mint,750);
+ text('CPU     •     TWO INDEPENDENT TESTS',1394,42,16,soft,650,'right');
+ text('When does a support let go?',44,103,46,white,720);
+ text('The rail and panel are component tests. A falling floor striking the same car is still unverified.',46,142,22,soft);
+ text('01    Rail into support',45,195,24,white,700);
+ text(run.weak.samples[i].us+' µs',715,195,22,mint,680,'right');
+ text('02    Separate strike on panel',741,195,24,white,700);
+ text((i*run.landing.dt).toFixed(1)+' ms',1394,195,22,mint,680,'right');
+ support(run.weak,217,'Weak support',i,amber);support(run.strong,468,'Strong support',i,mint);
+ panel(i);
+ text(run.weak.impulse.toFixed(2)+' N·s from the same 8 m/s rail',46,748,21,white,650);
+ text('Centre motion enlarged 18 px/mm. After release, the',46,780,18,soft);
+ text('block coasts at the measured release velocity.',46,805,18,soft);
+ const a=run.landing.samples[i];
+ text('Striker '+a.reaction.toFixed(1)+' N·s     /     Panel +'+Math.abs(a.momentum).toFixed(1)+' N·s',745,748,21,white,650);
+ text('Axial view of three links, spread apart for clarity.',745,780,18,soft);
+ text('The sphere represents a separate incoming mass.',745,805,18,soft);
+}
+function pause(){playing=false;btn.textContent='▶ Play'}
+function animate(t){
+ if(!playing)return;
+ if(t-stamp>=1000/30){stamp=t;show((step+1)%count);if(step===count-1)pause()}
+ if(playing)requestAnimationFrame(animate);
+}
+btn.onclick=()=>{if(playing)return pause();playing=true;btn.textContent='Ⅱ Pause';requestAnimationFrame(animate)};
+slider.oninput=()=>{pause();show(+slider.value)};
+window.rubbleFilm={count,show:i=>{pause();show(i)}};show(0);
+</script>

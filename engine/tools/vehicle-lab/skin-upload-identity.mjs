@@ -4,7 +4,7 @@
 // each) to check that a change leaves the drawn car's data bit for bit the same.
 //
 //   node engine/tools/vehicle-lab/skin-upload-identity.mjs \
-//     [--mod ~/Development/rubble-artifacts/sedan-live/mods/sedan_new] [--pc sedan/sedan.pc] \
+//     [--mod engine/out/gen/kit_midsize_new] [--pc kit_midsize/kit_midsize.pc] \
 //     [--wasm engine/crates/engine-webgpu/generated/world-wasm] [--renderer path/showcase-car-render.mjs] \
 //     [--paint r,g,b] [--vehicle k] [--detail full|lite]
 //
@@ -16,15 +16,14 @@
 import { register } from 'node:module';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../crates/engine-webgpu');
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const MOD = opt('--mod', join(homedir(), 'Development/rubble-artifacts/sedan-live/mods/sedan_new'));
-const PC = opt('--pc', 'sedan/sedan.pc');
+const MOD = opt('--mod', resolve(ROOT, '../../out/gen/kit_midsize_new'));
+const PC = opt('--pc', 'kit_midsize/kit_midsize.pc');
 const WASM = resolve(opt('--wasm', join(ROOT, 'generated/world-wasm')));
 const RENDERER = resolve(opt('--renderer', join(ROOT, 'showcase-car-render.mjs')));
 

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Vehicle Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101417;color:#e7ecef;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1400px;margin:auto;padding:clamp(12px,3vw,42px)}
+header,nav,.controls,.between,.values{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}.tag,h2{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.14em;color:#96decf}
+h1{letter-spacing:-.045em;font-size:clamp(28px,3vw,46px);line-height:1.15;margin:8px 0}
+h2{margin:0 0 10px}p{margin:8px 0;color:#aab7c0;max-width:94ch}nav{margin:24px 0 14px}
+button,select,a{color:inherit;font:inherit;border-radius:7px;background:#21292e;border:1px solid #3e494f;padding:8px 14px;cursor:pointer;text-decoration:none}
+button:hover,select:hover,a:hover{border-color:#9ccfc7}button[aria-pressed=true],#play{background:#a3edd9;border-color:transparent;color:#0f241f;font-weight:620}
+.layout{display:grid;grid-template-columns:minmax(0,2.45fr) minmax(292px,1fr);gap:18px;align-items:start}
+#map canvas,#surfacePlot{width:100%;background:#101c24;border-radius:8px;display:block}
+#panels b{font-weight:600}#leftName{color:#62daca}#rightName{color:#a6baff}
+#timeline{display:flex;gap:2px;margin:10px 0 5px}#timeline button{padding:0;height:17px;flex:1;min-width:0;border:none;border-radius:2px;background:#344651}
+#timeline .hit{background:#ff9d67}#timeline button[aria-current=true]{outline:2px solid #fff;outline-offset:1px}
+#panels label{display:flex;align-items:center;gap:12px;color:#acbac2;font-size:13px}#panels input{flex:1}
+#panels small{display:block;overflow-wrap:anywhere}#witness{margin-top:9px}#witness small{color:#ffe2b9}
+#nextHit{font-size:13px;padding:4px 9px}#panels button:disabled{opacity:.5;cursor:default}
+#map b{color:#ffc080}#map small{display:block;margin-top:6px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#080a0b;border-radius:9px}
+.controls{margin:14px 0 6px}.between{justify-content:space-between}input{width:100%;accent-color:#a3edd9;cursor:pointer;margin:10px 0}
+small,.muted{font-size:13px;color:#acbac2}aside{background:#1b2227;padding:19px;border-radius:10px}
+section{border-top:1px solid #354046;padding:15px 0 6px;margin-top:12px}.values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+strong,time,output{font-variant-numeric:tabular-nums}strong{display:block;font-size:24px;letter-spacing:-.03em}time{margin-left:auto;font-size:18px}
+ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:5px 0;font-size:14px}
+li button{display:flex;width:100%;justify-content:space-between;font-size:13px;text-align:left;padding:6px 9px;gap:8px;overflow-wrap:anywhere}
+li span{white-space:nowrap;color:#ffc080}.empty{color:#8fa1ab}footer{margin-top:26px;border-top:1px solid #354046;padding:12px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.controls button,.controls select{padding:7px 9px}}
+</style>
+<main>
+<header><div><div class="tag">Rubble &nbsp; / &nbsp; Vehicle Lab</div><h1 id="title"></h1></div><a id="download">Download trace ↓</a></header>
+<p id="note"></p><nav id="tabs" aria-label="Impacts"></nav>
+<div class="layout">
+<div><video id="movie" playsinline muted preload="auto" aria-label="Chrome WebGPU recording"></video>
+<div class="controls"><button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
+<select id="speed" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25" selected>¼ speed</option><option value="0.5">½ speed</option><option value="1">Real time</option></select><select id="view" aria-label="Camera angle"></select><time id="stamp"></time></div>
+<input id="scrub" type="range" min="0" value="0" step="1" aria-label="Simulation frame">
+<div class="between muted"><span id="config"></span><span id="frame"></span></div>
+<p id="arrival"></p>
+<section id="map" hidden>
+<div class="between"><h2>Detached nodes</h2><button id="split">First separation</button></div>
+<p id="pieces"></p>
+<canvas id="cloud" width="1500" height="472" aria-label="Top and side views of recorded vehicle nodes"></canvas>
+<small>All physical nodes, centered on the assembly. <b>Amber</b> marks nodes without a tensile path to the main body at this frame. Each view shows a projection. Overlap alone cannot establish penetration.</small>
+</section>
+<section id="panels" hidden>
+<div class="between"><h2>Panel contact</h2><button id="firstHit">First crossing</button></div>
+<div class="between"><span><b id="leftName"></b> &nbsp; / &nbsp; <b id="rightName"></b></span><output id="hits"></output></div>
+<canvas id="surfacePlot" width="1500" height="580" aria-label="Surviving collision faces and intersections"></canvas>
+<div class="between" id="witness"><small id="edge"></small><button id="nextHit">Next crossing</button></div>
+<small id="distances"></small>
+<label>Orbit<input id="angle" type="range" min="-180" max="180" value="-18"></label>
+<div id="timeline" aria-label="Frames with intersections"></div>
+<small id="hitTotal"></small>
+<p>Orange dots mark an edge passing through the inside of a surviving triangle in 3D. The test uses recorded nodes, independent of the painted mesh. It cannot see what happened between frames or which contacts the solver processed.</p>
+</section></div>
+<aside>
+<h2>Physics at this frame</h2>
+<div class="values"><div>Speed<strong id="kmh"></strong></div><div>Broken links<strong id="broken"></strong></div><div>Yielded links<strong id="yielded"></strong></div><div>Off main body<strong id="loose"></strong></div></div>
+<div id="parts" class="muted"></div>
+<section><h2 id="joints"></h2><ul id="events"></ul><small>Choose a group to inspect its first observed release.</small></section>
+<section><h2>Visible damage</h2><ul id="optics"></ul><small id="sample"></small></section>
+</aside></div>
+<footer><p>Each frame shows one 60 Hz World step. The time is measured from launch. A group can open while other attachments still hold the panel. Off-body mass excludes connections that only resist compression.</p>
+<p>Collision triangle counts follow beam break rules. They do not certify contact. Glass and lamp checks read the rendered vertices at selected frames. Shard particles are visual effects. The GPU recording does not measure contact work or establish real-time performance.</p></footer>
+</main>
+<script>
+const data=/*RECORDINGS*/;
+const el=id=>document.getElementById(id), video=el('movie'), scrub=el('scrub');
+let active, index=0, previousUrl;
+const ms=t=>Math.round(t*1000)+' ms';
+function list(id,items,empty){
+ const root=el(id);root.replaceChildren();
+ if(!items.length){const li=document.createElement('li');li.textContent=empty;li.className='empty';root.append(li)}
+ for(const {name,value,at} of items){
+  const li=document.createElement('li'), b=document.createElement('button'), line=at==null?li:b;
+  line.textContent=name+' ';const span=document.createElement('span');span.textContent=value;line.append(span);
+  if(at!=null){b.onclick=()=>seek(at);li.append(b)}root.append(li);
+ }
+}
+function preparePanels(){
+ const panels=active.panels;
+ el('panels').hidden=!panels;
+ if(!panels)return;
+ const {names,poses}=panels;
+ el('leftName').textContent=names[0];el('rightName').textContent=names[1];
+ const first=poses.findIndex(p=>p.crossings.length);
+ el('firstHit').disabled=first<0;
+ el('firstHit').onclick=()=>seek(first);
+ const bar=el('timeline');bar.replaceChildren();
+ let hits=0;
+ poses.forEach((pose,i)=>{
+  const b=document.createElement('button');
+  b.title=ms(pose.t)+' · '+pose.crossings.length+' intersections';
+  b.setAttribute('aria-label',b.title);b.onclick=()=>seek(i);
+  if(pose.crossings.length){b.className='hit';hits++}
+  bar.append(b);
+ });
+ el('hitTotal').textContent=hits+' of '+poses.length+' video frames have crossings. Choose any bar to inspect that frame.';
+}
+let selectedHit=0;
+el('nextHit').onclick=()=>{
+ video.pause();
+ const n=active.panels.poses[index].crossings.length;
+ if(n){selectedHit=(selectedHit+1)%n;drawPanels(index)}
+};
+function drawPanels(i){
+ if(!active.panels)return;
+ const {faces,points,crossings}=active.panels.poses[i];
+ el('hits').textContent=ms(active.frames[i].t)+' · '+crossings.length+(crossings.length===1?' crossing':' crossings');
+ el('timeline').querySelector('[aria-current]')?.removeAttribute('aria-current');
+ el('timeline').children[i].setAttribute('aria-current','true');
+ const hit=crossings[selectedHit];
+ el('witness').hidden=!hit;
+ el('nextHit').disabled=crossings.length<2;
+ el('distances').textContent='';
+ if(hit){
+  el('edge').textContent=(selectedHit+1)+' / '+crossings.length+' · '+hit.edge.join(' → ')+' through '+hit.face.join(' / ');
+  const offsets=hit.endpoint_plane_m.map(x=>(x>0?'+':'')+(1000*x).toFixed(1)+' mm');
+  el('distances').textContent='The highlighted edge ends lie '+offsets.join(' and ')+' from the triangle plane. Opposite signs indicate opposite sides.';
+ }
+ const c=el('surfacePlot').getContext('2d');
+ c.clearRect(0,0,1500,580);
+ if(!Object.keys(points).length)return;
+ const yaw=Number(el('angle').value)*Math.PI/180, co=Math.cos(yaw),si=Math.sin(yaw);
+ // Orthographic view pitched slightly toward the upper panel faces.
+ const rotate=([x,y,z])=>[si*x+co*z,.966*y+.259*(co*x-si*z)];
+ const xy=Object.values(points).map(rotate);
+ const extent=k=>{const vals=xy.map(p=>p[k]);return [Math.min(...vals),Math.max(...vals)]};
+ const [l,r]=extent(0),[b,t]=extent(1),scale=Math.min(1410/Math.max(1.5,r-l),456/Math.max(.5,t-b));
+ const project=p=>{const [u,v]=rotate(p);return [750+(u-(l+r)/2)*scale,264-(v-(b+t)/2)*scale]};
+ faces.forEach((group,k)=>{
+  c.strokeStyle=k?'#a6baff':'#62daca';c.fillStyle=c.strokeStyle+'22';c.lineWidth=3;
+  for(const tri of group){
+   c.beginPath();
+   for(const node of tri)c.lineTo(...project(points[node]));
+   c.closePath();c.fill();c.stroke();
+  }
+ });
+ c.fillStyle='#ff9d67';c.strokeStyle='#451e0b';c.lineWidth=4;
+ for(const q of crossings){c.beginPath();c.arc(...project(q.point_m),12,0,2*Math.PI);c.fill();c.stroke()}
+ if(hit){
+  c.strokeStyle='#ffe3ba';c.fillStyle='#ffb7693d';c.lineWidth=5;c.beginPath();
+  for(const id of hit.face)c.lineTo(...project(points[id]));
+  c.closePath();c.fill();c.stroke();
+  c.strokeStyle='#fff';c.lineWidth=7;c.beginPath();
+  for(const id of hit.edge)c.lineTo(...project(points[id]));
+  c.stroke();
+  c.beginPath();c.arc(...project(hit.point_m),17,0,2*Math.PI);c.fillStyle='#ff732c';c.fill();c.stroke();
+ }
+ c.fillStyle='#aec3cd';c.font='26px system-ui';c.fillRect(34,537,scale*.5,4);c.fillText('0.5 m',48+scale*.5,548);
+}
+el('angle').oninput=()=>drawPanels(index);
+function drawMap(i,fragments){
+ const map=active.cloud;
+ el('map').hidden=!map;
+ if(!map)return;
+ const group=new Set(fragments.flatMap(p=>p.nodeIds));
+ const names=new Set([...group].map(id=>map.owners[id]).filter(Boolean));
+ const label=names.size?[...names].join(', ')+' · ':'';
+ el('pieces').textContent=group.size?label+group.size+' of '+active.nodes+' nodes separated':'All nodes still connected';
+ const points=map.mm[i], c=el('cloud').getContext('2d');
+ // Both projections share a scale within a frame. Leave room for every
+ // fragment, including the ones that move beyond the original outline.
+ const range=[0,1,2].map(k=>{
+  const v=points.map(p=>p[k]),a=Math.min(...v),b=Math.max(...v);
+  return {mid:(a+b)/2,span:b-a};
+ });
+ const scale=Math.min(680/Math.max(5000,range[2].span),360/Math.max(2200,range[0].span,range[1].span));
+ c.clearRect(0,0,1500,472);
+ c.font='26px system-ui';
+ for(const k of [0,1]){
+  const x=375+k*750;
+  c.fillStyle='#afc5cf';c.fillText(k?'Side · Y / Z':'Top · X / Z',x-341,44);
+  c.fillRect(x+335-1000*scale,35,1000*scale,3);c.fillText('1 m',x+261-1000*scale,44);
+  for(const detached of [false,true]){
+   c.fillStyle=detached?'#ffc080':'#81a8b8ad';
+   points.forEach((p,j)=>{
+    if(group.has(j)!==detached)return;
+    c.beginPath();c.arc(x+(p[2]-range[2].mid)*scale,257-(p[k]-range[k].mid)*scale,detached?8:4,0,Math.PI*2);c.fill();
+   });
+  }
+ }
+}
+el('split').onclick=()=>seek(active.frames.findIndex(f=>f.retention.fragments?.length));
+function paint(i){
+ const f=active.frames[i], r=f.retention;index=i;scrub.value=i;
+ el('frame').textContent='Frame '+(i+1)+' / '+active.frames.length;
+ el('stamp').textContent=ms(f.t);el('kmh').textContent=f.kmh.toFixed(1)+' km/h';
+ el('broken').textContent=f.beams.broken;el('yielded').textContent=f.beams.yielded;el('loose').textContent=Math.abs(r.outsideMainKg).toFixed(2)+' kg';
+ selectedHit=0;drawMap(i,r.fragments||[]);drawPanels(i);
+ const parts=el('parts');parts.replaceChildren();
+ for(const part of r.fragments||[]){
+  const item=document.createElement('p');
+  item.textContent=part.kg.toFixed(2)+' kg · '+part.nodes+' nodes · '+part.triangles+' collision triangles · '+(3.6*Math.hypot(...part.velocity)).toFixed(1)+' km/h';
+  parts.append(item);
+ }
+ el('joints').textContent='Released groups · '+r.released+' / '+r.sites;
+ const events=r.damaged.map(g=>({name:g.name,value:g.firstReleasedS==null?'partial':ms(g.firstReleasedS),at:g.firstReleasedS==null?null:Math.round(g.firstReleasedS*60)-1})).sort((a,b)=>(a.at??Infinity)-(b.at??Infinity));
+ list('events',events,'All monitored groups intact');
+ const sample=active.frames.slice(0,i+1).reverse().find(row=>row.damage);
+ const units=sample?.damage.units.filter(u=>u.broken).map(u=>({name:u.name,value:u.kind==='lamp'?'dark':u.kind==='laminated'?'cracked':'broken'}))||[];
+ list('optics',units,sample?'No failed optical units':'No optical sample');
+ el('sample').textContent=sample?'Last GPU sample at '+ms(sample.t):'';
+}
+function seek(i){video.pause();i=Math.max(0,Math.min(active.frames.length-1,i));video.currentTime=(i+0.5)/60;paint(i)}
+const angleNames={corner:'Front quarter',side:'Side',high:'Overhead',wide:'Wide'};
+function showAngle(view,i,resume){
+ video.pause();
+ video.onloadedmetadata=()=>{
+  video.playbackRate=+el('speed').value;
+  seek(i);
+  if(resume)video.play();
+ };
+ video.src='data:video/mp4;base64,'+active.views[view];
+}
+el('view').onchange=e=>showAngle(e.target.value,index,!video.paused);
+function choose(k){
+ video.pause();active=data.runs[k];scrub.max=active.frames.length-1;
+ [...el('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===k)));
+ const camera=el('view'),previous=camera.value;
+ camera.replaceChildren(...Object.keys(active.views).map(key=>new Option(angleNames[key],key)));
+ if(Object.hasOwn(active.views,previous))camera.value=previous;
+ camera.hidden=camera.options.length<2;
+ showAngle(camera.value,0,false);
+ const {views,...trace}=active;
+ trace.cameraViews=Object.keys(views);
+ if(previousUrl)URL.revokeObjectURL(previousUrl);
+ previousUrl=URL.createObjectURL(new Blob([JSON.stringify(trace)],{type:'application/json'}));
+ el('download').href=previousUrl;el('download').download=active.name+'.trace.json';
+ el('config').textContent='Chrome WebGPU · '+active.nodes+' nodes · '+active.frames[0].beams.total+' links';
+ el('arrival').textContent=active.arrival==null?'':'Speed at first contact was '+active.arrival.toFixed(1)+' km/h.';
+ preparePanels();paint(0);
+}
+function tick(){
+ if(!video.paused){const i=Math.min(active.frames.length-1,Math.floor(video.currentTime*60));if(i!==index)paint(i)}
+ requestAnimationFrame(tick);
+}
+el('title').textContent=data.title;el('note').textContent=data.note;
+data.runs.forEach((r,i)=>{const b=document.createElement('button');b.textContent=r.speed+' km/h · '+r.label;b.onclick=()=>choose(i);el('tabs').append(b)});
+el('play').onclick=()=>video.paused?video.play():video.pause();
+video.onplay=()=>el('play').textContent='Pause';video.onpause=()=>el('play').textContent='Play';video.onended=()=>paint(active.frames.length-1);
+el('prev').onclick=()=>seek(index-1);el('next').onclick=()=>seek(index+1);scrub.oninput=()=>seek(+scrub.value);
+el('speed').onchange=e=>video.playbackRate=+e.target.value;
+choose(0);tick();
+</script></html>

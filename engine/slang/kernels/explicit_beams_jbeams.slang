@@ -591,7 +591,7 @@ void jbeamExtUpdate(uint gj, uint local, uint groupOff, uint parity, uint4 bn, f
     if ((e0.x & EXT_DEFORM) != 0u)
     {
         bool yields = kind == KIND_JPLAIN || kind == KIND_JROPE || kind == KIND_JSUPPORT || kind == KIND_JANISO;
-        if (broken || (yields && !(st.x > 0.0) && abs(nf(rest - e2.x)) > smul(asfloat(e0.w), e2.x))) extDeform(x, 0u);
+        if (broken || (yields && !(st.x > 0.0) && abs(nf(rest - e2.x)) > smul(asfloat(e0.w), e2.x))) extDeform(e0);
     }
     float4 n0 = float4(rest, tc, tt, gate);
     if (any(n0 != s0)) gBeams[gj * 2u] = n0;

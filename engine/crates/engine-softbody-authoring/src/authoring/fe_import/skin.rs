@@ -20,6 +20,8 @@
 //! The v1 hull is built first and measured the same way, so the report says what the
 //! surface skin changed (`hull_*`). `FE_SKIN=hull` keeps the hull.
 
+mod housing;
+
 use super::draft::{DTri, Draft};
 use super::hardware::Site;
 use super::skin_checks::{self, PartSkin};
@@ -132,9 +134,13 @@ fn skin_nodes(d: &Draft, samples: &[Vec<Sample>]) -> (Vec<Vec<usize>>, Vec<f64>)
 }
 
 /// Every part's patch into `d.tris` (the skin replaced).
-fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &BTreeSet<usize>) {
+fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &BTreeSet<usize>, fitted: bool) {
     d.tris.clear();
     for (g, ns) in nodes.iter().enumerate() {
+        if housing::housing(d, g) {
+            housing::patch(d, g, out, fitted);
+            continue;
+        }
         let ids: Vec<usize> = ns.iter().copied().filter(|i| !out.contains(i)).collect();
         if ids.len() < 3 {
             continue;
@@ -148,7 +154,7 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
         // right rear door, whose twin on the left is welded into the deck), the triangles taken
         // in mirror pairs where both sides have them. A right node that is its left's image
         // stands at it exactly; one moved to its own side's steel has no image
-        let sym = d.groups[g].kind != super::classify::Kind::Door && !std::env::var("FE_SKIN_SYM").is_ok_and(|v| v == "0");
+        let sym = !matches!(d.groups[g].kind, super::classify::Kind::Door | super::classify::Kind::Panel) && !std::env::var("FE_SKIN_SYM").is_ok_and(|v| v == "0");
         let p = if sym {
             let at: std::collections::HashMap<usize, usize> = ids.iter().enumerate().map(|(k, &i)| (i, k)).collect();
             let mirror: Vec<Option<usize>> = ids.iter().map(|&i| d.mirror(i).and_then(|m| at.get(&m).copied())).collect();
@@ -158,6 +164,9 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
                 }
             }
             skin_mesh::patch_mirrored(&pos, &samples[g], Some(&mirror))
+        } else if d.groups[g].kind == super::classify::Kind::Panel && d.groups[g].name.starts_with("fender_")
+            && ids.len() == d.of(g).iter().filter(|&&i| d.nodes[i].contact).count() {
+            skin_mesh::fender_patch(&pos, &samples[g])
         } else {
             skin_mesh::patch(&pos, &samples[g])
         };
@@ -167,7 +176,7 @@ fn patches(d: &mut Draft, samples: &[Vec<Sample>], nodes: &[Vec<usize>], out: &B
             let _ = std::fs::write(format!("{dir}/{}.json", d.groups[g].name), v.to_string());
         }
         for t in p.tris {
-            d.tris.push(DTri { n: t.map(|k| ids[k]), group: g, break_group: None });
+            d.tris.push(DTri { inner: false, n: t.map(|k| ids[k]), group: g, break_group: None });
         }
     }
 }
@@ -194,7 +203,9 @@ fn seam_nodes(d: &Draft, nodes: &[Vec<usize>], out: &BTreeSet<usize>) -> Vec<usi
             let on = world.iter().any(|(w, h)| {
                 *h != g && {
                     let (lo, hi) = (w[0].min(w[1]).min(w[2]), w[0].max(w[1]).max(w[2]));
-                    !(p.cmplt(lo - SEAM).any() || p.cmpgt(hi + SEAM).any()) && skin_checks::tri_dist(p, w[0], w[1], w[2]) < SEAM
+                    !(p.cmplt(lo - SEAM).any() || p.cmpgt(hi + SEAM).any())
+                        && skin_checks::tri_dist(p, w[0], w[1], w[2]) < SEAM
+                        && !(housing::housing(d, *h) && housing::in_front(p, *w))
                 }
             });
             if on {
@@ -333,8 +344,9 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     let keep_hull = std::env::var("FE_SKIN").is_ok_and(|v| v == "hull");
     let mut fails = Vec::new();
     if !keep_hull {
+        let fitted = super::kit_car::contact_skin::fit::enabled(s);
         for _ in 0..=REPAIRS {
-            patches(d, &whole_surface, &nodes, &out);
+            patches(d, &whole_surface, &nodes, &out, fitted);
             let seam = seam_nodes(d, &nodes, &out);
             if !seam.is_empty() {
                 for i in seam {
@@ -356,7 +368,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
                 }
             }
             let Some((f, who)) = fails.first() else { break };
-            let Some(i) = worst(d, who, &own, &out) else { break };
+            let Some(i) = housing::seam(d, who, &out, fitted).or_else(|| worst(d, who, &own, &out)) else { break };
             if std::env::var("FE_SKIN_DEBUG").is_ok() {
                 eprintln!("skin repair: {} {} {:?} -> leave out {}", f.rule, f.value, f.offenders, d.nodes[i].name);
             }
@@ -375,6 +387,13 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
     }
     for (g, ns) in nodes.iter().enumerate() {
         if skin_surface::skinned(d.groups[g].kind) {
+            // The housing patch also uses the unexposed rear face. Count the
+            // same candidates as patch() when reporting its contact skin.
+            let rear;
+            let ns = if housing::housing(d, g) {
+                rear = d.of(g).into_iter().filter(|&i| d.nodes[i].contact).collect::<Vec<_>>();
+                &rear
+            } else { ns };
             let left = ns.iter().filter(|i| out.contains(i)).count();
             let m = if rep.method == "surface" { "surface" } else { "hull" };
             let mut p = skin_checks::measure(d, g, &samples[g], m, ns.len() - left, left);
@@ -384,7 +403,7 @@ pub fn build(d: &mut Draft, sites: &[Site], s: &Summary, surface: skin_surface::
             rep.parts.push(p);
         }
     }
-    rep.unmirrored = (0..d.groups.len()).filter(|&g| skin_surface::skinned(d.groups[g].kind) && d.groups[g].kind != super::classify::Kind::Door).map(|g| (d.groups[g].name.clone(), unmirrored(d, g))).filter(|x| x.1 > 0).collect();
+    rep.unmirrored = (0..d.groups.len()).filter(|&g| skin_surface::skinned(d.groups[g].kind) && !matches!(d.groups[g].kind, super::classify::Kind::Door | super::classify::Kind::Panel)).map(|g| (d.groups[g].name.clone(), unmirrored(d, g))).filter(|x| x.1 > 0).collect();
     rep.fe_to_skin = whole(&samples, d);
     rep.under_to_skin = whole(&under, d);
     rep.under_m2 = under.iter().flatten().map(|s| s.area).sum();

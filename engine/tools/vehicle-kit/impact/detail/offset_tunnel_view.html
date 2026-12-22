@@ -1,0 +1,170 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · Floor tunnel reach</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#304658;--ink:#f2f7fc;--muted:#a8bdd0;--teal:#87ead8;--amber:#ffbe72;--a:#f69791;--b:#76c7ff}
+body{background:#09111b;color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0}
+main{width:min(1300px,96%);margin:18px auto}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.04em;margin-top:8px}h2{font-size:17px}
+p,footer,small{color:var(--muted)}
+small{font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:12px}
+a{color:var(--teal)}
+.flex,nav,header{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.flex,header{justify-content:space-between}
+button{cursor:pointer;background:#172739;color:var(--ink);border:1px solid #354a61;border-radius:7px;padding:7px 11px;font:650 14px system-ui}
+button[aria-pressed=true]{background:var(--teal);color:#07262b;border-color:var(--teal)}
+button:hover{border-color:var(--teal)}
+section,article{background:#111f2f;border:1px solid #24384a;border-radius:12px;overflow:hidden}
+section{margin:14px 0;padding:10px 16px}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+header,.readout{padding:10px 14px}
+#play{min-width:76px}
+#time{color:var(--teal);font-size:21px;font-weight:750}
+input{width:100%;margin:10px 0 0;cursor:pointer;accent-color:var(--teal)}
+.marker{color:var(--muted);font-size:14px}
+.A{color:var(--a)}.B{color:var(--b)}.warn{color:var(--amber)}.teal{color:var(--teal)}
+svg{display:block;width:100%;background:#0b1724}
+svg text{font:650 22px system-ui;fill:var(--ink);text-anchor:middle}
+.readout strong{font-size:26px;letter-spacing:-.03em}
+.bar{height:9px;background:#25394e;position:relative;margin:10px 0}
+.bar span,.bar i{position:absolute;inset:0 auto 0 0}
+.bar i{width:2px;background:var(--teal);top:-5px;bottom:-5px}
+.values{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:14px}
+.values span{display:block;color:var(--muted)}
+#summary{margin:12px 0;color:var(--ink)}
+footer{font-size:13px}
+@media(max-width:890px){#cards{grid-template-columns:1fr 1fr}#rest{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}#rest header{grid-column:1/-1}#rest svg{max-height:205px}#rest .readout{align-self:center}}
+@media(max-width:600px){#cards{grid-template-columns:1fr}#rest{display:block}article svg{max-height:280px}section{padding:10px}button{padding:7px 9px}}
+</style>
+<main>
+<div class="flex"><small>Rubble · 15° offset · 2,000 steps/s</small><a id="save" download="tunnel.json">Save measurements ↓</a></div>
+<h1>Can the tunnel unfold far enough?</h1>
+<p>Two points follow the floor on either side of the raised centre tunnel. Compare their 3D distance with the length available if the steel flattened completely.</p>
+<section>
+<div class="flex"><nav id="runs" aria-label="Impact overlap"></nav><span class="marker" id="speed"></span><nav id="view" aria-label="Gauge projection"><button aria-pressed="true">End view</button><button aria-pressed="false">Overhead</button></nav></div>
+<input type="range" min="0" max="600" value="128" id="scrub" aria-label="Time since impact">
+<div class="flex"><nav aria-label="Impact times"><button id="play">▶ Play</button><span id="keys" class="flex"></span></nav><output id="time" for="scrub"></output></div>
+</section>
+<div id="cards"><article id="rest"></article><article id="A"></article><article id="B"></article></div>
+<p id="summary"></p>
+<footer>
+<p id="guide"></p>
+<p>These are simulated nodes near the crossmember welds. Excess can reflect stretching, attachment movement or release. It does not prove tearing. Time starts at the first opposing impulse.</p>
+<p id="work"></p>
+</footer>
+</main>
+<script>
+const reports=__TUNNEL__;
+const get=id=>document.getElementById(id), fmt=v=>v.toFixed(1), mm=v=>fmt(v)+' mm';
+const source=reports[0].section, reach=source.reachMm, rest=reports[0].gauge.restMm;
+const scale=Math.max(500,...reports.flatMap(r=>['A','B'].map(k=>r.cars[k].peak.spanMm)));
+const colors={A:'var(--a)',B:'var(--b)'}, sea='var(--teal)', amber='var(--amber)', gray='#71899e';
+let report=reports[0], tick=128, overhead=false, frame=null;
+const line=(a,b,color,w=3,dash='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}"/>`;
+const label=(x,y,s)=>`<text x="${x}" y="${y}">${s}</text>`;
+const dot=([x,y],s,color)=>`<circle cx="${x}" cy="${y}" r="20" stroke="${color}" stroke-width="3" fill="#0b1724"/>${label(x,y+8,s)}`;
+function diagram(content,alt){
+  let grid='';
+  for(let i=-5;i<=5;i++){
+    grid+=line([274+i*50,0],[274+i*50,430],i?'#182b3d':'#2c4257',1);
+    grid+=line([0,215+i*50],[548,215+i*50],i?'#182b3d':'#2c4257',1);
+  }
+  return `<svg viewBox="0 0 548 430" role="img" aria-label="${alt}">${grid}${content}</svg>`;
+}
+function bar(value,color){
+  const fill=(a,b,c)=>`<span style="left:${100*a/scale}%;width:${100*(b-a)/scale}%;background:${c}"></span>`;
+  return `<div class="bar">${fill(0,Math.min(value,reach),color)}${value>reach?fill(reach,value,amber):''}<i style="left:${100*reach/scale}%"></i></div>`;
+}
+function reference(){
+  const xy=([x,y])=>[274-x,192-(y-rest[0][1])];
+  const [l,r]=rest.map(xy), cut=source.chainMm.map(xy);
+  let plot=label(274,57,'Stamped profile')+line(l,cut[0],amber,5)+line(r,cut.at(-1),amber,5);
+  plot+=`<polyline points="${cut.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${sea}" stroke-linejoin="round" stroke-width="5"/>`;
+  plot+=dot(l,'L',gray)+dot(r,'R',gray)+label(274,245,mm(r[0]-l[0])+' apart');
+  const [a,b]=source.endpointOffsetsMm, x=274-reach/2, y=338;
+  plot+=line([x,y],[x+reach,y],amber,8)+line([x+a,y],[x+reach-b,y],sea,8)+label(274,395,'Fully unfolded + offsets');
+  get('rest').innerHTML='<header><h2>Before impact</h2><small>End view</small></header>'+
+    diagram(plot,'Original tunnel cross-section and available length at the same scale')+
+    `<div class="readout"><div class="flex"><strong class="teal">${mm(reach)}</strong><b>Estimated reach</b></div>${bar(reach,sea)}
+    <p><span class="teal">${mm(source.developedMm)} of sheet</span> plus <span class="warn">${fmt(a)} and ${mm(b)}</span> from its edges to the two nodes.</p></div>`;
+}
+function gauge(role){
+  const s=report.cars[role].series, span=s.spanMm[tick], excess=s.excessMm[tick], color=colors[role];
+  const x=s.lateralMm[tick], h=s.verticalMm[tick], z=s.longitudinalMm[tick], y=overhead?z:h;
+  const l=[274-x/2,215-y/2], r=[274+x/2,215+y/2], t=rest[0][0];
+  let plot=line([274-t,215],[274+t,215],gray,4,'9 8');
+  for(const p of [l,r])plot+=line(p,[498,p[1]],gray,1.6,'5 5');
+  plot+=line([498,l[1]],[498,r[1]],color,3);
+  plot+=line(l,r,color,5)+dot(l,'L',color)+dot(r,'R',color);
+  let compare='';
+  if(report.variant){
+    const other=reports.find(r=>r!==report), o=other.cars[role].series;
+    const dx=o.lateralMm[tick]/2, dy=(overhead?o.longitudinalMm:o.verticalMm)[tick]/2;
+    plot=line([274-dx,215-dy],[274+dx,215+dy],amber,4,'5 6')+plot;
+    compare='<p class="warn">Dashed · '+other.variant+' · '+mm(o.spanMm[tick])+'</p>';
+  }
+  const diff=excess>0?mm(excess)+' beyond':mm(-excess)+' left';
+  const alt=mm(span)+' apart in 3D, '+mm(Math.abs(h))+' height difference';
+  get(role).innerHTML=`<header><h2 class="${role}">${role==='A'?'A · Striker':'B · Target'}</h2><small>${overhead?'Overhead':'End view'}</small></header>
+    ${diagram(plot,alt)}
+    <div class="readout"><div class="flex"><strong>${mm(span)}</strong><b class="${excess>0?'warn':'teal'}">${diff}</b></div>
+    ${bar(span,color)}${compare}<div class="values">${[['Across',x],['Height',h],['Fore / aft',z]].map(([name,v])=>`<div><span>${name}</span>${mm(Math.abs(v))}</div>`).join('')}</div></div>`;
+}
+function render(){
+  get('scrub').value=tick;
+  get('time').textContent='+'+tick/2+' ms';
+  get('scrub').setAttribute('aria-valuetext',get('time').textContent);
+  for(const btn of get('keys').children)btn.setAttribute('aria-pressed',Number(btn.value)===tick);
+  gauge('A');gauge('B');
+  const v=report.cars.B.series.verticalMm[tick], diff=report.cars.B.series.excessMm[tick];
+  get('summary').textContent='On B, the '+(v<0?'right':'left')+' point is '+mm(Math.abs(v))+' higher. The 3D distance is '+mm(Math.abs(diff))+(diff>0?' beyond':' within')+' the estimated reach.';
+  if(!report.variant)get('guide').textContent='Each grid square is 50 mm. The dashed line is the starting span. Both views hold the midpoint still. '+(overhead?'Up points forward. ':'Up follows the roof. ')+'The bars show full 3D distances. The teal tick marks the estimate.';
+}
+function stop(){cancelAnimationFrame(frame);frame=null;get('play').textContent='▶ Play'}
+function seek(i){stop();tick=i;render()}
+function select(index){
+  report=reports[index];
+  [...get('runs').children].forEach((btn,i)=>btn.setAttribute('aria-pressed',i===index));
+  const buttons=report.sinceKickMs.map(t=>[t,t+' ms']);
+  for(const k of ['A','B'])buttons.push([report.cars[k].peak.ms,k+' peak']);
+  get('keys').replaceChildren();
+  for(const [t,title] of buttons.sort((a,b)=>a[0]-b[0])){
+    const b=document.createElement('button');b.value=2*t;b.textContent=title;b.title='+'+t+' ms';
+    b.onclick=()=>seek(2*t);get('keys').append(b);
+  }
+  get('speed').textContent=fmt(report.approachKmh)+' km/h · '+fmt(report.coverOverlap*100)+'% bumper overlap';
+  const w=report.signedPairWorkKj;
+  if(report.variant){
+    get('guide').textContent='Gold shows the other run at the same time. Each grid square is 50 mm. The model assumes the sheet stays attached and carries tension only after unfolding.';
+  }
+  get('work').textContent='Signed contact work for both cars · ordinary '+fmt(w.ordinary)+' kJ · continuous '+fmt(w.continuous)+' kJ · total '+fmt(w.total)+' kJ';
+  seek(tick);
+}
+get('play').onclick=()=>{
+  if(frame!==null){stop();return}
+  if(tick===600)tick=0;
+  const start=performance.now(), from=tick;
+  get('play').textContent='Pause';
+  function update(time){
+    tick=Math.min(600,from+Math.max(0,Math.floor((time-start)*.06)));render();
+    if(tick===600)stop();else frame=requestAnimationFrame(update);
+  }
+  frame=requestAnimationFrame(update);
+};
+get('scrub').oninput=e=>seek(Number(e.target.value));
+[...get('view').children].forEach((b,i)=>b.onclick=()=>{
+  overhead=!!i;for(const el of get('view').children)el.setAttribute('aria-pressed',b===el);
+  render();
+});
+reports.forEach((r,i)=>{
+  const b=document.createElement('button');b.textContent=r.variant||fmt(r.coverOverlap*100)+'% overlap';
+  b.onclick=()=>select(i);get('runs').append(b);
+});
+get('save').href=URL.createObjectURL(new Blob([JSON.stringify(reports)],{type:'application/json'}));
+const query=new URLSearchParams(location.search);
+const requested=2*Number(query.get('ms'));
+if(query.has('ms')&&Number.isInteger(requested)&&requested>=0&&requested<=600)tick=requested;
+reference();select(reports[0].variant?1:0);
+</script>
+</html>

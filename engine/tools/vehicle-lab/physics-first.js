@@ -2,7 +2,7 @@
 // --eval (it runs in the page once it is ready).
 //
 //   LIMIT=20 bash engine/tools/vehicle-lab/run.sh --probe --secs 1 --eval engine/tools/vehicle-lab/physics-first.js \
-//     --out engine/out/physics-first "derby4:mode=derby&car=gen&surface=0&derbyCars=4"
+//     --out engine/out/physics-first "derby4:mode=derby&car=kit_midsize&surface=0&derbyCars=4"
 //
 // window.__pf (set before with --query or in the URL is not possible: an option of the run
 // is read from the page's own `pf*` globals, defaulting to): WALL seconds of the run, the

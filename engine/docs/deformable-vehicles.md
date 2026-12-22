@@ -124,6 +124,16 @@ Each switch is a separate setting (jbeam-semantics-spec §36).
 
 **Second limit, a current bug:** contact against *moving* World rigid bodies has no penetration correction. Nothing pushes a node back out once it's inside a brick, and the brick's motion inside a coupling window differs from the World's. So slow pushes let bricks sink into the car (known-bugs B1).
 
+**Experimental CPU contact after a tear.** An offset normally follows the
+average of the live outer face normals. Losing a neighbour can rotate that
+average instantly, moving the contact surface without any nodal motion.
+With `follow_torn_skin()`, the solver expresses the current offset in a
+surviving triangle’s local frame at release. The triangle with the largest
+area supplies the axes. The same frame transmits surface load to the nodes
+through the transpose of its position derivative. Removing the last face
+removes the binding. This changes collision geometry only. The [opening
+pair experiment](integration-baselines.md) still exceeds its work limit.
+
 ## 5. Layer 3: what you see
 
 The visual model is separate, detailed meshes (from `.dae` files in JBeam vehicles). Each mesh vertex is **bound to nearby nodes once, at load**, and **recomputed from the node positions every frame** on the GPU. Rubble has three bindings:
@@ -242,6 +252,8 @@ Physical accuracy and mathematical soundness come first; how it looks comes last
 - **Profile:** a rule set (Rigs of Rods or BeamNG) for the same solver.
 
 ## Changelog
+
+- 2026-12-18 · Added opt-in CPU tests for edge impulse balance and continuous collision offsets at sheet release. Production defaults unchanged.
 
 - 2026-11-24: edge contact between vehicles (`ExplicitBeams::edge_contact`, opt-in), and the generated sedan's collision skin checked by the lint in CI (winding, facing, holes, self-crossing).
 

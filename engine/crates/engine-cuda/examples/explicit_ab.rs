@@ -18,9 +18,9 @@
 //! - `overlimit`: a chain of `count` (at least VV_PART + 2) cars rear-ended into one
 //!   contact group larger than the small groups' limit (the big-group module).
 //!
-//! `--car procedural` (default: the parity tests' crash sedan) | `repo` (the
-//! repository's `rubble_sedan_ror.truck`) | a JBeam export directory (`files.json`,
-//! `*.jbeam`, `*.pc`; `@sedan` with gpu_run.sh). `--at S`: the CPU reference runs S
+//! `--car kit_midsize` (default, SEDAN or engine/out/gen/kit_midsize_new, shipped
+//! by gpu_run.sh) | `procedural` (parity control) | `repo` (rubble_sedan_ror.truck)
+//! | a JBeam export directory. `--at S`: the CPU reference runs S
 //! seconds first and both hosts start from its state (a crash or tumble mid-way).
 //! `--frames F` (default 30) of `--steps N` (default 17: 120 fps at 2 kHz).
 //!
@@ -55,6 +55,8 @@ use engine_softbody::procedural::{car_truck_bare, CarParams};
 use glam::{Quat, Vec3};
 use serde_json::{json, Value};
 
+const STOCK: &str = "kit_midsize";
+
 fn arg(k: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
     a.iter().position(|x| x == k).and_then(|i| a.get(i + 1).cloned())
@@ -86,7 +88,7 @@ fn spec() -> anyhow::Result<Value> {
     }
     Ok(json!({
         "scenario": arg("--scenario").unwrap_or_else(|| "parked".into()),
-        "car": arg("--car").unwrap_or_else(|| "procedural".into()),
+        "car": arg("--car").unwrap_or_else(|| STOCK.into()),
         "count": arg("--count").map(|c| c.parse::<u64>().unwrap()),
         "frames": arg("--frames").map_or(30, |f| f.parse::<u64>().unwrap()),
         "steps": arg("--steps").map_or(17, |f| f.parse::<u64>().unwrap()),
@@ -114,8 +116,23 @@ fn car(kind: &str) -> anyhow::Result<ExplicitBeams> {
             ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings()).map_err(anyhow::Error::msg)?
         }
         dir => {
-            let dir = std::path::Path::new(dir);
+            let stock = matches!(dir, STOCK | "@sedan");
+            let dir = if stock {
+                std::env::var_os("SEDAN").map(std::path::PathBuf::from).unwrap_or_else(|| {
+                    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/gen/kit_midsize_new")
+                })
+            } else {
+                std::path::PathBuf::from(dir)
+            };
+            anyhow::ensure!(dir.join("files.json").is_file(), "missing vehicle export at {}", dir.display());
             let list: Vec<String> = serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
+            let stock = stock || dir.ends_with("kit_midsize_new");
+            if stock {
+                anyhow::ensure!(
+                    list.iter().filter(|s| s.ends_with(".pc")).map(String::as_str).eq(["kit_midsize/kit_midsize.pc"]),
+                    "expected only kit_midsize/kit_midsize.pc at {}", dir.display()
+                );
+            }
             let mut texts = Vec::new();
             let mut pc = None;
             for f in &list {
@@ -126,13 +143,30 @@ fn car(kind: &str) -> anyhow::Result<ExplicitBeams> {
                 }
             }
             let refs: Vec<(&str, &str)> = texts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            if stock {
+                let cfg: Value = serde_json::from_str(pc.as_deref().unwrap())?;
+                anyhow::ensure!(
+                    cfg["mainPartName"] == STOCK && cfg["model"] == STOCK
+                        && cfg["parts"]["kit_midsize_body"] == "kit_midsize_body",
+                    "wrong kit_midsize configuration"
+                );
+                let parts = engine_softbody::jbeam::assembled_parts(&refs, pc.as_deref()).map_err(anyhow::Error::msg)?;
+                anyhow::ensure!(parts.iter().any(|(name, ty)| name == STOCK && ty == "main"), "missing kit main");
+                for (slot, part) in cfg["parts"].as_object().unwrap() {
+                    anyhow::ensure!(parts.iter().any(|(name, ty)| part == name && ty == slot),
+                        "missing kit_midsize part {part} in {slot}");
+                }
+            }
             let desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).map_err(anyhow::Error::msg)?;
             // As the ring page loads a JBeam car (engine-world-wasm ring_drive.rs,
             // jbeam_vehicle_on with raycast wheels: from_desc_jbeam_raycast, which also
             // attaches the drive), with the page's settings: the car the page times.
             let s = ExplicitBeamsSettings { fast_inv_sqrt: true, ..Default::default() };
             let c = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, s).map_err(anyhow::Error::msg)?.0;
-            println!(
+            if stock {
+                anyhow::ensure!(c.drive.is_some() && !c.triangles.is_empty(), "kit_midsize needs drive and contact faces");
+            }
+            eprintln!(
                 "car {}: nodes {} beams {} triangles {} slide nodes {} (wings {} commands {} brakes {} shocks2 {} triggers {})",
                 dir.display(),
                 c.nodes.len(),
@@ -312,10 +346,15 @@ fn modules_for(fleet: &[ExplicitBeams]) -> Vec<&'static str> {
 
 fn main() -> anyhow::Result<()> {
     let spec = spec()?;
+    let car_kind = match spec.get("car") {
+        Some(Value::String(key)) => key.as_str(),
+        None => STOCK,
+        _ => anyhow::bail!("car must be a vehicle name or export directory"),
+    };
     // `--modules` (no GPU): the modules this run loads, comma-separated, for
     // ENGINE_CUDA_EXPLICIT_MODULES (a build of only those is minutes, not an hour).
     if std::env::args().any(|a| a == "--modules") {
-        let base = car(spec["car"].as_str().unwrap_or("procedural"))?;
+        let base = car(car_kind)?;
         let fleet = scenario(
             spec["scenario"].as_str().unwrap_or("parked"),
             &base,
@@ -330,7 +369,6 @@ fn main() -> anyhow::Result<()> {
     );
     let get = |k: &str| spec.get(k).cloned().unwrap_or(Value::Null);
     let name = get("scenario").as_str().unwrap_or("parked").to_string();
-    let car_kind = get("car").as_str().unwrap_or("procedural").to_string();
     let frames = get("frames").as_u64().unwrap_or(30) as u32;
     let steps = get("steps").as_u64().unwrap_or(17) as u32;
     let at = get("at").as_f64().unwrap_or(0.0);
@@ -338,7 +376,7 @@ fn main() -> anyhow::Result<()> {
     let variants = get("variants").as_array().cloned().unwrap_or_default();
     anyhow::ensure!(!variants.is_empty(), "no variants");
 
-    let base = car(&car_kind)?;
+    let base = car(car_kind)?;
     let fleet = scenario(&name, &base, count)?;
     let mut cpu = ExplicitBeamsWorld::new(fleet);
     let prefix = (at * 2000.0 / f64::from(steps)).round() as u32;

@@ -112,6 +112,7 @@ pub fn fps(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool) -> Vec<DVec3
 /// was given 6, and its skin's last unit then had no centre-plane place: 11 nodes against 12).
 #[allow(clippy::too_many_arguments)]
 pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: Option<&[bool]>, stop: f64, exact: bool) -> Vec<DVec3> {
+    let seeds = &super::seed_cut::cut(c, seeds, budget, mirror);
     let pts = &c.grid.pts;
     let ok: Vec<bool> = pts.iter().map(|p| (!mirror || p.x > -SNAP) && p.y >= GROUND_CLEAR).collect();
     let snap = |p: DVec3| if mirror && p.x.abs() < SNAP { DVec3::new(0.0, p.y, p.z) } else { p };
@@ -167,7 +168,7 @@ pub fn fps_in(c: &Cands, seeds: &[DVec3], budget: usize, mirror: bool, allowed: 
 /// Whether a group is a skinned panel whose nodes stand on its visible face first: a closure
 /// (door, hood, boot lid or tailgate) or a bumper cover (rulebook N6, "Placement").
 pub fn is_panel(kind: Kind, name: &str) -> bool {
-    matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk) || super::bumper::is_cover(kind, name)
+    matches!(kind, Kind::Door | Kind::Hood | Kind::Trunk | Kind::Panel) || super::bumper::is_cover(kind, name)
 }
 
 /// A panel's outline is covered when its farthest outline candidate lies within this of a
@@ -291,6 +292,7 @@ pub fn prefix(name: &str, kind: Kind) -> String {
         Kind::Frame if name == super::classify::BED => "bd".into(),
         Kind::Frame => "f".into(),
         Kind::Door => format!("d{}", name.trim_start_matches("door_").to_ascii_lowercase()),
+        Kind::Panel => format!("{name}_"),
         Kind::Hood => "hd".into(),
         Kind::Trunk => "tk".into(),
         Kind::Bumper => format!("bp{}", name.trim_start_matches("bumper_").to_ascii_lowercase()),
@@ -450,7 +452,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 }
             } else {
                 let sym = !matches!(gr.kind, Kind::Door);
-                let mut n = budget.count(g).unwrap_or(0);
+                let mut n = seed_takes::declared_only(s, cls, g, &c, &seeds[g], sym, budget).unwrap_or(budget.count(g).unwrap_or(0));
                 let mut sd = seeds[g].clone();
                 if super::bumper::is_cover(gr.kind, &gr.name) {
                     if let Some((on, _)) = faces.get(g).and_then(|f| panel_masks(&c, f)) {
@@ -503,10 +505,11 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                     }
                     r
                 };
+                super::seed_cut::set_current((gr.kind == Kind::Body).then_some(g));
                 let (mut pts, mut st, mut sk) = settle_c(&sd, n);
-                if let Some(k) = seed_takes::frame_short(gr.kind, &c, &sd, st, sym) {
+                if let Some((k, why)) = seed_takes::count_short(s, cls, g, &c, &sd, st, sym) {
                     n += k;
-                    budget.grow(g, n, format!("Y1: {k} nodes added to the frame's count so every seed stands (its members' stations after its mounts, rulebook 12.ao)"));
+                    budget.grow(g, n, why);
                     (pts, st, sk) = settle_c(&sd, n);
                 }
                 // rulebook B3 by construction (panels with depth): a node with no node of its
@@ -542,6 +545,8 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                 if let Some(b) = budget.parts[g].as_mut() {
                     (b.structure, b.skin) = (st, sk);
                 }
+                super::seed_cut::set_current(None);
+                super::place_dump::record(&gr.name, &pts, &seeds[g], &c);
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {
                         d.node(g, format!("{pre}{k}"), *p, true);
