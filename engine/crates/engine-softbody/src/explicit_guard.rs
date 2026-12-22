@@ -25,6 +25,7 @@
 use crate::explicit_beams::{
     box_face, contact_force, shape_face, ContactSurface, ExplicitBeams, Node, StaticBox, StaticShape,
 };
+use crate::explicit_surface::SurfaceShape;
 use glam::Vec3;
 
 /// [`ExplicitBeams::static_guard`]'s value for a new vehicle: off, on with
@@ -99,6 +100,28 @@ pub fn guard(
         }
     }
     (v, d)
+}
+
+/// Whether keeping each of `points` out of the box `s` is enough to keep the whole
+/// element (their convex hull) out: every point lies in front of the same box face and
+/// over it. The hull then stays in the half-space in front of that face. Past the face's
+/// rim a point can go behind its plane without entering the box, so the box's edge could
+/// cut the hull: false there. A hit's normal is not asked. Close to the face it is a
+/// difference of nearly equal positions and can tilt by a few milliradians.
+pub fn holds_face(s: &SurfaceShape, points: &[Vec3]) -> bool {
+    let SurfaceShape::Box { c, axes, half } = *s else {
+        return false;
+    };
+    (0..3).any(|f| {
+        [-1.0, 1.0].into_iter().any(|out: f32| {
+            points.iter().all(|&p| {
+                (0..3).all(|k| {
+                    let d = axes[k].dot(p - c);
+                    if k == f { out * d >= half[k] } else { d.abs() <= half[k] }
+                })
+            })
+        })
+    })
 }
 
 impl ExplicitBeams {

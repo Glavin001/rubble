@@ -195,7 +195,21 @@ The legacy rows use the reverse-test launch, so their unshifted run differs from
 
 The Kit carries no occupants or ballast, and added mass would increase its crush. Contact takes about 20 of the 174 kJ, so removing all of that loss would add roughly a tenth to the energy its beams absorb. Reproduce from `engine/` with an export as in [the springback trace](crash-reference.md#trace-springback-in-the-kit-midsize), `DAT_RESPONSE=vel`, `continuous` contact, 8 runs and height `-20`.
 
-**🔴 Strict contact against a static wall** · S11 with strict contact stops on first impact at 56 and 100 km/h. Velocities settle on the 2 mm gap. The wall then moves single nodes 0.7–1.9 mm by position with no matching velocity, so the pair ends as close as 1.64 mm and the sweep rejects it. More rounds (16 and 64) change nothing. Charging the shift to each row's bound clears the first stop but not later ones, where one shift uses almost the whole gap. Strict mode needs static walls that limit velocity instead of correcting position. That trial was not kept.
+**🟢 Strict contact against a flat wall** · S11 with strict contact used to stop at first impact. The surface pass stops an approach by velocity in a 2–2.5 cm band, then also pushed panels away from the wall by position. That push moved single nodes up to 1.9 mm with no velocity, which used up the 2 mm gap to the panel behind. Strict contact now leaves that push out when every corner of a panel is over and in front of the same box face, because the node guard alone keeps such a panel out. Box edges, corners and curved shapes keep it.
+
+All 16 stock Kit runs finish with zero rigid projections, no energy gain and no colliding node inside the wall. Medians of eight, `rebound_probe … 56 strict 8 -20` and the same at 100:
+
+| Kit into a rigid wall | 56 km/h, velocity | 56 km/h, strict | 100 km/h, velocity | 100 km/h, strict |
+|---|---:|---:|---:|---:|
+| Dynamic crush (m) | 0.587 | 0.596 | 0.971 | 1.060 |
+| Length lost (m) | 0.321 | 0.333 | 0.647 | 0.691 |
+| Peak deceleration (g) | 49.5 | 50.0 | 92.4 | 78.4 |
+| Restitution | 0.270 | 0.283 | 0.194 | 0.193 |
+| Centre-of-mass travel (m) | 0.515 | 0.512 | 0.733 | 0.775 |
+
+Two Kits meeting head-on should each travel as far as one Kit into a wall at the same speed. Under strict contact each travels about 0.56 m at 56 km/h and 0.87 m at 100 km/h (±0.02 m), 9% and 12% too far. The Kit is still stiffer than real sedans at 56 km/h. The remaining excess is in how two fronts engage, not in wall contact. A non-colliding bracket node (`bpbeam_frg1`) reaches 30 mm into the wall in one strict run and up to 96 mm under ordinary velocity contact.
+
+🔴 Cars without the wall guard are not covered. The legacy sedan still stops at 56 km/h. Poles, offset blocks and box edges are untested in strict mode.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 

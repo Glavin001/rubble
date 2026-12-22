@@ -29,6 +29,7 @@
 //! Every operation is single precision in a fixed order (sums left to right, no
 //! fusing): the GPU kernel (`explicit_beams.slang`, `surfaceContact`) does the same.
 
+use crate::explicit_guard::holds_face;
 use crate::explicit_shift::{split_parts, split_units};
 use crate::explicit_beams::{
     contact_response, no_positive_work_body, surface_response, to_fixed,
@@ -406,10 +407,10 @@ impl ExplicitBeams {
         if found.is_empty() {
             return;
         }
-        self.apply_surface_hits(&found, statics);
+        self.apply_surface_hits(&found, &shapes, statics);
     }
 
-    fn apply_surface_hits(&mut self, found: &[Found], statics: u32) {
+    fn apply_surface_hits(&mut self, found: &[Found], shapes: &[(SurfaceShape, Vec3, Vec3)], statics: u32) {
         let exact = self.exact_friction;
         // Mass splitting: per node its hits, or (weighted) the sum of their weights' units.
         let weighted = self.weighted_split;
@@ -520,7 +521,12 @@ impl ExplicitBeams {
             let ims = if self.budgeted_shift { [0, 1, 2].map(|j| im(&nd[j], 1)) } else { ims };
             let own = [0, 1, 2].map(|j| (tri[j], if w[j] > 0.0 { w[j] * (m * ims[j]) } else { 0.0 }, parts[j]));
             let delta = self.shift_delta(p, budget, dot3(fh, nn), &own);
-            if delta > 0.0 {
+            // The force above stopped the approach and the node guard keeps every corner
+            // out. A push without velocity would only take the gap a panel behind needs.
+            let held = self.guard_holds_faces && f.slot < statics
+                && !nd.iter().any(|n| n.has(NODE_NO_GROUND))
+                && holds_face(&shapes[f.slot as usize].0, &tri.map(|i| self.origin + self.nodes[i as usize].pos));
+            if delta > 0.0 && !held {
                 let qd = delta * m;
                 for j in 0..3 {
                     if w[j] > 0.0 {

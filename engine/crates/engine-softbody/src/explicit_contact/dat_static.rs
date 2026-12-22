@@ -211,6 +211,91 @@ mod tests {
         }
     }
 
+    /// Reduced from the stock Kit's first wall contact at 56 km/h: a panel in the
+    /// band in front of the wall with a second panel close behind it.
+    #[test]
+    fn a_wall_stops_a_stack_by_velocity_without_moving_it_back() {
+        use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
+        use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
+        let speed = 5.0;
+        let (front, rear) = (-0.012, -0.0146);
+        let run = |strict: bool, mass: f32| {
+            let sheet = |z: f32, size: f32, mass: f32| {
+                let d = SoftVehicleDesc {
+                    nodes: [[-size, -size, z], [size, -size, z], [0.0, size, z]]
+                        .into_iter()
+                        .map(|position| SoftNode {
+                            position,
+                            mass,
+                            collision: true,
+                            contacter: true,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    triangles: vec![SoftTriangle { nodes: [0, 1, 2], ..Default::default() }],
+                    ..Default::default()
+                };
+                let mut v = ExplicitBeams::new(&d, Vec3::Y, Vec3::Z * speed, Default::default());
+                v.boxes.push(StaticBox::centered(Vec3::Y + Vec3::Z, Vec3::ONE));
+                v.static_guard = true;
+                v.surface_contact = true;
+                v
+            };
+            let mut w = ExplicitBeamsWorld::new(vec![sheet(front, 0.3, 1.0), sheet(rear, 0.1, mass)]);
+            let mut dat = Dat::new(0.08, 0.85);
+            dat.velocity = true;
+            dat.velocity_restitution = 0.0;
+            dat.require_deformable = strict;
+            dat.measure_energy = true;
+            w.continuous = Some(dat);
+            let energy = |w: &ExplicitBeamsWorld| -> f64 {
+                w.vehicles.iter().flat_map(|v| &v.nodes)
+                    .map(|n| 0.5 * f64::from(n.mass) * f64::from(n.vel.z).powi(2)).sum()
+            };
+            let (mut shift, mut gap, mut depth, mut gain) = (0f32, f32::MAX, f32::MIN, 0f64);
+            for _ in 0..60 {
+                let before = energy(&w);
+                w.step();
+                gain = gain.max(energy(&w) - before);
+                let z = [0, 1].map(|v: usize| w.vehicles[v].positions().into_iter().map(|p| p.z).collect::<Vec<_>>());
+                let max = |z: &[f32]| z.iter().copied().fold(f32::MIN, f32::max);
+                depth = depth.max(max(&z[0])).max(max(&z[1]));
+                gap = gap.min(z[0].iter().copied().fold(f32::MAX, f32::min) - max(&z[1]));
+                shift = w.vehicles.iter().flat_map(|v| &v.shift_applied).fold(shift, |m, d| m.max(d.length()));
+            }
+            let left = energy(&w);
+            (shift, gap, depth, gain, left, w.continuous.unwrap().total)
+        };
+        for mass in [0.25, 1.0, 4.0] {
+            let (shift, gap, depth, gain, left, st) = run(true, mass);
+            assert_eq!(shift, 0.0, "strict wall moved a node by position");
+            assert!(gap > 0.0 && depth <= 0.0, "gap {gap}, wall depth {depth}");
+            assert!(gain < 1e-6, "energy gained {gain}");
+            // A wall and inelastic sheets leave no motion toward the wall.
+            assert!(left < 1e-3, "left {left}");
+            assert_eq!((st.ccd.unresolved, st.ccd.rigid_projections, st.wall_limit), (0, 0, 0));
+        }
+        // The ordinary mode still takes the position step this test is about.
+        assert!(run(false, 1.0).0 > 1e-4);
+    }
+
+    #[test]
+    fn the_guard_holds_a_panel_only_over_one_face() {
+        use crate::explicit_guard::holds_face;
+        use crate::explicit_surface::SurfaceShape;
+        let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+        let s = SurfaceShape::Box { c: Vec3::Z, axes, half: Vec3::ONE };
+        let p = |x, z| Vec3::new(x, 0.0, z);
+        let near = [p(-0.5, -0.01), p(0.5, -0.02), p(0.0, 0.0)];
+        assert!(holds_face(&s, &near));
+        // Past the rim, behind the face, or split between two faces.
+        assert!(!holds_face(&s, &[near[0], near[1], p(1.1, -0.01)]));
+        assert!(!holds_face(&s, &[near[0], near[1], p(0.0, 0.001)]));
+        assert!(!holds_face(&s, &[near[0], near[1], p(1.1, 1.0)]));
+        assert!(!holds_face(&s, &[near[0], near[1], p(0.0, 2.1)]));
+        assert!(!holds_face(&SurfaceShape::Sphere { c: Vec3::Z, radius: 1.0 }, &near));
+    }
+
     #[test]
     fn velocity_contact_cannot_press_a_guarded_node_past_the_barrier() {
         // A moving contact changed the node's velocity toward the wall after

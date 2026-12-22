@@ -1065,6 +1065,8 @@ pub struct ExplicitBeams {
     pub weighted_split: bool,
     /// A node outside the static boxes and shapes does not end a step inside one ([`crate::explicit_guard`]; off by default).
     pub static_guard: bool,
+    /// Strict contact: no position step where the guard alone holds a face ([`crate::explicit_guard::holds_face`]).
+    pub guard_holds_faces: bool,
     /// An anti-roll bar acts with a wheel off the ground too ([`crate::explicit_bar`]; off by default).
     pub series_bar: bool,
     /// [`crate::explicit_shift::node_stiffness`], made at its first use.
@@ -1804,6 +1806,7 @@ impl ExplicitBeams {
             budgeted_shift: crate::explicit_shift::budgeted_default(),
             weighted_split: crate::explicit_shift::weighted_default(),
             static_guard: crate::explicit_guard::guard_default(),
+            guard_holds_faces: false,
             series_bar: crate::explicit_bar::series_default(),
             shift_stiffness: Vec::new(),
             ground_lift: Vec::new(),
