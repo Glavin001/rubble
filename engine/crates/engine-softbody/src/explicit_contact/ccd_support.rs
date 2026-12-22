@@ -277,7 +277,7 @@ pub(in super::super) fn project(
         return false;
     }
     let ctx = support_context(pairs, x0, im, h, warm.precise);
-    let held = warm.require_deformable && geometry.rotating.is_none();
+    let held = warm.laws() && geometry.rotating.is_none();
     let contacts = |end: &State| ctx.contacts(off, end, collide(end), held);
     let hits = contacts(x1);
     let eligible = |p: &CcdPair| {

@@ -11,6 +11,19 @@ use super::super::{closest, relin_share, CcdPair};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
+impl Warm {
+    /// `DAT_STRICT_LAWS=1`, a measurement: ordinary velocity contact solves by strict contact's
+    /// laws and keeps its own zones for a step they leave unresolved (docs/v1-evidence.md, V8).
+    pub(crate) fn strict_laws() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var("DAT_STRICT_LAWS").is_ok_and(|v| v == "1"))
+    }
+
+    pub(in super::super) fn laws(&self) -> bool {
+        self.require_deformable || Self::strict_laws()
+    }
+}
+
 impl VRow {
     // Near-parallel edges can alternate between two closest points. After
     // ordinary refits stall, bisect the change in material coordinates and
@@ -244,12 +257,12 @@ impl Ctx<'_> {
 
     pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>) {
         self.impact_bound(r, pre, vb, warm);
-        if warm.require_deformable { self.previous_fit(r, pre, old); }
+        if warm.laws() { self.previous_fit(r, pre, old); }
     }
 
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
-        if warm.require_deformable {
+        if warm.laws() {
             // The row's own material points were u h closer a step ago.
             // Its share of centred work, J (u - b) / 2, is then zero for
             // any refit. The exact finite sweep certifies the drift.
@@ -304,12 +317,12 @@ impl Ctx<'_> {
         let pair = &self.pairs[r.q];
         // An endpoint can be on the original side after two crossings.
         // A settled complementarity solve alone cannot certify the drift.
-        if warm.require_deformable && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
+        if warm.laws() && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
             return false;
         }
         // A nonbinding row may point away from both closest vectors
         // after a refit. Never certify an impulse using a no-hit proof.
-        if warm.require_deformable
+        if warm.laws()
             && pair.nn == 2
             && !self.sphere_row(r)
             && r.l == 0.
@@ -320,7 +333,7 @@ impl Ctx<'_> {
         }
         // The same holds for a feature that left past the other's end. No
         // crossing and an unspent gap certify it without any load.
-        if warm.require_deformable && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && r.l == 0. {
+        if warm.laws() && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && r.l == 0. {
             let gap = |x| closest(pair.nn, x).1.length();
             if gap(b) >= relin_share() * gap(a).min(pair.xi) {
                 return true;
@@ -332,7 +345,7 @@ impl Ctx<'_> {
         }
         let target = r.s0 - r.b * self.h;
         // Every finite crossing in the drift was excluded above.
-        if warm.require_deformable {
+        if warm.laws() {
             return target > 0. && end >= relin_share() * target.min(limit);
         }
         if warm.surface_gap != Some(pair.xi)

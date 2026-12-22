@@ -471,7 +471,7 @@ impl ExplicitBeamsWorld {
         let velocity = dat.velocity;
         for v in &mut self.vehicles {
             v.no_position_steps = velocity || (self.contact && dat.self_contact && dat.elastic(v));
-            v.guard_holds_faces = velocity && dat.require_deformable && v.static_guard && v.surface_contact;
+            v.guard_holds_faces = velocity && dat.laws() && v.static_guard && v.surface_contact;
         }
         (self.contact && (self.vehicles.len() > 1 || dat.self_contact)).then(|| {
             dat.capture_surface(&self.vehicles);

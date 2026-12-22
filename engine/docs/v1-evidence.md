@@ -245,6 +245,20 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 
 🔴 Position and velocity contact still let the edge cut panels. Sweeping the edge there too stops it, but their rigid fallback then freezes parts against the wall and contact absorbs 131 kJ instead of 72 kJ. They are unchanged. Fixed hulls and cylinders have no edge sweep yet. 🔴 The kernels have none of this, so the browser still shows the entry. That work is deferred.
 
+**🔴 Strict laws in ordinary velocity contact: opt-in trial, not adopted** · The large single-step gains in ordinary contact have the cause strict contact already fixes. A pair moving apart is kicked back by its beams and stopped dead, which adds ½ × impulse × parting speed. `DAT_STRICT_LAWS=1` gives velocity contact strict's laws and keeps its rigid zones only for a step they leave unresolved. It is off by default, and off it changes nothing.
+
+| Check, velocity contact | Bar | Default | Strict laws |
+|---|---:|---:|---:|
+| Kit opening, peak step, 6 runs | production 0.005–4.00 J | 0.04–4.80 J | 🟢 0 J |
+| Legacy opening, peak step, 6 runs | production 4.05–84.76 J | 2.31–26.92 J | 🟢 0 J |
+| Kit half wall 108 km/h, 50%: panel depth, contact work | 0 mm | 65 mm, 72 kJ | 🟢 0 mm, 34 kJ |
+| `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 80 mm |
+| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🔴 2.8 |
+| `velocity_side_60`: unresolved steps | 0 | 0 | 🔴 40 |
+| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🔴 3.03 m, still hooked |
+
+The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. The angular momentum error comes from the laws, so strict contact probably has it too. It has not been measured there. Fix that first, then the 40 unresolved side steps.
+
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
 **🟢 X1 with strict contact, trial only** · The +8.82 J step disappears in both runs. The largest gain is 0.00028 J, against a 0.0001 J limit. Weak brackets release at 88.5 and 89 ms, the canopy lands at 380.5 ms and strong brackets hold. The audit reports up to 8.50 N·s unpaired because it omits the road. That matches the reported road reaction within 0.0003 N·s on the steps checked.

@@ -791,7 +791,7 @@ impl Ctx<'_> {
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
                 if first.as_ref().is_some_and(|m| m.defer(pr, t)) { continue; }
                 let old = listed.get(&q).copied();
-                if warm.require_deformable && old.is_none() {
+                if warm.laws() && old.is_none() {
                     if let Some((ends, n)) = pr.parallel_load(a, b) {
                         for w in ends {
                             let s0 = (0..4).map(|j| w[j] * n.dot(a[j])).sum();
@@ -849,13 +849,13 @@ impl Ctx<'_> {
                     }
                 }
                 let t = match old {
-                    Some(i) if warm.require_deformable || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
+                    Some(i) if warm.laws() || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
-                if let Some(r) = old.filter(|_| warm.require_deformable) {
+                if let Some(r) = old.filter(|_| warm.laws()) {
                     (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds, pr, a, b);
                 }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
@@ -881,11 +881,11 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                let event = warm.require_deformable && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
+                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
                 self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]));
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
-                    Some(i) if event || keep_rows || (warm.require_deformable && pr.nn == 2
+                    Some(i) if event || keep_rows || (warm.laws() && pr.nn == 2
                         && rows[i].opposite_end(w)) => {
                         relin += 1;
                         listed.insert(q, rows.len());
@@ -913,7 +913,7 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable, round_no + 1 >= rounds, &mut wide);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide);
             if warm.refine_rows(settled, round_no + 1 >= rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
                 settled = true;
                 wide = self.precise;

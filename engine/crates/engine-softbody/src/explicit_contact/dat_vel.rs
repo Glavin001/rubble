@@ -18,6 +18,11 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
+    /// Strict contact's laws: with strict contact, or by the measurement `strict_laws`.
+    pub(super) fn laws(&self) -> bool {
+        self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
+    }
+
     /// Record the rigid projections in each velocity step, across relists.
     /// The subsequent road response is separate.
     pub fn trace_rigid_zones(&mut self, enabled: bool) {
@@ -146,7 +151,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     // So are the edges and corners of the fixed boxes near them, before the spheres. Only
     // where contact must be deformable: the rigid fallback would freeze whatever touches a
     // wall's edge (Kit, half wall, 108 km/h: contact took 131 kJ, against 72 without).
-    let boxes = if dat.require_deformable { super::walls::edges::walls(vehicles, x0, x1) } else { Vec::new() };
+    let boxes = if dat.laws() { super::walls::edges::walls(vehicles, x0, x1) } else { Vec::new() };
     let nv = x0.len();
     let nb = nv + boxes.len();
     let (mut x0e, mut x1e, mut vse, mut me, mut ime, mut vpe) = (x0.to_vec(), x1.clone(), vs.clone(), m.to_vec(), im.to_vec(), vpre.to_vec());
@@ -210,7 +215,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
-    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.require_deformable);
+    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.laws());
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
         travel: travel(x0, x1),
@@ -362,7 +367,7 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     // change. The former uses the pre-step velocity and includes prior impulses.
     let constrain = |dat: &Dat, x1: &mut [Vec<Vec3>], vs: &mut [Vec<Vec3>], st: &mut DatStats| {
         let work = |v: &[Vec<Vec3>]| super::super::ccd_vel::shadow(v, vpre, m, &dat.warm.vf);
-        let before = dat.require_deformable.then(|| work(vs));
+        let before = dat.laws().then(|| work(vs));
         let changed = walls.constrain(x0, x1, vs, st);
         if let Some(w) = before.filter(|_| changed) {
             st.ccd.work_rows += work(vs) - w;
@@ -444,8 +449,8 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         }
         let count = more.len();
         if dat.velocity && envelope.is_none() {
-            if !wall && ((dat.require_deformable && !dat.warm.moving_enabled) || (!grew && count <= n)) {
-                if !CcdPair::new_closing(&retained, &more, x0, x1, dat.require_deformable) {
+            if !wall && ((dat.laws() && !dat.warm.moving_enabled) || (!grew && count <= n)) {
+                if !CcdPair::new_closing(&retained, &more, x0, x1, dat.laws()) {
                     return;
                 }
             }
@@ -461,9 +466,10 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         st.relisted += 1;
         let z0 = st.ccd.zones;
         let support = (!dat.warm.support_axes.is_empty()).then_some(Geometry { fresh_only: false, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(walls.vehicles) });
+        let laws = dat.laws();
         let (e, warm) = if dat.velocity { (dat.velocity_restitution, Some(&mut dat.warm)) } else { (dat.restitution, None) };
         let plane = |v, i| walls.plane(v, i);
-        let mut road = (walls.ground && !dat.require_deformable).then_some(super::super::ccd::road::Road {
+        let mut road = (walls.ground && !laws).then_some(super::super::ccd::road::Road {
             plane: &plane, reaction: &mut st.road_impulse, work: &mut st.road_ke, torque: glam::DVec3::ZERO,
         });
         let clearance = if dat.velocity {
