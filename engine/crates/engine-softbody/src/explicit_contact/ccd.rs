@@ -517,7 +517,7 @@ pub(super) fn resolve(
     clearance: Option<Clearance<'_>>,
     support: Option<super::ccd_vel::support::Geometry<'_>>,
 ) {
-    let vel_only = warm.is_some();
+    let (vel_only, exact) = (warm.is_some(), warm.as_ref().is_some_and(|w| rigid_rounds.is_none() || w.laws()));
     let precise = warm.as_ref().is_some_and(|w| w.precise);
     let ke = |vel: &[Vec<Vec3>]| -> f64 {
         vel.iter().zip(m).map(|(v, m)| v.iter().zip(m).map(|(v, &m)| 0.5 * m as f64 * v.length_squared() as f64).sum::<f64>()).sum()
@@ -534,7 +534,7 @@ pub(super) fn resolve(
         let projected = |v: usize| matches!(clearance, Some(Clearance::Position(s)) if s.get(v).is_some_and(|body| body.projected_shell));
         let shell = projected(pr.k[0].0) || projected(pr.k[pr.nn].0);
         slide::detect_surface(pr, a, b, vel_only, turn, shell)
-            .or_else(|| if vel_only && rigid_rounds.is_none() { pr.extra_hit(a, b) } else { None })
+            .or_else(|| if exact { pr.extra_hit(a, b) } else { None })
             .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
                 && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
                 && particles.get(pr.k[3].0) == Some(&true)

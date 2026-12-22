@@ -250,7 +250,6 @@ fn pair_work(isolate: bool, surface: bool, exchange: bool, strict: bool) {
 }
 
 #[test]
-#[ignore = "Historical nonzero-offset control for strict velocity contact"]
 fn legacy_deformable_opening() {
     opening_work(legacy_generated(), 50., false, false, false, true);
 }

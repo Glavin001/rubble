@@ -18,6 +18,11 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
+    /// Strict contact's laws: with strict contact, or by the measurement `strict_laws`.
+    pub(super) fn laws(&self) -> bool {
+        self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
+    }
+
     /// Record the rigid projections in each velocity step, across relists.
     /// The subsequent road response is separate.
     pub fn trace_rigid_zones(&mut self, enabled: bool) {
@@ -114,7 +119,7 @@ impl Dat {
     // The motion envelope starts at the contact boundary. Even a
     // static edge can carry pressure. Preserve the impact configuration.
     pub(super) fn pressure_floor(&self, own: bool) -> f32 {
-        if !self.velocity || !self.pressure { return 0.; }
+        if !(self.velocity && (self.pressure || self.laws())) { return 0.; }
         if own { self.self_gap.max(self.min_gap) } else { self.min_gap }
     }
 }
@@ -128,10 +133,12 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         // The speculative pass and the moving CCD rows can both redirect a
         // node after the node pass tested the wall. Only a new wall reaction
         // requires more moving constraints on this path.
-        let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard };
+        let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard);
         if walls.active() {
-            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, refs, pairs, &[], None, &walls, st);
+            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, refs, pairs, &[], None, &walls, None, st);
         }
+        let pushed = walls.pushed.take();
+        super::walls::Walls::react(vehicles, pushed);
         return;
     }
     if std::env::var("DAT_ZONE_WHY").is_ok() {
@@ -141,8 +148,23 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     // fast rigid body into a car): one node each after the vehicles', its centre
     // against the vehicle's collision triangles at its physical radius.
     let balls = sphere_bodies(vehicles);
+    // So are the edges and corners of the fixed boxes near them, before the spheres. Only
+    // where contact must be deformable: the rigid fallback would freeze whatever touches a
+    // wall's edge (Kit, half wall, 108 km/h: contact took 131 kJ, against 72 without).
+    let boxes = if dat.laws() { super::walls::edges::walls(vehicles, x0, x1) } else { Vec::new() };
     let nv = x0.len();
+    let nb = nv + boxes.len();
     let (mut x0e, mut x1e, mut vse, mut me, mut ime, mut vpe) = (x0.to_vec(), x1.clone(), vs.clone(), m.to_vec(), im.to_vec(), vpre.to_vec());
+    for b in &boxes {
+        x0e.push(b.corners.to_vec());
+        x1e.push(b.corners.to_vec());
+        vse.push(vec![Vec3::ZERO; 8]);
+        me.push(vec![super::walls::edges::CORNER_MASS; 8]);
+        ime.push(vec![1.0 / super::walls::edges::CORNER_MASS; 8]);
+        if !vpe.is_empty() {
+            vpe.push(vec![Vec3::ZERO; 8]);
+        }
+    }
     for b in &balls {
         x0e.push(vec![b.c]);
         x1e.push(vec![b.c + b.v * STEP]);
@@ -153,9 +175,13 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             vpe.push(vec![b.v]);
         }
     }
-    dat.warm.first_sphere = (!balls.is_empty()).then_some(nv);
+    dat.warm.first_sphere = (!balls.is_empty()).then_some(nb);
     // Keep the broad-phase search allowance out of the physical radius.
-    let extra = sphere_pairs(&balls, surf, &x0e, &x1e, nv, dat.min_gap.max(0.002));
+    // (Ordinary velocity contact keeps the bare radius: its rigid zones took 12 kJ, not 7, of a
+    // 100 km/h ball strike held at the paint.)
+    let paint = if dat.laws() { off } else { &[] };
+    let mut extra = sphere_pairs(&balls, surf, paint, &x0e, &x1e, nb, dat.min_gap.max(0.002));
+    extra.extend(super::walls::edges::pairs(&boxes, vehicles, surf, &x0e, &x1e, nv, dat.min_gap));
     let mut all: Vec<super::super::ccd::CcdPair> = pairs.iter().cloned().chain(extra.iter().cloned()).collect();
     // The kicked velocities: the impact law's guard's reference (`ccd::resolve`).
     dat.warm.vf = vse.clone();
@@ -189,15 +215,28 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.support_axes.clear();
     let project = dat.support_projection || (!dat.fixed_face_first && !dat.support_rotation);
 
+    let mut joint = (dat.laws() && !dat.warm.moving_enabled).then(|| joint::Joint::new(&x1e, &vse, st));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
-    let walls = super::walls::Walls { vehicles, offsets, ground: dat.ground_guard || dat.require_deformable };
+    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.laws());
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
         travel: travel(x0, x1),
     });
-    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, st);
+    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, joint.as_mut(), st);
+    if let Some(j) = &joint {
+        j.count(&vse, &vpe, &me, &mut st.ccd);
+    }
+    let mut pushed = walls.pushed.take();
+    for (i, b) in boxes.iter().enumerate() {
+        for (&at, &v) in b.corners.iter().zip(&vse[nv + i]).filter(|(_, &v)| v != Vec3::ZERO) {
+            let j = v * super::walls::edges::CORNER_MASS;
+            st.wall_impulse += j.as_dvec3();
+            pushed.extend(b.shape.map(|k| (b.car, k, j, at)));
+        }
+    }
+    super::walls::Walls::react(vehicles, pushed);
     if std::env::var("DAT_MISS").is_ok() {
         miss_dbg(surf, &x0e, &x1e, &all, recs);
     }
@@ -206,21 +245,21 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
             // The velocity solve already applied this impulse. Report it once
             // to the fracture window, outside end_step's pending force sums.
             // A frictionless sphere takes its resultant through the centre.
-            let impulse = b.m * (vse[nv + i][0] - b.v);
+            let impulse = b.m * (vse[nb + i][0] - b.v);
             let shape = &mut r.shapes[b.shape];
             shape.impulse += impulse;
             // Use the accepted drift, including any relist. Ordinary rows
             // integrate the kick for h, so the difference is zero. A strike
             // after free flight t contributes -t Δv. Its moment about the
             // start centre is (-t Δv) × m v_out = t v_in × J.
-            let outgoing = vse[nv + i][0];
+            let outgoing = vse[nb + i][0];
             let full = (b.c + b.v * STEP) + (outgoing - b.v) * STEP;
-            let split = if dat.surface_impacts { x1e[nv + i][0] - full } else { Vec3::ZERO };
+            let split = if dat.surface_impacts { x1e[nb + i][0] - full } else { Vec3::ZERO };
             shape.moment += (b.c - shape.reference).cross(impulse) + split.cross(b.m * outgoing);
             // end_step will add one full drift at the outgoing speed.
             r.bodies[b.body].pos += split;
             shape.peak = shape.peak.max(impulse.length() / STEP);
-            r.bodies[b.body].vel = vse[nv + i][0];
+            r.bodies[b.body].vel = vse[nb + i][0];
         }
     }
     x1e.truncate(nv);
@@ -254,18 +293,26 @@ fn sphere_bodies(vehicles: &[ExplicitBeams]) -> Vec<Ball> {
 }
 
 /// Each sphere's centre (node `nv + i`) against its vehicle's collision triangles near its
-/// path: a point-against-triangle pair whose gap is the radius.
-fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, search: f32) -> Vec<super::super::ccd::CcdPair> {
+/// path: a point-against-triangle pair whose gap is the radius and the surface's paint toward
+/// the sphere, as between two cars (`Rec::d`).
+fn sphere_pairs(balls: &[Ball], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], nv: usize, search: f32) -> Vec<super::super::ccd::CcdPair> {
     let mut out = Vec::new();
     for (i, b) in balls.iter().enumerate() {
         let (c0, c1) = (x0[nv + i][0], x1[nv + i][0]);
         let v = b.veh;
+        // The surface's paint toward the sphere at the pair's closest point.
+        let paint = |nn: usize, k: &[u32], at: [Vec3; 4]| -> f32 {
+            let (w, gap) = super::super::ccd::closest(nn, at);
+            let n = gap.normalize_or_zero();
+            k.iter().zip(w).map(|(&i, w)| -w * off.get(v).and_then(|o| o.get(i as usize)).map_or(0.0, |o| o.dot(n)).max(0.0)).sum()
+        };
         for t in &surf[v].tris {
             let p0 = t.map(|k| x0[v][k as usize]);
             let reach = (c1 - c0).length() + t.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::super::closest_on_triangle(c0, p0[0], p0[1], p0[2]).distance(c0);
-            if near < b.r + search + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, t[0]), (v, t[1]), (v, t[2]), (nv + i, 0)], nn: 3, xi: b.r });
+            let xi = b.r + paint(3, t, [p0[0], p0[1], p0[2], c0]);
+            if near < xi + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, t[0]), (v, t[1]), (v, t[2]), (nv + i, 0)], nn: 3, xi });
             }
         }
         // And against the surface's edges (a window frame's members border no triangle on the
@@ -276,8 +323,9 @@ fn sphere_pairs(balls: &[Ball], surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Ve
             let (p, q) = (x0[v][e[0] as usize], x0[v][e[1] as usize]);
             let reach = (c1 - c0).length() + e.iter().map(|&k| (x1[v][k as usize] - x0[v][k as usize]).length()).fold(0.0f32, f32::max);
             let near = super::closest_segments(p, q, c0, c0).0.distance(c0);
-            if near < b.r + search + 2.0 * reach + 0.02 {
-                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi: b.r });
+            let xi = b.r + paint(2, e, [p, q, c0, c0]);
+            if near < xi + search + 2.0 * reach + 0.02 {
+                out.push(super::super::ccd::CcdPair { covered: 0, k: [(v, e[0]), (v, e[1]), (nv + i, 0), (nv + i, 0)], nn: 2, xi });
             }
         }
     }
@@ -330,12 +378,12 @@ fn travel(x0: &[Vec<Vec3>], x1: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
 /// the pairs the final reach adds are listed, and the response runs again from here, until the
 /// listing covers the motion (four rounds plus the zone budget for wall reactions).
 #[allow(clippy::too_many_arguments)]
-fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], refs: &[(Vec3, Vec3)], listed: &[CcdPair], extra: &[super::super::ccd::CcdPair], mut envelope: Option<Envelope>, walls: &super::walls::Walls, st: &mut DatStats) {
+fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], refs: &[(Vec3, Vec3)], listed: &[CcdPair], extra: &[super::super::ccd::CcdPair], mut envelope: Option<Envelope>, walls: &super::walls::Walls, mut joint: Option<&mut joint::Joint>, st: &mut DatStats) {
     // Track the centred work of each static reaction separately from its KE
     // change. The former uses the pre-step velocity and includes prior impulses.
     let constrain = |dat: &Dat, x1: &mut [Vec<Vec3>], vs: &mut [Vec<Vec3>], st: &mut DatStats| {
         let work = |v: &[Vec<Vec3>]| super::super::ccd_vel::shadow(v, vpre, m, &dat.warm.vf);
-        let before = dat.require_deformable.then(|| work(vs));
+        let before = dat.laws().then(|| work(vs));
         let changed = walls.constrain(x0, x1, vs, st);
         if let Some(w) = before.filter(|_| changed) {
             st.ccd.work_rows += work(vs) - w;
@@ -358,7 +406,10 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     // the same contact constraints within this step using the impact-zone
     // budget. No extra moving solves when no wall impulse was needed.
     for round in 0..4u32.saturating_add(dat.zone_rounds) {
-        let wall = constrain(dat, x1, vs, st);
+        let wall = match &mut joint {
+            Some(j) => j.react(walls, x0, x1, vs, st),
+            None => constrain(dat, x1, vs, st),
+        };
         if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
             let r0 = envelope.as_ref().map_or_else(|| x1[v][0] - x0[v][0], |e| e.refs[v].0);
@@ -417,8 +468,8 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         }
         let count = more.len();
         if dat.velocity && envelope.is_none() {
-            if !wall && ((dat.require_deformable && !dat.warm.moving_enabled) || (!grew && count <= n)) {
-                if !CcdPair::new_closing(&retained, &more, x0, x1, dat.require_deformable) {
+            if !wall && ((dat.laws() && !dat.warm.moving_enabled) || (!grew && count <= n)) {
+                if !CcdPair::new_closing(&retained, &more, x0, x1, dat.laws()) {
                     return;
                 }
             }
@@ -434,9 +485,10 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         st.relisted += 1;
         let z0 = st.ccd.zones;
         let support = (!dat.warm.support_axes.is_empty()).then_some(Geometry { fresh_only: false, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(walls.vehicles) });
+        let laws = dat.laws();
         let (e, warm) = if dat.velocity { (dat.velocity_restitution, Some(&mut dat.warm)) } else { (dat.restitution, None) };
         let plane = |v, i| walls.plane(v, i);
-        let mut road = (walls.ground && !dat.require_deformable).then_some(super::super::ccd::road::Road {
+        let mut road = (walls.ground && !laws).then_some(super::super::ccd::road::Road {
             plane: &plane, reaction: &mut st.road_impulse, work: &mut st.road_ke, torque: glam::DVec3::ZERO,
         });
         let clearance = if dat.velocity {
@@ -444,18 +496,31 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         } else {
             Some(Clearance::Position(surf))
         };
+        if let Some(j) = &joint {
+            j.restart(x1, vs, &mut st.ccd);
+        }
         super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, vpre, e, warm, road.as_mut(), clearance, support);
         moving(dat, walls.vehicles, recs, off, x0, x1, vs, im, vpre, st, false);
         st.ccd.zones_relist += st.ccd.zones - z0;
     }
     // The last moving constraint can press into a box again. Charge an
     // unresolved solve if its wall reaction cannot be checked against peers.
-    if constrain(dat, x1, vs, st) {
+    // Under strict contact's laws it is checked: the two responses agree only in the limit
+    // (side 60: one node between the road and a car, at most 0.03 microns a step, 41 steps).
+    let before = dat.laws().then(|| x1.clone());
+    let kept = |x1: &[Vec<Vec3>]| before.as_ref().is_some_and(|end| retained.iter().all(|p| p.keeps_gap(x0, end, x1)));
+    let changed = match &mut joint {
+        Some(j) => j.react(walls, x0, x1, vs, st),
+        None => constrain(dat, x1, vs, st),
+    };
+    if changed && !kept(x1) {
         st.wall_limit += 1;
         st.ccd.unresolved += 1;
     }
 }
 
+#[path = "dat_joint.rs"]
+mod joint;
 #[path = "dat_envelope.rs"]
 mod envelope;
 
@@ -519,5 +584,39 @@ fn miss_dbg(surf: &[Surface], x0: &[Vec<Vec3>], x1: &[Vec<Vec3>], pairs: &[super
                 eprintln!("MISS car {v} node {i} through {t:?}: start {:.1} mm end {:.1} mm, travel {:.1} mm | record {} (g {:?}, d {:?}) | pair {} (xi {:?})", (p0 - c0).length() * 1e3, (p1 - c1).length() * 1e3, (p1 - p0).length() * 1e3, rec.is_some(), rec.map(|r| r.g), rec.map(|r| r.d), pair.is_some(), pair.map(|q| q.xi));
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[path = "dat_squeeze_tests.rs"]
+mod squeeze_tests;
+#[cfg(test)]
+#[path = "dat_inner_tests.rs"]
+mod inner_tests;
+
+/// A sphere keeps its radius from the panel's paint, not from its metal, as another car does.
+/// Reduced from the steel ball into the generated sedan's door, whose paint is 46 to 55 mm out.
+#[cfg(test)]
+#[test]
+fn a_sphere_stops_at_the_paint() {
+    use crate::explicit_beams::ExplicitBeams;
+    use crate::desc::{SoftNode, SoftTriangle, SoftVehicleDesc};
+    const R: f32 = 0.15;
+    let at = [Vec3::new(-0.3, -0.3, 0.), Vec3::new(0.6, -0.3, 0.), Vec3::new(-0.3, 0.6, 0.)];
+    let panel = SoftVehicleDesc {
+        nodes: at.map(|p| SoftNode { position: p.to_array(), mass: 1., collision: true, contacter: true, ..Default::default() }).to_vec(),
+        triangles: vec![SoftTriangle { nodes: [0, 1, 2], ..Default::default() }],
+        ..Default::default()
+    };
+    let surf = [super::surface(&ExplicitBeams::new(&panel, Vec3::ZERO, Vec3::ZERO, Default::default()))];
+    // The paint is 30, 60 and 90 mm out, so 60 mm over the centroid. From the metal's side it is
+    // behind and does not count.
+    let paint = vec![[0.03, 0.06, 0.09].map(|h| h * Vec3::Z).to_vec()];
+    for (side, off, gap) in [(1., &paint, 0.06), (-1., &paint, 0.), (1., &vec![], 0.)] {
+        let ball = Ball { veh: 0, shape: 0, body: 0, r: R, c: Vec3::Z * side * 0.165, v: Vec3::ZERO, m: 1. };
+        let x = vec![at.to_vec(), vec![ball.c]];
+        let pairs = sphere_pairs(&[ball], &surf, off, &x, &x, 1, 0.002);
+        let face = pairs.iter().find(|p| p.nn == 3).expect("the face");
+        assert!((face.xi - R - gap).abs() < 1e-6, "side {side}: kept {} m off", face.xi);
     }
 }

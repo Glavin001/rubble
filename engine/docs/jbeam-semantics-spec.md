@@ -2863,8 +2863,19 @@ switches off nothing changes, bit for bit.
   moves a pressed node on, a little each step; nothing stopped it at the face (four runs of one
   car: 225 to 302 node-steps over 0.5 mm inside the wall, the deepest 12 mm). In the node pass,
   a node that is outside every static slot and whose step (h·v′ and its position step) would
-  end inside one has the part of that motion that closes on the slot's nearest face taken out;
+  end inside one has the part of that motion that closes on the face it enters by taken out;
   the same for the centred damping's correction (§39), which moves a node after the node pass.
+  The face is the last plane the move crosses on its way in, not the one nearest its end
+  (changed 2026-12-22: beside a wall's edge the nearest face is the side, and a node pressed at
+  13 m/s went through the front). A box, a turned box or a hull is asked about the whole
+  straight move, so a node cannot cut a corner or jump a thin wall; a round shape at its end. The World's fixed bodies, which reach a vehicle as rigid
+  proxies with no inverse mass and no velocity, are guarded the same and take the reaction;
+  moving bodies are not. Continuous contact's response is held to the same solids: each round
+  of it is followed by the guard until neither changes a velocity. Strict contact
+  (`Dat::require_deformable`) also sweeps the boxes' edges and corners against the vehicle's
+  edges and triangles (`dat_wall_edges.rs`), and gives no position step at a fixed box.
+  **CPU only so far:** the kernels still use the nearest face and leave the World's bodies out,
+  so near a box's edge the GPU does not match the CPU, and the lab page still lets nodes in.
   It removes closing speed only and makes none; a node already inside is left to node contact.
   Without surface contact the guard does nothing: there a node's contact with a shape begins
   once it is inside (node contact, a thin box's entry depth), by design.
@@ -2885,7 +2896,8 @@ switches off nothing changes, bit for bit.
   Vehicle contact's shares (§37, the sub-bodies' on purpose) are not changed.
 
 Tests: `engine-softbody` host `explicit_shift` (structures of our own: the pressed node and
-its marginal hit; the guard; the 17-hit budget).
+its marginal hit; the guard and its entry face; the 17-hit budget), `dat_static` (contact
+against a wall, the World's bodies), `half_wall_entry` (the lab's half wall, whole car).
 
 ## 39. Centred damping (2026-11-06)
 

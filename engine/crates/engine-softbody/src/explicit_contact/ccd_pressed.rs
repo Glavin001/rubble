@@ -34,14 +34,17 @@ impl Warm {
             || (self.exchange && !settled)
     }
 
-    // Strict solves may relinearize moving geometry for one more budget
-    // only while the velocity rows converge. Keep the final clearance test.
+    // Strict solves may relinearize moving geometry past the budget, only
+    // while the velocity rows converge. Keep the final clearance test. Two
+    // Kits 1 mm off centre at 100 km/h have one pair of near-parallel edges
+    // whose closest points were still moving after 16 rounds. A step that
+    // settles sooner never gets here.
     pub(super) fn sweep_limit(&self, rounds: u32) -> u32 {
-        if self.require_deformable { rounds.saturating_mul(2) } else { rounds }
+        if self.laws() { rounds.saturating_mul(8) } else { rounds }
     }
 
     pub(super) fn check_last(&self) -> bool {
-        self.require_deformable || self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
+        self.laws() || self.verify_last || self.refine_pressed || self.refine_stalled || self.exchange
     }
 }
 

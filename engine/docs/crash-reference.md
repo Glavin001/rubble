@@ -136,7 +136,7 @@ cumulative from launch. Keep the node pass (wall, ground, drive and integration
 residual) separate. `ccd_removed_j` is absent or null for edge contact. For
 continuous contact it overlaps the contact work already counted.
 
-For a contact control, change `edge` to `continuous` and save separate logs.
+For a contact control, change `edge` to `continuous` and save separate logs. `strict` selects velocity contact without rigid projection and panics if a step stays unsolved.
 At 56 km/h on the fitted car, default continuous contact gave 0.283 rear
 restitution and −15.83 kJ median self/surface work. The narrower CCD counter
 alone reported less than 0.001 J removed in every run. Keep both measurements.

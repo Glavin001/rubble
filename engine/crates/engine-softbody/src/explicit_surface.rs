@@ -406,10 +406,10 @@ impl ExplicitBeams {
         if found.is_empty() {
             return;
         }
-        self.apply_surface_hits(&found, statics);
+        self.apply_surface_hits(&found, &shapes, statics);
     }
 
-    fn apply_surface_hits(&mut self, found: &[Found], statics: u32) {
+    fn apply_surface_hits(&mut self, found: &[Found], shapes: &[(SurfaceShape, Vec3, Vec3)], statics: u32) {
         let exact = self.exact_friction;
         // Mass splitting: per node its hits, or (weighted) the sum of their weights' units.
         let weighted = self.weighted_split;
@@ -520,7 +520,14 @@ impl ExplicitBeams {
             let ims = if self.budgeted_shift { [0, 1, 2].map(|j| im(&nd[j], 1)) } else { ims };
             let own = [0, 1, 2].map(|j| (tri[j], if w[j] > 0.0 { w[j] * (m * ims[j]) } else { 0.0 }, parts[j]));
             let delta = self.shift_delta(p, budget, dot3(fh, nn), &own);
-            if delta > 0.0 {
+            // The force above stopped the approach, the node guard keeps every corner out
+            // and strict contact sweeps the box's edges and corners against the panel. A
+            // push without velocity would only take the gap a panel behind needs.
+            let fixed = f.slot < statics || self.rigid.as_ref().is_some_and(|rs| rs.bodies[rs.shapes[(f.slot - statics) as usize].body as usize].is_still());
+            let held = self.guard_holds_faces && fixed
+                && !nd.iter().any(|n| n.has(NODE_NO_GROUND))
+                && matches!(shapes[f.slot as usize].0, SurfaceShape::Box { .. });
+            if delta > 0.0 && !held {
                 let qd = delta * m;
                 for j in 0..3 {
                     if w[j] > 0.0 {

@@ -3,6 +3,10 @@
 use super::{Ctx, VRow, Vec3};
 use glam::DVec3;
 
+/// Inverse mass (1/kg) under which a node's fixed-point sum is of its impulses, divided by the
+/// mass afterwards: a wall's corner never moves a whole unit, and would lose its reaction.
+pub const HEAVY: f32 = 1e-9;
+
 // A 2^-36 m/s unit is below one f32 ULP at ordinary impact speeds and
 // leaves 26 whole magnitude bits in the old 62-bit term range. Use checked
 // i128 sums on CPU to avoid reducing the supported velocity range.
@@ -20,6 +24,11 @@ fn delta(r: &VRow, w: f32, mi: f32, l: f32, s: f32) -> DVec3 {
     r.n.as_dvec3() * (f64::from(w) * f64::from(mi) * f64::from(l) * f64::from(s))
 }
 
+/// The gap strict contact's laws may lose in one step, of the gap a pair holds.
+pub(super) fn gap_slack(gap: f32) -> f32 {
+    0.1 * super::ROW_GAP_SHARE * gap
+}
+
 impl Ctx<'_> {
     pub(super) fn settled(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
         let prec = self.precision(rows, l, vel);
@@ -29,6 +38,36 @@ impl Ctx<'_> {
         rows.iter()
             .zip(l)
             .all(|(r, &l)| self.row_settled(r, l, vel, &prec))
+    }
+
+    // Strict contact's laws aim for a tenth of that closing slack ([`gap_slack`]). A held load
+    // spends the slack again every step: at 1% a pressed 0.5 mm gap wore to 0.03 in 0.2 s, where
+    // no solve could settle. A solve that cannot reach it keeps the ordinary test.
+    pub(super) fn held(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>], strict: bool) -> bool {
+        self.settled(rows, l, vel) && (!strict || {
+            let prec = self.precision(rows, l, vel);
+            rows.iter().all(|r| {
+                let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+                let closing = -(Self::normal(r, vel) + r.b);
+                closing <= rounding || closing * self.h <= gap_slack(self.pairs[r.q].xi.min(r.s0.max(0.)))
+            })
+        })
+    }
+
+    // The ordinary closing allowance is a share of the start gap. A refit
+    // can leave that gap at zero or slightly negative along the new normal,
+    // which asks an f32 velocity for an exact zero. Accept a dense solution
+    // that closes by no more than its nodes' velocity rounding. The finite
+    // sweep still decides whether the drift crosses. Strict contact only.
+    pub(super) fn settled_to_rounding(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
+        let prec = self.precision(rows, l, vel);
+        rows.iter().zip(l).all(|(r, &l)| {
+            let g = Self::normal(r, vel) + r.b;
+            let rounding: f32 = (0..4)
+                .map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize])
+                .sum();
+            self.row_settled(r, l, vel, &prec) || (g < 0. && g >= -rounding)
+        })
     }
 
     // Opposing row impulses can lose their small resultant before the
@@ -105,7 +144,7 @@ impl Ctx<'_> {
                 if mi <= 0. || w == 0. {
                     continue;
                 }
-                let dv = delta(r, w, mi, l, s);
+                let dv = delta(r, w, if mi < HEAVY { 1. } else { mi }, l, s);
                 for (a, q) in sums[k.0][k.1 as usize].iter_mut().zip(dv.to_array()) {
                     let f = (q * scale).round_ties_even();
                     assert!(
@@ -120,7 +159,10 @@ impl Ctx<'_> {
         }
         for (b, body) in sums.iter().enumerate() {
             for (i, s) in body.iter().enumerate() {
-                let dv = DVec3::from_array(s.map(|x| x as f64 / scale));
+                let mut dv = DVec3::from_array(s.map(|x| x as f64 / scale));
+                if self.im[b][i] < HEAVY {
+                    dv *= f64::from(self.im[b][i]);
+                }
                 vel[b][i] = (base[b][i].as_dvec3() + dv).as_vec3();
             }
         }
@@ -133,7 +175,10 @@ impl Ctx<'_> {
             if w == 0. {
                 continue;
             }
-            let mi = self.mi(k);
+            let mi = match self.mi(k) {
+                m if m > 0. && m < HEAVY => 1.,
+                m => m,
+            };
             if mi == 0. {
                 st.fixed_row_impulse += r.n.as_dvec3() * f64::from(w) * f64::from(r.l);
             } else if wide {
@@ -307,4 +352,36 @@ fn projected_refinement_rechecks_coupled_rows() {
     let mut bad = [4., 2.25];
     assert!(!ctx.refine_dense(&rows, &mut bad, &base, &mut v));
     assert!(v[1][0].x < -0.01);
+}
+
+/// Reduced from step 50 of the generated sedan at 100 km/h. A refitted
+/// row started 0.0958 mm behind its own normal, so its closing allowance
+/// was zero. The dense solution missed zero by one f32 step at 9.8 m/s.
+/// One step is 2^-20 m/s, below any f32 correction at this speed.
+#[test]
+fn a_closed_start_gap_allows_velocity_rounding_only() {
+    let k = [(0, 0), (0, 1), (0, 2), (1, 0)];
+    let ctx = Ctx {
+        pairs: &[super::CcdPair { k, nn: 3, xi: 0.002, covered: 0 }],
+        x0: &[],
+        im: &[vec![0.5; 3], vec![0.5]],
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    let row = |s0| VRow { q: 0, k, w: [-0.25, 0., -0.75, 1.], n: Vec3::Z, b: 0., l: 3., s0, imp: false };
+    let ulp = 2f32.powi(-20);
+    let speed = |close: f32| [vec![-9.8125 * Vec3::Z; 3], vec![(-9.8125 - close) * Vec3::Z]];
+    for s0 in [-0.0000958, 0.] {
+        let test = |close| ctx.settled_to_rounding(&[row(s0)], &[3.], &speed(close));
+        assert!(!ctx.settled(&[row(s0)], &[3.], &speed(ulp)));
+        assert!(test(0.) && test(ulp));
+        // 0.0005 m/s would close 0.25 micrometres in a step.
+        assert!(!test(0.0005) && !test(0.01));
+        // Pushing apart under load is not covered by this allowance.
+        assert!(!test(-0.01));
+    }
 }

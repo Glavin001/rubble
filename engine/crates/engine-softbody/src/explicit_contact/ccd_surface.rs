@@ -2,24 +2,73 @@
 //! A normal impulse J does centred work J (u + v) / 2. Clamping an
 //! outgoing point (u > 0) to the numerical gap can add energy. On a
 //! zero-thickness surface allow v = -u only for a proven positive sweep.
+//! Strict contact applies the same law to every clearance, including
+//! material thickness and self-contact. Features found inside it may
+//! return to the gap they held one step ago, and no closer. A second
+//! return is impossible because the next step starts out closing.
 //! This changes neither the candidate set nor any material thickness.
-use super::super::{closest, relin_share};
+use super::super::{closest, precise::gap_slack, relin_share, CcdPair, CcdStats};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
+
+impl CcdPair {
+    /// The road's reaction, which moved the pair from `end` to `last`, takes no more of its gap
+    /// than the slack strict contact's solve settles to ([`gap_slack`]), and does not cross it.
+    pub(crate) fn keeps_gap(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>], last: &[Vec<Vec3>]) -> bool {
+        let at = |x: &[Vec<Vec3>]| self.k.map(|(v, i)| x[v][i as usize]);
+        let gap = |x| closest(self.nn, x).1.length();
+        let (a, b, c) = (at(start), at(end), at(last));
+        b == c || (self.crossing(a, c).is_none() && gap(b) - gap(c) <= gap_slack(gap(a).min(self.xi)))
+    }
+}
+
+impl Warm {
+    /// `DAT_STRICT_LAWS=1`, a measurement: ordinary velocity contact solves by strict contact's
+    /// laws and keeps its own zones for a step they leave unresolved (docs/v1-evidence.md, V8).
+    pub(crate) fn strict_laws() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var("DAT_STRICT_LAWS").is_ok_and(|v| v == "1"))
+    }
+
+    pub(crate) fn laws(&self) -> bool {
+        self.require_deformable || Self::strict_laws()
+    }
+}
 
 impl VRow {
     // Near-parallel edges can alternate between two closest points. After
     // ordinary refits stall, bisect the change in material coordinates and
     // unit normal. This changes only the next linearization. Solve from the
     // free velocities and certify the actual closest points on the new drift.
-    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool) -> ([f32; 4], Vec3) {
-        if n.dot(self.n) < 0. { n = -n; }
+    // Without a finite crossing the end normal already points to the side
+    // the pair really reached, even if it slid around the other feature.
+    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool, pair: &CcdPair, a: [Vec3; 4], b: [Vec3; 4]) -> ([f32; 4], Vec3) {
+        if n.dot(self.n) < 0. {
+            if matches!(pair.nn, 2 | 3) && pair.crossing(a, b).is_none() { return (w, n); }
+            n = -n;
+        }
         if !bisect || n == Vec3::ZERO || self.opposite_end(w) {
             return (w, n);
         }
         let s = -0.5 * (self.w[1] + w[1]);
         let t = 0.5 * (self.w[3] + w[3]);
         ([s - 1., -s, 1. - t, t], (self.n + n).normalize_or_zero())
+    }
+
+    /// The gap along the row at the step's start and end (`end`: the least the pair measured).
+    /// Differences in f64: at 2.5 m an f32 dot product is off by 0.2 micrometres, 2% of a gap
+    /// pressed to 10. No f32 position holds a gap closer than its own last place either, so the
+    /// end is read at the open side of that rounding. The caller has excluded any crossing.
+    fn kept(&self, a: [Vec3; 4], b: [Vec3; 4], end: f32) -> (f32, f32) {
+        let n = self.n.as_dvec3();
+        let along = |x: [Vec3; 4]| (1..4).map(|j| f64::from(self.w[j]) * n.dot(x[j].as_dvec3() - x[0].as_dvec3())).sum::<f64>();
+        let ulp = |x: f32| f64::from(f32::from_bits(x.abs().to_bits() + 1) - x.abs());
+        let place = |x: Vec3| n.abs().dot(glam::DVec3::new(ulp(x.x), ulp(x.y), ulp(x.z)));
+        let rounding: f64 = (0..4).map(|j| 0.5 * f64::from(self.w[j].abs()) * place(b[j])).sum();
+        let measured = (0..4).map(|j| self.w[j] * self.n.dot(b[j])).sum::<f32>();
+        // (A closest gap below the row's own is a turned pair's, not rounding.)
+        let end = if end < measured { f64::from(end).min(along(b)) } else { along(b) };
+        (self.s0.min(along(a) as f32), if end > 0. { (end + rounding) as f32 } else { end as f32 })
     }
 
     pub(in super::super) fn opposite_end(&self, w: [f32; 4]) -> bool {
@@ -208,8 +257,51 @@ impl Ctx<'_> {
         false
     }
 
+    // A corner can swing in front of a face within the last step. Its own
+    // material points were then not opposed before, so return_bound cannot
+    // send them back. The closest points of the previous configuration
+    // were. Returning to their gap needs no work either. Try this once per
+    // pair. If the sweep rejects it, keep the ordinary bound.
+    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>, st: &mut CcdStats) {
+        let pair = &self.pairs[r.q];
+        if pre.is_empty() || self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || Self::normal(r, pre) <= r.b {
+            return;
+        }
+        let start = r.k.map(|(b, i)| self.x0[b][i as usize]);
+        let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
+        let (w, gap) = closest(pair.nn, before);
+        // The impulse acts at the start of this step, after the pair slid on.
+        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, gap.normalize_or_zero(), Some((before, pair.xi)), st);
+        let s0: f32 = (0..4).map(|j| w[j] * n.dot(start[j])).sum();
+        if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
+            || pair.crossing(before, start).is_some()
+        {
+            return;
+        }
+        let fit = VRow { w, n, s0, b: 0., ..*r };
+        r.b = Self::normal(&fit, pre).max((s0 - pair.xi) / self.h).max(0.);
+        (r.w, r.n, r.s0, r.imp) = (w, n, s0, false);
+    }
+
+    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>, st: &mut CcdStats) {
+        self.impact_bound(r, pre, vb, warm);
+        if warm.laws() { self.previous_fit(r, pre, old, st); }
+    }
+
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
         let pair = &self.pairs[r.q];
+        if warm.laws() {
+            // The row's own material points were u h closer a step ago.
+            // Its share of centred work, J (u - b) / 2, is then zero for
+            // any refit. The exact finite sweep certifies the drift.
+            let u = Self::normal(r, pre);
+            if self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || u <= r.b || r.s0 - u * self.h <= 0. {
+                return false;
+            }
+            r.b = u;
+            r.imp = false;
+            return true;
+        }
         if warm.surface_gap == Some(pair.xi)
             && !self.sphere_row(r)
             && matches!(pair.nn, 2 | 3)
@@ -253,12 +345,12 @@ impl Ctx<'_> {
         let pair = &self.pairs[r.q];
         // An endpoint can be on the original side after two crossings.
         // A settled complementarity solve alone cannot certify the drift.
-        if warm.require_deformable && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
+        if warm.laws() && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
             return false;
         }
         // A nonbinding row may point away from both closest vectors
         // after a refit. Never certify an impulse using a no-hit proof.
-        if warm.require_deformable
+        if warm.laws()
             && pair.nn == 2
             && !self.sphere_row(r)
             && r.l == 0.
@@ -267,11 +359,24 @@ impl Ctx<'_> {
         {
             return true;
         }
-        let limit = r.s0.min(pair.xi);
+        // The same holds for a feature that left past the other's end. No
+        // crossing and an unspent gap certify it without any load.
+        if warm.laws() && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && r.l == 0. {
+            let gap = |x| closest(pair.nn, x).1.length();
+            if gap(b) >= relin_share() * gap(a).min(pair.xi) {
+                return true;
+            }
+        }
+        let (start, end) = if warm.laws() { r.kept(a, b, end) } else { (r.s0, end) };
+        let limit = start.min(pair.xi);
         if r.b <= (r.s0 - pair.xi).max(0.) / self.h {
             return end > 0. && end >= relin_share() * limit;
         }
         let target = r.s0 - r.b * self.h;
+        // Every finite crossing in the drift was excluded above.
+        if warm.laws() {
+            return target > 0. && end >= relin_share() * target.min(limit);
+        }
         if warm.surface_gap != Some(pair.xi)
             || self.sphere_row(r)
             || !matches!(pair.nn, 2 | 3)
@@ -404,6 +509,34 @@ mod tests {
         }
     }
 
+    /// A Kit headlamp pressed until two of its own faces are 10 micrometres apart, 2.5 m from the
+    /// origin (two Kits at 60 km/h, 0.9 m offset and 2 mm over). The step takes 0.2% of the gap.
+    /// The f32 dot products read 2.4% and strict contact stopped there.
+    #[test]
+    fn a_gap_near_a_coordinates_last_place_is_not_lost_to_rounding() {
+        let v = Vec3::new;
+        let a = [v(1.6745596, 0.19438525, 2.4407282), v(1.6374356, 0.13356793, 2.3716476), v(1.6050901, 0.22968209, 2.6898372), v(1.6320496, 0.20878571, 2.5749319)];
+        let b = [v(1.6742215, 0.19267526, 2.4420614), v(1.6372092, 0.13166223, 2.373117), v(1.605092, 0.22786887, 2.691256), v(1.6319642, 0.20705183, 2.5763395)];
+        let k = [(0, 452), (0, 451), (0, 458), (0, 454)];
+        let n = v(0.64462316, -0.7087871, 0.2864992);
+        let row = VRow { q: 0, k, n, w: [-0.3459413, -0.09029555, -0.56376314, 1.], s0: 0.00001001358, b: 0., l: 0.11306798, imp: false };
+        let pairs = [CcdPair { k, nn: 3, xi: 0.0005, covered: 0 }];
+        let ctx = Ctx { pairs: &pairs, x0: &[], im: &[], h: 0.0005, iters: 32, newton_e: 0., pressure: false, precise: false, first_sphere: None };
+        let mut warm = Warm { require_deformable: true, ..Default::default() };
+        let passes = |warm: &Warm, b| { let (end, _, actual) = ctx.end_gaps(&row, b); ctx.sweep_passes(&row, a, b, end.min(actual), warm) };
+        assert!(passes(&warm, b));
+        // The controls: the point moved toward the face by 5% and 50% of the gap, and through it.
+        for closer in [5e-7, 5e-6, 1.2e-5] {
+            let mut b = b;
+            b[3] -= closer * n;
+            assert!(!passes(&warm, b), "{closer} m closer");
+        }
+        if !Warm::strict_laws() {
+            warm.require_deformable = false;
+            assert!(!passes(&warm, b), "ordinary velocity contact keeps its own test");
+        }
+    }
+
     #[test]
     fn reversal_reuses_one_impulse_and_requires_a_clear_sweep() {
         // A 1 kg probe at 1.75 mm came from 0.25 mm at +3 m/s.
@@ -491,3 +624,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ccd_edge_return_tests.rs"]
 mod edge_return;
+
+#[cfg(test)]
+#[path = "ccd_material_return_tests.rs"]
+mod material_return;

@@ -26,6 +26,7 @@ fn legacy_snapshot(mut text: String, fleet: &[engine_softbody::explicit_beams::E
     let wheels = drives.iter().map(|d| d.config.wheels.len()).sum::<usize>();
     for (field, count) in [
         (", laminates: []", fleet.len()),
+        (", guard_holds_faces: false", fleet.len()),
         (", torn_skin: None", fleet.len()),
         (", brittle_impulses: []", fleet.len()),
         (", passive_groups: {}", fleet.len()),

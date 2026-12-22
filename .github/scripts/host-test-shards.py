@@ -22,49 +22,56 @@ import sys
 packages, shard, total = sys.argv[1].split(","), int(sys.argv[2]), int(sys.argv[3])
 assert 1 <= shard <= total, "SHARD is 1..TOTAL"
 
-# Seconds a test binary ran on a GitHub runner (run 43824526694, 2026-11-16); the
-# others ran under 6 s each. Add a test here when it grows past about 10 s.
+# Seconds a test binary ran on a GitHub runner: the slower of runs 51090796783 and the one
+# before it (2026-12-22, all six shards); the others ran under 10 s each. Runners differ by
+# about 40 %. Add a test here when it grows past about 10 s: a missing line counts 2 s, and
+# its shard then runs past the job's limit.
 RUN_SECONDS = {
-    ("engine-softbody-authoring", "test", "showcase_car"): 231,
-    ("engine-softbody-authoring", "test", "crash_invariants"): 134,
-    ("engine-softbody-authoring", "test", "gen3_rig"): 119,
-    ("engine-softbody-authoring", "test", "skin_lint"): 95,
-    ("engine-softbody-authoring", "test", "sedan_energy"): 80,
-    ("engine-softbody-authoring", "test", "showcase_skin_integrity"): 48,
-    # Measured locally (15 s on an M-series Mac); a runner's estimate.
-    ("engine-softbody-authoring", "test", "gen_sedan_contact"): 65,
-    # Measured on a runner (run 46252858667, 2026-11-29): 825 s. At the 480 s estimate its
-    # shard ran 23-25 minutes and was cancelled at the job's limit.
-    ("engine-softbody-authoring", "test", "gen_sedan_paint"): 825,
-    # Continuous contact's acceptance crashes (eleven scenes and three energy tests, 8 or 2
-    # runs each: 20-60 s each on an M-series Mac); a runner's estimate. It had no line and
-    # counted 2 s, so its shard ran past the job's 25 minutes (2026-11-27).
-    # Measured on a runner (2026-11-27): the one binary ran past 25 minutes, nine of its fifteen
-    # tests done at 22; split in two (continuous_contact_hard: the six longest crashes).
-    ("engine-softbody-authoring", "test", "continuous_contact"): 1000,
-    ("engine-softbody-authoring", "test", "continuous_contact_hard"): 1100,
-    # The two pressed crashes (2 s each): side 60 pressed alone did not finish in 23 minutes
-    # beside the others.
-    ("engine-softbody-authoring", "test", "continuous_contact_pressed"): 1100,
-    # Velocity contact on three short crashes, 2 runs each (37 s on an M3, 2026-11-27).
-    ("engine-softbody-authoring", "test", "continuous_contact_velocity"): 150,
-    ("engine-softbody-authoring", "test", "generated_vehicle_lint"): 150,
-    ("engine-softbody-authoring", "test", "every_design"): 120,
-    ("engine-softbody", "lib", "engine_softbody"): 25,
-    ("engine-softbody-authoring", "test", "raycast_wheel_visual"): 25,
-    ("engine-softbody-authoring", "test", "explicit_drive"): 16,
-    ("engine-softbody-authoring", "test", "sedan_jello"): 14,
-    ("engine-softbody-authoring", "test", "rig_export"): 14,
-    ("engine-softbody-authoring", "test", "energy_ledger"): 14,
-    # Measured on a runner (run 46252858667, 2026-11-29), the FE import's tests estimated
-    # from an M-series Mac's times (7-18 s) at the same ratio.
-    ("engine-softbody-lab", "test", "crash_fleet_digests"): 116,
-    ("engine-softbody-authoring", "test", "fe_import_reduce"): 60,
-    ("engine-softbody-authoring", "test", "fe_import_skin"): 45,
-    ("engine-softbody-authoring", "test", "fe_import_rules"): 20,
-    ("engine-softbody-authoring", "test", "fe_import_front"): 20,
-    ("engine-softbody-authoring", "test", "fe_import_bind"): 16,
-    ("engine-softbody-lab", "test", "fe_bind_wall"): 45,
+    # 1,129 and 1,205 s on two runners; still running after 1,360 s on a slow one, where its
+    # shard was cancelled at the job's 40 minutes.
+    ("engine-softbody-authoring", "test", "gen_sedan_paint"): 1360,
+    ("engine-softbody-authoring", "test", "continuous_contact_pressed"): 905,
+    ("engine-softbody-authoring", "test", "continuous_contact_hard"): 897,
+    ("engine-softbody-authoring", "test", "continuous_contact"): 427,
+    ("engine-softbody-authoring", "test", "continuous_backs_apart"): 480,
+    ("engine-softbody-authoring", "test", "sedan_crush"): 234,
+    ("engine-softbody-authoring", "test", "showcase_car"): 227,
+    ("engine-softbody-authoring", "test", "kit_bumper"): 224,
+    ("engine-softbody-authoring", "test", "kit_unstruck"): 212,
+    ("engine-softbody-lab", "test", "crash_fleet_digests"): 183,
+    ("engine-softbody-authoring", "test", "kit_designs"): 159,
+    ("engine-softbody-authoring", "test", "crash_invariants"): 117,
+    ("engine-softbody-authoring", "test", "every_design"): 102,
+    ("engine-softbody-authoring", "test", "generated_vehicle_lint"): 96,
+    ("engine-softbody-authoring", "test", "skin_lint"): 94,
+    ("engine-softbody-authoring", "test", "sedan_energy"): 92,
+    ("engine-softbody-authoring", "test", "gen_sedan_contact"): 84,
+    ("engine-softbody-authoring", "test", "gen3_rig"): 83,
+    ("engine-softbody-authoring", "test", "fe_import_faults"): 79,
+    ("engine-softbody-authoring", "test", "fe_import_skin"): 79,
+    ("engine-softbody-authoring", "test", "continuous_contact_velocity"): 78,
+    ("engine-softbody-authoring", "test", "fe_import_reduce"): 72,
+    ("engine-softbody-authoring", "test", "crash_zones"): 71,
+    ("engine-softbody-authoring", "test", "showcase_skin_integrity"): 43,
+    ("engine-softbody-authoring", "test", "paint_binds_skin"): 40,
+    ("engine-softbody-authoring", "test", "host"): 33,
+    ("engine-softbody-authoring", "test", "fe_import_bind"): 26,
+    ("engine-softbody-lab", "test", "fe_bind_wall"): 25,
+    ("engine-softbody-authoring", "test", "fe_import_front"): 24,
+    ("engine-softbody-authoring", "test", "fe_import_rules"): 24,
+    ("engine-softbody-authoring", "test", "raycast_wheel_visual"): 23,
+    ("engine-softbody-authoring", "test", "fe_import_skin_fit"): 22,
+    ("engine-softbody-authoring", "lib", "engine_softbody_authoring"): 21,
+    ("engine-softbody-authoring", "test", "half_wall_entry"): 18,
+    ("engine-softbody-authoring", "test", "rig_export"): 18,
+    ("engine-softbody-authoring", "test", "explicit_drive"): 17,
+    ("engine-softbody-authoring", "test", "sedan_jello"): 17,
+    ("engine-softbody-lab", "test", "crash_scenario_data"): 17,
+    ("engine-softbody-authoring", "test", "energy_ledger"): 15,
+    ("engine-softbody-authoring", "test", "suv4x4_rest"): 14,
+    ("engine-softbody-lab", "test", "crash_series_rate"): 11,
+    ("engine-softbody-authoring", "test", "box_trailer"): 11,
+    ("engine-softbody-authoring", "test", "collision_skin_open_edges"): 11,
 }
 DEFAULT_RUN_SECONDS = 2
 # Compiling and linking one target (release, thin LTO), on four cores: an estimate

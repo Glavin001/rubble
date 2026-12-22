@@ -229,7 +229,7 @@ impl Ctx<'_> {
             for j in 0..4 {
                 let m = self.mi(r.k[j]);
                 if m > 0.0 && r.w[j] != 0.0 {
-                    let d = r.n * (r.w[j] * m * l * s);
+                    let d = r.n * (r.w[j] * if m < precise::HEAVY { 1.0 } else { m } * l * s);
                     let e = &mut sums[r.k[j].0][r.k[j].1 as usize];
                     for (k, c) in d.to_array().into_iter().enumerate() {
                         let f = (c as f64 * VEL_FIXED as f64).round_ties_even();
@@ -245,7 +245,9 @@ impl Ctx<'_> {
         for (v, row) in sums.iter().enumerate() {
             for (i, a) in row.iter().enumerate() {
                 if *a != [0; 3] {
-                    vel[v][i] += Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
+                    let sum = Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
+                    let m = self.im[v][i];
+                    vel[v][i] += if m < precise::HEAVY { sum * m } else { sum };
                 }
             }
         }
@@ -361,11 +363,10 @@ impl Ctx<'_> {
         if let Ok(dir) = std::env::var("DAT_DUMP_ROWS") {
             self.dump_rows(&dir, rows, &d, base);
         }
-        // (`DAT_DUMP_EVERY=n` with `DAT_DUMP_ROWS`: also every n-th solve, to `dir/s<number>`.)
         static SOLVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let solve_no = SOLVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let (Ok(dir), Some(n)) = (std::env::var("DAT_DUMP_ROWS"), std::env::var("DAT_DUMP_EVERY").ok().and_then(|v| v.parse::<usize>().ok())) {
-            if n > 0 && solve_no % n == 0 {
+            if n > 0 && solve_no % n == 0 { // (also every n-th solve, to `dir/s<number>`)
                 self.dump_rows_to(&format!("{dir}/s{solve_no:05}"), rows, &d, base);
             }
         }
@@ -373,7 +374,7 @@ impl Ctx<'_> {
         let mut y = l.clone();
         let mut vy = base.to_vec();
         self.velocities(rows, &l, 1.0, base, vel);
-        let mut ok = self.settled(rows, &l, vel);
+        let mut ok = self.held(rows, &l, vel, strict);
         let mut used = 0u32;
         // (`DAT_RESTART=adaptive`, a measurement: O'Donoghue and Candès's gradient restart, the
         // momentum reset when the step and the last move disagree, Σ (y − next)(next − λ) > 0;
@@ -406,7 +407,7 @@ impl Ctx<'_> {
             }
             l = next;
             self.velocities(rows, &l, 1.0, base, vel);
-            ok = self.settled(rows, &l, vel);
+            ok = self.held(rows, &l, vel, strict);
         }
         st.row_iters += used as u64;
         // (`DAT_SOLVE_LOG=file`, a measurement: a line a solve, "solve rows nodes iterations".)
@@ -443,9 +444,9 @@ impl Ctx<'_> {
             self.exact(rows, &mut lx, vel, st, strict.then_some(base));
             let mut vx = base.to_vec();
             self.velocities(rows, &lx, 1.0, base, &mut vx);
-            ok = self.settled(rows, &lx, &vx);
+            ok = self.held(rows, &lx, &vx, strict);
             if !ok && strict && last && !self.precise {
-                ok = self.refine_dense(rows, &mut lx, base, &mut vx);
+                ok = self.refine_dense(rows, &mut lx, base, &mut vx) || self.settled_to_rounding(rows, &lx, &vx);
                 *wide = ok;
             }
             if std::env::var("DAT_CLUSTERS").is_ok() {
@@ -463,6 +464,7 @@ impl Ctx<'_> {
                 }
             }
         }
+        ok |= strict && self.settled(rows, &l, vel);
         // A solve whose every row keeps its gap but some row pushes past its bound (over-push:
         // a slightly faster parting) is taken as resolved (`DAT_OVERPUSH=1`, a measurement): the
         // pass's work on the conserved energy is checked by the energy tests.
@@ -789,7 +791,7 @@ impl Ctx<'_> {
                 let (a, b) = (pos(self.x0, &pr.k), pos(x1, &pr.k));
                 if first.as_ref().is_some_and(|m| m.defer(pr, t)) { continue; }
                 let old = listed.get(&q).copied();
-                if warm.require_deformable && old.is_none() {
+                if warm.laws() && old.is_none() {
                     if let Some((ends, n)) = pr.parallel_load(a, b) {
                         for w in ends {
                             let s0 = (0..4).map(|j| w[j] * n.dot(a[j])).sum();
@@ -847,14 +849,14 @@ impl Ctx<'_> {
                     }
                 }
                 let t = match old {
-                    Some(i) if warm.require_deformable || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
+                    Some(i) if warm.laws() || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, gv) = closest(pr.nn, at);
                 let mut n = gv.normalize_or_zero();
-                if let Some(r) = old.filter(|_| warm.require_deformable) {
-                    (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds);
+                if let Some(r) = old.filter(|_| warm.laws()) {
+                    (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds, pr, a, b);
                 }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
@@ -868,7 +870,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 if flight.is_none() {
-                    (w, n) = active::lever_arm(pr.nn, a, w, n, st);
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then_some((at, pr.xi)), st);
                 }
                 if !quiet {
                     fresh += 1;
@@ -879,11 +881,11 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                let event = warm.require_deformable && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
-                self.impact_bound(&mut r, vpre, &vb, warm);
+                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
+                self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st);
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
-                    Some(i) if event || keep_rows || (warm.require_deformable && pr.nn == 2
+                    Some(i) if event || keep_rows || (warm.laws() && pr.nn == 2
                         && rows[i].opposite_end(w)) => {
                         relin += 1;
                         listed.insert(q, rows.len());
@@ -911,7 +913,7 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.require_deformable, round_no + 1 >= rounds, &mut wide);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide);
             if warm.refine_rows(settled, round_no + 1 >= rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
                 settled = true;
                 wide = self.precise;

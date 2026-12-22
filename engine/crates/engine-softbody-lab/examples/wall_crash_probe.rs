@@ -8,7 +8,10 @@
 //! The car is the Vehicle Kit midsize sedan, surface contact
 //! on, edge contact and continuous contact on (`PROBE_CONTINUOUS=0` turns those two off),
 //! `PROBE_KMH` (56) into a rigid wall over `PROBE_OVERLAP` (0.4) of its width from the
-//! left (+x), the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
+//! left (+x), `PROBE_WALL=1` for the page's `wallContact` (off),
+//! `PROBE_PROXY=1` for the wall as a fixed World body (a static box otherwise),
+//! `PROBE_CONTACT=vel|strict` for the acceptance runs' contact (position contact otherwise),
+//! `DAT_ENERGY=1` for contact's work step by step; the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
 //! ahead of the nose. The wall is the solver's static box here (the World's is a fixed
 //! body; the same face).
 //!
@@ -21,15 +24,85 @@
 //! Then the crash's energy: kinetic before, after, the beams' stored energy, what the
 //! contact response removed, and the rebound (restitution).
 mod stock;
-use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox};
+use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
+use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
 use engine_softbody::explicit_contact::{elastic_energy, ExplicitBeamsWorld};
 
 use engine_softbody_authoring::authoring::skin::deform;
 use engine_softbody_authoring::vehicle_compare::settings;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 fn env(k: &str, d: f32) -> f32 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+
+/// The deepest any colliding panel's surface was in the wall at a step's end, by the nearest
+/// way out past its face, back, side or top: the wall's edge can cut a panel no node of which is in.
+#[derive(Default)]
+struct Panels {
+    deepest: (f32, [u32; 3], u32),
+    /// Panel-steps over 1 mm.
+    over: u32,
+}
+
+impl Panels {
+    fn note(&mut self, s: &ExplicitBeams, [x0, top, face, back]: [f32; 4], step: u32) {
+        const N: u32 = 16;
+        for (t, tri) in s.triangles.iter().enumerate() {
+            let k = tri.nodes;
+            if s.tri_dead.get(t) == Some(&true) || s.tri_anti_only(t) || k.iter().any(|&i| s.nodes[i as usize].has(NODE_NO_GROUND)) {
+                continue;
+            }
+            let [a, b, c] = k.map(|i| s.nodes[i as usize].pos + s.origin);
+            if a.z.max(b.z).max(c.z) <= face || a.x.max(b.x).max(c.x) <= x0 {
+                continue;
+            }
+            let mut deep = 0f32;
+            for i in 0..=N {
+                for j in 0..=N - i {
+                    let p = a + (b - a) * (i as f32 / N as f32) + (c - a) * (j as f32 / N as f32);
+                    deep = deep.max((p.z - face).min(back - p.z).min(p.x - x0).min(top - p.y));
+                }
+            }
+            self.over += u32::from(deep > 1e-3);
+            if deep > self.deepest.0 {
+                self.deepest = (deep, k, step);
+            }
+        }
+    }
+}
+
+/// Each step's contact work (`DatStats::contact_work`, `DAT_ENERGY=1`), and the kinetic
+/// energy change of holding nodes at the wall and of the car's own surfaces (J).
+#[derive(Default)]
+struct Ledger {
+    steps: Vec<(f64, f64, f64, u32)>,
+    work: f64,
+}
+
+impl Ledger {
+    fn note(&mut self, w: &ExplicitBeamsWorld, step: u32) {
+        if let Some(d) = &w.continuous {
+            let all = d.total.contact_work;
+            self.steps.push((all - self.work, d.last.wall_ke, d.last.ccd.ke - d.last.wall_ke, step));
+            self.work = all;
+        }
+    }
+
+    fn print(mut self) {
+        let sum = |f: fn(&(f64, f64, f64, u32)) -> f64| self.steps.iter().map(f).sum::<f64>() * 1e-3;
+        println!(
+            "LEDGER work done by contact {:.2} kJ (gained in some steps {:.3} kJ); kinetic: at the wall {:.2} kJ, own surfaces {:.2} kJ",
+            sum(|l| l.0), sum(|l| l.0.max(0.0)), sum(|l| l.1), sum(|l| l.2)
+        );
+        self.steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some(l) = self.steps.last().filter(|l| l.0 > 0.0) {
+            println!("LEDGER largest gain {:.4} J at step {}", l.0, l.3);
+        }
+        for l in self.steps.iter().take(4) {
+            println!("LEDGER step {}: work {:.0} J, wall {:.0} J, own surfaces {:.0} J", l.3, l.0, l.1, l.2);
+        }
+    }
 }
 
 fn main() -> Result<(), String> {
@@ -55,6 +128,9 @@ fn main() -> Result<(), String> {
     )?;
     s.surface_contact = true;
     s.edge_contact = continuous;
+    // The page's `wallContact` (vehicle_lab setup.rs).
+    let wall = std::env::var("PROBE_WALL").is_ok_and(|v| v == "1");
+    (s.weighted_split, s.static_guard, s.budgeted_shift) = (wall, wall, wall);
     s.finish();
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for n in &s.nodes {
@@ -65,10 +141,27 @@ fn main() -> Result<(), String> {
     let (x0, x1) = (hi.x - overlap * wide, hi.x + 4.0);
     let face = hi.z + 1.0;
     let half = Vec3::new(0.5 * (x1 - x0), 1.25, 0.5);
-    s.boxes.push(StaticBox::centered(Vec3::new(0.5 * (x0 + x1), half.y, face + half.z), half));
+    let centre = Vec3::new(0.5 * (x0 + x1), half.y, face + half.z);
+    // `PROBE_PROXY=1`: the wall as the page has it, a fixed World body the car meets
+    // through its rigid proxies, not one of its own static boxes.
+    if std::env::var("PROBE_PROXY").is_ok_and(|v| v == "1") {
+        let mut set = ProxySet::default();
+        set.bodies.push(RigidProxy { body: 0, pos: centre, rot: Quat::IDENTITY, vel: Vec3::ZERO, ang_vel: Vec3::ZERO, inv_mass: 0.0, inv_inertia: Vec3::ZERO, share: 1.0, count: 0 });
+        set.shapes.push(ProxyShape::new(0, Vec3::ZERO, Quat::IDENTITY, ProxyGeom::Box { half }, 0, None));
+        set.begin_window();
+        s.rigid = Some(Box::new(set));
+    } else {
+        s.boxes.push(StaticBox::centered(centre, half));
+    }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     if continuous {
-        w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+        // `PROBE_CONTACT=vel` or `strict`: the acceptance runs' velocity contact, or that with
+        // deformation required. Unset: position contact, as the lab page has it.
+        let mut dat = engine_softbody::explicit_contact::Dat::new(0.08, 0.85);
+        let how = std::env::var("PROBE_CONTACT").unwrap_or_default();
+        dat.velocity |= how == "vel" || how == "strict";
+        dat.require_deformable = how == "strict";
+        w.continuous = Some(dat);
     }
     // Depth behind the wall's face of a point in its footprint (0 outside it).
     let depth = |p: Vec3| -> f32 {
@@ -105,6 +198,24 @@ fn main() -> Result<(), String> {
         w.vehicles[0].nodes.len(), mass, vis.positions.len()
     );
     println!("frame   t ms  com vz | node in  paint in | extrapolated mid-frame: node max/p99, paint max/p99, paint in | interpolated: node max/p99, paint max/p99, paint in  (mm)");
+    // Every step, not only the frame's end: the first node inside and the deepest one, of
+    // the nodes that collide [0] and of the panels' stiffening nodes, which meet nothing [1].
+    let (mut first, mut deepest) = ([None; 2], [(0f32, 0usize, 0u32); 2]);
+    let mut watch = |s: &ExplicitBeams, step: u32| {
+        for (i, n) in s.nodes.iter().enumerate() {
+            let p = n.pos + s.origin;
+            // (By the nearest way out: a node at the wall's side is not deep behind its face.)
+            let (d, k) = (depth(p).min(p.x - x0).min(2.0 * half.y - p.y), usize::from(n.has(NODE_NO_GROUND)));
+            if d > 0.0 && first[k].is_none() {
+                first[k] = Some((step, i, d));
+            }
+            if d > deepest[k].0 {
+                deepest[k] = (d, i, step);
+            }
+        }
+    };
+    let (mut ledger, mut panels) = (Ledger::default(), Panels::default());
+    let mut step = 0;
     let (mut worst_x, mut worst_i, mut worst_xin, mut worst_iin, mut worst_node, mut worst_paint) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
     for k in 0..frames {
         let s = &w.vehicles[0];
@@ -115,10 +226,18 @@ fn main() -> Result<(), String> {
         let vz = com_v(s).z;
         for _ in 0..half_per {
             w.step();
+            step += 1;
+            watch(&w.vehicles[0], step);
+            ledger.note(&w, step);
+            panels.note(&w.vehicles[0], [x0, 2.0 * half.y, face, face + 2.0 * half.z], step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
             w.step();
+            step += 1;
+            watch(&w.vehicles[0], step);
+            ledger.note(&w, step);
+            panels.note(&w.vehicles[0], [x0, 2.0 * half.y, face, face + 2.0 * half.z], step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;
@@ -146,6 +265,16 @@ fn main() -> Result<(), String> {
             mm(node_in), mm(paint_in), mm(nx), mm(nx99), mm(cx), mm(cx99), mm(xin), mm(ni), mm(ni99), mm(ci), mm(ci99), mm(iin)
         );
     }
+    let name = |i: usize| desc.nodes.get(i).map_or("?", |n| n.name.as_str());
+    for (k, kind) in ["colliding", "stiffening"].into_iter().enumerate() {
+        match first[k] {
+            Some((at, i, d)) => {
+                let (deep, j, when) = deepest[k];
+                println!("ENTRY {kind} node {i} {} at step {at}, {:.4} mm; deepest {j} {} at step {when}, {:.3} mm", name(i), d * 1e3, name(j), deep * 1e3);
+            }
+            None => println!("ENTRY no {kind} node in {step} steps"),
+        }
+    }
     let near1 = nearest(&pos(&w.vehicles[0]));
     let mut grow: Vec<f32> = near0.iter().zip(&near1).map(|(a, b)| b - a).collect();
     grow.sort_by(f32::total_cmp);
@@ -172,5 +301,7 @@ fn main() -> Result<(), String> {
         "ENERGY kinetic {:.1} -> {:.1} kJ, stored in beams {:.1} -> {:.1} kJ, contact response removed {:.2} kJ ({:.2} % of the kinetic before); com vz {v0:.2} -> {v1:.2} m/s (restitution {:.3}); beams broken {broken}, bent {bent}",
         ke0 * 1e-3, ke1 * 1e-3, u0 * 1e-3, u1 * 1e-3, removed * 1e-3, 100.0 * removed / ke0, -v1 / v0
     );
+    ledger.print();
+    println!("ENTRY panel surfaces: deepest {:.4} mm, {:?} at step {}; {} panel-steps over 1 mm", panels.deepest.0 * 1e3, panels.deepest.1, panels.deepest.2, panels.over);
     Ok(())
 }

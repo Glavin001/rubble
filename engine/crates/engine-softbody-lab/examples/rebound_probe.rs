@@ -178,7 +178,9 @@ fn analyze(
             .min_by(f32::total_cmp)
     });
     Ok(json!({
-        "run": report.run, "contact": report.contact, "series_bar": v.series_bar,
+        "run": report.run, "contact": report.contact,
+        "strict": probe.cpu.0.continuous.as_ref().is_some_and(|d| d.require_deformable),
+        "rigid_projections": probe.cpu.0.continuous.as_ref().map(|d| d.total.ccd.rigid_projections), "series_bar": v.series_bar,
         "spawn_lowest_tread_m": tread, "mass_kg": car.mass_kg, "ref_nodes": car.ref_nodes,
         "impact": at(nearest(0.0)), "com_stop": at(stop), "com_rebound": at(back),
         "at_200_ms": at(nearest(200.0)), "end": at(t_ms.len()-1),
@@ -194,7 +196,11 @@ fn main() -> Result<(), String> {
     if !(4..=5).contains(&args.len()) {
         return Err("usage: rebound_probe CAR SPEED_KMH CONTACT N_RUNS [HEIGHT_DELTA_MM]".into());
     }
-    let contact = Contact::from_name(&args[2]).ok_or("expected discrete, edge or continuous")?;
+    // `strict`: continuous velocity contact that never falls back to rigid
+    // projection (Dat::require_deformable). It panics if a step stays unsolved.
+    let strict = args[2] == "strict";
+    let contact = Contact::from_name(if strict { "continuous" } else { &args[2] })
+        .ok_or("expected discrete, edge, continuous or strict")?;
     let runs: usize = args[3]
         .parse()
         .ok()
@@ -226,6 +232,9 @@ fn main() -> Result<(), String> {
             cpu: CpuRunner::new(&built),
             snapshots: Vec::new(),
         };
+        if let Some(dat) = probe.cpu.0.continuous.as_mut().filter(|_| strict) {
+            (dat.velocity, dat.require_deformable) = (true, true);
+        }
         probe.cpu.0.enable_ledger();
         let report = cr::run(&s, &templates, &built, run, &mut probe, &mut |_| {})?;
         let result = analyze(report, &probe, t, &built)?;

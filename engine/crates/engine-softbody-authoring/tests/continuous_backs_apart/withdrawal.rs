@@ -193,6 +193,52 @@ fn loaded_bumpers() {
     execute(true, pair(0., true, 0.));
 }
 
+/// The gap between the two noses' outermost contact surfaces along the cars' axis (m).
+fn paint_gap(w: &ExplicitBeamsWorld) -> f32 {
+    let nose = |s: &ExplicitBeams, sign: f32| {
+        let p = engine_softbody::explicit_contact::contact_surface_positions(s);
+        let skin = s.triangles.iter().flat_map(|t| t.nodes);
+        skin.map(|i| sign * (p[i as usize].z + s.origin.z)).fold(f32::NEG_INFINITY, f32::max)
+    };
+    -nose(&w.vehicles[0], 1.) - nose(&w.vehicles[1], -1.)
+}
+
+/// Press the cars together until they rest under load, at most 3 s. Their paint must be what
+/// touches, and full reverse must then part them further than letting go does.
+pub(super) fn paint_holds(mut w: ExplicitBeamsWorld) {
+    // The noses are curved and may pass each other's outermost points a little. Ordinary velocity
+    // contact comes to rest 44 mm in, at the bare nodes.
+    const NOSES: f32 = 0.005;
+    let before = paint_gap(&w);
+    assert!(before > 0.);
+    for s in &mut w.vehicles {
+        s.set_drive_input(DriveInput { forward: 0.08, ..Default::default() });
+    }
+    let mut held = 0;
+    for _ in 0..6000 {
+        w.step();
+        let a = observe(&w);
+        let quiet = a[0][1].abs().max(a[1][1].abs()) < 0.005;
+        let loaded = w.continuous.as_ref().unwrap().retained_impulse_between(0, 1) > 0.;
+        held = if quiet && loaded { held + 1 } else { 0 };
+        if held == 200 {
+            break;
+        }
+    }
+    let gap = paint_gap(&w);
+    println!("pressed: noses {gap} m apart, from {before}");
+    assert_eq!(held, 200, "the cars never came to rest against each other");
+    assert!(gap.abs() < NOSES, "the noses rest {gap} m apart");
+    let mut coast = w.clone();
+    let powered = trial(&mut w, STEPS, -1., false, None);
+    let idle = trial(&mut coast, STEPS, 0., false, None);
+    assert!(powered.gap > idle.gap + RESOLUTION);
+    for k in 0..2 {
+        assert!(powered.travel[k] > idle.travel[k].max(0.) + RESOLUTION);
+        assert!(powered.reverse_work[k] > 0. && idle.reverse_work[k] == 0.);
+    }
+}
+
 pub(super) fn run(w: ExplicitBeamsWorld) {
     execute(false, w);
 }
