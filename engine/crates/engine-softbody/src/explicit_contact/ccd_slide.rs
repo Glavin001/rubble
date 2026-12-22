@@ -166,7 +166,8 @@ pub(super) fn detect_surface(
     // projected gap is affine over the step. If positive beyond xi at
     // both ends, every convex combination stays clear over the sweep.
     // Test this only on prospective hits, with f64 differences and dots.
-    accd(pr.nn, a, dp, pr.xi)
+    let touch = accd(pr.nn, a, dp, pr.xi);
+    touch
         .filter(closing)
         // Bare supports do not certify the whole projected envelope.
         // Retain its conservative advance, including for its own folds.
@@ -187,6 +188,9 @@ pub(super) fn detect_surface(
             ((velocity || check_turn) && d0 <= pr.xi && d0 > 0.0)
                 .then(|| accd(pr.nn, a, dp, 0.5 * d0).filter(closing))
                 .flatten()
+                // One that starts a rounding outside its gap and parts there: the advance
+                // stopped at once, so only the exact sweep has seen the rest of its path.
+                .or_else(|| (velocity && d0 > pr.xi && touch.is_some()).then(|| pr.crossing(a, b)).flatten())
         })
 }
 
@@ -533,5 +537,41 @@ mod tests {
         );
         let final_pos = pair.k.map(|(v, i)| end[v][i as usize]);
         assert!(signed(before) * signed(final_pos) > 0.);
+    }
+}
+
+/// One edge tilts by ±`TILT` at its ends while the other, `gap` above it, slides `SLIDE` along it
+/// and rises `RISE`: the gap is gap + RISE·t − (SLIDE·TILT/L)·t², parting at the start and
+/// crossed at that parabola's root. Reduced from two Kits head on at 100 km/h, whose hood edges sat
+/// 0.00008 mm outside their 0.5 mm, passed through each other and stayed hooked.
+#[cfg(test)]
+mod turn_through_tests {
+    use super::*;
+    const L: f32 = 0.2;
+    const SLIDE: f32 = 0.01;
+    const TILT: f32 = 0.02;
+    const RISE: f32 = 0.00001;
+
+    #[test]
+    fn an_edge_held_at_its_gap_does_not_turn_through() {
+        for gap in [0.0004, 0.0005, 0.00050008, 0.0006] {
+            let sweep = |tilt: f32| {
+                let a = [Vec3::new(-L, 0., 0.), Vec3::new(L, 0., 0.), Vec3::new(0., -L, gap), Vec3::new(0., L, gap)];
+                let up = Vec3::new(SLIDE, 0., RISE);
+                let d = [Vec3::Z * -tilt, Vec3::Z * tilt, up, up];
+                (CcdPair { covered: 0, k: [(0, 0), (0, 1), (1, 0), (1, 1)], nn: 2, xi: 0.0005 }, a, std::array::from_fn(|j| a[j] + d[j]))
+            };
+            let bend = SLIDE * TILT / L;
+            let through = (RISE + (RISE * RISE + 4. * bend * gap).sqrt()) / (2. * bend);
+            let (p, a, b) = sweep(TILT);
+            // It answers a little early, never late.
+            let t = p.crossing(a, b).expect("the exact sweep");
+            assert!(t <= through + 1e-4 && t > 0.9 * through, "{gap}: crossed at {t}, not {through}");
+            let hit = detect(&p, a, b, true, false);
+            assert!(hit.is_some_and(|t| t <= through), "gap {gap}: {hit:?}, crossed at {through}");
+            // The control: tilted the other way the gap only grows.
+            let (p, a, b) = sweep(-TILT);
+            assert!(p.crossing(a, b).is_none(), "control {gap}");
+        }
     }
 }

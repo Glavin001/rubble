@@ -64,6 +64,7 @@ fn crash_then_reverse(
         audit.sample(&w);
     }
     audit.finish(incident, kmh, offset);
+    uncrossed(&w, "in the crash");
     // End the impact window before either motor is commanded. The acceptance
     // runner compares signed work to the initial kinetic energy of both cars.
     if let Some(dat) = &w.continuous {
@@ -87,6 +88,7 @@ fn crash_then_reverse(
     for _ in 0..(reverse / step).round() as usize {
         w.step();
     }
+    uncrossed(&w, "in reverse");
     if let Some(dat) = &w.continuous {
         let work = dat.total.contact_work;
         println!("continuous contact · signed work {work:.5} J including withdrawal");
@@ -111,6 +113,14 @@ fn crash_then_reverse(
         vb - va
     );
     ((cb - ca).length(), (vb - va).dot(axis))
+}
+
+/// Continuous contact lets no skin through another. A hooked pair keeps its crossings, so the end
+/// of each phase shows them.
+fn uncrossed(w: &ExplicitBeamsWorld, when: &str) {
+    if w.continuous.is_some() {
+        assert_eq!(w.mesh_crossings(), 0, "edges through the other car's skin {when}");
+    }
 }
 
 fn backs_apart(continuous: bool) {
@@ -146,6 +156,16 @@ fn backs_apart_velocity_contact() {
 #[ignore = "V1 stock kit offset withdrawal fails the 6 m gate"]
 fn backs_apart_offset_velocity_contact() {
     backs_apart_at(60.0, 0.9, true);
+}
+
+/// Strict contact, the second car 1 mm to the side. Two hood edges held at their gap turned through
+/// each other in one step, and the cars stayed hooked. The same crash has a pair of near-parallel
+/// edges that needs more than 16 rounds to settle.
+#[test]
+fn strict_kit_one_millimetre_over() {
+    let mut w = pair(100., true, 0.001);
+    w.continuous.as_mut().unwrap().require_deformable = true;
+    reverse_check(100., 0.001, w);
 }
 
 /// Discrete control, outside the continuous acceptance suite.
