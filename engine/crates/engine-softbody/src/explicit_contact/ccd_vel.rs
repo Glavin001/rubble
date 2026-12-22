@@ -870,7 +870,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 if flight.is_none() {
-                    (w, n) = active::lever_arm(pr.nn, a, w, n, st);
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then_some((at, pr.xi)), st);
                 }
                 if !quiet {
                     fresh += 1;

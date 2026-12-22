@@ -340,7 +340,7 @@ impl Ctx<'_> {
     }
 }
 
-pub(super) fn lever_arm(nn: usize, a: [Vec3; 4], mut w: [f32; 4], mut n: Vec3, st: &mut CcdStats) -> ([f32; 4], Vec3) {
+pub(super) fn lever_arm(nn: usize, a: [Vec3; 4], mut w: [f32; 4], mut n: Vec3, fit: Option<([Vec3; 4], f32)>, st: &mut CcdStats) -> ([f32; 4], Vec3) {
     // Torque-free rows (`DAT_LEVER=1`, a measurement): the step applies an impulse
     // from the start positions (x1 = x0 + h·v), so a row's torque is its start gap
     // g₀ = Σ wⱼ·x0ⱼ crossed with λn; along g₀ it is none (frictionless contact's line
@@ -349,7 +349,26 @@ pub(super) fn lever_arm(nn: usize, a: [Vec3; 4], mut w: [f32; 4], mut n: Vec3, s
     // 2026-11-28, `active::shift_weights`): the natural normal kept, the weights moved
     // to the start feature's point under the node along it, so Σ wⱼ·x0ⱼ ∥ n (the
     // discrete Noether condition); the turned normal where that point does not exist.
-    let shifted = if super::lever_shift() { shift_weights(nn, a, n) } else { None };
+    // Strict contact's laws (`fit`: the positions the pair was fitted at and its clearance)
+    // shift the weights only to a point inside the feature with the same gap along n there, to
+    // the sweep's tolerance. At a feature's end the normal is not the feature's and the gaps
+    // differ: the pair was fitted again every round (95 to 555 rigid zones in head 100 against
+    // none, 2026-12-22). Nor may the point move over ten times the arm it removes: along nearly
+    // parallel edges it moved 5 mm for 0.01 mm of slide (`skew_edge_balanced_impact`).
+    let shifted = if super::lever_shift() {
+        shift_weights(nn, a, n)
+    } else if let Some((at, xi)) = fit {
+        shift_weights(nn, a, n).filter(|s| {
+            let gap: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
+            let step: Vec3 = (0..nn).map(|j| (a[j] - a[0]) * (s[j] - w[j])).sum();
+            let moved: f32 = (0..4).map(|j| (s[j] - w[j]) * n.dot(at[j] - at[0])).sum();
+            (0..4).all(|j| if j < nn { s[j] <= 0. } else { s[j] >= 0. })
+                && moved.abs() <= (1. - super::relin_share()) * xi
+                && step.length() <= 10. * gap.cross(n).length()
+        })
+    } else {
+        None
+    };
     if let Some(ws) = shifted {
         w = ws;
         st.lever_shifted += 1;
@@ -362,3 +381,7 @@ pub(super) fn lever_arm(nn: usize, a: [Vec3; 4], mut w: [f32; 4], mut n: Vec3, s
     }
     (w, n)
 }
+
+#[cfg(test)]
+#[path = "ccd_lever_tests.rs"]
+mod lever_tests;

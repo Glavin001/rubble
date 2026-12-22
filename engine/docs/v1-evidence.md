@@ -239,7 +239,7 @@ Deepest point of any colliding panel in the wall, 108 km/h, and contact's work a
 | 50% | 58 mm | 65 mm | **0 mm**, 5.1% |
 | 75% | 11 mm | 29 mm | **0 mm**, 4.6% |
 
-All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is 0.76 J, still open. Reproduce with `PROBE_CONTACT=strict` in the probe above.
+All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is 2.5 J (Kit, 56 km/h, 40%, step 205), still open. It was 0.76 J before the lever arm fix below. Reproduce with `PROBE_CONTACT=strict` in the probe above.
 
 🔴 In the same Kit crashes contact still adds energy in single steps: up to 37.6 J with position contact (50% overlap, step 124) and 13.6 J with velocity contact (75%, step 220). Both were there before this change.
 
@@ -253,11 +253,15 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | Legacy opening, peak step, 6 runs | production 4.05–84.76 J | 2.31–26.92 J | 🟢 0 J |
 | Kit half wall 108 km/h, 50%: panel depth, contact work | 0 mm | 65 mm, 72 kJ | 🟢 0 mm, 34 kJ |
 | `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 80 mm |
-| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🔴 2.8 |
-| `velocity_side_60`: unresolved steps | 0 | 0 | 🔴 40 |
+| `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.0 (2.8 before the fix below) |
+| `velocity_side_60`: unresolved steps | 0 | 0 | 🔴 41 |
 | `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🔴 3.03 m, still hooked |
 
-The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. The angular momentum error comes from the laws, so strict contact probably has it too. It has not been measured there. Fix that first, then the 40 unresolved side steps.
+The return rule alone is not enough: without the rest of strict's laws the Kit opening peaked at 28.6 J. 
+
+**🟢 Angular momentum in a sliding hit** · Each step moves nodes from their start positions, so an impulse acts there. A row fitted where the pair ends up turned it by impulse × slide: 1.5 N·m·s from one node that slid 17 mm over a panel. Strict's laws now move the contact point to the one under the node at the start, along the same direction (`shift_weights`), when that point is inside the feature, has the same gap at the fit and does not move more than ten times the arm it removes. Moving it without those limits sent 95 to 555 pairs to the rigid zones. `ccd_lever_tests` holds the closed form: under 0.0001 N·m·s, against 0.05 for ordinary contact. In the strict S11 runs medians move by under 1% (56 km/h) and 3% of crush (100 km/h), with no projection or energy gain.
+
+The side impact's 41 unresolved steps are next. Its paint overlap after 0.3 s is also 86 mm (bar 30), which cannot be judged until those steps resolve.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
