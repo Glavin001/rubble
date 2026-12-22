@@ -445,7 +445,7 @@ impl Ctx<'_> {
             self.velocities(rows, &lx, 1.0, base, &mut vx);
             ok = self.settled(rows, &lx, &vx);
             if !ok && strict && last && !self.precise {
-                ok = self.refine_dense(rows, &mut lx, base, &mut vx);
+                ok = self.refine_dense(rows, &mut lx, base, &mut vx) || self.settled_to_rounding(rows, &lx, &vx);
                 *wide = ok;
             }
             if std::env::var("DAT_CLUSTERS").is_ok() {

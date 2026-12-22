@@ -31,6 +31,22 @@ impl Ctx<'_> {
             .all(|(r, &l)| self.row_settled(r, l, vel, &prec))
     }
 
+    // The ordinary closing allowance is a share of the start gap. A refit
+    // can leave that gap at zero or slightly negative along the new normal,
+    // which asks an f32 velocity for an exact zero. Accept a dense solution
+    // that closes by no more than its nodes' velocity rounding. The finite
+    // sweep still decides whether the drift crosses. Strict contact only.
+    pub(super) fn settled_to_rounding(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> bool {
+        let prec = self.precision(rows, l, vel);
+        rows.iter().zip(l).all(|(r, &l)| {
+            let g = Self::normal(r, vel) + r.b;
+            let rounding: f32 = (0..4)
+                .map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize])
+                .sum();
+            self.row_settled(r, l, vel, &prec) || (g < 0. && g >= -rounding)
+        })
+    }
+
     // Opposing row impulses can lose their small resultant before the
     // sum. Re-evaluate the same multipliers from free motion, widening
     // products and final addition at the original fixed-point scale.
@@ -307,4 +323,36 @@ fn projected_refinement_rechecks_coupled_rows() {
     let mut bad = [4., 2.25];
     assert!(!ctx.refine_dense(&rows, &mut bad, &base, &mut v));
     assert!(v[1][0].x < -0.01);
+}
+
+/// Reduced from step 50 of the generated sedan at 100 km/h. A refitted
+/// row started 0.0958 mm behind its own normal, so its closing allowance
+/// was zero. The dense solution missed zero by one f32 step at 9.8 m/s.
+/// One step is 2^-20 m/s, below any f32 correction at this speed.
+#[test]
+fn a_closed_start_gap_allows_velocity_rounding_only() {
+    let k = [(0, 0), (0, 1), (0, 2), (1, 0)];
+    let ctx = Ctx {
+        pairs: &[super::CcdPair { k, nn: 3, xi: 0.002, covered: 0 }],
+        x0: &[],
+        im: &[vec![0.5; 3], vec![0.5]],
+        h: 0.0005,
+        iters: 32,
+        newton_e: 0.,
+        pressure: false,
+        precise: false,
+        first_sphere: None,
+    };
+    let row = |s0| VRow { q: 0, k, w: [-0.25, 0., -0.75, 1.], n: Vec3::Z, b: 0., l: 3., s0, imp: false };
+    let ulp = 2f32.powi(-20);
+    let speed = |close: f32| [vec![-9.8125 * Vec3::Z; 3], vec![(-9.8125 - close) * Vec3::Z]];
+    for s0 in [-0.0000958, 0.] {
+        let test = |close| ctx.settled_to_rounding(&[row(s0)], &[3.], &speed(close));
+        assert!(!ctx.settled(&[row(s0)], &[3.], &speed(ulp)));
+        assert!(test(0.) && test(ulp));
+        // 0.0005 m/s would close 0.25 micrometres in a step.
+        assert!(!test(0.0005) && !test(0.01));
+        // Pushing apart under load is not covered by this allowance.
+        assert!(!test(-0.01));
+    }
 }
