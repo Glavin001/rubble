@@ -58,3 +58,37 @@ fn a_hit_over_a_faces_edge_still_settles() {
     let (turn, push, gain, gap) = hit(3, 0.049, true);
     assert!(push < 1e-4 && gain < 0. && gap > 0.9 * XI, "{turn} N m s, {push} N s, {gain} J, {} mm", gap * 1e3);
 }
+
+/// A pair that slid over its partner while parting is sent back to the gap it had a step ago. The
+/// points that were closest then lie `slide` × h apart now, and the impulse acts now. Reduced from
+/// the head-on's step with 3.5 N m s, where a panel's edge slid 8 mm along the engine's.
+#[test]
+fn a_return_after_a_slide_does_not_turn_the_pair() {
+    use super::super::{Ctx, VRow};
+    let (slide, part) = (17f32, 1.5f32);
+    for nn in [2, 3] {
+        let x = if nn == 3 {
+            vec![vec![Vec3::new(-0.1, -0.1, 0.), Vec3::new(0.1, -0.1, 0.), Vec3::new(0., 0.2, 0.)], vec![Vec3::Z * XI]]
+        } else {
+            vec![vec![Vec3::new(-0.1, 0., 0.), Vec3::new(0.1, 0., 0.)], vec![Vec3::new(0., -0.1, XI), Vec3::new(0., 0.1, XI)]]
+        };
+        let k = if nn == 3 { [(0, 0), (0, 1), (0, 2), (1, 0)] } else { [(0, 0), (0, 1), (1, 0), (1, 1)] };
+        let pre = vec![vec![Vec3::ZERO; x[0].len()], vec![Vec3::new(slide, 0., part); x[1].len()]];
+        let im: Vec<Vec<f32>> = x.iter().map(|b| vec![1.; b.len()]).collect();
+        let pairs = [CcdPair { covered: 0, k, nn, xi: XI }];
+        let ctx = Ctx { pairs: &pairs, x0: &x, im: &im, h: H, iters: 1, newton_e: 0., pressure: false, precise: false, first_sphere: None };
+        let sum = |w: [f32; 4], y: &[Vec<Vec3>]| -> Vec3 { (0..4).map(|j| w[j] * y[k[j].0][k[j].1 as usize]).sum() };
+        // The hit was fitted along a tilted normal, by which these points were crossed a step ago.
+        let n = Vec3::new(0.3, 0., 1.).normalize();
+        let w = if nn == 3 { [-1. / 4., -1. / 4., -0.5, 1.] } else { [-0.5, -0.5, 0.5, 0.5] };
+        let s0 = n.dot(sum(w, &x));
+        let mut r = VRow { q: 0, k, w, n, b: 0., l: 0., s0, imp: false };
+        ctx.fit_bound(&mut r, &pre, &pre, &Warm { require_deformable: true, ..Default::default() }, None, &mut CcdStats::default());
+        assert!((r.n - Vec3::Z).length() < 1e-5, "nn {nn}: sent back along {}", r.n);
+        let arm = sum(r.w, &x).cross(r.n).length();
+        assert!(arm < 1e-6, "nn {nn}: {} mm off its line", arm * 1e3);
+        // It returns at the speed it left, so the impulse does no work.
+        let left = r.n.dot(sum(r.w, &pre));
+        assert!((r.b - left).abs() < 1e-4 && (left - part).abs() < 1e-3, "nn {nn}: back at {}, left at {left}", r.b);
+    }
+}

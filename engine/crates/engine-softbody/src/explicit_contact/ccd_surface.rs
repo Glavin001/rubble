@@ -7,7 +7,7 @@
 //! return to the gap they held one step ago, and no closer. A second
 //! return is impossible because the next step starts out closing.
 //! This changes neither the candidate set nor any material thickness.
-use super::super::{closest, precise::gap_slack, relin_share, CcdPair};
+use super::super::{closest, precise::gap_slack, relin_share, CcdPair, CcdStats};
 use super::{Ctx, VRow, Warm};
 use glam::Vec3;
 
@@ -30,7 +30,7 @@ impl Warm {
         *ON.get_or_init(|| std::env::var("DAT_STRICT_LAWS").is_ok_and(|v| v == "1"))
     }
 
-    pub(in super::super) fn laws(&self) -> bool {
+    pub(crate) fn laws(&self) -> bool {
         self.require_deformable || Self::strict_laws()
     }
 }
@@ -246,7 +246,7 @@ impl Ctx<'_> {
     // send them back. The closest points of the previous configuration
     // were. Returning to their gap needs no work either. Try this once per
     // pair. If the sweep rejects it, keep the ordinary bound.
-    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>) {
+    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>, st: &mut CcdStats) {
         let pair = &self.pairs[r.q];
         if pre.is_empty() || self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || Self::normal(r, pre) <= r.b {
             return;
@@ -254,7 +254,8 @@ impl Ctx<'_> {
         let start = r.k.map(|(b, i)| self.x0[b][i as usize]);
         let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
         let (w, gap) = closest(pair.nn, before);
-        let n = gap.normalize_or_zero();
+        // The impulse acts at the start of this step, after the pair slid on.
+        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, gap.normalize_or_zero(), Some((before, pair.xi)), st);
         let s0: f32 = (0..4).map(|j| w[j] * n.dot(start[j])).sum();
         if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
             || pair.crossing(before, start).is_some()
@@ -266,9 +267,9 @@ impl Ctx<'_> {
         (r.w, r.n, r.s0, r.imp) = (w, n, s0, false);
     }
 
-    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>) {
+    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>, st: &mut CcdStats) {
         self.impact_bound(r, pre, vb, warm);
-        if warm.laws() { self.previous_fit(r, pre, old); }
+        if warm.laws() { self.previous_fit(r, pre, old, st); }
     }
 
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {

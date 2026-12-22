@@ -882,7 +882,7 @@ impl Ctx<'_> {
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
                 let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
-                self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]));
+                self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st);
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
                     Some(i) if event || keep_rows || (warm.laws() && pr.nn == 2
