@@ -189,8 +189,8 @@ Strict's laws now keep such points inside their own skin and make the beams betw
 
 | After 1 s of full reverse, bar 6 m | Before | Strict |
 |---|---:|---:|
-| Kit, 100 km/h each, second car 0, 1, 2, 3, 5 mm over | 5.10 m, hooked (0 mm) | 🟢 5 of 5, 10.68–11.54 m |
-| Kit, 60 km/h each, offset 0.9 m, one run | 4.48 m, hooked | 🟢 12.23 m |
+| Kit, 100 km/h each, second car 0, 1, 2, 3, 5 mm over | 5.10 m, hooked (0 mm) | 🟢 5 of 5, 11.05–11.56 m |
+| Kit, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 4.48 m, hooked (0 mm) | 🟢 5 of 5, 8.44–12.23 m |
 | Legacy, 60 km/h each, offset 0.9 m plus 0, 1, 2, 3, 5 mm | 2 of 5 separate (strict's laws) | 🟢 5 of 5, 14.99–16.36 m |
 
 Contact removes 147 to 151 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 33 kJ of the legacy cars' 402 kJ. 🔴 Neither has an independent loss prediction. One dense cluster needed 2,119 rows, so the limit is now 4,096. With 2,048 the legacy opening stopped, or fell back to rigid zones and gained up to 33 J.
@@ -276,10 +276,10 @@ All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75%
 | Kit opening, peak step, 6 runs | production 0.005–4.00 J | 0.04–4.80 J | 🟢 0 J |
 | Legacy opening, peak step, 6 runs | production 4.05–84.76 J | 2.31–26.92 J | 🟢 0 J |
 | Kit half wall 108 km/h, 50%: panel depth, contact work | 0 mm | 65 mm, 72 kJ | 🟢 0 mm, 34 kJ |
-| `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🔴 74 mm |
+| `velocity_ball_100`: paint overlap | 70 mm | 58 mm | 🟢 62 mm (74 before the fix below) |
 | `velocity_head_100`: angular momentum error in a step | 2.0 N·m·s | 0.4 | 🟢 1.0 (2.8 before the fixes) |
 | `velocity_side_60`: unresolved steps | 0 | 0 | 🟢 0 (41 before the fix below) |
-| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.54 m |
+| `backs_apart_velocity_contact`: Kits 100 km/h, after reverse | 6 m | 10.53 m | 🟢 11.56 m |
 | `backs_apart_offset_velocity_contact`: Kits 60 km/h, offset | 6 m | 🔴 ignored, fails | 🟢 12.23 m |
 | Legacy sedans 60 km/h offset, after reverse, 5 shifts of 0–5 mm | 6 m | 🟢 5 of 5 separate | 🟢 5 of 5 separate |
 
@@ -297,11 +297,25 @@ Of 72 squeezes held for 1 s, 28 stopped strict contact with only the first fix a
 
 The side impact now passes, with 0 mm of paint overlap.
 
-**🔴 What still blocks adoption** · The ball strike's paint overlap (74 mm, bar 70), the pressed bumpers below, and one of the two 100 km/h head-on runs in `velocity_head_100`, where a step did not settle and used 6 rigid zones. Strict mode would stop there. The test passes.
+**🟢 Three stops and overlaps removed · 2026-12-22**
+
+- **Edges that align.** Two mirrored bumper edges 122 mm apart became exactly parallel during a step. Their normal flips there, and the sweep read that as a crossing. It could not be solved, so strict contact stopped in the 100 km/h head-on and strict's laws used 6 rigid zones. The sweep now also needs the edges to meet. `mirrored_edges_do_not_meet_when_they_align` has real crossings as its control. Both head-on runs now use no zones.
+- **Rounding read as lost gap.** The Kit 60 km/h offset crash with the second car 2 mm over stopped on a headlamp folded to a 0.010 mm gap. The step took 0.2% of that gap, but 32-bit dot products of world coordinates read 2.4%. Strict's laws now measure it in 64-bit and allow only the end position's own last place. A 5% loss and a crossing still fail.
+- **A ball met the metal, not the paint.** Contact between cars keeps each car's paint thickness, but a sphere kept only its radius. The door's paint is 46 to 55 mm outside its nodes. Strict's laws now count it. Ordinary contact keeps the old rule, because its rigid zones then remove 12 kJ instead of 7 kJ from the ball. Under strict's laws the removal goes from 4.8 to 5.6 kJ.
+
+**🟡 What still blocks adoption** · One test, `generated_powered_vs_coast`, which measures the old behaviour (next). The pileup below, the held squeezes above and a 0.42 J step at the legacy half wall are also open. Changing the default is the owner's decision.
 
 Against the flat wall, keeping internal parts inside raises the Kit's restitution from 0.210 to 0.237 at 56 km/h (bar 0.25) and lowers the length lost from 0.333 to 0.315 m (real sedans 0.311–0.602 m). The Kit was already stiffer than real sedans. Medians of 8 strict runs, no energy gain or rigid projection.
 
-**⚪ Pressed paint** · Contact should hold each pair at its paint thickness, but a held load wears it away. In the legacy bumper preload, ordinary contact ends at 5 mm on a pair meant to hold 17.7 mm. With the 0.1% slack the bumpers' nodes rest 24 mm apart, and `generated_powered_vs_coast` fails, because it expects them within 1 mm and slower than 5 mm/s (measured 14 mm/s). The gap limit describes the worn state. The speed limit may be a real miss and has not been explained. The test is unchanged.
+**🟢 Pressed paint: strict is right, the old test is not** · Two legacy sedans pushed together gently, measured between their paint surfaces after 6 s:
+
+| | Ordinary | Strict laws |
+|---|---:|---:|
+| Noses overlap | 🔴 44 mm | 🟢 1.7 mm |
+| Energy contact removed | 51 J | 6 J |
+| Rigid zones | 485 | 0 |
+
+`generated_powered_vs_coast` requires the metal nodes within 1 mm, which only happens after ordinary contact lets the paint sink in. It also requires rest within 1.25 s. Strict removes less energy, so the cars rebound first and rest by 1.5 s. That test is unchanged and fails under strict's laws. `strict_pressed_paint_holds_and_releases` measures the surfaces instead (bar 5 mm, at rest within 3 s, reverse must beat coasting). Ordinary contact fails it by 43 mm. The Kit rests under strict's laws by 2 s.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 
