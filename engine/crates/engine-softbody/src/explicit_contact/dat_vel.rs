@@ -135,7 +135,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         // requires more moving constraints on this path.
         let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard);
         if walls.active() {
-            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, refs, pairs, &[], None, &walls, st);
+            relist(dat, recs, own_reach, surf, off, x0, x1, vs, m, im, vpre, reach_v, refs, pairs, &[], None, &walls, None, st);
         }
         let pushed = walls.pushed.take();
         super::walls::Walls::react(vehicles, pushed);
@@ -212,6 +212,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     dat.warm.support_axes.clear();
     let project = dat.support_projection || (!dat.fixed_face_first && !dat.support_rotation);
 
+    let mut joint = (dat.laws() && !dat.warm.moving_enabled).then(|| joint::Joint::new(&x1e, &vse, st));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
@@ -220,7 +221,10 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
         travel: travel(x0, x1),
     });
-    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, st);
+    relist(dat, recs, own_reach, surf, off, &x0e, &mut x1e, &mut vse, &me, &ime, &vpe, reach_v, refs, &all, &extra, envelope, &walls, joint.as_mut(), st);
+    if let Some(j) = &joint {
+        j.count(&vse, &vpe, &me, &mut st.ccd);
+    }
     let mut pushed = walls.pushed.take();
     for (i, b) in boxes.iter().enumerate() {
         for (&at, &v) in b.corners.iter().zip(&vse[nv + i]).filter(|(_, &v)| v != Vec3::ZERO) {
@@ -362,7 +366,7 @@ fn travel(x0: &[Vec<Vec3>], x1: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
 /// the pairs the final reach adds are listed, and the response runs again from here, until the
 /// listing covers the motion (four rounds plus the zone budget for wall reactions).
 #[allow(clippy::too_many_arguments)]
-fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], refs: &[(Vec3, Vec3)], listed: &[CcdPair], extra: &[super::super::ccd::CcdPair], mut envelope: Option<Envelope>, walls: &super::walls::Walls, st: &mut DatStats) {
+fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Surface], off: &[Vec<Vec3>], x0: &[Vec<Vec3>], x1: &mut Vec<Vec<Vec3>>, vs: &mut Vec<Vec<Vec3>>, m: &[Vec<f32>], im: &[Vec<f32>], vpre: &[Vec<Vec3>], reach_v: &[f32], refs: &[(Vec3, Vec3)], listed: &[CcdPair], extra: &[super::super::ccd::CcdPair], mut envelope: Option<Envelope>, walls: &super::walls::Walls, mut joint: Option<&mut joint::Joint>, st: &mut DatStats) {
     // Track the centred work of each static reaction separately from its KE
     // change. The former uses the pre-step velocity and includes prior impulses.
     let constrain = |dat: &Dat, x1: &mut [Vec<Vec3>], vs: &mut [Vec<Vec3>], st: &mut DatStats| {
@@ -390,7 +394,10 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     // the same contact constraints within this step using the impact-zone
     // budget. No extra moving solves when no wall impulse was needed.
     for round in 0..4u32.saturating_add(dat.zone_rounds) {
-        let wall = constrain(dat, x1, vs, st);
+        let wall = match &mut joint {
+            Some(j) => j.react(walls, x0, x1, vs, st),
+            None => constrain(dat, x1, vs, st),
+        };
         if !wall && (!dat.velocity || round >= 4) { return; }
         let fin: Vec<f32> = surf.iter().enumerate().map(|(v, s)| {
             let r0 = envelope.as_ref().map_or_else(|| x1[v][0] - x0[v][0], |e| e.refs[v].0);
@@ -477,6 +484,9 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
         } else {
             Some(Clearance::Position(surf))
         };
+        if let Some(j) = &joint {
+            j.restart(x1, vs, &mut st.ccd);
+        }
         super::super::ccd::resolve(&more, x0, x1, vs, m, im, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, vpre, e, warm, road.as_mut(), clearance, support);
         moving(dat, walls.vehicles, recs, off, x0, x1, vs, im, vpre, st, false);
         st.ccd.zones_relist += st.ccd.zones - z0;
@@ -487,12 +497,18 @@ fn relist(dat: &mut Dat, recs: &mut Vec<Rec>, own_reach: &mut [f32], surf: &[Sur
     // (side 60: one node between the road and a car, at most 0.03 microns a step, 41 steps).
     let before = dat.laws().then(|| x1.clone());
     let kept = |x1: &[Vec<Vec3>]| before.as_ref().is_some_and(|end| retained.iter().all(|p| p.keeps_gap(x0, end, x1)));
-    if constrain(dat, x1, vs, st) && !kept(x1) {
+    let changed = match &mut joint {
+        Some(j) => j.react(walls, x0, x1, vs, st),
+        None => constrain(dat, x1, vs, st),
+    };
+    if changed && !kept(x1) {
         st.wall_limit += 1;
         st.ccd.unresolved += 1;
     }
 }
 
+#[path = "dat_joint.rs"]
+mod joint;
 #[path = "dat_envelope.rs"]
 mod envelope;
 

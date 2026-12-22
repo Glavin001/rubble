@@ -21,6 +21,15 @@ fn generated_offset() {
     reverse_check(60., 0.9, generated(60., 0.9));
 }
 
+/// Strict contact, the second car 2 mm further over. A bumper bar left through its own cover,
+/// ended up behind the other car's panel, and the two cars drove off as one.
+#[test]
+fn strict_offset() {
+    let mut w = generated(60., 0.902);
+    w.continuous.as_mut().unwrap().require_deformable = true;
+    reverse_check(60., 0.902, w);
+}
+
 #[test]
 fn generated_powered_vs_coast() {
     withdrawal::run(generated(0., 0.));
