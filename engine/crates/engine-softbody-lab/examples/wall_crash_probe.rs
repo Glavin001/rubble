@@ -36,6 +36,39 @@ fn env(k: &str, d: f32) -> f32 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
 }
 
+/// Each step's contact work (`DatStats::contact_work`, `DAT_ENERGY=1`), and the kinetic
+/// energy change of holding nodes at the wall and of the car's own surfaces (J).
+#[derive(Default)]
+struct Ledger {
+    steps: Vec<(f64, f64, f64, u32)>,
+    work: f64,
+}
+
+impl Ledger {
+    fn note(&mut self, w: &ExplicitBeamsWorld, step: u32) {
+        if let Some(d) = &w.continuous {
+            let all = d.total.contact_work;
+            self.steps.push((all - self.work, d.last.wall_ke, d.last.ccd.ke - d.last.wall_ke, step));
+            self.work = all;
+        }
+    }
+
+    fn print(mut self) {
+        let sum = |f: fn(&(f64, f64, f64, u32)) -> f64| self.steps.iter().map(f).sum::<f64>() * 1e-3;
+        println!(
+            "LEDGER work done by contact {:.2} kJ (gained in some steps {:.3} kJ); kinetic: at the wall {:.2} kJ, own surfaces {:.2} kJ",
+            sum(|l| l.0), sum(|l| l.0.max(0.0)), sum(|l| l.1), sum(|l| l.2)
+        );
+        self.steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some(l) = self.steps.last().filter(|l| l.0 > 0.0) {
+            println!("LEDGER largest gain {:.4} J at step {}", l.0, l.3);
+        }
+        for l in self.steps.iter().take(4) {
+            println!("LEDGER step {}: work {:.0} J, wall {:.0} J, own surfaces {:.0} J", l.3, l.0, l.1, l.2);
+        }
+    }
+}
+
 fn main() -> Result<(), String> {
     let design = std::env::args().nth(1).unwrap_or_else(|| "kit_midsize".into());
     let l = stock::load(&design)?;
@@ -143,17 +176,7 @@ fn main() -> Result<(), String> {
             }
         }
     };
-    // `DAT_ENERGY=1`: the work contact did each step (`DatStats::contact_work`), and the part of the
-    // kinetic change that holding nodes at the wall made (the rest: the car's own surfaces).
-    let mut ledger: Vec<(f64, f64, f64, u32)> = Vec::new();
-    let mut before = 0.0;
-    let mut note = |w: &ExplicitBeamsWorld, step: u32| {
-        if let Some(d) = &w.continuous {
-            let all = d.total.contact_work;
-            ledger.push((all - before, d.last.wall_ke, d.last.ccd.ke - d.last.wall_ke, step));
-            before = all;
-        }
-    };
+    let mut ledger = Ledger::default();
     let mut step = 0;
     let (mut worst_x, mut worst_i, mut worst_xin, mut worst_iin, mut worst_node, mut worst_paint) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
     for k in 0..frames {
@@ -167,14 +190,14 @@ fn main() -> Result<(), String> {
             w.step();
             step += 1;
             watch(&w.vehicles[0], step);
-            note(&w, step);
+            ledger.note(&w, step);
         }
         let pm = pos(&w.vehicles[0]);
         for _ in half_per..per {
             w.step();
             step += 1;
             watch(&w.vehicles[0], step);
-            note(&w, step);
+            ledger.note(&w, step);
         }
         let p1 = pos(&w.vehicles[0]);
         let lead = half_per as f32 * 0.0005;
@@ -238,18 +261,6 @@ fn main() -> Result<(), String> {
         "ENERGY kinetic {:.1} -> {:.1} kJ, stored in beams {:.1} -> {:.1} kJ, contact response removed {:.2} kJ ({:.2} % of the kinetic before); com vz {v0:.2} -> {v1:.2} m/s (restitution {:.3}); beams broken {broken}, bent {bent}",
         ke0 * 1e-3, ke1 * 1e-3, u0 * 1e-3, u1 * 1e-3, removed * 1e-3, 100.0 * removed / ke0, -v1 / v0
     );
-    if !ledger.is_empty() {
-        let sum = |f: fn(&(f64, f64, f64, u32)) -> f64| ledger.iter().map(f).sum::<f64>() * 1e-3;
-        println!(
-            "LEDGER work done by contact {:.2} kJ (gained in some steps {:.3} kJ); kinetic: at the wall {:.2} kJ, own surfaces {:.2} kJ",
-            sum(|l| l.0), sum(|l| l.0.max(0.0)), sum(|l| l.1), sum(|l| l.2)
-        );
-        let gain = ledger.iter().copied().fold((0.0, 0.0, 0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
-        println!("LEDGER largest gain {:.4} J at step {}", gain.0, gain.3);
-        ledger.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for l in ledger.iter().take(4) {
-            println!("LEDGER step {}: work {:.0} J, wall {:.0} J, own surfaces {:.0} J", l.3, l.0, l.1, l.2);
-        }
-    }
+    ledger.print();
     Ok(())
 }
