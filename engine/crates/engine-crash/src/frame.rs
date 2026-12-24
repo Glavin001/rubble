@@ -8,6 +8,7 @@
 //! its own.
 
 use crate::model::Model;
+use crate::tumble::Tumble;
 use glam::{DMat3, DQuat, DVec3};
 use std::collections::BTreeMap;
 
@@ -28,15 +29,16 @@ pub struct Frame {
     pub inv: f64,
     /// Angular momentum about its centre.
     pub whirl: DVec3,
-    /// How it stands, as a matrix.
+    /// How it stands, as a matrix, where the step's pushes meet it.
     pub stands: DMat3,
     /// Its own inertia about its centre before it turned; that and what the step needs added;
     /// and the inverse of that.
     own: DMat3,
     inertia: DMat3,
     inverse: DMat3,
-    /// How it stands in the middle of the step, where its spin and pushes on it are reckoned.
-    half: DMat3,
+    free: Tumble,
+    /// How it will have turned in so long (s), while nothing pushes it.
+    next: (DQuat, f64),
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
@@ -141,6 +143,9 @@ pub struct Frames {
     pub on: Vec<u32>,
     pub home: Vec<DVec3>,
     pub arm: Vec<DVec3>,
+    /// The same as a step that had to be split began.
+    first: Vec<DVec3>,
+    stood: Vec<DMat3>,
     /// The body each point is tied to, or [`FREE`], and its mass.
     pub by: Vec<u32>,
     kg: Vec<f64>,
@@ -259,8 +264,9 @@ impl Frames {
     /// points tied to none of them (`by` is [`FREE`]) go free, with their velocity in `v`. All
     /// of it moves on as it did, so momentum, spin and energy stay what they were.
     pub fn split(&mut self, f: u32, into: Vec<Vec<u32>>, v: &mut [DVec3]) {
-        let old = self.all[f as usize].clone();
-        let r = DMat3::from_quat(old.turn);
+        let mut old = self.all[f as usize].clone();
+        old.swing();
+        let r = old.stands;
         let carried = |home: DVec3| old.v + old.spin.cross(r * (home - old.home));
         for &i in &old.points {
             if self.by[i as usize] == FREE {
@@ -294,7 +300,7 @@ impl Frames {
             take(all.at, all.kg, g.whirl);
             made.push((g, bodies, points));
         }
-        // They were reckoned half a step apart: the heaviest takes up the difference.
+        // What rounding and what the step needed added leave over goes to the heaviest.
         if let Some((g, ..)) = made
             .iter_mut()
             .filter(|_| old.inv > 0.0)
@@ -353,7 +359,7 @@ impl Frames {
 
     fn swing(&mut self) {
         for f in &mut self.all {
-            f.stands = DMat3::from_quat(f.turn);
+            f.swing();
             for &i in &f.points {
                 self.arm[i as usize] = f.stands * (self.home[i as usize] - f.home);
             }
@@ -375,9 +381,9 @@ impl Frames {
         }
     }
 
-    /// Start a step ([`Frames::ready`] and the forces come first): take the forces of `dt` on the frames (their own and `pull` on their
-    /// points), and give each point the even motion that ends where its frame will have
-    /// carried it.
+    /// Start a step ([`Frames::ready`] and the forces come first): take the forces of `dt` on the
+    /// frames (their own and `pull` on their points), and give each point the even motion that
+    /// ends where its frame will have carried it.
     pub fn begin(
         &mut self,
         x: &[DVec3],
@@ -407,12 +413,13 @@ impl Frames {
             if f.inv > 0.0 {
                 f.v += (force * f.inv + gravity) * dt;
                 f.whirl += torque * dt;
-                f.wander(dt);
+                f.spin = f.answer(f.whirl);
             }
+            f.next.1 = 0.0;
             if f.points.is_empty() {
                 continue;
             }
-            let ahead = DMat3::from_quat(turned(f.turn, f.spin, dt));
+            let ahead = f.ahead(dt);
             let to = f.x + f.v * dt;
             for &i in &f.points {
                 let i = i as usize;
@@ -440,12 +447,40 @@ impl Frames {
     pub fn moved(&mut self, dt: f64) {
         for f in &mut self.all {
             f.x += f.v * dt;
-            f.turn = turned(f.turn, f.spin, dt);
+            f.ahead(dt);
+            f.turn = f.next.0;
+            f.next.1 = 0.0;
         }
     }
 
-    /// End a step: each point's own velocity, as its frame has it.
-    pub fn finish(&self, v: &mut [DVec3]) {
+    /// Go on with `left` of a step after moving for part of it: each point again goes the even
+    /// way its frame will have carried it, from where that is now.
+    pub fn resume(&mut self, v: &mut [DVec3], left: f64) {
+        if self.first.is_empty() {
+            self.first.clone_from(&self.arm);
+            self.stood = self.all.iter().map(|f| f.stands).collect();
+        }
+        for f in self.all.iter_mut().filter(|f| !f.points.is_empty()) {
+            f.swing();
+            let ahead = f.ahead(left);
+            for &i in &f.points {
+                let i = i as usize;
+                let home = self.home[i] - f.home;
+                self.arm[i] = f.stands * home;
+                v[i] = f.v + (ahead * home - self.arm[i]) / left;
+            }
+        }
+    }
+
+    /// End a step: each point's own velocity, as its frame has it where the step's forces met it.
+    pub fn finish(&mut self, v: &mut [DVec3]) {
+        if !self.first.is_empty() {
+            self.arm = std::mem::take(&mut self.first);
+            for (f, stood) in self.all.iter_mut().zip(self.stood.drain(..)) {
+                f.stands = stood;
+                f.reckon();
+            }
+        }
         for f in &self.all {
             for &i in &f.points {
                 v[i as usize] = f.v + f.spin.cross(self.arm[i as usize]);
@@ -501,7 +536,8 @@ impl Frame {
             own: DMat3::ZERO,
             inertia: DMat3::ZERO,
             inverse: DMat3::ZERO,
-            half: DMat3::IDENTITY,
+            free: Tumble::default(),
+            next: (DQuat::IDENTITY, 0.0),
             was: (v, spin),
             whirled: DVec3::ZERO,
             late: Default::default(),
@@ -525,42 +561,63 @@ impl Frame {
     fn weigh(&mut self, more: f64) {
         self.inertia = self.own + DMat3::from_diagonal(DVec3::splat(more));
         self.inverse = self.inertia.inverse();
-        self.half = self.stands;
+        self.free = Tumble::new(self.inertia);
     }
     /// The spin an angular momentum `l` gives it.
     #[inline(always)]
     pub(crate) fn answer(&self, l: DVec3) -> DVec3 {
-        let h = &self.half;
-        let own = DVec3::new(h.x_axis.dot(l), h.y_axis.dot(l), h.z_axis.dot(l));
-        *h * (self.inverse * own)
+        self.standing(&self.stands, l)
+    }
+    /// The same if it stood like this.
+    #[inline(always)]
+    fn standing(&self, r: &DMat3, l: DVec3) -> DVec3 {
+        let own = DVec3::new(r.x_axis.dot(l), r.y_axis.dot(l), r.z_axis.dot(l));
+        *r * (self.inverse * own)
     }
     /// Its inertia as it stands.
     pub(crate) fn stand(&self) -> DMat3 {
-        self.half * self.inertia * self.half.transpose()
+        self.stands * self.inertia * self.stands.transpose()
     }
-    /// Spin as it will on average for the next `dt`. A spinning thing's axis wanders, so with
-    /// its inertia as it stands half way: found in two rounds.
-    fn wander(&mut self, dt: f64) {
-        for _ in 0..2 {
-            self.half = DMat3::from_quat(turned(self.turn, self.spin, 0.5 * dt));
+    /// How hard it is to turn, about whatever axis that is easiest (kg m²); 0 if it cannot be.
+    pub(crate) fn stubborn(&self) -> f64 {
+        let i = &self.inverse;
+        let ease = i.x_axis.x + i.y_axis.y + i.z_axis.z;
+        if self.inv > 0.0 && ease > 0.0 {
+            1.0 / ease
+        } else {
+            0.0
+        }
+    }
+    /// Reckon the step's pushes where it is now.
+    fn swing(&mut self) {
+        self.stands = DMat3::from_quat(self.turn);
+        self.reckon();
+    }
+    /// Its spin, from its angular momentum and how it stands.
+    fn reckon(&mut self) {
+        if self.inv > 0.0 {
             self.spin = self.answer(self.whirl);
         }
+    }
+    /// It was pushed: where it will have turned must be found again.
+    pub(crate) fn pushed(&mut self) {
+        self.next.1 = 0.0;
+    }
+    /// How it will stand in `dt` if nothing pushes it any more.
+    fn ahead(&mut self, dt: f64) -> DMat3 {
+        if self.next.1 != dt {
+            let to = if self.inv > 0.0 {
+                self.free.after(self.turn, self.whirl, dt)
+            } else {
+                turned(self.turn, self.spin, dt)
+            };
+            self.next = (to, dt);
+        }
+        DMat3::from_quat(self.next.0)
     }
 }
 
 /// `turn` after spinning at `w` for `dt`.
 fn turned(turn: DQuat, w: DVec3, dt: f64) -> DQuat {
-    let half = w * (0.5 * dt);
-    let s = half.length_squared();
-    if s > 0.01 {
-        return (DQuat::from_scaled_axis(w * dt) * turn).normalize();
-    }
-    // The series of sine and cosine, to the last bit for so small a turn.
-    let sin = 1.0 - s / 6.0 * (1.0 - s / 20.0 * (1.0 - s / 42.0 * (1.0 - s / 72.0)));
-    let cos =
-        1.0 - s / 2.0 * (1.0 - s / 12.0 * (1.0 - s / 30.0 * (1.0 - s / 56.0 * (1.0 - s / 90.0))));
-    let v = half * sin;
-    let q = DQuat::from_xyzw(v.x, v.y, v.z, cos) * turn;
-    // Already of length 1 but for rounding.
-    q * (1.5 - 0.5 * q.length_squared())
+    (DQuat::from_scaled_axis(w * dt) * turn).normalize()
 }

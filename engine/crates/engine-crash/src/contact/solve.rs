@@ -9,7 +9,8 @@
 
 use super::shape::Kind;
 use crate::frame::FREE;
-use crate::movers::{Couple, Movers};
+use crate::grip::Grip;
+use crate::movers::Movers;
 use glam::DVec3;
 
 /// A pair of a watch: which two patches, and where that watch was when last seen.
@@ -24,8 +25,8 @@ pub struct Place {
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub at: Place,
-    pub v: [u32; 4],
-    pub w: [f64; 4],
+    /// Its points, and how they take its impulses; n leads from B to A.
+    pub grip: Grip,
     pub n: DVec3,
     pub touch: f64,
     /// The speed to part at (m/s): nothing, or a hair a step.
@@ -33,8 +34,6 @@ pub struct Stop {
     /// The impulses so far: along n, and across.
     pub push: f64,
     pub rub: DVec3,
-    /// The spin its impulses would have added and the couples have taken back.
-    pub lost: DVec3,
 }
 
 /// What a stop pushes on: a free point, or a frame at one or more of its points.
@@ -44,9 +43,9 @@ struct Part {
     /// The part added before it that pushes on the same thing.
     last: u32,
     inv: f64,
-    /// The sum of its points' weights; the moment a unit push has about the frame's centre,
-    /// and the spin that gives it.
-    line: f64,
+    /// What it gets of a unit push: momentum, and about a frame's centre a moment; and the spin
+    /// that gives it.
+    line: DVec3,
     lever: DVec3,
     answer: DVec3,
 }
@@ -112,36 +111,24 @@ impl Solver {
         self.answers.resize(row(i + 1), 0.0);
         self.latest
             .resize(m.frames.on.len() + m.frames.all.len(), FREE);
-        let on = s.v.map(|i| m.frames.on[i as usize]);
-        for c in 0..4 {
-            let f = on[c];
+        for (c, h) in s.grip.holds().iter().enumerate() {
+            let (line, lever) = s.grip.share(c, s.n);
             let mut p = Part {
                 stop: i as u32,
                 last: FREE,
-                inv: m.inv[s.v[c] as usize],
-                line: s.w[c],
-                lever: DVec3::ZERO,
+                inv: m.inv[h.point as usize],
+                line,
+                lever,
                 answer: DVec3::ZERO,
             };
-            if f != FREE {
-                if on[..c].contains(&f) {
-                    continue;
-                }
-                let mut arm = DVec3::ZERO;
-                p.line = 0.0;
-                for d in (c..4).filter(|&d| on[d] == f) {
-                    p.line += s.w[d];
-                    arm += m.frames.arm[s.v[d] as usize] * s.w[d];
-                }
-                let f = &m.frames.all[f as usize];
-                p.inv = f.inv;
-                p.lever = arm.cross(s.n);
-                p.answer = f.answer(p.lever);
+            if h.on != FREE {
+                let f = &m.frames.all[h.on as usize];
+                (p.inv, p.answer) = (f.inv, f.answer(lever));
             }
             if p.inv == 0.0 {
                 continue;
             }
-            let owner = m.frames.owner(s.v[c]) as usize;
+            let owner = m.frames.owner(h.point) as usize;
             p.last = self.latest[owner];
             self.latest[owner] = self.parts.len() as u32;
             self.touched.push(owner as u32);
@@ -149,9 +136,8 @@ impl Solver {
             let mut k = self.latest[owner];
             while k != FREE {
                 let q = self.parts[k as usize];
-                let n = s.n.dot(stops[q.stop as usize].n);
                 self.answers[row(i) + q.stop as usize] +=
-                    p.inv * p.line * q.line * n + p.lever.dot(q.answer);
+                    p.inv * p.line.dot(q.line) + p.lever.dot(q.answer);
                 k = q.last;
             }
             if p.last != FREE {
@@ -195,13 +181,13 @@ impl Solver {
                 .iter_mut()
                 .filter(|s| s.push > 0.0 || s.rub != DVec3::ZERO)
             {
-                let slide = m.across(&s.v, &s.w, s.n);
+                let slide = s.grip.across(m, s.n);
                 let speed = slide.length();
                 let way = if speed > 0.0 { slide / speed } else { continue };
-                let mass = m.weigh(&s.v, &s.w, way);
+                let mass = s.grip.weigh(m, way);
                 let to = (s.rub - slide * mass).clamp_length_max(friction * s.push);
                 most = most.max((to - s.rub).length() / mass);
-                m.give(&s.v, &s.w, to - s.rub, rub);
+                s.grip.give(m, to - s.rub, rub);
                 s.rub = to;
             }
             if most < fine {
@@ -218,7 +204,7 @@ impl Solver {
             if g.solve(fine) {
                 for (&(_, i), &push) in own.iter().zip(&g.push) {
                     let s = &mut stops[i as usize];
-                    m.give(&s.v, &s.w, s.n * (push - s.push), log);
+                    s.grip.give(m, s.n * (push - s.push), log);
                     s.push = push;
                 }
             }
@@ -261,7 +247,7 @@ impl Group {
                 let w = answers[row(i as usize) + j as usize];
                 (self.a[r * n + c], self.a[c * n + r]) = (w, w);
             }
-            self.over.push(m.relative(&s.v, &s.w).dot(s.n) - s.part);
+            self.over.push(s.grip.parting(m).dot(s.n) - s.part);
         }
         for r in 0..n {
             self.bare
@@ -386,9 +372,6 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     }
     s[0] + s[1] + s[2] + s[3] + rest
 }
-
-/// A stop's couple goes with it.
-pub type Turned = (Place, [u32; 4], Couple);
 
 /// Points and frames in groups, with what the pairs of each hold and owe.
 #[derive(Clone, Debug, Default)]

@@ -2,6 +2,7 @@
 
 pub mod build;
 pub mod clear;
+mod flaps;
 pub mod holds;
 pub mod mend;
 pub mod mounts;

@@ -3,6 +3,7 @@
 //! once; and where one patch's outline runs along another, both get corners at the same places
 //! along it, which then are one.
 
+use super::flaps::{cell, pieces, stays};
 use super::mend::{mend, tidy};
 use super::net::{key, on_line, Mesh, Net, Seek};
 use super::remesh::remesh;
@@ -42,7 +43,32 @@ pub fn sheet(m: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
             break;
         }
     }
-    best.expect("cut at least once").1
+    crumbs(best.expect("cut at least once").1, size)
+}
+
+/// Sewing and trimming can leave crumbs and flaps. They go, and what was to be held there holds
+/// the nearest corner, unless that is far off: then it is a small piece in its own right.
+fn crumbs((mut m, ids): (Mesh, Vec<u32>), size: f64) -> (Mesh, Vec<u32>) {
+    let all = pieces(&m.t, &m.x);
+    let least = cell(size).min(all[0].0);
+    let large = all.iter().filter(|p| p.0 >= least).flat_map(|p| &p.1);
+    let large: BTreeSet<u32> = large.flat_map(|&k| m.t[k]).collect();
+    let nearest = |p: DVec3, of: &BTreeSet<u32>, x: &[DVec3]| {
+        let far = |i: &u32| x[*i as usize].distance_squared(p);
+        let all = of.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        *all.expect("a sheet has corners")
+    };
+    let at: Vec<DVec3> = ids.iter().map(|&i| m.x[i as usize]).collect();
+    let far = |p: DVec3| m.x[nearest(p, &large, &m.x) as usize].distance(p) > 0.5 * size;
+    let alone = ids.iter().zip(&at).filter(|(_, p)| far(**p));
+    let alone: BTreeSet<u32> = alone.map(|(&i, _)| i).collect();
+    let mut stay = stays(&m.t, &m.x, least, &alone).into_iter();
+    m.t.retain(|_| stay.next() == Some(true));
+    let kept: BTreeSet<u32> = m.t.iter().flatten().copied().collect();
+    let ids: Vec<u32> = at.into_iter().map(|p| nearest(p, &kept, &m.x)).collect();
+    let to = m.pack();
+    let new = |i: u32| to[i as usize].expect("it was kept");
+    (m, ids.into_iter().map(new).collect())
 }
 
 fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {

@@ -51,7 +51,8 @@ fn hit(material: Material, kmh: f64, time: f64) -> Outcome {
 
 #[test]
 fn every_material_behaves_like_itself() {
-    let mild = hit(Material::mild(), 40.0, 0.05);
+    // Crushed flat, mild steel takes a tenth of a second to push the boxes apart.
+    let mild = hit(Material::mild(), 40.0, 0.12);
     let strong = hit(Material::steel("DP800", 462e6, 839e6), 40.0, 0.05);
     let light = hit(Material::aluminium(), 40.0, 0.08);
     // Rubber this thin can only take a tap.

@@ -1,6 +1,7 @@
 //! Puts a car together: stations, held corners, sheets cut to them, and what they carry.
 
 use super::clear::{clear, Cleared};
+use super::flaps;
 use super::holds::{fastener, Holds};
 use super::net::{key, Mesh, Seek};
 use super::parts::{material, middle, Join, Part, Parts, Shape};
@@ -68,7 +69,7 @@ impl<'a> Build<'a> {
         b.mounts();
         b.wheels();
         b.weigh();
-        b.cleared = clear(&mut b.m, &b.within);
+        b.cleared = clear(&mut b.m, &b.within, flaps::cell(b.cell));
         b
     }
 

@@ -5,7 +5,7 @@
 
 use crate::beam::Beams;
 use crate::clock::{Clock, Stage};
-use crate::contact::Contact;
+use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
 use crate::fold::{self, Law};
 use crate::frame::Frames;
@@ -329,17 +329,17 @@ impl Sim {
                     self.time * 1e3
                 );
                 self.place();
+                self.frames.resume(&mut self.v, left);
                 let clock = &mut self.clock;
                 self.contact.look(&self.x, &self.grid, &self.v, left, clock);
             }
         }
         self.frames.finish(&mut self.v);
-        let (held, turned) = self
+        let met = self
             .contact
             .settle(&self.was, &self.v, &self.inv, &self.frames);
-        self.ledger.pressed = held;
         self.clock.lap(Stage::Settle);
-        self.account(dt, tally, turned);
+        self.account(dt, tally, met);
         self.clock.lap(Stage::Account);
         self.tear(dt);
         self.clock.lap(Stage::Joints);
@@ -363,14 +363,12 @@ impl Sim {
         }
     }
 
-    fn account(&mut self, dt: f64, tally: Tally, turned: f64) {
-        let (mut kinetic, mut metal, mut push, mut rub, mut change) = (0.0, 0.0, turned, 0.0, 0.0);
+    fn account(&mut self, dt: f64, tally: Tally, met: Settled) {
+        let (mut kinetic, mut metal, mut change) = (0.0, 0.0, 0.0);
         for i in 0..self.x.len() {
             let (a, b) = (self.was[i], self.v[i]);
             let mean = (a + b) * 0.5;
             metal += wide(self.force[i]).dot(mean) * dt;
-            push += self.contact.push[i].dot(mean);
-            rub += self.contact.rub[i].dot(mean);
             if self.inv[i] > 0.0 {
                 kinetic += 0.5 * self.mass[i] * a.dot(b);
                 change += self.mass[i] * (b - a).dot(mean);
@@ -383,12 +381,13 @@ impl Sim {
         let l = &mut self.ledger;
         l.kinetic = kinetic;
         l.metal_work += metal;
-        l.push_work += push;
+        l.pressed = met.held;
+        l.push_work += met.pushed;
         l.damping += tally.damped;
-        l.friction -= rub;
+        l.friction -= met.rubbed;
         l.contact = -l.push_work - l.pressed;
         // Whatever else changed the motion came from outside: gravity, clamps, moving walls.
-        l.outside += change - metal - push - rub;
+        l.outside += change - metal - met.pushed - met.rubbed;
         l.elastic = tally.elastic;
         l.plastic += tally.plastic;
     }

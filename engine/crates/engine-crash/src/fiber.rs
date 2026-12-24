@@ -84,6 +84,8 @@ pub struct Pose {
     /// Moduli (Pa).
     pub young: f32,
     pub shear: f32,
+    /// The most of them that is left of each strip's.
+    pub worn: f32,
 }
 
 /// What a slice answers, for each m³ of metal: the work a change of `stretch`, `by_z`, `by_y`
@@ -188,7 +190,7 @@ impl Slice {
             let was = W::load(&f.stretch);
             let give = W::load(&f.give) + (long - was) * 2.0 / (long + was);
             let skew = W::load(&f.skew) + W::load(&f.shear) * p.twist;
-            let firm = W::load(&f.firm).min(long * long);
+            let firm = W::load(&f.firm).min(long * long).min(W::all(p.worn));
             let (young, shear) = (firm * p.young, firm * p.shear);
             let (s, t) = (give * young, skew * shear);
             let limit = W::load(&f.yield_pa);

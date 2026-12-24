@@ -20,12 +20,13 @@ mod watch;
 
 use crate::clock::{Clock, Stage};
 use crate::frame::Frames;
+use crate::grip::Grip;
 use crate::model::Tri;
-use crate::movers::{Couple, Movers};
+use crate::movers::Movers;
 use crate::simd::Grid;
 use glam::DVec3;
 use shape::{clearance, meet, near, Kind, Near};
-use solve::{Groups, Place, Solver, Stop, Turned};
+use solve::{Groups, Place, Solver, Stop};
 use watch::{Spring, Watch, Watches};
 
 /// A spring: its pair, its place in the watch, and its points.
@@ -37,15 +38,15 @@ struct Press {
     at: Place,
     /// Its spring's place in the watch.
     spring: u32,
-    v: [u32; 4],
+    grip: Grip,
     n: Near,
     /// What it weighs along its push (kg), and what its spring held as the step began (J).
     mass: f64,
     bank: f64,
     /// Its impulse (kg m/s).
     push: f64,
-    /// What keeps it from adding spin.
-    couple: Option<Couple>,
+    /// The impulse it rubs with.
+    rub: DVec3,
 }
 
 /// Counts for reports.
@@ -63,6 +64,14 @@ pub struct Tally {
     pub thinnest: f64,
 }
 
+/// A step's books (J): what the springs hold now, and what pushing and rubbing did to the motion.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settled {
+    pub held: f64,
+    pub pushed: f64,
+    pub rubbed: f64,
+}
+
 pub struct Contact {
     watches: Watches,
     /// Coulomb friction of metal on metal.
@@ -76,8 +85,6 @@ pub struct Contact {
     /// The pairs that press now.
     pressing: Vec<Press>,
     stops: Vec<Stop>,
-    /// The couples that keep the stops from adding spin, and the pairs they are for.
-    couples: Vec<Turned>,
     solver: Solver,
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
@@ -87,6 +94,8 @@ pub struct Contact {
     started: bool,
 }
 
+/// A speed that does not matter (m/s).
+const FINE: f64 = 1e-6;
 /// Rounds of stopping before the step is split.
 const ROUNDS: u32 = 12;
 /// The gap kept, as a share of touching.
@@ -115,7 +124,6 @@ impl Contact {
             pressing: Vec::new(),
             stops: Vec::new(),
             done: Vec::new(),
-            couples: Vec::new(),
             solver: Solver::default(),
             books: Vec::new(),
             groups: Groups::default(),
@@ -203,12 +211,12 @@ impl Contact {
                         kind: p.kind,
                     },
                     spring: k as u32 - 1,
-                    v: p.v,
+                    grip: Grip::new(p.v, n.w, x, m),
                     n,
                     mass: 0.0,
                     bank: 0.0,
                     push: 0.0,
-                    couple: None,
+                    rub: DVec3::ZERO,
                 });
             }
         }
@@ -235,96 +243,83 @@ impl Contact {
             pen = pen.max((2.0 * p.bank / p.k).sqrt());
             p.slack = s.n.gap + pen;
             s.bank = p.bank;
-            s.mass = m.weigh(&s.v, &s.n.w, s.n.n);
+            s.mass = s.grip.weigh(m, s.n.n);
             s.push = (p.k * pen * dt).min(cover(s, 0.0, was, m));
         }
         self.tally.pressing += self.pressing.len() as u64;
         for s in &self.pressing {
-            m.give(&s.v, &s.n.w, s.n.n * s.push, &mut self.push);
+            s.grip.give(m, s.n.n * s.push, &mut self.push);
         }
         // Springs that share points move each other: hold every one to its account.
         for _ in 0..4 {
             for s in &mut self.pressing {
                 let less = cover(s, s.push, was, m).min(s.push);
                 if less < s.push {
-                    m.give(&s.v, &s.n.w, s.n.n * (less - s.push), &mut self.push);
+                    s.grip.give(m, s.n.n * (less - s.push), &mut self.push);
                     s.push = less;
                 }
             }
         }
         for s in &mut self.pressing {
-            let j =
-                (-m.across(&s.v, &s.n.w, s.n.n) * s.mass).clamp_length_max(self.friction * s.push);
-            m.give(&s.v, &s.n.w, j, &mut self.rub);
-            s.couple = m.untwist(&s.v, x, s.n.n.cross(j) * s.n.gap);
+            if s.push <= 0.0 {
+                continue;
+            }
+            let slide = s.grip.across(m, s.n.n);
+            let mass = s.grip.weigh(m, slide.normalize_or_zero());
+            s.rub = (slide * -mass).clamp_length_max(self.friction * s.push);
+            s.grip.give(m, s.rub, &mut self.rub);
         }
         m.spread();
         clock.lap(Stage::Press);
     }
 
     /// Book each spring's work now that the step's velocities are final; what a stop took from
-    /// the motion goes into its spring too. Returns the energy the springs hold, and the work
-    /// done by the couples, which `push` and `rub` leave out.
-    pub fn settle(
-        &mut self,
-        was: &[DVec3],
-        v: &[DVec3],
-        inv: &[f64],
-        frames: &Frames,
-    ) -> (f64, f64) {
+    /// the motion goes into its spring too.
+    pub fn settle(&mut self, was: &[DVec3], v: &[DVec3], inv: &[f64], frames: &Frames) -> Settled {
         self.done.append(&mut self.stops);
-        let work = |at: &[u32; 4], w: &[f64; 4], n: DVec3, push: f64| {
-            0.5 * push * n.dot(relative(at, w, was) + relative(at, w, v))
-        };
         self.books.clear();
-        let mut turned = 0.0;
+        let mut sum = Settled::default();
         for s in &self.pressing {
-            let more = s.couple.map_or(0.0, |c| c.work(was, v, frames));
-            turned += more;
+            let work = s.grip.work(s.n.n * s.push, was, v, frames);
+            sum.pushed += work;
+            sum.rubbed += s.grip.work(s.rub, was, v, frames);
             if let Some(w) = self.watches.watch(s.at.who, s.at.watch) {
                 let p = &mut w.springs[s.spring as usize];
-                p.bank -= work(&s.v, &s.n.w, s.n.n, s.push) + more;
+                p.bank -= work;
                 p.booked = true;
-                self.books.push((s.at, s.spring, s.v));
+                self.books.push((s.at, s.spring, s.grip.v));
             }
         }
         for s in &self.done {
+            let g = &s.grip;
+            let work = g.work(s.n * s.push, was, v, frames);
+            sum.pushed += work;
+            sum.rubbed += g.work(s.rub, was, v, frames);
             let Some(w) = self.watches.watch(s.at.who, s.at.watch) else {
                 continue;
             };
-            let same = |p: &Spring| p.v == s.v && p.kind == s.at.kind;
+            let same = |p: &Spring| p.v == g.v && p.kind == s.at.kind;
             let at = w.springs.iter().position(same).unwrap_or_else(|| {
                 w.springs
-                    .push(Spring::new(s.at.kind, s.v, s.touch, s.touch));
+                    .push(Spring::new(s.at.kind, g.v, s.touch, s.touch));
                 w.springs.len() - 1
             });
             let p = &mut w.springs[at];
-            p.bank -= work(&s.v, &s.w, s.n, s.push);
+            p.bank -= work;
             // A pair may have pressed and been stopped, or stopped more than once.
             if !std::mem::replace(&mut p.booked, true) {
-                self.books.push((s.at, at as u32, s.v));
+                self.books.push((s.at, at as u32, g.v));
             }
         }
         self.done.clear();
-        for (at, v4, c) in self.couples.drain(..) {
-            let more = c.work(was, v, frames);
-            turned += more;
-            if let Some(w) = self.watches.watch(at.who, at.watch) {
-                let mine = |p: &&mut Spring| p.v == v4 && p.kind == at.kind;
-                if let Some(p) = w.springs.iter_mut().find(mine) {
-                    p.bank -= more;
-                }
-            }
-        }
         self.square(inv, frames);
-        let mut held = 0.0;
         for &k in &self.watches.live {
             for p in &mut self.watches.all[k as usize].springs {
                 (p.bank, p.booked) = (p.bank.max(0.0), false);
-                held += p.bank;
+                sum.held += p.bank;
             }
         }
-        (held, turned)
+        sum
     }
 
     /// Pairs that lean on each other push through each other, so one can end a step having given
@@ -393,9 +388,9 @@ impl Contact {
             let touch = w
                 .springs
                 .iter()
-                .find(|s| s.v == p.v)
+                .find(|s| s.v == p.grip.v)
                 .map_or(1.0, |s| s.touch);
-            (p.v, p.n.gap / touch, p.push / dt)
+            (p.grip.v, p.n.gap / touch, p.push / dt)
         };
         self.pressing.iter().map(one).collect()
     }
@@ -457,42 +452,28 @@ impl Contact {
                 self.tally.most_rounds = self.tally.most_rounds.max(round);
                 return 1.0;
             }
-            if round == ROUNDS {
+            // Nothing left to push, or too much.
+            if round == ROUNDS || self.stops.len() == known {
                 self.tally.splits += 1;
                 return first;
             }
             self.tally.stopped += (self.stops.len() - known) as u64;
-            self.solve(x, m);
+            let (push, rub) = (&mut self.push, &mut self.rub);
+            self.solver
+                .solve(&mut self.stops, m, self.friction, FINE, push, rub);
+            m.spread();
             clock.lap(Stage::Stop);
         }
         unreachable!()
     }
 
-    /// Impulses for all the stops together.
-    fn solve(&mut self, x: &[DVec3], m: &mut Movers) {
-        let fine = 1e-6;
-        let (push, rub) = (&mut self.push, &mut self.rub);
-        self.solver
-            .solve(&mut self.stops, m, self.friction, fine, push, rub);
-        for s in &mut self.stops {
-            let apart = (0..4).fold(DVec3::ZERO, |d, c| d + x[s.v[c] as usize] * s.w[c]);
-            let lost = apart.cross(s.n * s.push + s.rub);
-            if let Some(c) = m.untwist(&s.v, x, lost - s.lost) {
-                self.couples.push((s.at, s.v, c));
-            }
-            s.lost = lost;
-        }
-        m.spread();
-    }
-
-    /// The points have moved by `v`·`dt`.
+    /// The points have moved by `v`·`dt`, for all or part of a step.
     pub fn moved(&mut self, dt: f64) {
         self.watches.moved(dt);
     }
 }
 
-/// When a pair would meet in the step ahead, if it would, and what must stop it: nothing where
-/// none of its points can be moved.
+/// When a pair would meet in the step ahead, if it would, and what must stop it, if a push can.
 fn check(
     kind: Kind,
     ids: [u32; 4],
@@ -511,6 +492,17 @@ fn check(
     }
     let part = OPEN * (keep - n.gap).max(0.0) / dt;
     let (t, n) = meet(kind, &at, &go, floor)?;
+    let grip = Grip::new(ids, n.w, x, m);
+    // Along the straight ways they go in a step two things can close at another speed than they
+    // do at this moment: each may be turning, and they may be out of line. A push may only stop
+    // what they do at this moment; to ask for more would throw them back, and a splinter caught
+    // between two walls would gain speed off each. Where that is not enough a shorter way is.
+    let felt = grip.parting(m).dot(n.n);
+    if felt > -FINE || grip.weigh(m, n.n) == 0.0 {
+        return Some((t, None));
+    }
+    let bend = m.relative(&ids, &n.w).dot(n.n) - felt;
+    let part = part - bend.max(0.0);
     let at = Place {
         who: (0, 0),
         watch: 0,
@@ -518,16 +510,14 @@ fn check(
     };
     let stop = Stop {
         at,
-        v: ids,
-        w: n.w,
+        grip,
         n: n.n,
         touch,
         part,
         push: 0.0,
         rub: DVec3::ZERO,
-        lost: DVec3::ZERO,
     };
-    Some((t, (m.weigh(&ids, &n.w, n.n) > 0.0).then_some(stop)))
+    Some((t, Some(stop)))
 }
 
 /// Springs take this share of the stiffness the step could carry on their points alone; the
@@ -540,7 +530,7 @@ fn cover(s: &Press, now: f64, was: &[DVec3], m: &Movers) -> f64 {
     let u = 0.5
         * s.n
             .n
-            .dot(relative(&s.v, &s.n.w, was) + m.relative(&s.v, &s.n.w))
+            .dot(relative(&s.grip.v, &s.n.w, was) + s.grip.parting(m))
         - 0.5 * now / s.mass;
     (s.mass * (-u + (u * u + 2.0 * s.bank / s.mass).sqrt())).max(0.0)
 }

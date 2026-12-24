@@ -1,17 +1,25 @@
 //! The Kit's car, as the solver gets it.
 
-use engine_crash::{crossing::standing, Sim};
+use engine_crash::{
+    crossing::{in_step, standing},
+    model::SKIN,
+    Model, Sim,
+};
 use engine_crash_lab::{
-    car::{kit, scale::weigh},
-    crash::slab,
+    car::{kit, scale::weigh, Report},
+    crash::{crash, slab},
 };
 use glam::DVec3;
+use std::sync::LazyLock;
+
+/// It takes a minute to build.
+static CAR: LazyLock<(Model, Report)> = LazyLock::new(|| kit("kit_midsize", 0.2).unwrap());
 
 /// It weighs what the Kit says, balances where a front-engined car does, nothing in it passes
 /// through anything, and it stands on its springs without falling or coming apart.
 #[test]
 fn the_car_stands() {
-    let (mut m, made) = kit("kit_midsize", 0.2).unwrap();
+    let (mut m, made) = CAR.clone();
     // Every panel is held where the Kit holds it, to about half a cell.
     assert!(made.off < 0.12, "{made:?}");
     let w = weigh(&m);
@@ -43,4 +51,49 @@ fn the_car_stands() {
         (0.6..1.1).contains(&share),
         "the springs carry {share} of it"
     );
+}
+
+/// Cutting overlaps out of the panels leaves no splinter or loose flap: next to nothing in
+/// weight, they would be thrown about by the least touch.
+#[test]
+fn nothing_in_it_is_a_crumb() {
+    let m = &CAR.0;
+    let mut kg = vec![0.0; m.points.len()];
+    let mut metal = vec![false; m.points.len()];
+    for t in m.tris.iter().filter(|t| t.material != SKIN) {
+        let [a, b, c] = t.v.map(|i| DVec3::from(m.points[i as usize]));
+        let area = 0.5 * (b - a).cross(c - a).length();
+        for i in t.v {
+            metal[i as usize] = true;
+            kg[i as usize] += area * t.thick * m.materials[t.material as usize].density / 3.0;
+        }
+    }
+    let least = (0..kg.len())
+        .filter(|&i| metal[i])
+        .map(|i| kg[i])
+        .fold(f64::MAX, f64::min);
+    assert!(least > 1e-4, "a corner of {least} kg");
+}
+
+/// Two of them at 200 km/h each: nothing passes through anything, no energy comes from nowhere,
+/// contact takes none of it, and both are crushed alike.
+#[test]
+fn two_cars_meet_at_200() {
+    let set = crash("headon", &CAR.0, 200.0);
+    let m = &set.model;
+    let mut s = Sim::new(m);
+    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+    for k in 0..400 {
+        let from = (k % 16 == 0).then(|| (s.x.clone(), s.frames.on.clone()));
+        s.step(1.0 / 16000.0);
+        if let Some((from, on)) = from {
+            assert!(in_step(&tris, &from, &s).is_empty());
+            assert!(s.contact.overlooked(&tris, &on, &s.x).is_empty());
+        }
+        let l = s.ledger;
+        assert!(l.gap().abs() < 0.01 * l.start, "energy from nowhere: {l:?}");
+    }
+    let l = s.ledger;
+    assert!(l.contact.abs() < 1e-3 * l.start, "contact took some: {l:?}");
+    assert!(l.plastic > 0.2 * l.start, "they barely bent: {l:?}");
 }

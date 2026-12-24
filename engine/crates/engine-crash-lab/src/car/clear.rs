@@ -5,11 +5,13 @@
 //! which is about how far apart a car's panels are. Sheets are pushed off each other the short
 //! way. The skins of members and blocks, which only touch and have no strength of their own, are
 //! drawn in from what they poke through; where that is not enough the piece is left out. So is a
-//! scrap of sheet that is caught both ways: its mass stays with its corners.
+//! scrap of sheet that is caught both ways: its mass stays with its corners. What that leaves
+//! hanging on nothing goes too, and its mass to the nearest metal.
 
+use super::flaps::{area, stays};
 use engine_crash::contact::shape::{near, Kind};
 use engine_crash::crossing::{standing, within as close_by};
-use engine_crash::model::{Model, Tri, SKIN};
+use engine_crash::model::{Anchor, Model, Tri, SKIN};
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,10 +34,13 @@ pub struct Cleared {
     /// Triangles of sheet left out, and their area (m²).
     pub scraps: usize,
     pub area: f64,
+    /// Triangles of crumbs, of flaps and of what hung on nothing.
+    pub loose: usize,
 }
 
 /// `within`: the middle that each corner of a member's or a block's skin is drawn towards.
-pub fn clear(m: &mut Model, within: &BTreeMap<u32, DVec3>) -> Cleared {
+/// `least`: the area of a cell of sheet.
+pub fn clear(m: &mut Model, within: &BTreeMap<u32, DVec3>, least: f64) -> Cleared {
     let mut done = Cleared::default();
     let from: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
     let mut x = from.clone();
@@ -43,6 +48,7 @@ pub fn clear(m: &mut Model, within: &BTreeMap<u32, DVec3>) -> Cleared {
     let far = x.iter().zip(&from).map(|(a, b)| a.distance(*b));
     done.moved = far.fold(0.0, f64::max);
     scraps(m, within, &x, &mut done);
+    loose(m, &x, least, &mut done);
     draw_in(m, within, &mut x, &mut done);
     for (p, x) in m.points.iter_mut().zip(&x) {
         *p = x.to_array();
@@ -57,10 +63,7 @@ fn scraps(m: &mut Model, within: &BTreeMap<u32, DVec3>, x: &[DVec3], done: &mut 
     let tris: Vec<[u32; 3]> = ids.iter().map(|&k| m.tris[k].v).collect();
     let thick: Vec<f64> = ids.iter().map(|&k| m.tris[k].thick).collect();
     let mut bad = tangled(&tris, &thick, x);
-    let area = |k: u32| {
-        let [a, b, c] = tris[k as usize].map(|i| x[i as usize]);
-        0.5 * (b - a).cross(c - a).length()
-    };
+    let area = |k: u32| area(tris[k as usize], x);
     let mut drop = BTreeSet::new();
     while !bad.is_empty() {
         let mut count: BTreeMap<u32, usize> = BTreeMap::new();
@@ -86,6 +89,66 @@ fn scraps(m: &mut Model, within: &BTreeMap<u32, DVec3>, x: &[DVec3], done: &mut 
         k += 1;
         !drop.contains(&(k - 1))
     });
+}
+
+/// Leaves out crumbs and flaps smaller than `least`, and pieces of sheet that nothing holds.
+fn loose(m: &mut Model, x: &[DVec3], least: f64, done: &mut Cleared) {
+    let ends = m.mounts.iter().flat_map(|h| h.ends);
+    let hung = ends.filter_map(|a| match a {
+        Anchor::Point(i) => Some(i),
+        Anchor::Body(_) => None,
+    });
+    let held: BTreeSet<u32> = m.ties.iter().map(|t| t.point).chain(hung).collect();
+    let ids: Vec<usize> = (0..m.tris.len())
+        .filter(|&k| m.tris[k].material != SKIN)
+        .collect();
+    let tris: Vec<[u32; 3]> = ids.iter().map(|&k| m.tris[k].v).collect();
+    let mut stay = stays(&tris, x, least, &held);
+    // Of those, the ones that hang together with something held.
+    let mut found = held;
+    loop {
+        let before = found.len();
+        for (t, _) in tris.iter().zip(&stay).filter(|s| *s.1) {
+            if t.iter().any(|i| found.contains(i)) {
+                found.extend(t);
+            }
+        }
+        if found.len() == before {
+            break;
+        }
+    }
+    (stay.iter_mut().zip(&tris)).for_each(|(s, t)| *s &= found.contains(&t[0]));
+    let mut gone: BTreeMap<u32, f64> = BTreeMap::new();
+    let mut kept = BTreeSet::new();
+    let mut drop = BTreeSet::new();
+    for ((&k, &t), stay) in ids.iter().zip(&tris).zip(stay) {
+        if stay {
+            kept.extend(t);
+            continue;
+        }
+        drop.insert(k);
+        let of = m.tris[k];
+        let kg = area(t, x) * of.thick * m.materials[of.material as usize].density / 3.0;
+        t.iter().for_each(|&i| *gone.entry(i).or_default() += kg);
+        done.area += area(t, x);
+    }
+    done.loose = drop.len();
+    let mut k = 0;
+    m.tris.retain(|_| {
+        k += 1;
+        !drop.contains(&(k - 1))
+    });
+    for (i, kg) in &mut m.lumps {
+        if let Some(more) = gone.get_mut(i) {
+            *more += std::mem::take(kg);
+        }
+    }
+    m.lumps.retain(|l| l.1 != 0.0);
+    for (i, kg) in gone {
+        let far = |k: &u32| x[*k as usize].distance_squared(x[i as usize]);
+        let near = kept.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        m.lumps.push((*near.expect("some sheet is held"), kg));
+    }
 }
 
 /// Pushes sheets off each other, and off what can be neither pushed nor drawn in.

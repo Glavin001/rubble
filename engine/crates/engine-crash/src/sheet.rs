@@ -97,6 +97,11 @@ struct Tucks {
     lift: F8,
 }
 
+/// The most a softened triangle springs. Squeezed further than a third (Green strain) this law
+/// pushes back less and less, and in the end not at all; true metal has flowed long before. One
+/// too small for the step to carry its strength within that is weaker instead.
+const SPRINGY: f32 = 1.0 / 3.0;
+
 /// The metal's damping of its own ringing: a stress in proportion to how fast the stress is
 /// changing, so a vibration fades in proportion to its pitch and a steady load feels nothing.
 /// Along the triangle's edges (11, 22, 12), where it can neither push nor turn the whole.
@@ -341,15 +346,23 @@ fn reshape<W: Wide>(b: &mut Block, sharp: W, most: f32) -> (W, W) {
         let was = W::load(&b.h[c]);
         W::pick(W::zero().gt(was), -h[c], h[c]).store(&mut b.h[c]);
     }
-    (W::load(&b.vol) * det * W::load(&b.tucks.shown)).store(&mut b.half);
+    // Squashed to a needle it is thicker than wide, and bends no more like a plate than one as
+    // thick as it is wide.
+    let wide = h[0].min(h[1]).min(h[2]) * 0.5;
+    let half = W::load(&b.vol) * det * W::load(&b.tucks.shown);
+    half.min(wide).store(&mut b.half);
     let (stretch, bend) = ring::<W>(b);
     let t = W::load(&b.half) * 2.0;
     let bend = bend.max(t * t * sharp);
     let room = W::all(most) / stretch.max(W::all(1e-30));
     let (was, firm_was) = (W::load(&b.c).max(one), W::load(&b.firm));
-    // Bending has what it needs up to half of the room, stretching the rest.
-    let c = W::load(&b.true_c).min(room * 0.5 / bend.max(W::all(1e-30)));
-    let firm = one.min((room - c * bend) / c.max(one));
+    // Bending has what it needs up to half of the room, stretching the rest: next to a crushed
+    // neighbour bending may be left with less than stretching.
+    let most_c = W::load(&b.true_c);
+    let c = most_c.min(room * 0.5 / bend.max(W::all(1e-30)));
+    let firm = most_c.min(room - c * bend) / c.max(one);
+    // An empty lane has none of either.
+    let firm = W::pick(c.gt(W::zero()), firm, one);
     c.store(&mut b.c);
     firm.store(&mut b.firm);
     (one / firm).store(&mut b.soft);
@@ -538,6 +551,7 @@ fn one<W: Wide>(
 
     let (c, nu) = (W::load(&b.c), W::load(&b.nu));
     let g = c * (W::all(1.0) - nu) * 0.5;
+    let most_pa = c * firm * SPRINGY;
     let (half, vol) = (W::load(&b.half), W::load(&b.vol));
     let zero = W::zero();
     let one = W::all(1.0);
@@ -573,12 +587,13 @@ fn one<W: Wide>(
         ];
         let (sum, dif) = (s[0] + s[1], s[0] - s[1]);
         let q2 = mises2(sum, dif, s[2]);
-        let limit = W::load(&d.yield_pa);
+        let yields = W::load(&d.yield_pa);
+        let limit = yields.min(most_pa);
         let over = q2.gt(limit * limit);
         if W::any(over) {
             // Return to the surface: with t = Δp/σ the two parts shrink by 1 + a t and
             // 1 + b t, and σ(t)·(1 − slope·t) must equal the yield stress.
-            let slope = W::load(&d.slope);
+            let slope = W::pick(yields.gt(limit), zero, W::load(&d.slope));
             let (a, bb) = (c * (nu + 1.0) * 0.5, g * 3.0);
             let (pp, ss) = (sum * sum * 0.25, (dif * dif * 0.25 + s[2] * s[2]) * 3.0);
             let q0 = q2.sqrt().max(one);

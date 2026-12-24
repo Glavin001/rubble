@@ -42,8 +42,10 @@ pub struct Span {
     pub flat: f64,
     /// The section's mean of [1, z, y] ⊗ [1, z, y].
     moments: [[f64; 3]; 3],
-    /// Shortest it has been, squared: folds spring more softly ([`crate::fiber`]).
+    /// How much of its stiffness it has left: no more than its shortest squared, for folds
+    /// spring more softly ([`crate::fiber`]), or than a step can carry as it is bent now (`left`).
     worn: f64,
+    pub left: f64,
     /// The four numbers, and how far from the least energy they were left (J per unit).
     inside: Four,
     off: Four,
@@ -64,6 +66,7 @@ struct Shaped {
     twist: f32,
     young: f32,
     shear: f32,
+    worn: f32,
 }
 
 /// Where along the length the two places are: how much more an S bends it there (1/m, × length).
@@ -105,6 +108,7 @@ impl Span {
             flat: shape.flat,
             moments,
             worn: 1.0,
+            left: 1.0,
             inside: [0.0; 4],
             off: [0.0; 4],
             slipped: [0.0; 2],
@@ -137,8 +141,13 @@ impl Span {
         });
         let spring = self.firm / (1.0 - self.firm).max(LEAST);
         let young = self.young * self.stiff;
-        self.own = [0.0, self.volume * young * spring, web[0], web[1]];
-        let walls = self.moments.map(|r| r.map(|m| m * young));
+        self.own = [
+            0.0,
+            self.volume * young * spring * self.worn,
+            web[0],
+            web[1],
+        ];
+        let walls = self.moments.map(|r| r.map(|m| m * young * self.worn));
         self.solve = inverse(self.together(&[walls; 2], self.own));
     }
 
@@ -200,6 +209,7 @@ impl Span {
                 twist: to.twist,
                 young: to.young,
                 shear: to.shear,
+                worn: to.worn,
             });
             (each[k], f[k]) = (a, [a.pull, a.by_z, a.by_y]);
         }
@@ -220,8 +230,8 @@ impl Span {
         let [long, twist, a2, a3, b2, b3] = *pose;
         let stretch = long / l0;
         let (was, old) = (self.worn, self.own);
-        if stretch * stretch < self.worn {
-            self.worn = stretch * stretch;
+        if self.left.min(stretch * stretch) < self.worn {
+            self.worn = self.left.min(stretch * stretch);
             self.ready(stretch);
         }
         let (young, shear) = (self.young * self.stiff, self.shear * self.stiff);
@@ -234,10 +244,11 @@ impl Span {
             ]
         });
         // If nothing flows the walls spring, and this is the answer.
+        let springs = young * self.worn;
         let more = [0, 1].map(|k| {
             let by = [0, 1, 2].map(|i| outer[k][i] - self.outer[k][i]);
             self.moments
-                .map(|r| young * (r[0] * by[0] + r[1] * by[1] + r[2] * by[2]))
+                .map(|r| springs * (r[0] * by[0] + r[1] * by[1] + r[2] * by[2]))
         });
         let mut off = add(&self.off, &self.felt(&more), 1.0);
         let before = self.inside;
@@ -247,6 +258,7 @@ impl Span {
             twist: (twist - self.twist) as f32,
             young: young as f32,
             shear: shear as f32,
+            worn: self.worn as f32,
         };
         let (mut each, r) = self.place::<W>(&to, &u);
         off = r;
@@ -287,7 +299,12 @@ impl Span {
             }
         }
 
-        let mut heat = 0.0;
+        // What the step's spring lets go of as it softens, like the webs below.
+        let mut heat = if self.own[1] != old[1] {
+            0.5 * (old[1] - self.own[1]) * before[1] * u[1]
+        } else {
+            0.0
+        };
         let web = [0, 1].map(|k| self.web(k, &u));
         for k in 0..2 {
             let (now, own) = (web[k], self.own[2 + k]);

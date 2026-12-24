@@ -13,10 +13,12 @@ use crate::fold::Law;
 use crate::frame::{Frames, Mass};
 use crate::material::Material;
 use crate::model::Model;
+use crate::ring::{self, Ring, Share, Slope};
 use crate::section::Shape;
 use crate::sheet::Tally;
 use crate::simd::{Wide, L};
 use crate::span::{Six, Span};
+use crate::swing::{End, Turned, Twisted};
 use crate::wide;
 use glam::{DMat3, DVec3};
 
@@ -29,6 +31,13 @@ pub struct Beam {
     axes: DMat3,
     pub part: u16,
     pub span: Span,
+    turned: [Turned; 2],
+    twisted: Twisted,
+    /// Its share of its two bodies, the squared frequency a step can carry, and its shape when
+    /// last its pitch was reckoned.
+    shares: [Share; 2],
+    most: f64,
+    seen: Six,
     /// The six numbers, what they met, and the damping's part, a step ago.
     pose: Six,
     push: Six,
@@ -38,21 +47,6 @@ pub struct Beam {
 #[derive(Clone, Debug, Default)]
 pub struct Beams {
     pub all: Vec<Beam>,
-}
-
-/// θ/sin θ and its slope against c = cos θ.
-#[inline(always)]
-fn swing(c: f64) -> (f64, f64) {
-    let u = 1.0 - c;
-    if u < 0.01 {
-        let f = 1.0 + u * (1.0 / 3.0 + u * (2.0 / 15.0 + u * (2.0 / 35.0 + u * 8.0 / 315.0)));
-        let d = 1.0 / 3.0 + u * (4.0 / 15.0 + u * (6.0 / 35.0 + u * 32.0 / 315.0));
-        return (f, -d);
-    }
-    let c = c.max(-0.999);
-    let s2 = 1.0 - c * c;
-    let f = c.acos() / s2.sqrt();
-    (f, (c * f - 1.0) / s2)
 }
 
 impl Beams {
@@ -109,6 +103,11 @@ impl Beams {
                     axes,
                     part: b.part,
                     span: Span::new(&shape, material, b.material, length),
+                    turned: [Turned::NONE; 2],
+                    twisted: Twisted::NONE,
+                    shares: Default::default(),
+                    most: f64::INFINITY,
+                    seen: [length, 0.0, 0.0, 0.0, 0.0, 0.0],
                     pose: [length, 0.0, 0.0, 0.0, 0.0, 0.0],
                     push: [0.0; 6],
                     drag: [0.0; 6],
@@ -131,7 +130,8 @@ impl Beams {
         let share = shares(&self.all, frames);
         let mut more = vec![0.0; frames.parts.len()];
         for b in &mut self.all {
-            let ring = Ring::new(b, frames, &share);
+            b.shares = b.ends_of(frames, &share);
+            let ring = b.straight();
             let room = 0.5 * most;
             // Where turning adds no more than a third to what swaying asks, more would not help.
             let enough = room.max(1.3 * ring.bend(f64::INFINITY));
@@ -153,6 +153,14 @@ impl Beams {
             let stiff = (room / bend).min(1.0);
             let firm = ((most - stiff * bend) / (stiff * ring.stretch())).min(1.0);
             b.span.soften(stiff, firm);
+            b.most = most;
+            b.seen = b.pose;
+        }
+        for b in &mut self.all {
+            for (s, &k) in b.shares.iter_mut().zip(&b.ends) {
+                s.inertia +=
+                    DMat3::from_diagonal(DVec3::splat(more[k as usize] / share[k as usize]));
+            }
         }
         frames.weigh_down(&more, started);
     }
@@ -161,7 +169,11 @@ impl Beams {
     pub fn stiffest(&self, frames: &Frames) -> f64 {
         let share = shares(&self.all, frames);
         let each = self.all.iter().map(|b| {
-            let r = Ring::new(b, frames, &share);
+            let b = Beam {
+                shares: b.ends_of(frames, &share),
+                ..b.clone()
+            };
+            let r = b.straight();
             r.bend(0.0) + r.stretch()
         });
         each.fold(0.0, f64::max)
@@ -188,6 +200,57 @@ impl Beam {
     pub fn at(&self, end: usize) -> DVec3 {
         self.home[end]
     }
+    /// Its share of its two bodies: `n` lengths share each.
+    fn ends_of(&self, frames: &Frames, n: &[f64]) -> [Share; 2] {
+        [0, 1].map(|k| {
+            let body = self.ends[k] as usize;
+            let (p, n) = (&frames.parts[body], n[body]);
+            let i = p.mass.inertia;
+            let line = 1e-6 * (i.x_axis.x + i.y_axis.y + i.z_axis.z);
+            let inertia = (i + DMat3::from_diagonal(DVec3::splat(line))) * (1.0 / n);
+            Share {
+                light: if p.fixed { 0.0 } else { n / p.mass.kg },
+                inertia: if p.fixed { DMat3::ZERO } else { inertia },
+                arm: self.home[k] - p.mass.at,
+            }
+        })
+    }
+    /// How it rings when straight.
+    fn straight(&self) -> Ring {
+        let slopes = ring::straight(&self.axes, self.span.length, &self.shares);
+        Ring::new(&self.span, &self.shares, &slopes)
+    }
+    /// It is no longer the shape its stiffness was fitted to a step for: how much of that it can
+    /// keep. `stands`: its two frames; the rest as in [`one`].
+    #[cold]
+    fn wear(&mut self, stands: [&DMat3; 2], e: DVec3, long: f64, on: [&End; 2], by_twist: DVec3) {
+        let zero = DVec3::ZERO;
+        let turns = |k: usize, i: usize| -> Slope {
+            let lean = on[k].by_line[i];
+            let push = (lean - e * lean.dot(e)) / long;
+            let mut turn = [zero; 2];
+            turn[k] = on[k].by_frame[i];
+            [[-push, push], turn]
+        };
+        let mut slopes = [
+            [[-e, e], [zero, zero]],
+            [[zero, zero], [-by_twist, by_twist]],
+            turns(0, 0),
+            turns(0, 1),
+            turns(1, 0),
+            turns(1, 1),
+        ];
+        for [pull, turn] in &mut slopes {
+            for k in 0..2 {
+                let own = stands[k].transpose();
+                turn[k] = own * turn[k] + self.shares[k].arm.cross(own * pull[k]);
+            }
+        }
+        let ring = Ring::new(&self.span, &self.shares, &slopes);
+        let s = &mut self.span;
+        let now = s.stiff * (ring.bend(0.0) + s.firm * ring.stretch());
+        s.left = s.left.min(self.most / now);
+    }
 }
 
 /// How many members share each body's mass.
@@ -197,114 +260,6 @@ fn shares(all: &[Beam], frames: &Frames) -> Vec<f64> {
         .flat_map(|b| b.ends)
         .for_each(|f| n[f as usize] += 1.0);
     n
-}
-
-/// How a straight member rings against its share of its two bodies' mass. Members' own top
-/// pitches bound the whole's (the element theorem), however the mass is shared out, and whatever
-/// its bodies are welded to: welds may break.
-struct Ring {
-    /// For each of stretch, twist, S-bending ×2 and C-bending ×2, scaled by the root of its
-    /// stiffness: the push on each end, and the turn about its frame's centre.
-    pull: [[DVec3; 2]; 6],
-    turn: [[DVec3; 2]; 6],
-    light: [f64; 2],
-    inertia: [DMat3; 2],
-}
-
-impl Ring {
-    fn new(b: &Beam, frames: &Frames, share: &[f64]) -> Ring {
-        let m = &b.span;
-        let (l, e, g) = (m.length, m.young, m.shear);
-        let [e1, e2, e3] = [b.axes.x_axis, b.axes.y_axis, b.axes.z_axis];
-        let s = |bend: f64, web: f64| {
-            1.0 / (l / (12.0 * e * bend.max(1e-30)) + 1.0 / (g * web.max(1e-30) * l))
-        };
-        let area = m.volume / l;
-        let stiffness = [
-            e * area / l,
-            g * (m.cell + m.flat) / l,
-            s(m.bend[0], m.webs[0]),
-            s(m.bend[1], m.webs[1]),
-            e * m.bend[0] / l,
-            e * m.bend[1] / l,
-        ];
-        let zero = DVec3::ZERO;
-        // Pushes on a and b, turns of a and b, for a unit of each number's effort.
-        let shapes = [
-            ([-e1, e1], [zero, zero]),
-            ([zero, zero], [-e1, e1]),
-            ([-e3 / l, e3 / l], [e2 * 0.5, e2 * 0.5]),
-            ([e2 / l, -e2 / l], [e3 * 0.5, e3 * 0.5]),
-            ([zero, zero], [-e2, e2]),
-            ([zero, zero], [-e3, e3]),
-        ];
-        let mut r = Ring {
-            pull: [[zero; 2]; 6],
-            turn: [[zero; 2]; 6],
-            light: [0.0; 2],
-            inertia: [DMat3::ZERO; 2],
-        };
-        for k in 0..2 {
-            let p = &frames.parts[b.ends[k] as usize];
-            let n = share[b.ends[k] as usize];
-            if !p.fixed {
-                r.light[k] = n / p.mass.kg;
-                let i = p.mass.inertia;
-                let line = 1e-6 * (i.x_axis.x + i.y_axis.y + i.z_axis.z);
-                r.inertia[k] = (i + DMat3::from_diagonal(DVec3::splat(line))) * (1.0 / n);
-            }
-            let arm = b.home[k] - p.mass.at;
-            for j in 0..6 {
-                let by = stiffness[j].sqrt();
-                r.pull[j][k] = shapes[j].0[k] * by;
-                r.turn[j][k] = (shapes[j].1[k] + arm.cross(shapes[j].0[k])) * by;
-            }
-        }
-        r
-    }
-    /// The top squared frequency of the numbers `of`, with `extra` inertia at each end.
-    fn top(&self, of: std::ops::Range<usize>, extra: f64) -> f64 {
-        let give = [0, 1].map(|k| {
-            if self.light[k] == 0.0 || extra == f64::INFINITY {
-                DMat3::ZERO
-            } else {
-                (self.inertia[k] + DMat3::from_diagonal(DVec3::splat(extra))).inverse()
-            }
-        });
-        let mut m = [[0.0; 6]; 6];
-        for i in of.clone() {
-            for j in of.clone() {
-                m[i][j] = (0..2)
-                    .map(|k| {
-                        self.pull[i][k].dot(self.pull[j][k]) * self.light[k]
-                            + self.turn[i][k].dot(give[k] * self.turn[j][k])
-                    })
-                    .sum();
-            }
-        }
-        // Power iteration: symmetric, and at most five wide.
-        let mut v = [1.0, 0.9, 1.1, 0.8, 1.2, 0.7];
-        let mut top = 0.0;
-        for _ in 0..60 {
-            let mut w = [0.0; 6];
-            for i in of.clone() {
-                w[i] = of.clone().map(|j| m[i][j] * v[j]).sum();
-            }
-            top = w.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if top == 0.0 {
-                return 0.0;
-            }
-            v = w.map(|x| x / top);
-        }
-        // It closes in from below.
-        1.02 * top
-    }
-    fn bend(&self, extra: f64) -> f64 {
-        self.top(1..6, extra)
-    }
-    fn stretch(&self) -> f64 {
-        self.top(0..1, 0.0)
-    }
 }
 
 wide!(
@@ -332,32 +287,6 @@ fn every<W: Wide>(
     tally
 }
 
-/// The slopes of an end's two turns against the frame's turning and the line's direction.
-struct End {
-    turn: [f64; 2],
-    by_frame: [DVec3; 2],
-    by_line: [DVec3; 2],
-}
-
-/// How far an end's axes stand from the line `e`, about its own y and z.
-#[inline(always)]
-fn end(a: &DMat3, e: DVec3) -> End {
-    let (f, d) = swing(a.x_axis.dot(e));
-    let (y, z) = (a.y_axis.dot(e), a.z_axis.dot(e));
-    let (over, along) = (a.x_axis.cross(e), a.x_axis);
-    End {
-        turn: [f * z, -f * y],
-        by_frame: [
-            a.z_axis.cross(e) * f + over * (d * z),
-            a.y_axis.cross(e) * -f - over * (d * y),
-        ],
-        by_line: [
-            a.z_axis * f + along * (d * z),
-            a.y_axis * -f - along * (d * y),
-        ],
-    }
-}
-
 #[inline(always)]
 fn one<W: Wide>(
     b: &mut Beam,
@@ -376,16 +305,18 @@ fn one<W: Wide>(
     let line = (fb.x + arms[1]) - (fa.x + arms[0]);
     let long = line.length();
     let e = line / long;
-    let (a, c) = (fa.stands * b.axes, fb.stands * b.axes);
-    let (ea, eb) = (end(&a, e), end(&c, e));
-    let across = a.z_axis.cross(c.y_axis) - a.y_axis.cross(c.z_axis);
-    let level = a.y_axis.cross(c.y_axis) + a.z_axis.cross(c.z_axis);
-    let sin = a.z_axis.dot(c.y_axis) - a.y_axis.dot(c.z_axis);
-    let cos = a.y_axis.dot(c.y_axis) + a.z_axis.dot(c.z_axis);
-    let twist = sin.atan2(cos);
-    let by_twist = (across * cos - level * sin) / (sin * sin + cos * cos).max(1e-12);
-
+    let [a, c] = [fa, fb].map(|f| {
+        let m = f.stands * b.axes;
+        [m.x_axis, m.y_axis, m.z_axis]
+    });
+    let [ta, tb] = &mut b.turned;
+    let (ea, eb) = (ta.end(a, e), tb.end(c, e));
+    let (twist, by_twist) = b.twisted.between(a, c);
     let pose = [long, twist, ea.turn[0], ea.turn[1], eb.turn[0], eb.turn[1]];
+    if ring::changed(&b.seen, &pose) {
+        b.wear([&fa.stands, &fb.stands], e, long, [&ea, &eb], by_twist);
+        b.seen = pose;
+    }
     let (push, elastic, heat) = b.span.answer::<W>(&pose, materials, dt);
     tally.elastic += elastic;
     tally.plastic += heat;
