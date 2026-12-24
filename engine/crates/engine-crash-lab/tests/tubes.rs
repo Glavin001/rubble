@@ -40,7 +40,8 @@ fn a_tube_folds_at_the_published_force_on_any_mesh() {
         side: 0.3,
         thick: 1.2e-3,
         length: 0.6,
-        speed: 16.0,
+        // Faster, and getting the metal moving takes a share of the force: ρAv², 9 % at 16 m/s.
+        speed: 8.0,
         ..Press::small(n)
     }));
     for share in all(set) {

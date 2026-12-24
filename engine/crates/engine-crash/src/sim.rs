@@ -6,19 +6,21 @@
 use crate::contact::Contact;
 use crate::crease::Creases;
 use crate::fold::{self, Law};
+use crate::frame::{Frames, Movers};
 use crate::ledger::Ledger;
 use crate::material::Material;
-use crate::model::{Model, Tri};
+use crate::model::{Model, Tri, SKIN};
 use crate::sheet::{self, Block, Seed, Tally};
-use crate::simd::{to_grid, Grid, L};
+use crate::simd::{to_grid, Grid, L, SPAN};
 use glam::DVec3;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Sim {
     pub x: Vec<DVec3>,
     pub v: Vec<DVec3>,
     pub mass: Vec<f64>,
-    /// 1/mass; 0 for a point that keeps its velocity whatever pushes it: a wall, a press.
+    /// 1/mass; 0 for a point that keeps its velocity whatever pushes it (a wall, a press) and
+    /// for one that a frame carries.
     pub inv: Vec<f64>,
     pub tris: Vec<Tri>,
     pub materials: Vec<Material>,
@@ -32,14 +34,15 @@ pub struct Sim {
     pub time: f64,
     pub ledger: Ledger,
     pub blocks: Vec<Block>,
+    /// The triangles solved as metal, eight to a block: see [`metal`].
+    metal: Vec<u32>,
     pub creases: Creases,
+    pub frames: Frames,
     pub contact: Contact,
     grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
     fitted: f64,
     force: Vec<[f32; 4]>,
-    /// The sheets' forces a step ago.
-    before: Vec<[f32; 4]>,
     was: Vec<DVec3>,
     /// Where the points were each time contact split the last step: between these they moved
     /// evenly.
@@ -51,7 +54,7 @@ impl Sim {
         let x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
         let n = x.len();
         let mut mass = vec![0.0; n];
-        for t in &m.tris {
+        for t in m.tris.iter().filter(|t| t.material != SKIN) {
             let [a, b, c] = t.v.map(|i| x[i as usize]);
             let kg = 0.5
                 * (b - a).cross(c - a).length()
@@ -66,8 +69,11 @@ impl Sim {
             .collect();
         m.fixed.iter().for_each(|&i| inv[i as usize] = 0.0);
         let grid = x.iter().map(|&p| to_grid(p)).collect::<Vec<_>>();
-        let (creases, seeds) = mesh(m, &x, &grid);
-        let contact = Contact::new(&m.tris, n);
+        let frames = Frames::new(m, &mass, &vec![Vec::new(); m.bodies.len()]);
+        let metal = metal(&m.tris, |i| frames.movable(i, &inv));
+        m.ties.iter().for_each(|t| inv[t.point as usize] = 0.0);
+        let (creases, seeds) = mesh(m, &metal, &x, &grid);
+        let contact = Contact::new(&m.tris, &frames);
         let blocks = seeds
             .chunks(L)
             .map(|c| Block::new(c, &m.points, &m.materials))
@@ -77,7 +83,6 @@ impl Sim {
             was: vec![DVec3::ZERO; n],
             bends: Vec::new(),
             force: vec![[0.0; 4]; n],
-            before: vec![[0.0; 4]; n],
             damping: 0.05,
             x,
             mass,
@@ -89,11 +94,14 @@ impl Sim {
             time: 0.0,
             ledger: Ledger::default(),
             blocks,
+            metal,
             creases,
+            frames,
             contact,
             grid,
             fitted: 0.0,
         };
+        s.frames.finish(&mut s.v);
         s.ledger.kinetic = s.kinetic();
         s.ledger.start = s.ledger.kinetic;
         s
@@ -108,12 +116,13 @@ impl Sim {
         (0..self.x.len())
             .filter(|&i| self.inv[i] > 0.0)
             .map(|i| 0.5 * self.mass[i] * self.v[i].length_squared())
-            .sum()
+            .sum::<f64>()
+            + self.frames.kinetic()
     }
     /// Momentum, and angular momentum about the world's origin, of everything that can move.
     pub fn momentum(&self) -> (DVec3, DVec3) {
         (0..self.x.len()).filter(|&i| self.inv[i] > 0.0).fold(
-            (DVec3::ZERO, DVec3::ZERO),
+            self.frames.momentum(),
             |(p, l), i| {
                 let k = self.v[i] * self.mass[i];
                 (p + k, l + self.x[i].cross(k))
@@ -133,8 +142,11 @@ impl Sim {
 
     /// Plastic strain of every triangle, at its most strained depth.
     pub fn strain(&self) -> Vec<f32> {
-        let mut r: Vec<f32> = self.blocks.iter().flat_map(|b| b.strain().0).collect();
-        r.truncate(self.tris.len());
+        let mut r = vec![0.0; self.tris.len()];
+        let strain = self.blocks.iter().flat_map(|b| b.strain().0);
+        for (&k, s) in self.metal.iter().zip(strain) {
+            r[k as usize] = s;
+        }
         r
     }
 
@@ -179,9 +191,8 @@ impl Sim {
         self.place();
         self.creases.measure(&self.grid);
         self.fit(dt);
-        std::mem::swap(&mut self.force, &mut self.before);
         self.force.fill([0.0; 4]);
-        let t = sheet::forces(
+        let mut t = sheet::forces(
             &mut self.blocks,
             &self.materials,
             &self.grid,
@@ -191,8 +202,9 @@ impl Sim {
             &mut self.creases.torque,
             dt as f32,
             most(dt),
+            self.damping as f32,
         );
-        self.creases.push(&mut self.force);
+        t.damped += self.creases.push(&mut self.force, self.damping as f32);
         t
     }
 
@@ -208,76 +220,84 @@ impl Sim {
         self.was.copy_from_slice(&self.v);
         for i in 0..self.v.len() {
             if self.inv[i] > 0.0 {
-                let pull = wide(self.force[i]) + self.drag(i);
-                self.v[i] += (pull * self.inv[i] + self.gravity) * dt;
+                self.v[i] += (wide(self.force[i]) * self.inv[i] + self.gravity) * dt;
             }
         }
+        let pull = |i: usize| wide(self.force[i]);
+        let (v, was) = (&mut self.v, &mut self.was);
+        self.frames.begin(&self.x, v, was, self.gravity, dt, pull);
         drive(&self.x, &mut self.v);
+        let mut movers = Movers {
+            v: &mut self.v,
+            inv: &self.inv,
+            frames: &mut self.frames,
+        };
         self.contact
-            .press(&self.x, &self.grid, &self.was, &mut self.v, &self.inv, dt);
+            .press(&self.x, &self.grid, &self.was, &mut movers, dt);
         self.contact.look(&self.x, &self.grid, &self.v, dt);
         self.bends.clear();
         let mut left = dt;
         while left > 0.0 {
-            let safe = self
-                .contact
-                .stop(&self.x, &self.grid, &mut self.v, &self.inv, left);
+            let mut movers = Movers {
+                v: &mut self.v,
+                inv: &self.inv,
+                frames: &mut self.frames,
+            };
+            let safe = self.contact.stop(&self.x, &self.grid, &mut movers, left);
             let go = if safe < 1.0 { safe * left } else { left };
             for (x, &v) in self.x.iter_mut().zip(&self.v) {
                 *x += v * go;
             }
+            self.frames.moved(go);
             self.contact.moved(&self.v, go);
             left -= go;
             if left > 0.0 {
                 self.bends.push(self.x.clone());
+                assert!(
+                    self.bends.len() < 1000,
+                    "contact cannot get through step {} ({:.3} ms)",
+                    self.steps,
+                    self.time * 1e3
+                );
                 self.place();
                 self.contact.look(&self.x, &self.grid, &self.v, left);
             }
         }
-        self.ledger.pressed = self.contact.settle(&self.was, &self.v, &self.inv);
-        self.account(dt, tally);
+        self.frames.finish(&mut self.v);
+        let (held, turned) = self
+            .contact
+            .settle(&self.was, &self.v, &self.inv, &self.frames);
+        self.ledger.pressed = held;
+        self.account(dt, tally, turned);
         self.steps += 1;
         self.time += dt;
     }
 
-    /// The metal's damping on a point: in proportion to how fast its force is changing, which
-    /// damps a vibration in proportion to its pitch and leaves a steady push alone.
-    #[inline(always)]
-    fn drag(&self, i: usize) -> DVec3 {
-        (wide(self.force[i]) - wide(self.before[i])) * self.damping
-    }
-
-    fn account(&mut self, dt: f64, tally: Tally) {
-        let (mut kinetic, mut sheet, mut drag, mut push, mut rub, mut change) =
-            (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    fn account(&mut self, dt: f64, tally: Tally, turned: f64) {
+        let (mut kinetic, mut metal, mut push, mut rub, mut change) = (0.0, 0.0, turned, 0.0, 0.0);
         for i in 0..self.x.len() {
             let (a, b) = (self.was[i], self.v[i]);
             let mean = (a + b) * 0.5;
-            let work = [
-                wide(self.force[i]) * dt,
-                self.drag(i) * dt,
-                self.contact.push[i],
-                self.contact.rub[i],
-            ]
-            .map(|j| j.dot(mean));
-            sheet += work[0];
-            drag += work[1];
-            push += work[2];
-            rub += work[3];
+            metal += wide(self.force[i]).dot(mean) * dt;
+            push += self.contact.push[i].dot(mean);
+            rub += self.contact.rub[i].dot(mean);
             if self.inv[i] > 0.0 {
                 kinetic += 0.5 * self.mass[i] * a.dot(b);
                 change += self.mass[i] * (b - a).dot(mean);
             }
         }
+        let (still, more) = self.frames.change();
+        kinetic += still;
+        change += more;
         let l = &mut self.ledger;
         l.kinetic = kinetic;
-        l.sheet_work += sheet;
+        l.metal_work += metal;
         l.push_work += push;
-        l.damping -= drag;
+        l.damping += tally.damped;
         l.friction -= rub;
         l.contact = -l.push_work - l.pressed;
         // Whatever else changed the motion came from outside: gravity, clamps, moving walls.
-        l.outside += change - sheet - drag - push - rub;
+        l.outside += change - metal - push - rub;
         l.elastic = tally.elastic;
         l.plastic += tally.plastic;
     }
@@ -294,12 +314,38 @@ fn wide(f: [f32; 4]) -> DVec3 {
     DVec3::new(f[0] as f64, f[1] as f64, f[2] as f64)
 }
 
+/// The triangles that can bend or stretch: those with a point that can move, and those joined
+/// to them along an edge, which is how a clamp holds a sheet's slope.
+fn metal(tris: &[Tri], movable: impl Fn(u32) -> bool) -> Vec<u32> {
+    let free = |t: &Tri| t.material != SKIN && t.v.iter().any(|&i| movable(i));
+    let edges =
+        |t: &Tri| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (t.v[a].min(t.v[b]), t.v[a].max(t.v[b])));
+    let held: BTreeSet<(u32, u32)> = tris.iter().filter(|t| free(t)).flat_map(edges).collect();
+    (0..tris.len() as u32)
+        .filter(|&k| {
+            let t = &tris[k as usize];
+            free(t) || t.material != SKIN && edges(t).iter().any(|e| held.contains(e))
+        })
+        .collect()
+}
+
 /// The creases between triangles, and each triangle's edges among them.
 ///
 /// Where more than two sheets meet on an edge, the two that run on most nearly flat share a
 /// crease and each other one is hinged to the first.
-fn mesh(m: &Model, x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<Seed>) {
-    let tris = &m.tris[..];
+fn mesh(m: &Model, metal: &[u32], x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<Seed>) {
+    let tris: Vec<Tri> = metal.iter().map(|&k| m.tris[k as usize]).collect();
+    let tris = &tris[..];
+    for t in tris {
+        let p = t.v.map(|i| x[i as usize]);
+        let size = (0..3).map(|c| (p[c] - p[(c + 1) % 3]).abs().max_element());
+        assert!(
+            size.fold(0.0, f64::max) < 0.5 * SPAN,
+            "a triangle of {} is over {} m long: cut it up",
+            m.parts.get(t.part as usize).map_or("a sheet", |p| p),
+            0.5 * SPAN
+        );
+    }
     let at = |i: u32| x[i as usize];
     // Edge (low, high) → the triangles on it, as (triangle, opposite corner).
     let mut on: BTreeMap<[u32; 2], Vec<(usize, usize)>> = BTreeMap::new();

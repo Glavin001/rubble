@@ -7,10 +7,11 @@
 //! list is complete. So a car flying at 200 km/h costs nothing, and a crushed corner is looked
 //! at as often as it needs.
 
-use super::gap::{measure, Cell, Sieve, SLOP};
+use super::gap::{measure, At, Cell, Sieve, SLOP};
 use super::shape::Kind;
+use crate::frame::FREE;
 use crate::model::Tri;
-use crate::simd::{Grid, L};
+use crate::simd::{Grid, L, SPAN};
 use glam::DVec3;
 use std::collections::BTreeMap;
 
@@ -33,6 +34,8 @@ struct Patch {
     own_edges: Vec<[u32; 2]>,
     lo: DVec3,
     hi: DVec3,
+    /// Too large for distances in whole numbers.
+    large: bool,
 }
 
 /// How a patch has moved, and will in the step ahead.
@@ -106,6 +109,8 @@ pub struct Patches {
     pub watches: Vec<Watch>,
     /// The watches that have a pair which could touch in the step ahead.
     pub live: Vec<u32>,
+    /// The frame that carries each point: what one frame carries cannot meet itself.
+    on: Vec<u32>,
     /// Half the sheet's gauge at each point (m).
     half: Vec<f32>,
     /// How much further the patches may move before the list of watches is stale.
@@ -118,7 +123,8 @@ pub struct Patches {
 }
 
 impl Patches {
-    pub fn new(tris: &[Tri], points: usize) -> Self {
+    pub fn new(tris: &[Tri], on: &[u32]) -> Self {
+        let points = on.len();
         let mut half = vec![(0.0, 0.0); points];
         for t in tris {
             for &i in &t.v {
@@ -132,6 +138,7 @@ impl Patches {
             .collect();
         let thickest = half.iter().fold(0.0, |a: f32, &b| a.max(b)) as f64;
         let mut s = Patches {
+            on: on.to_vec(),
             half,
             thickest,
             left: -1.0,
@@ -211,7 +218,8 @@ impl Patches {
                 self.watches[k].listed = now;
                 self.listed += 1;
             } else if w.fresh != self.moves {
-                measure(&mut w.cells, grid);
+                let at = at(&self.patches, (w.a, w.b), x, grid);
+                measure(&mut w.cells, at);
                 self.measured += 1;
             }
             let w = &mut self.watches[k];
@@ -276,6 +284,8 @@ impl Patches {
                 .fold((DVec3::MAX, DVec3::MIN), |(lo, hi), &i| {
                     (lo.min(x[i as usize]), hi.max(x[i as usize]))
                 });
+            // Two edges side by side can reach as far as both together.
+            p.large = (p.hi - p.lo).max_element() > 0.45 * SPAN;
             p.lo -= grow;
             p.hi += grow;
         }
@@ -323,6 +333,7 @@ impl Patches {
         let w = &mut self.watches[k];
         let (p, q) = (&self.patches[w.a as usize], &self.patches[w.b as usize]);
         let same = w.a == w.b;
+        let at = at(&self.patches, (w.a, w.b), x, grid);
         let reach = w.margin + 2.0 * self.thickest;
         let bound = |ids: &[u32]| {
             ids.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), &i| {
@@ -335,9 +346,13 @@ impl Patches {
             let (lo, hi) = bound(ids);
             (lo - b.1).max(b.0 - hi).max_element() < reach
         };
+        let one = |a: u32, b: &[u32]| {
+            let f = self.on[a as usize];
+            f != FREE && b.iter().all(|&i| self.on[i as usize] == f)
+        };
         let mut cells = std::mem::take(&mut w.cells);
         cells.clear();
-        let mut faces = Sieve::new(Kind::Face, grid, &self.half, w.margin as f32, cells);
+        let mut faces = Sieve::new(Kind::Face, at, &self.half, w.margin as f32, cells);
         for (p, q, bp, bq) in [(p, q, &bp, &bq), (q, p, &bq, &bp)]
             .into_iter()
             .take(if same { 1 } else { 2 })
@@ -346,13 +361,13 @@ impl Patches {
                 for &i in p
                     .own_points
                     .iter()
-                    .filter(|&&i| !t.contains(&i) && by(&[i], bq))
+                    .filter(|&&i| !t.contains(&i) && by(&[i], bq) && !one(i, t))
                 {
                     faces.add([i, t[0], t[1], t[2]]);
                 }
             }
         }
-        let mut edges = Sieve::new(Kind::Edge, grid, &self.half, w.margin as f32, faces.done());
+        let mut edges = Sieve::new(Kind::Edge, at, &self.half, w.margin as f32, faces.done());
         for (i, e) in p
             .own_edges
             .iter()
@@ -363,12 +378,21 @@ impl Patches {
                 .iter()
                 .filter(|f| by(&f[..], &bp))
             {
-                if !e.contains(&f[0]) && !e.contains(&f[1]) {
+                if !e.contains(&f[0]) && !e.contains(&f[1]) && !one(e[0], &[e[1], f[0], f[1]]) {
                     edges.add([e[0], e[1], f[0], f[1]]);
                 }
             }
         }
         w.cells = edges.done();
+    }
+}
+
+/// How to measure two patches.
+fn at<'a>(patches: &[Patch], (a, b): (u32, u32), x: &'a [DVec3], grid: &'a [Grid]) -> At<'a> {
+    if patches[a as usize].large || patches[b as usize].large {
+        At::Exact(x)
+    } else {
+        At::Grid(grid)
     }
 }
 

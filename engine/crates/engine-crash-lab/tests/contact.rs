@@ -1,7 +1,7 @@
 //! Nothing crosses and contact takes nothing, however hard things meet. Every step's motion is
 //! asked by the checker in `engine_crash::crossing`, which shares no method with the solver.
 
-use engine_crash::{crossing::in_step, Material, Sim};
+use engine_crash::{crossing::in_step, Material, Model, Sim};
 use engine_crash_lab::scenes::scene;
 
 fn run(name: &str, kmh: f64, ms: f64) {
@@ -50,11 +50,11 @@ fn run(name: &str, kmh: f64, ms: f64) {
         let (p, turn) = s.momentum();
         let size = 2.0 * s.kinetic().max(l.start) / (kmh / 3.6);
         assert!(
-            (p - p0).length() < 1e-6 * size,
+            (p - p0).length() < 1e-8 * size,
             "{name}: momentum {p0} to {p}"
         );
         assert!(
-            (turn - l0).length() < 1e-4 * size,
+            (turn - l0).length() < 1e-6 * size,
             "{name}: spin {l0} to {turn}"
         );
     }
@@ -138,4 +138,76 @@ fn crushed_tubes_pull_apart() {
         l.outside - held
     );
     assert!(l.contact.abs() < 0.01 * l.start && l.gap().abs() < 0.01 * l.start);
+}
+
+/// A light sheet held for a long time between a wall and a heavy press that never stops
+/// pushing: however long it goes on, the gaps stay open.
+#[test]
+fn a_squeeze_that_never_ends() {
+    let mut m = Model::default();
+    let (steel, part) = (m.material(Material::mild()), m.part("all"));
+    let plate = |m: &mut Model, y: f64, w: f64, n: usize| {
+        let o = [-0.5 * w, y, -0.5 * w];
+        m.sheet(o, [w, 0.0, 0.0], [0.0, 0.0, w], n, n, 1e-3, steel, part)
+    };
+    let wall = plate(&mut m, 0.0, 0.3, 2);
+    plate(&mut m, 1.05e-3, 0.1, 3);
+    let press = plate(&mut m, 2.1e-3, 0.3, 2);
+    m.fixed.extend(&wall);
+    m.lumps.extend(press.iter().map(|&i| (i, 100.0)));
+    let mut s = Sim::new(&m);
+    let dt = 0.9 * s.stable_step();
+    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+    let mut thin = Vec::new();
+    for k in 0..20_000 {
+        let from = s.x.clone();
+        s.step_with(dt, |_, v| {
+            press
+                .iter()
+                .for_each(|&i| v[i as usize] = glam::DVec3::NEG_Y);
+        });
+        if k % 50 == 0 {
+            assert!(in_step(&tris, &from, &s).is_empty(), "crossed at step {k}");
+        }
+        if k % 4000 == 3999 {
+            thin.push(s.contact.tally.thinnest);
+        }
+    }
+    println!("thinnest gap, as a share of touching, every 4000 steps: {thin:.6?}");
+    assert!(thin[4] > 0.05, "{thin:?}");
+}
+
+/// A post driven at a wall of two triangles nine metres wide, larger than the fast distances
+/// reach: they must know.
+#[test]
+fn a_wall_of_two_large_triangles() {
+    let mut m = Model::default();
+    let (steel, part) = (m.material(Material::mild()), m.part("all"));
+    let wall = m.sheet(
+        [0.0, -4.5, -4.5],
+        [0.0, 9.0, 0.0],
+        [0.0, 0.0, 9.0],
+        1,
+        1,
+        0.01,
+        steel,
+        part,
+    );
+    m.fixed.extend(&wall);
+    for at in [[-4.2, -4.1], [4.1, 3.9], [0.3, -0.2]] {
+        let o = [-0.3, at[0], at[1]];
+        let ids = m.sheet(o, [0.2, 0.0, 0.0], [0.0, 0.1, 0.1], 2, 2, 1e-3, steel, part);
+        m.set_velocity(ids, [30.0, 0.0, 0.0]);
+    }
+    let mut s = Sim::new(&m);
+    let dt = 0.9 * s.stable_step();
+    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+    while s.time < 0.012 {
+        let from = s.x.clone();
+        s.step(dt);
+        let c = in_step(&tris, &from, &s);
+        assert!(c.is_empty(), "{:.2} ms: {:?}", s.time * 1e3, c[0]);
+    }
+    let through = s.x[4..].iter().filter(|p| p.x > 0.0).count();
+    assert_eq!(through, 0);
 }

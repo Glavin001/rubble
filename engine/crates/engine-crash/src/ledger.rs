@@ -20,8 +20,8 @@ pub struct Ledger {
     pub contact: f64,
     /// Put in from outside so far: gravity, driven points.
     pub outside: f64,
-    /// The sheets' own work on the points so far (minus is energy taken from motion).
-    pub sheet_work: f64,
+    /// The metal's own work on the points so far (minus is energy taken from motion).
+    pub metal_work: f64,
     /// Contact's pushing work on the points so far.
     pub push_work: f64,
     /// All of it at the start.

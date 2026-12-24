@@ -13,6 +13,10 @@ pub(crate) struct Block {
     /// The angle at rest, and now (unwrapped past ±π).
     rest: F8,
     now: F8,
+    /// How far it turned this step, and the torque and the damping's torque a step ago.
+    turned: F8,
+    held: F8,
+    drag: F8,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -47,6 +51,9 @@ impl Creases {
                 along: [F8::ZERO; 2],
                 rest: F8::ZERO,
                 now: F8::ZERO,
+                turned: F8::ZERO,
+                held: F8::ZERO,
+                drag: F8::ZERO,
             };
             for i in 0..L {
                 let e = group.get(i).unwrap_or(&group[0]);
@@ -59,6 +66,7 @@ impl Creases {
         s.measure(x);
         for b in &mut s.blocks {
             b.rest = b.now;
+            b.turned = F8::ZERO;
         }
         s.measure(x);
         s
@@ -78,14 +86,15 @@ impl Creases {
         measure(&mut self.blocks, x, &mut self.angle, &mut self.sharp);
         self.torque.fill(0.0);
     }
-    /// Turn the torques into forces.
-    pub fn push(&self, f: &mut [[f32; 4]]) {
-        push(&self.blocks, &self.torque, f);
+    /// Turn the torques into forces, with the metal's damping: `by` of how much each torque
+    /// changed. Returns the heat it made since the last step (J).
+    pub fn push(&mut self, f: &mut [[f32; 4]], by: f32) -> f64 {
+        push(&mut self.blocks, &self.torque, f, by)
     }
 }
 
 wide!(fn measure = measure_all(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]));
-wide!(fn push = push_all(blocks: &[Block], torque: &[f32], f: &mut [[f32; 4]]));
+wide!(fn push = push_all(blocks: &mut [Block], torque: &[f32], f: &mut [[f32; 4]], by: f32) -> f64);
 
 #[inline(always)]
 fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]) {
@@ -118,14 +127,21 @@ fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sha
         let d = W::pick((-half).gt(d), d + turn, d);
         let now = was + d;
         now.store(&mut b.now);
+        d.store(&mut b.turned);
         out.copy_from_slice(&(now - W::load(&b.rest)).lanes());
     }
 }
 
 #[inline(always)]
-fn push_all<W: Wide>(blocks: &[Block], torque: &[f32], f: &mut [[f32; 4]]) {
-    for (b, t) in blocks.iter().zip(torque.chunks_exact(L)) {
-        let k = -W::load(&F8(std::array::from_fn(|i| t[i])));
+fn push_all<W: Wide>(blocks: &mut [Block], torque: &[f32], f: &mut [[f32; 4]], by: f32) -> f64 {
+    let mut heat = 0.0;
+    for (b, t) in blocks.iter_mut().zip(torque.chunks_exact(L)) {
+        let t = W::load(&F8(std::array::from_fn(|i| t[i])));
+        let drag = (t - W::load(&b.held)) * by;
+        heat += 0.5 * ((drag + W::load(&b.drag)) * W::load(&b.turned)).sum() as f64;
+        t.store(&mut b.held);
+        drag.store(&mut b.drag);
+        let k = -(t + drag);
         let (c, d) = (V3::load(&b.grad[0]).scale(k), V3::load(&b.grad[1]).scale(k));
         let at_b = -(c.scale(W::load(&b.along[0])) + d.scale(W::load(&b.along[1])));
         W::scatter_add(-(c + d + at_b), f, &b.v[0]);
@@ -133,4 +149,5 @@ fn push_all<W: Wide>(blocks: &[Block], torque: &[f32], f: &mut [[f32; 4]]) {
         W::scatter_add(c, f, &b.v[2]);
         W::scatter_add(d, f, &b.v[3]);
     }
+    heat
 }

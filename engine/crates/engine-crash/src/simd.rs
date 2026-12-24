@@ -29,6 +29,8 @@ impl F8 {
 pub type Grid = [i32; 4];
 /// 1/536870912 m: 1.9 nm.
 const UNIT: f32 = 1.0 / (1u32 << 29) as f32;
+/// Differences of points further apart than this along an axis are wrong (m).
+pub const SPAN: f64 = 4.0;
 
 #[inline(always)]
 pub fn to_grid(p: glam::DVec3) -> Grid {

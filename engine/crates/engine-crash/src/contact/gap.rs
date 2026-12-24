@@ -1,8 +1,9 @@
 //! Distances of many pairs at once, to within [`SLOP`]: enough to tell which can be ignored.
 
-use super::shape::Kind;
+use super::shape::{near, Kind};
 use crate::simd::{Grid, Wide, F8, L, V3};
 use crate::wide;
+use glam::DVec3;
 
 /// The most a distance here can be over the true one (m): 32-bit rounding, worst for edges
 /// nearly in line.
@@ -22,9 +23,28 @@ pub struct Cell {
 }
 
 wide!(
-    /// Measure every cell's gaps.
-    fn measure = measure_all(cells: &mut [Cell], x: &[Grid])
+    fn measure_grid = measure_all(cells: &mut [Cell], x: &[Grid])
 );
+
+/// Where the points are: as whole numbers, or, for shapes too large for those, exactly.
+#[derive(Clone, Copy)]
+pub enum At<'a> {
+    Grid(&'a [Grid]),
+    Exact(&'a [DVec3]),
+}
+
+/// Measure every cell's gaps.
+pub fn measure(cells: &mut [Cell], at: At) {
+    let x = match at {
+        At::Grid(x) => return measure_grid(cells, x),
+        At::Exact(x) => x,
+    };
+    for c in cells {
+        for l in 0..c.n as usize {
+            c.gap.0[l] = near(c.kind, &c.v.map(|v| x[v[l] as usize])).gap as f32;
+        }
+    }
+}
 
 #[inline(always)]
 fn measure_all<W: Wide>(cells: &mut [Cell], x: &[Grid]) {
@@ -91,7 +111,7 @@ fn edge<W: Wide>(v: &[[u32; L]; 4], x: &[Grid]) -> W {
 /// Gather pairs into cells, measuring as they fill, and keep those closer than touching by
 /// `reach`.
 pub struct Sieve<'a> {
-    x: &'a [Grid],
+    x: At<'a>,
     half: &'a [f32],
     reach: f32,
     cell: Cell,
@@ -100,7 +120,7 @@ pub struct Sieve<'a> {
 }
 
 impl<'a> Sieve<'a> {
-    pub fn new(kind: Kind, x: &'a [Grid], half: &'a [f32], reach: f32, out: Vec<Cell>) -> Self {
+    pub fn new(kind: Kind, x: At<'a>, half: &'a [f32], reach: f32, out: Vec<Cell>) -> Self {
         let cell = Cell {
             kind,
             v: [[0; L]; 4],
@@ -198,7 +218,7 @@ mod tests {
             let grid: Vec<Grid> = x.iter().map(|&p| to_grid(p)).collect();
             let half = vec![0.0; x.len()];
             for kind in [Kind::Face, Kind::Edge] {
-                let mut sieve = Sieve::new(kind, &grid, &half, 10.0, Vec::new());
+                let mut sieve = Sieve::new(kind, At::Grid(&grid), &half, 10.0, Vec::new());
                 (0..x.len() as u32 / 4)
                     .for_each(|k| sieve.add([4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3]));
                 let cells = sieve.done();

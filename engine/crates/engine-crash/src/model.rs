@@ -14,6 +14,32 @@ pub struct Tri {
     pub part: u16,
 }
 
+/// The material of a surface that things touch but that is not itself a sheet: the outside of an
+/// engine or a member. Its points are tied to bodies.
+pub const SKIN: u16 = u16::MAX;
+
+/// Something rigid: an engine, a wheel, or a member's cross-section at one of its stations.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Body {
+    /// Its own centre of mass; what is joined to it adds to its mass by itself.
+    pub at: [f64; 3],
+    pub velocity: [f64; 3],
+    /// rad/s
+    pub spin: [f64; 3],
+    pub mass: f64,
+    /// About `at`: xx, yy, zz, xy, yz, zx (kg m²).
+    pub inertia: [f64; 6],
+    /// Keeps its motion whatever pushes it.
+    pub fixed: bool,
+}
+
+/// A point held to a body.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Tie {
+    pub point: u32,
+    pub body: u32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Model {
     pub materials: Vec<Material>,
@@ -24,6 +50,10 @@ pub struct Model {
     pub lumps: Vec<(u32, f64)>,
     /// Points that never move: the ground, a wall.
     pub fixed: Vec<u32>,
+    #[serde(default)]
+    pub bodies: Vec<Body>,
+    #[serde(default)]
+    pub ties: Vec<Tie>,
     /// Part names, by `Tri::part`.
     pub parts: Vec<String>,
     /// The mesh is fine enough to show every fold: none are hidden in its cells.
@@ -133,6 +163,50 @@ impl Model {
             p[1] += 2.0 * b * wave * (pi * a).cos();
             p[0] -= 2.0 * a * wave * (pi * b).cos();
         }
+    }
+    /// A solid box of `kg` about `o`, its sides along the axes, with a skin `thick` for contact.
+    /// Returns the body and its corners.
+    pub fn block(
+        &mut self,
+        o: [f64; 3],
+        size: [f64; 3],
+        kg: f64,
+        thick: f64,
+        part: u16,
+    ) -> (u32, Vec<u32>) {
+        let [a, b, c] = size.map(|s| s * s * kg / 12.0);
+        self.bodies.push(Body {
+            at: o,
+            mass: kg,
+            inertia: [b + c, c + a, a + b, 0.0, 0.0, 0.0],
+            ..Default::default()
+        });
+        let body = self.bodies.len() as u32 - 1;
+        let ids: Vec<u32> = (0..8)
+            .map(|k| {
+                let side = [k & 1, k >> 1 & 1, k >> 2].map(|s| s as f64 - 0.5);
+                self.point(std::array::from_fn(|c| o[c] + side[c] * size[c]))
+            })
+            .collect();
+        const FACES: [[usize; 4]; 6] = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        for [a, b, c, d] in FACES.map(|f| f.map(|i| ids[i])) {
+            self.tris.extend([[a, b, c], [a, c, d]].map(|v| Tri {
+                v,
+                thick,
+                material: SKIN,
+                part,
+            }));
+        }
+        self.ties
+            .extend(ids.iter().map(|&point| Tie { point, body }));
+        (body, ids)
     }
     pub fn set_velocity(&mut self, ids: impl IntoIterator<Item = u32>, v: [f64; 3]) {
         for i in ids {

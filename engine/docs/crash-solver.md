@@ -49,22 +49,30 @@ only its hinges. Nothing in it is fitted. The formula's coefficients check again
 
 | Square tube | Plain mesh, share of the published force | With hidden folds |
 |---|---|---|
-| 50 × 1.5 mm in a press | settles at 0.9 from 8 cells a side | 0.97 to 1.07, 1 to 6 cells a side |
-| 300 × 1.2 mm in a press | 3.9, 2.4, 2.9, 2.1, 1.7, 1.6 at 4 to 24 cells, still falling | 1.02 to 1.15, 1 to 6 cells |
+| 50 × 1.5 mm in a press | settles at 0.9 from 8 cells a side | 0.96 to 1.13, 1 to 6 cells a side |
+| 300 × 1.2 mm in a press | 3.9, 2.4, 2.9, 2.1, 1.7, 1.6 at 4 to 24 cells, still falling | 0.93 to 1.05, 1 to 6 cells |
 | 50 mm pair, off-centre | settles at 1.2 from 5 cells | 0.94 to 1.12, 2 to 4 cells |
 
 Real tubes scatter about 15 % round the formula. Off-centre the law is about 15 % too weak
-against the fine mesh. Three things learned on the way:
+against the fine mesh. The weak spot found so far: the small tube on two cells a side leans over
+when pressed slowly (0.74 at 4 m/s). Learned on the way:
 
 - A perfectly flat tube folds 30 to 50 % harder than one a third of a gauge out of flat, which is
   well within a real tube's tolerance. `Model::wave` puts that in.
 - The first version spread a wall's strength evenly. It passed in the press and failed when the
   corners were hit.
+- A press has to be slow, or getting the metal moving adds to the force: ρAv², which was 9 % of
+  it for the wide tube at 16 m/s.
 - A plain mesh needs about three cells to half a fold before it can be used as a reference.
 
 **Positions** (`simd.rs`). The elements read positions as whole numbers of 1.9 nm, wrapped to
 32 bits. Steel is so stiff that 32-bit floating positions a car's length from their origin
 make it hum; whole numbers subtract exactly.
+
+**Rigid things** (`frame.rs`). An engine, a wheel, or a member's cross-section. A frame has six
+freedoms and carries points: its own surface, and sheets joined to it. A push on a carried point
+moves the whole frame, so contact has one path for everything. Within a step carried points move
+evenly to where the frame takes them, because that is what contact checks.
 
 **Contact** (`contact/`). Nothing is crossed when a step starts and nothing is crossed when it
 ends, so which side a thing is on is never in question.
@@ -81,6 +89,18 @@ Every pair has an energy account. What a spring or a stop takes from the motion 
 no more than that ever comes back out. That is why contact takes and makes nothing. Pairs that
 lean on each other push through each other, so one can end a step owing what its neighbour
 holds; the group settles it. (Writing such a debt off once made 23 kJ in a 200 + 200 km/h hit.)
+
+A stop aims at where a pair will meet but acts where it is now, and friction acts across the gap,
+so each push leaves a small twist from nowhere: 1 % of the spin, with three 40 kg blocks thrown at
+a sheet. The pair is turned back as one by exactly that much (`Movers::untwist`).
+
+A run that starts with surfaces already touching is refused: neither would have a side. Shapes
+over 2 m across are measured in 64 bits, because the whole-number positions wrap at 4 m. That was
+a real hole: a triangle stretched to 4.5 m once let a point through.
+
+**Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
+along its own edges, and each crease its own torque, so damping can neither push nor turn a
+thing. (Damping the points' forces instead leaked spin.)
 
 **Step.** Explicit leapfrog. Stretching waves cross a triangle far faster than bending ones, so
 where the step is too long only the *stretching* is made softer, by just enough. Bending,
@@ -111,12 +131,15 @@ cargo test --release -p engine-crash -p engine-crash-lab
 
 - `engine-crash/tests/sheet_theory.rs`: stretch, droop, pitch, yield load, plastic moment and
   spin against textbook answers.
+- `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
+  and blocks thrown at each other and a sheet.
 - `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes
   each, and an off-centre pair against a mesh fine enough to show every fold.
 - `engine-crash-lab/tests/materials.rs`: one box and one hit in four materials.
 - `engine-crash-lab/tests/contact.rs`: tubes, sheets and hoods at up to 200 + 200 km/h, a
-  stack squeezed flat, and crushed tubes drawn apart again. Every step's motion is asked by `crossing.rs`, which shares no method
-  with the solver, whether anything crossed.
+  stack squeezed flat, an endless squeeze, and crushed tubes drawn apart again. Every step's
+  motion is asked by `crossing.rs`, which shares no method with the solver, whether anything
+  crossed.
 
 ```bash
 cargo run --release -p engine-crash-lab --example clash -- tubes speed=200 out=/tmp/rec

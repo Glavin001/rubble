@@ -59,6 +59,7 @@ pub struct Block {
     light: F8,
     depth: [Depth; DEPTHS],
     tucks: Tucks,
+    ring: Ringing,
     /// Smoothed plastic strain rate (1/s).
     rate: F8,
     material: [u16; L],
@@ -96,6 +97,35 @@ struct Tucks {
     lift: F8,
 }
 
+/// The metal's damping of its own ringing: a stress in proportion to how fast the stress is
+/// changing, so a vibration fades in proportion to its pitch and a steady load feels nothing.
+/// Along the triangle's edges (11, 22, 12), where it can neither push nor turn the whole.
+#[derive(Clone, Copy, Debug)]
+struct Ringing {
+    /// The edges' dot products (m²), the pull along them, and the damping's pull (N/m) a step
+    /// ago.
+    edges: [F8; 3],
+    pull: [F8; 3],
+    drag: [F8; 3],
+}
+
+impl Ringing {
+    /// The damping's pull now, and twice the heat it made since the last step (J).
+    #[inline(always)]
+    fn damp<W: Wide>(&mut self, edges: [W; 3], pull: [W; 3], by: f32) -> ([W; 3], W) {
+        let mut heat = W::zero();
+        let drag: [W; 3] = std::array::from_fn(|c| (pull[c] - W::load(&self.pull[c])) * by);
+        for c in 0..3 {
+            let moved = (edges[c] - W::load(&self.edges[c])) * if c == 2 { 1.0 } else { 0.5 };
+            heat = heat + (drag[c] + W::load(&self.drag[c])) * moved;
+            edges[c].store(&mut self.edges[c]);
+            pull[c].store(&mut self.pull[c]);
+            drag[c].store(&mut self.drag[c]);
+        }
+        (drag, heat)
+    }
+}
+
 /// What a triangle is built from.
 #[derive(Clone, Copy, Debug)]
 pub struct Seed {
@@ -114,8 +144,9 @@ pub struct Seed {
 pub struct Tally {
     /// Energy held elastically (J).
     pub elastic: f64,
-    /// Energy turned to heat by plastic flow this step (J).
+    /// Energy turned to heat by plastic flow this step, and by the metal's damping (J).
     pub plastic: f64,
+    pub damped: f64,
 }
 
 impl Block {
@@ -154,6 +185,11 @@ impl Block {
                 rate: zero,
                 lift: one,
             },
+            ring: Ringing {
+                edges: [zero; 3],
+                pull: [zero; 3],
+                drag: [zero; 3],
+            },
             rate: zero,
             material: [0; L],
             used: 0,
@@ -178,6 +214,14 @@ impl Block {
                     .zip([1.0 / r11, -r12 / (r11 * r22), 0.0, 1.0 / r22])
             {
                 q.0[i] = v as f32;
+            }
+            for (e, v) in
+                b.ring
+                    .edges
+                    .iter_mut()
+                    .zip([e1.length_squared(), e2.length_squared(), e1.dot(e2)])
+            {
+                e.0[i] = v as f32;
             }
             b.vol.0[i] = (area * s.thick) as f32;
             b.half.0[i] = (0.5 * s.thick) as f32;
@@ -327,6 +371,7 @@ wide!(
         torque: &mut [f32],
         dt: f32,
         most: f32,
+        damping: f32,
     ) -> Tally
 );
 
@@ -341,11 +386,12 @@ fn all<W: Wide>(
     torque: &mut [f32],
     dt: f32,
     most: f32,
+    damping: f32,
 ) -> Tally {
     let mut tally = Tally::default();
     for b in blocks {
         one::<W>(
-            b, materials, x, angle, sharp, f, torque, dt, most, &mut tally,
+            b, materials, x, angle, sharp, f, torque, dt, most, damping, &mut tally,
         );
     }
     tally
@@ -461,6 +507,7 @@ fn one<W: Wide>(
     torque: &mut [f32],
     dt: f32,
     most: f32,
+    damping: f32,
     tally: &mut Tally,
 ) {
     let (e1, e2) = (
@@ -474,7 +521,8 @@ fn one<W: Wide>(
         W::load(&b.q[3]),
     ];
     let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
-    let ce = pull_back(&q, [e1.dot(e1), e2.dot(e2), e1.dot(e2)]);
+    let edges = [e1.dot(e1), e2.dot(e2), e1.dot(e2)];
+    let ce = pull_back(&q, edges);
     let (soft, firm) = (W::load(&b.soft), W::load(&b.firm));
     let mut em = [
         (ce[0] - 1.0) * 0.5 * firm,
@@ -579,6 +627,9 @@ fn one<W: Wide>(
     tally.elastic += ((stretched + bent) * vol).sum() as f64;
 
     let s = push_forward(&q, n, vol);
+    let (drag, heat) = b.ring.damp(edges, s, damping);
+    tally.damped += 0.5 * heat.sum() as f64;
+    let s = [s[0] + drag[0], s[1] + drag[1], s[2] + drag[2]];
     let t = push_forward(&q, m, vol);
     let f1 = -(e1.scale(s[0]) + e2.scale(s[2]));
     let f2 = -(e1.scale(s[2]) + e2.scale(s[1]));
