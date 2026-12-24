@@ -213,24 +213,7 @@ impl<'a> Build<'a> {
         let fast = of.joins.iter().filter(|j| !mounted(of, j));
         let fast: Vec<&Join> = fast.collect();
         // The plates that struts are bolted to, then members to each other, then sheets to them.
-        for (k, p) in of.parts.iter().enumerate() {
-            if !p.rigid() && is_tower(&p.name) {
-                let at = self.top(k);
-                let plate = self.body(at);
-                self.plates.insert(k, plate);
-                // Three bolts round the strut, as far out as the panel goes.
-                let seek = Seek::new(&p.mesh);
-                let mut bolts: Vec<DVec3> = Vec::new();
-                for third in 0..3 {
-                    let t = (0.25 + third as f64 / 3.0) * std::f64::consts::TAU;
-                    let q = seek.near(at + 0.055 * DVec3::new(t.cos(), 0.0, t.sin())).0;
-                    if bolts.iter().all(|b| b.distance(q) > 0.03) {
-                        bolts.push(q);
-                    }
-                }
-                bolts.iter().for_each(|&q| self.holds.fix(k, q, plate));
-            }
-        }
+        self.towers();
         let rigid = |k: usize| of.parts[k].rigid();
         for j in fast.iter().filter(|j| j.parts.iter().all(|&k| rigid(k))) {
             self.weld(j);
@@ -257,10 +240,45 @@ impl<'a> Build<'a> {
                         let one =
                             |&p: &DVec3| fastener(j.kind, p, across(&a.mesh, &b.mesh, p), a, b);
                         let spots = all.iter().map(one).collect();
-                        self.fasten(bodies, j.kind == JoinKind::Bolt, spots);
+                        self.fasten(bodies, j.kind, spots);
                     }
                 }
             }
+        }
+    }
+    /// Three bolts round the top of each strut: to a plate under its tower, or straight to the
+    /// sheet its tube meets there.
+    fn towers(&mut self) {
+        let of = self.of;
+        for (k, p) in of.parts.iter().enumerate() {
+            let at = self.top(k);
+            let (sheet, body) = if is_tower(&p.name) {
+                (Some(k), self.body(at))
+            } else if p.name.starts_with("rear_strut") {
+                let on = of.joins.iter().filter(|j| j.parts.contains(&k));
+                let on = on.map(|j| j.parts[(j.parts[0] == k) as usize]);
+                let on = on.filter(|&o| !of.parts[o].rigid());
+                let far = |o: &usize| Seek::new(&of.parts[*o].mesh).near(at).1;
+                let on = on.min_by(|a, b| far(a).total_cmp(&far(b)));
+                (on, self.nearest(k, at))
+            } else {
+                continue;
+            };
+            self.plates.insert(k, body);
+            let Some(sheet) = sheet.filter(|&s| !of.parts[s].rigid()) else {
+                continue;
+            };
+            // As far out as the panel goes.
+            let seek = Seek::new(&of.parts[sheet].mesh);
+            let mut bolts: Vec<DVec3> = Vec::new();
+            for third in 0..3 {
+                let t = (0.25 + third as f64 / 3.0) * std::f64::consts::TAU;
+                let q = seek.near(at + 0.055 * DVec3::new(t.cos(), 0.0, t.sin())).0;
+                if bolts.iter().all(|b| b.distance(q) > 0.03) {
+                    bolts.push(q);
+                }
+            }
+            bolts.iter().for_each(|&q| self.holds.fix(sheet, q, body));
         }
     }
     /// Whether two bodies are of one part, or joined already.
@@ -290,7 +308,7 @@ impl<'a> Build<'a> {
                 };
                 let direct = self.holds.tie(sheet, at, body, spots.collect(), linked);
                 if let Some((other, spots)) = direct {
-                    self.fasten([body, other], j.kind == JoinKind::Bolt, spots);
+                    self.fasten([body, other], j.kind, spots);
                 }
             }
         }
@@ -351,7 +369,7 @@ impl<'a> Build<'a> {
                 if let Some(first) = ids[..n].iter().position(|&j| j == i) {
                     let direct = self.holds.same(jobs[*k].1[first], jobs[*k].1[n]);
                     if let Some((bodies, spots)) = direct.filter(|d| !self.together(d.0)) {
-                        self.fasten(bodies, false, spots);
+                        self.fasten(bodies, JoinKind::Weld, spots);
                     }
                 }
             }
@@ -524,7 +542,7 @@ fn area(s: &Section) -> f64 {
 
 /// What a strut stands under.
 pub fn is_tower(name: &str) -> bool {
-    name.starts_with("strut_tower") || name.starts_with("rear_strut")
+    name.starts_with("strut_tower")
 }
 
 /// What a joint takes hold of.

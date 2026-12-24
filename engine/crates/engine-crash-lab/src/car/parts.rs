@@ -96,6 +96,8 @@ impl Parts {
             let shape = match &p.swept {
                 _ if p.role == Role::Block => Shape::Block,
                 Some(s) => Shape::Rod(Rod::new(s, run(s, p))),
+                // A strut's tube is no sheet metal: nothing dents it before its mounts give.
+                None if p.name.starts_with("rear_strut") => Shape::Stub,
                 None if p.area() < 2.0 * cell * cell => Shape::Stub,
                 None => Shape::Sheet,
             };
