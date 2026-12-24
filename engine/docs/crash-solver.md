@@ -112,6 +112,18 @@ tube has been found that could be read, so the reference after the peak is our o
 Rule for builders: a length should be about two folds (4H) or more, which is 12 to 20 cm for rails.
 Shorter lengths are right too, but each runs through a whole fold of its own.
 
+**Joints** (`joint.rs`). Bodies welded together move as one frame, and a sheet's point tied to a
+body moves with it, so what holds costs next to nothing: a car has thousands of spot welds. What a
+joint carries is what it takes to make its two sides move alike, mass times acceleration less what
+else pushes on them. The load goes round a loop of welds as current through wires, and is shared
+over a joint's spots as bolts share it. A spot holds with its strength, (N/N₀)² + (S/S₀)² = 1, and
+the load beyond that draws it open; it lets go once drawn about a sheet's gauge, so one step's jolt
+does not break a weld that would have held. The parts then move on as they were moving: momentum,
+spin and energy are untouched. The work of drawing a spot out (a few joules) is not counted.
+
+**Mounts** (`mount.rs`). Rubber, bushings, hinges, latches, springs: six ways to shift and turn,
+each free, springy or firm, with a damper, a load at which it yields and the work it takes to break.
+
 Where a step cannot carry a station's turning, the station is made harder to turn, which leaves
 every member at its metal's true stiffness; what is still too stiff then softens, as in sheets.
 
@@ -174,6 +186,9 @@ cargo test --release -p engine-crash -p engine-crash-lab
   spin against textbook answers.
 - `engine-crash/tests/beam_theory.rs`: a member's droop, pitch, twist, buckling load and plastic
   moment against textbook answers, and one tumbling free.
+- `engine-crash/tests/joints.rs`: a weld's load and the load it tears at, a ring that flies apart
+  and loses nothing, an engine's pitch on its mounts, a door on its hinges, a mount that yields and
+  breaks, and a panel that peels off a rail and is then hit by it. All against exact answers.
 - `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
   and blocks thrown at each other and a sheet.
 - `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes

@@ -3,11 +3,13 @@
 //! A frame carries points: of its own surface, which contact sees, and of the sheets joined to
 //! it. A push on a carried point moves the whole frame, and every other point with it.
 //!
-//! Everything's place in a frame is kept as where it was when the model was made (`home`), so a
-//! frame can come apart into several and each keeps its own.
+//! Bodies welded together move as one frame. Everything's place in a frame is kept as where it
+//! was when the model was made (`home`), so a frame can come apart into several and each keeps
+//! its own.
 
 use crate::model::Model;
 use glam::{DMat3, DQuat, DVec3};
+use std::collections::BTreeMap;
 
 /// Carried by no frame.
 pub const FREE: u32 = u32::MAX;
@@ -39,11 +41,27 @@ pub struct Frame {
     pub was: (DVec3, DVec3),
     whirled: DVec3,
     /// Changes not yet passed on to its points.
-    late: (DVec3, DVec3),
-    /// What pulls on it this step besides its points (N, N m).
+    pub(crate) late: (DVec3, DVec3),
+    /// What its bodies' members and mounts do to it this step (N, N m).
+    force: DVec3,
+    torque: DVec3,
+    /// The model's bodies in it, and the points it carries.
+    pub bodies: Vec<u32>,
+    pub points: Vec<u32>,
+}
+
+/// One of the model's bodies, in the frame that moves it.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    pub frame: u32,
+    /// Its own mass and its members' halves, where they were in the model.
+    pub mass: Mass,
+    pub(crate) fixed: bool,
+    /// Made harder to turn by this, for the step to carry its members (kg m²).
+    pub extra: f64,
+    /// What its members and mounts do to it this step, about its frame's centre (N, N m).
     pub force: DVec3,
     pub torque: DVec3,
-    pub points: Vec<u32>,
 }
 
 /// A share of a frame's mass: how much, where, and its inertia about there.
@@ -74,6 +92,29 @@ impl Mass {
     }
 }
 
+/// These numbers in groups: those of a pair are in one.
+pub fn groups(
+    all: impl Iterator<Item = u32>,
+    pairs: impl Iterator<Item = [u32; 2]>,
+) -> Vec<Vec<u32>> {
+    let mut root: BTreeMap<u32, u32> = all.map(|i| (i, i)).collect();
+    fn top(root: &BTreeMap<u32, u32>, mut i: u32) -> u32 {
+        while root[&i] != i {
+            i = root[&i];
+        }
+        i
+    }
+    for [a, b] in pairs {
+        let (a, b) = (top(&root, a), top(&root, b));
+        root.insert(a.max(b), a.min(b));
+    }
+    let mut groups: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &i in root.keys() {
+        groups.entry(top(&root, i)).or_default().push(i);
+    }
+    groups.into_values().collect()
+}
+
 /// The inertia of a kilogram at `r`.
 pub fn spread(r: DVec3) -> DMat3 {
     let l = DMat3::from_diagonal(DVec3::splat(r.length_squared()));
@@ -84,71 +125,193 @@ pub fn spread(r: DVec3) -> DMat3 {
 #[derive(Clone, Debug, Default)]
 pub struct Frames {
     pub all: Vec<Frame>,
+    /// The model's bodies.
+    pub parts: Vec<Part>,
     /// Each point's frame, or [`FREE`]; where it was in the model; and its place from the
     /// frame's centre now.
     pub on: Vec<u32>,
     pub home: Vec<DVec3>,
     pub arm: Vec<DVec3>,
-    dirty: Vec<u32>,
+    /// The body each point is tied to, or [`FREE`], and its mass.
+    pub by: Vec<u32>,
+    kg: Vec<f64>,
+    pub(crate) dirty: Vec<u32>,
 }
 
 impl Frames {
-    /// The model's bodies with the points tied to them; `more` is mass besides their own.
+    /// The model's bodies, those welded together as one, with the points tied to them; `more` is
+    /// mass besides their own.
     pub fn new(m: &Model, mass: &[f64], more: &[Vec<Mass>]) -> Self {
         let home: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
         let mut s = Frames {
             on: vec![FREE; home.len()],
+            by: vec![FREE; home.len()],
             arm: vec![DVec3::ZERO; home.len()],
+            kg: mass.to_vec(),
             home,
             ..Default::default()
         };
-        let mut shares: Vec<Vec<Mass>> = m
-            .bodies
-            .iter()
-            .zip(more)
-            .map(|(b, more)| {
-                let [xx, yy, zz, xy, yz, zx] = b.inertia;
-                let inertia =
-                    DMat3::from_cols_array_2d(&[[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]]);
-                let own = Mass {
-                    kg: b.mass,
-                    at: b.at.into(),
-                    inertia,
-                };
-                std::iter::once(own).chain(more.iter().copied()).collect()
-            })
-            .collect();
+        for (b, more) in m.bodies.iter().zip(more) {
+            let [xx, yy, zz, xy, yz, zx] = b.inertia;
+            let own = Mass {
+                kg: b.mass,
+                at: b.at.into(),
+                inertia: DMat3::from_cols_array_2d(&[[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]]),
+            };
+            let all: Vec<Mass> = std::iter::once(own).chain(more.iter().copied()).collect();
+            let mut mass = Mass::sum(&all);
+            if mass.kg <= 0.0 {
+                mass.at = b.at.into();
+            }
+            s.parts.push(Part {
+                frame: 0,
+                mass,
+                fixed: b.fixed,
+                extra: 0.0,
+                force: DVec3::ZERO,
+                torque: DVec3::ZERO,
+            });
+        }
         for t in &m.ties {
             let i = t.point as usize;
-            assert!(s.on[i] == FREE, "point {i} is tied to two bodies");
-            s.on[i] = t.body;
-            shares[t.body as usize].push(Mass::point(mass[i], s.home[i]));
+            assert!(s.by[i] == FREE, "point {i} is tied to two bodies");
+            s.by[i] = t.body;
         }
-        for (b, shares) in m.bodies.iter().zip(&shares) {
-            let mut all = Mass::sum(shares);
-            if all.kg <= 0.0 {
-                assert!(b.fixed, "a body that can move has no mass");
-                all.at = b.at.into();
-            }
-            let spin: DVec3 = b.spin.into();
-            let v = DVec3::from(b.velocity) + spin.cross(all.at - DVec3::from(b.at));
-            s.all.push(Frame::new(all, v, spin, b.fixed));
-        }
-        for (i, &f) in s.on.iter().enumerate() {
-            if f != FREE {
-                s.all[f as usize].points.push(i as u32);
-            }
+        let pairs = m.welds.iter().map(|w| w.bodies);
+        for bodies in groups(0..m.bodies.len() as u32, pairs) {
+            let on = |i: &u32| bodies.contains(&s.by[*i as usize]);
+            let points: Vec<u32> = (0..s.by.len() as u32).filter(on).collect();
+            let all = s.gather(&bodies, &points);
+            assert!(
+                all.kg > 0.0 || s.holds_still(&bodies),
+                "a body that can move has no mass"
+            );
+            // Bodies that start with different motions share it out.
+            let own = |&b: &u32| {
+                let (b, kg) = (&m.bodies[b as usize], s.parts[b as usize].mass.kg);
+                let spin = DVec3::from(b.spin);
+                let v = DVec3::from(b.velocity) + spin.cross(all.at - DVec3::from(b.at));
+                (if b.fixed { 1e300 } else { kg.max(1e-300) }, v, spin)
+            };
+            let each: Vec<_> = bodies.iter().map(own).collect();
+            let top = each.iter().fold(0.0, |a: f64, e| a.max(e.0));
+            let whole: f64 = each.iter().map(|e| e.0 / top).sum();
+            let mean = |of: fn(&(f64, DVec3, DVec3)) -> DVec3| {
+                each.iter()
+                    .fold(DVec3::ZERO, |a, e| a + of(e) * (e.0 / top / whole))
+            };
+            let (v, spin) = (mean(|e| e.1), mean(|e| e.2));
+            s.add(
+                Frame::new(all, v, spin, s.holds_still(&bodies)),
+                bodies,
+                points,
+            );
         }
         s.swing();
         s
     }
 
-    /// Make each frame harder to turn by `more` (kg m²) than it is by itself: before the first
+    /// The mass of some bodies and points together, where they were in the model.
+    fn gather(&self, bodies: &[u32], points: &[u32]) -> Mass {
+        let bodies = bodies.iter().map(|&b| self.parts[b as usize].mass);
+        let points = points
+            .iter()
+            .map(|&i| Mass::point(self.kg[i as usize], self.home[i as usize]));
+        let all: Vec<Mass> = bodies.chain(points).collect();
+        let mut sum = Mass::sum(&all);
+        if sum.kg <= 0.0 {
+            sum.at = all[0].at;
+        }
+        sum
+    }
+    fn holds_still(&self, bodies: &[u32]) -> bool {
+        bodies.iter().any(|&b| self.parts[b as usize].fixed)
+    }
+    /// Put in a frame of these bodies and points.
+    fn add(&mut self, mut f: Frame, bodies: Vec<u32>, points: Vec<u32>) {
+        let id = self.all.len() as u32;
+        self.claim(id, &bodies, &points);
+        (f.bodies, f.points) = (bodies, points);
+        self.all.push(f);
+    }
+    fn claim(&mut self, id: u32, bodies: &[u32], points: &[u32]) {
+        bodies
+            .iter()
+            .for_each(|&b| self.parts[b as usize].frame = id);
+        points.iter().for_each(|&i| self.on[i as usize] = id);
+    }
+
+    /// Take frame `f` apart, into these groups of its bodies, each with the points tied to it;
+    /// points tied to none of them (`by` is [`FREE`]) go free, with their velocity in `v`. All
+    /// of it moves on as it did, so momentum, spin and energy stay what they were.
+    pub fn split(&mut self, f: u32, into: Vec<Vec<u32>>, v: &mut [DVec3]) {
+        let old = self.all[f as usize].clone();
+        let r = DMat3::from_quat(old.turn);
+        let carried = |home: DVec3| old.v + old.spin.cross(r * (home - old.home));
+        for &i in &old.points {
+            if self.by[i as usize] == FREE {
+                self.on[i as usize] = FREE;
+                v[i as usize] = carried(self.home[i as usize]);
+            }
+        }
+        // What the pieces and the freed points have of the old one's angular momentum.
+        let mut left = old.whirl;
+        let mut take = |at: DVec3, kg: f64, own: DVec3| {
+            let d = r * (at - old.home);
+            left -= d.cross(old.spin.cross(d)) * kg + own;
+        };
+        for &i in old.points.iter().filter(|&&i| self.on[i as usize] == FREE) {
+            take(self.home[i as usize], self.kg[i as usize], DVec3::ZERO);
+        }
+        let mut made = Vec::new();
+        for bodies in into {
+            let on = |i: &&u32| bodies.contains(&self.by[**i as usize]);
+            let points: Vec<u32> = old.points.iter().filter(on).copied().collect();
+            let all = self.gather(&bodies, &points);
+            let still = self.holds_still(&bodies);
+            let mut g = Frame::new(all, carried(all.at), old.spin, still);
+            g.x = old.x + r * (all.at - old.home);
+            (g.turn, g.stands) = (old.turn, r);
+            let extra = bodies.iter().map(|&b| self.parts[b as usize].extra).sum();
+            if g.own != DMat3::ZERO {
+                g.weigh(extra);
+                g.whirl = g.stand() * g.spin;
+            }
+            take(all.at, all.kg, g.whirl);
+            made.push((g, bodies, points));
+        }
+        // They were reckoned half a step apart: the heaviest takes up the difference.
+        if let Some((g, ..)) = made
+            .iter_mut()
+            .filter(|_| old.inv > 0.0)
+            .max_by(|a, b| a.0.mass.total_cmp(&b.0.mass))
+        {
+            g.whirl += left;
+            g.spin = g.answer(g.whirl);
+        }
+        for (k, (mut g, bodies, points)) in made.into_iter().enumerate() {
+            (g.was, g.whirled) = ((g.v, g.spin), g.whirl);
+            if k == 0 {
+                self.claim(f, &bodies, &points);
+                (g.bodies, g.points) = (bodies, points);
+                self.all[f as usize] = g;
+            } else {
+                self.add(g, bodies, points);
+            }
+        }
+        self.swing();
+    }
+
+    /// Make each body harder to turn by `more` (kg m²) than it is by itself: before the first
     /// step they keep their spin, later their angular momentum.
     pub fn weigh_down(&mut self, more: &[f64], started: bool) {
-        for (f, &more) in self.all.iter_mut().zip(more) {
+        for (p, &more) in self.parts.iter_mut().zip(more) {
+            p.extra = more;
+        }
+        for f in &mut self.all {
             if f.inv > 0.0 && f.own != DMat3::ZERO {
-                f.weigh(more);
+                let parts = &self.parts;
+                f.weigh(f.bodies.iter().map(|&b| parts[b as usize].extra).sum());
                 if started {
                     f.spin = f.answer(f.whirl);
                 } else {
@@ -162,9 +325,16 @@ impl Frames {
     /// its frame's centre, and nothing pulling yet.
     pub fn ready(&mut self) {
         self.swing();
-        for f in &mut self.all {
-            (f.force, f.torque) = (DVec3::ZERO, DVec3::ZERO);
+        for p in &mut self.parts {
+            (p.force, p.torque) = (DVec3::ZERO, DVec3::ZERO);
         }
+    }
+    /// Push body `b` with `force`, and turn it by `torque` about its frame's centre.
+    #[inline(always)]
+    pub fn push(&mut self, b: u32, force: DVec3, torque: DVec3) {
+        let p = &mut self.parts[b as usize];
+        p.force += force;
+        p.torque += torque;
     }
 
     fn swing(&mut self) {
@@ -206,6 +376,12 @@ impl Frames {
         for f in &mut self.all {
             f.was = (f.v, f.spin);
             f.whirled = f.whirl;
+            (f.force, f.torque) = (DVec3::ZERO, DVec3::ZERO);
+            for &b in &f.bodies {
+                let p = &self.parts[b as usize];
+                f.force += p.force;
+                f.torque += p.torque;
+            }
             let (mut force, mut torque) = (f.force, f.torque);
             for &i in &f.points {
                 let i = i as usize;
@@ -233,7 +409,7 @@ impl Frames {
 
     /// Give frame `f` momentum and angular momentum; its points hear of it at the next
     /// [`Movers::spread`].
-    fn shove(&mut self, f: u32, j: DVec3, l: DVec3) {
+    pub(crate) fn shove(&mut self, f: u32, j: DVec3, l: DVec3) {
         let g = &mut self.all[f as usize];
         if g.inv == 0.0 {
             return;
@@ -317,6 +493,7 @@ impl Frame {
             late: Default::default(),
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
+            bodies: Vec::new(),
             points: Vec::new(),
         };
         let i = m.inertia;
@@ -338,18 +515,14 @@ impl Frame {
     }
     /// The spin an angular momentum `l` gives it.
     #[inline(always)]
-    fn answer(&self, l: DVec3) -> DVec3 {
+    pub(crate) fn answer(&self, l: DVec3) -> DVec3 {
         let h = &self.half;
         let own = DVec3::new(h.x_axis.dot(l), h.y_axis.dot(l), h.z_axis.dot(l));
         *h * (self.inverse * own)
     }
     /// Its inertia as it stands.
-    fn stand(&self) -> DMat3 {
+    pub(crate) fn stand(&self) -> DMat3 {
         self.half * self.inertia * self.half.transpose()
-    }
-    /// Its own inertia about its centre before it turned.
-    pub fn rest_inertia(&self) -> DMat3 {
-        self.own
     }
     /// Spin as it will on average for the next `dt`. A spinning thing's axis wanders, so with
     /// its inertia as it stands half way: found in two rounds.
@@ -376,164 +549,4 @@ fn turned(turn: DQuat, w: DVec3, dt: f64) -> DQuat {
     let q = DQuat::from_xyzw(v.x, v.y, v.z, cos) * turn;
     // Already of length 1 but for rounding.
     q * (1.5 - 0.5 * q.length_squared())
-}
-
-/// Momentum and angular momentum given to up to four points or their frames, all of it summing
-/// to a pure twist.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Couple([(u32, DVec3, DVec3); 4]);
-
-impl Couple {
-    /// The work it did, given every free point's velocity before and after.
-    pub fn work(&self, was: &[DVec3], v: &[DVec3], frames: &Frames) -> f64 {
-        let each = |&(i, j, l): &(u32, DVec3, DVec3)| match frames.on[i as usize] {
-            FREE => 0.5 * j.dot(was[i as usize] + v[i as usize]),
-            f => {
-                let f = &frames.all[f as usize];
-                0.5 * (j.dot(f.was.0 + f.v) + l.dot(f.was.1 + f.spin))
-            }
-        };
-        self.0.iter().map(each).sum()
-    }
-}
-
-/// Everything that moves, and how it answers a push at points: free ones by themselves, carried
-/// ones by their frame.
-pub struct Movers<'a> {
-    pub v: &'a mut [DVec3],
-    pub inv: &'a [f64],
-    pub frames: &'a mut Frames,
-}
-
-impl Movers<'_> {
-    #[inline]
-    fn velocity(&self, i: usize) -> DVec3 {
-        match self.frames.on[i] {
-            FREE => self.v[i],
-            f => {
-                let (dv, dw) = self.frames.all[f as usize].late;
-                self.v[i] + dv + dw.cross(self.frames.arm[i])
-            }
-        }
-    }
-    /// How fast A's nearest point leaves B's: Σ wᵢ vᵢ.
-    #[inline]
-    pub fn relative(&self, at: &[u32; 4], w: &[f64; 4]) -> DVec3 {
-        (0..4).fold(DVec3::ZERO, |a, c| a + self.velocity(at[c] as usize) * w[c])
-    }
-    /// The part of that across `n`.
-    #[inline]
-    pub fn across(&self, at: &[u32; 4], w: &[f64; 4], n: DVec3) -> DVec3 {
-        let u = self.relative(at, w);
-        u - n * u.dot(n)
-    }
-    /// Push A by the impulse `j` and B by −`j` at their nearest points.
-    #[inline]
-    pub fn give(&mut self, at: &[u32; 4], w: &[f64; 4], j: DVec3, log: &mut [DVec3]) {
-        for c in 0..4 {
-            let i = at[c] as usize;
-            let j = j * w[c];
-            log[i] += j;
-            match self.frames.on[i] {
-                FREE => self.v[i] += j * self.inv[i],
-                f => {
-                    let r = self.frames.arm[i];
-                    self.frames.shove(f, j, r.cross(j));
-                }
-            }
-        }
-    }
-    /// How far a unit push along `n` at point `i` alone moves it: 1/kg.
-    pub fn give_way(&self, i: u32, n: DVec3) -> f64 {
-        match self.frames.on[i as usize] {
-            FREE => self.inv[i as usize],
-            f => {
-                let f = &self.frames.all[f as usize];
-                let a = self.frames.arm[i as usize].cross(n);
-                f.inv + a.dot(f.answer(a))
-            }
-        }
-    }
-    /// What a pair weighs along `n` (kg); 0 if nothing can move it.
-    pub fn weigh(&self, at: &[u32; 4], w: &[f64; 4], n: DVec3) -> f64 {
-        let on = at.map(|i| self.frames.on[i as usize]);
-        let mut s = 0.0;
-        for c in 0..4 {
-            let f = on[c];
-            if f == FREE {
-                s += w[c] * w[c] * self.inv[at[c] as usize];
-            } else if !on[..c].contains(&f) {
-                // All its points at once.
-                let (mut line, mut turn) = (0.0, DVec3::ZERO);
-                for d in (c..4).filter(|&d| on[d] == f) {
-                    line += w[d];
-                    turn += self.frames.arm[at[d] as usize] * w[d];
-                }
-                let (f, a) = (&self.frames.all[f as usize], turn.cross(n));
-                s += line * line * f.inv + a.dot(f.answer(a));
-            }
-        }
-        if s > 0.0 {
-            1.0 / s
-        } else {
-            0.0
-        }
-    }
-    /// A push between points that are not in line with it, or across a gap, also turns what it
-    /// pushes: `lost` of angular momentum appears from nowhere. Take it back by turning
-    /// everything the pair's points belong to as one. Nothing to do where one side cannot move:
-    /// the ground takes it.
-    pub fn untwist(&mut self, at: &[u32; 4], x: &[DVec3], lost: DVec3) -> Option<Couple> {
-        let own = at.map(|i| self.frames.owner(i));
-        let mut parts = [None; 4];
-        for c in 0..4 {
-            if own[..c].contains(&own[c]) {
-                continue;
-            }
-            let part = match self.frames.on[at[c] as usize] {
-                FREE => Mass::point(1.0 / self.inv[at[c] as usize], x[at[c] as usize]),
-                f => {
-                    let f = &self.frames.all[f as usize];
-                    Mass {
-                        kg: 1.0 / f.inv,
-                        at: f.x,
-                        inertia: f.stand(),
-                    }
-                }
-            };
-            if !part.kg.is_finite() {
-                return None;
-            }
-            parts[c] = Some(part);
-        }
-        let all = Mass::sum(&parts.iter().flatten().copied().collect::<Vec<_>>());
-        let spin = all.inertia.inverse() * -lost;
-        if !spin.is_finite() {
-            return None;
-        }
-        let mut couple = Couple::default();
-        for c in 0..4 {
-            let Some(p) = parts[c] else { continue };
-            let (j, l) = (spin.cross(p.at - all.at) * p.kg, p.inertia * spin);
-            couple.0[c] = (at[c], j, l);
-            match self.frames.on[at[c] as usize] {
-                FREE => self.v[at[c] as usize] += j / p.kg,
-                f => self.frames.shove(f, j, l),
-            }
-        }
-        Some(couple)
-    }
-    /// Pass the frames' changes on to all their points.
-    pub fn spread(&mut self) {
-        let fs = &mut *self.frames;
-        for k in fs.dirty.drain(..) {
-            let f = &mut fs.all[k as usize];
-            let (dv, dw) = std::mem::take(&mut f.late);
-            f.v += dv;
-            f.spin += dw;
-            for &i in &f.points {
-                self.v[i as usize] += dv + dw.cross(fs.arm[i as usize]);
-            }
-        }
-    }
 }

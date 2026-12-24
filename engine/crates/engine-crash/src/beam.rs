@@ -22,6 +22,7 @@ use glam::{DMat3, DVec3};
 
 #[derive(Clone, Debug)]
 pub struct Beam {
+    /// The bodies at its ends.
     pub ends: [u32; 2],
     /// Where its ends were in the model, and its axes: along it, and the section's y and z.
     home: [DVec3; 2],
@@ -128,7 +129,7 @@ impl Beams {
     /// stiff as its metal and hardly slows a car's own turning. What is left over softens.
     pub fn fit(&mut self, frames: &mut Frames, most: f64, started: bool) {
         let share = shares(&self.all, frames);
-        let mut more = vec![0.0; frames.all.len()];
+        let mut more = vec![0.0; frames.parts.len()];
         for b in &mut self.all {
             let ring = Ring::new(b, frames, &share);
             let room = 0.5 * most;
@@ -189,17 +190,18 @@ impl Beam {
     }
 }
 
-/// How many members share each frame's mass.
+/// How many members share each body's mass.
 fn shares(all: &[Beam], frames: &Frames) -> Vec<f64> {
-    let mut n = vec![0.0; frames.all.len()];
+    let mut n = vec![0.0; frames.parts.len()];
     all.iter()
         .flat_map(|b| b.ends)
         .for_each(|f| n[f as usize] += 1.0);
     n
 }
 
-/// How a straight member rings against its share of its two frames' mass. Members' own top
-/// pitches bound the whole's (the element theorem), however the mass is shared out.
+/// How a straight member rings against its share of its two bodies' mass. Members' own top
+/// pitches bound the whole's (the element theorem), however the mass is shared out, and whatever
+/// its bodies are welded to: welds may break.
 struct Ring {
     /// For each of stretch, twist, S-bending ×2 and C-bending ×2, scaled by the root of its
     /// stiffness: the push on each end, and the turn about its frame's centre.
@@ -243,10 +245,15 @@ impl Ring {
             inertia: [DMat3::ZERO; 2],
         };
         for k in 0..2 {
-            let f = &frames.all[b.ends[k] as usize];
+            let p = &frames.parts[b.ends[k] as usize];
             let n = share[b.ends[k] as usize];
-            (r.light[k], r.inertia[k]) = (f.inv * n, f.rest_inertia() * (1.0 / n));
-            let arm = b.home[k] - f.home;
+            if !p.fixed {
+                r.light[k] = n / p.mass.kg;
+                let i = p.mass.inertia;
+                let line = 1e-6 * (i.x_axis.x + i.y_axis.y + i.z_axis.z);
+                r.inertia[k] = (i + DMat3::from_diagonal(DVec3::splat(line))) * (1.0 / n);
+            }
+            let arm = b.home[k] - p.mass.at;
             for j in 0..6 {
                 let by = stiffness[j].sqrt();
                 r.pull[j][k] = shapes[j].0[k] * by;
@@ -360,10 +367,8 @@ fn one<W: Wide>(
     damping: f64,
     tally: &mut Tally,
 ) {
-    let (fa, fb) = (
-        &frames.all[b.ends[0] as usize],
-        &frames.all[b.ends[1] as usize],
-    );
+    let on = |k: usize| frames.parts[b.ends[k] as usize].frame as usize;
+    let (fa, fb) = (&frames.all[on(0)], &frames.all[on(1)]);
     let arms = [
         fa.stands * (b.home[0] - fa.home),
         fb.stands * (b.home[1] - fb.home),
@@ -402,8 +407,6 @@ fn one<W: Wide>(
     let turn_a = -(ea.by_frame[0] * a2 + ea.by_frame[1] * a3 + by_twist * twist);
     let turn_b = -(eb.by_frame[0] * b2 + eb.by_frame[1] * b3 - by_twist * twist);
     for (k, f, t) in [(0, -force, turn_a), (1, force, turn_b)] {
-        let g = &mut frames.all[b.ends[k] as usize];
-        g.force += f;
-        g.torque += t + arms[k].cross(f);
+        frames.push(b.ends[k], f, t + arms[k].cross(f));
     }
 }

@@ -274,6 +274,23 @@ impl Patches {
         self.moves += 1;
     }
 
+    /// Some points are carried by another frame now, or by none: what was one thing may be two, so
+    /// lists that left out its own pairs are stale.
+    pub fn parted(&mut self, on: &[u32]) {
+        let moved = |p: &Patch| {
+            p.points
+                .iter()
+                .any(|&i| self.on[i as usize] != on[i as usize])
+        };
+        let moved: Vec<bool> = self.patches.iter().map(moved).collect();
+        for w in &mut self.watches {
+            if moved[w.a as usize] || moved[w.b as usize] {
+                (w.margin, w.quiet) = (-1.0, -1.0);
+            }
+        }
+        self.on.copy_from_slice(on);
+    }
+
     /// Which patches are within reach of each other, keeping what is known of those that were.
     fn pair_up(&mut self, x: &[DVec3]) {
         let grow = DVec3::splat(0.5 * REACH + self.thickest);

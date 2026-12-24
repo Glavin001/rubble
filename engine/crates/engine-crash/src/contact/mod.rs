@@ -14,8 +14,9 @@ mod gap;
 mod patch;
 pub mod shape;
 
-use crate::frame::{Couple, Frames, Movers};
+use crate::frame::Frames;
 use crate::model::Tri;
+use crate::movers::{Couple, Movers};
 use crate::simd::Grid;
 use glam::DVec3;
 use patch::{Patches, Spring};
@@ -132,6 +133,12 @@ impl Contact {
             books: Vec::new(),
             started: false,
         }
+    }
+
+    /// Some frames have come apart: what one of them carried can now meet itself.
+    pub fn parted(&mut self, frames: &Frames) {
+        self.patches.parted(&frames.on);
+        self.lean.resize(frames.on.len() + frames.all.len(), 0.0);
     }
 
     /// Lists of close pairs made, and measured, so far.

@@ -75,11 +75,104 @@ pub struct Member {
     pub part: u16,
 }
 
-/// A point held to a body.
+/// One weld spot, bolt or stretch of glue: what holds two things together at a place.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Spot {
+    pub at: [f64; 3],
+    /// From the first thing to the second, across the joint.
+    pub normal: [f64; 3],
+    /// What it holds when pulled apart along that, and when sheared (N).
+    pub pull: f64,
+    pub shear: f64,
+    /// How far it gives at that load before it lets go (m): for a weld, about the sheet's gauge,
+    /// as the nugget is drawn out of it.
+    pub open: f64,
+}
+
+/// A point held to a body, for good unless `hold` says what it takes to part them.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Tie {
     pub point: u32,
     pub body: u32,
+    #[serde(default)]
+    pub hold: Option<Spot>,
+}
+
+impl Tie {
+    pub fn new(point: u32, body: u32) -> Self {
+        Tie {
+            point,
+            body,
+            hold: None,
+        }
+    }
+}
+
+/// Two bodies held together at some spots: they move as one until those let go.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Weld {
+    pub bodies: [u32; 2],
+    pub spots: Vec<Spot>,
+}
+
+/// What a mount holds: a body, or a point.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Anchor {
+    Body(u32),
+    Point(u32),
+}
+
+/// Something that holds two things together but gives: a rubber mount, a bushing, a hinge, a
+/// latch, a spring. A number for each way it can shift, then each way it can turn, along and
+/// about its x, y and z.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Mount {
+    /// One of them at least a body.
+    pub ends: [Anchor; 2],
+    pub at: [f64; 3],
+    /// Its x, and roughly its y.
+    pub axes: [[f64; 3]; 2],
+    /// Stiffness (N/m, N m/rad): 0 lets it move that way, [`Mount::FIRM`] holds it as firmly as
+    /// the step can.
+    pub stiff: [f64; 6],
+    /// Resistance to moving at all: a damper (N s/m, N m s/rad).
+    pub drag: [f64; 6],
+    /// The load at which it yields (N, N m).
+    pub most: [f64; 6],
+    /// The work of yielding before it breaks (J).
+    pub tough: f64,
+}
+
+impl Mount {
+    /// For a stiffness: no give worth speaking of. For a load or work: never reached.
+    pub const FIRM: f64 = f64::MAX;
+
+    /// Rubber, as stiff each way: an engine or cab mount.
+    pub fn rubber(ends: [Anchor; 2], at: [f64; 3], stiff: f64, most: f64, tough: f64) -> Self {
+        Mount {
+            ends,
+            at,
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            stiff: [stiff, stiff, stiff, 0.0, 0.0, 0.0],
+            drag: [0.0; 6],
+            most: [most, most, most, Self::FIRM, Self::FIRM, Self::FIRM],
+            tough,
+        }
+    }
+    /// A pin along `axis`: free to turn about it and nothing else, until it is torn with `most`.
+    pub fn hinge(ends: [Anchor; 2], at: [f64; 3], axis: [f64; 3], most: f64, tough: f64) -> Self {
+        let y = if axis[1].abs() < 0.9 * axis.iter().map(|a| a * a).sum::<f64>().sqrt() {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let f = Self::FIRM;
+        Mount {
+            axes: [axis, y],
+            stiff: [f, f, f, 0.0, f, f],
+            ..Self::rubber(ends, at, f, most, tough)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -96,6 +189,10 @@ pub struct Model {
     pub bodies: Vec<Body>,
     #[serde(default)]
     pub ties: Vec<Tie>,
+    #[serde(default)]
+    pub welds: Vec<Weld>,
+    #[serde(default)]
+    pub mounts: Vec<Mount>,
     #[serde(default)]
     pub sections: Vec<Section>,
     #[serde(default)]
@@ -256,7 +353,7 @@ impl Model {
                 .collect();
             let body = first + k as u32;
             self.ties
-                .extend(ring.iter().map(|&point| Tie { point, body }));
+                .extend(ring.iter().map(|&point| Tie::new(point, body)));
             rings.push(ring);
         }
         for k in 1..p.len() {
@@ -328,7 +425,7 @@ impl Model {
             }));
         }
         self.ties
-            .extend(ids.iter().map(|&point| Tie { point, body }));
+            .extend(ids.iter().map(|&point| Tie::new(point, body)));
         (body, ids)
     }
     pub fn set_velocity(&mut self, ids: impl IntoIterator<Item = u32>, v: [f64; 3]) {

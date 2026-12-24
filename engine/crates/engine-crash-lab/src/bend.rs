@@ -75,7 +75,7 @@ impl Bend {
                     } else {
                         &ids[4 * n * nz..]
                     };
-                    m.ties.extend(ring.iter().map(|&point| Tie { point, body }));
+                    m.ties.extend(ring.iter().map(|&point| Tie::new(point, body)));
                     body
                 })
             }

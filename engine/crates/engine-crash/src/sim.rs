@@ -7,10 +7,13 @@ use crate::beam::Beams;
 use crate::contact::Contact;
 use crate::crease::Creases;
 use crate::fold::{self, Law};
-use crate::frame::{Frames, Movers};
+use crate::frame::Frames;
+use crate::joint::{Joints, Points};
 use crate::ledger::Ledger;
 use crate::material::Material;
 use crate::model::{Model, Tri, SKIN};
+use crate::mount::{self, Held};
+use crate::movers::Movers;
 use crate::sheet::{self, Block, Seed, Tally};
 use crate::simd::{to_grid, Grid, L, SPAN};
 use glam::DVec3;
@@ -40,6 +43,8 @@ pub struct Sim {
     pub creases: Creases,
     pub frames: Frames,
     pub beams: Beams,
+    pub joints: Joints,
+    pub mounts: Vec<Held>,
     pub contact: Contact,
     grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
@@ -99,6 +104,8 @@ impl Sim {
             blocks,
             metal,
             creases,
+            joints: Joints::new(m, &frames),
+            mounts: mount::all(m),
             frames,
             beams,
             contact,
@@ -148,12 +155,26 @@ impl Sim {
         RING / (top as f64).max(self.beams.stiffest(&self.frames)).sqrt()
     }
 
-    /// Plastic strain of every triangle, at its most strained depth.
+    /// Plastic strain of every triangle, at its most strained depth; for a member's skin, that of
+    /// its length's most strained strip.
     pub fn strain(&self) -> Vec<f32> {
         let mut r = vec![0.0; self.tris.len()];
         let strain = self.blocks.iter().flat_map(|b| b.strain().0);
         for (&k, s) in self.metal.iter().zip(strain) {
             r[k as usize] = s;
+        }
+        let lengths: BTreeMap<[u32; 2], f32> = self
+            .beams
+            .all
+            .iter()
+            .map(|b| (b.ends, b.strain().into_iter().fold(0.0, f32::max)))
+            .collect();
+        for (t, r) in self.tris.iter().zip(&mut r) {
+            if t.material == SKIN {
+                let on = t.v.map(|i| self.frames.by[i as usize]);
+                let ends = [on[0].min(on[1]).min(on[2]), on[0].max(on[1]).max(on[2])];
+                *r = lengths.get(&ends).copied().unwrap_or(0.0);
+            }
         }
         r
     }
@@ -188,6 +209,7 @@ impl Sim {
             self.blocks.iter_mut().for_each(|b| b.fit(sharp, most(dt)));
             let started = self.steps > 0;
             self.beams.fit(&mut self.frames, most(dt) as f64, started);
+            mount::fit(&mut self.mounts, &self.frames, &self.mass, dt);
             if !started {
                 self.open();
             }
@@ -224,9 +246,19 @@ impl Sim {
         let b = self
             .beams
             .forces(&mut self.frames, &self.materials, dt, self.damping);
-        t.elastic += b.elastic;
-        t.plastic += b.plastic;
-        t.damped += b.damped;
+        let c = mount::forces(
+            &mut self.mounts,
+            &mut self.frames,
+            &self.x,
+            &mut self.force,
+            dt,
+            self.damping,
+        );
+        for b in [b, c] {
+            t.elastic += b.elastic;
+            t.plastic += b.plastic;
+            t.damped += b.damped;
+        }
         t
     }
 
@@ -291,8 +323,25 @@ impl Sim {
             .settle(&self.was, &self.v, &self.inv, &self.frames);
         self.ledger.pressed = held;
         self.account(dt, tally, turned);
+        self.tear(dt);
         self.steps += 1;
         self.time += dt;
+    }
+
+    /// Let go what its load has drawn open.
+    fn tear(&mut self, dt: f64) {
+        let (force, contact) = (&self.force, &self.contact);
+        let points = Points {
+            pull: &|i| wide(force[i]),
+            given: &|i| contact.push[i] + contact.rub[i],
+            mass: &self.mass,
+        };
+        if self.joints.feel(&self.frames, &points, self.gravity, dt) {
+            for i in self.joints.part(&mut self.frames, &mut self.v) {
+                self.inv[i as usize] = 1.0 / self.mass[i as usize];
+            }
+            self.contact.parted(&self.frames);
+        }
     }
 
     fn account(&mut self, dt: f64, tally: Tally, turned: f64) {

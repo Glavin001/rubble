@@ -1,7 +1,7 @@
 //! Members against the textbook: droop, pitch, twist, buckling, the plastic hinge, and tumbling
 //! free.
 
-use engine_crash::model::{Body, Section, Tie};
+use engine_crash::model::{Body, Section, Spot, Tie, Weld};
 use engine_crash::{Material, Model, Sim};
 use glam::DVec3;
 
@@ -194,6 +194,59 @@ fn a_hinge_holds_the_plastic_moment() {
     assert!(l.gap().abs() < 0.01 * l.outside);
 }
 
+/// Cut in half and welded, a loaded cantilever hangs as a whole one does, and its weld carries the
+/// textbook force and moment: at rest, the tip's weight and that times its distance.
+#[test]
+fn a_welded_bar_is_as_good_as_a_whole_one() {
+    let hang = |cut: bool| {
+        let mut b = bar(elastic(), 1.0, 4);
+        if cut {
+            // The third station becomes two: one for each half.
+            b.m.bodies.push(b.m.bodies[2].clone());
+            let other = b.m.bodies.len() as u32 - 1;
+            b.m.members[2].ends[0] = other;
+            let spots = [[-0.02, 0.0], [0.02, 0.0], [0.0, -0.03], [0.0, 0.03]];
+            let spots = spots.map(|[y, z]| Spot {
+                at: [0.5, y, z],
+                normal: [1.0, 0.0, 0.0],
+                pull: 1e6,
+                shear: 1e6,
+                open: 1e-3,
+            });
+            b.m.welds.push(Weld {
+                bodies: [2, other],
+                spots: spots.into(),
+            });
+        }
+        b.m.bodies[0].fixed = true;
+        b.m.bodies[4].mass = 100.0;
+        let mut s = Sim::new(&b.m);
+        s.gravity = DVec3::new(0.0, 0.0, -9.81);
+        let dt = 0.9 * s.stable_step();
+        s.fit(dt);
+        // Stilled as it swings, so it comes to rest.
+        while s.time < 0.3 {
+            s.step(dt);
+            for f in &mut s.frames.all {
+                (f.v, f.whirl, f.spin) = (f.v * 0.995, f.whirl * 0.995, f.spin * 0.995);
+            }
+        }
+        let load = s.joints.seams.first().map(|w| w.load);
+        (s.frames.all[s.frames.parts[4].frame as usize].x.z, load)
+    };
+    let ((whole, _), (cut, load)) = (hang(false), hang(true));
+    let [f, t] = load.unwrap();
+    println!("droops {whole:.6e} and {cut:.6e} m; weld carries {f:.1?} N, {t:.2?} N m");
+    assert!((cut / whole - 1.0).abs() < 1e-3);
+    // Beyond the weld: the tip's weight and half the bar's own.
+    let [area, ..] = numbers();
+    let bar = 7850.0 * area * 0.5;
+    let weight = (100.0 + bar) * 9.81;
+    let moment = (100.0 * 0.5 + bar * 0.25) * 9.81;
+    assert!((f.z / weight - 1.0).abs() < 5e-3, "{weight}");
+    assert!((t.y / -moment - 1.0).abs() < 5e-3, "{moment}");
+}
+
 /// Thrown and tumbling, with a weight on one end and yielding as it goes: momentum and spin
 /// stay to the last digit, and energy is accounted for.
 #[test]
@@ -201,10 +254,7 @@ fn it_tumbles_free() {
     let mut b = bar(Material::mild(), 1.0, 5);
     let part = b.m.part("weight");
     let (_, ids) = (0, b.m.point([1.0, 0.3, 0.0]));
-    b.m.ties.push(Tie {
-        point: ids,
-        body: *b.bodies.last().unwrap(),
-    });
+    b.m.ties.push(Tie::new(ids, *b.bodies.last().unwrap()));
     b.m.lumps.push((ids, 6.0));
     let _ = part;
     b.m.bodies[0].velocity = [0.0, 40.0, 25.0];
