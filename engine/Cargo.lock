@@ -593,6 +593,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-crash"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "serde",
+]
+
+[[package]]
 name = "engine-cuda"
 version = "0.1.0"
 dependencies = [

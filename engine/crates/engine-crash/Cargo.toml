@@ -1,0 +1,10 @@
+[package]
+name = "engine-crash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Crash solver: real sheet metal, folding members, joints and contact, stepped explicitly on the CPU"
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true

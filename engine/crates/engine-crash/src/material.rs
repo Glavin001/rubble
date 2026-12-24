@@ -1,0 +1,169 @@
+//! What a sheet or a member is made of. Real numbers only: nothing here is tuned to a crash.
+
+use serde::{Deserialize, Serialize};
+
+/// Points in a flow curve.
+const N: usize = 33;
+/// Plastic strain at the last point; the curve is flat past it.
+const TOP: f32 = 1.5;
+
+/// Yield stress against plastic strain, sampled evenly in √strain (steep near zero, where metal
+/// hardens fastest), and how it rises with strain rate.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Flow {
+    pub pa: Vec<f32>,
+    /// Stress rises by the factor 1 + `rate` · ln(rate / 1 per second) above one a second.
+    pub rate: f32,
+}
+
+impl Flow {
+    /// Never yields.
+    pub fn elastic() -> Self {
+        Flow {
+            pa: vec![f32::MAX; N],
+            rate: 0.0,
+        }
+    }
+    /// Yields at one stress and never hardens.
+    pub fn perfect(yield_pa: f64) -> Self {
+        Flow {
+            pa: vec![yield_pa as f32; N],
+            rate: 0.0,
+        }
+    }
+    /// Swift hardening σ = K (ε₀ + ε)ⁿ through the yield stress and through the (engineering)
+    /// ultimate, which a bar reaches where necking starts: true strain n, true stress UTS·eⁿ.
+    pub fn swift(yield_pa: f64, ultimate_pa: f64, n: f64, rate: f64) -> Self {
+        // K solves σ(n − ε₀) = UTS·e^(n − ε₀) with σ(0) = yield; a few fixed-point steps do.
+        let mut e0 = 0.002;
+        let mut k = 0.0;
+        for _ in 0..50 {
+            k = ultimate_pa * (n - e0_cap(e0, n)).exp() / n.powf(n);
+            e0 = (yield_pa / k).powf(1.0 / n);
+        }
+        let pa = (0..N)
+            .map(|i| (k * (e0 + strain(i) as f64).powf(n)) as f32)
+            .collect();
+        Flow {
+            pa,
+            rate: rate as f32,
+        }
+    }
+    /// Yield stress at plastic strain `ep`, and its slope there.
+    #[inline]
+    pub fn at(&self, ep: f32) -> (f32, f32) {
+        let s = (ep.max(0.0) / TOP).sqrt() * (N - 1) as f32;
+        let i = (s as usize).min(N - 2);
+        let (a, b) = (strain(i), strain(i + 1));
+        let slope = (self.pa[i + 1] - self.pa[i]) / (b - a);
+        if ep >= TOP {
+            return (self.pa[N - 1], 0.0);
+        }
+        (self.pa[i] + slope * (ep - a), slope)
+    }
+    /// The factor a plastic strain rate (1/s) raises the yield stress by.
+    #[inline]
+    pub fn rate_factor(&self, per_s: f32) -> f32 {
+        if self.rate == 0.0 || per_s <= 1.0 {
+            1.0
+        } else {
+            1.0 + self.rate * per_s.ln()
+        }
+    }
+}
+
+fn e0_cap(e0: f64, n: f64) -> f64 {
+    e0.min(0.9 * n)
+}
+
+fn strain(i: usize) -> f32 {
+    let s = i as f32 / (N - 1) as f32;
+    TOP * s * s
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Material {
+    pub name: String,
+    /// kg/m³
+    pub density: f64,
+    /// Young's modulus, Pa.
+    pub e: f64,
+    /// Poisson's ratio.
+    pub nu: f64,
+    pub flow: Flow,
+}
+
+impl Material {
+    /// Steel of a yield and ultimate stress (Pa). The hardening exponent and the rate
+    /// sensitivity follow the AISI/DOE high-rate tests of automotive grades: n 0.20 in mild
+    /// steel falling to 0.08 in the strongest, and about 20 MPa more stress for every tenfold
+    /// rate whatever the grade.
+    pub fn steel(name: &str, yield_pa: f64, ultimate_pa: f64) -> Self {
+        let n = (0.2 - (ultimate_pa - 300e6) / 1000e6 * 0.11).clamp(0.06, 0.22);
+        let rate = 20e6 / std::f64::consts::LN_10 / (0.5 * (yield_pa + ultimate_pa));
+        Material {
+            name: name.into(),
+            density: 7850.0,
+            e: 210e9,
+            nu: 0.3,
+            flow: Flow::swift(yield_pa, ultimate_pa, n, rate),
+        }
+    }
+    /// Mild steel, the usual body panel.
+    pub fn mild() -> Self {
+        Self::steel("mild steel", 180e6, 300e6)
+    }
+    /// 6000-series aluminium sheet.
+    pub fn aluminium() -> Self {
+        Material {
+            name: "aluminium".into(),
+            density: 2700.0,
+            e: 70e9,
+            nu: 0.33,
+            flow: Flow::swift(140e6, 240e6, 0.22, 0.0),
+        }
+    }
+    /// Vulcanised rubber: soft and fully elastic.
+    pub fn rubber() -> Self {
+        Material {
+            name: "rubber".into(),
+            density: 1100.0,
+            e: 10e6,
+            nu: 0.45,
+            flow: Flow::elastic(),
+        }
+    }
+    /// Expanded polystyrene board (30 kg/m³): crushes at about 0.2 MPa and stays crushed.
+    pub fn styrofoam() -> Self {
+        Material {
+            name: "styrofoam".into(),
+            density: 30.0,
+            e: 8e6,
+            nu: 0.1,
+            flow: Flow::perfect(0.2e6),
+        }
+    }
+    /// Speed of a stretching wave in a thin sheet (m/s).
+    pub fn sheet_wave(&self) -> f64 {
+        (self.e / (self.density * (1.0 - self.nu * self.nu))).sqrt()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_steel_yields_and_peaks_where_its_grade_says() {
+        for (y, u) in [(180e6, 300e6), (340e6, 450e6), (1000e6, 1400e6)] {
+            let m = Material::steel("s", y, u);
+            assert!((m.flow.at(0.0).0 as f64 / y - 1.0).abs() < 0.01);
+            // Largest engineering stress along the curve: σ·e^(−ε).
+            let peak = (0..4000)
+                .map(|i| i as f32 * 1e-4)
+                .map(|e| m.flow.at(e).0 * (-e).exp())
+                .fold(0.0, f32::max);
+            assert!((peak as f64 / u - 1.0).abs() < 0.03, "{y} {u}: {peak}");
+        }
+    }
+}
