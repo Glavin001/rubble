@@ -130,6 +130,20 @@ fn main() {
             std::fs::write(to, each.collect::<String>()).unwrap();
         }
         if let Some(dir) = text("out") {
+            let share = |e: f64| format!("{:.0} %", 100.0 * e / s.ledger.start);
+            film.fact("Taken by bent metal", share(s.ledger.plastic));
+            film.fact("Taken by rubbing", share(s.ledger.friction));
+            film.fact(
+                "Energy unaccounted for",
+                format!("{:.1} % at worst", 100.0 * worst / s.ledger.start),
+            );
+            if check > 0 {
+                film.fact("Pairs that passed through", crossed.to_string());
+            }
+            if tow > 0.0 {
+                let at = 1e3 * tow_from;
+                film.fact("Dragged apart", format!("at {tow:.0} g from {at:.0} ms"));
+            }
             let dir = Path::new(dir);
             film.save(&dir.join(format!("{}.json", set.name))).unwrap();
         }

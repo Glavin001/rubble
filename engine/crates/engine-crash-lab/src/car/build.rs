@@ -40,9 +40,14 @@ pub struct Build<'a> {
     pub off: f64,
 }
 
+/// A rail's lengths, as a share of the panels' cells. It folds in one or two places, and with
+/// two lengths to choose from it kicks up or down by where they happen to end: at 25 cm the whole
+/// cabin climbed as the car hit a wall, and on no other mesh.
+const RAILS: f64 = 0.72;
+
 impl<'a> Build<'a> {
     pub fn new(of: &'a mut Parts, cell: f64) -> Self {
-        knots(of, cell);
+        knots(of, RAILS * cell);
         let of: &'a Parts = of;
         let mut b = Build {
             first: vec![None; of.parts.len()],
