@@ -8,7 +8,7 @@
 //! at its own edges ([`hang_closures`]). A piece that touches nothing is reported by
 //! [`Assembly::resolve`], never fastened across a gap.
 
-use super::asm::{Assembly, Axle, Fasten, Piece, Place, Role};
+use super::asm::{Assembly, Axle, Fasten, Piece, Place, Role, Swept};
 use super::{prim, JoinKind, Material};
 use crate::structure::Grade;
 use glam::DVec3;
@@ -60,7 +60,8 @@ pub fn role(catalog: &str) -> Role {
 /// A member swept through its stations: one mesh, or with `split` one per run of its wall
 /// ([`super::wall_runs`], open where `open_at` says), each with its wall relative to the
 /// member's mean; with `layers` each run as the nested sheets measured ([`super::wall_runs::nested`]).
-fn member(m: &Value, split: usize, layers: bool) -> Result<(Vec<(super::shape::Tri, f64)>, bool), String> {
+#[allow(clippy::type_complexity)]
+fn member(m: &Value, split: usize, layers: bool) -> Result<(Vec<(super::shape::Tri, f64, Option<Swept>)>, bool), String> {
     let pts = |k: &str| -> Result<Vec<DVec3>, String> { m[k].as_array().ok_or(format!("member: no `{k}`"))?.iter().map(|p| v3(p).ok_or(format!("member: a bad point in `{k}`"))).collect() };
     let (path, u, v) = (pts("path")?, pts("u")?, pts("v")?);
     let secs = m["sections"].as_array().ok_or("member: no sections")?;
@@ -89,7 +90,9 @@ fn member(m: &Value, split: usize, layers: bool) -> Result<(Vec<(super::shape::T
             // keeps its whole outline, swept open as the run is)
             let opened = |s: &prim::Station, g: [usize; 2]| Some(super::wall_runs::open_ring(&ring(s), g)).filter(|r| r.len() >= 2).unwrap_or_else(|| ring(s));
             let inset: Vec<prim::Station> = st[a..=b].iter().map(|s| prim::Station { ring: gap.map_or_else(|| ring(s), |g| opened(s, g)), ..s.clone() }).collect();
-            out.push((prim::sweep(&inset, closed && gap.is_none())?, w * share));
+            let sheets = if lay.len() == st.len() && !layers { 1.0 / super::wall_runs::nested(&lay[a..=b]).iter().map(|s| s * s).sum::<f64>() } else { 1.0 };
+            let whole = closed && gap.is_none();
+            out.push((prim::sweep(&inset, whole)?, w * share, Some(Swept { stations: inset, closed: whole, sheets })));
         }
     }
     Ok((out, closed))
@@ -112,8 +115,8 @@ fn panels(p: &Value) -> Result<super::shape::Tri, String> {
 }
 
 /// A part pressed round several faces as one mesh per face (the faces that make a cell).
-fn panel_faces(p: &Value) -> Result<Vec<(super::shape::Tri, f64)>, String> {
-    let out: Vec<(super::shape::Tri, f64)> = p["panels"].as_array().ok_or("panels: none")?.iter().filter_map(|q| panel(q).ok()).map(|m| (m, 1.0)).collect();
+fn panel_faces(p: &Value) -> Result<Vec<(super::shape::Tri, f64, Option<Swept>)>, String> {
+    let out: Vec<(super::shape::Tri, f64, Option<Swept>)> = p["panels"].as_array().ok_or("panels: none")?.iter().filter_map(|q| panel(q).ok()).map(|m| (m, 1.0, None)).collect();
     if out.is_empty() {
         return Err("panels: no patch makes a cell".into());
     }
@@ -477,13 +480,13 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 }
                 m
             }),
-            Some("panel") => panel(&part["panel"]).map(|m| vec![(m, 1.0)]),
+            Some("panel") => panel(&part["panel"]).map(|m| vec![(m, 1.0, None)]),
             // (with `panel_pieces`, each face its own piece, welded at the bends: a reduction
             // judges a part's load path by its whole shape, and one piece round several faces
             // reads as the face with the most steel)
             // (`panel_pieces` true: every such part; a list: the fit keys or catalog parts named)
             Some("panels") if split && (p["panel_pieces"].as_bool().unwrap_or(false) || p["panel_pieces"].as_array().is_some_and(|v| v.iter().any(|x| x.as_str() == Some(name.as_str()) || x.as_str() == Some(catalog)))) => panel_faces(&part["panels"]),
-            Some("panels") => panels(&part["panels"]).map(|m| vec![(m, 1.0)]),
+            Some("panels") => panels(&part["panels"]).map(|m| vec![(m, 1.0, None)]),
             f => Err(format!("form {f:?}")),
         };
         match meshes {
@@ -494,15 +497,16 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                 // sheet gauges, 0.4 to 6 mm
                 let area = |m: &super::shape::Tri| -> f64 { m.1.iter().map(|t| 0.5 * (m.0[t[1] as usize] - m.0[t[0] as usize]).cross(m.0[t[2] as usize] - m.0[t[0] as usize]).length()).sum() };
                 let kg = part["mass_kg"].as_f64().unwrap_or(0.0);
-                let wa: f64 = meshes.iter().map(|(m, w)| area(m) * w).sum();
+                let wa: f64 = meshes.iter().map(|(m, w, _)| area(m) * w).sum();
                 let n = meshes.len();
                 let opened = open.last().filter(|o: &&(String, usize)| &o.0 == name).cloned();
-                for (k, (mesh, w)) in meshes.into_iter().enumerate() {
+                for (k, (mesh, w, swept)) in meshes.into_iter().enumerate() {
                     let kept = steel && (p["measured_gauge"] == true || p["measured_gauge"].as_array().is_some_and(|v| v.iter().any(|x| x == catalog))); // the sheets' gauge (all, or the catalog parts listed); what the outline lacks rides
                     let gauge = if kept { gauge } else if kg > 0.0 && wa > 0.0 && steel { (w * kg / (wa * mat.density())).clamp(0.4e-3, 6.0e-3) } else { gauge };
                     // a cover or pane with its own density (or a kept gauge) keeps its measured mass
                     let short = if (kept || !steel && part["density_kg_m3"].is_number()) && wa > 0.0 { (w * kg * area(&mesh) / wa - area(&mesh) * gauge * mat.density()).max(0.0) } else { 0.0 };
                     let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
+                    piece.swept = swept;
                     // (a catalog part the measured car bolts to the body, not welded: `bolted`)
                     if bolted.contains(&catalog) && piece.role == Role::Body {
                         piece.role = Role::Bolted;

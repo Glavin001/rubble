@@ -120,6 +120,7 @@ impl Shape {
                 _ => 1e3,
             };
             let near = |d: f64| near(d).min(0.5 * width);
+            let gauge = w.thick / w.sheets;
             // Two halves of two strips each, at Gauss's points: exact in the elastic range and,
             // about the wall's own middle, in the plastic one.
             for i in 0..4 {
@@ -130,7 +131,7 @@ impl Shape {
                     .collect();
                 // However short its lengths, a member's walls never fold by themselves: folds as
                 // long as they like to be.
-                let mut law = Law::new(m, w.thick, width, f64::INFINITY, &spots);
+                let mut law = Law::new(m, gauge, width, f64::INFINITY, &spots);
                 // Metal the corners hold does not buckle before it yields.
                 if law.peak >= m.flow.at(0.0).0 as f64 {
                     law.peak = f64::MAX;
@@ -149,12 +150,12 @@ impl Shape {
                         ..law
                     },
                     width,
-                    folds: (0.5 * length / fold::half(width, w.thick)).max(1.0),
+                    folds: (0.5 * length / fold::half(width, gauge)).max(1.0),
                 });
             }
             s.shear[0] += long * w.thick * dir.x * dir.x;
             s.shear[1] += long * w.thick * dir.y * dir.y;
-            s.flat += long * w.thick.powi(3) / 3.0;
+            s.flat += long * w.thick * gauge * gauge / 3.0;
         }
         for t in &s.strips {
             let (a, p) = (t.share * area, t.at);
@@ -222,6 +223,7 @@ mod tests {
                 from: p[i],
                 to: p[(i + 1) % 4],
                 thick: t,
+                sheets: 1.0,
             })
             .collect()
     }
@@ -254,6 +256,7 @@ mod tests {
                 from: [0.04 * y, -0.025],
                 to: [0.055 * y, -0.025],
                 thick: 2.0 * t,
+                sheets: 1.0,
             });
         }
         let s = Shape::new(&walls, &Material::mild(), 0.1);

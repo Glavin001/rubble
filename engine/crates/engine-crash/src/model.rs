@@ -39,6 +39,13 @@ pub struct Wall {
     pub from: [f64; 2],
     pub to: [f64; 2],
     pub thick: f64,
+    /// How many equal sheets, one in another, make up that thickness: each buckles and folds by
+    /// itself, at its own gauge.
+    #[serde(default = "one")]
+    pub sheets: f64,
+}
+fn one() -> f64 {
+    1.0
 }
 
 /// A member's cross-section. Walls that share an end are joined there.
@@ -55,6 +62,7 @@ impl Section {
             from: p[i],
             to: p[(i + 1) % 4],
             thick,
+            sheets: 1.0,
         };
         Section {
             walls: (0..4).map(wall).collect(),
