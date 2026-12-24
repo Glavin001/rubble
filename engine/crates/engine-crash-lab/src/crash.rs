@@ -1,7 +1,10 @@
 //! Whole cars, thrown at things.
 
-use engine_crash::{model::SKIN, Model};
+use crate::record::GROUND;
+use engine_crash::{model::SKIN, Model, Sim};
+use glam::DVec3;
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 /// A crash to run: everything in place and moving.
 pub struct Crash {
@@ -10,6 +13,43 @@ pub struct Crash {
     pub model: Model,
     /// How long it lasts (s).
     pub time: f64,
+    pub cars: Vec<Car>,
+}
+
+/// One of a crash's cars: its points and bodies in the model, and which way it came from.
+#[derive(Clone, Debug)]
+pub struct Car {
+    points: Range<usize>,
+    bodies: Range<u32>,
+    back: DVec3,
+}
+
+/// After a crash: drag every car back the way it came, all of it alike, at so much more speed a
+/// second (m/s²), for the step to come. A tow truck cannot tell whether what it pulls is
+/// crushed; two cars that only touch must part.
+pub fn tow(s: &mut Sim, cars: &[Car], by: f64, dt: f64) {
+    let before = s.kinetic();
+    for c in cars {
+        let more = c.back * (by * dt);
+        for i in c.points.clone() {
+            s.v[i] += more;
+        }
+        for f in &mut s.frames.all {
+            if f.bodies.iter().any(|b| c.bodies.contains(b)) {
+                f.v += more;
+            }
+        }
+    }
+    s.ledger.outside += s.kinetic() - before;
+}
+
+/// How far each car's middle is along the way it came from (m).
+pub fn backed(s: &Sim, cars: &[Car]) -> Vec<f64> {
+    let middle = |c: &Car| {
+        let sum: DVec3 = s.x[c.points.clone()].iter().sum();
+        sum.dot(c.back) / c.points.len() as f64
+    };
+    cars.iter().map(middle).collect()
 }
 
 /// Room left between things as a run starts (m).
@@ -38,23 +78,33 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
         m.placed(yaw + skew, [side, 0.0, z])
     };
     let mut model = Model::default();
+    let mut cars = Vec::new();
+    let mut come = |model: &mut Model, z: f64, yaw: f64| {
+        let (n, b) = (model.points.len(), model.bodies.len() as u32);
+        model.join(&rolling(z, yaw));
+        cars.push(Car {
+            points: n..model.points.len(),
+            bodies: b..model.bodies.len() as u32,
+            back: DVec3::new(-yaw.sin(), 0.0, -yaw.cos()),
+        });
+    };
     let title = match name {
         "wall" => {
-            model.join(&rolling(-front - APART, 0.0));
+            come(&mut model, -front - APART, 0.0);
             slab(&mut model, "wall", [0.0, 1.0, 0.25], [5.0, 2.0, 0.5]);
             format!("Into a rigid wall at {kmh:.0} km/h")
         }
         "headon" => {
             let gap = 0.5 * APART + front;
-            model.join(&rolling(-gap, 0.0));
-            model.join(&rolling(gap, std::f64::consts::PI));
+            come(&mut model, -gap, 0.0);
+            come(&mut model, gap, std::f64::consts::PI);
             format!("Head-on, both at {kmh:.0} km/h")
         }
         _ => panic!("no crash called {name}: there are {NAMES:?}"),
     };
     slab(
         &mut model,
-        "ground",
+        GROUND,
         [0.0, -0.1 - 1e-4, 0.0],
         [12.0, 0.2, 30.0],
     );
@@ -63,6 +113,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
         title,
         model,
         time: 0.15,
+        cars,
     }
 }
 

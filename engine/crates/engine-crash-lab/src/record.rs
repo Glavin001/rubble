@@ -4,14 +4,59 @@ use engine_crash::{Ledger, Model, Sim};
 use glam::DVec3;
 use serde_json::{json, Value};
 
+/// What the ground's part is called.
+pub const GROUND: &str = "ground";
+/// The page has this many paints to tell parts apart, two of them for cars too; then come
+/// concrete, tyres, glass, bare metal and the heavy things under the hood.
+const PAINTS: usize = 7;
+
+fn paint_of(part: &str, car: usize) -> u8 {
+    let is = |names: &[&str]| names.iter().any(|n| part.starts_with(n));
+    let painted = [
+        "body_side_outer",
+        "bumper_cover",
+        "door_front_outer",
+        "door_rear_outer",
+        "fender",
+        "hood_outer",
+        "roof_panel",
+        "trunk_outer",
+        "a_pillar",
+        "c_pillar",
+        "roof_rail",
+        "sill",
+    ];
+    if is(&painted) {
+        [0, 1, 3, 4][car % 4]
+    } else if is(&["wall", "pole", "barrier"]) {
+        PAINTS as u8
+    } else if is(&["wheel_"]) {
+        PAINTS as u8 + 1
+    } else if is(&["glass", "headlamp", "tail_lamp"]) {
+        PAINTS as u8 + 2
+    } else if is(&["lump_"]) {
+        PAINTS as u8 + 4
+    } else {
+        PAINTS as u8 + 3
+    }
+}
+
 /// Positions, strain and energy at moments of a run.
 pub struct Recording {
     title: String,
     /// One line on what is being shown.
     note: String,
     part_names: Vec<String>,
+    /// The triangles shown: all but those of the ground, for which the page has its own.
+    shown: Vec<usize>,
     tris: Vec<[u32; 3]>,
     part: Vec<u16>,
+    /// Which of the page's paints each part has.
+    paint: Vec<u8>,
+    /// Whether anything in it stands on the ground, at height 0.
+    ground: bool,
+    /// Parts that never move: the view is not made to fit them.
+    still: Vec<usize>,
     t: Vec<f64>,
     x: Vec<Vec<DVec3>>,
     strain: Vec<Vec<f32>>,
@@ -22,12 +67,24 @@ pub struct Recording {
 
 impl Recording {
     pub fn new(title: &str, note: &str, m: &Model) -> Self {
+        let is_ground = |k: &usize| m.parts[m.tris[*k].part as usize] == GROUND;
+        let shown: Vec<usize> = (0..m.tris.len()).filter(|k| !is_ground(k)).collect();
+        let fixed = |i: u32| {
+            let held = m.ties.iter().find(|t| t.point == i);
+            held.map_or(m.fixed.contains(&i), |t| m.bodies[t.body as usize].fixed)
+        };
+        let first = |p: usize| m.tris.iter().find(|t| t.part as usize == p);
+        let still = |p: &usize| first(*p).is_some_and(|t| t.v.iter().all(|&i| fixed(i)));
         Recording {
             title: title.into(),
             note: note.into(),
             part_names: m.parts.clone(),
-            tris: m.tris.iter().map(|t| t.v).collect(),
-            part: m.tris.iter().map(|t| t.part).collect(),
+            tris: shown.iter().map(|&k| m.tris[k].v).collect(),
+            part: shown.iter().map(|&k| m.tris[k].part).collect(),
+            ground: shown.len() < m.tris.len(),
+            still: (0..m.parts.len()).filter(still).collect(),
+            paint: (0..m.parts.len()).map(|p| (p % PAINTS) as u8).collect(),
+            shown,
             t: Vec::new(),
             x: Vec::new(),
             strain: Vec::new(),
@@ -38,8 +95,18 @@ impl Recording {
     pub fn frame(&mut self, s: &Sim) {
         self.t.push(s.time);
         self.x.push(s.x.clone());
-        self.strain.push(s.strain());
+        let strain = s.strain();
+        self.strain
+            .push(self.shown.iter().map(|&k| strain[k]).collect());
         self.energy.push(s.ledger);
+    }
+    /// Paint cars like cars. Where a part's name comes again, the next car begins.
+    pub fn paint_cars(&mut self) {
+        let mut seen = std::collections::BTreeMap::new();
+        for (p, name) in self.part_names.iter().enumerate() {
+            let car = seen.entry(name).and_modify(|n| *n += 1).or_insert(0);
+            self.paint[p] = paint_of(name, *car);
+        }
     }
     pub fn fact(&mut self, name: &str, value: String) {
         self.facts.push((name.into(), value));
@@ -74,6 +141,7 @@ impl Recording {
         json!({
             "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts,
             "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
+            "paint": self.paint, "still": self.still, "ground": self.ground,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
             "origin": lo.to_array(), "unit": unit, "pos": base64(&pos), "strain": base64(&strain),
             "energy": {

@@ -1,6 +1,7 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
-//! [speed=KMH] [rate=HZ] [run=N] [ms=T] [frames=N] [check=N] [out=DIR] [pulse=FILE]`. Every step's motion is asked by the
-//! independent checker whether anything crossed, or every `check`th; 0 leaves it out.
+//! [speed=KMH] [rate=HZ] [run=N] [ms=T] [frames=N] [check=N] [out=DIR] [pulse=FILE] [tow=G from=T]`. Every step's motion is asked by the
+//! independent checker whether anything crossed, or every `check`th; 0 leaves it out. `tow` drags the
+//! cars back the way they came with so many times their weight, from time `from` (ms).
 use engine_crash::{crossing::in_step, Model, Sim};
 use engine_crash_lab::{
     car::RATE,
@@ -27,8 +28,10 @@ fn main() {
         let steps = (end / dt).ceil() as usize;
         let every = (steps / opt("frames", 60.0) as usize).max(1);
         let check = opt("check", 0.0) as usize;
+        let (tow, tow_from) = (opt("tow", 0.0), opt("from", f64::MAX) / 1e3);
         let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
         let mut film = Recording::new(&set.title, "", m);
+        film.paint_cars();
         println!(
             "{}: {} triangles, {} lengths",
             set.title,
@@ -58,6 +61,12 @@ fn main() {
                 last = (spent, t);
             }
             let from = (check > 0 && k % check == 0).then(|| (s.x.clone(), s.frames.on.clone()));
+            if s.time > tow_from {
+                crash::tow(&mut s, &set.cars, 9.81 * tow, dt);
+                if k % (steps / 15).max(1) == 0 {
+                    println!("back by {:.2?} m", crash::backed(&s, &set.cars));
+                }
+            }
             let t = Instant::now();
             s.step(dt);
             spent += t.elapsed().as_secs_f64();
