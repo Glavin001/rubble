@@ -75,7 +75,7 @@ fn main() {
                             last = now;
                         }
                         let l = s.ledger;
-                        let (soft, by) = s.softened();
+                        let (soft, by, _) = s.softened();
                         (
                             [
                                 (start - least) * 1e3,

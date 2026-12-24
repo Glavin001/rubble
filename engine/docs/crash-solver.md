@@ -55,9 +55,24 @@ ends, so which side a thing is on is never in question.
 Every pair has an energy account. What a spring or a stop takes from the motion goes in, and
 no more than that ever comes back out. That is why contact takes and makes nothing.
 
-**Step.** Explicit leapfrog. A triangle crushed too small for the step is made elastically
-softer, by just enough; its yield strength is untouched. `Sim::softened` reports how much metal
-that is.
+**Step.** Explicit leapfrog. Stretching waves cross a triangle far faster than bending ones, so
+where the step is too long only the *stretching* is made softer, by just enough. Bending,
+yield stress and flow stay the metal's own. `Sim::softened` reports how much metal that is and
+by how much.
+
+What it costs, measured on two 300 mm square tubes of 1.2 mm steel meeting at 60 km/h a side
+(`--example rates`; its 7 cm cells need 173 kHz for true stiffness):
+
+| Step rate | Stretching softer by | Crushed by 40 ms | Energy in bent metal |
+|---|---|---|---|
+| 128 kHz and up | 1 to 2 times | 1.03 m | 60 % |
+| 64 kHz | 7 | 1.08 m | 53 % |
+| 32 kHz | 28 | 1.17 m | 38 % |
+| 16 kHz | 110 | 1.24 m | 25 % |
+
+So up to about seven times softer is close, and far beyond that metal turns rubbery. The
+factor grows with the square of the step and falls with the square of the cell: 20 cm cells
+need only 45 to 60 kHz to begin with.
 
 ## Checking it
 

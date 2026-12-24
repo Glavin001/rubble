@@ -22,6 +22,9 @@ pub struct Creases {
     pub angle: Vec<f32>,
     /// The torque the triangles ask of each edge.
     pub torque: Vec<f32>,
+    /// How sharply each edge's angle answers its corners: 1/altitude² of its two triangles
+    /// added (1/m²).
+    pub sharp: Vec<f32>,
     count: usize,
 }
 
@@ -33,6 +36,7 @@ impl Creases {
             blocks: Vec::new(),
             angle: vec![0.0; slots],
             torque: vec![0.0; slots],
+            sharp: vec![0.0; slots],
             count: edges.len(),
         };
         for group in edges.chunks(L) {
@@ -71,7 +75,7 @@ impl Creases {
     }
     /// The fold angles from positions, and clear the torques.
     pub fn measure(&mut self, x: &[Grid]) {
-        measure(&mut self.blocks, x, &mut self.angle);
+        measure(&mut self.blocks, x, &mut self.angle, &mut self.sharp);
         self.torque.fill(0.0);
     }
     /// Turn the torques into forces.
@@ -80,12 +84,16 @@ impl Creases {
     }
 }
 
-wide!(fn measure = measure_all(blocks: &mut [Block], x: &[Grid], angle: &mut [f32]));
+wide!(fn measure = measure_all(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]));
 wide!(fn push = push_all(blocks: &[Block], torque: &[f32], f: &mut [[f32; 4]]));
 
 #[inline(always)]
-fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32]) {
-    for (b, out) in blocks.iter_mut().zip(angle.chunks_exact_mut(L)) {
+fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]) {
+    for ((b, out), sharp) in blocks
+        .iter_mut()
+        .zip(angle.chunks_exact_mut(L))
+        .zip(sharp.chunks_exact_mut(L))
+    {
         let e = W::between(x, &b.v[0], &b.v[1]);
         let u = W::between(x, &b.v[0], &b.v[2]);
         let w = W::between(x, &b.v[0], &b.v[3]);
@@ -99,6 +107,7 @@ fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32]) {
         );
         n1.scale(s1).store(&mut b.grad[0]);
         n2.scale(s2).store(&mut b.grad[1]);
+        sharp.copy_from_slice(&(l * s1 + l * s2).lanes());
         (u.dot(e) / l2).store(&mut b.along[0]);
         (w.dot(e) / l2).store(&mut b.along[1]);
         let sin = -n1.cross(n2).dot(e) / l;

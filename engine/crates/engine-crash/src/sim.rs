@@ -133,25 +133,32 @@ impl Sim {
         r
     }
 
-    /// Metal softened for the step to carry it: its share of the sheets' mass, and the most any
-    /// was softened by.
-    pub fn softened(&self) -> (f64, f64) {
-        let (mut all, mut soft, mut most) = (0.0, 0.0, 1.0f32);
+    /// Metal made to stretch more softly for the step to carry it: its share of the sheets'
+    /// mass, the most any was softened by, and the most any was in bending.
+    pub fn softened(&self) -> (f64, f64, f64) {
+        let (mut all, mut soft, mut most, mut bend) = (0.0, 0.0, 1.0f32, 1.0f32);
         for b in &self.blocks {
-            for (s, v) in b.softer().0.into_iter().zip(b.vol.0) {
-                all += v as f64;
-                soft += if s > 1.001 { v as f64 } else { 0.0 };
-                most = most.max(s);
+            let [s, t] = b.softer();
+            for i in 0..L {
+                all += b.vol.0[i] as f64;
+                soft += if s.0[i] > 1.001 {
+                    b.vol.0[i] as f64
+                } else {
+                    0.0
+                };
+                most = most.max(s.0[i]);
+                bend = bend.max(t.0[i]);
             }
         }
-        (soft / all, most as f64)
+        (soft / all, most as f64, bend as f64)
     }
 
     /// Fit every triangle's stiffness to a step before the first one of its length.
     fn fit(&mut self, dt: f64) {
         if self.fitted != dt {
             self.fitted = dt;
-            self.blocks.iter_mut().for_each(|b| b.fit(most(dt)));
+            let sharp = &self.creases.sharp;
+            self.blocks.iter_mut().for_each(|b| b.fit(sharp, most(dt)));
         }
     }
 
@@ -164,9 +171,9 @@ impl Sim {
 
     /// The sheets' forces at the positions now.
     fn sheets(&mut self, dt: f64) -> Tally {
-        self.fit(dt);
         self.place();
         self.creases.measure(&self.grid);
+        self.fit(dt);
         std::mem::swap(&mut self.force, &mut self.before);
         self.force.fill([0.0; 4]);
         let t = sheet::forces(
@@ -174,6 +181,7 @@ impl Sim {
             &self.materials,
             &self.grid,
             &self.creases.angle,
+            &self.creases.sharp,
             &mut self.force,
             &mut self.creases.torque,
             dt as f32,

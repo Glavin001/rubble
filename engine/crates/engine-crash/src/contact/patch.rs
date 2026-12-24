@@ -312,6 +312,9 @@ impl Patches {
                     }));
             }
         }
+        // A spring that still holds energy gives it back however far its patches are.
+        self.watches
+            .extend(old.into_values().filter(|w| !w.springs.is_empty()));
         self.watches.sort_by_key(|w| (w.a, w.b));
     }
 

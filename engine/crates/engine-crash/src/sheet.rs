@@ -14,6 +14,13 @@
 //! with its own plastic strain, so stretching and bending share one yield and a bent sheet
 //! springs back by the right amount. Plane-stress J2 flow with the material's own hardening
 //! and rate curve, returned to the yield surface exactly.
+//!
+//! **What the step cannot carry.** Stretching waves cross a triangle far faster than bending
+//! ones. Where a step is too long for them the triangle's stretching alone is made softer, by
+//! `soft`, the least that will do. Its bending stiffness, its yield stress and the shape it
+//! flows to are the metal's own: only the small elastic stretch before yield is larger. With
+//! ê = ε̄/soft the mean strain at the true stiffness, the depths' stresses are C(ê + ε̃), so the
+//! flow is worked out as if nothing were softened and its mean part then counts `soft` times.
 
 use crate::material::Material;
 use crate::simd::{Grid, Plain, Wide, F8, L};
@@ -39,9 +46,14 @@ pub struct Block {
     pub vol: F8,
     /// Half the thickness now (m).
     pub half: F8,
-    /// E/(1 − ν²) as the metal has it, and as the step can carry it; ν; 1/density.
+    /// E/(1 − ν²) as the metal has it, and as used: lower only where a triangle is crushed so
+    /// small that the step cannot carry its bending.
     true_c: F8,
     c: F8,
+    /// How much softer than `c` it stretches, and 1 over that.
+    soft: F8,
+    firm: F8,
+    /// ν; 1/density.
     nu: F8,
     light: F8,
     depth: [Depth; DEPTHS],
@@ -101,6 +113,8 @@ impl Block {
             half: zero,
             true_c: zero,
             c: zero,
+            soft: one,
+            firm: one,
             nu: zero,
             light: zero,
             depth: [depth; DEPTHS],
@@ -143,7 +157,7 @@ impl Block {
             b.used |= 1 << i;
         }
         b.c = b.true_c;
-        reshape::<Plain>(&mut b, f32::MAX);
+        reshape(&mut b, Plain::zero(), f32::MAX);
         b
     }
 
@@ -151,24 +165,26 @@ impl Block {
     /// triangle's own mass in thirds at its corners no assembled mesh rings faster.
     pub fn stiffest(&self) -> F8 {
         let mut r = F8::ZERO;
-        (ring::<Plain>(self) * Plain::load(&self.c)).store(&mut r);
+        let (stretch, bend) = ring::<Plain>(self);
+        (stretch * (bend + 1.0) * Plain::load(&self.true_c)).store(&mut r);
         r
     }
 
     /// Soften what a step cannot carry (see [`forces`]).
-    pub fn fit(&mut self, most: f32) {
-        reshape::<Plain>(self, most);
+    pub fn fit(&mut self, sharp: &[f32], most: f32) {
+        let sharp = sharpest::<Plain>(self, sharp);
+        reshape(self, sharp, most);
     }
 
-    /// How much softer than its metal each lane is made for the step to carry it (1 is not).
-    pub fn softer(&self) -> F8 {
-        F8(std::array::from_fn(|i| {
-            if self.used >> i & 1 == 1 {
-                self.true_c.0[i] / self.c.0[i]
-            } else {
-                1.0
-            }
-        }))
+    /// How much softer than its metal each lane is made for the step to carry it (1 is not):
+    /// in stretching, and in bending.
+    pub fn softer(&self) -> [F8; 2] {
+        let used = |i: usize, v: f32| if self.used >> i & 1 == 1 { v } else { 1.0 };
+        let bend = |i: usize| self.true_c.0[i] / self.c.0[i];
+        [
+            F8(std::array::from_fn(|i| used(i, self.soft.0[i] * bend(i)))),
+            F8(std::array::from_fn(|i| used(i, bend(i)))),
+        ]
     }
 
     /// Accumulated plastic strain at the most strained depth.
@@ -179,10 +195,10 @@ impl Block {
     }
 }
 
-/// Squared frequency per unit of stiffness `c`: exact for stretching (the top eigenvalue of
-/// B·Bᵀ·D, B giving strains from motions and D stresses), and t² times that again for bending.
+/// Squared frequency per unit of stiffness: for stretching, exact (the top eigenvalue of
+/// B·Bᵀ·D, B giving strains from motions and D stresses), and bending's as a share of that.
 #[inline(always)]
-fn ring<W: Wide>(b: &Block) -> W {
+fn ring<W: Wide>(b: &Block) -> (W, W) {
     let q = [
         W::load(&b.q[0]),
         W::load(&b.q[1]),
@@ -202,13 +218,23 @@ fn ring<W: Wide>(b: &Block) -> W {
             .sqrt())
         * 0.5;
     let t = W::load(&b.half) + W::load(&b.half);
-    W::load(&b.light) * top * (t * t * top + W::all(1.0)) * 3.0
+    (W::load(&b.light) * top * 3.0, t * t * top)
+}
+
+/// The sharpest of each triangle's three creases (1/m²): a crushed neighbour makes it ring
+/// faster than its own shape would.
+#[inline(always)]
+fn sharpest<W: Wide>(b: &Block, sharp: &[f32]) -> W {
+    W::gather(sharp, &b.edge[0])
+        .max(W::gather(sharp, &b.edge[1]))
+        .max(W::gather(sharp, &b.edge[2]))
 }
 
 /// Altitudes and thickness of the rest shape after it changed, and the stiffness a step can
-/// carry whose limit is `most` (1/s²). Returns the share of stiffness each lane lost.
+/// carry whose limit is `most` (1/s²). Returns the share of stiffness each lane lost, in
+/// stretching and in bending.
 #[inline(always)]
-fn reshape<W: Wide>(b: &mut Block, most: f32) -> W {
+fn reshape<W: Wide>(b: &mut Block, sharp: W, most: f32) -> (W, W) {
     let q = [
         W::load(&b.q[0]),
         W::load(&b.q[1]),
@@ -231,10 +257,19 @@ fn reshape<W: Wide>(b: &mut Block, most: f32) -> W {
         W::pick(W::zero().gt(was), -h[c], h[c]).store(&mut b.h[c]);
     }
     (W::load(&b.vol) * det).store(&mut b.half);
-    let was = W::load(&b.c);
-    let c = W::load(&b.true_c).min(W::all(most) / ring::<W>(b).max(W::all(1e-30)));
+    let (stretch, bend) = ring::<W>(b);
+    let t = W::load(&b.half) * 2.0;
+    let bend = bend.max(t * t * sharp);
+    let room = W::all(most) / stretch.max(W::all(1e-30));
+    let (was, firm_was) = (W::load(&b.c).max(one), W::load(&b.firm));
+    // Bending has what it needs up to half of the room, stretching the rest.
+    let c = W::load(&b.true_c).min(room * 0.5 / bend.max(W::all(1e-30)));
+    let firm = one.min((room - c * bend) / c.max(one));
     c.store(&mut b.c);
-    one - c / was.max(W::all(1.0))
+    firm.store(&mut b.firm);
+    (one / firm).store(&mut b.soft);
+    let kept = c / was;
+    (one - kept * firm / firm_was, one - kept)
 }
 
 wide!(
@@ -246,6 +281,7 @@ wide!(
         materials: &[Material],
         x: &[Grid],
         angle: &[f32],
+        sharp: &[f32],
         f: &mut [[f32; 4]],
         torque: &mut [f32],
         dt: f32,
@@ -259,6 +295,7 @@ fn all<W: Wide>(
     materials: &[Material],
     x: &[Grid],
     angle: &[f32],
+    sharp: &[f32],
     f: &mut [[f32; 4]],
     torque: &mut [f32],
     dt: f32,
@@ -266,7 +303,9 @@ fn all<W: Wide>(
 ) -> Tally {
     let mut tally = Tally::default();
     for b in blocks {
-        one::<W>(b, materials, x, angle, f, torque, dt, most, &mut tally);
+        one::<W>(
+            b, materials, x, angle, sharp, f, torque, dt, most, &mut tally,
+        );
     }
     tally
 }
@@ -303,6 +342,14 @@ fn push_forward<W: Wide>(q: &[W; 4], s: [W; 3], by: W) -> [W; 3] {
     ]
 }
 
+/// Curvature (11, 22, 2·12) of the rest shape from its edges' fold angles.
+#[inline(always)]
+fn curl<W: Wide>(q: &[W; 4], h: &[W; 3], fold: &[W; 3]) -> [W; 3] {
+    let (a, b, c) = (fold[0] * h[0], fold[1] * h[1], fold[2] * h[2]);
+    let k = pull_back(q, [a + b, a + c, a]);
+    [k[0], k[1], k[2] + k[2]]
+}
+
 /// The squared yield measure of a plane stress, from its sum, difference and shear.
 #[inline(always)]
 fn mises2<W: Wide>(sum: W, dif: W, shear: W) -> W {
@@ -315,6 +362,7 @@ fn one<W: Wide>(
     materials: &[Material],
     x: &[Grid],
     angle: &[f32],
+    sharp: &[f32],
     f: &mut [[f32; 4]],
     torque: &mut [f32],
     dt: f32,
@@ -333,19 +381,25 @@ fn one<W: Wide>(
     ];
     let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
     let ce = pull_back(&q, [e1.dot(e1), e2.dot(e2), e1.dot(e2)]);
-    let em = [(ce[0] - 1.0) * 0.5, (ce[1] - 1.0) * 0.5, ce[2]];
-    let k0 = W::gather(angle, &b.edge[0]) * h[0];
-    let k1 = W::gather(angle, &b.edge[1]) * h[1];
-    let k2 = W::gather(angle, &b.edge[2]) * h[2];
-    let k = pull_back(&q, [k0 + k1, k0 + k2, k0]);
-    let k = [k[0], k[1], k[2] + k[2]];
+    let (soft, firm) = (W::load(&b.soft), W::load(&b.firm));
+    let em = [
+        (ce[0] - 1.0) * 0.5 * firm,
+        (ce[1] - 1.0) * 0.5 * firm,
+        ce[2] * firm,
+    ];
+    let fold = [
+        W::gather(angle, &b.edge[0]),
+        W::gather(angle, &b.edge[1]),
+        W::gather(angle, &b.edge[2]),
+    ];
+    let k = curl(&q, &h, &fold);
 
     let (c, nu) = (W::load(&b.c), W::load(&b.nu));
     let g = c * (W::all(1.0) - nu) * 0.5;
     let (half, vol) = (W::load(&b.half), W::load(&b.vol));
     let zero = W::zero();
     let one = W::all(1.0);
-    let (mut n, mut m, mut mean) = ([zero; 3], [zero; 3], [zero; 3]);
+    let (mut n, mut m, mut mean, mut me) = ([zero; 3], [zero; 3], [zero; 3], [zero; 3]);
     let (mut held, mut lost, mut flowed) = (zero, zero, zero);
     for (d, (zeta, w)) in b.depth.iter_mut().zip(ZETA.into_iter().zip(WEIGHT)) {
         let z = half * zeta;
@@ -406,9 +460,14 @@ fn one<W: Wide>(
         for c in 0..3 {
             n[c] = n[c] + s[c] * w;
             m[c] = m[c] + s[c] * z * w;
+            me[c] = me[c] + el[c] * w;
         }
     }
-    tally.elastic += (held * vol).sum() as f64;
+    // The mean strain is `soft` times what the depths were given, and so are its energies.
+    let stretched = (n[0] * me[0] + n[1] * me[1] + n[2] * me[2]) * 0.5;
+    let bent = held - stretched;
+    let stretched = stretched * soft;
+    tally.elastic += ((stretched + bent) * vol).sum() as f64;
 
     let s = push_forward(&q, n, vol);
     let t = push_forward(&q, m, vol);
@@ -426,9 +485,17 @@ fn one<W: Wide>(
     }
 
     if W::any(flowed.gt(zero)) {
-        tally.plastic += (lost * vol).sum() as f64;
-        // The depths' common strain moves into the rest shape: q ← q·(1 + Δ)⁻¹.
-        let (a, d, o) = (mean[0] + 1.0, mean[1] + 1.0, mean[2] * 0.5);
+        // The depths' common strain Δ moves into the rest shape: q ← q·(1 + Δ)⁻¹. With the
+        // metal already stretched by ē that does (1 + 2ē)Δ of work, not Δ.
+        let (d0, d1, d2) = (mean[0] * soft, mean[1] * soft, mean[2] * soft * 0.5);
+        let (s0, s1, s2) = (me[0] * soft, me[1] * soft, me[2] * soft * 0.5);
+        let common = (n[0] * mean[0] + n[1] * mean[1] + n[2] * mean[2]) * (soft - one)
+            + (n[0] * (s0 * d0 + s2 * d2)
+                + n[1] * (s1 * d1 + s2 * d2)
+                + n[2] * ((s0 + s1) * d2 + s2 * (d0 + d1)))
+                * 2.0;
+        tally.plastic += ((lost + common) * vol).sum() as f64;
+        let (a, d, o) = (d0 + 1.0, d1 + 1.0, d2);
         let det = one / (a * d - o * o);
         let new = [
             (q[0] * d - q[1] * o) * det,
@@ -443,10 +510,42 @@ fn one<W: Wide>(
             }
         }
     }
-    let flowed = flowed.lanes();
+    // How far each depth has flowed in all, the common part counted in full.
+    let more = [
+        mean[0] * (soft - one),
+        mean[1] * (soft - one),
+        mean[2] * (soft - one),
+    ];
+    let more = ((more[0] * more[0] + more[1] * more[1] + more[0] * more[1]) * 4.0
+        + more[2] * more[2])
+        .sqrt()
+        * 0.577_350_26;
+    if W::any(more.gt(zero)) {
+        for d in &mut b.depth {
+            (W::load(&d.sum) + more).store(&mut d.sum);
+        }
+    }
+    let flowed = (flowed + more).lanes();
     if flowed != [0.0; L] || b.rate != F8::ZERO {
         harden(b, materials, &flowed, dt);
-        tally.plastic += (held * vol * reshape::<W>(b, most)).sum() as f64;
+        let (less_stretch, less_bend) = reshape::<W>(b, sharpest(b, sharp), most);
+        tally.plastic += ((stretched * less_stretch + bent * less_bend) * vol).sum() as f64;
+        // The same folds on the new shape are another curvature. The metal did not spring by
+        // the difference: it has flowed.
+        let q = [
+            W::load(&b.q[0]),
+            W::load(&b.q[1]),
+            W::load(&b.q[2]),
+            W::load(&b.q[3]),
+        ];
+        let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
+        let new = curl(&q, &h, &fold);
+        let thick = W::load(&b.half);
+        for (d, zeta) in b.depth.iter_mut().zip(ZETA) {
+            for c in 0..3 {
+                (W::load(&d.ep[c]) + (thick * new[c] - half * k[c]) * zeta).store(&mut d.ep[c]);
+            }
+        }
     }
 }
 
