@@ -120,7 +120,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             come(&mut model, -gap, 0.0);
             come(&mut model, gap, std::f64::consts::PI);
             let title = format!("Head-on, both at {kmh:.0} km/h");
-            let view = json!({"yaw": 1.2, "pitch": 0.25, "far": 11.0, "mid": [0.0, 0.7, 0.0]});
+            let view = json!({"yaw": 1.2, "pitch": 0.25, "far": 9.0, "mid": [0.0, 0.7, 0.0]});
             (title, view)
         }
         _ => panic!("no crash called {name}: there are {NAMES:?}"),
