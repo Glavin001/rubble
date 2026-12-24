@@ -3,7 +3,12 @@
 //! The inputs are real: shape, gauge, material, speed. How much a structure crushes, springs
 //! back, tears or takes up is the result, never a setting. See `engine/docs/crash-solver.md`.
 
+// Loops over matching parts of several arrays read better by index.
+#![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+
+pub mod contact;
 mod crease;
+pub mod crossing;
 pub mod ledger;
 pub mod material;
 pub mod model;

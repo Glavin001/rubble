@@ -16,7 +16,7 @@
 //! and rate curve, returned to the yield surface exactly.
 
 use crate::material::Material;
-use crate::simd::{Grid, Wide, F8, L};
+use crate::simd::{Grid, Plain, Wide, F8, L};
 use crate::wide;
 
 /// Depths through the thickness: Gauss points, as a fraction of the half thickness, and weights.
@@ -39,10 +39,11 @@ pub struct Block {
     pub vol: F8,
     /// Half the thickness now (m).
     pub half: F8,
-    /// E/(1 − ν²), ν, G.
+    /// E/(1 − ν²) as the metal has it, and as the step can carry it; ν; 1/density.
+    true_c: F8,
     c: F8,
     nu: F8,
-    g: F8,
+    light: F8,
     depth: [Depth; DEPTHS],
     /// Smoothed plastic strain rate (1/s).
     rate: F8,
@@ -98,9 +99,10 @@ impl Block {
             h: [one; 3],
             vol: zero,
             half: zero,
+            true_c: zero,
             c: zero,
             nu: zero,
-            g: zero,
+            light: zero,
             depth: [depth; DEPTHS],
             rate: zero,
             material: [0; L],
@@ -129,9 +131,9 @@ impl Block {
             }
             b.vol.0[i] = (area * s.thick) as f32;
             b.half.0[i] = (0.5 * s.thick) as f32;
-            b.c.0[i] = (m.e / (1.0 - m.nu * m.nu)) as f32;
+            b.true_c.0[i] = (m.e / (1.0 - m.nu * m.nu)) as f32;
             b.nu.0[i] = m.nu as f32;
-            b.g.0[i] = (0.5 * m.e / (1.0 + m.nu)) as f32;
+            b.light.0[i] = (1.0 / m.density) as f32;
             let (y, slope) = m.flow.at(0.0);
             for d in &mut b.depth {
                 d.yield_pa.0[i] = y;
@@ -140,61 +142,33 @@ impl Block {
             b.material[i] = s.material;
             b.used |= 1 << i;
         }
-        b.reshape(0xff);
+        b.c = b.true_c;
+        reshape::<Plain>(&mut b, f32::MAX);
         b
-    }
-
-    /// Altitudes of the rest shape, after it changed.
-    fn reshape(&mut self, lanes: u8) {
-        for i in (0..L).filter(|i| lanes >> i & 1 == 1) {
-            let q = self.q.map(|v| v.0[i]);
-            let det = q[0] * q[3] - q[1] * q[2];
-            let r = [q[3] / det, -q[1] / det, -q[2] / det, q[0] / det];
-            // Rest edges are r's columns; twice the area is 1/det.
-            let l = |a: f32, b: f32| (a * a + b * b).sqrt().max(1e-12);
-            let two = 1.0 / det.abs();
-            for (h, l) in
-                self.h
-                    .iter_mut()
-                    .zip([l(r[1] - r[0], r[3] - r[2]), l(r[1], r[3]), l(r[0], r[2])])
-            {
-                h.0[i] = (two / l).copysign(h.0[i]);
-            }
-            self.half.0[i] = self.vol.0[i] / two;
-        }
     }
 
     /// The largest squared frequency (1/s²) each lane can ring at on its own: with the
     /// triangle's own mass in thirds at its corners no assembled mesh rings faster.
-    pub fn stiffest(&self, materials: &[Material]) -> F8 {
+    pub fn stiffest(&self) -> F8 {
         let mut r = F8::ZERO;
-        for i in (0..L).filter(|i| self.used >> i & 1 == 1) {
-            let q = self.q.map(|v| v.0[i] as f64);
-            let c2 = self.c.0[i] as f64 / materials[self.material[i] as usize].density;
-            let nu = self.nu.0[i] as f64;
-            // ∇N₁, ∇N₂ are q's rows; ∇N₀ is minus their sum.
-            let (a, b) = ([q[0], q[1]], [q[2], q[3]]);
-            let o = [-a[0] - b[0], -a[1] - b[1]];
-            let m = |k: usize, l: usize| a[k] * a[l] + b[k] * b[l] + o[k] * o[l];
-            let (xx, yy, xy) = (m(0, 0), m(1, 1), m(0, 1));
-            // The top eigenvalue of B·Bᵀ·D, by powers: B strains from motions, D stresses.
-            let mut e = [1.0, 1.0, 0.1];
-            let mut top = 0.0;
-            for _ in 0..40 {
-                let s = [e[0] + nu * e[1], e[1] + nu * e[0], 0.5 * (1.0 - nu) * e[2]];
-                let n = [
-                    xx * s[0] + xy * s[2],
-                    yy * s[1] + xy * s[2],
-                    xy * (s[0] + s[1]) + (xx + yy) * s[2],
-                ];
-                top = n.iter().fold(0.0, |a: f64, v| a.max(v.abs()));
-                e = n.map(|v| v / top);
-            }
-            // Bending rings at about t² times that again.
-            let t = 2.0 * self.half.0[i] as f64;
-            r.0[i] = (3.0 * c2 * top * (1.0 + t * t * top)) as f32;
-        }
+        (ring::<Plain>(self) * Plain::load(&self.c)).store(&mut r);
         r
+    }
+
+    /// Soften what a step cannot carry (see [`forces`]).
+    pub fn fit(&mut self, most: f32) {
+        reshape::<Plain>(self, most);
+    }
+
+    /// How much softer than its metal each lane is made for the step to carry it (1 is not).
+    pub fn softer(&self) -> F8 {
+        F8(std::array::from_fn(|i| {
+            if self.used >> i & 1 == 1 {
+                self.true_c.0[i] / self.c.0[i]
+            } else {
+                1.0
+            }
+        }))
     }
 
     /// Accumulated plastic strain at the most strained depth.
@@ -203,17 +177,70 @@ impl Block {
             self.depth.iter().map(|d| d.sum.0[i]).fold(0.0, f32::max)
         }))
     }
+}
 
-    /// Scale the elastic moduli of a lane (a measurement: what a softer metal would do).
-    pub fn soften(&mut self, lane: usize, by: f32) {
-        self.c.0[lane] /= by;
-        self.g.0[lane] /= by;
+/// Squared frequency per unit of stiffness `c`: exact for stretching (the top eigenvalue of
+/// B·Bᵀ·D, B giving strains from motions and D stresses), and t² times that again for bending.
+#[inline(always)]
+fn ring<W: Wide>(b: &Block) -> W {
+    let q = [
+        W::load(&b.q[0]),
+        W::load(&b.q[1]),
+        W::load(&b.q[2]),
+        W::load(&b.q[3]),
+    ];
+    // ∇N₁, ∇N₂ are q's rows; ∇N₀ is minus their sum.
+    let (ox, oy) = (q[0] + q[2], q[1] + q[3]);
+    let xx = q[0] * q[0] + q[2] * q[2] + ox * ox;
+    let yy = q[1] * q[1] + q[3] * q[3] + oy * oy;
+    let xy = q[0] * q[1] + q[2] * q[3] + ox * oy;
+    let (sum, nu) = (xx + yy, W::load(&b.nu));
+    let det = xx * yy - xy * xy;
+    let top = (sum
+        + (sum * sum - det * (W::all(1.0) - nu * nu) * 4.0)
+            .max(W::zero())
+            .sqrt())
+        * 0.5;
+    let t = W::load(&b.half) + W::load(&b.half);
+    W::load(&b.light) * top * (t * t * top + W::all(1.0)) * 3.0
+}
+
+/// Altitudes and thickness of the rest shape after it changed, and the stiffness a step can
+/// carry whose limit is `most` (1/s²). Returns the share of stiffness each lane lost.
+#[inline(always)]
+fn reshape<W: Wide>(b: &mut Block, most: f32) -> W {
+    let q = [
+        W::load(&b.q[0]),
+        W::load(&b.q[1]),
+        W::load(&b.q[2]),
+        W::load(&b.q[3]),
+    ];
+    // The rest edges are the columns of q⁻¹; twice the area is 1/det.
+    let det = (q[0] * q[3] - q[1] * q[2]).abs();
+    let (r1x, r1y, r2x, r2y) = (q[3], q[2], q[1], q[0]);
+    let one = W::all(1.0);
+    // An edge is √(x² + y²)/det long, and its altitude 1/√(x² + y²), with the sign it was given.
+    let (sx, sy) = (r1x + r2x, r1y + r2y);
+    let h = [
+        one / (sx * sx + sy * sy).sqrt(),
+        one / (r2x * r2x + r2y * r2y).sqrt(),
+        one / (r1x * r1x + r1y * r1y).sqrt(),
+    ];
+    for c in 0..3 {
+        let was = W::load(&b.h[c]);
+        W::pick(W::zero().gt(was), -h[c], h[c]).store(&mut b.h[c]);
     }
+    (W::load(&b.vol) * det).store(&mut b.half);
+    let was = W::load(&b.c);
+    let c = W::load(&b.true_c).min(W::all(most) / ring::<W>(b).max(W::all(1e-30)));
+    c.store(&mut b.c);
+    one - c / was.max(W::all(1.0))
 }
 
 wide!(
     /// Add every triangle's forces to `f` and its bending torques to `torque`, flowing where
-    /// the metal yields over the step `dt` that ends here.
+    /// the metal yields over the step `dt` that ends here. Triangles crushed too small for the
+    /// step (faster than `most`, 1/s²) are softened to what it can carry.
     fn forces = all(
         blocks: &mut [Block],
         materials: &[Material],
@@ -222,6 +249,7 @@ wide!(
         f: &mut [[f32; 4]],
         torque: &mut [f32],
         dt: f32,
+        most: f32,
     ) -> Tally
 );
 
@@ -234,10 +262,11 @@ fn all<W: Wide>(
     f: &mut [[f32; 4]],
     torque: &mut [f32],
     dt: f32,
+    most: f32,
 ) -> Tally {
     let mut tally = Tally::default();
     for b in blocks {
-        one::<W>(b, materials, x, angle, f, torque, dt, &mut tally);
+        one::<W>(b, materials, x, angle, f, torque, dt, most, &mut tally);
     }
     tally
 }
@@ -281,7 +310,6 @@ fn mises2<W: Wide>(sum: W, dif: W, shear: W) -> W {
 }
 
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 fn one<W: Wide>(
     b: &mut Block,
     materials: &[Material],
@@ -290,6 +318,7 @@ fn one<W: Wide>(
     f: &mut [[f32; 4]],
     torque: &mut [f32],
     dt: f32,
+    most: f32,
     tally: &mut Tally,
 ) {
     let (e1, e2) = (
@@ -311,7 +340,8 @@ fn one<W: Wide>(
     let k = pull_back(&q, [k0 + k1, k0 + k2, k0]);
     let k = [k[0], k[1], k[2] + k[2]];
 
-    let (c, nu, g) = (W::load(&b.c), W::load(&b.nu), W::load(&b.g));
+    let (c, nu) = (W::load(&b.c), W::load(&b.nu));
+    let g = c * (W::all(1.0) - nu) * 0.5;
     let (half, vol) = (W::load(&b.half), W::load(&b.vol));
     let zero = W::zero();
     let one = W::all(1.0);
@@ -416,18 +446,15 @@ fn one<W: Wide>(
     let flowed = flowed.lanes();
     if flowed != [0.0; L] || b.rate != F8::ZERO {
         harden(b, materials, &flowed, dt);
+        tally.plastic += (held * vol * reshape::<W>(b, most)).sum() as f64;
     }
 }
 
-/// After metal flowed: its new yield stress and rest altitudes.
+/// After metal flowed: its new yield stress.
 fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {
-    let mut lanes = 0;
     for i in 0..L {
         if flowed[i] <= 0.0 && b.rate.0[i] <= 0.0 {
             continue;
-        }
-        if flowed[i] > 0.0 {
-            lanes |= 1 << i;
         }
         let flow = &materials[b.material[i] as usize].flow;
         // The rate acts over about 20 µs, so that a wave's front does not switch it on and off.
@@ -443,5 +470,4 @@ fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {
             depth.slope.0[i] = slope * lift;
         }
     }
-    b.reshape(lanes);
 }

@@ -3,6 +3,7 @@
 //! Explicit leapfrog. Positions and velocities are 64-bit; the elements read positions as
 //! whole numbers ([`Grid`]) and do the rest in 32-bit.
 
+use crate::contact::Contact;
 use crate::crease::Creases;
 use crate::ledger::Ledger;
 use crate::material::Material;
@@ -16,7 +17,7 @@ pub struct Sim {
     pub x: Vec<DVec3>,
     pub v: Vec<DVec3>,
     pub mass: Vec<f64>,
-    /// 1/mass; 0 for a point that never moves.
+    /// 1/mass; 0 for a point that keeps its velocity whatever pushes it: a wall, a press.
     pub inv: Vec<f64>,
     pub tris: Vec<Tri>,
     pub materials: Vec<Material>,
@@ -31,7 +32,10 @@ pub struct Sim {
     pub ledger: Ledger,
     pub blocks: Vec<Block>,
     pub creases: Creases,
+    pub contact: Contact,
     grid: Vec<Grid>,
+    /// The step the triangles' stiffness suits.
+    fitted: f64,
     force: Vec<[f32; 4]>,
     /// The sheets' forces a step ago.
     before: Vec<[f32; 4]>,
@@ -59,6 +63,7 @@ impl Sim {
         m.fixed.iter().for_each(|&i| inv[i as usize] = 0.0);
         let grid = x.iter().map(|&p| to_grid(p)).collect::<Vec<_>>();
         let (creases, seeds) = mesh(&m.tris, &x, &grid);
+        let contact = Contact::new(&m.tris, &x);
         let blocks = seeds
             .chunks(L)
             .map(|c| Block::new(c, &m.points, &m.materials))
@@ -80,13 +85,10 @@ impl Sim {
             ledger: Ledger::default(),
             blocks,
             creases,
+            contact,
             grid,
+            fitted: 0.0,
         };
-        for i in 0..n {
-            if s.inv[i] == 0.0 {
-                s.v[i] = DVec3::ZERO;
-            }
-        }
         s.ledger.kinetic = s.kinetic();
         s.ledger.start = s.ledger.kinetic;
         s
@@ -114,18 +116,48 @@ impl Sim {
         )
     }
 
-    /// The longest step (s) the sheets are stable at: each is bounded by its stiffest triangle.
+    /// The longest step (s) that carries every triangle at its metal's true stiffness.
     pub fn stable_step(&self) -> f64 {
         let top = self
             .blocks
             .iter()
-            .flat_map(|b| b.stiffest(&self.materials).0)
+            .flat_map(|b| b.stiffest().0)
             .fold(0.0f32, f32::max);
-        2.0 / (top as f64).sqrt()
+        RING / (top as f64).sqrt()
+    }
+
+    /// Plastic strain of every triangle, at its most strained depth.
+    pub fn strain(&self) -> Vec<f32> {
+        let mut r: Vec<f32> = self.blocks.iter().flat_map(|b| b.strain().0).collect();
+        r.truncate(self.tris.len());
+        r
+    }
+
+    /// Metal softened for the step to carry it: its share of the sheets' mass, and the most any
+    /// was softened by.
+    pub fn softened(&self) -> (f64, f64) {
+        let (mut all, mut soft, mut most) = (0.0, 0.0, 1.0f32);
+        for b in &self.blocks {
+            for (s, v) in b.softer().0.into_iter().zip(b.vol.0) {
+                all += v as f64;
+                soft += if s > 1.001 { v as f64 } else { 0.0 };
+                most = most.max(s);
+            }
+        }
+        (soft / all, most as f64)
+    }
+
+    /// Fit every triangle's stiffness to a step before the first one of its length.
+    fn fit(&mut self, dt: f64) {
+        if self.fitted != dt {
+            self.fitted = dt;
+            self.blocks.iter_mut().for_each(|b| b.fit(most(dt)));
+        }
     }
 
     /// The sheets' forces at the positions now.
     fn sheets(&mut self, dt: f64) -> Tally {
+        self.fit(dt);
         self.grid
             .iter_mut()
             .zip(&self.x)
@@ -141,6 +173,7 @@ impl Sim {
             &mut self.force,
             &mut self.creases.torque,
             dt as f32,
+            most(dt),
         );
         self.creases.push(&mut self.force);
         t
@@ -151,8 +184,8 @@ impl Sim {
         self.step_with(dt, |_, _| {});
     }
 
-    /// Advance by `dt`; `drive` may set the new velocity of points before they move (a press, a
-    /// clamp). Its work counts as put in from outside.
+    /// Advance by `dt`; `drive` may set the new velocity of points before contact sees them (a
+    /// press, a clamp). Its work counts as put in from outside.
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
         let tally = self.sheets(dt);
         self.was.copy_from_slice(&self.v);
@@ -163,10 +196,20 @@ impl Sim {
             }
         }
         drive(&self.x, &mut self.v);
-        self.account(dt, tally);
-        for (x, &v) in self.x.iter_mut().zip(&self.v) {
-            *x += v * dt;
+        self.contact
+            .press(&self.x, &self.was, &mut self.v, &self.inv, dt);
+        let mut left = dt;
+        while left > 0.0 {
+            let safe = self.contact.stop(&self.x, &mut self.v, &self.inv, left);
+            let go = if safe < 1.0 { safe * left } else { left };
+            for (x, &v) in self.x.iter_mut().zip(&self.v) {
+                *x += v * go;
+            }
+            self.contact.moved(&self.v, go);
+            left -= go;
         }
+        self.ledger.pressed = self.contact.settle(&self.was, &self.v);
+        self.account(dt, tally);
         self.steps += 1;
         self.time += dt;
     }
@@ -179,24 +222,48 @@ impl Sim {
     }
 
     fn account(&mut self, dt: f64, tally: Tally) {
-        let (mut kinetic, mut sheet, mut drag, mut change) = (0.0, 0.0, 0.0, 0.0);
-        for i in (0..self.x.len()).filter(|&i| self.inv[i] > 0.0) {
+        let (mut kinetic, mut sheet, mut drag, mut push, mut rub, mut change) =
+            (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for i in 0..self.x.len() {
             let (a, b) = (self.was[i], self.v[i]);
-            kinetic += 0.5 * self.mass[i] * a.dot(b);
-            sheet += wide(self.force[i]).dot(a + b) * 0.5 * dt;
-            drag += self.drag(i).dot(a + b) * 0.5 * dt;
-            change += 0.5 * self.mass[i] * (b - a).dot(a + b);
+            let mean = (a + b) * 0.5;
+            let work = [
+                wide(self.force[i]) * dt,
+                self.drag(i) * dt,
+                self.contact.push[i],
+                self.contact.rub[i],
+            ]
+            .map(|j| j.dot(mean));
+            sheet += work[0];
+            drag += work[1];
+            push += work[2];
+            rub += work[3];
+            if self.inv[i] > 0.0 {
+                kinetic += 0.5 * self.mass[i] * a.dot(b);
+                change += self.mass[i] * (b - a).dot(mean);
+            }
         }
         let l = &mut self.ledger;
         l.kinetic = kinetic;
         l.sheet_work += sheet;
+        l.push_work += push;
         l.damping -= drag;
-        l.outside += change - sheet - drag;
+        l.friction -= rub;
+        l.contact = -l.push_work - l.pressed;
+        // Whatever else changed the motion came from outside: gravity, clamps, moving walls.
+        l.outside += change - sheet - drag - push - rub;
         l.elastic = tally.elastic;
         l.plastic += tally.plastic;
     }
 }
 
+/// Angle a triangle may ring through in a step. Leapfrog carries 2, less what the damping and
+/// the contact springs need.
+const RING: f64 = 1.7;
+/// The squared frequency that is, for a step (1/s²).
+fn most(dt: f64) -> f32 {
+    (RING / dt).powi(2) as f32
+}
 fn wide(f: [f32; 4]) -> DVec3 {
     DVec3::new(f[0] as f64, f[1] as f64, f[2] as f64)
 }

@@ -454,7 +454,7 @@ pub fn atan2<W: Wide>(s: W, c: W) -> W {
     let big = t.gt(W::all(0.414_213_56));
     let u = W::pick(big, (t - 1.0) / (t + 1.0), t);
     let z = u * u;
-    let p = ((z * 8.053_744_5e-2 - 1.387_768_6e-1) * z + 1.997_771_1e-1) * z - 3.333_294_9e-1;
+    let p = ((z * 0.080_537_45 - 0.138_776_86) * z + 0.199_777_11) * z - 0.333_329_5;
     let r = p * z * u + u + W::pick(big, W::all(std::f32::consts::FRAC_PI_4), W::zero());
     let r = W::pick(a.gt(b), W::all(std::f32::consts::FRAC_PI_2) - r, r);
     let r = W::pick(W::zero().gt(c), W::all(std::f32::consts::PI) - r, r);
@@ -466,12 +466,10 @@ pub fn atan2<W: Wide>(s: W, c: W) -> W {
 macro_rules! wide {
     ($(#[$doc:meta])* fn $name:ident = $kernel:ident($($a:ident : $t:ty),* $(,)?) $(-> $r:ty)?) => {
         $(#[$doc])*
-        #[allow(clippy::too_many_arguments)]
         pub(crate) fn $name($($a: $t),*) $(-> $r)? {
             #[cfg(target_arch = "x86_64")]
             {
                 #[target_feature(enable = "avx2")]
-                #[allow(clippy::too_many_arguments)]
                 fn avx($($a: $t),*) $(-> $r)? { $kernel::<$crate::simd::avx::Avx>($($a),*) }
                 if std::arch::is_x86_feature_detected!("avx2") {
                     // SAFETY: the feature was just detected.

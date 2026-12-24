@@ -15,13 +15,15 @@ pub struct Ledger {
     pub damping: f64,
     /// Turned to heat by friction so far.
     pub friction: f64,
-    /// Taken by contact so far beyond what it holds: should be nothing. Positive is lost,
-    /// negative created.
+    /// Taken by contact so far beyond what it holds: the right amount is nothing. Positive is
+    /// lost, negative created.
     pub contact: f64,
     /// Put in from outside so far: gravity, driven points.
     pub outside: f64,
     /// The sheets' own work on the points so far (minus is energy taken from motion).
     pub sheet_work: f64,
+    /// Contact's pushing work on the points so far.
+    pub push_work: f64,
     /// All of it at the start.
     pub start: f64,
 }

@@ -1,0 +1,12 @@
+[package]
+name = "engine-crash-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Builds things for engine-crash to break, checks the result against theory and tests, and records replays"
+
+[dependencies]
+engine-crash.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
