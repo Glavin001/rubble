@@ -23,7 +23,7 @@
 //! flow is worked out as if nothing were softened and its mean part then counts `soft` times.
 
 use crate::fold::{self, Law};
-use crate::material::Material;
+use crate::material::{Material, SMOOTH};
 use crate::simd::{Grid, Plain, Wide, F8, L};
 use crate::wide;
 
@@ -733,9 +733,6 @@ fn hasten(b: &mut Block, materials: &[Material], by: &[f32; L], dt: f32) {
         t.lift.0[i] = materials[b.material[i] as usize].flow.rate_factor(rate);
     }
 }
-
-/// The rate acts over about this long (s), so that a wave's front does not switch it on and off.
-const SMOOTH: f32 = 20e-6;
 
 /// After metal flowed: its new yield stress.
 fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {

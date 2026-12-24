@@ -40,6 +40,11 @@ pub struct Law {
     pub mean: f64,
 }
 
+/// Half the length of a fold in a wall `c` wide and `t` thick (m).
+pub fn half(c: f64, t: f64) -> f64 {
+    0.99 * c.powf(2.0 / 3.0) * t.cbrt()
+}
+
 impl Law {
     /// Never folds.
     pub const NEVER: Law = Law {
@@ -54,7 +59,7 @@ impl Law {
         if y >= f32::MAX as f64 {
             return Law::NEVER;
         }
-        let half = 0.99 * c.powf(2.0 / 3.0) * t.cbrt();
+        let half = half(c, t);
         let beta = (0.5 * h / half).min(1.0);
         let best = m.folding() * 3.265 * (t / c).powf(2.0 / 3.0);
         let within =
@@ -101,6 +106,17 @@ pub(crate) fn share<W: Wide>(s: W) -> W {
 pub(crate) fn stress<W: Wide>(peak: W, mean: W, s: W) -> W {
     let f = share(s);
     peak.min(mean * SHAPE / (f * (-f + 2.0)).max(W::all(1e-9)).sqrt()) * (-f + 1.0)
+}
+
+/// The stress of a member's wall that has shortened by `gone` in folds (logarithmic), when the
+/// fold at work has closed by `at`. Once that one is packed the next begin, one after another,
+/// and what counts is their mean.
+#[inline(always)]
+pub(crate) fn in_turn<W: Wide>(peak: W, mean: W, gone: W, at: W) -> W {
+    let f = share(at);
+    let one = mean * SHAPE / (f * (-f + 2.0)).max(W::all(1e-9)).sqrt();
+    let now = W::pick(at.gt(W::all(FULL)), mean, one);
+    peak.min(now) * (-share(gone) + 1.0)
 }
 
 /// Strain rate in the folds of a wall c wide crushed at v: 0.33 v/c (Abramowicz and Jones 1984).

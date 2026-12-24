@@ -33,6 +33,48 @@ pub struct Body {
     pub fixed: bool,
 }
 
+/// One thin wall of a section, across the member (m).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Wall {
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub thick: f64,
+}
+
+/// A member's cross-section. Walls that share an end are joined there.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Section {
+    pub walls: Vec<Wall>,
+}
+
+impl Section {
+    /// A rectangular box `b` wide (y) and `h` deep (z), measured between its walls' middles.
+    pub fn boxed(b: f64, h: f64, thick: f64) -> Self {
+        let p = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(|[y, z]| [y * b, z * h]);
+        let wall = |i: usize| Wall {
+            from: p[i],
+            to: p[(i + 1) % 4],
+            thick,
+        };
+        Section {
+            walls: (0..4).map(wall).collect(),
+        }
+    }
+}
+
+/// A straight length of member between two bodies, moving with them.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Member {
+    pub ends: [u32; 2],
+    /// Where its ends are: the line its section is measured from.
+    pub at: [[f64; 3]; 2],
+    /// Which way its section's y points.
+    pub side: [f64; 3],
+    pub section: u16,
+    pub material: u16,
+    pub part: u16,
+}
+
 /// A point held to a body.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Tie {
@@ -54,6 +96,10 @@ pub struct Model {
     pub bodies: Vec<Body>,
     #[serde(default)]
     pub ties: Vec<Tie>,
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    #[serde(default)]
+    pub members: Vec<Member>,
     /// Part names, by `Tri::part`.
     pub parts: Vec<String>,
     /// The mesh is fine enough to show every fold: none are hidden in its cells.
@@ -163,6 +209,83 @@ impl Model {
             p[1] += 2.0 * b * wave * (pi * a).cos();
             p[0] -= 2.0 * a * wave * (pi * b).cos();
         }
+    }
+    pub fn section(&mut self, s: Section) -> u16 {
+        self.sections.push(s);
+        self.sections.len() as u16 - 1
+    }
+    /// A member through the points of `path`, a station at each, with its section's walls as the
+    /// skin that things touch. Returns the stations' bodies and the skin's points, station by
+    /// station.
+    pub fn member(
+        &mut self,
+        path: &[[f64; 3]],
+        side: [f64; 3],
+        section: u16,
+        material: u16,
+        part: u16,
+    ) -> (Vec<u32>, Vec<Vec<u32>>) {
+        use glam::DVec3;
+        let p: Vec<DVec3> = path.iter().map(|&p| p.into()).collect();
+        let walls = self.sections[section as usize].walls.clone();
+        let mut nodes: Vec<[f64; 2]> = Vec::new();
+        let mut node = |p: [f64; 2]| {
+            let same = |q: &[f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6;
+            nodes.iter().position(same).unwrap_or_else(|| {
+                nodes.push(p);
+                nodes.len() - 1
+            })
+        };
+        let edges: Vec<[usize; 2]> = walls.iter().map(|w| [node(w.from), node(w.to)]).collect();
+        let first = self.bodies.len() as u32;
+        let mut rings: Vec<Vec<u32>> = Vec::new();
+        for (k, &at) in p.iter().enumerate() {
+            self.bodies.push(Body {
+                at: at.to_array(),
+                ..Default::default()
+            });
+            // The skin's rings stand half way round each bend.
+            let ahead = (p[(k + 1).min(p.len() - 1)] - at).normalize_or_zero();
+            let along = (ahead + (at - p[k.saturating_sub(1)]).normalize_or_zero()).normalize();
+            let y = DVec3::from(side);
+            let y = (y - along * y.dot(along)).normalize();
+            let z = along.cross(y);
+            let ring: Vec<u32> = nodes
+                .iter()
+                .map(|n| self.point((at + y * n[0] + z * n[1]).to_array()))
+                .collect();
+            let body = first + k as u32;
+            self.ties
+                .extend(ring.iter().map(|&point| Tie { point, body }));
+            rings.push(ring);
+        }
+        for k in 1..p.len() {
+            let ends = [first + k as u32 - 1, first + k as u32];
+            self.members.push(Member {
+                ends,
+                at: [path[k - 1], path[k]],
+                side,
+                section,
+                material,
+                part,
+            });
+            for (w, e) in walls.iter().zip(&edges) {
+                let (a, b) = (&rings[k - 1], &rings[k]);
+                let [p, q, r, s] = [a[e[0]], a[e[1]], b[e[1]], b[e[0]]];
+                let two = if k % 2 == 0 {
+                    [[p, q, r], [p, r, s]]
+                } else {
+                    [[p, q, s], [q, r, s]]
+                };
+                self.tris.extend(two.map(|v| Tri {
+                    v,
+                    thick: w.thick,
+                    material: SKIN,
+                    part,
+                }));
+            }
+        }
+        ((first..first + p.len() as u32).collect(), rings)
     }
     /// A solid box of `kg` about `o`, its sides along the axes, with a skin `thick` for contact.
     /// Returns the body and its corners.

@@ -26,12 +26,15 @@ pub struct Frame {
     pub inv: f64,
     /// Angular momentum about its centre.
     pub whirl: DVec3,
-    /// Its inertia about its centre before it turned, and as it stands.
+    /// How it stands, as a matrix.
+    pub stands: DMat3,
+    /// Its own inertia about its centre before it turned; that and what the step needs added;
+    /// and the inverse of that.
+    own: DMat3,
     inertia: DMat3,
-    stand: DMat3,
-    /// The inverses of those.
     inverse: DMat3,
-    answer: DMat3,
+    /// How it stands in the middle of the step, where its spin and pushes on it are reckoned.
+    half: DMat3,
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
@@ -140,12 +143,35 @@ impl Frames {
         s
     }
 
-    /// Every carried point's place from its frame's centre, as the frames stand.
+    /// Make each frame harder to turn by `more` (kg m²) than it is by itself: before the first
+    /// step they keep their spin, later their angular momentum.
+    pub fn weigh_down(&mut self, more: &[f64], started: bool) {
+        for (f, &more) in self.all.iter_mut().zip(more) {
+            if f.inv > 0.0 && f.own != DMat3::ZERO {
+                f.weigh(more);
+                if started {
+                    f.spin = f.answer(f.whirl);
+                } else {
+                    f.whirl = f.stand() * f.spin;
+                }
+            }
+        }
+    }
+
+    /// Get ready for a step's forces: how every frame stands, every carried point's place from
+    /// its frame's centre, and nothing pulling yet.
+    pub fn ready(&mut self) {
+        self.swing();
+        for f in &mut self.all {
+            (f.force, f.torque) = (DVec3::ZERO, DVec3::ZERO);
+        }
+    }
+
     fn swing(&mut self) {
-        for f in &self.all {
-            let r = DMat3::from_quat(f.turn);
+        for f in &mut self.all {
+            f.stands = DMat3::from_quat(f.turn);
             for &i in &f.points {
-                self.arm[i as usize] = r * (self.home[i as usize] - f.home);
+                self.arm[i as usize] = f.stands * (self.home[i as usize] - f.home);
             }
         }
     }
@@ -165,7 +191,7 @@ impl Frames {
         }
     }
 
-    /// Start a step: take the forces of `dt` on the frames (their own and `pull` on their
+    /// Start a step ([`Frames::ready`] and the forces come first): take the forces of `dt` on the frames (their own and `pull` on their
     /// points), and give each point the even motion that ends where its frame will have
     /// carried it.
     pub fn begin(
@@ -177,7 +203,6 @@ impl Frames {
         dt: f64,
         pull: impl Fn(usize) -> DVec3,
     ) {
-        self.swing();
         for f in &mut self.all {
             f.was = (f.v, f.spin);
             f.whirled = f.whirl;
@@ -193,6 +218,9 @@ impl Frames {
                 f.v += (force * f.inv + gravity) * dt;
                 f.whirl += torque * dt;
                 f.wander(dt);
+            }
+            if f.points.is_empty() {
+                continue;
             }
             let ahead = DMat3::from_quat(turned(f.turn, f.spin, dt));
             let to = f.x + f.v * dt;
@@ -215,7 +243,7 @@ impl Frames {
         }
         g.whirl += l;
         g.late.0 += j * g.inv;
-        g.late.1 += g.answer * l;
+        g.late.1 += g.answer(l);
     }
 
     /// The frames have moved for `dt`.
@@ -240,18 +268,22 @@ impl Frames {
         own.map(|f| 0.5 * (f.mass * f.v.length_squared() + f.spin.dot(f.whirl)))
             .sum()
     }
-    /// For the books: the energy of motion as the step's middle has it, and the work that
-    /// changed the frames' motion over the last step.
-    pub fn change(&self) -> (f64, f64) {
-        let own = self.all.iter().filter(|f| f.inv > 0.0);
-        own.fold((0.0, 0.0), |(k, w), f| {
+    /// For the books: the energy of motion as the step's middle has it, the work that changed
+    /// the frames' motion over the last step, and how much of it their own forces did.
+    pub fn change(&self, dt: f64) -> [f64; 3] {
+        self.all.iter().fold([0.0; 3], |[k, w, m], f| {
             let ((v0, s0), (v1, s1)) = (f.was, (f.v, f.spin));
+            let m = m + 0.5 * dt * (f.force.dot(v0 + v1) + f.torque.dot(s0 + s1));
+            if f.inv == 0.0 {
+                return [k, w, m];
+            }
             let push = (v1 - v0) * f.mass;
             let twist = f.whirl - f.whirled;
-            (
+            [
                 k + 0.5 * (f.mass * v0.dot(v1) + s0.dot(f.whirl)),
                 w + 0.5 * (push.dot(v0 + v1) + twist.dot(s0 + s1)),
-            )
+                m,
+            ]
         })
     }
     /// Momentum and angular momentum about the world's origin.
@@ -275,10 +307,11 @@ impl Frame {
             mass: m.kg,
             inv: if fixed { 0.0 } else { 1.0 / m.kg },
             whirl: DVec3::ZERO,
+            stands: DMat3::IDENTITY,
+            own: DMat3::ZERO,
             inertia: DMat3::ZERO,
-            stand: DMat3::ZERO,
             inverse: DMat3::ZERO,
-            answer: DMat3::ZERO,
+            half: DMat3::IDENTITY,
             was: (v, spin),
             whirled: DVec3::ZERO,
             late: Default::default(),
@@ -291,28 +324,58 @@ impl Frame {
         if !fixed && trace > 0.0 {
             // Points in a line have no inertia about it. A millionth of the rest cannot be felt.
             let i = i + DMat3::from_diagonal(DVec3::splat(1e-6 * trace));
-            (f.inertia, f.stand) = (i, i);
-            f.inverse = i.inverse();
-            f.answer = f.inverse;
+            f.own = i;
+            f.weigh(0.0);
             f.whirl = i * spin;
         }
         f
+    }
+    /// Its own inertia, and `more` about every axis.
+    fn weigh(&mut self, more: f64) {
+        self.inertia = self.own + DMat3::from_diagonal(DVec3::splat(more));
+        self.inverse = self.inertia.inverse();
+        self.half = self.stands;
+    }
+    /// The spin an angular momentum `l` gives it.
+    #[inline(always)]
+    fn answer(&self, l: DVec3) -> DVec3 {
+        let h = &self.half;
+        let own = DVec3::new(h.x_axis.dot(l), h.y_axis.dot(l), h.z_axis.dot(l));
+        *h * (self.inverse * own)
+    }
+    /// Its inertia as it stands.
+    fn stand(&self) -> DMat3 {
+        self.half * self.inertia * self.half.transpose()
+    }
+    /// Its own inertia about its centre before it turned.
+    pub fn rest_inertia(&self) -> DMat3 {
+        self.own
     }
     /// Spin as it will on average for the next `dt`. A spinning thing's axis wanders, so with
     /// its inertia as it stands half way: found in two rounds.
     fn wander(&mut self, dt: f64) {
         for _ in 0..2 {
-            let r = DMat3::from_quat(turned(self.turn, self.spin, 0.5 * dt));
-            self.answer = r * self.inverse * r.transpose();
-            self.stand = r * self.inertia * r.transpose();
-            self.spin = self.answer * self.whirl;
+            self.half = DMat3::from_quat(turned(self.turn, self.spin, 0.5 * dt));
+            self.spin = self.answer(self.whirl);
         }
     }
 }
 
 /// `turn` after spinning at `w` for `dt`.
 fn turned(turn: DQuat, w: DVec3, dt: f64) -> DQuat {
-    (DQuat::from_scaled_axis(w * dt) * turn).normalize()
+    let half = w * (0.5 * dt);
+    let s = half.length_squared();
+    if s > 0.01 {
+        return (DQuat::from_scaled_axis(w * dt) * turn).normalize();
+    }
+    // The series of sine and cosine, to the last bit for so small a turn.
+    let sin = 1.0 - s / 6.0 * (1.0 - s / 20.0 * (1.0 - s / 42.0 * (1.0 - s / 72.0)));
+    let cos =
+        1.0 - s / 2.0 * (1.0 - s / 12.0 * (1.0 - s / 30.0 * (1.0 - s / 56.0 * (1.0 - s / 90.0))));
+    let v = half * sin;
+    let q = DQuat::from_xyzw(v.x, v.y, v.z, cos) * turn;
+    // Already of length 1 but for rounding.
+    q * (1.5 - 0.5 * q.length_squared())
 }
 
 /// Momentum and angular momentum given to up to four points or their frames, all of it summing
@@ -387,7 +450,7 @@ impl Movers<'_> {
             f => {
                 let f = &self.frames.all[f as usize];
                 let a = self.frames.arm[i as usize].cross(n);
-                f.inv + a.dot(f.answer * a)
+                f.inv + a.dot(f.answer(a))
             }
         }
     }
@@ -407,7 +470,7 @@ impl Movers<'_> {
                     turn += self.frames.arm[at[d] as usize] * w[d];
                 }
                 let (f, a) = (&self.frames.all[f as usize], turn.cross(n));
-                s += line * line * f.inv + a.dot(f.answer * a);
+                s += line * line * f.inv + a.dot(f.answer(a));
             }
         }
         if s > 0.0 {
@@ -434,7 +497,7 @@ impl Movers<'_> {
                     Mass {
                         kg: 1.0 / f.inv,
                         at: f.x,
-                        inertia: f.stand,
+                        inertia: f.stand(),
                     }
                 }
             };

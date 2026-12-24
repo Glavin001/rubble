@@ -74,6 +74,47 @@ freedoms and carries points: its own surface, and sheets joined to it. A push on
 moves the whole frame, so contact has one path for everything. Within a step carried points move
 evenly to where the frame takes them, because that is what contact checks.
 
+**Members** (`beam.rs`, `span.rs`, `fiber.rs`, `section.rs`). Rails, pillars, sills. A chain of
+stations, each a frame, joined by lengths of real section: a list of thin walls with a gauge. A
+length's shape is six numbers (how long it is, its twist, and how far each end has turned from the
+line between them, two ways), and the forces are exactly the slopes of the work in them, so
+momentum and spin are exact. The metal is followed in strips, four to a wall, at two places along
+the length. The member's outline is carried by its stations and is what contact sees.
+
+How the length shares its shape out inside itself is solved within the step, as the least of one
+energy: both places carry the same pull, and walls bend and webs shear until they push back alike.
+Doing that a step late made energy, or hid the difference as heat.
+
+Folds follow the same published work as in sheets, with two differences. A member shows no folds
+however short its lengths, so they always have their best length. And metal that yields before it
+buckles hardens, so it squashes evenly until folding is cheaper; then *one* fold takes the rest
+while the metal round it springs back. That is why a hinge is one fold long and does not depend on
+how the member is cut up.
+
+| Square tube, cut into 2 to 10 lengths | Members | Right answer |
+|---|---|---|
+| Pressed, 50 × 1.5 and 100 × 1.8 mm | 0.92 to 1.01 | 1, Abramowicz and Jones |
+| Greatest bending moment, 100 × 1.2 mm, share of the plastic moment | 0.73 to 0.74 | 0.69 (Kecman), 0.74 (fine mesh) |
+| the same, 80 × 1.6 mm | 0.91 to 0.95 | 0.93, 0.88 |
+| the same, 50 × 1.5 mm | 1.05 | 1.00, 0.97 |
+| Work to bend it 50°, 50 × 2.5 mm | 0.79 to 0.82 | 0.78 (fine mesh) |
+| the same, 50 × 1.5 mm | 0.53 to 0.64 | 0.42, 0.44, 0.45 at 8, 12, 16 cells a side |
+| the same, 80 × 1.6 mm | 0.45 to 0.50 | 0.29 |
+| the same, 100 × 1.2 mm | 0.28 to 0.30 | 0.28 bent in 20 ms, 0.18 in 40 ms |
+
+So members press and peak rightly, and **once a hinge has formed it can be up to 1.7 times too
+strong**. That is model error, not solving error: it does not change with the lengths or the step.
+The law packs the fold solid at about 30° and starts another; the finely meshed tube goes on
+folding the one it has. Kecman's peak is from [Masuda and Chen
+2017](https://intechopen.com/chapters/58298); no measured moment against angle for a square steel
+tube has been found that could be read, so the reference after the peak is our own fine mesh.
+
+Rule for builders: a length should be about two folds (4H) or more, which is 12 to 20 cm for rails.
+Shorter lengths are right too, but each runs through a whole fold of its own.
+
+Where a step cannot carry a station's turning, the station is made harder to turn, which leaves
+every member at its metal's true stiffness; what is still too stiff then softens, as in sheets.
+
 **Contact** (`contact/`). Nothing is crossed when a step starts and nothing is crossed when it
 ends, so which side a thing is on is never in question.
 
@@ -131,10 +172,15 @@ cargo test --release -p engine-crash -p engine-crash-lab
 
 - `engine-crash/tests/sheet_theory.rs`: stretch, droop, pitch, yield load, plastic moment and
   spin against textbook answers.
+- `engine-crash/tests/beam_theory.rs`: a member's droop, pitch, twist, buckling load and plastic
+  moment against textbook answers, and one tumbling free.
 - `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
   and blocks thrown at each other and a sheet.
 - `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes
-  each, and an off-centre pair against a mesh fine enough to show every fold.
+  each, and an off-centre pair against a mesh fine enough to show every fold. Members in four
+  divisions against the same force.
+- `engine-crash-lab/tests/bends.rs`: members bent to 50° against Kecman's peak, against each other
+  cut into different lengths, and against a mesh fine enough to show the hinge.
 - `engine-crash-lab/tests/materials.rs`: one box and one hit in four materials.
 - `engine-crash-lab/tests/contact.rs`: tubes, sheets and hoods at up to 200 + 200 km/h, a
   stack squeezed flat, an endless squeeze, and crushed tubes drawn apart again. Every step's
@@ -146,4 +192,7 @@ cargo run --release -p engine-crash-lab --example clash -- tubes speed=200 out=/
 ```
 
 runs a scene, prints where the energy went and saves a recording. `--example tube` crushes tubes
-of any size on several meshes at once.
+of any size on several meshes at once (`mesh=4,12f,b3` is 4 cells a side, 12 without hidden folds,
+and a member of 3 lengths), and `bend=50` bends them instead. `--example bench` times a step; on one
+2.1 GHz core a triangle takes 65 ns and 115 ns while crushing, and a separate length of member with
+its two stations and its skin 1.1 µs and 1.7 µs. Lengths are not yet solved eight at a time.

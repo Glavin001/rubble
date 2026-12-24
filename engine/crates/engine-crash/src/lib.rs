@@ -6,17 +6,21 @@
 // Loops over matching parts of several arrays read better by index.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
+pub mod beam;
 pub mod contact;
 mod crease;
 pub mod crossing;
+pub mod fiber;
 pub mod fold;
 pub mod frame;
 pub mod ledger;
 pub mod material;
 pub mod model;
+pub mod section;
 pub mod sheet;
 pub mod sim;
 pub mod simd;
+pub mod span;
 
 pub use ledger::Ledger;
 pub use material::Material;

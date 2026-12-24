@@ -2,7 +2,49 @@
 //! each other off-centre.
 
 use crate::record::Recording;
+use engine_crash::model::Section;
 use engine_crash::{Material, Model, Sim};
+
+/// What a tube is made of here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Metal {
+    /// Sheet, so many cells to a side; `resolved` leaves folds to the mesh
+    /// ([`Model::resolved`]).
+    Sheet { cells: usize, resolved: bool },
+    /// A member in so many lengths.
+    Beam { lengths: usize },
+}
+
+impl std::fmt::Display for Metal {
+    /// `4` cells, `12f` cells that show every fold themselves, `b3` lengths of member.
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Metal::Sheet { cells, resolved } => {
+                write!(f, "{cells}{}", if *resolved { "f" } else { "" })
+            }
+            Metal::Beam { lengths } => write!(f, "b{lengths}"),
+        }
+    }
+}
+
+impl std::str::FromStr for Metal {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match (s.strip_prefix('b'), s.strip_suffix('f')) {
+            (Some(n), _) => Metal::Beam {
+                lengths: n.parse()?,
+            },
+            (_, Some(n)) => Metal::Sheet {
+                cells: n.parse()?,
+                resolved: true,
+            },
+            _ => Metal::Sheet {
+                cells: s.parse()?,
+                resolved: false,
+            },
+        })
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Press {
@@ -11,16 +53,13 @@ pub struct Press {
     pub thick: f64,
     /// Of each tube.
     pub length: f64,
-    /// Cells to a side.
-    pub cells: usize,
+    pub metal: Metal,
     /// Two tubes clamped by their far ends, a little off-centre, instead of one between plates.
     pub pair: bool,
     /// How far the walls start out of flat, in gauges: a third is well within a real tube's
     /// tolerance.
     pub waves: f64,
     pub speed: f64,
-    /// Leave folds to the mesh ([`Model::resolved`]).
-    pub resolved: bool,
 }
 
 pub struct Crushed {
@@ -44,11 +83,13 @@ impl Press {
             side: 0.05,
             thick: 1.5e-3,
             length: 0.15,
-            cells,
+            metal: Metal::Sheet {
+                cells,
+                resolved: false,
+            },
             pair: false,
             waves: 0.3,
             speed: 10.0,
-            resolved: false,
         }
     }
     /// Abramowicz and Jones's mean force (N); tests lie within about 15 % of it.
@@ -57,23 +98,40 @@ impl Press {
     }
     /// Crush it, in steps of `step` times the longest that carries the metal's true stiffness.
     pub fn crush(&self, step: f64) -> Crushed {
-        let (c, t, len, n) = (self.side, self.thick, self.length, self.cells);
+        let (c, t, len) = (self.side, self.thick, self.length);
         let mut m = Model::default();
         let mat = m.material(self.steel.clone());
         let (part, other) = (m.part("tube"), m.part("press"));
+        let (n, resolved) = match self.metal {
+            Metal::Sheet { cells, resolved } => (cells, resolved),
+            Metal::Beam { .. } => (1, false),
+        };
+        m.resolved = resolved;
         let nz = (len / c * n as f64).round() as usize;
         let tube = |m: &mut Model, o: [f64; 3], part| {
             let ids = m.square_tube(o, c, len, n, nz, t, mat, part);
             m.wave(&ids, o, c, self.waves * t);
             ids
         };
-        let ids = tube(&mut m, [0.0; 3], part);
         let mut driven = Vec::new();
-        if self.pair {
+        if let Metal::Beam { lengths } = self.metal {
+            assert!(!self.pair, "members are pressed one at a time");
+            let section = m.section(Section::boxed(c, c, t));
+            let path: Vec<[f64; 3]> = (0..=lengths)
+                .map(|i| [0.0, 0.0, len * i as f64 / lengths as f64])
+                .collect();
+            let (b, _) = m.member(&path, [0.0, 1.0, 0.0], section, mat, part);
+            for (b, to) in [(b[0], 0.0), (b[lengths], -self.speed)] {
+                let b = &mut m.bodies[b as usize];
+                (b.fixed, b.velocity) = (true, [0.0, 0.0, to]);
+            }
+        } else if self.pair {
+            let ids = tube(&mut m, [0.0; 3], part);
             let far = tube(&mut m, [0.043 * c, 0.07 * c, len + 1.2 * t], other);
             driven.push((ids[..4 * n].to_vec(), 0.0));
             driven.push((far[4 * n * nz..].to_vec(), -self.speed));
         } else {
+            tube(&mut m, [0.0; 3], part);
             let w = 3.0 * c;
             for (z, to) in [(-1.2 * t, 0.0), (len + 1.2 * t, -self.speed)] {
                 let o = [-0.5 * w, -0.5 * w, z];
@@ -85,7 +143,6 @@ impl Press {
             m.set_velocity(ids.iter().copied(), [0.0, 0.0, to]);
             m.fixed.extend(ids);
         }
-        m.resolved = self.resolved;
         let mut s = Sim::new(&m);
         let dt = step * s.stable_step();
         let title = format!("{:.0} × {:.2} mm tube", c * 1e3, t * 1e3);

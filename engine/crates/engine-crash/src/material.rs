@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A strain rate acts over about this long (s), so that a wave's front does not switch it on
+/// and off.
+pub(crate) const SMOOTH: f32 = 20e-6;
 /// Points in a flow curve.
 const N: usize = 33;
 /// Plastic strain at the last point; the curve is flat past it.

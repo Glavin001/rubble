@@ -1,0 +1,385 @@
+//! The metal of one length of member: what its shape costs.
+//!
+//! Its strips are followed at two places along it. Inside it nothing but the metal decides how
+//! the shape is shared out, so four numbers are left to find each step, all at once, where
+//! nothing gains by changing them (the least of one energy):
+//!
+//! - how much more one place stretches than the other, so that both carry the same pull. A hinge
+//!   folds one side of the section and so shortens its middle; forced to share that with the
+//!   rest, a hinge would spread along the whole length.
+//! - how far the webs shear when it bends in an S, about each axis: the walls bend and the webs
+//!   shear by as much as makes them push back alike.
+//! - how far the spring in line with it gives: the softness a time step needs, if any.
+
+use crate::fiber::{Answer, Pose, Slice};
+use crate::material::Material;
+use crate::section::Shape;
+use crate::simd::Wide;
+
+/// A length's six numbers: how long it is, its twist, and how far each end has turned from the
+/// line between them, about y and z; or what they meet.
+pub type Six = [f64; 6];
+type Four = [f64; 4];
+
+#[derive(Clone, Debug)]
+pub struct Span {
+    /// Length at rest (m), volume of metal (m³).
+    pub length: f64,
+    pub volume: f64,
+    pub slices: [Slice; 2],
+    /// Moduli (Pa), and how much of them, and of its stretching alone, the step can carry.
+    pub young: f64,
+    pub shear: f64,
+    pub stiff: f64,
+    pub firm: f64,
+    /// Yield stress of new metal (Pa).
+    limit: f64,
+    /// ∫z², ∫y² of the section (m⁴), the areas that shear when it bends about y and about z
+    /// (m²), and the torsion constants of its cell and of its walls by themselves (m⁴).
+    pub bend: [f64; 2],
+    pub webs: [f64; 2],
+    pub cell: f64,
+    pub flat: f64,
+    /// The section's mean of [1, z, y] ⊗ [1, z, y].
+    moments: [[f64; 3]; 3],
+    /// Shortest it has been, squared: folds spring more softly ([`crate::fiber`]).
+    worn: f64,
+    /// The four numbers, and how far from the least energy they were left (J per unit).
+    inside: Four,
+    off: Four,
+    /// The part of the webs' shear that yielded.
+    slipped: [f64; 2],
+    /// Both places' stretch and bending by the six numbers alone, and the twist, a step ago.
+    outer: [[f64; 3]; 2],
+    twist: f64,
+    /// The spring's and webs' stiffness, and with springing walls the inverse of all four's.
+    own: Four,
+    solve: [Four; 4],
+}
+
+/// A new shape: stretch and bending at both places by the six numbers alone, how much further it
+/// twisted, and its moduli.
+struct Shaped {
+    outer: [[f64; 3]; 2],
+    twist: f32,
+    young: f32,
+    shear: f32,
+}
+
+/// Where along the length the two places are: how much more an S bends it there (1/m, × length).
+const SIDE: [f64; 2] = [-3.464_101_615_137_754_6, 3.464_101_615_137_754_6];
+/// Which place the stretch goes to.
+const LEAN: [f64; 2] = [1.0, -1.0];
+/// Rounds in which flowing metal may settle, and what it may be off by (of its strength).
+const TRIES: usize = 8;
+const NEAR: f64 = 1e-3;
+/// Stiffness metal that flows is reckoned with when looking for the answer, and the share the
+/// step's spring may take at least.
+const FLOWS: f64 = 0.05;
+const LEAST: f64 = 1e-6;
+
+impl Span {
+    pub fn new(shape: &Shape, m: &Material, material: u16, length: f64) -> Span {
+        let slice = Slice::new(shape, m, material, 0.5 * length, 1.0 / length);
+        let mut moments = [[0.0; 3]; 3];
+        for s in &shape.strips {
+            let at = [1.0, s.at.y, s.at.x];
+            for i in 0..3 {
+                for j in 0..3 {
+                    moments[i][j] += s.share * at[i] * at[j];
+                }
+            }
+        }
+        let mut s = Span {
+            length,
+            volume: shape.area * length,
+            slices: [slice.clone(), slice],
+            young: m.e,
+            shear: m.e / (2.0 * (1.0 + m.nu)),
+            stiff: 1.0,
+            firm: 1.0,
+            limit: m.flow.at(0.0).0 as f64,
+            bend: [shape.bend[0], shape.bend[1]],
+            webs: [shape.shear[1], shape.shear[0]],
+            cell: shape.cell,
+            flat: shape.flat,
+            moments,
+            worn: 1.0,
+            inside: [0.0; 4],
+            off: [0.0; 4],
+            slipped: [0.0; 2],
+            outer: [[1.0, 0.0, 0.0]; 2],
+            twist: 0.0,
+            own: [0.0; 4],
+            solve: [[0.0; 4]; 4],
+        };
+        s.soften(1.0, 1.0);
+        s
+    }
+
+    /// Make it `stiff` times as stiff as its metal, and `firm` times that when stretched.
+    pub fn soften(&mut self, stiff: f64, firm: f64) {
+        (self.stiff, self.firm) = (stiff, firm);
+        self.ready(1.0);
+    }
+
+    /// The parts' stiffness, and the walls' share in the answer while they spring.
+    ///
+    /// Pushed sideways, a length folded to a quarter would be 16 times as stiff as when it was
+    /// straight, and no step could carry it. Its webs are folded too, so they take that up:
+    /// with walls and webs in line it is never stiffer than it began.
+    fn ready(&mut self, stretch: f64) {
+        let short = (1.0 - stretch * stretch).max(0.0);
+        let web = [0, 1].map(|k| {
+            let bend = 12.0 * self.young * self.bend[k] / self.length;
+            let web = self.shear * self.webs[k] * self.length;
+            self.stiff * self.worn / (short / bend + 1.0 / web)
+        });
+        let spring = self.firm / (1.0 - self.firm).max(LEAST);
+        let young = self.young * self.stiff;
+        self.own = [0.0, self.volume * young * spring, web[0], web[1]];
+        let walls = self.moments.map(|r| r.map(|m| m * young));
+        self.solve = inverse(self.together(&[walls; 2], self.own));
+    }
+
+    /// Where the place `k` is stretched and bent to when the four numbers are `u`.
+    fn at(&self, outer: &[f64; 3], k: usize, u: &Four) -> [f64; 3] {
+        let side = SIDE[k] / self.length;
+        [
+            outer[0] + LEAN[k] * u[0] - u[1],
+            outer[1] - side * u[2],
+            outer[2] + side * u[3],
+        ]
+    }
+    /// What the four numbers feel of what each place answers.
+    fn felt(&self, f: &[[f64; 3]; 2]) -> Four {
+        let mut r = [0.0; 4];
+        for k in 0..2 {
+            let side = SIDE[k] / self.length;
+            r[0] += LEAN[k] * f[k][0];
+            r[1] -= f[k][0];
+            r[2] -= side * f[k][1];
+            r[3] += side * f[k][2];
+        }
+        r.map(|r| 0.5 * self.volume * r)
+    }
+    /// The four numbers' stiffness from the walls' at each place and their `own`.
+    fn together(&self, walls: &[[[f64; 3]; 3]; 2], own: Four) -> [Four; 4] {
+        let mut m = [[0.0; 4]; 4];
+        for j in 0..4 {
+            let mut u = [0.0; 4];
+            u[j] = 1.0;
+            let f = [0, 1].map(|k| {
+                let x = self.at(&[0.0; 3], k, &u);
+                walls[k].map(|r| r[0] * x[0] + r[1] * x[1] + r[2] * x[2])
+            });
+            let r = self.felt(&f);
+            (0..4).for_each(|i| m[i][j] = r[i]);
+            m[j][j] += own[j];
+        }
+        m
+    }
+    /// What each web pushes back with, slipped by `u`; no more than its yield.
+    fn web(&self, k: usize, u: &Four) -> f64 {
+        let most = self.webs[k] * self.length * self.limit / 3f64.sqrt();
+        (self.own[2 + k] * (u[2 + k] - self.slipped[k])).clamp(-most, most)
+    }
+
+    /// Try the four numbers `u`: what each place answers, and how far `u` is from the least
+    /// energy. Not a closure: those lose the instruction set their caller has.
+    #[inline(always)]
+    fn place<W: Wide>(&mut self, to: &Shaped, u: &Four) -> ([Answer; 2], Four) {
+        let mut each = [Answer::default(); 2];
+        let mut f = [[0.0; 3]; 2];
+        for k in 0..2 {
+            let x = self.at(&to.outer[k], k, u);
+            let a = self.slices[k].try_out::<W>(&Pose {
+                stretch: x[0] as f32,
+                by_z: x[1] as f32,
+                by_y: x[2] as f32,
+                twist: to.twist,
+                young: to.young,
+                shear: to.shear,
+            });
+            (each[k], f[k]) = (a, [a.pull, a.by_z, a.by_y]);
+        }
+        let own = [0.0, self.own[1] * u[1], self.web(0, u), self.web(1, u)];
+        (each, add(&self.felt(&f), &own, 1.0))
+    }
+
+    /// Bring the metal to a new shape: what the six numbers meet, the energy it holds and the
+    /// heat it made on the way.
+    #[inline(always)]
+    pub(crate) fn answer<W: Wide>(
+        &mut self,
+        pose: &Six,
+        materials: &[Material],
+        dt: f64,
+    ) -> (Six, f64, f64) {
+        let l0 = self.length;
+        let [long, twist, a2, a3, b2, b3] = *pose;
+        let stretch = long / l0;
+        let (was, old) = (self.worn, self.own);
+        if stretch * stretch < self.worn {
+            self.worn = stretch * stretch;
+            self.ready(stretch);
+        }
+        let (young, shear) = (self.young * self.stiff, self.shear * self.stiff);
+        let (s, c) = ([0.5 * (a2 + b2), 0.5 * (a3 + b3)], [b2 - a2, b3 - a3]);
+        let outer = SIDE.map(|side| {
+            [
+                stretch,
+                (c[0] + side * s[0]) / l0,
+                -(c[1] + side * s[1]) / l0,
+            ]
+        });
+        // If nothing flows the walls spring, and this is the answer.
+        let more = [0, 1].map(|k| {
+            let by = [0, 1, 2].map(|i| outer[k][i] - self.outer[k][i]);
+            self.moments
+                .map(|r| young * (r[0] * by[0] + r[1] * by[1] + r[2] * by[2]))
+        });
+        let mut off = add(&self.off, &self.felt(&more), 1.0);
+        let before = self.inside;
+        let mut u = add(&before, &times(&self.solve, &off), -1.0);
+        let to = Shaped {
+            outer,
+            twist: (twist - self.twist) as f32,
+            young: young as f32,
+            shear: shear as f32,
+        };
+        let (mut each, r) = self.place::<W>(&to, &u);
+        off = r;
+        if each.iter().any(|a| a.gave) {
+            // Otherwise look for it. The energy is convex, so downhill leads there, and where a
+            // step goes past the lowest point along its way it goes back.
+            let force = self.volume * self.limit;
+            let push = [0, 1].map(|k| self.webs[k] * l0 * self.limit);
+            let small = [force, force, push[0], push[1]].map(|f| NEAR * f);
+            for _ in 0..TRIES {
+                if (0..4).all(|i| off[i].abs() <= small[i]) {
+                    break;
+                }
+                let mut walls = [[[0.0; 3]; 3]; 2];
+                for (w, s) in walls.iter_mut().zip(&self.slices) {
+                    *w = s.stiff::<W>(young as f32, FLOWS as f32);
+                }
+                let mut own = self.own;
+                for k in 0..2 {
+                    if self.web(k, &u).abs() >= push[k] / 3f64.sqrt() {
+                        own[2 + k] *= FLOWS;
+                    }
+                }
+                let way = times(&inverse(self.together(&walls, own)), &off).map(|d| -d);
+                let down = dot(&off, &way);
+                let mut by = 1.0;
+                for _ in 0..TRIES {
+                    let next = add(&u, &way, by);
+                    (each, off) = self.place::<W>(&to, &next);
+                    let up = dot(&off, &way);
+                    if up <= -0.3 * down || (0..4).all(|i| off[i].abs() <= small[i]) {
+                        break;
+                    }
+                    // Where metal starts to flow the way turns sharply: well short of half way.
+                    by *= (down / (down - up)).clamp(0.05, 0.5);
+                }
+                u = add(&u, &way, by);
+            }
+        }
+
+        let mut heat = 0.0;
+        let web = [0, 1].map(|k| self.web(k, &u));
+        for k in 0..2 {
+            let (now, own) = (web[k], self.own[2 + k]);
+            // What the web's softening since the last step lets go of, and what yields of it.
+            let held = old[2 + k] * (before[2 + k] - self.slipped[k]);
+            heat += 0.5 * (1.0 / own - 1.0 / old[2 + k]) * held * now;
+            let by = u[2 + k] - self.slipped[k] - now / own;
+            self.slipped[k] += by;
+            heat += now * by;
+        }
+        let flat = shear * self.worn * self.flat / l0;
+        let ribbon = 0.5 * flat * twist * twist;
+        heat += ribbon * (was / self.worn - 1.0);
+        let mut elastic = ribbon
+            + 0.5 * self.own[1] * u[1] * u[1]
+            + 0.5
+                * (0..2)
+                    .map(|k| web[k] * web[k] / self.own[2 + k])
+                    .sum::<f64>();
+        let half = 0.5 * self.volume;
+        for slice in &mut self.slices {
+            let (holds, made) = slice.settle::<W>(materials, dt as f32);
+            elastic += holds * half;
+            heat += made * half;
+        }
+        (self.inside, self.off) = (u, off);
+        (self.outer, self.twist) = (outer, twist);
+
+        let [g, h] = each;
+        let to = half / l0;
+        let c_push = [(g.by_z + h.by_z) * to, -(g.by_y + h.by_y) * to];
+        let s_push = [
+            0.5 * (h.by_z - g.by_z) * SIDE[1] * to,
+            -0.5 * (h.by_y - g.by_y) * SIDE[1] * to,
+        ];
+        let push = [
+            (g.pull + h.pull) * to,
+            (g.twist + h.twist) * half + flat * twist,
+            s_push[0] - c_push[0],
+            s_push[1] - c_push[1],
+            s_push[0] + c_push[0],
+            s_push[1] + c_push[1],
+        ];
+        (push, elastic, heat)
+    }
+}
+
+fn add(a: &Four, b: &Four, by: f64) -> Four {
+    [0, 1, 2, 3].map(|i| a[i] + by * b[i])
+}
+fn dot(a: &Four, b: &Four) -> f64 {
+    (0..4).map(|i| a[i] * b[i]).sum()
+}
+fn times(m: &[Four; 4], v: &Four) -> Four {
+    m.map(|r| dot(&r, v))
+}
+
+/// The inverse of a positive matrix: Gauss and Jordan, without pivoting.
+fn inverse(mut m: [Four; 4]) -> [Four; 4] {
+    for i in 0..4 {
+        let by = 1.0 / m[i][i];
+        m[i][i] = 1.0;
+        m[i] = m[i].map(|x| x * by);
+        let row = m[i];
+        for (j, r) in m.iter_mut().enumerate() {
+            if j != i {
+                let by = std::mem::replace(&mut r[i], 0.0);
+                (0..4).for_each(|k| r[k] -= by * row[k]);
+            }
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_inverse_undoes() {
+        let m = [
+            [4.0, 1.0, 0.5, 0.0],
+            [1.0, 1e6, 0.0, 0.2],
+            [0.5, 0.0, 2.0, 0.1],
+            [0.0, 0.2, 0.1, 1.0],
+        ];
+        let i = inverse(m);
+        for r in 0..4 {
+            let mut e = [0.0; 4];
+            e[r] = 1.0;
+            let back = times(&m, &times(&i, &e));
+            assert!((0..4).all(|k| (back[k] - e[k]).abs() < 1e-9), "{back:?}");
+        }
+    }
+}

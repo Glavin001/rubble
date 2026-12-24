@@ -3,6 +3,7 @@
 //! Explicit leapfrog. Positions and velocities are 64-bit; the elements read positions as
 //! whole numbers ([`Grid`]) and do the rest in 32-bit.
 
+use crate::beam::Beams;
 use crate::contact::Contact;
 use crate::crease::Creases;
 use crate::fold::{self, Law};
@@ -38,6 +39,7 @@ pub struct Sim {
     metal: Vec<u32>,
     pub creases: Creases,
     pub frames: Frames,
+    pub beams: Beams,
     pub contact: Contact,
     grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
@@ -69,7 +71,8 @@ impl Sim {
             .collect();
         m.fixed.iter().for_each(|&i| inv[i as usize] = 0.0);
         let grid = x.iter().map(|&p| to_grid(p)).collect::<Vec<_>>();
-        let frames = Frames::new(m, &mass, &vec![Vec::new(); m.bodies.len()]);
+        let (beams, more) = Beams::new(m);
+        let frames = Frames::new(m, &mass, &more);
         let metal = metal(&m.tris, |i| frames.movable(i, &inv));
         m.ties.iter().for_each(|t| inv[t.point as usize] = 0.0);
         let (creases, seeds) = mesh(m, &metal, &x, &grid);
@@ -97,14 +100,19 @@ impl Sim {
             metal,
             creases,
             frames,
+            beams,
             contact,
             grid,
             fitted: 0.0,
         };
         s.frames.finish(&mut s.v);
-        s.ledger.kinetic = s.kinetic();
-        s.ledger.start = s.ledger.kinetic;
+        s.open();
         s
+    }
+    /// The books as the run starts.
+    fn open(&mut self) {
+        self.ledger.kinetic = self.kinetic();
+        self.ledger.start = self.ledger.kinetic;
     }
 
     /// The sheets' force on a point (N), as of the last step.
@@ -137,7 +145,7 @@ impl Sim {
             .iter()
             .flat_map(|b| b.stiffest().0)
             .fold(0.0f32, f32::max);
-        RING / (top as f64).sqrt()
+        RING / (top as f64).max(self.beams.stiffest(&self.frames)).sqrt()
     }
 
     /// Plastic strain of every triangle, at its most strained depth.
@@ -170,12 +178,19 @@ impl Sim {
         (soft / all, most as f64, bend as f64)
     }
 
-    /// Fit every triangle's stiffness to a step before the first one of its length.
-    fn fit(&mut self, dt: f64) {
+    /// Fit everything's stiffness to a step before the first one of its length. The first step
+    /// does it; before that, it settles what a member's stations weigh when they turn, and so
+    /// the energy and spin the run starts with.
+    pub fn fit(&mut self, dt: f64) {
         if self.fitted != dt {
             self.fitted = dt;
             let sharp = &self.creases.sharp;
             self.blocks.iter_mut().for_each(|b| b.fit(sharp, most(dt)));
+            let started = self.steps > 0;
+            self.beams.fit(&mut self.frames, most(dt) as f64, started);
+            if !started {
+                self.open();
+            }
         }
     }
 
@@ -186,8 +201,8 @@ impl Sim {
             .for_each(|(g, &x)| *g = to_grid(x));
     }
 
-    /// The sheets' forces at the positions now.
-    fn sheets(&mut self, dt: f64) -> Tally {
+    /// The metal's forces at the positions now.
+    fn metal(&mut self, dt: f64) -> Tally {
         self.place();
         self.creases.measure(&self.grid);
         self.fit(dt);
@@ -205,6 +220,13 @@ impl Sim {
             self.damping as f32,
         );
         t.damped += self.creases.push(&mut self.force, self.damping as f32);
+        self.frames.ready();
+        let b = self
+            .beams
+            .forces(&mut self.frames, &self.materials, dt, self.damping);
+        t.elastic += b.elastic;
+        t.plastic += b.plastic;
+        t.damped += b.damped;
         t
     }
 
@@ -216,7 +238,7 @@ impl Sim {
     /// Advance by `dt`; `drive` may set the new velocity of points before contact sees them (a
     /// press, a clamp). Its work counts as put in from outside.
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
-        let tally = self.sheets(dt);
+        let tally = self.metal(dt);
         self.was.copy_from_slice(&self.v);
         for i in 0..self.v.len() {
             if self.inv[i] > 0.0 {
@@ -286,9 +308,10 @@ impl Sim {
                 change += self.mass[i] * (b - a).dot(mean);
             }
         }
-        let (still, more) = self.frames.change();
+        let [still, more, own] = self.frames.change(dt);
         kinetic += still;
         change += more;
+        metal += own;
         let l = &mut self.ledger;
         l.kinetic = kinetic;
         l.metal_work += metal;
