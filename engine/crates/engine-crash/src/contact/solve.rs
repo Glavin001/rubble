@@ -13,18 +13,10 @@ use crate::grip::Grip;
 use crate::movers::Movers;
 use glam::DVec3;
 
-/// A pair of a watch: which two patches, and where that watch was when last seen.
-#[derive(Clone, Copy, Debug)]
-pub struct Place {
-    pub who: (u32, u32),
-    pub watch: u32,
-    pub kind: Kind,
-}
-
 /// A pair the step must stop.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
-    pub at: Place,
+    pub kind: Kind,
     /// Its points, and how they take its impulses; n leads from B to A.
     pub grip: Grip,
     pub n: DVec3,

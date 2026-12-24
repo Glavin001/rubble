@@ -67,6 +67,10 @@ pub trait Wide:
     fn between(x: &[Grid], a: &[u32; L], b: &[u32; L]) -> V3<Self>;
     /// The vectors `at` of `x`, less `from`.
     fn vectors(x: &[glam::DVec3], at: &[u32; L], from: glam::DVec3) -> V3<Self>;
+    /// The rows `at` of `x`: a vector and a number.
+    fn rows(x: &[[f32; 4]], at: &[u32; L]) -> (V3<Self>, Self);
+    /// The lanes `at`, each below eight, of a vector and a number.
+    fn turn(v: (V3<Self>, Self), at: &[u8; L]) -> (V3<Self>, Self);
     /// Add each lane to `f[at[i]]`, in lane order.
     fn scatter_add(v: V3<Self>, f: &mut [[f32; 4]], at: &[u32; L]);
 
@@ -225,6 +229,26 @@ impl Wide for Plain {
         }
     }
     #[inline(always)]
+    fn rows(x: &[[f32; 4]], at: &[u32; L]) -> (V3<Self>, Self) {
+        let f = |c: usize| Plain(std::array::from_fn(|i| x[at[i] as usize][c]));
+        let v = V3 {
+            x: f(0),
+            y: f(1),
+            z: f(2),
+        };
+        (v, f(3))
+    }
+    #[inline(always)]
+    fn turn((v, w): (V3<Self>, Self), at: &[u8; L]) -> (V3<Self>, Self) {
+        let one = |v: Self| Plain(at.map(|i| v.0[i as usize % L]));
+        let v = V3 {
+            x: one(v.x),
+            y: one(v.y),
+            z: one(v.z),
+        };
+        (v, one(w))
+    }
+    #[inline(always)]
     fn scatter_add(v: V3<Self>, f: &mut [[f32; 4]], at: &[u32; L]) {
         for i in 0..L {
             let p = &mut f[at[i] as usize];
@@ -351,6 +375,35 @@ pub mod avx {
             }
         }
         #[inline(always)]
+        fn rows(x: &[[f32; 4]], at: &[u32; L]) -> (V3<Self>, Self) {
+            unsafe {
+                let r0 = _mm256_set_m128(four(x, at[4]), four(x, at[0]));
+                let r1 = _mm256_set_m128(four(x, at[5]), four(x, at[1]));
+                let r2 = _mm256_set_m128(four(x, at[6]), four(x, at[2]));
+                let r3 = _mm256_set_m128(four(x, at[7]), four(x, at[3]));
+                let (t0, t1) = (_mm256_unpacklo_ps(r0, r1), _mm256_unpacklo_ps(r2, r3));
+                let (t2, t3) = (_mm256_unpackhi_ps(r0, r1), _mm256_unpackhi_ps(r2, r3));
+                let v = V3 {
+                    x: Avx(_mm256_shuffle_ps::<0x44>(t0, t1)),
+                    y: Avx(_mm256_shuffle_ps::<0xee>(t0, t1)),
+                    z: Avx(_mm256_shuffle_ps::<0x44>(t2, t3)),
+                };
+                (v, Avx(_mm256_shuffle_ps::<0xee>(t2, t3)))
+            }
+        }
+        #[inline(always)]
+        fn turn((v, w): (V3<Self>, Self), at: &[u8; L]) -> (V3<Self>, Self) {
+            unsafe {
+                let at = _mm256_cvtepu8_epi32(_mm_loadl_epi64(at.as_ptr().cast()));
+                let v = V3 {
+                    x: Avx(_mm256_permutevar8x32_ps(v.x.0, at)),
+                    y: Avx(_mm256_permutevar8x32_ps(v.y.0, at)),
+                    z: Avx(_mm256_permutevar8x32_ps(v.z.0, at)),
+                };
+                (v, Avx(_mm256_permutevar8x32_ps(w.0, at)))
+            }
+        }
+        #[inline(always)]
         fn gather(from: &[f32], at: &[u32; L]) -> Self {
             let v = |i: usize| from[at[i] as usize];
             Avx(unsafe { _mm256_setr_ps(v(0), v(1), v(2), v(3), v(4), v(5), v(6), v(7)) })
@@ -391,6 +444,10 @@ pub mod avx {
     #[inline(always)]
     unsafe fn less(x: &[glam::DVec3], i: u32, from: __m256d) -> __m128 {
         _mm256_cvtpd_ps(_mm256_sub_pd(three(&x[i as usize]), from))
+    }
+    #[inline(always)]
+    unsafe fn four(x: &[[f32; 4]], i: u32) -> __m128 {
+        _mm_loadu_ps(x[i as usize].as_ptr())
     }
     #[inline(always)]
     unsafe fn at_grid(x: &[Grid], i: u32) -> __m128i {

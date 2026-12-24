@@ -28,18 +28,10 @@ impl Contact {
             }
         };
         let mut known = BTreeSet::new();
-        for w in self
-            .watches
-            .live
-            .iter()
-            .map(|&i| &self.watches.all[i as usize])
-        {
-            for c in &w.cells {
-                known.extend((0..c.n as usize).map(|l| name(c.kind, c.v.map(|v| v[l]))));
-            }
-        }
+        known.extend(self.watches.known().map(|(v, kind)| name(kind, v)));
         let mut out = BTreeMap::new();
-        let reach = 2.0 * self.watches.thickest();
+        let patches = &self.watches.patches;
+        let reach = 2.0 * patches.thickest;
         crate::crossing::within(tris, x, reach, |a, b| {
             let (p, q) = (tris[a as usize], tris[b as usize]);
             let mut ask = |kind: Kind, e: &[u32], f: &[u32]| {
@@ -51,8 +43,8 @@ impl Contact {
                 }
                 let v: [u32; 4] = std::array::from_fn(|k| *all().nth(k).unwrap());
                 let gap = near(kind, &v.map(|i| x[i as usize])).gap;
-                let half = |e: &[u32]| self.watches.half(e);
-                if gap < half(e) + half(f) - 2.0 * SLOP && !known.contains(&name(kind, v)) {
+                let half = |e: &[u32]| patches.half(e);
+                if gap < half(e) + half(f) - 2.0 * SLOP as f64 && !known.contains(&name(kind, v)) {
                     out.insert(name(kind, v).1, gap);
                 }
             };

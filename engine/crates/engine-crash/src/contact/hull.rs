@@ -1,134 +1,95 @@
-//! A patch as so many points: how they move, how their shape changes, and how far apart two
-//! patches are at least, without looking at their triangles.
+//! A patch as its eight points: how they move, and how far apart two patches are at least,
+//! without looking at their triangles.
 
-use crate::simd::{Wide, F8, L, V3};
+use crate::simd::{Wide, L, V3};
 use crate::wide;
 use glam::DVec3;
 
-/// The most points a patch has, in eights.
-const EIGHTS: usize = 2;
 /// Tries at a plane between two patches.
 const TURNS: usize = 6;
 
 /// A patch's points; the lanes left over repeat them.
-pub type Ids = [[u32; L]; EIGHTS];
+pub type Ids = [u32; L];
 
 pub fn ids(points: &[u32]) -> Ids {
-    assert!(points.len() <= EIGHTS * L);
-    let one = |k: usize, i: usize| points[(k * L + i) % points.len()];
-    std::array::from_fn(|k| std::array::from_fn(|i| one(k, i)))
-}
-
-/// How some points move: the mean velocity, and the fastest that any goes against that (m/s).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Stir {
-    pub mean: DVec3,
-    pub stir: f64,
+    assert!(points.len() <= L);
+    std::array::from_fn(|i| points[i % points.len()])
 }
 
 wide!(
-    /// How each of the patches `who` moves.
-    fn stir = stir_all(who: &[u32], ids: &[Ids], v: &[DVec3], to: &mut [Stir])
+    /// How each of the patches `who` moves: the mean of its points' velocities, and the fastest
+    /// that any goes against that (m/s).
+    fn stir = stir_all(who: &[u32], ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]])
 );
 
 #[inline(always)]
-fn stir_all<W: Wide>(who: &[u32], ids: &[Ids], v: &[DVec3], to: &mut [Stir]) {
+fn stir_all<W: Wide>(who: &[u32], ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]]) {
     for &p in who {
-        let ids = &ids[p as usize];
-        let from = v[ids[0][0] as usize];
-        let all = [W::vectors(v, &ids[0], from), W::vectors(v, &ids[1], from)];
-        let mean = middle(&all);
-        let top = furthest(&all, &[V3::all(mean.to_array()); EIGHTS]);
-        to[p as usize] = Stir {
-            mean: from + mean.as_dvec3(),
-            // For rounding.
-            stir: top as f64 * (1.0 + 1e-5),
-        };
-    }
-}
-
-#[inline(always)]
-fn middle<W: Wide>(all: &[V3<W>; EIGHTS]) -> glam::Vec3 {
-    let sum = all[0] + all[1];
-    glam::vec3(sum.x.sum(), sum.y.sum(), sum.z.sum()) / (EIGHTS * L) as f32
-}
-
-/// How far the furthest is from where it should be.
-#[inline(always)]
-fn furthest<W: Wide>(all: &[V3<W>; EIGHTS], from: &[V3<W>; EIGHTS]) -> f32 {
-    let (d, e) = (all[0] - from[0], all[1] - from[1]);
-    let top = d.dot(d).max(e.dot(e));
-    (-(-top).least()).sqrt()
-}
-
-/// A patch's points about their middle (m), and the box round them.
-#[derive(Clone, Copy, Debug)]
-pub struct Cloud {
-    at: [[F8; 3]; EIGHTS],
-    lo: [f32; 3],
-    hi: [f32; 3],
-}
-
-impl Default for Cloud {
-    fn default() -> Self {
-        Cloud {
-            at: [[F8::all(f32::MAX); 3]; EIGHTS],
-            lo: [f32::MAX; 3],
-            hi: [f32::MIN; 3],
-        }
-    }
-}
-
-impl Cloud {
-    /// Never taken.
-    pub fn is_none(&self) -> bool {
-        self.lo[0] == f32::MAX
+        let (all, _): (V3<W>, W) = W::rows(v, &ids[p as usize]);
+        let mean = [all.x.sum(), all.y.sum(), all.z.sum()].map(|s| s / L as f32);
+        let d = all - V3::all(mean);
+        let top = (-(-d.dot(d)).least()).sqrt();
+        // A little more, for rounding.
+        to[p as usize] = [mean[0], mean[1], mean[2], top * (1.0 + 1e-5)];
     }
 }
 
 wide!(
-    /// The cloud of a patch's points at `x`; returns their middle, and how far any has moved
-    /// about it since the cloud was `was`.
-    fn shape = shape_all(ids: &Ids, x: &[DVec3], was: &Cloud, now: &mut Cloud) -> (DVec3, f64)
+    /// The room between two planes that part the patches `a` and `b`, `a` further along `way`
+    /// than `b`; less than none if there are no such planes. From the boxes round them if that
+    /// is `enough`, else by turning `way` a few times towards the widest there is.
+    fn apart = apart_all(a: &Ids, b: &Ids, x: &[DVec3], way: &mut [f32; 3], enough: f32) -> f32
 );
 
+/// The box round some points.
 #[inline(always)]
-fn shape_all<W: Wide>(ids: &Ids, x: &[DVec3], was: &Cloud, now: &mut Cloud) -> (DVec3, f64) {
-    let from = x[ids[0][0] as usize];
-    let all: [V3<W>; EIGHTS] = [W::vectors(x, &ids[0], from), W::vectors(x, &ids[1], from)];
-    let mid = middle(&all);
-    let off = V3::all(mid.to_array());
-    let all = [all[0] - off, all[1] - off];
-    let moved = furthest(&all, &[V3::load(&was.at[0]), V3::load(&was.at[1])]);
-    let [p, q] = all;
-    p.store(&mut now.at[0]);
-    q.store(&mut now.at[1]);
-    let (lo, hi) = (
-        [p.x.min(q.x), p.y.min(q.y), p.z.min(q.z)],
-        [p.x.max(q.x), p.y.max(q.y), p.z.max(q.z)],
-    );
-    for c in 0..3 {
-        now.lo[c] = lo[c].least();
-        now.hi[c] = -(-hi[c]).least();
-    }
-    (from + mid.as_dvec3(), moved as f64)
+pub fn bounds<W: Wide>(p: &V3<W>) -> ([f32; 3], [f32; 3]) {
+    (
+        [p.x.least(), p.y.least(), p.z.least()],
+        [-(-p.x).least(), -(-p.y).least(), -(-p.z).least()],
+    )
 }
 
-/// How far apart `a` and `b` are at least, their middles `d` apart: by the boxes round them if
-/// that is `enough`, else by the room between two planes across `way`, turned a few times
-/// towards the widest there is.
-pub fn apart(a: &Cloud, b: &Cloud, d: [f32; 3], way: &mut [f32; 3], enough: f32) -> f32 {
-    let room = |c: usize| (a.lo[c] + d[c] - b.hi[c]).max(b.lo[c] - a.hi[c] - d[c]);
-    let boxes = (0..3).map(|c| room(c).max(0.0).powi(2)).sum::<f32>().sqrt();
+#[inline(always)]
+fn apart_all<W: Wide>(a: &Ids, b: &Ids, x: &[DVec3], way: &mut [f32; 3], enough: f32) -> f32 {
+    let from = x[a[0] as usize];
+    let (p, q): (V3<W>, V3<W>) = (W::vectors(x, a, from), W::vectors(x, b, from));
+    let ((alo, ahi), (blo, bhi)) = (bounds(&p), bounds(&q));
+    // Between two boxes the widest lies along the line from corner to corner.
+    let line = [0, 1, 2].map(|c| (alo[c] - bhi[c]).max(0.0) - (blo[c] - ahi[c]).max(0.0));
+    let boxes = dot(line, line).sqrt();
     if boxes > enough {
+        *way = unit(line);
         return boxes;
     }
-    planes(a, b, d, way).max(boxes)
+    // Between their middles at first.
+    let mut n = *way;
+    if n == [0.0; 3] {
+        n = [0, 1, 2].map(|c| alo[c] + ahi[c] - blo[c] - bhi[c]);
+        n = unit(n);
+    }
+    // Nears the nearest there is.
+    let mut near = edge(&p, &q, n);
+    let mut most = f32::MIN;
+    for turn in 0..TURNS {
+        let e = if turn == 0 { near } else { edge(&p, &q, n) };
+        let room = dot(e, n);
+        if room > most {
+            (most, *way) = (room, n);
+        }
+        let line = [0, 1, 2].map(|c| e[c] - near[c]);
+        let along = (-dot(near, line) / dot(line, line).max(1e-30)).clamp(0.0, 1.0);
+        near = [0, 1, 2].map(|c| near[c] + line[c] * along);
+        if turn > 0 && room > 0.8 * dot(near, near).sqrt() {
+            break;
+        }
+        n = unit(near);
+    }
+    if boxes > most {
+        (most, *way) = (boxes, unit(line));
+    }
+    most
 }
-
-wide!(
-    fn planes = planes_all(a: &Cloud, b: &Cloud, d: [f32; 3], way: &mut [f32; 3]) -> f32
-);
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -142,50 +103,20 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// The furthest point of `a` against `n`.
+/// The furthest point of `p` against `n`.
 #[inline(always)]
-fn last<W: Wide>(a: &Cloud, n: [f32; 3]) -> [f32; 3] {
-    let way = V3::<W>::all(n);
-    let (u, v) = (V3::load(&a.at[0]).dot(way), V3::load(&a.at[1]).dot(way));
-    let least = W::all(u.min(v).least());
-    let over = W::bits(u.gt(least)) | W::bits(v.gt(least)) << L;
-    let k = (!over).trailing_zeros() as usize % (EIGHTS * L);
-    let [x, y, z] = &a.at[k / L];
-    [x.0[k % L], y.0[k % L], z.0[k % L]]
+fn last<W: Wide>(p: &V3<W>, n: [f32; 3]) -> [f32; 3] {
+    let far = p.dot(V3::all(n));
+    let over = W::bits(far.gt(W::all(far.least())));
+    let k = (!over).trailing_zeros() as usize % L;
+    [p.x.lanes()[k], p.y.lanes()[k], p.z.lanes()[k]]
 }
 
-/// The point of all `a`'s less all `b`'s furthest against `n`.
+/// The point of all `p`'s less all `q`'s furthest against `n`.
 #[inline(always)]
-fn edge<W: Wide>(a: &Cloud, b: &Cloud, d: [f32; 3], n: [f32; 3]) -> [f32; 3] {
-    let (p, q) = (last::<W>(a, n), last::<W>(b, [-n[0], -n[1], -n[2]]));
-    [p[0] - q[0] + d[0], p[1] - q[1] + d[1], p[2] - q[2] + d[2]]
-}
-
-#[inline(always)]
-fn planes_all<W: Wide>(a: &Cloud, b: &Cloud, d: [f32; 3], way: &mut [f32; 3]) -> f32 {
-    let mut n = if *way == [0.0; 3] { unit(d) } else { *way };
-    // Nears the nearest there is.
-    let mut near = edge::<W>(a, b, d, n);
-    let mut most = f32::MIN;
-    for turn in 0..TURNS {
-        let e = if turn == 0 {
-            near
-        } else {
-            edge::<W>(a, b, d, n)
-        };
-        let room = dot(e, n);
-        if room > most {
-            (most, *way) = (room, n);
-        }
-        let line = [0, 1, 2].map(|c| e[c] - near[c]);
-        let along = (-dot(near, line) / dot(line, line).max(1e-30)).clamp(0.0, 1.0);
-        near = [0, 1, 2].map(|c| near[c] + line[c] * along);
-        if turn > 0 && room > 0.8 * dot(near, near).sqrt() {
-            break;
-        }
-        n = unit(near);
-    }
-    most
+fn edge<W: Wide>(p: &V3<W>, q: &V3<W>, n: [f32; 3]) -> [f32; 3] {
+    let (a, b) = (last(p, n), last(q, [-n[0], -n[1], -n[2]]));
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 #[cfg(test)]
@@ -202,27 +133,33 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
         };
-        let ids = ids(&(0..10).collect::<Vec<_>>());
         let mut close = 0;
         for k in 0..500 {
             let off = DVec3::new(0.2, 0.3, 0.1) * (k % 7) as f64;
-            let mut some = |o: DVec3| -> Vec<DVec3> {
-                (0..10)
-                    .map(|_| DVec3::new(r(), r(), 0.1 * r()) * 0.4 + o)
-                    .collect()
-            };
-            let (p, q) = (some(DVec3::ZERO), some(off));
-            let cloud = |x: &[DVec3]| {
-                let mut c = Cloud::default();
-                let (mid, _) = shape(&ids, x, &Cloud::default(), &mut c);
-                (c, mid)
-            };
-            let ((a, m), (b, n)) = (cloud(&p), cloud(&q));
+            let x: Vec<DVec3> = (0..16)
+                .map(|i| {
+                    let p = DVec3::new(r(), r(), 0.1 * r()) * 0.4 + 100.0;
+                    p + if i < 8 { DVec3::ZERO } else { off }
+                })
+                .collect();
+            let (a, b) = (
+                std::array::from_fn(|i| i as u32),
+                std::array::from_fn(|i| 8 + i as u32),
+            );
             let mut way = [0.0; 3];
-            let got = apart(&a, &b, (m - n).as_vec3().to_array(), &mut way, f32::MAX);
-            let near = |p: &DVec3| q.iter().map(|q| p.distance(*q)).fold(f64::MAX, f64::min);
-            let want = p.iter().map(near).fold(f64::MAX, f64::min);
+            let got = apart(&a, &b, &x, &mut way, f32::MAX);
+            let near = |p: &DVec3| {
+                x[8..]
+                    .iter()
+                    .map(|q| p.distance(*q))
+                    .fold(f64::MAX, f64::min)
+            };
+            let want = x[..8].iter().map(near).fold(f64::MAX, f64::min);
             assert!((got as f64) < want + 1e-6, "{got} {want}");
+            let along = |p: &DVec3| p.dot(DVec3::from(way.map(f64::from)));
+            let low = x[..8].iter().map(along).fold(f64::MAX, f64::min);
+            let high = x[8..].iter().map(along).fold(f64::MIN, f64::max);
+            assert!(low - high > got as f64 - 1e-5, "{} {got}", low - high);
             close += (got as f64 > 0.5 * want) as usize;
         }
         assert!(close > 200, "{close}");
