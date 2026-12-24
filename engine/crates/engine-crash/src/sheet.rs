@@ -24,7 +24,7 @@
 
 use crate::fold::{self, Law};
 use crate::material::{Material, SPRINGY};
-use crate::simd::{Grid, Plain, Wide, F8, L, SPAN};
+use crate::simd::{Grid, Plain, Wide, F8, L, SPAN, V3};
 use crate::wide;
 use glam::DVec3;
 
@@ -86,6 +86,10 @@ struct Depth {
 ///
 /// Metal does not tear yet where it should, long before: this only keeps the sums right.
 const LONGEST: f32 = 0.5 * SPAN as f32;
+
+/// What stands for no stress or stiffness where something is divided by it (Pa). A sliver crushed
+/// thinner and thinner keeps less than a pascal, and it has to be reckoned with as it is.
+const NOTHING: f32 = 1e-15;
 
 /// The folds hidden inside each triangle ([`crate::fold`]).
 #[derive(Clone, Copy, Debug)]
@@ -381,6 +385,18 @@ fn pull_back<W: Wide>(q: &[W; 4], s: [W; 3]) -> [W; 3] {
     ]
 }
 
+/// The squared stretches (11, 22, 12) of the shape at rest that has the inverse `q`, for the
+/// edges as they are.
+///
+/// Drawn first and multiplied after: a sliver half a metre long and a hair wide would lose its
+/// width in the rounding of its edges' own products, and what was left ran wild.
+#[inline(always)]
+fn squared<W: Wide>(q: &[W; 4], e1: V3<W>, e2: V3<W>) -> [W; 3] {
+    let a = e1.scale(q[0]) + e2.scale(q[2]);
+    let b = e1.scale(q[1]) + e2.scale(q[3]);
+    [a.dot(a), b.dot(b), a.dot(b)]
+}
+
 /// q·s·qᵀ of a symmetric s (11, 22, 12), as (11, 22, 12), times `by`.
 #[inline(always)]
 fn push_forward<W: Wide>(q: &[W; 4], s: [W; 3], by: W) -> [W; 3] {
@@ -492,26 +508,27 @@ fn one<W: Wide>(
         W::gather(angle, &b.edge[1]),
         W::gather(angle, &b.edge[2]),
     ];
-    let mut ce = pull_back(&q, edges);
-    let who = W::bits(far(ce)) & b.used as u32;
+    let mut ce = squared(&q, e1, e2);
+    // One torn through has no stiffness left, and nothing to flow for.
+    let whole = W::load(&b.c).gt(W::zero());
+    let who = W::bits(far(ce)) & W::bits(whole) & b.used as u32;
     if who != 0 {
         let out = |v: [W; 3]| {
             let mut to = [F8::ZERO; 3];
             (0..3).for_each(|i| v[i].store(&mut to[i]));
             to
         };
-        let mut moved = [F8::ZERO; 3];
-        for i in 0..L {
-            let [a, e, f] = b.v.map(|p| v[p[i] as usize] * dt as f64);
-            let (e, f) = (e - a, f - a);
-            let all = [e.dot(e), f.dot(f), e.dot(f)];
-            (0..3).for_each(|c| moved[c].0[i] = all[c] as f32);
-        }
+        let lanes = [e1, e2].map(|e| out([e.x, e.y, e.z]));
+        let far = |i: usize| {
+            let e = lanes.map(|e| DVec3::from(e.map(|c| c.0[i] as f64)));
+            let [a, to1, to2] = b.v.map(|p| v[p[i] as usize]);
+            (e, [to1, to2].map(|to| (to - a) * dt as f64))
+        };
+        let edges = std::array::from_fn(far);
         let [sharp, ..] = out([sharpest(b, sharp), W::zero(), W::zero()]);
         let far = flow::Far {
             who,
-            edges: out(edges),
-            moved,
+            edges,
             fold: out(fold),
             sharp,
             materials,
@@ -520,7 +537,7 @@ fn one<W: Wide>(
         };
         tally.plastic += flow::far(b, &far);
         q = b.q.each_ref().map(|q| W::load(q));
-        ce = pull_back(&q, edges);
+        ce = squared(&q, e1, e2);
     }
     let h = b.h.each_ref().map(|h| W::load(h));
     let (soft, firm) = (W::load(&b.soft), W::load(&b.firm));
@@ -578,12 +595,12 @@ fn one<W: Wide>(
             let slope = W::pick(yields.gt(limit), zero, W::load(&d.slope));
             let (a, bb) = (c * (nu + 1.0) * 0.5, g * 3.0);
             let (pp, ss) = (sum * sum * 0.25, (dif * dif * 0.25 + s[2] * s[2]) * 3.0);
-            let q0 = q2.sqrt().max(one);
+            let q0 = q2.sqrt().max(W::all(NOTHING));
             let mut t = (q0 - limit) / ((bb + slope) * q0);
             for _ in 0..3 {
                 let (fa, fb) = (one / (a * t + one), one / (bb * t + one));
                 let (u, v) = (pp * fa * fa, ss * fb * fb);
-                let q = (u + v).sqrt().max(one);
+                let q = (u + v).sqrt().max(W::all(NOTHING));
                 let hard = one - slope * t;
                 let r = q * hard - limit;
                 let fall = (u * a * fa + v * bb * fb) / q * hard + q * slope;

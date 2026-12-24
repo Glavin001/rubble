@@ -6,10 +6,10 @@
 //! so it springs less far, and holds less again. Either way what it lets go is heat, and none
 //! comes back from nowhere.
 
-use super::{pull_back, Block, WEIGHT, ZETA};
+use super::{pull_back, Block, NOTHING, WEIGHT, ZETA};
 use crate::material::{Material, SMOOTH, SPRINGY};
 use crate::simd::{Plain, Wide, F8, L};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
 /// The stretch (11, 22, 12, and its determinant) whose Green strain `d` (11, 22, 12) is:
 /// √(1 + 2d). However far a triangle flows in a step, its rest shape goes just as far.
@@ -133,7 +133,7 @@ fn room<W: Wide>(b: &Block, sharp: W, most: f32) -> [W; 2] {
 fn keep<W: Wide>(b: &mut Block, c: W, stretch: W) {
     let one = W::all(1.0);
     // An empty lane has none of either.
-    let firm = W::pick(c.gt(W::zero()), stretch / c.max(one), one);
+    let firm = W::pick(c.gt(W::zero()), stretch / c.max(W::all(NOTHING)), one);
     c.store(&mut b.c);
     firm.store(&mut b.firm);
     (one / firm).store(&mut b.soft);
@@ -165,7 +165,7 @@ pub(super) struct Before<W> {
 pub(super) fn settle<W: Wide>(b: &mut Block, was: &Before<W>, sharp: W, most: f32) -> W {
     let one = W::all(1.0);
     measure::<W>(b);
-    let c0 = W::load(&b.c).max(one);
+    let c0 = W::load(&b.c).max(W::all(NOTHING));
     let s0 = c0 * W::load(&b.firm);
     let [c, s] = room(b, sharp, most);
     // Rising by less than it is worth it stays as it was.
@@ -239,9 +239,8 @@ fn harden_one(b: &mut Block, materials: &[Material], i: usize, flowed: f32, dt: 
 /// Lanes (bits of `who`) that were drawn or squashed in one step much further than they spring.
 pub(super) struct Far<'a> {
     pub who: u32,
-    /// The dot products of their two edges now (11, 22, 12), and of how far those moved.
-    pub edges: [F8; 3],
-    pub moved: [F8; 3],
+    /// Their two edges now, and how far those moved.
+    pub edges: [([DVec3; 2], [DVec3; 2]); L],
     pub fold: [F8; 3],
     pub sharp: F8,
     pub materials: &'a [Material],
@@ -262,7 +261,7 @@ pub(super) fn far(b: &mut Block, f: &Far) -> f64 {
     let mine = || (0..L).filter(|i| f.who >> i & 1 == 1);
     for i in mine() {
         let one = Lane::of(b, i);
-        let (e, flowed) = one.flow(b, i, f.edges.each_ref().map(|e| e.0[i] as f64));
+        let (e, flowed) = one.flow(b, i, &f.edges[i].0);
         (0..3).for_each(|c| strain[c].0[i] = e[c] as f32);
         b.depth.iter_mut().for_each(|d| d.sum.0[i] += flowed as f32);
         harden_one(b, f.materials, i, flowed as f32, f.dt);
@@ -273,7 +272,7 @@ pub(super) fn far(b: &mut Block, f: &Far) -> f64 {
                 std::array::from_fn(|c| half.0[i] * zeta * bends[c].lanes()[i] - d.ep[c].0[i]);
             let e = holds_one(one.nu, [e[0] as f64, e[1] as f64, e[2] as f64 * 0.5]) as f32;
             let top = d.yield_pa.0[i].min(one.stiff as f32 * SPRINGY);
-            bent.0[i] += w * (c * e).min(0.5 * top * top / c.max(1.0));
+            bent.0[i] += w * (c * e).min(0.5 * top * top / c.max(NOTHING));
         }
     }
     let before = Before {
@@ -307,26 +306,33 @@ pub(super) fn far(b: &mut Block, f: &Far) -> f64 {
 /// after it.
 fn work(was: &Block, now: &Block, f: &Far, i: usize) -> (f64, [f64; 3]) {
     let at = |v: &[F8; 3]| v.each_ref().map(|v| v.0[i] as f64);
-    let (new, old, moved) = (at(&f.edges), at(&was.ring.edges), at(&f.moved));
     let dot = |s: [f64; 3], e: [f64; 3]| s[0] * e[0] + s[1] * e[1] + 2.0 * s[2] * e[2];
-    // Half the change of the dot products, less or more half of what the motion's own are.
-    let way = |by: f64| [0, 1, 2].map(|c| 0.5 * (new[c] - old[c] + by * moved[c]));
+    let (new, moved) = &f.edges[i];
+    let old = [new[0] - moved[0], new[1] - moved[1]];
+    // What the edges `at` make of the way they moved, at rest `q`.
+    let way = |q: &[f64; 4], at: &[DVec3; 2]| {
+        let ([a, b], [c, d]) = (across(q, at), across(q, moved));
+        [a.dot(c), b.dot(d), 0.5 * (a.dot(d) + b.dot(c))]
+    };
     let shape = |b: &Block| b.q.each_ref().map(|q| q.0[i] as f64);
     let before = at(&was.tucks.last);
     let held = 0.5 * dot(before, Lane::of(was, i).strain(before));
-    let c = pull_back_one(&shape(now), new);
-    let after = Lane::of(now, i).pull([0.5 * (c[0] - 1.0), 0.5 * (c[1] - 1.0), 0.5 * c[2]]);
-    let first = dot(before, pull_back_one(&shape(was), way(-1.0)));
-    let second = dot(after, pull_back_one(&shape(now), way(1.0)));
+    let [a, b] = across(&shape(now), new);
+    let after = [
+        0.5 * (a.dot(a) - 1.0),
+        0.5 * (b.dot(b) - 1.0),
+        0.5 * a.dot(b),
+    ];
+    let after = Lane::of(now, i).pull(after);
+    let first = dot(before, way(&shape(was), &old));
+    let second = dot(after, way(&shape(now), new));
     (held + 0.5 * (first + second), after)
 }
 
-/// qᵀ·s·q of a symmetric s (11, 22, 12), as (11, 22, 12).
-fn pull_back_one(q: &[f64; 4], s: [f64; 3]) -> [f64; 3] {
-    let both = |i: usize, j: usize| {
-        q[i] * (s[0] * q[j] + s[2] * q[j + 2]) + q[i + 2] * (s[2] * q[j] + s[1] * q[j + 2])
-    };
-    [both(0, 0), both(1, 1), both(0, 1)]
+/// What the shape at rest with the inverse `q` has become with the edges `e`: where its two axes
+/// went.
+fn across(q: &[f64; 4], e: &[DVec3; 2]) -> [DVec3; 2] {
+    [0, 1].map(|c| e[0] * q[c] + e[1] * q[c + 2])
 }
 
 /// Lanes (bits of `who`) are torn through. Returns what they held (J).
@@ -406,9 +412,10 @@ impl Lane {
 
     /// Let lane `i` of `b`, whose edges now are this long, flow: its new shape at rest. Returns
     /// the strain it then springs by, and how far it flowed.
-    fn flow(&self, b: &mut Block, i: usize, edges: [f64; 3]) -> ([f64; 3], f64) {
+    fn flow(&self, b: &mut Block, i: usize, edges: &[DVec3; 2]) -> ([f64; 3], f64) {
         let q = b.q.each_ref().map(|q| q.0[i] as f64);
-        let now = pull_back_one(&q, edges);
+        let [a, b2] = across(&q, edges);
+        let now = [a.dot(a), b2.dot(b2), a.dot(b2)];
         // The squared stretches along its two axes, and where those are.
         let (mean, dif) = (0.5 * (now[0] + now[1]), 0.5 * (now[0] - now[1]));
         let r = dif.hypot(now[2]);

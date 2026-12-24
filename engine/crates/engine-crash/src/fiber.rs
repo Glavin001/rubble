@@ -55,6 +55,9 @@ struct Now {
     skew: F8,
     pull: F8,
     rub: F8,
+    /// How much of its stiffness meets a little more stretch: all while it springs, next to
+    /// nothing while it flows or folds.
+    left: F8,
     /// Shortened in folds, flowed along and flowed in shear.
     fold: F8,
     flowed: F8,
@@ -136,6 +139,7 @@ impl Slice {
                         skew: zero,
                         pull: zero,
                         rub: zero,
+                        left: one,
                         fold: zero,
                         flowed: zero,
                         sheared: zero,
@@ -213,6 +217,11 @@ impl Slice {
                 // Back along the line to no stress: both parts shrink alike.
                 let flowed = s / q * by;
                 let sheared = t / q * by * (p.young / p.shear);
+                let flows = by.gt(zero);
+                let (keeps, along) = (one - by * young / q, s / q);
+                let left = keeps - along * along * (keeps - slope / (slope + young));
+                let left = W::pick(flows, left, one);
+                W::pick(past.gt(zero), zero, left).store(&mut n.left);
                 fold.store(&mut n.fold);
                 flowed.store(&mut n.flowed);
                 sheared.store(&mut n.sheared);
@@ -221,6 +230,7 @@ impl Slice {
                 (s - flowed * young, t - sheared * shear)
             } else {
                 (n.fold, n.flowed, n.sheared) = (F8::ZERO, F8::ZERO, F8::ZERO);
+                one.store(&mut n.left);
                 give.store(&mut n.give);
                 skew.store(&mut n.skew);
                 (s, t)
@@ -246,18 +256,19 @@ impl Slice {
         }
     }
 
-    /// How fast [pull, by_z, by_y] rise with [stretch, by_z, by_y] in the pose last tried;
-    /// metal that flows counts `flows` as much.
+    /// How fast [pull, by_z, by_y] rise with [stretch, by_z, by_y] in the pose last tried, and
+    /// no less than `least` of what springing metal would. Pulled thin, metal that flows meets
+    /// less the further it goes.
     #[inline(always)]
-    pub(crate) fn stiff<W: Wide>(&self, young: f32, flows: f32) -> [[f64; 3]; 3] {
+    pub(crate) fn stiff<W: Wide>(&self, young: f32, least: f32) -> [[f64; 3]; 3] {
         let zero = W::zero();
         let mut sums = [zero; 6];
         for f in &self.fibers {
             let (y, z, n) = (W::load(&f.y), W::load(&f.z), &f.now);
             let long = W::load(&n.stretch);
-            let k = W::load(&n.firm) * W::load(&f.share) * young / (long * long);
-            let gave = (W::load(&n.fold).abs() + W::load(&n.flowed).abs()).gt(zero);
-            let k = W::pick(gave, k * flows, k);
+            let whole = W::load(&n.firm) * young;
+            let k = (whole * W::load(&n.left) - W::load(&n.pull)).max(whole * least);
+            let k = k * W::load(&f.share) / (long * long);
             let (kz, ky) = (k * z, k * y);
             for (s, k) in sums.iter_mut().zip([k, kz, ky, kz * z, kz * y, ky * y]) {
                 *s = *s + k;

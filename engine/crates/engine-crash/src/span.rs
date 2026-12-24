@@ -80,9 +80,9 @@ const LEAN: [f64; 2] = [1.0, -1.0];
 /// Rounds in which flowing metal may settle, and what it may be off by (of its strength).
 const TRIES: usize = 8;
 const NEAR: f64 = 1e-3;
-/// Stiffness metal that flows is reckoned with when looking for the answer, and the share the
+/// The least stiffness metal is reckoned with when looking for the answer, and the share the
 /// step's spring may take at least.
-const FLOWS: f64 = 0.05;
+const FLOWS: f64 = 1e-3;
 const LEAST: f64 = 1e-6;
 
 impl Span {
@@ -291,40 +291,39 @@ impl Span {
         };
         let (mut each, r) = self.place::<W>(&to, &u);
         off = r;
-        if each.iter().any(|a| a.gave) {
-            // Otherwise look for it. The energy is convex, so downhill leads there, and where a
-            // step goes past the lowest point along its way it goes back.
-            let force = self.volume * self.limit;
-            let push = [0, 1].map(|k| self.webs[k] * l0 * self.limit);
-            let small = [force, force, push[0], push[1]].map(|f| NEAR * f);
+        // Look on from there if something flows, or it is not the shape it was. The energy is all
+        // but convex, so downhill leads there, and where a step goes past the lowest point along
+        // its way it goes back.
+        let force = self.volume * self.limit;
+        let push = [0, 1].map(|k| self.webs[k] * l0 * self.limit);
+        let small = [force, force, push[0], push[1]].map(|f| NEAR * f);
+        let settled = |off: &Four| (0..4).all(|i| off[i].abs() <= small[i]);
+        for _ in 0..TRIES {
+            if settled(&off) {
+                break;
+            }
+            let mut walls = [[[0.0; 3]; 3]; 2];
+            for (w, s) in walls.iter_mut().zip(&self.slices) {
+                *w = s.stiff::<W>(young as f32, FLOWS as f32);
+            }
+            let mut own = self.own;
+            for k in 0..2 {
+                if self.web(k, &u).abs() >= self.most_web(k) {
+                    own[2 + k] *= FLOWS;
+                }
+            }
+            let way = times(&inverse(self.together(&walls, own)), &off).map(|d| -d);
+            let down = dot(&off, &way);
+            let (from, mut by) = (u, 1.0);
             for _ in 0..TRIES {
-                if (0..4).all(|i| off[i].abs() <= small[i]) {
+                u = add(&from, &way, by);
+                (each, off) = self.place::<W>(&to, &u);
+                let up = dot(&off, &way);
+                if up <= -0.3 * down || settled(&off) {
                     break;
                 }
-                let mut walls = [[[0.0; 3]; 3]; 2];
-                for (w, s) in walls.iter_mut().zip(&self.slices) {
-                    *w = s.stiff::<W>(young as f32, FLOWS as f32);
-                }
-                let mut own = self.own;
-                for k in 0..2 {
-                    if self.web(k, &u).abs() >= self.most_web(k) {
-                        own[2 + k] *= FLOWS;
-                    }
-                }
-                let way = times(&inverse(self.together(&walls, own)), &off).map(|d| -d);
-                let down = dot(&off, &way);
-                let mut by = 1.0;
-                for _ in 0..TRIES {
-                    let next = add(&u, &way, by);
-                    (each, off) = self.place::<W>(&to, &next);
-                    let up = dot(&off, &way);
-                    if up <= -0.3 * down || (0..4).all(|i| off[i].abs() <= small[i]) {
-                        break;
-                    }
-                    // Where metal starts to flow the way turns sharply: well short of half way.
-                    by *= (down / (down - up)).clamp(0.05, 0.5);
-                }
-                u = add(&u, &way, by);
+                // Where metal starts to flow the way turns sharply: well short of half way.
+                by *= (down / (down - up)).clamp(0.05, 0.5);
             }
         }
 
@@ -411,6 +410,51 @@ fn inverse(mut m: [Four; 4]) -> [Four; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Section;
+    use crate::simd::Plain;
+
+    /// Whatever shape a length has been drawn or crushed to, as it rings there it holds and heats
+    /// by what was done to it. Its two places share its shape out afresh every step; left even a
+    /// little short of balance they feed the ringing, and a wreck shook for ever.
+    #[test]
+    fn a_ringing_length_books_all_that_is_done_to_it() {
+        let steel = [Material::steel("s", 340e6, 450e6)];
+        let (dt, l) = (1.0 / 16e3, 0.12);
+        let shape = Shape::new(
+            &Section::boxed(0.06, 0.09, 1.6e-3).walls,
+            &steel[0],
+            0.5 * l,
+        );
+        for to in [0.6, 0.9, 1.1, 1.3] {
+            let mut s = Span::new(&shape, &steel[0], 0, l);
+            // As a car's are, to be carried by its steps.
+            s.soften(0.77, 0.15);
+            let (mut was, mut met, mut held) = ([l, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0; 6], 0.0);
+            let (mut off, mut turned) = (0.0, 0.0);
+            for i in 0..1200 {
+                let (there, t) = ((i as f64 / 400.0).min(1.0), i as f64);
+                let pose = [
+                    l * (1.0 + (to - 1.0) * there + 0.004 * (1.1 * t).sin()),
+                    0.2 * there + 0.01 * (0.7 * t).sin(),
+                    0.1 * there + 0.004 * (0.9 * t).sin(),
+                    0.004 * (1.3 * t).sin(),
+                    -0.15 * there + 0.004 * (1.7 * t).sin(),
+                    0.05 * there,
+                ];
+                let (push, holds, heat) = s.answer::<Plain>(&pose, &steel, dt);
+                let work = |k: usize| 0.5 * (push[k] + met[k]) * (pose[k] - was[k]);
+                let done: f64 = (0..6).map(work).sum();
+                if i > 400 {
+                    off += holds - held + heat - done;
+                    turned += done.abs();
+                }
+                (was, met, held) = (pose, push, holds);
+            }
+            let share = off / turned;
+            println!("to {to}: {off:.2} J of {turned:.0} J from nowhere, {share:.1e}");
+            assert!(share.abs() < 1e-3, "to {to}: {share}");
+        }
+    }
 
     #[test]
     fn an_inverse_undoes() {

@@ -76,6 +76,72 @@ fn a_splinter_thrown_open_keeps_its_books() {
     assert!(most < 1.05 && off < 0.2, "{most} {off}");
 }
 
+/// Slivers half a metre long and a hair wide, as crumpled covers have them: their edges' lengths
+/// say next to nothing of their width, yet it is their width that decides how they are strained.
+#[test]
+fn a_long_sliver_keeps_its_books() {
+    let mut dice = Dice(5);
+    let mut all = Vec::new();
+    for k in 0..200 {
+        let mut m = Model::default();
+        let what = [Material::mild(), Material::plastic()][k % 2].clone();
+        let (what, part) = (m.material(what), m.part("sliver"));
+        let wide = 1e-3 * 10f64.powf(-0.75 + 0.75 * dice.roll());
+        let v = [[0.0, 0.0], [0.3, 0.0], [0.5, wide]].map(|[x, y]| {
+            let i = m.point([x, y, 0.0]);
+            m.velocity[i as usize] = (dice.way() * 1.0).into();
+            i
+        });
+        m.tris.push(Tri {
+            v,
+            thick: 0.8e-3,
+            material: what,
+            part,
+        });
+        all.push(books(&m, 100));
+    }
+    let [most, off] = sum(&all);
+    assert!(most < 1.05 && off < 0.2, "{most} {off}");
+}
+
+/// Drawn out metres long a triangle is torn through. Its corners fly on as if it were not there,
+/// whatever shape they make.
+#[test]
+fn a_torn_triangle_is_left_alone() {
+    let mut dice = Dice(3);
+    let mut torn = 0;
+    for _ in 0..60 {
+        let mut m = Model::default();
+        let (soft, part) = (m.material(Material::styrofoam()), m.part("foam"));
+        let v = [[0.0, 0.0], [0.1, 0.01], [0.04, 0.08]].map(|[x, y]| {
+            let i = m.point([x, y, 0.0]);
+            m.velocity[i as usize] = (dice.way() * 400.0).into();
+            i
+        });
+        m.tris.push(Tri {
+            v,
+            thick: 3e-3,
+            material: soft,
+            part,
+        });
+        let mut s = Sim::new(&m);
+        let mut was: Option<(Vec<DVec3>, f64)> = None;
+        for _ in 0..160 {
+            s.step(DT);
+            let long = s.x[1].distance(s.x[0]).max(s.x[2].distance(s.x[0]));
+            if let Some((v, gap)) = &was {
+                assert_eq!(&s.v, v, "something still pulls");
+                let off = s.ledger.gap() - gap;
+                assert!(off.abs() < 1e-5 * s.ledger.start, "{off} J from nowhere");
+            } else if long > 2.1 && s.ledger.elastic == 0.0 {
+                torn += 1;
+                was = Some((s.v.clone(), s.ledger.gap()));
+            }
+        }
+    }
+    assert!(torn > 20, "only {torn} torn");
+}
+
 /// A length of rail between two light stations, one of them struck: squashed to a stub, bent back
 /// on itself and spun. As soft as the step makes it then, it must not hold energy like rubber.
 #[test]
