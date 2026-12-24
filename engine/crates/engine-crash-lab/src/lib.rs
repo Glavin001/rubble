@@ -2,6 +2,7 @@
 
 pub mod bend;
 pub mod car;
+pub mod crash;
 pub mod press;
 pub mod record;
 pub mod scenes;

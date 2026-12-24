@@ -8,6 +8,7 @@
 
 use crate::frame::{groups, spread, Frames, FREE};
 use crate::model::{Model, Spot};
+use crate::share::{Joint, Share, Six};
 use glam::{DMat3, DVec3};
 
 /// A spot and how far it has opened.
@@ -100,10 +101,10 @@ struct Hold {
 #[derive(Clone, Debug, Default)]
 struct Group {
     frame: u32,
+    home: DVec3,
     bodies: Vec<u32>,
-    seams: Vec<u32>,
-    /// What each seam carries of what each body needs: seam by seam, body by body.
-    carries: Vec<f64>,
+    seams: Vec<(u32, Joint)>,
+    share: Share,
     /// Each point it carries, whose body it is tied to (its place in `bodies`), and its hold's
     /// place in the list, if it has one.
     points: Vec<(u32, u32, u32)>,
@@ -119,7 +120,7 @@ pub struct Joints {
     /// Seams that lost a spot in this step, and points that came free.
     hurt: Vec<u32>,
     loose: Vec<u32>,
-    net: Vec<[DVec3; 2]>,
+    net: Vec<Six>,
 }
 
 /// What the joints need to know of the points: the sheets' pull on them (N), what contact gave
@@ -176,25 +177,46 @@ impl Joints {
         for (k, h) in self.holds.iter().enumerate() {
             hold[h.point as usize] = k as u32;
         }
-        self.groups.clear();
+        let mut old = std::mem::take(&mut self.groups);
         for (f, (frame, seams)) in frames.all.iter().zip(seams).enumerate() {
             let held = |&i: &u32| hold[i as usize] != FREE;
             if seams.is_empty() && !frame.points.iter().any(held) {
                 continue;
             }
             let place = |b: u32| frame.bodies.iter().position(|&o| o == b).unwrap();
-            let ends: Vec<([usize; 2], f64)> = seams
-                .iter()
-                .map(|&s| {
-                    let s = &self.seams[s as usize];
-                    let most = s.spots.iter().map(|g| g.pull.min(g.shear)).sum();
-                    (s.bodies.map(place), most)
-                })
-                .collect();
+            let joints = seams.iter().map(|&k| {
+                let s = &self.seams[k as usize];
+                let most = s.spots.iter().map(|g| g.pull.min(g.shear)).sum();
+                let joint = Joint {
+                    ends: s.bodies.map(place),
+                    at: s.middle - frame.home,
+                    firm: most,
+                    turning: s.spread.inverse() * (most / s.spots.len() as f64),
+                };
+                (k, joint)
+            });
+            let seams: Vec<(u32, Joint)> = joints.collect();
+            // What nothing happened to is as it was.
+            let same = |g: &&mut Group| {
+                g.home == frame.home && g.bodies == frame.bodies && {
+                    let one = |s: &(u32, Joint)| (s.0, s.1.firm);
+                    g.seams.iter().map(one).eq(seams.iter().map(one))
+                }
+            };
+            let share = match old.iter_mut().find(same) {
+                Some(g) => std::mem::take(&mut g.share),
+                None => {
+                    let still = |&b: &u32| frames.parts[b as usize].fixed;
+                    let still: Vec<bool> = frame.bodies.iter().map(still).collect();
+                    let joints: Vec<Joint> = seams.iter().map(|s| s.1).collect();
+                    Share::new(&still, &joints)
+                }
+            };
             self.groups.push(Group {
                 frame: f as u32,
+                home: frame.home,
                 bodies: frame.bodies.clone(),
-                carries: carries(frame.bodies.len(), &ends),
+                share,
                 seams,
                 points: frame
                     .points
@@ -249,30 +271,13 @@ impl Joints {
                     torn[1] += 1;
                 }
             }
-            // What holds a body still from outside carries whatever the others need.
-            let still = |k: &usize| frames.parts[g.bodies[*k] as usize].fixed;
-            let anchors = (0..g.bodies.len()).filter(still).count();
-            if anchors > 0 {
-                let moving = (0..g.bodies.len()).filter(|k| !still(k));
-                let all = moving.fold([DVec3::ZERO; 2], |a, k| {
-                    [a[0] + net[k][0], a[1] + net[k][1]]
-                });
-                for k in (0..g.bodies.len()).filter(still) {
-                    net[k] = all.map(|v| -v / anchors as f64);
-                }
-            }
-            for (k, &id) in g.seams.iter().enumerate() {
-                let row = &g.carries[k * net.len()..][..net.len()];
-                let mut load = [DVec3::ZERO; 2];
-                for (n, &by) in net.iter().zip(row) {
-                    load[0] += n[0] * by;
-                    load[1] += n[1] * by;
-                }
-                let s = &mut seams[id as usize];
-                let (force, turn) = (load[0], load[1] - (s.middle - f.home).cross(load[0]));
+            g.share.solve(net);
+            for (id, joint) in &g.seams {
+                let [force, turn] = joint.load(net);
+                let s = &mut seams[*id as usize];
                 s.load = [f.stands * force, f.stands * turn];
                 let n = s.spots.len();
-                let kg = s.bodies.map(|b| 1.0 / frames.parts[b as usize].mass.kg);
+                let kg = s.bodies.map(|b| 1.0 / frames.parts[b as usize].firm.kg);
                 let kg = 1.0 / ((kg[0] + kg[1]) * n as f64);
                 let (each, twist, middle) = (force / n as f64, s.spread * turn, s.middle);
                 let pry = twist * FLANGE;
@@ -280,7 +285,7 @@ impl Joints {
                     .retain_mut(|g| !g.carry(each + twist.cross(g.at - middle), pry, kg, dt));
                 if s.spots.len() < n {
                     torn[0] += (n - s.spots.len()) as u32;
-                    hurt.push(id);
+                    hurt.push(*id);
                 }
             }
         }
@@ -318,64 +323,5 @@ impl Joints {
         }
         self.regroup(frames);
         free
-    }
-}
-
-/// What each seam carries when `n` bodies need to be pushed: what they need goes through the
-/// seams as current through wires, each as good as it is strong. With no loops there is only one
-/// way.
-fn carries(n: usize, seams: &[([usize; 2], f64)]) -> Vec<f64> {
-    // The seams' matrix, made invertible by the mean, which needs nothing.
-    let mean = seams.iter().map(|s| s.1).sum::<f64>().max(1.0) / n as f64;
-    let mut m = vec![vec![mean; n]; n];
-    for &([a, b], w) in seams {
-        m[a][a] += w;
-        m[b][b] += w;
-        m[a][b] -= w;
-        m[b][a] -= w;
-    }
-    let mut inverse: Vec<Vec<f64>> = (0..n)
-        .map(|i| (0..n).map(|j| f64::from(i == j)).collect())
-        .collect();
-    for i in 0..n {
-        let by = 1.0 / m[i][i];
-        for k in 0..n {
-            m[i][k] *= by;
-            inverse[i][k] *= by;
-        }
-        for j in (0..n).filter(|&j| j != i) {
-            let by = m[j][i];
-            for k in 0..n {
-                m[j][k] -= by * m[i][k];
-                inverse[j][k] -= by * inverse[i][k];
-            }
-        }
-    }
-    // From the first body to the second.
-    seams
-        .iter()
-        .flat_map(|&([a, b], w)| {
-            let (a, b) = (inverse[a].clone(), inverse[b].clone());
-            (0..n).map(move |k| w * (b[k] - a[k]))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loads_take_the_only_way_there_is_and_share_a_loop() {
-        // A chain of three: the last needs 1, the first gives it.
-        let chain = carries(3, &[([0, 1], 2.0), ([1, 2], 5.0)]);
-        let need = [-1.0, 0.0, 1.0];
-        let load = |c: &[f64], s: usize| -> f64 { (0..3).map(|k| c[3 * s + k] * need[k]).sum() };
-        assert!((load(&chain, 0) - 1.0).abs() < 1e-12);
-        assert!((load(&chain, 1) - 1.0).abs() < 1e-12);
-        // Joined both ways round, the short way takes two thirds.
-        let ring = carries(3, &[([0, 1], 1.0), ([1, 2], 1.0), ([0, 2], 1.0)]);
-        assert!((load(&ring, 2) - 2.0 / 3.0).abs() < 1e-12);
-        assert!((load(&ring, 0) - 1.0 / 3.0).abs() < 1e-12);
     }
 }

@@ -119,7 +119,8 @@ impl Sim {
     /// The books as the run starts.
     fn open(&mut self) {
         self.ledger.kinetic = self.kinetic();
-        self.ledger.start = self.ledger.kinetic;
+        self.ledger.elastic = self.mounts.iter().map(|m| m.holds()).sum();
+        self.ledger.start = self.ledger.kinetic + self.ledger.elastic;
     }
 
     /// The sheets' force on a point (N), as of the last step.

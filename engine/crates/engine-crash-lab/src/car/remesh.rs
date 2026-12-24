@@ -13,8 +13,8 @@ const BEND: f64 = 0.82;
 /// The mesh, and where each of `held` ended up in it.
 pub fn remesh(from: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let mut net = Net::new(from, 0.25 * size);
-    let held: Vec<u32> = held.iter().map(|&p| hold(&mut net, p, size)).collect();
-    let seek = Seek::new(from, size);
+    let held: Vec<u32> = held.iter().map(|&p| hold(&mut net, p)).collect();
+    let seek = Seek::new(from);
     let rim = Rim::new(&net);
     for round in 0..8 {
         // Coarse by degrees, so that no step is a leap.
@@ -39,13 +39,13 @@ pub fn remesh(from: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
 }
 
 /// Puts a point that will stay where it is on the mesh at the place nearest `p`.
-fn hold(net: &mut Net, p: DVec3, size: f64) -> u32 {
+fn hold(net: &mut Net, p: DVec3) -> u32 {
     let (q, k) = {
         let mesh = Mesh {
             x: net.x.clone(),
             t: net.t.iter().map(|t| t.expect("nothing gone yet")).collect(),
         };
-        let (q, _, k) = Seek::new(&mesh, size).near(p);
+        let (q, _, k) = Seek::new(&mesh).near(p);
         (q, k as u32)
     };
     let t = net.tri(k);
@@ -329,7 +329,7 @@ mod tests {
         assert!(on.values().all(|w| w.len() <= 2));
         // Each is close to the other, all over.
         for (a, b) in [(&m, &out), (&out, &m)] {
-            let seek = Seek::new(b, 0.1);
+            let seek = Seek::new(b);
             let off = a.x.iter().map(|&p| seek.near(p).1).fold(0.0, f64::max);
             println!("off {:.1} mm", off * 1e3);
             assert!(off < OFF * 0.15);

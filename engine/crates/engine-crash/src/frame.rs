@@ -57,6 +57,8 @@ pub struct Part {
     /// Its own mass and its members' halves, where they were in the model.
     pub mass: Mass,
     pub(crate) fixed: bool,
+    /// Its own, with the points tied to it for good.
+    pub firm: Mass,
     /// Made harder to turn by this, for the step to carry its members (kg m²).
     pub extra: f64,
     /// What its members and mounts do to it this step, about its frame's centre (N, N m).
@@ -88,6 +90,13 @@ impl Mass {
             let r = m.at - at;
             s + m.inertia + spread(r) * m.kg
         });
+        // Smaller than a micrometre it is a point, and what is left is rounding.
+        let size = inertia.x_axis.x + inertia.y_axis.y + inertia.z_axis.z;
+        let inertia = if size > 1e-12 * kg {
+            inertia
+        } else {
+            DMat3::ZERO
+        };
         Mass { kg, at, inertia }
     }
 }
@@ -166,6 +175,7 @@ impl Frames {
             s.parts.push(Part {
                 frame: 0,
                 mass,
+                firm: mass,
                 fixed: b.fixed,
                 extra: 0.0,
                 force: DVec3::ZERO,
@@ -176,6 +186,10 @@ impl Frames {
             let i = t.point as usize;
             assert!(s.by[i] == FREE, "point {i} is tied to two bodies");
             s.by[i] = t.body;
+            if t.hold.is_none() {
+                let p = &mut s.parts[t.body as usize];
+                p.firm = Mass::sum(&[p.firm, Mass::point(s.kg[i], s.home[i])]);
+            }
         }
         let pairs = m.welds.iter().map(|w| w.bodies);
         for bodies in groups(0..m.bodies.len() as u32, pairs) {

@@ -31,6 +31,10 @@ impl Mesh {
     pub fn area(&self) -> f64 {
         self.t.iter().map(|&t| 0.5 * self.normal(t).length()).sum()
     }
+    pub fn bounds(&self) -> (DVec3, DVec3) {
+        let all = self.x.iter();
+        all.fold((DVec3::MAX, DVec3::MIN), |(l, h), &p| (l.min(p), h.max(p)))
+    }
     /// The triangles on each side.
     pub fn on(&self) -> BTreeMap<[u32; 2], Vec<usize>> {
         let mut on: BTreeMap<_, Vec<usize>> = BTreeMap::new();
@@ -60,14 +64,16 @@ impl Mesh {
 
 /// Finds the place on a mesh nearest a point.
 pub struct Seek<'a> {
-    of: &'a Mesh,
+    pub of: &'a Mesh,
     cell: f64,
     map: BTreeMap<[i64; 3], Vec<u32>>,
 }
 
 impl<'a> Seek<'a> {
-    pub fn new(of: &'a Mesh, cell: f64) -> Self {
+    pub fn new(of: &'a Mesh) -> Self {
         let mut map: BTreeMap<_, Vec<u32>> = BTreeMap::new();
+        // Boxes about as large as a triangle.
+        let cell = 1.5 * (of.area() / of.t.len().max(1) as f64).sqrt().max(1e-3);
         for (k, &t) in of.t.iter().enumerate() {
             let p = of.corners(t);
             let lo = (p[0].min(p[1]).min(p[2]) / cell).floor().as_i64vec3();
@@ -85,11 +91,16 @@ impl<'a> Seek<'a> {
     /// The nearest place, how far it is and which triangle it is on.
     pub fn near(&self, p: DVec3) -> (DVec3, f64, usize) {
         let c = (p / self.cell).floor().as_i64vec3();
-        for far in 1i64..=4 {
-            let mut best = (p, f64::MAX, 0);
+        let mut best = (p, f64::MAX, 0);
+        for far in 0i64..=8 {
             for x in c.x - far..=c.x + far {
                 for y in c.y - far..=c.y + far {
                     for z in c.z - far..=c.z + far {
+                        // Only the shell not yet looked at.
+                        let ring = [x - c.x, y - c.y, z - c.z].map(i64::abs);
+                        if ring.into_iter().max() < Some(far) {
+                            continue;
+                        }
                         for &k in self.map.get(&[x, y, z]).into_iter().flatten() {
                             best = self.closer(p, k as usize, best);
                         }
@@ -158,11 +169,20 @@ impl Net {
         for (k, t) in m.t.iter().enumerate() {
             t.iter().for_each(|&i| at[i as usize].push(k as u32));
         }
+        // One place in each little box, more would only slow it down; but every corner of a bend,
+        // or it would be cut short.
+        let way = |&k: &u32| m.normal(m.t[k as usize]).normalize_or_zero();
+        let bent = |on: &Vec<u32>| on.iter().any(|k| way(k).dot(way(&on[0])) < 0.9);
+        let mut bent: Vec<bool> = at.iter().map(bent).collect();
+        let box_of = |p: &DVec3| (*p / (0.3 * apart)).floor().as_i64vec3().to_array();
+        let mut taken = BTreeSet::new();
+        let mut first = move |p: &DVec3| taken.insert(box_of(p));
         let face = m.t.iter().map(|&t| {
             let [a, b, c] = m.corners(t);
             let long = a.distance(b).max(b.distance(c)).max(c.distance(a));
             let k = (long / apart).ceil().max(1.0) as usize;
             let mut all = vec![a, b, c];
+            let mut keep = t.map(|i| std::mem::take(&mut bent[i as usize])).to_vec();
             for i in 0..k {
                 for j in 0..k - i {
                     let (u, v) = (
@@ -172,6 +192,9 @@ impl Net {
                     all.push(a + (b - a) * u + (c - a) * v);
                 }
             }
+            keep.resize(all.len(), false);
+            let mut keep = keep.into_iter();
+            all.retain(|p| first(p) | keep.next().unwrap());
             all
         });
         let on = m.on();

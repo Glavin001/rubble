@@ -25,8 +25,86 @@ pub fn in_step(tris: &[[u32; 3]], from: &[DVec3], s: &Sim) -> Vec<Crossing> {
         .collect()
 }
 
+/// Which triangles pass through each other as they stand. Two that share a side do not count.
+pub fn standing(tris: &[[u32; 3]], x: &[DVec3]) -> Vec<[u32; 2]> {
+    let at = |t: u32| tris[t as usize].map(|i| x[i as usize]);
+    let mut out = Vec::new();
+    near(tris, x, x, |a, b| {
+        let (p, q) = (tris[a as usize], tris[b as usize]);
+        // One of the six sides goes through the other triangle.
+        let shared: Vec<usize> = (0..3).filter(|&c| q.contains(&p[c])).collect();
+        if shared.len() > 1 {
+            return;
+        }
+        let through = |t: [DVec3; 3], a: DVec3, b: DVec3| {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]);
+            let (u, v) = ((a - t[0]).dot(n), (b - t[0]).dot(n));
+            if u * v > 0.0 || u == v {
+                return false;
+            }
+            let p = a.lerp(b, u / (u - v));
+            (0..3).all(|c| (t[(c + 1) % 3] - t[c]).cross(p - t[c]).dot(n) >= 0.0)
+        };
+        let hit = |a: u32, b: u32| {
+            let (s, t) = (tris[a as usize], at(b));
+            let ends = |c: usize| [s[c], s[(c + 1) % 3]];
+            let own = |c: usize| ends(c).iter().any(|i| tris[b as usize].contains(i));
+            let place = |i: u32| x[i as usize];
+            (0..3).any(|c| !own(c) && through(t, place(ends(c)[0]), place(ends(c)[1])))
+        };
+        if hit(a, b) || hit(b, a) {
+            out.push([a, b]);
+        }
+    });
+    out
+}
+
 /// Everything that crosses while the points move evenly from `from` to `to`.
 pub fn crossings(tris: &[[u32; 3]], from: &[DVec3], to: &[DVec3]) -> Vec<Crossing> {
+    let mut out = Vec::new();
+    near(tris, from, to, |a, b| {
+        let (p, q) = (tris[a as usize], tris[b as usize]);
+        let mut ask = |face: bool, v: [u32; 4]| {
+            let (x, y) = (v.map(|i| from[i as usize]), v.map(|i| to[i as usize]));
+            if let Some(at) = crosses(face, &x, &y) {
+                out.push(Crossing { face, v, at });
+            }
+        };
+        for c in 0..3 {
+            if !q.contains(&p[c]) {
+                ask(true, [p[c], q[0], q[1], q[2]]);
+            }
+            if !p.contains(&q[c]) {
+                ask(true, [q[c], p[0], p[1], p[2]]);
+            }
+            for d in 0..3 {
+                let (e, f) = ([p[c], p[(c + 1) % 3]], [q[d], q[(d + 1) % 3]]);
+                if !e.contains(&f[0]) && !e.contains(&f[1]) {
+                    ask(false, [e[0], e[1], f[0], f[1]]);
+                }
+            }
+        }
+    });
+    out
+}
+
+/// Every pair of triangles whose boxes come within `reach` of each other, once.
+pub fn within(tris: &[[u32; 3]], x: &[DVec3], reach: f64, ask: impl FnMut(u32, u32)) {
+    boxes(tris, x, x, 0.5 * reach, ask);
+}
+
+/// Every pair of triangles whose boxes meet on the way, once.
+fn near(tris: &[[u32; 3]], from: &[DVec3], to: &[DVec3], ask: impl FnMut(u32, u32)) {
+    boxes(tris, from, to, 0.0, ask);
+}
+
+fn boxes(
+    tris: &[[u32; 3]],
+    from: &[DVec3],
+    to: &[DVec3],
+    grow: f64,
+    mut ask: impl FnMut(u32, u32),
+) {
     let cell = 2.0
         * tris
             .iter()
@@ -37,7 +115,9 @@ pub fn crossings(tris: &[[u32; 3]], from: &[DVec3], to: &[DVec3]) -> Vec<Crossin
     let swept = |ids: &[u32]| {
         ids.iter()
             .flat_map(|&i| [from[i as usize], to[i as usize]])
-            .fold((DVec3::MAX, DVec3::MIN), |(l, h), p| (l.min(p), h.max(p)))
+            .fold((DVec3::MAX, DVec3::MIN), |(l, h), p| {
+                (l.min(p - grow), h.max(p + grow))
+            })
     };
     for (k, t) in tris.iter().enumerate() {
         let (lo, hi) = swept(t);
@@ -54,40 +134,17 @@ pub fn crossings(tris: &[[u32; 3]], from: &[DVec3], to: &[DVec3]) -> Vec<Crossin
         }
     }
     let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
     for list in grid.values() {
         for (i, &a) in list.iter().enumerate() {
             for &b in &list[i + 1..] {
                 let (a, b) = (a.min(b), a.max(b));
-                let (p, q) = (tris[a as usize], tris[b as usize]);
-                let ((pl, ph), (ql, qh)) = (swept(&p), swept(&q));
-                if (pl - qh).max(ql - ph).max_element() > 0.0 || !seen.insert((a, b)) {
-                    continue;
-                }
-                let mut ask = |face: bool, v: [u32; 4]| {
-                    let (x, y) = (v.map(|i| from[i as usize]), v.map(|i| to[i as usize]));
-                    if let Some(at) = crosses(face, &x, &y) {
-                        out.push(Crossing { face, v, at });
-                    }
-                };
-                for c in 0..3 {
-                    if !q.contains(&p[c]) {
-                        ask(true, [p[c], q[0], q[1], q[2]]);
-                    }
-                    if !p.contains(&q[c]) {
-                        ask(true, [q[c], p[0], p[1], p[2]]);
-                    }
-                    for d in 0..3 {
-                        let (e, f) = ([p[c], p[(c + 1) % 3]], [q[d], q[(d + 1) % 3]]);
-                        if !e.contains(&f[0]) && !e.contains(&f[1]) {
-                            ask(false, [e[0], e[1], f[0], f[1]]);
-                        }
-                    }
+                let ((pl, ph), (ql, qh)) = (swept(&tris[a as usize]), swept(&tris[b as usize]));
+                if (pl - qh).max(ql - ph).max_element() <= 0.0 && seen.insert((a, b)) {
+                    ask(a, b);
                 }
             }
         }
     }
-    out
 }
 
 /// When a pair moving evenly from `x` to `y` crosses, if it does.

@@ -1,6 +1,45 @@
 //! Builds a car the solver can crash from the Vehicle Kit's parts.
 
+pub mod build;
+pub mod clear;
+pub mod holds;
 pub mod mend;
+pub mod mounts;
 pub mod net;
+pub mod parts;
 pub mod remesh;
+pub mod rod;
+pub mod scale;
 pub mod sheets;
+pub mod welds;
+
+use build::Build;
+use engine_crash::Model;
+use engine_vehiclegen::kit::wholes::whole;
+
+/// What building a car had to do to its parts, besides cutting them.
+#[derive(Clone, Copy, Debug)]
+pub struct Report {
+    pub cleared: clear::Cleared,
+    /// Fasteners that hold by a corner near them, and joints there was no corner for.
+    pub moved: usize,
+    pub dropped: usize,
+    /// The furthest a sheet's corner is from the place that was to be held (m).
+    pub off: f64,
+}
+
+/// A car of the Kit, cut into cells of about `cell` (m), standing on y = 0.
+pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
+    let w = whole(name).ok_or_else(|| format!("the Kit has no {name}"))?;
+    let a = (w.build)("{}")?;
+    let r = a.resolve()?;
+    let mut parts = parts::Parts::new(&a, &r, cell);
+    let b = Build::new(&mut parts, cell);
+    let report = Report {
+        cleared: b.cleared,
+        moved: b.holds.moved,
+        dropped: b.holds.dropped,
+        off: b.off,
+    };
+    Ok((b.m, report))
+}

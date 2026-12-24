@@ -401,6 +401,21 @@ impl Contact {
         })
     }
 
+    /// What presses now: the four points of each pair, its gap as a share of touching, and its
+    /// push (N) over a step of `dt`.
+    pub fn pressed(&self, dt: f64) -> Vec<([u32; 4], f64, f64)> {
+        let one = |p: &Press| {
+            let w = &self.patches.watches[p.at.watch as usize];
+            let touch = w
+                .springs
+                .iter()
+                .find(|s| s.v == p.v)
+                .map_or(1.0, |s| s.touch);
+            (p.v, p.n.gap / touch, p.push / dt)
+        };
+        self.pressing.iter().map(one).collect()
+    }
+
     /// Find what could touch while points at `x` move by `v`·`dt`; `stop` needs this first.
     pub fn look(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64) {
         self.patches.renew(x, grid, v, dt);

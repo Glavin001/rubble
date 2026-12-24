@@ -1,0 +1,84 @@
+//! Whole cars, thrown at things.
+
+use engine_crash::{model::SKIN, Model};
+use std::collections::BTreeSet;
+
+/// A crash to run: everything in place and moving.
+pub struct Crash {
+    pub name: String,
+    pub title: String,
+    pub model: Model,
+    /// How long it lasts (s).
+    pub time: f64,
+}
+
+/// Room left between things as a run starts (m).
+const APART: f64 = 0.02;
+
+pub const NAMES: [&str; 2] = ["wall", "headon"];
+
+/// The crash called `name`, each car at `kmh`.
+pub fn crash(name: &str, car: &Model, kmh: f64) -> Crash {
+    let v = kmh / 3.6;
+    let front = car.points.iter().fold(f64::MIN, |a, p| a.max(p[2]));
+    let rolling = |z: f64, yaw: f64| {
+        let mut m = car.clone();
+        roll(&mut m, v);
+        m.placed(yaw, [0.0, 0.0, z])
+    };
+    let mut model = Model::default();
+    let title = match name {
+        "wall" => {
+            model.join(&rolling(-front - APART, 0.0));
+            slab(&mut model, "wall", [0.0, 1.0, 0.25], [5.0, 2.0, 0.5]);
+            format!("Into a rigid wall at {kmh:.0} km/h")
+        }
+        "headon" => {
+            let gap = 0.5 * APART + front;
+            model.join(&rolling(-gap, 0.0));
+            model.join(&rolling(gap, std::f64::consts::PI));
+            format!("Head-on, both at {kmh:.0} km/h")
+        }
+        _ => panic!("no crash called {name}: there are {NAMES:?}"),
+    };
+    slab(
+        &mut model,
+        "ground",
+        [0.0, -0.1 - 1e-4, 0.0],
+        [12.0, 0.2, 30.0],
+    );
+    Crash {
+        name: format!("{name}-{kmh:.0}"),
+        title,
+        model,
+        time: 0.15,
+    }
+}
+
+/// Something that never moves.
+pub fn slab(m: &mut Model, name: &str, at: [f64; 3], size: [f64; 3]) {
+    let part = m.part(name);
+    let (b, _) = m.block(at, size, 1.0, 1e-3, part);
+    m.bodies[b as usize].fixed = true;
+}
+
+/// Sets a car rolling forwards (+z), its wheels turning with the road.
+fn roll(m: &mut Model, v: f64) {
+    m.drive([0.0, 0.0, v]);
+    let wheel = |part: u16| m.parts[part as usize].starts_with("wheel_");
+    let tyres = m
+        .tris
+        .iter()
+        .filter(|t| t.material == SKIN && wheel(t.part));
+    let of: BTreeSet<u32> = tyres.flat_map(|t| t.v).collect();
+    let wheels: BTreeSet<u32> = m
+        .ties
+        .iter()
+        .filter(|t| of.contains(&t.point))
+        .map(|t| t.body)
+        .collect();
+    for w in wheels {
+        let b = &mut m.bodies[w as usize];
+        b.spin = [v / b.at[1], 0.0, 0.0];
+    }
+}

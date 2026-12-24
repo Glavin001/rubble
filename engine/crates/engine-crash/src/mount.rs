@@ -59,7 +59,7 @@ pub fn all(m: &Model) -> Vec<Held> {
             axes: DMat3::from_cols(x, y, x.cross(y)),
             stiff: [0.0; 6],
             damper: [0.0; 6],
-            slack: [0.0; 6],
+            slack: what.slack,
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
@@ -88,17 +88,17 @@ pub fn fit(all: &mut [Held], frames: &Frames, mass: &[f64], dt: f64) {
             if p.fixed {
                 return [0.0; 2];
             }
-            let i = p.mass.inertia;
+            let i = p.firm.inertia;
             let trace = |m: DMat3| m.x_axis.x + m.y_axis.y + m.z_axis.z;
             let line = DMat3::from_diagonal(DVec3::splat(1e-6 * trace(i) + p.extra));
             let i = (i + line).inverse();
-            let r = h.home - p.mass.at;
+            let r = h.home - p.firm.at;
             let cross = DMat3::from_cols(r.cross(DVec3::X), r.cross(DVec3::Y), r.cross(DVec3::Z));
             let turn = trace(i);
             let swing = trace(cross.transpose() * i * cross);
             let swing = if swing.is_finite() { swing } else { 0.0 };
             [
-                n[b as usize] * (1.0 / p.mass.kg + swing),
+                n[b as usize] * (1.0 / p.firm.kg + swing),
                 n[b as usize] * if turn.is_finite() { turn } else { 0.0 },
             ]
         };
@@ -119,6 +119,8 @@ pub fn fit(all: &mut [Held], frames: &Frames, mass: &[f64], dt: f64) {
             if h.stiff[k] > 0.0 && new > 0.0 {
                 let held = (h.pose[k] - h.slack[k]) * (h.stiff[k] / new).sqrt();
                 h.slack[k] = h.pose[k] - held;
+            } else {
+                h.push[k] = new * (h.pose[k] - h.slack[k]);
             }
             h.stiff[k] = new;
         }
@@ -145,6 +147,13 @@ impl Held {
     /// What it carries: along and about its axes (N, N m).
     pub fn load(&self) -> [f64; 6] {
         self.push
+    }
+    /// The energy it holds (J).
+    pub fn holds(&self) -> f64 {
+        (0..6)
+            .filter(|&k| self.stiff[k] > 0.0)
+            .map(|k| 0.5 * self.push[k] * self.push[k] / self.stiff[k])
+            .sum()
     }
     /// How far it has shifted and turned.
     pub fn pose(&self) -> [f64; 6] {
@@ -202,10 +211,8 @@ impl Held {
                 }
             }
         }
-        let holds: f64 = (0..6)
-            .filter(|&k| self.stiff[k] > 0.0)
-            .map(|k| 0.5 * push[k] * push[k] / self.stiff[k])
-            .sum();
+        let was = std::mem::replace(&mut self.push, push);
+        let holds = self.holds();
         if self.worked > self.what.tough {
             // What it still held goes as the crack of its breaking.
             self.broken = true;
@@ -217,12 +224,12 @@ impl Held {
         let mut all = [0.0; 6];
         for k in 0..6 {
             let moved = pose[k] - self.pose[k];
-            let drag = (push[k] - self.push[k]) * damping + self.damper[k] * moved / dt;
+            let drag = (push[k] - was[k]) * damping + self.damper[k] * moved / dt;
             tally.damped += 0.5 * (drag + self.drag[k]) * moved;
             self.drag[k] = drag;
             all[k] = push[k] + drag;
         }
-        (self.pose, self.push) = (pose, push);
+        self.pose = pose;
 
         // On the far side, and the opposite on the near one at the same place.
         let mut f = -(axes * DVec3::new(all[0], all[1], all[2]));

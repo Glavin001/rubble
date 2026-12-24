@@ -17,11 +17,35 @@ const REACH: f64 = 0.03;
 const FINE: f64 = 0.02;
 /// A patch smaller than this share of a cell is left out.
 const SCRAP: f64 = 0.03;
+/// A sheet is cut finer if more than this share of it is lost, or a corner is this share of a
+/// cell from its place.
+const GONE: f64 = 0.25;
+const ASTRAY: f64 = 0.4;
 
 /// One sheet of triangles about `size` across with a corner at each of `held`, and which corner
-/// that is.
+/// that is. What is so narrow that cells of that size would lose it is cut finer.
 pub fn sheet(m: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
-    let mut patches = patches(m, size);
+    let mut best: Option<(f64, (Mesh, Vec<u32>))> = None;
+    for finer in [1.0, 0.6, 0.4, 0.25] {
+        let patches = patches(m, size * finer);
+        let whole: f64 = patches.iter().map(Mesh::area).sum();
+        let cut = cut(patches, held, size * finer);
+        // How much of it is gone, and how far off the furthest corner is.
+        let far = cut.1.iter().zip(held);
+        let far = far.map(|(&i, p)| cut.0.x[i as usize].distance(*p));
+        let lost = (1.0 - cut.0.area() / whole) / GONE;
+        let bad = (far.fold(0.0, f64::max) / (ASTRAY * size)).max(lost);
+        if best.as_ref().is_none_or(|b| bad < b.0) {
+            best = Some((bad, cut));
+        }
+        if best.as_ref().is_some_and(|b| b.0 < 1.0) {
+            break;
+        }
+    }
+    best.expect("cut at least once").1
+}
+
+fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     if patches.len() == 1 {
         orient(&mut patches[0]);
         return remesh(&patches[0], held, size);
@@ -33,14 +57,22 @@ pub fn sheet(m: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let to = mend(&mut out, &ids.iter().copied().collect(), size);
     orient(&mut out);
     let new = out.pack();
-    let ids = ids.iter().map(|&i| new[to[i as usize] as usize]);
-    (out, ids.map(|i| i.expect("a held corner stays")).collect())
+    let nearest = |p: DVec3| {
+        let far = |i: &usize| out.x[*i].distance_squared(p);
+        let all = (0..out.x.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        all.expect("a sheet has corners") as u32
+    };
+    let ids = ids.iter().zip(&held);
+    let ids = ids.map(|(&i, &p)| new[to[i as usize] as usize].unwrap_or_else(|| nearest(p)));
+    let ids = ids.collect();
+    (out, ids)
 }
 
 fn sewn(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     patches.iter_mut().for_each(orient);
     let mut holds = Holds::new(&patches, size);
     let held: Vec<usize> = held.iter().map(|&p| holds.on_any(p)).collect();
+    let asked = holds.all.len();
     for a in 0..patches.len() {
         for b in 0..patches.len() {
             if a != b {
@@ -62,8 +94,11 @@ fn sewn(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     }
     let mut to: Vec<u32> = (0..out.x.len() as u32).collect();
     for group in holds.groups() {
-        let mean = group.iter().map(|&h| out.x[at[h] as usize]).sum::<DVec3>();
-        out.x[at[group[0]] as usize] = mean / group.len() as f64;
+        // Where something is held, if anything is there: else in the middle.
+        let fixed: Vec<usize> = group.iter().copied().filter(|&h| h < asked).collect();
+        let by = if fixed.is_empty() { &group } else { &fixed };
+        let sum = by.iter().map(|&h| out.x[at[h] as usize]).sum::<DVec3>();
+        out.x[at[group[0]] as usize] = sum / by.len() as f64;
         group
             .iter()
             .for_each(|&h| to[at[h] as usize] = at[group[0]]);
@@ -134,58 +169,98 @@ fn zip(m: &mut Mesh, near: f64, to: &mut [u32]) {
 }
 
 /// The patches, largest first, each without what lies on a larger one.
-fn patches(m: &Mesh, size: f64) -> Vec<Mesh> {
-    let mut all = apart(&fused(m));
+pub fn patches(m: &Mesh, size: f64) -> Vec<Mesh> {
+    let mut all = apart(m);
     all.sort_by(|a, b| b.area().total_cmp(&a.area()));
-    let mut kept: Vec<Mesh> = vec![all.remove(0)];
-    for mut patch in all {
-        for on in &kept {
-            let seek = Seek::new(on, REACH);
-            if lies_on(&patch, on, &seek).iter().any(|&l| l) {
-                let fine = cut_up(&patch, FINE);
-                let lies = lies_on(&fine, on, &seek);
-                let mut left = fine.clone();
-                let mut keep = lies.iter().map(|l| !l);
-                left.t.retain(|_| keep.next().unwrap());
-                left.pack();
-                patch = left;
-            }
+    let (mut whole, mut cut): (Vec<Mesh>, Vec<Mesh>) = (Vec::new(), Vec::new());
+    for patch in all {
+        let mut left = patch;
+        let mut trimmed = false;
+        for on in whole.iter().chain(&cut) {
+            trimmed |= trim(&mut left, on);
         }
-        let parts = apart(&patch).into_iter();
-        kept.extend(parts.filter(|p| p.area() > SCRAP * size * size));
-        // Largest first still, for the next.
-        kept.sort_by(|a, b| b.area().total_cmp(&a.area()));
+        if !trimmed {
+            whole.push(left);
+        } else if !left.t.is_empty() {
+            cut.extend(apart(&left));
+        }
     }
+    // Those that are whole and share outlines are one.
+    let mut one = Mesh::default();
+    for p in whole {
+        let base = one.x.len() as u32;
+        one.x.extend(p.x);
+        one.t.extend(p.t.iter().map(|t| t.map(|i| i + base)));
+    }
+    let mut kept = apart(&fused(&one));
+    kept.extend(cut);
+    kept.retain(|p| p.area() > SCRAP * size * size);
+    kept.sort_by(|a, b| b.area().total_cmp(&a.area()));
     kept
+}
+
+/// Takes away what of `m` lies on another sheet, if any does.
+pub fn trim(m: &mut Mesh, on: &Mesh) -> bool {
+    let ((a, b), (c, d)) = (m.bounds(), on.bounds());
+    if (a - d).max(c - b).max_element() > LAP {
+        return false;
+    }
+    let seek = Seek::new(on);
+    let any = !m.t.is_empty() && lies_on(m, on, &seek).iter().any(|&l| l);
+    if any {
+        *m = cut_up(m, &seek);
+        let mut lies = lies_on(m, on, &seek).into_iter();
+        m.t.retain(|_| !lies.next().unwrap());
+        m.pack();
+    }
+    any
 }
 
 /// Which triangles lie on another patch, facing the same way or the opposite.
 fn lies_on(of: &Mesh, on: &Mesh, seek: &Seek) -> Vec<bool> {
+    let sides = on.on();
     let lies = |&t: &[u32; 3]| {
         let n = of.normal(t).normalize_or_zero();
         let [a, b, c] = of.corners(t);
         let (q, far, k) = seek.near((a + b + c) / 3.0);
-        let m = on.normal(on.t[k]).normalize_or_zero();
-        // Over it, not beside it.
-        let beside = (q - (a + b + c) / 3.0).reject_from_normalized(m).length();
-        far < LAP && beside < 1e-3 && m.dot(n).abs() > 0.7
+        let u = on.t[k];
+        let m = on.normal(u).normalize_or_zero();
+        // Over it, not past its outline.
+        let rim = (0..3).any(|c| {
+            let (a, b) = (u[c], u[(c + 1) % 3]);
+            let [p, r] = [a, b].map(|i| on.x[i as usize]);
+            sides[&key(a, b)].len() == 1 && on_line(q, p, r).distance(q) < 1e-6
+        });
+        let past = (q - (a + b + c) / 3.0).reject_from_normalized(m).length();
+        far < LAP && !(rim && past > 1e-3) && m.dot(n).abs() > 0.7
     };
     of.t.iter().map(lies).collect()
 }
 
-/// Cut until no side is longer.
-fn cut_up(m: &Mesh, long: f64) -> Mesh {
+/// Cut fine wherever it comes near the other sheet.
+fn cut_up(m: &Mesh, seek: &Seek) -> Mesh {
     let mut net = Net::new(m, 1.0);
+    let mut skip = BTreeSet::new();
     loop {
-        let all = net.edges().into_iter().map(|e| (net.length(e), e));
-        let mut all: Vec<(f64, [u32; 2])> = all.filter(|e| e.0 > long).collect();
+        let mut all = Vec::new();
+        for e in net.edges() {
+            let long = net.length(e);
+            if long <= FINE || skip.contains(&e) {
+                continue;
+            }
+            let mid = 0.5 * (net.x[e[0] as usize] + net.x[e[1] as usize]);
+            if seek.near(mid).1 < 0.5 * long + 2.0 * LAP {
+                all.push((long, e, mid));
+            } else {
+                skip.insert(e);
+            }
+        }
         if all.is_empty() {
             return net.done().0;
         }
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, e) in all {
+        for (_, e, mid) in all {
             if !net.both(e).is_empty() {
-                let mid = 0.5 * (net.x[e[0] as usize] + net.x[e[1] as usize]);
                 net.cut(e, mid);
             }
         }
@@ -203,7 +278,7 @@ struct Holds<'a> {
 impl<'a> Holds<'a> {
     fn new(patches: &'a [Mesh], size: f64) -> Self {
         Holds {
-            seek: patches.iter().map(|p| Seek::new(p, REACH)).collect(),
+            seek: patches.iter().map(Seek::new).collect(),
             size,
             all: Vec::new(),
             up: Vec::new(),

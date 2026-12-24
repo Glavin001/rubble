@@ -136,6 +136,26 @@ impl Material {
             flow: Flow::elastic(),
         }
     }
+    /// Window glass. It does not crack yet: it bends and springs back.
+    pub fn glass() -> Self {
+        Material {
+            name: "glass".into(),
+            density: 2500.0,
+            e: 70e9,
+            nu: 0.22,
+            flow: Flow::elastic(),
+        }
+    }
+    /// The filled polypropylene of bumper covers and trim: stretches a long way past yield.
+    pub fn plastic() -> Self {
+        Material {
+            name: "plastic".into(),
+            density: 1050.0,
+            e: 1.8e9,
+            nu: 0.4,
+            flow: Flow::perfect(25e6),
+        }
+    }
     /// Expanded polystyrene board (30 kg/m³): crushes at about 0.2 MPa and stays crushed.
     pub fn styrofoam() -> Self {
         Material {

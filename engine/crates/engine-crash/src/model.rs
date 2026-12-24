@@ -149,6 +149,10 @@ pub struct Mount {
     pub most: [f64; 6],
     /// The work of yielding before it breaks (J).
     pub tough: f64,
+    /// Where it is slack, from where it stands in the model (m, rad): a spring that carries a
+    /// load there is slack longer.
+    #[serde(default)]
+    pub slack: [f64; 6],
 }
 
 impl Mount {
@@ -165,6 +169,7 @@ impl Mount {
             drag: [0.0; 6],
             most: [most, most, most, Self::FIRM, Self::FIRM, Self::FIRM],
             tough,
+            slack: [0.0; 6],
         }
     }
     /// A pin along `axis`: free to turn about it and nothing else, until it is torn with `most`.
