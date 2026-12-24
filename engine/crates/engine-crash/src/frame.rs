@@ -7,6 +7,7 @@
 //! was when the model was made (`home`), so a frame can come apart into several and each keeps
 //! its own.
 
+use crate::crew::{Crew, Split};
 use crate::model::Model;
 use crate::tumble::Tumble;
 use glam::{DMat3, DQuat, DVec3};
@@ -152,6 +153,10 @@ pub struct Frames {
     pub(crate) dirty: Vec<u32>,
 }
 
+/// Frames that one core takes at a time. A point is carried by one frame, so no other piece has
+/// it.
+const PIECE: usize = 8;
+
 impl Frames {
     /// The model's bodies, those welded together as one, with the points tied to them; `more` is
     /// mass besides their own.
@@ -226,7 +231,7 @@ impl Frames {
                 points,
             );
         }
-        s.swing();
+        s.swing(&Crew::default());
         s
     }
 
@@ -319,7 +324,7 @@ impl Frames {
                 self.add(g, bodies, points);
             }
         }
-        self.swing();
+        self.swing(&Crew::default());
     }
 
     /// Make each body harder to turn by `more` (kg m²) than it is by itself: before the first
@@ -343,8 +348,8 @@ impl Frames {
 
     /// Get ready for a step's forces: how every frame stands, every carried point's place from
     /// its frame's centre, and nothing pulling yet.
-    pub fn ready(&mut self) {
-        self.swing();
+    pub fn ready(&mut self, crew: &Crew) {
+        self.swing(crew);
         for p in &mut self.parts {
             (p.force, p.torque) = (DVec3::ZERO, DVec3::ZERO);
         }
@@ -357,13 +362,17 @@ impl Frames {
         p.torque += torque;
     }
 
-    fn swing(&mut self) {
-        for f in &mut self.all {
-            f.swing();
-            for &i in &f.points {
-                self.arm[i as usize] = f.stands * (self.home[i as usize] - f.home);
+    fn swing(&mut self, crew: &Crew) {
+        let (home, arm) = (&self.home, Split::new(&mut self.arm));
+        crew.chunks(&mut self.all, PIECE, |_, some| {
+            for f in some {
+                f.swing();
+                for &i in &f.points {
+                    let i = i as usize;
+                    unsafe { *arm.at(i) = f.stands * (home[i] - f.home) };
+                }
             }
-        }
+        });
     }
 
     /// Whether anything can push point `i` about.
@@ -391,24 +400,27 @@ impl Frames {
         was: &mut [DVec3],
         gravity: DVec3,
         dt: f64,
-        pull: impl Fn(usize) -> DVec3,
+        pull: impl Fn(usize) -> DVec3 + Sync,
+        crew: &Crew,
     ) {
-        for f in &mut self.all {
+        let (arm, home, parts) = (&self.arm, &self.home, &self.parts);
+        let (v, was) = (Split::new(v), Split::new(was));
+        let one = |f: &mut Frame| {
             f.was = (f.v, f.spin);
             f.whirled = f.whirl;
             (f.force, f.torque) = (DVec3::ZERO, DVec3::ZERO);
             for &b in &f.bodies {
-                let p = &self.parts[b as usize];
+                let p = &parts[b as usize];
                 f.force += p.force;
                 f.torque += p.torque;
             }
             let (mut force, mut torque) = (f.force, f.torque);
             for &i in &f.points {
                 let i = i as usize;
-                was[i] = f.v + f.spin.cross(self.arm[i]);
+                unsafe { *was.at(i) = f.v + f.spin.cross(arm[i]) };
                 let p = pull(i);
                 force += p;
-                torque += self.arm[i].cross(p);
+                torque += arm[i].cross(p);
             }
             if f.inv > 0.0 {
                 f.v += (force * f.inv + gravity) * dt;
@@ -417,15 +429,18 @@ impl Frames {
             }
             f.next.1 = 0.0;
             if f.points.is_empty() {
-                continue;
+                return;
             }
             let ahead = f.ahead(dt);
             let to = f.x + f.v * dt;
             for &i in &f.points {
                 let i = i as usize;
-                v[i] = (to + ahead * (self.home[i] - f.home) - x[i]) / dt;
+                unsafe { *v.at(i) = (to + ahead * (home[i] - f.home) - x[i]) / dt };
             }
-        }
+        };
+        crew.chunks(&mut self.all, PIECE, |_, some| {
+            some.iter_mut().for_each(one)
+        });
     }
 
     /// Give frame `f` momentum and angular momentum; its points hear of it at the next
@@ -444,36 +459,48 @@ impl Frames {
     }
 
     /// The frames have moved for `dt`.
-    pub fn moved(&mut self, dt: f64) {
-        for f in &mut self.all {
+    pub fn moved(&mut self, dt: f64, crew: &Crew) {
+        let one = |f: &mut Frame| {
             f.x += f.v * dt;
             f.ahead(dt);
             f.turn = f.next.0;
             f.next.1 = 0.0;
-        }
+        };
+        crew.chunks(&mut self.all, PIECE, |_, some| {
+            some.iter_mut().for_each(one)
+        });
     }
 
     /// Go on with `left` of a step after moving for part of it: each point again goes the even
     /// way its frame will have carried it, from where that is now.
-    pub fn resume(&mut self, v: &mut [DVec3], left: f64) {
+    pub fn resume(&mut self, v: &mut [DVec3], left: f64, crew: &Crew) {
         if self.first.is_empty() {
             self.first.clone_from(&self.arm);
             self.stood = self.all.iter().map(|f| f.stands).collect();
         }
-        for f in self.all.iter_mut().filter(|f| !f.points.is_empty()) {
+        let (home, arm, v) = (&self.home, Split::new(&mut self.arm), Split::new(v));
+        let one = |f: &mut Frame| {
             f.swing();
             let ahead = f.ahead(left);
             for &i in &f.points {
                 let i = i as usize;
-                let home = self.home[i] - f.home;
-                self.arm[i] = f.stands * home;
-                v[i] = f.v + (ahead * home - self.arm[i]) / left;
+                let home = home[i] - f.home;
+                let now = f.stands * home;
+                unsafe {
+                    *arm.at(i) = now;
+                    *v.at(i) = f.v + (ahead * home - now) / left;
+                }
             }
-        }
+        };
+        crew.chunks(&mut self.all, PIECE, |_, some| {
+            some.iter_mut()
+                .filter(|f| !f.points.is_empty())
+                .for_each(one)
+        });
     }
 
     /// End a step: each point's own velocity, as its frame has it where the step's forces met it.
-    pub fn finish(&mut self, v: &mut [DVec3]) {
+    pub fn finish(&mut self, v: &mut [DVec3], crew: &Crew) {
         if !self.first.is_empty() {
             self.arm = std::mem::take(&mut self.first);
             for (f, stood) in self.all.iter_mut().zip(self.stood.drain(..)) {
@@ -481,11 +508,14 @@ impl Frames {
                 f.reckon();
             }
         }
-        for f in &self.all {
-            for &i in &f.points {
-                v[i as usize] = f.v + f.spin.cross(self.arm[i as usize]);
+        let (arm, v) = (&self.arm, Split::new(v));
+        crew.chunks(&mut self.all, PIECE, |_, some| {
+            for f in some {
+                for &i in &f.points {
+                    unsafe { *v.at(i as usize) = f.v + f.spin.cross(arm[i as usize]) };
+                }
             }
-        }
+        });
     }
 
     pub fn kinetic(&self) -> f64 {

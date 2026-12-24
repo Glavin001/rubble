@@ -1,7 +1,7 @@
 //! Whole cars, thrown at things.
 
 use crate::record::GROUND;
-use engine_crash::{model::SKIN, Model, Sim};
+use engine_crash::{frame::Frame, model::SKIN, Model, Sim};
 use glam::DVec3;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -19,9 +19,9 @@ pub struct Crash {
 /// One of a crash's cars: its points and bodies in the model, and which way it came from.
 #[derive(Clone, Debug)]
 pub struct Car {
-    points: Range<usize>,
+    pub points: Range<usize>,
     bodies: Range<u32>,
-    back: DVec3,
+    pub back: DVec3,
 }
 
 /// After a crash: drag every car back the way it came, all of it alike, at so much more speed a
@@ -50,6 +50,22 @@ pub fn backed(s: &Sim, cars: &[Car]) -> Vec<f64> {
         sum.dot(c.back) / c.points.len() as f64
     };
     cars.iter().map(middle).collect()
+}
+
+/// How fast each car goes back the way it came as a whole (m/s).
+pub fn leaving(s: &Sim, cars: &[Car]) -> Vec<f64> {
+    let whole = |c: &Car| {
+        let loose = c.points.clone().filter(|&i| s.inv[i] > 0.0);
+        let loose = loose.map(|i| (s.mass[i], s.v[i]));
+        let of = |f: &&Frame| f.bodies.iter().any(|b| c.bodies.contains(b));
+        let framed = s.frames.all.iter().filter(of).map(|f| (f.mass, f.v));
+        let all = loose.chain(framed);
+        let (kg, p) = all.fold((0.0, 0.0), |(m, p), (kg, v)| {
+            (m + kg, p + kg * v.dot(c.back))
+        });
+        p / kg
+    };
+    cars.iter().map(whole).collect()
 }
 
 /// Room left between things as a run starts (m).

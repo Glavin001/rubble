@@ -71,8 +71,8 @@ pub trait Wide:
     fn rows(x: &[[f32; 4]], at: &[u32; L]) -> (V3<Self>, Self);
     /// The lanes `at`, each below eight, of a vector and a number.
     fn turn(v: (V3<Self>, Self), at: &[u8; L]) -> (V3<Self>, Self);
-    /// Add each lane to `f[at[i]]`, in lane order.
-    fn scatter_add(v: V3<Self>, f: &mut [[f32; 4]], at: &[u32; L]);
+    /// Add each lane to `to[at[i]]`, in lane order.
+    fn scatter_add(v: V3<Self>, to: &mut [[f32; 4]], at: &[u32; L]);
 
     #[inline(always)]
     fn zero() -> Self {
@@ -249,9 +249,9 @@ impl Wide for Plain {
         (v, one(w))
     }
     #[inline(always)]
-    fn scatter_add(v: V3<Self>, f: &mut [[f32; 4]], at: &[u32; L]) {
+    fn scatter_add(v: V3<Self>, to: &mut [[f32; 4]], at: &[u32; L]) {
         for i in 0..L {
-            let p = &mut f[at[i] as usize];
+            let p = &mut to[at[i] as usize];
             p[0] += v.x.0[i];
             p[1] += v.y.0[i];
             p[2] += v.z.0[i];
@@ -409,7 +409,7 @@ pub mod avx {
             Avx(unsafe { _mm256_setr_ps(v(0), v(1), v(2), v(3), v(4), v(5), v(6), v(7)) })
         }
         #[inline(always)]
-        fn scatter_add(v: V3<Self>, f: &mut [[f32; 4]], at: &[u32; L]) {
+        fn scatter_add(v: V3<Self>, to: &mut [[f32; 4]], at: &[u32; L]) {
             unsafe {
                 let zero = _mm256_setzero_ps();
                 let (t0, t1) = (
@@ -426,11 +426,15 @@ pub mod avx {
                     _mm256_shuffle_ps::<0x44>(t2, t3),
                     _mm256_shuffle_ps::<0xee>(t2, t3),
                 ];
+                let mut add = |i: u32, d: __m128| {
+                    let p = to[i as usize].as_mut_ptr();
+                    _mm_storeu_ps(p, _mm_add_ps(_mm_loadu_ps(p), d));
+                };
                 for i in 0..4 {
-                    add_at(f, at[i], _mm256_castps256_ps128(r[i]));
+                    add(at[i], _mm256_castps256_ps128(r[i]));
                 }
                 for i in 0..4 {
-                    add_at(f, at[i + 4], _mm256_extractf128_ps::<1>(r[i]));
+                    add(at[i + 4], _mm256_extractf128_ps::<1>(r[i]));
                 }
             }
         }
@@ -463,11 +467,6 @@ pub mod avx {
     #[inline(always)]
     unsafe fn metres(v: __m256i) -> Avx {
         Avx(_mm256_mul_ps(_mm256_cvtepi32_ps(v), _mm256_set1_ps(UNIT)))
-    }
-    #[inline(always)]
-    unsafe fn add_at(f: &mut [[f32; 4]], i: u32, d: __m128) {
-        let p = f[i as usize].as_mut_ptr();
-        _mm_storeu_ps(p, _mm_add_ps(_mm_loadu_ps(p), d));
     }
 }
 

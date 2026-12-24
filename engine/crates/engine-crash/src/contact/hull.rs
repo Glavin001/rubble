@@ -17,20 +17,20 @@ pub fn ids(points: &[u32]) -> Ids {
 }
 
 wide!(
-    /// How each of the patches `who` moves: the mean of its points' velocities, and the fastest
-    /// that any goes against that (m/s).
-    fn stir = stir_all(who: &[u32], ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]])
+    /// How each of these patches moves: the mean of its points' velocities, and the fastest that
+    /// any goes against that (m/s).
+    fn stir = stir_all(ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]])
 );
 
 #[inline(always)]
-fn stir_all<W: Wide>(who: &[u32], ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]]) {
-    for &p in who {
-        let (all, _): (V3<W>, W) = W::rows(v, &ids[p as usize]);
+fn stir_all<W: Wide>(ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]]) {
+    for (ids, to) in ids.iter().zip(to) {
+        let (all, _): (V3<W>, W) = W::rows(v, ids);
         let mean = [all.x.sum(), all.y.sum(), all.z.sum()].map(|s| s / L as f32);
         let d = all - V3::all(mean);
         let top = (-(-d.dot(d)).least()).sqrt();
         // A little more, for rounding.
-        to[p as usize] = [mean[0], mean[1], mean[2], top * (1.0 + 1e-5)];
+        *to = [mean[0], mean[1], mean[2], top * (1.0 + 1e-5)];
     }
 }
 

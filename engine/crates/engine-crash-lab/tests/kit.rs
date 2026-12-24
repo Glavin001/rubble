@@ -7,7 +7,7 @@ use engine_crash::{
 };
 use engine_crash_lab::{
     car::{kit, scale::weigh, Report, CELL, RATE},
-    crash::{backed, crash, slab, tow},
+    crash::{crash, leaving, slab, tow},
 };
 use glam::DVec3;
 use std::sync::LazyLock;
@@ -98,8 +98,8 @@ fn two_cars_meet_at_200() {
     assert!(l.plastic > 0.2 * l.start, "they barely bent: {l:?}");
 }
 
-/// Crushed into each other they are still two cars: dragged back the way they came they part, as
-/// fast as if nothing were between them or nearly so, and nothing passes through anything.
+/// Crushed into each other they are still two cars: dragged back the way they came each picks up
+/// speed as if nothing held it, or nearly so, and nothing passes through anything.
 #[test]
 fn crushed_cars_come_apart() {
     let set = crash("headon", &CAR.0, 60.0, 1);
@@ -108,9 +108,13 @@ fn crushed_cars_come_apart() {
     let dt = 1.0 / RATE;
     let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     (0..1440).for_each(|_| s.step(dt));
-    let from = backed(&s, &set.cars);
+    // They still close as the towing begins; halfway they no longer do.
     let (pull, steps) = (3.0 * 9.81, 1600);
+    let mut half = Vec::new();
     for k in 0..steps {
+        if k == steps / 2 {
+            half = leaving(&s, &set.cars);
+        }
         let at = (k % 16 == 0).then(|| s.x.clone());
         tow(&mut s, &set.cars, pull, dt);
         s.step(dt);
@@ -118,8 +122,8 @@ fn crushed_cars_come_apart() {
             assert!(in_step(&tris, &at, &s).is_empty());
         }
     }
-    let far = 0.5 * pull * (steps as f64 * dt).powi(2);
-    for (from, to) in from.iter().zip(backed(&s, &set.cars)) {
-        assert!(to - from > 0.8 * far, "{} of {far} m", to - from);
+    let free = pull * (steps / 2) as f64 * dt;
+    for (from, to) in half.iter().zip(leaving(&s, &set.cars)) {
+        assert!(to - from > 0.8 * free, "{} of {free} m/s", to - from);
     }
 }

@@ -49,14 +49,14 @@ impl Cell {
 }
 
 wide!(
-    /// Measure the gaps of `who` among `cells`.
-    fn measure = measure_all(who: &[u32], cells: &mut [Cell], x: &[Grid])
+    /// The gaps of `who` among `cells`, and how much further than touching the nearest of each is.
+    fn measure = measure_all(who: &[u32], cells: &[Cell], x: &[Grid], to: &mut Vec<(F8, f32)>)
 );
 
 #[inline(always)]
-fn measure_all<W: Wide>(who: &[u32], cells: &mut [Cell], x: &[Grid]) {
+fn measure_all<W: Wide>(who: &[u32], cells: &[Cell], x: &[Grid], to: &mut Vec<(F8, f32)>) {
     for &k in who {
-        let c = &mut cells[k as usize];
+        let c = &cells[k as usize];
         let d2 = match c.kind {
             Kind::Face => {
                 let p = W::between(x, &c.v[1], &c.v[0]);
@@ -73,8 +73,9 @@ fn measure_all<W: Wide>(who: &[u32], cells: &mut [Cell], x: &[Grid]) {
         // Lanes left over are endlessly far.
         let used = W::load(&USED[c.n as usize]);
         let gap = W::pick(used, d2.sqrt(), W::all(f32::MAX));
-        gap.store(&mut c.gap);
-        c.near = (gap - W::load(&c.touch)).least() - SLOP;
+        let mut all = F8::ZERO;
+        gap.store(&mut all);
+        to.push((all, (gap - W::load(&c.touch)).least() - SLOP));
     }
 }
 
@@ -174,7 +175,11 @@ mod tests {
                     ..Cell::EMPTY
                 };
                 let mut cells: Vec<Cell> = (0..13).map(cell).collect();
-                measure(&(0..13).collect::<Vec<_>>(), &mut cells, &grid);
+                let mut all = Vec::new();
+                measure(&(0..13).collect::<Vec<_>>(), &cells, &grid, &mut all);
+                for (c, (gap, near)) in cells.iter_mut().zip(all) {
+                    (c.gap, c.near) = (gap, near);
+                }
                 for c in &cells {
                     let mut exact = *c;
                     exact.measure(&x);

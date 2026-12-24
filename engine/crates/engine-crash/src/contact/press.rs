@@ -5,8 +5,9 @@
 
 use super::shape::{near, Kind, Near};
 use super::solve::Groups;
-use super::Contact;
+use super::{Contact, SPRINGS};
 use crate::clock::{Clock, Stage};
+use crate::crew::{Crew, Split};
 use crate::frame::Frames;
 use crate::grip::Grip;
 use crate::movers::Movers;
@@ -57,6 +58,12 @@ pub struct Press {
     pub push: f64,
     /// The impulse it rubs with.
     rub: DVec3,
+}
+
+impl Press {
+    fn push(&self) -> DVec3 {
+        self.n.n * self.push
+    }
 }
 
 /// A step's books (J): what the springs hold now, and what pushing and rubbing did to the motion.
@@ -168,21 +175,25 @@ impl Contact {
         m: &mut Movers,
         dt: f64,
         clock: &mut Clock,
+        crew: &Crew,
     ) {
         self.push.fill(DVec3::ZERO);
         self.rub.fill(DVec3::ZERO);
         self.lean.fill(0.0);
         let springs = &mut self.springs;
         let looked = &mut self.tally.looked;
-        self.watches.arrive(x, grid, m.v, dt, |name, touch| {
+        self.watches.arrive(x, grid, m.v, dt, crew, |name, touch| {
             *looked += 1;
             springs.of(name, touch);
         });
         springs.sort();
         clock.lap(Stage::Find);
-        self.gather(x, m);
-        for s in &mut self.pressing {
-            let p = &mut self.springs.all[s.spring as usize];
+        self.gather(x, m, crew);
+        let (still, all) = (&*m, Split::new(&mut self.springs.all));
+        let one = |s: &mut Press| {
+            let m = still;
+            // Each presses with a spring of its own.
+            let p = unsafe { all.at(s.spring as usize) };
             let v = p.name.0;
             let way = v.map(|i| m.give_way(i, s.n.n));
             // The stiffest spring the step can carry with all that leans on these points.
@@ -206,7 +217,10 @@ impl Contact {
             s.bank = p.bank;
             s.mass = s.grip.weigh(m, s.n.n);
             s.push = (p.k * pen * dt).min(cover(s, 0.0, was, m));
-        }
+        };
+        crew.chunks(&mut self.pressing, SPRINGS, |_, some| {
+            some.iter_mut().for_each(one)
+        });
         self.tally.pressing += self.pressing.len() as u64;
         for s in &self.pressing {
             s.grip.give(m, s.n.n * s.push, &mut self.push);
@@ -236,16 +250,25 @@ impl Contact {
 
     /// Drop the springs of pairs that have parted, and list what presses and how much leans on
     /// each point.
-    fn gather(&mut self, x: &[DVec3], m: &Movers) {
+    fn gather(&mut self, x: &[DVec3], m: &Movers, crew: &Crew) {
         self.pressing.clear();
+        let all = &self.springs.all;
+        let pieces = all.len().div_ceil(SPRINGS);
+        crew.desks(&mut self.grips, pieces, |k, to| {
+            to.clear();
+            let some = &all[k * SPRINGS..((k + 1) * SPRINGS).min(all.len())];
+            to.extend(some.iter().map(|p| {
+                let (v, kind) = p.name;
+                let n = near(kind, &v.map(|i| x[i as usize]));
+                let near = n.gap < p.touch || p.bank > 0.0;
+                (n, near.then(|| Grip::new(v, n.w, x, m)))
+            }));
+        });
         let mut kept = 0;
-        for k in 0..self.springs.all.len() {
+        for (k, &(n, grip)) in self.grips[..pieces].iter().flatten().enumerate() {
+            let Some(grip) = grip else { continue };
             let mut p = self.springs.all[k];
-            let (v, kind) = p.name;
-            let n = near(kind, &v.map(|i| x[i as usize]));
-            if n.gap >= p.touch && p.bank <= 0.0 {
-                continue;
-            }
+            let v = p.name.0;
             self.tally.thinnest = self.tally.thinnest.min(n.gap / p.touch);
             assert!(
                 self.started || n.gap > 1e-7,
@@ -264,7 +287,7 @@ impl Contact {
                 (0..4).for_each(|c| self.lean[m.frames.owner(v[c]) as usize] += n.w[c].abs());
                 self.pressing.push(Press {
                     spring: kept as u32,
-                    grip: Grip::new(v, n.w, x, m),
+                    grip,
                     n,
                     mass: 0.0,
                     bank: 0.0,
@@ -282,22 +305,43 @@ impl Contact {
 
     /// Book each spring's work now that the step's velocities are final; what a stop took from
     /// the motion goes into its spring too.
-    pub fn settle(&mut self, was: &[DVec3], v: &[DVec3], inv: &[f64], frames: &Frames) -> Settled {
+    pub fn settle(
+        &mut self,
+        was: &[DVec3],
+        v: &[DVec3],
+        inv: &[f64],
+        frames: &Frames,
+        crew: &Crew,
+    ) -> Settled {
         self.done.append(&mut self.stops);
         self.springs.books.clear();
         let mut sum = Settled::default();
-        for s in &self.pressing {
-            let work = s.grip.work(s.n.n * s.push, was, v, frames);
-            sum.pushed += work;
-            sum.rubbed += s.grip.work(s.rub, was, v, frames);
-            self.springs.book(s.spring as usize, work);
-        }
-        for s in &self.done {
-            let work = s.grip.work(s.n * s.push, was, v, frames);
-            sum.pushed += work;
-            sum.rubbed += s.grip.work(s.rub, was, v, frames);
-            let k = self.springs.of((s.grip.v, s.kind), s.touch);
-            self.springs.book(k, work);
+        // What each did to the motion by pushing and by rubbing: first the springs, then the stops.
+        let (pressing, done) = (&self.pressing, &self.done);
+        let n = pressing.len();
+        let pieces = (n + done.len()).div_ceil(SPRINGS);
+        crew.desks(&mut self.works, pieces, |k, to| {
+            to.clear();
+            let own = k * SPRINGS..((k + 1) * SPRINGS).min(n + done.len());
+            to.extend(own.map(|k| {
+                let (grip, push, rub) = match k.checked_sub(n) {
+                    None => (&pressing[k].grip, pressing[k].push(), pressing[k].rub),
+                    Some(k) => (&done[k].grip, done[k].n * done[k].push, done[k].rub),
+                };
+                [push, rub].map(|j| grip.work(j, was, v, frames))
+            }));
+        });
+        for (k, &[pushed, rubbed]) in self.works[..pieces].iter().flatten().enumerate() {
+            sum.pushed += pushed;
+            sum.rubbed += rubbed;
+            let spring = match k.checked_sub(n) {
+                None => self.pressing[k].spring as usize,
+                Some(k) => {
+                    let s = &self.done[k];
+                    self.springs.of((s.grip.v, s.kind), s.touch)
+                }
+            };
+            self.springs.book(spring, pushed);
         }
         self.done.clear();
         self.springs.square(inv, frames);

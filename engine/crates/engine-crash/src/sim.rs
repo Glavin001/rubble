@@ -7,8 +7,10 @@ use crate::beam::{Beam, Beams};
 use crate::clock::{Clock, Stage};
 use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
+use crate::crew::{Crew, Split};
 use crate::fold::{self, Law};
 use crate::frame::Frames;
+use crate::gather::Gather;
 use crate::joint::{Joints, Points};
 use crate::ledger::Ledger;
 use crate::material::Material;
@@ -47,10 +49,18 @@ pub struct Sim {
     pub joints: Joints,
     pub mounts: Vec<Held>,
     pub contact: Contact,
+    /// The cores that work on it. How many makes no difference to the result.
+    pub crew: Crew,
     grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
     fitted: f64,
+    /// What the sheets and creases push on each point (N), in all and as each piece of the work
+    /// adds it up; and the torques the triangles ask of the creases.
     force: Vec<[f32; 4]>,
+    pushes: [Gather; 2],
+    turns: Vec<[f32; L]>,
+    tallies: Vec<Tally>,
+    sums: Vec<[f64; 3]>,
     was: Vec<DVec3>,
     /// Where the points were each time contact split the last step: between these they moved
     /// evenly.
@@ -85,13 +95,26 @@ impl Sim {
         let frames = Frames::new(m, &mass, &more);
         let metal = metal(&m.tris, |i| frames.movable(i, &inv));
         m.ties.iter().for_each(|t| inv[t.point as usize] = 0.0);
-        let (creases, seeds) = mesh(m, &metal, &x, &grid);
+        let (mut creases, seeds) = mesh(m, &metal, &x, &grid);
         let contact = Contact::new(&m.tris, &frames);
-        let blocks = seeds
+        let blocks: Vec<Block> = seeds
             .chunks(L)
             .map(|c| Block::new(c, &m.points, &m.materials))
             .collect();
+        let edges: Vec<u32> = blocks.iter().flat_map(Block::edges).collect();
+        creases.asked(edges.iter().copied());
+        let corners: Vec<[u32; L]> = blocks.iter().flat_map(Block::corners).collect();
+        let points: Vec<[u32; L]> = creases.points().collect();
+        let pushes = [
+            Gather::new(n, &corners, blocks.chunks(BLOCKS).map(|b| 3 * b.len())),
+            Gather::new(n, &points, creases.pieces()),
+        ];
         let mut s = Sim {
+            crew: Crew::default(),
+            pushes,
+            turns: vec![[0.0; L]; edges.len() / L + 1],
+            tallies: Vec::new(),
+            sums: Vec::new(),
             v: m.velocity.iter().map(|&p| p.into()).collect(),
             was: vec![DVec3::ZERO; n],
             bends: Vec::new(),
@@ -119,7 +142,7 @@ impl Sim {
             grid,
             fitted: 0.0,
         };
-        s.frames.finish(&mut s.v);
+        s.frames.finish(&mut s.v, &s.crew);
         s.open();
         s
     }
@@ -225,41 +248,28 @@ impl Sim {
     }
 
     fn place(&mut self) {
-        self.grid
-            .iter_mut()
-            .zip(&self.x)
-            .for_each(|(g, &x)| *g = to_grid(x));
+        let x = &self.x;
+        self.crew.chunks(&mut self.grid, POINTS, |k, some| {
+            let all = some.iter_mut().zip(&x[k * POINTS..]);
+            all.for_each(|(g, &x)| *g = to_grid(x));
+        });
     }
 
     /// The metal's forces at the positions now.
     fn metal(&mut self, dt: f64) -> Tally {
         self.place();
-        self.creases.measure(&self.grid);
+        self.creases.measure(&self.grid, &self.crew);
         self.fit(dt);
-        self.force.fill([0.0; 4]);
-        let mut t = sheet::forces(
-            &mut self.blocks,
-            &self.materials,
-            &self.grid,
-            if self.went.is_empty() {
-                &self.v
-            } else {
-                &self.went
-            },
-            &self.creases.angle,
-            &self.creases.sharp,
-            &mut self.force,
-            &mut self.creases.torque,
-            dt as f32,
-            most(dt),
-            self.damping as f32,
-        );
-        t.damped += self.creases.push(&mut self.force, self.damping as f32);
+        let mut t = self.sheets(dt);
         self.clock.lap(Stage::Sheets);
-        self.frames.ready();
-        let b = self
-            .beams
-            .forces(&mut self.frames, &self.materials, dt, self.damping);
+        self.frames.ready(&self.crew);
+        let b = self.beams.forces(
+            &mut self.frames,
+            &self.materials,
+            dt,
+            self.damping,
+            &self.crew,
+        );
         self.clock.lap(Stage::Beams);
         let c = mount::forces(
             &mut self.mounts,
@@ -270,12 +280,56 @@ impl Sim {
             self.damping,
         );
         self.clock.lap(Stage::Mounts);
-        for b in [b, c] {
-            t.elastic += b.elastic;
-            t.plastic += b.plastic;
-            t.damped += b.damped;
-        }
+        t.add(&b);
+        t.add(&c);
         t
+    }
+
+    /// What the sheets push their points with.
+    fn sheets(&mut self, dt: f64) -> Tally {
+        let by = self.damping as f32;
+        let went = if self.went.is_empty() {
+            &self.v
+        } else {
+            &self.went
+        };
+        self.tallies
+            .resize(self.blocks.len().div_ceil(BLOCKS), Tally::default());
+        let [to, creased] = &mut self.pushes;
+        let mut rows = std::mem::take(&mut to.rows);
+        let (push, turn) = (Split::new(&mut rows), Split::new(&mut self.turns));
+        let tally = Split::new(&mut self.tallies);
+        self.crew.chunks(&mut self.blocks, BLOCKS, |k, blocks| {
+            let own = 3 * k * BLOCKS..3 * (k * BLOCKS + blocks.len());
+            // Each piece has places of its own.
+            let (push, turn, tally) =
+                unsafe { (push.range(to.own(k)), turn.range(own.clone()), tally.at(k)) };
+            push.fill([0.0; 4]);
+            *tally = sheet::forces(
+                blocks,
+                &self.materials,
+                &self.grid,
+                went,
+                &self.creases.angle,
+                &self.creases.sharp,
+                &to.at[own],
+                push,
+                turn,
+                dt as f32,
+                most(dt),
+                by,
+            );
+        });
+        to.rows = rows;
+        let mut all = Tally::default();
+        self.tallies.iter().for_each(|t| all.add(t));
+        let turns = self.turns.as_flattened();
+        all.damped += self.creases.push(turns, creased, by, &self.crew);
+        self.crew.chunks(&mut self.force, POINTS, |k, some| {
+            some.fill([0.0; 4]);
+            self.pushes.iter().for_each(|p| p.sum(k * POINTS, some));
+        });
+        all
     }
 
     /// Advance by `dt`.
@@ -289,14 +343,17 @@ impl Sim {
         self.clock.start();
         let tally = self.metal(dt);
         self.was.copy_from_slice(&self.v);
-        for i in 0..self.v.len() {
-            if self.inv[i] > 0.0 {
-                self.v[i] += (wide(self.force[i]) * self.inv[i] + self.gravity) * dt;
+        self.crew.chunks(&mut self.v, POINTS, |k, some| {
+            for (i, v) in (k * POINTS..).zip(some) {
+                if self.inv[i] > 0.0 {
+                    *v += (wide(self.force[i]) * self.inv[i] + self.gravity) * dt;
+                }
             }
-        }
+        });
         let pull = |i: usize| wide(self.force[i]);
         let (v, was) = (&mut self.v, &mut self.was);
-        self.frames.begin(&self.x, v, was, self.gravity, dt, pull);
+        self.frames
+            .begin(&self.x, v, was, self.gravity, dt, pull, &self.crew);
         drive(&self.x, &mut self.v);
         self.clock.lap(Stage::Move);
         let clock = &mut self.clock;
@@ -305,9 +362,17 @@ impl Sim {
             inv: &self.inv,
             frames: &mut self.frames,
         };
+        self.contact.press(
+            &self.x,
+            &self.grid,
+            &self.was,
+            &mut movers,
+            dt,
+            clock,
+            &self.crew,
+        );
         self.contact
-            .press(&self.x, &self.grid, &self.was, &mut movers, dt, clock);
-        self.contact.look(&self.x, &self.grid, &self.v, dt, clock);
+            .look(&self.x, &self.grid, &self.v, dt, clock, &self.crew);
         self.bends.clear();
         self.went.clear();
         // Everything goes a straight way for as long as that crosses nothing: the whole step,
@@ -323,14 +388,14 @@ impl Sim {
             let clock = &mut self.clock;
             let safe = self
                 .contact
-                .stop(&self.x, &self.grid, &mut movers, go, clock);
+                .stop(&self.x, &self.grid, &mut movers, go, clock, &self.crew);
             if safe < 1.0 {
                 go *= 0.9 * safe.sqrt();
             } else {
                 for (x, &v) in self.x.iter_mut().zip(&self.v) {
                     *x += v * go;
                 }
-                self.frames.moved(go);
+                self.frames.moved(go, &self.crew);
                 self.contact.moved(go);
                 left -= go;
                 if left > 0.0 && self.went.is_empty() {
@@ -354,15 +419,16 @@ impl Sim {
                     self.steps,
                     self.time * 1e3
                 );
-                self.frames.resume(&mut self.v, go);
+                self.frames.resume(&mut self.v, go, &self.crew);
                 let clock = &mut self.clock;
-                self.contact.look(&self.x, &self.grid, &self.v, go, clock);
+                self.contact
+                    .look(&self.x, &self.grid, &self.v, go, clock, &self.crew);
             }
         }
-        self.frames.finish(&mut self.v);
+        self.frames.finish(&mut self.v, &self.crew);
         let met = self
             .contact
-            .settle(&self.was, &self.v, &self.inv, &self.frames);
+            .settle(&self.was, &self.v, &self.inv, &self.frames, &self.crew);
         self.clock.lap(Stage::Settle);
         self.account(dt, tally, met);
         self.clock.lap(Stage::Account);
@@ -380,7 +446,10 @@ impl Sim {
             given: &|i| contact.push[i] + contact.rub[i],
             mass: &self.mass,
         };
-        if self.joints.feel(&self.frames, &points, self.gravity, dt) {
+        if self
+            .joints
+            .feel(&self.frames, &points, self.gravity, dt, &self.crew)
+        {
             for i in self.joints.part(&mut self.frames, &mut self.v) {
                 self.inv[i as usize] = 1.0 / self.mass[i as usize];
             }
@@ -389,16 +458,23 @@ impl Sim {
     }
 
     fn account(&mut self, dt: f64, tally: Tally, met: Settled) {
-        let (mut kinetic, mut metal, mut change) = (0.0, 0.0, 0.0);
-        for i in 0..self.x.len() {
-            let (a, b) = (self.was[i], self.v[i]);
-            let mean = (a + b) * 0.5;
-            metal += wide(self.force[i]).dot(mean) * dt;
-            if self.inv[i] > 0.0 {
-                kinetic += 0.5 * self.mass[i] * a.dot(b);
-                change += self.mass[i] * (b - a).dot(mean);
+        let n = self.x.len();
+        self.sums.resize(n.div_ceil(POINTS), [0.0; 3]);
+        self.crew.chunks(&mut self.sums, 1, |k, sum| {
+            let [mut kinetic, mut metal, mut change] = [0.0; 3];
+            for i in k * POINTS..((k + 1) * POINTS).min(n) {
+                let (a, b) = (self.was[i], self.v[i]);
+                let mean = (a + b) * 0.5;
+                metal += wide(self.force[i]).dot(mean) * dt;
+                if self.inv[i] > 0.0 {
+                    kinetic += 0.5 * self.mass[i] * a.dot(b);
+                    change += self.mass[i] * (b - a).dot(mean);
+                }
             }
-        }
+            sum[0] = [kinetic, metal, change];
+        });
+        let all = |c: usize| self.sums.iter().map(|s| s[c]).sum::<f64>();
+        let [mut kinetic, mut metal, mut change] = [0, 1, 2].map(all);
         let [still, more, own] = self.frames.change(dt);
         kinetic += still;
         change += more;
@@ -418,6 +494,9 @@ impl Sim {
     }
 }
 
+/// Points, and blocks of triangles, that one core takes at a time.
+const POINTS: usize = 512;
+const BLOCKS: usize = 16;
 /// Angle a triangle may ring through in a step. Leapfrog carries 2, less what the damping and
 /// the contact springs need.
 const RING: f64 = 1.7;

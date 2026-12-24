@@ -10,6 +10,7 @@ use super::hull::{apart, stir};
 use super::patch::{Found, Patches};
 use super::press::Name;
 use super::wait::{Waits, Ways, FAR};
+use crate::crew::Crew;
 use crate::frame::Frames;
 use crate::model::Tri;
 use crate::movers::Movers;
@@ -88,8 +89,33 @@ pub struct Watches {
     pub measured: u64,
     due: Vec<u32>,
     todo: Vec<u32>,
-    found: Vec<Found>,
+    looks: Vec<Looks>,
+    gaps: Vec<Vec<(F8, f32)>>,
 }
+
+/// What looking at a pair of patches showed.
+#[derive(Clone, Copy, Debug)]
+enum Seen {
+    /// One thing carries both: nothing to see until they part.
+    One,
+    /// So much room between them along a way.
+    Apart([f32; 3], f32),
+    /// So many close pairs, and how far they can come together before there are more.
+    Close(usize, f32),
+}
+
+/// What one core saw: pair after pair of patches, and all they listed.
+#[derive(Clone, Debug, Default)]
+struct Looks {
+    seen: Vec<Seen>,
+    found: Vec<Found>,
+    now: Vec<Found>,
+}
+
+/// Patches, pairs of them, and cells that one core takes at a time.
+const PATCHES: usize = 64;
+const PAIRS: usize = 6;
+const CELLS: usize = 64;
 
 impl Watches {
     pub fn new(tris: &[Tri], frames: &Frames) -> Self {
@@ -151,19 +177,20 @@ impl Watches {
         grid: &[Grid],
         v: &[DVec3],
         dt: f64,
+        crew: &Crew,
         mut say: impl FnMut(Name, f64),
     ) {
         if self.moves == 0 {
-            self.look(x, grid, v, dt);
+            self.look(x, grid, v, dt, crew);
         }
         let mut due = std::mem::take(&mut self.due);
         if std::mem::take(&mut self.parted) {
             // What has come apart can touch itself.
             self.lists.again(&self.ways, false, &mut due);
-            due.iter().for_each(|&k| self.examine(k, x));
+            self.examine(&due, x, crew);
         }
         self.waits.again(&self.ways, false, &mut due);
-        self.measure(&due, x, grid);
+        self.measure(&due, x, grid, crew);
         for &k in &due {
             let c = &self.cells[k as usize];
             for l in 0..c.n as usize {
@@ -178,16 +205,19 @@ impl Watches {
     /// Find what could touch while points at `x` (and `grid`) move by `v`·`dt`: afterwards
     /// every pair closer than touching plus what it can close is in a `live` cell, with its gap
     /// measured.
-    pub fn look(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64) {
-        self.changed.clear();
-        self.changed.extend(0..self.stir.len() as u32);
+    pub fn look(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64, crew: &Crew) {
         if self.moves.is_multiple_of(CALM) {
             self.drift = v.iter().sum::<DVec3>() / v.len().max(1) as f64;
         }
-        for (to, v) in self.v.iter_mut().zip(v) {
-            *to = row(*v - self.drift);
-        }
-        stir(&self.changed, &self.patches.ids, &self.v, &mut self.stir);
+        let drift = self.drift;
+        crew.chunks(&mut self.v, 8 * PATCHES, |k, to| {
+            let all = to.iter_mut().zip(&v[k * 8 * PATCHES..]);
+            all.for_each(|(to, v)| *to = row(*v - drift));
+        });
+        let (ids, v) = (&self.patches.ids, &self.v);
+        crew.chunks(&mut self.stir, PATCHES, |k, to| {
+            stir(&ids[k * PATCHES..], v, to)
+        });
         for (p, s) in self.stir.iter().enumerate() {
             let to = s.map(|s| s * dt as f32);
             self.ways.go(p, to);
@@ -195,12 +225,20 @@ impl Watches {
         }
         self.more = 0.0;
         self.anew.fill(true);
-        self.search(x, grid, dt, true);
+        self.search(x, grid, dt, true, crew);
     }
 
     /// The same, where only what these free points and frames carry has changed its velocity
     /// since; `anew` says which patches that is.
-    pub fn again(&mut self, who: &[u32], x: &[DVec3], grid: &[Grid], m: &Movers, dt: f64) {
+    pub fn again(
+        &mut self,
+        who: &[u32],
+        x: &[DVec3],
+        grid: &[Grid],
+        m: &Movers,
+        dt: f64,
+        crew: &Crew,
+    ) {
         self.anew.fill(false);
         self.changed.clear();
         for &i in who {
@@ -218,9 +256,10 @@ impl Watches {
                 }
             }
         }
-        stir(&self.changed, &self.patches.ids, &self.v, &mut self.stir);
         for &p in &self.changed {
             let p = p as usize;
+            let own = p..p + 1;
+            stir(&self.patches.ids[own.clone()], &self.v, &mut self.stir[own]);
             let to = self.stir[p].map(|s| s * dt as f32);
             let was = &self.asked[p];
             let d = glam::vec3(to[0] - was[0], to[1] - was[1], to[2] - was[2]);
@@ -233,15 +272,15 @@ impl Watches {
                 .copy_from_slice(&self.ways.goes[..self.stir.len()]);
             self.more = 0.0;
         }
-        self.search(x, grid, dt, full);
+        self.search(x, grid, dt, full, crew);
     }
 
     /// Ask who needs a look, all or those who said they soon might, and look at them.
-    fn search(&mut self, x: &[DVec3], grid: &[Grid], dt: f64, full: bool) {
+    fn search(&mut self, x: &[DVec3], grid: &[Grid], dt: f64, full: bool, crew: &Crew) {
         let mut due = std::mem::take(&mut self.due);
         let ask = |w: &mut Waits, ways: &Ways, due: &mut Vec<u32>| {
             if full {
-                w.scan(ways, SPARE, due);
+                w.scan(ways, SPARE, due, crew);
             } else {
                 w.again(ways, true, due);
             }
@@ -249,9 +288,9 @@ impl Watches {
         ask(&mut self.out, &self.ways, &mut due);
         due.iter().for_each(|&p| self.rebox(p, x, dt));
         ask(&mut self.lists, &self.ways, &mut due);
-        due.iter().for_each(|&k| self.examine(k, x));
+        self.examine(&due, x, crew);
         ask(&mut self.waits, &self.ways, &mut due);
-        self.measure(&due, x, grid);
+        self.measure(&due, x, grid, crew);
         self.live.clear();
         for &k in &due {
             if self.cells[k as usize].near <= self.ways.ahead(self.waits.who(k)) {
@@ -262,7 +301,7 @@ impl Watches {
     }
 
     /// Measure those of these cells that have not been where the points are now.
-    fn measure(&mut self, due: &[u32], x: &[DVec3], grid: &[Grid]) {
+    fn measure(&mut self, due: &[u32], x: &[DVec3], grid: &[Grid], crew: &Crew) {
         self.todo.clear();
         for &k in due {
             let c = &mut self.cells[k as usize];
@@ -278,59 +317,98 @@ impl Watches {
                 self.todo.push(k);
             }
         }
-        measure(&self.todo, &mut self.cells, grid);
-        for &k in &self.todo {
+        let (todo, cells) = (&self.todo, &self.cells);
+        crew.desks(&mut self.gaps, todo.len().div_ceil(CELLS), |k, to| {
+            to.clear();
+            let own = k * CELLS..((k + 1) * CELLS).min(todo.len());
+            measure(&todo[own], cells, grid, to);
+        });
+        for (&k, &(gap, near)) in self.todo.iter().zip(self.gaps.iter().flatten()) {
             let c = &mut self.cells[k as usize];
-            c.seen = self.moves;
+            (c.gap, c.near, c.seen) = (gap, near, self.moves);
             self.waits.set(k, c.near, &self.ways);
         }
         self.measured += self.todo.len() as u64;
     }
 
-    /// Two patches may have a close pair that is not listed: list them anew, or see that there
-    /// is room between them.
-    fn examine(&mut self, k: u32, x: &[DVec3]) {
+    /// Pairs of patches that may have a close pair which is not listed: list them anew, or see
+    /// that there is room between them.
+    fn examine(&mut self, due: &[u32], x: &[DVec3], crew: &Crew) {
+        let mut looks = std::mem::take(&mut self.looks);
+        let pieces = due.len().div_ceil(PAIRS);
+        crew.desks(&mut looks, pieces, |k, to| {
+            to.seen.clear();
+            to.found.clear();
+            for &k in &due[k * PAIRS..((k + 1) * PAIRS).min(due.len())] {
+                let seen = self.see(k, x, &mut to.now);
+                to.seen.push(seen);
+                to.found.append(&mut to.now);
+            }
+        });
+        for (due, l) in due.chunks(PAIRS).zip(&looks) {
+            let mut found = &l.found[..];
+            for (&k, &seen) in due.iter().zip(&l.seen) {
+                let old = &mut self.pairs[k as usize].cells;
+                old.drain(..).for_each(|c| self.waits.drop(c));
+                match seen {
+                    Seen::One => self.lists.set(k, f32::INFINITY, &self.ways),
+                    Seen::Apart(way, room) => {
+                        self.pairs[k as usize].way = way;
+                        self.lists.part(k, way, room, &self.ways);
+                    }
+                    Seen::Close(n, left) => {
+                        let (own, rest) = found.split_at(n);
+                        found = rest;
+                        self.listed += 1;
+                        for kind in own.chunk_by(|p, q| p.name.1 == q.name.1) {
+                            kind.chunks(L).for_each(|f| self.add(k, f));
+                        }
+                        self.lists.set(k, left, &self.ways);
+                    }
+                }
+            }
+        }
+        self.looks = looks;
+    }
+
+    /// How two patches stand to each other, with the close pairs they have.
+    fn see(&self, k: u32, x: &[DVec3], found: &mut Vec<Found>) -> Seen {
         let who = self.lists.who(k);
         let (a, b) = who;
-        let own = &mut self.pairs[k as usize];
-        own.cells.drain(..).for_each(|c| self.waits.drop(c));
+        found.clear();
         if self.patches.as_one(a, b) {
-            // Until they part.
-            return self.lists.set(k, f32::INFINITY, &self.ways);
+            return Seen::One;
         }
+        let own = &self.pairs[k as usize];
         let ahead = self.ways.ahead(who);
         let touch = self.patches.touch(a, b) as f32;
         if !own.joined {
             let ids = &self.patches.ids;
             let enough = touch + MARGIN.max(ENOUGH * ahead);
             let (p, q) = (&ids[a as usize], &ids[b as usize]);
-            let room = apart(p, q, x, &mut own.way, enough) - touch - SLOP;
+            let mut way = own.way;
+            let room = apart(p, q, x, &mut way, enough) - touch - SLOP;
             if room > ENOUGH * ahead + SLOP {
-                return self.lists.part(k, own.way, room, &self.ways);
+                return Seen::Apart(way, room);
             }
         }
         let margin = (LAST * ahead)
             .clamp(touch, MARGIN.max(touch))
             .max(2.0 * ahead);
-        let mut found = std::mem::take(&mut self.found);
-        let near = self.patches.close(who, margin, 2.0 * margin, x, &mut found);
-        self.listed += 1;
+        let near = self.patches.close(who, margin, 2.0 * margin, x, found);
         // The nearest together, so that the others can be left alone.
         found.sort_unstable_by(|p, q| (p.name.1.cmp(&q.name.1)).then(p.over.total_cmp(&q.over)));
-        for kind in found.chunk_by(|p, q| p.name.1 == q.name.1) {
-            kind.chunks(L).for_each(|f| self.add(k, who, f));
-        }
         let left = if found.is_empty() {
             margin.max(near)
         } else {
             margin
         };
-        self.found = found;
-        self.lists.set(k, left, &self.ways);
+        Seen::Close(found.len(), left)
     }
 
     /// Put up to eight close pairs of one kind in a cell.
-    fn add(&mut self, k: u32, (a, b): (u32, u32), f: &[Found]) {
+    fn add(&mut self, k: u32, f: &[Found]) {
+        let (a, b) = self.lists.who(k);
         let mut c = Cell {
             near: f[0].over,
             kind: f[0].name.1,

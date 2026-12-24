@@ -159,6 +159,14 @@ pub struct Tally {
     pub damped: f64,
 }
 
+impl Tally {
+    pub fn add(&mut self, other: &Tally) {
+        self.elastic += other.elastic;
+        self.plastic += other.plastic;
+        self.damped += other.damped;
+    }
+}
+
 impl Block {
     pub fn new(seeds: &[Seed], x: &[[f64; 3]], materials: &[Material]) -> Self {
         assert!(!seeds.is_empty() && seeds.len() <= L);
@@ -272,6 +280,17 @@ impl Block {
         flow::fit(self, at, most);
     }
 
+    /// Its corners.
+    pub fn corners(&self) -> [[u32; L]; 3] {
+        self.v
+    }
+    /// Its edges, one after the other; an empty lane has none.
+    pub fn edges(&self) -> impl Iterator<Item = u32> + Clone + '_ {
+        let used = |k: usize| self.used >> (k % L) & 1 == 1;
+        let all = self.edge.as_flattened().iter().enumerate();
+        all.map(move |(k, &e)| if used(k) { e } else { u32::MAX })
+    }
+
     /// How much softer than its metal each lane is made for the step to carry it (1 is not):
     /// in stretching, and in bending.
     pub fn softer(&self) -> [F8; 2] {
@@ -301,9 +320,10 @@ fn sharpest<W: Wide>(b: &Block, sharp: &[f32]) -> W {
 }
 
 wide!(
-    /// Add every triangle's forces to `f` and its bending torques to `torque`, flowing where
-    /// the metal yields over the step `dt` that ends here, in which the points moved at `v`. Triangles crushed too small for the
-    /// step (faster than `most`, 1/s²) are softened to what it can carry.
+    /// Add every triangle's forces to the rows `at` of `push`, and say its bending torques on its
+    /// edges' creases (N m), both three to a block, flowing where the metal yields over the step `dt` that ends here, in which the points moved
+    /// at `v`. Triangles crushed too small for the step (faster than `most`, 1/s²) are softened to
+    /// what it can carry.
     fn forces = all(
         blocks: &mut [Block],
         materials: &[Material],
@@ -311,8 +331,9 @@ wide!(
         v: &[DVec3],
         angle: &[f32],
         sharp: &[f32],
-        f: &mut [[f32; 4]],
-        torque: &mut [f32],
+        at: &[[u32; L]],
+        push: &mut [[f32; 4]],
+        turn: &mut [[f32; L]],
         dt: f32,
         most: f32,
         damping: f32,
@@ -327,16 +348,18 @@ fn all<W: Wide>(
     v: &[DVec3],
     angle: &[f32],
     sharp: &[f32],
-    f: &mut [[f32; 4]],
-    torque: &mut [f32],
+    at: &[[u32; L]],
+    push: &mut [[f32; 4]],
+    turn: &mut [[f32; L]],
     dt: f32,
     most: f32,
     damping: f32,
 ) -> Tally {
     let mut tally = Tally::default();
-    for b in blocks {
+    let asks = at.chunks_exact(3).zip(turn.chunks_exact_mut(3));
+    for (b, (at, turn)) in blocks.iter_mut().zip(asks) {
         one::<W>(
-            b, materials, x, v, angle, sharp, f, torque, dt, most, damping, &mut tally,
+            b, materials, x, v, angle, sharp, at, push, turn, dt, most, damping, &mut tally,
         );
     }
     tally
@@ -450,8 +473,9 @@ fn one<W: Wide>(
     v: &[DVec3],
     angle: &[f32],
     sharp: &[f32],
-    f: &mut [[f32; 4]],
-    torque: &mut [f32],
+    at: &[[u32; L]],
+    push: &mut [[f32; 4]],
+    torque: &mut [[f32; L]],
     dt: f32,
     most: f32,
     damping: f32,
@@ -606,16 +630,11 @@ fn one<W: Wide>(
     let t = push_forward(&q, m, vol);
     let f1 = -(e1.scale(s[0]) + e2.scale(s[2]));
     let f2 = -(e1.scale(s[2]) + e2.scale(s[1]));
-    W::scatter_add(-(f1 + f2), f, &b.v[0]);
-    W::scatter_add(f1, f, &b.v[1]);
-    W::scatter_add(f2, f, &b.v[2]);
+    W::scatter_add(-(f1 + f2), push, &at[0]);
+    W::scatter_add(f1, push, &at[1]);
+    W::scatter_add(f2, push, &at[2]);
     let turn = [(t[0] + t[1] + t[2] + t[2]) * h[0], t[0] * h[1], t[1] * h[2]];
-    for (edge, turn) in b.edge.iter().zip(turn) {
-        let turn = turn.lanes();
-        for i in 0..L {
-            torque[edge[i] as usize] += turn[i];
-        }
-    }
+    (0..3).for_each(|c| torque[c] = turn[c].lanes());
 
     let mut was = Before {
         fold,

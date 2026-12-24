@@ -6,6 +6,7 @@
 //! joint's spots as bolts share it, and a spot lets go once the load beyond its strength has
 //! drawn it open. The parts then move on as they were moving, so tearing makes and loses nothing.
 
+use crate::crew::{Crew, Split};
 use crate::frame::{groups, spread, Frames, FREE};
 use crate::model::{Model, Spot};
 use crate::share::{Joint, Share, Six};
@@ -151,14 +152,26 @@ pub struct Joints {
     /// Seams that lost a spot in this step, and points that came free.
     hurt: Vec<u32>,
     loose: Vec<u32>,
-    net: Vec<Six>,
+    felt: Vec<Felt>,
 }
+
+/// What one core found of some groups' joints.
+#[derive(Clone, Debug, Default)]
+struct Felt {
+    net: Vec<Six>,
+    hurt: Vec<u32>,
+    loose: Vec<u32>,
+    spots: u32,
+}
+
+/// Groups that one core takes at a time.
+const PIECE: usize = 6;
 
 /// What the joints need to know of the points: the sheets' pull on them (N), what contact gave
 /// them this step (N s), and their mass (kg).
 pub struct Points<'a> {
-    pub pull: &'a dyn Fn(usize) -> DVec3,
-    pub given: &'a dyn Fn(usize) -> DVec3,
+    pub pull: &'a (dyn Fn(usize) -> DVec3 + Sync),
+    pub given: &'a (dyn Fn(usize) -> DVec3 + Sync),
     pub mass: &'a [f64],
 }
 
@@ -276,18 +289,22 @@ impl Joints {
 
     /// What every joint carried over the step just taken, and what that did to it. Whether
     /// anything let go: then [`Joints::part`] is due.
-    pub fn feel(&mut self, frames: &Frames, p: &Points, gravity: DVec3, dt: f64) -> bool {
-        let Joints {
-            seams,
-            holds,
-            groups,
-            hurt,
-            loose,
-            net,
-            torn,
-            ..
-        } = self;
-        for g in groups.iter() {
+    pub fn feel(
+        &mut self,
+        frames: &Frames,
+        p: &Points,
+        gravity: DVec3,
+        dt: f64,
+        crew: &Crew,
+    ) -> bool {
+        let (seams, holds) = (Split::new(&mut self.seams), Split::new(&mut self.holds));
+        let one = |g: &Group, to: &mut Felt| {
+            let Felt {
+                net,
+                hurt,
+                loose,
+                spots,
+            } = to;
             let f = &frames.all[g.frame as usize];
             // Everything in the frame's own axes, about its centre.
             let own = f.stands.transpose();
@@ -314,15 +331,19 @@ impl Joints {
                 let need = at(r) * kg - own * ((p.pull)(i) + (p.given)(i) / dt);
                 net[body as usize][0] += need;
                 net[body as usize][1] += r.cross(need);
-                if hold != FREE && holds[hold as usize].grip.carry(need, DVec3::ZERO, kg, dt) {
-                    loose.push(hold);
-                    torn[1] += 1;
+                if hold != FREE {
+                    // A point is in one frame.
+                    let hold_on = unsafe { &mut holds.at(hold as usize).grip };
+                    if hold_on.carry(need, DVec3::ZERO, kg, dt) {
+                        loose.push(hold);
+                    }
                 }
             }
             g.share.solve(net);
             for (id, joint) in &g.seams {
                 let [force, turn] = joint.load(net);
-                let s = &mut seams[*id as usize];
+                // So is a seam.
+                let s = unsafe { seams.at(*id as usize) };
                 s.load = [f.stands * force, f.stands * turn];
                 let n = s.spots.len();
                 let kg = s.bodies.map(|b| 1.0 / frames.parts[b as usize].firm.kg);
@@ -337,10 +358,26 @@ impl Joints {
                     .retain_mut(|g| !g.carry(each + twist.cross(g.at - middle), pry, kg, dt));
                 s.steady();
                 if s.spots.len() < n {
-                    torn[0] += (n - s.spots.len()) as u32;
+                    *spots += (n - s.spots.len()) as u32;
                     hurt.push(*id);
                 }
             }
+        };
+        let groups = &self.groups;
+        let pieces = groups.len().div_ceil(PIECE);
+        crew.desks(&mut self.felt, pieces, |k, to| {
+            to.hurt.clear();
+            to.loose.clear();
+            to.spots = 0;
+            let some = &groups[k * PIECE..((k + 1) * PIECE).min(groups.len())];
+            some.iter().for_each(|g| one(g, to));
+        });
+        let Joints { hurt, loose, .. } = self;
+        for f in &self.felt[..pieces] {
+            hurt.extend_from_slice(&f.hurt);
+            loose.extend_from_slice(&f.loose);
+            self.torn[0] += f.spots;
+            self.torn[1] += f.loose.len() as u32;
         }
         !hurt.is_empty() || !loose.is_empty()
     }

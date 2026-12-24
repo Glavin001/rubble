@@ -45,24 +45,25 @@ fn a_tube_folds_at_the_published_force_on_any_mesh() {
 }
 
 /// Hit off-centre, where no formula holds, the judge is a mesh fine enough to show every fold.
+/// How the walls start out of flat moves a run's force by 3 %, so several are averaged.
 #[test]
 fn off_centre_a_coarse_pair_does_as_a_fine_one() {
-    let pair = |cells, resolved| Press {
-        pair: true,
-        length: 0.1,
-        speed: 16.0,
-        metal: Metal::Sheet { cells, resolved },
-        ..Press::small(1)
+    let set = |cells, resolved| {
+        [0.27, 0.3, 0.33, 0.36].map(|waves| Press {
+            pair: true,
+            length: 0.1,
+            speed: 16.0,
+            waves,
+            metal: Metal::Sheet { cells, resolved },
+            ..Press::small(1)
+        })
     };
-    let got = all(vec![
-        pair(8, true),
-        pair(2, false),
-        pair(3, false),
-        pair(4, false),
-    ]);
-    let mean = got[1..].iter().sum::<f64>() / 3.0;
-    println!("coarse {:.2} of fine", mean / got[0]);
-    assert!((mean / got[0] - 1.0).abs() < 0.2);
+    let presses = [set(8, true), set(2, false), set(3, false), set(4, false)];
+    let got = all(presses.into_iter().flatten().collect());
+    let mean = |a: &[f64]| a.iter().sum::<f64>() / a.len() as f64;
+    let share = mean(&got[4..]) / mean(&got[..4]);
+    println!("coarse {share:.2} of fine");
+    assert!((share - 1.0).abs() < 0.2);
 }
 
 /// A member shows no folds at all, whatever its lengths, so it must take the same force too.

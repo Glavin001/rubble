@@ -21,6 +21,7 @@ mod wait;
 mod watch;
 
 use crate::clock::{Clock, Stage};
+use crate::crew::Crew;
 use crate::frame::Frames;
 use crate::grip::Grip;
 use crate::model::Tri;
@@ -29,7 +30,7 @@ use crate::simd::Grid;
 use glam::DVec3;
 pub use press::Settled;
 use press::{Press, Springs};
-use shape::{clearance, meet, near, Kind};
+use shape::{clearance, meet, near, Kind, Near};
 use solve::{Solver, Stop};
 use watch::Watches;
 
@@ -68,7 +69,23 @@ pub struct Contact {
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
     started: bool,
+    /// What each piece of a check finds, and the works each piece of the books counts.
+    finds: Vec<Finds>,
+    works: Vec<Vec<[f64; 2]>>,
+    grips: Vec<Vec<(Near, Option<Grip>)>>,
 }
+
+/// Pairs that would cross: those a push can stop, those none can, and when the first meets.
+#[derive(Clone, Debug, Default)]
+struct Finds {
+    stops: Vec<Stop>,
+    stuck: Vec<(f64, u32, u32)>,
+    first: f64,
+}
+
+/// Cells and springs that one core takes at a time.
+const CELLS: usize = 6;
+const SPRINGS: usize = 24;
 
 /// A speed that does not matter (m/s).
 const FINE: f64 = 1e-6;
@@ -104,6 +121,9 @@ impl Contact {
             done: Vec::new(),
             solver: Solver::default(),
             started: false,
+            finds: Vec::new(),
+            works: Vec::new(),
+            grips: Vec::new(),
         }
     }
 
@@ -127,8 +147,16 @@ impl Contact {
     }
 
     /// Find what could touch while points at `x` move by `v`·`dt`; `stop` needs this first.
-    pub fn look(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64, clock: &mut Clock) {
-        self.watches.look(x, grid, v, dt);
+    pub fn look(
+        &mut self,
+        x: &[DVec3],
+        grid: &[Grid],
+        v: &[DVec3],
+        dt: f64,
+        clock: &mut Clock,
+        crew: &Crew,
+    ) {
+        self.watches.look(x, grid, v, dt, crew);
         clock.lap(Stage::Find);
     }
 
@@ -141,13 +169,15 @@ impl Contact {
         m: &mut Movers,
         dt: f64,
         clock: &mut Clock,
+        crew: &Crew,
     ) -> f64 {
         self.done.append(&mut self.stops);
         self.solver.clear();
         self.stuck.clear();
         for round in 0..=ROUNDS {
             if round > 0 {
-                self.watches.again(self.solver.touched(), x, grid, m, dt);
+                self.watches
+                    .again(self.solver.touched(), x, grid, m, dt, crew);
                 clock.lap(Stage::Find);
             }
             let known = self.stops.len();
@@ -156,27 +186,24 @@ impl Contact {
             self.stuck
                 .retain(|s| !anew[s.1 as usize] && !anew[s.2 as usize]);
             let mut first = self.stuck.iter().fold(1.0f64, |t, s| t.min(s.0));
-            for &k in &self.watches.live {
-                let (a, b) = self.watches.who(k);
-                if !anew[a as usize] && !anew[b as usize] {
-                    continue;
-                }
-                let c = &self.watches.cells[k as usize];
-                let ahead = self.watches.ahead(k) as f64;
-                for l in 0..c.n as usize {
-                    let touch = c.touch.0[l] as f64;
-                    if c.gap.0[l] as f64 > ahead + FLOOR * touch {
-                        continue;
-                    }
-                    let ids = c.v.map(|v| v[l]);
-                    if let Some((t, stop)) = check(c.kind, ids, touch, x, m, dt) {
-                        first = first.min(t);
-                        match stop {
-                            Some(s) => self.stops.push(s),
-                            None => self.stuck.push((t, a, b)),
-                        }
+            let (watches, still) = (&self.watches, &*m);
+            let pieces = watches.live.len().div_ceil(CELLS);
+            crew.desks(&mut self.finds, pieces, |k, to| {
+                to.stops.clear();
+                to.stuck.clear();
+                to.first = 1.0;
+                let live = &watches.live[k * CELLS..];
+                for &k in &live[..live.len().min(CELLS)] {
+                    let (a, b) = watches.who(k);
+                    if anew[a as usize] || anew[b as usize] {
+                        look(watches, k, x, still, dt, to);
                     }
                 }
+            });
+            for f in &self.finds[..pieces] {
+                first = first.min(f.first);
+                self.stops.extend_from_slice(&f.stops);
+                self.stuck.extend_from_slice(&f.stuck);
             }
             clock.lap(Stage::Check);
             if self.stops.len() == known && first == 1.0 {
@@ -204,6 +231,29 @@ impl Contact {
     /// The points have moved by `v`·`dt`, for all or part of a step.
     pub fn moved(&mut self, dt: f64) {
         self.watches.moved(dt);
+    }
+}
+
+/// Which pairs of cell `k` would cross in the step ahead.
+fn look(w: &Watches, k: u32, x: &[DVec3], m: &Movers, dt: f64, to: &mut Finds) {
+    let c = &w.cells[k as usize];
+    let ahead = w.ahead(k) as f64;
+    for l in 0..c.n as usize {
+        let touch = c.touch.0[l] as f64;
+        if c.gap.0[l] as f64 > ahead + FLOOR * touch {
+            continue;
+        }
+        let ids = c.v.map(|v| v[l]);
+        if let Some((t, stop)) = check(c.kind, ids, touch, x, m, dt) {
+            to.first = to.first.min(t);
+            match stop {
+                Some(s) => to.stops.push(s),
+                None => {
+                    let (a, b) = w.who(k);
+                    to.stuck.push((t, a, b));
+                }
+            }
+        }
     }
 }
 

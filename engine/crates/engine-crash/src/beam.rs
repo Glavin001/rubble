@@ -8,6 +8,7 @@
 //!
 //! What those six cost the metal is [`crate::span`]'s business.
 
+use crate::crew::{Crew, Split};
 use crate::fiber::MOST;
 use crate::fold::Law;
 use crate::frame::{Frames, Mass};
@@ -48,13 +49,19 @@ pub struct Beam {
 #[derive(Clone, Debug, Default)]
 pub struct Beams {
     pub all: Vec<Beam>,
+    /// What each does to its two bodies: a push, and a turn about the frame's centre.
+    pulls: Vec<[[DVec3; 2]; 2]>,
+    tallies: Vec<Tally>,
 }
+
+/// Lengths that one core takes at a time.
+const PIECE: usize = 12;
 
 impl Beams {
     /// The model's members, and the mass each gives its two bodies.
     pub fn new(m: &Model) -> (Beams, Vec<Vec<Mass>>) {
         let mut masses = vec![Vec::new(); m.bodies.len()];
-        let all = m
+        let all: Vec<Beam> = m
             .members
             .iter()
             .map(|b| {
@@ -115,12 +122,41 @@ impl Beams {
                 }
             })
             .collect();
-        (Beams { all }, masses)
+        let pulls = vec![[[DVec3::ZERO; 2]; 2]; all.len()];
+        let beams = Beams {
+            all,
+            pulls,
+            tallies: Vec::new(),
+        };
+        (beams, masses)
     }
 
     /// Add every member's pull to its frames.
-    pub fn forces(&mut self, frames: &mut Frames, m: &[Material], dt: f64, damping: f64) -> Tally {
-        forces(&mut self.all, frames, m, dt, damping)
+    pub fn forces(
+        &mut self,
+        frames: &mut Frames,
+        m: &[Material],
+        dt: f64,
+        damping: f64,
+        crew: &Crew,
+    ) -> Tally {
+        self.tallies
+            .resize(self.all.len().div_ceil(PIECE), Tally::default());
+        let (pulls, tallies) = (Split::new(&mut self.pulls), Split::new(&mut self.tallies));
+        let still = &*frames;
+        crew.chunks(&mut self.all, PIECE, |k, some| {
+            // Each length has places of its own.
+            let pulls = unsafe { pulls.range(k * PIECE..k * PIECE + some.len()) };
+            unsafe { *tallies.at(k) = forces(some, still, pulls, m, dt, damping) };
+        });
+        for (b, pull) in self.all.iter().zip(&self.pulls) {
+            for (&body, &[f, t]) in b.ends.iter().zip(pull) {
+                frames.push(body, f, t);
+            }
+        }
+        let mut all = Tally::default();
+        self.tallies.iter().for_each(|t| all.add(t));
+        all
     }
 
     /// Soften what a step of squared frequency `most` (1/s²) cannot carry.
@@ -286,7 +322,8 @@ fn shares(all: &[Beam], frames: &Frames) -> Vec<f64> {
 wide!(
     fn forces = every(
         all: &mut [Beam],
-        frames: &mut Frames,
+        frames: &Frames,
+        pulls: &mut [[[DVec3; 2]; 2]],
         materials: &[Material],
         dt: f64,
         damping: f64,
@@ -296,14 +333,15 @@ wide!(
 #[inline(always)]
 fn every<W: Wide>(
     all: &mut [Beam],
-    frames: &mut Frames,
+    frames: &Frames,
+    pulls: &mut [[[DVec3; 2]; 2]],
     materials: &[Material],
     dt: f64,
     damping: f64,
 ) -> Tally {
     let mut tally = Tally::default();
-    for b in all {
-        one::<W>(b, frames, materials, dt, damping, &mut tally);
+    for (b, pull) in all.iter_mut().zip(pulls) {
+        *pull = one::<W>(b, frames, materials, dt, damping, &mut tally);
     }
     tally
 }
@@ -311,12 +349,12 @@ fn every<W: Wide>(
 #[inline(always)]
 fn one<W: Wide>(
     b: &mut Beam,
-    frames: &mut Frames,
+    frames: &Frames,
     materials: &[Material],
     dt: f64,
     damping: f64,
     tally: &mut Tally,
-) {
+) -> [[DVec3; 2]; 2] {
     let on = |k: usize| frames.parts[b.ends[k] as usize].frame as usize;
     let (fa, fb) = (&frames.all[on(0)], &frames.all[on(1)]);
     let arms = [
@@ -358,7 +396,8 @@ fn one<W: Wide>(
     let force = -(e * pull + (lean - e * lean.dot(e)) / long);
     let turn_a = -(ea.by_frame[0] * a2 + ea.by_frame[1] * a3 + by_twist * twist);
     let turn_b = -(eb.by_frame[0] * b2 + eb.by_frame[1] * b3 - by_twist * twist);
-    for (k, f, t) in [(0, -force, turn_a), (1, force, turn_b)] {
-        frames.push(b.ends[k], f, t + arms[k].cross(f));
-    }
+    [
+        [-force, turn_a + arms[0].cross(-force)],
+        [force, turn_b + arms[1].cross(force)],
+    ]
 }

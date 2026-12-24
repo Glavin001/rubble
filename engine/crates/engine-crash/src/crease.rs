@@ -1,5 +1,7 @@
 //! The fold angle at every edge two triangles share, and the force its torque makes.
 
+use crate::crew::{Crew, Split};
+use crate::gather::Gather;
 use crate::simd::{atan2, Grid, Wide, F8, L, V3};
 use crate::wide;
 
@@ -13,6 +15,8 @@ pub(crate) struct Block {
     /// The angle at rest, and now (unwrapped past ±π).
     rest: F8,
     now: F8,
+    /// Where the torques its two triangles ask of it are.
+    asked: [[u32; L]; 2],
     /// How far it turned this step, and the torque and the damping's torque a step ago.
     turned: F8,
     held: F8,
@@ -24,12 +28,11 @@ pub struct Creases {
     blocks: Vec<Block>,
     /// θ − rest, per edge; the last slot is the free edges' (always 0).
     pub angle: Vec<f32>,
-    /// The torque the triangles ask of each edge.
-    pub torque: Vec<f32>,
     /// How sharply each edge's angle answers its corners: 1/altitude² of its two triangles
     /// added (1/m²).
     pub sharp: Vec<f32>,
     count: usize,
+    heat: Vec<f64>,
 }
 
 impl Creases {
@@ -39,9 +42,9 @@ impl Creases {
         let mut s = Creases {
             blocks: Vec::new(),
             angle: vec![0.0; slots],
-            torque: vec![0.0; slots],
             sharp: vec![0.0; slots],
             count: edges.len(),
+            heat: Vec::new(),
         };
         for group in edges.chunks(L) {
             // Empty lanes repeat the first edge; no triangle asks them for torque.
@@ -51,6 +54,7 @@ impl Creases {
                 along: [F8::ZERO; 2],
                 rest: F8::ZERO,
                 now: F8::ZERO,
+                asked: [[0; L]; 2],
                 turned: F8::ZERO,
                 held: F8::ZERO,
                 drag: F8::ZERO,
@@ -63,12 +67,13 @@ impl Creases {
             }
             s.blocks.push(b);
         }
-        s.measure(x);
+        let alone = Crew::default();
+        s.measure(x, &alone);
         for b in &mut s.blocks {
             b.rest = b.now;
             b.turned = F8::ZERO;
         }
-        s.measure(x);
+        s.measure(x, &alone);
         s
     }
     /// The slot a triangle's free edge points at.
@@ -81,20 +86,60 @@ impl Creases {
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
-    /// The fold angles from positions, and clear the torques.
-    pub fn measure(&mut self, x: &[Grid]) {
-        measure(&mut self.blocks, x, &mut self.angle, &mut self.sharp);
-        self.torque.fill(0.0);
+    /// The triangles ask these edges for torque, in order; a place after them all holds none.
+    pub fn asked(&mut self, edges: impl ExactSizeIterator<Item = u32> + Clone) {
+        let none = edges.len() as u32;
+        self.blocks
+            .iter_mut()
+            .for_each(|b| b.asked = [[none; L]; 2]);
+        for (k, e) in edges.enumerate().filter(|e| (e.1 as usize) < self.count) {
+            let [a, b] = &mut self.blocks[e as usize / L].asked;
+            let to = if a[e as usize % L] == none { a } else { b };
+            assert!(to[e as usize % L] == none, "an edge has two triangles");
+            to[e as usize % L] = k as u32;
+        }
     }
-    /// Turn the torques into forces, with the metal's damping: `by` of how much each torque
-    /// changed. Returns the heat it made since the last step (J).
-    pub fn push(&mut self, f: &mut [[f32; 4]], by: f32) -> f64 {
-        push(&mut self.blocks, &self.torque, f, by)
+    /// The points the edges push on, four eights to an eight of edges, and how many eights each
+    /// piece of [`Creases::push`] pushes on.
+    pub fn points(&self) -> impl Iterator<Item = [u32; L]> + '_ {
+        self.blocks.iter().flat_map(|b| b.v)
+    }
+    pub fn pieces(&self) -> impl Iterator<Item = usize> + '_ {
+        self.blocks.chunks(PIECE).map(|b| 4 * b.len())
+    }
+    /// The fold angles from positions.
+    pub fn measure(&mut self, x: &[Grid], crew: &Crew) {
+        let (angle, sharp) = (Split::new(&mut self.angle), Split::new(&mut self.sharp));
+        crew.chunks(&mut self.blocks, PIECE, |k, b| {
+            let own = k * PIECE * L..(k * PIECE + b.len()) * L;
+            // Each edge has places of its own.
+            let (angle, sharp) = unsafe { (angle.range(own.clone()), sharp.range(own)) };
+            measure(b, x, angle, sharp);
+        });
+    }
+    /// Turn the `torques` the triangles ask for into pushes, with the metal's damping: `by` of
+    /// how much each torque changed. Returns the heat it made since the last step (J).
+    pub fn push(&mut self, torques: &[f32], to: &mut Gather, by: f32, crew: &Crew) -> f64 {
+        let mut rows = std::mem::take(&mut to.rows);
+        let own = Split::new(&mut rows);
+        self.heat.resize(self.blocks.len().div_ceil(PIECE), 0.0);
+        let heat = Split::new(&mut self.heat);
+        crew.chunks(&mut self.blocks, PIECE, |k, b| {
+            // Each piece has rows of its own.
+            let rows = unsafe { own.range(to.own(k)) };
+            rows.fill([0.0; 4]);
+            unsafe { *heat.at(k) = push(b, torques, &to.at[k * PIECE * 4..], rows, by) };
+        });
+        to.rows = rows;
+        self.heat.iter().sum()
     }
 }
 
+/// Eights of edges that one core takes at a time.
+const PIECE: usize = 48;
+
 wide!(fn measure = measure_all(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]));
-wide!(fn push = push_all(blocks: &mut [Block], torque: &[f32], f: &mut [[f32; 4]], by: f32) -> f64);
+wide!(fn push = push_all(blocks: &mut [Block], torques: &[f32], at: &[[u32; L]], to: &mut [[f32; 4]], by: f32) -> f64);
 
 #[inline(always)]
 fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sharp: &mut [f32]) {
@@ -133,10 +178,16 @@ fn measure_all<W: Wide>(blocks: &mut [Block], x: &[Grid], angle: &mut [f32], sha
 }
 
 #[inline(always)]
-fn push_all<W: Wide>(blocks: &mut [Block], torque: &[f32], f: &mut [[f32; 4]], by: f32) -> f64 {
+fn push_all<W: Wide>(
+    blocks: &mut [Block],
+    torques: &[f32],
+    at: &[[u32; L]],
+    to: &mut [[f32; 4]],
+    by: f32,
+) -> f64 {
     let mut heat = 0.0;
-    for (b, t) in blocks.iter_mut().zip(torque.chunks_exact(L)) {
-        let t = W::load(&F8(std::array::from_fn(|i| t[i])));
+    for (b, at) in blocks.iter_mut().zip(at.chunks_exact(4)) {
+        let t = W::gather(torques, &b.asked[0]) + W::gather(torques, &b.asked[1]);
         let drag = (t - W::load(&b.held)) * by;
         heat += 0.5 * ((drag + W::load(&b.drag)) * W::load(&b.turned)).sum() as f64;
         t.store(&mut b.held);
@@ -144,10 +195,10 @@ fn push_all<W: Wide>(blocks: &mut [Block], torque: &[f32], f: &mut [[f32; 4]], b
         let k = -(t + drag);
         let (c, d) = (V3::load(&b.grad[0]).scale(k), V3::load(&b.grad[1]).scale(k));
         let at_b = -(c.scale(W::load(&b.along[0])) + d.scale(W::load(&b.along[1])));
-        W::scatter_add(-(c + d + at_b), f, &b.v[0]);
-        W::scatter_add(at_b, f, &b.v[1]);
-        W::scatter_add(c, f, &b.v[2]);
-        W::scatter_add(d, f, &b.v[3]);
+        W::scatter_add(-(c + d + at_b), to, &at[0]);
+        W::scatter_add(at_b, to, &at[1]);
+        W::scatter_add(c, to, &at[2]);
+        W::scatter_add(d, to, &at[3]);
     }
     heat
 }

@@ -1,8 +1,9 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
-//! [speed=KMH] [rate=HZ] [run=N] [ms=T] [frames=N] [check=N] [out=DIR] [pulse=FILE] [tow=G from=T]`. Every step's motion is asked by the
+//! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
+//! [tow=G from=T]`. How many cores makes no difference to the result. Every step's motion is asked by the
 //! independent checker whether anything crossed, or every `check`th; 0 leaves it out. `tow` drags the
 //! cars back the way they came with so many times their weight, from time `from` (ms).
-use engine_crash::{crossing::in_step, Model, Sim};
+use engine_crash::{crew::Crew, crossing::in_step, Model, Sim};
 use engine_crash_lab::{
     car::RATE,
     crash,
@@ -23,6 +24,7 @@ fn main() {
         let m = &set.model;
         let mut s = Sim::new(m);
         s.gravity.y = -9.81;
+        s.crew = Crew::new(opt("cores", 1.0) as usize);
         let dt = 1.0 / opt("rate", RATE);
         let end = opt("ms", 1e3 * set.time) / 1e3;
         let steps = (end / dt).ceil() as usize;
