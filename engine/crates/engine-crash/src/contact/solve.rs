@@ -1,12 +1,9 @@
 //! The impulses that stop every pair about to cross, all together and exactly.
 //!
 //! A stop may only push. It must leave its pair parting at no less than a given speed, and it
-//! pushes only if that is what holds the pair there. Which of them push is guessed, the guess
-//! solved directly, and those that came out wrong are swapped over, until none are: many at a
-//! time while that helps, else one at a time, which always ends (block principal pivoting).
-//! Sweeping over the pairs instead takes hundreds of rounds where thin sheet is caught between
-//! heavy things, and that is what a crash is.
+//! pushes only if that is what holds the pair there ([`Group`]).
 
+use super::group::Group;
 use super::shape::Kind;
 use crate::frame::FREE;
 use crate::grip::Grip;
@@ -45,10 +42,7 @@ struct Part {
 /// Added to what each stop answers to itself, as a share: two stops for one pair would else
 /// leave nothing to say which of them pushes, and stops that cannot all be met would push
 /// without end. It lets a pair close at this share of the speed it is stopped from.
-const EVEN: f64 = 1e-6;
-/// Guesses before sweeping instead, and how many sweeps.
-const GUESSES: usize = 40;
-const SWEEPS: usize = 200;
+pub const EVEN: f64 = 1e-6;
 /// Rounds of rubbing between two of pushing.
 const RUBS: usize = 3;
 
@@ -63,7 +57,7 @@ pub struct Solver {
     /// The stops that push on things joined by stops have the same root.
     root: Vec<u32>,
     order: Vec<(u32, u32)>,
-    group: Group,
+    groups: Vec<Group>,
 }
 
 /// Where row `i` of the answers starts.
@@ -163,6 +157,17 @@ impl Solver {
             self.order.push((top, i));
         }
         self.order.sort_unstable();
+        // Rubbing changes how they move, not how they answer to pushes.
+        let own = self.order.chunk_by(|a, b| a.0 == b.0);
+        let n = own.clone().count();
+        if self.groups.len() < n {
+            self.groups.resize_with(n, Group::default);
+        }
+        for (own, g) in own.zip(&mut self.groups) {
+            g.gather(own.len(), |r, c| {
+                self.answers[row(own[r].1 as usize) + own[c].1 as usize]
+            });
+        }
         for k in 0..=RUBS {
             self.push(stops, m, fine, push);
             if k == RUBS {
@@ -190,179 +195,22 @@ impl Solver {
 
     /// The pushes alone, given how everything moves.
     fn push(&mut self, stops: &mut [Stop], m: &mut Movers, fine: f64, log: &mut [DVec3]) {
-        for own in self.order.chunk_by(|a, b| a.0 == b.0) {
-            let g = &mut self.group;
-            g.gather(own, stops, m, &self.answers);
+        let own = self.order.chunk_by(|a, b| a.0 == b.0);
+        for (own, g) in own.zip(&mut self.groups) {
+            let own = own.iter().map(|&(_, i)| i as usize);
+            g.look(own.clone().map(|i| {
+                let s = &stops[i];
+                (s.push, s.grip.parting(m).dot(s.n) - s.part)
+            }));
             if g.solve(fine) {
-                for (&(_, i), &push) in own.iter().zip(&g.push) {
-                    let s = &mut stops[i as usize];
+                for (i, &push) in own.zip(&g.push) {
+                    let s = &mut stops[i];
                     s.grip.give(m, s.n * (push - s.push), log);
                     s.push = push;
                 }
             }
         }
     }
-}
-
-/// Stops that lean on each other.
-#[derive(Clone, Debug, Default)]
-struct Group {
-    n: usize,
-    /// The whole matrix of answers.
-    a: Vec<f64>,
-    /// How fast each pair would part, over what it must, without any pushes.
-    bare: Vec<f64>,
-    push: Vec<f64>,
-    old: Vec<f64>,
-    over: Vec<f64>,
-    /// Which push, and their matrix's factor.
-    on: Vec<bool>,
-    who: Vec<usize>,
-    l: Vec<f64>,
-    y: Vec<f64>,
-}
-
-impl Group {
-    fn gather(&mut self, own: &[(u32, u32)], stops: &[Stop], m: &Movers, answers: &[f64]) {
-        let n = own.len();
-        self.n = n;
-        self.a.clear();
-        self.a.resize(n * n, 0.0);
-        self.push.clear();
-        self.on.clear();
-        self.bare.clear();
-        self.over.clear();
-        for (r, &(_, i)) in own.iter().enumerate() {
-            let s = &stops[i as usize];
-            self.push.push(s.push);
-            for (c, &(_, j)) in own[..=r].iter().enumerate() {
-                let w = answers[row(i as usize) + j as usize];
-                (self.a[r * n + c], self.a[c * n + r]) = (w, w);
-            }
-            self.over.push(s.grip.parting(m).dot(s.n) - s.part);
-        }
-        for r in 0..n {
-            self.bare
-                .push(self.over[r] - dot(&self.a[r * n..][..n], &self.push));
-        }
-    }
-
-    /// Find the pushes; returns whether they changed.
-    fn solve(&mut self, fine: f64) -> bool {
-        let n = self.n;
-        let wrong = |push: f64, over: f64| push < 0.0 || over < -fine || push > 0.0 && over > fine;
-        if (0..n).all(|i| !wrong(self.push[i], self.over[i])) {
-            return false;
-        }
-        self.old.clone_from(&self.push);
-        self.on
-            .extend((0..n).map(|i| self.push[i] > 0.0 || self.over[i] < 0.0));
-        let (mut fewest, mut tries) = (n + 1, 3usize);
-        for _ in 0..GUESSES {
-            self.direct();
-            let off = |s: &Self, i: usize| {
-                if s.on[i] {
-                    s.push[i] * s.a[i * n + i] < -fine
-                } else {
-                    s.over[i] < -fine
-                }
-            };
-            let count = (0..n).filter(|&i| off(self, i)).count();
-            if count == 0 {
-                self.push.iter_mut().for_each(|p| *p = p.max(0.0));
-                return true;
-            }
-            let all = count < fewest || tries > 0;
-            if count < fewest {
-                (fewest, tries) = (count, 3);
-            } else {
-                tries = tries.saturating_sub(1);
-            }
-            for i in (0..n).rev() {
-                if off(self, i) {
-                    self.on[i] = !self.on[i];
-                    if !all {
-                        break;
-                    }
-                }
-            }
-        }
-        // Rounding keeps the guesses going round. Sweeps only ever take energy out.
-        self.push.clone_from(&self.old);
-        for _ in 0..SWEEPS {
-            let mut worst = 0.0f64;
-            for i in 0..n {
-                let a = &self.a[i * n..][..n];
-                let over = self.bare[i] + dot(a, &self.push);
-                let push = (self.push[i] - over / a[i]).max(0.0);
-                worst = worst.max((push - self.push[i]).abs() * a[i]);
-                self.push[i] = push;
-            }
-            if worst < fine {
-                break;
-            }
-        }
-
-        true
-    }
-
-    /// The pushes of those that push, and how fast the others then part.
-    fn direct(&mut self) {
-        let n = self.n;
-        self.who.clear();
-        self.who.extend((0..n).filter(|&i| self.on[i]));
-        let k = self.who.len();
-        self.l.clear();
-        self.l.resize(k * k, 0.0);
-        self.y.clear();
-        for r in 0..k {
-            let i = self.who[r];
-            let (done, mine) = self.l.split_at_mut(r * k);
-            for c in 0..r {
-                let theirs = &done[c * k..][..=c];
-                let v = self.a[i * n + self.who[c]] - dot(&mine[..c], &theirs[..c]);
-                mine[c] = v * theirs[c];
-            }
-            let own = self.a[i * n + i];
-            let left = (own - dot(&mine[..r], &mine[..r])).max(EVEN * own);
-            // Kept as its inverse.
-            mine[r] = 1.0 / left.sqrt();
-            let y = (-self.bare[i] - dot(&mine[..r], &self.y)) * mine[r];
-            self.y.push(y);
-        }
-        self.push.fill(0.0);
-        for r in (0..k).rev() {
-            let x = self.y[r] * self.l[r * k + r];
-            self.push[self.who[r]] = x;
-            for c in 0..r {
-                self.y[c] -= self.l[r * k + c] * x;
-            }
-        }
-        for i in 0..n {
-            self.over[i] = if self.on[i] {
-                0.0
-            } else {
-                self.bare[i] + dot(&self.a[i * n..][..n], &self.push)
-            };
-        }
-    }
-}
-
-/// Σ aᵢ bᵢ, four at a time.
-#[inline]
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let (a4, b4) = (a.chunks_exact(4), b.chunks_exact(4));
-    let rest: f64 = a4
-        .remainder()
-        .iter()
-        .zip(b4.remainder())
-        .map(|(a, b)| a * b)
-        .sum();
-    let mut s = [0.0; 4];
-    for (a, b) in a4.zip(b4) {
-        (0..4).for_each(|k| s[k] += a[k] * b[k]);
-    }
-    s[0] + s[1] + s[2] + s[3] + rest
 }
 
 /// Points and frames in groups, with what the pairs of each hold and owe.
