@@ -36,6 +36,16 @@ impl Grip {
             gone: 0.0,
         }
     }
+    /// The load that it surely carries, however that lies and pries: `carry` with less than this
+    /// for |f| + |pry| does nothing.
+    fn safe(&self) -> f64 {
+        if self.speed == 0.0 {
+            // It is drawn and sheared by no more than all of the load each.
+            0.7 * self.pull.min(self.shear)
+        } else {
+            0.0
+        }
+    }
     /// Carry `f`, what the first side does to the second, and `pry`, its turning in the spot
     /// itself over half a flange (N), for `dt` between two sides that together weigh `kg` to it:
     /// whether it lets go. Beyond its strength it holds with that and no more, and the rest draws
@@ -69,6 +79,10 @@ pub struct Seam {
     /// The middle of its spots, and the inverse of their spread about it.
     middle: DVec3,
     spread: DMat3,
+    /// How far the furthest is from the middle, and the load that every one of them surely
+    /// carries (m, N).
+    reach: f64,
+    safe: f64,
     /// What the first body does to the second there (N, N m), in the world's axes.
     pub load: [DVec3; 2],
 }
@@ -84,6 +98,12 @@ impl Seam {
         let own = DMat3::from_diagonal(DVec3::splat(FLANGE * FLANGE));
         let sum = |a: DMat3, s: &Grip| a + spread(s.at - self.middle) + own;
         self.spread = self.spots.iter().fold(DMat3::ZERO, sum).inverse();
+        let far = |s: &Grip| s.at.distance(self.middle);
+        self.reach = self.spots.iter().map(far).fold(0.0, f64::max);
+        self.steady();
+    }
+    fn steady(&mut self) {
+        self.safe = self.spots.iter().map(Grip::safe).fold(f64::MAX, f64::min);
     }
     pub fn holds(&self) -> usize {
         self.spots.len()
@@ -155,6 +175,8 @@ impl Joints {
                         spots: w.spots.iter().map(Grip::new).collect(),
                         middle: DVec3::ZERO,
                         spread: DMat3::ZERO,
+                        reach: 0.0,
+                        safe: 0.0,
                         load: [DVec3::ZERO; 2],
                     };
                     s.settle();
@@ -307,8 +329,13 @@ impl Joints {
                 let kg = 1.0 / ((kg[0] + kg[1]) * n as f64);
                 let (each, twist, middle) = (force / n as f64, s.spread * turn, s.middle);
                 let pry = twist * FLANGE;
+                let turn = twist.length();
+                if each.length() + turn * (s.reach + FLANGE) < s.safe {
+                    continue;
+                }
                 s.spots
                     .retain_mut(|g| !g.carry(each + twist.cross(g.at - middle), pry, kg, dt));
+                s.steady();
                 if s.spots.len() < n {
                     torn[0] += (n - s.spots.len()) as u32;
                     hurt.push(*id);
