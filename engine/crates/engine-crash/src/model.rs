@@ -26,6 +26,9 @@ pub struct Model {
     pub fixed: Vec<u32>,
     /// Part names, by `Tri::part`.
     pub parts: Vec<String>,
+    /// The mesh is fine enough to show every fold: none are hidden in its cells.
+    #[serde(default)]
+    pub resolved: bool,
 }
 
 impl Model {
@@ -44,7 +47,6 @@ impl Model {
     }
     /// A flat sheet of `nu` × `nv` cells from `o` along `u` and `v`; returns its points, row by
     /// row. Diagonals alternate, so the mesh has no preferred direction.
-    #[allow(clippy::too_many_arguments)]
     pub fn sheet(
         &mut self,
         o: [f64; 3],
@@ -64,7 +66,6 @@ impl Model {
         ids
     }
     /// Triangles over a grid of points already made; `round` joins the last column to the first.
-    #[allow(clippy::too_many_arguments)]
     pub fn grid(
         &mut self,
         ids: &[u32],
@@ -95,7 +96,6 @@ impl Model {
         }
     }
     /// A square tube along z: `n` cells a side, `nz` along; its open ends are free.
-    #[allow(clippy::too_many_arguments)]
     pub fn square_tube(
         &mut self,
         o: [f64; 3],
@@ -120,6 +120,19 @@ impl Model {
             .collect();
         self.grid(&ids, 4 * n, nz, true, thick, material, part);
         ids
+    }
+    /// Puts the walls of a square tube along z out of flat by `by` (m), as real ones are: waves
+    /// as long as a wall is wide, two walls in where the other two are out. A perfect tube
+    /// folds at a higher load than any real one. (EN 10219 allows 0.8 % of the side, or 0.5 mm.)
+    pub fn wave(&mut self, tube: &[u32], o: [f64; 3], side: f64, by: f64) {
+        let pi = std::f64::consts::PI;
+        for &i in tube {
+            let p = &mut self.points[i as usize];
+            let (a, b) = ((p[0] - o[0]) / side, (p[1] - o[1]) / side);
+            let wave = by * (pi * (p[2] - o[2]) / side).sin();
+            p[1] += 2.0 * b * wave * (pi * a).cos();
+            p[0] -= 2.0 * a * wave * (pi * b).cos();
+        }
     }
     pub fn set_velocity(&mut self, ids: impl IntoIterator<Item = u32>, v: [f64; 3]) {
         for i in ids {

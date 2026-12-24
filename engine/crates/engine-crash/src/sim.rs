@@ -5,6 +5,7 @@
 
 use crate::contact::Contact;
 use crate::crease::Creases;
+use crate::fold::{self, Law};
 use crate::ledger::Ledger;
 use crate::material::Material;
 use crate::model::{Model, Tri};
@@ -40,6 +41,9 @@ pub struct Sim {
     /// The sheets' forces a step ago.
     before: Vec<[f32; 4]>,
     was: Vec<DVec3>,
+    /// Where the points were each time contact split the last step: between these they moved
+    /// evenly.
+    pub bends: Vec<Vec<DVec3>>,
 }
 
 impl Sim {
@@ -62,7 +66,7 @@ impl Sim {
             .collect();
         m.fixed.iter().for_each(|&i| inv[i as usize] = 0.0);
         let grid = x.iter().map(|&p| to_grid(p)).collect::<Vec<_>>();
-        let (creases, seeds) = mesh(&m.tris, &x, &grid);
+        let (creases, seeds) = mesh(m, &x, &grid);
         let contact = Contact::new(&m.tris, n);
         let blocks = seeds
             .chunks(L)
@@ -71,6 +75,7 @@ impl Sim {
         let mut s = Sim {
             v: m.velocity.iter().map(|&p| p.into()).collect(),
             was: vec![DVec3::ZERO; n],
+            bends: Vec::new(),
             force: vec![[0.0; 4]; n],
             before: vec![[0.0; 4]; n],
             damping: 0.05,
@@ -211,6 +216,7 @@ impl Sim {
         self.contact
             .press(&self.x, &self.grid, &self.was, &mut self.v, &self.inv, dt);
         self.contact.look(&self.x, &self.grid, &self.v, dt);
+        self.bends.clear();
         let mut left = dt;
         while left > 0.0 {
             let safe = self
@@ -223,11 +229,12 @@ impl Sim {
             self.contact.moved(&self.v, go);
             left -= go;
             if left > 0.0 {
+                self.bends.push(self.x.clone());
                 self.place();
                 self.contact.look(&self.x, &self.grid, &self.v, left);
             }
         }
-        self.ledger.pressed = self.contact.settle(&self.was, &self.v);
+        self.ledger.pressed = self.contact.settle(&self.was, &self.v, &self.inv);
         self.account(dt, tally);
         self.steps += 1;
         self.time += dt;
@@ -291,7 +298,8 @@ fn wide(f: [f32; 4]) -> DVec3 {
 ///
 /// Where more than two sheets meet on an edge, the two that run on most nearly flat share a
 /// crease and each other one is hinged to the first.
-fn mesh(tris: &[Tri], x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<Seed>) {
+fn mesh(m: &Model, x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<Seed>) {
+    let tris = &m.tris[..];
     let at = |i: u32| x[i as usize];
     // Edge (low, high) → the triangles on it, as (triangle, opposite corner).
     let mut on: BTreeMap<[u32; 2], Vec<(usize, usize)>> = BTreeMap::new();
@@ -337,14 +345,21 @@ fn mesh(tris: &[Tri], x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<Seed>) {
     }
     let creases = Creases::new(&edges, grid);
     let free = creases.free_slot();
+    let mut laws = fold::laws(tris, x, &m.materials);
+    if m.resolved {
+        laws.iter_mut().for_each(|(_, l)| *l = Law::NEVER);
+    }
     let seeds = tris
         .iter()
         .zip(&slot)
-        .map(|(t, s)| Seed {
+        .zip(laws)
+        .map(|((t, s), (width, law))| Seed {
             v: t.v,
             edge: s.map(|(e, _)| if e == u32::MAX { free } else { e }),
             back: s.map(|(_, b)| b),
             thick: t.thick,
+            law,
+            width,
             material: t.material,
         })
         .collect();

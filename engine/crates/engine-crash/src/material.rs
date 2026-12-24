@@ -143,6 +143,18 @@ impl Material {
             flow: Flow::perfect(0.2e6),
         }
     }
+    /// The stress to reckon folding work with: midway between yield and ultimate, as the tube
+    /// tests behind the folding formulas do.
+    pub fn folding(&self) -> f64 {
+        let top = self
+            .flow
+            .pa
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| s as f64 * (-strain(i) as f64).exp())
+            .fold(0.0, f64::max);
+        0.5 * (self.flow.pa[0] as f64 + top)
+    }
     /// Speed of a stretching wave in a thin sheet (m/s).
     pub fn sheet_wave(&self) -> f64 {
         (self.e / (self.density * (1.0 - self.nu * self.nu))).sqrt()

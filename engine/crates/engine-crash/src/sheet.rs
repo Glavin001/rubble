@@ -22,6 +22,7 @@
 //! ê = ε̄/soft the mean strain at the true stiffness, the depths' stresses are C(ê + ε̃), so the
 //! flow is worked out as if nothing were softened and its mean part then counts `soft` times.
 
+use crate::fold::{self, Law};
 use crate::material::Material;
 use crate::simd::{Grid, Plain, Wide, F8, L};
 use crate::wide;
@@ -57,6 +58,7 @@ pub struct Block {
     nu: F8,
     light: F8,
     depth: [Depth; DEPTHS],
+    tucks: Tucks,
     /// Smoothed plastic strain rate (1/s).
     rate: F8,
     material: [u16; L],
@@ -74,6 +76,26 @@ struct Depth {
     slope: F8,
 }
 
+/// The folds hidden inside each triangle ([`crate::fold`]).
+#[derive(Clone, Copy, Debug)]
+struct Tucks {
+    /// The stresses they take when slow (Pa).
+    peak: F8,
+    mean: F8,
+    /// The least stress any more folding could take now.
+    ease: F8,
+    /// The shortening in them (logarithmic: 11, 22, 12), and the share of the area left showing.
+    gone: [F8; 3],
+    shown: F8,
+    /// The mean stress a step ago (Pa).
+    last: [F8; 3],
+    /// Strain rate in the folds for a shortening of 1 a second, and how much stronger the metal
+    /// in them is for its rate now.
+    pace: F8,
+    rate: F8,
+    lift: F8,
+}
+
 /// What a triangle is built from.
 #[derive(Clone, Copy, Debug)]
 pub struct Seed {
@@ -82,6 +104,9 @@ pub struct Seed {
     /// Edges whose angle opens to the triangle's back.
     pub back: [bool; 3],
     pub thick: f64,
+    /// Folding inside it, and the width of its wall (m).
+    pub law: Law,
+    pub width: f64,
     pub material: u16,
 }
 
@@ -118,6 +143,17 @@ impl Block {
             nu: zero,
             light: zero,
             depth: [depth; DEPTHS],
+            tucks: Tucks {
+                peak: F8::all(f32::MAX),
+                mean: F8::all(f32::MAX),
+                ease: F8::all(f32::MAX),
+                gone: [zero; 3],
+                shown: one,
+                last: [zero; 3],
+                pace: zero,
+                rate: zero,
+                lift: one,
+            },
             rate: zero,
             material: [0; L],
             used: 0,
@@ -148,6 +184,11 @@ impl Block {
             b.true_c.0[i] = (m.e / (1.0 - m.nu * m.nu)) as f32;
             b.nu.0[i] = m.nu as f32;
             b.light.0[i] = (1.0 / m.density) as f32;
+            let cell = (2.0 * area).sqrt();
+            b.tucks.peak.0[i] = s.law.peak as f32;
+            b.tucks.ease.0[i] = s.law.peak as f32;
+            b.tucks.mean.0[i] = s.law.mean as f32;
+            b.tucks.pace.0[i] = (fold::RATE * cell / s.width) as f32;
             let (y, slope) = m.flow.at(0.0);
             for d in &mut b.depth {
                 d.yield_pa.0[i] = y;
@@ -256,7 +297,7 @@ fn reshape<W: Wide>(b: &mut Block, sharp: W, most: f32) -> (W, W) {
         let was = W::load(&b.h[c]);
         W::pick(W::zero().gt(was), -h[c], h[c]).store(&mut b.h[c]);
     }
-    (W::load(&b.vol) * det).store(&mut b.half);
+    (W::load(&b.vol) * det * W::load(&b.tucks.shown)).store(&mut b.half);
     let (stretch, bend) = ring::<W>(b);
     let t = W::load(&b.half) * 2.0;
     let bend = bend.max(t * t * sharp);
@@ -350,6 +391,59 @@ fn curl<W: Wide>(q: &[W; 4], h: &[W; 3], fold: &[W; 3]) -> [W; 3] {
     [k[0], k[1], k[2] + k[2]]
 }
 
+/// How far the triangles fold inside themselves (11, 22, 2·12, at the true stiffness, as the
+/// depths see it) under the mean strain with this sum, difference, shear and radius (stresses
+/// over `c`).
+#[inline(always)]
+fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]: [W; 4]) -> [W; 3] {
+    let (zero, one) = (W::zero(), W::all(1.0));
+    let r = radius.max(W::all(1e-20));
+    let (cos, sin) = (dif / r, shear / r);
+    let lift = W::load(&b.lift);
+    let (peak, mean) = (W::load(&b.peak), W::load(&b.mean));
+    let was = [
+        W::load(&b.gone[0]),
+        W::load(&b.gone[1]),
+        W::load(&b.gone[2]),
+    ];
+    let mid = (was[0] + was[1]) * 0.5;
+    let dev = (was[0] - was[1]) * 0.5 * cos + was[2] * sin;
+    // Along the greater principal stress, then the lesser: how far it folds, or unfolds.
+    let a = along(sum + radius, -(mid + dev), peak, mean, lift / c, soft);
+    let b2 = along(sum - radius, dev - mid, peak, mean, lift / c, soft);
+    // Giving way one way moves the stress across by ν: where both give, they share it.
+    let both = W::pick(a.abs().min(b2.abs()).gt(zero), nu, zero);
+    let k = one / (one - both * both);
+    let (a, b2) = ((a - both * b2) * k, (b2 - both * a) * k);
+    let (mid, dev) = ((a + b2) * 0.5, (a - b2) * 0.5);
+    let by = [mid + dev * cos, mid - dev * cos, dev * sin * 2.0];
+    let real = [by[0] * soft, by[1] * soft, by[2] * soft * 0.5];
+    let now = [was[0] + real[0], was[1] + real[1], was[2] + real[2]];
+    for i in 0..3 {
+        now[i].store(&mut b.gone[i]);
+    }
+    let area = (real[0] + 1.0) * (real[1] + 1.0) - real[2] * real[2];
+    (W::load(&b.shown) * area).store(&mut b.shown);
+    // Next time, the most folded way through it gives first.
+    let d = (now[0] - now[1]) * 0.5;
+    let most = (d * d + now[2] * now[2]).sqrt() - (now[0] + now[1]) * 0.5;
+    fold::stress(peak, mean, most.max(zero)).store(&mut b.ease);
+    by
+}
+
+/// How far folds already `gone` this way give under the principal stress `s` (over the
+/// stiffness): pushed, until they are packed; pulled, until they are straight.
+#[inline(always)]
+fn along<W: Wide>(s: W, gone: W, peak: W, mean: W, lift: W, soft: W) -> W {
+    let zero = W::zero();
+    let gone = gone.max(zero);
+    let past = (s.abs() - fold::stress(peak, mean, gone) * lift).max(zero);
+    let pulled = s.gt(zero);
+    let room = W::pick(pulled, gone, W::all(fold::FULL) - gone).max(zero) / soft;
+    let by = past.min(room);
+    W::pick(pulled, by, -by)
+}
+
 /// The squared yield measure of a plane stress, from its sum, difference and shear.
 #[inline(always)]
 fn mises2<W: Wide>(sum: W, dif: W, shear: W) -> W {
@@ -382,7 +476,7 @@ fn one<W: Wide>(
     let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
     let ce = pull_back(&q, [e1.dot(e1), e2.dot(e2), e1.dot(e2)]);
     let (soft, firm) = (W::load(&b.soft), W::load(&b.firm));
-    let em = [
+    let mut em = [
         (ce[0] - 1.0) * 0.5 * firm,
         (ce[1] - 1.0) * 0.5 * firm,
         ce[2] * firm,
@@ -399,6 +493,21 @@ fn one<W: Wide>(
     let (half, vol) = (W::load(&b.half), W::load(&b.vol));
     let zero = W::zero();
     let one = W::all(1.0);
+    // Folding inside the triangle, where the mean stress is more than that takes.
+    let (sum, dif) = (
+        (em[0] + em[1]) * (nu + 1.0) * 0.5,
+        (em[0] - em[1]) * (one - nu) * 0.5,
+    );
+    let shear = em[2] * (one - nu) * 0.5;
+    let radius = (dif * dif + shear * shear).sqrt();
+    let mut hid = [zero; 3];
+    let folds = W::any(((sum.abs() + radius) * c).gt(W::load(&b.tucks.ease)));
+    if folds {
+        hid = tuck(&mut b.tucks, c, nu, soft, [sum, dif, shear, radius]);
+        for c in 0..3 {
+            em[c] = em[c] - hid[c];
+        }
+    }
     let (mut n, mut m, mut mean, mut me) = ([zero; 3], [zero; 3], [zero; 3], [zero; 3]);
     let (mut held, mut lost, mut flowed) = (zero, zero, zero);
     for (d, (zeta, w)) in b.depth.iter_mut().zip(ZETA.into_iter().zip(WEIGHT)) {
@@ -484,12 +593,20 @@ fn one<W: Wide>(
         }
     }
 
-    if W::any(flowed.gt(zero)) {
+    if folds || W::any(flowed.gt(zero)) {
         // The depths' common strain Δ moves into the rest shape: q ← q·(1 + Δ)⁻¹. With the
         // metal already stretched by ē that does (1 + 2ē)Δ of work, not Δ.
-        let (d0, d1, d2) = (mean[0] * soft, mean[1] * soft, mean[2] * soft * 0.5);
+        let (d0, d1, d2) = (
+            (mean[0] + hid[0]) * soft,
+            (mean[1] + hid[1]) * soft,
+            (mean[2] + hid[2]) * soft * 0.5,
+        );
         let (s0, s1, s2) = (me[0] * soft, me[1] * soft, me[2] * soft * 0.5);
+        // Folding can drop the stress a long way within a step: its work is at the mean of
+        // before and after.
+        let half_way = |c: usize| (W::load(&b.tucks.last[c]) + n[c]) * 0.5;
         let common = (n[0] * mean[0] + n[1] * mean[1] + n[2] * mean[2]) * (soft - one)
+            + (half_way(0) * hid[0] + half_way(1) * hid[1] + half_way(2) * hid[2]) * soft
             + (n[0] * (s0 * d0 + s2 * d2)
                 + n[1] * (s1 * d1 + s2 * d2)
                 + n[2] * ((s0 + s1) * d2 + s2 * (d0 + d1)))
@@ -510,6 +627,7 @@ fn one<W: Wide>(
             }
         }
     }
+    (0..3).for_each(|c| n[c].store(&mut b.tucks.last[c]));
     // How far each depth has flowed in all, the common part counted in full.
     let more = [
         mean[0] * (soft - one),
@@ -526,7 +644,12 @@ fn one<W: Wide>(
         }
     }
     let flowed = (flowed + more).lanes();
-    if flowed != [0.0; L] || b.rate != F8::ZERO {
+    if folds || b.tucks.rate != F8::ZERO {
+        let mut by = F8::ZERO;
+        ((hid[0].abs() + hid[1].abs()) * soft).store(&mut by);
+        hasten(b, materials, &by.0, dt);
+    }
+    if folds || flowed != [0.0; L] || b.rate != F8::ZERO {
         harden(b, materials, &flowed, dt);
         let (less_stretch, less_bend) = reshape::<W>(b, sharpest(b, sharp), most);
         tally.plastic += ((stretched * less_stretch + bent * less_bend) * vol).sum() as f64;
@@ -549,6 +672,20 @@ fn one<W: Wide>(
     }
 }
 
+/// After metal folded: how fast, and how much stronger that makes it.
+fn hasten(b: &mut Block, materials: &[Material], by: &[f32; L], dt: f32) {
+    let mix = (dt / SMOOTH).min(1.0);
+    let t = &mut b.tucks;
+    for i in 0..L {
+        let rate = t.rate.0[i] + (by[i] / dt * t.pace.0[i] - t.rate.0[i]) * mix;
+        t.rate.0[i] = if rate < 1e-3 { 0.0 } else { rate };
+        t.lift.0[i] = materials[b.material[i] as usize].flow.rate_factor(rate);
+    }
+}
+
+/// The rate acts over about this long (s), so that a wave's front does not switch it on and off.
+const SMOOTH: f32 = 20e-6;
+
 /// After metal flowed: its new yield stress.
 fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {
     for i in 0..L {
@@ -556,8 +693,7 @@ fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {
             continue;
         }
         let flow = &materials[b.material[i] as usize].flow;
-        // The rate acts over about 20 µs, so that a wave's front does not switch it on and off.
-        let mix = (dt / 20e-6).min(1.0);
+        let mix = (dt / SMOOTH).min(1.0);
         b.rate.0[i] += (flowed[i] / dt - b.rate.0[i]) * mix;
         if b.rate.0[i] < 1e-3 {
             b.rate.0[i] = 0.0;

@@ -54,10 +54,13 @@ pub fn scene(name: &str, v: f64, fine: usize, material: Material) -> Scene {
     match name {
         // Square tubes with 300 kg behind each, nose to nose, a little out of line.
         "tubes" => {
+            // A third of a gauge out of flat, well within what a real tube is allowed.
+            let bumps = 0.4e-3;
             for ((side, part), off) in sides.into_iter().zip([[0.0, 0.0], [0.013, 0.021]]) {
                 let start = m.points.len();
                 let (n, nz) = (4 * fine, 12 * fine);
                 let ids = m.square_tube([off[0], off[1], 0.0], 0.3, 0.8, n, nz, 1.2e-3, mat, part);
+                m.wave(&ids, [off[0], off[1], 0.0], 0.3, bumps);
                 for &i in &ids {
                     let p = &mut m.points[i as usize];
                     // Along x, mirrored.

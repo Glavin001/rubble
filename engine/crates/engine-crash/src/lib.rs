@@ -9,6 +9,7 @@
 pub mod contact;
 mod crease;
 pub mod crossing;
+pub mod fold;
 pub mod ledger;
 pub mod material;
 pub mod model;

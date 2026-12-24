@@ -37,6 +37,31 @@ hardening and rate, so stretching and bending share one yield.
 edges. It is exact for a cylinder on a regular mesh, and a coarse mesh folds at its edges with
 the same work as a real hinge line.
 
+**Hidden folds** (`fold.rs`). Thin metal pressed in its plane buckles, then folds at a few per
+cent of its yield stress. A cell longer than a fold cannot show that and would be two to four
+times too strong, so it may also shorten inside itself at the work real folds take: Abramowicz
+and Jones's mean stress, falling as a hinged strip does, from Winter's buckled load, until the
+folds pack solid at 73 %. A third of the work is hinge lines right across a wall; two thirds is
+where its corners roll, within a fold's length of them. So a cell's strength depends on its
+distance from a corner, a flange with a free edge counts as half a wall, and an open sheet has
+only its hinges. Nothing in it is fitted. The formula's coefficients check against each other
+(9.53 / 0.73 = 13.06) but have not been read from the original papers.
+
+| Square tube | Plain mesh, share of the published force | With hidden folds |
+|---|---|---|
+| 50 × 1.5 mm in a press | settles at 0.9 from 8 cells a side | 0.97 to 1.07, 1 to 6 cells a side |
+| 300 × 1.2 mm in a press | 3.9, 2.4, 2.9, 2.1, 1.7, 1.6 at 4 to 24 cells, still falling | 1.02 to 1.15, 1 to 6 cells |
+| 50 mm pair, off-centre | settles at 1.2 from 5 cells | 0.94 to 1.12, 2 to 4 cells |
+
+Real tubes scatter about 15 % round the formula. Off-centre the law is about 15 % too weak
+against the fine mesh. Three things learned on the way:
+
+- A perfectly flat tube folds 30 to 50 % harder than one a third of a gauge out of flat, which is
+  well within a real tube's tolerance. `Model::wave` puts that in.
+- The first version spread a wall's strength evenly. It passed in the press and failed when the
+  corners were hit.
+- A plain mesh needs about three cells to half a fold before it can be used as a reference.
+
 **Positions** (`simd.rs`). The elements read positions as whole numbers of 1.9 nm, wrapped to
 32 bits. Steel is so stiff that 32-bit floating positions a car's length from their origin
 make it hum; whole numbers subtract exactly.
@@ -53,7 +78,9 @@ ends, so which side a thing is on is never in question.
    settle, the step is split at the first meeting and goes on from there.
 
 Every pair has an energy account. What a spring or a stop takes from the motion goes in, and
-no more than that ever comes back out. That is why contact takes and makes nothing.
+no more than that ever comes back out. That is why contact takes and makes nothing. Pairs that
+lean on each other push through each other, so one can end a step owing what its neighbour
+holds; the group settles it. (Writing such a debt off once made 23 kJ in a 200 + 200 km/h hit.)
 
 **Step.** Explicit leapfrog. Stretching waves cross a triangle far faster than bending ones, so
 where the step is too long only the *stretching* is made softer, by just enough. Bending,
@@ -61,18 +88,20 @@ yield stress and flow stay the metal's own. `Sim::softened` reports how much met
 by how much.
 
 What it costs, measured on two 300 mm square tubes of 1.2 mm steel meeting at 60 km/h a side
-(`--example rates`; its 7 cm cells need 173 kHz for true stiffness):
+(`--example rates`, 7 cm cells, 20 ms):
 
-| Step rate | Stretching softer by | Crushed by 40 ms | Energy in bent metal |
-|---|---|---|---|
-| 128 kHz and up | 1 to 2 times | 1.03 m | 60 % |
-| 64 kHz | 7 | 1.08 m | 53 % |
-| 32 kHz | 28 | 1.17 m | 38 % |
-| 16 kHz | 110 | 1.24 m | 25 % |
+| Step rate | Energy in bent metal | Share of the settled answer |
+|---|---|---|
+| 64 kHz and up | 12 to 13 % | 1.0 to 1.1 |
+| 32 kHz | 11.6 % | 0.95 |
+| 16 kHz | 8.7 % | 0.7 |
+| 8 kHz | 7.0 % | 0.6 |
+| 4 kHz | 1.0 % | 0.1 |
+| 2 kHz | 0.2 % | 0.0 |
 
-So up to about seven times softer is close, and far beyond that metal turns rubbery. The
-factor grows with the square of the step and falls with the square of the cell: 20 cm cells
-need only 45 to 60 kHz to begin with.
+The step a mesh needs grows with its cells, so 20 cm cells should settle near 12 kHz; to be
+measured on a car. Before hidden folds were modelled the same mesh needed 128 kHz: metal that
+folds pushes back far more softly than metal that squashes, so it hides less behind a soft step.
 
 ## Checking it
 
@@ -82,12 +111,16 @@ cargo test --release -p engine-crash -p engine-crash-lab
 
 - `engine-crash/tests/sheet_theory.rs`: stretch, droop, pitch, yield load, plastic moment and
   spin against textbook answers.
-- `engine-crash-lab/tests/contact.rs`: tubes, sheets and hoods at up to 200 + 200 km/h and a
-  stack squeezed flat. Every step's motion is asked by `crossing.rs`, which shares no method
+- `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes
+  each, and an off-centre pair against a mesh fine enough to show every fold.
+- `engine-crash-lab/tests/materials.rs`: one box and one hit in four materials.
+- `engine-crash-lab/tests/contact.rs`: tubes, sheets and hoods at up to 200 + 200 km/h, a
+  stack squeezed flat, and crushed tubes drawn apart again. Every step's motion is asked by `crossing.rs`, which shares no method
   with the solver, whether anything crossed.
 
 ```bash
 cargo run --release -p engine-crash-lab --example clash -- tubes speed=200 out=/tmp/rec
 ```
 
-runs a scene, prints where the energy went and saves a recording.
+runs a scene, prints where the energy went and saves a recording. `--example tube` crushes tubes
+of any size on several meshes at once.

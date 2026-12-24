@@ -1,4 +1,5 @@
-//! The same crash at several step rates: `rates [scene=tubes] [speed=KMH] [ms=T] [runs=N] [fine=N] [khz=2,4,8,..]`.
+//! The same crash at several step rates: `rates [scene=tubes] [speed=KMH] [ms=T] [runs=N] [fine=N] [khz=2,4,8,..] [law=0]`, `law=0`
+//! without the law for folds too small for the mesh.
 //! Each rate runs several times with every point shifted at random by up to 0.1 mm, so a real
 //! difference can be told from the scatter any crash has.
 use engine_crash::{Material, Sim};
@@ -21,7 +22,8 @@ fn main() {
         num("runs", "4") as u64,
         num("fine", "1") as usize,
     );
-    let set = scene(&name, speed, fine, Material::mild());
+    let mut set = scene(&name, speed, fine, Material::mild());
+    set.model.resolved = num("law", "1") == 0.0;
     println!(
         "{:>7} {:>16} {:>16} {:>16} {:>9} {:>9} {:>8} {:>7} {:>9}",
         "kHz",

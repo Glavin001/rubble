@@ -1,7 +1,7 @@
 //! Violent small scenes, every step's motion asked by the independent checker whether anything
-//! crossed: `clash [scene ...] [speed=KMH] [rate=HZ] [ms=T] [fine=N] [check=0] [out=DIR]`.
+//! crossed: `clash [scene ...] [speed=KMH] [rate=HZ] [ms=T] [fine=N] [check=0] [law=0] [out=DIR]`.
 //! The speed is each side's own; the rate defaults to what the sheets are stable at.
-use engine_crash::{crossing::crossings, Material, Sim};
+use engine_crash::{crossing::in_step, Material, Sim};
 use engine_crash_lab::{
     record::Recording,
     scenes::{scene, NAMES},
@@ -28,12 +28,13 @@ fn main() {
     println!("{:6} {:>5} {:>7} {:>6} {:>8} | share of start energy, %: {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} | {:>6} {:>6} {:>5} {:>5} {:>8} {:>6} {:>4} {:>8}", "scene", "tris", "Hz", "steps", "crossed", "plastic", "contact", "friction", "damping", "moving", "gap", "worst", "press", "stops", "most", "split", "thinnest", "soft %", "by", "µs/step");
     for name in names {
         let speed = if name == "stack" { v / 5.0 } else { v };
-        let set = scene(
+        let mut set = scene(
             name,
             speed,
             opt("fine").unwrap_or(1.0) as usize,
             Material::mild(),
         );
+        set.model.resolved = opt("law") == Some(0.0);
         let m = &set.model;
         let mut s = Sim::new(m);
         let dt = opt("rate").map_or(0.8 * s.stable_step(), |r| 1.0 / r);
@@ -45,6 +46,7 @@ fn main() {
         let mut film_at = 0.0;
         while s.time < time {
             let from: Vec<DVec3> = s.x.clone();
+            let splits = s.contact.tally.splits;
             let t = Instant::now();
             // The presses stop before the stack is thinner than its metal.
             let halt = set
@@ -62,10 +64,11 @@ fn main() {
             });
             spent += t.elapsed().as_secs_f64();
             if opt("check") != Some(0.0) {
-                let c = crossings(&tris, &from, &s.x);
+                let c = in_step(&tris, &from, &s);
                 if crossed == 0 && !c.is_empty() {
+                    let split = s.contact.tally.splits - splits;
                     eprintln!(
-                        "  first crossing in {name} at {:.3} ms: {:?}",
+                        "  first crossing in {name} at {:.3} ms: {:?}; the step was split {split} times",
                         s.time * 1e3,
                         c[0]
                     );
@@ -79,7 +82,7 @@ fn main() {
                     .flat_map(|b| b.stiffest().0)
                     .fold(0.0f32, f32::max);
                 let l = s.ledger;
-                println!("  {:.3} ms: kinetic {:.0} elastic {:.0} plastic {:.0} pressed {:.0} contact {:.1} friction {:.0} gap {:.1}; stable for {:.2} steps, strain {:.2}, stops {}, splits {}", s.time * 1e3, l.kinetic, l.elastic, l.plastic, l.pressed, l.contact, l.friction, l.gap(), 2.0 / (worst as f64).sqrt() / dt, s.blocks.iter().flat_map(|b| b.strain().0).fold(0.0, f32::max), s.contact.tally.stopped, s.contact.tally.splits);
+                println!("  {:.3} ms: kinetic {:.0} elastic {:.0} plastic {:.0} pressed {:.0} contact {:.1} friction {:.0} gap {:.1}; stable for {:.2} steps, strain {:.2}, stops {}, splits {}, busy {:?}, {:.0} µs", s.time * 1e3, l.kinetic, l.elastic, l.plastic, l.pressed, l.contact, l.friction, l.gap(), 2.0 / (worst as f64).sqrt() / dt, s.blocks.iter().flat_map(|b| b.strain().0).fold(0.0, f32::max), s.contact.tally.stopped, s.contact.tally.splits, s.contact.busy(), t.elapsed().as_secs_f64() * 1e6);
             }
             worst_gap = if s.ledger.gap().abs() > worst_gap.abs() {
                 s.ledger.gap()

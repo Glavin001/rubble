@@ -2,6 +2,7 @@
 //! share: where the four corners of a pair pass through one plane (a cubic in time), are they
 //! touching there? Slow and exhaustive; for tests and reports.
 
+use crate::Sim;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +12,17 @@ pub struct Crossing {
     pub face: bool,
     pub v: [u32; 4],
     pub at: f64,
+}
+
+/// Everything that crossed in a simulation's last step, which began with its points at `from`.
+pub fn in_step(tris: &[[u32; 3]], from: &[DVec3], s: &Sim) -> Vec<Crossing> {
+    let mut stops = vec![from];
+    stops.extend(s.bends.iter().map(|b| &b[..]));
+    stops.push(&s.x);
+    stops
+        .windows(2)
+        .flat_map(|w| crossings(tris, w[0], w[1]))
+        .collect()
 }
 
 /// Everything that crosses while the points move evenly from `from` to `to`.

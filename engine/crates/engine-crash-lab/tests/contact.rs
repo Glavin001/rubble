@@ -1,7 +1,7 @@
 //! Nothing crosses and contact takes nothing, however hard things meet. Every step's motion is
 //! asked by the checker in `engine_crash::crossing`, which shares no method with the solver.
 
-use engine_crash::{crossing::crossings, Material, Sim};
+use engine_crash::{crossing::in_step, Material, Sim};
 use engine_crash_lab::scenes::scene;
 
 fn run(name: &str, kmh: f64, ms: f64) {
@@ -21,7 +21,7 @@ fn run(name: &str, kmh: f64, ms: f64) {
                 v[n - 18..].fill(glam::DVec3::ZERO);
             }
         });
-        let c = crossings(&tris, &from, &s.x);
+        let c = in_step(&tris, &from, &s);
         assert!(
             c.is_empty(),
             "{name} at {kmh} km/h, {:.3} ms: {:?}",
@@ -105,18 +105,26 @@ fn crushed_tubes_pull_apart() {
         reach - back
     };
     let before = overlap(&s);
-    assert!(before > 0.0, "they should be crushed into each other: {before}");
+    assert!(
+        before > 0.0,
+        "they should be crushed into each other: {before}"
+    );
     let (start, held) = (s.time, s.ledger.outside);
     while overlap(&s) > -0.02 {
-        assert!(s.time - start < 0.2, "still {:.0} mm into each other", overlap(&s) * 1e3);
+        assert!(
+            s.time - start < 0.2,
+            "still {:.0} mm into each other",
+            overlap(&s) * 1e3
+        );
         let from = s.x.clone();
         s.step_with(dt, |_, v| {
             for (ends, to) in [(left, -8.0), (right, 8.0)] {
-                ends.iter().for_each(|&(i, _)| v[i as usize] = glam::DVec3::X * to);
+                ends.iter()
+                    .for_each(|&(i, _)| v[i as usize] = glam::DVec3::X * to);
             }
         });
         if s.steps.is_multiple_of(4) {
-            let c = crossings(&tris, &from, &s.x);
+            let c = in_step(&tris, &from, &s);
             assert!(c.is_empty(), "crossed while parting: {:?}", c[0]);
         }
     }
