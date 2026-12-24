@@ -4,6 +4,7 @@
 //! whole numbers ([`Grid`]) and do the rest in 32-bit.
 
 use crate::beam::Beams;
+use crate::clock::{Clock, Stage};
 use crate::contact::Contact;
 use crate::crease::Creases;
 use crate::fold::{self, Law};
@@ -54,6 +55,8 @@ pub struct Sim {
     /// Where the points were each time contact split the last step: between these they moved
     /// evenly.
     pub bends: Vec<Vec<DVec3>>,
+    /// Where the time went.
+    pub clock: Clock,
 }
 
 impl Sim {
@@ -90,6 +93,7 @@ impl Sim {
             v: m.velocity.iter().map(|&p| p.into()).collect(),
             was: vec![DVec3::ZERO; n],
             bends: Vec::new(),
+            clock: Clock::default(),
             force: vec![[0.0; 4]; n],
             damping: 0.05,
             x,
@@ -243,10 +247,12 @@ impl Sim {
             self.damping as f32,
         );
         t.damped += self.creases.push(&mut self.force, self.damping as f32);
+        self.clock.lap(Stage::Sheets);
         self.frames.ready();
         let b = self
             .beams
             .forces(&mut self.frames, &self.materials, dt, self.damping);
+        self.clock.lap(Stage::Beams);
         let c = mount::forces(
             &mut self.mounts,
             &mut self.frames,
@@ -255,6 +261,7 @@ impl Sim {
             dt,
             self.damping,
         );
+        self.clock.lap(Stage::Mounts);
         for b in [b, c] {
             t.elastic += b.elastic;
             t.plastic += b.plastic;
@@ -271,6 +278,7 @@ impl Sim {
     /// Advance by `dt`; `drive` may set the new velocity of points before contact sees them (a
     /// press, a clamp). Its work counts as put in from outside.
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
+        self.clock.start();
         let tally = self.metal(dt);
         self.was.copy_from_slice(&self.v);
         for i in 0..self.v.len() {
@@ -282,14 +290,16 @@ impl Sim {
         let (v, was) = (&mut self.v, &mut self.was);
         self.frames.begin(&self.x, v, was, self.gravity, dt, pull);
         drive(&self.x, &mut self.v);
+        self.clock.lap(Stage::Move);
+        let clock = &mut self.clock;
         let mut movers = Movers {
             v: &mut self.v,
             inv: &self.inv,
             frames: &mut self.frames,
         };
         self.contact
-            .press(&self.x, &self.grid, &self.was, &mut movers, dt);
-        self.contact.look(&self.x, &self.grid, &self.v, dt);
+            .press(&self.x, &self.grid, &self.was, &mut movers, dt, clock);
+        self.contact.look(&self.x, &self.grid, &self.v, dt, clock);
         self.bends.clear();
         let mut left = dt;
         while left > 0.0 {
@@ -298,14 +308,18 @@ impl Sim {
                 inv: &self.inv,
                 frames: &mut self.frames,
             };
-            let safe = self.contact.stop(&self.x, &self.grid, &mut movers, left);
+            let clock = &mut self.clock;
+            let safe = self
+                .contact
+                .stop(&self.x, &self.grid, &mut movers, left, clock);
             let go = if safe < 1.0 { safe * left } else { left };
             for (x, &v) in self.x.iter_mut().zip(&self.v) {
                 *x += v * go;
             }
             self.frames.moved(go);
-            self.contact.moved(&self.v, go);
+            self.contact.moved(go);
             left -= go;
+            self.clock.lap(Stage::Move);
             if left > 0.0 {
                 self.bends.push(self.x.clone());
                 assert!(
@@ -315,7 +329,8 @@ impl Sim {
                     self.time * 1e3
                 );
                 self.place();
-                self.contact.look(&self.x, &self.grid, &self.v, left);
+                let clock = &mut self.clock;
+                self.contact.look(&self.x, &self.grid, &self.v, left, clock);
             }
         }
         self.frames.finish(&mut self.v);
@@ -323,8 +338,11 @@ impl Sim {
             .contact
             .settle(&self.was, &self.v, &self.inv, &self.frames);
         self.ledger.pressed = held;
+        self.clock.lap(Stage::Settle);
         self.account(dt, tally, turned);
+        self.clock.lap(Stage::Account);
         self.tear(dt);
+        self.clock.lap(Stage::Joints);
         self.steps += 1;
         self.time += dt;
     }

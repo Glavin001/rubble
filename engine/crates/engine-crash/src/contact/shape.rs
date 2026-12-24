@@ -122,15 +122,16 @@ pub fn clearance(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], n: DVec3) -> f64 {
 }
 
 /// The first time in [0, 1] at which the pair, each corner moving evenly by `p`, comes closer
-/// than `floor` (less than its gap now), with where it is then. Never late: each step is the
-/// distance left over the fastest the corners can close it.
+/// than `floor` (less than its gap now), with where it is then. Never late: each step is what
+/// is left over the fastest the corners can close it, or, if longer, the time for which the
+/// plane between the two as they then are keeps them apart.
 pub fn meet(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], floor: f64) -> Option<(f64, Near)> {
     let mean = (p[0] + p[1] + p[2] + p[3]) * 0.25;
     let q = p.map(|p| p - mean);
     let l = q.map(|q| q.length());
-    let fastest = match kind {
-        Kind::Face => l[0] + l[1].max(l[2]).max(l[3]),
-        Kind::Edge => l[0].max(l[1]) + l[2].max(l[3]),
+    let (fastest, split) = match kind {
+        Kind::Face => (l[0] + l[1].max(l[2]).max(l[3]), 1),
+        Kind::Edge => (l[0].max(l[1]) + l[2].max(l[3]), 2),
     };
     let mut at = near(kind, x);
     let close = 0.1 * (at.gap - floor);
@@ -139,17 +140,27 @@ pub fn meet(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], floor: f64) -> Option<(f
     }
     let mut t = 0.0;
     for _ in 0..200 {
-        let left: [DVec3; 4] = std::array::from_fn(|i| x[i] + q[i] * t);
+        let now: [DVec3; 4] = std::array::from_fn(|i| x[i] + q[i] * t);
         if t > 0.0 {
-            at = near(kind, &left);
+            at = near(kind, &now);
             if at.gap - floor <= close {
                 return Some((t, at));
             }
         }
-        if clearance(kind, &left, &q.map(|q| q * (1.0 - t)), at.n) > floor {
+        // Heights over the plane change evenly.
+        let mut plane = f64::MAX;
+        for a in 0..split {
+            for b in split..4 {
+                let sinks = at.n.dot(q[b] - q[a]);
+                if sinks > 0.0 {
+                    plane = plane.min((at.n.dot(now[a] - now[b]) - floor) / sinks);
+                }
+            }
+        }
+        if t + plane > 1.0 {
             return None;
         }
-        t += 0.9 * (at.gap - floor) / fastest;
+        t += (0.95 * plane).max(0.9 * (at.gap - floor) / fastest);
         if t >= 1.0 {
             return None;
         }

@@ -30,7 +30,7 @@ fn main() {
             m.tris.len(),
             m.members.len()
         );
-        let (mut crossed, mut spent, mut worst) = (0, 0.0, 0.0f64);
+        let (mut crossed, mut missed, mut spent, mut worst) = (0, 0, 0.0, 0.0f64);
         let mut last = (0.0, s.contact.tally);
         for k in 0..=steps {
             if k % every == 0 {
@@ -40,18 +40,19 @@ fn main() {
                 let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
                 let n = (steps / 15).max(1) as f64;
                 println!(
-                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, crossed {crossed}",
+                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, crossed {crossed}, overlooked {missed}",
                     s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
                     (spent - last.0) / n * 1e6, (t.pressing - last.1.pressing) as f64 / n, (t.stopped - last.1.stopped) as f64 / n, (t.rounds - last.1.rounds) as f64 / n, t.splits, s.joints.torn
                 );
                 last = (spent, t);
             }
-            let from = (check > 0 && k % check == 0).then(|| s.x.clone());
+            let from = (check > 0 && k % check == 0).then(|| (s.x.clone(), s.frames.on.clone()));
             let t = Instant::now();
             s.step(dt);
             spent += t.elapsed().as_secs_f64();
-            if let Some(from) = from {
+            if let Some((from, on)) = from {
                 crossed += in_step(&tris, &from, &s).len();
+                missed += s.contact.overlooked(&tris, &on, &s.x).len();
             }
             worst = worst.max(s.ledger.gap().abs());
             if !s.ledger.kinetic.is_finite() || s.ledger.gap().abs() > 0.5 * s.ledger.start {
@@ -66,6 +67,14 @@ fn main() {
             spent * 1e6 / s.steps as f64,
             100.0 * worst / s.ledger.start
         );
+        let spent = s.clock.spent();
+        let each = spent.map(|(n, t)| format!("{n} {:.0}", t * 1e6 / s.steps as f64));
+        println!(
+            "renewed {:?} tally {:?}",
+            s.contact.renewed(),
+            s.contact.tally
+        );
+        println!("µs a step: {}", each.collect::<Vec<_>>().join(", "));
         if let Some(dir) = text("out") {
             let dir = Path::new(dir);
             film.save(&dir.join(format!("{}.json", set.name))).unwrap();

@@ -11,7 +11,7 @@ fn run(name: &str, kmh: f64, ms: f64) {
     let tris: Vec<[u32; 3]> = s.tris.iter().map(|t| t.v).collect();
     let (p0, l0) = s.momentum();
     while s.time < ms / 1e3 {
-        let from = s.x.clone();
+        let (from, on) = (s.x.clone(), s.frames.on.clone());
         let halt = set
             .press_gap
             .is_some_and(|g| s.x[s.x.len() - 1].y - s.x[s.x.len() - 10].y < g);
@@ -21,6 +21,13 @@ fn run(name: &str, kmh: f64, ms: f64) {
                 v[n - 18..].fill(glam::DVec3::ZERO);
             }
         });
+        let missed = s.contact.overlooked(&tris, &on, &s.x);
+        assert!(
+            missed.is_empty(),
+            "{name} at {kmh} km/h, {:.3} ms: overlooked {:?}",
+            s.time * 1e3,
+            missed[0]
+        );
         let c = in_step(&tris, &from, &s);
         assert!(
             c.is_empty(),

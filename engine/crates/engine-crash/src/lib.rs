@@ -7,6 +7,7 @@
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
 pub mod beam;
+pub mod clock;
 pub mod contact;
 mod crease;
 pub mod crossing;

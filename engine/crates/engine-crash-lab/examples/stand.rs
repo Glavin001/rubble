@@ -74,4 +74,7 @@ fn main() {
     if let Some(out) = text("out") {
         film.save(std::path::Path::new(out)).unwrap();
     }
+    let each = s.clock.spent();
+    let each = each.map(|(n, t)| format!("{n} {:.0}", t * 1e6 / s.steps as f64));
+    println!("µs a step: {}", each.collect::<Vec<_>>().join(", "));
 }

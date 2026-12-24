@@ -1,7 +1,7 @@
 //! Distances of many pairs at once, to within [`SLOP`]: enough to tell which can be ignored.
 
 use super::shape::{near, Kind};
-use crate::simd::{Grid, Wide, F8, L, V3};
+use crate::simd::{Grid, Plain, Wide, F8, L, V3};
 use crate::wide;
 use glam::DVec3;
 
@@ -16,15 +16,15 @@ pub struct Cell {
     pub v: [[u32; L]; 4],
     /// The gap at which the two sheets' faces touch: half of each gauge (m).
     pub touch: F8,
-    /// The gap when last measured (m).
+    /// The gap when last measured (m); how much further than touching the nearest was, how far
+    /// the two patches could have closed since they were listed by then, and which move it was.
     pub gap: F8,
+    near: f32,
+    run: f32,
+    pub seen: u32,
     /// Lanes in use; the rest repeat the first with an endless gap.
     pub n: u8,
 }
-
-wide!(
-    fn measure_grid = measure_all(cells: &mut [Cell], x: &[Grid])
-);
 
 /// Where the points are: as whole numbers, or, for shapes too large for those, exactly.
 #[derive(Clone, Copy)]
@@ -33,30 +33,91 @@ pub enum At<'a> {
     Exact(&'a [DVec3]),
 }
 
-/// Measure every cell's gaps.
-pub fn measure(cells: &mut [Cell], at: At) {
+/// How far the patches of some cells have moved.
+#[derive(Clone, Copy, Debug)]
+pub struct Run {
+    /// How far they can have closed since listed (m).
+    pub run: f32,
+    /// Only pairs this close to touching matter (m).
+    pub within: f32,
+    /// The move this is.
+    pub seen: u32,
+}
+
+/// Measure the gaps of the cells that could hold a pair that matters. Returns how much further
+/// than touching the nearest pair is, or less.
+pub fn measure(cells: &mut [Cell], at: At, run: Run) -> f32 {
     let x = match at {
-        At::Grid(x) => return measure_grid(cells, x),
+        At::Grid(x) => return measure_grid(cells, x, run),
         At::Exact(x) => x,
     };
+    let mut nearest = f32::MAX;
     for c in cells {
-        for l in 0..c.n as usize {
-            c.gap.0[l] = near(c.kind, &c.v.map(|v| x[v[l] as usize])).gap as f32;
+        let left = c.left(run);
+        if left <= run.within && c.seen != run.seen {
+            for l in 0..c.n as usize {
+                c.gap.0[l] = near(c.kind, &c.v.map(|v| x[v[l] as usize])).gap as f32;
+            }
+            c.took::<Plain>(run);
         }
+        nearest = nearest.min(c.left(run));
+    }
+    nearest
+}
+
+impl Cell {
+    /// How much further than touching its nearest is at least.
+    #[inline(always)]
+    fn left(&self, now: Run) -> f32 {
+        self.near - (now.run - self.run)
+    }
+    /// Its gaps are measured.
+    #[inline(always)]
+    fn took<W: Wide>(&mut self, now: Run) {
+        let over = W::load(&self.gap) - W::load(&self.touch);
+        self.near = over.least();
+        (self.run, self.seen) = (now.run, now.seen);
     }
 }
 
+wide!(
+    fn measure_grid = measure_all(cells: &mut [Cell], x: &[Grid], run: Run) -> f32
+);
+
 #[inline(always)]
-fn measure_all<W: Wide>(cells: &mut [Cell], x: &[Grid]) {
+fn measure_all<W: Wide>(cells: &mut [Cell], x: &[Grid], run: Run) -> f32 {
+    let mut nearest = f32::MAX;
     for c in cells {
-        let d2 = match c.kind {
-            Kind::Face => face::<W>(&c.v, x),
-            Kind::Edge => edge::<W>(&c.v, x),
-        };
-        d2.sqrt().store(&mut c.gap);
-        c.gap.0[c.n as usize..].fill(f32::MAX);
+        let left = c.left(run);
+        if left <= run.within && c.seen != run.seen {
+            let d2 = match c.kind {
+                Kind::Face => face::<W>(&c.v, x),
+                Kind::Edge => edge::<W>(&c.v, x),
+            };
+            // Lanes left over are endlessly far.
+            let used = W::load(&USED[c.n as usize]);
+            W::pick(used, d2.sqrt(), W::all(f32::MAX)).store(&mut c.gap);
+            c.took::<W>(run);
+        }
+        nearest = nearest.min(c.left(run));
     }
+    nearest
 }
+
+/// Masks of the first so many lanes.
+static USED: [F8; L + 1] = {
+    let mut m = [F8([0.0; L]); L + 1];
+    let mut n = 0;
+    while n <= L {
+        let mut i = 0;
+        while i < n {
+            m[n].0[i] = f32::from_bits(!0);
+            i += 1;
+        }
+        n += 1;
+    }
+    m
+};
 
 #[inline(always)]
 fn unit<W: Wide>(t: W) -> W {
@@ -112,42 +173,50 @@ fn edge<W: Wide>(v: &[[u32; L]; 4], x: &[Grid]) -> W {
 /// `reach`.
 pub struct Sieve<'a> {
     x: At<'a>,
-    half: &'a [f32],
     reach: f32,
+    seen: u32,
     cell: Cell,
     kept: Cell,
     out: Vec<Cell>,
+    /// How much further than touching the nearest is.
+    nearest: f32,
 }
 
 impl<'a> Sieve<'a> {
-    pub fn new(kind: Kind, x: At<'a>, half: &'a [f32], reach: f32, out: Vec<Cell>) -> Self {
+    pub fn new(kind: Kind, x: At<'a>, reach: f32, seen: u32, out: Vec<Cell>) -> Self {
         let cell = Cell {
             kind,
             v: [[0; L]; 4],
             touch: F8::ZERO,
             gap: F8::ZERO,
+            near: f32::MIN,
+            run: 0.0,
+            seen: !seen,
             n: 0,
         };
         Sieve {
             x,
-            half,
             reach,
+            seen,
             kept: cell.clone(),
             cell,
             out,
+            nearest: f32::MAX,
         }
     }
-    #[inline]
-    pub fn add(&mut self, v: [u32; 4]) {
+    /// A pair, and the gap at which it touches.
+    #[inline(always)]
+    pub fn add(&mut self, v: [u32; 4], touch: f32) {
         let k = self.cell.n as usize;
         (0..4).for_each(|c| self.cell.v[c][k] = v[c]);
+        self.cell.touch.0[k] = touch;
         self.cell.n += 1;
-        if self.cell.n as usize == L {
+        if k == L - 1 {
             self.sift();
         }
     }
     fn sift(&mut self) {
-        let n = std::mem::take(&mut self.cell.n) as usize;
+        let n = self.cell.n as usize;
         if n == 0 {
             return;
         }
@@ -155,27 +224,32 @@ impl<'a> Sieve<'a> {
             let first = self.cell.v[c][0];
             self.cell.v[c][n..].fill(first);
         }
-        self.cell.n = n as u8;
-        measure(std::slice::from_mut(&mut self.cell), self.x);
-        self.cell.n = 0;
+        let run = Run {
+            run: 0.0,
+            within: f32::MAX,
+            seen: self.seen,
+        };
+        let near = measure(std::slice::from_mut(&mut self.cell), self.x, run);
+        self.nearest = self.nearest.min(near);
+        (self.cell.n, self.cell.near, self.cell.seen) = (0, f32::MIN, !self.seen);
+        if near > self.reach {
+            return;
+        }
         for i in 0..n {
-            let v: [u32; 4] = std::array::from_fn(|c| self.cell.v[c][i]);
-            let h = v.map(|p| self.half[p as usize]);
-            let touch = match self.cell.kind {
-                Kind::Face => h[0] + (h[1] + h[2] + h[3]) / 3.0,
-                Kind::Edge => 0.5 * (h[0] + h[1] + h[2] + h[3]),
-            };
-            if self.cell.gap.0[i] > touch + self.reach {
+            let over = self.cell.gap.0[i] - self.cell.touch.0[i];
+            if over > self.reach {
                 continue;
             }
             let k = self.kept.n as usize;
             if k == 0 {
-                (0..4).for_each(|c| self.kept.v[c] = [v[c]; L]);
+                (0..4).for_each(|c| self.kept.v[c] = [self.cell.v[c][i]; L]);
                 (self.kept.touch, self.kept.gap) = (F8::ZERO, F8::all(f32::MAX));
+                (self.kept.near, self.kept.seen) = (f32::MAX, self.seen);
             }
-            (0..4).for_each(|c| self.kept.v[c][k] = v[c]);
-            self.kept.touch.0[k] = touch;
+            (0..4).for_each(|c| self.kept.v[c][k] = self.cell.v[c][i]);
+            self.kept.touch.0[k] = self.cell.touch.0[i];
             self.kept.gap.0[k] = self.cell.gap.0[i];
+            self.kept.near = self.kept.near.min(over);
             self.kept.n += 1;
             if self.kept.n as usize == L {
                 self.out.push(self.kept.clone());
@@ -183,12 +257,13 @@ impl<'a> Sieve<'a> {
             }
         }
     }
-    pub fn done(mut self) -> Vec<Cell> {
+    /// The cells, and how much further than touching the nearest pair of all was.
+    pub fn done(mut self) -> (Vec<Cell>, f32) {
         self.sift();
         if self.kept.n > 0 {
             self.out.push(self.kept.clone());
         }
-        self.out
+        (self.out, self.nearest)
     }
 }
 
@@ -216,12 +291,11 @@ mod tests {
                 })
                 .collect();
             let grid: Vec<Grid> = x.iter().map(|&p| to_grid(p)).collect();
-            let half = vec![0.0; x.len()];
             for kind in [Kind::Face, Kind::Edge] {
-                let mut sieve = Sieve::new(kind, At::Grid(&grid), &half, 10.0, Vec::new());
+                let mut sieve = Sieve::new(kind, At::Grid(&grid), 10.0, 1, Vec::new());
                 (0..x.len() as u32 / 4)
-                    .for_each(|k| sieve.add([4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3]));
-                let cells = sieve.done();
+                    .for_each(|k| sieve.add([4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3], 0.0));
+                let (cells, _) = sieve.done();
                 assert_eq!(cells.iter().map(|c| c.n as usize).sum::<usize>(), 100);
                 for c in &cells {
                     for i in 0..c.n as usize {
