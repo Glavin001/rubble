@@ -31,6 +31,10 @@ pub struct Body {
     pub inertia: [f64; 6],
     /// Keeps its motion whatever pushes it.
     pub fixed: bool,
+    /// What it is made of, besides the members that end at it: a blow harder than that can spring
+    /// back from dents it. A thing with none springs, however hard it is struck.
+    #[serde(default)]
+    pub metal: Option<u16>,
 }
 
 /// One thin wall of a section, across the member (m).

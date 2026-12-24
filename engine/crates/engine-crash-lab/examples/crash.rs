@@ -56,8 +56,8 @@ fn main() {
                 let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
                 let n = (steps / 15).max(1) as f64;
                 println!(
-                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, crossed {crossed}, overlooked {missed}",
-                    s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
+                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} dented {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, crossed {crossed}, overlooked {missed}",
+                    s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.dented / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
                     (spent - last.0) / n * 1e6, (t.pressing - last.1.pressing) as f64 / n, (t.stopped - last.1.stopped) as f64 / n, (t.rounds - last.1.rounds) as f64 / n, t.splits, s.joints.torn
                 );
                 last = (spent, t);
@@ -132,6 +132,7 @@ fn main() {
         if let Some(dir) = text("out") {
             let share = |e: f64| format!("{:.0} %", 100.0 * e / s.ledger.start);
             film.fact("Taken by bent metal", share(s.ledger.plastic));
+            film.fact("Taken by metal struck flat", share(s.ledger.dented));
             film.fact("Taken by rubbing", share(s.ledger.friction));
             film.fact(
                 "Energy unaccounted for",

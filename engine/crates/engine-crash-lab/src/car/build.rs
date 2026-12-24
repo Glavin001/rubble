@@ -7,7 +7,7 @@ use super::net::{key, Mesh, Seek};
 use super::parts::{material, middle, Join, Part, Parts, Shape};
 use super::sheets::sheet;
 use engine_crash::model::{Body, Member, Section, Tie, Tri, Wall, SKIN};
-use engine_crash::Model;
+use engine_crash::{Material, Model};
 use engine_vehiclegen::kit::join::JoinKind;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,13 +86,17 @@ impl<'a> Build<'a> {
         self.carried.push(Carried::default());
         self.m.bodies.len() as u32 - 1
     }
+    /// A material's number, a new one if the model does not have it yet.
+    fn stuff(&mut self, made: Material) -> u16 {
+        let known = self.m.materials.iter().position(|m| m.name == made.name);
+        known.map_or_else(|| self.m.material(made), |k| k as u16)
+    }
     pub fn carry(&mut self, body: u32, at: DVec3, kg: f64) {
         self.carried[body as usize].0.push((at, kg));
     }
 
     /// Members and rigid things: their bodies, lengths and skins.
     fn rigid(&mut self) {
-        let mut known: BTreeMap<String, u16> = BTreeMap::new();
         for (i, p) in self.of.parts.iter().enumerate() {
             let part = i as u16;
             let r = match &p.shape {
@@ -115,11 +119,7 @@ impl<'a> Build<'a> {
                     continue;
                 }
             };
-            let made = material(&p.material);
-            let m = &mut self.m;
-            let stuff = *known
-                .entry(made.name.clone())
-                .or_insert_with(|| m.material(made));
+            let stuff = self.stuff(material(&p.material));
             let first = self.m.bodies.len() as u32;
             self.first[i] = Some(first);
             for &s in &r.knots {
@@ -187,6 +187,9 @@ impl<'a> Build<'a> {
         self.within.extend(corners.iter().map(|&q| (q, at)));
         self.m.bodies[b as usize].mass = 0.0;
         self.m.bodies[b as usize].inertia = [0.0; 6];
+        // The Kit does not say what its blocks are made of. A blow is far harder than any metal
+        // springs back from, so which it is makes no difference.
+        self.m.bodies[b as usize].metal = Some(self.stuff(Material::mild()));
         self.carried.push(Carried::default());
         // Eight masses with a solid box's inertia.
         for k in 0..8 {
@@ -415,8 +418,7 @@ impl<'a> Build<'a> {
                 *x = self.m.points[t as usize].into();
             }
             let made = material(&p.material);
-            let known = self.m.materials.iter().position(|m| m.name == made.name);
-            let stuff = known.map_or_else(|| self.m.material(made), |k| k as u16);
+            let stuff = self.stuff(made);
             // Corners that two places became one of leave triangles without area.
             cut.t.retain(|t| {
                 let [a, b, c] = t.map(|c| to[c as usize]);

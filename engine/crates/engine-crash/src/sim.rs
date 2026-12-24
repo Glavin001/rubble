@@ -96,7 +96,7 @@ impl Sim {
         let metal = metal(&m.tris, |i| frames.movable(i, &inv));
         m.ties.iter().for_each(|t| inv[t.point as usize] = 0.0);
         let (mut creases, seeds) = mesh(m, &metal, &x, &grid);
-        let contact = Contact::new(&m.tris, &frames);
+        let contact = Contact::new(m, &frames);
         let blocks: Vec<Block> = seeds
             .chunks(L)
             .map(|c| Block::new(c, &m.points, &m.materials))
@@ -470,6 +470,13 @@ impl Sim {
                     kinetic += 0.5 * self.mass[i] * a.dot(b);
                     change += self.mass[i] * (b - a).dot(mean);
                 }
+                // That is the motion half way through what the metal did, which is what its own
+                // energy goes with. Contact's work is counted in full, so the motion is that
+                // after it.
+                if self.frames.movable(i as u32, &self.inv) {
+                    let met = self.contact.push[i] + self.contact.rub[i];
+                    kinetic += 0.5 * met.dot(b);
+                }
             }
             sum[0] = [kinetic, metal, change];
         });
@@ -486,7 +493,8 @@ impl Sim {
         l.push_work += met.pushed;
         l.damping += tally.damped;
         l.friction -= met.rubbed;
-        l.contact = -l.push_work - l.pressed;
+        l.dented += met.dented;
+        l.contact = -l.push_work - l.pressed - l.dented;
         // Whatever else changed the motion came from outside: gravity, clamps, moving walls.
         l.outside += change - metal - met.pushed - met.rubbed;
         l.elastic = tally.elastic;

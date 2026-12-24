@@ -1,8 +1,10 @@
 //! Pushing apart what is closer than its thickness, and rubbing it.
 //!
 //! Each pair has a spring that starts slack and an account of the energy it has taken. It may
-//! give no more than that, however far things move in a step, so contact adds nothing.
+//! give no more than that, however far things move in a step, so contact adds nothing. Nor can it
+//! hold more than its own metal does before it yields ([`Hold`]).
 
+use super::hold::Hold;
 use super::shape::{near, Kind, Near};
 use super::solve::Groups;
 use super::{Contact, SPRINGS};
@@ -39,8 +41,8 @@ pub struct Springs {
     pub all: Vec<Spring>,
     /// How many are in order.
     sorted: usize,
-    /// Those the last step worked.
-    books: Vec<u32>,
+    /// Those the last step worked, and how much each leaned on its points.
+    books: Vec<(u32, [f64; 4])>,
     groups: Groups,
 }
 
@@ -72,6 +74,8 @@ pub struct Settled {
     pub held: f64,
     pub pushed: f64,
     pub rubbed: f64,
+    /// What the pairs' metal could not hold.
+    pub dented: f64,
 }
 
 /// Springs take this share of the stiffness the step could carry on their points alone; the
@@ -107,13 +111,13 @@ impl Springs {
         self.sorted = self.all.len();
     }
 
-    /// Book the work of spring `k`.
-    fn book(&mut self, k: usize, work: f64) {
+    /// Book the work of spring `k`, which leans on its points by `w`.
+    fn book(&mut self, k: usize, work: f64, w: [f64; 4]) {
         let p = &mut self.all[k];
         p.bank -= work;
         // A pair may have pressed and been stopped, or stopped more than once.
         if !std::mem::replace(&mut p.booked, true) {
-            self.books.push(k as u32);
+            self.books.push((k as u32, w));
         }
     }
 
@@ -122,7 +126,7 @@ impl Springs {
     /// is joined to, in proportion to what they hold.
     fn square(&mut self, inv: &[f64], frames: &Frames) {
         let all = &mut self.all;
-        if self.books.iter().all(|&k| all[k as usize].bank >= 0.0) {
+        if self.books.iter().all(|b| all[b.0 as usize].bank >= 0.0) {
             return;
         }
         // Which group each point, or the frame that carries it, is in: those of one pair are in one.
@@ -132,7 +136,7 @@ impl Springs {
             let v = v.map(|i| frames.movable(i, inv).then(|| frames.owner(i)));
             v.into_iter().flatten()
         };
-        for &k in &self.books {
+        for &(k, _) in &self.books {
             let mut own = mine(&all[k as usize]);
             let Some(first) = own.next() else { continue };
             g.enter(first);
@@ -142,14 +146,14 @@ impl Springs {
             }
         }
         // What each group holds and owes.
-        for &k in &self.books {
+        for &(k, _) in &self.books {
             let s = &all[k as usize];
             let Some(i) = mine(s).next() else { continue };
             let sum = g.sum(i);
             sum.0 += s.bank.max(0.0);
             sum.1 -= s.bank.min(0.0);
         }
-        for &k in &self.books {
+        for &(k, _) in &self.books {
             let s = &mut all[k as usize];
             let Some(i) = mine(s).next() else { continue };
             let (held, owed) = *g.sum(i);
@@ -161,6 +165,28 @@ impl Springs {
             };
         }
         g.clear();
+    }
+
+    /// Take from each spring what its metal cannot hold, and return it (J). Those that lean on
+    /// one point share what there is of it.
+    fn dent(&mut self, holds: &[Hold], lean: &mut [f64]) -> f64 {
+        lean.fill(0.0);
+        for (k, w) in &self.books {
+            let v = self.all[*k as usize].name.0;
+            (0..4).for_each(|c| lean[v[c] as usize] += w[c].abs());
+        }
+        let mut sum = 0.0;
+        for (k, w) in &self.books {
+            let s = &mut self.all[*k as usize];
+            let at = |c: usize| {
+                let i = s.name.0[c] as usize;
+                (holds[i], w[c], lean[i])
+            };
+            let most = Hold::most((0..4).map(at));
+            sum += (s.bank - most).max(0.0);
+            s.bank = s.bank.min(most);
+        }
+        sum
     }
 }
 
@@ -334,17 +360,18 @@ impl Contact {
         for (k, &[pushed, rubbed]) in self.works[..pieces].iter().flatten().enumerate() {
             sum.pushed += pushed;
             sum.rubbed += rubbed;
-            let spring = match k.checked_sub(n) {
-                None => self.pressing[k].spring as usize,
+            let (spring, grip) = match k.checked_sub(n) {
+                None => (self.pressing[k].spring as usize, &self.pressing[k].grip),
                 Some(k) => {
                     let s = &self.done[k];
-                    self.springs.of((s.grip.v, s.kind), s.touch)
+                    (self.springs.of((s.grip.v, s.kind), s.touch), &s.grip)
                 }
             };
-            self.springs.book(spring, pushed);
+            self.springs.book(spring, pushed, grip.w);
         }
         self.done.clear();
         self.springs.square(inv, frames);
+        sum.dented = self.springs.dent(&self.holds, &mut self.lean);
         for p in &mut self.springs.all {
             (p.bank, p.booked) = (p.bank.max(0.0), false);
             sum.held += p.bank;

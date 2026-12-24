@@ -13,6 +13,7 @@
 mod audit;
 mod gap;
 mod group;
+mod hold;
 mod hull;
 mod patch;
 mod press;
@@ -25,10 +26,11 @@ use crate::clock::{Clock, Stage};
 use crate::crew::Crew;
 use crate::frame::Frames;
 use crate::grip::Grip;
-use crate::model::Tri;
+use crate::model::Model;
 use crate::movers::Movers;
 use crate::simd::Grid;
 use glam::DVec3;
+use hold::Hold;
 pub use press::Settled;
 use press::{Press, Springs};
 use shape::{clearance, meet, near, Kind, Near};
@@ -60,6 +62,8 @@ pub struct Contact {
     pub rub: Vec<DVec3>,
     /// How many springs lean on each point, then on each frame, by weight.
     lean: Vec<f64>,
+    /// What metal there is at each point to take a blow.
+    holds: Vec<Hold>,
     springs: Springs,
     /// The pairs that press now.
     pressing: Vec<Press>,
@@ -103,10 +107,10 @@ const DIP: f64 = 0.1;
 const OPEN: f64 = 0.1;
 
 impl Contact {
-    pub fn new(tris: &[Tri], frames: &Frames) -> Self {
+    pub fn new(m: &Model, frames: &Frames) -> Self {
         let n = frames.on.len();
         Contact {
-            watches: Watches::new(tris, frames),
+            watches: Watches::new(&m.tris, frames),
             friction: 0.3,
             tally: Tally {
                 thinnest: f64::MAX,
@@ -115,6 +119,7 @@ impl Contact {
             push: vec![DVec3::ZERO; n],
             rub: vec![DVec3::ZERO; n],
             lean: vec![0.0; n + frames.all.len()],
+            holds: Hold::all(m),
             springs: Springs::default(),
             pressing: Vec::new(),
             stops: Vec::new(),

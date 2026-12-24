@@ -113,7 +113,8 @@ impl Bend {
             }
             s.step(dt);
             let l = s.ledger;
-            let taken = l.elastic + l.plastic + l.damping + l.friction + l.pressed + l.contact;
+            let taken =
+                l.elastic + l.plastic + l.damping + l.friction + l.dented + l.pressed + l.contact;
             let [a, b] = ends.map(|b| s.frames.all[b as usize].spin.y);
             // Moment over the last 0.2 ms.
             moment += ((taken - was) / ((a - b) * dt) - moment) * (dt / 2e-4).min(1.0);

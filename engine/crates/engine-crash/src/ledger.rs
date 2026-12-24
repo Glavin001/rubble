@@ -13,6 +13,8 @@ pub struct Ledger {
     pub plastic: f64,
     /// Turned to heat by the metal's own damping so far.
     pub damping: f64,
+    /// Turned to heat in metal that was struck flat, harder than it can spring back from.
+    pub dented: f64,
     /// Turned to heat by friction so far.
     pub friction: f64,
     /// Taken by contact so far beyond what it holds: the right amount is nothing. Positive is
@@ -36,6 +38,7 @@ impl Ledger {
             + self.pressed
             + self.plastic
             + self.damping
+            + self.dented
             + self.friction
             + self.contact
             - self.outside

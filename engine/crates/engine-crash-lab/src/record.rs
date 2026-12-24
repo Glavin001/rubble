@@ -146,7 +146,7 @@ impl Recording {
             "origin": lo.to_array(), "unit": unit, "pos": base64(&pos), "strain": base64(&strain),
             "energy": {
                 "motion": each(|l| l.kinetic), "bending": each(|l| l.plastic), "springing": each(|l| l.elastic + l.pressed),
-                "rubbing": each(|l| l.friction), "ringing": each(|l| l.damping), "contact": each(|l| l.contact),
+                "denting": each(|l| l.dented), "rubbing": each(|l| l.friction), "ringing": each(|l| l.damping), "contact": each(|l| l.contact),
             },
         })
     }

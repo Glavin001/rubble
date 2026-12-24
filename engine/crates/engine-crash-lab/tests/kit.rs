@@ -91,7 +91,10 @@ fn two_cars_meet_at_200() {
             assert!(s.contact.overlooked(&tris, &on, &s.x).is_empty());
         }
         let l = s.ledger;
-        assert!(l.gap().abs() < 0.01 * l.start, "energy from nowhere: {l:?}");
+        assert!(
+            l.gap().abs() < 0.002 * l.start,
+            "energy from nowhere: {l:?}"
+        );
     }
     let l = s.ledger;
     assert!(l.contact.abs() < 1e-3 * l.start, "contact took some: {l:?}");
