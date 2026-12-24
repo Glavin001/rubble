@@ -10,18 +10,30 @@
 //! thing is on is never in question. There is no padding, no pushing back out, no memory of
 //! sides, and no motion is scaled or frozen.
 
+mod gap;
 mod patch;
 pub mod shape;
 
 use crate::model::Tri;
+use crate::simd::Grid;
 use glam::DVec3;
-use patch::{Patches, Place};
+use patch::{Patches, Spring};
 use shape::{clearance, meet, near, Kind, Near};
+
+/// A pair of a watch: which two patches, and where that watch was when last seen.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    who: (u32, u32),
+    watch: u32,
+    kind: Kind,
+}
 
 /// A pair pressing within its thickness this step.
 #[derive(Clone, Copy, Debug)]
 struct Press {
     at: Place,
+    /// Its spring's place in the watch.
+    spring: u32,
     v: [u32; 4],
     n: Near,
     /// What it weighs along its push (kg), and what its spring held as the step began (J).
@@ -38,6 +50,7 @@ struct Stop {
     v: [u32; 4],
     w: [f64; 4],
     n: DVec3,
+    touch: f64,
     /// What the pair weighs along its push (kg).
     mass: f64,
     /// The impulses so far: along n, and across.
@@ -75,6 +88,7 @@ pub struct Contact {
     stops: Vec<Stop>,
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
+    started: bool,
 }
 
 /// Rounds of stopping before the step is split.
@@ -83,10 +97,9 @@ const ROUNDS: u32 = 12;
 const FLOOR: f64 = 0.1;
 
 impl Contact {
-    pub fn new(tris: &[Tri], x: &[DVec3]) -> Self {
-        let n = x.len();
+    pub fn new(tris: &[Tri], n: usize) -> Self {
         Contact {
-            patches: Patches::new(tris, x),
+            patches: Patches::new(tris, n),
             friction: 0.3,
             tally: Tally {
                 thinnest: f64::MAX,
@@ -98,28 +111,63 @@ impl Contact {
             pressing: Vec::new(),
             stops: Vec::new(),
             done: Vec::new(),
+            started: false,
         }
     }
 
-    /// Lists of close pairs made so far.
-    pub fn renewed(&self) -> u64 {
-        self.patches.renewed
+    /// Lists of close pairs made, and measured, so far.
+    pub fn renewed(&self) -> (u64, u64) {
+        (self.patches.listed, self.patches.measured)
     }
 
     /// Push apart what is closer than its thickness, changing velocities `v`, which were `was`
     /// a step ago.
-    pub fn press(&mut self, x: &[DVec3], was: &[DVec3], v: &mut [DVec3], inv: &[f64], dt: f64) {
+    pub fn press(
+        &mut self,
+        x: &[DVec3],
+        grid: &[Grid],
+        was: &[DVec3],
+        v: &mut [DVec3],
+        inv: &[f64],
+        dt: f64,
+    ) {
         self.push.fill(DVec3::ZERO);
         self.rub.fill(DVec3::ZERO);
         self.lean.fill(0.0);
-        self.patches.renew(x, v, dt);
+        self.patches.renew(x, grid, v, dt);
         // What presses, and how much leans on each point.
         self.pressing.clear();
-        for (i, w) in self.patches.watches.iter_mut().enumerate() {
-            for (k, p) in w.pairs.iter_mut().enumerate() {
-                self.tally.looked += 1;
+        for &i in &self.patches.live {
+            let w = &mut self.patches.watches[i as usize];
+            for c in &w.cells {
+                for l in 0..c.n as usize {
+                    self.tally.looked += 1;
+                    if c.gap.0[l] > c.touch.0[l] {
+                        continue;
+                    }
+                    let v = c.v.map(|v| v[l]);
+                    if !w.springs.iter().any(|s| s.v == v && s.kind == c.kind) {
+                        // Sheets that start out closer than their gauge rest there.
+                        let slack = if self.started {
+                            c.touch.0[l]
+                        } else {
+                            c.gap.0[l].min(c.touch.0[l])
+                        };
+                        w.springs
+                            .push(Spring::new(c.kind, v, c.touch.0[l] as f64, slack as f64));
+                    }
+                }
+            }
+            let mut k = 0;
+            while k < w.springs.len() {
+                let p = &mut w.springs[k];
                 let n = near(p.kind, &p.v.map(|i| x[i as usize]));
                 self.tally.thinnest = self.tally.thinnest.min(n.gap / p.touch);
+                if n.gap >= p.touch && p.bank <= 0.0 {
+                    w.springs.swap_remove(k);
+                    continue;
+                }
+                k += 1;
                 let idle = n.gap >= p.slack && p.bank <= 0.0;
                 if idle || (0..4).all(|c| inv[p.v[c] as usize] * n.w[c] == 0.0) {
                     (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
@@ -128,10 +176,11 @@ impl Contact {
                 (0..4).for_each(|c| self.lean[p.v[c] as usize] += n.w[c].abs());
                 self.pressing.push(Press {
                     at: Place {
-                        at: (i as u32, k as u32),
                         who: (w.a, w.b),
+                        watch: i,
                         kind: p.kind,
                     },
+                    spring: k as u32 - 1,
                     v: p.v,
                     n,
                     mass: 0.0,
@@ -140,8 +189,9 @@ impl Contact {
                 });
             }
         }
+        self.started = true;
         for s in &mut self.pressing {
-            let p = &mut self.patches.watches[s.at.at.0 as usize].pairs[s.at.at.1 as usize];
+            let p = &mut self.patches.watches[s.at.watch as usize].springs[s.spring as usize];
             let m = p.v.map(|i| inv[i as usize]);
             // The stiffest spring the step can carry with all that leans on these points.
             let most = (0..4)
@@ -200,69 +250,78 @@ impl Contact {
             0.5 * push * n.dot(relative(at, w, was) + relative(at, w, v))
         };
         for s in &self.pressing {
-            if let Some(p) = self.patches.find(s.at, s.v) {
-                p.bank -= work(&s.v, &s.n.w, s.n.n, s.push);
+            if let Some(w) = self.patches.watch(s.at.who, s.at.watch) {
+                w.springs[s.spring as usize].bank -= work(&s.v, &s.n.w, s.n.n, s.push);
             }
         }
         for s in &self.done {
-            if let Some(p) = self.patches.find(s.at, s.v) {
-                p.bank -= work(&s.v, &s.w, s.n, s.push);
-            }
+            let Some(w) = self.patches.watch(s.at.who, s.at.watch) else {
+                continue;
+            };
+            let at = w
+                .springs
+                .iter()
+                .position(|p| p.v == s.v && p.kind == s.at.kind)
+                .unwrap_or_else(|| {
+                    w.springs
+                        .push(Spring::new(s.at.kind, s.v, s.touch, s.touch));
+                    w.springs.len() - 1
+                });
+            w.springs[at].bank -= work(&s.v, &s.w, s.n, s.push);
         }
         self.done.clear();
         let mut held = 0.0;
-        for p in self.patches.watches.iter_mut().flat_map(|w| &mut w.pairs) {
+        for p in self.patches.watches.iter_mut().flat_map(|w| &mut w.springs) {
             p.bank = p.bank.max(0.0);
             held += p.bank;
         }
         held
     }
 
+    /// Find what could touch while points at `x` move by `v`·`dt`; `stop` needs this first.
+    pub fn look(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64) {
+        self.patches.renew(x, grid, v, dt);
+    }
+
     /// Change velocities `v` so that moving by `v`·`dt` crosses nothing. Returns how much of
     /// the step is safe: 1, or less if it must be split there.
-    pub fn stop(&mut self, x: &[DVec3], v: &mut [DVec3], inv: &[f64], dt: f64) -> f64 {
+    pub fn stop(
+        &mut self,
+        x: &[DVec3],
+        grid: &[Grid],
+        v: &mut [DVec3],
+        inv: &[f64],
+        dt: f64,
+    ) -> f64 {
         self.done.append(&mut self.stops);
         for round in 0..=ROUNDS {
-            self.patches.renew(x, v, dt);
+            if round > 0 {
+                self.patches.renew(x, grid, v, dt);
+            }
             let known = self.stops.len();
             let mut first = 1.0f64;
-            for (i, w, k, p) in self
-                .patches
-                .watches
-                .iter()
-                .enumerate()
-                .flat_map(|(i, w)| w.pairs.iter().enumerate().map(move |(k, p)| (i, w, k, p)))
-            {
-                let at = p.v.map(|i| x[i as usize]);
-                let go = p.v.map(|i| v[i as usize] * dt);
-                let n = near(p.kind, &at);
-                let floor = (FLOOR * p.touch).min(0.8 * n.gap);
-                if clearance(p.kind, &at, &go, n.n) > floor {
-                    continue;
+            for &i in &self.patches.live {
+                let w = &self.patches.watches[i as usize];
+                for c in &w.cells {
+                    for l in 0..c.n as usize {
+                        let touch = c.touch.0[l] as f64;
+                        if c.gap.0[l] as f64 > w.closing + FLOOR * touch {
+                            continue;
+                        }
+                        let ids = c.v.map(|v| v[l]);
+                        if let Some((t, stop)) = check(c.kind, ids, touch, x, v, inv, dt) {
+                            first = first.min(t);
+                            if let Some(s) = stop {
+                                let at = Place {
+                                    who: (w.a, w.b),
+                                    watch: i,
+                                    kind: c.kind,
+                                };
+                                self.stops.push(Stop { at, ..s });
+                            }
+                        }
+                    }
                 }
-                let m = p.v.map(|i| inv[i as usize]);
-                let Some((t, n)) = meet(p.kind, &at, &go, floor) else {
-                    continue;
-                };
-                first = first.min(t);
-                let place = Place {
-                    at: (i as u32, k as u32),
-                    who: (w.a, w.b),
-                    kind: p.kind,
-                };
-                let mass = weigh(&n.w, &m);
-                if mass == 0.0 {
-                    continue;
-                }
-                self.stops.push(Stop {
-                    at: place,
-                    v: p.v,
-                    w: n.w,
-                    n: n.n,
-                    mass,
-                    push: 0.0,
-                    rub: DVec3::ZERO,
-                });
             }
             if self.stops.len() == known && first == 1.0 {
                 self.tally.rounds += round as u64;
@@ -307,14 +366,44 @@ impl Contact {
     pub fn moved(&mut self, v: &[DVec3], dt: f64) {
         self.patches.moved(v, dt);
     }
+}
 
-    /// Every pair of kinds within `reach` of touching now, for reports.
-    pub fn pairs(&self) -> impl Iterator<Item = (Kind, [u32; 4])> + '_ {
-        self.patches
-            .watches
-            .iter()
-            .flat_map(|w| w.pairs.iter().map(|p| (p.kind, p.v)))
+/// When a pair would meet in the step ahead, if it would, and what must stop it: nothing where
+/// none of its points can be moved.
+fn check(
+    kind: Kind,
+    ids: [u32; 4],
+    touch: f64,
+    x: &[DVec3],
+    v: &[DVec3],
+    inv: &[f64],
+    dt: f64,
+) -> Option<(f64, Option<Stop>)> {
+    let at = ids.map(|i| x[i as usize]);
+    let go = ids.map(|i| v[i as usize] * dt);
+    let n = near(kind, &at);
+    let floor = (FLOOR * touch).min(0.8 * n.gap);
+    if clearance(kind, &at, &go, n.n) > floor {
+        return None;
     }
+    let (t, n) = meet(kind, &at, &go, floor)?;
+    let mass = weigh(&n.w, &ids.map(|i| inv[i as usize]));
+    let at = Place {
+        who: (0, 0),
+        watch: 0,
+        kind,
+    };
+    let stop = Stop {
+        at,
+        v: ids,
+        w: n.w,
+        n: n.n,
+        touch,
+        mass,
+        push: 0.0,
+        rub: DVec3::ZERO,
+    };
+    Some((t, (mass > 0.0).then_some(stop)))
 }
 
 /// Springs take this share of the stiffness the step could carry on their points alone; the

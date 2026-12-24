@@ -63,7 +63,7 @@ impl Sim {
         m.fixed.iter().for_each(|&i| inv[i as usize] = 0.0);
         let grid = x.iter().map(|&p| to_grid(p)).collect::<Vec<_>>();
         let (creases, seeds) = mesh(&m.tris, &x, &grid);
-        let contact = Contact::new(&m.tris, &x);
+        let contact = Contact::new(&m.tris, n);
         let blocks = seeds
             .chunks(L)
             .map(|c| Block::new(c, &m.points, &m.materials))
@@ -155,13 +155,17 @@ impl Sim {
         }
     }
 
-    /// The sheets' forces at the positions now.
-    fn sheets(&mut self, dt: f64) -> Tally {
-        self.fit(dt);
+    fn place(&mut self) {
         self.grid
             .iter_mut()
             .zip(&self.x)
             .for_each(|(g, &x)| *g = to_grid(x));
+    }
+
+    /// The sheets' forces at the positions now.
+    fn sheets(&mut self, dt: f64) -> Tally {
+        self.fit(dt);
+        self.place();
         self.creases.measure(&self.grid);
         std::mem::swap(&mut self.force, &mut self.before);
         self.force.fill([0.0; 4]);
@@ -197,16 +201,23 @@ impl Sim {
         }
         drive(&self.x, &mut self.v);
         self.contact
-            .press(&self.x, &self.was, &mut self.v, &self.inv, dt);
+            .press(&self.x, &self.grid, &self.was, &mut self.v, &self.inv, dt);
+        self.contact.look(&self.x, &self.grid, &self.v, dt);
         let mut left = dt;
         while left > 0.0 {
-            let safe = self.contact.stop(&self.x, &mut self.v, &self.inv, left);
+            let safe = self
+                .contact
+                .stop(&self.x, &self.grid, &mut self.v, &self.inv, left);
             let go = if safe < 1.0 { safe * left } else { left };
             for (x, &v) in self.x.iter_mut().zip(&self.v) {
                 *x += v * go;
             }
             self.contact.moved(&self.v, go);
             left -= go;
+            if left > 0.0 {
+                self.place();
+                self.contact.look(&self.x, &self.grid, &self.v, left);
+            }
         }
         self.ledger.pressed = self.contact.settle(&self.was, &self.v);
         self.account(dt, tally);

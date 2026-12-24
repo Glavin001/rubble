@@ -1,58 +1,83 @@
-//! Which pairs could touch, kept up to date only as fast as the metal moves.
+//! Which pairs could touch, looked at only as often as the metal moves.
 //!
-//! The mesh is cut into patches of about eight triangles. Two patches near each other hold a
-//! list of their close pairs, complete out to a margin. Each step adds up the most any point
-//! of either can have moved relative to the other; the list is good until that reaches the
-//! margin. So a car flying at 200 km/h costs nothing, and a crushed corner is looked at as
-//! often as it needs.
+//! The mesh is cut into patches of about eight triangles. Two patches near each other keep a
+//! list of their close pairs, complete out to a margin, and how close the closest is. Each
+//! step adds up the most any point of either can have moved relative to the other. Until that
+//! could close the closest gap, the two are not looked at; until it uses up the margin, the
+//! list is complete. So a car flying at 200 km/h costs nothing, and a crushed corner is looked
+//! at as often as it needs.
 
-use super::shape::{near, Kind};
+use super::gap::{measure, Cell, Sieve, SLOP};
+use super::shape::Kind;
 use crate::model::Tri;
+use crate::simd::{Grid, L};
 use glam::DVec3;
 use std::collections::BTreeMap;
 
 /// Triangles in a patch.
 const SIZE: usize = 8;
+/// Patches closer than this are watched (m).
+const REACH: f64 = 0.08;
+/// The most a list's margin need be (m).
+const MARGIN: f64 = 0.03;
+/// Steps a new list should last at the present speed.
+const LAST: f64 = 24.0;
 
 #[derive(Clone, Debug, Default)]
-pub struct Patch {
-    pub tris: Vec<[u32; 3]>,
+struct Patch {
+    tris: Vec<[u32; 3]>,
     /// Every point its triangles use.
-    pub points: Vec<u32>,
+    points: Vec<u32>,
     /// The points and edges it answers for: each belongs to one patch.
     own_points: Vec<u32>,
     own_edges: Vec<[u32; 2]>,
-    /// The most any of its points has moved against its mean motion, added up (m), and will
-    /// in the step ahead.
-    stir: f64,
-    ahead: f64,
-    /// Mean velocity this step, and box.
-    mean: DVec3,
     lo: DVec3,
     hi: DVec3,
 }
 
-/// A pair near enough to watch.
+/// How a patch has moved, and will in the step ahead.
+#[derive(Clone, Copy, Debug, Default)]
+struct Motion {
+    /// The way its points' mean velocity has carried it.
+    path: DVec3,
+    mean: DVec3,
+    /// The most any of its points has moved against that, added up (m), and the speed of it.
+    stir: f64,
+    ahead: f64,
+}
+
+/// Where two patches stood when something about them was last checked.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mark {
+    stir: f64,
+    apart: DVec3,
+}
+
+/// The spring of a pair within its thickness.
 #[derive(Clone, Copy, Debug)]
-pub struct Pair {
+pub struct Spring {
     pub kind: Kind,
     pub v: [u32; 4],
-    /// The gap at which the two sheets' faces touch: half of each gauge (m).
+    /// The gap at which the two sheets' faces touch (m).
     pub touch: f64,
-    /// The spring between them: slack from this gap (m), its stiffness (N/m, 0 when idle), and
-    /// the energy it has taken and not yet given back (J).
+    /// Slack from this gap (m); stiffness (N/m), 0 while idle; the energy it has taken and not
+    /// yet given back (J).
     pub slack: f64,
     pub k: f64,
     pub bank: f64,
 }
 
-/// Where a pair was last seen: which watch and which of its pairs, and the watch's patches,
-/// which find it again if the lists have changed.
-#[derive(Clone, Copy, Debug)]
-pub struct Place {
-    pub at: (u32, u32),
-    pub who: (u32, u32),
-    pub kind: Kind,
+impl Spring {
+    pub fn new(kind: Kind, v: [u32; 4], touch: f64, slack: f64) -> Self {
+        Spring {
+            kind,
+            v,
+            touch,
+            slack,
+            k: 0.0,
+            bank: 0.0,
+        }
+    }
 }
 
 /// Two patches near each other.
@@ -60,50 +85,59 @@ pub struct Place {
 pub struct Watch {
     pub a: u32,
     pub b: u32,
-    pub pairs: Vec<Pair>,
-    /// The pairs left out are further apart than touching by at least this.
+    pub cells: Vec<Cell>,
+    pub springs: Vec<Spring>,
+    /// The most any pair of the two can close in the step ahead (m).
+    pub closing: f64,
+    /// Pairs not in the list were further than touching by this when it was made.
     margin: f64,
-    stir: [f64; 2],
-    drift: DVec3,
+    listed: Mark,
+    /// No pair can touch until the two have moved this much since measured.
+    quiet: f64,
+    measured: Mark,
+    /// The number of moves when its gaps were measured.
+    fresh: u64,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Patches {
-    pub patches: Vec<Patch>,
+    patches: Vec<Patch>,
+    motion: Vec<Motion>,
     pub watches: Vec<Watch>,
+    /// The watches that have a pair which could touch in the step ahead.
+    pub live: Vec<u32>,
     /// Half the sheet's gauge at each point (m).
-    pub half: Vec<f64>,
+    half: Vec<f32>,
     /// How much further the patches may move before the list of watches is stale.
     left: f64,
     thickest: f64,
-    /// Lists made, for the benchmark.
-    pub renewed: u64,
+    moves: u64,
+    /// Lists made and measured so far.
+    pub listed: u64,
+    pub measured: u64,
 }
 
-/// Patches closer than this are watched (m).
-const REACH: f64 = 0.06;
-
 impl Patches {
-    pub fn new(tris: &[Tri], x: &[DVec3]) -> Self {
-        let mut half = vec![(0.0, 0.0); x.len()];
+    pub fn new(tris: &[Tri], points: usize) -> Self {
+        let mut half = vec![(0.0, 0.0); points];
         for t in tris {
             for &i in &t.v {
                 half[i as usize].0 += 0.5 * t.thick;
                 half[i as usize].1 += 1.0;
             }
         }
-        let half: Vec<f64> = half
+        let half: Vec<f32> = half
             .iter()
-            .map(|&(s, n)| if n > 0.0 { s / n } else { 0.0 })
+            .map(|&(s, n)| if n > 0.0 { (s / n) as f32 } else { 0.0 })
             .collect();
-        let thickest = half.iter().fold(0.0, |a: f64, &b| a.max(b));
+        let thickest = half.iter().fold(0.0, |a: f32, &b| a.max(b)) as f64;
         let mut s = Patches {
             half,
             thickest,
             left: -1.0,
             ..Default::default()
         };
-        let mut point_taken = vec![false; x.len()];
+        let mut point_taken = vec![false; points];
         let mut edge_taken = std::collections::BTreeSet::new();
         for group in clusters(tris) {
             let mut p = Patch {
@@ -127,97 +161,114 @@ impl Patches {
             }
             s.patches.push(p);
         }
+        s.motion = vec![Motion::default(); s.patches.len()];
         s
     }
 
-    /// Bring every list up to date for points at `x` about to move by `v`·`dt`; true if any
-    /// list changed. Call again after velocities change.
-    pub fn renew(&mut self, x: &[DVec3], v: &[DVec3], dt: f64) -> bool {
-        let fastest = self.motion(v, dt);
-        let mut changed = false;
+    /// The watch of two patches, last seen at `hint`.
+    pub fn watch(&mut self, who: (u32, u32), hint: u32) -> Option<&mut Watch> {
+        let hit = self
+            .watches
+            .get(hint as usize)
+            .is_some_and(|w| (w.a, w.b) == who);
+        let at = if hit {
+            hint as usize
+        } else {
+            self.watches
+                .binary_search_by_key(&who, |w| (w.a, w.b))
+                .ok()?
+        };
+        Some(&mut self.watches[at])
+    }
+
+    /// Find what could touch while points at `x` (and `grid`) move by `v`·`dt`: afterwards
+    /// every pair closer than touching plus its watch's `closing` is in a `live` watch, with
+    /// its gap measured. Call again after velocities change; it only does what that needs.
+    pub fn renew(&mut self, x: &[DVec3], grid: &[Grid], v: &[DVec3], dt: f64) {
+        let fastest = self.look_ahead(v, dt);
         if self.left < fastest {
             self.pair_up(x);
             self.left = REACH;
-            changed = true;
         }
+        self.live.clear();
         for k in 0..self.watches.len() {
-            let w = &self.watches[k];
-            let (a, b) = (&self.patches[w.a as usize], &self.patches[w.b as usize]);
-            let (ahead, step) = (a.ahead + b.ahead, (a.mean - b.mean) * dt);
-            let moved =
-                (a.stir - w.stir[0]) + (b.stir - w.stir[1]) + ahead + (w.drift + step).length();
-            if moved > w.margin {
-                let once = ahead + step.length();
-                self.look(
-                    k,
-                    x,
-                    (6.0 * once)
-                        .clamp(2.0 * self.thickest, 0.03)
-                        .max(1.5 * once),
-                );
-                changed = true;
+            let w = &mut self.watches[k];
+            let (a, b) = (&self.motion[w.a as usize], &self.motion[w.b as usize]);
+            let ahead = a.ahead + b.ahead;
+            let (stir, apart) = (a.stir + b.stir, a.path - b.path);
+            let step = (a.mean - b.mean) * dt;
+            let since = |m: &Mark| stir - m.stir + ahead + (apart - m.apart + step).length();
+            w.closing = ahead + step.length() + SLOP;
+            if since(&w.measured) + SLOP < w.quiet {
+                continue;
+            }
+            let now = Mark { stir, apart };
+            if since(&w.listed) > w.margin {
+                w.margin = (LAST * w.closing)
+                    .clamp(2.0 * self.thickest, MARGIN)
+                    .max(1.5 * w.closing);
+                self.list(k, x, grid);
+                self.watches[k].listed = now;
+                self.listed += 1;
+            } else if w.fresh != self.moves {
+                measure(&mut w.cells, grid);
+                self.measured += 1;
+            }
+            let w = &mut self.watches[k];
+            w.fresh = self.moves;
+            w.measured = now;
+            let nearest = w
+                .cells
+                .iter()
+                .map(|c| (0..L).fold(f32::MAX, |a, i| a.min(c.gap.0[i] - c.touch.0[i])))
+                .fold(f32::MAX, f32::min);
+            // The list itself runs out too.
+            w.quiet = (nearest as f64)
+                .min(w.margin - (stir - w.listed.stir + (apart - w.listed.apart).length()));
+            if nearest as f64 <= w.closing || !w.springs.is_empty() {
+                self.live.push(k as u32);
+                // Look again next step, whatever happens.
+                w.quiet = -1.0;
             }
         }
-        changed
     }
 
     /// Each patch's motion over the step ahead; returns the most two points anywhere can close.
-    fn motion(&mut self, v: &[DVec3], dt: f64) -> f64 {
-        for p in &mut self.patches {
-            p.mean = p.points.iter().fold(DVec3::ZERO, |a, &i| a + v[i as usize])
-                / p.points.len() as f64;
-            p.ahead = p
-                .points
+    fn look_ahead(&mut self, v: &[DVec3], dt: f64) -> f64 {
+        let mut all = DVec3::ZERO;
+        for (p, m) in self.patches.iter().zip(&mut self.motion) {
+            let mut sum = DVec3::ZERO;
+            p.points.iter().for_each(|&i| sum += v[i as usize]);
+            m.mean = sum / p.points.len() as f64;
+            let mut top: f64 = 0.0;
+            p.points
                 .iter()
-                .map(|&i| (v[i as usize] - p.mean).length_squared())
-                .fold(0.0, f64::max)
-                .sqrt()
-                * dt;
+                .for_each(|&i| top = top.max((v[i as usize] - m.mean).length_squared()));
+            m.ahead = top.sqrt() * dt;
+            all += m.mean;
         }
-        let all = self.patches.iter().fold(DVec3::ZERO, |a, p| a + p.mean)
-            / self.patches.len().max(1) as f64;
+        all /= self.motion.len().max(1) as f64;
         2.0 * self
-            .patches
+            .motion
             .iter()
-            .map(|p| (p.mean - all).length() * dt + p.ahead)
+            .map(|m| (m.mean - all).length() * dt + m.ahead)
             .fold(0.0, f64::max)
-    }
-
-    /// The pair last seen at a place, wherever it is now.
-    pub fn find(&mut self, Place { at, who, kind }: Place, v: [u32; 4]) -> Option<&mut Pair> {
-        let same = |p: &Pair| p.v == v && p.kind == kind;
-        let mut w = at.0 as usize;
-        if !self.watches.get(w).is_some_and(|w| (w.a, w.b) == who) {
-            w = self
-                .watches
-                .binary_search_by_key(&who, |w| (w.a, w.b))
-                .ok()?;
-        }
-        let pairs = &mut self.watches[w].pairs;
-        let k = at.1 as usize;
-        let k = if pairs.get(k).is_some_and(same) {
-            k
-        } else {
-            pairs.iter().position(same)?
-        };
-        Some(&mut pairs[k])
     }
 
     /// The points have moved by `v`·`dt`.
     pub fn moved(&mut self, v: &[DVec3], dt: f64) {
-        self.left -= self.motion(v, dt);
-        for p in &mut self.patches {
-            p.stir += p.ahead;
+        self.left -= self.look_ahead(v, dt);
+        for m in &mut self.motion {
+            m.stir += m.ahead;
+            m.path += m.mean * dt;
         }
-        for w in &mut self.watches {
-            w.drift += (self.patches[w.a as usize].mean - self.patches[w.b as usize].mean) * dt;
-        }
+        // Nothing measured before is where the points are now.
+        self.moves += 1;
     }
 
     /// Which patches are within reach of each other, keeping what is known of those that were.
     fn pair_up(&mut self, x: &[DVec3]) {
-        // Reach for the motion until the next look, and 3 cm for the lists' own margins.
-        let grow = DVec3::splat(0.5 * (REACH + 0.03) + self.thickest);
+        let grow = DVec3::splat(0.5 * REACH + self.thickest);
         for p in &mut self.patches {
             (p.lo, p.hi) = p
                 .points
@@ -246,105 +297,90 @@ impl Patches {
                     continue;
                 }
                 let (a, b) = (a.min(b), a.max(b));
-                let new = || Watch {
-                    a,
-                    b,
-                    pairs: Vec::new(),
-                    margin: -1.0,
-                    stir: [0.0; 2],
-                    drift: DVec3::ZERO,
-                };
-                self.watches.push(old.remove(&(a, b)).unwrap_or_else(new));
+                self.watches
+                    .push(old.remove(&(a, b)).unwrap_or_else(|| Watch {
+                        a,
+                        b,
+                        cells: Vec::new(),
+                        springs: Vec::new(),
+                        closing: 0.0,
+                        margin: -1.0,
+                        listed: Mark::default(),
+                        quiet: -1.0,
+                        measured: Mark::default(),
+                        fresh: u64::MAX,
+                    }));
             }
         }
         self.watches.sort_by_key(|w| (w.a, w.b));
     }
 
-    /// List the pairs of watch `k` closer than touching by `margin`.
-    fn look(&mut self, k: usize, x: &[DVec3], margin: f64) {
-        self.renewed += 1;
-        let was = std::mem::take(&mut self.watches[k].pairs);
-        let (a, b) = (self.watches[k].a as usize, self.watches[k].b as usize);
-        let (p, q) = (&self.patches[a], &self.patches[b]);
-        let mut pairs = Vec::new();
-        let half = &self.half;
-        let mut try_pair = |kind: Kind, v: [u32; 4]| {
-            let at = v.map(|i| x[i as usize]);
-            let h = v.map(|i| half[i as usize]);
-            let touch = match kind {
-                Kind::Face => h[0] + (h[1] + h[2] + h[3]) / 3.0,
-                Kind::Edge => 0.5 * (h[0] + h[1] + h[2] + h[3]),
-            };
-            let reach = touch + margin;
-            let (la, ha, lb, hb) = match kind {
-                Kind::Face => (
-                    at[0],
-                    at[0],
-                    at[1].min(at[2]).min(at[3]),
-                    at[1].max(at[2]).max(at[3]),
-                ),
-                Kind::Edge => (
-                    at[0].min(at[1]),
-                    at[0].max(at[1]),
-                    at[2].min(at[3]),
-                    at[2].max(at[3]),
-                ),
-            };
-            if (la - hb).max(lb - ha).max_element() > reach {
-                return;
-            }
-            let n = near(kind, &at);
-            if n.gap < reach {
-                let old = was.iter().find(|o| o.v == v && o.kind == kind);
-                pairs.push(old.copied().unwrap_or(Pair {
-                    kind,
-                    v,
-                    touch,
-                    slack: touch,
-                    k: 0.0,
-                    bank: 0.0,
-                }));
-            }
-        };
-        let mut faces = |p: &Patch, q: &Patch| {
-            for &i in &p.own_points {
-                for t in q.tris.iter().filter(|t| !t.contains(&i)) {
-                    try_pair(Kind::Face, [i, t[0], t[1], t[2]]);
-                }
-            }
-        };
-        faces(p, q);
-        if a != b {
-            faces(q, p);
-        }
-        for (i, e) in p.own_edges.iter().enumerate() {
-            for f in &q.own_edges[if a == b { i + 1 } else { 0 }..] {
-                if !e.contains(&f[0]) && !e.contains(&f[1]) {
-                    try_pair(Kind::Edge, [e[0], e[1], f[0], f[1]]);
-                }
-            }
-        }
-        let stir = [p.stir, q.stir];
+    /// List the pairs of watch `k` closer than touching by its margin.
+    fn list(&mut self, k: usize, x: &[DVec3], grid: &[Grid]) {
         let w = &mut self.watches[k];
-        (w.pairs, w.margin, w.stir, w.drift) = (pairs, margin, stir, DVec3::ZERO);
+        let (p, q) = (&self.patches[w.a as usize], &self.patches[w.b as usize]);
+        let same = w.a == w.b;
+        let reach = w.margin + 2.0 * self.thickest;
+        let bound = |ids: &[u32]| {
+            ids.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), &i| {
+                (lo.min(x[i as usize]), hi.max(x[i as usize]))
+            })
+        };
+        // Only what is near the other patch's box can be near the patch.
+        let (bp, bq) = (bound(&p.points), bound(&q.points));
+        let by = |ids: &[u32], b: &(DVec3, DVec3)| {
+            let (lo, hi) = bound(ids);
+            (lo - b.1).max(b.0 - hi).max_element() < reach
+        };
+        let mut cells = std::mem::take(&mut w.cells);
+        cells.clear();
+        let mut faces = Sieve::new(Kind::Face, grid, &self.half, w.margin as f32, cells);
+        for (p, q, bp, bq) in [(p, q, &bp, &bq), (q, p, &bq, &bp)]
+            .into_iter()
+            .take(if same { 1 } else { 2 })
+        {
+            for t in q.tris.iter().filter(|t| by(&t[..], bp)) {
+                for &i in p
+                    .own_points
+                    .iter()
+                    .filter(|&&i| !t.contains(&i) && by(&[i], bq))
+                {
+                    faces.add([i, t[0], t[1], t[2]]);
+                }
+            }
+        }
+        let mut edges = Sieve::new(Kind::Edge, grid, &self.half, w.margin as f32, faces.done());
+        for (i, e) in p
+            .own_edges
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| by(&e[..], &bq))
+        {
+            for f in q.own_edges[if same { i + 1 } else { 0 }..]
+                .iter()
+                .filter(|f| by(&f[..], &bp))
+            {
+                if !e.contains(&f[0]) && !e.contains(&f[1]) {
+                    edges.add([e[0], e[1], f[0], f[1]]);
+                }
+            }
+        }
+        w.cells = edges.done();
     }
 }
 
 /// Groups of up to [`SIZE`] triangles joined edge to edge.
 fn clusters(tris: &[Tri]) -> Vec<Vec<usize>> {
     let mut on: BTreeMap<[u32; 2], Vec<usize>> = BTreeMap::new();
-    for (k, t) in tris.iter().enumerate() {
-        for c in 0..3 {
-            let (a, b) = (t.v[c], t.v[(c + 1) % 3]);
-            on.entry([a.min(b), a.max(b)]).or_default().push(k);
-        }
-    }
-    let next = |k: usize| {
+    let edges = |k: usize| {
         let v = tris[k].v;
-        (0..3)
-            .flat_map(move |c| [[v[c].min(v[(c + 1) % 3]), v[c].max(v[(c + 1) % 3])]])
-            .flat_map(|e| on[&e].iter().copied())
+        [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]].map(|[a, b]| [a.min(b), a.max(b)])
     };
+    (0..tris.len()).for_each(|k| {
+        edges(k)
+            .into_iter()
+            .for_each(|e| on.entry(e).or_default().push(k))
+    });
     let mut taken = vec![false; tris.len()];
     let mut out = Vec::new();
     for k in 0..tris.len() {
@@ -354,7 +390,7 @@ fn clusters(tris: &[Tri]) -> Vec<Vec<usize>> {
         let mut group = vec![k];
         let mut at = 0;
         while at < group.len() && group.len() < SIZE {
-            for n in next(group[at]) {
+            for &n in edges(group[at]).iter().flat_map(|e| &on[e]) {
                 if group.len() < SIZE && !std::mem::replace(&mut taken[n], true) {
                     group.push(n);
                 }
