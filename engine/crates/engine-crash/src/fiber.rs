@@ -6,7 +6,7 @@
 //! what makes a hinge in a bent tube one fold long, however long the pieces it is reckoned in.
 
 use crate::fold;
-use crate::material::{Material, SMOOTH};
+use crate::material::{Material, SMOOTH, SPRINGY};
 use crate::section::Shape;
 use crate::simd::{Plain, Wide, F8, L};
 
@@ -193,7 +193,7 @@ impl Slice {
             let firm = W::load(&f.firm).min(long * long).min(W::all(p.worn));
             let (young, shear) = (firm * p.young, firm * p.shear);
             let (s, t) = (give * young, skew * shear);
-            let limit = W::load(&f.yield_pa);
+            let limit = W::load(&f.yield_pa).min(young * SPRINGY);
             // Pulled metal has nothing to unfold unless it folded before.
             let gone = W::load(&f.gone);
             let fold = W::pick(s.gt(gone * f32::MAX), zero, s.abs());
@@ -208,7 +208,8 @@ impl Slice {
                 let fold = W::pick(pulled, past, -past);
                 let s = s - fold * young;
                 let q = (s * s + t * t * 3.0).sqrt().max(one);
-                let by = (q - limit).max(zero) / (W::load(&f.slope) + young);
+                let slope = W::pick(W::load(&f.yield_pa).gt(limit), zero, W::load(&f.slope));
+                let by = (q - limit).max(zero) / (slope + young);
                 // Back along the line to no stress: both parts shrink alike.
                 let flowed = s / q * by;
                 let sheared = t / q * by * (p.young / p.shear);

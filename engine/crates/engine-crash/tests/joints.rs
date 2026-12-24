@@ -126,6 +126,56 @@ fn flying_apart_loses_nothing() {
     assert!(off[0] < 1e-12 && off[1] < 1e-12 && off[2] < 1e-5, "{off:?}");
 }
 
+/// A rail is welded to a plate at two stations and carries a weight on its free end. The plate
+/// holds both stations still, but the rail goes on between them: the welds take the turning load
+/// by one pushing up and the other down, as they would in a car, and hardly by prying.
+#[test]
+fn a_rail_shares_what_its_welds_carry() {
+    let (apart, out, kg) = (0.15, 0.4, 30.0);
+    let mut m = Model::default();
+    let plate = block(&mut m, [0.075, -0.1, 0.0], [0.2, 0.05, 0.1], 1.0);
+    m.bodies[plate as usize].fixed = true;
+    let (steel, part) = (m.material(Material::mild()), m.part("rail"));
+    let section = m.section(Section::boxed(0.05, 0.08, 1.5e-3));
+    let path = [0.0, apart, apart + out].map(|x| [x, 0.0, 0.0]);
+    let (at, _) = m.member(&path, [0.0, 1.0, 0.0], section, steel, part);
+    m.bodies[at[2] as usize].mass = kg;
+    m.bodies[at[2] as usize].inertia = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0];
+    for k in 0..2 {
+        m.welds.push(Weld {
+            bodies: [plate, at[k]],
+            spots: vec![spot([path[k][0], -0.04, 0.0], [0.0, 1.0, 0.0], 8e3, 8e3)],
+        });
+    }
+    let mut s = Sim::new(&m);
+    s.damping = 0.5;
+    s.gravity = DVec3::new(0.0, -10.0, 0.0);
+    // The mean over some swings: the weight at rest on it.
+    let (mut sum, n) = ([[DVec3::ZERO; 2]; 2], 16000);
+    for _ in 0..n {
+        s.step(DT);
+        for (a, seam) in sum.iter_mut().zip(&s.joints.seams) {
+            *a = [
+                a[0] + seam.load[0] / n as f64,
+                a[1] + seam.load[1] / n as f64,
+            ];
+        }
+    }
+    let [inner, outer] = sum;
+    println!("{inner:.1?} and {outer:.1?}");
+    assert_eq!(s.joints.torn, [0, 0]);
+    // Both together: the weight and the rail's own, and their lever about the inner weld.
+    let own = 10.0 * 0.26 * 1.5e-3 * 7850.0 * (apart + out);
+    let weight = 10.0 * kg + own;
+    let up = inner[0].y + outer[0].y;
+    let turn = apart * outer[0].y + inner[1].z + outer[1].z;
+    assert!((up / weight - 1.0).abs() < 0.02, "{up} N");
+    let lever = (weight - 0.5 * own) * (apart + out);
+    assert!((turn / lever - 1.0).abs() < 0.02, "{turn} N m of {lever}");
+    let prying = (inner[1].z.abs() + outer[1].z.abs()) / lever;
+    assert!(prying < 0.1, "{prying} of it by prying");
+}
+
 /// A block on four rubber mounts bounces at the textbook pitch and keeps its energy.
 #[test]
 fn a_mounted_engine_bounces_at_its_own_pitch() {

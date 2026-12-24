@@ -12,9 +12,10 @@
 //! - how far the spring in line with it gives: the softness a time step needs, if any.
 
 use crate::fiber::{Answer, Pose, Slice};
-use crate::material::Material;
+use crate::material::{Material, SPRINGY};
 use crate::section::Shape;
 use crate::simd::Wide;
+use glam::{DMat3, DVec2, DVec3};
 
 /// A length's six numbers: how long it is, its twist, and how far each end has turned from the
 /// line between them, about y and z; or what they meet.
@@ -42,10 +43,13 @@ pub struct Span {
     pub flat: f64,
     /// The section's mean of [1, z, y] ⊗ [1, z, y].
     moments: [[f64; 3]; 3],
-    /// How much of its stiffness it has left: no more than its shortest squared, for folds
-    /// spring more softly ([`crate::fiber`]), or than a step can carry as it is bent now (`left`).
-    worn: f64,
+    /// How much of its stiffness a step can carry as it is bent now (`left`), and how much of
+    /// that when pushed sideways (`sway`). Folds spring more softly ([`crate::fiber`]): by the
+    /// square of its shortest (`short`). All as last used are `worn`.
     pub left: f64,
+    pub sway: f64,
+    short: f64,
+    worn: [f64; 3],
     /// The four numbers, and how far from the least energy they were left (J per unit).
     inside: Four,
     off: Four,
@@ -107,8 +111,10 @@ impl Span {
             cell: shape.cell,
             flat: shape.flat,
             moments,
-            worn: 1.0,
             left: 1.0,
+            sway: 1.0,
+            short: 1.0,
+            worn: [1.0; 3],
             inside: [0.0; 4],
             off: [0.0; 4],
             slipped: [0.0; 2],
@@ -121,6 +127,20 @@ impl Span {
         s
     }
 
+    /// The middle of its section (y, z), the pull it takes, and how much it resists being turned
+    /// about that middle as a joint of the same strength does (N m²), along it, y and z.
+    pub fn strength(&self) -> (DVec2, f64, DMat3) {
+        let firm = self.limit * self.volume / self.length;
+        let [[_, z, y], [_, zz, zy], [_, _, yy]] = self.moments;
+        let (zz, zy, yy) = (zz - z * z, zy - z * y, yy - y * y);
+        let turning = DMat3::from_cols(
+            DVec3::new(yy + zz, 0.0, 0.0),
+            DVec3::new(0.0, zz, -zy),
+            DVec3::new(0.0, -zy, yy),
+        );
+        (DVec2::new(y, z), firm, turning * firm)
+    }
+
     /// Make it `stiff` times as stiff as its metal, and `firm` times that when stretched.
     pub fn soften(&mut self, stiff: f64, firm: f64) {
         (self.stiff, self.firm) = (stiff, firm);
@@ -131,23 +151,25 @@ impl Span {
     ///
     /// Pushed sideways, a length folded to a quarter would be 16 times as stiff as when it was
     /// straight, and no step could carry it. Its webs are folded too, so they take that up:
-    /// with walls and webs in line it is never stiffer than it began.
+    /// with walls and webs in line it is never stiffer than it began, and `sway` of that.
     fn ready(&mut self, stretch: f64) {
-        let short = (1.0 - stretch * stretch).max(0.0);
+        let now = (stretch * stretch).min(1.0);
+        let walls = self.left * self.short;
         let web = [0, 1].map(|k| {
             let bend = 12.0 * self.young * self.bend[k] / self.length;
             let web = self.shear * self.webs[k] * self.length;
-            self.stiff * self.worn / (short / bend + 1.0 / web)
+            let all = (1.0 / bend + 1.0 / web) / self.sway;
+            self.stiff * walls / (all - now / bend)
         });
         let spring = self.firm / (1.0 - self.firm).max(LEAST);
         let young = self.young * self.stiff;
         self.own = [
             0.0,
-            self.volume * young * spring * self.worn,
+            self.volume * young * spring * self.left,
             web[0],
             web[1],
         ];
-        let walls = self.moments.map(|r| r.map(|m| m * young * self.worn));
+        let walls = self.moments.map(|r| r.map(|m| m * young * walls));
         self.solve = inverse(self.together(&[walls; 2], self.own));
     }
 
@@ -190,8 +212,12 @@ impl Span {
     }
     /// What each web pushes back with, slipped by `u`; no more than its yield.
     fn web(&self, k: usize, u: &Four) -> f64 {
-        let most = self.webs[k] * self.length * self.limit / 3f64.sqrt();
+        let most = self.most_web(k);
         (self.own[2 + k] * (u[2 + k] - self.slipped[k])).clamp(-most, most)
+    }
+    fn most_web(&self, k: usize) -> f64 {
+        let yields = self.webs[k] * self.length * self.limit / 3f64.sqrt();
+        yields.min(self.own[2 + k] * SPRINGY as f64)
     }
 
     /// Try the four numbers `u`: what each place answers, and how far `u` is from the least
@@ -229,11 +255,14 @@ impl Span {
         let l0 = self.length;
         let [long, twist, a2, a3, b2, b3] = *pose;
         let stretch = long / l0;
-        let (was, old) = (self.worn, self.own);
-        if self.left.min(stretch * stretch) < self.worn {
-            self.worn = self.left.min(stretch * stretch);
+        let (was, old) = (self.worn[0] * self.worn[1], self.own);
+        self.short = self.short.min(stretch * stretch);
+        let worn = [self.left, self.short, self.sway];
+        if worn != self.worn {
+            self.worn = worn;
             self.ready(stretch);
         }
+        let worn = self.left * self.short;
         let (young, shear) = (self.young * self.stiff, self.shear * self.stiff);
         let (s, c) = ([0.5 * (a2 + b2), 0.5 * (a3 + b3)], [b2 - a2, b3 - a3]);
         let outer = SIDE.map(|side| {
@@ -244,7 +273,7 @@ impl Span {
             ]
         });
         // If nothing flows the walls spring, and this is the answer.
-        let springs = young * self.worn;
+        let springs = young * worn;
         let more = [0, 1].map(|k| {
             let by = [0, 1, 2].map(|i| outer[k][i] - self.outer[k][i]);
             self.moments
@@ -258,7 +287,7 @@ impl Span {
             twist: (twist - self.twist) as f32,
             young: young as f32,
             shear: shear as f32,
-            worn: self.worn as f32,
+            worn: worn as f32,
         };
         let (mut each, r) = self.place::<W>(&to, &u);
         off = r;
@@ -278,7 +307,7 @@ impl Span {
                 }
                 let mut own = self.own;
                 for k in 0..2 {
-                    if self.web(k, &u).abs() >= push[k] / 3f64.sqrt() {
+                    if self.web(k, &u).abs() >= self.most_web(k) {
                         own[2 + k] *= FLOWS;
                     }
                 }
@@ -315,9 +344,9 @@ impl Span {
             self.slipped[k] += by;
             heat += now * by;
         }
-        let flat = shear * self.worn * self.flat / l0;
+        let flat = shear * worn * self.flat / l0;
         let ribbon = 0.5 * flat * twist * twist;
-        heat += ribbon * (was / self.worn - 1.0);
+        heat += ribbon * (was / worn - 1.0);
         let mut elastic = ribbon
             + 0.5 * self.own[1] * u[1] * u[1]
             + 0.5

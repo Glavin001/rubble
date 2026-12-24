@@ -1,7 +1,7 @@
 //! Lets a built car (see the `car` example) stand on the ground, and reports what moves and
 //! what leans on what: `stand CAR.model.json [ms=T] [rate=HZ] [who=1] [out=FILE]`.
 use engine_crash::{Model, Sim};
-use engine_crash_lab::{crash::slab, record::Recording};
+use engine_crash_lab::{car::RATE, crash::slab, record::Recording};
 use glam::DVec3;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -12,7 +12,7 @@ fn main() {
     let opt = |k: &str, d: f64| text(k).map_or(d, |v| v.parse().unwrap());
     let mut m: Model = serde_json::from_slice(&std::fs::read(&args[0]).unwrap()).unwrap();
     slab(&mut m, "ground", [0.0, -0.1 - 1e-4, -1.4], [6.0, 0.2, 9.0]);
-    let dt = 1.0 / opt("rate", 16000.0);
+    let dt = 1.0 / opt("rate", RATE);
     let mut s = Sim::new(&m);
     s.gravity.y = -9.81;
     let mut film = Recording::new("Standing", "", &m);
@@ -26,8 +26,8 @@ fn main() {
             film.frame(&s);
             let (l, busy) = (&s.ledger, s.contact.busy());
             println!(
-                "{:6.1} ms: moving {:.3} J, held {:.1}, bent {:.2}, damped {:.2}, outside {:.2}, gap {:.4}; {:.2} s, {} springs in {} patch pairs, {} shape pairs",
-                s.time * 1e3, l.kinetic, l.elastic + l.pressed, l.plastic, l.damping, l.outside, l.gap(),
+                "{:6.1} ms: moving {:.3} J, held {:.1}, bent {:.2}, damped {:.2}, outside {:.2}, gap {:.4}, let go {:?}; {:.2} s, {} springs in {} patch pairs, {} shape pairs",
+                s.time * 1e3, l.kinetic, l.elastic + l.pressed, l.plastic, l.damping, l.outside, l.gap(), s.joints.torn,
                 t.elapsed().as_secs_f64(), busy.2, busy.0, busy.1
             );
             if text("who").is_some() {

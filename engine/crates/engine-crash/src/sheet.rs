@@ -23,9 +23,13 @@
 //! flow is worked out as if nothing were softened and its mean part then counts `soft` times.
 
 use crate::fold::{self, Law};
-use crate::material::{Material, SMOOTH};
-use crate::simd::{Grid, Plain, Wide, F8, L};
+use crate::material::{Material, SPRINGY};
+use crate::simd::{Grid, Plain, Wide, F8, L, SPAN};
 use crate::wide;
+use glam::DVec3;
+
+mod flow;
+use flow::{curl, drawn, redraw, ring, Before};
 
 /// Depths through the thickness: Gauss points, as a fraction of the half thickness, and weights.
 pub const DEPTHS: usize = 4;
@@ -77,6 +81,12 @@ struct Depth {
     slope: F8,
 }
 
+/// A triangle flowing that is drawn out this far (m) is torn through and pulls no more. Nothing
+/// starts half as long, and positions further apart than twice this cannot be told.
+///
+/// Metal does not tear yet where it should, long before: this only keeps the sums right.
+const LONGEST: f32 = 0.5 * SPAN as f32;
+
 /// The folds hidden inside each triangle ([`crate::fold`]).
 #[derive(Clone, Copy, Debug)]
 struct Tucks {
@@ -96,11 +106,6 @@ struct Tucks {
     rate: F8,
     lift: F8,
 }
-
-/// The most a softened triangle springs. Squeezed further than a third (Green strain) this law
-/// pushes back less and less, and in the end not at all; true metal has flowed long before. One
-/// too small for the step to carry its strength within that is weaker instead.
-const SPRINGY: f32 = 1.0 / 3.0;
 
 /// The metal's damping of its own ringing: a stress in proportion to how fast the stress is
 /// changing, so a vibration fades in proportion to its pitch and a steady load feels nothing.
@@ -247,7 +252,7 @@ impl Block {
             b.used |= 1 << i;
         }
         b.c = b.true_c;
-        reshape(&mut b, Plain::zero(), f32::MAX);
+        flow::fit(&mut b, F8::ZERO, f32::MAX);
         b
     }
 
@@ -262,8 +267,9 @@ impl Block {
 
     /// Soften what a step cannot carry (see [`forces`]).
     pub fn fit(&mut self, sharp: &[f32], most: f32) {
-        let sharp = sharpest::<Plain>(self, sharp);
-        reshape(self, sharp, most);
+        let mut at = F8::ZERO;
+        sharpest::<Plain>(self, sharp).store(&mut at);
+        flow::fit(self, at, most);
     }
 
     /// How much softer than its metal each lane is made for the step to carry it (1 is not):
@@ -285,32 +291,6 @@ impl Block {
     }
 }
 
-/// Squared frequency per unit of stiffness: for stretching, exact (the top eigenvalue of
-/// B·Bᵀ·D, B giving strains from motions and D stresses), and bending's as a share of that.
-#[inline(always)]
-fn ring<W: Wide>(b: &Block) -> (W, W) {
-    let q = [
-        W::load(&b.q[0]),
-        W::load(&b.q[1]),
-        W::load(&b.q[2]),
-        W::load(&b.q[3]),
-    ];
-    // ∇N₁, ∇N₂ are q's rows; ∇N₀ is minus their sum.
-    let (ox, oy) = (q[0] + q[2], q[1] + q[3]);
-    let xx = q[0] * q[0] + q[2] * q[2] + ox * ox;
-    let yy = q[1] * q[1] + q[3] * q[3] + oy * oy;
-    let xy = q[0] * q[1] + q[2] * q[3] + ox * oy;
-    let (sum, nu) = (xx + yy, W::load(&b.nu));
-    let det = xx * yy - xy * xy;
-    let top = (sum
-        + (sum * sum - det * (W::all(1.0) - nu * nu) * 4.0)
-            .max(W::zero())
-            .sqrt())
-        * 0.5;
-    let t = W::load(&b.half) + W::load(&b.half);
-    (W::load(&b.light) * top * 3.0, t * t * top)
-}
-
 /// The sharpest of each triangle's three creases (1/m²): a crushed neighbour makes it ring
 /// faster than its own shape would.
 #[inline(always)]
@@ -320,64 +300,15 @@ fn sharpest<W: Wide>(b: &Block, sharp: &[f32]) -> W {
         .max(W::gather(sharp, &b.edge[2]))
 }
 
-/// Altitudes and thickness of the rest shape after it changed, and the stiffness a step can
-/// carry whose limit is `most` (1/s²). Returns the share of stiffness each lane lost, in
-/// stretching and in bending.
-#[inline(always)]
-fn reshape<W: Wide>(b: &mut Block, sharp: W, most: f32) -> (W, W) {
-    let q = [
-        W::load(&b.q[0]),
-        W::load(&b.q[1]),
-        W::load(&b.q[2]),
-        W::load(&b.q[3]),
-    ];
-    // The rest edges are the columns of q⁻¹; twice the area is 1/det.
-    let det = (q[0] * q[3] - q[1] * q[2]).abs();
-    let (r1x, r1y, r2x, r2y) = (q[3], q[2], q[1], q[0]);
-    let one = W::all(1.0);
-    // An edge is √(x² + y²)/det long, and its altitude 1/√(x² + y²), with the sign it was given.
-    let (sx, sy) = (r1x + r2x, r1y + r2y);
-    let h = [
-        one / (sx * sx + sy * sy).sqrt(),
-        one / (r2x * r2x + r2y * r2y).sqrt(),
-        one / (r1x * r1x + r1y * r1y).sqrt(),
-    ];
-    for c in 0..3 {
-        let was = W::load(&b.h[c]);
-        W::pick(W::zero().gt(was), -h[c], h[c]).store(&mut b.h[c]);
-    }
-    // Squashed to a needle it is thicker than wide, and bends no more like a plate than one as
-    // thick as it is wide.
-    let wide = h[0].min(h[1]).min(h[2]) * 0.5;
-    let half = W::load(&b.vol) * det * W::load(&b.tucks.shown);
-    half.min(wide).store(&mut b.half);
-    let (stretch, bend) = ring::<W>(b);
-    let t = W::load(&b.half) * 2.0;
-    let bend = bend.max(t * t * sharp);
-    let room = W::all(most) / stretch.max(W::all(1e-30));
-    let (was, firm_was) = (W::load(&b.c).max(one), W::load(&b.firm));
-    // Bending has what it needs up to half of the room, stretching the rest: next to a crushed
-    // neighbour bending may be left with less than stretching.
-    let most_c = W::load(&b.true_c);
-    let c = most_c.min(room * 0.5 / bend.max(W::all(1e-30)));
-    let firm = most_c.min(room - c * bend) / c.max(one);
-    // An empty lane has none of either.
-    let firm = W::pick(c.gt(W::zero()), firm, one);
-    c.store(&mut b.c);
-    firm.store(&mut b.firm);
-    (one / firm).store(&mut b.soft);
-    let kept = c / was;
-    (one - kept * firm / firm_was, one - kept)
-}
-
 wide!(
     /// Add every triangle's forces to `f` and its bending torques to `torque`, flowing where
-    /// the metal yields over the step `dt` that ends here. Triangles crushed too small for the
+    /// the metal yields over the step `dt` that ends here, in which the points moved at `v`. Triangles crushed too small for the
     /// step (faster than `most`, 1/s²) are softened to what it can carry.
     fn forces = all(
         blocks: &mut [Block],
         materials: &[Material],
         x: &[Grid],
+        v: &[DVec3],
         angle: &[f32],
         sharp: &[f32],
         f: &mut [[f32; 4]],
@@ -393,6 +324,7 @@ fn all<W: Wide>(
     blocks: &mut [Block],
     materials: &[Material],
     x: &[Grid],
+    v: &[DVec3],
     angle: &[f32],
     sharp: &[f32],
     f: &mut [[f32; 4]],
@@ -404,7 +336,7 @@ fn all<W: Wide>(
     let mut tally = Tally::default();
     for b in blocks {
         one::<W>(
-            b, materials, x, angle, sharp, f, torque, dt, most, damping, &mut tally,
+            b, materials, x, v, angle, sharp, f, torque, dt, most, damping, &mut tally,
         );
     }
     tally
@@ -442,14 +374,6 @@ fn push_forward<W: Wide>(q: &[W; 4], s: [W; 3], by: W) -> [W; 3] {
     ]
 }
 
-/// Curvature (11, 22, 2·12) of the rest shape from its edges' fold angles.
-#[inline(always)]
-fn curl<W: Wide>(q: &[W; 4], h: &[W; 3], fold: &[W; 3]) -> [W; 3] {
-    let (a, b, c) = (fold[0] * h[0], fold[1] * h[1], fold[2] * h[2]);
-    let k = pull_back(q, [a + b, a + c, a]);
-    [k[0], k[1], k[2] + k[2]]
-}
-
 /// How far the triangles fold inside themselves (11, 22, 2·12, at the true stiffness, as the
 /// depths see it) under the mean strain with this sum, difference, shear and radius (stresses
 /// over `c`).
@@ -481,7 +405,7 @@ fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]:
     for i in 0..3 {
         now[i].store(&mut b.gone[i]);
     }
-    let area = (real[0] + 1.0) * (real[1] + 1.0) - real[2] * real[2];
+    let [.., area] = drawn(real);
     (W::load(&b.shown) * area).store(&mut b.shown);
     // Next time, the most folded way through it gives first.
     let d = (now[0] - now[1]) * 0.5;
@@ -509,11 +433,21 @@ fn mises2<W: Wide>(sum: W, dif: W, shear: W) -> W {
     sum * sum * 0.25 + (dif * dif * 0.25 + shear * shear) * 3.0
 }
 
+/// Lanes whose squared stretches (11, 22, 12) are far outside what any triangle springs by
+/// ([`SPRINGY`]).
+#[inline(always)]
+fn far<W: Wide>(c: [W; 3]) -> W {
+    let (mid, dif) = ((c[0] + c[1]) * 0.5, (c[0] - c[1]) * 0.5);
+    let r = (dif * dif + c[2] * c[2]).sqrt();
+    (r + (mid - 1.4).abs()).gt(W::all(1.15))
+}
+
 #[inline(always)]
 fn one<W: Wide>(
     b: &mut Block,
     materials: &[Material],
     x: &[Grid],
+    v: &[DVec3],
     angle: &[f32],
     sharp: &[f32],
     f: &mut [[f32; 4]],
@@ -527,25 +461,49 @@ fn one<W: Wide>(
         W::between(x, &b.v[0], &b.v[1]),
         W::between(x, &b.v[0], &b.v[2]),
     );
-    let q = [
-        W::load(&b.q[0]),
-        W::load(&b.q[1]),
-        W::load(&b.q[2]),
-        W::load(&b.q[3]),
-    ];
-    let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
+    let mut q = b.q.each_ref().map(|q| W::load(q));
     let edges = [e1.dot(e1), e2.dot(e2), e1.dot(e2)];
-    let ce = pull_back(&q, edges);
+    let fold = [
+        W::gather(angle, &b.edge[0]),
+        W::gather(angle, &b.edge[1]),
+        W::gather(angle, &b.edge[2]),
+    ];
+    let mut ce = pull_back(&q, edges);
+    let who = W::bits(far(ce)) & b.used as u32;
+    if who != 0 {
+        let out = |v: [W; 3]| {
+            let mut to = [F8::ZERO; 3];
+            (0..3).for_each(|i| v[i].store(&mut to[i]));
+            to
+        };
+        let mut moved = [F8::ZERO; 3];
+        for i in 0..L {
+            let [a, e, f] = b.v.map(|p| v[p[i] as usize] * dt as f64);
+            let (e, f) = (e - a, f - a);
+            let all = [e.dot(e), f.dot(f), e.dot(f)];
+            (0..3).for_each(|c| moved[c].0[i] = all[c] as f32);
+        }
+        let [sharp, ..] = out([sharpest(b, sharp), W::zero(), W::zero()]);
+        let far = flow::Far {
+            who,
+            edges: out(edges),
+            moved,
+            fold: out(fold),
+            sharp,
+            materials,
+            dt,
+            most,
+        };
+        tally.plastic += flow::far(b, &far);
+        q = b.q.each_ref().map(|q| W::load(q));
+        ce = pull_back(&q, edges);
+    }
+    let h = b.h.each_ref().map(|h| W::load(h));
     let (soft, firm) = (W::load(&b.soft), W::load(&b.firm));
     let mut em = [
         (ce[0] - 1.0) * 0.5 * firm,
         (ce[1] - 1.0) * 0.5 * firm,
         ce[2] * firm,
-    ];
-    let fold = [
-        W::gather(angle, &b.edge[0]),
-        W::gather(angle, &b.edge[1]),
-        W::gather(angle, &b.edge[2]),
     ];
     let k = curl(&q, &h, &fold);
 
@@ -659,34 +617,30 @@ fn one<W: Wide>(
         }
     }
 
+    let mut was = Before {
+        fold,
+        curl: k,
+        half,
+        strain: [me[0] * soft, me[1] * soft, me[2] * soft * 0.5],
+        stretched,
+        bent,
+    };
     if folds || W::any(flowed.gt(zero)) {
-        // The depths' common strain Δ moves into the rest shape: q ← q·(1 + Δ)⁻¹. With the
-        // metal already stretched by ē that does (1 + 2ē)Δ of work, not Δ.
-        let (d0, d1, d2) = (
-            (mean[0] + hid[0]) * soft,
-            (mean[1] + hid[1]) * soft,
-            (mean[2] + hid[2]) * soft * 0.5,
-        );
-        let (s0, s1, s2) = (me[0] * soft, me[1] * soft, me[2] * soft * 0.5);
         // Folding can drop the stress a long way within a step: its work is at the mean of
         // before and after.
         let half_way = |c: usize| (W::load(&b.tucks.last[c]) + n[c]) * 0.5;
         let common = (n[0] * mean[0] + n[1] * mean[1] + n[2] * mean[2]) * (soft - one)
-            + (half_way(0) * hid[0] + half_way(1) * hid[1] + half_way(2) * hid[2]) * soft
-            + (n[0] * (s0 * d0 + s2 * d2)
-                + n[1] * (s1 * d1 + s2 * d2)
-                + n[2] * ((s0 + s1) * d2 + s2 * (d0 + d1)))
-                * 2.0;
+            + (half_way(0) * hid[0] + half_way(1) * hid[1] + half_way(2) * hid[2]) * soft;
         tally.plastic += ((lost + common) * vol).sum() as f64;
-        let (a, d, o) = (d0 + 1.0, d1 + 1.0, d2);
-        let det = one / (a * d - o * o);
-        let new = [
-            (q[0] * d - q[1] * o) * det,
-            (q[1] * a - q[0] * o) * det,
-            (q[2] * d - q[3] * o) * det,
-            (q[3] * a - q[2] * o) * det,
-        ];
+        // The depths' common strain moves into the rest shape.
+        let by = drawn([
+            (mean[0] + hid[0]) * soft,
+            (mean[1] + hid[1]) * soft,
+            (mean[2] + hid[2]) * soft * 0.5,
+        ]);
+        let (new, left) = redraw(by, &q, was.strain);
         (0..4).for_each(|c| new[c].store(&mut b.q[c]));
+        was.strain = left;
         for depth in &mut b.depth {
             for c in 0..3 {
                 (W::load(&depth.ep[c]) - mean[c]).store(&mut depth.ep[c]);
@@ -713,59 +667,20 @@ fn one<W: Wide>(
     if folds || b.tucks.rate != F8::ZERO {
         let mut by = F8::ZERO;
         ((hid[0].abs() + hid[1].abs()) * soft).store(&mut by);
-        hasten(b, materials, &by.0, dt);
+        flow::hasten(b, materials, &by.0, dt);
     }
     if folds || flowed != [0.0; L] || b.rate != F8::ZERO {
-        harden(b, materials, &flowed, dt);
-        let (less_stretch, less_bend) = reshape::<W>(b, sharpest(b, sharp), most);
-        tally.plastic += ((stretched * less_stretch + bent * less_bend) * vol).sum() as f64;
-        // The same folds on the new shape are another curvature. The metal did not spring by
-        // the difference: it has flowed.
-        let q = [
-            W::load(&b.q[0]),
-            W::load(&b.q[1]),
-            W::load(&b.q[2]),
-            W::load(&b.q[3]),
-        ];
-        let h = [W::load(&b.h[0]), W::load(&b.h[1]), W::load(&b.h[2])];
-        let new = curl(&q, &h, &fold);
-        let thick = W::load(&b.half);
-        for (d, zeta) in b.depth.iter_mut().zip(ZETA) {
-            for c in 0..3 {
-                (W::load(&d.ep[c]) + (thick * new[c] - half * k[c]) * zeta).store(&mut d.ep[c]);
-            }
-        }
-    }
-}
-
-/// After metal folded: how fast, and how much stronger that makes it.
-fn hasten(b: &mut Block, materials: &[Material], by: &[f32; L], dt: f32) {
-    let mix = (dt / SMOOTH).min(1.0);
-    let t = &mut b.tucks;
-    for i in 0..L {
-        let rate = t.rate.0[i] + (by[i] / dt * t.pace.0[i] - t.rate.0[i]) * mix;
-        t.rate.0[i] = if rate < 1e-3 { 0.0 } else { rate };
-        t.lift.0[i] = materials[b.material[i] as usize].flow.rate_factor(rate);
-    }
-}
-
-/// After metal flowed: its new yield stress.
-fn harden(b: &mut Block, materials: &[Material], flowed: &[f32; L], dt: f32) {
-    for i in 0..L {
-        if flowed[i] <= 0.0 && b.rate.0[i] <= 0.0 {
-            continue;
-        }
-        let flow = &materials[b.material[i] as usize].flow;
-        let mix = (dt / SMOOTH).min(1.0);
-        b.rate.0[i] += (flowed[i] / dt - b.rate.0[i]) * mix;
-        if b.rate.0[i] < 1e-3 {
-            b.rate.0[i] = 0.0;
-        }
-        let lift = flow.rate_factor(b.rate.0[i]);
-        for depth in &mut b.depth {
-            let (y, slope) = flow.at(depth.sum.0[i]);
-            depth.yield_pa.0[i] = y * lift;
-            depth.slope.0[i] = slope * lift;
+        flow::harden(b, materials, &flowed, dt);
+        let sharp = sharpest(b, sharp);
+        let loose = (flow::settle(b, &was, sharp, most) * vol).sum() as f64;
+        tally.plastic += loose;
+        tally.elastic -= loose;
+        let long = edges[0].max(edges[1]).gt(W::all(LONGEST * LONGEST));
+        if W::any(long) {
+            let held = ((stretched + bent) * vol).lanes();
+            let held = flow::sever(b, W::bits(long) & b.used as u32, &held);
+            tally.plastic += held - loose.min(held);
+            tally.elastic -= held - loose.min(held);
         }
     }
 }

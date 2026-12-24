@@ -90,6 +90,16 @@ impl Seam {
     }
 }
 
+/// Something that never lets go, between two bodies that a joint may hold together as well.
+#[derive(Clone, Copy, Debug)]
+pub struct Brace {
+    pub bodies: [u32; 2],
+    pub at: DVec3,
+    /// As in [`Joint`].
+    pub firm: f64,
+    pub turning: DMat3,
+}
+
 /// A sheet's point tied to a body.
 #[derive(Clone, Copy, Debug)]
 struct Hold {
@@ -113,6 +123,7 @@ struct Group {
 #[derive(Clone, Debug, Default)]
 pub struct Joints {
     pub seams: Vec<Seam>,
+    braces: Vec<Brace>,
     holds: Vec<Hold>,
     groups: Vec<Group>,
     /// Spots of seams, and points of sheets, that have let go so far.
@@ -132,7 +143,7 @@ pub struct Points<'a> {
 }
 
 impl Joints {
-    pub fn new(m: &Model, frames: &Frames) -> Self {
+    pub fn new(m: &Model, frames: &Frames, braces: Vec<Brace>) -> Self {
         let mut s = Joints {
             seams: m
                 .welds
@@ -160,6 +171,7 @@ impl Joints {
                     })
                 })
                 .collect(),
+            braces,
             ..Default::default()
         };
         s.regroup(frames);
@@ -171,6 +183,13 @@ impl Joints {
         for (k, s) in self.seams.iter().enumerate() {
             if !s.spots.is_empty() {
                 seams[frames.parts[s.bodies[0] as usize].frame as usize].push(k as u32);
+            }
+        }
+        let mut braces = vec![Vec::new(); frames.all.len()];
+        for b in &self.braces {
+            let [f, g] = b.bodies.map(|b| frames.parts[b as usize].frame as usize);
+            if f == g {
+                braces[f].push(b);
             }
         }
         let mut hold = vec![FREE; frames.on.len()];
@@ -208,7 +227,13 @@ impl Joints {
                 None => {
                     let still = |&b: &u32| frames.parts[b as usize].fixed;
                     let still: Vec<bool> = frame.bodies.iter().map(still).collect();
-                    let joints: Vec<Joint> = seams.iter().map(|s| s.1).collect();
+                    let braces = braces[f].iter().map(|b| Joint {
+                        ends: b.bodies.map(place),
+                        at: b.at - frame.home,
+                        firm: b.firm,
+                        turning: b.turning,
+                    });
+                    let joints: Vec<Joint> = seams.iter().map(|s| s.1).chain(braces).collect();
                     Share::new(&still, &joints)
                 }
             };
@@ -238,6 +263,7 @@ impl Joints {
             loose,
             net,
             torn,
+            ..
         } = self;
         for g in groups.iter() {
             let f = &frames.all[g.frame as usize];

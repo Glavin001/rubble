@@ -6,14 +6,14 @@ use engine_crash::{
     Model, Sim,
 };
 use engine_crash_lab::{
-    car::{kit, scale::weigh, Report},
+    car::{kit, scale::weigh, Report, CELL, RATE},
     crash::{crash, slab},
 };
 use glam::DVec3;
 use std::sync::LazyLock;
 
 /// It takes a minute to build.
-static CAR: LazyLock<(Model, Report)> = LazyLock::new(|| kit("kit_midsize", 0.2).unwrap());
+static CAR: LazyLock<(Model, Report)> = LazyLock::new(|| kit("kit_midsize", CELL).unwrap());
 
 /// It weighs what the Kit says, balances where a front-engined car does, nothing in it passes
 /// through anything, and it stands on its springs without falling or coming apart.
@@ -33,7 +33,7 @@ fn the_car_stands() {
     slab(&mut m, "ground", [0.0, -0.1 - 1e-4, -1.4], [6.0, 0.2, 9.0]);
     let mut s = Sim::new(&m);
     s.gravity.y = -9.81;
-    (0..320).for_each(|_| s.step(1.0 / 16000.0));
+    (0..320).for_each(|_| s.step(1.0 / RATE));
     // What gravity did, for what it would have done to a thing nothing holds up.
     let l = s.ledger;
     let fallen = 0.5 * w.kg * (9.81 * s.time).powi(2);
@@ -79,13 +79,13 @@ fn nothing_in_it_is_a_crumb() {
 /// contact takes none of it, and both are crushed alike.
 #[test]
 fn two_cars_meet_at_200() {
-    let set = crash("headon", &CAR.0, 200.0);
+    let set = crash("headon", &CAR.0, 200.0, 0);
     let m = &set.model;
     let mut s = Sim::new(m);
     let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     for k in 0..400 {
         let from = (k % 16 == 0).then(|| (s.x.clone(), s.frames.on.clone()));
-        s.step(1.0 / 16000.0);
+        s.step(1.0 / RATE);
         if let Some((from, on)) = from {
             assert!(in_step(&tris, &from, &s).is_empty());
             assert!(s.contact.overlooked(&tris, &on, &s.x).is_empty());

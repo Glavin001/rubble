@@ -29,6 +29,11 @@ pub struct Report {
     pub off: f64,
 }
 
+/// The size of a car's triangles and lengths (m), and how often it steps (1/s). Finer or faster
+/// than this a wall at 56 km/h crushes it no differently than from one run to the next.
+pub const CELL: f64 = 0.25;
+pub const RATE: f64 = 16_000.0;
+
 /// A car of the Kit, cut into cells of about `cell` (m), standing on y = 0.
 pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let w = whole(name).ok_or_else(|| format!("the Kit has no {name}"))?;

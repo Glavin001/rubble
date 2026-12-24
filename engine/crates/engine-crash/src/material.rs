@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 /// A strain rate acts over about this long (s), so that a wave's front does not switch it on
 /// and off.
 pub(crate) const SMOOTH: f32 = 20e-6;
+/// The most that metal made softer for a step springs before it flows; true steel flows at a
+/// hundredth of it. Metal crushed so small that the step cannot carry its strength within that is
+/// weaker instead. Springing further it would hold energy like rubber, and a sheet squeezed
+/// further than a third pushes back less and less, in the end not at all.
+pub(crate) const SPRINGY: f32 = 1.0 / 3.0;
 /// Points in a flow curve.
 const N: usize = 33;
 /// Plastic strain at the last point; the curve is flat past it.

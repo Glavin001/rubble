@@ -3,7 +3,7 @@
 //! Explicit leapfrog. Positions and velocities are 64-bit; the elements read positions as
 //! whole numbers ([`Grid`]) and do the rest in 32-bit.
 
-use crate::beam::Beams;
+use crate::beam::{Beam, Beams};
 use crate::clock::{Clock, Stage};
 use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
@@ -55,6 +55,8 @@ pub struct Sim {
     /// Where the points were each time contact split the last step: between these they moved
     /// evenly.
     pub bends: Vec<Vec<DVec3>>,
+    /// How fast each point moved over all of that step, if it was split.
+    went: Vec<DVec3>,
     /// Where the time went.
     pub clock: Clock,
 }
@@ -93,6 +95,7 @@ impl Sim {
             v: m.velocity.iter().map(|&p| p.into()).collect(),
             was: vec![DVec3::ZERO; n],
             bends: Vec::new(),
+            went: Vec::new(),
             clock: Clock::default(),
             force: vec![[0.0; 4]; n],
             damping: 0.05,
@@ -108,7 +111,7 @@ impl Sim {
             blocks,
             metal,
             creases,
-            joints: Joints::new(m, &frames),
+            joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
             mounts: mount::all(m),
             frames,
             beams,
@@ -238,6 +241,11 @@ impl Sim {
             &mut self.blocks,
             &self.materials,
             &self.grid,
+            if self.went.is_empty() {
+                &self.v
+            } else {
+                &self.went
+            },
             &self.creases.angle,
             &self.creases.sharp,
             &mut self.force,
@@ -301,7 +309,11 @@ impl Sim {
             .press(&self.x, &self.grid, &self.was, &mut movers, dt, clock);
         self.contact.look(&self.x, &self.grid, &self.v, dt, clock);
         self.bends.clear();
-        let mut left = dt;
+        self.went.clear();
+        // Everything goes a straight way for as long as that crosses nothing: the whole step,
+        // unless something turns so fast that its real way, a curve, is another. How far off a
+        // straight way is falls as the square of how long it is.
+        let (mut left, mut go, mut tries) = (dt, dt, 0);
         while left > 0.0 {
             let mut movers = Movers {
                 v: &mut self.v,
@@ -311,27 +323,40 @@ impl Sim {
             let clock = &mut self.clock;
             let safe = self
                 .contact
-                .stop(&self.x, &self.grid, &mut movers, left, clock);
-            let go = if safe < 1.0 { safe * left } else { left };
-            for (x, &v) in self.x.iter_mut().zip(&self.v) {
-                *x += v * go;
+                .stop(&self.x, &self.grid, &mut movers, go, clock);
+            if safe < 1.0 {
+                go *= 0.9 * safe.sqrt();
+            } else {
+                for (x, &v) in self.x.iter_mut().zip(&self.v) {
+                    *x += v * go;
+                }
+                self.frames.moved(go);
+                self.contact.moved(go);
+                left -= go;
+                if left > 0.0 && self.went.is_empty() {
+                    self.went.resize(self.x.len(), DVec3::ZERO);
+                }
+                for (w, &v) in self.went.iter_mut().zip(&self.v) {
+                    *w += v * (go / dt);
+                }
+                go = left;
+                self.clock.lap(Stage::Move);
+                if left > 0.0 {
+                    self.bends.push(self.x.clone());
+                    self.place();
+                }
             }
-            self.frames.moved(go);
-            self.contact.moved(go);
-            left -= go;
-            self.clock.lap(Stage::Move);
             if left > 0.0 {
-                self.bends.push(self.x.clone());
+                tries += 1;
                 assert!(
-                    self.bends.len() < 1000,
+                    tries < 1000,
                     "contact cannot get through step {} ({:.3} ms)",
                     self.steps,
                     self.time * 1e3
                 );
-                self.place();
-                self.frames.resume(&mut self.v, left);
+                self.frames.resume(&mut self.v, go);
                 let clock = &mut self.clock;
-                self.contact.look(&self.x, &self.grid, &self.v, left, clock);
+                self.contact.look(&self.x, &self.grid, &self.v, go, clock);
             }
         }
         self.frames.finish(&mut self.v);

@@ -11,6 +11,7 @@
 use crate::fiber::MOST;
 use crate::fold::Law;
 use crate::frame::{Frames, Mass};
+use crate::joint::Brace;
 use crate::material::Material;
 use crate::model::Model;
 use crate::ring::{self, Ring, Share, Slope};
@@ -200,6 +201,19 @@ impl Beam {
     pub fn at(&self, end: usize) -> DVec3 {
         self.home[end]
     }
+    /// What it adds where something else holds its two bodies together too: a plate welded to
+    /// both, say. It cannot bend then, but the plate's welds do not carry all that passes
+    /// between them.
+    pub fn brace(&self) -> Brace {
+        let (middle, firm, turning) = self.span.strength();
+        let half = DVec3::new(0.5 * self.span.length, middle.x, middle.y);
+        Brace {
+            bodies: self.ends,
+            at: self.home[0] + self.axes * half,
+            firm,
+            turning: self.axes * turning * self.axes.transpose(),
+        }
+    }
     /// Its share of its two bodies: `n` lengths share each.
     fn ends_of(&self, frames: &Frames, n: &[f64]) -> [Share; 2] {
         [0, 1].map(|k| {
@@ -247,9 +261,16 @@ impl Beam {
             }
         }
         let ring = Ring::new(&self.span, &self.shares, &slopes);
+        let [bend, sway] = ring.apart();
         let s = &mut self.span;
-        let now = s.stiff * (ring.bend(0.0) + s.firm * ring.stretch());
-        s.left = s.left.min(self.most / now);
+        // Pushed sideways it rings faster the shorter it gets, and that alone must soften:
+        // packed metal still has to hold what presses on its ends.
+        let (all, room) = (s.stiff * (bend + s.firm * ring.stretch()), 0.75 * self.most);
+        s.left = s.left.min(room / all);
+        let short = (long / s.length).powi(2).min(1.0);
+        s.sway = s
+            .sway
+            .min((self.most - s.left * all) / (s.stiff * s.left * short * sway));
     }
 }
 

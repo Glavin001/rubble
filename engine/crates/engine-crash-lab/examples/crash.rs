@@ -1,8 +1,13 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
-//! [speed=KMH] [rate=HZ] [ms=T] [frames=N] [check=N] [out=DIR]`. Every step's motion is asked by the
+//! [speed=KMH] [rate=HZ] [run=N] [ms=T] [frames=N] [check=N] [out=DIR] [pulse=FILE]`. Every step's motion is asked by the
 //! independent checker whether anything crossed, or every `check`th; 0 leaves it out.
 use engine_crash::{crossing::in_step, Model, Sim};
-use engine_crash_lab::{crash, record::Recording};
+use engine_crash_lab::{
+    car::RATE,
+    crash,
+    pulse::{Pulse, REAL_56},
+    record::Recording,
+};
 use std::path::Path;
 use std::time::Instant;
 
@@ -13,11 +18,11 @@ fn main() {
     let car: Model = serde_json::from_slice(&std::fs::read(&args[0]).unwrap()).unwrap();
     let names = args[1..].iter().filter(|a| !a.contains('='));
     for name in names {
-        let set = crash::crash(name, &car, opt("speed", 56.0));
+        let set = crash::crash(name, &car, opt("speed", 56.0), opt("run", 0.0) as u32);
         let m = &set.model;
         let mut s = Sim::new(m);
         s.gravity.y = -9.81;
-        let dt = 1.0 / opt("rate", 16000.0);
+        let dt = 1.0 / opt("rate", RATE);
         let end = opt("ms", 1e3 * set.time) / 1e3;
         let steps = (end / dt).ceil() as usize;
         let every = (steps / opt("frames", 60.0) as usize).max(1);
@@ -32,9 +37,15 @@ fn main() {
         );
         let (mut crossed, mut missed, mut spent, mut worst) = (0, 0, 0.0, 0.0f64);
         let mut last = (0.0, s.contact.tally);
+        let mut pulse = Pulse::new(m, 0, dt).unwrap();
+        let mut touch = None;
         for k in 0..=steps {
             if k % every == 0 {
                 film.frame(&s);
+            }
+            pulse.read(&s);
+            if touch.is_none() && s.ledger.friction + s.ledger.pressed > 1.0 {
+                touch = Some(s.time);
             }
             if k % (steps / 15).max(1) == 0 {
                 let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
@@ -75,6 +86,30 @@ fn main() {
             s.contact.tally
         );
         println!("µs a step: {}", each.collect::<Vec<_>>().join(", "));
+        let r = pulse.reading(touch.unwrap_or(0.0));
+        let read = [r.crush, r.stop * 1e3, r.rebound, r.peak];
+        println!(
+            "seat of the first car, from {:.1} ms: most slowed at {:.1} ms",
+            touch.unwrap_or(0.0) * 1e3,
+            r.peak_at * 1e3
+        );
+        for ((what, real, scatter), v) in REAL_56.iter().zip(read) {
+            let beside = if *name == "wall" && opt("speed", 56.0) == 56.0 {
+                format!("; real cars {real} ± {scatter}")
+            } else {
+                String::new()
+            };
+            println!("  {what}: {v:.3}{beside}");
+        }
+        if let Some(to) = text("pulse") {
+            let slow = pulse.slowing();
+            let line = |k: usize| {
+                let t = k as f64 * dt - touch.unwrap_or(0.0);
+                format!("{:.3} {:.3} {:.3}\n", t * 1e3, pulse.speed[k], slow[k])
+            };
+            let each = (0..slow.len()).step_by(16).map(line);
+            std::fs::write(to, each.collect::<String>()).unwrap();
+        }
         if let Some(dir) = text("out") {
             let dir = Path::new(dir);
             film.save(&dir.join(format!("{}.json", set.name))).unwrap();

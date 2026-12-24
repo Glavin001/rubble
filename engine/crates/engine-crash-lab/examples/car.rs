@@ -10,7 +10,7 @@ use std::time::Instant;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let plain: Vec<&String> = args.iter().filter(|a| !a.contains('=')).collect();
-    let cell: f64 = plain.first().map_or(0.2, |s| s.parse().unwrap());
+    let cell: f64 = plain.first().map_or(car::CELL, |s| s.parse().unwrap());
     let out = PathBuf::from(plain.get(1).map_or("out/crash-replay", |s| s));
     let t = Instant::now();
     let (m, report) = car::kit("kit_midsize", cell).unwrap();

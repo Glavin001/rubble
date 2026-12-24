@@ -74,8 +74,8 @@ impl Ring {
         r
     }
 
-    /// The top squared frequency of the numbers `of`, with `extra` inertia at each end.
-    fn top(&self, of: std::ops::Range<usize>, extra: f64) -> f64 {
+    /// The top squared frequency of the ways `of`, with `extra` inertia at each end.
+    fn top(&self, of: &[usize], extra: f64) -> f64 {
         let give = [0, 1].map(|k| {
             if self.light[k] == 0.0 || extra == f64::INFINITY {
                 DMat3::ZERO
@@ -84,8 +84,8 @@ impl Ring {
             }
         });
         let mut m = [[0.0; 6]; 6];
-        for i in of.clone() {
-            for j in of.clone() {
+        for &i in of {
+            for &j in of {
                 m[i][j] = (0..2)
                     .map(|k| {
                         self.pull[i][k].dot(self.pull[j][k]) * self.light[k]
@@ -99,8 +99,8 @@ impl Ring {
         let mut top = 0.0;
         for _ in 0..60 {
             let mut w = [0.0; 6];
-            for i in of.clone() {
-                w[i] = of.clone().map(|j| m[i][j] * v[j]).sum();
+            for &i in of {
+                w[i] = of.iter().map(|&j| m[i][j] * v[j]).sum();
             }
             top = w.iter().map(|x| x * x).sum::<f64>().sqrt();
             if top == 0.0 {
@@ -113,10 +113,14 @@ impl Ring {
     }
     /// Of all but stretching, and of that, at the metal's true stiffness.
     pub fn bend(&self, extra: f64) -> f64 {
-        self.top(1..6, extra)
+        self.top(&[1, 2, 3, 4, 5], extra)
     }
     pub fn stretch(&self) -> f64 {
-        self.top(0..1, 0.0)
+        self.top(&[0], 0.0)
+    }
+    /// Of all but stretching and swaying (bending in an S), and of swaying.
+    pub fn apart(&self) -> [f64; 2] {
+        [self.top(&[1, 4, 5], 0.0), self.top(&[2, 3], 0.0)]
     }
 }
 

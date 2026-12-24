@@ -86,6 +86,8 @@ pub struct Contact {
     pressing: Vec<Press>,
     stops: Vec<Stop>,
     solver: Solver,
+    /// Pairs that would meet and that no push can stop: when, and their two patches.
+    stuck: Vec<(f64, u32, u32)>,
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
     /// The springs the last step worked: where they are, and their points.
@@ -123,6 +125,7 @@ impl Contact {
             lean: vec![0.0; n + frames.all.len()],
             pressing: Vec::new(),
             stops: Vec::new(),
+            stuck: Vec::new(),
             done: Vec::new(),
             solver: Solver::default(),
             books: Vec::new(),
@@ -413,13 +416,18 @@ impl Contact {
     ) -> f64 {
         self.done.append(&mut self.stops);
         self.solver.clear();
+        self.stuck.clear();
         for round in 0..=ROUNDS {
             if round > 0 {
                 self.watches.again(self.solver.touched(), x, grid, m, dt);
                 clock.lap(Stage::Find);
             }
             let known = self.stops.len();
-            let mut first = 1.0f64;
+            // What moves as it did in the last round is not asked again.
+            let anew = &self.watches.anew;
+            self.stuck
+                .retain(|s| !anew[s.1 as usize] && !anew[s.2 as usize]);
+            let mut first = self.stuck.iter().fold(1.0f64, |t, s| t.min(s.0));
             for &i in &self.watches.live {
                 let w = &self.watches.all[i as usize];
                 if !self.watches.anew[w.a as usize] && !self.watches.anew[w.b as usize] {
@@ -434,14 +442,16 @@ impl Contact {
                         let ids = c.v.map(|v| v[l]);
                         if let Some((t, stop)) = check(c.kind, ids, touch, x, m, dt) {
                             first = first.min(t);
-                            if let Some(s) = stop {
-                                let at = Place {
-                                    who: (w.a, w.b),
-                                    watch: i,
-                                    kind: c.kind,
-                                };
-                                self.stops.push(Stop { at, ..s });
-                            }
+                            let Some(s) = stop else {
+                                self.stuck.push((t, w.a, w.b));
+                                continue;
+                            };
+                            let at = Place {
+                                who: (w.a, w.b),
+                                watch: i,
+                                kind: c.kind,
+                            };
+                            self.stops.push(Stop { at, ..s });
                         }
                     }
                 }
@@ -493,6 +503,13 @@ fn check(
     let part = OPEN * (keep - n.gap).max(0.0) / dt;
     let (t, n) = meet(kind, &at, &go, floor)?;
     let grip = Grip::new(ids, n.w, x, m);
+    // Turning, they go along arcs, and the straight way of a whole step cuts across: a ring's
+    // corner through the post it spins round. If it does by more than the gap they keep, only a
+    // shorter way tells whether they meet.
+    let arc = (m.relative(&ids, &n.w) - grip.parting(m)).length() * dt / 4.0;
+    if arc > keep {
+        return Some((0.5 * keep / arc, None));
+    }
     // Along the straight ways they go in a step two things can close at another speed than they
     // do at this moment: each may be turning, and they may be out of line. A push may only stop
     // what they do at this moment; to ask for more would throw them back, and a splinter caught

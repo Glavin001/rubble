@@ -14,17 +14,28 @@ pub struct Crash {
 
 /// Room left between things as a run starts (m).
 const APART: f64 = 0.02;
+/// The most a run is off to one side (m), and askew (rad).
+const SIDE: f64 = 0.02;
+const SKEW: f64 = 0.005;
 
 pub const NAMES: [&str; 2] = ["wall", "headon"];
 
-/// The crash called `name`, each car at `kmh`.
-pub fn crash(name: &str, car: &Model, kmh: f64) -> Crash {
+/// The crash called `name`, each car at `kmh`. No two real tests are quite alike: `run` 0 is as
+/// drawn, the others a little to one side and askew, within what test laboratories allow.
+pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
     let v = kmh / 3.6;
     let front = car.points.iter().fold(f64::MIN, |a, p| a.max(p[2]));
     let rolling = |z: f64, yaw: f64| {
         let mut m = car.clone();
         roll(&mut m, v);
-        m.placed(yaw, [0.0, 0.0, z])
+        // Evenly spread over -1 to 1.
+        let odd = |k: f64| 2.0 * (run as f64 * k + 0.5 * yaw).fract() - 1.0;
+        let (side, skew) = if run == 0 {
+            (0.0, 0.0)
+        } else {
+            (SIDE * odd(0.618034), SKEW * odd(0.754878))
+        };
+        m.placed(yaw + skew, [side, 0.0, z])
     };
     let mut model = Model::default();
     let title = match name {
