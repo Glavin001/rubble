@@ -87,6 +87,14 @@ fn main() {
             spent * 1e6 / s.steps as f64,
             100.0 * worst / s.ledger.start
         );
+        // Two builds that do the same print the same.
+        let bits = s.x.iter().chain(&s.v).flat_map(|p| p.to_array());
+        let sum = bits.fold(0u64, |h, v| {
+            (h ^ v.to_bits())
+                .wrapping_mul(0x100_0000_01b3)
+                .rotate_left(17)
+        });
+        println!("ends as {sum:016x}");
         let spent = s.clock.spent();
         let each = spent.map(|(n, t)| format!("{n} {:.0}", t * 1e6 / s.steps as f64));
         println!(

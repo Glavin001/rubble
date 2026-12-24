@@ -4,7 +4,7 @@
 use glam::DVec3;
 
 /// Which two things a pair is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     /// Point 0 against the triangle 1, 2, 3.
     Face,

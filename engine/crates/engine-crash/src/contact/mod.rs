@@ -82,6 +82,8 @@ pub struct Contact {
     pub rub: Vec<DVec3>,
     /// How many springs lean on each point, then on each frame, by weight.
     lean: Vec<f64>,
+    /// The springs of pairs closer than touching now: their points, kind, watch and place there.
+    near: Vec<([u32; 4], Kind, u32, u32)>,
     /// The pairs that press now.
     pressing: Vec<Press>,
     stops: Vec<Stop>,
@@ -123,6 +125,7 @@ impl Contact {
             push: vec![DVec3::ZERO; n],
             rub: vec![DVec3::ZERO; n],
             lean: vec![0.0; n + frames.all.len()],
+            near: Vec::new(),
             pressing: Vec::new(),
             stops: Vec::new(),
             stuck: Vec::new(),
@@ -161,67 +164,40 @@ impl Contact {
         self.lean.fill(0.0);
         self.watches.arrive(x, grid, m.v, dt);
         clock.lap(Stage::Find);
-        // What presses, and how much leans on each point.
+        self.gather(x);
+        // How much leans on each point.
         self.pressing.clear();
-        for &i in &self.watches.live {
+        for &(v, kind, i, k) in &self.near {
             let w = &mut self.watches.all[i as usize];
-            for c in &w.cells {
-                for l in 0..c.n as usize {
-                    self.tally.looked += 1;
-                    if c.gap.0[l] > c.touch.0[l] {
-                        continue;
-                    }
-                    let v = c.v.map(|v| v[l]);
-                    if !w.springs.iter().any(|s| s.v == v && s.kind == c.kind) {
-                        // Sheets that start out closer than their gauge rest there.
-                        let slack = if self.started {
-                            c.touch.0[l]
-                        } else {
-                            c.gap.0[l].min(c.touch.0[l])
-                        };
-                        w.springs
-                            .push(Spring::new(c.kind, v, c.touch.0[l] as f64, slack as f64));
-                    }
-                }
+            let p = &mut w.springs[k as usize];
+            let n = near(kind, &v.map(|i| x[i as usize]));
+            self.tally.thinnest = self.tally.thinnest.min(n.gap / p.touch);
+            assert!(
+                self.started || n.gap > 1e-7,
+                "surfaces touch as the run starts, so neither has a side: points {v:?} at {:?}",
+                x[v[0] as usize]
+            );
+            let idle = n.gap >= p.slack && p.bank <= 0.0;
+            let held = |c: usize| n.w[c] == 0.0 || !m.frames.movable(v[c], m.inv);
+            if idle || (0..4).all(held) {
+                (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
+                continue;
             }
-            let mut k = 0;
-            while k < w.springs.len() {
-                let p = &mut w.springs[k];
-                let n = near(p.kind, &p.v.map(|i| x[i as usize]));
-                self.tally.thinnest = self.tally.thinnest.min(n.gap / p.touch);
-                assert!(
-                    self.started || n.gap > 1e-7,
-                    "surfaces touch as the run starts, so neither has a side: points {:?} at {:?}",
-                    p.v,
-                    x[p.v[0] as usize]
-                );
-                if n.gap >= p.touch && p.bank <= 0.0 {
-                    w.springs.swap_remove(k);
-                    continue;
-                }
-                k += 1;
-                let idle = n.gap >= p.slack && p.bank <= 0.0;
-                let held = |c: usize| n.w[c] == 0.0 || !m.frames.movable(p.v[c], m.inv);
-                if idle || (0..4).all(held) {
-                    (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
-                    continue;
-                }
-                (0..4).for_each(|c| self.lean[m.frames.owner(p.v[c]) as usize] += n.w[c].abs());
-                self.pressing.push(Press {
-                    at: Place {
-                        who: (w.a, w.b),
-                        watch: i,
-                        kind: p.kind,
-                    },
-                    spring: k as u32 - 1,
-                    grip: Grip::new(p.v, n.w, x, m),
-                    n,
-                    mass: 0.0,
-                    bank: 0.0,
-                    push: 0.0,
-                    rub: DVec3::ZERO,
-                });
-            }
+            (0..4).for_each(|c| self.lean[m.frames.owner(v[c]) as usize] += n.w[c].abs());
+            self.pressing.push(Press {
+                at: Place {
+                    who: (w.a, w.b),
+                    watch: i,
+                    kind,
+                },
+                spring: k,
+                grip: Grip::new(v, n.w, x, m),
+                n,
+                mass: 0.0,
+                bank: 0.0,
+                push: 0.0,
+                rub: DVec3::ZERO,
+            });
         }
         self.started = true;
         for s in &mut self.pressing {
@@ -274,6 +250,41 @@ impl Contact {
         }
         m.spread();
         clock.lap(Stage::Press);
+    }
+
+    /// List the springs of all pairs closer than touching, or that still hold energy. In an order
+    /// that is the pairs' own, so that how they were found makes no difference to the last bit.
+    fn gather(&mut self, x: &[DVec3]) {
+        self.near.clear();
+        for &i in &self.watches.live {
+            let w = &mut self.watches.all[i as usize];
+            for c in &w.cells {
+                for l in 0..c.n as usize {
+                    self.tally.looked += 1;
+                    if c.gap.0[l] > c.touch.0[l] {
+                        continue;
+                    }
+                    let v = c.v.map(|v| v[l]);
+                    if !w.springs.iter().any(|s| s.v == v && s.kind == c.kind) {
+                        // Sheets that start out closer than their gauge rest there.
+                        let slack = if self.started {
+                            c.touch.0[l]
+                        } else {
+                            c.gap.0[l].min(c.touch.0[l])
+                        };
+                        w.springs
+                            .push(Spring::new(c.kind, v, c.touch.0[l] as f64, slack as f64));
+                    }
+                }
+            }
+            w.springs.retain(|p| {
+                p.bank > 0.0 || near(p.kind, &p.v.map(|i| x[i as usize])).gap < p.touch
+            });
+            let each = w.springs.iter().enumerate();
+            self.near
+                .extend(each.map(|(k, p)| (p.v, p.kind, i, k as u32)));
+        }
+        self.near.sort_unstable();
     }
 
     /// Book each spring's work now that the step's velocities are final; what a stop took from
@@ -468,6 +479,8 @@ impl Contact {
                 return first;
             }
             self.tally.stopped += (self.stops.len() - known) as u64;
+            // In the pairs' own order, as in `gather`.
+            self.stops[known..].sort_unstable_by_key(|s| (s.grip.v, s.at.kind));
             let (push, rub) = (&mut self.push, &mut self.rub);
             self.solver
                 .solve(&mut self.stops, m, self.friction, FINE, push, rub);
