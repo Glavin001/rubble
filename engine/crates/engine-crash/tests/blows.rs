@@ -20,7 +20,6 @@ fn spring(m: &Material) -> f64 {
 fn thrown(what: &Material, speed: f64) -> (f64, Sim) {
     let mut m = Model::default();
     let (wall, stuff) = (m.part("wall"), m.material(what.clone()));
-    let part = m.part("plate");
     let far = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
     let w = far.map(|[x, y]| m.point([x, y, 0.0]));
     m.fixed.extend(w);
@@ -32,6 +31,7 @@ fn thrown(what: &Material, speed: f64) -> (f64, Sim) {
             part: wall,
         });
     }
+    let part = m.part("plate");
     let (o, x, y) = ([-0.2, -0.2, 0.01], [0.4, 0.0, 0.0], [0.0, 0.4, 0.0]);
     let plate = m.sheet(o, x, y, 3, 3, 1e-3, stuff, part);
     for &i in &plate {

@@ -32,7 +32,9 @@ fn main() {
         let check = opt("check", 0.0) as usize;
         let (tow, tow_from) = (opt("tow", 0.0), opt("from", f64::MAX) / 1e3);
         let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
-        let mut film = Recording::new(&set.title, "", m);
+        let note = "The Kit's midsize sedan, drawn on its collision mesh";
+        let mut film = Recording::new(&set.title, note, m);
+        film.view = set.view.clone();
         film.paint_cars();
         println!(
             "{}: {} triangles, {} lengths",

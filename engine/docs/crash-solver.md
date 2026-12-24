@@ -9,6 +9,9 @@ tears or takes up comes out. Nothing is tuned to a crash.
 - `crates/engine-crash-lab`: builds things for it to break, checks the results and records them.
 - `tools/crash-replay`: the page that plays recordings.
 
+How whole cars do against real crash tests is in
+[`measurements/crash-solver-cars.md`](measurements/crash-solver-cars.md).
+
 ## What must hold
 
 These are laws, not targets. The only allowance is computer rounding.
@@ -33,6 +36,12 @@ three edge products, so forces act along edges and momentum is exact. Metal that
 changed rest shape. The stress is followed at four depths, each with its own plastic strain,
 hardening and rate, so stretching and bending share one yield.
 
+Metal can be crushed until its cells are slivers. A cell too small for the step springs softer, up
+to a third of its size, and past that it is weaker (`sheet/flow.rs`): metal that springs further
+than that would hold energy like rubber. Whatever a cell lets go when that changes is booked as
+heat, and none comes back. Strain is worked out from the edges themselves, not from products of
+their lengths, because a sliver half a metre long and a hair wide loses its width in those.
+
 **Bending** (`crease.rs`). The curvature of a triangle comes from the fold angles at its three
 edges. It is exact for a cylinder on a regular mesh, and a coarse mesh folds at its edges with
 the same work as a real hinge line.
@@ -51,7 +60,7 @@ only its hinges. Nothing in it is fitted. The formula's coefficients check again
 |---|---|---|
 | 50 × 1.5 mm in a press | settles at 0.9 from 8 cells a side | 0.96 to 1.13, 1 to 6 cells a side |
 | 300 × 1.2 mm in a press | 3.9, 2.4, 2.9, 2.1, 1.7, 1.6 at 4 to 24 cells, still falling | 0.93 to 1.05, 1 to 6 cells |
-| 50 mm pair, off-centre | settles at 1.2 from 5 cells | 0.94 to 1.12, 2 to 4 cells |
+| 50 mm pair, off-centre | settles at 1.2 from 5 cells | 0.83 of the fine mesh, 2 to 4 cells |
 
 Real tubes scatter about 15 % round the formula. Off-centre the law is about 15 % too weak
 against the fine mesh. The weak spot found so far: the small tube on two cells a side leans over
@@ -83,7 +92,12 @@ the length. The member's outline is carried by its stations and is what contact 
 
 How the length shares its shape out inside itself is solved within the step, as the least of one
 energy: both places carry the same pull, and walls bend and webs shear until they push back alike.
-Doing that a step late made energy, or hid the difference as heat.
+Leaving that unfinished, or a step late, makes energy: wrecks once gained 3 % of a 200 km/h
+head-on in the 300 ms after it.
+
+A turned end gives way more easily than one in line, so how fast a length can ring is worked out
+again as it bends (`ring.rs`). Turns past 115° are counted as they happen (`swing.rs`), because no
+smooth measure of them exists there.
 
 Folds follow the same published work as in sheets, with two differences. A member shows no folds
 however short its lengths, so they always have their best length. And metal that yields before it
@@ -110,7 +124,9 @@ folding the one it has. Kecman's peak is from [Masuda and Chen
 tube has been found that could be read, so the reference after the peak is our own fine mesh.
 
 Rule for builders: a length should be about two folds (4H) or more, which is 12 to 20 cm for rails.
-Shorter lengths are right too, but each runs through a whole fold of its own.
+Shorter lengths are right too, but each runs through a whole fold of its own. Longer ones leave a
+rail too few places to fold: cut every 25 cm, a car's rails kicked its cabin up 20 cm at the wall,
+against 8 to 12 cm on a finer mesh.
 
 **Joints** (`joint.rs`). Bodies welded together move as one frame, and a sheet's point tied to a
 body moves with it, so what holds costs next to nothing: a car has thousands of spot welds. What a
@@ -130,26 +146,51 @@ every member at its metal's true stiffness; what is still too stiff then softens
 **Contact** (`contact/`). Nothing is crossed when a step starts and nothing is crossed when it
 ends, so which side a thing is on is never in question.
 
-1. *Find.* Patches of eight triangles near each other keep a list of close pairs, renewed only
-   when the metal has moved far enough to matter.
-2. *Push.* Within the true gauge a spring pushes the pair apart. All the springs that lean on a
-   point share the stiffness the step can carry.
-3. *Stop.* Before positions move, any pair that would still cross loses exactly its closing
-   speed, equally and oppositely, together with every other pair it leans on. If that does not
-   settle, the step is split at the first meeting and goes on from there.
+1. *Find* (`watch.rs`, `wait.rs`). The mesh is cut into patches of up to eight points. Patches,
+   pairs of patches and pairs of triangles each wait until things have moved enough to matter, and
+   two that a plane parts only count what brings them together across it. So what slides past,
+   goes away or flies along at 200 km/h costs next to nothing.
+2. *Push* (`press.rs`). Within the true gauge a spring pushes the pair apart. All the springs that
+   lean on a point share the stiffness the step can carry.
+3. *Stop* (`solve.rs`, `group.rs`). Before positions move, any pair that would still cross loses
+   exactly its closing speed, equally and oppositely, together with every other pair it leans on.
+   Which of them push is found exactly (an active set, walked downhill, so it always ends).
+
+If that does not settle, or something turns so fast that its real way is a curve and not a line,
+only part of the step is safe. Then *nothing has moved yet*: a shorter way is tried, and the rest of
+the step follows after it. No step is undone.
 
 Every pair has an energy account. What a spring or a stop takes from the motion goes in, and
 no more than that ever comes back out. That is why contact takes and makes nothing. Pairs that
 lean on each other push through each other, so one can end a step owing what its neighbour
 holds; the group settles it. (Writing such a debt off once made 23 kJ in a 200 + 200 km/h hit.)
 
-A stop aims at where a pair will meet but acts where it is now, and friction acts across the gap,
-so each push leaves a small twist from nowhere: 1 % of the spin, with three 40 kg blocks thrown at
-a sheet. The pair is turned back as one by exactly that much (`Movers::untwist`).
+A push acts along one line for both sides (`grip.rs`). The two points are seldom quite in line, and
+equal and opposite pushes at points out of line would add spin from nowhere.
 
-A run that starts with surfaces already touching is refused: neither would have a side. Shapes
-over 2 m across are measured in 64 bits, because the whole-number positions wrap at 4 m. That was
-a real hole: a triangle stretched to 4.5 m once let a point through.
+A pair may dip a tenth closer than its kept gap in a step, because surfaces that slide and turn come
+closer along a curve; a stop opens it again by as much, so dips cannot add up.
+
+What a pair can hold is limited by its metal (`hold.rs`). A sheet struck flat springs until its
+Hugoniot elastic limit, σ(1−ν)/(1−2ν), and each m³ holds half that squared over its hemmed-in
+stiffness; what is beyond has flattened it and is heat, on a line of its own in the ledger. Steel
+comes off a blow at some 7 m/s however hard it was struck. Without this, two engines meeting threw a
+scrap of bumper out at over 400 m/s. What has no metal given, as a tyre, springs back in full.
+
+There is one friction coefficient, 0.3, for everything. How much rubbing takes is reported with every
+crash, and [looks too high](measurements/crash-solver-cars.md#where-the-energy-goes).
+
+A run that starts with surfaces already touching is refused: neither would have a side. Overlaps are
+put right by whoever builds the model. Shapes over 2 m across are measured in 64 bits, because the
+whole-number positions wrap at 4 m. That was a real hole: a triangle stretched to 4.5 m once let a
+point through.
+
+**Spinning things** (`tumble.rs`). A splinter's axis wanders wildly. It is followed so that its spin
+is exact and its energy does not drift, at any speed.
+
+**Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
+are, and each point adds up its pushes in the same order. So one, two or four cores end a crash
+with the same bits.
 
 **Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
 along its own edges, and each crease its own torque, so damping can neither push nor turn a
@@ -172,9 +213,10 @@ What it costs, measured on two 300 mm square tubes of 1.2 mm steel meeting at 60
 | 4 kHz | 1.0 % | 0.1 |
 | 2 kHz | 0.2 % | 0.0 |
 
-The step a mesh needs grows with its cells, so 20 cm cells should settle near 12 kHz; to be
-measured on a car. Before hidden folds were modelled the same mesh needed 128 kHz: metal that
-folds pushes back far more softly than metal that squashes, so it hides less behind a soft step.
+The step a mesh needs grows with its cells. On a whole car of 25 cm cells the answer settles from
+8 to 16 kHz ([measured](measurements/crash-solver-cars.md)). Before hidden folds were modelled the
+same mesh needed 128 kHz: metal that folds pushes back far more softly than metal that squashes, so it
+hides less behind a soft step.
 
 ## Checking it
 
@@ -189,8 +231,12 @@ cargo test --release -p engine-crash -p engine-crash-lab
 - `engine-crash/tests/joints.rs`: a weld's load and the load it tears at, a ring that flies apart
   and loses nothing, an engine's pitch on its mounts, a door on its hinges, a mount that yields and
   breaks, and a panel that peels off a rail and is then hit by it. All against exact answers.
+- `engine-crash/tests/extremes.rs`: splinters, slivers, torn triangles and stubs thrown about far
+  harder than a crash does, and a ring spun round a post. Their energy has to stay accounted for.
 - `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
   and blocks thrown at each other and a sheet.
+- `engine-crash/tests/blows.rs`: a plate thrown at a wall comes back no faster than its metal can
+  spring, and a scrap caught between two engines is not shot out.
 - `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes
   each, and an off-centre pair against a mesh fine enough to show every fold. Members in four
   divisions against the same force.
@@ -201,6 +247,18 @@ cargo test --release -p engine-crash -p engine-crash-lab
   stack squeezed flat, an endless squeeze, and crushed tubes drawn apart again. Every step's
   motion is asked by `crossing.rs`, which shares no method with the solver, whether anything
   crossed.
+- `engine-crash-lab/tests/kit.rs`: a whole car is built, weighed and stood on its wheels; two meet at
+  200 km/h each; two that met at 60 are dragged apart. It takes about 2.5 minutes, most of it
+  building.
+
+Whole cars:
+
+```bash
+cargo run --release -p engine-crash-lab --example car -- 0.25 /tmp/car
+cargo run --release -p engine-crash-lab --example crash -- /tmp/car/kit.model.json headon speed=200 out=/tmp/rec
+```
+
+Two tubes, sheets or hoods:
 
 ```bash
 cargo run --release -p engine-crash-lab --example clash -- tubes speed=200 out=/tmp/rec
@@ -209,5 +267,5 @@ cargo run --release -p engine-crash-lab --example clash -- tubes speed=200 out=/
 runs a scene, prints where the energy went and saves a recording. `--example tube` crushes tubes
 of any size on several meshes at once (`mesh=4,12f,b3` is 4 cells a side, 12 without hidden folds,
 and a member of 3 lengths), and `bend=50` bends them instead. `--example bench` times a step; on one
-2.1 GHz core a triangle takes 65 ns and 115 ns while crushing, and a separate length of member with
-its two stations and its skin 1.1 µs and 1.7 µs. Lengths are not yet solved eight at a time.
+2.1 GHz core a triangle takes 50 ns and 74 ns while crushing, and a separate length of member with
+its two stations and its skin 1.2 µs and 1.9 µs.

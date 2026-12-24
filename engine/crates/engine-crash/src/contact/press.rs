@@ -167,9 +167,13 @@ impl Springs {
         g.clear();
     }
 
-    /// Take from each spring what its metal cannot hold, and return it (J). Those that lean on
-    /// one point share what there is of it.
-    fn dent(&mut self, holds: &[Hold], lean: &mut [f64]) -> f64 {
+    /// Take from each spring what its metal cannot hold; return that, and what they hold now (J).
+    /// Those that lean on one point share what there is of it.
+    ///
+    /// What a pair owes stays owed, and its next blow pays it before anything is a dent. Two parts
+    /// pressed together dip and open again as they turn: were the dip a dent at once and the debt
+    /// forgiven, they would make heat out of nothing each time.
+    fn close(&mut self, holds: &[Hold], lean: &mut [f64]) -> (f64, f64) {
         lean.fill(0.0);
         for (k, w) in &self.books {
             let v = self.all[*k as usize].name.0;
@@ -186,7 +190,11 @@ impl Springs {
             sum += (s.bank - most).max(0.0);
             s.bank = s.bank.min(most);
         }
-        sum
+        let held = self.all.iter_mut().map(|s| {
+            s.booked = false;
+            s.bank
+        });
+        (sum, held.sum())
     }
 }
 
@@ -238,7 +246,7 @@ impl Contact {
             }
             // It may hold more than its squeeze shows: a stopped blow, or surfaces that slid
             // apart faster than it could follow. It gives that back too.
-            pen = pen.max((2.0 * p.bank / p.k).sqrt());
+            pen = pen.max((2.0 * p.bank.max(0.0) / p.k).sqrt());
             p.slack = s.n.gap + pen;
             s.bank = p.bank;
             s.mass = s.grip.weigh(m, s.n.n);
@@ -371,11 +379,7 @@ impl Contact {
         }
         self.done.clear();
         self.springs.square(inv, frames);
-        sum.dented = self.springs.dent(&self.holds, &mut self.lean);
-        for p in &mut self.springs.all {
-            (p.bank, p.booked) = (p.bank.max(0.0), false);
-            sum.held += p.bank;
-        }
+        (sum.dented, sum.held) = self.springs.close(&self.holds, &mut self.lean);
         sum
     }
 
@@ -391,15 +395,40 @@ impl Contact {
 }
 
 /// The largest impulse a spring already giving `now` may give in all: over the step it does
-/// push·(mean parting speed) of work, which its account must cover.
+/// push·(mean parting speed) of work, which its account must cover. One that owes may only take:
+/// what it owes, or all there is to take.
 fn cover(s: &Press, now: f64, was: &[DVec3], m: &Movers) -> f64 {
     let u = 0.5
         * s.n
             .n
             .dot(relative(&s.grip.v, &s.n.w, was) + s.grip.parting(m))
         - 0.5 * now / s.mass;
-    (s.mass * (-u + (u * u + 2.0 * s.bank / s.mass).sqrt())).max(0.0)
+    (s.mass * (-u + (u * u + 2.0 * s.bank / s.mass).max(0.0).sqrt())).max(0.0)
 }
 fn relative(at: &[u32; 4], w: &[f64; 4], v: &[DVec3]) -> DVec3 {
     (0..4).fold(DVec3::ZERO, |a, c| a + v[at[c] as usize] * w[c])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::material::Material;
+
+    #[test]
+    fn a_debt_is_paid_before_anything_is_a_dent() {
+        let holds = [Hold::of(&Material::mild(), 1e-6); 4];
+        let most = Hold::most(holds.iter().map(|&h| (h, 1.0, 1.0)));
+        let mut springs = Springs::default();
+        let k = springs.of(([0, 1, 2, 3], Kind::Face), 1e-3);
+        let mut step = |work: f64| {
+            springs.books.clear();
+            springs.book(k, work, [1.0; 4]);
+            springs.close(&holds, &mut [0.0; 4])
+        };
+        // It gives more than it has, is struck, and struck again.
+        assert_eq!(step(10.0 * most), (0.0, -10.0 * most));
+        assert_eq!(step(-4.0 * most), (0.0, -6.0 * most));
+        let (dented, held) = step(-9.0 * most);
+        assert!((held / most - 1.0).abs() < 1e-9 && (dented / most - 2.0).abs() < 1e-9);
+    }
 }

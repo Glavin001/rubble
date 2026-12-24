@@ -3,6 +3,7 @@
 use crate::record::GROUND;
 use engine_crash::{frame::Frame, model::SKIN, Model, Sim};
 use glam::DVec3;
+use serde_json::json;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -14,6 +15,8 @@ pub struct Crash {
     /// How long it lasts (s).
     pub time: f64,
     pub cars: Vec<Car>,
+    /// Where to look at it from.
+    pub view: serde_json::Value,
 }
 
 /// One of a crash's cars: its points and bodies in the model, and which way it came from.
@@ -104,17 +107,21 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             back: DVec3::new(-yaw.sin(), 0.0, -yaw.cos()),
         });
     };
-    let title = match name {
+    let (title, view) = match name {
         "wall" => {
             come(&mut model, -front - APART, 0.0);
             slab(&mut model, "wall", [0.0, 1.0, 0.25], [5.0, 2.0, 0.5]);
-            format!("Into a rigid wall at {kmh:.0} km/h")
+            let title = format!("Into a rigid wall at {kmh:.0} km/h");
+            let view = json!({"yaw": 1.75, "pitch": 0.25, "far": 8.0, "mid": [0.0, 0.6, -2.0]});
+            (title, view)
         }
         "headon" => {
             let gap = 0.5 * APART + front;
             come(&mut model, -gap, 0.0);
             come(&mut model, gap, std::f64::consts::PI);
-            format!("Head-on, both at {kmh:.0} km/h")
+            let title = format!("Head-on, both at {kmh:.0} km/h");
+            let view = json!({"yaw": 1.2, "pitch": 0.25, "far": 11.0, "mid": [0.0, 0.7, 0.0]});
+            (title, view)
         }
         _ => panic!("no crash called {name}: there are {NAMES:?}"),
     };
@@ -130,6 +137,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
         model,
         time: 0.15,
         cars,
+        view,
     }
 }
 

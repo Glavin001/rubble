@@ -40,7 +40,7 @@ fn run(name: &str, kmh: f64, ms: f64) {
     let all = l.start + l.outside;
     // Free contact should take nothing. What it does take comes from pairs let go while loaded.
     assert!(
-        l.contact.abs() < 0.01 * all,
+        l.contact.abs() < 1e-3 * all,
         "{name} at {kmh}: contact {:.1} J of {all:.1}",
         l.contact
     );
@@ -144,7 +144,7 @@ fn crushed_tubes_pull_apart() {
         l.start,
         l.outside - held
     );
-    assert!(l.contact.abs() < 0.01 * l.start && l.gap().abs() < 0.01 * l.start);
+    assert!(l.contact.abs() < 1e-3 * l.start && l.gap().abs() < 0.01 * l.start);
 }
 
 /// A light sheet held for a long time between a wall and a heavy press that never stops

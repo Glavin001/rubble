@@ -97,7 +97,7 @@ fn two_cars_meet_at_200() {
         );
     }
     let l = s.ledger;
-    assert!(l.contact.abs() < 1e-3 * l.start, "contact took some: {l:?}");
+    assert!(l.contact.abs() < 1e-5 * l.start, "contact took some: {l:?}");
     assert!(l.plastic > 0.2 * l.start, "they barely bent: {l:?}");
 }
 

@@ -63,6 +63,8 @@ pub struct Recording {
     energy: Vec<Ledger>,
     /// Facts to print beside it.
     pub facts: Vec<(String, String)>,
+    /// Where the page looks from at first, as it names that; nothing leaves it to the page.
+    pub view: Value,
 }
 
 impl Recording {
@@ -90,6 +92,7 @@ impl Recording {
             strain: Vec::new(),
             energy: Vec::new(),
             facts: Vec::new(),
+            view: json!({}),
         }
     }
     pub fn frame(&mut self, s: &Sim) {
@@ -139,7 +142,7 @@ impl Recording {
                 .collect::<Vec<_>>()
         };
         json!({
-            "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts,
+            "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts, "view": self.view,
             "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
             "paint": self.paint, "still": self.still, "ground": self.ground,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
