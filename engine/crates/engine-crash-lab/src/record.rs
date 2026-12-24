@@ -90,6 +90,20 @@ impl Recording {
     }
 }
 
+/// Write `list.json`, the page's menu, for every recording in a folder.
+pub fn menu(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut all = Vec::new();
+    for f in std::fs::read_dir(dir)? {
+        let name = f?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".json") && name != "list.json" {
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(&name))?)?;
+            all.push((name, v["title"].as_str().unwrap_or("").to_string()));
+        }
+    }
+    all.sort();
+    std::fs::write(dir.join("list.json"), json!(all).to_string())
+}
+
 fn base64(b: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(b.len().div_ceil(3) * 4);

@@ -38,7 +38,7 @@ fn main() {
         let mut s = Sim::new(m);
         let dt = opt("rate").map_or(0.8 * s.stable_step(), |r| 1.0 / r);
         let time = opt("ms").map_or(set.time, |t| t / 1e3);
-        let mut film = Recording::new(&format!("{name} at {:.0} km/h a side", speed * 3.6), "", m);
+        let mut film = Recording::new(&set.title, set.note, m);
         let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
         let (mut crossed, mut spent) = (0, 0.0);
         let mut worst_gap: f64 = 0.0;
@@ -88,9 +88,23 @@ fn main() {
             };
         }
         film.frame(&s);
+        if opt("check") != Some(0.0) {
+            film.fact("Surfaces crossed", crossed.to_string());
+        }
+        let all = s.ledger.start + s.ledger.outside;
+        film.fact(
+            "Taken by contact",
+            format!("{:.2} %", 100.0 * s.ledger.contact.abs() / all),
+        );
+        film.fact(
+            "Energy unaccounted for",
+            format!("{:.2} %", 100.0 * s.ledger.gap().abs() / all),
+        );
+        film.fact("Steps a second", format!("{:.0}", 1.0 / dt));
         if let Some(dir) = args.iter().find_map(|a| a.strip_prefix("out=")) {
-            film.save(&std::path::Path::new(dir).join(format!("{name}.json")))
+            film.save(&std::path::Path::new(dir).join(format!("{name}-{:.0}.json", v * 3.6)))
                 .unwrap();
+            engine_crash_lab::record::menu(std::path::Path::new(dir)).unwrap();
         }
         let (l, t) = (s.ledger, s.contact.tally);
         let all = l.start + l.outside;

@@ -9,6 +9,8 @@ pub struct Scene {
     pub press_gap: Option<f64>,
     /// How long it is worth watching (s).
     pub time: f64,
+    pub title: String,
+    pub note: &'static str,
 }
 
 pub const NAMES: [&str; 4] = ["tubes", "edges", "hoods", "stack"];
@@ -19,10 +21,31 @@ pub fn scene(name: &str, v: f64, fine: usize, material: Material) -> Scene {
     let mat = m.material(material);
     let parts = [m.part("left"), m.part("right")];
     let sides = [(-1.0, parts[0]), (1.0, parts[1])];
+    let kmh = (v * 3.6).round();
+    let (title, note) = match name {
+        "tubes" => (
+            "Steel tubes nose to nose",
+            "Two square tubes of 1.2 mm mild steel, 300 mm wide, with 300 kg behind each.",
+        ),
+        "edges" => (
+            "Sheets edge to edge",
+            "Two 0.8 mm steel sheets thrown edge-on at each other, half a gauge out of line.",
+        ),
+        "hoods" => (
+            "Hood over hood",
+            "Two sloping 0.8 mm steel sheets meet edge first, 20 mm apart in height.",
+        ),
+        _ => (
+            "Eight sheets in a press",
+            "Eight loose 1 mm steel sheets squeezed flat between two presses.",
+        ),
+    };
     let mut out = Scene {
         model: Model::default(),
         press_gap: None,
         time: 0.03,
+        title: format!("{title}, {kmh} + {kmh} km/h"),
+        note,
     };
     let throw = |m: &mut Model, from: usize, v: [f64; 3]| {
         let n = m.points.len() as u32;

@@ -82,3 +82,52 @@ fn hoods_over_each_other() {
 fn a_stack_squeezed_flat() {
     run("stack", 20.0, 40.0);
 }
+
+/// Crush two tubes into each other, then pull their far ends apart by hand. Nothing may hold
+/// them: they part without a crossing, and what the pull costs is the metal it bends and rubs.
+#[test]
+fn crushed_tubes_pull_apart() {
+    let set = scene("tubes", 100.0 / 3.6, 1, Material::mild());
+    let m = &set.model;
+    let mut s = Sim::new(m);
+    let dt = 0.95 * s.stable_step();
+    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+    while s.time < 0.03 {
+        s.step(dt);
+    }
+    let half = m.lumps.len() / 2;
+    let (left, right) = (&m.lumps[..half], &m.lumps[half..]);
+    // How deep in x each tube reaches into the other.
+    let side = m.points.len() / 2;
+    let overlap = |s: &Sim| {
+        let reach = s.x[..side].iter().map(|p| p.x).fold(f64::MIN, f64::max);
+        let back = s.x[side..].iter().map(|p| p.x).fold(f64::MAX, f64::min);
+        reach - back
+    };
+    let before = overlap(&s);
+    assert!(before > 0.0, "they should be crushed into each other: {before}");
+    let (start, held) = (s.time, s.ledger.outside);
+    while overlap(&s) > -0.02 {
+        assert!(s.time - start < 0.2, "still {:.0} mm into each other", overlap(&s) * 1e3);
+        let from = s.x.clone();
+        s.step_with(dt, |_, v| {
+            for (ends, to) in [(left, -8.0), (right, 8.0)] {
+                ends.iter().for_each(|&(i, _)| v[i as usize] = glam::DVec3::X * to);
+            }
+        });
+        if s.steps.is_multiple_of(4) {
+            let c = crossings(&tris, &from, &s.x);
+            assert!(c.is_empty(), "crossed while parting: {:?}", c[0]);
+        }
+    }
+    let l = s.ledger;
+    println!(
+        "{:.0} mm into each other, parted {:.0} ms after the pull began; contact {:.2} J of {:.0}, pull {:.0} J",
+        before * 1e3,
+        (s.time - start) * 1e3,
+        l.contact,
+        l.start,
+        l.outside - held
+    );
+    assert!(l.contact.abs() < 0.01 * l.start && l.gap().abs() < 0.01 * l.start);
+}
