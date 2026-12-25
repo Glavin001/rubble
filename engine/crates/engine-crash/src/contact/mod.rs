@@ -24,6 +24,7 @@ mod press;
 mod see;
 pub mod shape;
 mod solve;
+mod tied;
 mod wait;
 mod watch;
 mod ways;
@@ -130,9 +131,10 @@ impl Contact {
         }
     }
 
-    /// Some frames have come apart: what one of them carried can now meet itself.
-    pub fn parted(&mut self, frames: &Frames) {
-        self.watches.parted(frames);
+    /// Some frames have come apart and do not carry these points any more: what one of them carried
+    /// can now meet itself.
+    pub fn parted(&mut self, frames: &Frames, points: &[u32]) {
+        self.watches.parted(frames, points);
         self.lean.resize(frames.on.len() + frames.all.len(), 0.0);
     }
 

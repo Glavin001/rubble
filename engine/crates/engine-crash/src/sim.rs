@@ -9,7 +9,7 @@ use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
 use crate::crew::{Crew, Split};
 use crate::fold::{self, Law};
-use crate::frame::Frames;
+use crate::frame::{Frames, FREE};
 use crate::gather::Gather;
 use crate::joint::{Joints, Points};
 use crate::ledger::Ledger;
@@ -262,7 +262,7 @@ impl Sim {
         self.fit(dt);
         let mut t = self.sheets(dt);
         self.clock.lap(Stage::Sheets);
-        self.frames.ready(&self.crew);
+        self.frames.swing(&self.crew);
         let b = self.beams.forces(
             &mut self.frames,
             &self.materials,
@@ -342,8 +342,10 @@ impl Sim {
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
         self.clock.start();
         let tally = self.metal(dt);
-        self.was.copy_from_slice(&self.v);
+        let was = Split::new(&mut self.was);
         self.crew.chunks(&mut self.v, POINTS, |k, some| {
+            let own = k * POINTS..k * POINTS + some.len();
+            unsafe { was.range(own) }.copy_from_slice(some);
             for (i, v) in (k * POINTS..).zip(some) {
                 if self.inv[i] > 0.0 {
                     *v += (wide(self.force[i]) * self.inv[i] + self.gravity) * dt;
@@ -383,18 +385,24 @@ impl Sim {
             if safe < 1.0 {
                 go *= 0.9 * safe.sqrt();
             } else {
-                for (x, &v) in self.x.iter_mut().zip(&self.v) {
-                    *x += v * go;
-                }
-                self.frames.moved(go, &self.crew);
-                self.contact.moved();
                 left -= go;
                 if left > 0.0 && self.went.is_empty() {
                     self.went.resize(self.x.len(), DVec3::ZERO);
                 }
-                for (w, &v) in self.went.iter_mut().zip(&self.v) {
-                    *w += v * (go / dt);
-                }
+                let (v, split) = (&self.v, !self.went.is_empty());
+                let went = Split::new(&mut self.went);
+                self.crew.chunks(&mut self.x, POINTS, |k, some| {
+                    let own = k * POINTS..k * POINTS + some.len();
+                    let v = &v[own.clone()];
+                    some.iter_mut().zip(v).for_each(|(x, &v)| *x += v * go);
+                    if split {
+                        let went = unsafe { went.range(own) };
+                        let all = went.iter_mut().zip(v);
+                        all.for_each(|(w, &v)| *w += v * (go / dt));
+                    }
+                });
+                self.frames.moved(go, &self.crew);
+                self.contact.moved();
                 go = left;
                 self.clock.lap(Stage::Move);
                 if left > 0.0 {
@@ -437,10 +445,13 @@ impl Sim {
             .joints
             .feel(&self.frames, &points, self.gravity, dt, &self.crew)
         {
-            for i in self.joints.part(&mut self.frames, &mut self.v) {
-                self.inv[i as usize] = 1.0 / self.mass[i as usize];
+            let changed = self.joints.part(&mut self.frames, &mut self.v, &self.crew);
+            for i in changed.iter().map(|&i| i as usize) {
+                if self.frames.on[i] == FREE {
+                    self.inv[i] = 1.0 / self.mass[i];
+                }
             }
-            self.contact.parted(&self.frames);
+            self.contact.parted(&self.frames, &changed);
         }
     }
 

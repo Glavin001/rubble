@@ -277,11 +277,16 @@ impl Watches {
         self.moves += 1;
     }
 
-    /// Some points are carried by another frame now, or by none: what was one thing may be two,
+    /// These points are carried by another frame now, or by none: what was one thing may be two,
     /// so lists that left out its own pairs are stale.
-    pub fn parted(&mut self, frames: &Frames) {
-        self.parted.extend(self.patches.parted(&frames.on));
+    pub fn parted(&mut self, frames: &Frames, points: &[u32]) {
+        let which = points.iter().flat_map(|&i| &self.uses[i as usize]);
+        self.parted.extend(which);
         self.parted.sort_unstable();
+        self.parted.dedup();
+        for &p in &self.parted {
+            self.patches.all[p as usize].carried(&frames.on);
+        }
     }
 }
 

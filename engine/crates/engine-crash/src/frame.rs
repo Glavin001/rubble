@@ -148,9 +148,8 @@ pub struct Frames {
     /// The body each point is tied to, or [`FREE`], and its mass.
     pub by: Vec<u32>,
     kg: Vec<f64>,
-    /// What contact sees of each frame, and which it has pushed.
+    /// What contact sees of each frame.
     pub motion: Vec<Motion>,
-    pub(crate) dirty: Vec<u32>,
 }
 
 /// What contact needs of a frame, close together: how it moves, and answers pushes, where the
@@ -166,11 +165,26 @@ pub struct Motion {
     pub hit: bool,
 }
 
+impl Motion {
+    /// Change its velocity and spin, for that much angular momentum.
+    #[inline(always)]
+    pub fn change(&mut self, dv: DVec3, dw: DVec3, l: DVec3) {
+        if self.inv > 0.0 {
+            self.v += dv;
+            self.spin += dw;
+            self.gain += l;
+            self.hit = true;
+        }
+    }
+}
+
 /// The inverse of an inertia as a frame stands: the spin a moment gives (xx, yy, zz, yz, zx, xy).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Ease([f64; 6]);
+pub struct Ease(pub [f64; 6]);
 
 impl Ease {
+    /// Row and column of each number.
+    pub const ORDER: [[usize; 2]; 6] = [[0, 0], [1, 1], [2, 2], [1, 2], [2, 0], [0, 1]];
     fn new(m: &DMat3) -> Self {
         let [x, y, z] = [m.x_axis, m.y_axis, m.z_axis];
         Ease([x.x, y.y, z.z, y.z, x.z, x.y])
@@ -300,8 +314,9 @@ impl Frames {
 
     /// Take frame `f` apart, into these groups of its bodies, each with the points tied to it;
     /// points tied to none of them (`by` is [`FREE`]) go free, with their velocity in `v`. All
-    /// of it moves on as it did, so momentum, spin and energy stay what they were.
-    pub fn split(&mut self, f: u32, into: Vec<Vec<u32>>, v: &mut [DVec3]) {
+    /// of it moves on as it did, so momentum, spin and energy stay what they were. Adds the points
+    /// that `f` does not carry any more to `left_it`.
+    pub fn split(&mut self, f: u32, into: Vec<Vec<u32>>, v: &mut [DVec3], left_it: &mut Vec<u32>) {
         let mut old = self.all[f as usize].clone();
         old.swing();
         let r = old.stands;
@@ -310,6 +325,7 @@ impl Frames {
             if self.by[i as usize] == FREE {
                 self.on[i as usize] = FREE;
                 v[i as usize] = carried(self.home[i as usize]);
+                left_it.push(i);
             }
         }
         // What the pieces and the freed points have of the old one's angular momentum.
@@ -358,6 +374,7 @@ impl Frames {
                 (g.bodies, g.points) = (bodies, points);
                 self.all[f as usize] = g;
             } else {
+                left_it.extend_from_slice(&points);
                 self.add(g, bodies, points);
             }
         }
@@ -382,14 +399,6 @@ impl Frames {
         }
     }
 
-    /// Get ready for a step's forces: how every frame stands, every carried point's place from
-    /// its frame's centre, and nothing pulling yet.
-    pub fn ready(&mut self, crew: &Crew) {
-        self.swing(crew);
-        for p in &mut self.parts {
-            (p.force, p.torque) = (DVec3::ZERO, DVec3::ZERO);
-        }
-    }
     /// Push body `b` with `force`, and turn it by `torque` about its frame's centre.
     #[inline(always)]
     pub fn push(&mut self, b: u32, force: DVec3, torque: DVec3) {
@@ -398,7 +407,9 @@ impl Frames {
         p.torque += torque;
     }
 
-    fn swing(&mut self, crew: &Crew) {
+    /// Get ready for a step's forces: how every frame stands, and every carried point's place from
+    /// its frame's centre.
+    pub fn swing(&mut self, crew: &Crew) {
         let (home, arm) = (&self.home, Split::new(&mut self.arm));
         crew.chunks(&mut self.all, PIECE, |_, some| {
             for f in some {
@@ -431,7 +442,7 @@ impl Frames {
         }
     }
 
-    /// Start a step ([`Frames::ready`] and the forces come first): take the forces of `dt` on the
+    /// Start a step ([`Frames::swing`] and the forces come first): take the forces of `dt` on the
     /// frames (their own and `pull` on their points), and give each point the even motion that
     /// ends where its frame will have carried it.
     pub fn begin(

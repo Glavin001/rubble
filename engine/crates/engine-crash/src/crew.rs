@@ -220,6 +220,9 @@ impl<'a, T> Split<'a, T> {
             life: PhantomData,
         }
     }
+    pub(crate) fn len(&self) -> usize {
+        self.n
+    }
     /// # Safety
     /// No other piece may use this place.
     #[inline(always)]

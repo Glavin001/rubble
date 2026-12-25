@@ -4,7 +4,8 @@
 //! [`Movers::spread`] passes it on to its points.
 
 use crate::crew::{Crew, Split};
-use crate::frame::{Ease, Frames, Motion, FREE};
+use crate::dues::{pay, Dues};
+use crate::frame::{Ease, Frames, FREE};
 use crate::grip::Grip;
 use glam::DVec3;
 
@@ -51,19 +52,26 @@ impl Movers<'_> {
         let n = self.v.len();
         match self.v.get_mut(who as usize) {
             Some(v) => *v += dv,
-            None => {
-                let k = who as usize - n;
-                let f = &mut self.frames.motion[k];
-                if f.inv > 0.0 {
-                    if !std::mem::replace(&mut f.hit, true) {
-                        self.frames.dirty.push(k as u32);
-                    }
-                    f.v += dv;
-                    f.spin += dw;
-                    f.gain += l;
+            None => self.frames.motion[who as usize - n].change(dv, dw, l),
+        }
+    }
+    /// Give everything at once what each of these pushes along its line gives it.
+    pub fn pour<'a, I: Iterator<Item = &'a Dues<Gift>>>(
+        &mut self,
+        from: impl Fn() -> I + Sync,
+        crew: &Crew,
+    ) {
+        let n = self.v.len();
+        let (v, motion) = (Split::new(self.v), Split::new(&mut self.frames.motion));
+        pay(n + motion.len(), crew, |own| {
+            for (i, g) in from().flat_map(|d| d.of(&own)) {
+                // Each thing is in one piece.
+                match i.checked_sub(n) {
+                    None => *unsafe { v.at(i) } += g.dv,
+                    Some(f) => unsafe { motion.at(f) }.change(g.dv, g.dw, g.l),
                 }
             }
-        }
+        });
     }
     /// How fast a pair parts, and what it weighs along `n`.
     #[inline]
@@ -94,26 +102,32 @@ impl Movers<'_> {
     /// Pass the frames' changes on to all their points.
     pub fn spread(&mut self, crew: &Crew) {
         let fs = &mut *self.frames;
-        let (all, motion) = (Split::new(&mut fs.all), Split::new(&mut fs.motion));
         let (v, arm) = (Split::new(self.v), &fs.arm);
-        crew.chunks(&mut fs.dirty, 8, |_, some| {
-            for &mut k in some {
-                // No frame is there twice, and no point is carried by two.
-                let (f, m) = unsafe { (all.at(k as usize), motion.at(k as usize)) };
+        let motion = Split::new(&mut fs.motion);
+        crew.chunks(&mut fs.all, PIECE, |k, some| {
+            // No point is carried by two frames.
+            let own = unsafe { motion.range(k * PIECE..k * PIECE + some.len()) };
+            for (f, m) in some.iter_mut().zip(own).filter(|(_, m)| m.hit) {
                 let (dv, dw) = (m.v - f.v, m.spin - f.spin);
                 f.gained(m);
                 for &i in &f.points {
                     unsafe { *v.at(i as usize) += dv + dw.cross(arm[i as usize]) };
                 }
-                *m = Motion {
-                    gain: DVec3::ZERO,
-                    hit: false,
-                    ..*m
-                };
+                (m.gain, m.hit) = (DVec3::ZERO, false);
             }
         });
-        fs.dirty.clear();
     }
+}
+
+/// Frames that one core takes at a time.
+const PIECE: usize = 32;
+
+/// What a push gives a thing: a change of its velocity and spin, for that angular momentum.
+#[derive(Clone, Copy, Debug)]
+pub struct Gift {
+    dv: DVec3,
+    dw: DVec3,
+    l: DVec3,
 }
 
 /// What a push along one line does to each thing it moves.
@@ -162,6 +176,13 @@ impl Line {
             let (v, spin) = m.moves(p.who);
             u + v.dot(p.line) + spin.dot(p.lever)
         })
+    }
+    /// Write down what a push of `by` along it gives each.
+    pub fn owe(&self, by: f64, to: &mut Dues<Gift>) {
+        for p in &self.part[..self.n] {
+            let (dv, dw, l) = (p.dv * by, p.dw * by, p.lever * by);
+            to.add(p.who, Gift { dv, dw, l });
+        }
     }
     #[inline]
     pub fn push(&self, m: &mut Movers, by: f64) {

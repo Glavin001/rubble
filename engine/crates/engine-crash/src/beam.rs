@@ -51,11 +51,14 @@ pub struct Beams {
     pub all: Vec<Beam>,
     /// What each does to its two bodies: a push, and a turn about the frame's centre.
     pulls: Vec<[[DVec3; 2]; 2]>,
+    /// The lengths that end at each body, and which of their ends that is.
+    at: Vec<Vec<[u32; 2]>>,
     tallies: Vec<Tally>,
 }
 
-/// Lengths that one core takes at a time.
+/// Lengths, and bodies, that one core takes at a time.
 const PIECE: usize = 12;
+const BODIES: usize = 128;
 
 impl Beams {
     /// The model's members, and the mass each gives its two bodies.
@@ -123,15 +126,20 @@ impl Beams {
             })
             .collect();
         let pulls = vec![[[DVec3::ZERO; 2]; 2]; all.len()];
+        let mut at = vec![Vec::new(); m.bodies.len()];
+        for (k, b) in (0..).zip(&all) {
+            (0..2).for_each(|e| at[b.ends[e] as usize].push([k, e as u32]));
+        }
         let beams = Beams {
             all,
             pulls,
+            at,
             tallies: Vec::new(),
         };
         (beams, masses)
     }
 
-    /// Add every member's pull to its frames.
+    /// Every member's pull on its bodies, which nothing has pulled on yet this step.
     pub fn forces(
         &mut self,
         frames: &mut Frames,
@@ -149,11 +157,17 @@ impl Beams {
             let pulls = unsafe { pulls.range(k * PIECE..k * PIECE + some.len()) };
             unsafe { *tallies.at(k) = forces(some, still, pulls, m, dt, damping) };
         });
-        for (b, pull) in self.all.iter().zip(&self.pulls) {
-            for (&body, &[f, t]) in b.ends.iter().zip(pull) {
-                frames.push(body, f, t);
+        let (pulls, at) = (&self.pulls, &self.at);
+        crew.chunks(&mut frames.parts, BODIES, |k, some| {
+            for (p, at) in some.iter_mut().zip(&at[k * BODIES..]) {
+                (p.force, p.torque) = (DVec3::ZERO, DVec3::ZERO);
+                for &[b, end] in at {
+                    let [f, t] = pulls[b as usize][end as usize];
+                    p.force += f;
+                    p.torque += t;
+                }
             }
-        }
+        });
         let mut all = Tally::default();
         self.tallies.iter().for_each(|t| all.add(t));
         all

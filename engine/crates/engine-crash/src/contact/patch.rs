@@ -98,7 +98,7 @@ impl Patches {
                 thick: half.into_iter().fold(0.0, f32::max),
             });
         }
-        s.parted(on);
+        s.all.iter_mut().for_each(|p| p.carried(on));
         s
     }
 
@@ -106,19 +106,17 @@ impl Patches {
         let all = of.iter().map(|&i| self.half[i as usize] as f64);
         all.sum::<f64>() / of.len() as f64
     }
+}
 
-    /// Points are carried by these frames now; returns the patches for which that is news.
-    pub fn parted(&mut self, on: &[u32]) -> Vec<u32> {
-        let mut news = Vec::new();
-        for (k, p) in self.all.iter_mut().enumerate() {
-            let now = p.ids.map(|i| on[i as usize]);
-            if p.on != now {
-                news.push(k as u32);
-            }
-            p.on = now;
-            p.frame = if now == [now[0]; L] { now[0] } else { FREE };
-        }
-        news
+impl Patch {
+    /// Points are carried by these frames now.
+    pub fn carried(&mut self, on: &[u32]) {
+        self.on = self.ids.map(|i| on[i as usize]);
+        self.frame = if self.on == [self.on[0]; L] {
+            self.on[0]
+        } else {
+            FREE
+        };
     }
 }
 

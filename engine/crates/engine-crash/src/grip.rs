@@ -150,6 +150,24 @@ impl Grip {
         }
     }
 
+    /// How fast a unit impulse parts the pair, whatever way it goes: 1/kg; `of` as in
+    /// [`Grip::weigh`].
+    pub fn gives(&self, of: impl Fn(usize, &Hold) -> (f64, Ease)) -> Ease {
+        let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+        let mut sum = [0.0; 6];
+        for (c, h) in self.holds().iter().enumerate() {
+            let (inv, ease) = of(c, h);
+            let each = axes.map(|n| {
+                let (j, l) = self.share(c, n);
+                (j, l, j * inv, ease.of(l))
+            });
+            for (s, [a, b]) in sum.iter_mut().zip(Ease::ORDER) {
+                *s += each[a].0.dot(each[b].2) + each[a].1.dot(each[b].3);
+            }
+        }
+        Ease(sum)
+    }
+
     /// Give the pair the impulse `j`.
     #[inline]
     pub fn give(&self, m: &mut Movers, j: DVec3) {

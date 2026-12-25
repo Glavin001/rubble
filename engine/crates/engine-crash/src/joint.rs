@@ -369,16 +369,15 @@ impl Joints {
     }
 
     /// Take apart what no longer holds together; freed points get their velocity in `v`.
-    /// Returns those points.
-    pub fn part(&mut self, frames: &mut Frames, v: &mut [DVec3]) -> Vec<u32> {
-        let mut free = Vec::new();
+    /// Returns those points, and those that another frame carries now.
+    pub fn part(&mut self, frames: &mut Frames, v: &mut [DVec3], crew: &Crew) -> Vec<u32> {
+        let mut changed = Vec::new();
         // The frames whose joints changed, and whether they may have come apart.
         let mut hit = BTreeMap::new();
         for h in self.loose.drain(..) {
             let i = self.holds[h as usize].point;
             hit.insert(frames.on[i as usize], true);
             (frames.by[i as usize], self.hold[i as usize]) = (FREE, FREE);
-            free.push(i);
         }
         for s in self.hurt.drain(..) {
             let s = &mut self.seams[s as usize];
@@ -386,6 +385,8 @@ impl Joints {
             let part = hit.entry(frames.parts[s.bodies[0] as usize].frame);
             *part.or_default() |= s.spots.is_empty();
         }
+        // The frames there are now whose joints must be reckoned anew.
+        let mut anew = Vec::new();
         for (f, apart) in hit {
             let Group { seams, braces, .. } = std::mem::take(&mut self.groups[f as usize]);
             let mut seams: Vec<u32> = seams.into_iter().map(|s| s.0).collect();
@@ -401,7 +402,7 @@ impl Joints {
                 let bodies = frames.all[f as usize].bodies.iter().copied();
                 let pairs = seams.iter().map(|&k| self.seams[k as usize].bodies);
                 let into = groups(bodies, pairs);
-                frames.split(f, into, v);
+                frames.split(f, into, v, &mut changed);
             }
             for g in std::iter::once(f as usize).chain(new..frames.all.len()) {
                 let on = |b: u32| frames.parts[b as usize].frame as usize == g;
@@ -409,14 +410,18 @@ impl Joints {
                 let seams: Vec<u32> = seams.iter().copied().filter(own).collect();
                 let own = |k: &u32| self.braces[*k as usize].bodies.into_iter().all(on);
                 let braces: Vec<u32> = braces.iter().copied().filter(own).collect();
-                let group = self.group(frames, g, &seams, &braces);
-                if g == self.groups.len() {
-                    self.groups.push(group);
-                } else {
-                    self.groups[g] = group;
-                }
+                anew.push((g, seams, braces, Group::default()));
             }
         }
-        free
+        let (own, frames) = (&*self, &*frames);
+        crew.chunks(&mut anew, 1, |_, one| {
+            let (g, seams, braces, group) = &mut one[0];
+            *group = own.group(frames, *g, seams, braces);
+        });
+        self.groups.resize(frames.all.len(), Group::default());
+        for (g, _, _, group) in anew {
+            self.groups[g] = group;
+        }
+        changed
     }
 }

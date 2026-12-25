@@ -26,6 +26,7 @@ fn main() {
         s.gravity.y = -9.81;
         s.crew = Crew::new(opt("cores", 1.0) as usize);
         let dt = 1.0 / opt("rate", RATE);
+        s.fit(dt);
         let end = opt("ms", 1e3 * set.time) / 1e3;
         let steps = (end / dt).ceil() as usize;
         let every = (steps / opt("frames", 60.0) as usize).max(1);
