@@ -113,26 +113,35 @@ impl Wreck {
             let body = !["mirror", "wheel", "tyre"].iter().any(|n| name.contains(n));
             body && t.v.iter().all(|&i| has[i as usize])
         };
-        let tris: Vec<[[DVec3; 3]; 2]> = (m.tris.iter().filter(whose))
+        let tris: Vec<(u16, [[DVec3; 3]; 2])> = (m.tris.iter().filter(whose))
             .map(|t| {
                 let v = t.v.map(|i| i as usize);
                 let back = |i: usize| axes(from + turn.transpose() * (s.x[i] - to));
-                [v.map(|i| axes(home(i))), v.map(back)]
+                (t.part, [v.map(|i| axes(home(i))), v.map(back)])
             })
             .collect();
-        let outermost = |now: usize, x: f64| {
-            let hits = tris.iter().filter_map(|t| through(&t[now], x, high));
-            hits.fold(f64::NEG_INFINITY, f64::max)
-        };
-        let places = tris.iter().flat_map(|t| t[0]);
+        let places = tris.iter().flat_map(|t| t.1[0]);
         let edge = places.clone().fold(f64::MIN, |e, p| e.max(p.z));
         let (low, top) = places.fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.x), h.max(p.x)));
-        let line: Vec<(f64, f64)> = (0..=((top - low) / STEP) as usize)
-            .map(|k| low + k as f64 * STEP)
+        let steps = (0..=((top - low) / STEP) as usize).map(|k| low + k as f64 * STEP);
+        // The skin: what was outermost at some place. A dent is how far in that went, not what is
+        // seen between two panels that parted.
+        let was: Vec<(f64, f64, u16)> = steps
             .filter_map(|x| {
-                let (was, now) = (outermost(0, x), outermost(1, x));
+                let hits = (tris.iter()).filter_map(|t| Some((through(&t.1[0], x, high)?, t.0)));
+                let (at, part) = hits.max_by(|a, b| a.0.total_cmp(&b.0))?;
+                (at > edge - SIDE).then_some((x, at, part))
+            })
+            .collect();
+        let skin: Vec<_> = (tris.iter())
+            .filter(|t| was.iter().any(|w| w.2 == t.0))
+            .collect();
+        let line: Vec<(f64, f64)> = (was.iter())
+            .filter_map(|&(x, was, _)| {
+                let hits = skin.iter().filter_map(|t| through(&t.1[1], x, high));
+                let now = hits.fold(f64::NEG_INFINITY, f64::max);
                 // Through a hole one sees the other side.
-                (was > edge - SIDE && now > mean).then_some((x, was - now))
+                (now > mean).then_some((x, was - now))
             })
             .collect();
         // Nor is one place alone a dent: that is a gap between two panels.
@@ -320,5 +329,37 @@ mod tests {
         assert!((w.leaving(&s) - 1.0).abs() < 1e-6);
         assert!((w.backed(&s) - from - 0.05).abs() < 1e-3);
         assert!(s.frames.all[at[2] as usize].v.z.abs() < 1e-9);
+    }
+
+    /// Two panels side by side are pushed in 0.1 m and part 0.24 m, and one sees a block far behind
+    /// them. The dent is 0.1 m, all along.
+    #[test]
+    fn a_gap_between_two_panels_is_no_dent() {
+        let mut m = Model::default();
+        let mut add = |name: &str, x: f64, z: f64, size: [f64; 3]| {
+            let part = m.part(name);
+            m.block([x, 0.0, z], size, 10.0, 1e-3, part);
+        };
+        add("far side", -0.9, 0.0, [0.1, 1.0, 2.0]);
+        add("engine", 0.4, 0.0, [0.1, 1.0, 2.0]);
+        add("door", 0.9, 0.5, [0.1, 1.0, 1.0]);
+        add("fender", 0.9, -0.5, [0.1, 1.0, 1.0]);
+        let mut s = Sim::new(&m);
+        // The last two blocks, eight corners each.
+        for (part, out) in [(2, 1.0), (3, -1.0)] {
+            (s.x[8 * part..][..8].iter_mut()).for_each(|p| *p += DVec3::new(-0.1, 0.0, 0.12 * out));
+        }
+        let w = Wreck {
+            points: (0..m.points.len() as u32).collect(),
+            bodies: (0..4).collect(),
+            kg: 40.0,
+            lost: 0.0,
+            back: DVec3::NEG_Z,
+            ahead: 0,
+        };
+        let line = w.dents(&s, &m, DVec3::X, 0.1);
+        assert!(line.len() > 20, "{line:?}");
+        let off = line.iter().map(|p| (p.1 - 0.1).abs()).fold(0.0, f64::max);
+        assert!(off < 1e-9, "{line:?}");
     }
 }
