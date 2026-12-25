@@ -200,10 +200,15 @@ def page(out, to, paint=None, more=None):
         if got is None or not (out / name).exists():
             continue
         r = json.loads((out / name).read_text())
-        # Of this very crash, which is the first.
-        beside = [[what, said(v[0]) + (f" (real {span(real)})" if real else "")]
-                  for (what, _, real), v in zip(test[4], got[0]) if v[0] is not None]
-        r["facts"] = beside + r["facts"]
+        # The first crash is the one recorded.
+        runs = len(got[0][0])
+        columns = [("", [what for what, _, _ in test[4]]), ("This crash", [said(v[0]) for v in got[0]])]
+        if runs > 1:
+            columns.append((f"{runs} crashes", [scattered(v) for v in got[0]]))
+        if any(real for _, _, real in test[4]):
+            columns.append(("Real cars", [span(real) for _, _, real in test[4]]))
+        r["heads"] = [head for head, _ in columns]
+        r["facts"] = [*map(list, zip(*(cells for _, cells in columns)))] + r["facts"]
         (to / name).write_text(json.dumps(r, separators=(",", ":")))
         listed.append([name, test[3]])
     (to / "list.json").write_text(json.dumps(listed))
