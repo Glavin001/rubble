@@ -2,6 +2,10 @@
 //! shifted and turned against each other; forces are the slopes of the energy in them, put on both
 //! sides at the same place, so momentum and spin are exact. Each way it moves it can yield, and
 //! after enough work of that it breaks.
+//!
+//! That one place is on its second side, and its axes turn with the first. Once the two have been
+//! drawn apart the first is pushed with a lever as long as that, so the first is whichever is
+//! harder to turn; and a mount gets softer as its lever grows, for a step to carry it still.
 
 use crate::frame::Frames;
 use crate::model::{Air, Anchor, Model, Mount};
@@ -29,6 +33,7 @@ pub struct Held {
     shoved: Six,
     /// How far its air can be squeezed.
     least: f64,
+    lever: Lever,
     /// The six numbers, what they met and the damping's part, a step ago; and the turn.
     pose: Six,
     push: Six,
@@ -39,10 +44,65 @@ pub struct Held {
     pub broken: bool,
 }
 
-pub fn all(m: &Model) -> Vec<Held> {
+/// What a mount's place does to how fast it rings: a push on its first side, away from that one's
+/// middle, turns it as well.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lever {
+    /// The middle of the body on its first side, in the model, and how that moves and turns for a
+    /// unit of push and of turning.
+    mid: DVec3,
+    light: f64,
+    turns: DMat3,
+    /// How far its second side moves for a unit of push along each of its axes, at most.
+    other: DVec3,
+    /// Its stiffness and damper in all, as a step meets them, as fitted: for each of its axes.
+    firm: DVec3,
+    /// About how far the first side moves for a unit of push, when last reckoned, and the most
+    /// that turns it.
+    seen: f64,
+    turn: f64,
+    /// How much of what was fitted is left.
+    left: f64,
+}
+
+impl Lever {
+    /// Longer by this share it is reckoned again.
+    const LITTLE: f64 = 0.1;
+
+    /// About how far a unit of push `arm` from its middle moves the first side.
+    fn gives(&self, arm: DVec3) -> f64 {
+        self.light + self.turn * arm.length_squared()
+    }
+    /// How fast the mount rings with that arm, along `axes`, both as the model has them.
+    fn rings(&self, arm: DVec3, axes: &DMat3) -> f64 {
+        let along = |k: usize| {
+            let by = arm.cross(axes.col(k));
+            self.firm[k] * (self.light + by.dot(self.turns * by) + self.other[k])
+        };
+        along(0) + along(1) + along(2)
+    }
+}
+
+/// How hard a body is to turn; what has no size is not to be turned.
+fn heavy(frames: &Frames, b: u32) -> f64 {
+    let p = &frames.parts[b as usize];
+    let i = p.firm.inertia;
+    if p.fixed {
+        f64::INFINITY
+    } else {
+        i.x_axis.x + i.y_axis.y + i.z_axis.z
+    }
+}
+
+pub fn all(m: &Model, frames: &Frames) -> Vec<Held> {
     let each = m.mounts.iter().map(|&what| {
-        let (body, other) = match what.ends {
-            [Anchor::Body(b), o] | [o, Anchor::Body(b)] => (b, o),
+        // The other way round it is the same mount along the opposite axes.
+        let (body, other, way) = match what.ends {
+            [Anchor::Body(a), Anchor::Body(b)] if heavy(frames, b) > heavy(frames, a) => {
+                (b, Anchor::Body(a), -1.0)
+            }
+            [Anchor::Body(b), o] => (b, o, 1.0),
+            [o, Anchor::Body(b)] => (b, o, 1.0),
             _ => panic!("a mount between two points: tie one to a body"),
         };
         let home = match other {
@@ -58,13 +118,14 @@ pub fn all(m: &Model) -> Vec<Held> {
             body,
             other,
             home,
-            axes: DMat3::from_cols(x, y, x.cross(y)),
+            axes: DMat3::from_cols(x, y, x.cross(y)) * way,
             stiff: [0.0; 6],
             damper: [0.0; 6],
             slack: what.slack,
             stop: [0.0; 6],
             shoved: [0.0; 6],
             least: 1.0,
+            lever: Lever::default(),
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
@@ -98,22 +159,14 @@ pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt
             }
             let new = h.what.stiff[k].min(most);
             h.damper[k] = h.what.drag[k].min(most * dt);
-            // What it holds stays.
-            if h.stiff[k] > 0.0 && new > 0.0 {
-                let held = (h.pose[k] - h.slack[k]) * (h.stiff[k] / new).sqrt();
-                h.slack[k] = h.pose[k] - held;
+            let stop = if h.what.travel[k] < Mount::FIRM {
+                most - new
             } else {
-                h.push[k] = new * (h.pose[k] - h.slack[k]);
-            }
-            h.stiff[k] = new;
-            if h.what.travel[k] < Mount::FIRM {
-                let (past, new) = (h.past(k, h.pose[k]), most - new);
-                if past != 0.0 && new > 0.0 {
-                    h.shoved[k] += past * (1.0 - (h.stop[k] / new).sqrt());
-                }
-                h.stop[k] = new;
-            }
+                0.0
+            };
+            h.firm(k, new, stop);
         }
+        h.lever = h.lever(frames, mass, dt);
     }
 }
 
@@ -203,6 +256,72 @@ impl Held {
     pub(crate) fn axes(&self) -> DMat3 {
         self.axes
     }
+    /// Make it as stiff as this one way, and its stop. What it holds stays.
+    fn firm(&mut self, k: usize, stiff: f64, stop: f64) {
+        if self.stiff[k] > 0.0 && stiff > 0.0 {
+            let held = (self.pose[k] - self.slack[k]) * (self.stiff[k] / stiff).sqrt();
+            self.slack[k] = self.pose[k] - held;
+        } else {
+            self.push[k] = stiff * (self.pose[k] - self.slack[k]);
+        }
+        self.stiff[k] = stiff;
+        let past = self.past(k, self.pose[k]);
+        if past != 0.0 && stop > 0.0 {
+            self.shoved[k] += past * (1.0 - (self.stop[k] / stop).sqrt());
+        }
+        self.stop[k] = stop;
+    }
+    /// Its lever as the model has it, once it is as firm as a step of `dt` can carry there.
+    fn lever(&self, frames: &Frames, mass: &[f64], dt: f64) -> Lever {
+        let of = |b: u32| {
+            let p = &frames.parts[b as usize];
+            let (light, turns) = if p.fixed {
+                (0.0, DMat3::ZERO)
+            } else {
+                room::eases(p)
+            };
+            (p.firm.at, light, turns)
+        };
+        let (mid, light, turns) = of(self.body);
+        let other = match self.other {
+            Anchor::Point(i) => DVec3::splat(1.0 / mass[i as usize]),
+            Anchor::Body(b) => {
+                let (at, light, turns) = of(b);
+                let along = |k: usize| {
+                    let by = (self.home - at).cross(self.axes.col(k));
+                    light + by.dot(turns * by)
+                };
+                DVec3::new(along(0), along(1), along(2))
+            }
+        };
+        let firm = |k: usize| self.stiff[k] + self.stop[k] + self.damper[k] / dt;
+        let mut l = Lever {
+            mid,
+            light,
+            turns,
+            other,
+            firm: DVec3::new(firm(0), firm(1), firm(2)),
+            seen: 0.0,
+            turn: turns.x_axis.x + turns.y_axis.y + turns.z_axis.z,
+            left: 1.0,
+        };
+        l.seen = l.gives(self.home - mid);
+        l
+    }
+    /// Its lever has changed: how much of its stiffness a step can still carry. `arm`: from its
+    /// first side's middle, as the model has that.
+    #[cold]
+    fn wear(&mut self, arm: DVec3) {
+        let l = self.lever;
+        let first = l.rings(self.home - l.mid, &self.axes);
+        let left = (first / l.rings(arm, &self.axes)).min(1.0);
+        let by = left / l.left;
+        for k in 0..3 {
+            self.damper[k] *= by;
+            self.firm(k, self.stiff[k] * by, self.stop[k] * by);
+        }
+        (self.lever.seen, self.lever.left) = (l.gives(arm), left);
+    }
     /// What it carries: along and about its axes (N, N m).
     pub fn load(&self) -> [f64; 6] {
         self.push
@@ -268,6 +387,12 @@ impl Held {
         pose[..3].copy_from_slice(&shift);
         pose[3..].copy_from_slice(&bent);
 
+        let arm = a.stands.transpose() * (far - a.x) + a.home - self.lever.mid;
+        let gives = self.lever.gives(arm);
+        if (gives - self.lever.seen).abs() > Lever::LITTLE * self.lever.seen {
+            self.wear(arm);
+        }
+
         let mut push = [0, 1, 2, 3, 4, 5].map(|k| {
             self.stiff[k] * (pose[k] - self.slack[k]) + self.stop[k] * self.past(k, pose[k])
         });
@@ -314,9 +439,9 @@ impl Held {
 
         // On the far side, and the opposite on the near one at the same place.
         let mut f = -(axes * DVec3::new(all[0], all[1], all[2]));
-        let v = self.axes.transpose() * turn.xyz();
-        let g = DVec3::new(all[3], all[4], all[5]);
-        let t = -(axes * (g * turn.w + v.cross(g)));
+        let v = a.stands * turn.xyz();
+        let g = axes * DVec3::new(all[3], all[4], all[5]);
+        let t = -(g * turn.w + v.cross(g));
         let from_a = far - a.x;
         match self.other {
             Anchor::Point(i) => {

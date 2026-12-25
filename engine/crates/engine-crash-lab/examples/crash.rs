@@ -91,6 +91,8 @@ struct Run<'a> {
     /// The time spent stepping, and the most energy unaccounted for.
     spent: f64,
     worst: f64,
+    /// The most energy contact itself has made (J); it should make none.
+    made: f64,
     last: (usize, f64, Tally),
     /// How many spots each joint had, and when it lost its last.
     seams: Vec<(usize, Option<f64>)>,
@@ -175,6 +177,7 @@ impl<'a> Run<'a> {
             touch: None,
             spent: 0.0,
             worst: 0.0,
+            made: 0.0,
             set,
             s,
             dt,
@@ -242,6 +245,7 @@ impl<'a> Run<'a> {
         }
         let l = s.ledger;
         self.worst = self.worst.max(l.gap().abs());
+        self.made = self.made.max(-l.contact);
         l.kinetic.is_finite() && l.gap().abs() < 0.5 * l.start
     }
     fn report(&mut self) {
@@ -353,6 +357,16 @@ impl<'a> Run<'a> {
                     .join(" ")
             );
         }
+    }
+    /// From where to where along the car what strikes its side reaches, when they meet: only there
+    /// can it have a dent.
+    fn facing(&self, along: DVec3) -> [f64; 2] {
+        let m = &self.set.model;
+        let on =
+            |t: &&Tri| (self.set.barrier).is_some_and(|b| m.parts[t.part as usize].starts_with(b));
+        let all = m.tris.iter().filter(on).flat_map(|t| t.v);
+        let all = all.map(|i| DVec3::from(m.points[i as usize]).dot(along));
+        all.fold([f64::MAX, f64::MIN], |[a, b], x| [a.min(x), b.max(x)])
     }
     fn wrecks(&self) -> Vec<Wreck> {
         let of = |c| Wreck::of(&self.s, &self.set.model, c);
@@ -469,11 +483,12 @@ impl<'a> Run<'a> {
     fn end(mut self, name: &str, o: &Options) {
         let s = &self.s;
         println!(
-            "{:.1} s for {:.0} ms: {:.0} µs a step; energy off by {:.2} % at worst",
+            "{:.1} s for {:.0} ms: {:.0} µs a step; energy off by {:.2} % at worst, contact made {:.2} kJ",
             self.spent,
             s.time * 1e3,
             self.spent * 1e6 / s.steps as f64,
-            100.0 * self.worst / s.ledger.start
+            100.0 * self.worst / s.ledger.start,
+            1e-3 * self.made
         );
         // Two builds that do the same print the same.
         let bits = s.x.iter().chain(&s.v).flat_map(|p| p.to_array());
@@ -501,10 +516,12 @@ impl<'a> Run<'a> {
         );
         if let Some(out) = self.set.struck {
             let w = self.wrecks();
+            let facing = self.facing(out.cross(DVec3::Y));
             // The heights NHTSA's side tests measure at (m).
             for high in [0.295, 0.501, 0.616, 0.932, 1.398] {
                 let line = w[0].dents(s, &self.set.model, out, high);
-                let most = line.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+                let struck = line.iter().filter(|p| facing[0] <= p.0 && p.0 <= facing[1]);
+                let most = struck.max_by(|a, b| a.1.total_cmp(&b.1));
                 let Some(&(at, deep)) = most else {
                     continue; // as at the roof, which is too far in
                 };
@@ -544,8 +561,11 @@ impl<'a> Run<'a> {
                     "  {:.0} mm up, from its right to its left (mm):",
                     row[0][1] * 1e3
                 );
-                row.iter()
-                    .for_each(|p| print!(" {:.0}:{:.0}", p[2] * 1e3, p[0] * 1e3));
+                // Its foremost sheet, not the plates behind it.
+                for spot in row.chunk_by(|a, b| b[2] - a[2] < 0.01) {
+                    let deep = spot.iter().fold(0.0f64, |d, p| d.max(p[0]));
+                    print!(" {:.0}:{:.0}", spot[0][2] * 1e3, deep * 1e3);
+                }
                 println!();
             }
         }

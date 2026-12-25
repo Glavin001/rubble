@@ -161,6 +161,13 @@ body that nothing but mounts holds has the rest for them, less what its own shee
 used to have the small share everywhere, and the light columns of a barrier's honeycomb then gave
 several centimetres before they began to crush.
 
+*A mount drawn far out* pushes one of its two sides with a lever as long as it was drawn. That side
+is the one that is harder to turn, and the mount is softened as the lever grows, by what it adds to
+how fast the mount rings. Before this rule a rider's belt, drawn out half a metre at 190 km/h, turned
+its 0.3 kg bracket with 12 kN on that lever, though it had been fitted with none. The bracket's spin
+changed sign every step and grew until it struck the floor, and the books showed 296 kJ that contact
+had made. `a_far_drawn_mount_does_not_whip_its_bracket` in `joints.rs` holds it to that.
+
 **Halves and webs** (`tube.rs`, `web.rs`). A sill or a door pillar is struck *across*, and is crushed
 flat before it bends. One station with a stiff outline cannot do that. So a member can be cut along
 its length into an outer and an inner half, each a chain of its own, as the real one is two pressed
@@ -411,11 +418,14 @@ the front axle. As there, the car is carried on pads and does not grip the road;
 which slows it by about 3 % by the time it stops. The runner prints the force on the barrier as well as the
 car's own motion, both filtered as the tests' are. For a car hit from the side it prints how deep the
 dents are along the tests' five heights, as the laboratories measure them: how much further in the
-outermost surface is, laid over the car as it was by the half that was not struck.
+outermost surface is, laid over the car as it was by the half that was not struck. The deepest is
+looked for only where the cart or pole faced the car.
 
 `python3 tools/crash-study/suite.py run OUT` crashes the car in all eleven tests that need no other
 vehicle, `show OUT` prints them beside the real cars' numbers, and `page OUT FOLDER` puts their
-recordings on a replay page.
+recordings on a replay page. `runs=8` does each eight times, the car a little askew, and gives the
+scatter. Do that before believing a peak: over eight 56 km/h walls the crush was 0.64 to 0.67 m and
+the hardest slowing 42 to 71 g, so a single run can look right by luck.
 
 **The doors.** The law also asks how hard a door is to push in: a 305 mm steel cylinder goes slowly
 457 mm into it ([49 CFR 571.214, S6](https://www.law.cornell.edu/cfr/text/49/571.214)). That tells a

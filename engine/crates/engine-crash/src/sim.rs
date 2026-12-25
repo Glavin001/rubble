@@ -137,7 +137,7 @@ impl Sim {
             metal,
             creases,
             joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
-            mounts: mount::all(m),
+            mounts: mount::all(m, &frames),
             webs: web::all(m),
             frames,
             beams,

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The crash-test suite: every standard crash on the Kit's car, beside the real tests of it.
 
-  python3 tools/crash-study/suite.py run  OUT [cell=0.25] [rate=16000] [jobs=4] [TEST ...]
+  python3 tools/crash-study/suite.py run  OUT [cell=0.25] [rate=16000] [jobs=4] [runs=1] [TEST ...]
   python3 tools/crash-study/suite.py show OUT [fine=OUT2]
   python3 tools/crash-study/suite.py page OUT FOLDER [paint=CAR.json] [more=RECORDINGS]
 
-`run` builds what is missing (from `engine/`, with cargo), then crashes and films. `show` prints a
+`run` builds what is missing (from `engine/`, with cargo), then crashes and films. No two real tests
+are quite alike, and one crash can read well by luck: with `runs=8` each is done eight times, the car
+a little to one side and askew every time but the first, and is given with its scatter. `show` prints a
 table: our answer, the same car solved finer if there is one, the real cars, and how much ours is of
 theirs. `page` puts the recordings into the folder that the replay page is served from.
 """
@@ -82,7 +84,12 @@ def named(args):
     return dict(a.split("=", 1) for a in args if "=" in a), [a for a in args if "=" not in a]
 
 
-def run(out, only, cell="0.25", rate="16000", jobs="4"):
+def log_of(out, test, k):
+    """The report of the k-th crash of a test."""
+    return out / f"{test[0]}-{test[1]}{f'.run{k}' if k else ''}.log"
+
+
+def run(out, only, cell="0.25", rate="16000", jobs="4", runs="1"):
     for example in ("car", "crash"):
         subprocess.run([*LAB, example], cwd=ROOT, check=True)
     examples = ROOT / "target/release/examples"
@@ -92,33 +99,60 @@ def run(out, only, cell="0.25", rate="16000", jobs="4"):
         with open(out / "car.txt", "w") as log:
             subprocess.run([examples / "car", cell, out / "car"], cwd=ROOT, stdout=log, check=True)
 
-    def crash(test):
+    def crash(one):
+        k, test = one
         name, speed, ms, _, _ = test
-        with open(out / f"{name}-{speed}.log", "w") as log:
+        film = ["frames=120", f"out={out}"] if k == 0 else ["frames=2", f"run={k}"]
+        with open(log_of(out, test, k), "w") as log:
             subprocess.run(
-                [examples / "crash", car, name, f"speed={speed}", f"ms={ms}", "frames=120", f"rate={rate}",
-                 "cores=1", "check=160", f"out={out}"],
+                [examples / "crash", car, name, f"speed={speed}", f"ms={ms}", f"rate={rate}",
+                 "cores=1", "check=160", *film],
                 cwd=ROOT, stdout=log, check=True)
-        print(f"{name} {speed} km/h is done", flush=True)
+        print(f"{name} {speed} km/h is done" + (f", run {k}" if k else ""), flush=True)
 
+    todo = [(k, t) for k in range(int(runs)) for t in TESTS if not only or t[0] in only]
     with ThreadPoolExecutor(int(jobs)) as pool:
-        list(pool.map(crash, [t for t in TESTS if not only or t[0] in only]))
+        list(pool.map(crash, todo))
+
+
+def read_one(log, test):
+    """What the runner reported of one crash: the numbers, and how well it kept the laws."""
+    text = log.read_text(errors="replace")
+    found = [re.search(look, text, re.M) for _, look, _ in test[4]]
+    crossed = re.findall(r"crossed (\d+), overlooked (\d+), through each other (\d+)", text)[-1]
+    off = re.findall(r"energy off by ([\d.]+) %", text)[-1]
+    made = re.findall(r"contact made ([\d.]+) kJ", text)[-1]
+    return [float(f[1]) if f else None for f in found], [*map(int, crossed), float(off), float(made)]
 
 
 def read(out, test):
-    """What the runner reported of a test, or None."""
-    log = out / f"{test[0]}-{test[1]}.log"
-    if not log.exists():
+    """What the runner reported of every crash of a test, or None: each number's values, and the
+    worst of how the laws were kept."""
+    logs = [log for k in range(100) if (log := log_of(out, test, k)).exists()]
+    if not logs:
         return None
-    text = log.read_text(errors="replace")
-    found = [re.search(look, text, re.M) for _, look, _ in test[4]]
-    laws = [re.findall(r"crossed (\d+), overlooked (\d+), through each other (\d+)", text)[-1],
-            re.findall(r"energy off by ([\d.]+) %", text)[-1]]
-    return [float(f[1]) if f else None for f in found], laws
+    all_of = [read_one(log, test) for log in logs]
+    return [list(v) for v in zip(*(v for v, _ in all_of))], [max(v) for v in zip(*(law for _, law in all_of))]
 
 
 def said(v):
     return "" if v is None else f"{v:.3f}" if v < 3 else f"{v:.1f}" if v < 100 else f"{v:.0f}"
+
+
+def mean(values):
+    return sum(values) / len(values)
+
+
+def scattered(values):
+    """Their mean, and how far they scatter about it."""
+    if None in values:
+        return ""
+    if len(values) < 2:
+        return said(values[0])
+    about = mean(values)
+    off = (sum((v - about) ** 2 for v in values) / (len(values) - 1)) ** 0.5
+    places = len(said(about).partition(".")[2])
+    return f"{said(about)} ± {off:.{places}f}"
 
 
 def span(real):
@@ -136,12 +170,16 @@ def show(out, fine=None):
         print(f"| **{test[3]}** | | | | |")
         for k, (name, _, real) in enumerate(test[4]):
             v = got[0][k]
-            share = f"{v / (sum(real) / len(real)):.2f}" if real and v is not None else ""
-            print(f"| {name} | {said(v)} | {said(finer[0][k]) if finer else ''} | {span(real)} | {share} |")
-        laws.append((test[3], *got[1]))
+            share = f"{mean(v) / mean(real):.2f}" if real and None not in v else ""
+            beside = scattered(finer[0][k]) if finer else ""
+            print(f"| {name} | {scattered(v)} | {beside} | {span(real)} | {share} |")
+        laws.append((test[3], len(got[0][0]), got[1]))
+        if finer:
+            laws.append((f"{test[3]}, finer", len(finer[0][0]), finer[1]))
     print()
-    for name, crossed, off in laws:
-        print(f"{name}: {' + '.join(crossed)} crossings, energy out by {off} % at worst")
+    for name, runs, (crossed, missed, through, off, made) in laws:
+        print(f"{name}, {runs} x: {crossed} + {missed} + {through} crossings, energy out by {off} %, "
+              f"{made} kJ made by contact, at worst")
 
 
 def page(out, to, paint=None, more=None):
@@ -162,8 +200,9 @@ def page(out, to, paint=None, more=None):
         if got is None or not (out / name).exists():
             continue
         r = json.loads((out / name).read_text())
-        beside = [[what, said(v) + (f" (real {span(real)})" if real else "")]
-                  for (what, _, real), v in zip(test[4], got[0]) if v is not None]
+        # Of this very crash, which is the first.
+        beside = [[what, said(v[0]) + (f" (real {span(real)})" if real else "")]
+                  for (what, _, real), v in zip(test[4], got[0]) if v[0] is not None]
         r["facts"] = beside + r["facts"]
         (to / name).write_text(json.dumps(r, separators=(",", ":")))
         listed.append([name, test[3]])

@@ -70,7 +70,7 @@ fn greatest(m: &Block) -> f64 {
 }
 
 /// How a body moves when it is pushed and turned about its middle; what cannot turn does not.
-fn eases(p: &Part) -> (f64, DMat3) {
+pub fn eases(p: &Part) -> (f64, DMat3) {
     let i = p.firm.inertia;
     let line = 1e-6 * (i.x_axis.x + i.y_axis.y + i.z_axis.z) + p.extra;
     let turns = (i + DMat3::from_diagonal(DVec3::splat(line))).inverse();

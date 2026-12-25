@@ -331,6 +331,50 @@ fn light_things_are_held_firmly() {
     assert!(gap < 0.01 * work);
 }
 
+/// A rider's belt on a small bracket: 50 kg thrown forward on a damped spring pull it out by half a
+/// metre, sideways too. However far that is, it does not whip the bracket about, and whichever end
+/// of the mount comes first, the books balance.
+#[test]
+fn a_far_drawn_mount_does_not_whip_its_bracket() {
+    const KG: f64 = 50.0;
+    const V: f64 = 50.0;
+    for first in [false, true] {
+        let mut m = Model::default();
+        let wall = block(&mut m, [0.0, -0.06, 0.0], [0.1; 3], 1.0);
+        m.bodies[wall as usize].fixed = true;
+        let bracket = block(&mut m, [0.0; 3], [0.05, 0.015, 0.05], 0.3);
+        let rider = block(&mut m, [0.0, 0.3, 0.0], [0.3, 0.5, 0.3], KG);
+        m.bodies[rider as usize].velocity = [0.2 * V, 0.0, V];
+        let f = Mount::FIRM;
+        m.mounts.push(Mount {
+            stiff: [f; 6],
+            ..Mount::rubber([wall, bracket].map(Anchor::Body), [0.0; 3], f, f, f)
+        });
+        let pitch = std::f64::consts::TAU * 14.0;
+        let drag = 2.0 * 0.3 * KG * pitch;
+        let ends = [bracket, rider].map(Anchor::Body);
+        let ends = if first { [ends[1], ends[0]] } else { ends };
+        m.mounts.push(Mount {
+            drag: [drag, drag, drag, 0.0, 0.0, 0.0],
+            ..Mount::rubber(ends, [0.0; 3], KG * pitch * pitch, f, f)
+        });
+        let mut s = Sim::new(&m);
+        let of = |s: &Sim, b: u32| s.frames.all[s.frames.parts[b as usize].frame as usize].clone();
+        let (mut far, mut spin, mut gap, start) = (0.0f64, 0.0f64, 0.0f64, 0.5 * KG * V * V);
+        while s.time < 0.1 {
+            s.step(DT);
+            far = far.max(of(&s, rider).x.z);
+            spin = spin.max(of(&s, bracket).spin.length());
+            gap = gap.max(s.ledger.gap().abs());
+        }
+        println!(
+            "{far:.2} m, bracket {spin:.0} rad/s, books off by {:.1e}",
+            gap / start
+        );
+        assert!(far > 0.3 && spin < 100.0 && gap < 0.005 * start);
+    }
+}
+
 /// A panel spot-welded along a rail is struck beside it: it peels off weld by weld,
 /// then is a thing of its own that the rail can hit. Nothing crosses, and the books balance.
 #[test]
