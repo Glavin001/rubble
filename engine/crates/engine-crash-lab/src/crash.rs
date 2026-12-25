@@ -39,6 +39,8 @@ pub struct Car {
     pub points: Range<usize>,
     pub bodies: Range<u32>,
     pub back: DVec3,
+    /// How many cars are ahead of it, going the same way.
+    pub ahead: u32,
 }
 
 /// Room left between things as a run starts (m).
@@ -65,9 +67,15 @@ const MIDDLE: &str = "tunnel_c";
 /// - `corner`: a heavier cart at 15° into 35 % of the front of a car that stands, on the driver's
 ///   side, as NHTSA does at 90 km/h.
 /// - `headon`: two cars head-on. `half`: the same, half of each front beside the other's.
-pub const NAMES: [&str; 10] = [
+/// - `pile4`, `pile8`: the same, and one or three more behind each that run into the wreck.
+pub const NAMES: [&str; 12] = [
     "wall", "offset", "rigid", "block", "pole", "side", "square", "corner", "headon", "half",
+    "pile4", "pile8",
 ];
+
+/// How much room cars leave to the one ahead (m), and how far each is to one side of it (m).
+const BEHIND: f64 = 3.0;
+const BESIDE: [f64; 4] = [0.0, 0.35, -0.3, 0.45];
 
 /// How far behind the front axle NHTSA's pole struck the two cars most like the Kit's (m), and
 /// how thick it is.
@@ -133,6 +141,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             points: n..model.points.len(),
             bodies: b..model.bodies.len() as u32,
             back: -way.unwrap_or(DVec3::new(yaw.sin(), 0.0, yaw.cos())),
+            ahead: 0,
         });
     };
     let (mut seat, mut barrier, mut struck, mut cart) = (REAR_SEAT, None, None, None);
@@ -259,6 +268,20 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             };
             let title = format!("{how}, both at {kmh:.0} km/h");
             let view = json!({"yaw": -1.05, "pitch": 0.24, "far": 11.5, "mid": [0.0, 0.6, 0.0]});
+            (title, view)
+        }
+        "pile4" | "pile8" => {
+            let long = front - car.points.iter().fold(f64::MAX, |a, p| a.min(p[2]));
+            let each = if name == "pile4" { 2 } else { 4 };
+            for (k, beside) in BESIDE.iter().enumerate().take(each) {
+                let at = 0.5 * APART + front + k as f64 * (long + BEHIND);
+                come(&mut model, [-beside, -at], 0.0, None);
+                come(&mut model, [half + beside, at], std::f64::consts::PI, None);
+            }
+            (0..).zip(&mut cars).for_each(|(k, c)| c.ahead = k / 2);
+            let title = format!("{} cars at {kmh:.0} km/h", 2 * each);
+            let far = 15.0 * each as f64;
+            let view = json!({"yaw": -1.05, "pitch": 0.45, "far": far, "mid": [0.45, 0.6, 0.0], "follow": true});
             (title, view)
         }
         _ => panic!("no crash called {name}: there are {NAMES:?}"),

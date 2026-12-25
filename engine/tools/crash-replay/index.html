@@ -86,6 +86,11 @@ const place=T=>{const t=R.t,n=t.length;let f=0;while(f<n-2&&t[f+1]<=T)f++;return
 function box(f){const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],n=R.points,on=R.moving??=[...new Set(R.tris.filter((_,k)=>!(R.still||[]).includes(R.part[k/3|0])))];for(const i of on)for(let k=0;k<3;k++){const v=R.origin[k]+R.P[(f*n+i)*3+k]*R.unit;lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)}return[lo,hi]}
 function home(){const F=R.t.length,[a,b]=box(0),[c,d]=box(F>>1);const lo=a.map((v,k)=>Math.min(v,c[k])),hi=b.map((v,k)=>Math.max(v,d[k]));
  cam={yaw:-.6,pitch:.3,mid:lo.map((v,k)=>(v+hi[k])/2),size:Math.hypot(...hi.map((v,k)=>v-lo[k])),low:R.ground?0:Math.min(a[1],c[1])};cam.far=cam.size*1.7;Object.assign(cam,R.view||{})}
+// Where the middle of all cars has gone by picture `f`, and how much further apart they are than at first: a pile-up rolls out of
+// any one view. The middle of a car is that of most of its corners, whatever flew off it.
+function gone(f){const all=R.gone??=[];if(all[f])return all[f];const c=R.cars,n=R.points,half=a=>a.sort((p,q)=>p-q)[a.length>>1];
+ const at=c.map((a,i)=>[0,2].map(k=>{const to=c[i+1]??R.tris.length/3,own=[];for(let t=a;t<to;t+=23)own.push(R.origin[k]+R.P[(f*n+R.tris[3*t])*3+k]*R.unit);return half(own)}));
+ const mid=[0,1].map(k=>{const own=at.map(p=>p[k]);return(Math.min(...own)+Math.max(...own))/2}),wide=2.6+Math.max(...at.map(p=>Math.hypot(p[0]-mid[0],p[1]-mid[1])));return all[f]=[...mid,wide]}
 let posed='',see=null;
 function show(){
  if(!R)return;const w=cv.clientWidth*devicePixelRatio|0,h=cv.clientHeight*devicePixelRatio|0;if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
@@ -93,12 +98,13 @@ function show(){
  if(posed!==now){posed=now;const{v,s}=scene;
   for(let i=0;i<N;i++){const a=(f*n+R.tris[i])*3,b=a+n*3,t=i/3|0,m=N/3;for(let k=0;k<3;k++)v[i*3+k]=R.origin[k]+(P[a+k]+(P[b+k]-P[a+k])*u)*R.unit;s[i]=(R.S[f*m+t]+(R.S[(f+1)*m+t]-R.S[f*m+t])*u)/255}
   scene.pose(!opt.bare)}
- const e=[cam.mid[0]+cam.far*Math.cos(cam.pitch)*Math.sin(cam.yaw),cam.mid[1]+cam.far*Math.sin(cam.pitch),cam.mid[2]+cam.far*Math.cos(cam.pitch)*Math.cos(cam.yaw)];
+ let mid=cam.mid,off=cam.far;if(cam.follow&&R.cars){const[a,b,c]=[0,f,f+1].map(gone),now=b.map((v,k)=>v+(c[k]-v)*u);mid=[mid[0]+now[0]-a[0],mid[1],mid[2]+now[1]-a[1]];off*=Math.max(.7,now[2]/a[2])}
+ const e=[mid[0]+off*Math.cos(cam.pitch)*Math.sin(cam.yaw),mid[1]+off*Math.sin(cam.pitch),mid[2]+off*Math.cos(cam.pitch)*Math.cos(cam.yaw)];
  const sub=(a,b)=>a.map((v,i)=>v-b[i]),cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},dt=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
- const z=nm(sub(e,cam.mid)),x=nm(cr([0,1,0],z)),y=cr(z,x),q=1/Math.tan(.25)*Math.min(1,w/h/1.2),near=cam.far*.04,far=cam.far*20,A=(far+near)/(near-far),C=2*far*near/(near-far),s=q*h/w;
+ const z=nm(sub(e,mid)),x=nm(cr([0,1,0],z)),y=cr(z,x),q=1/Math.tan(.25)*Math.min(1,w/h/1.2),near=off*.04,far=off*20,A=(far+near)/(near-far),C=2*far*near/(near-far),s=q*h/w;
  cam.x=x;cam.y=y;const V=[[...x,-dt(x,e)],[...y,-dt(y,e)],[...z,-dt(z,e)]];
  const M=new Float32Array(16);for(let c=0;c<4;c++){M[c*4]=s*V[0][c];M[c*4+1]=q*V[1][c];M[c*4+2]=A*V[2][c]+(c===3?C:0);M[c*4+3]=-V[2][c]}
- see={m:M,eye:e,mid:cam.mid,size:cam.size,low:cam.low-(R.ground?0:.01*cam.size)};scene.draw(see,{painted:!opt.bare,mesh:opt.mesh,dents:opt.dents},BODY);
+ see={m:M,eye:e,mid,size:cam.size,low:cam.low-(R.ground?0:.01*cam.size)};scene.draw(see,{painted:!opt.bare,mesh:opt.mesh,dents:opt.dents},BODY);
  $('clock').firstChild.data=T<1?(T*1e3).toFixed(T<.1?1:0):T.toFixed(2);const slow=(R.t[f+1]-R.t[f])*EVEN;$('unit').textContent=(T<1?' ms':' s')+(+$('speed').value?'':slow>.95?', real speed':`, 1/${(1/slow).toPrecision(1)*1} speed`);$('time').value=at*1000;
  const E=R.energy,rows=[['motion','Moving','#e9e5d8'],['bending','Bent metal','#ff6a1f'],['denting','Struck flat','#e0604f'],['rubbing','Friction','#c79a5b'],['springing','Springing','#4aa3e8'],['ringing','Ringing','#8fa08a']],all=rows.filter(([k])=>E[k]).reduce((a,[k])=>a+Math.max(0,E[k][f]),0)||1;
  $('bars').innerHTML=rows.filter(([k])=>E[k]).map(([k,l,c])=>{const p=100*Math.max(0,E[k][f])/all;return`<span style="width:${p}%;background:${c}">${p>9?l+' '+p.toFixed(0)+'%':''}</span>`}).join('')}

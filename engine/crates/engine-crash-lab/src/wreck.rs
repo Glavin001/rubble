@@ -15,8 +15,9 @@ pub struct Wreck {
     /// Its mass, and that of all that came off (kg).
     pub kg: f64,
     pub lost: f64,
-    /// The way the car came from.
+    /// The way the car came from, and how many were ahead of it.
     pub back: DVec3,
+    pub ahead: u32,
 }
 
 impl Wreck {
@@ -76,6 +77,7 @@ impl Wreck {
             kg,
             lost: whole - kg,
             back: car.back,
+            ahead: car.ahead,
         }
     }
     /// Whether it has this body.
@@ -184,12 +186,13 @@ fn laid(pairs: &[&(DVec3, DVec3)]) -> (DVec3, DMat3, DVec3) {
 }
 
 /// Drag every wreck back the way it came, all of it alike, at so much more speed a second
-/// (m/s²), for the step to come. A tow truck cannot tell whether what it pulls is crushed; two
+/// (m/s²), for the step to come; twice that if it ran into the back of one, and so on, so that
+/// all come apart. A tow truck cannot tell whether what it pulls is crushed; two
 /// cars that only touch must part.
 pub fn tow(s: &mut Sim, wrecks: &[Wreck], by: f64, dt: f64) {
     let before = s.kinetic();
     for w in wrecks {
-        let more = w.back * (by * dt);
+        let more = w.back * (by * dt * (1 + w.ahead) as f64);
         for &i in &w.points {
             s.v[i as usize] += more;
         }
@@ -294,6 +297,7 @@ mod tests {
             points: 0..m.points.len(),
             bodies: 0..3,
             back: DVec3::NEG_Z,
+            ahead: 0,
         };
         let mut s = Sim::new(&m);
         let w = Wreck::of(&s, &m, &car);
