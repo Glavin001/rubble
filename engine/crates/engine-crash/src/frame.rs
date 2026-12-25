@@ -255,7 +255,7 @@ impl Frames {
             let all = s.gather(&bodies, &points);
             assert!(
                 all.kg > 0.0 || s.holds_still(&bodies),
-                "a body that can move has no mass"
+                "nothing gives bodies {bodies:?} any mass, and they can move"
             );
             // Bodies that start with different motions share it out.
             let own = |&b: &u32| {

@@ -256,12 +256,14 @@ impl<'a> Build<'a> {
         }
     }
     /// Three bolts round the top of each strut: to a plate under its tower, or straight to the
-    /// sheet its tube meets there.
+    /// sheet its tube meets there. A tower too small for cells of its own is the plate itself.
     fn towers(&mut self) {
         let of = self.of;
         for (k, p) in of.parts.iter().enumerate() {
             let at = self.top(k);
-            let (sheet, body) = if is_tower(&p.name) {
+            let (sheet, body) = if is_tower(&p.name) && p.rigid() {
+                (None, self.nearest(k, at))
+            } else if is_tower(&p.name) {
                 (Some(k), self.body(at))
             } else if p.name.starts_with("rear_strut") {
                 let on = of.joins.iter().filter(|j| j.parts.contains(&k));

@@ -23,8 +23,6 @@ const MARGIN: f32 = 0.02;
 const LAST: f32 = 48.0;
 /// Two patches with room between them for so many steps like the next need no list.
 const ENOUGH: f32 = 8.0;
-/// How much further than it looked the step ahead may go before all are asked again (m).
-pub const SPARE: f32 = 5e-4;
 
 /// Eight boxes.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +51,8 @@ pub struct World<'a> {
     pub boxes: &'a [Boxes],
     /// The patches with new boxes, in order.
     pub fresh: &'a [u32],
+    /// Those that go much further than when last asked, in order.
+    pub wild: &'a [u32],
     /// What must be looked at again whatever was seen before: all about these patches, and what
     /// is close in them.
     pub far: &'a [u32],
@@ -213,6 +213,24 @@ impl Block {
         self.lists.drop(k);
     }
 
+    /// Its pairs with one of these patches.
+    fn wild(&mut self, who: &[u32]) {
+        let first = self.first;
+        self.near.clear();
+        for &p in who.iter().skip_while(|&&p| p < first) {
+            if let Some(own) = self.of.get((p - first) as usize) {
+                self.near.extend(own.iter().map(|h| h.1));
+            }
+            let mut met = self.met[p as usize];
+            while met != 0 {
+                let i = met.trailing_zeros() as usize;
+                met &= met - 1;
+                let at = self.of[i].binary_search_by_key(&p, |h| h.0);
+                self.near.push(self.of[i][at.expect("they met")].1);
+            }
+        }
+    }
+
     /// What was seen of some patches does not hold any more.
     fn forget(&mut self, w: &World) {
         if w.far.is_empty() && w.parted.is_empty() {
@@ -296,6 +314,8 @@ impl Block {
             c.seen = w.moves;
             self.waits.set(k, c.near, w.ways);
             self.measured += 1;
+        } else {
+            self.waits.ask(k, w.ways);
         }
     }
 }
@@ -344,8 +364,12 @@ fn ahead_all<W: Wide>(b: &mut Block, w: &World) {
     b.meet::<W>(w);
     let mut due = std::mem::take(&mut b.due);
     if w.full {
-        b.lists.scan::<W>(w.ways, SPARE, &mut due);
+        b.lists.scan::<W>(w.ways, &mut due);
     } else {
+        b.wild(w.wild);
+        for &k in &b.near {
+            b.lists.ask(k, w.ways);
+        }
         b.lists.again::<W>(w.ways, true, &mut due);
     }
     // (In a closure it would not be compiled for the wide registers.)
@@ -353,24 +377,30 @@ fn ahead_all<W: Wide>(b: &mut Block, w: &World) {
         b.list::<W>(k, w);
     }
     if w.full {
-        b.waits.scan::<W>(w.ways, SPARE, &mut due);
+        b.waits.scan::<W>(w.ways, &mut due);
     } else {
+        for &k in &b.near {
+            for &c in &b.pairs[k as usize].cells {
+                b.waits.ask(c, w.ways);
+            }
+        }
         b.waits.again::<W>(w.ways, true, &mut due);
     }
     b.close.clear();
     b.live = (0, 0);
     for &k in &due {
+        let who = b.waits.who(k);
+        if !w.anew[who.0 as usize].load(Relaxed) && !w.anew[who.1 as usize].load(Relaxed) {
+            continue;
+        }
         b.measure::<W>(k, w);
-        let (c, who) = (&b.cells[k as usize], b.waits.who(k));
+        let c = &b.cells[k as usize];
         let ahead = w.ways.ahead(who);
         if c.near > ahead {
             continue;
         }
         b.live.0 += 1;
         b.live.1 += c.n as usize;
-        if !w.anew[who.0 as usize].load(Relaxed) && !w.anew[who.1 as usize].load(Relaxed) {
-            continue;
-        }
         let two = w.two(who);
         let mut open = c.unclear::<W>(&two, ahead + SLOP, w.floor);
         while open != 0 {

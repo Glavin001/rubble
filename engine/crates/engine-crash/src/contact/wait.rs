@@ -7,6 +7,11 @@
 use super::ways::{length, Ways, ROUND};
 use crate::simd::{Wide, F8, L, V3};
 
+/// How much more two patches may close than when last asked before they are asked again (m). When
+/// one was, the other may have gone this much of it further already; both may do so after.
+const SPARE: f32 = 5e-4;
+pub const STRAY: f32 = 0.3 * SPARE;
+
 /// Eight that wait: which two patches each is of, how those stood to each other when it began to
 /// wait or the way across the plane between them, and what they may come to; nothing waits in a
 /// lane that has forever.
@@ -70,7 +75,7 @@ impl Waits {
         }
         e.plane.0[l] = 0.0;
         e.until.0[l] = left - ROUND + p[3] + q[3];
-        self.list(k);
+        self.ask(k, w);
     }
 
     /// The same, where all of the first patch is further along `way` than all of the second by
@@ -85,7 +90,7 @@ impl Waits {
         }
         e.plane.0[l] = f32::from_bits(!0);
         e.until.0[l] = left - ROUND - along + p[3] + q[3];
-        self.list(k);
+        self.ask(k, w);
     }
 
     /// `k` is due.
@@ -103,31 +108,49 @@ impl Waits {
 
     /// Whether `k` is due as things are now.
     pub fn is_due(&self, k: u32, w: &Ways) -> bool {
+        self.left(k, &w.gone) <= 0.0
+    }
+    /// Let [`Waits::again`] find `k` if it may be due by the end of the step ahead though that
+    /// should come out up to [`SPARE`] longer.
+    #[inline]
+    pub fn ask(&mut self, k: u32, w: &Ways) {
+        if self.left(k, &w.next) <= SPARE {
+            self.list(k);
+        }
+    }
+    /// How much `k` has left once the patches have gone these ways.
+    #[inline]
+    fn left(&self, k: u32, ways: &[[f32; 4]]) -> f32 {
         let (e, l) = (&self.all[k as usize / L], k as usize % L);
-        let (p, q) = (&w.gone[e.who[0][l] as usize], &w.gone[e.who[1][l] as usize]);
+        let (p, q) = (&ways[e.who[0][l] as usize], &ways[e.who[1][l] as usize]);
         let (d, f) = ([0, 1, 2].map(|c| p[c] - q[c]), e.from.map(|f| f.0[l]));
         let used = if e.plane.0[l].to_bits() == 0 {
             length([d[0] - f[0], d[1] - f[1], d[2] - f[2]])
         } else {
             -(d[0] * f[0] + d[1] * f[1] + d[2] * f[2])
         };
-        used + p[3] + q[3] >= e.until.0[l]
+        e.until.0[l] - used - p[3] - q[3]
     }
 
-    /// Those due by the end of the step ahead. Until the next scan [`Waits::again`] finds all
-    /// that may be due though the step ahead should come out up to `spare` longer.
+    /// Those due by the end of the step ahead, each of which must be set anew or asked again.
+    /// Until the next scan [`Waits::again`] finds all that may be due though the step ahead
+    /// should come out up to [`SPARE`] longer.
     #[inline(always)]
-    pub fn scan<W: Wide>(&mut self, w: &Ways, spare: f32, due: &mut Vec<u32>) {
+    pub fn scan<W: Wide>(&mut self, w: &Ways, due: &mut Vec<u32>) {
         for e in self.soon.drain(..) {
             self.is_soon[e as usize] = false;
         }
         due.clear();
         for (k, e) in self.all.iter().enumerate() {
             let left = left::<W>(e, &w.next);
-            if W::bits(left.gt(W::all(spare))) != 0xff {
-                self.soon.push(k as u32);
-                self.is_soon[k] = true;
-                push(k, left, due);
+            let calm = W::bits(left.gt(W::all(SPARE)));
+            if calm != 0xff {
+                let fine = W::bits(left.gt(W::zero()));
+                if fine & !calm != 0 {
+                    self.soon.push(k as u32);
+                    self.is_soon[k] = true;
+                }
+                push(k, fine, due);
             }
         }
     }
@@ -138,7 +161,8 @@ impl Waits {
         due.clear();
         let ways = if ahead { &w.next } else { &w.gone };
         for &k in &self.soon {
-            push(k as usize, left::<W>(&self.all[k as usize], ways), due);
+            let left = left::<W>(&self.all[k as usize], ways);
+            push(k as usize, W::bits(left.gt(W::zero())), due);
         }
     }
 }
@@ -157,8 +181,8 @@ fn left<W: Wide>(e: &Eight, ways: &[[f32; 4]]) -> W {
 }
 
 #[inline(always)]
-fn push<W: Wide>(e: usize, left: W, due: &mut Vec<u32>) {
-    let mut bits = !W::bits(left.gt(W::zero())) & 0xff;
+fn push(e: usize, fine: u32, due: &mut Vec<u32>) {
+    let mut bits = !fine & 0xff;
     while bits != 0 {
         due.push((e * L) as u32 + bits.trailing_zeros());
         bits &= bits - 1;
@@ -180,25 +204,28 @@ mod tests {
             .map(|(a, b)| s.add(a, b))
             .to_vec();
         let mut due = Vec::new();
-        s.scan::<Plain>(&w, 0.0, &mut due);
+        s.scan::<Plain>(&w, &mut due);
         assert_eq!(due, k, "new ones are due");
         k.iter().for_each(|&k| s.set(k, 0.01, &w));
-        s.scan::<Plain>(&w, 0.0, &mut due);
+        s.scan::<Plain>(&w, &mut due);
         assert!(due.is_empty(), "{due:?}");
         // 1 and 2 go the same way by more than is left between them and 0.
         w.next[1] = [0.02, 0.0, 0.0, 0.0];
         w.next[2] = [0.02, 0.0, 0.0, 0.0];
-        s.scan::<Plain>(&w, 0.0, &mut due);
+        s.scan::<Plain>(&w, &mut due);
+        assert_eq!(due, [k[0], k[1]]);
+        due.iter().for_each(|&k| s.ask(k, &w));
+        s.again::<Plain>(&w, true, &mut due);
         assert_eq!(due, [k[0], k[1]]);
         s.again::<Plain>(&w, false, &mut due);
         assert!(due.is_empty(), "nothing has moved yet: {due:?}");
         // Its points can meet each other though it goes nowhere.
         w.next[3] = [5.0, 0.0, 0.0, 0.006];
-        s.scan::<Plain>(&w, 0.0, &mut due);
+        s.scan::<Plain>(&w, &mut due);
         assert_eq!(due, [k[0], k[1], k[3]]);
         s.drop(k[3]);
         k[..3].iter().for_each(|&k| s.hurry(k));
-        s.scan::<Plain>(&w, 0.0, &mut due);
+        s.scan::<Plain>(&w, &mut due);
         assert_eq!(due, [k[0], k[1], k[2]]);
         // Parted by a plane, only what comes nearer counts, not what slides.
         w.gone[0] = [3.0, 0.0, 0.0, 0.0];
@@ -207,7 +234,7 @@ mod tests {
             s.set(k[1], 0.1, &w);
             s.set(k[2], 0.1, &w);
             w.next[0] = w.gone[0];
-            s.scan::<Plain>(&w, 0.0, &mut due);
+            s.scan::<Plain>(&w, &mut due);
             assert_eq!(due, if n == 0 { vec![k[0]] } else { vec![] });
         }
     }

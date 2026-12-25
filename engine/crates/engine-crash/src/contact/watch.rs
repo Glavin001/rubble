@@ -6,11 +6,12 @@
 //! things have moved against each other ([`Ways`]), so a car flying at 200 km/h costs what a
 //! parked one does.
 
-use super::block::{ahead, here, Block, Boxes, World, PATCHES, SPARE};
+use super::block::{ahead, here, Block, Boxes, World, PATCHES};
 use super::hull::Box3;
 use super::lie::{go, lay, Lie};
 use super::patch::Patches;
 use super::press::Name;
+use super::wait::STRAY;
 use super::ways::{Ways, ROUND};
 use crate::crew::{Crew, Split};
 use crate::frame::Frames;
@@ -44,9 +45,8 @@ pub struct Watches {
     pub blocks: Vec<Block>,
     lies: Vec<Lie>,
     ways: Ways,
-    /// Where each was to be when all were last asked, and the most any has added since (m).
+    /// Where each was to be when all about it was last asked (m).
     asked: Vec<[f32; 4]>,
-    more: f32,
     boxes: Vec<Boxes>,
     rooms: Vec<Rooms>,
     /// Which patches use each point.
@@ -55,13 +55,15 @@ pub struct Watches {
     /// gone too far to be reckoned with, and those that have a new frame, or none.
     anew: Vec<AtomicBool>,
     fresh: Vec<u32>,
+    /// Those that go so much further than when last asked that all about them must be again.
+    wild: Vec<u32>,
     far: Vec<u32>,
     parted: Vec<u32>,
     moves: u32,
     /// After how many moves the points were as `lies` has them.
     lain: Option<u32>,
     full: bool,
-    desks: Vec<(Vec<u32>, f32)>,
+    desks: Vec<[Vec<u32>; 2]>,
 }
 
 impl Watches {
@@ -108,6 +110,7 @@ impl Watches {
             ways: &self.ways,
             boxes: &self.boxes,
             fresh: &self.fresh,
+            wild: &self.wild,
             far: &self.far,
             parted: &self.parted,
             anew: &self.anew,
@@ -210,13 +213,14 @@ impl Watches {
             Split::new(&mut self.ways.goes),
             Split::new(&mut self.ways.next),
         );
-        let (gone, asked) = (&self.ways.gone, &self.asked);
+        let gone = &self.ways.gone;
+        let asked = Split::new(&mut self.asked);
         let (ids, anew, thick) = (&self.patches.ids, &self.anew, self.patches.thickest);
         let pieces = Split::new(&mut self.rooms);
         let count = n.div_ceil(L).div_ceil(EIGHTS);
-        crew.desks(&mut self.desks, count, |k, (fresh, more)| {
+        crew.desks(&mut self.desks, count, |k, [fresh, wild]| {
             fresh.clear();
-            *more = 0.0;
+            wild.clear();
             let eights = k * EIGHTS..((k + 1) * EIGHTS).min(n.div_ceil(L));
             let own = eights.start * L..(eights.end * L).min(n);
             // Each piece has patches of its own.
@@ -225,7 +229,7 @@ impl Watches {
                     ids: &ids[own.clone()],
                     anew: &anew[own.clone()],
                     gone: &gone[own.clone()],
-                    asked: &asked[own.clone()],
+                    asked: asked.range(own.clone()),
                     lies: lies.range(own.clone()),
                     goes: goes.range(own.clone()),
                     next: next.range(own.clone()),
@@ -233,19 +237,24 @@ impl Watches {
                     rooms: pieces.range(eights),
                 }
             };
-            *more = set_out(some, v, dt as f32, all, thick, own.start as u32, fresh);
+            set_out(
+                some,
+                v,
+                dt as f32,
+                all,
+                thick,
+                own.start as u32,
+                fresh,
+                wild,
+            );
         });
         self.fresh.clear();
-        self.more = if all { 0.0 } else { self.more };
-        for (fresh, more) in &self.desks[..count] {
+        self.wild.clear();
+        for [fresh, wild] in &self.desks[..count] {
             self.fresh.extend_from_slice(fresh);
-            self.more = self.more.max(*more);
+            self.wild.extend_from_slice(wild);
         }
-        self.full = all || 2.0 * self.more > 0.9 * SPARE;
-        if self.full {
-            self.asked.clone_from(&self.ways.next);
-            self.more = 0.0;
-        }
+        self.full = all;
     }
 
     fn search(
@@ -295,7 +304,7 @@ pub struct Flock<'a> {
     ids: &'a [[u32; L]],
     anew: &'a [AtomicBool],
     gone: &'a [[f32; 4]],
-    asked: &'a [[f32; 4]],
+    asked: &'a mut [[f32; 4]],
     lies: &'a mut [Lie],
     goes: &'a mut [[f32; 4]],
     next: &'a mut [[f32; 4]],
@@ -305,8 +314,8 @@ pub struct Flock<'a> {
 
 wide!(
     /// These patches go by `v`·`dt`, `all` or those that do it anew. Those that would leave their
-    /// boxes get new ones and are added to `fresh`. Returns the most that any goes further than
-    /// when it was last asked.
+    /// boxes get new ones and are added to `fresh`, and those that go too much further than when
+    /// last asked to `wild`.
     fn set_out = set_out_all(
         s: Flock,
         v: &[DVec3],
@@ -315,7 +324,8 @@ wide!(
         thick: f64,
         first: u32,
         fresh: &mut Vec<u32>,
-    ) -> f32
+        wild: &mut Vec<u32>,
+    )
 );
 
 #[inline(always)]
@@ -327,19 +337,28 @@ fn set_out_all<W: Wide>(
     thick: f64,
     first: u32,
     fresh: &mut Vec<u32>,
-) -> f32 {
-    let mut more: f32 = 0.0;
+    wild: &mut Vec<u32>,
+) {
     for (k, ids) in s.ids.iter().enumerate() {
         if !all && !s.anew[k].load(Relaxed) {
             continue;
         }
-        let by = go::<W>(ids, v, dt, &mut s.lies[k]);
+        let Some(by) = go::<W>(ids, v, dt, !all, &mut s.lies[k]) else {
+            s.anew[k].store(false, Relaxed);
+            continue;
+        };
         s.goes[k] = by;
         let (gone, was) = (&s.gone[k], &s.asked[k]);
         let to = [0, 1, 2, 3].map(|c| gone[c] + by[c]);
         s.next[k] = to;
         let d = [0, 1, 2].map(|c| to[c] - was[c]);
-        more = more.max(super::ways::length(d) + (to[3] - was[3]).max(0.0));
+        let more = super::ways::length(d) + (to[3] - was[3]).max(0.0);
+        if all || more > STRAY {
+            s.asked[k] = to;
+            if !all {
+                wild.push(first + k as u32);
+            }
+        }
     }
     let n = s.next.len();
     for (e, rooms) in s.rooms.iter_mut().enumerate() {
@@ -368,7 +387,6 @@ fn set_out_all<W: Wide>(
             }
         }
     }
-    more
 }
 
 /// Boxes as wide as the world are off by this much (m).

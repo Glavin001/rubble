@@ -53,6 +53,17 @@ fn the_car_stands() {
     );
 }
 
+/// Where cells are so coarse that some panels are one solid piece each, every piece still has
+/// something to hold on to, and the car its weight.
+#[test]
+fn a_coarse_car_is_whole() {
+    let (m, _) = kit("kit_midsize", 0.35).unwrap();
+    let w = weigh(&m);
+    assert!((w.kg - 1458.0).abs() < 5.0, "{w:?}");
+    // This refuses bodies that nothing gives any mass.
+    Sim::new(&m);
+}
+
 /// Cutting overlaps out of the panels leaves no splinter or loose flap: next to nothing in
 /// weight, they would be thrown about by the least touch.
 #[test]
