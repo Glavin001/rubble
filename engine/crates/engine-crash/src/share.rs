@@ -12,12 +12,12 @@ pub type Six = [DVec3; 2];
 
 /// Six by six, in threes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Block([[DMat3; 2]; 2]);
+pub struct Block(pub [[DMat3; 2]; 2]);
 
 impl Block {
-    const NONE: Block = Block([[DMat3::ZERO; 2]; 2]);
+    pub const NONE: Block = Block([[DMat3::ZERO; 2]; 2]);
 
-    fn of(&self, v: Six) -> Six {
+    pub fn of(&self, v: Six) -> Six {
         let m = &self.0;
         [
             m[0][0] * v[0] + m[0][1] * v[1],
@@ -33,7 +33,7 @@ impl Block {
         let at = |i: usize, j: usize| self.0[i][0] * o.0[0][j] + self.0[i][1] * o.0[1][j];
         Block([[at(0, 0), at(0, 1)], [at(1, 0), at(1, 1)]])
     }
-    fn add(&mut self, o: &Self, by: f64) {
+    pub fn add(&mut self, o: &Self, by: f64) {
         for i in 0..2 {
             for j in 0..2 {
                 self.0[i][j] += o.0[i][j] * by;
@@ -41,7 +41,7 @@ impl Block {
         }
     }
     /// Of one that is its own mirror image.
-    fn inverse(&self) -> Self {
+    pub fn inverse(&self) -> Self {
         let [[a, b], [c, d]] = self.0;
         let ai = a.inverse();
         let s = (d - c * ai * b).inverse();
@@ -63,7 +63,8 @@ pub struct Joint {
     pub turning: DMat3,
 }
 
-fn across(v: DVec3) -> DMat3 {
+/// The matrix of `v ×`.
+pub fn across(v: DVec3) -> DMat3 {
     DMat3::from_cols(
         DVec3::new(0.0, v.z, -v.y),
         DVec3::new(-v.z, 0.0, v.x),

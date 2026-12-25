@@ -32,7 +32,7 @@ fn kecman(b: &Bend) -> f64 {
 fn all(bends: Vec<Bend>) -> Vec<(Bend, Bent)> {
     let runs: Vec<_> = bends
         .into_iter()
-        .map(|b| thread::spawn(move || (b.bend(0.9), b)))
+        .map(|b| thread::spawn(move || (b.bend(|s| 0.9 * s), b)))
         .collect();
     let runs = runs.into_iter().map(|r| r.join().unwrap());
     runs.map(|(r, b)| {

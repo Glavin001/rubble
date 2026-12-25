@@ -32,6 +32,7 @@ pub struct Part {
 }
 
 /// What holds two parts together.
+#[derive(Clone)]
 pub struct Join {
     pub parts: [usize; 2],
     pub kind: JoinKind,

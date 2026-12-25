@@ -2,7 +2,7 @@
 
 use crate::fold::{self, Law};
 use crate::material::Material;
-use crate::model::Wall;
+use crate::model::Section;
 use glam::DVec2;
 
 /// One strip of a section, running the length of the member.
@@ -30,7 +30,7 @@ pub struct Shape {
     pub bend: [f64; 3],
     /// The part of the area that carries shear along y and along z (m²).
     pub shear: [f64; 2],
-    /// Torsion constant of the closed cell, and of the walls' own thickness (m⁴).
+    /// Torsion constant of its walls in the closed cell, and of the walls' own thickness (m⁴).
     pub cell: f64,
     pub flat: f64,
 }
@@ -42,7 +42,9 @@ const SAME: f64 = 1e-6;
 
 impl Shape {
     /// `length` of member stands behind each point at which the strips' stress is followed.
-    pub fn new(walls: &[Wall], m: &Material, length: f64) -> Shape {
+    pub fn new(section: &Section, m: &Material, length: f64) -> Shape {
+        let own = section.walls.len();
+        let walls: Vec<_> = section.walls.iter().chain(&section.others).collect();
         let mut nodes: Vec<DVec2> = Vec::new();
         let mut node = |p: [f64; 2]| {
             let p = DVec2::from(p);
@@ -93,7 +95,9 @@ impl Shape {
             })
             .sum();
         let round: f64 = ring.iter().map(|&(k, _)| size(k) / walls[k].thick).sum();
-        let area: f64 = (0..walls.len()).map(|k| size(k) * walls[k].thick).sum();
+        let area: f64 = (0..own).map(|k| size(k) * walls[k].thick).sum();
+        let mine = ring.iter().filter(|r| r.0 < own);
+        let mine: f64 = mine.map(|&(k, _)| size(k) / walls[k].thick).sum();
         let mut s = Shape {
             strips: Vec::new(),
             area,
@@ -103,11 +107,11 @@ impl Shape {
             cell: if ring.is_empty() {
                 0.0
             } else {
-                twice * twice / round
+                twice * twice / round * (mine / round)
             },
             flat: 0.0,
         };
-        for (k, w) in walls.iter().enumerate() {
+        for (k, w) in walls.iter().enumerate().take(own) {
             let (long, dir, from) = (size(k), along(k), nodes[ends[k][0]]);
             let before = reach(k, ends[k][0]);
             let after = reach(k, ends[k][1]);
@@ -215,23 +219,12 @@ fn ring(ends: &[[usize; 2]], nodes: usize) -> Vec<(usize, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    pub fn boxed(b: f64, h: f64, t: f64) -> Vec<Wall> {
-        let p = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(|[y, z]| [y * b, z * h]);
-        (0..4)
-            .map(|i| Wall {
-                from: p[i],
-                to: p[(i + 1) % 4],
-                thick: t,
-                sheets: 1.0,
-            })
-            .collect()
-    }
+    use crate::model::Wall;
 
     #[test]
     fn a_box_has_the_textbook_numbers() {
         let (b, h, t) = (0.06, 0.1, 1.5e-3);
-        let s = Shape::new(&boxed(b, h, t), &Material::mild(), 0.1);
+        let s = Shape::new(&Section::boxed(b, h, t), &Material::mild(), 0.1);
         let close = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 1e-9, "{a} {b}");
         close(s.area, 2.0 * (b + h) * t);
         close(s.bend[0], t * h * h * h / 6.0 + 2.0 * b * t * h * h / 4.0);
@@ -250,21 +243,39 @@ mod tests {
     #[test]
     fn a_hat_with_flanges_knows_its_cell_and_its_free_edges() {
         let t = 1e-3;
-        let mut walls = boxed(0.08, 0.05, t);
+        let mut hat = Section::boxed(0.08, 0.05, t);
         for y in [-1.0, 1.0] {
-            walls.push(Wall {
+            hat.walls.push(Wall {
                 from: [0.04 * y, -0.025],
                 to: [0.055 * y, -0.025],
                 thick: 2.0 * t,
                 sheets: 1.0,
             });
         }
-        let s = Shape::new(&walls, &Material::mild(), 0.1);
+        let s = Shape::new(&hat, &Material::mild(), 0.1);
         assert_eq!(s.strips.iter().filter(|p| p.shear == 0.0).count(), 8);
         // A 15 mm flange with a free edge folds as half of a 30 mm wall.
         assert!((s.strips[16].width - 0.03).abs() < 1e-9);
         // Open it, and it twists like a ribbon.
-        walls.remove(0);
-        assert_eq!(Shape::new(&walls, &Material::mild(), 0.1).cell, 0.0);
+        hat.walls.remove(0);
+        assert_eq!(Shape::new(&hat, &Material::mild(), 0.1).cell, 0.0);
+    }
+
+    /// Its two halves add up to a section: metal, stiffness against bending and against twist.
+    #[test]
+    fn halves_are_as_stiff_as_the_whole() {
+        let steel = Material::mild();
+        let whole = Section::boxed(0.08, 0.05, 1e-3);
+        let halves = whole.halves(&[true, true, false, false]).unwrap().0;
+        let of = |s: &Section| {
+            let s = Shape::new(s, &steel, 0.1);
+            assert!(s.strips.iter().all(|p| p.shear > 0.0));
+            [s.area, s.bend[0], s.bend[1], s.cell, s.shear[0], s.shear[1]]
+        };
+        let [one, other] = [of(&halves[0]), of(&halves[1])];
+        for (k, w) in of(&whole).into_iter().enumerate() {
+            let sum = one[k] + other[k];
+            assert!((sum / w - 1.0).abs() < 1e-9, "{k}: {sum} {w}");
+        }
     }
 }

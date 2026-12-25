@@ -7,7 +7,7 @@ use super::holds::{fastener, Holds};
 use super::net::{key, Mesh, Seek};
 use super::parts::{material, middle, Join, Part, Parts, Shape};
 use super::sheets::sheet;
-use engine_crash::model::{Body, Member, Section, Tie, Tri, Wall, SKIN};
+use engine_crash::model::{Body, Member, Section, Tie, Tri, Wall, Web, SKIN};
 use engine_crash::{Material, Model};
 use engine_vehiclegen::kit::join::JoinKind;
 use glam::DVec3;
@@ -32,6 +32,8 @@ pub struct Build<'a> {
     pub held: Vec<u32>,
     /// The middle of what each corner of a member's or a block's skin is round.
     within: BTreeMap<u32, DVec3>,
+    /// The corners of each block.
+    boxes: Vec<[u32; 8]>,
     /// Bodies welded to each other.
     pub linked: BTreeSet<[u32; 2]>,
     /// The plate at the top of each tower that a strut stands under.
@@ -63,6 +65,7 @@ impl<'a> Build<'a> {
             carried: Vec::new(),
             held: Vec::new(),
             within: BTreeMap::new(),
+            boxes: Vec::new(),
             linked: BTreeSet::new(),
             plates: BTreeMap::new(),
             cleared: Cleared::default(),
@@ -77,7 +80,7 @@ impl<'a> Build<'a> {
         b.mounts();
         b.wheels();
         b.weigh();
-        b.cleared = clear(&mut b.m, &b.within, flaps::cell(b.cell));
+        b.cleared = clear(&mut b.m, &b.within, &b.boxes, flaps::cell(b.cell));
         tidy(&mut b.m);
         cover(&mut b.m, &mut b.cleared);
         b
@@ -127,9 +130,13 @@ impl<'a> Build<'a> {
             let stuff = self.stuff(material(&p.material));
             let first = self.m.bodies.len() as u32;
             self.first[i] = Some(first);
-            for &s in &r.knots {
-                self.body(r.point(s));
+            let each = r.bodies();
+            for k in 0..r.knots.len() {
+                (0..each).for_each(|h| {
+                    self.body(r.middle(k, h));
+                });
             }
+            let on = |k: usize, half: usize| first + (each * k + half) as u32;
             let mut left = p.mass;
             let mut rings: Vec<Vec<u32>> = Vec::new();
             for k in 0..r.knots.len() {
@@ -138,25 +145,38 @@ impl<'a> Build<'a> {
                     .iter()
                     .map(|q| self.m.point(q.to_array()))
                     .collect();
-                let body = first + k as u32;
                 let middle = r.point(r.knots[k]);
                 self.within.extend(ring.iter().map(|&q| (q, middle)));
-                self.m.ties.extend(ring.iter().map(|&q| Tie::new(q, body)));
+                let ties = ring.iter().enumerate();
+                let ties = ties.map(|(c, &q)| Tie::new(q, on(k, r.half_of(c))));
+                self.m.ties.extend(ties);
                 rings.push(ring);
+                self.m.webs.extend(r.between(k).into_iter().map(|w| Web {
+                    bodies: [on(k, 0), on(k, 1)],
+                    at: w.at.map(|p| p.to_array()),
+                    along: w.along.to_array(),
+                    length: w.length,
+                    thick: w.thick,
+                    sheets: w.sheets,
+                    material: stuff,
+                }));
             }
             for k in 1..r.knots.len() {
-                let ([a, b], side, section) = r.length(k - 1);
-                left -= area(&section) * a.distance(b) * p.material.density();
-                let thick = section.walls[0].thick;
-                let section = self.m.section(section);
-                self.m.members.push(Member {
-                    ends: [first + k as u32 - 1, first + k as u32],
-                    at: [a.to_array(), b.to_array()],
-                    side: side.to_array(),
-                    section,
-                    material: stuff,
-                    part,
-                });
+                let l = r.length(k - 1);
+                let [a, b] = l.ends;
+                let thick = l.sections[0].walls[0].thick;
+                for (half, section) in l.sections.into_iter().enumerate() {
+                    left -= area(&section) * a.distance(b) * p.material.density();
+                    let section = self.m.section(section);
+                    self.m.members.push(Member {
+                        ends: [on(k - 1, half), on(k, half)],
+                        at: [a.to_array(), b.to_array()],
+                        side: l.side.to_array(),
+                        section,
+                        material: stuff,
+                        part,
+                    });
+                }
                 let n = rings[k].len();
                 for w in 0..if r.closed() { n } else { n - 1 } {
                     let (a, b) = (&rings[k - 1], &rings[k]);
@@ -178,7 +198,9 @@ impl<'a> Build<'a> {
             for k in 0..r.knots.len() {
                 let near = |i: usize| r.knots[i.min(r.knots.len() - 1)];
                 let share = 0.5 * (near(k + 1) - near(k.saturating_sub(1))) / r.long();
-                self.carry(first + k as u32, r.point(r.knots[k]), share * left);
+                for h in 0..each {
+                    self.carry(on(k, h), r.middle(k, h), share * left / each as f64);
+                }
             }
         }
     }
@@ -190,6 +212,8 @@ impl<'a> Build<'a> {
             .m
             .block(at.to_array(), size.to_array(), p.mass, 1e-3, part);
         self.within.extend(corners.iter().map(|&q| (q, at)));
+        self.boxes
+            .push(corners.try_into().expect("a box has eight"));
         self.m.bodies[b as usize].mass = 0.0;
         self.m.bodies[b as usize].inertia = [0.0; 6];
         // The Kit does not say what its blocks are made of. A blow is far harder than any metal
@@ -216,8 +240,35 @@ impl<'a> Build<'a> {
     pub fn nearest(&self, part: usize, p: DVec3) -> u32 {
         let first = self.first[part].expect("a rigid part has a body");
         match &self.of.parts[part].shape {
-            Shape::Rod(r) => first + r.knot(p) as u32,
+            Shape::Rod(r) => {
+                let k = r.knot(p);
+                first + (r.bodies() * k + r.half(k, p)) as u32
+            }
             _ => first,
+        }
+    }
+
+    /// The first of the bodies that are the station of a rigid part nearest a place.
+    pub fn station(&self, part: usize, p: DVec3) -> u32 {
+        match &self.of.parts[part].shape {
+            Shape::Rod(r) => {
+                let first = self.first[part].expect("a rigid part has a body");
+                first + (r.bodies() * r.knot(p)) as u32
+            }
+            _ => self.nearest(part, p),
+        }
+    }
+    /// Which of the bodies at the same station as `b` is nearest a place.
+    pub fn half(&self, b: u32, p: DVec3) -> u32 {
+        let Some(k) = self.part_of(b) else {
+            return b;
+        };
+        match (&self.of.parts[k].shape, self.first[k]) {
+            (Shape::Rod(r), Some(first)) => {
+                let k = (b - first) as usize / r.bodies();
+                first + (r.bodies() * k + r.half(k, p)) as u32
+            }
+            _ => b,
         }
     }
 
@@ -229,9 +280,18 @@ impl<'a> Build<'a> {
         // The plates that struts are bolted to, then members to each other, then sheets to them.
         self.towers();
         let rigid = |k: usize| of.parts[k].rigid();
+        // Two members are welded once all round, in however many rows the Kit lists that.
+        let mut pairs: Vec<Join> = Vec::new();
         for j in fast.iter().filter(|j| j.parts.iter().all(|&k| rigid(k))) {
-            self.weld(j);
+            let same = |o: &&mut Join| {
+                o.kind == j.kind && o.parts.contains(&j.parts[0]) && o.parts.contains(&j.parts[1])
+            };
+            match pairs.iter_mut().find(same) {
+                Some(o) => o.points.extend(&j.points),
+                None => pairs.push((*j).clone()),
+            }
         }
+        pairs.iter().for_each(|j| self.weld(j));
         for j in &fast {
             let [a, b] = j.parts;
             match (rigid(a), rigid(b)) {
@@ -488,7 +548,7 @@ impl<'a> Build<'a> {
             } else {
                 let first = self.first[i].expect("a rigid part has a body");
                 let n = match &p.shape {
-                    Shape::Rod(r) => r.knots.len() as u32,
+                    Shape::Rod(r) => (r.bodies() * r.knots.len()) as u32,
                     _ => 1,
                 };
                 for b in first..first + n {
@@ -575,8 +635,20 @@ pub fn mounted(of: &Parts, j: &Join) -> bool {
         || (j.kind == JoinKind::Bolt && j.parts.iter().any(|&k| block(k)))
 }
 
-/// Asks each member for stations where others join it.
+/// Asks each member for stations where others join it, and for its halves.
 fn knots(of: &mut Parts, cell: f64) {
+    let all = || of.parts.iter().flat_map(|p| &p.mesh.x);
+    let lo = all().fold(DVec3::MAX, |a, &b| a.min(b));
+    let hi = all().fold(DVec3::MIN, |a, &b| a.max(b));
+    for j in of.joins.iter().filter(|j| !j.gives()) {
+        let Ok([a, b]) = of.parts.get_disjoint_mut(j.parts) else {
+            continue;
+        };
+        if let (Shape::Rod(a), Shape::Rod(b)) = (&mut a.shape, &mut b.shape) {
+            a.end_at(b);
+            b.end_at(a);
+        }
+    }
     let mut asked: Vec<Vec<(f64, f64)>> = vec![Vec::new(); of.parts.len()];
     for j in &of.joins {
         if !j.parts.iter().all(|&k| of.parts[k].rigid()) {
@@ -594,6 +666,7 @@ fn knots(of: &mut Parts, cell: f64) {
     for (p, asked) in of.parts.iter_mut().zip(asked) {
         if let Shape::Rod(r) = &mut p.shape {
             r.tie_knots(asked, cell);
+            r.halve([lo, hi]);
         }
     }
 }

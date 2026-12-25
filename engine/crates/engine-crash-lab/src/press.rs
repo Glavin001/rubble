@@ -13,16 +13,62 @@ pub enum Metal {
     Sheet { cells: usize, resolved: bool },
     /// A member in so many lengths.
     Beam { lengths: usize },
+    /// The same in two halves ([`Model::halved`]): one before the other as things strike or bend
+    /// it, or side by side.
+    Halves { lengths: usize, beside: bool },
+}
+
+/// The bodies at either end of a member, and its skin, ring by ring.
+type Laid = ([Vec<u32>; 2], Vec<Vec<u32>>);
+
+impl Metal {
+    /// Puts a member in, a square tube along z from the origin, if that is what it is. Returns
+    /// what it laid.
+    pub fn member(
+        &self,
+        m: &mut Model,
+        [c, t, len]: [f64; 3],
+        material: u16,
+        part: u16,
+    ) -> Option<Laid> {
+        let side = [0.0, 1.0, 0.0];
+        let path = |n: usize| -> Vec<[f64; 3]> {
+            let at = |i| [0.0, 0.0, len * i as f64 / n as f64];
+            (0..=n).map(at).collect()
+        };
+        match *self {
+            Metal::Sheet { .. } => None,
+            Metal::Beam { lengths: n } => {
+                let section = m.section(Section::boxed(c, c, t));
+                let (b, skin) = m.member(&path(n), side, section, material, part);
+                Some(([vec![b[0]], vec![b[n]]], skin))
+            }
+            Metal::Halves { lengths: n, beside } => {
+                let section = m.section(Section::boxed(c, c, t));
+                let first = if beside {
+                    [true, false, false, true]
+                } else {
+                    [true, true, false, false]
+                };
+                let (b, skin) = m.halved(&path(n), side, section, &first, material, part);
+                Some(([b[0].to_vec(), b[n].to_vec()], skin))
+            }
+        }
+    }
 }
 
 impl std::fmt::Display for Metal {
-    /// `4` cells, `12f` cells that show every fold themselves, `b3` lengths of member.
+    /// `4` cells, `12f` cells that show every fold themselves, `b3` lengths of member, `h3` in
+    /// halves, `s3` in halves side by side.
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Metal::Sheet { cells, resolved } => {
                 write!(f, "{cells}{}", if *resolved { "f" } else { "" })
             }
             Metal::Beam { lengths } => write!(f, "b{lengths}"),
+            Metal::Halves { lengths, beside } => {
+                write!(f, "{}{lengths}", if *beside { "s" } else { "h" })
+            }
         }
     }
 }
@@ -30,19 +76,15 @@ impl std::fmt::Display for Metal {
 impl std::str::FromStr for Metal {
     type Err = std::num::ParseIntError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(match (s.strip_prefix('b'), s.strip_suffix('f')) {
-            (Some(n), _) => Metal::Beam {
-                lengths: n.parse()?,
-            },
-            (_, Some(n)) => Metal::Sheet {
-                cells: n.parse()?,
-                resolved: true,
-            },
-            _ => Metal::Sheet {
-                cells: s.parse()?,
-                resolved: false,
-            },
-        })
+        if let Some(n) = s.strip_prefix('b') {
+            return n.parse().map(|lengths| Metal::Beam { lengths });
+        }
+        if let Some(n) = s.strip_prefix(['h', 's']) {
+            let beside = s.starts_with('s');
+            return n.parse().map(|lengths| Metal::Halves { lengths, beside });
+        }
+        let (n, resolved) = s.strip_suffix('f').map_or((s, false), |n| (n, true));
+        n.parse().map(|cells| Metal::Sheet { cells, resolved })
     }
 }
 
@@ -96,15 +138,16 @@ impl Press {
     pub fn theory(&self) -> f64 {
         13.06 * self.steel.folding() * self.thick.powf(5.0 / 3.0) * self.side.cbrt()
     }
-    /// Crush it, in steps of `step` times the longest that carries the metal's true stiffness.
-    pub fn crush(&self, step: f64) -> Crushed {
+    /// Crush it, in steps that `step` chooses, given the longest that carries the metal's true
+    /// stiffness (s).
+    pub fn crush(&self, step: impl Fn(f64) -> f64) -> Crushed {
         let (c, t, len) = (self.side, self.thick, self.length);
         let mut m = Model::default();
         let mat = m.material(self.steel.clone());
         let (part, other) = (m.part("tube"), m.part("press"));
         let (n, resolved) = match self.metal {
             Metal::Sheet { cells, resolved } => (cells, resolved),
-            Metal::Beam { .. } => (1, false),
+            _ => (1, false),
         };
         m.resolved = resolved;
         let nz = (len / c * n as f64).round() as usize;
@@ -114,16 +157,13 @@ impl Press {
             ids
         };
         let mut driven = Vec::new();
-        if let Metal::Beam { lengths } = self.metal {
+        if let Some((ends, _)) = self.metal.member(&mut m, [c, t, len], mat, part) {
             assert!(!self.pair, "members are pressed one at a time");
-            let section = m.section(Section::boxed(c, c, t));
-            let path: Vec<[f64; 3]> = (0..=lengths)
-                .map(|i| [0.0, 0.0, len * i as f64 / lengths as f64])
-                .collect();
-            let (b, _) = m.member(&path, [0.0, 1.0, 0.0], section, mat, part);
-            for (b, to) in [(b[0], 0.0), (b[lengths], -self.speed)] {
-                let b = &mut m.bodies[b as usize];
-                (b.fixed, b.velocity) = (true, [0.0, 0.0, to]);
+            for (end, to) in ends.iter().zip([0.0, -self.speed]) {
+                for &b in end {
+                    let b = &mut m.bodies[b as usize];
+                    (b.fixed, b.velocity) = (true, [0.0, 0.0, to]);
+                }
             }
         } else if self.pair {
             let ids = tube(&mut m, [0.0; 3], part);
@@ -144,7 +184,7 @@ impl Press {
             m.fixed.extend(ids);
         }
         let mut s = Sim::new(&m);
-        let dt = step * s.stable_step();
+        let dt = step(s.stable_step());
         let title = format!("{:.0} × {:.2} mm tube", c * 1e3, t * 1e3);
         let mut film = Recording::new(&title, "", &m);
         let stroke = 0.6 * len * if self.pair { 2.0 } else { 1.0 };

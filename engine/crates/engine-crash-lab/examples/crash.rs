@@ -81,6 +81,8 @@ struct Run<'a> {
     /// The points of what it is thrown at, and how hard that is pushed at each step (N).
     barrier: Vec<u32>,
     force: Vec<f64>,
+    /// The same of a pole, by the height of its rings of points.
+    cells: Vec<(f64, Vec<u32>, Vec<f64>)>,
     checked: Checked,
     /// When they first touched (s).
     touch: Option<f64>,
@@ -88,7 +90,19 @@ struct Run<'a> {
     spent: f64,
     worst: f64,
     last: (usize, f64, Tally),
+    /// How many spots each joint had, and when it lost its last.
+    seams: Vec<(usize, Option<f64>)>,
+    tracks: Vec<Track>,
 }
+
+/// Bodies followed by a name, with the time, speed forwards and place of each step.
+type Track = (String, Vec<u32>, Vec<(f64, f64, f64)>);
+
+/// When what was followed is printed (ms after the first touch).
+const PRINT: [f64; 19] = [
+    5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0,
+    90.0, 100.0, 120.0,
+];
 
 impl<'a> Run<'a> {
     fn new(set: &'a Crash, o: &Options) -> Self {
@@ -104,6 +118,19 @@ impl<'a> Run<'a> {
         film.paint_cars();
         set.cars.iter().for_each(|c| film.car(&c.points));
         let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+        let name = |t: &Tri| &m.parts[t.part as usize];
+        let own = |t: &&Tri| set.barrier.is_some_and(|b| name(t).starts_with(b));
+        let barrier: BTreeSet<u32> = m.tris.iter().filter(own).flat_map(|t| t.v).collect();
+        let barrier: Vec<u32> = barrier.into_iter().collect();
+        let mut cells: Vec<(f64, Vec<u32>, Vec<f64>)> = Vec::new();
+        for &p in barrier.iter().filter(|_| set.barrier == Some("pole")) {
+            let high = m.points[p as usize][1];
+            match cells.iter_mut().find(|c| (c.0 - high).abs() < 1e-3) {
+                Some(c) => c.1.push(p),
+                None => cells.push((high, vec![p], Vec::new())),
+            }
+        }
+        cells.sort_by(|a, b| a.0.total_cmp(&b.0));
         Run {
             checked: Checked {
                 every: o.num("check", 0.0) as usize,
@@ -115,14 +142,12 @@ impl<'a> Run<'a> {
                 let car = Pulse::new(m, set.seat, way, dt).unwrap();
                 [Pulse::on(vec![body], way, dt), car]
             }),
-            barrier: {
-                let name = |t: &Tri| &m.parts[t.part as usize];
-                let own = |t: &&Tri| set.barrier.is_some_and(|b| name(t).starts_with(b));
-                let all: BTreeSet<u32> = m.tris.iter().filter(own).flat_map(|t| t.v).collect();
-                all.into_iter().collect()
-            },
+            barrier,
             force: Vec::new(),
+            cells,
             last: (0, 0.0, s.contact.tally),
+            seams: s.joints.seams.iter().map(|j| (j.holds(), None)).collect(),
+            tracks: Vec::new(),
             touch: None,
             spent: 0.0,
             worst: 0.0,
@@ -153,6 +178,10 @@ impl<'a> Run<'a> {
         let given = |f, &i: &u32| f + s.contact.given[i as usize];
         let push = self.barrier.iter().fold(DVec3::ZERO, given);
         self.force.push(-push.dot(self.set.cars[0].back) / self.dt);
+        for (_, points, force) in &mut self.cells {
+            let push = points.iter().fold(DVec3::ZERO, given);
+            force.push(-push.dot(self.set.cars[0].back) / self.dt);
+        }
         // Tyres that slide on the ground rub too.
         let met = match self.set.barrier {
             Some(_) => push != DVec3::ZERO,
@@ -160,6 +189,21 @@ impl<'a> Run<'a> {
         };
         if met && self.touch.is_none() {
             self.touch = Some(s.time);
+        }
+        for (_, on, seen) in &mut self.tracks {
+            let of = |b: &u32| {
+                let f = &s.frames.all[s.frames.parts[*b as usize].frame as usize];
+                let r = f.stands * (DVec3::from(self.set.model.bodies[*b as usize].at) - f.home);
+                (f.v + f.spin.cross(r)).z
+            };
+            let v = on.iter().map(of).sum::<f64>() / on.len() as f64;
+            let z = seen.last().map_or(0.0, |l| l.2 + v * self.dt);
+            seen.push((s.time, v, z));
+        }
+        for (j, (_, gone)) in s.joints.seams.iter().zip(&mut self.seams) {
+            if j.holds() == 0 && gone.is_none() {
+                *gone = Some(s.time);
+            }
         }
         if let Some((from, on)) = from {
             c.steps += 1;
@@ -192,6 +236,81 @@ impl<'a> Run<'a> {
             (self.spent - spent) / n * 1e6, (t.pressing - was.pressing) as f64 / n, (t.stopped - was.stopped) as f64 / n, (t.rounds - was.rounds) as f64 / n, t.splits, s.joints.torn
         );
         self.last = (s.steps as usize, self.spent, t);
+    }
+    /// What every body is part of.
+    fn names(&self) -> Vec<String> {
+        let m = &self.set.model;
+        let mut on: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); m.bodies.len()];
+        for l in &m.members {
+            l.ends.iter().for_each(|&e| {
+                on[e as usize].insert(l.part);
+            });
+        }
+        // What is no member goes by the sheets on it, and by its skin if it has none.
+        for skin in [false, true] {
+            let mut of = vec![None; m.points.len()];
+            for t in m
+                .tris
+                .iter()
+                .filter(|t| (t.material == engine_crash::model::SKIN) == skin)
+            {
+                t.v.iter().for_each(|&p| of[p as usize] = Some(t.part));
+            }
+            let lone: Vec<bool> = on.iter().map(|o| o.is_empty()).collect();
+            for t in m.ties.iter().filter(|t| lone[t.body as usize]) {
+                on[t.body as usize].extend(of[t.point as usize]);
+            }
+        }
+        let name = |o: &BTreeSet<u16>| {
+            let all: Vec<&str> = o.iter().map(|&p| &*m.parts[p as usize]).collect();
+            all.join("+")
+        };
+        on.iter().map(name).collect()
+    }
+    /// The joints that came apart whole, in the order they did.
+    fn joints(&self, touch: f64) {
+        let (m, names) = (&self.set.model, self.names());
+        let gone = self.s.joints.seams.iter().zip(&self.seams);
+        let mut gone: Vec<_> = gone
+            .filter_map(|(j, g)| Some((g.1?, g.0, j.bodies)))
+            .collect();
+        gone.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!(
+            "  {} of {} joints came apart:",
+            gone.len(),
+            self.seams.len()
+        );
+        for (at, spots, on) in gone {
+            let [x, y, z] = m.bodies[on[0] as usize].at;
+            let [a, b] = on.map(|b| format!("{b} {}", names[b as usize]));
+            let at = (at - touch) * 1e3;
+            println!("  {at:6.1} ms at {x:5.2} {y:5.2} {z:5.2}, {spots:2} spots: {a} | {b}");
+        }
+    }
+    /// How fast some parts went forwards and how far (m/s, m), at [`PRINT`].
+    fn tracks(&self, touch: f64) {
+        println!(
+            "  {:28} {}",
+            "forwards (m/s, m) at ms",
+            PRINT.map(|t| format!("{t:5.0}")).join(" ")
+        );
+        for (name, on, seen) in &self.tracks {
+            let at = |ms: f64| {
+                let k = seen.partition_point(|s| s.0 < touch + ms / 1e3);
+                &seen[k.min(seen.len() - 1)]
+            };
+            let row = |f: &dyn Fn(&(f64, f64, f64)) -> f64| {
+                PRINT.map(|t| format!("{:5.1}", f(at(t)))).join(" ")
+            };
+            println!("  {:24} x{:2} {}", name, on.len(), row(&|s| s.1));
+            println!(
+                "  {:28} {}",
+                "",
+                PRINT
+                    .map(|t| format!("{:5.2}", at(t).2 - at(0.0).2))
+                    .join(" ")
+            );
+        }
     }
     fn wrecks(&self) -> Vec<Wreck> {
         let of = |c| Wreck::of(&self.s, &self.set.model, c);
@@ -382,10 +501,23 @@ impl<'a> Run<'a> {
             let (kn, ms) = (force[k] / 1e3, at * 1e3);
             println!("  pushes the barrier with (kN): {kn:.0}, at {ms:.1} ms");
         }
+        for (high, _, force) in std::mem::take(&mut self.cells) {
+            let force = smooth(force, self.dt);
+            let at = |ms: f64| force.get(((touch + ms / 1e3) / self.dt) as usize);
+            let all = [10., 15., 20., 25., 30., 40., 50., 60., 70., 80., 100., 120.];
+            let all = all.map(|ms| at(ms).map_or(String::new(), |n| format!("{:5.0}", n / 1e3)));
+            println!("  cell {:4.0} mm up (kN): {}", high * 1e3, all.join(""));
+        }
         let part = |t: u32| &s.tris[t as usize].part;
         for (&[a, b], at) in self.checked.through.iter().take(20) {
             let [p, q] = [a, b].map(|t| &self.set.model.parts[*part(t) as usize]);
             println!("  {p} {a} stood through {q} {b} from {:.1} ms", at * 1e3);
+        }
+        if !self.tracks.is_empty() {
+            self.tracks(touch);
+        }
+        if o.num("joints", 0.0) > 0.0 {
+            self.joints(touch);
         }
         if let Some(to) = o.text("pulse") {
             let slow = self.pulse.slowing();
@@ -428,6 +560,15 @@ fn main() {
         let (tris, lengths) = (m.tris.len(), m.members.len());
         println!("{}: {tris} triangles, {lengths} lengths", set.title);
         let mut run = Run::new(&set, &o);
+        if let Some(names) = o.text("tracks") {
+            let of = run.names();
+            for one in names.split(',') {
+                let on = (0..).zip(&of).filter(|(_, n)| n.starts_with(one));
+                let on: Vec<u32> = on.map(|(b, _)| b).collect();
+                assert!(!on.is_empty(), "nothing is called {one}");
+                run.tracks.push((one.into(), on, Vec::new()));
+            }
+        }
         run.go(&o);
         run.end(name, &o);
     }

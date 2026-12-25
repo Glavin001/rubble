@@ -33,7 +33,10 @@ pub mod sim;
 pub mod simd;
 pub mod span;
 mod swing;
+pub mod tube;
 mod tumble;
+pub mod web;
+pub mod weld;
 
 pub use ledger::Ledger;
 pub use material::Material;

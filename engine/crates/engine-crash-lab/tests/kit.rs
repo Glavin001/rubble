@@ -2,7 +2,7 @@
 
 use engine_crash::{
     crossing::{in_step, standing},
-    model::SKIN,
+    model::{Anchor, SKIN},
     Model, Sim,
 };
 use engine_crash_lab::{
@@ -49,7 +49,7 @@ fn the_car_stands() {
     let carried: f64 = s
         .mounts
         .iter()
-        .filter(|h| h.what.slack[1] != 0.0)
+        .filter(|h| h.what.slack[1] != 0.0 && matches!(h.what.ends[1], Anchor::Body(_)))
         .map(|h| h.load()[1])
         .sum();
     let share = -carried / (w.kg * 9.81);
@@ -114,6 +114,7 @@ fn two_cars_meet_at_200() {
         );
     }
     let l = s.ledger;
+    println!("{l:?}");
     assert!(l.contact.abs() < 1e-5 * l.start, "contact took some: {l:?}");
     assert!(l.plastic > 0.2 * l.start, "they barely bent: {l:?}");
 }
@@ -146,6 +147,11 @@ fn crushed_cars_come_apart() {
     }
     let free = pull * (steps / 2) as f64 * dt;
     for (from, to) in half.iter().zip(leaving(&s)) {
+        println!(
+            "{} of {free} m/s, lost {:?}",
+            to - from,
+            wrecks.iter().map(|w| w.lost).collect::<Vec<_>>()
+        );
         assert!(to - from > 0.8 * free, "{} of {free} m/s", to - from);
     }
 }

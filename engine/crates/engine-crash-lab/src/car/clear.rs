@@ -8,6 +8,7 @@
 //! scrap of sheet that is caught both ways: its mass stays with its corners. What that leaves
 //! hanging on nothing goes too, and its mass to the nearest metal.
 
+use super::boxes::trim;
 use super::flaps::{area, stays};
 use engine_crash::contact::shape::{near, Kind};
 use engine_crash::crossing::{standing, within as close_by};
@@ -43,7 +44,12 @@ pub struct Cleared {
 
 /// `within`: the middle that each corner of a member's or a block's skin is drawn towards.
 /// `least`: the area of a cell of sheet.
-pub fn clear(m: &mut Model, within: &BTreeMap<u32, DVec3>, least: f64) -> Cleared {
+pub fn clear(
+    m: &mut Model,
+    within: &BTreeMap<u32, DVec3>,
+    boxes: &[[u32; 8]],
+    least: f64,
+) -> Cleared {
     let mut done = Cleared::default();
     let from: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
     let mut x = from.clone();
@@ -52,6 +58,7 @@ pub fn clear(m: &mut Model, within: &BTreeMap<u32, DVec3>, least: f64) -> Cleare
     done.moved = far.fold(0.0, f64::max);
     scraps(m, within, &x, &mut done);
     loose(m, &x, least, &mut done);
+    trim(m, boxes, &mut x);
     draw_in(m, within, &mut x, &mut done);
     for (p, x) in m.points.iter_mut().zip(&x) {
         *p = x.to_array();

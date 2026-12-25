@@ -77,8 +77,8 @@ impl Beams {
                 let e2 = (side - e1 * side.dot(e1)).normalize();
                 assert!(e2.is_finite(), "a member's side runs along it");
                 let axes = DMat3::from_cols(e1, e2, e1.cross(e2));
-                let walls = &m.sections[b.section as usize].walls;
-                let mut shape = Shape::new(walls, material, 0.5 * length);
+                let section = &m.sections[b.section as usize];
+                let mut shape = Shape::new(section, material, 0.5 * length);
                 if m.resolved {
                     shape.strips.iter_mut().for_each(|s| s.law = Law::NEVER);
                 }
@@ -177,12 +177,16 @@ impl Beams {
     ///
     /// Turning goes first: a station may be made harder to turn, which leaves every member as
     /// stiff as its metal and hardly slows a car's own turning. What is left over softens.
-    pub fn fit(&mut self, frames: &mut Frames, most: f64, started: bool) {
+    ///
+    /// `taken`: the share of that which other things have at each body.
+    pub fn fit(&mut self, frames: &mut Frames, most: f64, taken: &[f64], started: bool) {
         let share = shares(&self.all, frames);
         let mut more = vec![0.0; frames.parts.len()];
         for b in &mut self.all {
             b.shares = b.ends_of(frames, &share);
             let ring = b.straight();
+            let [i, j] = b.ends.map(|e| taken[e as usize]);
+            let most = most * (1.0 - i.max(j));
             let room = 0.5 * most;
             // Where turning adds no more than a third to what swaying asks, more would not help.
             let enough = room.max(1.3 * ring.bend(f64::INFINITY));

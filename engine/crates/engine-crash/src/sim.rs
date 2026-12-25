@@ -8,7 +8,7 @@ use crate::clock::{Clock, Stage};
 use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
 use crate::crew::{Crew, Split};
-use crate::fold::{self, Law};
+use crate::fold::{self, Ways};
 use crate::frame::{Frames, FREE};
 use crate::gather::Gather;
 use crate::joint::{Joints, Points};
@@ -19,6 +19,7 @@ use crate::mount::{self, Held};
 use crate::movers::Movers;
 use crate::sheet::{self, Block, Seed, Tally};
 use crate::simd::{to_grid, Grid, L, SPAN};
+use crate::web;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +49,7 @@ pub struct Sim {
     pub beams: Beams,
     pub joints: Joints,
     pub mounts: Vec<Held>,
+    pub webs: Vec<web::Held>,
     pub contact: Contact,
     /// The cores that work on it. How many makes no difference to the result.
     pub crew: Crew,
@@ -136,6 +138,7 @@ impl Sim {
             creases,
             joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
             mounts: mount::all(m),
+            webs: web::all(m),
             frames,
             beams,
             contact,
@@ -202,9 +205,11 @@ impl Sim {
             .collect();
         for (t, r) in self.tris.iter().zip(&mut r) {
             if t.material == SKIN {
+                // Its corners may be on both halves of a member.
                 let on = t.v.map(|i| self.frames.by[i as usize]);
-                let ends = [on[0].min(on[1]).min(on[2]), on[0].max(on[1]).max(on[2])];
-                *r = lengths.get(&ends).copied().unwrap_or(0.0);
+                let of = |i: usize, j: usize| lengths.get(&[on[i].min(on[j]), on[i].max(on[j])]);
+                let all = [of(0, 1), of(1, 2), of(2, 0)];
+                *r = all.into_iter().flatten().copied().fold(0.0, f32::max);
             }
         }
         r
@@ -239,7 +244,10 @@ impl Sim {
             let sharp = &self.creases.sharp;
             self.blocks.iter_mut().for_each(|b| b.fit(sharp, most(dt)));
             let started = self.steps > 0;
-            self.beams.fit(&mut self.frames, most(dt) as f64, started);
+            let most = most(dt) as f64;
+            let taken = web::shares(&self.webs, self.frames.parts.len());
+            self.beams.fit(&mut self.frames, most, &taken, started);
+            web::fit(&mut self.webs, &self.frames, most);
             mount::fit(&mut self.mounts, &self.frames, &self.mass, dt);
             if !started {
                 self.open();
@@ -279,9 +287,11 @@ impl Sim {
             dt,
             self.damping,
         );
+        let d = web::forces(&mut self.webs, &mut self.frames, dt, self.damping);
         self.clock.lap(Stage::Mounts);
         t.add(&b);
         t.add(&c);
+        t.add(&d);
         t
     }
 
@@ -593,7 +603,7 @@ fn mesh(m: &Model, metal: &[u32], x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<S
     let free = creases.free_slot();
     let mut laws = fold::laws(tris, x, &m.materials);
     if m.resolved {
-        laws.iter_mut().for_each(|(_, l)| *l = Law::NEVER);
+        laws.iter_mut().for_each(|(_, l)| *l = Ways::NEVER);
     }
     let seeds = tris
         .iter()

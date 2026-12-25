@@ -16,8 +16,8 @@ fn spring(m: &Material) -> f64 {
     pressure / (stiff * m.density).sqrt()
 }
 
-/// A plate of 0.4 m thrown flat at a wall at `speed`: how fast it comes back, and the books.
-fn thrown(what: &Material, speed: f64) -> (f64, Sim) {
+/// A plate of 0.4 m about to be thrown flat at a wall at `speed`, and its points.
+fn plate(what: &Material, speed: f64) -> (Model, Vec<u32>) {
     let mut m = Model::default();
     let (wall, stuff) = (m.part("wall"), m.material(what.clone()));
     let far = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
@@ -37,6 +37,12 @@ fn thrown(what: &Material, speed: f64) -> (f64, Sim) {
     for &i in &plate {
         m.velocity[i as usize] = [0.0, 0.0, -speed];
     }
+    (m, plate)
+}
+
+/// How fast it comes back, and the books.
+fn thrown(what: &Material, speed: f64) -> (f64, Sim) {
+    let (m, plate) = plate(what, speed);
     let mut s = Sim::new(&m);
     for _ in 0..(0.012 / speed / DT) as usize + 60 {
         s.step(DT);
@@ -112,4 +118,36 @@ fn a_scrap_between_engines_is_not_shot_out() {
     assert!(top < most, "{top:.0} of {most:.0} m/s");
     assert!((0.0..0.2 * 2.0 * speed).contains(&apart), "{apart} m/s");
     assert!(l.contact.abs() < 1e-6 * l.start);
+}
+
+/// What has bounced away and falls back is not touched before it is there again, however often it
+/// comes: a spring that kept a last bit of a blow would push it from where it turned back.
+#[test]
+fn nothing_pushes_through_the_air() {
+    for speed in [0.7, 1.3, 2.9] {
+        let (m, plate) = plate(&Material::mild(), speed);
+        let mut s = Sim::new(&m);
+        s.gravity.z = -200.0;
+        let (mut high, mut turns, mut was) = (0.0f64, 0, 0.0);
+        while s.time < 0.15 {
+            let low = |s: &Sim| plate.iter().map(|&i| s.x[i as usize].z).fold(1.0, f64::min);
+            let far = low(&s) > 2.5e-3;
+            s.step(DT);
+            high = high.max(low(&s));
+            let up = s.v[plate[0] as usize].z;
+            turns += (far && was > 0.0 && up <= 0.0) as u32;
+            was = up;
+            let push: f64 = s.contact.pressed(DT).iter().map(|p| p.2).sum();
+            assert!(
+                !far || low(&s) < 2.5e-3 || push == 0.0,
+                "{push:.2} N from {:.1} mm away",
+                low(&s) * 1e3
+            );
+        }
+        println!(
+            "at {speed} m/s it turned back {turns} times, up to {:.1} mm away",
+            high * 1e3
+        );
+        assert!(turns > 2);
+    }
 }

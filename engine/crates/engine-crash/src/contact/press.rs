@@ -9,7 +9,7 @@ use super::hold::Hold;
 use super::shape::{near, Kind, Near};
 use super::solve::Stop;
 use super::tied::Tied;
-use super::Contact;
+use super::{Contact, FINE};
 use crate::clock::{Clock, Stage};
 use crate::crew::{Crew, Split};
 use crate::dues::{pay, Dues};
@@ -58,6 +58,8 @@ pub struct Shelf {
     /// shelf hold and owe (J).
     debts: Vec<(u32, f64, f64)>,
     owes: bool,
+    /// What the springs of pairs that parted still held (J).
+    left: f64,
     sum: Settled,
     /// Smallest gap seen, as a share of touching.
     thinnest: f64,
@@ -156,6 +158,14 @@ pub struct Settled {
 /// metal's own takes the rest.
 const STIFF: f64 = 0.5;
 
+/// Whether what the spring of a parted pair holds is still its to give: more than can be told, and
+/// enough to turn the pair round if it closes.
+fn gives(grip: &Grip, n: DVec3, bank: f64, m: &Movers) -> bool {
+    let (line, mass) = Line::new(grip, n, m);
+    let (parting, fast) = (line.parting(m), (2.0 * bank.max(0.0) / mass).sqrt());
+    fast > FINE && parting > -fast
+}
+
 impl Shelf {
     /// The spring of a pair, a new one if it has none.
     fn of(&mut self, name: Name, touch: f64) -> usize {
@@ -187,6 +197,10 @@ impl Shelf {
 
     /// Give those that are within touching a spring, drop the springs of pairs that have parted,
     /// and list what presses. Before the first step, `started` is false.
+    ///
+    /// A stopped blow, or surfaces that part faster than their spring can follow, leave it with
+    /// something to give beyond touching. Once it has given that it goes: were it kept for the
+    /// last bit of it, it would push from wherever the pair turned back, through the air.
     fn gather(&mut self, b: &Block, x: &[DVec3], m: &Movers, started: bool) {
         for c in &b.close {
             self.of(c.name, c.touch as f64);
@@ -200,7 +214,9 @@ impl Shelf {
             let mut p = self.all[k];
             let (v, kind) = p.name;
             let n = near(kind, &v.map(|i| x[i as usize]));
-            if n.gap >= p.touch && p.bank <= 0.0 {
+            let grip = Grip::new(v, n.w, x, m);
+            if n.gap >= p.touch && !gives(&grip, n.n, p.bank, m) {
+                self.left += p.bank.max(0.0);
                 continue;
             }
             self.thinnest = self.thinnest.min(n.gap / p.touch);
@@ -223,7 +239,7 @@ impl Shelf {
                 }
                 self.pressing.push(Press {
                     spring: kept as u32,
-                    grip: Grip::new(v, n.w, x, m),
+                    grip,
                     n,
                     rub: DVec3::ZERO,
                 });
@@ -299,7 +315,10 @@ impl Shelf {
     ) {
         self.books.clear();
         self.given.clear();
-        self.sum = Settled::default();
+        self.sum = Settled {
+            dented: std::mem::take(&mut self.left),
+            ..Default::default()
+        };
         // What one pair moves is in one group.
         let tie = |g: &Grip| {
             let who = g.holds().iter().map(|h| h.who);

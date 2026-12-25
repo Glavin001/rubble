@@ -36,6 +36,8 @@ impl Wreck {
         let own = |b: &u32| car.bodies.contains(b);
         let lengths = m.members.iter().map(|l| l.ends).filter(|e| own(&e[0]));
         pairs.extend(lengths.map(|e| e.map(frame)));
+        let webs = m.webs.iter().map(|w| w.bodies).filter(|e| own(&e[0]));
+        pairs.extend(webs.map(|e| e.map(frame)));
         let end = |a: Anchor| match a {
             Anchor::Point(i) => i,
             Anchor::Body(b) => frame(b),

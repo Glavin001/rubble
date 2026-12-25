@@ -2,115 +2,17 @@
 //!
 //! Bodies welded together move as one frame, and a sheet's point tied to a body moves with it, so
 //! holding costs nothing. What a joint carries is what it takes to make its two sides move alike:
-//! mass times acceleration, less what else pushes on them. That load is shared out over the
-//! joint's spots as bolts share it, and a spot lets go once the load beyond its strength has
-//! drawn it open. The parts then move on as they were moving, so tearing makes and loses nothing.
+//! mass times acceleration, less what else pushes on them. What that does to its spots is in
+//! [`crate::weld`]. Once they let go the parts move on as they were moving, so tearing makes and
+//! loses nothing.
 
 use crate::crew::{Crew, Split};
-use crate::frame::{groups, spread, Frame, Frames, FREE};
-use crate::model::{Model, Spot, Tie, Weld};
+use crate::frame::{groups, Frame, Frames, FREE};
+use crate::model::{Model, Tie};
 use crate::share::{Joint, Share, Six};
+use crate::weld::{Grip, Seam};
 use glam::{DMat3, DVec3};
 use std::collections::BTreeMap;
-
-/// A spot and how far it has opened.
-#[derive(Clone, Copy, Debug)]
-struct Grip {
-    at: DVec3,
-    normal: DVec3,
-    pull: f64,
-    shear: f64,
-    open: f64,
-    /// How fast it opens, and how far it has (m/s, m).
-    speed: f64,
-    gone: f64,
-}
-
-impl Grip {
-    fn new(s: &Spot) -> Self {
-        Grip {
-            at: s.at.into(),
-            normal: DVec3::from(s.normal).normalize(),
-            pull: s.pull,
-            shear: s.shear,
-            open: s.open,
-            speed: 0.0,
-            gone: 0.0,
-        }
-    }
-    /// The load that it surely carries, however that lies and pries: `carry` with less than this
-    /// for |f| + |pry| does nothing.
-    fn safe(&self) -> f64 {
-        if self.speed == 0.0 {
-            // It is drawn and sheared by no more than all of the load each.
-            0.7 * self.pull.min(self.shear)
-        } else {
-            0.0
-        }
-    }
-    /// Carry `f`, what the first side does to the second, and `pry`, its turning in the spot
-    /// itself over half a flange (N), for `dt` between two sides that together weigh `kg` to it:
-    /// whether it lets go. Beyond its strength it holds with that and no more, and the rest draws
-    /// it open.
-    fn carry(&mut self, f: DVec3, pry: DVec3, kg: f64, dt: f64) -> bool {
-        let n = self.normal;
-        let (along, about) = (f.dot(n), pry.dot(n));
-        let pull = ((pry - n * about).length() - along).max(0.0);
-        let shear = (f - n * along).length().hypot(about);
-        let share = (pull / self.pull).hypot(shear / self.shear);
-        if share <= 1.0 && self.speed == 0.0 {
-            return false;
-        }
-        let size = pull.hypot(shear);
-        let most = if share > 1e-6 {
-            size / share
-        } else {
-            self.pull.min(self.shear)
-        };
-        self.speed = (self.speed + (size - most) / kg * dt).max(0.0);
-        self.gone += self.speed * dt;
-        self.gone > self.open
-    }
-}
-
-/// Two bodies held together.
-#[derive(Clone, Debug)]
-pub struct Seam {
-    pub bodies: [u32; 2],
-    spots: Vec<Grip>,
-    /// The middle of its spots, and the inverse of their spread about it.
-    middle: DVec3,
-    spread: DMat3,
-    /// How far the furthest is from the middle, and the load that every one of them surely
-    /// carries (m, N).
-    reach: f64,
-    safe: f64,
-    /// What the first body does to the second there (N, N m), in the world's axes.
-    pub load: [DVec3; 2],
-}
-
-/// How far from a spot's middle it can still hold against prying (m): half a weld flange.
-const FLANGE: f64 = 0.008;
-
-impl Seam {
-    /// Of its spots that still hold.
-    fn settle(&mut self) {
-        let n = self.spots.len().max(1) as f64;
-        self.middle = self.spots.iter().fold(DVec3::ZERO, |a, s| a + s.at) / n;
-        let own = DMat3::from_diagonal(DVec3::splat(FLANGE * FLANGE));
-        let sum = |a: DMat3, s: &Grip| a + spread(s.at - self.middle) + own;
-        self.spread = self.spots.iter().fold(DMat3::ZERO, sum).inverse();
-        let far = |s: &Grip| s.at.distance(self.middle);
-        self.reach = self.spots.iter().map(far).fold(0.0, f64::max);
-        self.steady();
-    }
-    fn steady(&mut self) {
-        self.safe = self.spots.iter().map(Grip::safe).fold(f64::MAX, f64::min);
-    }
-    pub fn holds(&self) -> usize {
-        self.spots.len()
-    }
-}
 
 /// Something that never lets go, between two bodies that a joint may hold together as well.
 #[derive(Clone, Copy, Debug)]
@@ -181,20 +83,6 @@ pub struct Points<'a> {
 
 impl Joints {
     pub fn new(m: &Model, frames: &Frames, braces: Vec<Brace>) -> Self {
-        let seam = |w: &Weld| {
-            assert!(!w.spots.is_empty(), "a weld without spots");
-            let mut s = Seam {
-                bodies: w.bodies,
-                spots: w.spots.iter().map(Grip::new).collect(),
-                middle: DVec3::ZERO,
-                spread: DMat3::ZERO,
-                reach: 0.0,
-                safe: 0.0,
-                load: [DVec3::ZERO; 2],
-            };
-            s.settle();
-            s
-        };
         let hold = |t: &Tie| {
             t.hold.map(|h| Hold {
                 point: t.point,
@@ -202,7 +90,7 @@ impl Joints {
             })
         };
         let mut s = Joints {
-            seams: m.welds.iter().map(seam).collect(),
+            seams: m.welds.iter().map(|w| Seam::new(w, frames)).collect(),
             holds: m.ties.iter().filter_map(hold).collect(),
             hold: vec![FREE; frames.on.len()],
             braces,
@@ -237,12 +125,12 @@ impl Joints {
         let place = |b: u32| frame.bodies.iter().position(|&o| o == b).unwrap();
         let joints = seams.iter().map(|&k| {
             let s = &self.seams[k as usize];
-            let most = s.spots.iter().map(|g| g.pull.min(g.shear)).sum();
+            let (at, firm, turning) = s.stiffness();
             let joint = Joint {
                 ends: s.bodies.map(place),
-                at: s.middle - frame.home,
-                firm: most,
-                turning: s.spread.inverse() * (most / s.spots.len() as f64),
+                at: at - frame.home,
+                firm,
+                turning,
             };
             (k, joint)
         });
@@ -318,7 +206,7 @@ impl Joints {
                 if hold != FREE {
                     // A point is in one frame.
                     let hold_on = unsafe { &mut holds.at(hold as usize).grip };
-                    if hold_on.carry(need, DVec3::ZERO, kg, dt) {
+                    if hold_on.carry(need, kg, dt) {
                         loose.push(hold);
                     }
                 }
@@ -329,20 +217,9 @@ impl Joints {
                 // So is a seam.
                 let s = unsafe { seams.at(*id as usize) };
                 s.load = [f.stands * force, f.stands * turn];
-                let n = s.spots.len();
-                let kg = s.bodies.map(|b| 1.0 / frames.parts[b as usize].firm.kg);
-                let kg = 1.0 / ((kg[0] + kg[1]) * n as f64);
-                let (each, twist, middle) = (force / n as f64, s.spread * turn, s.middle);
-                let pry = twist * FLANGE;
-                let turn = twist.length();
-                if each.length() + turn * (s.reach + FLANGE) < s.safe {
-                    continue;
-                }
-                s.spots
-                    .retain_mut(|g| !g.carry(each + twist.cross(g.at - middle), pry, kg, dt));
-                s.steady();
-                if s.spots.len() < n {
-                    *spots += (n - s.spots.len()) as u32;
+                let lost = s.carry([force, turn], dt);
+                if lost > 0 {
+                    *spots += lost;
                     hurt.push(*id);
                 }
             }
@@ -381,9 +258,9 @@ impl Joints {
         }
         for s in self.hurt.drain(..) {
             let s = &mut self.seams[s as usize];
-            s.settle();
+            s.settle(frames);
             let part = hit.entry(frames.parts[s.bodies[0] as usize].frame);
-            *part.or_default() |= s.spots.is_empty();
+            *part.or_default() |= s.holds() == 0;
         }
         // The frames there are now whose joints must be reckoned anew.
         let mut anew = Vec::new();
@@ -392,10 +269,10 @@ impl Joints {
             let mut seams: Vec<u32> = seams.into_iter().map(|s| s.0).collect();
             seams.retain(|&k| {
                 let s = &mut self.seams[k as usize];
-                if s.spots.is_empty() {
+                if s.holds() == 0 {
                     s.load = [DVec3::ZERO; 2];
                 }
-                !s.spots.is_empty()
+                s.holds() > 0
             });
             let new = frames.all.len();
             if apart {

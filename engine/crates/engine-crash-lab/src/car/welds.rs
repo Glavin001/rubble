@@ -21,7 +21,7 @@ impl Build<'_> {
     pub(super) fn weld(&mut self, j: &Join) {
         let [a, b] = j.parts;
         let mut pairs: BTreeMap<(u32, u32), usize> = BTreeMap::new();
-        let near = |s: &Self, p: DVec3| (s.nearest(a, p), s.nearest(b, p));
+        let near = |s: &Self, p: DVec3| (s.station(a, p), s.station(b, p));
         for &p in &j.points {
             *pairs.entry(near(self, p)).or_default() += 1;
         }
@@ -56,9 +56,51 @@ impl Build<'_> {
     /// has a flange with a bolt off each corner. Lamps and trim hold by tabs at their own corners,
     /// no stronger in all than the Kit has them.
     pub(super) fn fasten(&mut self, bodies: [u32; 2], kind: JoinKind, given: Vec<Spot>) {
-        self.linked.insert(key(bodies[0], bodies[1]));
-        let spots = self.all_round(bodies, kind, &given).unwrap_or(given);
-        self.m.welds.push(Weld { bodies, spots });
+        let all = self.all_round(bodies, kind, &given);
+        let spots = all.unwrap_or_else(|| given.iter().map(|&s| (s, s.at.into())).collect());
+        for (bodies, spots) in self.shared(bodies, spots) {
+            self.linked.insert(key(bodies[0], bodies[1]));
+            self.m.welds.push(Weld { bodies, spots });
+        }
+    }
+    /// Fasteners between two stations, by which of their halves they hold together: the ones
+    /// nearest to where the two touch there. A few that are nearest to others go with the many, or two members that
+    /// meet outer half to outer and inner to inner would be one solid there.
+    fn shared(&self, bodies: [u32; 2], spots: Vec<(Spot, DVec3)>) -> Vec<([u32; 2], Vec<Spot>)> {
+        let mut by: BTreeMap<[u32; 2], Vec<Spot>> = BTreeMap::new();
+        for (s, at) in spots {
+            let who = bodies.map(|b| self.half(b, at));
+            by.entry(who).or_default().push(s);
+        }
+        let worth = |k: &[u32; 2]| (by[k].len(), std::cmp::Reverse(*k));
+        let best = |of: &dyn Fn(&&[u32; 2]) -> bool| {
+            *by.keys().filter(of).max_by_key(|k| worth(k)).unwrap()
+        };
+        let first = |k: &[u32; 2]| (0..2).any(|i| best(&|o| o[i] == k[i]) == *k);
+        let (kept, rest): (Vec<_>, Vec<_>) = by.keys().copied().partition(first);
+        let to = |k: &[u32; 2]| {
+            let near = kept.iter().filter(|o| o[0] == k[0] || o[1] == k[1]);
+            *near
+                .max_by_key(|k| worth(k))
+                .expect("the best of a half is kept")
+        };
+        let moves: Vec<_> = rest.iter().map(|k| (*k, to(k))).collect();
+        for (from, to) in moves {
+            let more = by.remove(&from).unwrap();
+            by.get_mut(&to).unwrap().extend(more);
+        }
+        by.into_iter().collect()
+    }
+    /// Whether a body is an end of a member.
+    fn ends(&self, body: u32) -> bool {
+        let on = self
+            .part_of(body)
+            .and_then(|k| Some((&self.of.parts[k].shape, self.first[k]?)));
+        let Some((Shape::Rod(r), first)) = on else {
+            return false;
+        };
+        let k = (body - first) as usize / r.bodies();
+        k == 0 || k + 1 == r.knots.len()
     }
     /// The outline of a body's part across the way to the other: its section there, or for a
     /// small piece the box round it.
@@ -66,15 +108,16 @@ impl Build<'_> {
         let k = self.part_of(body)?;
         let p = &self.of.parts[k];
         let at = |b: u32| DVec3::from(self.m.bodies[b as usize].at);
+        let first = self.first[k]?;
         match &p.shape {
             // Drawn to a point at its end, its section is that of the station before.
             Shape::Rod(r) => {
-                let k = (body - self.first[k]?) as usize;
+                let k = (body - first) as usize / r.bodies();
                 let ends = k.saturating_sub(1)..(k + 2).min(r.knots.len());
                 let ring = ends
                     .map(|i| r.ring(i))
                     .max_by(|a, b| round(a).total_cmp(&round(b)))?;
-                let off = at(body) - middle(&ring);
+                let off = r.point(r.knots[k]) - middle(&ring);
                 Some(ring.into_iter().map(|p| p + off).collect())
             }
             Shape::Stub => {
@@ -95,7 +138,13 @@ impl Build<'_> {
             _ => None,
         }
     }
-    fn all_round(&self, bodies: [u32; 2], kind: JoinKind, given: &[Spot]) -> Option<Vec<Spot>> {
+    /// The fasteners all round a joint, each with the place next to it where the two touch.
+    fn all_round(
+        &self,
+        bodies: [u32; 2],
+        kind: JoinKind,
+        given: &[Spot],
+    ) -> Option<Vec<(Spot, DVec3)>> {
         let part = bodies.map(|b| self.part_of(b).map(|k| &self.of.parts[k]));
         let any = |is: &dyn Fn(&Part) -> bool| part.iter().flatten().any(|p| is(p));
         if any(&|p| matches!(p.shape, Shape::Block)) {
@@ -105,14 +154,26 @@ impl Build<'_> {
         let soft = any(&|p| matches!(p.material, Kit::Glass | Kit::Plastic)) && !glued;
         let [a, b] = bodies;
         let ring = [self.outline(a, b), self.outline(b, a)];
-        let ring = ring.into_iter().flatten();
-        let size = |r: &Vec<DVec3>| if soft { -round(r) } else { round(r) };
-        let ring = ring.min_by(|a, b| size(a).total_cmp(&size(b)))?;
+        // A member that ends at another's side is welded there by its own outline.
+        let (ring, ends) = match (self.ends(a), self.ends(b), ring) {
+            (true, false, [Some(a), Some(_)]) => (a, true),
+            (false, true, [Some(_), Some(b)]) => (b, true),
+            (.., both) => {
+                let size = |r: &Vec<DVec3>| if soft { -round(r) } else { round(r) };
+                let both = both.into_iter().flatten();
+                (both.min_by(|a, b| size(a).total_cmp(&size(b)))?, false)
+            }
+        };
         // Its outline there, moved along it to where they touch. What is flat has no way along.
         let touch: Vec<DVec3> = given.iter().map(|s| s.at.into()).collect();
         let along = (ring[1] - ring[0]).cross(ring[ring.len() / 2] - ring[0]);
         let along = along.normalize_or_zero();
-        let shift = (middle(&touch) - middle(&ring)).dot(along) * along;
+        let shift = if ends {
+            0.0
+        } else {
+            (middle(&touch) - middle(&ring)).dot(along)
+        };
+        let shift = shift * along;
         let spot = |at: DVec3, normal: DVec3, share: f64| Spot {
             at: (at + shift).to_array(),
             normal: normal
@@ -132,7 +193,7 @@ impl Build<'_> {
             };
             return Some(
                 (0..4.min(n))
-                    .map(|k| spot(corner(k), along, share))
+                    .map(|k| (spot(corner(k), along, share), corner(k) + shift))
                     .collect(),
             );
         }
@@ -156,7 +217,8 @@ impl Build<'_> {
             let at = ring[i] + side(i).normalize_or_zero() * left;
             for row in 0..rows {
                 let off = (row as f64 - 0.5 * (rows - 1) as f64) * PITCH;
-                spots.push(spot(at + along * off, along.cross(side(i)), 1.0));
+                let one = spot(at + along * off, along.cross(side(i)), 1.0);
+                spots.push((one, at + shift));
             }
         }
         (spots.len() > given.len()).then_some(spots)

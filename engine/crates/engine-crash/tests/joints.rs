@@ -52,19 +52,19 @@ fn a_weld_knows_its_load() {
     assert!(s.frames.all.len() == 1);
 }
 
-/// The upper spots carry a quarter of the weight and pull against the tipping, 0.05 m from the
-/// middle and a flange's half width for prying.
+/// The shelf tips about its lower spots, pressed shut, and the upper two pull, 0.1 m above them.
+/// The lower ones have their strength left to carry the weight, 50 N each, and to pry a little.
 #[test]
 fn a_weld_tears_at_its_strength() {
-    let pull = 21.0 * (0.05 + 0.008) / (4.0 * (0.05 * 0.05 + 0.008 * 0.008));
-    let most = f64::hypot(25.0, pull);
-    for (share, torn) in [(1.02, 0), (0.98, 4)] {
-        let mut s = shelf(share * most);
+    let (up, pry) = (f64::hypot(0.1, 0.008), 0.008);
+    let (least, most) = (21.0 / (2.0 * up + 2.0 * pry), 21.0 / (2.0 * up));
+    for (strength, torn) in [(1.02 * most, 0), (0.98 * least, 4)] {
+        let mut s = shelf(strength);
         for _ in 0..16000 {
             s.step(DT);
         }
         println!(
-            "{share} of its load: {} spots torn, {} frames",
+            "{strength:.1} N a spot: {} spots torn, {} frames",
             s.joints.torn[0],
             s.frames.all.len()
         );

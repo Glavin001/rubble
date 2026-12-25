@@ -1,11 +1,14 @@
-//! Square tubes in a press, or bent, on several meshes at once:
+//! Square tubes in a press, bent, or struck across, on several meshes at once:
 //! `tube [side=0.05] [thick=0.0015] [length=0.15] [mesh=4,12f,b3] [yield=MPA] [ultimate=MPA]
-//! [speed=10] [step=0.9] [waves=0.3] [pair=1] [bend=DEGREES [time=0.02]] [out=DIR]`.
+//! [speed=10] [step=0.9] [waves=0.3] [pair=1] [bend=DEGREES [time=0.02] [twist=1]] [out=DIR]
+//! [across=held|block] [rate=STEPS A SECOND]`.
 //! In `mesh`, `4` is so many cells to a side, `12f` cells that must show every fold themselves,
-//! and `b3` a member in so many lengths.
+//! `b3` a member in so many lengths, `h3` one in two halves, one before the other, and `s3` one in
+//! two halves side by side.
 use engine_crash::Material;
 use engine_crash_lab::bend::Bend;
 use engine_crash_lab::press::{Metal, Press};
+use engine_crash_lab::squash::Squash;
 use std::path::Path;
 use std::time::Instant;
 
@@ -33,11 +36,41 @@ fn main() {
         .split(',')
         .map(|n| n.parse().unwrap())
         .collect();
+    // A share of the longest step that carries the metal's true stiffness, or so many a second.
+    let (share, rate) = (num("step", 0.9), find("rate").is_some());
+    let every = 1.0 / num("rate", 16e3);
+    let step = move |stable: f64| if rate { every } else { share * stable };
     let save = |name: String, film: &engine_crash_lab::record::Recording| {
         if let Some(dir) = find("out") {
             film.save(&Path::new(dir).join(name)).unwrap();
         }
     };
+    if let Some(how) = find("across") {
+        let runs: Vec<_> = std::thread::scope(|scope| {
+            let one = |&metal: &Metal| {
+                let steel = p.steel.clone();
+                let on = Squash::new(p.side, p.thick, metal, how == "block");
+                let on = Squash {
+                    steel,
+                    rate: num("rate", on.rate),
+                    ..on
+                };
+                scope.spawn(move || on.press())
+            };
+            let all: Vec<_> = mesh.iter().map(one).collect();
+            all.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        println!("  mesh     kJ  bent %   gap %   kN over each cm");
+        for (metal, r) in mesh.iter().zip(runs) {
+            let row: String = r.force.iter().map(|f| format!("{:6.1}", f / 1e3)).collect();
+            let (kj, bent, gap) = (r.work / 1e3, 100.0 * r.bent, 100.0 * r.gap);
+            println!(
+                "{:>6} {kj:6.2} {bent:7.1} {gap:7.2}  {row}",
+                metal.to_string()
+            );
+        }
+        return;
+    }
     if find("bend").is_some() {
         let b = Bend {
             steel: p.steel.clone(),
@@ -46,6 +79,7 @@ fn main() {
             length: p.length,
             angle: num("bend", 50.0),
             time: num("time", 0.02),
+            twist: find("twist").is_some(),
             ..Bend::small(mesh[0])
         };
         let full = b.plastic();
@@ -56,7 +90,7 @@ fn main() {
                 let b = Bend { metal, ..b.clone() };
                 scope.spawn(move || {
                     let clock = Instant::now();
-                    let r = b.bend(num("step", 0.9));
+                    let r = b.bend(step);
                     save(format!("bend-{metal}.json"), &r.film);
                     let end = r.work.len() - 1;
                     let mut row = format!("{:>6} {:7.2}", metal.to_string(), r.peak / full);
@@ -93,7 +127,7 @@ fn main() {
             let p = Press { metal, ..p.clone() };
             scope.spawn(move || {
                 let clock = Instant::now();
-                let r = p.crush(num("step", 0.9));
+                let r = p.crush(step);
                 save(format!("tube-{metal}.json"), &r.film);
                 println!(
                     "{:>6} {:8} {:9.1} {:9.2} {:8.1} {:8.1} {:8.2} {:7.1}",

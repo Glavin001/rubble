@@ -36,9 +36,11 @@ pub struct Span {
     pub firm: f64,
     /// Yield stress of new metal (Pa).
     limit: f64,
-    /// ∫z², ∫y² of the section (m⁴), the areas that shear when it bends about y and about z
+    /// ∫z², ∫y² of the section about its middle (m⁴), and that middle (z, y). The areas that shear
+    /// when it bends about y and about z
     /// (m²), and the torsion constants of its cell and of its walls by themselves (m⁴).
     pub bend: [f64; 2],
+    pub middle: [f64; 2],
     pub webs: [f64; 2],
     pub cell: f64,
     pub flat: f64,
@@ -103,6 +105,7 @@ impl Span {
                 }
             }
         }
+        let middle = [shape.middle.y, shape.middle.x];
         let mut s = Span {
             length,
             volume: shape.area * length,
@@ -113,7 +116,8 @@ impl Span {
             stiff: 1.0,
             firm: 1.0,
             limit: m.flow.at(0.0).0 as f64,
-            bend: [shape.bend[0], shape.bend[1]],
+            bend: [0, 1].map(|k| shape.bend[k] - shape.area * middle[k] * middle[k]),
+            middle,
             webs: [shape.shear[1], shape.shear[0]],
             cell: shape.cell,
             flat: shape.flat,
@@ -436,11 +440,7 @@ mod tests {
     fn a_ringing_length_books_all_that_is_done_to_it() {
         let steel = [Material::steel("s", 340e6, 450e6)];
         let (dt, l) = (1.0 / 16e3, 0.12);
-        let shape = Shape::new(
-            &Section::boxed(0.06, 0.09, 1.6e-3).walls,
-            &steel[0],
-            0.5 * l,
-        );
+        let shape = Shape::new(&Section::boxed(0.06, 0.09, 1.6e-3), &steel[0], 0.5 * l);
         for to in [0.6, 0.9, 1.1, 1.3] {
             let mut s = Span::new(&shape, &steel[0], 0, l);
             // As a car's are, to be carried by its steps.

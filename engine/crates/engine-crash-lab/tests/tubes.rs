@@ -9,7 +9,7 @@ fn all(presses: Vec<Press>) -> Vec<f64> {
         .into_iter()
         .map(|p| {
             thread::spawn(move || {
-                let r = p.crush(0.9);
+                let r = p.crush(|s| 0.9 * s);
                 let share = r.mean / p.theory();
                 println!(
                     "{:3.0} mm, mesh {}{}: {share:.2} of theory, gap {:.2} %",

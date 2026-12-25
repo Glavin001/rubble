@@ -3,6 +3,7 @@
 use crate::barrier;
 use crate::record::GROUND;
 use crate::shapes::{post, slab};
+use crate::tyre::turn;
 use engine_crash::{model::SKIN, Model};
 use glam::DVec3;
 use serde_json::json;
@@ -71,6 +72,8 @@ pub const NAMES: [&str; 10] = [
 /// how thick it is.
 const POLE_AT: f64 = 1.113;
 const POLE: f64 = 0.254;
+/// How high the eight cells stand that measure what it is pushed with (m), and its top.
+const CELLS: [f64; 9] = [0.182, 0.47, 0.698, 0.986, 1.212, 1.641, 1.854, 2.053, 2.2];
 /// How far ahead of the middle between its axles the edge of the cart's face meets a car (m),
 /// where the axles of the Kit's are, and how far askew the cart goes: 49 CFR 571.214.
 const CART_AT: f64 = 0.94;
@@ -159,7 +162,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             // Straight ahead of the place on its side.
             let off = 0.5 * POLE + 2.0 * APART;
             let at = DVec3::new(half, 0.0, -POLE_AT) + way * (off / way.x);
-            post(&mut model, "pole", at, 0.5 * POLE, 2.0);
+            post(&mut model, "pole", at, 0.5 * POLE, &CELLS);
             (seat, barrier, struck) = (MIDDLE, Some("pole"), Some(DVec3::X));
             let title = format!("Sideways into a pole at {kmh:.0} km/h");
             let view = json!({"yaw": 0.6, "pitch": 0.4, "far": 9.0, "mid": [0.2, 0.6, -1.2]});
@@ -266,8 +269,8 @@ fn roll(m: &mut Model, v: f64) {
         .map(|t| t.body)
         .collect();
     for w in wheels {
-        let b = &mut m.bodies[w as usize];
-        b.spin = [v / b.at[1], 0.0, 0.0];
+        let up = m.bodies[w as usize].at[1];
+        turn(m, w, DVec3::X * (v / up));
     }
 }
 

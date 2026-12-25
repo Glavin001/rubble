@@ -9,7 +9,8 @@
 //! sheets (`docs/crash-solver.md`). What is not published is marked as assumed. The air that is
 //! trapped in the cells and adds to their strength in a fast crash is left out.
 
-use crate::shapes::{anchor, tyre};
+use crate::shapes::anchor;
+use crate::tyre::{turn, tyre, Tyre, TREAD};
 use engine_crash::material::Flow;
 use engine_crash::model::{Anchor, Body, Mount, Tie, Tri, SKIN};
 use engine_crash::{Material, Model, Sim};
@@ -226,12 +227,13 @@ pub fn rolling(blocks: &[Block], cart: &Cart, v: f64, crab: f64) -> Model {
     for z in [-cart.axle, -cart.axle - cart.wheelbase] {
         for x in [0.5, -0.5].map(|s| s * cart.track) {
             let at = DVec3::new(x, R, z);
-            // Its mass near its rim.
-            let (turns, tips) = (WHEEL * (0.8 * R).powi(2), 0.5 * WHEEL * (0.8 * R).powi(2));
+            // Without its tread, which goes its own ways.
+            let kg = WHEEL * (1.0 - TREAD);
+            let (turns, tips) = (kg * (0.62 * R).powi(2), 0.5 * kg * (0.62 * R).powi(2));
             let [x2, z2, xz] = [axle.x * axle.x, axle.z * axle.z, axle.x * axle.z];
             m.bodies.push(Body {
                 at: at.into(),
-                mass: WHEEL,
+                mass: kg,
                 // About its axle, and less when it tips.
                 inertia: [
                     tips + (turns - tips) * x2,
@@ -245,7 +247,13 @@ pub fn rolling(blocks: &[Block], cart: &Cart, v: f64, crab: f64) -> Model {
             });
             let wheel = m.bodies.len() as u32 - 1;
             wheels.push(wheel);
-            tyre(&mut m, wheel, at, axle, R, WIDE, part);
+            let on = Tyre {
+                r: R,
+                wide: WIDE,
+                kg: TREAD * WHEEL,
+                load: 0.25 * cart.kg * 9.81,
+            };
+            tyre(&mut m, wheel, at, axle, &on, part);
             const F: f64 = Mount::FIRM;
             m.mounts.push(Mount {
                 axes: [axle.into(), [0.0, 1.0, 0.0]],
@@ -256,12 +264,14 @@ pub fn rolling(blocks: &[Block], cart: &Cart, v: f64, crab: f64) -> Model {
     }
     // The frame is what is left of the whole.
     let rest = m.bodies[1..].iter().map(|b| (b.at, b.mass));
+    let treads = m.lumps.iter().map(|&(i, kg)| (m.points[i as usize], kg));
     rest.chain(sheets(&m))
+        .chain(treads)
         .for_each(|(at, kg)| whole.bear(at, -kg));
     m.bodies[0] = whole;
     m.drive((way * v).into());
     for w in wheels {
-        m.bodies[w as usize].spin = (axle * (v / R)).into();
+        turn(&mut m, w, axle * (v / R));
     }
     m
 }

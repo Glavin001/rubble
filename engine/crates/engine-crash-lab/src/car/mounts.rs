@@ -4,7 +4,7 @@
 use super::build::{mounted, Build, Grip};
 use super::holds::fastener;
 use super::parts::Shape;
-use crate::shapes::tyre;
+use crate::tyre::{tyre, Tyre, TREAD};
 use engine_crash::model::{Anchor, Mount, Tie};
 use engine_crash::Material;
 use engine_vehiclegen::kit::asm::Axle;
@@ -136,13 +136,21 @@ impl Build<'_> {
         self.m
             .boxed(hub, at.to_array(), [side_of; 3], 1e-3, knuckle);
         self.m.bodies[hub as usize].metal = Some(self.stuff(steel));
+        // The rim, the beads and the sidewalls; the tread goes its own ways.
+        let tread = TREAD * a.wheel_kg;
         const N: usize = 12;
         for k in 0..N {
             let t = k as f64 / N as f64 * std::f64::consts::TAU;
-            let out = DVec3::new(0.0, t.cos(), t.sin()) * 0.8 * a.tyre_r;
-            self.carry(wheel, at + out, a.wheel_kg / N as f64);
+            let out = DVec3::new(0.0, t.cos(), t.sin()) * 0.62 * a.tyre_r;
+            self.carry(wheel, at + out, (a.wheel_kg - tread) / N as f64);
         }
-        tyre(&mut self.m, wheel, at, DVec3::X, a.tyre_r, a.tyre_w, part);
+        let on = Tyre {
+            r: a.wheel_y,
+            wide: a.tyre_w,
+            kg: tread,
+            load: (load + a.wheel_kg + a.hub_kg) * G,
+        };
+        tyre(&mut self.m, wheel, at, DVec3::X, &on, part);
         let bearing = Mount {
             stiff: [F, F, F, 0.0, F, F],
             most: [80e3, 80e3, 80e3, F, 4e3, 4e3],

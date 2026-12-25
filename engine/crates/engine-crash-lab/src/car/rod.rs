@@ -1,4 +1,7 @@
 //! A member of the Kit, a section along a path, cut into straight lengths between stations.
+//!
+//! One with a closed section is also cut in two along it, into the half that faces out of the car
+//! and the half that faces in, as real ones are pressed: struck from outside it can be squashed.
 
 use engine_crash::model::{Section, Wall};
 use engine_vehiclegen::kit::asm::Swept;
@@ -8,6 +11,12 @@ use glam::{DVec2, DVec3};
 const WALLS: usize = 6;
 /// How far off its outline a wall may lie before corners are given up for being too many (m).
 const OFF: f64 = 0.004;
+
+/// Only a member this deep is cut in two: pressed flat, a thinner one gives way by no more than
+/// the gaps between a car's panels.
+const WIDE: f64 = 0.04;
+/// And no further under the car's outside than this: about where doors and bumpers have it.
+const DEEP: f64 = 0.25;
 
 /// A stretch of one build: up to where, its gauge and in how many sheets.
 #[derive(Clone, Copy, Debug)]
@@ -31,8 +40,28 @@ pub struct Rod {
     closed: bool,
     /// The outline's points that are corners all along.
     corners: Vec<usize>,
+    /// Of each corner, whether it is the outer half's; none if it stays whole.
+    outer: Option<Vec<bool>>,
     /// Where it is held as one with what it meets.
     pub knots: Vec<f64>,
+}
+
+/// What stands between two knots.
+pub struct Length {
+    pub ends: [DVec3; 2],
+    pub side: DVec3,
+    /// Its section, or its outer and its inner half.
+    pub sections: Vec<Section>,
+}
+
+/// A wall between the halves, at a knot: from the outer to the inner one.
+pub struct Between {
+    pub at: [DVec3; 2],
+    pub along: DVec3,
+    /// How much of the member it stands for (m), its gauge and in how many sheets.
+    pub length: f64,
+    pub thick: f64,
+    pub sheets: f64,
 }
 
 impl Rod {
@@ -42,6 +71,7 @@ impl Rod {
             runs: Vec::new(),
             closed: s.closed,
             corners: Vec::new(),
+            outer: None,
             knots: Vec::new(),
         };
         r.add(s, run);
@@ -112,6 +142,63 @@ impl Rod {
         (0..self.knots.len())
             .min_by(|a, b| far(a).total_cmp(&far(b)))
             .expect("a rod has knots")
+    }
+
+    fn along(&self, s: f64) -> DVec3 {
+        (self.point(s + 0.01) - self.point(s - 0.01)).normalize_or_zero()
+    }
+    /// Whether a place is inside its section, further from its ends than it is wide.
+    fn has_inside(&self, p: DVec3) -> bool {
+        let s = self.nearest(p);
+        let along = self.along(s);
+        let (at, u, ring) = self.at(s);
+        let y = u.reject_from_normalized(along).normalize_or_zero();
+        let z = along.cross(y);
+        let flat = |q: DVec3| DVec2::new(q.dot(y), q.dot(z));
+        let wide = 2.0 * ring.iter().map(|q| q.length()).sum::<f64>() / ring.len() as f64;
+        if !self.closed || s < wide || s > self.long() - wide {
+            return false;
+        }
+        let (p, ring): (DVec2, Vec<DVec2>) = (flat(p - at), ring.into_iter().map(flat).collect());
+        // A ray from a place inside leaves through one wall more than it comes in by.
+        let next = |i: usize| ring[(i + 1) % ring.len()];
+        let through = (0..ring.len()).filter(|&i| {
+            let (a, b) = (ring[i], next(i));
+            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+        });
+        through.count() % 2 == 1
+    }
+    /// Ends it where it goes into another's side, as it is welded there: the Kit runs some on to
+    /// the far wall, which would prop the other open. Where the two run on side by side, one in
+    /// the other, both stay.
+    pub fn end_at(&mut self, other: &Rod) {
+        const STEP: f64 = 2e-3;
+        let long = self.long();
+        let inside = |from: f64, way: f64| {
+            let on = other.along(other.nearest(self.point(from)));
+            if self.along(from).dot(on).abs() > 0.5f64.sqrt() {
+                return 0.0;
+            }
+            let at = |k: usize| from + way * STEP * k as f64;
+            let most = (0.5 * long / STEP) as usize;
+            let out = (0..most).find(|&k| !other.has_inside(self.point(at(k))));
+            out.map_or(0.0, |k| STEP * k as f64)
+        };
+        let (a, b) = (inside(0.0, 1.0), long - inside(long, -1.0));
+        if a == 0.0 && b == long {
+            return;
+        }
+        let cut = |s: f64| {
+            let (at, u, ring) = self.at(s);
+            Station { s, at, u, ring }
+        };
+        let (first, last) = (cut(a), cut(b));
+        self.stations.retain(|t| t.s > a + STEP && t.s < b - STEP);
+        self.stations.insert(0, first);
+        self.stations.push(last);
+        self.stations.iter_mut().for_each(|t| t.s -= a);
+        self.runs.iter_mut().for_each(|r| r.to = r.to.min(b) - a);
+        self.runs.retain(|r| r.to > 0.0);
     }
 
     /// Chooses the knots: its ends, then the places asked for, the heaviest first and none too
@@ -211,12 +298,115 @@ impl Rod {
         }
     }
 
-    /// The length between two knots: its ends, its side and its section.
-    pub fn length(&self, k: usize) -> ([DVec3; 2], DVec3, Section) {
-        let (from, to) = (self.knots[k], self.knots[k + 1]);
+    /// Cuts it into an outer and an inner half, if it is closed, wide enough for that to matter,
+    /// and just under the surface of the car, which fills `room`: there it is struck across.
+    /// What lies deeper takes its load end on, and the step carries that and its bending better
+    /// in one piece. A half has a wall of its own at least.
+    pub fn halve(&mut self, room: [DVec3; 2]) {
+        let n = self.corners.len();
+        if !self.closed || n < 4 {
+            return;
+        }
+        let at = |i: usize| self.stations[i.min(self.stations.len() - 1)].at;
+        let out = |i: usize| {
+            let along = (at(i + 1) - at(i.saturating_sub(1))).normalize();
+            let way = at(i) - 0.5 * (room[0] + room[1]);
+            way.reject_from_normalized(along).normalize_or_zero()
+        };
+        // How far it is to the car's outside that way.
+        let deep = |i: usize| {
+            let (p, way) = (at(i), out(i));
+            let to = |c: usize| (room[(way[c] > 0.0) as usize][c] - p[c]) / way[c];
+            (0..3).map(to).fold(f64::MAX, f64::min)
+        };
+        let all = self.stations.len();
+        if (0..all).map(deep).sum::<f64>() / all as f64 > DEEP {
+            return;
+        }
+        // How well walls `a` and `b` divide it, as the mean over its stations: the share of its
+        // depth that they are, and how squarely that is outwards. Then how far apart the halves
+        // stand, and whether the one after `a` is the outer one.
+        let apart = |a: usize, b: usize| {
+            let one = |(i, s): (usize, &Station)| {
+                let wall = |k: usize| s.ring[self.corners[(k + 1) % n]] - s.ring[self.corners[k]];
+                let web = 0.5 * (wall(a) - wall(b));
+                let (long, across) = (web.length().max(1e-6), web.normalize_or_zero());
+                let on = self.corners.iter().map(|&c| s.ring[c].dot(across));
+                let (lo, hi) = on.fold((f64::MAX, f64::MIN), |r, d| (r.0.min(d), r.1.max(d)));
+                let out = across.dot(out(i));
+                [out * out * long / (hi - lo).max(1e-6), long, out]
+            };
+            let all: Vec<[f64; 3]> = self.stations.iter().enumerate().map(one).collect();
+            [0, 1, 2].map(|k| all.iter().map(|w| w[k]).sum::<f64>() / all.len() as f64)
+        };
+        let all = (0..n).flat_map(|a| (a + 2..n).map(move |b| (a, b)));
+        let all = all.filter(|(a, b)| a + n - b >= 2);
+        let all = all.map(|(a, b)| (apart(a, b), a, b));
+        let best = all.max_by(|p, q| p.0[0].total_cmp(&q.0[0]));
+        let ([_, wide, beyond], a, b) = best.expect("four corners make two halves");
+        if wide > WIDE {
+            let outer = |k: usize| (k > a && k <= b) == (beyond > 0.0);
+            self.outer = Some((0..n).map(outer).collect());
+        }
+    }
+    /// How many bodies each of its stations is.
+    pub fn bodies(&self) -> usize {
+        1 + self.outer.is_some() as usize
+    }
+    /// Its middle at a knot, or that of one of its halves there.
+    pub fn middle(&self, k: usize, half: usize) -> DVec3 {
+        let Some(outer) = &self.outer else {
+            return self.point(self.knots[k]);
+        };
+        let ring = self.ring(k);
+        let own = outer.iter().zip(ring).filter(|c| *c.0 == (half == 0));
+        let (sum, n) = own.fold((DVec3::ZERO, 0.0), |(s, n), (_, p)| (s + p, n + 1.0));
+        sum / n
+    }
+    /// Which half at a knot a place is nearest to.
+    pub fn half(&self, k: usize, p: DVec3) -> usize {
+        if self.outer.is_none() {
+            return 0;
+        }
+        let [out, inn] = [0, 1].map(|h| self.middle(k, h));
+        ((p - 0.5 * (out + inn)).dot(out - inn) < 0.0) as usize
+    }
+    /// Which half a corner is of.
+    pub fn half_of(&self, corner: usize) -> usize {
+        self.outer.as_ref().map_or(0, |o| !o[corner] as usize)
+    }
+    /// The walls between its halves at a knot.
+    pub fn between(&self, k: usize) -> Vec<Between> {
+        let Some(outer) = &self.outer else {
+            return Vec::new();
+        };
+        let near = |i: usize| self.knots[i.min(self.knots.len() - 1)];
+        let (from, to) = (near(k.saturating_sub(1)), near(k + 1));
+        let along = (self.point(to) - self.point(from)).normalize();
+        let (from, to) = (0.5 * (from + near(k)), 0.5 * (to + near(k)));
+        let ring = self.ring(k);
+        let n = ring.len();
+        let (thick, sheets) = self.build(from, to);
+        let cut = (0..n).filter(|&w| outer[w] != outer[(w + 1) % n]);
+        let one = |w: usize| {
+            let ends = [ring[w], ring[(w + 1) % n]];
+            Between {
+                at: if outer[w] { ends } else { [ends[1], ends[0]] },
+                along,
+                length: to - from,
+                thick,
+                sheets,
+            }
+        };
+        cut.map(one).collect()
+    }
+
+    /// Its build over a stretch is that of the runs it spans, each for its share. The walls keep
+    /// the metal of the corners they cut.
+    fn build(&self, from: f64, to: f64) -> (f64, f64) {
         let (a, y, z) = self.axes(from, to);
         let ring = self.outline(from, to, a, y, z);
-        // Its build is that of the runs it spans, each for its share.
+        let few: Vec<DVec2> = self.corners.iter().map(|&i| ring[i]).collect();
         let (mut thick, mut sheets, mut start) = (0.0, 0.0, 0.0f64);
         for r in &self.runs {
             let share = ((r.to.min(to) - start.max(from)) / (to - from)).max(0.0);
@@ -231,24 +421,44 @@ impl Rod {
                 .map(|i| p[i].distance(p[(i + 1) % n]))
                 .sum::<f64>()
         };
-        let mut few: Vec<DVec2> = self.corners.iter().map(|&i| ring[i]).collect();
-        few.dedup_by(|a, b| a.distance(*b) < 2e-3);
-        if self.closed && few.len() > 1 && few[0].distance(few[few.len() - 1]) < 2e-3 {
+        (thick * round(&ring) / round(&few), sheets.max(1.0))
+    }
+    /// What stands between a knot and the next.
+    pub fn length(&self, k: usize) -> Length {
+        let (from, to) = (self.knots[k], self.knots[k + 1]);
+        let (a, y, z) = self.axes(from, to);
+        let ring = self.outline(from, to, a, y, z);
+        let (thick, sheets) = self.build(from, to);
+        let corners = self.corners.iter().enumerate();
+        let mut few: Vec<(DVec2, usize)> =
+            corners.map(|(c, &i)| (ring[i], self.half_of(c))).collect();
+        few.dedup_by(|a, b| a.0.distance(b.0) < 2e-3);
+        if self.closed && few.len() > 1 && few[0].0.distance(few[few.len() - 1].0) < 2e-3 {
             few.pop();
         }
-        // The walls keep the metal of the corners they cut.
-        let thick = thick * round(&ring) / round(&few);
         let n = few.len();
         let walls = (0..if self.closed { n } else { n - 1 }).map(|i| Wall {
-            from: few[i].to_array(),
-            to: few[(i + 1) % n].to_array(),
+            from: few[i].0.to_array(),
+            to: few[(i + 1) % n].0.to_array(),
             thick,
-            sheets: sheets.max(1.0),
+            sheets,
         });
-        let section = Section {
+        let whole = Section {
             walls: walls.collect(),
+            others: Vec::new(),
         };
-        ([a, self.point(to)], y, section)
+        let sections = if self.outer.is_some() {
+            let first: Vec<bool> = few.iter().map(|c| c.1 == 0).collect();
+            let halves = whole.halves(&first);
+            halves.expect("a half has a wall of its own").0.into()
+        } else {
+            vec![whole]
+        };
+        Length {
+            ends: [a, self.point(to)],
+            side: y,
+            sections,
+        }
     }
     /// Its corners at a knot, for the skin that things touch.
     pub fn ring(&self, k: usize) -> Vec<DVec3> {

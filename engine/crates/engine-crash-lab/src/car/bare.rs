@@ -89,6 +89,12 @@ pub fn cover(m: &mut Model, done: &mut Cleared) {
         );
         *r = (r.0.min(p), r.1.max(p));
     }
+    // The halves of a member have the skin between them.
+    for w in &m.webs {
+        let [a, b] = w.bodies.map(|b| room[b as usize]);
+        let both = (a.0.min(b.0), a.1.max(b.1));
+        w.bodies.iter().for_each(|&b| room[b as usize] = both);
+    }
     let steel = Material::mild();
     let part = m.part("weight");
     for (b, (lo, hi)) in room.into_iter().enumerate() {

@@ -10,4 +10,6 @@ pub mod pulse;
 pub mod record;
 pub mod scenes;
 pub mod shapes;
+pub mod squash;
+pub mod tyre;
 pub mod wreck;

@@ -33,6 +33,10 @@ impl Model {
             l.at.iter_mut().for_each(shift);
             turn(&mut l.side);
         }
+        for w in &mut m.webs {
+            w.at.iter_mut().for_each(shift);
+            turn(&mut w.along);
+        }
         m
     }
 
@@ -88,6 +92,11 @@ impl Model {
             l.section += sections;
             l.part += parts;
             l
+        }));
+        self.webs.extend(m.webs.iter().map(|&(mut w)| {
+            w.bodies = w.bodies.map(|b| b + bodies);
+            w.material += materials;
+            w
         }));
     }
 

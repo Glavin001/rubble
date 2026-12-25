@@ -22,7 +22,7 @@
 //! ê = ε̄/soft the mean strain at the true stiffness, the depths' stresses are C(ê + ε̃), so the
 //! flow is worked out as if nothing were softened and its mean part then counts `soft` times.
 
-use crate::fold::{self, Law};
+use crate::fold::{self, Ways};
 use crate::material::{Material, SPRINGY};
 use crate::simd::{Grid, Plain, Wide, F8, L, SPAN, V3};
 use crate::wide;
@@ -94,9 +94,11 @@ const NOTHING: f32 = 1e-15;
 /// The folds hidden inside each triangle ([`crate::fold`]).
 #[derive(Clone, Copy, Debug)]
 struct Tucks {
-    /// The stresses they take when slow (Pa).
-    peak: F8,
-    mean: F8,
+    /// The stresses they take when slow (Pa), the mean of all ways and what goes with the cosine
+    /// and the sine of twice the angle from the first edge; and the least of any way.
+    peak: [F8; 3],
+    mean: [F8; 3],
+    least: [F8; 2],
     /// The least stress any more folding could take now.
     ease: F8,
     /// The shortening in them (logarithmic: 11, 22, 12), and the share of the area left showing.
@@ -149,7 +151,7 @@ pub struct Seed {
     pub back: [bool; 3],
     pub thick: f64,
     /// Folding inside it, and the width of its wall (m).
-    pub law: Law,
+    pub law: Ways,
     pub width: f64,
     pub material: u16,
 }
@@ -197,8 +199,9 @@ impl Block {
             light: zero,
             depth: [depth; DEPTHS],
             tucks: Tucks {
-                peak: F8::all(f32::MAX),
-                mean: F8::all(f32::MAX),
+                peak: [F8::all(f32::MAX), zero, zero],
+                mean: [F8::all(f32::MAX), zero, zero],
+                least: [F8::all(f32::MAX); 2],
                 ease: F8::all(f32::MAX),
                 gone: [zero; 3],
                 shown: one,
@@ -251,9 +254,14 @@ impl Block {
             b.nu.0[i] = m.nu as f32;
             b.light.0[i] = (1.0 / m.density) as f32;
             let cell = (2.0 * area).sqrt();
-            b.tucks.peak.0[i] = s.law.peak as f32;
-            b.tucks.ease.0[i] = s.law.peak as f32;
-            b.tucks.mean.0[i] = s.law.mean as f32;
+            for k in 0..3 {
+                b.tucks.peak[k].0[i] = s.law.peak[k] as f32;
+                b.tucks.mean[k].0[i] = s.law.mean[k] as f32;
+            }
+            let least = s.law.least();
+            b.tucks.ease.0[i] = least.peak as f32;
+            b.tucks.least[0].0[i] = least.peak as f32;
+            b.tucks.least[1].0[i] = least.mean as f32;
             b.tucks.pace.0[i] = (fold::RATE * cell / s.width) as f32;
             let (y, slope) = m.flow.at(0.0);
             for d in &mut b.depth {
@@ -422,7 +430,12 @@ fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]:
     let r = radius.max(W::all(1e-20));
     let (cos, sin) = (dif / r, shear / r);
     let lift = W::load(&b.lift);
-    let (peak, mean) = (W::load(&b.peak), W::load(&b.mean));
+    // The strength along the greater principal stress and along the lesser, square to it.
+    let (p, m) = (&b.peak, &b.mean);
+    let (mid_p, dif_p) = (W::load(&p[0]), W::load(&p[1]) * cos + W::load(&p[2]) * sin);
+    let (mid_m, dif_m) = (W::load(&m[0]), W::load(&m[1]) * cos + W::load(&m[2]) * sin);
+    let mean = [mid_m + dif_m, mid_m - dif_m];
+    let peak = [(mid_p + dif_p).max(mean[0]), (mid_p - dif_p).max(mean[1])];
     let was = [
         W::load(&b.gone[0]),
         W::load(&b.gone[1]),
@@ -431,8 +444,8 @@ fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]:
     let mid = (was[0] + was[1]) * 0.5;
     let dev = (was[0] - was[1]) * 0.5 * cos + was[2] * sin;
     // Along the greater principal stress, then the lesser: how far it folds, or unfolds.
-    let a = along(sum + radius, -(mid + dev), peak, mean, lift / c, soft);
-    let b2 = along(sum - radius, dev - mid, peak, mean, lift / c, soft);
+    let a = along(sum + radius, -(mid + dev), peak[0], mean[0], lift / c, soft);
+    let b2 = along(sum - radius, dev - mid, peak[1], mean[1], lift / c, soft);
     // Giving way one way moves the stress across by ν: where both give, they share it.
     let both = W::pick(a.abs().min(b2.abs()).gt(zero), nu, zero);
     let k = one / (one - both * both);
@@ -449,7 +462,8 @@ fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]:
     // Next time, the most folded way through it gives first.
     let d = (now[0] - now[1]) * 0.5;
     let most = (d * d + now[2] * now[2]).sqrt() - (now[0] + now[1]) * 0.5;
-    fold::stress(peak, mean, most.max(zero)).store(&mut b.ease);
+    let least = [W::load(&b.least[0]), W::load(&b.least[1])];
+    fold::stress(least[0], least[1], most.max(zero)).store(&mut b.ease);
     by
 }
 

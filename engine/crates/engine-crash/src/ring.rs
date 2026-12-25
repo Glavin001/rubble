@@ -21,7 +21,7 @@ pub struct Share {
     pub arm: DVec3,
 }
 
-/// Its six ways to ring: stretch, twist, S-bending ×2 and C-bending ×2, each scaled by the root
+/// Its six ways to ring: stretch along its section's middle, twist, S-bending ×2 and C-bending ×2, each scaled by the root
 /// of its stiffness.
 pub struct Ring {
     pull: [[DVec3; 2]; 6],
@@ -52,13 +52,16 @@ impl Ring {
         let mix = |a: Slope, b: Slope, p: f64, q: f64| -> Slope {
             [0, 1].map(|i| [0, 1].map(|k| a[i][k] * p + b[i][k] * q))
         };
+        let bent = [mix(a2, b2, -1.0, 1.0), mix(a3, b3, -1.0, 1.0)];
+        // Off the line between its ends, its middle is stretched by bending too.
+        let by = mix(bent[0], bent[1], m.middle[0], -m.middle[1]);
         let each = [
-            long,
+            mix(long, by, 1.0, 1.0),
             twist,
             mix(a2, b2, 0.5, 0.5),
             mix(a3, b3, 0.5, 0.5),
-            mix(a2, b2, -1.0, 1.0),
-            mix(a3, b3, -1.0, 1.0),
+            bent[0],
+            bent[1],
         ];
         let mut r = Ring {
             pull: [[DVec3::ZERO; 2]; 6],
