@@ -4,8 +4,10 @@ mod bare;
 mod boxes;
 pub mod build;
 pub mod clear;
+mod cradle;
 mod flaps;
 pub mod holds;
+pub mod laden;
 pub mod mend;
 pub mod mounts;
 pub mod net;
@@ -42,6 +44,7 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let a = (w.build)("{}")?;
     let r = a.resolve()?;
     let mut parts = parts::Parts::new(&a, &r, cell);
+    cradle::open(&mut parts);
     let b = Build::new(&mut parts, cell);
     let report = Report {
         cleared: b.cleared,

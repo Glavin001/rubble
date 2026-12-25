@@ -6,53 +6,60 @@ use glam::DVec3;
 
 impl Section {
     /// Cut in two along the member, as the shells that real ones are pressed from: `first` says
-    /// of each corner whether it goes with the first half, and each of the two walls between the
-    /// halves goes half with each. Those two walls hold the halves apart ([`Web`]); which they
-    /// are is returned too. Corner k is where wall k starts. Only a closed section can be cut,
-    /// and only so that each half is in one piece.
-    pub fn halves(&self, first: &[bool]) -> Option<([Section; 2], [usize; 2])> {
+    /// of each corner whether it goes with the first half, and each wall between the halves goes
+    /// half with each. Those walls hold the halves apart ([`Web`]): two of a closed section, one of
+    /// an open one. Which they are is returned too. Corner k is where wall k starts, and an open
+    /// section has one more. A section can only be cut so that each half is in one piece.
+    pub fn halves(&self, first: &[bool]) -> Option<([Section; 2], Vec<usize>)> {
         let w = &self.walls;
-        let n = w.len();
+        let (n, corners) = (w.len(), first.len());
         let meets = |k: usize| {
             let (a, b) = (w[k].to, w[(k + 1) % n].from);
             (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6
         };
-        let cut = |k: &usize| first[*k] != first[(k + 1) % n];
-        let cuts: Vec<usize> = (0..n).filter(cut).collect();
-        let [a, b] = cuts[..] else {
-            return None;
-        };
-        if first.len() != n || !(0..n).all(meets) {
+        let closed = corners == n;
+        if !(closed || corners == n + 1) || !(0..corners - 1).all(|k| k + 1 == n || meets(k)) {
             return None;
         }
-        // From the middle of one cut wall round to the middle of the other.
-        let half = |from: usize, to: usize| {
-            let middle = |k: usize| [0, 1].map(|c| 0.5 * (w[k].from[c] + w[k].to[c]));
-            let mut walls = vec![Wall {
-                from: middle(from),
-                ..w[from]
-            }];
-            let mut k = (from + 1) % n;
-            while k != to {
-                walls.push(w[k]);
-                k = (k + 1) % n;
-            }
-            walls.push(Wall {
-                to: middle(to),
-                ..w[to]
+        if closed != meets(n - 1) {
+            return None;
+        }
+        let cuts: Vec<usize> = (0..n)
+            .filter(|&k| first[k] != first[(k + 1) % corners])
+            .collect();
+        // From the middle of a cut wall, or the first end, to the middle of the next, or the last.
+        let middle = |k: usize| [0, 1].map(|c| 0.5 * (w[k].from[c] + w[k].to[c]));
+        let half = |from: Option<usize>, to: Option<usize>| {
+            let mut walls = Vec::new();
+            let mut k = from.map_or(0, |a| {
+                walls.push(Wall {
+                    from: middle(a),
+                    ..w[a]
+                });
+                (a + 1) % n
             });
+            let end = to.unwrap_or(n);
+            while k != end {
+                walls.push(w[k]);
+                k = if closed { (k + 1) % n } else { k + 1 };
+            }
+            walls.extend(to.map(|b| Wall {
+                to: middle(b),
+                ..w[b]
+            }));
             walls
         };
-        let (one, other) = (half(a, b), half(b, a));
+        let (one, other) = match (closed, &cuts[..]) {
+            (true, &[a, b]) => (half(Some(a), Some(b)), half(Some(b), Some(a))),
+            (false, &[a]) => (half(Some(a), None), half(None, Some(a))),
+            _ => return None,
+        };
         let [one, other] = [(&one, &other), (&other, &one)].map(|(own, others)| Section {
             walls: own.clone(),
             others: others.clone(),
         });
-        Some(if first[(a + 1) % n] {
-            ([one, other], [a, b])
-        } else {
-            ([other, one], [a, b])
-        })
+        let after = first[(cuts[0] + 1) % corners];
+        Some((if after { [one, other] } else { [other, one] }, cuts))
     }
 }
 
@@ -142,7 +149,7 @@ impl Model {
             if let Some((_, webs, first)) = &split {
                 let half = |a: DVec3, b: DVec3| 0.5 * a.distance(b);
                 let length = half(p[k.saturating_sub(1)], at) + half(at, p[(k + 1).min(last)]);
-                for &w in webs {
+                for &w in webs.iter() {
                     let [a, b] = edges[w];
                     let [a, b] = if first[a] { [a, b] } else { [b, a] };
                     self.webs.push(Web {
@@ -216,10 +223,17 @@ mod tests {
         // Two corners across from each other are no half.
         assert!(whole.halves(&[true, false, true, false]).is_none());
         assert!(whole.halves(&[true; 4]).is_none());
+        // An open one has one wall between its halves.
         let open = Section {
             walls: whole.walls[..3].to_vec(),
             others: Vec::new(),
         };
+        let (halves, webs) = open.halves(&[true, true, false, false]).unwrap();
+        assert_eq!(webs, [1]);
+        assert_eq!(halves.each_ref().map(|h| h.walls.len()), [2, 2]);
+        assert!((round(&halves[0]) + round(&halves[1]) - round(&open)).abs() < 1e-12);
+        assert!(halves[0].walls[0].from == open.walls[0].from);
+        assert!(open.halves(&[true, false, true, true]).is_none());
         assert!(open.halves(&[true, true, false]).is_none());
     }
 }

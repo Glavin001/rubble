@@ -15,8 +15,11 @@ const OFF: f64 = 0.004;
 /// Only a member this deep is cut in two: pressed flat, a thinner one gives way by no more than
 /// the gaps between a car's panels.
 const WIDE: f64 = 0.04;
-/// And no further under the car's outside than this: about where doors and bumpers have it.
-const DEEP: f64 = 0.25;
+/// An open one's web may bow this far.
+const BOW: f64 = 0.01;
+/// And no further under the car's outside than this: about where doors have it, and what carries
+/// the radiators behind a bumper.
+const DEEP: f64 = 0.3;
 
 /// A stretch of one build: up to where, its gauge and in how many sheets.
 #[derive(Clone, Copy, Debug)]
@@ -44,6 +47,8 @@ pub struct Rod {
     outer: Option<Vec<bool>>,
     /// Where it is held as one with what it meets.
     pub knots: Vec<f64>,
+    /// Where it is bent so sharply that it needs a knot, whatever else is near.
+    pub bends: Vec<f64>,
 }
 
 /// What stands between two knots.
@@ -53,6 +58,9 @@ pub struct Length {
     /// Its section, or its outer and its inner half.
     pub sections: Vec<Section>,
 }
+
+/// The way across a web, given where each corner is.
+type Web<'a> = dyn Fn(&dyn Fn(usize) -> DVec3) -> DVec3 + 'a;
 
 /// A wall between the halves, at a knot: from the outer to the inner one.
 pub struct Between {
@@ -73,6 +81,7 @@ impl Rod {
             corners: Vec::new(),
             outer: None,
             knots: Vec::new(),
+            bends: Vec::new(),
         };
         r.add(s, run);
         r
@@ -208,6 +217,7 @@ impl Rod {
         let mut knots = vec![0.0, long];
         // Where its build changes, if nothing else is there.
         asked.extend(self.runs.iter().map(|r| (r.to, 0.5)));
+        asked.extend(self.bends.iter().map(|&s| (s, f64::MAX)));
         asked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
         for (s, _) in asked {
             if knots.iter().all(|k: &f64| (k - s).abs() > 0.6 * cell) {
@@ -256,14 +266,7 @@ impl Rod {
     /// (Douglas and Peucker's way), looked at all along it at once.
     fn find_corners(&self) -> Vec<usize> {
         let n = self.stations[0].ring.len();
-        let far = |i: usize, a: usize, b: usize| {
-            // The mean over the stations, so that one odd one does not decide.
-            let one = |s: &Station| {
-                let (p, a, b) = (s.ring[i % n], s.ring[a % n], s.ring[b % n]);
-                super::net::on_line(p, a, b).distance(p)
-            };
-            self.stations.iter().map(one).sum::<f64>() / self.stations.len() as f64
-        };
+        let far = |i: usize, a: usize, b: usize| self.far([i, a, b]);
         let mut off = OFF;
         loop {
             let mut keep = if self.closed {
@@ -298,19 +301,19 @@ impl Rod {
         }
     }
 
-    /// Cuts it into an outer and an inner half, if it is closed, wide enough for that to matter,
-    /// and just under the surface of the car, which fills `room`: there it is struck across.
-    /// What lies deeper takes its load end on, and the step carries that and its bending better
-    /// in one piece. A half has a wall of its own at least.
+    /// Cuts it into an outer and an inner half, if it is wide enough for that to matter and just
+    /// under the surface of the car, which fills `room`, on any side of it: there it is struck
+    /// across, for what cars hit stands on the ground as they do. What lies deeper takes its load end on, and the step carries that and its bending better in one piece.
+    /// A half has a wall of its own at least.
     pub fn halve(&mut self, room: [DVec3; 2]) {
         let n = self.corners.len();
-        if !self.closed || n < 4 {
+        if n < 4 {
             return;
         }
         let at = |i: usize| self.stations[i.min(self.stations.len() - 1)].at;
         let out = |i: usize| {
             let along = (at(i + 1) - at(i.saturating_sub(1))).normalize();
-            let way = at(i) - 0.5 * (room[0] + room[1]);
+            let way = (at(i) - 0.5 * (room[0] + room[1])) * DVec3::new(1.0, 0.0, 1.0);
             way.reject_from_normalized(along).normalize_or_zero()
         };
         // How far it is to the car's outside that way.
@@ -323,31 +326,56 @@ impl Rod {
         if (0..all).map(deep).sum::<f64>() / all as f64 > DEEP {
             return;
         }
-        // How well walls `a` and `b` divide it, as the mean over its stations: the share of its
-        // depth that they are, and how squarely that is outwards. Then how far apart the halves
-        // stand, and whether the one after `a` is the outer one.
-        let apart = |a: usize, b: usize| {
+        // How well a web divides it, as the mean over its stations: the share of its depth that it
+        // is, and how squarely that is outwards. Then how deep it is that way, and whether the
+        // half after it is the outer one.
+        let apart = |web: &Web| {
             let one = |(i, s): (usize, &Station)| {
-                let wall = |k: usize| s.ring[self.corners[(k + 1) % n]] - s.ring[self.corners[k]];
-                let web = 0.5 * (wall(a) - wall(b));
+                let web = web(&|k| s.ring[self.corners[k % n]]);
                 let (long, across) = (web.length().max(1e-6), web.normalize_or_zero());
                 let on = self.corners.iter().map(|&c| s.ring[c].dot(across));
                 let (lo, hi) = on.fold((f64::MAX, f64::MIN), |r, d| (r.0.min(d), r.1.max(d)));
                 let out = across.dot(out(i));
-                [out * out * long / (hi - lo).max(1e-6), long, out]
+                [
+                    out * out * long / (hi - lo).max(1e-6),
+                    out.abs() * long,
+                    out,
+                ]
             };
             let all: Vec<[f64; 3]> = self.stations.iter().enumerate().map(one).collect();
             [0, 1, 2].map(|k| all.iter().map(|w| w[k]).sum::<f64>() / all.len() as f64)
         };
-        let all = (0..n).flat_map(|a| (a + 2..n).map(move |b| (a, b)));
-        let all = all.filter(|(a, b)| a + n - b >= 2);
-        let all = all.map(|(a, b)| (apart(a, b), a, b));
-        let best = all.max_by(|p, q| p.0[0].total_cmp(&q.0[0]));
-        let ([_, wide, beyond], a, b) = best.expect("four corners make two halves");
-        if wide > WIDE {
-            let outer = |k: usize| (k > a && k <= b) == (beyond > 0.0);
-            self.outer = Some((0..n).map(outer).collect());
-        }
+        // Two walls of a closed one, by the corners they start at, or one from corner to corner of
+        // an open one, which may bow a little between: it is to fold.
+        let all = (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b)));
+        let each = all.filter_map(|(a, b)| {
+            if self.closed {
+                let both = |p: &dyn Fn(usize) -> DVec3| 0.5 * (p(a + 1) - p(a) - p(b + 1) + p(b));
+                (b - a >= 2 && a + n - b >= 2).then(|| (apart(&both), a, b))
+            } else {
+                let flat = (a + 1..b).all(|k| self.far([k, a, b].map(|k| self.corners[k])) < BOW);
+                (a >= 1 && b + 2 <= n && flat).then(|| (apart(&|p| p(b) - p(a)), a, b))
+            }
+        });
+        let best = each.max_by(|p, q| p.0[0].total_cmp(&q.0[0]));
+        let Some(([.., beyond], a, b)) = best.filter(|b| b.0[1] > WIDE) else {
+            return;
+        };
+        let after = |k: usize| if self.closed { k > a && k <= b } else { k >= b };
+        let keep = |k: &usize| self.closed || *k <= a || *k >= b;
+        let kept: Vec<usize> = (0..n).filter(keep).collect();
+        self.outer = Some(kept.iter().map(|&k| after(k) == (beyond > 0.0)).collect());
+        self.corners = kept.iter().map(|&k| self.corners[k]).collect();
+    }
+    /// How far point `i` of its outline is from the line between `a` and `b`: the mean over its
+    /// stations, so that one odd one does not decide.
+    fn far(&self, [i, a, b]: [usize; 3]) -> f64 {
+        let one = |s: &Station| {
+            let n = s.ring.len();
+            let (p, a, b) = (s.ring[i % n], s.ring[a % n], s.ring[b % n]);
+            super::net::on_line(p, a, b).distance(p)
+        };
+        self.stations.iter().map(one).sum::<f64>() / self.stations.len() as f64
     }
     /// How many bodies each of its stations is.
     pub fn bodies(&self) -> usize {
@@ -387,7 +415,8 @@ impl Rod {
         let ring = self.ring(k);
         let n = ring.len();
         let (thick, sheets) = self.build(from, to);
-        let cut = (0..n).filter(|&w| outer[w] != outer[(w + 1) % n]);
+        let walls = if self.closed { n } else { n - 1 };
+        let cut = (0..walls).filter(|&w| outer[w] != outer[(w + 1) % n]);
         let one = |w: usize| {
             let ends = [ring[w], ring[(w + 1) % n]];
             Between {

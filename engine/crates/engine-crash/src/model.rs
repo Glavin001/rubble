@@ -140,9 +140,12 @@ pub struct Spot {
     /// What it holds when pulled apart along that, and when sheared (N).
     pub pull: f64,
     pub shear: f64,
-    /// How far it gives at that load before it lets go (m): for a weld, about the sheet's gauge,
-    /// as the nugget is drawn out of it.
-    pub open: f64,
+    /// How far it gives at those loads before it lets go (m), pulled and sheared.
+    pub open: [f64; 2],
+    /// It holds more the faster it gives: by 1 + `rate` · ln(speed / 1 mm/s) above that, for its
+    /// metal strains over about a millimetre. [`crate::material::Flow::rate`] of that metal.
+    #[serde(default)]
+    pub rate: f64,
 }
 
 /// A point held to a body, for good unless `hold` says what it takes to part them.

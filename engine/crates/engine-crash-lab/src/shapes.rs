@@ -24,6 +24,22 @@ pub fn anchor(m: &mut Model, at: DVec3) -> u32 {
     m.bodies.len() as u32 - 1
 }
 
+/// A wall that never moves, facing -z at z = 0, its skin's points on these lines across and up.
+pub fn wall(m: &mut Model, name: &str, across: &[f64], up: &[f64]) {
+    let part = m.part(name);
+    let body = anchor(m, DVec3::ZERO);
+    let mut ids = Vec::new();
+    for &y in up {
+        // Seen from the front, so that its sheet faces that way.
+        for &x in across.iter().rev() {
+            ids.push(m.point([x, y, 0.0]));
+        }
+    }
+    m.ties.extend(ids.iter().map(|&i| Tie::new(i, body)));
+    let (n, k) = (across.len(), up.len());
+    m.grid(&ids, n - 1, k - 1, false, 1e-3, SKIN, part);
+}
+
 /// A round post that never moves, its foot at `at`. Its skin has a ring of points at each of the
 /// heights `rings`, the last at its top.
 pub fn post(m: &mut Model, name: &str, at: DVec3, r: f64, rings: &[f64]) {

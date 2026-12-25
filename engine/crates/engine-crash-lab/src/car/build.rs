@@ -47,6 +47,10 @@ pub struct Build<'a> {
 /// two lengths to choose from it kicks up or down by where they happen to end: at 25 cm the whole
 /// cabin climbed as the car hit a wall, and on no other mesh.
 const RAILS: f64 = 0.72;
+/// How deep an engine is that stands across the car, with its manifolds (m): four cylinders of 2 to
+/// 2.5 l are 608 to 642 mm. The Kit's box for it is a solid's with as much inertia. What is missing
+/// goes behind it, where the exhaust is; the intake ahead is of plastic, and gives.
+const ENGINE: f64 = 0.625;
 /// How far apart, as a share of a cell, two sheets are held to each other along their seam.
 const SEAM: f64 = 0.7;
 
@@ -208,18 +212,19 @@ impl<'a> Build<'a> {
         let lo = p.mesh.x.iter().fold(DVec3::MAX, |a, &b| a.min(b));
         let hi = p.mesh.x.iter().fold(DVec3::MIN, |a, &b| a.max(b));
         let (at, size) = (0.5 * (lo + hi), hi - lo);
-        let (b, corners) = self
-            .m
-            .block(at.to_array(), size.to_array(), p.mass, 1e-3, part);
-        self.within.extend(corners.iter().map(|&q| (q, at)));
+        let more = match &*p.name {
+            "lump_powertrain" => DVec3::Z * (ENGINE - size.z).max(0.0),
+            _ => DVec3::ZERO,
+        };
+        let (b, mid) = (self.body(at), at - 0.5 * more);
+        let skin = (size + more).to_array();
+        let corners = self.m.boxed(b, mid.to_array(), skin, 1e-3, part);
+        self.within.extend(corners.iter().map(|&q| (q, mid)));
         self.boxes
             .push(corners.try_into().expect("a box has eight"));
-        self.m.bodies[b as usize].mass = 0.0;
-        self.m.bodies[b as usize].inertia = [0.0; 6];
         // The Kit does not say what its blocks are made of. A blow is far harder than any metal
         // springs back from, so which it is makes no difference.
         self.m.bodies[b as usize].metal = Some(self.stuff(Material::mild()));
-        self.carried.push(Carried::default());
         // Eight masses with a solid box's inertia.
         for k in 0..8 {
             let side = DVec3::from([k & 1, k >> 1 & 1, k >> 2].map(|s| s as f64 - 0.5));
@@ -628,9 +633,9 @@ pub enum Grip {
     Hold(usize),
 }
 
-/// Whether it gives, and so is a mount: a hinge, a latch, or whatever holds a block.
+/// Whether it gives, and so is a mount: a hinge, a latch, or whatever holds a block or subframe.
 pub fn mounted(of: &Parts, j: &Join) -> bool {
-    let block = |k: usize| matches!(of.parts[k].shape, Shape::Block);
+    let block = |k: usize| of.parts[k].name.starts_with("lump_");
     matches!(j.kind, JoinKind::Hinge | JoinKind::Latch)
         || (j.kind == JoinKind::Bolt && j.parts.iter().any(|&k| block(k)))
 }
@@ -737,7 +742,8 @@ fn together(spots: &[engine_crash::model::Spot]) -> Option<engine_crash::model::
         normal: normal.normalize_or(DVec3::Y).to_array(),
         pull: spots.iter().map(|s| s.pull).sum(),
         shear: spots.iter().map(|s| s.shear).sum(),
-        open: spots.iter().map(|s| s.open).sum::<f64>() / n,
+        open: [0, 1].map(|c| spots.iter().map(|s| s.open[c]).sum::<f64>() / n),
+        rate: spots.iter().map(|s| s.rate).sum::<f64>() / n,
     })
 }
 

@@ -16,6 +16,7 @@ use engine_crash::{
 };
 use engine_crash_lab::{
     barrier,
+    car::laden::laden,
     car::RATE,
     crash::{self, Crash},
     pulse::{smooth, Pulse, REAL_56},
@@ -81,8 +82,8 @@ struct Run<'a> {
     /// The points of what it is thrown at, and how hard that is pushed at each step (N).
     barrier: Vec<u32>,
     force: Vec<f64>,
-    /// The same of a pole, by the height of its rings of points.
-    cells: Vec<(f64, Vec<u32>, Vec<f64>)>,
+    /// The same of its load cells: of a pole's by their height, of a wall's by [`region`].
+    cells: BTreeMap<String, (Vec<u32>, Vec<f64>)>,
     checked: Checked,
     /// When they first touched (s).
     touch: Option<f64>,
@@ -104,6 +105,28 @@ const PRINT: [f64; 19] = [
     90.0, 100.0, 120.0,
 ];
 
+/// When a barrier's cells are printed (ms after the first touch).
+const CELL_AT: [f64; 14] = [
+    10., 15., 20., 25., 30., 35., 40., 45., 50., 55., 60., 70., 80., 100.,
+];
+
+/// Which of a barrier's load cells its point at `p` is, or which part of a wall: before the
+/// rails, between or outside them, and under, at or over their height.
+fn region(barrier: Option<&str>, [x, y, _]: [f64; 3]) -> Option<String> {
+    let of = |v: f64, at: [f64; 2], names: [&'static str; 3]| {
+        names[at.iter().filter(|&&a| v > a).count()]
+    };
+    match barrier? {
+        "pole" => Some(format!("{:4.0} mm up", y * 1e3)),
+        "wall" => Some(format!(
+            "{} {}",
+            of(y, [0.33, 0.58], ["1 low", "2 rails' height", "3 high"]),
+            of(x.abs(), [0.375, 0.625], ["middle", "rails", "outside"]),
+        )),
+        _ => None,
+    }
+}
+
 impl<'a> Run<'a> {
     fn new(set: &'a Crash, o: &Options) -> Self {
         let m = &set.model;
@@ -122,15 +145,12 @@ impl<'a> Run<'a> {
         let own = |t: &&Tri| set.barrier.is_some_and(|b| name(t).starts_with(b));
         let barrier: BTreeSet<u32> = m.tris.iter().filter(own).flat_map(|t| t.v).collect();
         let barrier: Vec<u32> = barrier.into_iter().collect();
-        let mut cells: Vec<(f64, Vec<u32>, Vec<f64>)> = Vec::new();
-        for &p in barrier.iter().filter(|_| set.barrier == Some("pole")) {
-            let high = m.points[p as usize][1];
-            match cells.iter_mut().find(|c| (c.0 - high).abs() < 1e-3) {
-                Some(c) => c.1.push(p),
-                None => cells.push((high, vec![p], Vec::new())),
+        let mut cells: BTreeMap<String, (Vec<u32>, Vec<f64>)> = BTreeMap::new();
+        for &p in &barrier {
+            if let Some(cell) = region(set.barrier, m.points[p as usize]) {
+                cells.entry(cell).or_default().0.push(p);
             }
         }
-        cells.sort_by(|a, b| a.0.total_cmp(&b.0));
         Run {
             checked: Checked {
                 every: o.num("check", 0.0) as usize,
@@ -178,7 +198,7 @@ impl<'a> Run<'a> {
         let given = |f, &i: &u32| f + s.contact.given[i as usize];
         let push = self.barrier.iter().fold(DVec3::ZERO, given);
         self.force.push(-push.dot(self.set.cars[0].back) / self.dt);
-        for (_, points, force) in &mut self.cells {
+        for (points, force) in self.cells.values_mut() {
             let push = points.iter().fold(DVec3::ZERO, given);
             force.push(-push.dot(self.set.cars[0].back) / self.dt);
         }
@@ -501,12 +521,12 @@ impl<'a> Run<'a> {
             let (kn, ms) = (force[k] / 1e3, at * 1e3);
             println!("  pushes the barrier with (kN): {kn:.0}, at {ms:.1} ms");
         }
-        for (high, _, force) in std::mem::take(&mut self.cells) {
+        for (cell, (_, force)) in std::mem::take(&mut self.cells) {
             let force = smooth(force, self.dt);
             let at = |ms: f64| force.get(((touch + ms / 1e3) / self.dt) as usize);
-            let all = [10., 15., 20., 25., 30., 40., 50., 60., 70., 80., 100., 120.];
-            let all = all.map(|ms| at(ms).map_or(String::new(), |n| format!("{:5.0}", n / 1e3)));
-            println!("  cell {:4.0} mm up (kN): {}", high * 1e3, all.join(""));
+            let all =
+                CELL_AT.map(|ms| at(ms).map_or("    -".into(), |n| format!("{:5.0}", n / 1e3)));
+            println!("  {cell:24} (kN): {}", all.join(""));
         }
         let part = |t: u32| &s.tris[t as usize].part;
         for (&[a, b], at) in self.checked.through.iter().take(20) {
@@ -553,8 +573,13 @@ impl<'a> Run<'a> {
 
 fn main() {
     let o = Options(std::env::args().skip(1).collect());
-    let car: Model = serde_json::from_slice(&std::fs::read(&o.0[0]).unwrap()).unwrap();
+    let empty: Model = serde_json::from_slice(&std::fs::read(&o.0[0]).unwrap()).unwrap();
     for name in o.0[1..].iter().filter(|a| !a.contains('=')) {
+        // As heavy as the tests' cars, unless it is to go empty.
+        let car = match o.num("empty", 0.0) {
+            0.0 => laden(empty.clone(), &crash::load(name)),
+            _ => empty.clone(),
+        };
         let set = crash::crash(name, &car, o.num("speed", 56.0), o.num("run", 0.0) as u32);
         let m = &set.model;
         let (tris, lengths) = (m.tris.len(), m.members.len());

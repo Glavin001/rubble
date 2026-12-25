@@ -3,7 +3,6 @@
 
 use super::build::{mounted, Build, Grip};
 use super::holds::fastener;
-use super::parts::Shape;
 use crate::tyre::{tyre, Tyre, TREAD};
 use engine_crash::model::{Anchor, Mount, Tie};
 use engine_crash::Material;
@@ -218,7 +217,7 @@ impl Build<'_> {
     fn named(&self, name: &str, p: DVec3) -> u32 {
         let k = self.of.parts.iter().position(|p| p.name == name);
         let k = k.unwrap_or_else(|| panic!("the car has no {name}"));
-        assert!(matches!(self.of.parts[k].shape, Shape::Block));
+        assert!(self.of.parts[k].rigid());
         self.nearest(k, p)
     }
 }

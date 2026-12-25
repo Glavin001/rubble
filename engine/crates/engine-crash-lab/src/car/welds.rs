@@ -14,6 +14,8 @@ const PITCH: f64 = 0.045;
 /// How far outside a member's corner a bolt of its flange stands (m): room for an M10's washer
 /// and its edge.
 const FLANGE: f64 = 0.025;
+/// Two fasteners hold like a hinge, and one like a pin.
+const FEW: usize = 3;
 
 impl Build<'_> {
     /// Two rigid parts, station to station: each to one of the other's only, or a run of welds
@@ -89,6 +91,7 @@ impl Build<'_> {
             let more = by.remove(&from).unwrap();
             by.get_mut(&to).unwrap().extend(more);
         }
+        gather(&mut by);
         by.into_iter().collect()
     }
     /// Whether a body is an end of a member.
@@ -225,6 +228,28 @@ impl Build<'_> {
     }
 }
 
+/// A pair held by fewer than [`FEW`] gives them to the pair with a body in common that has the
+/// fewest: of a joint's few fasteners to each half none is to carry all that the halves bring.
+fn gather<T>(by: &mut BTreeMap<[u32; 2], Vec<T>>) {
+    loop {
+        let few = by.iter().filter(|(_, s)| s.len() < FEW);
+        let mut few: Vec<(usize, [u32; 2])> = few.map(|(k, s)| (s.len(), *k)).collect();
+        few.sort();
+        let next = few.into_iter().find_map(|(_, k)| {
+            let near = by
+                .iter()
+                .filter(|(o, _)| **o != k && (o[0] == k[0] || o[1] == k[1]));
+            near.min_by_key(|(o, s)| (s.len(), **o))
+                .map(|(o, _)| (k, *o))
+        });
+        let Some((from, to)) = next else {
+            return;
+        };
+        let more = by.remove(&from).unwrap();
+        by.get_mut(&to).unwrap().extend(more);
+    }
+}
+
 fn middle(s: &[DVec3]) -> DVec3 {
     s.iter().sum::<DVec3>() / s.len() as f64
 }
@@ -232,4 +257,21 @@ fn middle(s: &[DVec3]) -> DVec3 {
 fn round(r: &[DVec3]) -> f64 {
     let next = |i: usize| r[(i + 1) % r.len()];
     (0..r.len()).map(|i| r[i].distance(next(i))).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_hangs_on_two() {
+        let mut by: BTreeMap<[u32; 2], Vec<u8>> = BTreeMap::new();
+        for (k, n) in [([1, 3], 6), ([1, 4], 2), ([2, 4], 2), ([7, 8], 1)] {
+            by.insert(k, vec![0; n]);
+        }
+        gather(&mut by);
+        let left: Vec<_> = by.iter().map(|(k, s)| (*k, s.len())).collect();
+        // The two pairs of two become one of four; what stands alone has nowhere to go.
+        assert_eq!(left, [([1, 3], 6), ([2, 4], 4), ([7, 8], 1)]);
+    }
 }

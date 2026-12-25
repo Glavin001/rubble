@@ -94,7 +94,8 @@ impl Bend {
                             normal: [0.0, 0.0, 1.0],
                             pull: 1e12,
                             shear: 1e12,
-                            open: 1.0,
+                            open: [1.0; 2],
+                            rate: 0.0,
                         };
                         m.welds.push(Weld {
                             bodies: [a, b],

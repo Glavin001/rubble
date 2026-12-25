@@ -17,7 +17,8 @@ fn spot(at: [f64; 3], normal: [f64; 3], pull: f64, shear: f64) -> Spot {
         normal,
         pull,
         shear,
-        open: 1e-3,
+        open: [1e-3; 2],
+        rate: 0.0,
     }
 }
 
@@ -315,7 +316,7 @@ fn a_panel_peels_off_a_rail() {
         // Three spots to a station, as a mild 0.8 mm sheet holds them.
         let mut hold = spot([0.0; 3], [0.0, 0.0, 1.0], 3.0 * 2.5e3, 3.0 * 3.5e3);
         hold.at = m.points[ids[i] as usize];
-        hold.open = 0.8e-3;
+        hold.open = [0.8e-3; 2];
         let point = ids[i];
         m.ties.push(Tie {
             point,

@@ -211,7 +211,8 @@ fn a_welded_bar_is_as_good_as_a_whole_one() {
                 normal: [1.0, 0.0, 0.0],
                 pull: 1e6,
                 shear: 1e6,
-                open: 1e-3,
+                open: [1e-3; 2],
+                rate: 0.0,
             });
             b.m.welds.push(Weld {
                 bodies: [2, other],

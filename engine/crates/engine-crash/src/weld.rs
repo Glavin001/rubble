@@ -17,7 +17,8 @@ pub struct Grip {
     normal: DVec3,
     pull: f64,
     shear: f64,
-    open: f64,
+    open: [f64; 2],
+    rate: f64,
     /// How fast it opens, and the share of what it can that it has (m/s, 1).
     speed: f64,
     gone: f64,
@@ -38,9 +39,19 @@ impl Grip {
             pull: s.pull,
             shear: s.shear,
             open: s.open,
+            rate: s.rate,
             speed: 0.0,
             gone: 0.0,
         }
+    }
+    /// How many times as much it holds, as fast as it opens, as when slow.
+    fn lift(&self) -> f64 {
+        1.0 + self.rate * (self.speed / CREEP).max(1.0).ln()
+    }
+    /// It opened by `drawn` apart and by `slid` sideways (m): whether it holds on still.
+    fn give(&mut self, drawn: f64, slid: f64) -> bool {
+        self.gone += (drawn / self.open[0]).hypot(slid / self.open[1]);
+        self.gone <= 1.0
     }
     /// The share of its strength that `f` takes, what the first side does to the second, and
     /// `pry`, its turning in the spot itself over half a flange (N).
@@ -49,7 +60,7 @@ impl Grip {
         let (along, about) = (f.dot(n), pry.dot(n));
         let pull = (-along).max(0.0).hypot((pry - n * about).length());
         let shear = (f - n * along).length().hypot(about);
-        (pull / self.pull).hypot(shear / self.shear)
+        (pull / self.pull).hypot(shear / self.shear) / self.lift()
     }
     /// Carry `f` by itself, for `dt`, for something of `kg`: whether it lets go. What is beyond
     /// its strength draws it open.
@@ -59,23 +70,26 @@ impl Grip {
             return false;
         }
         let along = f.dot(self.normal);
-        let size = (f - self.normal * along).length().hypot(along.min(0.0));
+        let (across, pull) = ((f - self.normal * along).length(), along.min(0.0));
+        let size = across.hypot(pull);
         let most = if share > 1e-6 {
             size / share
         } else {
-            self.pull.min(self.shear)
+            self.pull.min(self.shear) * self.lift()
         };
         self.speed = (self.speed + (size - most) / kg * dt).max(0.0);
-        self.gone += self.speed * dt / self.open;
-        self.gone > 1.0
+        let far = self.speed * dt / size.max(1e-9);
+        !self.give(-pull * far, across * far)
     }
 
-    /// Its sides part by `v`, a speed and a spin about `middle`: how fast that opens it.
-    fn opens(&self, v: Six, middle: DVec3) -> f64 {
-        let at = v[0] + v[1].cross(self.at - middle);
-        let along = at.dot(self.normal);
-        let drawn = (at - self.normal * along).length().hypot(along.max(0.0));
-        drawn.hypot(v[1].length() * FLANGE)
+    /// Its sides part by `v`, a speed and a spin about `middle`: how fast that draws it open, and
+    /// slides it (m/s).
+    fn opens(&self, v: Six, middle: DVec3) -> [f64; 2] {
+        let (n, at) = (self.normal, v[0] + v[1].cross(self.at - middle));
+        let (along, about) = (at.dot(n), v[1].dot(n));
+        let bent = (v[1] - n * about).length() * FLANGE;
+        let slid = (at - n * along).length();
+        [along.max(0.0).hypot(bent), slid.hypot(about * FLANGE)]
     }
     /// What holding on takes then (W), and adds what it holds with, and how that grows with the
     /// speed, to `push` and `firm`.
@@ -84,7 +98,8 @@ impl Grip {
         let at = v[0] + v[1].cross(r);
         let nn = DMat3::from_cols(n * n.x, n * n.y, n * n.z);
         let flat = DMat3::IDENTITY - nn;
-        let (p, s) = (self.pull * self.pull, self.shear * self.shear);
+        let lift = self.lift() * self.lift();
+        let (p, s) = (self.pull * self.pull * lift, self.shear * self.shear * lift);
         let shut = if at.dot(n) < 0.0 { SHUT * SHUT } else { 1.0 };
         let slide = nn * (p * shut) + flat * s;
         let pry = (flat * p + nn * s) * (FLANGE * FLANGE);
@@ -199,10 +214,12 @@ impl Seam {
         let (v, middle) = (self.parts, self.middle);
         let n = self.spots.len();
         self.spots.retain_mut(|g| {
+            let [drawn, slid] = g.opens(v, middle);
+            let fast = drawn.hypot(slid);
             // Some of it is only how holding is reckoned.
-            g.speed = (g.opens(v, middle) - 3.0 * CREEP).max(0.0);
-            g.gone += g.speed * dt / g.open;
-            g.gone <= 1.0
+            g.speed = (fast - 3.0 * CREEP).max(0.0);
+            let far = g.speed * dt / fast.max(CREEP);
+            g.give(drawn * far, slid * far)
         });
         (n - self.spots.len()) as u32
     }
@@ -278,7 +295,8 @@ mod tests {
             normal: [1.0, 0.0, 0.0],
             pull,
             shear,
-            open: 1e-3,
+            open: [1e-3; 2],
+            rate: 0.0,
         };
         let w = Weld {
             bodies: [a, b],

@@ -137,9 +137,15 @@ body moves with it, so what holds costs next to nothing: a car has thousands of 
 joint carries is what it takes to make its two sides move alike, mass times acceleration less what
 else pushes on them. The load goes round a loop of welds as current through wires, and is shared
 over a joint's spots as bolts share it. A spot holds with its strength, (N/N₀)² + (S/S₀)² = 1, and
-the load beyond that draws it open; it lets go once drawn about a sheet's gauge, so one step's jolt
-does not break a weld that would have held. The parts then move on as they were moving: momentum,
-spin and energy are untouched. The work of drawing a spot out (a few joules) is not counted.
+the load beyond that draws it open. It lets go once it has been drawn as far as a real one is, so
+one step's jolt does not break a weld that would have held. Its strength rises with speed as its
+steel's does. The parts then move on as they were moving: momentum, spin and energy are untouched.
+The work of drawing a spot out (a few joules) is not counted.
+
+Neighbouring spots between the same two things act as one group that yields as metal does: what one
+cannot carry goes to the others before any of them lets go. A solver in which each spot could slip
+by itself was written and measured first by making every weld up to ten times as stretchy: crush,
+stop and peak at the wall stayed within the scatter between two runs, so it was not kept.
 
 **Mounts** (`mount.rs`). Rubber, bushings, hinges, latches, springs: six ways to shift and turn,
 each free, springy or firm, with a damper, a load at which it yields and the work it takes to break.
@@ -148,6 +154,13 @@ in each way by load/most²: a hinge bent open does not come out of its door for 
 lose the same share of every load, which made a block that slid sideways soft from the front too.)
 A strut also has a stop at each end of its travel. Without one a hub whose wheel had gone swung nine
 metres through the road on its spring.
+
+**Halves and webs** (`tube.rs`, `web.rs`). A sill or a door pillar is struck *across*, and is crushed
+flat before it bends. One station with a stiff outline cannot do that. So a member can be cut along
+its length into an outer and an inner half, each a chain of its own, as the real one is two pressed
+shells. What joins the halves is a web: the walls that the cut goes through. Pushed together it
+folds by the same law as any wall, and only in the way it is pushed. A closed section has two webs
+and an open channel one. A half knows the walls of the other, because the two twist as one tube.
 
 Where a step cannot carry a station's turning, the station is made harder to turn, which leaves
 every member at its metal's true stiffness; what is still too stiff then softens, as in sheets.
@@ -250,6 +263,50 @@ The step a mesh needs grows with its cells. On a whole car of 25 cm cells the an
 same mesh needed 128 kHz: metal that folds pushes back far more softly than metal that squashes, so it
 hides less behind a soft step.
 
+## The car, from the Kit
+
+`car/` in the lab makes the model. The solver knows none of what follows.
+
+- **What is cut in two** (`rod.rs`). A closed or open section of four corners or more, at least 4 cm
+  deep in the direction it can be hit from, and on average no more than 30 cm under the outside of
+  the car. That finds the sills, the door pillars, the bumper beams and the beams that carry the
+  radiators, on any car.
+- **Joints** (`holds.rs`, `welds.rs`). Spot welds have the strength and stretch that weld tests
+  found, and a test holds them to it. No joint of two members is left hanging on one or two spots.
+  Subframes hang on M14 bolts of class 10.9, 72 kN each, or on what the nut tears out of the rail.
+- **The front subframe is a frame** (`cradle.rs`). The Kit has one solid block for it. As a block it
+  hit the wall with 300 to 470 kN after 20 ms, where the real cars' load cells had 45 to 70, tore
+  off all its bolts, and left nothing to push on the engine later. The Kit's own bolts, engine
+  brackets and mass centre lie on a rectangle, so it is now four welded box tubes on those lines.
+  Their 70 × 60 × 2.3 mm is an assumption: steel cradles of this class are pressed from 1.8 to
+  3.1 mm sheet and weigh [15 to 35 kg](https://www.steel.org/wp-content/uploads/2021/02/02-Track-3-McKune.pdf).
+- **The engine** keeps the Kit's mass and inertia and gets a skin 0.625 m deep. The Kit's box is the
+  solid with that inertia, which is smaller than a real engine with its manifolds. Four-cylinder
+  engines of about this size are 608 to 642 mm deep.
+- **Tyres** (`tyre.rs`) are sixteen staves of tread on springs round a rigid rim, as stiff as a
+  published relation of a tyre's size and pressure has it. A rigid wheel jammed between wall and
+  sill.
+- **Blocks are cut back** (`boxes.rs`) only on the side where something else reaches into them.
+- **It is loaded as the tested cars were** (`laden.rs`, off with `empty=1`): riders on their seats'
+  beams who swing at 7 Hz (assumed: that stops them within 0.2 to 0.3 m), and ballast in the boot up
+  to the test's weight.
+
+### What the wall feels, and when
+
+The wall is a grid of load cells like the laboratories', and the runner prints its force by region
+over time. That is what found the subframe. Crush, stopping time and peak could all look right with
+the wrong parts carrying the load.
+
+Force at 56 km/h (kN), two real cars and two or three runs a little askew of each other at 32 kHz:
+
+| After | Real cars | Subframe as a block | As a frame |
+|---|---|---|---|
+| 30 ms, the first hump | 829, 915 | 666, 677, 818 | 678, 712, 747 |
+| 40 ms, between the humps | 256, 276 | 360, 377, 443 | 323, 338, 442 |
+| 55 ms, engine and subframe pushed from behind | 582, 592 | 158, 167, 206 | 326, 342, 488 |
+
+The second hump is there now, and still lower than it should be.
+
 ## Checking it
 
 ```bash
@@ -283,8 +340,7 @@ cargo test --release -p engine-crash -p engine-crash-lab
   motion is asked by `crossing.rs`, which shares no method with the solver, whether anything
   crossed.
 - `engine-crash-lab/tests/kit.rs`: a whole car is built, weighed and stood on its wheels; two meet at
-  200 km/h each; two that met at 60 are dragged apart. It takes about 2.5 minutes, most of it
-  building.
+  200 km/h each; two that met at 60 are dragged apart. It takes about 4 minutes.
 
 Whole cars:
 

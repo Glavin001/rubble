@@ -1,8 +1,9 @@
 //! Whole cars, thrown at things.
 
 use crate::barrier;
+use crate::car::laden::Load;
 use crate::record::GROUND;
-use crate::shapes::{post, slab};
+use crate::shapes::{post, slab, wall};
 use crate::tyre::turn;
 use engine_crash::{model::SKIN, Model};
 use glam::DVec3;
@@ -74,11 +75,31 @@ const POLE_AT: f64 = 1.113;
 const POLE: f64 = 0.254;
 /// How high the eight cells stand that measure what it is pushed with (m), and its top.
 const CELLS: [f64; 9] = [0.182, 0.47, 0.698, 0.986, 1.212, 1.641, 1.854, 2.053, 2.2];
+/// How wide the cells are that measure what a wall is pushed with (m): 16 beside each other and 8
+/// up, the lowest 80 mm up.
+const CELL: f64 = 0.125;
 /// How far ahead of the middle between its axles the edge of the cart's face meets a car (m),
 /// where the axles of the Kit's are, and how far askew the cart goes: 49 CFR 571.214.
 const CART_AT: f64 = 0.94;
 const AXLES: [f64; 2] = [0.0, -2.79];
 const CRAB: f64 = 27.0;
+
+/// What a car carries in each of them (kg). NHTSA's are as heavy as the cars most like the Kit's
+/// were: with a man and a small woman, or two men where a cart meets the front, or a small woman
+/// alone beside a pole. Elsewhere it is Euro NCAP's, two men and their luggage, on a car of
+/// 1456 kg.
+pub fn load(name: &str) -> Load {
+    const MAN: f64 = 78.0;
+    const WOMAN: f64 = 49.0;
+    let (riders, all) = match name {
+        "wall" => ([MAN, WOMAN], 1663.0),
+        "side" | "square" => ([MAN, WOMAN], 1645.0),
+        "pole" => ([WOMAN, 0.0], 1566.0),
+        "corner" => ([MAN, MAN], 1746.0),
+        _ => ([MAN, MAN], 1648.0),
+    };
+    Load { riders, all }
+}
 
 /// The crash called `name`, each car at `kmh`. No two real tests are quite alike: `run` 0 is as
 /// drawn, the others a little to one side and askew, within what test laboratories allow.
@@ -118,7 +139,14 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
     let (title, view) = match name {
         "wall" => {
             come(&mut model, [0.0, -front - APART], 0.0, None);
-            slab(&mut model, "wall", [0.0, 1.0, 0.25], [5.0, 2.0, 0.5]);
+            let cells = |from: f64, n: usize| (0..n).map(move |k| from + CELL * (k as f64 + 0.5));
+            let line = |ends: [f64; 2], cells: &mut dyn Iterator<Item = f64>| {
+                let all = std::iter::once(ends[0]).chain(cells);
+                all.chain([ends[1]]).collect::<Vec<f64>>()
+            };
+            let across = line([-2.5, 2.5], &mut cells(-1.0, 16));
+            let up = line([0.0, 2.0], &mut cells(0.08, 8));
+            wall(&mut model, "wall", &across, &up);
             barrier = Some("wall");
             let title = format!("Into a rigid wall at {kmh:.0} km/h");
             let view = json!({"yaw": 1.9, "pitch": 0.2, "far": 9.5, "mid": [0.0, 0.6, -1.6]});

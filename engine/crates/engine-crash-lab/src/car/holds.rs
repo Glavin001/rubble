@@ -2,7 +2,7 @@
 //! rigid thing, or to the corner of another sheet.
 
 use super::net::Seek;
-use super::parts::{ultimate, Part};
+use super::parts::{material, ultimate, Part};
 use engine_crash::model::Spot;
 use engine_vehiclegen::kit::{join::JoinKind, Material as Kit};
 use glam::DVec3;
@@ -239,14 +239,54 @@ impl<'a> Holds<'a> {
     }
 }
 
-/// What a fastener between two parts holds, by the weaker of them.
+/// A weld flange is held about this far from where it bends up (m). Pulled apart, a sheet clamped
+/// 25 mm from its weld came up by 15 to 18 mm before that let go.
+const PEEL: f64 = 0.008 * 0.7;
+/// How far a bolt draws its hole long, and pulls its head through (m).
+const TORN: [f64; 2] = [0.006, 0.01];
+/// How far 4 mm of windscreen glue is drawn out, which can grow to four times its depth (m).
+const GLUE: f64 = 0.012;
+
+/// A bolt: how much of a sheet's width it bears on, which is that of its nut if that is welded there
+/// (m), and what it holds by itself when sheared (N). Trim and brackets go by M10 of class 8.8, and
+/// what holds a subframe by M14 of class 10.9.
+struct Bolt {
+    nut: f64,
+    most: f64,
+}
+const SMALL: Bolt = Bolt {
+    nut: 0.01,
+    most: 29e3,
+};
+const CHASSIS: Bolt = Bolt {
+    nut: 0.022,
+    most: 72e3,
+};
+
+/// What a spot weld in a sheet of a gauge and an ultimate stress holds, pulled and sheared (N).
 ///
-/// A spot weld pulls a button out of the thinner sheet: k·t·d·σ with the usual nugget
-/// d = 5√t (mm), k 3.2 in shear and 2.0 pulled apart, which gives the tests' 5 kN and 3 kN for
-/// 1 mm of mild steel and 15 and 9 for 1.15 mm of DP780 (Masuda and Chen 2017). A 10 mm bolt
-/// tears its hole at 2.5·t·d·σ or pulls its head through. Glue and clips hold by their area.
+/// It pulls a button out of the sheet, with the usual nugget d = 5√t (mm). Sheared that takes
+/// 3.2·t·d·σ: tests found 4.9 to 5.0 kN for 1 mm of mild steel and 14.8 to 15.2 kN for 1.15 mm of
+/// DP780. Pulled apart it takes less, and a stronger steel gains less by its strength: 3.4 and
+/// 6.6 kN in the same tests, so it goes by the root of it (Oak Ridge and the University of South
+/// Carolina for the Automotive Steel Partnership, 2007; Khan and others, University of Waterloo,
+/// 2008).
+fn spot_weld(t: f64, ultimate: f64) -> (f64, f64) {
+    // Of those tests' mild steel: taken as usual, for they do not say.
+    const MILD: f64 = 320e6;
+    let button = t * 5e-3 * (t * 1e3).sqrt();
+    let pull = 2.2 * button * (MILD * ultimate).sqrt();
+    (pull, 3.2 * button * ultimate)
+}
+
+/// What a fastener between two parts holds, by the weaker of them. Sheared, a spot weld gives by
+/// about twice the gauge, 1.5 to 2.5 mm in those tests. A bolt tears its hole at 2.5·t·d·σ, by the
+/// width of its nut if that is welded there, or pulls its head through. Glue and clips hold by
+/// their area.
 pub fn fastener(kind: JoinKind, at: DVec3, normal: DVec3, a: &Part, b: &Part) -> Spot {
     let soft = |p: &Part| matches!(p.material, Kit::Glass | Kit::Plastic) && p.gauge > 0.0;
+    let heavy = |p: &Part| p.name.starts_with("lump_subframe");
+    let bolt = if heavy(a) || heavy(b) { CHASSIS } else { SMALL };
     let one = |p: &Part| {
         let (t, s) = (p.gauge, ultimate(&p.material));
         if t == 0.0 {
@@ -254,31 +294,57 @@ pub fn fastener(kind: JoinKind, at: DVec3, normal: DVec3, a: &Part, b: &Part) ->
         }
         match kind {
             JoinKind::Bolt => (
-                std::f64::consts::PI * 0.018 * t * 0.6 * s,
-                2.5 * t * 0.01 * s,
+                std::f64::consts::PI * (bolt.nut + 0.008) * t * 0.6 * s,
+                (2.5 * t * bolt.nut * s).min(bolt.most),
             ),
-            _ => {
-                let nugget = 5e-3 * (t * 1e3).sqrt();
-                (2.0 * t * nugget * s, 3.2 * t * nugget * s)
-            }
+            _ => spot_weld(t, s),
         }
     };
     let (p, q) = (one(a), one(b));
     let (mut pull, mut shear) = (p.0.min(q.0), p.1.min(q.1));
+    let thin = [a.gauge, b.gauge].into_iter().filter(|&t| t > 0.0);
+    let thin = thin.fold(3e-3, f64::min);
+    let open = match kind {
+        JoinKind::Bolt => TORN,
+        JoinKind::Bond if soft(a) || soft(b) => [GLUE; 2],
+        JoinKind::Bond => [thin; 2],
+        _ => [PEEL, 2.0 * thin],
+    };
+    // Glue does as its own kind does, whatever it holds.
+    let weaker = if q.1 < p.1 { b } else { a };
+    let mut rate = material(&weaker.material).flow.rate as f64;
     if kind == JoinKind::Bond {
         // One fastening stands for 45 mm of a 12 mm bead.
         let pa = if soft(a) || soft(b) { 5e6 } else { 15e6 };
-        (pull, shear) = (0.7 * pa * 0.045 * 0.012, pa * 0.045 * 0.012);
+        (pull, shear, rate) = (0.7 * pa * 0.045 * 0.012, pa * 0.045 * 0.012, 0.0);
     }
     if pull == f64::MAX {
-        (pull, shear) = (40e3, 60e3);
+        (pull, shear) = (40e3, bolt.most);
     }
-    let thin = [a.gauge, b.gauge].into_iter().filter(|&t| t > 0.0);
     Spot {
         at: at.to_array(),
         normal: normal.to_array(),
         pull,
         shear,
-        open: thin.fold(3e-3, f64::min),
+        open,
+        rate,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As much as in the tests it is drawn from, sheared and pulled.
+    #[test]
+    fn welds_hold_what_tests_found() {
+        for (t, ultimate, pull, shear) in [
+            (1.0e-3, 320e6, 3.42e3, 4.95e3),
+            (1.15e-3, 780e6, 6.6e3, 15.0e3),
+        ] {
+            let (p, s) = spot_weld(t, ultimate);
+            assert!((p / pull - 1.0).abs() < 0.08, "pulled {p} N, not {pull}");
+            assert!((s / shear - 1.0).abs() < 0.08, "sheared {s} N, not {shear}");
+        }
     }
 }
