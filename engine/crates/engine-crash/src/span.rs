@@ -11,7 +11,7 @@
 //!   shear by as much as makes them push back alike.
 //! - how far the spring in line with it gives: the softness a time step needs, if any.
 
-use crate::fiber::{Answer, Pose, Slice};
+use crate::fiber::{Answer, Now, Pose, Slice, Strips, MOST};
 use crate::material::{Material, SPRINGY};
 use crate::section::Shape;
 use crate::simd::Wide;
@@ -27,7 +27,8 @@ pub struct Span {
     /// Length at rest (m), volume of metal (m³).
     pub length: f64,
     pub volume: f64,
-    pub slices: [Slice; 2],
+    strips: Vec<Strips>,
+    slices: [Slice; 2],
     /// Moduli (Pa), and how much of them, and of its stretching alone, the step can carry.
     pub young: f64,
     pub shear: f64,
@@ -63,6 +64,10 @@ pub struct Span {
     solve: [Four; 4],
 }
 
+/// What a new shape would make of the strips at both places.
+pub type Tried = [[Now; MOST]; 2];
+pub const UNTRIED: Tried = [[Now::NONE; MOST]; 2];
+
 /// A new shape: stretch and bending at both places by the six numbers alone, how much further it
 /// twisted, and its moduli.
 struct Shaped {
@@ -87,7 +92,8 @@ const LEAST: f64 = 1e-6;
 
 impl Span {
     pub fn new(shape: &Shape, m: &Material, material: u16, length: f64) -> Span {
-        let slice = Slice::new(shape, m, material, 0.5 * length, 1.0 / length);
+        let strips = Strips::of(shape, 1.0 / length);
+        let slice = Slice::new(shape, &strips, m, material, 0.5 * length);
         let mut moments = [[0.0; 3]; 3];
         for s in &shape.strips {
             let at = [1.0, s.at.y, s.at.x];
@@ -101,6 +107,7 @@ impl Span {
             length,
             volume: shape.area * length,
             slices: [slice.clone(), slice],
+            strips,
             young: m.e,
             shear: m.e / (2.0 * (1.0 + m.nu)),
             stiff: 1.0,
@@ -125,6 +132,13 @@ impl Span {
         };
         s.soften(1.0, 1.0);
         s
+    }
+
+    /// The most any strip of it has flowed, and folded.
+    pub fn strain(&self) -> [f32; 2] {
+        let [a, b] = &self.slices;
+        let flowed = a.strain(&self.strips).max(b.strain(&self.strips));
+        [flowed, a.folded().max(b.folded())]
     }
 
     /// The middle of its section (y, z), the pull it takes, and how much it resists being turned
@@ -223,12 +237,12 @@ impl Span {
     /// Try the four numbers `u`: what each place answers, and how far `u` is from the least
     /// energy. Not a closure: those lose the instruction set their caller has.
     #[inline(always)]
-    fn place<W: Wide>(&mut self, to: &Shaped, u: &Four) -> ([Answer; 2], Four) {
+    fn place<W: Wide>(&mut self, to: &Shaped, u: &Four, now: &mut Tried) -> ([Answer; 2], Four) {
         let mut each = [Answer::default(); 2];
         let mut f = [[0.0; 3]; 2];
         for k in 0..2 {
             let x = self.at(&to.outer[k], k, u);
-            let a = self.slices[k].try_out::<W>(&Pose {
+            let pose = Pose {
                 stretch: x[0] as f32,
                 by_z: x[1] as f32,
                 by_y: x[2] as f32,
@@ -236,7 +250,8 @@ impl Span {
                 young: to.young,
                 shear: to.shear,
                 worn: to.worn,
-            });
+            };
+            let a = self.slices[k].try_out::<W>(&self.strips, &pose, &mut now[k]);
             (each[k], f[k]) = (a, [a.pull, a.by_z, a.by_y]);
         }
         let own = [0.0, self.own[1] * u[1], self.web(0, u), self.web(1, u)];
@@ -244,13 +259,14 @@ impl Span {
     }
 
     /// Bring the metal to a new shape: what the six numbers meet, the energy it holds and the
-    /// heat it made on the way.
+    /// heat it made on the way. `now` is to work in.
     #[inline(always)]
     pub(crate) fn answer<W: Wide>(
         &mut self,
         pose: &Six,
         materials: &[Material],
         dt: f64,
+        now: &mut Tried,
     ) -> (Six, f64, f64) {
         let l0 = self.length;
         let [long, twist, a2, a3, b2, b3] = *pose;
@@ -289,7 +305,7 @@ impl Span {
             shear: shear as f32,
             worn: worn as f32,
         };
-        let (mut each, r) = self.place::<W>(&to, &u);
+        let (mut each, r) = self.place::<W>(&to, &u, now);
         off = r;
         // Look on from there if something flows, or it is not the shape it was. The energy is all
         // but convex, so downhill leads there, and where a step goes past the lowest point along
@@ -303,8 +319,8 @@ impl Span {
                 break;
             }
             let mut walls = [[[0.0; 3]; 3]; 2];
-            for (w, s) in walls.iter_mut().zip(&self.slices) {
-                *w = s.stiff::<W>(young as f32, FLOWS as f32);
+            for (w, now) in walls.iter_mut().zip(&*now) {
+                *w = Slice::stiff::<W>(&self.strips, now, young as f32, FLOWS as f32);
             }
             let mut own = self.own;
             for k in 0..2 {
@@ -317,7 +333,7 @@ impl Span {
             let (from, mut by) = (u, 1.0);
             for _ in 0..TRIES {
                 u = add(&from, &way, by);
-                (each, off) = self.place::<W>(&to, &u);
+                (each, off) = self.place::<W>(&to, &u, now);
                 let up = dot(&off, &way);
                 if up <= -0.3 * down || settled(&off) {
                     break;
@@ -353,8 +369,8 @@ impl Span {
                     .map(|k| web[k] * web[k] / self.own[2 + k])
                     .sum::<f64>();
         let half = 0.5 * self.volume;
-        for slice in &mut self.slices {
-            let (holds, made) = slice.settle::<W>(materials, dt as f32);
+        for (slice, now) in self.slices.iter_mut().zip(&*now) {
+            let (holds, made) = slice.settle::<W>(&self.strips, now, materials, dt as f32);
             elastic += holds * half;
             heat += made * half;
         }
@@ -430,7 +446,7 @@ mod tests {
             // As a car's are, to be carried by its steps.
             s.soften(0.77, 0.15);
             let (mut was, mut met, mut held) = ([l, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0; 6], 0.0);
-            let (mut off, mut turned) = (0.0, 0.0);
+            let (mut off, mut turned, mut now) = (0.0, 0.0, UNTRIED);
             for i in 0..1200 {
                 let (there, t) = ((i as f64 / 400.0).min(1.0), i as f64);
                 let pose = [
@@ -441,7 +457,7 @@ mod tests {
                     -0.15 * there + 0.004 * (1.7 * t).sin(),
                     0.05 * there,
                 ];
-                let (push, holds, heat) = s.answer::<Plain>(&pose, &steel, dt);
+                let (push, holds, heat) = s.answer::<Plain>(&pose, &steel, dt, &mut now);
                 let work = |k: usize| 0.5 * (push[k] + met[k]) * (pose[k] - was[k]);
                 let done: f64 = (0..6).map(work).sum();
                 if i > 400 {

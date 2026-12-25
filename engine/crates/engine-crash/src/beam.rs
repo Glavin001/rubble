@@ -19,7 +19,7 @@ use crate::ring::{self, Ring, Share, Slope};
 use crate::section::Shape;
 use crate::sheet::Tally;
 use crate::simd::{Wide, L};
-use crate::span::{Six, Span};
+use crate::span::{Six, Span, Tried, UNTRIED};
 use crate::swing::{End, Turned, Twisted};
 use crate::wide;
 use glam::{DMat3, DVec3};
@@ -241,8 +241,7 @@ impl Beams {
 impl Beam {
     /// The most any strip of it has flowed, and folded.
     pub fn strain(&self) -> [f32; 2] {
-        let [a, b] = &self.span.slices;
-        [a.strain().max(b.strain()), a.folded().max(b.folded())]
+        self.span.strain()
     }
     /// Its pull (N), twist (N m) and bending moments at its ends, about y and z (N m).
     pub fn load(&self) -> [f64; 6] {
@@ -353,9 +352,9 @@ fn every<W: Wide>(
     dt: f64,
     damping: f64,
 ) -> Tally {
-    let mut tally = Tally::default();
+    let (mut tally, mut now) = (Tally::default(), UNTRIED);
     for (b, pull) in all.iter_mut().zip(pulls) {
-        *pull = one::<W>(b, frames, materials, dt, damping, &mut tally);
+        *pull = one::<W>(b, frames, materials, dt, damping, &mut tally, &mut now);
     }
     tally
 }
@@ -368,6 +367,7 @@ fn one<W: Wide>(
     dt: f64,
     damping: f64,
     tally: &mut Tally,
+    now: &mut Tried,
 ) -> [[DVec3; 2]; 2] {
     let on = |k: usize| frames.parts[b.ends[k] as usize].frame as usize;
     let (fa, fb) = (&frames.all[on(0)], &frames.all[on(1)]);
@@ -390,7 +390,7 @@ fn one<W: Wide>(
         b.wear([&fa.stands, &fb.stands], e, long, [&ea, &eb], by_twist);
         b.seen = pose;
     }
-    let (push, elastic, heat) = b.span.answer::<W>(&pose, materials, dt);
+    let (push, elastic, heat) = b.span.answer::<W>(&pose, materials, dt, now);
     tally.elastic += elastic;
     tally.plastic += heat;
     // The metal's damping, on the six numbers: it can neither push nor turn the whole.
