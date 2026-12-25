@@ -172,7 +172,9 @@ type Laid<W> = (V3<W>, W);
 struct Look<W> {
     way: V3<W>,
     margin: f32,
-    /// How far apart two boxes may be for what is in them to matter.
+    /// The most by which two touch, and how far apart two boxes may be for what is in them to
+    /// matter.
+    touch: f32,
     reach: f32,
     joined: bool,
     same: bool,
@@ -207,25 +209,22 @@ pub fn see<W: Wide>(two: [(&Patch, &Lie); 2], ask: &Ask, sight: &mut Sight) -> S
     let k = Look {
         way: V3::all(way),
         margin: ask.margin + slop,
+        touch,
         reach: ask.margin + slop + touch,
         joined: ask.joined,
         same: std::ptr::eq(a, b),
     };
-    let mut nearest = edges::<W>([a, b], [p, q], &k, sight);
-    nearest = nearest.min(faces::<W>([a, b], [p, q], &k, Shape::Corner, sight));
+    let mut left = edges::<W>([a, b], [p, q], &k, sight);
+    left = left.min(faces::<W>([a, b], [p, q], &k, Shape::Corner, sight));
     if !k.same {
-        nearest = nearest.min(faces::<W>([b, a], [q, p], &k, Shape::Turned, sight));
+        left = left.min(faces::<W>([b, a], [q, p], &k, Shape::Turned, sight));
     }
     sight.found.iter_mut().for_each(|f| f.over -= slop);
-    Seen::Close(if sight.found.is_empty() {
-        ask.margin.max(nearest - touch - slop)
-    } else {
-        ask.margin
-    })
+    Seen::Close(ask.margin.max(left - slop))
 }
 
-/// The edges of two patches, each with half its gauge. Returns how near those not measured are
-/// at least.
+/// The edges of two patches, each with half its gauge. Returns how far over touching the gaps of
+/// those that it did not find are at least.
 #[inline(always)]
 fn edges<W: Wide>([a, b]: [&Patch; 2], [p, q]: [Laid<W>; 2], k: &Look<W>, s: &mut Sight) -> f32 {
     let (all_p, all_q) = (
@@ -241,13 +240,13 @@ fn edges<W: Wide>([a, b]: [&Patch; 2], [p, q]: [Laid<W>; 2], k: &Look<W>, s: &mu
         mine[i] = Reach::of([W::turn(p, &e[0]).0, W::turn(p, &e[1]).0], k.way);
         let off = mine[i].off(&all_q);
         near[i] = W::bits(reach.gt(off)) & lanes(a.n[0], i);
-        nearest = nearest.min(off);
+        nearest = nearest.min(beyond(off, reach));
     }
     s.n = 0;
     for (j, f) in b.edges[..m.div_ceil(L)].iter().enumerate() {
         let theirs = Reach::of([W::turn(q, &f[0]).0, W::turn(q, &f[1]).0], k.way);
         let off = theirs.off(&all_p);
-        nearest = nearest.min(off);
+        nearest = nearest.min(beyond(off, reach));
         let mut left = W::bits(reach.gt(off)) & lanes(b.n[0], j);
         let each = theirs.lanes();
         while left != 0 {
@@ -259,7 +258,7 @@ fn edges<W: Wide>([a, b]: [&Patch; 2], [p, q]: [Laid<W>; 2], k: &Look<W>, s: &mu
             for i in if k.same { j } else { 0 }..n.div_ceil(L) {
                 let off = mine[i].off(&one);
                 let mut close = W::bits(reach.gt(off)) & near[i];
-                nearest = nearest.min(W::pick(reach.gt(off), W::all(f32::MAX), off));
+                nearest = nearest.min(beyond(off, reach));
                 if k.same && i == j {
                     close &= !0 << (l + 1);
                 }
@@ -277,6 +276,7 @@ fn edges<W: Wide>([a, b]: [&Patch; 2], [p, q]: [Laid<W>; 2], k: &Look<W>, s: &mu
             }
         }
     }
+    let mut over = W::all(f32::MAX);
     for at in (0..s.n).step_by(L) {
         let who = s.eight(at);
         let e = [0, 1].map(|c| who.map(|w| a.edges[w[0] / L][c][w[0] % L]));
@@ -285,13 +285,20 @@ fn edges<W: Wide>([a, b]: [&Patch; 2], [p, q]: [Laid<W>; 2], k: &Look<W>, s: &mu
         let ((f0, g0), (f1, g1)) = (W::turn(q, &f[0]), W::turn(q, &f[1]));
         let gap = edge(e1 - e0, f1 - f0, e0 - f0).sqrt();
         let touch = (h0 + h1 + g0 + g1) / W::all(2.0);
+        over = over.min(beyond(gap - touch, W::all(k.margin)));
         keep(gap, touch, s.n - at, k, Shape::Edges, &mut s.found, |l| {
             let at = [e[0][l], e[1][l], f[0][l], f[1][l]];
             let on = |p: &Patch, i: u8| p.on[i as usize];
             (at, [on(a, at[0]), on(a, at[1]), on(b, at[2]), on(b, at[3])])
         });
     }
-    nearest.least()
+    (nearest.least() - k.touch).min(over.least())
+}
+
+/// Those of `off` that are no less than `reach`; the others are looked at more closely, or found.
+#[inline(always)]
+fn beyond<W: Wide>(off: W, reach: W) -> W {
+    W::pick(reach.gt(off), W::all(f32::MAX), off)
 }
 
 /// The corners of the one patch against the triangles of the other.
@@ -309,9 +316,9 @@ fn faces<W: Wide>(
     let reach = W::all(k.reach);
     let off = mine.off(&all_q);
     let near = W::bits(reach.gt(off)) & lanes(a.n[2], 0);
-    let mut nearest = off;
+    let mut nearest = beyond(off, reach);
     if near == 0 {
-        return nearest.least();
+        return nearest.least() - k.touch;
     }
     let m = b.n[1] as usize;
     s.n = 0;
@@ -323,7 +330,7 @@ fn faces<W: Wide>(
         ];
         let theirs = Reach::of(c, k.way);
         let off = theirs.off(&all_p);
-        nearest = nearest.min(off);
+        nearest = nearest.min(beyond(off, reach));
         let mut left = W::bits(reach.gt(off)) & lanes(b.n[1], j);
         let each = theirs.lanes();
         while left != 0 {
@@ -331,7 +338,7 @@ fn faces<W: Wide>(
             left &= left - 1;
             let off = mine.off(&Reach::lane(&each, l));
             let mut close = W::bits(reach.gt(off)) & near;
-            nearest = nearest.min(W::pick(reach.gt(off), W::all(f32::MAX), off));
+            nearest = nearest.min(beyond(off, reach));
             while close != 0 {
                 let m = close.trailing_zeros() as usize;
                 close &= close - 1;
@@ -343,6 +350,7 @@ fn faces<W: Wide>(
             }
         }
     }
+    let mut over = W::all(f32::MAX);
     for from in (0..s.n).step_by(L) {
         let who = s.eight(from);
         let i = who.map(|w| w[0] as u8);
@@ -352,13 +360,14 @@ fn faces<W: Wide>(
         let ((v, g1), (w, g2)) = (W::turn(q, &t[1]), W::turn(q, &t[2]));
         let gap = face(o - u, v - u, w - u).sqrt();
         let touch = h + (g0 + g1 + g2) / W::all(3.0);
+        over = over.min(beyond(gap - touch, W::all(k.margin)));
         keep(gap, touch, s.n - from, k, shape, &mut s.found, |l| {
             let at = [a.corners[i[l] as usize], t[0][l], t[1][l], t[2][l]];
             let on = |i: u8| b.on[i as usize];
             (at, [a.on[at[0] as usize], on(at[1]), on(at[2]), on(at[3])])
         });
     }
-    nearest.least()
+    (nearest.least() - k.touch).min(over.least())
 }
 
 /// Keep those of the first `n` lanes that are closer than asked, unless one frame carries both.
