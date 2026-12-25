@@ -11,19 +11,19 @@
 //! that stops a pair can only take energy out, whatever else leans on it. (To correct the spin
 //! afterwards instead put in more energy than a crash has, where thin pieces are squeezed hard.)
 
-use crate::frame::{Frames, FREE};
+use crate::frame::{Ease, Frames, FREE};
 use crate::movers::Movers;
 use glam::{DMat3, DVec3};
 
 /// One of the things held: a free point, or a frame at one or more points.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hold {
-    /// The point, and what carries it.
-    pub point: u32,
-    pub on: u32,
+    /// Its number ([`Frames::owner`]).
+    pub who: u32,
     /// The share of the impulse it gets.
     pub line: f64,
-    /// Where a frame gets it, from its centre, times that share.
+    /// Where a frame gets it, from its centre, times that share. For four free points
+    /// ([`Grip::twist`]): where it is from their middle, times its mass.
     pub arm: DVec3,
 }
 
@@ -34,8 +34,9 @@ pub struct Grip {
     pub w: [f64; 4],
     hold: [Hold; 4],
     n: usize,
-    /// For four free points: what each gets besides its share is this times the impulse.
-    twist: Option<[DMat3; 4]>,
+    /// For four free points: how they turn, of an impulse. Each gets its arm across that besides
+    /// its share.
+    twist: Option<DMat3>,
 }
 
 /// `d ×` as a matrix.
@@ -64,8 +65,7 @@ impl Grip {
                 continue;
             }
             let mut h = Hold {
-                point: v[c],
-                on: f,
+                who: m.frames.owner(v[c]),
                 line: w[c],
                 ..Default::default()
             };
@@ -95,7 +95,11 @@ impl Grip {
                 h.arm -= apart * (s / all);
             }
         } else if on == [FREE; 4] {
-            g.twist = twist(v.map(|i| (1.0 / m.inv[i as usize], x[i as usize])), apart);
+            let p = v.map(|i| (1.0 / m.inv[i as usize], x[i as usize]));
+            if let Some((arm, how)) = twist(p, apart) {
+                (0..4).for_each(|c| g.hold[c].arm = arm[c]);
+                g.twist = Some(how);
+            }
         }
         g
     }
@@ -104,72 +108,54 @@ impl Grip {
         &self.hold[..self.n]
     }
 
-    /// What hold `c` gets of an impulse `j`: momentum, and for a frame its moment.
-    #[inline]
+    /// What hold `c` gets of an impulse `j`: momentum, and a moment.
+    #[inline(always)]
     pub fn share(&self, c: usize, j: DVec3) -> (DVec3, DVec3) {
         let h = &self.hold[c];
-        if h.on != FREE {
-            return (j * h.line, h.arm.cross(j));
+        match &self.twist {
+            None => (j * h.line, h.arm.cross(j)),
+            Some(how) => (j * h.line + h.arm.cross(*how * j), DVec3::ZERO),
         }
-        let more = self.twist.as_ref().map_or(DVec3::ZERO, |t| t[c] * j);
-        (j * h.line + more, DVec3::ZERO)
     }
 
-    /// How fast the pair parts at this moment, as its push feels it.
-    #[inline]
-    pub fn parting(&self, m: &Movers) -> DVec3 {
-        let mut u = DVec3::ZERO;
+    /// How fast the pair parts at this moment, as its push feels it; `of` says how hold `c` moves
+    /// and spins.
+    #[inline(always)]
+    pub fn parting(&self, of: impl Fn(usize, &Hold) -> (DVec3, DVec3)) -> DVec3 {
+        let (mut u, mut whirl) = (DVec3::ZERO, DVec3::ZERO);
         for (c, h) in self.holds().iter().enumerate() {
-            u += if h.on == FREE {
-                let v = m.v[h.point as usize];
-                let more = self.twist.as_ref().map(|t| t[c].transpose() * v);
-                v * h.line + more.unwrap_or(DVec3::ZERO)
-            } else {
-                let f = &m.frames.all[h.on as usize];
-                let (dv, dw) = f.late;
-                (f.v + dv) * h.line + (f.spin + dw).cross(h.arm)
-            };
+            let (v, spin) = of(c, h);
+            u += v * h.line + spin.cross(h.arm);
+            whirl += v.cross(h.arm);
         }
-        u
-    }
-
-    /// The part of that across `n`.
-    #[inline]
-    pub fn across(&self, m: &Movers, n: DVec3) -> DVec3 {
-        let u = self.parting(m);
-        u - n * u.dot(n)
-    }
-
-    /// Give the pair the impulse `j`; `log` takes each point's share.
-    #[inline]
-    pub fn give(&self, m: &mut Movers, j: DVec3, log: &mut [DVec3]) {
-        (0..4).for_each(|c| log[self.v[c] as usize] += j * self.w[c]);
-        for (c, h) in self.holds().iter().enumerate() {
-            let (j, l) = self.share(c, j);
-            match h.on {
-                FREE => m.v[h.point as usize] += j * m.inv[h.point as usize],
-                f => m.frames.shove(f, j, l),
-            }
+        match &self.twist {
+            None => u,
+            Some(how) => u + how.transpose() * whirl,
         }
     }
 
-    /// What the pair weighs along `n` (kg); 0 if nothing can move it.
-    pub fn weigh(&self, m: &Movers, n: DVec3) -> f64 {
+    /// What the pair weighs along `n` (kg), 0 if nothing can move it; `of` says how hold `c`
+    /// answers momentum and a moment.
+    #[inline(always)]
+    pub fn weigh(&self, of: impl Fn(usize, &Hold) -> (f64, Ease), n: DVec3) -> f64 {
         let mut s = 0.0;
         for (c, h) in self.holds().iter().enumerate() {
-            let (j, l) = self.share(c, n);
-            s += match h.on {
-                FREE => j.length_squared() * m.inv[h.point as usize],
-                f => {
-                    let f = &m.frames.all[f as usize];
-                    h.line * h.line * f.inv + l.dot(f.answer(l))
-                }
-            };
+            let ((j, l), (inv, ease)) = (self.share(c, n), of(c, h));
+            s += j.length_squared() * inv + l.dot(ease.of(l));
         }
         if s > 0.0 {
             1.0 / s
         } else {
             0.0
+        }
+    }
+
+    /// Give the pair the impulse `j`.
+    #[inline]
+    pub fn give(&self, m: &mut Movers, j: DVec3) {
+        for (c, h) in self.holds().iter().enumerate() {
+            let (j, l) = self.share(c, j);
+            m.push(h.who, j, l);
         }
     }
 
@@ -179,10 +165,11 @@ impl Grip {
         let mut e = 0.0;
         for (c, h) in self.holds().iter().enumerate() {
             let (j, l) = self.share(c, j);
-            e += if h.on == FREE {
-                j.dot(was[h.point as usize] + v[h.point as usize])
+            let i = h.who as usize;
+            e += if i < v.len() {
+                j.dot(was[i] + v[i])
             } else {
-                let f = &frames.all[h.on as usize];
+                let f = &frames.all[i - v.len()];
                 j.dot(f.was.0 + f.v) + l.dot(f.was.1 + f.spin)
             };
         }
@@ -190,9 +177,10 @@ impl Grip {
     }
 }
 
-/// What each of four free points (mass and place) gets of an impulse on two of theirs `apart`
-/// from each other, so that they turn as one against the couple.
-fn twist(p: [(f64, DVec3); 4], apart: DVec3) -> Option<[DMat3; 4]> {
+/// How four free points (mass and place) turn as one against the couple of an impulse on two of
+/// theirs `apart` from each other: each one's place from their middle times its mass, and the turn
+/// that an impulse gives.
+fn twist(p: [(f64, DVec3); 4], apart: DVec3) -> Option<([DVec3; 4], DMat3)> {
     let kg: f64 = p.iter().map(|p| p.0).sum();
     let mid = p.iter().map(|p| p.1 * p.0).sum::<DVec3>() / kg;
     let mut inertia = DMat3::ZERO;
@@ -203,8 +191,8 @@ fn twist(p: [(f64, DVec3); 4], apart: DVec3) -> Option<[DMat3; 4]> {
     let size = inertia.x_axis.x + inertia.y_axis.y + inertia.z_axis.z;
     // Points in a line cannot be turned about it, nor would the couple.
     let back = (inertia + DMat3::from_diagonal(DVec3::splat(1e-9 * size))).inverse() * cross(apart);
-    let all = p.map(|(kg, x)| cross(x - mid) * back * kg);
-    all.iter().all(|t| t.is_finite()).then_some(all)
+    back.is_finite()
+        .then(|| (p.map(|(kg, x)| (x - mid) * kg), back))
 }
 
 #[cfg(test)]
@@ -223,9 +211,9 @@ mod tests {
         let x = x.map(DVec3::from_array);
         let (w, kg) = ([1.0, -0.2, -0.3, -0.5], [0.1, 0.2, 0.3, 0.4]);
         let apart = (0..4).fold(DVec3::ZERO, |d, c| d + x[c] * w[c]);
-        let t = twist(std::array::from_fn(|c| (kg[c], x[c])), apart).unwrap();
+        let (arm, how) = twist(std::array::from_fn(|c| (kg[c], x[c])), apart).unwrap();
         let j = DVec3::new(0.3, 1.0, -0.2);
-        let get: [DVec3; 4] = std::array::from_fn(|c| j * w[c] + t[c] * j);
+        let get: [DVec3; 4] = std::array::from_fn(|c| j * w[c] + arm[c].cross(how * j));
         let (p, l) = (0..4).fold((DVec3::ZERO, DVec3::ZERO), |(p, l), c| {
             (p + get[c], l + x[c].cross(get[c]))
         });

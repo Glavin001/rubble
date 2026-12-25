@@ -1,6 +1,11 @@
 //! Pushing things about: free points by themselves, carried ones by their frame.
+//!
+//! Each has a number ([`Frames::owner`]). What a frame gets stays in its [`Motion`] until
+//! [`Movers::spread`] passes it on to its points.
 
-use crate::frame::{Frames, FREE};
+use crate::crew::{Crew, Split};
+use crate::frame::{Ease, Frames, Motion, FREE};
+use crate::grip::Grip;
 use glam::DVec3;
 
 /// Everything that moves, and how it answers a push at points: free ones by themselves, carried
@@ -12,45 +17,156 @@ pub struct Movers<'a> {
 }
 
 impl Movers<'_> {
-    #[inline]
-    fn velocity(&self, i: usize) -> DVec3 {
-        match self.frames.on[i] {
-            FREE => self.v[i],
-            f => {
-                let (dv, dw) = self.frames.all[f as usize].late;
-                self.v[i] + dv + dw.cross(self.frames.arm[i])
+    /// How the thing with this number moves and spins.
+    #[inline(always)]
+    pub fn moves(&self, who: u32) -> (DVec3, DVec3) {
+        match self.v.get(who as usize) {
+            Some(&v) => (v, DVec3::ZERO),
+            None => {
+                let f = &self.frames.motion[who as usize - self.v.len()];
+                (f.v, f.spin)
             }
         }
     }
+    /// How it answers momentum (1/kg), and a moment.
+    #[inline(always)]
+    pub fn answers(&self, who: u32) -> (f64, Ease) {
+        match self.inv.get(who as usize) {
+            Some(&inv) => (inv, Ease::default()),
+            None => {
+                let f = &self.frames.motion[who as usize - self.v.len()];
+                (f.inv, f.ease)
+            }
+        }
+    }
+    /// Give it momentum and a moment.
+    #[inline(always)]
+    pub fn push(&mut self, who: u32, j: DVec3, l: DVec3) {
+        let (inv, ease) = self.answers(who);
+        self.change(who, j * inv, ease.of(l), l);
+    }
+    /// Change its velocity and spin, for that much angular momentum.
+    #[inline(always)]
+    pub fn change(&mut self, who: u32, dv: DVec3, dw: DVec3, l: DVec3) {
+        let n = self.v.len();
+        match self.v.get_mut(who as usize) {
+            Some(v) => *v += dv,
+            None => {
+                let k = who as usize - n;
+                let f = &mut self.frames.motion[k];
+                if f.inv > 0.0 {
+                    if !std::mem::replace(&mut f.hit, true) {
+                        self.frames.dirty.push(k as u32);
+                    }
+                    f.v += dv;
+                    f.spin += dw;
+                    f.gain += l;
+                }
+            }
+        }
+    }
+    /// How fast a pair parts, and what it weighs along `n`.
+    #[inline]
+    pub fn parting(&self, g: &Grip) -> DVec3 {
+        g.parting(|_, h| self.moves(h.who))
+    }
+    #[inline]
+    pub fn weigh(&self, g: &Grip, n: DVec3) -> f64 {
+        g.weigh(|_, h| self.answers(h.who), n)
+    }
     /// How fast A's nearest point leaves B's along the straight ways they go in the step ahead:
-    /// Σ wᵢ vᵢ.
+    /// Σ wᵢ vᵢ. Every frame's changes must have been passed on.
     #[inline]
     pub fn relative(&self, at: &[u32; 4], w: &[f64; 4]) -> DVec3 {
-        (0..4).fold(DVec3::ZERO, |a, c| a + self.velocity(at[c] as usize) * w[c])
+        (0..4).fold(DVec3::ZERO, |a, c| a + self.v[at[c] as usize] * w[c])
     }
     /// How far a unit push along `n` at point `i` alone moves it: 1/kg.
     pub fn give_way(&self, i: u32, n: DVec3) -> f64 {
         match self.frames.on[i as usize] {
             FREE => self.inv[i as usize],
             f => {
-                let f = &self.frames.all[f as usize];
+                let f = &self.frames.motion[f as usize];
                 let a = self.frames.arm[i as usize].cross(n);
-                f.inv + a.dot(f.answer(a))
+                f.inv + a.dot(f.ease.of(a))
             }
         }
     }
     /// Pass the frames' changes on to all their points.
-    pub fn spread(&mut self) {
+    pub fn spread(&mut self, crew: &Crew) {
         let fs = &mut *self.frames;
-        for k in fs.dirty.drain(..) {
-            let f = &mut fs.all[k as usize];
-            let (dv, dw) = std::mem::take(&mut f.late);
-            f.v += dv;
-            f.spin += dw;
-            f.pushed();
-            for &i in &f.points {
-                self.v[i as usize] += dv + dw.cross(fs.arm[i as usize]);
+        let (all, motion) = (Split::new(&mut fs.all), Split::new(&mut fs.motion));
+        let (v, arm) = (Split::new(self.v), &fs.arm);
+        crew.chunks(&mut fs.dirty, 8, |_, some| {
+            for &mut k in some {
+                // No frame is there twice, and no point is carried by two.
+                let (f, m) = unsafe { (all.at(k as usize), motion.at(k as usize)) };
+                let (dv, dw) = (m.v - f.v, m.spin - f.spin);
+                f.gained(m);
+                for &i in &f.points {
+                    unsafe { *v.at(i as usize) += dv + dw.cross(arm[i as usize]) };
+                }
+                *m = Motion {
+                    gain: DVec3::ZERO,
+                    hit: false,
+                    ..*m
+                };
             }
+        });
+        fs.dirty.clear();
+    }
+}
+
+/// What a push along one line does to each thing it moves.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Line {
+    n: usize,
+    part: [Part; 4],
+}
+
+/// One of them: the momentum and the moment that a unit push gives it, and what comes of those.
+#[derive(Clone, Copy, Debug, Default)]
+struct Part {
+    who: u32,
+    line: DVec3,
+    lever: DVec3,
+    dv: DVec3,
+    dw: DVec3,
+}
+
+impl Line {
+    /// Along `n`; and what the pair weighs along it (kg), 0 if nothing can move it.
+    pub fn new(g: &Grip, n: DVec3, m: &Movers) -> (Self, f64) {
+        let mut l = Line {
+            n: g.holds().len(),
+            ..Default::default()
+        };
+        let mut give = 0.0;
+        for (c, h) in g.holds().iter().enumerate() {
+            let ((line, lever), (inv, ease)) = (g.share(c, n), m.answers(h.who));
+            let (dv, dw) = (line * inv, ease.of(lever));
+            give += line.dot(dv) + lever.dot(dw);
+            l.part[c] = Part {
+                who: h.who,
+                line,
+                lever,
+                dv,
+                dw,
+            };
+        }
+        (l, if give > 0.0 { 1.0 / give } else { 0.0 })
+    }
+    /// How fast the pair parts along it.
+    #[inline]
+    pub fn parting(&self, m: &Movers) -> f64 {
+        self.part[..self.n].iter().fold(0.0, |u, p| {
+            let (v, spin) = m.moves(p.who);
+            u + v.dot(p.line) + spin.dot(p.lever)
+        })
+    }
+    #[inline]
+    pub fn push(&self, m: &mut Movers, by: f64) {
+        for p in &self.part[..self.n] {
+            m.change(p.who, p.dv * by, p.dw * by, p.lever * by);
         }
     }
 }

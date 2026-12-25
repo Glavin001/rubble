@@ -157,6 +157,8 @@ ends, so which side a thing is on is never in question.
 3. *Stop* (`solve.rs`, `group.rs`). Before positions move, any pair that would still cross loses
    exactly its closing speed, equally and oppositely, together with every other pair it leans on.
    Which of them push is found exactly (an active set, walked downhill, so it always ends).
+   Stops that share nothing that moves are independent, and each such group is one core's work.
+   When a pair would first be too close is found with a plane that turns with the two (`shape.rs`).
 
 If that does not settle, or something turns so fast that its real way is a curve and not a line,
 only part of the step is safe. Then *nothing has moved yet*: a shorter way is tried, and the rest of

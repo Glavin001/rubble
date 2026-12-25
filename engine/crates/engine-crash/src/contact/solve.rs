@@ -1,11 +1,14 @@
 //! The impulses that stop every pair about to cross, all together and exactly.
 //!
 //! A stop may only push. It must leave its pair parting at no less than a given speed, and it
-//! pushes only if that is what holds the pair there ([`Group`]).
+//! pushes only if that is what holds the pair there ([`Group`]). Stops that push on one thing lean
+//! on each other; those that do not, however far that goes on, have nothing to do with each other,
+//! and different cores take them.
 
-use super::group::Group;
+use super::group::{solve, Group};
 use super::shape::Kind;
-use crate::frame::FREE;
+use crate::crew::Crew;
+use crate::frame::{Ease, FREE};
 use crate::grip::Grip;
 use crate::movers::Movers;
 use glam::DVec3;
@@ -27,53 +30,88 @@ pub struct Stop {
     pub rub: DVec3,
 }
 
-/// What a stop pushes on: a free point, or a frame at one or more of its points.
-#[derive(Clone, Copy, Debug)]
-struct Part {
-    stop: u32,
-    /// The part added before it that pushes on the same thing.
-    last: u32,
-    inv: f64,
-    /// What it gets of a unit push: momentum, and about a frame's centre a moment; and the spin
-    /// that gives it.
-    line: DVec3,
-    lever: DVec3,
-    answer: DVec3,
-}
-
-/// Added to what each stop answers to itself, as a share: two stops for one pair would else
-/// leave nothing to say which of them pushes, and stops that cannot all be met would push
-/// without end. It lets a pair close at this share of the speed it is stopped from.
-pub const EVEN: f64 = 1e-6;
 /// Rounds of rubbing between two of pushing.
 const RUBS: usize = 3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Solver {
-    parts: Vec<Part>,
-    /// Each thing's latest part.
-    latest: Vec<u32>,
-    touched: Vec<u32>,
-    /// How each stop's parting speed answers each earlier one's push, and its own.
-    answers: Vec<f64>,
-    /// The stops that push on things joined by stops have the same root.
+    /// The stops that lean on each other have the same root.
     root: Vec<u32>,
+    /// For each thing the stops push on, the first of them, and its place in its knot.
+    seat: Vec<(u32, u32)>,
+    touched: Vec<u32>,
     order: Vec<(u32, u32)>,
-    groups: Vec<Group>,
+    ends: Vec<usize>,
+    knots: Vec<Knot>,
 }
 
-/// Where row `i` of the answers starts.
-fn row(i: usize) -> usize {
-    i * (i + 1) / 2
+/// Something that the stops of a knot push on: how it moves, and what they have given it.
+#[derive(Clone, Copy, Debug)]
+struct Thing {
+    who: u32,
+    /// The last of the knot's parts that pushes on it.
+    last: u32,
+    inv: f64,
+    ease: Ease,
+    v: DVec3,
+    spin: DVec3,
+    dv: DVec3,
+    dw: DVec3,
+    gain: DVec3,
+}
+
+impl Thing {
+    #[inline(always)]
+    fn give(&mut self, dv: DVec3, dw: DVec3, l: DVec3) {
+        self.v += dv;
+        self.spin += dw;
+        self.dv += dv;
+        self.dw += dw;
+        self.gain += l;
+    }
+}
+
+/// What a unit push of a stop gives one thing: momentum and a moment, and what comes of them.
+#[derive(Clone, Copy, Debug)]
+struct Part {
+    stop: u32,
+    thing: u32,
+    /// The part before it that pushes on the same thing.
+    last: u32,
+    line: DVec3,
+    lever: DVec3,
+    dv: DVec3,
+    dw: DVec3,
+}
+
+/// A stop in its knot.
+#[derive(Clone, Copy, Debug)]
+struct Row {
+    /// Its last part, and the place of what each of its holds has; [`FREE`] for what does not
+    /// give.
+    end: u32,
+    at: [u32; 4],
+    /// How what does not give moves, and how fast the pair must part.
+    still: DVec3,
+    part: f64,
+    push: f64,
+    rub: DVec3,
+}
+
+/// Stops that lean on each other.
+#[derive(Clone, Debug, Default)]
+struct Knot {
+    things: Vec<Thing>,
+    parts: Vec<Part>,
+    rows: Vec<Row>,
+    group: Group,
 }
 
 impl Solver {
     pub fn clear(&mut self) {
         for i in self.touched.drain(..) {
-            self.latest[i as usize] = FREE;
+            self.seat[i as usize] = (FREE, FREE);
         }
-        self.parts.clear();
-        self.answers.clear();
         self.root.clear();
     }
 
@@ -92,53 +130,20 @@ impl Solver {
     }
 
     /// Take in stop number `self.root.len()`.
-    fn add(&mut self, stops: &[Stop], m: &Movers) {
-        let i = self.root.len();
-        let s = &stops[i];
-        self.root.push(i as u32);
-        self.answers.resize(row(i + 1), 0.0);
-        self.latest
-            .resize(m.frames.on.len() + m.frames.all.len(), FREE);
-        for (c, h) in s.grip.holds().iter().enumerate() {
-            let (line, lever) = s.grip.share(c, s.n);
-            let mut p = Part {
-                stop: i as u32,
-                last: FREE,
-                inv: m.inv[h.point as usize],
-                line,
-                lever,
-                answer: DVec3::ZERO,
-            };
-            if h.on != FREE {
-                let f = &m.frames.all[h.on as usize];
-                (p.inv, p.answer) = (f.inv, f.answer(lever));
-            }
-            if p.inv == 0.0 {
-                continue;
-            }
-            let owner = m.frames.owner(h.point) as usize;
-            p.last = self.latest[owner];
-            self.latest[owner] = self.parts.len() as u32;
-            if p.last == FREE {
-                self.touched.push(owner as u32);
-            }
-            self.parts.push(p);
-            let mut k = self.latest[owner];
-            while k != FREE {
-                let q = self.parts[k as usize];
-                self.answers[row(i) + q.stop as usize] +=
-                    p.inv * p.line.dot(q.line) + p.lever.dot(q.answer);
-                k = q.last;
-            }
-            if p.last != FREE {
-                let (a, b) = (
-                    self.top(i as u32),
-                    self.top(self.parts[p.last as usize].stop),
-                );
+    fn add(&mut self, s: &Stop, m: &Movers) {
+        let i = self.root.len() as u32;
+        self.root.push(i);
+        for h in s.grip.holds().iter().filter(|h| m.answers(h.who).0 > 0.0) {
+            let first = &mut self.seat[h.who as usize].0;
+            if *first == FREE {
+                *first = i;
+                self.touched.push(h.who);
+            } else {
+                let first = *first;
+                let (a, b) = (self.top(i), self.top(first));
                 self.root[a.max(b) as usize] = a.min(b);
             }
         }
-        self.answers[row(i) + i] *= 1.0 + EVEN;
     }
 
     /// Impulses for all the stops, those of before among them, changing the velocities. `fine`
@@ -149,11 +154,12 @@ impl Solver {
         m: &mut Movers,
         friction: f64,
         fine: f64,
-        push: &mut [DVec3],
-        rub: &mut [DVec3],
+        crew: &Crew,
     ) {
+        let things = m.frames.on.len() + m.frames.all.len();
+        self.seat.resize(things, (FREE, FREE));
         while self.root.len() < stops.len() {
-            self.add(stops, m);
+            self.add(&stops[self.root.len()], m);
         }
         self.order.clear();
         for i in 0..stops.len() as u32 {
@@ -161,83 +167,198 @@ impl Solver {
             self.order.push((top, i));
         }
         self.order.sort_unstable();
-        // Rubbing changes how they move, not how they answer to pushes.
-        let own = self.order.chunk_by(|a, b| a.0 == b.0);
-        let n = own.clone().count();
-        if self.groups.len() < n {
-            self.groups.resize_with(n, Group::default);
+        for &i in &self.touched {
+            self.seat[i as usize].1 = FREE;
         }
-        for (own, g) in own.zip(&mut self.groups) {
-            g.gather(own.len(), |r, c| {
-                self.answers[row(own[r].1 as usize) + own[c].1 as usize]
-            });
+        // Each thing gets its place in its knot.
+        self.ends.clear();
+        self.ends.push(0);
+        for own in self.order.chunk_by(|a, b| a.0 == b.0) {
+            let mut places = 0;
+            for &(_, i) in own {
+                for h in stops[i as usize].grip.holds() {
+                    let (first, place) = &mut self.seat[h.who as usize];
+                    if *first != FREE && *place == FREE {
+                        *place = places;
+                        places += 1;
+                    }
+                }
+            }
+            self.ends.push(self.ends[self.ends.len() - 1] + own.len());
         }
+        let n = self.ends.len() - 1;
+        let (ends, order, seat, all, still) = (&self.ends, &self.order, &self.seat, &*stops, &*m);
+        crew.desks(&mut self.knots, n, |k, knot| {
+            let own = &order[ends[k]..ends[k + 1]];
+            knot.tie(own, all, still, seat);
+            knot.solve(own, all, friction, fine);
+        });
+        for (k, knot) in self.knots[..n].iter().enumerate() {
+            for t in &knot.things {
+                m.change(t.who, t.dv, t.dw, t.gain);
+            }
+            for (&(_, i), r) in order[ends[k]..].iter().zip(&knot.rows) {
+                (stops[i as usize].push, stops[i as usize].rub) = (r.push, r.rub);
+            }
+        }
+    }
+}
+
+impl Knot {
+    /// Put together what these stops push on, and how they answer each other.
+    fn tie(&mut self, own: &[(u32, u32)], stops: &[Stop], m: &Movers, seat: &[(u32, u32)]) {
+        self.things.clear();
+        self.parts.clear();
+        self.rows.clear();
+        let (a, long) = self.group.begin(own.len());
+        for (r, &(_, i)) in own.iter().enumerate() {
+            let s = &stops[i as usize];
+            let mut row = Row {
+                end: 0,
+                at: [FREE; 4],
+                still: DVec3::ZERO,
+                part: s.part,
+                push: s.push,
+                rub: s.rub,
+            };
+            for (c, h) in s.grip.holds().iter().enumerate() {
+                let ((v, spin), (inv, ease)) = (m.moves(h.who), m.answers(h.who));
+                if inv == 0.0 {
+                    row.still += v * h.line + spin.cross(h.arm);
+                    continue;
+                }
+                let t = seat[h.who as usize].1;
+                row.at[c] = t;
+                if t as usize == self.things.len() {
+                    self.things.push(Thing {
+                        who: h.who,
+                        last: FREE,
+                        inv,
+                        ease,
+                        v,
+                        spin,
+                        dv: DVec3::ZERO,
+                        dw: DVec3::ZERO,
+                        gain: DVec3::ZERO,
+                    });
+                }
+                let (line, lever) = s.grip.share(c, s.n);
+                let thing = &mut self.things[t as usize];
+                let p = Part {
+                    stop: r as u32,
+                    thing: t,
+                    last: thing.last,
+                    line,
+                    lever,
+                    dv: line * inv,
+                    dw: ease.of(lever),
+                };
+                thing.last = self.parts.len() as u32;
+                self.parts.push(p);
+                let mut k = thing.last;
+                while k != FREE {
+                    let q = &self.parts[k as usize];
+                    a[r * long + q.stop as usize] += p.line.dot(q.dv) + p.lever.dot(q.dw);
+                    k = q.last;
+                }
+            }
+            row.end = self.parts.len() as u32;
+            self.rows.push(row);
+        }
+        self.group.ready();
+    }
+
+    fn solve(&mut self, own: &[(u32, u32)], stops: &[Stop], friction: f64, fine: f64) {
         for k in 0..=RUBS {
-            self.push(stops, m, fine, push);
-            if k == RUBS {
-                break;
-            }
-            let mut most: f64 = 0.0;
-            for s in stops
-                .iter_mut()
-                .filter(|s| s.push > 0.0 || s.rub != DVec3::ZERO)
-            {
-                let slide = s.grip.across(m, s.n);
-                let speed = slide.length();
-                let way = if speed > 0.0 { slide / speed } else { continue };
-                let mass = s.grip.weigh(m, way);
-                let to = (s.rub - slide * mass).clamp_length_max(friction * s.push);
-                most = most.max((to - s.rub).length() / mass);
-                s.grip.give(m, to - s.rub, rub);
-                s.rub = to;
-            }
-            if most < fine {
-                break;
+            self.push(own, stops, fine);
+            if k == RUBS || !self.rub(own, stops, friction, fine) {
+                return;
             }
         }
     }
 
     /// The pushes alone, given how everything moves.
-    fn push(&mut self, stops: &mut [Stop], m: &mut Movers, fine: f64, log: &mut [DVec3]) {
-        let own = self.order.chunk_by(|a, b| a.0 == b.0);
-        for (own, g) in own.zip(&mut self.groups) {
-            let own = own.iter().map(|&(_, i)| i as usize);
-            g.look(own.clone().map(|i| {
-                let s = &stops[i];
-                (s.push, s.grip.parting(m).dot(s.n) - s.part)
-            }));
-            if g.solve(fine) {
-                for (i, &push) in own.zip(&g.push) {
-                    let s = &mut stops[i];
-                    s.grip.give(m, s.n * (push - s.push), log);
-                    s.push = push;
+    fn push(&mut self, own: &[(u32, u32)], stops: &[Stop], fine: f64) {
+        let Knot {
+            things,
+            parts,
+            rows,
+            group,
+        } = self;
+        let mut first = 0;
+        group.look(rows.iter().zip(own).map(|(r, &(_, i))| {
+            let some = &parts[first..r.end as usize];
+            first = r.end as usize;
+            let still = r.still.dot(stops[i as usize].n);
+            let parting = some.iter().fold(still, |u, p| {
+                let t = &things[p.thing as usize];
+                u + t.v.dot(p.line) + t.spin.dot(p.lever)
+            });
+            (r.push, parting - r.part)
+        }));
+        if !solve(group, fine) {
+            return;
+        }
+        let mut first = 0;
+        for (r, &push) in rows.iter_mut().zip(&group.push) {
+            let by = push - r.push;
+            for p in &parts[first..r.end as usize] {
+                things[p.thing as usize].give(p.dv * by, p.dw * by, p.lever * by);
+            }
+            (first, r.push) = (r.end as usize, push);
+        }
+    }
+
+    /// Rub every pair that is pushed; whether that changed anything.
+    fn rub(&mut self, own: &[(u32, u32)], stops: &[Stop], friction: f64, fine: f64) -> bool {
+        let mut most: f64 = 0.0;
+        let things = &mut self.things;
+        for (r, &(_, i)) in self.rows.iter_mut().zip(own) {
+            if r.push <= 0.0 && r.rub == DVec3::ZERO {
+                continue;
+            }
+            let (g, n) = (&stops[i as usize].grip, stops[i as usize].n);
+            let still = (DVec3::ZERO, DVec3::ZERO);
+            let u = g.parting(|c, _| match things.get(r.at[c] as usize) {
+                Some(t) => (t.v, t.spin),
+                None => still,
+            });
+            let u = u + r.still;
+            let slide = u - n * u.dot(n);
+            let speed = slide.length();
+            let way = if speed > 0.0 { slide / speed } else { continue };
+            let none = (0.0, Ease::default());
+            let answers = |c: usize| {
+                things
+                    .get(r.at[c] as usize)
+                    .map_or(none, |t| (t.inv, t.ease))
+            };
+            let mass = g.weigh(|c, _| answers(c), way);
+            let to = (r.rub - slide * mass).clamp_length_max(friction * r.push);
+            most = most.max((to - r.rub).length() / mass);
+            for (c, &t) in r.at[..g.holds().len()].iter().enumerate() {
+                let (j, l) = g.share(c, to - r.rub);
+                if let Some(t) = things.get_mut(t as usize) {
+                    t.give(j * t.inv, t.ease.of(l), l);
                 }
             }
+            r.rub = to;
         }
+        most >= fine
     }
 }
 
-/// Points and frames in groups, with what the pairs of each hold and owe.
+/// Things in groups, with what the pairs of each hold and owe.
 #[derive(Clone, Debug, Default)]
 pub struct Groups {
     /// Each one's leader, or a leader's; [`FREE`] while it is in none.
     up: Vec<u32>,
-    sums: Vec<(f64, f64)>,
+    pub sums: Vec<(f64, f64)>,
     entered: Vec<u32>,
 }
 
 impl Groups {
-    pub fn enter(&mut self, i: u32) {
-        if self.up.len() <= i as usize {
-            self.up.resize(i as usize + 1, FREE);
-            self.sums.resize(i as usize + 1, (0.0, 0.0));
-        }
-        if self.up[i as usize] == FREE {
-            self.up[i as usize] = i;
-            self.entered.push(i);
-        }
-    }
-    fn top(&mut self, mut i: u32) -> u32 {
+    pub fn top(&mut self, mut i: u32) -> u32 {
         while self.up[i as usize] != i {
             let up = self.up[i as usize];
             self.up[i as usize] = self.up[up as usize];
@@ -245,13 +366,26 @@ impl Groups {
         }
         i
     }
-    pub fn join(&mut self, a: u32, b: u32) {
-        let (a, b) = (self.top(a), self.top(b));
-        self.up[a.max(b) as usize] = a.min(b);
-    }
-    pub fn sum(&mut self, i: u32) -> &mut (f64, f64) {
-        let i = self.top(i);
-        &mut self.sums[i as usize]
+    /// These are in one group.
+    pub fn join(&mut self, all: impl Iterator<Item = u32>) {
+        let mut top = FREE;
+        for i in all {
+            if self.up.len() <= i as usize {
+                self.up.resize(i as usize + 1, FREE);
+                self.sums.resize(i as usize + 1, (0.0, 0.0));
+            }
+            if self.up[i as usize] == FREE {
+                self.up[i as usize] = i;
+                self.entered.push(i);
+            }
+            let own = self.top(i);
+            if top == FREE {
+                top = own;
+            } else {
+                self.up[own.max(top) as usize] = own.min(top);
+                top = own.min(top);
+            }
+        }
     }
     pub fn clear(&mut self) {
         for i in self.entered.drain(..) {

@@ -43,8 +43,6 @@ pub struct Frame {
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
-    /// Changes not yet passed on to its points.
-    pub(crate) late: (DVec3, DVec3),
     /// What its bodies' members and mounts do to it this step (N, N m).
     force: DVec3,
     torque: DVec3,
@@ -150,7 +148,42 @@ pub struct Frames {
     /// The body each point is tied to, or [`FREE`], and its mass.
     pub by: Vec<u32>,
     kg: Vec<f64>,
+    /// What contact sees of each frame, and which it has pushed.
+    pub motion: Vec<Motion>,
     pub(crate) dirty: Vec<u32>,
+}
+
+/// What contact needs of a frame, close together: how it moves, and answers pushes, where the
+/// step's pushes meet it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Motion {
+    pub v: DVec3,
+    pub spin: DVec3,
+    pub inv: f64,
+    pub ease: Ease,
+    /// The angular momentum it was given and has not yet passed on, and whether it was given any.
+    pub gain: DVec3,
+    pub hit: bool,
+}
+
+/// The inverse of an inertia as a frame stands: the spin a moment gives (xx, yy, zz, yz, zx, xy).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ease([f64; 6]);
+
+impl Ease {
+    fn new(m: &DMat3) -> Self {
+        let [x, y, z] = [m.x_axis, m.y_axis, m.z_axis];
+        Ease([x.x, y.y, z.z, y.z, x.z, x.y])
+    }
+    #[inline(always)]
+    pub fn of(&self, l: DVec3) -> DVec3 {
+        let [xx, yy, zz, yz, zx, xy] = self.0;
+        DVec3::new(
+            xx * l.x + xy * l.y + zx * l.z,
+            xy * l.x + yy * l.y + yz * l.z,
+            zx * l.x + yz * l.y + zz * l.z,
+        )
+    }
 }
 
 /// Frames that one core takes at a time. A point is carried by one frame, so no other piece has
@@ -316,6 +349,10 @@ impl Frames {
         }
         for (k, (mut g, bodies, points)) in made.into_iter().enumerate() {
             (g.was, g.whirled) = ((g.v, g.spin), g.whirl);
+            g.swing();
+            for &i in &points {
+                self.arm[i as usize] = g.stands * (self.home[i as usize] - g.home);
+            }
             if k == 0 {
                 self.claim(f, &bodies, &points);
                 (g.bodies, g.points) = (bodies, points);
@@ -324,7 +361,6 @@ impl Frames {
                 self.add(g, bodies, points);
             }
         }
-        self.swing(&Crew::default());
     }
 
     /// Make each body harder to turn by `more` (kg m²) than it is by itself: before the first
@@ -382,6 +418,11 @@ impl Frames {
             f => self.all[f as usize].inv > 0.0,
         }
     }
+    /// Whether anything can push the thing with number `who` about.
+    pub fn gives(&self, who: u32, inv: &[f64]) -> bool {
+        let one = inv.get(who as usize);
+        *one.unwrap_or_else(|| &self.all[who as usize - inv.len()].inv) > 0.0
+    }
     /// A number for what a push on point `i` moves: the point itself, or its frame.
     pub fn owner(&self, i: u32) -> u32 {
         match self.on[i as usize] {
@@ -403,9 +444,11 @@ impl Frames {
         pull: impl Fn(usize) -> DVec3 + Sync,
         crew: &Crew,
     ) {
+        self.motion.resize(self.all.len(), Motion::default());
         let (arm, home, parts) = (&self.arm, &self.home, &self.parts);
         let (v, was) = (Split::new(v), Split::new(was));
-        let one = |f: &mut Frame| {
+        let motion = Split::new(&mut self.motion);
+        let one = |(k, f): (usize, &mut Frame)| {
             f.was = (f.v, f.spin);
             f.whirled = f.whirl;
             (f.force, f.torque) = (DVec3::ZERO, DVec3::ZERO);
@@ -431,6 +474,7 @@ impl Frames {
             if f.points.is_empty() {
                 return;
             }
+            unsafe { *motion.at(k) = f.motion() };
             let ahead = f.ahead(dt);
             let to = f.x + f.v * dt;
             for &i in &f.points {
@@ -438,24 +482,9 @@ impl Frames {
                 unsafe { *v.at(i) = (to + ahead * (home[i] - f.home) - x[i]) / dt };
             }
         };
-        crew.chunks(&mut self.all, PIECE, |_, some| {
-            some.iter_mut().for_each(one)
+        crew.chunks(&mut self.all, PIECE, |k, some| {
+            (k * PIECE..).zip(some).for_each(one)
         });
-    }
-
-    /// Give frame `f` momentum and angular momentum; its points hear of it at the next
-    /// [`Movers::spread`].
-    pub(crate) fn shove(&mut self, f: u32, j: DVec3, l: DVec3) {
-        let g = &mut self.all[f as usize];
-        if g.inv == 0.0 {
-            return;
-        }
-        if g.late == (DVec3::ZERO, DVec3::ZERO) {
-            self.dirty.push(f);
-        }
-        g.whirl += l;
-        g.late.0 += j * g.inv;
-        g.late.1 += g.answer(l);
     }
 
     /// The frames have moved for `dt`.
@@ -479,8 +508,10 @@ impl Frames {
             self.stood = self.all.iter().map(|f| f.stands).collect();
         }
         let (home, arm, v) = (&self.home, Split::new(&mut self.arm), Split::new(v));
-        let one = |f: &mut Frame| {
+        let motion = Split::new(&mut self.motion);
+        let one = |(k, f): (usize, &mut Frame)| {
             f.swing();
+            unsafe { *motion.at(k) = f.motion() };
             let ahead = f.ahead(left);
             for &i in &f.points {
                 let i = i as usize;
@@ -492,10 +523,9 @@ impl Frames {
                 }
             }
         };
-        crew.chunks(&mut self.all, PIECE, |_, some| {
-            some.iter_mut()
-                .filter(|f| !f.points.is_empty())
-                .for_each(one)
+        crew.chunks(&mut self.all, PIECE, |k, some| {
+            let all = (k * PIECE..).zip(some);
+            all.filter(|(_, f)| !f.points.is_empty()).for_each(one)
         });
     }
 
@@ -570,7 +600,6 @@ impl Frame {
             next: (DQuat::IDENTITY, 0.0),
             was: (v, spin),
             whirled: DVec3::ZERO,
-            late: Default::default(),
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
             bodies: Vec::new(),
@@ -629,8 +658,21 @@ impl Frame {
             self.spin = self.answer(self.whirl);
         }
     }
-    /// It was pushed: where it will have turned must be found again.
-    pub(crate) fn pushed(&mut self) {
+    /// What contact sees of it.
+    fn motion(&self) -> Motion {
+        Motion {
+            v: self.v,
+            spin: self.spin,
+            inv: self.inv,
+            ease: Ease::new(&(self.stands * self.inverse * self.stands.transpose())),
+            gain: DVec3::ZERO,
+            hit: false,
+        }
+    }
+    /// Contact changed its motion: where it will have turned must be found again.
+    pub(crate) fn gained(&mut self, m: &Motion) {
+        (self.v, self.spin) = (m.v, m.spin);
+        self.whirl += m.gain;
         self.next.1 = 0.0;
     }
     /// How it will stand in `dt` if nothing pushes it any more.

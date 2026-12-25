@@ -1,27 +1,35 @@
 //! Stops that lean on each other: which of them push, and how hard.
 //!
-//! Which push is guessed, the guess solved directly, and those that came out wrong are swapped
-//! over, all at once (block principal pivoting). That mostly ends within a few guesses, but where
-//! thin sheet is caught between heavy things it can go round and round. So once it no longer gets
-//! better the best guess is walked downhill, one stop at a time (Lawson and Hanson's active set):
-//! no way is ever taken twice, so it always ends. Sweeping over the pairs instead takes thousands
-//! of rounds there, and that is what a crash is.
+//! From how they push now it is walked downhill, one stop at a time (Lawson and Hanson's active
+//! set): always towards what those that push would come to by themselves, and when that is reached
+//! the pair that closes fastest begins to push too. No way is ever taken twice, so it always ends,
+//! also where thin sheet is caught between heavy things. (Guessing which push and swapping all that
+//! came out wrong at once can go round and round there, and where many pairs stop one pair of
+//! things nearly all the guesses are wrong: it took four times as long. Sweeping over the pairs
+//! takes thousands of rounds.)
 
-use super::solve::EVEN;
+use crate::simd::Wide;
+use crate::wide;
 
-/// Guesses that do not get better before walking.
-const PATIENCE: usize = 3;
+/// Added to what each stop answers to itself, as a share: two stops for one pair would else
+/// leave nothing to say which of them pushes, and stops that cannot all be met would push
+/// without end. It lets a pair close at this share of the speed it is stopped from.
+const EVEN: f64 = 1e-6;
+/// Rows are padded with nothing to so many numbers.
+const PAD: usize = 4;
 
 #[derive(Clone, Debug, Default)]
 pub struct Group {
     n: usize,
+    /// How long a row is.
+    row: usize,
     /// How each one's parting speed answers to each one's push: the whole matrix.
     a: Vec<f64>,
     /// How fast each pair would part, over what it must, without any pushes.
     bare: Vec<f64>,
+    /// How hard each pushes, and how much faster than it must its pair parts.
     pub push: Vec<f64>,
     over: Vec<f64>,
-    best: Vec<f64>,
     on: Vec<bool>,
     /// Those that push, their matrix's factor with the diagonal kept as its inverse, a row for
     /// each, and what they come to.
@@ -32,19 +40,25 @@ pub struct Group {
 }
 
 impl Group {
-    /// So many stops; `answer` says how one's parting speed answers to an earlier one's push.
-    pub fn gather(&mut self, n: usize, answer: impl Fn(usize, usize) -> f64) {
-        self.n = n;
+    /// So many stops. Returns a matrix of nothing and how long its rows are, for the caller to put
+    /// in how each row's parting speed answers the pushes of those up to itself.
+    pub fn begin(&mut self, n: usize) -> (&mut [f64], usize) {
+        (self.n, self.row) = (n, n.next_multiple_of(PAD));
         self.who.clear();
         self.a.clear();
-        self.a.resize(n * n, 0.0);
-        if self.l.len() < n * n {
-            self.l.resize(n * n, 0.0);
+        self.a.resize(n * self.row, 0.0);
+        if self.l.len() < n * self.row {
+            self.l.resize(n * self.row, 0.0);
         }
-        for r in 0..n {
-            for c in 0..=r {
-                let w = answer(r, c);
-                (self.a[r * n + c], self.a[c * n + r]) = (w, w);
+        (&mut self.a, self.row)
+    }
+    /// That is done; the other half is its mirror image.
+    pub fn ready(&mut self) {
+        let m = self.row;
+        for r in 0..self.n {
+            self.a[r * m + r] *= 1.0 + EVEN;
+            for c in 0..r {
+                self.a[c * m + r] = self.a[r * m + c];
             }
         }
     }
@@ -57,74 +71,34 @@ impl Group {
             self.push.push(push);
             self.over.push(over);
         }
-        self.bare.clear();
-        for r in 0..self.n {
-            let a = &self.a[r * self.n..][..self.n];
-            self.bare.push(self.over[r] - dot(a, &self.push));
-        }
+        self.push.resize(self.row, 0.0);
     }
 
     /// Find the pushes, to a speed of `fine`; returns whether they changed.
-    pub fn solve(&mut self, fine: f64) -> bool {
-        let n = self.n;
+    #[inline(always)]
+    fn find(&mut self, fine: f64) -> bool {
+        let (n, m) = (self.n, self.row);
         let wrong = |push: f64, over: f64| push < 0.0 || over < -fine || push > 0.0 && over > fine;
         if (0..n).all(|i| !wrong(self.push[i], self.over[i])) {
             return false;
         }
+        self.bare.clear();
         self.on.clear();
-        let all = self.push.iter().zip(&self.over);
-        self.on
-            .extend(all.map(|(&push, &over)| push > 0.0 || over < 0.0));
-        let (mut fewest, mut tries) = (usize::MAX, PATIENCE);
-        while tries > 0 {
-            self.direct();
-            let off = |s: &Self, i: usize| {
-                if s.on[i] {
-                    s.push[i] * s.a[i * n + i] < -fine
-                } else {
-                    s.over[i] < -fine
-                }
-            };
-            let count = (0..n).filter(|&i| off(self, i)).count();
-            if count < fewest {
-                (fewest, tries) = (count, PATIENCE);
-                self.best.clone_from(&self.push);
-            } else {
-                tries -= 1;
-            }
-            if count == 0 {
-                self.push.iter_mut().for_each(|p| *p = p.max(0.0));
-                return true;
-            }
-            for i in 0..n {
-                if off(self, i) {
-                    self.on[i] = !self.on[i];
-                }
-            }
-        }
-        self.walk(fine);
-        true
-    }
-
-    /// From the best guess downhill: always towards what those that push would come to alone,
-    /// until one of them would have to pull, which then stops pushing; and when none would, the
-    /// pair that closes fastest begins to.
-    fn walk(&mut self, fine: f64) {
-        let n = self.n;
-        std::mem::swap(&mut self.push, &mut self.best);
-        self.push.iter_mut().for_each(|p| *p = p.max(0.0));
-        for i in 0..n {
-            self.on[i] = self.push[i] > 0.0;
+        for r in 0..n {
+            let pushed = dot(&self.a[r * m..][..m], &self.push);
+            self.bare.push(self.over[r] - pushed);
+            self.push[r] = self.push[r].max(0.0);
+            self.on.push(self.push[r] > 0.0);
         }
         self.factor();
         let mut newest = usize::MAX;
-        // Far more than it takes. Whatever it has come to by then takes no less out than `best`.
+        // Far more than it takes. Whatever it has come to by then takes no less out than now.
         for _ in 0..10 * n + 10 {
             self.reach();
             let (mut go, mut first) = (1.0, usize::MAX);
             for (r, &i) in self.who.iter().enumerate() {
                 let (from, to) = (self.push[i], self.y[r]);
-                if to * self.a[i * n + i] < -fine && from / (from - to) < go {
+                if to * self.a[i * m + i] < -fine && from / (from - to) < go {
                     (go, first) = (from / (from - to), r);
                 }
             }
@@ -137,88 +111,93 @@ impl Group {
                 self.leave(first);
                 if i == newest && go == 0.0 {
                     // Only rounding asked for it.
-                    return;
+                    break;
                 }
                 continue;
             }
-            let over = |i: usize| self.bare[i] + dot(&self.a[i * n..][..n], &self.push);
-            let least = (0..n)
-                .filter(|&i| !self.on[i])
-                .map(|i| (over(i), i))
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            match least {
-                Some((over, i)) if over < -fine => {
-                    self.on[i] = true;
-                    self.who.push(i);
-                    self.row(self.who.len() - 1);
-                    newest = i;
+            let (mut least, mut who) = (-fine, usize::MAX);
+            for i in 0..n {
+                if !self.on[i] {
+                    let over = self.bare[i] + dot(&self.a[i * m..][..m], &self.push);
+                    if over < least {
+                        (least, who) = (over, i);
+                    }
                 }
-                _ => return,
+            }
+            if who == usize::MAX {
+                break;
+            }
+            self.on[who] = true;
+            self.who.push(who);
+            self.row(self.who.len() - 1);
+            newest = who;
+        }
+        true
+    }
+
+    /// The factor for those that are on.
+    #[inline(always)]
+    fn factor(&mut self) {
+        self.next.clear();
+        for i in 0..self.n {
+            if self.on[i] {
+                self.next.push(i);
+            }
+        }
+        // A row depends on those before it alone: up to the first that is new they stand. Those
+        // that were on stay where they are.
+        let mut kept = 0;
+        while kept < self.who.len() && self.on[self.who[kept]] {
+            kept += 1;
+        }
+        self.who.truncate(kept);
+        for k in 0..self.next.len() {
+            let i = self.next[k];
+            if !self.who[..kept].contains(&i) {
+                self.who.push(i);
+                self.row(self.who.len() - 1);
             }
         }
     }
 
-    /// The pushes of those that push if the others did not, and how fast the others then part.
-    fn direct(&mut self) {
-        let n = self.n;
-        self.factor();
-        self.reach();
-        self.push.fill(0.0);
-        for (&i, &y) in self.who.iter().zip(&self.y) {
-            self.push[i] = y;
-        }
-        for i in 0..n {
-            self.over[i] = if self.on[i] {
-                0.0
-            } else {
-                self.bare[i] + dot(&self.a[i * n..][..n], &self.push)
-            };
-        }
-    }
-
-    /// The factor for those that are on.
-    fn factor(&mut self) {
-        self.next.clear();
-        self.next.extend((0..self.n).filter(|&i| self.on[i]));
-        // A row depends on those before it alone: up to the first that is new they stand.
-        let both = self.who.iter().zip(&self.next);
-        let kept = both.take_while(|(a, b)| a == b).count();
-        std::mem::swap(&mut self.who, &mut self.next);
-        (kept..self.who.len()).for_each(|r| self.row(r));
-    }
-
     /// Row `r` of the factor.
+    #[inline(always)]
     fn row(&mut self, r: usize) {
-        let (n, i) = (self.n, self.who[r]);
-        let (done, mine) = self.l.split_at_mut(r * n);
+        let (m, i) = (self.row, self.who[r]);
+        let (done, mine) = self.l.split_at_mut(r * m);
+        let mine = &mut mine[..m];
+        mine.fill(0.0);
         for c in 0..r {
-            let theirs = &done[c * n..][..=c];
-            let v = self.a[i * n + self.who[c]] - dot(&mine[..c], &theirs[..c]);
+            let theirs = &done[c * m..][..m];
+            // The rest of `mine` is nothing yet.
+            let all = c.next_multiple_of(PAD);
+            let v = self.a[i * m + self.who[c]] - dot(&mine[..all], &theirs[..all]);
             mine[c] = v * theirs[c];
         }
-        let own = self.a[i * n + i];
-        let left = (own - dot(&mine[..r], &mine[..r])).max(EVEN * own);
+        let own = self.a[i * m + i];
+        let left = (own - dot(mine, mine)).max(EVEN * own);
         mine[r] = 1.0 / left.sqrt();
     }
 
     /// Take row `r` out of the factor: those after it move up, each with an entry too many, and
     /// turning pairs of columns into each other takes those away again.
+    #[inline(always)]
     fn leave(&mut self, r: usize) {
-        let n = self.n;
+        let m = self.row;
         self.on[self.who.remove(r)] = false;
         let k = self.who.len();
         for q in r..k {
-            let from = (q + 1) * n;
-            self.l.copy_within(from..from + q + 2, q * n);
-            self.l[q * n + q + 1] = 1.0 / self.l[q * n + q + 1];
+            let from = (q + 1) * m;
+            self.l.copy_within(from..from + q + 2, q * m);
+            self.l[q * m + q + 1] = 1.0 / self.l[q * m + q + 1];
         }
         for c in r..k {
-            let (a, b) = (self.l[c * n + c], self.l[c * n + c + 1]);
+            let (a, b) = (self.l[c * m + c], self.l[c * m + c + 1]);
             let long = 1.0 / a.hypot(b);
             let (cos, sin) = (a * long, b * long);
-            self.l[c * n + c] = long;
+            self.l[c * m + c] = long;
             for q in c + 1..k {
-                let at = q * n + c;
+                let at = q * m + c;
                 let (x, y) = (self.l[at], self.l[at + 1]);
                 (self.l[at], self.l[at + 1]) = (cos * x + sin * y, cos * y - sin * x);
             }
@@ -226,39 +205,50 @@ impl Group {
     }
 
     /// What those that push come to, in `y`.
+    #[inline(always)]
     fn reach(&mut self) {
-        let (n, k) = (self.n, self.who.len());
+        let (m, k) = (self.row, self.who.len());
         self.y.clear();
+        self.y.resize(k.next_multiple_of(PAD), 0.0);
         for r in 0..k {
-            let mine = &self.l[r * n..][..=r];
-            let y = (-self.bare[self.who[r]] - dot(&mine[..r], &self.y)) * mine[r];
-            self.y.push(y);
+            let mine = &self.l[r * m..][..m];
+            // The rest of `y` is nothing yet.
+            let all = r.next_multiple_of(PAD);
+            self.y[r] = (-self.bare[self.who[r]] - dot(&mine[..all], &self.y[..all])) * mine[r];
         }
         for r in (0..k).rev() {
-            let mine = &self.l[r * n..][..=r];
+            let mine = &self.l[r * m..][..=r];
             let x = self.y[r] * mine[r];
             let (before, own) = self.y.split_at_mut(r);
             own[0] = x;
-            before.iter_mut().zip(mine).for_each(|(y, l)| *y -= l * x);
+            for (y, l) in before.iter_mut().zip(mine) {
+                *y -= l * x;
+            }
         }
     }
 }
 
-/// Σ aᵢ bᵢ, four at a time.
-#[inline]
+wide!(
+    /// [`Group::find`].
+    fn solve = solve_all(g: &mut Group, fine: f64) -> bool
+);
+
+#[inline(always)]
+#[allow(clippy::extra_unused_type_parameters)] // Which registers: the compiler does the rest.
+fn solve_all<W: Wide>(g: &mut Group, fine: f64) -> bool {
+    g.find(fine)
+}
+
+/// Σ aᵢ bᵢ of whole pads.
+#[inline(always)]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let (a4, b4) = (a.chunks_exact(4), b.chunks_exact(4));
-    let rest: f64 = a4
-        .remainder()
-        .iter()
-        .zip(b4.remainder())
-        .map(|(a, b)| a * b)
-        .sum();
-    let mut s = [0.0; 4];
-    for (a, b) in a4.zip(b4) {
-        (0..4).for_each(|k| s[k] += a[k] * b[k]);
+    let mut s = [0.0; PAD];
+    for (a, b) in a.chunks_exact(PAD).zip(b.chunks_exact(PAD)) {
+        for k in 0..PAD {
+            s[k] += a[k] * b[k];
+        }
     }
-    s[0] + s[1] + s[2] + s[3] + rest
+    s[0] + s[1] + (s[2] + s[3])
 }
 
 #[cfg(test)]
@@ -292,33 +282,23 @@ mod tests {
                 };
                 line.push(row);
             }
-            g.gather(n, |i, j| {
-                let w: f64 = line[i].iter().zip(&line[j]).map(|(a, b)| a * b).sum();
-                w * if i == j { 1.0 + EVEN } else { 1.0 } + if i == j { 1e-9 } else { 0.0 }
-            });
+            let (a, m) = g.begin(n);
+            for i in 0..n {
+                for j in 0..=i {
+                    let w: f64 = line[i].iter().zip(&line[j]).map(|(a, b)| a * b).sum();
+                    a[i * m + j] = w + if i == j { 1e-9 } else { 0.0 };
+                }
+            }
+            g.ready();
             let bare: Vec<f64> = (0..n).map(|_| 10.0 * r() - 5.0).collect();
-            for walk in [false, true] {
-                g.look(bare.iter().map(|&b| (0.0, b)));
-                if walk {
-                    g.on = vec![false; n];
-                    g.best = vec![0.0; n];
-                    g.walk(fine);
-                } else {
-                    g.solve(fine);
-                }
-                for i in 0..n {
-                    let a = &g.a[i * n..][..n];
-                    let over = bare[i] + dot(a, &g.push);
-                    let push = g.push[i];
-                    assert!(
-                        push >= 0.0 && over > -2.0 * fine,
-                        "{n} {walk}: {push} {over}"
-                    );
-                    assert!(
-                        push * a[i] < fine || over < 2.0 * fine,
-                        "{n} {walk}: {push} {over}"
-                    );
-                }
+            g.look(bare.iter().map(|&b| (0.0, b)));
+            solve(&mut g, fine);
+            for i in 0..n {
+                let over = bare[i] + dot(&g.a[i * m..][..m], &g.push);
+                let push = g.push[i];
+                assert!(push >= 0.0 && over > -2.0 * fine, "{n}: {push} {over}");
+                let slack = push * g.a[i * m + i] < fine || over < 2.0 * fine;
+                assert!(slack, "{n}: {push} {over}");
             }
         }
     }

@@ -63,9 +63,8 @@ pub struct Contact {
     /// Coulomb friction of metal on metal.
     pub friction: f64,
     pub tally: Tally,
-    /// Momentum given to each point this step: by pushing, and by rubbing (kg m/s).
-    pub push: Vec<DVec3>,
-    pub rub: Vec<DVec3>,
+    /// Momentum given to each point by the last step (kg m/s).
+    pub given: Vec<DVec3>,
     /// How many springs lean on each point, then on each frame, by weight.
     lean: Vec<f64>,
     /// What metal there is at each point to take a blow.
@@ -77,6 +76,8 @@ pub struct Contact {
     stuck: Vec<(f64, u32, u32)>,
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
+    /// All of a step's stops, by their blocks.
+    order: Vec<(u32, u32)>,
     started: bool,
     /// What each block would have cross.
     finds: Vec<Finds>,
@@ -116,13 +117,13 @@ impl Contact {
                 thinnest: f64::MAX,
                 ..Default::default()
             },
-            push: vec![DVec3::ZERO; n],
-            rub: vec![DVec3::ZERO; n],
+            given: vec![DVec3::ZERO; n],
             lean: vec![0.0; n + frames.all.len()],
             holds: Hold::all(m),
             stops: Vec::new(),
             stuck: Vec::new(),
             done: Vec::new(),
+            order: Vec::new(),
             solver: Solver::default(),
             started: false,
             finds: Vec::new(),
@@ -201,10 +202,9 @@ impl Contact {
             self.tally.stopped += (self.stops.len() - known) as u64;
             // In the order of their names, as the springs are.
             self.stops[known..].sort_unstable_by_key(|s| (s.grip.v, s.kind));
-            let (push, rub) = (&mut self.push, &mut self.rub);
             self.solver
-                .solve(&mut self.stops, m, self.friction, FINE, push, rub);
-            m.spread();
+                .solve(&mut self.stops, m, self.friction, FINE, crew);
+            m.spread(crew);
             clock.lap(Stage::Stop);
         }
         unreachable!()
@@ -255,7 +255,7 @@ fn check(
     // Turning, they go along arcs, and the straight way of a whole step cuts across: a ring's
     // corner through the post it spins round. If it does by more than the gap they keep, only a
     // shorter way tells whether they meet.
-    let arc = (m.relative(&ids, &n.w) - grip.parting(m)).length() * dt / 4.0;
+    let arc = (m.relative(&ids, &n.w) - m.parting(&grip)).length() * dt / 4.0;
     if arc > keep {
         return Some((0.5 * keep / arc, None));
     }
@@ -263,8 +263,8 @@ fn check(
     // do at this moment: each may be turning, and they may be out of line. A push may only stop
     // what they do at this moment; to ask for more would throw them back, and a splinter caught
     // between two walls would gain speed off each. Where that is not enough a shorter way is.
-    let felt = grip.parting(m).dot(n.n);
-    if felt > -FINE || grip.weigh(m, n.n) == 0.0 {
+    let felt = m.parting(&grip).dot(n.n);
+    if felt > -FINE || m.weigh(&grip, n.n) == 0.0 {
         return Some((t, None));
     }
     let bend = m.relative(&ids, &n.w).dot(n.n) - felt;

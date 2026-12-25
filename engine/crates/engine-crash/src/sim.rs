@@ -430,7 +430,7 @@ impl Sim {
         let (force, contact) = (&self.force, &self.contact);
         let points = Points {
             pull: &|i| wide(force[i]),
-            given: &|i| contact.push[i] + contact.rub[i],
+            given: &|i| contact.given[i],
             mass: &self.mass,
         };
         if self
@@ -461,7 +461,7 @@ impl Sim {
                 // energy goes with. Contact's work is counted in full, so the motion is that
                 // after it.
                 if self.frames.movable(i as u32, &self.inv) {
-                    let met = self.contact.push[i] + self.contact.rub[i];
+                    let met = self.contact.given[i];
                     kinetic += 0.5 * met.dot(b);
                 }
             }

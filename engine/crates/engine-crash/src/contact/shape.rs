@@ -122,9 +122,12 @@ pub fn clearance(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], n: DVec3) -> f64 {
 }
 
 /// The first time in [0, 1] at which the pair, each corner moving evenly by `p`, comes closer
-/// than `floor` (less than its gap now), with where it is then. Never late: each step is what
-/// is left over the fastest the corners can close it, or, if longer, the time for which the
-/// plane between the two as they then are keeps them apart.
+/// than `floor` (less than its gap now), with where it is then.
+///
+/// Never late: each step is one that a plane between the two is seen to keep them apart for. Most
+/// often that plane may turn, from across their nearest points at the step's start to across those
+/// at its end. One that stands still soon cuts through things that slide or turn, and it took
+/// hundreds of steps to get past.
 pub fn meet(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], floor: f64) -> Option<(f64, Near)> {
     let mean = (p[0] + p[1] + p[2] + p[3]) * 0.25;
     let q = p.map(|p| p - mean);
@@ -138,16 +141,10 @@ pub fn meet(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], floor: f64) -> Option<(f
     if at.gap - floor >= fastest {
         return None;
     }
-    let mut t = 0.0;
+    // Where they are now, and how far to try to go at once.
+    let (mut t, mut now, mut far) = (0.0, *x, 1.0f64);
     for _ in 0..200 {
-        let now: [DVec3; 4] = std::array::from_fn(|i| x[i] + q[i] * t);
-        if t > 0.0 {
-            at = near(kind, &now);
-            if at.gap - floor <= close {
-                return Some((t, at));
-            }
-        }
-        // Heights over the plane change evenly.
+        // Heights over a plane that stands still change evenly.
         let mut plane = f64::MAX;
         for a in 0..split {
             for b in split..4 {
@@ -160,12 +157,52 @@ pub fn meet(kind: Kind, x: &[DVec3; 4], p: &[DVec3; 4], floor: f64) -> Option<(f
         if t + plane > 1.0 {
             return None;
         }
-        t += (0.95 * plane).max(0.9 * (at.gap - floor) / fastest);
+        let sure = (0.95 * plane).max(0.9 * (at.gap - floor) / fastest);
+        let mut go = far.min(1.0 - t);
+        let (then, next) = loop {
+            go = go.max(sure);
+            let then: [DVec3; 4] = std::array::from_fn(|i| x[i] + q[i] * (t + go));
+            let next = near(kind, &then);
+            if go == sure || next.gap > floor && apart(split, &now, &then, [at.n, next.n], floor) {
+                break (then, next);
+            }
+            go *= 0.3;
+        };
+        t += go;
         if t >= 1.0 {
             return None;
         }
+        if next.gap - floor <= close {
+            return Some((t, next));
+        }
+        // As fast as they came closer they will go on to.
+        let left = 0.95 * (next.gap - floor) * go / (at.gap - next.gap);
+        far = if left > 0.0 { left } else { 4.0 * go };
+        (now, at) = (then, next);
     }
     Some((t, at))
+}
+
+/// Whether a plane that turns evenly from across n₀ to across n₁, while the corners go evenly from
+/// `now` to `then`, keeps the first `split` of them at least `floor` from the others all the way.
+fn apart(split: usize, now: &[DVec3; 4], then: &[DVec3; 4], n: [DVec3; 2], floor: f64) -> bool {
+    let turn = n[1] - n[0];
+    for a in 0..split {
+        for b in split..4 {
+            // The height of one over the other is c₀ + c₁ s + c₂ s², s from 0 to 1; between two
+            // directions the turning one is shorter than 1, which makes it less than it is.
+            let (r, v) = (now[a] - now[b], (then[a] - now[a]) - (then[b] - now[b]));
+            let (c0, c1, c2) = (n[0].dot(r), turn.dot(r) + n[0].dot(v), turn.dot(v));
+            let mut least = c0.min(c0 + c1 + c2);
+            if c2 > 0.0 && c1 < 0.0 && c1 > -2.0 * c2 {
+                least = least.min(c0 - c1 * c1 / (4.0 * c2));
+            }
+            if least < floor {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 #[cfg(test)]
