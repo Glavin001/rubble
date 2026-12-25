@@ -68,18 +68,16 @@ fn lay_all<W: Wide>(ids: &[Ids], x: &[DVec3], to: &mut [Lie]) {
     }
 }
 
-/// Points may go this much otherwise than it says here (m): what changes less is not looked at
-/// again. It is a small part of any gap that is kept.
-const HAIR: f32 = 1e-6;
-
 /// In a step of `dt` a patch's points go by `v`. Returns the way of its middle, and the furthest
-/// that any goes besides; none if `known` and they go as they did but for a [`HAIR`].
+/// that any goes besides; none if `known` and they go just as they did. Not almost: what is squeezed
+/// between two others is less than a micron from both, and a change too small to look at took it
+/// through, a little every step.
 #[inline(always)]
 pub fn go<W: Wide>(ids: &Ids, v: &[DVec3], dt: f32, known: bool, to: &mut Lie) -> Option<[f32; 4]> {
     let all: V3<W> = W::vectors(v, ids, DVec3::ZERO).scale(W::all(dt));
     if known {
         let d = all - V3::load(&to.go);
-        if W::bits(W::all(HAIR * HAIR).gt(d.dot(d))) == 0xff {
+        if W::bits(d.dot(d).gt(W::zero())) == 0 {
             return None;
         }
     }
@@ -88,5 +86,5 @@ pub fn go<W: Wide>(ids: &Ids, v: &[DVec3], dt: f32, known: bool, to: &mut Lie) -
     let d = all - V3::all(mean);
     // A little more, for rounding.
     let top = (-(-d.dot(d)).least()).sqrt() * (1.0 + 1e-5);
-    Some([mean[0], mean[1], mean[2], top + HAIR])
+    Some([mean[0], mean[1], mean[2], top])
 }

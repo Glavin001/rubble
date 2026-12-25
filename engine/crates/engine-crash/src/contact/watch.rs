@@ -172,6 +172,7 @@ impl Watches {
         self.anew.iter().for_each(|a| a.store(true, Relaxed));
         self.go(v, dt, true, crew);
         self.search(x, floor, crew, ahead, say);
+        self.far.clear();
     }
 
     /// The same for pairs of which one goes another way than when last asked, because these free
@@ -426,5 +427,94 @@ impl Rooms {
             self.up[c].0[l] = up[c] as f32 - ROUND + gone[3] + gone[c];
         }
         new
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::material::Material;
+    use crate::model::Tri;
+
+    /// One of two triangles whirls so far that the sums of its ways begin anew, in the first part
+    /// of a step that takes two. The other then comes up to it, and is seen to.
+    #[test]
+    fn what_whirls_in_a_split_step_is_still_seen() {
+        let mut m = Model::default();
+        let material = m.material(Material::steel("mild", 200e6, 350e6));
+        for x in [0.0, 0.03] {
+            let v = [[x, 0.0, 0.0], [x, 0.1, 0.0], [x, 0.0, 0.1]].map(|p| m.point(p));
+            m.tris.push(Tri {
+                v,
+                thick: 1e-3,
+                material,
+                part: 0,
+            });
+        }
+        let n = m.points.len();
+        let frames = Frames::new(&m, &vec![1.0; n], &[]);
+        let mut x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
+        let (mut w, alone) = (Watches::new(&m, &frames), Crew::default());
+        let still = vec![DVec3::ZERO; n];
+        // Round and back to where it was, `far` for its points.
+        let whirl = |far: f64| {
+            let mut v = still.clone();
+            (v[0], v[1]) = (DVec3::Y * far, DVec3::NEG_Y * far);
+            v
+        };
+        let mut part = |x: &[DVec3], v: &[DVec3]| {
+            w.look(x, v, 1.0, 0.1, &alone, |_, _| {});
+            let near = w.blocks.iter().any(|b| !b.close.is_empty());
+            w.moved();
+            near
+        };
+        assert!(!part(&x, &whirl(9.0)));
+        assert!(!part(&x, &still));
+        assert!(!part(&x, &whirl(9.0)));
+        assert!(!part(&x, &still));
+        let by = DVec3::NEG_X * 0.003;
+        let mut come = vec![DVec3::ZERO; n];
+        come[3..].fill(by);
+        let near = (0..10).any(|_| {
+            let near = part(&x, &come);
+            x[3..].iter_mut().for_each(|x| *x += by);
+            near
+        });
+        assert!(near, "it went through unseen");
+    }
+
+    /// However little a push changes the way things go, they are looked at again: what is jammed
+    /// lies nearer than any change that could be called too small.
+    #[test]
+    fn the_least_push_is_looked_at() {
+        let mut m = Model::default();
+        for x in [0.0, 1e-7] {
+            let v = [[x, 0.0, 0.0], [x, 0.1, 0.0], [x, 0.0, 0.1]].map(|p| m.point(p));
+            let (thick, material, part) = (1e-3, crate::model::SKIN, 0);
+            m.tris.push(Tri {
+                v,
+                thick,
+                material,
+                part,
+            });
+        }
+        let n = m.points.len();
+        let mut frames = Frames::new(&m, &vec![1.0; n], &[]);
+        let x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
+        let (mut w, alone) = (Watches::new(&m, &frames), Crew::default());
+        let (mut v, dt) = (vec![DVec3::X; n], 1e-4);
+        w.look(&x, &v, dt, 0.1, &alone, |_, _| {});
+        for (by, seen) in [(0.0, false), (2e-3, true)] {
+            v[3..].iter_mut().for_each(|v| *v += DVec3::NEG_X * by);
+            let movers = Movers {
+                v: &mut v,
+                inv: &vec![1.0; n],
+                frames: &mut frames,
+            };
+            w.again(&[3, 4, 5], &x, &movers, dt, 0.1, &alone, |_, _| {});
+            assert_eq!(w.is_anew(1), seen, "{by} m/s");
+            let close = w.blocks.iter().any(|b| !b.close.is_empty());
+            assert_eq!(close, seen, "{by} m/s");
+        }
     }
 }

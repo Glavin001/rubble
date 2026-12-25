@@ -486,12 +486,7 @@ impl Frames {
                 return;
             }
             unsafe { *motion.at(k) = f.motion() };
-            let ahead = f.ahead(dt);
-            let to = f.x + f.v * dt;
-            for &i in &f.points {
-                let i = i as usize;
-                unsafe { *v.at(i) = (to + ahead * (home[i] - f.home) - x[i]) / dt };
-            }
+            f.lead(x, home, &v, dt);
         };
         crew.chunks(&mut self.all, PIECE, |k, some| {
             (k * PIECE..).zip(some).for_each(one)
@@ -512,8 +507,8 @@ impl Frames {
     }
 
     /// Go on with `left` of a step after moving for part of it: each point again goes the even
-    /// way its frame will have carried it, from where that is now.
-    pub fn resume(&mut self, v: &mut [DVec3], left: f64, crew: &Crew) {
+    /// way to where its frame will have carried it.
+    pub fn resume(&mut self, x: &[DVec3], v: &mut [DVec3], left: f64, crew: &Crew) {
         if self.first.is_empty() {
             self.first.clone_from(&self.arm);
             self.stood = self.all.iter().map(|f| f.stands).collect();
@@ -523,16 +518,11 @@ impl Frames {
         let one = |(k, f): (usize, &mut Frame)| {
             f.swing();
             unsafe { *motion.at(k) = f.motion() };
-            let ahead = f.ahead(left);
             for &i in &f.points {
                 let i = i as usize;
-                let home = home[i] - f.home;
-                let now = f.stands * home;
-                unsafe {
-                    *arm.at(i) = now;
-                    *v.at(i) = f.v + (ahead * home - now) / left;
-                }
+                unsafe { *arm.at(i) = f.stands * (home[i] - f.home) };
             }
+            f.lead(x, home, &v, left);
         };
         crew.chunks(&mut self.all, PIECE, |k, some| {
             let all = (k * PIECE..).zip(some);
@@ -685,6 +675,16 @@ impl Frame {
         (self.v, self.spin) = (m.v, m.spin);
         self.whirl += m.gain;
         self.next.1 = 0.0;
+    }
+    /// Give each of its points, now at `x`, the even motion that ends in `dt` just where it will
+    /// have carried it if nothing pushes it any more.
+    pub(crate) fn lead(&mut self, x: &[DVec3], home: &[DVec3], v: &Split<DVec3>, dt: f64) {
+        let (to, ahead) = (self.x + self.v * dt, self.ahead(dt));
+        for &i in &self.points {
+            let i = i as usize;
+            // No point is carried by two frames.
+            unsafe { *v.at(i) = (to + ahead * (home[i] - self.home) - x[i]) / dt };
+        }
     }
     /// How it will stand in `dt` if nothing pushes it any more.
     fn ahead(&mut self, dt: f64) -> DMat3 {

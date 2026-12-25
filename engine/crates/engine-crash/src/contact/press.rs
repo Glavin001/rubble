@@ -530,7 +530,7 @@ impl Contact {
                 s.rub(p, m, self.friction);
             }
         }
-        m.spread(crew);
+        m.spread(x, dt, crew);
         clock.lap(Stage::Press);
     }
 

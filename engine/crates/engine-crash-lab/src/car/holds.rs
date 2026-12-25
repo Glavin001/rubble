@@ -11,6 +11,8 @@ use glam::DVec3;
 /// closer than the second.
 const SHARED: f64 = 0.95;
 const CLOSE: f64 = 0.85;
+/// Two sheets with a corner in common this near need no other.
+const SAME: f64 = 0.6;
 /// Unless they are held by things that have nothing else to do with each other: then this.
 const ROOM: f64 = 0.4;
 /// Making one corner of two draws neither further than this from where it belongs.
@@ -176,13 +178,14 @@ impl<'a> Holds<'a> {
     /// joined directly.
     pub fn join(&mut self, a: usize, b: usize, p: DVec3) -> Option<[u32; 2]> {
         let has = |s: &Self, h: usize, part: usize| s.group(h).any(|i| s.all[i].part == part);
+        let same = |&h: &usize| self.all[h].at.distance(p) < SAME * self.cell && has(self, h, b);
         let near = |s: &Self, part: usize| -> Vec<usize> {
             let close =
                 |&h: &usize| s.all[h].part == part && s.all[h].at.distance(p) < SHARED * s.cell;
             (0..s.all.len()).filter(close).collect()
         };
         let (mine, theirs) = (near(self, a), near(self, b));
-        if mine.iter().any(|&h| has(self, h, b)) {
+        if mine.iter().any(same) {
             self.moved += 1;
             return None;
         }

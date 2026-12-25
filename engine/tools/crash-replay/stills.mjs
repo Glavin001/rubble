@@ -3,6 +3,8 @@
 // `at` is a share of the recording's pictures, which are closest together while most happens.
 // `film=DIR seconds=8 fps=30 turn=0.5` writes the pictures of a film of the whole crash instead, going `turn` radians round it
 // (with `yaw`), from `far` to `to` metres away; `from=0.1 until=0.5` shows only that share of it.
+// `beats=0:0,3:0.1,5:rest,7:end` says which moment (s) of the recording to show when (s) in the film instead of `seconds`; `rest`
+// is when the wrecks lie still and `end` the last picture.
 // `part=0,3` writes only every third of them, so that three can run at once. `ui=1` keeps the page's controls in, `scale=2` is for people.
 // Several moments (or yaws) make one contact sheet.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,10 +28,14 @@ await page.waitForSelector('body[data-ready]', { timeout: 120000 });
 if (!o.ui) await page.addStyleTag({ content: 'header,footer,#facts{display:none!important}body{grid-template-rows:minmax(0,1fr)!important}' });
 const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}) };
 if (o.film) {
-  const fps = Number(o.fps ?? 30), n = Math.round(fps * Number(o.seconds ?? 8)), [part, parts] = list('part', '0,1');
+  const { t, marks = [] } = o.beats ? JSON.parse(files['/rec.json'][1]) : {};
+  const named = { rest: marks[0]?.[0] ?? t?.at(-1), end: t?.at(-1) };
+  const beats = o.beats?.split(',').map(b => b.split(':')).map(([a, b]) => [Number(a), named[b] ?? Number(b)]);
+  const when = s => { const k = Math.max(1, beats.findIndex(b => b[0] >= s)), [a, b] = [beats[k - 1], beats[k]]; return a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0]); };
+  const fps = Number(o.fps ?? 30), n = Math.round(fps * (beats?.at(-1)[0] ?? Number(o.seconds ?? 8))), [part, parts] = list('part', '0,1');
   mkdirSync(o.film, { recursive: true });
   for (let k = 0; k <= n; k++) if (k % parts === part) {
-    await page.evaluate(v => window.replay.set(v), { ...still, at: Number(o.from ?? 0) + (Number(o.until ?? 1) - Number(o.from ?? 0)) * k / n, yaw: yaws[0] + Number(o.turn ?? 0) * k / n, ...(o.to ? { far: Number(o.far) + (o.to - o.far) * k / n } : {}) });
+    await page.evaluate(v => window.replay.set(v), { ...still, ...(beats ? { time: when(k / fps) } : { at: Number(o.from ?? 0) + (Number(o.until ?? 1) - Number(o.from ?? 0)) * k / n }), yaw: yaws[0] + Number(o.turn ?? 0) * k / n, ...(o.to ? { far: Number(o.far) + (o.to - o.far) * k / n } : {}) });
     writeFileSync(`${o.film}/${String(k).padStart(4, '0')}.jpg`, await page.screenshot({ type: 'jpeg', quality: 95 }));
   }
   await browser.close();

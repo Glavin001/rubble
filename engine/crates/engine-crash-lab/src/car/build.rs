@@ -45,6 +45,8 @@ pub struct Build<'a> {
 /// two lengths to choose from it kicks up or down by where they happen to end: at 25 cm the whole
 /// cabin climbed as the car hit a wall, and on no other mesh.
 const RAILS: f64 = 0.72;
+/// How far apart, as a share of a cell, two sheets are held to each other along their seam.
+const SEAM: f64 = 0.7;
 
 impl<'a> Build<'a> {
     pub fn new(of: &'a mut Parts, cell: f64) -> Self {
@@ -239,20 +241,21 @@ impl<'a> Build<'a> {
             }
         }
         // Sheets to each other last: what a member holds is held there.
-        for j in &fast {
+        let mut seams: BTreeMap<[usize; 2], (JoinKind, Vec<DVec3>)> = BTreeMap::new();
+        for j in fast.iter().filter(|j| !j.parts.iter().any(|&k| rigid(k))) {
             let [a, b] = j.parts;
-            if of.parts[a].rigid() || of.parts[b].rigid() {
-                continue;
-            }
-            for (_, all) in groups(&j.points, 0.5 * self.cell) {
-                let at = all.iter().sum::<DVec3>() / all.len() as f64;
+            let seam = seams.entry([a.min(b), a.max(b)]);
+            let seam = seam.or_insert((j.kind, Vec::new()));
+            seam.1.extend(&j.points);
+        }
+        for ([a, b], (kind, points)) in seams {
+            for (at, all) in ends_first(&points, SEAM * self.cell) {
                 if let Some(bodies) = self.holds.join(a, b, at) {
                     if !self.together(bodies) {
                         let [a, b] = [&of.parts[a], &of.parts[b]];
-                        let one =
-                            |&p: &DVec3| fastener(j.kind, p, across(&a.mesh, &b.mesh, p), a, b);
+                        let one = |&p: &DVec3| fastener(kind, p, across(&a.mesh, &b.mesh, p), a, b);
                         let spots = all.iter().map(one).collect();
-                        self.fasten(bodies, j.kind, spots);
+                        self.fasten(bodies, kind, spots);
                     }
                 }
             }
@@ -607,6 +610,33 @@ fn groups(points: &[DVec3], reach: f64) -> Vec<(DVec3, Vec<DVec3>)> {
     out
 }
 
+/// Which fasteners of a seam to hold it by, each with those nearest to it: the outermost first,
+/// then whichever is furthest from all so far, until none is `reach` away. A seam held short of
+/// its ends gapes there: the rear bumper's cover hung open at one wheel.
+fn ends_first(points: &[DVec3], reach: f64) -> Vec<(DVec3, Vec<DVec3>)> {
+    let middle = points.iter().sum::<DVec3>() / points.len() as f64;
+    let mut off: Vec<f64> = points.iter().map(|p| p.distance(middle)).collect();
+    let mut out: Vec<(DVec3, Vec<DVec3>)> = Vec::new();
+    loop {
+        let far = (0..off.len()).max_by(|&i, &j| off[i].total_cmp(&off[j]).then(j.cmp(&i)));
+        let Some(k) = far.filter(|&k| out.is_empty() || off[k] > reach) else {
+            break;
+        };
+        let all = off.iter_mut().zip(points);
+        all.for_each(|(o, p)| {
+            let own = p.distance(points[k]);
+            *o = if out.is_empty() { own } else { o.min(own) };
+        });
+        out.push((points[k], Vec::new()));
+    }
+    for &p in points {
+        let near = out.iter_mut();
+        let near = near.min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)));
+        near.expect("there is one for the first").1.push(p);
+    }
+    out
+}
+
 /// The way across a joint at `p`: the first sheet's normal there, away from it if the second is
 /// off to a side.
 pub fn across(a: &Mesh, b: &Mesh, p: DVec3) -> DVec3 {
@@ -636,4 +666,23 @@ fn together(spots: &[engine_crash::model::Spot]) -> Option<engine_crash::model::
         shear: spots.iter().map(|s| s.shear).sum(),
         open: spots.iter().map(|s| s.open).sum::<f64>() / n,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A seam a little over two cells long is held at both ends and between, whatever order its
+    /// fasteners come in.
+    #[test]
+    fn a_seam_is_held_at_its_ends() {
+        let row = |k: usize| DVec3::new(0.0, 0.0, 0.05 * (k * 7 % 11) as f64);
+        let points: Vec<DVec3> = (0..11).map(row).collect();
+        let mut held = ends_first(&points, 0.175);
+        held.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
+        let at: Vec<f64> = held.iter().map(|h| h.0.z).collect();
+        assert!(at.len() == 3 && at[0] == 0.0 && at[2] == 0.5, "{at:?}");
+        assert_eq!(held.iter().map(|h| h.1.len()).sum::<usize>(), 11);
+        assert_eq!(ends_first(&points[..1], 0.175).len(), 1);
+    }
 }

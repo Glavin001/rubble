@@ -417,7 +417,7 @@ impl Sim {
                     self.steps,
                     self.time * 1e3
                 );
-                self.frames.resume(&mut self.v, go, &self.crew);
+                self.frames.resume(&self.x, &mut self.v, go, &self.crew);
             }
         }
         self.frames.finish(&mut self.v, &self.crew);

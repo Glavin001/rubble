@@ -99,20 +99,17 @@ impl Movers<'_> {
             }
         }
     }
-    /// Pass the frames' changes on to all their points.
-    pub fn spread(&mut self, crew: &Crew) {
+    /// Pass the frames' changes on to all their points, which are at `x` and have `dt` to go.
+    pub fn spread(&mut self, x: &[DVec3], dt: f64, crew: &Crew) {
         let fs = &mut *self.frames;
-        let (v, arm) = (Split::new(self.v), &fs.arm);
+        let (v, home) = (Split::new(self.v), &fs.home);
         let motion = Split::new(&mut fs.motion);
         crew.chunks(&mut fs.all, PIECE, |k, some| {
             // No point is carried by two frames.
             let own = unsafe { motion.range(k * PIECE..k * PIECE + some.len()) };
             for (f, m) in some.iter_mut().zip(own).filter(|(_, m)| m.hit) {
-                let (dv, dw) = (m.v - f.v, m.spin - f.spin);
                 f.gained(m);
-                for &i in &f.points {
-                    unsafe { *v.at(i as usize) += dv + dw.cross(arm[i as usize]) };
-                }
+                f.lead(x, home, &v, dt);
                 (m.gain, m.hit) = (DVec3::ZERO, false);
             }
         });

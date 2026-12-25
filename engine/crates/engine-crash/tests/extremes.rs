@@ -224,3 +224,66 @@ fn a_ring_spins_round_a_post() {
     assert!(s.contact.tally.splits > 0, "no step was too long for it");
     assert!((l.kinetic / l.start - 1.0).abs() < 1e-9);
 }
+
+/// A rigid thing keeps its shape however fast it spins, however hard it is struck and into
+/// however many parts that splits its steps: its corners stay where it has them. A splinter's
+/// once strayed by millimetres, for good, and split every step of the crash.
+#[test]
+fn a_rattling_splinter_keeps_its_shape() {
+    let mut m = Model::default();
+    let part = m.part("all");
+    let mut brick = |half: [f64; 3], kg: f64, v: [f64; 3], spin: [f64; 3], at: [f64; 3]| {
+        let [x, y, z] = half.map(|h| h * h * kg / 3.0);
+        m.bodies.push(Body {
+            at,
+            mass: kg,
+            inertia: [y + z, x + z, x + y, 0.0, 0.0, 0.0],
+            velocity: v,
+            spin,
+            ..Default::default()
+        });
+        let body = m.bodies.len() as u32 - 1;
+        let corner = |k: usize, c: usize| at[c] + half[c] * [-1.0, 1.0][k >> c & 1];
+        let ids: Vec<u32> = (0..8)
+            .map(|k| m.point([0, 1, 2].map(|c| corner(k, c))))
+            .collect();
+        m.ties.extend(ids.iter().map(|&p| Tie::new(p, body)));
+        for [a, b, c, d] in [
+            [0, 2, 1, 3],
+            [4, 5, 6, 7],
+            [0, 1, 4, 5],
+            [2, 6, 3, 7],
+            [0, 4, 2, 6],
+            [1, 3, 5, 7],
+        ] {
+            m.tris.extend([[a, b, c], [b, d, c]].map(|v| Tri {
+                v: v.map(|i| ids[i]),
+                thick: 1e-3,
+                material: SKIN,
+                part,
+            }));
+        }
+    };
+    let still = [0.0; 3];
+    for side in [-1.0, 1.0] {
+        brick([0.1, 0.01, 0.1], 5.0, still, still, [0.0, side * 0.04, 0.0]);
+    }
+    let whirl = [900.0, 300.0, 2500.0];
+    brick([0.02, 0.004, 0.007], 0.05, [2.0, 60.0, 1.0], whirl, still);
+    let mut s = Sim::new(&m);
+    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+    let mut most = 0.0f64;
+    for _ in 0..800 {
+        let from = s.x.clone();
+        s.step(DT);
+        assert_eq!(in_step(&tris, &from, &s).len(), 0, "{:.3} ms", s.time * 1e3);
+        for (f, i) in (s.frames.all.iter()).flat_map(|f| f.points.iter().map(move |&i| (f, i))) {
+            let place = f.x + glam::DMat3::from_quat(f.turn) * (s.frames.home[i as usize] - f.home);
+            most = most.max(s.x[i as usize].distance(place));
+        }
+    }
+    let splits = s.contact.tally.splits;
+    println!("{splits} parts of steps, corners off by {most:.1e} m at most");
+    assert!(splits > 0, "no step was split");
+    assert!(most < 1e-12, "{most:e} m");
+}

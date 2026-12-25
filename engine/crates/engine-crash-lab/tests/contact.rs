@@ -12,6 +12,7 @@ fn run(name: &str, kmh: f64, ms: f64) {
     let (p0, l0) = s.momentum();
     while s.time < ms / 1e3 {
         let (from, on) = (s.x.clone(), s.frames.on.clone());
+        let splits = s.contact.tally.splits;
         let halt = set
             .press_gap
             .is_some_and(|g| s.x[s.x.len() - 1].y - s.x[s.x.len() - 10].y < g);
@@ -28,6 +29,15 @@ fn run(name: &str, kmh: f64, ms: f64) {
             s.time * 1e3,
             missed[0]
         );
+        if s.contact.tally.splits == splits {
+            let dipped = s.contact.dipped(&from, &s.x);
+            assert!(
+                dipped.is_empty(),
+                "{name} at {kmh} km/h, {:.3} ms: too near {:?}",
+                s.time * 1e3,
+                dipped[0]
+            );
+        }
         let c = in_step(&tris, &from, &s);
         assert!(
             c.is_empty(),

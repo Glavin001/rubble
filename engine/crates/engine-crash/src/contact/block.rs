@@ -361,6 +361,10 @@ fn here_all<W: Wide>(b: &mut Block, w: &World) {
 
 #[inline(always)]
 fn ahead_all<W: Wide>(b: &mut Block, w: &World) {
+    // Part of a step may have gone by since any were looked at.
+    if w.full {
+        b.forget(w);
+    }
     b.meet::<W>(w);
     let mut due = std::mem::take(&mut b.due);
     if w.full {

@@ -119,7 +119,7 @@ addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key===
 // A file, telling how much of it has come.
 const get=async(f,what)=>{const r=await fetch(f);if(!r.ok)throw Error(f);const all=[],from=r.body.getReader();let n=0;for(;;){const{done,value}=await from.read();if(done)break;all.push(value);n+=value.length;$('note').textContent=`Loading ${what}: ${(n/1e6).toFixed(1)} MB`}return JSON.parse(await new Blob(all).text())};
 const load=async f=>use(await get(f,'the crash'));
-window.replay={use,load,set:o=>{Object.assign(cam,o);if('at'in o)at=o.at;for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
+window.replay={use,load,set:o=>{Object.assign(cam,o);if('at'in o)at=o.at;if('time'in o)at=place(o.time);for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
 try{
  scene=new Scene(cv);new ResizeObserver(show).observe(cv);
  const l=await(await fetch('list.json')).json();

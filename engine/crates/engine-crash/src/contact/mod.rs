@@ -225,7 +225,7 @@ impl Contact {
                     break;
                 }
             }
-            m.spread(crew);
+            m.spread(x, dt, crew);
             clock.lap(Stage::Stop);
         }
         unreachable!()
@@ -283,13 +283,14 @@ fn check(
     // Along the straight ways they go in a step two things can close at another speed than they
     // do at this moment: each may be turning, and they may be out of line. A push may only stop
     // what they do at this moment; to ask for more would throw them back, and a splinter caught
-    // between two walls would gain speed off each. Where that is not enough a shorter way is.
+    // between two walls would gain speed off each. Where that is not enough, or would push
+    // nothing, a shorter way is.
     let felt = m.parting(&grip).dot(n.n);
-    if felt > -FINE || m.weigh(&grip, n.n) == 0.0 {
-        return Some((t, None));
-    }
     let bend = m.relative(&ids, &n.w).dot(n.n) - felt;
     let part = part - bend.max(0.0);
+    if felt > part.min(0.0) - FINE || m.weigh(&grip, n.n) == 0.0 {
+        return Some((t, None));
+    }
     let stop = Stop {
         kind,
         grip,

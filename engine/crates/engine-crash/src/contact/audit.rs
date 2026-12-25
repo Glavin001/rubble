@@ -2,12 +2,27 @@
 
 use super::gap::SLOP;
 use super::shape::{near, Kind};
-use super::Contact;
+use super::{Contact, DIP, FLOOR};
 use crate::frame::FREE;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Contact {
+    /// Every close pair that came nearer in the last step, from `from` to `to`, than the share
+    /// it may: its gap then and now. There should be none unless the step was split. For tests.
+    pub fn dipped(&self, from: &[DVec3], to: &[DVec3]) -> Vec<([u32; 4], f64, f64)> {
+        let half = |i: &[u32]| self.watches.patches.half(i);
+        let dips = |(v, kind): ([u32; 4], Kind)| {
+            let (a, b) = v.split_at(if kind == Kind::Face { 1 } else { 2 });
+            let keep = FLOOR * (half(a) + half(b));
+            let [was, now] = [from, to].map(|x| near(kind, &v.map(|i| x[i as usize])).gap);
+            // To the rounding of what touching is.
+            let least = (1.0 - DIP) * was.min(keep) * (1.0 - 1e-6);
+            (now < least).then_some((v, was, now))
+        };
+        self.watches.known().into_iter().filter_map(dips).collect()
+    }
+
     /// Every pair within touching distance at `x` that is in no watch the next push goes by,
     /// and its gap: there should be none after a step. Asked of all pairs, without the lists;
     /// `on` is what carried each point as the step began. Slow; for tests.

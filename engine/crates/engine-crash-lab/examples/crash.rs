@@ -20,6 +20,7 @@ use engine_crash_lab::{
     record::Recording,
     wreck::{self, Rest, Wreck},
 };
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
@@ -47,10 +48,22 @@ struct Checked {
     steps: usize,
     crossed: usize,
     missed: usize,
-    /// Pairs built into one another, as an engine and its mounts; and found so since.
+    /// Pairs built into one another, as an engine and its mounts; and those that have stood
+    /// through each other since, from when on (s).
     joined: Vec<[u32; 2]>,
-    inside: usize,
+    through: BTreeMap<[u32; 2], f64>,
     moments: usize,
+}
+
+impl Checked {
+    /// What stands through what now?
+    fn stand(&mut self, tris: &[[u32; 3]], s: &Sim) {
+        let all = standing(tris, &s.x);
+        for p in all.into_iter().filter(|p| !self.joined.contains(p)) {
+            self.through.entry(p).or_insert(s.time);
+        }
+        self.moments += 1;
+    }
 }
 
 struct Run<'a> {
@@ -105,9 +118,7 @@ impl<'a> Run<'a> {
         self.film.frame(&self.s);
         let c = &mut self.checked;
         if c.every > 0 {
-            let now = standing(&self.tris, &self.s.x);
-            let new = now.iter().filter(|p| !c.joined.contains(*p)).count();
-            (c.inside, c.moments) = (c.inside + new, c.moments + 1);
+            c.stand(&self.tris, &self.s);
         }
     }
     /// One step. False if energy came from nowhere.
@@ -126,6 +137,7 @@ impl<'a> Run<'a> {
             c.steps += 1;
             c.crossed += in_step(&self.tris, &from, s).len();
             c.missed += s.contact.overlooked(&self.tris, &on, &s.x).len();
+            c.stand(&self.tris, s);
         }
         let l = s.ledger;
         self.worst = self.worst.max(l.gap().abs());
@@ -138,8 +150,10 @@ impl<'a> Run<'a> {
         let n = (s.steps as usize - steps).max(1) as f64;
         let checked = if c.every > 0 {
             format!(
-                "crossed {}, overlooked {}, inside {}",
-                c.crossed, c.missed, c.inside
+                "crossed {}, overlooked {}, through each other {}",
+                c.crossed,
+                c.missed,
+                c.through.len()
             )
         } else {
             "crossings not checked".into()
@@ -304,6 +318,11 @@ impl<'a> Run<'a> {
             };
             println!("  {what}: {v:.3}{beside}");
         }
+        let part = |t: u32| &s.tris[t as usize].part;
+        for (&[a, b], at) in self.checked.through.iter().take(20) {
+            let [p, q] = [a, b].map(|t| &self.set.model.parts[*part(t) as usize]);
+            println!("  {p} {a} stood through {q} {b} from {:.1} ms", at * 1e3);
+        }
         if let Some(to) = o.text("pulse") {
             let slow = self.pulse.slowing();
             let line = |k: usize| {
@@ -326,8 +345,8 @@ impl<'a> Run<'a> {
             if c.every > 0 {
                 let how = format!("{} in {} steps checked", c.crossed, c.steps);
                 film.fact("Passed through", how);
-                let how = format!("{} at {} moments", c.inside, c.moments);
-                film.fact("Found inside", how);
+                let how = format!("{} pairs, of {} looks", c.through.len(), c.moments);
+                film.fact("Stand through each other", how);
             }
             let file = Path::new(dir).join(format!("{}.json", self.set.name));
             film.save(&file).unwrap();
