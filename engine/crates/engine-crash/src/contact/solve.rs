@@ -30,9 +30,6 @@ pub struct Stop {
     pub rub: DVec3,
 }
 
-/// Rounds of rubbing between two of pushing.
-const RUBS: usize = 3;
-
 #[derive(Clone, Debug, Default)]
 pub struct Solver {
     /// The stops that lean on each other have the same root.
@@ -105,6 +102,9 @@ struct Knot {
     parts: Vec<Part>,
     rows: Vec<Row>,
     group: Group,
+    /// Just tied; and its last rubbing changed something.
+    new: bool,
+    slid: bool,
 }
 
 impl Solver {
@@ -118,6 +118,11 @@ impl Solver {
     /// The free points and frames the stops push on.
     pub fn touched(&self) -> &[u32] {
         &self.touched
+    }
+
+    /// Whether they push on this one.
+    pub fn hit(&self, who: u32) -> bool {
+        self.seat[who as usize].0 != FREE
     }
 
     fn top(&mut self, mut i: u32) -> u32 {
@@ -146,16 +151,8 @@ impl Solver {
         }
     }
 
-    /// Impulses for all the stops, those of before among them, changing the velocities. `fine`
-    /// is the speed (m/s) that does not matter.
-    pub fn solve(
-        &mut self,
-        stops: &mut [Stop],
-        m: &mut Movers,
-        friction: f64,
-        fine: f64,
-        crew: &Crew,
-    ) {
+    /// Sort all the stops, those of before among them, into knots.
+    pub fn tie(&mut self, stops: &[Stop], m: &Movers, crew: &Crew) {
         let things = m.frames.on.len() + m.frames.all.len();
         self.seat.resize(things, (FREE, FREE));
         while self.root.len() < stops.len() {
@@ -187,12 +184,39 @@ impl Solver {
             self.ends.push(self.ends[self.ends.len() - 1] + own.len());
         }
         let n = self.ends.len() - 1;
-        let (ends, order, seat, all, still) = (&self.ends, &self.order, &self.seat, &*stops, &*m);
+        let (ends, order, seat) = (&self.ends, &self.order, &self.seat);
+        crew.desks(&mut self.knots, n, |k, knot| {
+            knot.tie(&order[ends[k]..ends[k + 1]], stops, m, seat);
+        });
+    }
+
+    /// Find the impulses that keep every stop from closing, given how everything moves now, and
+    /// change the velocities by them; then `rub`, with this friction, and say whether that changed
+    /// any slide by `fine` (m/s).
+    pub fn push(
+        &mut self,
+        stops: &mut [Stop],
+        m: &mut Movers,
+        rub: Option<f64>,
+        fine: f64,
+        crew: &Crew,
+    ) -> bool {
+        let n = self.ends.len() - 1;
+        let (ends, order, all, still) = (&self.ends, &self.order, &*stops, &*m);
         crew.desks(&mut self.knots, n, |k, knot| {
             let own = &order[ends[k]..ends[k + 1]];
-            knot.tie(own, all, still, seat);
-            knot.solve(own, all, friction, fine);
+            if knot.look(still, fine) {
+                knot.push(own, all, fine);
+                knot.slid = rub.is_some_and(|friction| knot.rub(own, all, friction, fine));
+            }
         });
+        self.pass_on(stops, m);
+        self.knots[..n].iter().any(|k| k.slid)
+    }
+
+    /// Give everything what the knots gave it, and each stop its impulses.
+    fn pass_on(&self, stops: &mut [Stop], m: &mut Movers) {
+        let (ends, order, n) = (&self.ends, &self.order, self.ends.len() - 1);
         for (k, knot) in self.knots[..n].iter().enumerate() {
             for t in &knot.things {
                 m.change(t.who, t.dv, t.dw, t.gain);
@@ -210,6 +234,7 @@ impl Knot {
         self.things.clear();
         self.parts.clear();
         self.rows.clear();
+        (self.new, self.slid) = (true, false);
         let (a, long) = self.group.begin(own.len());
         for (r, &(_, i)) in own.iter().enumerate() {
             let s = &stops[i as usize];
@@ -268,13 +293,18 @@ impl Knot {
         self.group.ready();
     }
 
-    fn solve(&mut self, own: &[(u32, u32)], stops: &[Stop], friction: f64, fine: f64) {
-        for k in 0..=RUBS {
-            self.push(own, stops, fine);
-            if k == RUBS || !self.rub(own, stops, friction, fine) {
-                return;
-            }
+    /// See how its things move now; whether there is anything to do for it.
+    fn look(&mut self, m: &Movers, fine: f64) -> bool {
+        let mut new = self.new || self.slid;
+        for t in &mut self.things {
+            let (v, spin) = m.moves(t.who);
+            // Its own changes added up another way are none.
+            new |= v.distance(t.v) + spin.distance(t.spin) > 1e-3 * fine;
+            (t.v, t.spin) = (v, spin);
+            (t.dv, t.dw, t.gain) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
         }
+        (self.new, self.slid) = (false, false);
+        new
     }
 
     /// The pushes alone, given how everything moves.
@@ -284,6 +314,7 @@ impl Knot {
             parts,
             rows,
             group,
+            ..
         } = self;
         let mut first = 0;
         group.look(rows.iter().zip(own).map(|(r, &(_, i))| {

@@ -36,6 +36,9 @@ pub struct Cleared {
     pub area: f64,
     /// Triangles of crumbs, of flaps and of what hung on nothing.
     pub loose: usize,
+    /// Bodies that got a surface where their weight is, and those there was no room for.
+    pub covered: usize,
+    pub bare: usize,
 }
 
 /// `within`: the middle that each corner of a member's or a block's skin is drawn towards.
@@ -198,6 +201,27 @@ fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, x: &mut [DVec3]) {
             }
         }
     }
+}
+
+/// Whether a triangle so thick crosses and touches nothing.
+pub fn free(m: &Model, p: &[DVec3; 3], thick: f64) -> bool {
+    let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+    let (mut tris, mut x, mut thicks) = (vec![[0, 1, 2]], p.to_vec(), vec![thick]);
+    for t in &m.tris {
+        let c = t.v.map(|i| DVec3::from(m.points[i as usize]));
+        let reach = DVec3::splat(0.5 * (thick + t.thick) + AIR);
+        let (from, to) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        if (from - reach).cmple(hi).all() && (to + reach).cmpge(lo).all() {
+            let n = x.len() as u32;
+            tris.push([n, n + 1, n + 2]);
+            thicks.push(t.thick);
+            x.extend(c);
+        }
+    }
+    (1..tris.len()).all(|k| {
+        let two = [tris[0], tris[k]];
+        standing(&two, &x).is_empty() && touching(&two, &[thick, thicks[k]], &x).is_empty()
+    })
 }
 
 /// Points on triangles and sides on sides, nearer than what is left alone.

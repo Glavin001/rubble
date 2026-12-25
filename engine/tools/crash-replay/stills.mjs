@@ -1,7 +1,8 @@
 // Stills of a recording for looking at: node stills.mjs REC.json OUT.png [at=0.1,0.3,..] [yaw=..] [pitch=..] [far=..] [mesh=1] [dents=1] [w=1600] [h=900]
 // `car=CAR.json` dresses the cars (the `paint` example of engine-crash-lab writes it); `bare=1` shows the metal all the same.
+// `at` is a share of the recording's pictures, which are closest together while most happens.
 // `film=DIR seconds=8 fps=30 turn=0.5` writes the pictures of a film of the whole crash instead, going `turn` radians round it
-// (with `yaw`), from `far` to `to` metres away; `slow=2` spends longer on its start.
+// (with `yaw`), from `far` to `to` metres away; `from=0.1 until=0.5` shows only that share of it.
 // `part=0,3` writes only every third of them, so that three can run at once. `ui=1` keeps the page's controls in, `scale=2` is for people.
 // Several moments (or yaws) make one contact sheet.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ if (o.film) {
   const fps = Number(o.fps ?? 30), n = Math.round(fps * Number(o.seconds ?? 8)), [part, parts] = list('part', '0,1');
   mkdirSync(o.film, { recursive: true });
   for (let k = 0; k <= n; k++) if (k % parts === part) {
-    await page.evaluate(v => window.replay.set(v), { ...still, at: (k / n) ** Number(o.slow ?? 1), yaw: yaws[0] + Number(o.turn ?? 0) * k / n, ...(o.to ? { far: Number(o.far) + (o.to - o.far) * k / n } : {}) });
+    await page.evaluate(v => window.replay.set(v), { ...still, at: Number(o.from ?? 0) + (Number(o.until ?? 1) - Number(o.from ?? 0)) * k / n, yaw: yaws[0] + Number(o.turn ?? 0) * k / n, ...(o.to ? { far: Number(o.far) + (o.to - o.far) * k / n } : {}) });
     writeFileSync(`${o.film}/${String(k).padStart(4, '0')}.jpg`, await page.screenshot({ type: 'jpeg', quality: 95 }));
   }
   await browser.close();

@@ -606,6 +606,7 @@ version = "0.1.0"
 dependencies = [
  "engine-crash",
  "engine-vehiclegen",
+ "flate2",
  "glam",
  "serde",
  "serde_json",

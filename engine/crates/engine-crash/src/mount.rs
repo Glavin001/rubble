@@ -23,6 +23,9 @@ pub struct Held {
     stiff: Six,
     damper: Six,
     slack: Six,
+    /// How firm its stops are, and how far yielding moved them.
+    stop: Six,
+    shoved: Six,
     /// The six numbers, what they met and the damping's part, a step ago; and the turn.
     pose: Six,
     push: Six,
@@ -60,6 +63,8 @@ pub fn all(m: &Model) -> Vec<Held> {
             stiff: [0.0; 6],
             damper: [0.0; 6],
             slack: what.slack,
+            stop: [0.0; 6],
+            shoved: [0.0; 6],
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
@@ -123,6 +128,13 @@ pub fn fit(all: &mut [Held], frames: &Frames, mass: &[f64], dt: f64) {
                 h.push[k] = new * (h.pose[k] - h.slack[k]);
             }
             h.stiff[k] = new;
+            if h.what.travel[k] < Mount::FIRM {
+                let (past, new) = (h.past(k, h.pose[k]), most - new);
+                if past != 0.0 && new > 0.0 {
+                    h.shoved[k] += past * (1.0 - (h.stop[k] / new).sqrt());
+                }
+                h.stop[k] = new;
+            }
         }
     }
 }
@@ -148,11 +160,24 @@ impl Held {
     pub fn load(&self) -> [f64; 6] {
         self.push
     }
+    /// How far past a stop it is.
+    fn past(&self, k: usize, pose: f64) -> f64 {
+        let (from, most) = (pose - self.shoved[k], self.what.travel[k]);
+        from - from.clamp(-most, most)
+    }
     /// The energy it holds (J).
     pub fn holds(&self) -> f64 {
         (0..6)
-            .filter(|&k| self.stiff[k] > 0.0)
-            .map(|k| 0.5 * self.push[k] * self.push[k] / self.stiff[k])
+            .map(|k| {
+                let past = self.past(k, self.pose[k]);
+                let held = self.push[k] - self.stop[k] * past;
+                let spring = if self.stiff[k] > 0.0 {
+                    0.5 * held * held / self.stiff[k]
+                } else {
+                    0.0
+                };
+                spring + 0.5 * self.stop[k] * past * past
+            })
             .sum()
     }
     /// How far it has shifted and turned.
@@ -195,23 +220,30 @@ impl Held {
         pose[..3].copy_from_slice(&shift);
         pose[3..].copy_from_slice(&bent);
 
-        let mut push = [0, 1, 2, 3, 4, 5].map(|k| self.stiff[k] * (pose[k] - self.slack[k]));
+        let mut push = [0, 1, 2, 3, 4, 5].map(|k| {
+            self.stiff[k] * (pose[k] - self.slack[k]) + self.stop[k] * self.past(k, pose[k])
+        });
         let over = (0..6)
             .map(|k| (push[k] / self.what.most[k]).powi(2))
             .sum::<f64>()
             .sqrt();
         if over > 1.0 {
             for k in 0..6 {
-                if self.stiff[k] > 0.0 {
-                    let slip = push[k] * (1.0 - 1.0 / over) / self.stiff[k];
+                let stopped = self.past(k, pose[k]) != 0.0;
+                let stiff = self.stiff[k] + if stopped { self.stop[k] } else { 0.0 };
+                if stiff > 0.0 {
+                    let slip = push[k] * (1.0 - 1.0 / over) / stiff;
                     push[k] /= over;
                     self.slack[k] += slip;
+                    self.shoved[k] += if stopped { slip } else { 0.0 };
                     self.worked += push[k] * slip;
                     tally.plastic += push[k] * slip;
                 }
             }
         }
         let was = std::mem::replace(&mut self.push, push);
+        let moved = [0, 1, 2, 3, 4, 5].map(|k| pose[k] - self.pose[k]);
+        self.pose = pose;
         let holds = self.holds();
         if self.worked > self.what.tough {
             // What it still held goes as the crack of its breaking.
@@ -223,13 +255,12 @@ impl Held {
         tally.elastic += holds;
         let mut all = [0.0; 6];
         for k in 0..6 {
-            let moved = pose[k] - self.pose[k];
+            let moved = moved[k];
             let drag = (push[k] - was[k]) * damping + self.damper[k] * moved / dt;
             tally.damped += 0.5 * (drag + self.drag[k]) * moved;
             self.drag[k] = drag;
             all[k] = push[k] + drag;
         }
-        self.pose = pose;
 
         // On the far side, and the opposite on the near one at the same place.
         let mut f = -(axes * DVec3::new(all[0], all[1], all[2]));

@@ -1,5 +1,6 @@
 //! Puts a car together: stations, held corners, sheets cut to them, and what they carry.
 
+use super::bare::{cover, tidy};
 use super::clear::{clear, Cleared};
 use super::flaps;
 use super::holds::{fastener, Holds};
@@ -75,6 +76,8 @@ impl<'a> Build<'a> {
         b.wheels();
         b.weigh();
         b.cleared = clear(&mut b.m, &b.within, flaps::cell(b.cell));
+        tidy(&mut b.m);
+        cover(&mut b.m, &mut b.cleared);
         b
     }
 
@@ -87,7 +90,7 @@ impl<'a> Build<'a> {
         self.m.bodies.len() as u32 - 1
     }
     /// A material's number, a new one if the model does not have it yet.
-    fn stuff(&mut self, made: Material) -> u16 {
+    pub fn stuff(&mut self, made: Material) -> u16 {
         let known = self.m.materials.iter().position(|m| m.name == made.name);
         known.map_or_else(|| self.m.material(made), |k| k as u16)
     }

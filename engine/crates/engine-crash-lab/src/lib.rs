@@ -8,3 +8,4 @@ pub mod press;
 pub mod pulse;
 pub mod record;
 pub mod scenes;
+pub mod wreck;

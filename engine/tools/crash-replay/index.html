@@ -37,7 +37,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <header><h1 id="title">Crash replays</h1><p id="note">Loading</p></header>
 <main>
 <canvas id="view" aria-label="The crash. Drag to look around, scroll or pinch to zoom, right-drag to move."></canvas>
-<div id="clock">0<small> ms</small></div>
+<div id="clock">0<small id="unit"> ms</small></div>
 <div id="part" aria-live="polite"></div>
 <dl id="facts"></dl>
 </main>
@@ -47,7 +47,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <div class="row">
 <select id="pick" aria-label="Crash"></select>
 <button id="play" aria-pressed="false">Play</button>
-<select id="speed" aria-label="Speed"><option value="0.2">1/5 speed</option><option value="0.05" selected>1/20 speed</option><option value="0.01">1/100 speed</option><option value="0.003">1/300 speed</option><option value="1">Real speed</option></select>
+<span id="marks" class="row"></span>
+<select id="speed" aria-label="Speed"><option value="0" selected>Slow, then faster</option><option value="0.2">1/5 speed</option><option value="0.05">1/20 speed</option><option value="0.01">1/100 speed</option><option value="0.003">1/300 speed</option><option value="1">Real speed</option></select>
 <button id="bare" aria-pressed="false">Collision metal</button>
 <button id="mesh" aria-pressed="false">Mesh</button>
 <button id="dents" aria-pressed="false">Strain</button>
@@ -57,27 +58,34 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <script type="module">
 import{Scene}from'./scene.js';
 const $=i=>document.getElementById(i),cv=$('view');let scene;
+// Text to bytes; and what was packed (zlib) in them.
 const bytes=s=>{const t=atob(s),b=new Uint8Array(t.length);for(let i=0;i<t.length;i++)b[i]=t.charCodeAt(i);return b};
+const unpack=async s=>new Uint8Array(await new Response(new Blob([bytes(s)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+// `at` is a share of the pictures, not of the time: they are taken ever further apart, as a crash is over in a tenth of a second and its wrecks lie still seconds later.
 let R=null,at=0,going=false,opt={mesh:0,dents:0,bare:0},cam={};
 const PAINT=[[1,.42,.12],[.29,.62,.92],[.62,.63,.60],[.93,.80,.35],[.55,.78,.55],[.80,.55,.75],[.85,.85,.82],[.50,.49,.46],[.10,.10,.10],[.16,.24,.30],[.52,.54,.56],[.24,.25,.27]];
 // The paint of the first car and of the second.
 const BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
 // Where the points are: how far each has gone since the moment before, its low bytes and then its high ones.
 function places(b,n,frames){const P=new Uint16Array(n*frames),k=n*2;for(let f=0;f<frames;f++)for(let i=0;i<n;i++)P[f*n+i]=(f?P[(f-1)*n+i]:0)+b[f*k+i]+256*b[f*k+n+i];return P}
-function use(r){
- R=r;R.P=places(bytes(r.pos),3*r.points,r.t.length);R.S=bytes(r.strain);const n=r.tris.length,c=new Float32Array(n*3);
+async function use(r){
+ const[pos,strain]=await Promise.all([unpack(r.pos),unpack(r.strain)]);R=r;R.P=places(pos,3*r.points,r.t.length);R.S=strain;const n=r.tris.length,c=new Float32Array(n*3);
  for(let i=0;i<n;i++){const k=PAINT[(r.paint?r.paint[r.part[i/3|0]]:r.part[i/3|0])%PAINT.length];c.set(k,i*3)}
  scene.use(r,c);$('bare').disabled=!scene.dressed;
  $('title').textContent=r.title;$('note').textContent=r.note||'';
  $('facts').replaceChildren(...(r.facts||[]).flatMap(([k,v])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;return[a,b]}));
+ const marks=r.marks||[];$('marks').replaceChildren(...(marks.length?[[0,'Crash'],...marks]:[]).map(([t,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{at=place(t);show()};return b}));
  $('part').textContent='';at=0;home();show()}
+// The moment (s) of a share of the pictures, and back.
+const when=a=>{const i=a*(R.t.length-1),f=Math.min(R.t.length-2,i|0);return R.t[f]+(R.t[f+1]-R.t[f])*(i-f)};
+const place=T=>{const t=R.t,n=t.length;let f=0;while(f<n-2&&t[f+1]<=T)f++;return Math.min(1,(f+(T-t[f])/(t[f+1]-t[f]||1))/(n-1))};
 function box(f){const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],n=R.points,on=R.moving??=[...new Set(R.tris.filter((_,k)=>!(R.still||[]).includes(R.part[k/3|0])))];for(const i of on)for(let k=0;k<3;k++){const v=R.origin[k]+R.P[(f*n+i)*3+k]*R.unit;lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)}return[lo,hi]}
 function home(){const F=R.t.length,[a,b]=box(0),[c,d]=box(F>>1);const lo=a.map((v,k)=>Math.min(v,c[k])),hi=b.map((v,k)=>Math.max(v,d[k]));
  cam={yaw:-.6,pitch:.3,mid:lo.map((v,k)=>(v+hi[k])/2),size:Math.hypot(...hi.map((v,k)=>v-lo[k])),low:R.ground?0:Math.min(a[1],c[1])};cam.far=cam.size*1.7;Object.assign(cam,R.view||{})}
 let posed='',see=null;
 function show(){
  if(!R)return;const w=cv.clientWidth*devicePixelRatio|0,h=cv.clientHeight*devicePixelRatio|0;if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
- const F=R.t.length,T=at*R.t[F-1];let f=0;while(f<F-2&&R.t[f+1]<=T)f++;const u=Math.min(1,Math.max(0,(T-R.t[f])/(R.t[f+1]-R.t[f]||1))),n=R.points,N=R.tris.length,P=R.P,now=[R.title,at,opt.bare].join();
+ const F=R.t.length,T=when(at),f=Math.min(F-2,at*(F-1)|0),u=at*(F-1)-f,n=R.points,N=R.tris.length,P=R.P,now=[R.title,at,opt.bare].join();
  if(posed!==now){posed=now;const{v,s}=scene;
   for(let i=0;i<N;i++){const a=(f*n+R.tris[i])*3,b=a+n*3,t=i/3|0,m=N/3;for(let k=0;k<3;k++)v[i*3+k]=R.origin[k]+(P[a+k]+(P[b+k]-P[a+k])*u)*R.unit;s[i]=(R.S[f*m+t]+(R.S[(f+1)*m+t]-R.S[f*m+t])*u)/255}
   scene.pose(!opt.bare)}
@@ -87,12 +95,14 @@ function show(){
  cam.x=x;cam.y=y;const V=[[...x,-dt(x,e)],[...y,-dt(y,e)],[...z,-dt(z,e)]];
  const M=new Float32Array(16);for(let c=0;c<4;c++){M[c*4]=s*V[0][c];M[c*4+1]=q*V[1][c];M[c*4+2]=A*V[2][c]+(c===3?C:0);M[c*4+3]=-V[2][c]}
  see={m:M,eye:e,mid:cam.mid,size:cam.size,low:cam.low-(R.ground?0:.01*cam.size)};scene.draw(see,{painted:!opt.bare,mesh:opt.mesh,dents:opt.dents},BODY);
- $('clock').firstChild.data=(T*1e3).toFixed(T<.1?2:1);$('time').value=at*1000;
+ $('clock').firstChild.data=T<1?(T*1e3).toFixed(T<.1?1:0):T.toFixed(2);const slow=(R.t[f+1]-R.t[f])*EVEN;$('unit').textContent=(T<1?' ms':' s')+(+$('speed').value?'':slow>.95?', real speed':`, 1/${(1/slow).toPrecision(1)*1} speed`);$('time').value=at*1000;
  const E=R.energy,rows=[['motion','Moving','#e9e5d8'],['bending','Bent metal','#ff6a1f'],['denting','Struck flat','#e0604f'],['rubbing','Friction','#c79a5b'],['springing','Springing','#4aa3e8'],['ringing','Ringing','#8fa08a']],all=rows.filter(([k])=>E[k]).reduce((a,[k])=>a+Math.max(0,E[k][f]),0)||1;
  $('bars').innerHTML=rows.filter(([k])=>E[k]).map(([k,l,c])=>{const p=100*Math.max(0,E[k][f])/all;return`<span style="width:${p}%;background:${c}">${p>9?l+' '+p.toFixed(0)+'%':''}</span>`}).join('')}
-let last=0;function tick(t){if(!going)return;const d=Math.min(.1,(t-last)/1e3);last=t;at+=d*$('speed').value/R.t[R.t.length-1];if(at>=1){at=1;play(false)}show();requestAnimationFrame(tick)}
+// Pictures a second when it plays slowly at first and then faster; it never goes faster than the crash did.
+const EVEN=30;
+let last=0;function tick(t){if(!going)return;const d=Math.min(.1,(t-last)/1e3);last=t;const by=+$('speed').value;at=by?place(when(at)+d*by):at+d*EVEN/(R.t.length-1);if(at>=1){at=1;play(false)}show();requestAnimationFrame(tick)}
 function play(on){going=on;$('play').textContent=on?'Pause':'Play';$('play').setAttribute('aria-pressed',on);if(on){if(at>=1)at=0;last=performance.now();requestAnimationFrame(tick)}}
-$('play').onclick=()=>play(!going);$('time').oninput=e=>{play(false);at=e.target.value/1000;show()};
+$('play').onclick=()=>play(!going);$('time').oninput=e=>{play(false);at=e.target.value/1000;show()};$('speed').onchange=show;
 for(const k of['mesh','dents','bare'])$(k).onclick=()=>{opt[k]=1-opt[k];if(k==='mesh'&&opt.mesh&&scene.dressed)opt.bare=1;if(k==='bare'&&!opt.bare)opt.mesh=0;for(const j of['mesh','dents','bare'])$(j).setAttribute('aria-pressed',!!opt[j]);show()};
 $('home').onclick=()=>{home();show()};
 // The part under a pixel of the canvas.

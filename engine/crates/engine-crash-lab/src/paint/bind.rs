@@ -64,6 +64,9 @@ fn region(name: &str) -> String {
         k.to_string()
     } else if starts(&["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "rim", "hub"]) {
         format!("wheel{}", &n[n.len() - 3..])
+    } else if starts(&["knuckle", "weight"]) {
+        // Nothing drawn is these: a hub is hidden in its wheel, and goes its own way after it.
+        n
     } else {
         "body".into()
     }

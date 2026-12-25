@@ -7,7 +7,8 @@ use engine_crash::{
 };
 use engine_crash_lab::{
     car::{kit, scale::weigh, Report, CELL, RATE},
-    crash::{crash, leaving, slab, tow},
+    crash::{crash, slab},
+    wreck::{tow, Wreck},
 };
 use glam::DVec3;
 use std::sync::LazyLock;
@@ -22,6 +23,10 @@ fn the_car_stands() {
     let (mut m, made) = CAR.clone();
     // Every panel is held where the Kit holds it, to about half a cell.
     assert!(made.off < 0.12, "{made:?}");
+    // What has weight has a surface, or it would sink through the road once it comes off.
+    assert_eq!(made.cleared.bare, 0);
+    let on: std::collections::BTreeSet<u32> = m.tris.iter().flat_map(|t| t.v).collect();
+    assert_eq!(on.len(), m.points.len(), "points on no surface");
     let w = weigh(&m);
     // The Kit's own parts add up to 1458 kg.
     assert!((w.kg - 1458.0).abs() < 5.0, "{w:?}");
@@ -122,22 +127,24 @@ fn crushed_cars_come_apart() {
     let dt = 1.0 / RATE;
     let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     (0..1440).for_each(|_| s.step(dt));
+    let wrecks: Vec<Wreck> = set.cars.iter().map(|c| Wreck::of(&s, m, c)).collect();
+    let leaving = |s: &Sim| wrecks.iter().map(|w| w.leaving(s)).collect::<Vec<_>>();
     // They still close as the towing begins; halfway they no longer do.
     let (pull, steps) = (3.0 * 9.81, 1600);
     let mut half = Vec::new();
     for k in 0..steps {
         if k == steps / 2 {
-            half = leaving(&s, &set.cars);
+            half = leaving(&s);
         }
         let at = (k % 16 == 0).then(|| s.x.clone());
-        tow(&mut s, &set.cars, pull, dt);
+        tow(&mut s, &wrecks, pull, dt);
         s.step(dt);
         if let Some(at) = at {
             assert!(in_step(&tris, &at, &s).is_empty());
         }
     }
     let free = pull * (steps / 2) as f64 * dt;
-    for (from, to) in half.iter().zip(leaving(&s, &set.cars)) {
+    for (from, to) in half.iter().zip(leaving(&s)) {
         assert!(to - from > 0.8 * free, "{} of {free} m/s", to - from);
     }
 }

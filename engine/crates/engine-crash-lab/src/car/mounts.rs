@@ -5,6 +5,7 @@ use super::build::{mounted, Build, Grip};
 use super::holds::fastener;
 use super::parts::Shape;
 use engine_crash::model::{Anchor, Mount, Tie, Tri, SKIN};
+use engine_crash::Material;
 use engine_vehiclegen::kit::asm::Axle;
 use engine_vehiclegen::kit::join::JoinKind;
 use glam::DVec3;
@@ -17,6 +18,10 @@ const DRAWN: f64 = 0.01;
 /// An engine mount's stiffness each way (N/m): with four or five of them the engine bounces at
 /// about 10 Hz, as they are chosen to.
 const ENGINE: f64 = 200e3;
+const ENGINE_PITCH: f64 = 10.0;
+/// The share of its load that rubber answers with against its motion: its loss factor, 0.02 to 0.1
+/// for a mount made to damp little and 0.15 to 0.4 for one made to damp.
+const RUBBER_LOSS: f64 = 0.1;
 /// Load at which its bracket gives, and the work of breaking it.
 const ENGINE_MOST: f64 = 15e3;
 const ENGINE_TOUGH: f64 = 300.0;
@@ -24,6 +29,8 @@ const ENGINE_TOUGH: f64 = 300.0;
 /// Ride: how fast a corner bounces on its spring (Hz), and its share of critical damping.
 const BOUNCE: f64 = 1.3;
 const DAMPED: f64 = 0.3;
+/// How far a wheel goes up and down before its strut is at its end (m): as passenger cars do.
+const TRAVEL: f64 = 0.1;
 /// What an arm or a strut carries before it bends (N), and the work of tearing it off (J).
 const ARM: f64 = 40e3;
 const ARM_TOUGH: f64 = 3e3;
@@ -40,7 +47,12 @@ impl Build<'_> {
                 let ends = [self.end(a, at), self.end(b, at)];
                 let mount = match j.kind {
                     _ if engine => {
-                        Mount::rubber(ends, at.to_array(), ENGINE, ENGINE_MOST, ENGINE_TOUGH)
+                        let lag = RUBBER_LOSS / (std::f64::consts::TAU * ENGINE_PITCH);
+                        let c = ENGINE * lag;
+                        Mount {
+                            drag: [c, c, c, 0.0, 0.0, 0.0],
+                            ..Mount::rubber(ends, at.to_array(), ENGINE, ENGINE_MOST, ENGINE_TOUGH)
+                        }
                     }
                     JoinKind::Bolt => {
                         let most = fastener(j.kind, at, DVec3::Y, p, q).shear;
@@ -115,6 +127,14 @@ impl Build<'_> {
             off[k / 2] = if k % 2 == 0 { 0.1 } else { -0.1 };
             self.carry(hub, at + off, a.hub_kg / 6.0);
         }
+        // As big as so much steel: without a surface a hub that lost its wheel would fall through
+        // the road.
+        let steel = Material::mild();
+        let side_of = (a.hub_kg / steel.density).cbrt();
+        let knuckle = self.m.part(&name.replace("wheel", "knuckle"));
+        self.m
+            .boxed(hub, at.to_array(), [side_of; 3], 1e-3, knuckle);
+        self.m.bodies[hub as usize].metal = Some(self.stuff(steel));
         const N: usize = 12;
         for k in 0..N {
             let t = k as f64 / N as f64 * std::f64::consts::TAU;
@@ -171,7 +191,8 @@ impl Build<'_> {
         let strut = Mount {
             stiff: [F, rate, F, 0.0, 0.0, 0.0],
             drag: [0.0, 2.0 * DAMPED * (rate * load).sqrt(), 0.0, 0.0, 0.0, 0.0],
-            most: [ARM, F, ARM, F, F, F],
+            most: [ARM, ARM, ARM, F, F, F],
+            travel: [F, TRAVEL, F, F, F, F],
             // The body stands lower than where its spring is slack.
             slack: [0.0, load * G / rate, 0.0, 0.0, 0.0, 0.0],
             ..Mount::rubber([Anchor::Body(hub), plate], top.to_array(), F, F, ARM_TOUGH)

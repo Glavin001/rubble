@@ -1,5 +1,6 @@
 //! Builds a car the solver can crash from the Vehicle Kit's parts.
 
+mod bare;
 pub mod build;
 pub mod clear;
 mod flaps;

@@ -37,6 +37,31 @@ pub struct Body {
     pub metal: Option<u16>,
 }
 
+impl Body {
+    /// Adds a mass at a place, for good.
+    pub fn bear(&mut self, at: [f64; 3], kg: f64) {
+        let all = self.mass + kg;
+        if all <= 0.0 {
+            return;
+        }
+        let d: [f64; 3] = std::array::from_fn(|k| at[k] - self.at[k]);
+        let [x, y, z] = d;
+        // Two masses about their common middle.
+        let m = self.mass * kg / all;
+        let more = [
+            y * y + z * z,
+            z * z + x * x,
+            x * x + y * y,
+            -x * y,
+            -y * z,
+            -z * x,
+        ];
+        (0..6).for_each(|k| self.inertia[k] += m * more[k]);
+        (0..3).for_each(|k| self.at[k] += d[k] * kg / all);
+        self.mass = all;
+    }
+}
+
 /// One thin wall of a section, across the member (m).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Wall {
@@ -157,6 +182,13 @@ pub struct Mount {
     /// load there is slack longer.
     #[serde(default)]
     pub slack: [f64; 6],
+    /// How far it goes either way from where it stands in the model before it meets a stop (m,
+    /// rad), as firm as the step can hold: a strut's travel. [`Mount::FIRM`] for one without.
+    #[serde(default = "endless")]
+    pub travel: [f64; 6],
+}
+fn endless() -> [f64; 6] {
+    [Mount::FIRM; 6]
 }
 
 impl Mount {
@@ -174,6 +206,7 @@ impl Mount {
             most: [most, most, most, Self::FIRM, Self::FIRM, Self::FIRM],
             tough,
             slack: [0.0; 6],
+            travel: endless(),
         }
     }
     /// A pin along `axis`: free to turn about it and nothing else, until it is torn with `most`.
@@ -419,6 +452,17 @@ impl Model {
             ..Default::default()
         });
         let body = self.bodies.len() as u32 - 1;
+        (body, self.boxed(body, o, size, thick, part))
+    }
+    /// Gives a body the skin of a box about `o`, its sides along the axes. Returns its corners.
+    pub fn boxed(
+        &mut self,
+        body: u32,
+        o: [f64; 3],
+        size: [f64; 3],
+        thick: f64,
+        part: u16,
+    ) -> Vec<u32> {
         let ids: Vec<u32> = (0..8)
             .map(|k| {
                 let side = [k & 1, k >> 1 & 1, k >> 2].map(|s| s as f64 - 0.5);
@@ -443,7 +487,7 @@ impl Model {
         }
         self.ties
             .extend(ids.iter().map(|&point| Tie::new(point, body)));
-        (body, ids)
+        ids
     }
     pub fn set_velocity(&mut self, ids: impl IntoIterator<Item = u32>, v: [f64; 3]) {
         for i in ids {

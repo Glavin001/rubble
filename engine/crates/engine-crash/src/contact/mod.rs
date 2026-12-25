@@ -72,6 +72,8 @@ pub struct Contact {
     springs: Springs,
     stops: Vec<Stop>,
     solver: Solver,
+    /// What a round has pushed: free points and frames.
+    pushed: Vec<u32>,
     /// Pairs that would meet and that no push can stop: when, and their two patches.
     stuck: Vec<(f64, u32, u32)>,
     /// Stops of the earlier parts of a split step.
@@ -93,6 +95,10 @@ struct Finds {
 
 /// A speed that does not matter (m/s).
 const FINE: f64 = 1e-6;
+/// Turns of rubbing and pushing, as each shifts the other's answer. With one, what lies jammed on
+/// the ground walks four times as fast as with three; with ten it lies still, but a crash's stops
+/// cost three times as much.
+const TURNS: usize = 3;
 /// Rounds of stopping before the step is split.
 const ROUNDS: u32 = 12;
 /// The gap kept, as a share of touching.
@@ -125,6 +131,7 @@ impl Contact {
             done: Vec::new(),
             order: Vec::new(),
             solver: Solver::default(),
+            pushed: Vec::new(),
             started: false,
             finds: Vec::new(),
         }
@@ -176,7 +183,8 @@ impl Contact {
                 self.watches.look(x, still.v, dt, floor, crew, say);
             } else {
                 // What moves as it did in the last round is not asked again.
-                let who = self.solver.touched();
+                let who = &mut self.pushed;
+                who.extend_from_slice(self.solver.touched());
                 self.watches.again(who, x, still, dt, floor, crew, say);
             }
             let known = self.stops.len();
@@ -203,8 +211,20 @@ impl Contact {
             self.tally.stopped += (self.stops.len() - known) as u64;
             // In the order of their names, as the springs are.
             self.stops[known..].sort_unstable_by_key(|s| (s.grip.v, s.kind));
-            self.solver
-                .solve(&mut self.stops, m, self.friction, FINE, crew);
+            self.solver.tie(&self.stops, m, crew);
+            self.pushed.clear();
+            for turn in 0..=TURNS {
+                let rub = (turn < TURNS).then_some(self.friction);
+                let mut slid = self.solver.push(&mut self.stops, m, rub, FINE, crew);
+                if let Some(f) = rub {
+                    // What presses on anything that a stop has pushed slides otherwise now.
+                    let hit = |who: u32| self.solver.hit(who);
+                    slid |= self.springs.rub(m, hit, f, FINE, &mut self.pushed);
+                }
+                if !slid {
+                    break;
+                }
+            }
             m.spread(crew);
             clock.lap(Stage::Stop);
         }

@@ -140,6 +140,8 @@ spin and energy are untouched. The work of drawing a spot out (a few joules) is 
 
 **Mounts** (`mount.rs`). Rubber, bushings, hinges, latches, springs: six ways to shift and turn,
 each free, springy or firm, with a damper, a load at which it yields and the work it takes to break.
+A strut also has a stop at each end of its travel. Without one a hub whose wheel had gone swung nine
+metres through the road on its spring.
 
 Where a step cannot carry a station's turning, the station is made harder to turn, which leaves
 every member at its metal's true stiffness; what is still too stiff then softens, as in sheets.
@@ -182,6 +184,11 @@ stiffness; what is beyond has flattened it and is heat, on a line of its own in 
 comes off a blow at some 7 m/s however hard it was struck. Without this, two engines meeting threw a
 scrap of bumper out at over 400 m/s. What has no metal given, as a tyre, springs back in full.
 
+Rubbing and stopping are found in turn, three times each, because each changes the other's answer. A
+stop anywhere in a wreck jolts everything it is joined to, and where that lies on the ground friction
+has to answer the jolt in the same step. When it only did so before the stops, a wreck at rest walked
+off at 7 cm/s, a hair with every stop (`tests/rest.rs`).
+
 There is one friction coefficient, 0.3, for everything. How much rubbing takes is reported with every
 crash, and [looks too high](measurements/crash-solver-cars.md#where-the-energy-goes).
 
@@ -196,6 +203,10 @@ is exact and its energy does not drift, at any speed.
 **Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
 are, and each point adds up its pushes in the same order. So one, two or four cores end a crash
 with the same bits.
+
+**What has weight has a surface.** The solver holds up only what has one. A builder must see to it that
+everything that can come loose does: a hub, a bracket, a radiator's weight. The Kit's builder
+(`car/bare.rs`) gives a bare weight one triangle where it is, and leaves no point off the metal.
 
 **Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
 along its own edges, and each crease its own torque, so damping can neither push nor turn a
@@ -240,6 +251,8 @@ cargo test --release -p engine-crash -p engine-crash-lab
   harder than a crash does, and a ring spun round a post. Their energy has to stay accounted for.
 - `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
   and blocks thrown at each other and a sheet.
+- `engine-crash/tests/rest.rs`: a block jammed against another on the ground stays where it lies, and a
+  strut stops at the end of its travel.
 - `engine-crash/tests/blows.rs`: a plate thrown at a wall comes back no faster than its metal can
   spring, and a scrap caught between two engines is not shot out.
 - `engine-crash-lab/tests/tubes.rs`: tubes against the published folding force on five meshes
@@ -262,6 +275,10 @@ Whole cars:
 cargo run --release -p engine-crash-lab --example car -- 0.25 /tmp/car
 cargo run --release -p engine-crash-lab --example crash -- /tmp/car/kit.model.json headon speed=200 out=/tmp/rec
 ```
+
+`rest=1` goes on until the wrecks lie still, and `tow=1` then drags them apart. `rest` means that 95 % of
+what still hangs together has moved less than 2 cm/s for half a second. The
+page plays such a recording slowly at first and then faster, up to real speed.
 
 Two tubes, sheets or hoods:
 
@@ -302,7 +319,7 @@ once, and `tools/crash-replay/scene.js` moves it.
 cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/gen/kit_midsize_new"
 cargo run --release -p engine-crash-lab --example car -- 0.25 out/crash
 cargo run --release -p engine-crash-lab --example paint -- out/crash/kit.model.json out/gen/kit_midsize_new/kit_midsize/kit_midsize.glb out/crash/car.json
-cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.json headon speed=100 ms=400 frames=130 check=32 out=out/crash
+cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.json headon speed=100 ms=9000 rest=1 tow=1 check=320 out=out/crash
 node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
 ```
 

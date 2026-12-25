@@ -1,7 +1,7 @@
 //! Whole cars, thrown at things.
 
 use crate::record::GROUND;
-use engine_crash::{frame::Frame, model::SKIN, Model, Sim};
+use engine_crash::{model::SKIN, Model};
 use glam::DVec3;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -23,56 +23,14 @@ pub struct Crash {
 #[derive(Clone, Debug)]
 pub struct Car {
     pub points: Range<usize>,
-    bodies: Range<u32>,
+    pub bodies: Range<u32>,
     pub back: DVec3,
-}
-
-/// After a crash: drag every car back the way it came, all of it alike, at so much more speed a
-/// second (m/s²), for the step to come. A tow truck cannot tell whether what it pulls is
-/// crushed; two cars that only touch must part.
-pub fn tow(s: &mut Sim, cars: &[Car], by: f64, dt: f64) {
-    let before = s.kinetic();
-    for c in cars {
-        let more = c.back * (by * dt);
-        for i in c.points.clone() {
-            s.v[i] += more;
-        }
-        for f in &mut s.frames.all {
-            if f.bodies.iter().any(|b| c.bodies.contains(b)) {
-                f.v += more;
-            }
-        }
-    }
-    s.ledger.outside += s.kinetic() - before;
-}
-
-/// How far each car's middle is along the way it came from (m).
-pub fn backed(s: &Sim, cars: &[Car]) -> Vec<f64> {
-    let middle = |c: &Car| {
-        let sum: DVec3 = s.x[c.points.clone()].iter().sum();
-        sum.dot(c.back) / c.points.len() as f64
-    };
-    cars.iter().map(middle).collect()
-}
-
-/// How fast each car goes back the way it came as a whole (m/s).
-pub fn leaving(s: &Sim, cars: &[Car]) -> Vec<f64> {
-    let whole = |c: &Car| {
-        let loose = c.points.clone().filter(|&i| s.inv[i] > 0.0);
-        let loose = loose.map(|i| (s.mass[i], s.v[i]));
-        let of = |f: &&Frame| f.bodies.iter().any(|b| c.bodies.contains(b));
-        let framed = s.frames.all.iter().filter(of).map(|f| (f.mass, f.v));
-        let all = loose.chain(framed);
-        let (kg, p) = all.fold((0.0, 0.0), |(m, p), (kg, v)| {
-            (m + kg, p + kg * v.dot(c.back))
-        });
-        p / kg
-    };
-    cars.iter().map(whole).collect()
 }
 
 /// Room left between things as a run starts (m).
 const APART: f64 = 0.02;
+/// How far the ground goes on (m): further than anything is thrown.
+const ROOM: f64 = 200.0;
 /// The most a run is off to one side (m), and askew (rad).
 const SIDE: f64 = 0.02;
 const SKEW: f64 = 0.005;
@@ -129,7 +87,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
         &mut model,
         GROUND,
         [0.0, -0.1 - 1e-4, 0.0],
-        [12.0, 0.2, 30.0],
+        [ROOM, 0.2, ROOM],
     );
     Crash {
         name: format!("{name}-{kmh:.0}"),

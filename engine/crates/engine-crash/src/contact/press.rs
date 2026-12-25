@@ -107,6 +107,29 @@ struct Push {
     gives: Ease,
 }
 
+impl Press {
+    /// Rub with what keeps the pair from sliding, or as hard as its push allows. Returns how much
+    /// that changes its slide (m/s).
+    fn rub(&mut self, p: &Push, m: &mut Movers, friction: f64) -> f64 {
+        if p.now <= 0.0 {
+            return 0.0;
+        }
+        let slide = m.parting(&self.grip);
+        let slide = slide - self.n.n * slide.dot(self.n.n);
+        let give = slide.dot(p.gives.of(slide));
+        if give <= 0.0 {
+            return 0.0;
+        }
+        // What stops it sliding, all along the way it slides.
+        let mass = slide.length_squared() / give;
+        let to = (self.rub - slide * mass).clamp_length_max(friction * p.now);
+        let by = to - self.rub;
+        self.rub = to;
+        self.grip.give(m, by);
+        by.length() / mass
+    }
+}
+
 impl Push {
     /// The largest impulse it may give in all: over the step it does push·(mean parting speed) of
     /// work, which its spring's account must cover. One that owes may only take: what it owes, or
@@ -389,6 +412,37 @@ impl Springs {
         self.shelves.iter().map(|s| s.all.len()).sum()
     }
 
+    /// Rub anew what presses on anything that the stops have pushed (`hit`), for it slides
+    /// otherwise now: left alone, what lies on the ground would walk, a hair with every stop
+    /// somewhere in it. The other things that this moves go `to`. Whether it changed any slide by
+    /// `fine` (m/s).
+    pub fn rub(
+        &mut self,
+        m: &mut Movers,
+        hit: impl Fn(u32) -> bool,
+        friction: f64,
+        fine: f64,
+        to: &mut Vec<u32>,
+    ) -> bool {
+        let mut any = false;
+        for s in &mut self.shelves {
+            for (s, p) in s.pressing.iter_mut().zip(&s.pushes) {
+                if !s.grip.holds().iter().any(|h| hit(h.who)) {
+                    continue;
+                }
+                let by = s.rub(p, m, friction);
+                if by > 0.0 {
+                    any |= by >= fine;
+                    let who = s.grip.holds().iter().map(|h| h.who);
+                    to.extend(who.filter(|&w| !hit(w)));
+                }
+            }
+        }
+        to.sort_unstable();
+        to.dedup();
+        any
+    }
+
     /// Pairs that lean on each other push through each other, so one can end a step having given
     /// more than it held while another holds the difference. Each debt is paid by the pairs it
     /// is joined to, in proportion to what they hold.
@@ -473,19 +527,7 @@ impl Contact {
         }
         for s in shelves.iter_mut() {
             for (s, p) in s.pressing.iter_mut().zip(&s.pushes) {
-                if p.now <= 0.0 {
-                    continue;
-                }
-                let slide = m.parting(&s.grip);
-                let slide = slide - s.n.n * slide.dot(s.n.n);
-                let give = slide.dot(p.gives.of(slide));
-                if give <= 0.0 {
-                    continue;
-                }
-                // What stops it sliding, all along the way it slides.
-                let stop = slide * (-slide.length_squared() / give);
-                s.rub = stop.clamp_length_max(self.friction * p.now);
-                s.grip.give(m, s.rub);
+                s.rub(p, m, self.friction);
             }
         }
         m.spread(crew);

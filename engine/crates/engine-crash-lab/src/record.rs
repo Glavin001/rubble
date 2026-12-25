@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 /// What the ground's part is called.
 pub const GROUND: &str = "ground";
+/// How far from its middle a recording follows things (m).
+const FAR: f64 = 25.0;
 /// The page has this many paints to tell parts apart, two of them for cars too; then come
 /// concrete, tyres, glass, bare metal and the heavy things under the hood.
 const PAINTS: usize = 7;
@@ -65,6 +67,8 @@ pub struct Recording {
     energy: Vec<Ledger>,
     /// Facts to print beside it.
     pub facts: Vec<(String, String)>,
+    /// Moments worth going to (s), and what happens from then on.
+    marks: Vec<(f64, String)>,
     /// Where the page looks from at first, as it names that; nothing leaves it to the page.
     pub view: Value,
 }
@@ -95,6 +99,7 @@ impl Recording {
             strain: Vec::new(),
             energy: Vec::new(),
             facts: Vec::new(),
+            marks: Vec::new(),
             view: json!({}),
         }
     }
@@ -122,13 +127,26 @@ impl Recording {
     pub fn fact(&mut self, name: &str, value: String) {
         self.facts.push((name.into(), value));
     }
+    pub fn mark(&mut self, t: f64, name: &str) {
+        self.marks.push((t, name.into()));
+    }
+    /// The room that all of what is shown needs, but no more than [`FAR`] from where it began: a
+    /// door that flies off for a hundred metres would leave the cars steps of millimetres. What
+    /// goes further stays at the edge.
+    fn room(&self) -> (DVec3, DVec3) {
+        let of = |x: &[DVec3]| {
+            let all = self.tris.iter().flatten().map(|&i| x[i as usize]);
+            all.fold((DVec3::MAX, DVec3::MIN), |(l, h), p| (l.min(p), h.max(p)))
+        };
+        let (l, h) = of(&self.x[0]);
+        let (near, far) = ((l + h) / 2.0 - FAR, (l + h) / 2.0 + FAR);
+        let all = self.x.iter().map(|x| of(x));
+        let (lo, hi) = all.fold((l, h), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        (lo.max(near), hi.min(far))
+    }
     /// The page's format: whole numbers, positions in steps of the scene's size / 65535.
     pub fn json(&self) -> Value {
-        let (lo, hi) = self
-            .x
-            .iter()
-            .flatten()
-            .fold((DVec3::MAX, DVec3::MIN), |(l, h), &p| (l.min(p), h.max(p)));
+        let (lo, hi) = self.room();
         let unit = (hi - lo).max_element() / 65535.0;
         // How far each has gone since the moment before, low bytes first and then high ones: that
         // packs to half the size.
@@ -138,7 +156,7 @@ impl Recording {
         for x in &self.x {
             let now = x
                 .iter()
-                .flat_map(|p| ((*p - lo) / unit).to_array().map(step));
+                .flat_map(|p| ((p.clamp(lo, hi) - lo) / unit).to_array().map(step));
             let gone: Vec<[u8; 2]> = now
                 .zip(&mut last)
                 .map(|(now, last)| now.wrapping_sub(std::mem::replace(last, now)).to_le_bytes())
@@ -159,11 +177,11 @@ impl Recording {
                 .collect::<Vec<_>>()
         };
         json!({
-            "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts, "view": self.view,
+            "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts, "marks": self.marks, "view": self.view,
             "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
             "paint": self.paint, "still": self.still, "ground": self.ground, "cars": self.cars,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
-            "origin": lo.to_array(), "unit": unit, "pos": base64(&pos), "strain": base64(&strain),
+            "origin": lo.to_array(), "unit": unit, "pos": packed(&pos), "strain": packed(&strain),
             "energy": {
                 "motion": each(|l| l.kinetic), "bending": each(|l| l.plastic), "springing": each(|l| l.elastic + l.pressed),
                 "denting": each(|l| l.dented), "rubbing": each(|l| l.friction), "ringing": each(|l| l.damping), "contact": each(|l| l.contact),
@@ -188,10 +206,23 @@ pub fn menu(dir: &std::path::Path) -> std::io::Result<()> {
             all.push((name, v["title"].as_str().unwrap_or("").to_string()));
         }
     }
-    all.sort();
+    // By name, but 20 before 100.
+    all.sort_by_key(|(name, _)| {
+        let digits = |c: char| c.is_ascii_digit();
+        let word = name.split(digits).next().unwrap_or("").to_string();
+        let number: String = name.chars().filter(|&c| digits(c)).collect();
+        (word, number.parse::<u64>().unwrap_or(0), name.clone())
+    });
     std::fs::write(dir.join("list.json"), json!(all).to_string())
 }
 
+/// Deflated (zlib) and as text: a recording is mostly small numbers, and shrinks to under half.
+fn packed(b: &[u8]) -> String {
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(b).expect("memory takes it");
+    base64(&z.finish().expect("memory takes it"))
+}
 pub fn base64(b: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(b.len().div_ceil(3) * 4);

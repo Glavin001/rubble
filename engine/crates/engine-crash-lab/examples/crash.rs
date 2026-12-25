@@ -1,114 +1,276 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
 //! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
-//! [tow=G from=T]`. How many cores makes no difference to the result. With `check=1` the independent
-//! checker is asked after every step whether anything crossed, or after every `check`th, and at every
-//! moment recorded whether anything stands in anything else; without, nobody is. `tow` drags the cars back the way they came with so many times their weight, from time `from` (ms).
+//! [rest=1] [tow=G from=T by=M]`. How many cores makes no difference to the result.
+//!
+//! With `check=1` the independent checker is asked after every step whether anything crossed, or
+//! after every `check`th, and at every moment recorded whether anything stands in anything else;
+//! without, nobody is. With `rest=1` it goes on until the wrecks lie still, or for `ms` if they
+//! never do. `tow` then drags them back the way they came with so many times their weight until
+//! each has gone `by` metres; without `rest`, from time `from` (ms) to the end.
 use engine_crash::{
+    contact::Tally,
     crew::Crew,
     crossing::{in_step, standing},
     Model, Sim,
 };
 use engine_crash_lab::{
     car::RATE,
-    crash,
+    crash::{self, Crash},
     pulse::{Pulse, REAL_56},
     record::Recording,
+    wreck::{self, Rest, Wreck},
 };
 use std::path::Path;
 use std::time::Instant;
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let text = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")));
-    let opt = |k: &str, d: f64| text(k).map_or(d, |v| v.parse().unwrap());
-    let car: Model = serde_json::from_slice(&std::fs::read(&args[0]).unwrap()).unwrap();
-    let names = args[1..].iter().filter(|a| !a.contains('='));
-    for name in names {
-        let set = crash::crash(name, &car, opt("speed", 56.0), opt("run", 0.0) as u32);
+/// The time between two pictures at most (s): the page shows thirty a second, so nothing goes
+/// faster on it than it did.
+const PICTURE: f64 = 1.0 / 30.0;
+
+struct Options(Vec<String>);
+impl Options {
+    fn text(&self, k: &str) -> Option<&str> {
+        let named = |a: &String| a.split_once('=').is_some_and(|(n, _)| n == k);
+        let of = self.0.iter().find(|a| named(a))?;
+        Some(&of[k.len() + 1..])
+    }
+    fn num(&self, k: &str, d: f64) -> f64 {
+        self.text(k).map_or(d, |v| v.parse().unwrap())
+    }
+}
+
+/// What the independent checker found.
+#[derive(Default)]
+struct Checked {
+    /// Steps between looks; 0 for none.
+    every: usize,
+    steps: usize,
+    crossed: usize,
+    missed: usize,
+    /// Pairs built into one another, as an engine and its mounts; and found so since.
+    joined: Vec<[u32; 2]>,
+    inside: usize,
+    moments: usize,
+}
+
+struct Run<'a> {
+    set: &'a Crash,
+    s: Sim,
+    dt: f64,
+    tris: Vec<[u32; 3]>,
+    film: Recording,
+    pulse: Pulse,
+    checked: Checked,
+    /// When they first touched (s).
+    touch: Option<f64>,
+    /// The time spent stepping, and the most energy unaccounted for.
+    spent: f64,
+    worst: f64,
+    last: (usize, f64, Tally),
+}
+
+impl<'a> Run<'a> {
+    fn new(set: &'a Crash, o: &Options) -> Self {
         let m = &set.model;
         let mut s = Sim::new(m);
         s.gravity.y = -9.81;
-        s.crew = Crew::new(opt("cores", 1.0) as usize);
-        let dt = 1.0 / opt("rate", RATE);
+        s.crew = Crew::new(o.num("cores", 1.0) as usize);
+        let dt = 1.0 / o.num("rate", RATE);
         s.fit(dt);
-        let end = opt("ms", 1e3 * set.time) / 1e3;
-        let steps = (end / dt).ceil() as usize;
-        let every = (steps / opt("frames", 60.0) as usize).max(1);
-        let check = opt("check", 0.0) as usize;
-        let (tow, tow_from) = (opt("tow", 0.0), opt("from", f64::MAX) / 1e3);
-        let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
         let note = "The Kit's midsize sedan in the new solver";
         let mut film = Recording::new(&set.title, note, m);
         film.view = set.view.clone();
         film.paint_cars();
         set.cars.iter().for_each(|c| film.car(&c.points));
+        let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
+        Run {
+            checked: Checked {
+                every: o.num("check", 0.0) as usize,
+                joined: standing(&tris, &s.x),
+                ..Default::default()
+            },
+            pulse: Pulse::new(m, 0, dt).unwrap(),
+            last: (0, 0.0, s.contact.tally),
+            touch: None,
+            spent: 0.0,
+            worst: 0.0,
+            set,
+            s,
+            dt,
+            tris,
+            film,
+        }
+    }
+    fn frame(&mut self) {
+        self.film.frame(&self.s);
+        let c = &mut self.checked;
+        if c.every > 0 {
+            let now = standing(&self.tris, &self.s.x);
+            let new = now.iter().filter(|p| !c.joined.contains(*p)).count();
+            (c.inside, c.moments) = (c.inside + new, c.moments + 1);
+        }
+    }
+    /// One step. False if energy came from nowhere.
+    fn step(&mut self, k: usize) -> bool {
+        let (s, c) = (&mut self.s, &mut self.checked);
+        self.pulse.read(s);
+        if self.touch.is_none() && s.ledger.friction + s.ledger.pressed > 1.0 {
+            self.touch = Some(s.time);
+        }
+        let look = c.every > 0 && k.is_multiple_of(c.every);
+        let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
+        let t = Instant::now();
+        s.step(self.dt);
+        self.spent += t.elapsed().as_secs_f64();
+        if let Some((from, on)) = from {
+            c.steps += 1;
+            c.crossed += in_step(&self.tris, &from, s).len();
+            c.missed += s.contact.overlooked(&self.tris, &on, &s.x).len();
+        }
+        let l = s.ledger;
+        self.worst = self.worst.max(l.gap().abs());
+        l.kinetic.is_finite() && l.gap().abs() < 0.5 * l.start
+    }
+    fn report(&mut self) {
+        let (s, c) = (&self.s, &self.checked);
+        let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
+        let (steps, spent, was) = self.last;
+        let n = (s.steps as usize - steps).max(1) as f64;
+        let checked = if c.every > 0 {
+            format!(
+                "crossed {}, overlooked {}, inside {}",
+                c.crossed, c.missed, c.inside
+            )
+        } else {
+            "crossings not checked".into()
+        };
         println!(
-            "{}: {} triangles, {} lengths",
-            set.title,
-            m.tris.len(),
-            m.members.len()
+            "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} dented {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, {checked}",
+            s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.dented / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
+            (self.spent - spent) / n * 1e6, (t.pressing - was.pressing) as f64 / n, (t.stopped - was.stopped) as f64 / n, (t.rounds - was.rounds) as f64 / n, t.splits, s.joints.torn
         );
-        let (mut crossed, mut missed, mut spent, mut worst) = (0, 0, 0.0, 0.0f64);
-        let mut last = (0.0, s.contact.tally);
-        // Things built into one another, as an engine and its mounts.
-        let joined = standing(&tris, &s.x);
-        let (mut inside, mut moments) = (0, 0);
-        let mut pulse = Pulse::new(m, 0, dt).unwrap();
-        let mut touch = None;
+        self.last = (s.steps as usize, self.spent, t);
+    }
+    fn wrecks(&self) -> Vec<Wreck> {
+        let of = |c| Wreck::of(&self.s, &self.set.model, c);
+        self.set.cars.iter().map(of).collect()
+    }
+
+    /// The whole crash, `ms` long at most, `frames` moments of it recorded.
+    fn go(&mut self, o: &Options) {
+        let end = o.num("ms", 1e3 * self.set.time) / 1e3;
+        let steps = (end / self.dt).ceil() as usize;
+        let every = (steps / o.num("frames", 60.0) as usize).max(1);
+        let (tow, from) = (9.81 * o.num("tow", 0.0), o.num("from", f64::MAX) / 1e3);
+        let mut rest = (o.num("rest", 0.0) > 0.0).then(|| Rest::new(&self.s));
+        let (mut wrecks, mut next) = (Vec::new(), 0.0);
         for k in 0..=steps {
-            if k % every == 0 {
-                film.frame(&s);
-                if check > 0 {
-                    let now = standing(&tris, &s.x);
-                    let new = now.iter().filter(|p| !joined.contains(*p));
-                    (inside, moments) = (inside + new.count(), moments + 1);
+            let due = match rest {
+                Some(_) => self.s.time >= next,
+                None => k.is_multiple_of(every),
+            };
+            if due {
+                self.frame();
+                next = self.s.time + self.apart();
+            }
+            if k.is_multiple_of((steps / 15).max(1)) {
+                self.report();
+            }
+            if rest.is_none() && self.s.time > from {
+                if wrecks.is_empty() {
+                    wrecks = self.wrecks();
+                    self.film.mark(self.s.time, "Pulled apart");
+                }
+                wreck::tow(&mut self.s, &wrecks, tow, self.dt);
+            }
+            if !self.step(k) {
+                println!("energy from nowhere at {:.2} ms", self.s.time * 1e3);
+                return;
+            }
+            if let Some(rest) = &mut rest {
+                let now = rest.moving(&self.s, &self.set.model, &self.set.cars);
+                if let Some(now) = now {
+                    let ms = self.s.time * 1e3;
+                    println!("{ms:6.0} ms: {:.1} % of the wrecks moves", 100.0 * now);
+                }
+                if rest.over() {
+                    break;
                 }
             }
-            pulse.read(&s);
-            if touch.is_none() && s.ledger.friction + s.ledger.pressed > 1.0 {
-                touch = Some(s.time);
+        }
+        if let Some(rest) = rest {
+            self.settled(rest.over(), tow, o.num("by", 2.5));
+        }
+    }
+    /// How long until the next picture (s): the longer after the first touch, the less happens.
+    fn apart(&self) -> f64 {
+        let since = self.touch.map_or(0.0, |t| self.s.time - t);
+        (0.025 * since).clamp(1e-3, PICTURE)
+    }
+    /// Notes how they lie, and drags them `by` metres apart.
+    fn settled(&mut self, still: bool, tow: f64, by: f64) {
+        self.report();
+        let wrecks = self.wrecks();
+        let at = self.s.time - self.touch.unwrap_or(0.0);
+        let word = if still {
+            format!("{at:.1} s after they touched")
+        } else {
+            format!("not quite, {at:.1} s after they touched")
+        };
+        // It has been still for as long as it takes to be sure of it.
+        let (since, name) = match still {
+            true => (Rest::LOOKS as f64 * Rest::EVERY, "At rest"),
+            false => (0.0, "Nearly still"),
+        };
+        self.film.mark(self.s.time - since, name);
+        println!("came to rest: {word}");
+        self.film.fact("Came to rest", word);
+        let lost: Vec<String> = wrecks.iter().map(|w| format!("{:.0}", w.lost)).collect();
+        println!("came off (kg): {}", lost.join(", "));
+        self.film
+            .fact("Came off each", format!("{} kg", lost.join(" and ")));
+        self.frame();
+        if tow == 0.0 {
+            return;
+        }
+        let from: Vec<f64> = wrecks.iter().map(|w| w.backed(&self.s)).collect();
+        let (start, mut next) = (self.s.time, self.s.time + PICTURE);
+        // As long as it takes at a twentieth of that pull.
+        let most = (2.0 * by / (0.05 * tow)).sqrt();
+        self.film.mark(start, "Pulled apart");
+        for k in 0.. {
+            let gone = wrecks.iter().zip(&from).map(|(w, f)| w.backed(&self.s) - f);
+            let gone = gone.fold(f64::MAX, f64::min);
+            if gone > by || self.s.time - start > most {
+                let took = self.s.time - start;
+                println!("dragged {gone:.2} m each in {took:.2} s");
+                let how = format!("{gone:.1} m each, at {:.1} g", tow / 9.81);
+                self.film.fact("Dragged apart", how);
+                break;
             }
-            if k % (steps / 15).max(1) == 0 {
-                let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
-                let n = (steps / 15).max(1) as f64;
-                let checked = if check > 0 {
-                    format!("crossed {crossed}, overlooked {missed}, inside {inside}")
-                } else {
-                    "crossings not checked".into()
-                };
-                println!(
-                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} dented {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, {checked}",
-                    s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.dented / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
-                    (spent - last.0) / n * 1e6, (t.pressing - last.1.pressing) as f64 / n, (t.stopped - last.1.stopped) as f64 / n, (t.rounds - last.1.rounds) as f64 / n, t.splits, s.joints.torn
-                );
-                last = (spent, t);
+            if self.s.time >= next {
+                self.frame();
+                next += PICTURE;
             }
-            let from = (check > 0 && k % check == 0).then(|| (s.x.clone(), s.frames.on.clone()));
-            if s.time > tow_from {
-                crash::tow(&mut s, &set.cars, 9.81 * tow, dt);
-                if k % (steps / 15).max(1) == 0 {
-                    println!("back by {:.2?} m", crash::backed(&s, &set.cars));
-                }
-            }
-            let t = Instant::now();
-            s.step(dt);
-            spent += t.elapsed().as_secs_f64();
-            if let Some((from, on)) = from {
-                crossed += in_step(&tris, &from, &s).len();
-                missed += s.contact.overlooked(&tris, &on, &s.x).len();
-            }
-            worst = worst.max(s.ledger.gap().abs());
-            if !s.ledger.kinetic.is_finite() || s.ledger.gap().abs() > 0.5 * s.ledger.start {
-                println!("energy from nowhere at {:.2} ms", s.time * 1e3);
+            wreck::tow(&mut self.s, &wrecks, tow, self.dt);
+            if !self.step(k) {
+                println!("energy from nowhere at {:.2} ms", self.s.time * 1e3);
                 break;
             }
         }
+        self.frame();
+        self.report();
+    }
+
+    /// Prints how it went, and saves what was asked for.
+    fn end(mut self, name: &str, o: &Options) {
+        let s = &self.s;
         println!(
             "{:.1} s for {:.0} ms: {:.0} µs a step; energy off by {:.2} % at worst",
-            spent,
+            self.spent,
             s.time * 1e3,
-            spent * 1e6 / s.steps as f64,
-            100.0 * worst / s.ledger.start
+            self.spent * 1e6 / s.steps as f64,
+            100.0 * self.worst / s.ledger.start
         );
         // Two builds that do the same print the same.
         let bits = s.x.iter().chain(&s.v).flat_map(|p| p.to_array());
@@ -126,52 +288,63 @@ fn main() {
             s.contact.tally
         );
         println!("µs a step: {}", each.collect::<Vec<_>>().join(", "));
-        let r = pulse.reading(touch.unwrap_or(0.0));
+        let touch = self.touch.unwrap_or(0.0);
+        let r = self.pulse.reading(touch);
         let read = [r.crush, r.stop * 1e3, r.rebound, r.peak];
         println!(
             "seat of the first car, from {:.1} ms: most slowed at {:.1} ms",
-            touch.unwrap_or(0.0) * 1e3,
+            touch * 1e3,
             r.peak_at * 1e3
         );
         for ((what, real, scatter), v) in REAL_56.iter().zip(read) {
-            let beside = if *name == "wall" && opt("speed", 56.0) == 56.0 {
+            let beside = if name == "wall" && o.num("speed", 56.0) == 56.0 {
                 format!("; real cars {real} ± {scatter}")
             } else {
                 String::new()
             };
             println!("  {what}: {v:.3}{beside}");
         }
-        if let Some(to) = text("pulse") {
-            let slow = pulse.slowing();
+        if let Some(to) = o.text("pulse") {
+            let slow = self.pulse.slowing();
             let line = |k: usize| {
-                let t = k as f64 * dt - touch.unwrap_or(0.0);
-                format!("{:.3} {:.3} {:.3}\n", t * 1e3, pulse.speed[k], slow[k])
+                let t = k as f64 * self.dt - touch;
+                format!("{:.3} {:.3} {:.3}\n", t * 1e3, self.pulse.speed[k], slow[k])
             };
             let each = (0..slow.len()).step_by(16).map(line);
             std::fs::write(to, each.collect::<String>()).unwrap();
         }
-        if let Some(dir) = text("out") {
-            let share = |e: f64| format!("{:.0} %", 100.0 * e / s.ledger.start);
-            film.fact("Bent metal", share(s.ledger.plastic));
-            film.fact("Metal struck flat", share(s.ledger.dented));
-            film.fact("Friction", share(s.ledger.friction));
+        if let Some(dir) = o.text("out") {
+            let (l, c, film) = (s.ledger, &self.checked, &mut self.film);
+            let share = |e: f64| format!("{:.0} %", 100.0 * e / l.start);
+            film.fact("Bent metal", share(l.plastic));
+            film.fact("Metal struck flat", share(l.dented));
+            film.fact("Friction", share(l.friction));
             film.fact(
                 "Energy unaccounted for",
-                format!("{:.1} % at worst", 100.0 * worst / s.ledger.start),
+                format!("{:.1} % at worst", 100.0 * self.worst / l.start),
             );
-            if let Some(asked) = steps.checked_div(check) {
-                let how = format!("{crossed} in {asked} steps checked");
+            if c.every > 0 {
+                let how = format!("{} in {} steps checked", c.crossed, c.steps);
                 film.fact("Passed through", how);
-                let how = format!("{inside} at {moments} moments");
+                let how = format!("{} at {} moments", c.inside, c.moments);
                 film.fact("Found inside", how);
-                println!("built into one another {}, inside {inside}", joined.len());
             }
-            if tow > 0.0 {
-                let at = 1e3 * tow_from;
-                film.fact("Dragged apart", format!("at {tow:.0} g from {at:.0} ms"));
-            }
-            let dir = Path::new(dir);
-            film.save(&dir.join(format!("{}.json", set.name))).unwrap();
+            let file = Path::new(dir).join(format!("{}.json", self.set.name));
+            film.save(&file).unwrap();
         }
+    }
+}
+
+fn main() {
+    let o = Options(std::env::args().skip(1).collect());
+    let car: Model = serde_json::from_slice(&std::fs::read(&o.0[0]).unwrap()).unwrap();
+    for name in o.0[1..].iter().filter(|a| !a.contains('=')) {
+        let set = crash::crash(name, &car, o.num("speed", 56.0), o.num("run", 0.0) as u32);
+        let m = &set.model;
+        let (tris, lengths) = (m.tris.len(), m.members.len());
+        println!("{}: {tris} triangles, {lengths} lengths", set.title);
+        let mut run = Run::new(&set, &o);
+        run.go(&o);
+        run.end(name, &o);
     }
 }
