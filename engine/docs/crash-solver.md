@@ -193,6 +193,9 @@ ends, so which side a thing is on is never in question.
    exactly its closing speed, equally and oppositely, together with every other pair it leans on.
    Which of them push is found exactly (an active set, walked downhill, so it always ends).
    Stops that share nothing that moves are independent, and each such group is one core's work.
+   A stop's push can make others meet. Nearly all of those already press on each other, so the
+   springs that lean on what was pushed are asked at once, and only then is everything looked at
+   again. That takes one round a step in a 100 + 100 km/h head-on, where it used to take five.
    When a pair would first be too close is found with a plane that turns with the two (`shape.rs`).
 
 If that does not settle, or something turns so fast that its real way is a curve and not a line,
@@ -229,7 +232,10 @@ scrap of bumper out at over 400 m/s. What has no metal given, as a tyre, springs
 Rubbing and stopping are found in turn, three times each, because each changes the other's answer. A
 stop anywhere in a wreck jolts everything it is joined to, and where that lies on the ground friction
 has to answer the jolt in the same step. When it only did so before the stops, a wreck at rest walked
-off at 7 cm/s, a hair with every stop (`tests/rest.rs`).
+off at 7 cm/s, a hair with every stop (`tests/rest.rs`). The springs are asked for what may meet only after both. A
+pair that is stopped may not close at all from then on, and rubbing alone holds a good many: asked
+before it, 21 kJ of a 56 km/h wall crash went into flattened sheets instead of the 12 to 15 that
+steps three to six times shorter come to.
 
 Metal rubs with a friction coefficient of 0.3. A model may say that a part grips more (`Model::rough`),
 and then it does so on whatever it touches. How much rubbing takes is reported with every

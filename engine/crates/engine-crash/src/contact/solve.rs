@@ -8,7 +8,7 @@
 use super::group::{solve, Group};
 use super::rough::Rough;
 use super::shape::Kind;
-use crate::crew::Crew;
+use crate::crew::{Crew, Split};
 use crate::frame::{Ease, FREE};
 use crate::grip::Grip;
 use crate::movers::Movers;
@@ -40,6 +40,7 @@ pub struct Solver {
     touched: Vec<u32>,
     order: Vec<(u32, u32)>,
     ends: Vec<usize>,
+    /// Each at the number of its first stop, which stays when others are tied to it.
     knots: Vec<Knot>,
 }
 
@@ -103,9 +104,10 @@ struct Knot {
     parts: Vec<Part>,
     rows: Vec<Row>,
     group: Group,
-    /// Just tied; and its last rubbing changed something.
+    /// Just tied; its last rubbing changed something; and it has something to pass on.
     new: bool,
     slid: bool,
+    gives: bool,
 }
 
 impl Solver {
@@ -113,12 +115,11 @@ impl Solver {
         for i in self.touched.drain(..) {
             self.seat[i as usize] = (FREE, FREE);
         }
+        // Also those that were tied to another.
+        for k in self.knots.iter_mut().take(self.root.len()) {
+            k.rows.clear();
+        }
         self.root.clear();
-    }
-
-    /// The free points and frames the stops push on.
-    pub fn touched(&self) -> &[u32] {
-        &self.touched
     }
 
     /// Whether they push on this one.
@@ -184,48 +185,68 @@ impl Solver {
             }
             self.ends.push(self.ends[self.ends.len() - 1] + own.len());
         }
-        let n = self.ends.len() - 1;
-        let (ends, order, seat) = (&self.ends, &self.order, &self.seat);
-        crew.desks(&mut self.knots, n, |k, knot| {
-            knot.tie(&order[ends[k]..ends[k + 1]], stops, m, seat);
+        if self.knots.len() < stops.len() {
+            self.knots.resize_with(stops.len(), Knot::default);
+        }
+        let (seat, knots) = (&self.seat, Split::new(&mut self.knots));
+        let (ends, order) = (&self.ends, &self.order);
+        crew.each(ends.len() - 1, |k| {
+            let own = &order[ends[k]..ends[k + 1]];
+            // Each has another first stop.
+            let knot = unsafe { knots.at(own[0].0 as usize) };
+            // As many as before are the same as before.
+            if knot.rows.len() != own.len() {
+                knot.tie(own, stops, m, seat);
+            }
         });
     }
 
     /// Find the impulses that keep every stop from closing, given how everything moves now, and
     /// change the velocities by them; then `rub`, as `rough` as things are, and say whether that changed
-    /// any slide by `fine` (m/s).
+    /// any slide by `fine` (m/s). What comes to move otherwise goes `to`.
     pub fn push(
         &mut self,
         stops: &mut [Stop],
         m: &mut Movers,
         rub: Option<&Rough>,
         fine: f64,
+        to: &mut Vec<u32>,
         crew: &Crew,
     ) -> bool {
-        let n = self.ends.len() - 1;
         let (ends, order, all, still) = (&self.ends, &self.order, &*stops, &*m);
-        crew.desks(&mut self.knots, n, |k, knot| {
+        let knots = Split::new(&mut self.knots);
+        crew.each(ends.len() - 1, |k| {
             let own = &order[ends[k]..ends[k + 1]];
-            if knot.look(still, fine) {
+            let knot = unsafe { knots.at(own[0].0 as usize) };
+            knot.gives = knot.look(still, fine);
+            if knot.gives {
                 knot.push(own, all, fine);
                 knot.slid = rub.is_some_and(|rough| knot.rub(own, all, rough, fine));
             }
         });
-        self.pass_on(stops, m);
-        self.knots[..n].iter().any(|k| k.slid)
+        self.pass_on(stops, m, to)
     }
 
-    /// Give everything what the knots gave it, and each stop its impulses.
-    fn pass_on(&self, stops: &mut [Stop], m: &mut Movers) {
-        let (ends, order, n) = (&self.ends, &self.order, self.ends.len() - 1);
-        for (k, knot) in self.knots[..n].iter().enumerate() {
-            for t in &knot.things {
-                m.change(t.who, t.dv, t.dw, t.gain);
+    /// Give everything what the knots gave it, and each stop its impulses. Whether any slid.
+    fn pass_on(&self, stops: &mut [Stop], m: &mut Movers, to: &mut Vec<u32>) -> bool {
+        let mut slid = false;
+        for own in self.ends.windows(2).map(|e| &self.order[e[0]..e[1]]) {
+            let knot = &self.knots[own[0].0 as usize];
+            if !knot.gives {
+                continue;
             }
-            for (&(_, i), r) in order[ends[k]..].iter().zip(&knot.rows) {
+            slid |= knot.slid;
+            for t in &knot.things {
+                if t.dv != DVec3::ZERO || t.dw != DVec3::ZERO {
+                    m.change(t.who, t.dv, t.dw, t.gain);
+                    to.push(t.who);
+                }
+            }
+            for (&(_, i), r) in own.iter().zip(&knot.rows) {
                 (stops[i as usize].push, stops[i as usize].rub) = (r.push, r.rub);
             }
         }
+        slid
     }
 }
 
@@ -367,7 +388,11 @@ impl Knot {
             };
             let mass = g.weigh(|c, _| answers(c), way);
             let to = (r.rub - slide * mass).clamp_length_max(rough.of(g) * r.push);
-            most = most.max((to - r.rub).length() / mass);
+            let by = (to - r.rub).length() / mass;
+            if by < fine {
+                continue;
+            }
+            most = most.max(by);
             for (c, &t) in r.at[..g.holds().len()].iter().enumerate() {
                 let (j, l) = g.share(c, to - r.rub);
                 if let Some(t) = things.get_mut(t as usize) {

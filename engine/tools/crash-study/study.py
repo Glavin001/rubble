@@ -108,7 +108,7 @@ def draw(out, chart, case):
         '<text x="68" y="47">between two real tests</text>',
         '<rect x="216" y="38" width="16" height="10" fill="#257de0" fill-opacity=".25"/>'
         '<line x1="216" x2="232" y1="43" y2="43" stroke="#257de0" stroke-width="2"/>'
-        '<text x="238" y="47">six runs of the solver, and their mean</text>',
+        '<text x="238" y="47">eight runs of the solver, and their mean</text>',
     ]
     for panel, (speed, tests) in enumerate(REAL.items()):
         x0 = LEFT + panel * (W + 30)

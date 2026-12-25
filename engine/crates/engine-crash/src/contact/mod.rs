@@ -76,6 +76,8 @@ pub struct Contact {
     solver: Solver,
     /// What a round has pushed: free points and frames.
     pushed: Vec<u32>,
+    /// Pairs that this may make meet: their blocks, names and gauges.
+    threats: Vec<(u32, Name, f64)>,
     /// Pairs that would meet and that no push can stop: when, and their two patches.
     stuck: Vec<(f64, u32, u32)>,
     /// Stops of the earlier parts of a split step.
@@ -101,8 +103,9 @@ const FINE: f64 = 1e-6;
 /// the ground walks four times as fast as with three; with ten it lies still, but a crash's stops
 /// cost three times as much.
 const TURNS: usize = 3;
-/// Rounds of stopping before the step is split.
+/// Rounds of stopping before the step is split, and how often one asks the springs at most.
 const ROUNDS: u32 = 12;
+const LOOKS: usize = 100;
 /// The gap kept, as a share of touching.
 const FLOOR: f64 = 0.1;
 /// A pair may end a step closer than that, or than it began if it was closer already, by this
@@ -134,6 +137,7 @@ impl Contact {
             order: Vec::new(),
             solver: Solver::default(),
             pushed: Vec::new(),
+            threats: Vec::new(),
             started: false,
             finds: Vec::new(),
         }
@@ -186,7 +190,8 @@ impl Contact {
             } else {
                 // What moves as it did in the last round is not asked again.
                 let who = &mut self.pushed;
-                who.extend_from_slice(self.solver.touched());
+                who.sort_unstable();
+                who.dedup();
                 self.watches.again(who, x, still, dt, floor, crew, say);
             }
             let known = self.stops.len();
@@ -210,27 +215,63 @@ impl Contact {
                 self.tally.splits += 1;
                 return first;
             }
-            self.tally.stopped += (self.stops.len() - known) as u64;
-            // In the order of their names, as the springs are.
-            self.stops[known..].sort_unstable_by_key(|s| (s.grip.v, s.kind));
-            self.solver.tie(&self.stops, m, crew);
-            self.pushed.clear();
-            for turn in 0..=TURNS {
-                let rub = (turn < TURNS).then_some(&self.rough);
-                let mut slid = self.solver.push(&mut self.stops, m, rub, FINE, crew);
-                if let Some(rough) = rub {
-                    // What presses on anything that a stop has pushed slides otherwise now.
-                    let hit = |who: u32| self.solver.hit(who);
-                    slid |= self.springs.rub(m, hit, rough, FINE, &mut self.pushed);
-                }
-                if !slid {
-                    break;
-                }
-            }
+            self.settle_on(x, m, dt, known, crew);
             m.spread(x, dt, crew);
             clock.lap(Stage::Stop);
         }
         unreachable!()
+    }
+
+    /// Find the pushes and the rubbing of all stops, those from number `known` on new, and of all
+    /// that those pushes would make meet in turn.
+    ///
+    /// Springs tell at once whether their pair is one of those: nearly all are, and looking
+    /// everywhere again for the few that come with each round took a third of a crash. They are
+    /// asked only after rubbing, which holds a good deal by itself: a pair that is stopped may
+    /// not close at all from then on, and stopping some that did not need it takes half as much
+    /// again out of a crash as what smaller steps come to.
+    fn settle_on(&mut self, x: &[DVec3], m: &mut Movers, dt: f64, mut known: usize, crew: &Crew) {
+        self.pushed.clear();
+        let mut turns = 0;
+        for _ in 0..LOOKS {
+            if known < self.stops.len() {
+                self.tally.stopped += (self.stops.len() - known) as u64;
+                // In the order of their names, as the springs are.
+                self.stops[known..].sort_unstable_by_key(|s| (s.grip.v, s.kind));
+                self.solver.tie(&self.stops, m, crew);
+                self.springs.find(|who| self.solver.hit(who), crew);
+                known = self.stops.len();
+                turns = 0;
+            }
+            // What presses on anything that a stop has pushed slides otherwise now.
+            let slid =
+                self.push(m, true, crew) | self.springs.rub(m, &self.rough, &mut self.pushed);
+            if slid {
+                self.push(m, false, crew);
+            }
+            turns += 1;
+            self.springs.threatened(m, dt, &mut self.threats, crew);
+            if !self.threats.is_empty() {
+                m.spread(x, dt, crew);
+            }
+            for (block, name, touch) in self.threats.drain(..) {
+                if let Some((_, Some(s))) = check(name, touch, x, m, dt) {
+                    self.stops.push(Stop { block, ..s });
+                }
+            }
+            if known == self.stops.len() && (turns == TURNS || !slid) {
+                break;
+            }
+        }
+    }
+
+    /// Push with every stop, and rub them if so asked; whether any slid.
+    fn push(&mut self, m: &mut Movers, rub: bool, crew: &Crew) -> bool {
+        let (known, rough) = (self.pushed.len(), rub.then_some(&self.rough));
+        let to = &mut self.pushed;
+        let slid = self.solver.push(&mut self.stops, m, rough, FINE, to, crew);
+        self.springs.stir(&self.pushed[known..], self.lean.len());
+        slid
     }
 
     /// The points have moved as when last looked, for all or part of a step.

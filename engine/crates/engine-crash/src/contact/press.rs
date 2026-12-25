@@ -10,7 +10,7 @@ use super::rough::Rough;
 use super::shape::{near, Kind, Near};
 use super::solve::Stop;
 use super::tied::Tied;
-use super::{Contact, FINE};
+use super::{Contact, FINE, FLOOR};
 use crate::clock::{Clock, Stage};
 use crate::crew::{Crew, Split};
 use crate::dues::{pay, Dues};
@@ -47,8 +47,9 @@ pub struct Shelf {
     /// The pairs that press now.
     pub pressing: Vec<Press>,
     pushes: Vec<Push>,
-    /// Those of them that give more than they may.
+    /// Those of them that give more than they may, and those that lean on what the stops push on.
     over: Vec<u32>,
+    near: Vec<u32>,
     books: Vec<Book>,
     /// How much its pairs lean on each thing, what they give each when they push, and what they
     /// gave each point in all (kg m/s) and how much they leaned on it.
@@ -82,6 +83,9 @@ pub struct Springs {
     tied: Tied,
     /// What each group holds and owes.
     sums: Vec<(f64, f64)>,
+    /// How often each thing has come to move otherwise; and what may meet, piece by piece.
+    stirs: Vec<u32>,
+    threats: Vec<Vec<(u32, Name, f64)>>,
 }
 
 /// A pair pressing within its thickness this step.
@@ -91,8 +95,12 @@ pub struct Press {
     spring: u32,
     pub grip: Grip,
     pub n: Near,
-    /// The impulse it rubs with.
+    /// The impulse it rubs with, and how often its things had come to move otherwise when it last
+    /// did.
     rub: DVec3,
+    seen: Option<u32>,
+    /// The same for when it last said whether its pair may meet.
+    asked: Option<u32>,
 }
 
 /// How it pushes.
@@ -112,7 +120,7 @@ struct Push {
 
 impl Press {
     /// Rub with what keeps the pair from sliding, or as hard as its push allows. Returns how much
-    /// that changes its slide (m/s).
+    /// that changes its slide (m/s): not at all if it would by less than matters.
     fn rub(&mut self, p: &Push, m: &mut Movers, rough: &Rough) -> f64 {
         if p.now <= 0.0 {
             return 0.0;
@@ -127,9 +135,13 @@ impl Press {
         let mass = slide.length_squared() / give;
         let to = (self.rub - slide * mass).clamp_length_max(rough.of(&self.grip) * p.now);
         let by = to - self.rub;
+        let less = by.length() / mass;
+        if less < FINE {
+            return 0.0;
+        }
         self.rub = to;
         self.grip.give(m, by);
-        by.length() / mass
+        less
     }
 }
 
@@ -154,6 +166,16 @@ pub struct Settled {
     /// What the pairs' metal could not hold.
     pub dented: f64,
 }
+
+/// How often the things a pair leans on have come to move otherwise, all together.
+#[inline(always)]
+fn stirred(g: &Grip, stirs: &[u32]) -> u32 {
+    let all = g.holds().iter().map(|h| stirs[h.who as usize]);
+    all.fold(0, u32::wrapping_add)
+}
+
+/// Shelves that one core takes at a time, where there is little to do for each.
+const SHELVES: usize = 32;
 
 /// Springs take this share of the stiffness the step could carry on their points alone; the
 /// metal's own takes the rest.
@@ -243,6 +265,8 @@ impl Shelf {
                     grip,
                     n,
                     rub: DVec3::ZERO,
+                    seen: None,
+                    asked: None,
                 });
             }
             self.all[kept] = p;
@@ -432,35 +456,80 @@ impl Springs {
         self.shelves.iter().map(|s| s.all.len()).sum()
     }
 
-    /// Rub anew what presses on anything that the stops have pushed (`hit`), for it slides
-    /// otherwise now: left alone, what lies on the ground would walk, a hair with every stop
-    /// somewhere in it. The other things that this moves go `to`. Whether it changed any slide by
-    /// `fine` (m/s).
-    pub fn rub(
-        &mut self,
-        m: &mut Movers,
-        hit: impl Fn(u32) -> bool,
-        rough: &Rough,
-        fine: f64,
-        to: &mut Vec<u32>,
-    ) -> bool {
-        let mut any = false;
-        for s in &mut self.shelves {
-            for (s, p) in s.pressing.iter_mut().zip(&s.pushes) {
-                if !s.grip.holds().iter().any(|h| hit(h.who)) {
-                    continue;
-                }
-                let by = s.rub(p, m, rough);
-                if by > 0.0 {
-                    any |= by >= fine;
-                    let who = s.grip.holds().iter().map(|h| h.who);
-                    to.extend(who.filter(|&w| !hit(w)));
+    /// Which springs lean on anything that the stops push on (`hit`).
+    pub fn find(&mut self, hit: impl Fn(u32) -> bool + Sync, crew: &Crew) {
+        crew.chunks(&mut self.shelves, SHELVES, |_, some| {
+            for Shelf { near, pressing, .. } in some {
+                near.clear();
+                let all = (0..).zip(&*pressing);
+                let hit = |p: &Press| p.grip.holds().iter().any(|h| hit(h.who));
+                near.extend(all.filter(|(_, p)| hit(p)).map(|(i, _)| i));
+            }
+        });
+    }
+
+    /// These have come to move otherwise.
+    pub fn stir(&mut self, moved: &[u32], things: usize) {
+        self.stirs.resize(things, 0);
+        for &w in moved {
+            let n = &mut self.stirs[w as usize];
+            *n = n.wrapping_add(1);
+        }
+    }
+
+    /// Those that were found, whose things have moved otherwise since they were last asked, and
+    /// that come closer in `dt` than the gap that is kept: their blocks, names and gauges.
+    pub fn threatened(&mut self, m: &Movers, dt: f64, to: &mut Vec<(u32, Name, f64)>, crew: &Crew) {
+        let stirs = &self.stirs;
+        let pieces = self.shelves.len().div_ceil(SHELVES);
+        let shelves = Split::new(&mut self.shelves);
+        let n = shelves.len();
+        crew.desks(&mut self.threats, pieces, |k, to| {
+            to.clear();
+            let own = k * SHELVES..((k + 1) * SHELVES).min(n);
+            // Each piece has shelves of its own.
+            for (k, s) in own.clone().zip(unsafe { shelves.range(own) }) {
+                for &i in &s.near {
+                    let p = &mut s.pressing[i as usize];
+                    let stirred = Some(stirred(&p.grip, stirs));
+                    if p.asked == stirred {
+                        continue;
+                    }
+                    p.asked = stirred;
+                    let spring = &s.all[p.spring as usize];
+                    let ahead = p.n.gap + m.parting(&p.grip).dot(p.n.n) * dt;
+                    if ahead < FLOOR * spring.touch {
+                        to.push((k as u32, spring.name, spring.touch));
+                    }
                 }
             }
+        });
+        to.clear();
+        to.extend(self.threats[..pieces].iter().flatten());
+    }
+
+    /// Rub anew those that were found and whose things have moved otherwise since they last were,
+    /// for they slide otherwise now: left alone, what lies on the ground would walk, a hair with
+    /// every stop somewhere in it. The things that this moves go `to`. Whether there were any.
+    pub fn rub(&mut self, m: &mut Movers, rough: &Rough, to: &mut Vec<u32>) -> bool {
+        let known = to.len();
+        for s in &mut self.shelves {
+            for &i in &s.near {
+                let (p, push) = (&mut s.pressing[i as usize], &s.pushes[i as usize]);
+                if p.seen == Some(stirred(&p.grip, &self.stirs)) {
+                    continue;
+                }
+                if p.rub(push, m, rough) > 0.0 {
+                    for h in p.grip.holds() {
+                        to.push(h.who);
+                        let n = &mut self.stirs[h.who as usize];
+                        *n = n.wrapping_add(1);
+                    }
+                }
+                p.seen = Some(stirred(&p.grip, &self.stirs));
+            }
         }
-        to.sort_unstable();
-        to.dedup();
-        any
+        to.len() > known
     }
 
     /// Pairs that lean on each other push through each other, so one can end a step having given
