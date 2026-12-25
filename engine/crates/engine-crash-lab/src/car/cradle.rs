@@ -61,6 +61,7 @@ pub fn open(of: &mut Parts) {
         parts: [k, of.parts.len() - 1],
         kind: JoinKind::Weld,
         points: across.to_vec(),
+        one: false,
     });
 }
 

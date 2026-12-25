@@ -57,7 +57,8 @@ fn region(name: &str) -> String {
         format!("door_r{}", end(["_l", "_rl"]))
     } else if starts(&["hood"]) {
         "hood".into()
-    } else if starts(&["trunk"]) {
+    } else if starts(&["trunk"]) && has("_c") {
+        // Those at its sides are the car's rear corners, or lie under its floor.
         "trunk".into()
     } else if let Some(k) = WHOLE.iter().find(|k| n.starts_with(*k)) {
         // The front of its name: what is fixed to it bears that too.
@@ -321,6 +322,8 @@ mod tests {
             ["headlamp_l", "headlamp_l_lens", "headlamp_l"],
             ["tail_lamp_r", "tail_lamp_r_lens", "tail_lamp_r"],
             ["hood_inner_c", "hood_outer_l", "hood"],
+            ["trunk_inner_c", "trunk_outer_c", "trunk"],
+            ["trunk_outer_l_2", "rear_panel_c", "body"],
             ["wheel_fl", "hub_caliper_FL", "wheel_fl"],
             ["wheel_rr", "rim_RR", "wheel_rr"],
             ["lump_fuel", "lump_fuel", "lump_fuel"],

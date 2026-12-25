@@ -8,6 +8,7 @@ mod cradle;
 mod flaps;
 mod hang;
 pub mod holds;
+pub mod hollow;
 pub mod laden;
 pub mod mend;
 pub mod mounts;
@@ -46,6 +47,7 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let r = a.resolve()?;
     let mut parts = parts::Parts::new(&a, &r, cell);
     cradle::open(&mut parts);
+    hollow::split(&mut parts, cell);
     hang::hang(&mut parts);
     let b = Build::new(&mut parts, cell);
     let report = Report {

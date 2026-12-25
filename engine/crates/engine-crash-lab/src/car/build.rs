@@ -383,6 +383,10 @@ impl<'a> Build<'a> {
         for (body, points) in by {
             for (_, all) in groups(&points, 0.5 * self.cell) {
                 let at = all.iter().sum::<DVec3>() / all.len() as f64;
+                if j.one {
+                    self.holds.fix(sheet, at, body);
+                    continue;
+                }
                 let spots = all.iter().map(|&p| {
                     let normal = across(&s.mesh, &s.mesh, p);
                     fastener(j.kind, p, normal, r, s)

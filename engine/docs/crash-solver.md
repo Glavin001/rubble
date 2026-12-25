@@ -272,6 +272,14 @@ hides less behind a soft step.
   a half long, is one rigid piece. A narrow part that is longer bends, however little metal it has.
   Judged by its metal alone, the strip under a door's window was a rigid bar a metre long: a pole
   met 125 kN there where the real cars had 10 to 20.
+- **Boxes pressed into panels become members** (`hollow.rs`). The top of the rear panel, where the boot
+  latches, is a closed box 13 by 5 cm that the Kit has only as shape. So are the shelf's rear edge,
+  which carries the lid's hinges, and the upper rails beside the engine. Cells of 25 cm made one flat
+  sheet of both walls. At 56 km/h into a wall the lid and the panel's top came 25 to 29 cm forward, from
+  slowing down alone; now 4 to 9 cm. A panel whose walls stand 12 mm to half a cell apart is sliced
+  every 4 cm. Where the slices close, that stretch takes the outline found there and its own share of
+  the panel's mass. The rest of the panel holds on to it as one piece of metal, with no weld to let go.
+  A channel open on one side stays a sheet.
 - **What is cut in two** (`rod.rs`). A closed or open section of four corners or more, at least 4 cm
   deep in the direction it can be hit from, and on average no more than 30 cm under the outside of
   the car. That finds the sills, the door pillars, the bumper beams and the beams that carry the
@@ -305,7 +313,7 @@ hides less behind a soft step.
   published relation of a tyre's size and pressure has it. A rigid wheel jammed between wall and
   sill. They slide on dry concrete with a coefficient of 0.75: locked wheels were
   [measured at about 0.76](http://mfes.com/friction.html), and
-  [0.6 to 0.8](https://www.tdcaa.com/wp-content/uploads/DSS-04-Crash-Reconstruction-Basics-For-Prosecutors.pdf)
+  [0.6 to 0.8](https://assets.noviams.com/novi-file-uploads/ndaa3/pdfs-and-documents/publications_videos/Crash-Reconstruction-Basics.pdf)
   is what investigators go by. Metal's 0.3 let a car that was hit from the side slide away too fast.
 - **Blocks are cut back** (`boxes.rs`) only on the side where something else reaches into them.
 - **It is loaded as the tested cars were** (`laden.rs`, off with `empty=1`): riders on their seats'

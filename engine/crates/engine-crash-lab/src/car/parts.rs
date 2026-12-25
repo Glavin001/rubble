@@ -40,6 +40,8 @@ pub struct Join {
     pub parts: [usize; 2],
     pub kind: JoinKind,
     pub points: Vec<DVec3>,
+    /// The two are one piece of metal there.
+    pub one: bool,
 }
 
 impl Join {
@@ -79,7 +81,7 @@ pub fn middle(m: &Mesh) -> DVec3 {
 /// A sheet no longer than this many cells is too short to show a bend. A narrow one that is longer
 /// has as little metal, but it bends: taken as rigid, the strip under a door's window was a bar a
 /// metre long that held a pole off with 60 kN.
-const SHORT: f64 = 1.5;
+pub const SHORT: f64 = 1.5;
 
 /// How long a piece is, from corner to corner of the box round it (m).
 fn long(p: &Piece) -> f64 {
@@ -156,6 +158,7 @@ impl Parts {
                     parts: [a, b],
                     kind: j.kind,
                     points: j.points.clone(),
+                    one: false,
                 }),
                 (None, Some(&k)) => on
                     .entry(&j.a)

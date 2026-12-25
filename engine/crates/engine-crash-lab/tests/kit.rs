@@ -59,6 +59,23 @@ fn the_car_stands() {
     );
 }
 
+/// The boxes pressed into the rear panel and the shelf, which hold the tail up, and into the upper
+/// rails are members with their own sections, not sheets that fold under nothing.
+#[test]
+fn boxes_in_panels_are_members() {
+    let m = &CAR.0;
+    for name in [
+        "rear_panel_c",
+        "parcel_shelf_c",
+        "upper_rail_l",
+        "upper_rail_r",
+    ] {
+        let own = m.parts.iter().position(|p| *p == format!("{name}_box"));
+        let own = own.unwrap_or_else(|| panic!("no box in {name}"));
+        assert!(m.members.iter().any(|l| l.part as usize == own), "{name}");
+    }
+}
+
 /// Where cells are so coarse that some panels are one solid piece each, every piece still has
 /// something to hold on to, and the car its weight.
 #[test]
